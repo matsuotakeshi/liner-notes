@@ -4,6 +4,29 @@
 #include "session.h"
 #include "board_features.h"
 #include "notification_core.h"
+#include "transfer_mode.h"
+
+/**
+ * @brief Select the worker request for an already parsed helper operation.
+ * @param mode Transfer mode selected by the adapter.
+ * @return The request category. Authorization remains with the worker.
+ */
+static inline int session_transfer_action(TransferMode mode) {
+    if (zhost_personal_transfer(mode)) {
+        return BOARD_BINARY_PERSONAL;
+    }
+    switch (mode) {
+    case MAIL_UPLOAD:
+    case MAIL_DOWNLOAD:
+    case MAIL_RESUME:
+    case MAIL_SEND_BATCH:
+    case MAIL_UPLOAD_BATCH:
+    case MAIL_RESUME_BATCH:
+        return BOARD_BINARY_MAIL;
+    default:
+        return BOARD_BINARY_VAULT;
+    }
+}
 
 /**
  * @brief Can this connection use a file transfer helper?

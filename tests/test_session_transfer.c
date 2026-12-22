@@ -214,6 +214,20 @@ static void raw_commands(Session *s) {
     assert(!strcmp(run_command(s, "MFILEGET 4", ROUTE_TRANSFER).output, "ERR vault client\r\n"));
 }
 
+static void request_categories(void) {
+    const TransferMode modes[] = {
+        VAULT_DOWNLOAD, VAULT_UPLOAD, VAULT_SEND_BATCH, VAULT_UPLOAD_IN,
+        MAIL_UPLOAD, MAIL_DOWNLOAD, VAULT_UPLOAD_BATCH, VAULT_RESUME,
+        MAIL_RESUME, VAULT_RESUME_BATCH, MAIL_SEND_BATCH, MAIL_UPLOAD_BATCH,
+        MAIL_RESUME_BATCH, ZHOST_RECEIVE_PERSONAL, ZHOST_RECEIVE_BINARY, ZHOST_SEND_BINARY};
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(*modes); i++) {
+        assert((unsigned)modes[i] == i);
+        int mail = i == 4 || i == 5 || i == 8 || (i >= 10 && i <= 12);
+        int expected = i >= 13 ? BOARD_BINARY_PERSONAL : mail ? BOARD_BINARY_MAIL : BOARD_BINARY_VAULT;
+        assert(session_transfer_action(modes[i]) == expected);
+    }
+}
+
 static void mail_batch_start(Session *s) {
     BoardResult *completion = calloc(1, sizeof(*completion));
     assert(completion);
@@ -255,6 +269,7 @@ void session_transfer_test(void) {
     transfer_capabilities(s);
     batch_commands(s);
     raw_commands(s);
+    request_categories();
     mail_batch_start(s);
     free(ui);
     free(s);

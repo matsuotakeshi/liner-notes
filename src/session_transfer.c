@@ -59,23 +59,6 @@ void session_rtbbs_transfer_unavailable(Session *s) {
         session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE));
 }
 
-/* Keep the mode numbers consumed by the runtime and transfer completion handlers. */
-typedef enum {
-    VAULT_DOWNLOAD = 0,
-    VAULT_UPLOAD = 1,
-    VAULT_SEND_BATCH = 2,
-    VAULT_UPLOAD_IN = 3,
-    MAIL_UPLOAD = 4,
-    MAIL_DOWNLOAD = 5,
-    VAULT_UPLOAD_BATCH = 6,
-    VAULT_RESUME = 7,
-    MAIL_RESUME = 8,
-    VAULT_RESUME_BATCH = 9,
-    MAIL_SEND_BATCH = 10,
-    MAIL_UPLOAD_BATCH = 11,
-    MAIL_RESUME_BATCH = 12
-} TransferMode;
-
 static int transfer_available(Session *s) {
     if (!session_helper_transfer_available(s)) {
         session_rtbbs_transfer_unavailable(s);
@@ -92,10 +75,10 @@ void session_rtbbs_submit_transfer(Session *s, OperationRequest *request) {
     }
 }
 
-static void submit_start(Session *s, TransferMode mode, uint32_t id, int mail) {
+static void submit_start(Session *s, TransferMode mode, uint32_t id) {
     BoardRequest request = {0};
     request.op = '@';
-    request.action = mail;
+    request.action = session_transfer_action(mode);
     s->connection.zmodem_receive = mode;
     s->connection.zmodem_id = id;
     session_rtbbs_submit_transfer(s, &request);
@@ -170,7 +153,7 @@ static void batch_send(Session *s) {
         batch_error(s);
         return;
     }
-    submit_start(s, VAULT_SEND_BATCH, remaining.count, 0);
+    submit_start(s, VAULT_SEND_BATCH, remaining.count);
 }
 
 static int batch_select(BatchSelection *batch, const char *line) {
@@ -314,7 +297,6 @@ static int vault_argument(const char *text, TransferMode mode) {
 typedef struct {
     const char *text;
     uint32_t id;
-    int mail;
 } TransferArguments;
 
 /** Borrow the argument or current vault path only until start_command copies it. */
@@ -323,15 +305,13 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
     const char *text = argument ? argument : "";
     size_t limit = TRANSFER_NAME_MAX;
     uint32_t id = 0;
-    int mail = 0;
     switch (mode) {
     case VAULT_DOWNLOAD:
     case MAIL_DOWNLOAD:
         if (!download_argument(text, &id, &text)) {
             return 0;
         }
-        mail = mode == MAIL_DOWNLOAD;
-        limit = mail ? TRANSFER_MAIL_TEXT_MAX : TRANSFER_NAME_MAX;
+        limit = mode == MAIL_DOWNLOAD ? TRANSFER_MAIL_TEXT_MAX : TRANSFER_NAME_MAX;
         break;
     case VAULT_UPLOAD_IN:
     case VAULT_UPLOAD_BATCH:
@@ -348,12 +328,10 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
         break;
     case MAIL_UPLOAD:
     case MAIL_RESUME:
-        mail = 1;
         limit = TRANSFER_MAIL_TEXT_MAX;
         break;
     case MAIL_UPLOAD_BATCH:
     case MAIL_RESUME_BATCH:
-        mail = 1;
         break;
     case VAULT_UPLOAD:
         break;
@@ -363,7 +341,7 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
     if (strlen(text) > limit || !session_impl_safe_text(text)) {
         return 0;
     }
-    *out = (TransferArguments){.text = text, .id = id, .mail = mail};
+    *out = (TransferArguments){.text = text, .id = id};
     return 1;
 }
 
@@ -383,7 +361,7 @@ static void start_command(Session *s, TransferMode mode, const char *argument) {
     }
     s->connection.zmodem_protocol = 0;
     strcpy(s->connection.zmodem_text, args.text);
-    submit_start(s, mode, args.id, args.mail);
+    submit_start(s, mode, args.id);
 }
 
 static void binary_command(Session *s) {
@@ -466,7 +444,7 @@ int session_impl_mail_batch_result(Session *s, const BoardResult *completion, ui
             s->connection.zmodem_start = 1;
             BoardRequest q = {0};
             q.op = '@';
-            q.action = 1;
+            q.action = session_transfer_action(MAIL_SEND_BATCH);
             session_impl_submit(s, &q);
         }
         return 1;

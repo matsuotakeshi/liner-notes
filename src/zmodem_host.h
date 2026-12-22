@@ -2,15 +2,8 @@
 #define ZMODEM_HOST_H
 #include <stddef.h>
 #include <stdint.h>
-enum {
-    ZHOST_RECEIVE_PERSONAL = 13,
-    ZHOST_RECEIVE_BINARY,
-    ZHOST_SEND_BINARY,
-    ZHOST_PERSONAL_MAX = 10240
-};
-static inline int zhost_personal_receive(int mode) {
-    return mode == ZHOST_RECEIVE_PERSONAL || mode == ZHOST_RECEIVE_BINARY;
-}
+#include "transfer_mode.h"
+enum { ZHOST_PERSONAL_MAX = 10240 };
 typedef struct ZHost ZHost;
 /* Separate byte channel and restricted authenticated control channel. */
 int zhost_pending(void);

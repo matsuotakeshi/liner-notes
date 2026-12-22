@@ -341,7 +341,7 @@ int mmm_ui_term_command(Session *, char *, char *);
 int mmm_ui_manage_command(Session *, const char *, char *);
 int mmm_ui_transfer_protocol(Session *, const char *);
 void mmm_ui_file_page(Session *, uint32_t);
-void mmm_ui_transfer(Session *, int, uint32_t, const char *, int);
+void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text);
 void mmm_ui_profile_search(Session *, uint32_t);
 
 typedef enum {

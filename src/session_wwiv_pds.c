@@ -98,7 +98,7 @@ static void protocol_answer(Session *s, WwivCommand c) {
     }
     mmm_ui_transfer_protocol(s, protocol);
     if (!u->file_upload)
-        mmm_ui_transfer(s, 0, u->target_id, "", 0);
+        mmm_ui_transfer(s, VAULT_DOWNLOAD, u->target_id, "");
     else {
         char upload[241];
         if (wwiv_key(c, "X")) {

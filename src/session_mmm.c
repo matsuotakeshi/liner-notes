@@ -350,7 +350,7 @@ static void personal_file(Session *s, const char *arg) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY_USAGE, NULL);
             return;
         }
-        mmm_ui_transfer(s, sending ? ZHOST_SEND_BINARY : ZHOST_RECEIVE_BINARY, 0, "", 0);
+        mmm_ui_transfer(s, sending ? ZHOST_SEND_BINARY : ZHOST_RECEIVE_BINARY, 0, "");
     } else if (m->binary_size_plus_one && strcmp(arg, "-d confirm"))
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
     else if (!strcmp(arg, "-t"))

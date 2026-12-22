@@ -696,12 +696,12 @@ static DisplayScreen transfer_screen(int mode, int protocol) {
         return DISPLAY_TRANSFER_READY;
     }
     switch (mode) {
-    case 2:
-    case 10:
+    case VAULT_SEND_BATCH:
+    case MAIL_SEND_BATCH:
         return DISPLAY_TRANSFER_BATCH_SEND_READY;
-    case 6:
-    case 11:
-    case 12:
+    case VAULT_UPLOAD_BATCH:
+    case MAIL_UPLOAD_BATCH:
+    case MAIL_RESUME_BATCH:
         return DISPLAY_TRANSFER_BATCH_RECEIVE_READY;
     default:
         return DISPLAY_TRANSFER_ZMODEM_READY;

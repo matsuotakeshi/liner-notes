@@ -106,14 +106,14 @@ int mmm_ui_transfer_protocol(Session *s, const char *name) {
     return 1;
 }
 
-void mmm_ui_transfer(Session *s, int mode, uint32_t id, const char *text, int mail) {
+void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text) {
     unsigned protocol = s->connection.transfer_protocol;
-    if ((mode == 7 || mode == 12) && protocol) {
+    if ((mode == VAULT_RESUME || mode == MAIL_RESUME_BATCH) && protocol) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_RESUME_PROTOCOL, NULL))
             session_display_menu_or_notice(s, DISPLAY_DIALOG_RESUME_PROTOCOL, NULL);
         return;
     }
-    if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) &&
+    if ((mode == VAULT_SEND_BATCH || mode == VAULT_UPLOAD_BATCH || mode == MAIL_SEND_BATCH || mode == MAIL_UPLOAD_BATCH) &&
         transfer_single_file_only(protocol)) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL))
             session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
@@ -127,9 +127,7 @@ void mmm_ui_transfer(Session *s, int mode, uint32_t id, const char *text, int ma
     OperationRequest *q = mmm_request(s, '@');
     if (!q)
         return;
-    q->action = (zhost_personal_receive(mode) || mode == ZHOST_SEND_BINARY) ? BOARD_BINARY_PERSONAL
-                : mail                                                      ? BOARD_BINARY_MAIL
-                                                                            : BOARD_BINARY_VAULT;
+    q->action = session_transfer_action(mode);
     if (!mmm_submit(s, q, JOB_TRANSFER))
         return;
     s->connection.zmodem_protocol = protocol;
@@ -157,7 +155,7 @@ void mmm_pfile_receive(Session *s, const char *bytes) {
         }
         char count[16];
         snprintf(count, sizeof(count), "%u", length);
-        mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, count, 0);
+        mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, count);
         return;
     }
     if (protocol != 0 && protocol != 2) {
@@ -169,7 +167,7 @@ void mmm_pfile_receive(Session *s, const char *bytes) {
         mmm_bad_service_command(s);
         return;
     }
-    mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, "", 0);
+    mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, "");
 }
 
 int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
@@ -231,14 +229,14 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
     else if (!strcmp(name, "save") && mmm_number(arg, &id))
         mmm_simple_operation(s, 'm', 'R', id, JOB_PFILE_MAIL);
     else if (!strcmp(name, "get") && mmm_number(arg, &id))
-        mmm_ui_transfer(s, 5, id, "", 1);
+        mmm_ui_transfer(s, MAIL_DOWNLOAD, id, "");
     else if (!strcmp(name, "getall") && mmm_number(arg, &id))
         mmm_simple_operation(s, '}', 'B', id, JOB_MAIL_BATCH);
     else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240))
-        mmm_ui_transfer(s, 4, 0, arg, 1);
+        mmm_ui_transfer(s, MAIL_UPLOAD, 0, arg);
     else if ((!strcmp(name, "uploadbatch") || !strcmp(name, "resumebatch")) &&
              mmm_ui_text_valid(arg, 80))
-        mmm_ui_transfer(s, name[0] == 'r' ? 12 : 11, 0, arg, 1);
+        mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
     else if (!strcmp(name, "delete") || !strcmp(name, "killmail")) {
         char *confirm = verb(arg);
         if (!mmm_number(arg, &id) || strcmp(confirm, "confirm"))
@@ -311,7 +309,7 @@ int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
         mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id,
                              !strcmp(name, "add") ? JOB_FILE_ADD : JOB_FILES);
     else if (!strcmp(name, "get") && mmm_number(arg, &id))
-        mmm_ui_transfer(s, 0, id, "", 0);
+        mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
     else if (!strcmp(name, "unlock") && mmm_ui_text_valid(arg, 48) && !strchr(arg, '|')) {
         strcpy(m->requested_path, *arg ? arg : m->file_path);
         m->input = INPUT_FILE_PASSWORD;
@@ -322,14 +320,14 @@ int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
                  transfer_single_file_only(s->connection.transfer_protocol)))) {
         char text[291];
         const char *path = *m->file_path ? m->file_path : "-";
-        int mode = !strcmp(name, "resume") ? 7 : !strcmp(name, "putbatch") ? 6 : 3;
+        TransferMode mode = !strcmp(name, "resume") ? VAULT_RESUME : !strcmp(name, "putbatch") ? VAULT_UPLOAD_BATCH : VAULT_UPLOAD_IN;
         snprintf(text, sizeof(text), "%s%s%s", path, *arg ? "|" : "", arg);
-        mmm_ui_transfer(s, mode, 0, text, 0);
+        mmm_ui_transfer(s, mode, 0, text);
     } else if (!strcmp(name, "batch")) {
         char text[180];
         BatchIds ids = batch_ids(&m->files, 1);
         if (ids.count && batch_format_ids(&ids, text, sizeof(text)))
-            mmm_ui_transfer(s, 2, 0, text, 0);
+            mmm_ui_transfer(s, VAULT_SEND_BATCH, 0, text);
         else
             session_display_menu_or_notice(s, DISPLAY_GUIDE_BATCH_EMPTY, NULL);
     } else if (!strcmp(name, "clear"))
@@ -902,7 +900,7 @@ void mmm_mail_batch_result(Session *s, const OperationFeedback *feedback) {
         char text[180];
         memcpy(files.ids, feedback->ids, files.count * sizeof(files.ids[0]));
         if (batch_format_ids(&files, text, sizeof(text))) {
-            mmm_ui_transfer(s, 10, 0, text, 1);
+            mmm_ui_transfer(s, MAIL_SEND_BATCH, 0, text);
             return;
         }
     }

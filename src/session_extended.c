@@ -406,7 +406,7 @@ static int protocol_transfer(Session *s, const char *line) {
         strcpy(s->connection.zmodem_text, arg);
     }
     s->connection.zmodem_id = q.number;
-    s->connection.zmodem_receive = batch ? 6 : receive ? 3 : 0;
+    s->connection.zmodem_receive = batch ? VAULT_UPLOAD_BATCH : receive ? VAULT_UPLOAD_IN : VAULT_DOWNLOAD;
     s->connection.zmodem_protocol = s->connection.transfer_protocol;
     session_rtbbs_submit_transfer(s, &q);
     return 1;

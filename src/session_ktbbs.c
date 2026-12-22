@@ -629,7 +629,7 @@ static void file_answer(Session *s, KtbbsQuestion question, char *line) {
             return;
         }
         k->question = KT_READY;
-        mmm_ui_transfer(s, 0, id, "", 0);
+        mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
     } else if (question == KT_FILE_TEXT) {
         if (*line && mmm_ui_filer_command(s, "find", line)) {
             k->question = KT_READY;

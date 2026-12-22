@@ -519,8 +519,7 @@ static int zstart_transfer(Connection *c, uint64_t now) {
     unsigned ident = s->connection.zmodem_id;
     const char *argument = s->connection.zmodem_text;
     char personal[64];
-    if (zhost_personal_receive(s->connection.zmodem_receive) ||
-        s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
+    if (zhost_personal_transfer(s->connection.zmodem_receive)) {
         ident = (unsigned)c->zgeneration;
         snprintf(personal, sizeof(personal), "%lu:%.5s", c->zsession, argument);
         argument = personal;

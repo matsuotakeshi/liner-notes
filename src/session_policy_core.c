@@ -1,4 +1,5 @@
 #include "session_policy_core.h"
+#include "transfer_mode.h"
 #include <string.h>
 
 /* Keep both command grammars exact. Display aliases are not accepted as commands. */
@@ -70,20 +71,20 @@ TransferNotice transfer_notice(int success, int receive, unsigned protocol, int 
         return success ? TRANSFER_PROTOCOL_OK : TRANSFER_PROTOCOL_FAILED;
     if (success) {
         switch (receive) {
-        case 11:
-        case 12:
+        case MAIL_UPLOAD_BATCH:
+        case MAIL_RESUME_BATCH:
             return TRANSFER_MAIL_BATCH;
-        case 6:
-        case 9:
+        case VAULT_UPLOAD_BATCH:
+        case VAULT_RESUME_BATCH:
             return TRANSFER_VAULT_BATCH;
-        case 4:
-        case 8:
+        case MAIL_UPLOAD:
+        case MAIL_RESUME:
             return TRANSFER_MAIL_UPLOAD;
-        case 2:
-        case 10:
+        case VAULT_SEND_BATCH:
+        case MAIL_SEND_BATCH:
             return TRANSFER_BATCH_SENT;
-        case 0:
-        case 5:
+        case VAULT_DOWNLOAD:
+        case MAIL_DOWNLOAD:
             return TRANSFER_SENT;
         default:
             return TRANSFER_RECEIVED;

@@ -199,19 +199,19 @@ static int open_channels(ZHost *h, HelperChannels *child) {
 /* Match the action argument of scripts/zmodem_host.py. Protocol zero has no prefix. */
 static const char *helper_action(int mode, unsigned protocol, char *buffer, size_t capacity) {
     static const char *const actions[] = {
-        "send",
-        "receive",
-        "batch",
-        "receive-in",
-        "receive-mail",
-        "send-mail",
-        "receive-many",
-        "receive-resume",
-        "receive-mail-resume",
-        "receive-many-resume",
-        "batch-mail",
-        "receive-mail-many",
-        "receive-mail-many-resume",
+        [VAULT_DOWNLOAD] = "send",
+        [VAULT_UPLOAD] = "receive",
+        [VAULT_SEND_BATCH] = "batch",
+        [VAULT_UPLOAD_IN] = "receive-in",
+        [MAIL_UPLOAD] = "receive-mail",
+        [MAIL_DOWNLOAD] = "send-mail",
+        [VAULT_UPLOAD_BATCH] = "receive-many",
+        [VAULT_RESUME] = "receive-resume",
+        [MAIL_RESUME] = "receive-mail-resume",
+        [VAULT_RESUME_BATCH] = "receive-many-resume",
+        [MAIL_SEND_BATCH] = "batch-mail",
+        [MAIL_UPLOAD_BATCH] = "receive-mail-many",
+        [MAIL_RESUME_BATCH] = "receive-mail-many-resume",
         [ZHOST_RECEIVE_PERSONAL] = "receive-pfile",
         [ZHOST_RECEIVE_BINARY] = "receive-pfile-bin",
         [ZHOST_SEND_BINARY] = "send-pfile-bin",
@@ -251,7 +251,7 @@ ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *use
     if (active >= ln_limit("TRANSFERS", ZMODEM_MAX) || !zhost_supported(helper)) {
         return NULL;
     }
-    int personal = zhost_personal_receive(receive) || receive == ZHOST_SEND_BINARY;
+    int personal = zhost_personal_transfer(receive);
     if (personal && receive != ZHOST_RECEIVE_PERSONAL && protocol != 0) {
         return NULL;
     }
