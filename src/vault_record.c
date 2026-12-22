@@ -117,7 +117,7 @@ int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEv
 
 int vault_layout_format(char text[VAULT_LAYOUT_SIZE], const VaultBoardLayout *layout) {
     int n = snprintf(text, VAULT_LAYOUT_SIZE, "%s %" PRIu32 " %" PRIu32,
-             layout->menu ? "MENU" : "BOARD", layout->order, layout->keep);
+                     layout->menu ? "MENU" : "BOARD", layout->order, layout->keep);
     return n >= 0 && n < VAULT_LAYOUT_SIZE;
 }
 
