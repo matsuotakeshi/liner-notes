@@ -48,6 +48,10 @@ Uで既存本文がある場合、Yまたは空入力で消去、Nで追記し�
 
 記事の `DRAFT` で保存状態と版番号、`RESUME` で再開、`DRAFT DELETE 版番号` で削除します。メールでは `MAIL DRAFT`、`MAIL RESUME`、`MAIL DRAFT DELETE 版番号` を使います。保存・削除は他接続での変更との衝突を確認します。下書きの案内が表示されても自動的には投稿されません。
 
+会員履歴の整理（memberctl compact）で、残した記事下書きの版番号は1に戻ります。整理後に削除する場合は、DRAFT で現在の版番号を確認してください。
+
+After memberctl compact, a saved article draft starts again at revision 1. Use DRAFT to check its current revision before deleting it.
+
 `BUFFER` で独立した共通編集バッファを扱い、記事の `GET`、メールの `MAIL GET` で読書中の本文を取り込めます。取り込みは閲覧操作で、新規投稿とは分離されています。次に記事やメールのエディタから `/BUFFER` で利用します。保存下書きと共通バッファは別物です。
 
 共通バッファは会員本人専用です。`BUFFER CLEAR` で空にしても、保存済みの記事・メールの下書きや `BIOEDIT` の自己紹介は消えません。`/BUFFER` は編集中の本文の末尾へ追加し、`/TOBUFFER` は編集中の本文を共通バッファへ保存して編集を続けます。
