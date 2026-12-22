@@ -28,7 +28,7 @@ void member_record_approval(unsigned char *row, uint32_t id, uint32_t actor, uin
 /** L replaces only the low word. G records all four words. */
 void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int level,
                          uint32_t groups, uint64_t when);
-void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
-                          const uint32_t words[4], uint64_t when);
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],
+                          uint64_t when);
 
 #endif

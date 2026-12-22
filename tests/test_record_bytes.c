@@ -87,8 +87,8 @@ static void member_event_bytes(void) {
     unsigned char row[128];
     memset(row, 0xaa, sizeof(row));
     const uint64_t when = UINT64_C(0x0123456789);
-    const unsigned char removed[128] = {
-        'X', 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0x89, 0x67, 0x45, 0x23, 1};
+    const unsigned char removed[128] = {'X', 0, 0, 0, 3, 0,    0,    0,    4,    0, 0,
+                                        0,   2, 0, 0, 0, 0x89, 0x67, 0x45, 0x23, 1};
     member_record_removal(row, 3, 4, 2, when);
     assert(!memcmp(row, removed, sizeof(row)));
     const unsigned char read[128] = {'R', 0, 0, 0, 3, 0, 0, 0, 0xfe, 0xff, 0xff, 0x7f, 1};

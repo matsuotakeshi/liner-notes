@@ -734,8 +734,8 @@ int members_auth(const char *name, const char *password, int create) {
             return 0;
     } else if (id)
         memcpy(salt, (*user_at(id - 1)).salt, 16);
-    if (PKCS5_PBKDF2_HMAC(password, (int)strlen(password), salt, 16, MEMBER_PASSWORD_ITERATIONS, EVP_sha256(), 32,
-                          hash) != 1)
+    if (PKCS5_PBKDF2_HMAC(password, (int)strlen(password), salt, 16, MEMBER_PASSWORD_ITERATIONS,
+                          EVP_sha256(), 32, hash) != 1)
         return 0;
     if (!create) {
         int okay = id && !(*user_at(id - 1)).deleted && !(*user_at(id - 1)).pending &&
@@ -803,8 +803,8 @@ static int store_password_change(uint32_t user, uint32_t reset_actor, const char
     if (RAND_bytes(row + 40, 16) != 1) {
         goto cleanup;
     }
-    if (PKCS5_PBKDF2_HMAC(replacement, (int)length, row + 40, 16, MEMBER_PASSWORD_ITERATIONS, EVP_sha256(), 32,
-                          row + 56) != 1) {
+    if (PKCS5_PBKDF2_HMAC(replacement, (int)length, row + 40, 16, MEMBER_PASSWORD_ITERATIONS,
+                          EVP_sha256(), 32, row + 56) != 1) {
         goto cleanup;
     }
     if (append(row)) {

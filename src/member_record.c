@@ -51,7 +51,7 @@ void member_record_preferences(unsigned char *row, uint32_t id, const Preference
 }
 
 void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
-                               uint32_t target) {
+                                uint32_t target) {
     fixed_event(row, tag, id);
     row[8] = (unsigned char)enabled;
     record_put32(row + 12, target);
@@ -75,8 +75,8 @@ void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int le
     record_put32(row + 12, groups);
 }
 
-void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
-                          const uint32_t words[4], uint64_t when) {
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],
+                          uint64_t when) {
     fixed_event(row, 'G', id);
     for (unsigned i = 0; i < 4; i++) {
         record_put32(row + 8 + 4 * i, words[i]);
