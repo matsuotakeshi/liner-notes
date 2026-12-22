@@ -468,7 +468,7 @@ static int settings(Session *s, ErikaCommand c) {
 
 static void submit_deletion(Session *s, ErikaPrompt prompt, uint32_t target) {
     if (prompt == ERIKA_DELETE_MAIL) {
-        mmm_simple_operation(s, 'm', 'D', target, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_DELETE, target);
     } else if (prompt == ERIKA_DELETE_FILE) {
         mmm_simple_operation(s, 'Y', VAULT_CMD_DELETE, target, JOB_FILES);
     } else if (prompt == ERIKA_DELETE_ARTICLE) {

@@ -732,22 +732,11 @@ static void vault_line(Session *s, NetInput c) {
         invalid(s);
 }
 
-static void mail_sequence(Session *s, uint32_t cursor, int descending) {
-    OperationRequest *q = mmm_request(s, 'm');
-    if (q) {
-        q->action = 'f';
-        q->cursor = cursor;
-        q->descending = descending;
-        mmm_submit(s, q, JOB_MAIL);
-    }
-}
-
 static void mail_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
-    char id_string[16];
     if (same(c.word, "V") && u->parent && !*c.argument) {
-        mmm_simple_operation(s, 'm', 'R', u->parent, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, u->parent);
         return;
     }
     if (same(c.word, "Q") || !strcmp(c.word, "0")) {
@@ -755,15 +744,15 @@ static void mail_line(Session *s, NetInput c) {
         return;
     }
     if (same(c.word, "T")) {
-        mail_sequence(s, 1, 0);
+        mmm_mail_sequence(s, 1, 0);
         return;
     }
     if (!*c.word || same(c.word, "N")) {
-        mail_sequence(s, u->selected + 1, 0);
+        mmm_mail_sequence(s, u->selected + 1, 0);
         return;
     }
     if (same(c.word, "B")) {
-        mail_sequence(s, u->selected > 1 ? u->selected - 1 : 0, 1);
+        mmm_mail_sequence(s, u->selected > 1 ? u->selected - 1 : 0, 1);
         return;
     }
     if (same(c.word, "E")) {
@@ -772,15 +761,15 @@ static void mail_line(Session *s, NetInput c) {
     }
     if (same(c.word, "R") && !*c.argument) {
         if (u->selected)
-            mmm_simple_operation(s, 'm', 'R', u->selected, JOB_MAIL);
+            mmm_mail_numbered(s, MMM_MAIL_READ, u->selected);
         else
-            mail_sequence(s, 1, 0);
+            mmm_mail_sequence(s, 1, 0);
         return;
     }
     if (same(c.word, "P") || same(c.word, "F")) {
         id = same(c.word, "P") ? u->selected : u->last_read;
         if (id)
-            mmm_simple_operation(s, 'm', 'Q', id, JOB_MAIL);
+            mmm_mail_numbered(s, MMM_MAIL_REPLY, id);
         else
             invalid(s);
         return;
@@ -797,8 +786,7 @@ static void mail_line(Session *s, NetInput c) {
         return;
     }
     if (mmm_number(c.word, &id) || (same(c.word, "R") && mmm_number(c.argument, &id))) {
-        snprintf(id_string, sizeof(id_string), "%u", id);
-        mmm_ui_mail_command(s, "read", id_string);
+        mmm_mail_numbered(s, MMM_MAIL_READ, id);
         return;
     }
     if (!mmm_ui_mail_command(s, same(c.word, "L") || same(c.word, "A") ? "inbox" : c.word,
@@ -1155,7 +1143,7 @@ static void confirm_delete(Session *s, const char *answer) {
         return;
     }
     if (u->common.screen == MAIL_SCREEN) {
-        mmm_simple_operation(s, 'm', 'D', u->selected, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_DELETE, u->selected);
         return;
     }
     OperationRequest *q = mmm_request(s, BOARD_NET_COCK);

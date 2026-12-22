@@ -396,7 +396,7 @@ void ktbbs_mail_page(Session *s, const MailPage *page) {
     for (unsigned i = 0; i < page->count; i++)
         k->mail_rows[i] = page->rows[i].id;
     if (k->mail_advance && k->mail_count)
-        mmm_simple_operation(s, 'm', 'R', k->mail_rows[k->mail_at++], JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, k->mail_rows[k->mail_at++]);
     k->mail_advance = 0;
 }
 
@@ -627,7 +627,7 @@ static void delete_answer(Session *s, KtbbsQuestion question, const char *line) 
         return;
     }
     if (question == KT_MAIL_DELETE_CONFIRM) {
-        mmm_simple_operation(s, 'm', 'D', k->delete_id, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_DELETE, k->delete_id);
         return;
     }
     mmm_withdraw_confirmed(s, k->delete_id);
@@ -695,7 +695,7 @@ static void mail_next(Session *s) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
     if (k->mail_at < k->mail_count) {
-        mmm_simple_operation(s, 'm', 'R', k->mail_rows[k->mail_at++], JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, k->mail_rows[k->mail_at++]);
     } else if (!k->mail_count || m->service_next) {
         k->mail_advance = 1;
         mmm_mail_list(s, k->mail_count ? m->mail_mode : MAIL_LIST_ALL,
@@ -980,7 +980,7 @@ static int mail_command(Session *s, KtbbsInput input) {
             k->question = KT_MAIL_DELETE_CONFIRM;
             return 1;
         }
-        mmm_simple_operation(s, 'm', input.key == 'R' ? 'Q' : 'R', id, JOB_MAIL);
+        mmm_mail_numbered(s, input.key == 'R' ? MMM_MAIL_REPLY : MMM_MAIL_READ, id);
         return 1;
     case 'S':
         return mmm_ui_mail_command(s, "find", arg);

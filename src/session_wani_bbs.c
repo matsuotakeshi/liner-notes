@@ -1107,7 +1107,7 @@ static int mail_service(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (!strcmp(word, "V") && u->parent && !*arg) {
-        mmm_simple_operation(s, 'm', 'R', u->parent, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, u->parent);
         return 1;
     }
     if (!strcmp(word, "P") && *u->author && !*arg) {
@@ -1119,17 +1119,11 @@ static int mail_service(Session *s, const WaniCommand *c) {
         return 1;
     }
     if ((!strcmp(word, "B") || !strcmp(word, "=") || !*word) && !*arg) {
-        OperationRequest *q = mmm_request(s, 'm');
-        if (q) {
-            q->action = 'f';
-            q->descending = !strcmp(word, "B");
-            q->cursor = !strcmp(word, "=") ? 0 : u->article;
-            mmm_submit(s, q, JOB_MAIL);
-        }
+        mmm_mail_sequence(s, !strcmp(word, "=") ? 0 : u->article, !strcmp(word, "B"));
         return 1;
     }
     if (!strcmp(word, "R") && u->article && !*arg) {
-        mmm_simple_operation(s, 'm', 'Q', u->article, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_REPLY, u->article);
     } else if (wani_equal(word, "r") && !*arg) {
         mmm_ui_mail_command(s, "next", arg);
     } else {

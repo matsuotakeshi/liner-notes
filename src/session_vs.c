@@ -939,7 +939,7 @@ static void mailbox(Session *s, VsCommand c) {
                          : key(c, "MORE")   ? "more"
                                             : NULL;
     if (!action && mmm_number(c.key, &id) && !*c.argument) {
-        mmm_simple_operation(s, 'm', 'R', id, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, id);
         return;
     }
     if (!action || !mmm_ui_mail_command(s, action, c.argument))
@@ -1097,7 +1097,7 @@ static void withdraw_answer(Session *s, VsCommand c) {
         return;
     }
     if (u->common.screen == MAIL_SCREEN) {
-        mmm_simple_operation(s, 'm', 'D', u->current, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_DELETE, u->current);
         return;
     }
     mmm_withdraw_confirmed(s, u->current);

@@ -291,6 +291,14 @@ PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const ch
 void mmm_bad_service_command(Session *s);
 /** Only an accepted request can advance the selection or consume a stream row. */
 int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
+/**
+ * Dispatch an already parsed mail selection. The adapter owns confirmation;
+ * the worker authorizes the operation. A handled command may still be busy.
+ * @return Zero only when the adapter should try another command.
+ */
+int mmm_mail_numbered(Session *s, MmmMailAction action, uint32_t number);
+/** Request a mailbox position using the active dialect's cursor convention. */
+void mmm_mail_sequence(Session *s, uint32_t cursor, int descending);
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
 void mmm_file_enter(Session *s, const char *path);
 /** Request the parent listing without changing the current directory. */

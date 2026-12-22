@@ -69,8 +69,18 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
     }
 }
 
-static int numbered_mail(Session *s, MmmMailNumber input) {
-    switch (input.action) {
+void mmm_mail_sequence(Session *s, uint32_t cursor, int descending) {
+    OperationRequest *q = mmm_request(s, 'm');
+    if (q) {
+        q->action = 'f';
+        q->cursor = cursor;
+        q->descending = descending;
+        mmm_submit(s, q, JOB_MAIL);
+    }
+}
+
+int mmm_mail_numbered(Session *s, MmmMailAction action, uint32_t number) {
+    switch (action) {
     case MMM_MAIL_UNMATCHED:
         return 0;
     case MMM_MAIL_INVALID:
@@ -80,29 +90,28 @@ static int numbered_mail(Session *s, MmmMailNumber input) {
         OperationRequest *q = mmm_request(s, 'm');
         if (q) {
             q->action = 'I';
-            q->cursor = input.number;
+            q->cursor = number;
             mmm_submit(s, q, JOB_MAIL);
         }
         break;
     }
     case MMM_MAIL_REPLY:
-        mmm_simple_operation(s, 'm', 'Q', input.number, JOB_MAIL);
+        mmm_simple_operation(s, 'm', 'Q', number, JOB_MAIL);
         break;
     case MMM_MAIL_READ:
     case MMM_MAIL_SAVE:
-        mmm_simple_operation(s, 'm', 'R', input.number,
-                             input.action == MMM_MAIL_SAVE ? JOB_PFILE_MAIL : JOB_MAIL);
+        mmm_simple_operation(s, 'm', 'R', number,
+                             action == MMM_MAIL_SAVE ? JOB_PFILE_MAIL : JOB_MAIL);
         break;
     case MMM_MAIL_GET:
-        mmm_ui_transfer(s, MAIL_DOWNLOAD, input.number, "");
+        mmm_ui_transfer(s, MAIL_DOWNLOAD, number, "");
         break;
     case MMM_MAIL_GET_ALL:
-        mmm_simple_operation(s, '}', 'B', input.number, JOB_MAIL_BATCH);
+        mmm_simple_operation(s, '}', 'B', number, JOB_MAIL_BATCH);
         break;
     case MMM_MAIL_DELETE:
     case MMM_MAIL_KILL:
-        mmm_simple_operation(s, 'm', input.action == MMM_MAIL_KILL ? 'K' : 'D', input.number,
-                             JOB_MAIL);
+        mmm_simple_operation(s, 'm', action == MMM_MAIL_KILL ? 'K' : 'D', number, JOB_MAIL);
         break;
     }
     return 1;
@@ -155,7 +164,8 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
                mmm_ui_text_valid(arg, 80)) {
         mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
     } else {
-        return numbered_mail(s, mmm_mail_number(name, arg));
+        MmmMailNumber input = mmm_mail_number(name, arg);
+        return mmm_mail_numbered(s, input.action, input.number);
     }
     return 1;
 }

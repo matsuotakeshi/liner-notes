@@ -462,13 +462,13 @@ static void mail_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "I") && !u->mail_sent)
         mmm_ui_mail_command(s, "next", c.argument);
     else if (wwiv_key(c, "R") && u->mail_id)
-        mmm_simple_operation(s, 'm', 'R', u->mail_id, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, u->mail_id);
     else if (wwiv_key(c, "A") && !u->mail_sent && u->mail_id)
-        mmm_simple_operation(s, 'm', 'Q', u->mail_id, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_REPLY, u->mail_id);
     else if (wwiv_key(c, "E"))
         mail_send(s, c.argument);
     else if (!*c.argument && mmm_number(c.key, &id))
-        mmm_simple_operation(s, 'm', 'R', id, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, id);
     else
         mmm_bad_service_command(s);
 }
@@ -588,7 +588,7 @@ static void open_mail(Session *s, WwivCommand c) {
         u->sysop_mail = 1;
         m->input = INPUT_TITLE;
     } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id)) {
-        mmm_simple_operation(s, 'm', 'R', id, JOB_MAIL);
+        mmm_mail_numbered(s, MMM_MAIL_READ, id);
     } else {
         mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
     }
@@ -685,8 +685,8 @@ static void answer_question(Session *s, WwivCommand c, char *line) {
     if (question == WWIV_WITHDRAW) {
         mmm_withdraw_confirmed(s, u->target_id);
     } else {
-        mmm_simple_operation(s, 'm', question == WWIV_DELETE_MAIL ? 'D' : 'K', u->target_id,
-                             JOB_MAIL);
+        mmm_mail_numbered(s, question == WWIV_DELETE_MAIL ? MMM_MAIL_DELETE : MMM_MAIL_KILL,
+                          u->target_id);
     }
 }
 
