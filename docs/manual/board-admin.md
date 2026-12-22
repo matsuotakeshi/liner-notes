@@ -54,6 +54,10 @@ BOARDGROUPでは閲覧条件と投稿条件を別々に確認します。移行�
 
 `GROUPMOVE 元 先 CONFIRM` と `BOARDGROUP ボード 旧 新 CONFIRM` は、どちらも全体管理者専用です。GROUPMOVEは会員の所属を一括移行します。BOARDGROUPは指定ボードのACLにある旧グループを新グループへ置き換え、会員の所属を全体で移行し、そのボードの担当グループ記録も移します。番号は1〜100、旧と新は別の番号です。対象ボード以外のACLは書き換えないため、同じ旧グループを使う別ボードへの入室条件が満たせなくなる場合があります。移行が成功すると、操作した管理者の接続だけが継続します。同じ管理者の別接続や、移行元のグループに所属していない会員の接続も失効します。利用者には事前に再ログインが必要になることを案内してください。保管庫を利用する会員には、再ログイン後に新しい所属で利用できる範囲を確認してもらいます。
 
+Before using GROUPMOVE or BOARDGROUP, ask everyone to save their work.
+After a successful migration, only the initiating session stays active.
+Even the same administrator must sign in again on other terminals.
+
 `SIGOPGROUP ボード番号 グループ番号` は全体管理者が担当グループの記録を追加します。番号は1〜100で、対象ボード自身の閲覧・投稿ACLに含まれている必要があります。端末コマンドでは0を指定できず、0による一括解除には対応していません。重複追加は記録を増やしません。この記録だけで権限を付与するものではありません。会員を個別に追加・除外するGROUP／UNGROUPは、現在の担当SIGOP権限と対象ボード自身のACLに含まれるグループで判定し、保護会員の制限も適用します。SIGOPGROUPの記録がなくても、この条件を満たすSIGOPは操作できます。
 
 BOARDGROUPは移行計画を保存した後、ボードのACL、会員の所属、担当グループ記録の順で処理します。担当グループ記録と計画の完了印は同時に確定します。その保存に失敗しても、先に変更したACLや会員の所属が元に戻るとは限りません。
