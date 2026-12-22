@@ -37,6 +37,9 @@ AREA-PC88ロビーの専用経路は番号に加えて `route=areapc88` の指�
 - `LINER_DOOR_DROP_DIR`: 起動ごとの非公開ドロップファイル用ディレクトリの絶対パス。ドロップファイルを使わない場合は空
 
 TelnetのNAWS通知によるサイズ変更は、Door実行中もPTYへ反映します。
+端末を29列や29行に変更しても、サイズ通知に含まれる数値を復帰キーとして扱うことはありません。
+
+Resizing the terminal to 29 columns or rows does not exit a Door. The size report is separate from the Ctrl-] keystroke.
 
 <a id="shared-door-isolation"></a>
 
