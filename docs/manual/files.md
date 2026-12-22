@@ -15,8 +15,10 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 表示名や表示順を変えても、複製先を指定するパスや親子関係は変わりません。
 
 たとえばファイル番号4を `Docs/Old` に複製する場合は `FILECOPY 4 Docs/Old` と入力します。本文表示の `FILETYPE 4` は先頭から読み始めます。続きは `+` で表示できます。
+UTF-8として読めない部分や表示できない制御文字は `?` で表示します。続きの位置は元のファイルのバイト数で数えます。
 
 To copy file 4 to the board named `Docs/Old`, enter `FILECOPY 4 Docs/Old`. Use `FILETYPE 4` to read text from the beginning and `+` to continue.
+The preview replaces malformed UTF-8 and unsupported controls with `?`. Continuation offsets count bytes in the original file.
 SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` の担当者は `A/B/C` も担当しますが、
 `A/BB` はその範囲に含まれません。ボードを設定した保管庫では、複製先に既存のボードを指定します。
 管理者もメニュー専用ボードには複製やアップロードができません。配下の登録可能なボードを選んでください。

@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "1c86b776e98610c7c05e257ca63a9d36afb05d747824b63cc3b881954c2c1956",
+  "Makefile": "a19a92fe7dacc64dd62a4253824c5aa724ab644054e3533341aee1c76f3cc50d",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -191,7 +191,7 @@
   "help/en/adminfiles.txt": "15ec1a0cb3112a67e140f5e726639bcf8626868a9d1d102a54fcd23d5fc3122a",
   "src/vault_query_core.h": "d001487635887cb5d3f58676b1eaaff2781277a08ff4339600469dd92baa54fc",
   "src/vault_query_core.c": "6e55c8d27dfe643f451b270962153d540c65020b0c1527df3a21247b4ea7b5c6",
-  "src/vault_bridge.c": "3f28ded6bd487ace813f4006c5d622a76c385072e3d53e91c309826dbcb129ca",
+  "src/vault_bridge.c": "10ebb300b10fbc74f834784e8274b52fa537ab0f8c3bf3d3bf7bc2f64b0fca6a",
   "help/en/files.txt": "51a3c7d5fda16bf5ed2544d93321fa8f2c97772706c988afe9cb2249ebe53883",
   "src/vault_management_core.h": "b21a4e5d151c515082d1a925da92eba5e7b88867911dfd5afe7ac45254d844c2",
   "src/vault_management_core.c": "131079deffff9bea0352c5a217696487e808b232bfff067c61c9c07e4962dbb3",
@@ -390,7 +390,7 @@
   "menus/en.txt": "9224ae9cc7a51b0f2746f29a563936ca4ef62a31473c94a2eb84b325319b55c4",
   "src/conference_core.c": "1be76cb7ec8e1df632fb4c38910f4de6a9e9260330697d7a48f77ccfd3c56358",
   "src/conference_core.h": "c6b89510bfed99a551cc299a5d9c5b6c1d65d6ce0b9a515fadcd26775b2fa96f",
-  "src/menu.c": "b94ff024e9ecd5a1863b4eeddfb16bd44b14f6930c959f564d02e9186b2d15e0",
+  "src/menu.c": "286e6f3ea34ae427d990f3475e94ccb12ea59583449aaed94095cdefeb29ea8d",
   "src/session_conference.c": "75f4b1010283b31868f6a2030bd8d727c710b1352cb496363434db593ed286ec",
   "src/session_mmm_conference.c": "b10190aeef1a37280277b7546b8316a9c421a5419955b2ade06e6d6f67a11f39",
   "tests/test_conference.py": "92c5b491d3d13d3de826ff42eb5265fcb40666ad3fa55bdfb6b3a96891886d6c",
@@ -585,7 +585,7 @@
   "tests/test_link_core.c": "563b4324444dbb3983ce08d1818fec3cf5e1a08dc397a1fc9ba186186f61bc66",
   "src/vault_reply.h": "469819a6ef3fe63eb32f2f6f136c231aa63c6206e7353c0cb894f07998451e3b",
   "tests/test_transfer_connector.c": "e71749f8249bc81b2f82a24cc0ef5eb1b33e87f8bb5b9dbfae011bfc88574765",
-  "tests/test_vault_bridge.c": "6578560da5ca3fd3896f62bbb96ab14e75986f92f1350d494d147b12e1f536f5",
+  "tests/test_vault_bridge.c": "397c6b7121ba8ee947be70c59d845097cbaf8e6252a644cda441c6ca38072e0d",
   "tests/test_board_wani.c": "3826b522f4e8714379f369accd1f75975ffc5673f45623bccbe719c4ab953b84",
   "tests/test_runtime.py": "6c5dd25f66fb7af9e74d0b6d15ca31db621235d27fc883a7fb0aa9cea099c9ad",
   "src/session_mmm_results.c": "2b2ac4b63a8ca5935127d33b392a59820eaf58b3c2f9aae03cccd19e7c6ab1c1",
@@ -627,7 +627,7 @@
   "src/vault_policy.c": "9addd1b5ceb6f070049c2fd492b74db1a5bfa60dfdf5e7f497d5b24ce95e7d0d",
   "src/member_fields.h": "474dab2324967916ca1d7f25c483164e156606c81f8b7da4ea61577d58702f57",
   "src/member_fields.c": "0c9e870e6d39fe6126810de2de996c52ccb6cac7fbda04ddfe4d4a189a32f4b4",
-  "src/utf8_plain.h": "e9ea1e59b3a54984c8fc42f5226c7dfc55b4f0834767816be0b031553c80483c",
+  "src/utf8_plain.h": "0bb3db6606db626084bf37d5c12332b3262b5918a41a850b7ce94e78c9b095c1",
   "tests/test_member_fields.c": "ec4712c9de50703fbec2b8a49d3c02b973dea265e80e9d9d72b67b4e1e9dab3b",
   "tests/test_profile_service.py": "b7d427fb381e0cf7a467233ac0215ec1d187f449e9875ef826106db1e1abce45",
   "src/display_stock.c": "4024cb6ec48852d5c3564b3547945693dc5f5656ac82438e089d3cffe3a3c6af",
@@ -657,5 +657,5 @@
   "src/hex_lower.h": "bf36faa52e21fcbcecd154e41d796a6b90533a9921d9adb67509eeabfced821b",
   "src/journal_retention.h": "a0221a492cf92e89f1398becd8e2076e220b8c0d359ffc6afe8a4aae9fbf03c1",
   "src/vault_paths.h": "fb0af2efb5643cac7d29d84e0492c0b1333f2fc56fa0c8864bdbe0d983638770",
-  "src/utf8_scalar.h": "b339eebb929ab43d7c4bd950084cd9e7ef7c19438ba9844279aec5ba0a980991"
+  "src/utf8_scalar.h": "8847f60d19a79710d9333e1eae405a3c28c94b492a5dc7665a39af7d8618db3d"
 }
