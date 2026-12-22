@@ -925,6 +925,23 @@ static void vs_telegram_test(Session *s, VsUi *u) {
     s->connection.io.context = &trace;
     s->connection.io.write = write_text;
     ChatEvent event = {.kind = 'I', .connection = 17, .text = "first"};
+    int *blocked[] = {&s->connection.door, &s->connection.zmodem_start, &s->connection.zmodem,
+                      &s->connection.binary, &u->posting};
+    ChatEvent call = {.kind = 'C', .connection = 17};
+    for (size_t i = 0; i < sizeof(blocked) / sizeof(blocked[0]); ++i) {
+        *blocked[i] = 1;
+        assert(!mmm_chat_event(s, &call));
+        assert(mmm_chat_event(s, &event));
+        vs_tick(s);
+        assert(u->telegram_count == 1 && !strcmp(u->telegrams[0].text, "first"));
+        *blocked[i] = 0;
+        s->core.user_epoch++;
+        vs_tick(s);
+        assert_telegrams_empty(u);
+        assert(!trace.text[0]);
+        s->core.user_epoch--;
+    }
+
     u->scan = 1;
     for (unsigned i = 0; i < 4; i++) {
         event.connection = 17 + i;
