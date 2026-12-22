@@ -1097,24 +1097,29 @@ uint32_t members_groups(uint32_t user) {
 int members_pending(uint32_t user) {
     return members_active(user) && (*user_at(user - 1)).pending;
 }
-static void rights_record(unsigned char *row, uint32_t user, uint32_t actor) {
-    record_put32(row + 4, user);
+/* V and L share the actor and time fields. Snapshots use the owner and leave time zero. */
+static void rights_event(unsigned char *row, unsigned char tag, uint32_t user, uint32_t actor,
+                         int level, uint32_t groups) {
+    fixed_event(row, tag, user);
+    row[8] = (unsigned char)level;
+    record_put32(row + 12, groups);
     record_put32(row + 16, actor);
-    time_t now = time(NULL);
-    uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-    record_put64(row + 20, stamp);
 }
+
+static int append_rights(unsigned char *row) {
+    time_t now = time(NULL);
+    record_put64(row + 20, now > 0 ? (uint64_t)now : 0);
+    return append(row);
+}
+
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     if (!members_name(user) || !members_name(actor) || level < 0 || level > 5)
         return 0;
     if ((*user_at(user - 1)).level == level && (*user_at(user - 1)).groups == groups)
         return 2;
-    unsigned char row[128] = {0};
-    row[0] = 'L';
-    row[8] = (unsigned char)level;
-    record_put32(row + 12, groups);
-    rights_record(row, user, actor);
-    if (!append(row))
+    unsigned char row[128];
+    rights_event(row, 'L', user, actor, level, groups);
+    if (!append_rights(row))
         return -1;
     (*user_at(user - 1)).level = level;
     (*user_at(user - 1)).groups = groups;
@@ -1123,10 +1128,9 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
 int members_approve(uint32_t user, uint32_t actor) {
     if (!members_pending(user) || !members_name(actor))
         return 0;
-    unsigned char row[128] = {0};
-    row[0] = 'V';
-    rights_record(row, user, actor);
-    if (!append(row))
+    unsigned char row[128];
+    rights_event(row, 'V', user, actor, 0, 0);
+    if (!append_rights(row))
         return -1;
     (*user_at(user - 1)).pending = 0;
     return 1;
@@ -1144,21 +1148,26 @@ int members_in_group(uint32_t user, unsigned group) {
     GroupBit bit = group_bit(group);
     return (members_group_word(user, bit.word) & bit.mask) != 0;
 }
+
+static void group_event(unsigned char *row, uint32_t user, uint32_t actor) {
+    fixed_event(row, 'G', user);
+    for (unsigned i = 0; i < 4; i++) {
+        record_put32(row + 8 + 4 * i, members_group_word(user, i));
+    }
+    record_put32(row + 24, actor);
+}
+
 int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add) {
     if (!members_name(user) || !members_name(actor) || !group || group > 100)
         return 0;
     if (members_in_group(user, group) == !!add)
         return 2;
-    unsigned char row[128] = {0};
-    row[0] = 'G';
-    record_put32(row + 4, user);
-    for (unsigned i = 0; i < 4; i++)
-        record_put32(row + 8 + i * 4, members_group_word(user, i));
+    unsigned char row[128];
+    group_event(row, user, actor);
     GroupBit bit = group_bit(group);
     unsigned at = 8 + 4 * bit.word;
     uint32_t word = record_get32(row + at);
     record_put32(row + at, add ? word | bit.mask : word & ~bit.mask);
-    record_put32(row + 24, actor);
     uint64_t now = (uint64_t)time(NULL);
     record_put64(row + 28, now);
     if (!append(row))
@@ -1253,21 +1262,14 @@ static int snapshot_account(int out, unsigned char *row, uint32_t id, const User
 }
 
 static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
-    fixed_event(row, 'L', id);
-    row[8] = (unsigned char)user->level;
-    record_put32(row + 12, user->groups);
-    record_put32(row + 16, id);
+    rights_event(row, 'L', id, id, user->level, user->groups);
     if (!snapshot_row(out, row, 128)) {
         return 0;
     }
     if (!user->group_high[0] && !user->group_high[1] && !user->group_high[2]) {
         return 1;
     }
-    fixed_event(row, 'G', id);
-    for (unsigned i = 0; i < 4; i++) {
-        record_put32(row + 8 + 4 * i, members_group_word(id, i));
-    }
-    record_put32(row + 24, id);
+    group_event(row, id, id);
     return snapshot_row(out, row, 128);
 }
 
