@@ -25,6 +25,10 @@ RTBBSの管理者画面で `DISCONNECT 接続番号` または `SHUTDOWN NOW` �
 
 告知・切断・停止予告・予告解除の要求は、記録を保存してから実行します。記録は要求の受付を表し、操作の成功を保証しません。たとえば切断対象が既に退出していれば、要求を記録した後に「該当接続なし」を返します。実行結果の応答も確認してください。CONNECTIONSによる参照はこの操作記録を追加しません。
 
+RAWの `ANNOUNCE SENT` は告知の受付、`DISCONNECTED 番号` は指定回線の切断、`SHUTDOWN SCHEDULED 秒数` は停止の予約、`SHUTDOWN CANCELLED` は予約の取消を示します。即時停止では予約の秒数が0になります。
+
+For RAW clients, `ANNOUNCE SENT` confirms acceptance. Individual displays may be delayed. `DISCONNECTED` includes the connection number. `SHUTDOWN SCHEDULED` includes the delay in seconds, with zero indicating immediate shutdown. `SHUTDOWN CANCELLED` confirms cancellation.
+
 ## 無入力・接続時間
 
 通常操作には無入力時間制限、会員レベル別には接続時間と警告・猶予を設定できます。**admins.confで指定した全体管理者は、この利用時間・無入力制限の対象外**です。会員レベル5やSIGOPだけでは免除されません。外部転送・COMの無通信タイムアウトは独立して適用されます。
