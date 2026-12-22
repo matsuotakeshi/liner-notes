@@ -1721,6 +1721,20 @@ static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
     return invalid_option();
 }
 
+/* The NULL-terminated choices are in Member Core mode order. Apply each
+ * accepted option immediately, including repeats, and stop on the first error. */
+static int set_member_choice(const char *value, const char *const choices[], void (*apply)(int),
+                             const char *error) {
+    for (int mode = 0; choices[mode]; mode++) {
+        if (!strcmp(value, choices[mode])) {
+            apply(mode);
+            return 1;
+        }
+    }
+    fputs(error, stderr);
+    return 0;
+}
+
 static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
                        const char *value) {
     if (store_argument(options, ssh, name, value)) {
@@ -1742,32 +1756,21 @@ static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *na
             return 0;
         }
     } else if (!strcmp(name, "--registration-form")) {
-        if (strcmp(value, "simple") && strcmp(value, "detailed")) {
-            fprintf(stderr, "registration-form: simple|detailed required\n");
-            return 0;
-        }
-        members_registration_form(!strcmp(value, "detailed"));
+        static const char *const forms[] = {"simple", "detailed", NULL};
+        return set_member_choice(value, forms, members_registration_form,
+                                 "registration-form: simple|detailed required\n");
     } else if (!strcmp(name, "--id-digits")) {
         if (value[0] < '1' || value[0] > '8' || value[1]) {
             return 0;
         }
         options->id_digits = (unsigned)(value[0] - '0');
     } else if (!strcmp(name, "--id-mode")) {
-        if (strcmp(value, "free") && strcmp(value, "auto")) {
-            fprintf(stderr, "id-mode: free|auto required\n");
-            return 0;
-        }
-        members_id_mode(!strcmp(value, "auto"));
+        static const char *const ids[] = {"free", "auto", NULL};
+        return set_member_choice(value, ids, members_id_mode, "id-mode: free|auto required\n");
     } else if (!strcmp(name, "--registration")) {
-        int mode = !strcmp(value, "open")       ? 0
-                   : !strcmp(value, "approval") ? 1
-                   : !strcmp(value, "closed")   ? 2
-                                                : -1;
-        if (mode < 0) {
-            fprintf(stderr, "registration: open|approval|closed required\n");
-            return 0;
-        }
-        members_registration(mode);
+        static const char *const modes[] = {"open", "approval", "closed", NULL};
+        return set_member_choice(value, modes, members_registration,
+                                 "registration: open|approval|closed required\n");
     } else if (!strcmp(name, "--display-theme")) {
         if (!session_display_default_theme(value)) {
             fprintf(stderr, "invalid --display-theme\n");
