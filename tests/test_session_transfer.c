@@ -206,6 +206,16 @@ static void raw_commands(Session *s) {
     assert(run_command(s, "TRANSFER BINARY", ROUTE_TRANSFER).op == '@');
     TransferTrace trace = run_command(s, "FILEGET 4", ROUTE_TRANSFER);
     assert(trace.op == '$' && !strcmp(trace.body, "FILEGET 4"));
+    trace = run_command(s, "FILEPUTBLOCK 3 0 MixedCase", ROUTE_TRANSFER);
+    assert(trace.op == '$' && !strcmp(trace.body, "FILEPUTBLOCK 3 0 MixedCase"));
+    trace = run_command(s, "MFILEPUTBLOCK 3 0 MixedCase", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEPUTBLOCK 3 0 MixedCase"));
+    /* The raw adapter delegates the entire MFILE family to the mail worker.
+     * The connector has a separate syntax gate before submitting anything. */
+    trace = run_command(s, "MFILEGETTING 1", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGETTING 1"));
+    run_command(s, "FILEGETTING 1", ROUTE_UNHANDLED);
+    run_command(s, "FILEGET\t1", ROUTE_UNHANDLED);
     s->core.board_enabled = 0;
     trace = run_command(s, "MFILEGET 4", ROUTE_TRANSFER);
     assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGET 4"));
