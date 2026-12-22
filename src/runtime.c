@@ -264,39 +264,39 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
 }
 typedef struct {
     int next;
-    Session *session;
-} SessionCursor;
+    Connection *current;
+} ConnectionCursor;
 
 /* Check each slot at visit time. Closing and unauthenticated sessions count
  * until their socket is dropped. Start each pass with a zeroed local cursor
  * so nested queries cannot affect an ongoing broadcast. */
-static int advance_session(SessionCursor *cursor) {
+static int advance_cursor(ConnectionCursor *cursor) {
     while (cursor->next < SLOTS) {
         Connection *c = &connections[cursor->next];
         cursor->next++;
         if (c->fd != INVALID) {
-            cursor->session = &c->app;
+            cursor->current = c;
             return 1;
         }
     }
-    cursor->session = NULL;
+    cursor->current = NULL;
     return 0;
 }
 
 static unsigned online(void *context) {
     (void)context;
     unsigned count = 0;
-    SessionCursor cursor = {0};
-    while (advance_session(&cursor)) {
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
         count++;
     }
     return count;
 }
 
 static void notify_all(MessageId id, uint32_t number, const char *body) {
-    SessionCursor cursor = {0};
-    while (advance_session(&cursor)) {
-        session_notify(cursor.session, id, number, body);
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        session_notify(&cursor.current->app, id, number, body);
     }
 }
 
@@ -396,11 +396,9 @@ static void userlog_result(BoardResult *r) {
 static void connection_list_result(BoardResult *r) {
     ConnectionSummary rows[CONNECTION_MAX];
     size_t count = 0;
-    for (int i = 0; i < SLOTS; i++) {
-        Connection *c = &connections[i];
-        if (c->fd == INVALID) {
-            continue;
-        }
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Connection *c = cursor.current;
         ConnectionState state = connection_state(c);
         ConnectionSummary *row = &rows[count++];
         memset(row, 0, sizeof(*row));
@@ -429,9 +427,10 @@ static void connection_list_result(BoardResult *r) {
 }
 
 static int disconnect_target(uint32_t id) {
-    for (int i = 0; i < SLOTS; i++) {
-        Connection *c = &connections[i];
-        if (c->fd != INVALID && c->app.core.id == id) {
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Connection *c = cursor.current;
+        if (c->app.core.id == id) {
             drop(c);
             return 1;
         }
@@ -477,17 +476,17 @@ static void service_result(BoardResult *r) {
         return;
     }
     if (r->all_accounts_changed) {
-        SessionCursor cursor = {0};
-        while (advance_session(&cursor)) {
-            if (cursor.session->core.id != r->session) {
-                session_revoke(cursor.session);
+        ConnectionCursor cursor = {0};
+        while (advance_cursor(&cursor)) {
+            if (cursor.current->app.core.id != r->session) {
+                session_revoke(&cursor.current->app);
             }
         }
     }
     if (r->access_refresh) {
-        SessionCursor cursor = {0};
-        while (advance_session(&cursor)) {
-            session_access_refresh(cursor.session);
+        ConnectionCursor cursor = {0};
+        while (advance_cursor(&cursor)) {
+            session_access_refresh(&cursor.current->app);
         }
     }
     if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh) {
@@ -498,9 +497,9 @@ static void service_result(BoardResult *r) {
         return;
     }
     if (r->service_action == 'b' || r->board_refresh) {
-        SessionCursor cursor = {0};
-        while (advance_session(&cursor)) {
-            session_board_refresh(cursor.session);
+        ConnectionCursor cursor = {0};
+        while (advance_cursor(&cursor)) {
+            session_board_refresh(&cursor.current->app);
         }
         return;
     }
@@ -1007,9 +1006,10 @@ static void apply_account_epoch(uint32_t user, uint32_t epoch) {
     if (account_epochs[user] < epoch) {
         account_epochs[user] = epoch;
     }
-    for (int i = 0; i < SLOTS; i++) {
-        Connection *c = &connections[i];
-        if (c->fd != INVALID && c->app.core.user == user &&
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Connection *c = cursor.current;
+        if (c->app.core.user == user &&
             c->app.core.user_epoch < account_epochs[user]) {
             revoke_connection(c);
         }
@@ -1032,25 +1032,26 @@ static void apply_account_changes(const BoardResult *r) {
 /* Update notification settings on all connections before announcing delivery. */
 static void apply_mail_changes(const BoardResult *r) {
     if (r->mail_notify_user) {
-        SessionCursor cursor = {0};
-        while (advance_session(&cursor)) {
-            session_mail_notify(cursor.session, r->mail_notify_user, r->mail_notify_deny,
+        ConnectionCursor cursor = {0};
+        while (advance_cursor(&cursor)) {
+            session_mail_notify(&cursor.current->app, r->mail_notify_user, r->mail_notify_deny,
                                 r->mail_notify_revision);
         }
     }
     if (r->mail_delivery) {
-        SessionCursor cursor = {0};
-        while (advance_session(&cursor)) {
-            session_mail_arrived(cursor.session, r->mail_delivery);
+        ConnectionCursor cursor = {0};
+        while (advance_cursor(&cursor)) {
+            session_mail_arrived(&cursor.current->app, r->mail_delivery);
         }
     }
 }
 
 static void kick_chat_sessions(BoardResult *r) {
-    for (int i = 0; i < SLOTS; i++) {
-        Connection *c = &connections[i];
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Connection *c = cursor.current;
         Session *s = &c->app;
-        if (c->fd != INVALID && s->core.active && !s->core.closing &&
+        if (s->core.active && !s->core.closing &&
             s->core.user == r->chat_kick_user &&
             (session_ui_snapshot(s).chatting || session_ui_snapshot(s).chat_pending)) {
             discard_pending_input(c);
@@ -1487,11 +1488,9 @@ static void handle_socket(Connection *c, short events) {
 
 static void drain_sessions(uint64_t clock) {
     notify_all(MSG_SHUTDOWN_STOPPING, 0, "");
-    for (int i = 0; i < SLOTS; i++) {
-        Connection *c = &connections[i];
-        if (c->fd == INVALID) {
-            continue;
-        }
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Connection *c = cursor.current;
         if (c->app.connection.zmodem || c->app.connection.binary) {
             drop(c);
         } else {
