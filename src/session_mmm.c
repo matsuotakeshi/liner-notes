@@ -37,7 +37,7 @@ int mmm_is_mash(const Session *s) {
 /* These callbacks belong to the same UI state. Resolve them together, but
  * never cache a selection across a command that could switch the active UI. */
 typedef struct {
-    int (*active)(const Session *);
+    const SessionUiAdapter *adapter;
     int (*ready)(const Session *);
     int (*prompt)(Session *);
     void (*menu)(Session *, int);
@@ -48,28 +48,7 @@ typedef struct {
     int (*hold_input)(const Session *);
 } MmmProfileOps;
 
-/** MMM and MASH use the shared commands, prompts and menus directly. */
-static const MmmProfileOps *profile_ops(const Session *s) {
-    static const MmmProfileOps profiles[] = {
-        {ktbbs_active, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .secret = NULL},
-        {big_model_active, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
-         .secret = big_model_secret},
-        {wani_active, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret},
-        {net_cock_active, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
-         .secret = net_cock_secret},
-        {vs_active, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic},
-        {wwiv_active, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
-         .hold_input = wwiv_receipt_pending},
-        {erika_active, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
-         .automatic = erika_automatic},
-    };
-    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
-        if (profiles[i].active(s)) {
-            return &profiles[i];
-        }
-    }
-    return NULL;
-}
+static const MmmProfileOps *profile_ops(const Session *s);
 
 void mmm_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
@@ -1821,39 +1800,72 @@ static void kt_key_input(Session *s, unsigned char ch) {
     }
 }
 
+static const SessionUiAdapter ktbbs_adapter =
+    NOTES_ADAPTER("ktbbs", sizeof(KtbbsUi), kt_key_mode, kt_key_input, ktbbs_help);
+static const SessionUiAdapter big_model_adapter =
+    NOTES_ADAPTER("big-model", sizeof(BigModelUi), big_model_keys, big_model_key, big_model_help);
+static const SessionUiAdapter wani_adapter =
+    NOTES_ADAPTER("wani-bbs", sizeof(WaniUi), NULL, NULL, wani_help);
+static const SessionUiAdapter net_cock_adapter =
+    NOTES_ADAPTER("net-cock", sizeof(NetCockUi), net_cock_keys, net_cock_key, net_cock_help);
+static const SessionUiAdapter vs_adapter = NOTES_ADAPTER("vs", sizeof(VsUi), NULL, NULL, vs_help);
+static const SessionUiAdapter wwiv_adapter =
+    NOTES_ADAPTER("wwiv", sizeof(WwivUi), NULL, NULL, wwiv_help);
+static const SessionUiAdapter erika_adapter =
+    NOTES_ADAPTER("erika-k", sizeof(ErikaUi), NULL, NULL, erika_help);
+#undef NOTES_ADAPTER
+
 const SessionUiAdapter *session_ui_ktbbs(void) {
-    static const SessionUiAdapter adapter =
-        NOTES_ADAPTER("ktbbs", sizeof(KtbbsUi), kt_key_mode, kt_key_input, ktbbs_help);
-    return &adapter;
+    return &ktbbs_adapter;
 }
+
 const SessionUiAdapter *session_ui_big_model(void) {
-    static const SessionUiAdapter adapter = NOTES_ADAPTER(
-        "big-model", sizeof(BigModelUi), big_model_keys, big_model_key, big_model_help);
-    return &adapter;
+    return &big_model_adapter;
 }
+
 const SessionUiAdapter *session_ui_wani_bbs(void) {
-    static const SessionUiAdapter adapter =
-        NOTES_ADAPTER("wani-bbs", sizeof(WaniUi), NULL, NULL, wani_help);
-    return &adapter;
+    return &wani_adapter;
 }
+
 const SessionUiAdapter *session_ui_net_cock(void) {
-    static const SessionUiAdapter adapter =
-        NOTES_ADAPTER("net-cock", sizeof(NetCockUi), net_cock_keys, net_cock_key, net_cock_help);
-    return &adapter;
+    return &net_cock_adapter;
 }
+
 const SessionUiAdapter *session_ui_vs(void) {
-    static const SessionUiAdapter adapter = NOTES_ADAPTER("vs", sizeof(VsUi), NULL, NULL, vs_help);
-    return &adapter;
+    return &vs_adapter;
 }
+
 const SessionUiAdapter *session_ui_wwiv(void) {
-    static const SessionUiAdapter adapter =
-        NOTES_ADAPTER("wwiv", sizeof(WwivUi), NULL, NULL, wwiv_help);
-    return &adapter;
+    return &wwiv_adapter;
 }
 
 const SessionUiAdapter *session_ui_erika_k(void) {
-    static const SessionUiAdapter adapter =
-        NOTES_ADAPTER("erika-k", sizeof(ErikaUi), NULL, NULL, erika_help);
-    return &adapter;
+    return &erika_adapter;
 }
-#undef NOTES_ADAPTER
+
+/** MMM and MASH use the shared commands, prompts and menus directly. */
+static const MmmProfileOps *profile_ops(const Session *s) {
+    static const MmmProfileOps profiles[] = {
+        {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .secret = NULL},
+        {&big_model_adapter, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
+         .secret = big_model_secret},
+        {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret},
+        {&net_cock_adapter, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
+         .secret = net_cock_secret},
+        {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic},
+        {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
+         .hold_input = wwiv_receipt_pending},
+        {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
+         .automatic = erika_automatic},
+    };
+    const SessionUiAdapter *active = s->ui_binding.active;
+    if (active == session_ui_mmm() || active == session_ui_mash()) {
+        return NULL;
+    }
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        if (profiles[i].adapter == active) {
+            return &profiles[i];
+        }
+    }
+    return NULL;
+}
