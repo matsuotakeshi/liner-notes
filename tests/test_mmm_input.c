@@ -10,6 +10,31 @@ static MmmInput parse(const char *text, int member) {
     return mmm_parse(copy, member);
 }
 
+/** @brief Keep the seven main commands distinct from generic numeric selections. */
+static void check_main_choices(void) {
+    static const struct {
+        const char *selection;
+        const char *name;
+        MmmCommand command;
+    } choices[] = {
+        {"1", "mail", MMM_MAIL}, {"2", "notes", MMM_NOTES}, {"3", "filer", MMM_FILER},
+        {"4", "chat", MMM_CHAT}, {"5", "term", MMM_TERM},   {"6", "games", MMM_GAMES},
+        {"7", "off", MMM_OFF},
+    };
+    for (size_t i = 0; i < sizeof(choices) / sizeof(choices[0]); i++) {
+        MmmInput direct = parse(choices[i].name, 1);
+        assert(direct.command == choices[i].command);
+        assert(direct.argument && !*direct.argument && !direct.usage);
+        for (int member = 0; member <= 1; member++) {
+            MmmInput row = parse(choices[i].selection, member);
+            assert(row.command == MMM_NUMBER && row.number == i + 1);
+        }
+    }
+    assert(parse("off", 0).command == MMM_OFF);
+    assert(parse("7 -n", 1).command == MMM_UNKNOWN);
+    assert(parse("  0003  ", 1).number == 3);
+}
+
 static int sink(void *ctx, const unsigned char *data, size_t size) {
     (void)ctx;
     (void)data;
@@ -18,6 +43,7 @@ static int sink(void *ctx, const unsigned char *data, size_t size) {
 }
 
 int main(void) {
+    check_main_choices();
     MashInput wire = mash_parse("  !\t12 Keep My Case");
     assert(wire.command == MASH_WIRE && !strcmp(wire.argument, "12 Keep My Case"));
     assert(mash_parse("!uname -a").command == MASH_UNKNOWN);
