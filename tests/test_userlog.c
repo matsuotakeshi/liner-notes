@@ -35,6 +35,31 @@ static void check_reports(uint64_t now) {
     assert(strstr(text, "END USERSTATS\r\n") && !strstr(text, "END NEXT"));
 }
 
+/* A final account update can coincide with transport shutdown. */
+static void check_slot_reuse(const char *path) {
+    assert(userlog_connect(3, "RAW", 4000000));
+    assert(userlog_update(3, 5, 4001000));
+    assert(userlog_update(3, 6, 4012000));
+    assert(userlog_disconnect(3, 4012000));
+    assert(userlog_disconnect(3, 4013000));
+    assert(userlog_connect(3, "TELNET", 4014000));
+    assert(userlog_update(3, 6, 4015000));
+    assert(userlog_disconnect(3, 4022000));
+    userlog_close();
+    assert(userlog_open(path));
+
+    UserlogSessionPage page;
+    assert(!userlog_session_page(5, 0, 0, 4030000, &page));
+    assert(page.count == 1 && page.rows[0].seconds == 11 && page.rows[0].logout_at);
+    uint32_t first = page.rows[0].connection;
+    assert(!userlog_session_page(6, 0, 0, 4030000, &page));
+    assert(page.count == 2 && !page.next);
+    assert(page.rows[1].connection == first && page.rows[1].seconds == 0);
+    assert(page.rows[0].connection != first && page.rows[0].seconds == 7);
+    assert(page.rows[0].logout_at && page.rows[1].logout_at);
+    assert(!strcmp(page.rows[0].transport, "TELNET") && !strcmp(page.rows[1].transport, "RAW"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char text[8192];
@@ -80,6 +105,7 @@ int main(int argc, char **argv) {
     assert(page.rows[3].seconds == 65 && !strcmp(page.rows[3].transport, "TELNET"));
     assert(userlog_session_page(2, UINT32_MAX, 0, 3002000, &page));
     assert(!page.count && !page.next);
+    check_slot_reuse(argv[1]);
     userlog_close();
     puts(
         "PASS: monotonic duration, checkpointed crash recovery, concurrent sessions and logout exclusion");
