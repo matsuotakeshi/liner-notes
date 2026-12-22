@@ -420,6 +420,73 @@ static void check_profile_guard(Session *s) {
     assert(!adapter->can_leave(s));
 }
 
+/* A refresh invalidates both the common page and dialect-owned continuations.
+ * A pending worker reply must not consume the deferred settings restore. */
+static void check_profile_refresh(Session *s, int access) {
+    MmmUi *m = mmm_state(s);
+    s->core.user = 12;
+    s->ui_binding.active->enter(s, 0, 1, LANGUAGE_EN);
+    s->core.pending = 1;
+    s->ui_binding.active->tick(s, 100);
+    s->core.pending = 0;
+    if (net_cock_active(s)) {
+        NetCockUi *u = s->ui_binding.state;
+        assert(u->restore_mode);
+    } else if (vs_active(s)) {
+        VsUi *u = s->ui_binding.state;
+        assert(u->restore_mode);
+        u->scan = 1;
+        u->automatic = 1;
+        s->core.pending = 1;
+        session_scan_stop(s);
+        assert(!u->scan && !u->automatic && u->scan_cancelled);
+        s->core.pending = 0;
+    } else if (wwiv_active(s)) {
+        WwivUi *u = wwiv_state(s);
+        assert(u->restore);
+        u->seen_article = 71;
+        u->seen_board = 5;
+        u->question = WWIV_PAGE_MORE;
+        u->page_offset = 1;
+        strcpy(u->article_page, "old article");
+    } else if (erika_active(s)) {
+        ErikaUi *u = erika_state(s);
+        assert(u->restore_settings);
+        u->prompt = ERIKA_THREAD_MORE;
+        u->reading = ERIKA_READING_SCAN;
+        u->advance = ERIKA_ADVANCE_NEXT;
+        session_scan_stop(s);
+        assert(u->prompt == ERIKA_IDLE && !erika_automatic(s));
+        u->prompt = ERIKA_BODY_MORE;
+        u->delivered_id = 9;
+        u->body_offset = 1;
+        strcpy(u->body, "old append");
+    } else if (wani_active(s)) {
+        WaniUi *u = s->ui_binding.state;
+        u->row_count = 4;
+    }
+    m->screen = access ? NEW_SCREEN : INDEX_SCREEN;
+    m->row_count = 2;
+    m->next = 17;
+    if (access) {
+        session_access_refresh(s);
+    } else {
+        session_board_refresh(s);
+    }
+    assert(!m->row_count && m->next == (access ? 17u : 0u));
+    if (wwiv_active(s)) {
+        WwivUi *u = wwiv_state(s);
+        assert(!u->seen_article && !u->seen_board && !u->page_offset && !*u->article_page);
+        assert(u->question == WWIV_NO_QUESTION);
+    } else if (erika_active(s)) {
+        ErikaUi *u = erika_state(s);
+        assert(!u->delivered_id && !u->body_offset && !*u->body && u->prompt == ERIKA_IDLE);
+    } else if (wani_active(s)) {
+        WaniUi *u = s->ui_binding.state;
+        assert(!u->row_count);
+    }
+}
+
 /* Routing depends on the selected adapter, even with nonstandard registry slots. */
 static void check_reordered_profiles(Session *s, SessionIO io, SessionUiConfig profiles) {
     for (unsigned i = 1, j = profiles.count - 1; i < j; i++, j--) {
@@ -435,6 +502,11 @@ static void check_reordered_profiles(Session *s, SessionIO io, SessionUiConfig p
         check_input_snapshot(s);
         check_profile_guard(s);
         session_dispose(s);
+        for (int access = 0; access < 2; access++) {
+            assert(session_init_ui(s, io, 500, 1, 1, 1, 1, LANGUAGE_EN, &profiles));
+            check_profile_refresh(s, access);
+            session_dispose(s);
+        }
     }
 }
 
