@@ -1390,15 +1390,25 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
     return 1;
 }
 
-/** Create and sync a new payload under the caller's lock, before publication.
- * The source descriptor and path are borrowed. Import fills the new entry's
- * digest. Copy checks the existing digest and removes its own failed target.
- * Once this succeeds, the caller decides whether index failure allows removal.
+/* Unlink only internally numbered, regular unpublished files under the lock. */
+static int remove_staged(const char *file) {
+    uint64_t size;
+    int exists = file_size(file, &size);
+    return exists == 0 || (exists == 1 && !remove(file));
+}
+
+/** Import and copy own their exclusive target until the index write.
+ * Borrow both descriptors under the index lock. Only import fills the digest.
+ * Discard the target only when we know no index record could reference it.
  */
-static VaultResult stage_payload(Vault *v, PayloadOperation operation, int source, const char *dest,
-                                 VaultEntry *entry) {
+static VaultResult publish_payload(Vault *v, PayloadOperation operation, int source, int index_fd,
+                                   VaultEntry *entry) {
     if (operation != PAYLOAD_IMPORT && operation != PAYLOAD_COPY) {
         return VAULT_INVALID;
+    }
+    char dest[4096];
+    if (!path(v, dest, entry->id)) {
+        return VAULT_STORAGE;
     }
     int target = regular_open(dest, O_WRONLY | O_CREAT | O_EXCL);
     if (target < 0) {
@@ -1413,16 +1423,22 @@ static VaultResult stage_payload(Vault *v, PayloadOperation operation, int sourc
         ok = !SYNC(target);
     }
     CLOSE(target);
-    if (!ok || !dir_sync(v)) {
-        if (operation == PAYLOAD_COPY) {
-            remove(dest);
+    VaultResult result = VAULT_STORAGE;
+    if (ok && dir_sync(v)) {
+        if (operation == PAYLOAD_IMPORT) {
+            memcpy(entry->sha256, sum, sizeof(sum));
         }
+        result = append(v, index_fd, entry, *entry->category ? 'a' : 'A');
+        /* Denial and capacity errors precede the first write. A storage error
+         * may mean the record was written but could not be synced. */
+        if (result != VAULT_DENIED && result != VAULT_LIMIT) {
+            return result;
+        }
+    }
+    if (!remove_staged(dest) || !dir_sync(v)) {
         return VAULT_STORAGE;
     }
-    if (operation == PAYLOAD_IMPORT) {
-        memcpy(entry->sha256, sum, sizeof(sum));
-    }
-    return VAULT_OK;
+    return result;
 }
 
 VaultResult vault_import(Vault *v, const Principal *p, const char *source, const char *name,
@@ -1462,18 +1478,12 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         CLOSE(source_fd);
         return VAULT_LIMIT;
     }
-    char file[4096];
     r = capacity(v, (uint32_t)source_stat.st_size, &e.id);
     if (r != VAULT_OK)
         goto done;
     e.size = (uint32_t)source_stat.st_size;
     e.created = timestamp();
-    path(v, file, e.id);
-    r = stage_payload(v, PAYLOAD_IMPORT, source_fd, file, &e);
-    if (r != VAULT_OK) {
-        goto done;
-    }
-    r = append(v, fd, &e, *category ? 'a' : 'A');
+    r = publish_payload(v, PAYLOAD_IMPORT, source_fd, fd, &e);
     if (r == VAULT_OK)
         *out = e;
 done:
@@ -1698,12 +1708,6 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     }
     CLOSE(fd);
     return r;
-}
-/* Unlink only internally numbered, regular unpublished files under the lock. */
-static int remove_staged(const char *file) {
-    uint64_t size;
-    int exists = file_size(file, &size);
-    return exists == 0 || (exists == 1 && !remove(file));
 }
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
     if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE))
@@ -2253,7 +2257,7 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     if (r != VAULT_OK)
         return r;
     int source = -1;
-    char src[4096], dst[4096];
+    char src[4096];
     VaultEntry e = {0};
     const FileState *file = indexed_file(v, id);
     if (!file || file->hidden) {
@@ -2275,26 +2279,13 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     if (r != VAULT_OK)
         goto done_copy;
     path(v, src, id);
-    path(v, dst, e.id);
     source = regular_open(src, O_RDONLY);
     if (source < 0) {
         r = VAULT_STORAGE;
         goto done_copy;
     }
-    r = stage_payload(v, PAYLOAD_COPY, source, dst, &e);
-    if (r != VAULT_OK) {
-        goto done_copy;
-    }
     strcpy(e.category, category);
-    r = append(v, fd, &e, *category ? 'a' : 'A');
-    /* Only these outcomes guarantee write_record stopped before writing.
-     * The numbered target was created exclusively under the vault lock.
-     * Never unlink on an uncertain write or after publication. */
-    if (r == VAULT_DENIED || r == VAULT_LIMIT) {
-        if (!remove_staged(dst) || !dir_sync(v))
-            r = VAULT_STORAGE;
-        goto done_copy;
-    }
+    r = publish_payload(v, PAYLOAD_COPY, source, fd, &e);
     if (r == VAULT_OK)
         r = write_event(v, fd, 'Q', e.id, p->subject, "COPY", timestamp());
     if (r == VAULT_OK && e.ascii)
