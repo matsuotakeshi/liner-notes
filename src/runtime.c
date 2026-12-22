@@ -261,21 +261,44 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
     free(q);
     return accepted;
 }
+typedef struct {
+    int next;
+    Session *session;
+} SessionCursor;
+
+/* Check each slot at visit time. Closing and unauthenticated sessions count
+ * until their socket is dropped. Start each pass with a zeroed local cursor
+ * so nested queries cannot affect an ongoing broadcast. */
+static int advance_session(SessionCursor *cursor) {
+    while (cursor->next < SLOTS) {
+        Connection *c = &connections[cursor->next];
+        cursor->next++;
+        if (c->fd != INVALID) {
+            cursor->session = &c->app;
+            return 1;
+        }
+    }
+    cursor->session = NULL;
+    return 0;
+}
+
 static unsigned online(void *context) {
     (void)context;
-    unsigned n = 0;
-    for (int i = 0; i < SLOTS; i++)
-        if (connections[i].fd != INVALID)
-            n++;
-    return n;
+    unsigned count = 0;
+    SessionCursor cursor = {0};
+    while (advance_session(&cursor)) {
+        count++;
+    }
+    return count;
 }
 
 static void notify_all(MessageId id, uint32_t number, const char *body) {
-    for (int i = 0; i < SLOTS; i++)
-        if (connections[i].fd != INVALID) {
-            session_notify(&connections[i].app, id, number, body);
-        }
+    SessionCursor cursor = {0};
+    while (advance_session(&cursor)) {
+        session_notify(cursor.session, id, number, body);
+    }
 }
+
 static void door_result(BoardResult *r) {
     if (!r->service_number) {
         if (r->structured) {
@@ -453,18 +476,17 @@ static void service_result(BoardResult *r) {
         return;
     }
     if (r->all_accounts_changed) {
-        for (int i = 0; i < SLOTS; i++) {
-            if (connections[i].fd != INVALID && connections[i].app.core.id != r->session) {
-                session_revoke(&connections[i].app);
+        SessionCursor cursor = {0};
+        while (advance_session(&cursor)) {
+            if (cursor.session->core.id != r->session) {
+                session_revoke(cursor.session);
             }
         }
     }
     if (r->access_refresh) {
-        for (int i = 0; i < SLOTS; i++) {
-            if (connections[i].fd != INVALID) {
-                Session *s = &connections[i].app;
-                session_access_refresh(s);
-            }
+        SessionCursor cursor = {0};
+        while (advance_session(&cursor)) {
+            session_access_refresh(cursor.session);
         }
     }
     if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh) {
@@ -475,10 +497,9 @@ static void service_result(BoardResult *r) {
         return;
     }
     if (r->service_action == 'b' || r->board_refresh) {
-        for (int i = 0; i < SLOTS; i++) {
-            if (connections[i].fd != INVALID) {
-                session_board_refresh(&connections[i].app);
-            }
+        SessionCursor cursor = {0};
+        while (advance_session(&cursor)) {
+            session_board_refresh(cursor.session);
         }
         return;
     }
@@ -1007,18 +1028,15 @@ static void apply_account_changes(const BoardResult *r) {
 /* Update notification settings on all connections before announcing delivery. */
 static void apply_mail_changes(const BoardResult *r) {
     if (r->mail_notify_user) {
-        for (int i = 0; i < SLOTS; i++) {
-            if (connections[i].fd != INVALID) {
-                session_mail_notify(&connections[i].app, r->mail_notify_user, r->mail_notify_deny,
-                                    r->mail_notify_revision);
-            }
+        SessionCursor cursor = {0};
+        while (advance_session(&cursor)) {
+            session_mail_notify(cursor.session, r->mail_notify_user, r->mail_notify_deny, r->mail_notify_revision);
         }
     }
     if (r->mail_delivery) {
-        for (int i = 0; i < SLOTS; i++) {
-            if (connections[i].fd != INVALID) {
-                session_mail_arrived(&connections[i].app, r->mail_delivery);
-            }
+        SessionCursor cursor = {0};
+        while (advance_session(&cursor)) {
+            session_mail_arrived(cursor.session, r->mail_delivery);
         }
     }
 }
