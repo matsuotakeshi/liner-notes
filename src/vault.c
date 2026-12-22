@@ -1214,7 +1214,8 @@ static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32
         path(v, file, id);
         reader->blob_fd = regular_open(file, O_RDONLY);
         struct STAT st;
-        if (reader->blob_fd < 0 || FSTAT(reader->blob_fd, &st) || st.st_size != reader->entry->size) {
+        if (reader->blob_fd < 0 || FSTAT(reader->blob_fd, &st) ||
+            st.st_size != reader->entry->size) {
             r = VAULT_STORAGE;
         }
     }
