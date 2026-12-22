@@ -414,6 +414,30 @@ static void test_history_and_stats(void) {
         "PASS: private history, filtered scan continuation, stable order, visible counts and no partial results on failure");
 }
 
+static void test_protocol_receipts(void) {
+    static const char *const names[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
+                                        "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
+    static const char *const invalid[] = {"", "UNKNOWN", "line", "M-LINK", "TEXT ", "COPY"};
+    char output[256];
+    reset();
+    size = 0;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(downloads_command(vault, &alice, "FILEOPEN 1", invalid[i], output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault syntax\r\n"));
+    }
+    assert(!receipt_count);
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        char token[33], hash[65], command[128];
+        unsigned length;
+        assert(downloads_command(vault, &alice, "FILEOPEN 1", names[i], output, sizeof(output)));
+        assert(sscanf(output, "DOWNLOAD %32s %u %64s", token, &length, hash) == 3 && !length);
+        snprintf(command, sizeof(command), "FILEDONE %s %s", token, hash);
+        assert(downloads_command(vault, &alice, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "DOWNLOADED 1\r\n"));
+        assert(receipt_count == i + 1 && !strcmp(receipts[i].protocol, names[i]));
+    }
+}
+
 static void test_command_responses(void) {
     reset();
     Principal nobody = {0};
@@ -468,5 +492,6 @@ int main(void) {
     test_block_boundary();
     test_history_and_stats();
     test_command_responses();
+    test_protocol_receipts();
     return 0;
 }

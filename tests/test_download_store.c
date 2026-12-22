@@ -173,6 +173,11 @@ int main(int argc, char **argv) {
     DownloadReceipt row;
     assert(download_repository_get(0, &row));
     assert(!strcmp(row.protocol, "UNKNOWN") && row.file == 1 && downloads_count(1) == 1);
+    row = receipt(2, 1, "M-LINK");
+    assert(!download_repository_append(&row));
+    row = receipt(2, 1, "zmodem");
+    assert(!download_repository_append(&row));
+    assert(download_repository_count() == 1 && downloads_count(1) == 1);
     const char *protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
                                "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
     for (unsigned i = 0; i < 9; i++) {
