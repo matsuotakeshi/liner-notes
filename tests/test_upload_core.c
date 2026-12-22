@@ -320,6 +320,18 @@ static void payload_checks(Vault *v, const Principal *owner) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[2], "--busy")) {
+        Vault *locked = NULL;
+        assert(vault_open(argv[1], &locked) == VAULT_BUSY);
+        assert(!locked);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[2], "--reopen")) {
+        Vault *reopened = NULL;
+        assert(vault_open(argv[1], &reopened) == VAULT_OK);
+        vault_close(reopened);
+        return 0;
+    }
     assert(argc == 2);
     Vault *v = NULL;
     assert(vault_init(argv[1]) == VAULT_OK);
