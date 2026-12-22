@@ -895,6 +895,45 @@ static void interrupted_guide(const char *root, const Principal *manager) {
     puts("PASS: interrupted vault guide stays unavailable on reopen");
 }
 
+static void category_scan_limit(Vault *v, const Principal *reader) {
+    VaultCategory page[8];
+    size_t count;
+    uint32_t next;
+    assert(vault_categories(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && !*page[0].name && page[0].count == 256 && next == 257);
+    assert(vault_categories(v, reader, 2, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && !strcmp(page[0].name, "Docs") && page[0].count == 1 && !next);
+    assert(vault_categories(v, reader, 258, page, &count, &next) == VAULT_OK);
+    assert(count == 0 && next == 0);
+    assert(vault_categories(v, reader, UINT32_MAX, page, &count, &next) == VAULT_INVALID);
+    assert(count == 0 && next == 0);
+}
+
+/* The second window has only duplicates. The third includes a repeat of the
+ * eighth category beyond the page break and a case-distinct ninth category. */
+static void category_windows(const char *root, const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    VaultCategory page[8];
+    size_t count;
+    uint32_t next;
+    assert(vault_categories(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && next == 257 && !*page[0].name && page[0].count == 513);
+    assert(vault_categories(v, reader, next, page, &count, &next) == VAULT_OK);
+    assert(count == 0 && next == 513);
+    assert(vault_categories(v, reader, next, page, &count, &next) == VAULT_OK);
+    assert(count == 8 && next == 523);
+    assert(!strcmp(page[0].name, "Z") && page[0].count == 3);
+    assert(!strcmp(page[7].name, "S") && page[7].count == 2);
+    assert(vault_categories(v, reader, next, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && next == 0 && !strcmp(page[0].name, "z") && page[0].count == 1);
+    assert(vault_categories(v, reader, 517, page, &count, &next) == VAULT_OK);
+    assert(count == 7 && !next && !strcmp(page[0].name, "X"));
+    assert(!strcmp(page[6].name, "z"));
+    vault_close(v);
+    puts("PASS: vault category counts across empty windows and eight-row page breaks");
+}
+
 static void scan_limit(const char *root, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
@@ -910,6 +949,7 @@ static void scan_limit(const char *root, const Principal *reader) {
     assert(!count && next == 257);
     assert(vault_news_in(v, reader, next, created, "Docs", page, &count, &next) == VAULT_OK);
     assert(count == 1 && page[0].id == 257 && !next);
+    category_scan_limit(v, reader);
     vault_close(v);
     puts("PASS: empty vault pages retain the next ID after 256 scanned files");
 }
@@ -924,6 +964,10 @@ int main(int argc, char **argv) {
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     Principal reader = {"another-provider:9", CAP_VAULT_READ, 0, 0, {0}, {0}}, guest = {0};
+    if (!strcmp(argv[1], "--category-windows")) {
+        category_windows(argv[2], &reader);
+        return 0;
+    }
     if (!strcmp(argv[1], "--scan-limit")) {
         scan_limit(argv[2], &reader);
         return 0;
