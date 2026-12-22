@@ -752,19 +752,28 @@ void vault_close(Vault *v) {
 uint32_t vault_last_id(Vault *v) {
     return v ? v->last : 0;
 }
+/* A new upload needs its reservation and one terminal record. Copy
+ * preflights the entry, its protocol and a possible ASCII flag. */
+enum { UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
+
+/* Under the index lock each active upload already owns one terminal slot.
+ * Replayed records obey the format limit, not this configurable write quota. */
+static int event_room(const Vault *v, size_t additional) {
+    uint64_t used = (uint64_t)v->event_count + v->active_uploads;
+    return used <= v->event_limit && additional <= v->event_limit - used;
+}
+
 static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD_BYTES]) {
     if (!authorized(v)) {
         return VAULT_DENIED;
     }
-    unsigned reserved = v->active_uploads;
-    if (row[0] == 'P' || row[0] == 'X') {
-        if (reserved) {
-            reserved--;
-        }
+    size_t needed = 1;
+    if ((row[0] == 'P' || row[0] == 'X') && v->active_uploads) {
+        needed = 0;
     } else if (row[0] == 'R' || row[0] == 'r') {
-        reserved++;
+        needed = UPLOAD_EVENTS;
     }
-    if ((uint64_t)v->event_count + 1 + reserved > v->event_limit) {
+    if (!event_room(v, needed)) {
         return VAULT_LIMIT;
     }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
@@ -1473,7 +1482,7 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         CLOSE(source_fd);
         return VAULT_INVALID;
     }
-    if ((uint64_t)v->event_count + v->active_uploads >= v->event_limit) {
+    if (!event_room(v, 1)) {
         CLOSE(fd);
         CLOSE(source_fd);
         return VAULT_LIMIT;
@@ -1524,7 +1533,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     unsigned own = active_by_subject(v, p->subject);
     if (v->active_uploads >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT ||
-        (uint64_t)v->event_count + v->active_uploads + 2 > v->event_limit)
+        !event_room(v, UPLOAD_EVENTS))
         r = VAULT_LIMIT;
     else if ((r = capacity(v, size, &e.id)) == VAULT_OK) {
         e.created = timestamp();
@@ -2032,7 +2041,7 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
     if (kind == 'i') {
         needed = 2 + (strlen(value) + RESERVED_GUIDE_BYTES - 1) / RESERVED_GUIDE_BYTES;
     }
-    if ((uint64_t)v->event_count + v->active_uploads + needed > v->event_limit) {
+    if (!event_room(v, needed)) {
         return VAULT_LIMIT;
     }
     if (kind != 'i') {
@@ -2271,7 +2280,7 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         goto done_copy;
     }
     if (e.size > ln_limit("FILE", VAULT_MAX_BYTES) ||
-        (uint64_t)v->event_count + v->active_uploads + 3 > v->event_limit) {
+        !event_room(v, COPY_EVENTS)) {
         r = VAULT_LIMIT;
         goto done_copy;
     }
@@ -2313,7 +2322,7 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
         if (!f->upload.id || strcmp(f->upload.publisher, p->subject))
             r = VAULT_DENIED;
         else if (strcmp(f->protocol, protocol)) {
-            if ((uint64_t)v->event_count + v->active_uploads + 1 > v->event_limit)
+            if (!event_room(v, 1))
                 r = VAULT_LIMIT;
             else
                 r = write_event(v, fd, 'Q', id, p->subject, protocol, timestamp());
