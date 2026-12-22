@@ -194,7 +194,24 @@ static void selection(void) {
     for (size_t i = 0; i < sizeof(no) / sizeof(*no); i++)
         assert(!terminal_pager_response(no[i]));
 }
+static void layout_sequences(void) {
+    const unsigned char wide[] = {0xf0, 0xa0, 0xae, 0xb7};
+    const unsigned char broken[] = {0xe3, 0x81, 'A'};
+    const unsigned char combining[] = {0xcc, 0x81};
+    const unsigned char overlong[] = {0xe0, 0x80, 0x80};
+    size_t bytes;
+    for (size_t i = 0; i < sizeof(wide); i++) {
+        assert(terminal_cell_width(wide, i, &bytes) == 1 && bytes == 1);
+    }
+    assert(terminal_cell_width(wide, sizeof(wide), &bytes) == 2 && bytes == 4);
+    assert(terminal_cell_width(broken, sizeof(broken), &bytes) == 1 && bytes == 1);
+    assert(terminal_cell_width(combining, sizeof(combining), &bytes) == 0 && bytes == 2);
+    /* Layout measures structurally complete sequences. It does not validate input. */
+    assert(terminal_cell_width(overlong, sizeof(overlong), &bytes) == 1 && bytes == 3);
+}
+
 int main(void) {
+    layout_sequences();
     inputs();
     dimensions();
     dimension_boundaries();

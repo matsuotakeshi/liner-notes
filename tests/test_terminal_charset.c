@@ -199,6 +199,13 @@ int main(void) {
             continue;
         }
         available++;
+        /* Replacement consumes the incomplete character but keeps the next ASCII byte. */
+        const unsigned char broken[] = {0xf0, 0x90, 0x80, 'A'};
+        const unsigned char *cursor = broken;
+        size_t left = sizeof(broken);
+        unsigned char encoded[8];
+        assert(terminal_charset_print(&t.charset, &cursor, &left, encoded) == 1);
+        assert(encoded[0] == '?' && left == 1 && cursor == broken + 3);
         assert(terminal_receive(&t, input[i][0], 0) == 0 && out.size == 0);
         assert(terminal_receive(&t, input[i][1], 0) == 0);
         assert(out.size == 2 && !memcmp(out.data, input[i], 2));
