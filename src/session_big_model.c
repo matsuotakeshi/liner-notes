@@ -297,6 +297,17 @@ static void read_article(Session *s, uint32_t id) {
     mmm_submit(s, q, JOB_READ);
 }
 
+/* Empty results and explicit paging visit boards in the same order. A
+ * rejected request is still handled here so the caller does not emit a
+ * second message or replace the current page. */
+static int continue_news(Session *s, uint32_t next) {
+    if (!next && !mmm_scan_advance(&big(s)->shared.scan)) {
+        return 0;
+    }
+    list_page(s, next);
+    return 1;
+}
+
 void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
     BigModelUi *ui = big(s);
     MmmUi *m = &ui->shared;
@@ -307,15 +318,8 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
             session_display_menu_or_notice(s, DISPLAY_BIG_READ_LAST, NULL);
         return;
     }
-    if (ui->list == BIG_MODEL_NEWS && !page->count) {
-        if (page->next) {
-            list_page(s, page->next);
-            return;
-        }
-        if (mmm_scan_advance(&m->scan)) {
-            list_page(s, 0);
-            return;
-        }
+    if (ui->list == BIG_MODEL_NEWS && !page->count && continue_news(s, page->next)) {
+        return;
     }
     m->screen = ui->list == BIG_MODEL_NEWS ? NEW_SCREEN : INDEX_SCREEN;
     m->row_count = page->count;
@@ -918,15 +922,8 @@ static void news_line(Session *s, const char *line, int key, const char *arg) {
     } else if (!*line && m->stream_at < m->row_count) {
         read_article(s, m->rows[m->stream_at++]);
         return;
-    } else if (key == 'L' || !*line) {
-        if (m->next) {
-            list_page(s, m->next);
-            return;
-        }
-        if (mmm_scan_advance(&m->scan)) {
-            list_page(s, 0);
-            return;
-        }
+    } else if ((key == 'L' || !*line) && continue_news(s, m->next)) {
+        return;
     }
     mmm_bad_service_command(s);
 }
