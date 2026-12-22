@@ -1611,8 +1611,8 @@ static void scan_cleared(const ArticleScan *scan) {
         assert(!p[i]);
     assert(!context && !mark_calls && !commits && !moderation_writes && !publications);
 }
-static void filter_denied(const ArticleActor *actor, const ArticleFilter *filter,
-                          ArticleOutcome wanted) {
+static void filter_empty(const ArticleActor *actor, const ArticleFilter *filter,
+                         ArticleOutcome wanted) {
     ArticlePage page;
     ArticleScan scan;
     memset(&page, 0xa5, sizeof(page));
@@ -1751,60 +1751,60 @@ static void find_scan_tests(void) {
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
     assert(page.count == 1 && page.rows[0].id == 4);
     filter.scope = ARTICLE_HERE;
-    filter_denied(&actor, &filter, ARTICLE_BOARD_DENIED);
+    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
     readable = 1;
     locked = 1;
-    filter_denied(&actor, &filter, ARTICLE_BOARD_DENIED);
+    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
     grants[2] = (uint32_t)grant_revision;
     assert(article_scan(&actor, &filter, 0, 0, &scan) == ARTICLE_OK);
     assert(scan.article.id == 1);
     grant_revision++;
-    filter_denied(&actor, &filter, ARTICLE_BOARD_DENIED);
+    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
     locked = 0;
 
-    filter_denied(&actor, NULL, ARTICLE_INVALID_QUERY);
+    filter_empty(&actor, NULL, ARTICLE_INVALID_QUERY);
     filter.scope = (ArticleScope)3;
-    filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     filter.scope = ARTICLE_ALL;
     const char *bad[] = {NULL, "", "unknown", "Alice", "bad\nname"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         filter.author = bad[i];
-        filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     }
     filter.author = "*";
     const char *bad_query[] = {NULL, "", "bad\nterm", "bad\177term"};
     for (unsigned i = 0; i < sizeof(bad_query) / sizeof(*bad_query); i++) {
         filter.query = bad_query[i];
-        filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     }
     char query[82];
     memset(query, 'q', 81);
     query[81] = 0;
     filter.query = query;
-    filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     query[80] = 0;
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
     page_cleared(&page);
     filter.query = "*";
     epoch++;
-    filter_denied(&actor, &filter, ARTICLE_REVOKED);
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
     epoch--;
     suspended = 1;
-    filter_denied(&actor, &filter, ARTICLE_REVOKED);
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
     suspended = 0;
     actor.user = 99;
-    filter_denied(&actor, &filter, ARTICLE_REVOKED);
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
     actor.user = 1;
     filter.author = "alice";
     lookup_error = 1;
-    filter_denied(&actor, &filter, ARTICLE_MEMBER_STORAGE);
+    filter_empty(&actor, &filter, ARTICLE_MEMBER_STORAGE);
     lookup_error = member_error = 0;
     int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
     ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
                                ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
     for (unsigned i = 0; i < 4; i++) {
         *errors[i] = 1;
-        filter_denied(&actor, &filter, wanted[i]);
+        filter_empty(&actor, &filter, wanted[i]);
         *errors[i] = 0;
     }
 
@@ -1833,7 +1833,7 @@ static void find_scan_tests(void) {
     assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
     scan_cleared(&scan);
     bad_candidate = 301;
-    filter_denied(&actor, &filter, ARTICLE_STORAGE);
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
     bad_candidate = 1;
     assert(article_find(&actor, &filter, 2, &page) == ARTICLE_STORAGE);
     page_cleared(&page);
@@ -1863,7 +1863,7 @@ static void find_scan_tests(void) {
     scan_cleared(&scan);
     body_error = 0;
     page_count = CONTENT_ID_MAX + 1;
-    filter_denied(&actor, &filter, ARTICLE_STORAGE);
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
     actor = page_reset(0);
     filter = (ArticleFilter){2, ARTICLE_ALL, "*", "*"};
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
@@ -1873,6 +1873,33 @@ static void find_scan_tests(void) {
     assert(!mark_calls && !seen_calls && !body_reads);
     puts(
         "PASS: FIND/SCAN exact filters, per-result ACL, ordered index bounds, owned pages and failure clearing");
+}
+static void scoped_visibility_tests(void) {
+    ArticlePage page;
+    ArticleActor actor = page_reset(2);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "missing"};
+    probe_user = actor.user;
+    page_items[1].created = 1;
+    page_items[2].created = 2;
+    visibility_error = 2;
+    /* Exercise an excluded child, a sibling, and a child without a read grant. */
+    ArticleScope scopes[] = {ARTICLE_HERE, ARTICLE_SUBTREE, ARTICLE_SUBTREE, ARTICLE_ALL};
+    for (unsigned i = 0; i < sizeof(scopes) / sizeof(*scopes); i++) {
+        filter.scope = scopes[i];
+        other_readable = i < 2;
+        page_items[2].board = i == 1 ? 4 : 3;
+        assert(article_news_filtered(&actor, 2, scopes[i], 0, 0, 0, 1, &page) == ARTICLE_OK);
+        assert(page.count == 1 && page.rows[0].id == 1 && seen_calls == i + 1);
+        filter_empty(&actor, &filter, ARTICLE_OK);
+        assert(body_probes[1] == 2 * (i + 1) && !body_probes[2]);
+    }
+    /* The same failure must propagate once the child is readable. */
+    other_readable = 1;
+    assert(article_news(&actor, 2, ARTICLE_SUBTREE, 0, 0, 0, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
+    assert(!body_probes[2] && !mark_calls);
+    puts("PASS: NEWS/FIND/SCAN check scope and board access before article visibility");
 }
 static void news_tests(void) {
     ArticlePage page;
@@ -3501,6 +3528,7 @@ int main(void) {
     assert(!vs_page.count);
     assert(article_append_page(&vs_reader, 2, 1, 0, &vs_page) == ARTICLE_BOARD_DENIED &&
            !vs_page.count);
+    scoped_visibility_tests();
     news_tests();
     filter_error_order();
     find_current_board();
