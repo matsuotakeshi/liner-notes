@@ -53,6 +53,10 @@ For detailed applications with approval and automatic IDs, use `--registration a
 
 バナー・歓迎・ニュース・誕生日・切断・局案内には、配布ツリーの `common/ja/` と `common/en/` に同名の標準テンプレートがあります。明示した `--display-local-dir`・`--display-dir` の解決規則を先に適用し、該当する定義がなければ従来の局ファイル、そのファイルがなければ配布標準を使います。従来ファイルのマクロ記号はそのまま表示します。空のバナー・歓迎・ニュース・切断ファイルは表示を抑止し、空の誕生日・局案内ファイルは標準表示を選びます。誕生日の祝辞は該当会員のログイン時だけ表示します。
 
+従来の `welcome.txt`・`systemnews.txt`・`birthday.txt` を空にするときは0バイトで保存してください。UTF-8のBOMだけが残るとこの3ファイルは読み込みに失敗します。従来の `banner.txt` はBOMだけでも空として扱います。
+
+Save empty legacy welcome, news and birthday files as zero bytes. A file containing only a UTF-8 BOM fails to load for these three messages. The legacy banner treats a BOM alone as empty.
+
 **自動検出した標準画面の適用範囲**
 
 標準画面を自動検出する場合、共通ファイルがあっても、その案内を使うUIだけが読み込みます。例えば個人用ファイルの使用量はMMM・MASHに適用されます。対象UIに専用の定義があればそちらが優先され、定義がないときだけ共通ファイルで補われます。専用の定義に誤りがあると読み込みに失敗するので、表示を変更するときは `--display-dir` と `--display-local-dir` を実際の配置に合わせて `--check-display-resources` で確認してください。
