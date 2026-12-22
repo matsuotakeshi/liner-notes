@@ -84,10 +84,12 @@ int session_display_render_list(Session *s, DisplayListKind kind, DisplayListVie
         [DISPLAY_ACTIVITY_TABLE_ROWS] = {DISPLAY_ACTIVITY_TABLE_HEADING, DISPLAY_ACTIVITY_TABLE_ROW,
                                          DISPLAY_ACTIVITY_FOOTER}};
     size_t limit = kind == DISPLAY_DIRECTORY_ROWS ? DISPLAY_DIRECTORY_MAX : DISPLAY_LIST_MAX;
-    if (count > limit || (unsigned)kind >= sizeof(screens) / sizeof(*screens))
+    if (count > limit || (unsigned)kind >= sizeof(screens) / sizeof(*screens)) {
         return 0;
-    if (capacity > DISPLAY_OUTPUT_MAX)
+    }
+    if (capacity > DISPLAY_OUTPUT_MAX) {
         capacity = DISPLAY_OUTPUT_MAX;
+    }
     DisplayMenuView menu = {
         .list = view, .row_count = count, .mail_sent = view.mail_sent, .file_path = view.path};
     ListOutput out = {s, text, capacity, ansi};
@@ -110,8 +112,9 @@ int session_display_render_list(Session *s, DisplayListKind kind, DisplayListVie
 int session_display_emit_list(Session *s, DisplayListKind kind, DisplayListView view,
                               const DisplayListRow *rows, size_t count) {
     char text[DISPLAY_OUTPUT_MAX];
-    if (!session_display_render_list(s, kind, view, rows, count, 1, text, sizeof(text)))
+    if (!session_display_render_list(s, kind, view, rows, count, 1, text, sizeof(text))) {
         return 0;
+    }
     session_impl_queue_text(s, text);
     return 1;
 }
@@ -209,15 +212,17 @@ int session_display_render_vault_files(Session *s, const VaultQueryFiles *page,
 
 int session_display_emit_peers(Session *s, const ChatPresenceRow *peers, size_t count,
                                const unsigned *numbers) {
-    if (count > CONNECTION_MAX)
+    if (count > CONNECTION_MAX) {
         return 0;
+    }
     /* A complete standard roster can include 320 names and memos. Keep the
      * per-template limit while bounding the combined output separately. */
     char text[ROSTER_CAPACITY];
     ListOutput out = {s, text, sizeof(text), 1};
     DisplayMenuView menu = {.row_count = count};
-    for (size_t i = 0; i < count; i++)
+    for (size_t i = 0; i < count; i++) {
         menu.peer_choices |= peers[i].connection != s->core.id && peers[i].accepts_telegram;
+    }
     if (!append_fragment(&out, DISPLAY_PEERS_HEADING, &menu)) {
         return 0;
     }
@@ -245,8 +250,9 @@ int session_display_emit_peers(Session *s, const ChatPresenceRow *peers, size_t 
 
 int session_display_emit_admin_connections(Session *s, const ConnectionSummary *rows,
                                            size_t count) {
-    if (count > CONNECTION_MAX)
+    if (count > CONNECTION_MAX) {
         return 0;
+    }
     char text[ROSTER_CAPACITY];
     ListOutput out = {s, text, sizeof(text), 1};
     DisplayMenuView menu = {.row_count = count};
@@ -269,8 +275,9 @@ int session_display_emit_admin_connections(Session *s, const ConnectionSummary *
 
 int session_display_emit_boards(Session *s, const ArticleBoardsPage *page, uint32_t parent,
                                 int map) {
-    if (page->count > DISPLAY_LIST_MAX)
+    if (page->count > DISPLAY_LIST_MAX) {
         return 0;
+    }
     char groups[DISPLAY_LIST_MAX][2];
     static const char *const indent[] = {"", "  ", "    ", "      ", "        "};
     DisplayListRow rows[DISPLAY_LIST_MAX];
@@ -291,8 +298,9 @@ int session_display_emit_boards(Session *s, const ArticleBoardsPage *page, uint3
 }
 
 int session_display_emit_doors(Session *s, const DoorListing *listing, int with_heading) {
-    if (listing->count > DOOR_CATALOG_LIMIT)
+    if (listing->count > DOOR_CATALOG_LIMIT) {
         return 0;
+    }
     char text[DISPLAY_OUTPUT_MAX];
     ListOutput out = {s, text, sizeof(text), 1};
     if (with_heading && !append_fragment(&out, DISPLAY_GAMES_MENU, NULL)) {
