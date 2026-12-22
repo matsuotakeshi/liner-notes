@@ -321,6 +321,57 @@ static void busy_scanlist_updates(void) {
     }
 }
 
+/** A new profile request updates its filter even when another job owns the queue.
+ * Only KTBBS and BIG-Model clear the saved group on an unfiltered listing. */
+static void busy_profile_searches(void) {
+    static Session session;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *profile;
+        MmmScreen screen;
+        const char *line;
+        const char *filter;
+        unsigned scope;
+        uint32_t group;
+    } cases[] = {
+        {session_ui_mmm(), TERM_SCREEN, "find Case", "Case", 0, 7},
+        {session_ui_mash(), TERM_SCREEN, "findfield handle MiX", "MiX", 1, 7},
+        {session_ui_mmm(), TERM_SCREEN, "ingroup 3", "", 100, 3},
+        {session_ui_mash(), TERM_SCREEN, "more", "old", 2, 7},
+        {session_ui_big_model(), TERM_SCREEN, "4", "", 0, 0},
+        {session_ui_ktbbs(), MAIN_SCREEN, "U Mix", "Mix", 0, 0},
+        {session_ui_net_cock(), MAIN_SCREEN, "IDLIST", "", 0, 7},
+        {session_ui_wwiv(), MAIN_SCREEN, "U", "", 0, 7},
+        {session_ui_erika_k(), MAIN_SCREEN, "MEMB", "", 0, 7},
+    };
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *profile = cases[i].profile;
+        session.ui_binding.active = profile;
+        session.ui_binding.state = calloc(1, profile->state_size);
+        assert(session.ui_binding.state);
+        MmmUi *ui = mmm_state(&session);
+        ui->language = LANGUAGE_EN;
+        ui->screen = cases[i].screen;
+        ui->job = JOB_MAIL;
+        ui->profile_scope = 2;
+        ui->profile_group = 7;
+        ui->profile_next = 14;
+        strcpy(ui->profile_filter, "old");
+        char line[64];
+        strcpy(line, cases[i].line);
+        reset(&output);
+        profile->line(&session, line, strlen(line));
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(ui->profile_scope == cases[i].scope && ui->profile_group == cases[i].group);
+        assert(!strcmp(ui->profile_filter, cases[i].filter) && ui->profile_next == 14);
+        assert(session.core.pending && ui->job == JOB_MAIL);
+        free(session.ui_binding.state);
+        session.ui_binding.state = NULL;
+    }
+}
+
 /** Reading another board during a scan must not change the selected board. */
 static void scoped_article_reads(void) {
     static Session session;
@@ -1169,6 +1220,7 @@ int main(int argc, char **argv) {
     session_ui_adapter_test();
     busy_chat_commands();
     busy_scanlist_updates();
+    busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
     transfer_preflight_notices();
