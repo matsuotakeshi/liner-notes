@@ -515,6 +515,53 @@ static void file_news_selection(void) {
     }
 }
 
+/* The vault shares file data, not the screen that owns its continuation. */
+static void vault_page_output(void) {
+    static Session s;
+    static Memory output;
+    static BoardResult result;
+    const SessionUiAdapter *profiles[] = {session_ui_rtbbs(), session_ui_mmm(), session_ui_mash(),
+                                          session_ui_wwiv()};
+    SessionIO io = {&output, text, NULL, NULL};
+    result.page.kind = OPERATION_PAGE_FILES;
+    result.page.vault.kind = VAULT_LIST_SEARCH;
+    strcpy(result.page.vault.argument, "MiXeD");
+    VaultQueryFiles *files = &result.page.data.files;
+    files->count = 1;
+    files->next = 78;
+    files->rows[0] = (VaultEntry){
+        .id = 18, .size = 321, .ascii = 1, .name = "Doc.txt", .description = "Sample @RESET@"};
+    files->downloads[0] = UINT64_C(4294967297);
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
+            SessionUiConfig config = session_ui_default();
+            assert(session_ui_configure(&config, "FIXED", profiles[i]->name, profiles[i]->name));
+            assert(session_init_ui(&s, io, 146, 4, 1, 1, 1, (Language)lang, &config));
+            s.core.user = 2;
+            reset(&output);
+            if (profiles[i] == session_ui_rtbbs()) {
+                rtbbs(&s)->presentation.pager_enabled = 0;
+                assert(session_rtbbs_vault_display(&s, &result.page));
+                const Ui *ui = &rtbbs(&s)->presentation.ui;
+                assert(ui->view == UI_FILES && ui->next == 78 &&
+                       ui->file_mode == VAULT_LIST_SEARCH);
+                assert(!strcmp(ui->file_query, "MiXeD"));
+                assert(strstr((char *)output.data, "ASCII 4294967297 Sample @RESET@"));
+            } else if (wwiv_active(&s)) {
+                mmm_state(&s)->service_next = 32;
+                SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+                wwiv_pds_result(&s, JOB_FILES, &result, view);
+                assert(wwiv_state(&s)->file_next == 78 && mmm_view(&s)->service_next == 32);
+            } else {
+                mmm_file_result(&s, &result, &result.page, 0);
+                assert(mmm_view(&s)->service_next == 78);
+            }
+            assert(strstr((char *)output.data, "321") && strstr((char *)output.data, "Doc.txt"));
+            session_dispose(&s);
+        }
+    }
+}
+
 /* RTBBS always shows the final cursor. The shared mail screen only shows a
  * continuation for attachment pages that have more rows. */
 static void mail_page_output(void) {
@@ -1435,6 +1482,7 @@ int main(int argc, char **argv) {
     busy_scanlist_updates();
     busy_parent_lookup();
     mail_page_output();
+    vault_page_output();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
