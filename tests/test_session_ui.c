@@ -163,6 +163,37 @@ static void wwiv_output_receipt(Session *s, OperationResult *r, SessionUiConfig 
     session_dispose(s);
 }
 
+/* Continuous reading shares the same cursor but not the same control keys. */
+static void check_stream_keys(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 505, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    MmmUi *m = mmm_state(s);
+    int ktbbs = s->ui_binding.active == session_ui_ktbbs();
+    m->screen = NEW_SCREEN;
+    m->continuous = 1;
+    m->stream_at = 3;
+    m->stream_seen = 22;
+    assert(session_keys(s));
+    session_key(s, ktbbs ? 'q' : ' ', 100);
+    assert(m->continuous && !m->stream_paused);
+    session_key(s, 'C', 101);
+    assert(!m->continuous && m->stream_paused && session_keys(s));
+    session_key(s, ktbbs ? 'c' : 'y', 102);
+    assert(!m->continuous && m->stream_paused);
+    session_key(s, ktbbs ? 'Y' : 'c', 103);
+    assert(m->continuous && !m->stream_paused);
+    session_key(s, 3, 104);
+    assert(!m->continuous && m->stream_paused);
+    session_key(s, ktbbs ? '0' : '/', 105);
+    assert(!m->stream_paused && !m->continuous && m->screen == MAIN_SCREEN);
+    assert(m->stream_at == 3 && m->stream_seen == 22 && !s->core.pending);
+    session_dispose(s);
+}
+
 /** @brief A busy screen retains only its own mail and consumes the batch once. */
 static void check_deferred_mail(Session *s, const char *profile) {
     size_t written = 0;
@@ -453,6 +484,9 @@ void session_ui_adapter_test(void) {
                                 "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
     assert(wwiv.default_index == 8 && wwiv.allowed == 511 && wwiv.adapters[8] == session_ui_wwiv());
     wwiv_output_receipt(s, r, wwiv);
+    check_stream_keys(s, "mmm");
+    check_stream_keys(s, "mash");
+    check_stream_keys(s, "ktbbs");
     check_deferred_mail(s, "mmm");
     check_deferred_mail(s, "mash");
     SessionUiConfig erika = c;
