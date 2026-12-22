@@ -8,6 +8,10 @@
 
 ## 操作とコマンド
 
+**保管庫の番号指定**　`filer` の `list` で番号を確認します。`info 12` は詳細の確認、`add 12` は一括転送への追加、`get 12` は単体の取得です。どれも番号を一つだけ指定します。一括転送では必要な番号ごとに `add` を繰り返してから `batch` を使います。転送方式の選び方は[ファイルの操作](files.md)を参照してください。
+
+In `filer`, use `list` to find a file number. Use `info 12` for details, `add 12` to select the file for a batch, or `get 12` for a single download. Select one number per `add` command, then use `batch`.
+
 **索引と本文の読書キー**　索引では `1`～`8` で表示中の行を選びます。本文で `1`～`9` を押すと返信番号の入力が始まります。残りの桁を入力して Enter で確定してください。本文では `>` で次へ、`<` で前へ、`X` で再表示、`i` で索引に戻ります。読書中は大文字と小文字を区別し、`f` で題名を検索し、`F` でその検索を続けます。
 
 In the index, press `1` through `8` to open a displayed row. While reading, a digit from `1` through `9` starts a reply number. Finish with Enter. Use `>` and `<` to move, `X` to redisplay and `i` to return to the index. Use `f` to find a title and `F` to repeat the search.
