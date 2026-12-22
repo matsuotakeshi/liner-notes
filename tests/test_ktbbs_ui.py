@@ -196,6 +196,8 @@ def run(binary, vaultctl, dbconvert):
         alice.cmd("E", b"ENTER> ")
         alice.cmd("M bob", TITLE)
         assert b"Mail sent" in write(alice, "KTBBS mail", "Private mail body", MAIL)
+        assert b"Protocol: xmodem-1k" in alice.cmd("PrOtOcOl   xmodem-1k", MAIL)
+        assert b"Protocol: zmodem" in alice.cmd("protocol zmodem", MAIL)
         alice.cmd("0", MAIN)
         bob.cmd("mail", b"MAIL>> ")
         assert b"KTBBS mail" in bob.cmd("inbox", b"MAIL>> ")

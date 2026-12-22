@@ -239,6 +239,8 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"one file" in alice.cmd("batch", FILER)
                 assert b"requires ZMODEM" in alice.cmd("resume", FILER)
                 alice.cmd("protocol zmodem", FILER)
+                assert b"Protocol: xmodem-1k" in alice.cmd("PrOtOcOl   xmodem-1k", FILER)
+                assert b"Protocol: zmodem" in alice.cmd("protocol zmodem", FILER)
                 alice.cmd(".", MAIN)
 
                 alice.cmd("chat", CHAT)
