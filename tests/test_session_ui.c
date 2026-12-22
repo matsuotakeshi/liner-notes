@@ -309,8 +309,45 @@ static void check_displayed_peers(void) {
     free(list);
 }
 
+/* A muted row is still visible but never shifts a later destination. */
+static void check_telegram_numbers(void) {
+    ChatPresence *list = calloc(1, sizeof(*list));
+    BigModelUi *ui = calloc(1, sizeof(*ui));
+    assert(list && ui);
+    unsigned numbers[CONNECTION_MAX];
+    list->count = CONNECTION_MAX;
+    for (unsigned i = 0; i < list->count; i++) {
+        list->rows[i].connection = 2 * i + 7;
+        list->rows[i].generation = UINT64_C(4294967312) + i;
+        list->rows[i].accepts_telegram = 1;
+    }
+    big_model_index_recipients(ui, list, numbers);
+    assert(ui->recipient_count == CONNECTION_MAX && numbers[CONNECTION_MAX - 1] == CONNECTION_MAX);
+    for (unsigned i = 0; i < list->count; i++) {
+        list->rows[i].accepts_telegram = i % 2;
+    }
+    big_model_index_recipients(ui, list, numbers);
+    assert(ui->recipient_count == CONNECTION_MAX / 2);
+    for (unsigned i = 0; i < list->count; i++) {
+        if (i % 2 == 0) {
+            assert(!numbers[i]);
+            continue;
+        }
+        assert(numbers[i] == i / 2 + 1);
+        const MmmTelegramTarget *target = &ui->recipients[numbers[i] - 1];
+        assert(target->connection == list->rows[i].connection);
+        assert(target->generation == list->rows[i].generation);
+    }
+    list->count = 0;
+    big_model_index_recipients(ui, list, numbers);
+    assert(!ui->recipient_count);
+    free(ui);
+    free(list);
+}
+
 void session_ui_adapter_test(void) {
     check_displayed_peers();
+    check_telegram_numbers();
     Session *s = calloc(1, sizeof(*s));
     OperationResult *r = calloc(1, sizeof(*r));
     assert(s && r);
