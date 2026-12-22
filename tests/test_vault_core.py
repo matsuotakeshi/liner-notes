@@ -93,3 +93,31 @@ with tempfile.TemporaryDirectory() as d:
     records[9] = event('X', number=4099, at=0)
     assert (folder / 'index.dat').read_bytes() == index
     assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(saved + records)
+
+    # A committed upload can be renamed and reassigned. Replay must commit
+    # under the original uploader before switching to the current owner.
+    folder = p / 'reassigned'
+    folder.mkdir(mode=0o700)
+    changed = (
+        index
+        + event('N', b'new', number=4097, actor=b'admin')
+        + event('O', b'new-owner', number=4097, actor=b'admin')
+    )
+    (folder / 'index.dat').write_bytes(changed)
+    subprocess.run(
+        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(folder)],
+        check=True,
+        timeout=30,
+    )
+    reservation = bytearray(entry('r', 4097)[:608])
+    reservation[60:63] = b'new'
+    expected = [
+        *saved,
+        *records[:4],
+        seal(reservation),
+        event('P', number=4097),
+        event('O', b'new-owner', number=4097, actor=b'snapshot', at=0),
+        *records[6:],
+    ]
+    assert (folder / 'index.dat').read_bytes() == changed
+    assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(expected)
