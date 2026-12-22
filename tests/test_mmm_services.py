@@ -37,6 +37,10 @@ def check_personal_file(client):
     for protocol in ("xmodem", "xmodem-sum", "xmodem-1k", "text", "ymodem", "zmodem"):
         client.cmd("mail", MAIL)
         assert f"Protocol: {protocol}".encode() in client.cmd(f"protocol {protocol}", MAIL)
+        if protocol != "zmodem":
+            assert b"requires ZMODEM" in client.cmd("resumebatch test", MAIL)
+        if protocol.startswith("xmodem") or protocol == "text":
+            assert b"one file" in client.cmd("uploadbatch test", MAIL)
         client.cmd(".", MAIN)
         if protocol.startswith("xmodem"):
             for line in ("pfile -b", "pfile -b 10241"):

@@ -99,6 +99,7 @@ static void test_extended_transfer(Session *s) {
     expect_reply(s, "PROTOCOL X", "ERR command\r\n");
     expect_reply(s, "PROTOCOL", "PROTOCOL XMODEM\r\n");
     expect_reply(s, "MAILUPLOADBATCH", "ERR this protocol transfers one file at a time\r\n");
+    expect_reply(s, "MAILDOWNLOADALL 17", "ERR this protocol transfers one file at a time\r\n");
     expect_reply(s, "MAILDOWNLOADALLX", NULL);
     expect_reply(s, "UPLOADBATCH item", "ERR vault syntax\r\n");
     expect_reply(s, "PROTOCOL YMODEM", "PROTOCOL YMODEM\r\n");
