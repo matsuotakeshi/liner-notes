@@ -9,7 +9,6 @@
 #include "mmm_input.h"
 #include "form_flow_core.h"
 #include "registration_policy.h"
-#include "member_fields.h"
 #include "vault_commands.h"
 #include "chat.h"
 #include "batch_protocol.h"
@@ -423,14 +422,11 @@ void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode) {
 
 static void application_value(Session *s, const char *line) {
     MmmUi *m = mmm_state(s);
-    const char *key = application_form_field(&m->application);
-    int id = key ? profile_field(key) : -1;
     ApplicationInput kind = !strcmp(line, "/CANCEL")                     ? APPLICATION_CANCEL
                             : (!strcmp(line, "y") || !strcmp(line, "Y")) ? APPLICATION_CONFIRM
                             : (!strcmp(line, "e") || !strcmp(line, "E")) ? APPLICATION_RESTART
                                                                          : APPLICATION_VALUE;
-    ApplicationEffect result = application_form_input(
-        &m->application, kind, line, id < 0 || profile_text_valid((unsigned)id, line));
+    ApplicationEffect result = application_form_answer(&m->application, kind, line);
     if (result == APPLICATION_PASSWORD)
         m->input = INPUT_PASSWORD;
     if (result == APPLICATION_REVIEW)

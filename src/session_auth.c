@@ -13,7 +13,6 @@
 #include "session_internal.h"
 #include "session_policy_core.h"
 #include "registration_policy.h"
-#include "member_fields.h"
 #include "menu.h"
 #include "session_display.h"
 #include "chat.h"
@@ -35,11 +34,8 @@ int session_impl_application_input(Session *s, char *line) {
                                  : (!strcmp(line, "Y") || !strcmp(line, "y")) ? APPLICATION_CONFIRM
                                  : (!strcmp(line, "E") || !strcmp(line, "e")) ? APPLICATION_RESTART
                                                                               : APPLICATION_VALUE;
-        const char *key = application_form_field(&rtbbs(s)->auth.application);
-        int field = key ? profile_field(key) : -1;
         ApplicationEffect effect =
-            application_form_input(&rtbbs(s)->auth.application, input, line,
-                                   field < 0 || profile_text_valid((unsigned)field, line));
+            application_form_answer(&rtbbs(s)->auth.application, input, line);
         switch (effect) {
         case APPLICATION_ABORTED:
             session_impl_emit(s, "CANCELLED\r\n");

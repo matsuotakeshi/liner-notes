@@ -816,8 +816,8 @@ check: test-message-flow-core
 
 runtime test-adapters: src/form_flow_core.h
 .PHONY: test-form-flow-core
-test-form-flow-core: tests/test_form_flow_core.c src/form_flow_core.c src/form_flow_core.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_form_flow_core.c src/form_flow_core.c -o test-form-flow-core
+test-form-flow-core: tests/test_form_flow_core.c src/form_flow_core.c src/form_flow_core.h src/member_fields.c src/member_fields.h src/content_limits.h src/date_filter.h src/utf8_scalar.h src/utf8_plain.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_form_flow_core.c src/form_flow_core.c src/member_fields.c -o test-form-flow-core
 	./test-form-flow-core
 check: test-form-flow-core
 

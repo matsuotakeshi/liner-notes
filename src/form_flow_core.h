@@ -28,6 +28,15 @@ void application_form_begin(ApplicationForm *);
 void application_form_clear(ApplicationForm *);
 /* Borrowed static key for the current input, NULL at review/inactive. */
 const char *application_form_field(const ApplicationForm *);
+/**
+ * @brief Validate a registration answer with the current field's profile rules.
+ * @param[in,out] form Session-owned application, including the current step.
+ * @param[in] action Command interpreted by the terminal adapter.
+ * @param[in] text Original terminated line, independent of the form buffer.
+ * @return The next form effect. Invalid fields leave the staged answers intact.
+ */
+ApplicationEffect application_form_answer(ApplicationForm *form, ApplicationInput action,
+                                          const char *text);
 /* profile_valid comes from the existing Profile validator. Inputs are terminated
  * and may not alias body. Confirm/restart are actions only at the review step;
  * during field input the original text remains a value. */

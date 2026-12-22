@@ -1,4 +1,5 @@
 #include "form_flow_core.h"
+#include "member_fields.h"
 #include <string.h>
 static const char *application_fields[] = {
     "REALNAME", "KANA",       "ADDRESS",   "PHONE",   "BIRTHDAY", "MACHINE", "HANDLE",
@@ -62,6 +63,16 @@ ApplicationEffect application_form_input(ApplicationForm *f, ApplicationInput in
     *out = 0;
     return ++f->step > (int)APPLICATION_FORM_FIELDS ? APPLICATION_REVIEW : APPLICATION_PROMPT;
 }
+
+ApplicationEffect application_form_answer(ApplicationForm *form, ApplicationInput action,
+                                          const char *text) {
+    const char *key = application_form_field(form);
+    int field = key ? profile_field(key) : -1;
+    /* FROMBBS and SYSOPNOTE only use the form's own line and size checks. */
+    int valid = field < 0 || profile_text_valid((unsigned)field, text);
+    return application_form_input(form, action, text, valid);
+}
+
 unsigned profile_form_count(int search) {
     return search ? 14u : 13u;
 }
