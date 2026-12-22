@@ -1135,6 +1135,22 @@ static void reserved_events(const char *root, const char *source, const Principa
     vault_close(v);
 }
 
+/* A live guide ends each record at a character boundary. A snapshot may
+ * split a character, which is validated after the records are rejoined. */
+static void guide_fragments(void) {
+    char text[256];
+    memset(text, 'a', sizeof(text));
+    memcpy(text + 235, "あé𠮷", 9);
+    assert(vault_guide_fragment(text, 244, VAULT_GUIDE_SNAPSHOT) == 236);
+    assert(vault_guide_fragment(text, 244, VAULT_GUIDE_LIVE) == 240);
+    for (size_t start = 237; start < 240; start++) {
+        memset(text, 'a', sizeof(text));
+        memcpy(text + start, "𠮷", 4);
+        assert(vault_guide_fragment(text, start + 4, VAULT_GUIDE_LIVE) == start);
+        assert(vault_guide_fragment(text + start, 4, VAULT_GUIDE_LIVE) == 4);
+    }
+}
+
 static void guide_budget(const char *root, const Principal *manager) {
     char dir[3600], guide[238];
     snprintf(dir, sizeof(dir), "%s/guide-budget", root);
@@ -1475,6 +1491,7 @@ int main(int argc, char **argv) {
     allocation_order(argv[1], argv[2], &foreign);
     protocol_retries(argv[1], argv[2], &foreign);
     reserved_events(argv[1], argv[2], &foreign);
+    guide_fragments();
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);

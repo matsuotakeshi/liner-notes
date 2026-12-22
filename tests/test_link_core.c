@@ -294,6 +294,28 @@ static void revisions_and_immutability(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.reference.revision == 8 &&
            !out.created && !posts);
 }
+static void alias_boundaries(void) {
+    static const struct {
+        const char *author;
+        const char *alias;
+    } cases[] = {
+        {"1234567890123456789012x", "@aaaaaaaa:1234567890123456789012"},
+        {"12345678901234567890éx", "@aaaaaaaa:12345678901234567890é"},
+        {"123456789012345678901é", "@aaaaaaaa:123456789012345678901"},
+        {"123456789012345678𠮷x", "@aaaaaaaa:123456789012345678𠮷"},
+        {"1234567890123456789𠮷", "@aaaaaaaa:1234567890123456789"},
+        {"12345678901234567890𠮷", "@aaaaaaaa:12345678901234567890"},
+        {"123456789012345678901𠮷", "@aaaaaaaa:123456789012345678901"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reset();
+        LinkApplied out;
+        event.author = cases[i].author;
+        assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.created);
+        assert(!strcmp(saved_alias, cases[i].alias));
+    }
+}
+
 static void replay_and_alias(void) {
     reset();
     LinkApplied out;
@@ -382,6 +404,7 @@ int main(void) {
     lookup_and_failure();
     visibility_and_pages();
     revisions_and_immutability();
+    alias_boundaries();
     replay_and_alias();
     create_and_tombstone();
     durable_failures_and_validation();
