@@ -90,7 +90,13 @@ def run(binary):
             post(mmm, b"response", b"from MMM", OPEN)
             assert b"from MMM" in key(mmm, b" ", OPEN)
             assert b"base target" in key(mmm, b"\x08", OPEN)
+            assert b"from MMM" in key(mmm, b">", OPEN)
+            assert b"from MMM" in key(mmm, b"X", OPEN)
+            assert b"base target" in key(mmm, b"<", OPEN)
             key(mmm, b"i", INDEX)
+            # A ninth digit and angle brackets are not index shortcuts.
+            for unused in (b"9", b">", b"<"):
+                key(mmm, unused, INDEX)
             key(mmm, b"w", b"Title> ")
             post(mmm, b"other topic", b"base target appears only in the body", INDEX)
             key(mmm, b"f", b"Title search> ")
