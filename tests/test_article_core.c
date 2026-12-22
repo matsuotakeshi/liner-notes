@@ -2205,6 +2205,31 @@ static void page_tests(void) {
     assert(article_search(&actor, 2, 3, "needle", &page) == ARTICLE_STORAGE);
     page_cleared(&page);
 
+    actor = page_reset(3);
+    readable = 0;
+    assert(article_search(&actor, 2, 0, NULL, &page) == ARTICLE_BOARD_DENIED);
+    page_cleared(&page);
+    readable = 1;
+    page_count = UINT32_MAX;
+    assert(article_search(&actor, 2, 0, NULL, &page) == ARTICLE_INVALID_QUERY);
+    page_cleared(&page);
+    assert(article_list(&actor, 2, 0, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+
+    /* A single star is literal in SEARCH. Only FIND and SCAN treat it as a wildcard. */
+    actor = page_reset(3);
+    strcpy(page_items[1].title, "a*b");
+    strcpy(page_bodies[3], "*");
+    body_error = 1;
+    assert(article_search(&actor, 2, 0, "*", &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 1 && page.rows[1].id == 3);
+    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
+    ArticleFilter all = {2, ARTICLE_HERE, "*", "*"};
+    assert(article_find(&actor, &all, 0, &page) == ARTICLE_OK && page.count == 3);
+    ArticleScan scan;
+    assert(article_scan(&actor, &all, 2, 0, &scan) == ARTICLE_OK && scan.article.id == 2);
+    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
+
     for (int search = 0; search < 2; search++) {
         actor = page_reset(3);
         strcpy(page_items[1].title, "needle");
