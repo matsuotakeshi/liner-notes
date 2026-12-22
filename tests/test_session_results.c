@@ -287,6 +287,35 @@ static void mmm_results_test(Session *s, OperationResult *r, const SessionUiAdap
     free(s->ui_binding.state);
 }
 
+/* A pending job owns the selection. Do not advance past a rejected stream read. */
+static void busy_note_requests(Session *s, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    ResultTrace trace = {0};
+    s->connection.io = (SessionIO){.context = &trace, .write = write_text};
+    s->core.active = s->core.pending = 1;
+    s->core.user = 3;
+    MmmUi *m = mmm_state(s);
+    m->job = JOB_READ;
+    m->page_start = 7;
+    m->board_target = 5;
+    m->post_parent = 17;
+    mmm_index_page(s, 11);
+    mmm_ui_board(s, 9);
+    mmm_ui_prepare_post(s, 0);
+    assert(m->page_start == 7 && m->board_target == 5 && m->post_parent == 17);
+    m->continuous = 1;
+    m->rows[0] = 12;
+    m->row_count = 1;
+    mmm_stream_step(s);
+    assert(m->stream_paused && !m->continuous && !m->stream_at);
+    assert(s->core.pending && m->job == JOB_READ);
+    s->connection.io = (SessionIO){0};
+    free(s->ui_binding.state);
+}
+
 static void mmm_input_test(Session *s, const SessionUiAdapter *ui) {
     memset(s, 0, sizeof(*s));
     s->ui_binding.active = ui;
@@ -940,6 +969,8 @@ void session_results_test(void) {
     draft_restore_test(s, r, session_ui_mmm(), JOB_NOTE_DRAFT);
     draft_restore_test(s, r, session_ui_mash(), JOB_NOTE_DRAFT);
     draft_restore_test(s, r, session_ui_net_cock(), JOB_NET_DRAFT);
+    busy_note_requests(s, session_ui_mmm());
+    busy_note_requests(s, session_ui_mash());
     mmm_input_test(s, session_ui_mmm());
     mmm_input_test(s, session_ui_mash());
     ktbbs_route_test(s);

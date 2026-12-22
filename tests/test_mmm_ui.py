@@ -133,6 +133,10 @@ def run(binary):
             assert b"LOGGED IN reader" in legacy.until(b"LOGGED IN reader\r\n")
             view = legacy.cmd("READ 1", b"END\r\n")
             assert b"updated" in view and b"revised title" in view
+            # The confirmation word belongs to MMM, not the uppercase RAW grammar.
+            for invalid in ("withdraw 3", "withdraw 3 CONFIRM", "withdraw 3 confirm extra"):
+                assert b"updated" not in mmm.cmd(invalid, NOTES)
+            assert b"other topic" in legacy.cmd("READ 3", b"END\r\n")
             assert b"updated" in mmm.cmd("withdraw 3 confirm", NOTES)
             legacy.cmd("READ 3", b"WITHDRAWN 3 PARENT 0\r\n")
             nonce = "1" * 32
