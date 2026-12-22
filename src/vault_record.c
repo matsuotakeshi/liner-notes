@@ -15,6 +15,15 @@
 enum { PAYLOAD_BYTES = 608, CHECKSUM_BYTES = 32 };
 _Static_assert(PAYLOAD_BYTES + CHECKSUM_BYTES == VAULT_RECORD_BYTES, "LNVLT001 record size");
 
+int vault_index_size_valid(int64_t bytes) {
+    if (bytes < VAULT_HEADER_BYTES) {
+        return 0;
+    }
+    int64_t payload = bytes - VAULT_HEADER_BYTES;
+    return payload <= (int64_t)VAULT_ID_MAX * VAULT_RECORD_BYTES &&
+           payload % VAULT_RECORD_BYTES == 0;
+}
+
 uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]) {
     return record_get32(row + 4);
 }

@@ -548,15 +548,14 @@ static VaultResult begin(Vault *v, int *out) {
     }
 #endif
     struct STAT st;
-    unsigned char header[8], row[VAULT_RECORD_BYTES];
-    if (FSTAT(fd, &st) || st.st_size < 8 ||
-        st.st_size > 8 + (int64_t)VAULT_ID_MAX * VAULT_RECORD_BYTES ||
-        (st.st_size - 8) % VAULT_RECORD_BYTES || st.st_size < v->loaded ||
-        !io_all(fd, header, 8, 0) || memcmp(header, "LNVLT001", 8)) {
+    unsigned char header[VAULT_HEADER_BYTES];
+    unsigned char row[VAULT_RECORD_BYTES];
+    if (FSTAT(fd, &st) || !vault_index_size_valid(st.st_size) || st.st_size < v->loaded ||
+        !io_all(fd, header, sizeof(header), 0) || memcmp(header, VAULT_INDEX_MAGIC, sizeof(header))) {
         goto fail;
     }
     if (!v->loaded) {
-        v->loaded = 8;
+        v->loaded = VAULT_HEADER_BYTES;
     }
     if (SEEK(fd, v->loaded, SEEK_SET) < 0) {
         goto fail;
@@ -577,6 +576,12 @@ fail:
     CLOSE(fd);
     return VAULT_STORAGE;
 }
+
+static int write_index_header(int fd) {
+    unsigned char header[] = VAULT_INDEX_MAGIC;
+    return io_all(fd, header, VAULT_HEADER_BYTES, 1);
+}
+
 VaultResult vault_init(const char *directory) {
     if (!directory || strlen(directory) >= 3500)
         return VAULT_INVALID;
@@ -590,8 +595,7 @@ VaultResult vault_init(const char *directory) {
     int fd = regular_open(p, O_RDWR | O_CREAT | O_EXCL);
     if (fd < 0)
         return vault_open(directory, &v) == VAULT_OK ? (vault_close(v), VAULT_OK) : VAULT_STORAGE;
-    unsigned char magic[] = "LNVLT001";
-    int ok = io_all(fd, magic, 8, 1) && !SYNC(fd);
+    int ok = write_index_header(fd) && !SYNC(fd);
     CLOSE(fd);
     if (!ok)
         return VAULT_STORAGE;
@@ -2085,7 +2089,7 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         return VAULT_STORAGE;
     }
     copy->quota = (VaultQuota){VAULT_ID_MAX, VAULT_ID_MAX, UINT64_MAX};
-    if (!io_all(out, (unsigned char *)"LNVLT001", 8, 1)) {
+    if (!write_index_header(out)) {
         r = VAULT_STORAGE;
     }
     for (unsigned i = 0; r == VAULT_OK && i < v->board_count; i++) {

@@ -7,7 +7,14 @@
 
 #include "vault_types.h"
 
-enum { VAULT_RECORD_BYTES = 640 };
+/* The journal starts with these bytes, without the string terminator. */
+#define VAULT_INDEX_MAGIC "LNVLT001"
+enum { VAULT_HEADER_BYTES = sizeof(VAULT_INDEX_MAGIC) - 1, VAULT_RECORD_BYTES = 640 };
+
+/** Accept a header and zero or more whole records within the on-disk sequence range.
+ * This checks the length only. The caller verifies the magic and replays each record.
+ */
+int vault_index_size_valid(int64_t bytes);
 
 /** Peek at the stored ID for routing only. This does not validate the row. */
 uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]);
