@@ -1249,6 +1249,43 @@ static void guide_budget(const char *root, const Principal *manager) {
     vault_close(v);
 }
 
+/* A staged file and a partial file with the same ID occupy separate bytes.
+ * Both count before copying, even if neither appears in the index. */
+static void copy_with_unindexed_pair(const char *root, const Principal *manager) {
+    char dir[3600];
+    char path[4096];
+    snprintf(dir, sizeof(dir), "%s/pair", root);
+    assert(vault_init(dir) == VAULT_OK);
+    snprintf(path, sizeof(path), "%s/limits.conf", dir);
+    FILE *file = fopen(path, "wb");
+    assert(file && fputs("max_bytes=7\n", file) >= 0 && !fclose(file));
+    snprintf(path, sizeof(path), "%s/input", dir);
+    file = fopen(path, "wb");
+    assert(file && fputs("a", file) >= 0 && !fclose(file));
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    assert(vault_import(v, manager, path, "a", "", &entry) == VAULT_OK && entry.id == 1);
+    snprintf(path, sizeof(path), "%s/00000009.bin", dir);
+    file = fopen(path, "wb");
+    assert(file && fputs("bb", file) >= 0 && !fclose(file));
+    snprintf(path, sizeof(path), "%s/00000009.part", dir);
+    file = fopen(path, "wb");
+    assert(file && fputs("cccc", file) >= 0 && !fclose(file));
+    VaultEntry copy = {.id = 73};
+    assert(vault_copy(v, manager, 1, "", &copy) == VAULT_LIMIT);
+    assert(copy.id == 73 && vault_last_id(v) == 1);
+    file = fopen(path, "wb");
+    assert(file && fputs("ccc", file) >= 0 && !fclose(file));
+    assert(vault_copy(v, manager, 1, "", &copy) == VAULT_OK && copy.id == 10);
+    assert(copy.size == 1 && !memcmp(copy.sha256, entry.sha256, sizeof(entry.sha256)));
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_last_id(v) == 10);
+    assert(vault_copy(v, manager, 10, "", &copy) == VAULT_LIMIT && copy.id == 10);
+    vault_close(v);
+}
+
 /* Unindexed payloads count toward capacity. Lookalike names do not reserve IDs. */
 static void payload_names(const char *root, const char *source, const Principal *manager) {
     char dir[3600], path[4096];
@@ -1573,6 +1610,7 @@ int main(int argc, char **argv) {
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
+    copy_with_unindexed_pair(argv[1], &foreign);
     board_order_changes(argv[1], &foreign, &reader);
     board_ancestry(argv[1], &foreign, &reader);
     board_delegation(argv[1], &foreign, &reader);
