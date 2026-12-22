@@ -1,12 +1,13 @@
 """Persistent per-member arrival settings, multi-session propagation and journal failures."""
 
 import pathlib, sys, tempfile, subprocess, struct, os, signal
+import socket
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_talk import command
 from test_mail_arrival import send, notice, quiet, EN, JA, MP
-from test_telnet import Client as Telnet
+from test_telnet import Client as Telnet, disconnected
 
 
 def run(binary):
@@ -39,12 +40,17 @@ def run(binary):
             g.close()
             s.close()
         s = Server(binary, data, members=members, menu=True, telnet=True, language='en')
-        a, b, b2 = [Telnet(s.port) for _ in range(3)]
+        a, b, gap, b2 = [Telnet(s.port) for _ in range(4)]
         try:
             for x, name in [(a, 'alice'), (b, 'bob'), (b2, 'bob')]:
                 x.until()
                 x.cmd('LOGIN ' + name, b'> ')
                 x.cmd(PASSWORD)
+            # Leave a vacant slot between the two signed-in sessions. The setting
+            # change must reach both, and a later delivery must cross the gap.
+            gap.until()
+            gap.sock.shutdown(socket.SHUT_WR)
+            disconnected(gap)
             assert b'OFF' in b.cmd('MAIL NOTIFY', MP)
             b.cmd('0')
             send(a)
@@ -78,6 +84,7 @@ def run(binary):
         finally:
             a.close()
             b.close()
+            gap.close()
             b2.close()
             s.close()
         s = Server(binary, data, members=members)
