@@ -989,8 +989,9 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoa
     }
     int fd;
     r = begin(v, &fd);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     if (!v->board_count) {
         if (!cursor) {
             memset(out, 0, sizeof(*out));
@@ -1298,11 +1299,13 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
     }
     int fd;
     r = begin(v, &fd);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     uint32_t index = cursor ? cursor - 1 : 0;
-    for (; index < v->event_count && *count < 4; index++)
+    for (; index < v->event_count && *count < 4; index++) {
         out[(*count)++] = (*vault_event(v, index));
+    }
     *next = index < v->event_count ? index + 1 : 0;
     CLOSE(fd);
     return VAULT_OK;
