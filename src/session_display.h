@@ -17,10 +17,19 @@ void session_display_unavailable(Session *);
 void session_display_registration(Session *, const RegistrationReceipt *);
 void session_display_wrapped_menu(Session *, DisplayScreen, const DisplayMenuView *);
 void session_display_menu_or_notice(Session *, DisplayScreen, const DisplayMenuView *);
-/* Emit only the active UI's version notice. The caller owns any follow-up and prompt. */
-void session_display_version(Session *);
-/* Render authorized board IDs and titles only. The caller owns headings and continuation. */
-void session_display_scan_rows(Session *, DisplayScreen, const MmmScanList *);
+/**
+ * @brief Emit the active UI's version notice using the current display policy.
+ * @param[in,out] s Active terminal session. The caller retains control of the prompt.
+ */
+void session_display_version(Session *s);
+/**
+ * @brief Render board IDs and titles in the supplied order, without moving the scan cursor.
+ * @param[in,out] s Active session. Each row observes normal display suppression and fallback.
+ * @param[in] screen Subscription or VS target row template selected by the adapter.
+ * @param[in] list Borrowed, authorized scan list with at most MMM_SCAN_MAX entries.
+ * An empty list emits nothing. The caller owns headings, empty notices and continuation.
+ */
+void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list);
 int session_display_emit_menu(Session *, DisplayScreen, const DisplayMenuView *);
 int session_display_emit_doors(Session *, const DoorListing *, int with_heading);
 /* Optional per-row destination numbers. Zero leaves a visible row unnumbered. */
