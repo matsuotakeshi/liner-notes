@@ -228,6 +228,38 @@ static void reports(void) {
     assert(!connection_protocol_list(rows, 1, out, sizeof(out)) && !*out);
     assert(connection_elapsed(10, 20) == 0 && connection_elapsed(2000, 1000) == 1000);
 }
+static void control_replies(void) {
+    static const struct {
+        ConnectionReply reply;
+        uint32_t number;
+        const char *text;
+    } cases[] = {
+        {CONNECTION_ANNOUNCED, 1, "ANNOUNCE SENT\r\n"},
+        {CONNECTION_DISCONNECTED, UINT32_MAX, "DISCONNECTED 4294967295\r\n"},
+        {CONNECTION_MISSING, 9, "ERR no connection\r\n"},
+        {CONNECTION_CANCELLED, 19, "SHUTDOWN CANCELLED\r\n"},
+        {CONNECTION_SCHEDULED, 0, "SHUTDOWN SCHEDULED 0\r\n"},
+        {CONNECTION_SCHEDULED, 30, "SHUTDOWN SCHEDULED 30\r\n"},
+    };
+    char out[64];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        const size_t length = strlen(cases[i].text);
+        for (size_t size = 0; size <= length + 1; size++) {
+            memset(out, '!', sizeof(out));
+            int ok = connection_protocol_reply(cases[i].reply, cases[i].number, out, size);
+            assert(ok == (size > length));
+            assert(out[size] == '!');
+            if (ok) {
+                assert(!strcmp(out, cases[i].text));
+            } else if (size) {
+                assert(!out[0]);
+            }
+        }
+    }
+    assert(!connection_protocol_reply((ConnectionReply)99, 0, out, sizeof(out)) && !*out);
+    assert(!connection_protocol_reply(CONNECTION_ANNOUNCED, 0, NULL, sizeof(out)));
+}
+
 int main(void) {
     time_limits();
     session_deadline();
@@ -235,6 +267,7 @@ int main(void) {
     transfer_to_menu();
     shutdowns();
     reports();
+    control_replies();
     puts(
         "PASS connection core: deadlines, exemptions, notices, input activity, shutdown/cancel, legacy report and bounds");
     return 0;
