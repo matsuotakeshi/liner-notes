@@ -1646,6 +1646,14 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
     }
 }
 
+/* Arrival and replay must both respect VS input and the current transport owner. */
+int vs_chat_busy(const Session *s) {
+    const MmmUi *m = &vs_view(s)->common;
+    return !vs_ready(s) || m->input != INPUT_NONE || m->application.step || session_secret(s) ||
+           s->connection.door || s->connection.zmodem || s->connection.zmodem_start ||
+           s->connection.binary;
+}
+
 static int telegram_owner(const Session *s, const VsUi *u) {
     return u->telegram_user == s->core.user && u->telegram_epoch == s->core.user_epoch;
 }
@@ -1665,9 +1673,7 @@ int vs_defer_telegram(Session *s, const ChatEvent *event) {
 }
 
 static void flush_telegrams(Session *s, VsUi *u) {
-    if (!u->telegram_count || !vs_ready(s) || u->common.input != INPUT_NONE ||
-        u->common.application.step || session_secret(s) || s->connection.door ||
-        s->connection.zmodem || s->connection.zmodem_start || s->connection.binary) {
+    if (!u->telegram_count || vs_chat_busy(s)) {
         return;
     }
 

@@ -50,6 +50,7 @@ void vs_help(Session *, const char *);
 void vs_line(Session *, char *);
 int vs_editor(Session *, char *);
 int vs_ready(const Session *);
+int vs_chat_busy(const Session *);
 void vs_board(Session *);
 void vs_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 int vs_defer_telegram(Session *, const ChatEvent *);

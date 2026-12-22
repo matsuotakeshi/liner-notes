@@ -1113,17 +1113,16 @@ void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *
 
 int mmm_chat_event(Session *s, const ChatEvent *e) {
     const MmmUi *m = mmm_view(s);
-    int busy = session_secret(s) || m->input || m->application.step || s->core.pending;
     if (erika_active(s) && e->kind == 'I')
         return erika_chat_notice(s, e);
-    if (vs_active(s)) {
-        busy = busy || m->screen == NEW_SCREEN || !vs_ready(s) || s->connection.zmodem ||
-               s->connection.zmodem_start || s->connection.door || s->connection.binary;
-        if (e->kind == 'I' && busy)
-            return vs_defer_telegram(s, e);
+    if (e->kind == 'I' || e->kind == 'C') {
+        if (vs_active(s)) {
+            if (s->core.pending || m->screen == NEW_SCREEN || vs_chat_busy(s))
+                return e->kind == 'I' && vs_defer_telegram(s, e);
+        } else if (session_secret(s) || m->input || m->application.step || s->core.pending) {
+            return 0;
+        }
     }
-    if ((e->kind == 'I' || e->kind == 'C') && busy)
-        return 0;
     if (strchr("LJS", e->kind) && !m->chatting)
         return 1;
     /* MASH telegrams also have a sender acknowledgement outside the room. */
