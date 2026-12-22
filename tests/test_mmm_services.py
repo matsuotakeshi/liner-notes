@@ -34,6 +34,19 @@ def login(client, name, register=False):
 def check_personal_file(client):
     """Editing replaces the saved mail copy only on write, and clearing needs confirmation."""
     assert b"private text" in client.cmd("pfile -t", MAIN)
+    for protocol in ("xmodem", "xmodem-sum", "xmodem-1k", "text", "ymodem", "zmodem"):
+        client.cmd("mail", MAIL)
+        assert f"Protocol: {protocol}".encode() in client.cmd(f"protocol {protocol}", MAIL)
+        client.cmd(".", MAIN)
+        if protocol.startswith("xmodem"):
+            for line in ("pfile -b", "pfile -b 10241"):
+                assert b"0 to 10240" in client.cmd(line, MAIN)
+            assert b"Invalid command or argument" in client.cmd("pfile -b 1x", MAIN)
+        elif protocol == "text":
+            assert b"cannot receive a personal file" in client.cmd("pfile -b 1", MAIN)
+        else:
+            assert b"Invalid command or argument" in client.cmd("pfile -b 1", MAIN)
+    assert b"private text" in client.cmd("pfile -t", MAIN)
     for command, extra in (("q", "discarded edit"), ("w", "kept edit")):
         client.cmd("pfile -e", b"Editor>> ")
         client.cmd("a", b"Text> ")
