@@ -4,6 +4,16 @@ MMM風UIの保管庫・メール画面でも `protocol 方式名` で方式を�
 
 ## 保管庫を開く
 
+日付を指定して新着ファイルを探すときは、次のように入力します。
+
+- KTBBSでは保管庫で `N 24/02/29` または `N 2024-02-29`。年を2桁で指定すると、70～99は1900年代、00～69は2000年代として扱います。
+- WANI-BBSでは保管庫で `down 2024-02-29` または `summary 2024-02-29`。日付はハイフンで区切ります。
+- VSでは主画面で `NF 2024-02-29` または `NF 2024/02/29`。有効な日付を入力すると、保管庫の現在位置をルートに戻します。
+
+For new files by date, use `N 24/02/29` in the KTBBS vault or `down 2024-02-29`
+in the WANI-BBS vault. Both keep the current directory. In VS, `NF 2024-02-29`
+from the main screen resets the directory to the root.
+
 F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能なファイルボード、`FILEBOARD パス` は現在位置の選択（ルートは `-`）、DIRは直下の子一覧です。番号はその一覧内の位置です。一覧が変わったら、移動先の番号を再確認してください。DIR表示中は番号で子へ、`CD 子パス`、`CD ..` / 0で親へ戻ります。ルートの0はBBS主画面へ戻ります。移動先を閲覧できない場合は元の現在位置を維持します。
 
 `FILEBOARDS` は表示順の数値が小さい順に並び、同じ値なら登録順です。
