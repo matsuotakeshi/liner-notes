@@ -1,5 +1,6 @@
 #include "session_mmm_internal.h"
 #include "ktbbs_input.h"
+#include "session_transfer_keys.h"
 #include "mmm_input.h"
 #include "vault_commands.h"
 #include "chat.h"
@@ -451,8 +452,8 @@ static void telegram(Session *s, const char *argument) {
     k->question = KT_TELEGRAM_TEXT;
 }
 
-static void file_mode(Session *s, const char *protocol, const char *argument) {
-    if (!mmm_ui_transfer_protocol(s, protocol)) {
+static void file_mode(Session *s, unsigned protocol, const char *argument) {
+    if (!mmm_ui_select_protocol(s, protocol)) {
         return;
     }
     kt(s)->upload_protocol = 1;
@@ -1010,18 +1011,6 @@ static int file_command(Session *s, KtbbsInput input) {
     case 'S':
         ask(s, KT_FILE_TEXT, arg);
         break;
-    case 'X':
-        file_mode(s, "xmodem", arg);
-        break;
-    case 'Y':
-        file_mode(s, "ymodem", arg);
-        break;
-    case 'Z':
-        file_mode(s, "zmodem", arg);
-        break;
-    case 'M':
-        file_mode(s, "mlink", arg);
-        break;
     case 'D':
         ask(s, KT_FILE_ID, arg);
         break;
@@ -1040,8 +1029,14 @@ static int file_command(Session *s, KtbbsInput input) {
     case 'N':
         ask(s, KT_FILE_NEWS, arg);
         break;
-    default:
-        return 0;
+    default: {
+        unsigned protocol;
+        if (!session_transfer_key(TRANSFER_KEYS_KTBBS, (char)input.key, &protocol)) {
+            return 0;
+        }
+        file_mode(s, protocol, arg);
+        break;
+    }
     }
     return 1;
 }

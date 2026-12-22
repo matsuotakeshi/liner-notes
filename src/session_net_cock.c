@@ -5,6 +5,7 @@
 #include "editor_core.h"
 #include "mmm_input.h"
 #include "session_policy_core.h"
+#include "session_transfer_keys.h"
 #include "chat.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
@@ -702,14 +703,17 @@ static void vault_line(Session *s, NetInput c) {
     }
     int info = same(c.word, "R") || !*c.word;
     int add = same(c.word, "S");
-    const char *protocol = same(c.word, "X")   ? "xmodem"
-                           : same(c.word, "Y") ? "ymodem"
-                           : same(c.word, "Z") ? "zmodem"
-                                               : NULL;
-    if ((info || add || protocol) && mmm_number_or(c.argument, u->transfer_file, &id) && id) {
-        if (!protocol) {
+    unsigned protocol;
+    char key = c.word[0];
+    if (key >= 'a' && key <= 'z') {
+        key = (char)(key - 'a' + 'A');
+    }
+    int download =
+        key && !c.word[1] && session_transfer_key(TRANSFER_KEYS_NET_COCK, key, &protocol);
+    if ((info || add || download) && mmm_number_or(c.argument, u->transfer_file, &id) && id) {
+        if (!download) {
             mmm_ui_file_info(s, id, add);
-        } else if (mmm_ui_transfer_protocol(s, protocol)) {
+        } else if (mmm_ui_select_protocol(s, protocol)) {
             mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
         } else {
             invalid(s);
