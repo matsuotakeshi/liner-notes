@@ -20,6 +20,7 @@
 #include "session_io.h"
 #include "ssh_transport.h"
 #include "doors.h"
+#include "door_protocol.h"
 #include "door_diagnostics.h"
 #include "door_lock.h"
 #include "store_limits.h"
@@ -368,14 +369,25 @@ static int live_transport_matches(const Connection *c, const BoardResult *r) {
     return c->fd != INVALID && c->app.core.id == r->session;
 }
 
+/* The typed page and RAW reply must describe the same filtered catalog. */
+static void door_list_result(BoardResult *r) {
+    DoorListing listing = {0};
+    doors_listing(r->service_next, &listing);
+    if (r->structured) {
+        OPERATION_PAGE(r, DOORS, doors, listing);
+    }
+    door_protocol_list(&listing, r->text, sizeof(r->text));
+}
+
+static void reject_door_launch(BoardResult *r, DoorRequestError error) {
+    r->feedback.door_error = error;
+    r->feedback.failed = 1;
+    strcpy(r->text, door_protocol_launch_error(error));
+}
+
 static void door_result(BoardResult *r) {
     if (!r->service_number) {
-        if (r->structured) {
-            DoorListing listing = {0};
-            doors_listing(r->service_next, &listing);
-            OPERATION_PAGE(r, DOORS, doors, listing);
-        }
-        doors_list(r->service_next, r->text, sizeof(r->text));
+        door_list_result(r);
         return;
     }
     Connection *c = completion_slot(r);
@@ -386,9 +398,7 @@ static void door_result(BoardResult *r) {
     if (!live_transport_matches(c, r) || !s->core.user || s->core.closing ||
         !s->connection.binary_allowed || c->door) {
         door_launch_diagnostic("session-admission", 0);
-        r->feedback.door_error = DOOR_REQUEST_DENIED;
-        r->feedback.failed = 1;
-        strcpy(r->text, "ERR game unavailable\r\n");
+        reject_door_launch(r, DOOR_REQUEST_DENIED);
         return;
     }
     int terminal_select =
@@ -397,9 +407,7 @@ static void door_result(BoardResult *r) {
                          s->connection.columns, s->connection.rows, now_ms(), s->core.id,
                          s->core.user_epoch, terminal_select, &r->feedback.door_error);
     if (!c->door) {
-        r->feedback.failed = 1;
-        strcpy(r->text, r->feedback.door_error == DOOR_REQUEST_FULL ? "ERR game busy\r\n"
-                                                                    : "ERR game unavailable\r\n");
+        reject_door_launch(r, r->feedback.door_error);
         return;
     }
     s->connection.door = 1;

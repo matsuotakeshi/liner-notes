@@ -202,6 +202,15 @@ static void loading(void) {
     assert(!door_config_read(&catalog, NULL, paths, &checks));
     assert(!catalog.count);
 }
+static void launch_errors(void) {
+    assert(!strcmp(door_protocol_launch_error(DOOR_REQUEST_FULL), "ERR game busy\r\n"));
+    DoorRequestError other[] = {DOOR_REQUEST_NONE, DOOR_REQUEST_DENIED, DOOR_REQUEST_UNKNOWN,
+                                DOOR_REQUEST_START_FAILED, (DoorRequestError)99};
+    for (size_t i = 0; i < sizeof(other) / sizeof(other[0]); i++) {
+        assert(!strcmp(door_protocol_launch_error(other[i]), "ERR game unavailable\r\n"));
+    }
+}
+
 static void area_selector(void) {
     static const unsigned char greeting[] =
         "\r\nAREA-WEB/1 SELECT\r\nEnter: terminal / Web: automatic frontend selection\r\n";
@@ -228,6 +237,7 @@ int main(void) {
     dedicated_route();
     validation_order();
     loading();
+    launch_errors();
     area_selector();
     puts(
         "PASS Door core: config validation, fail-closed load, filtered snapshots, launch admission, bounded protocol");

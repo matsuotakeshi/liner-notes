@@ -191,11 +191,6 @@ int doors_config(const char *path) {
 void doors_listing(unsigned level, DoorListing *listing) {
     door_core_list(&catalog, level, listing);
 }
-void doors_list(unsigned level, char *out, size_t size) {
-    DoorListing listing;
-    doors_listing(level, &listing);
-    door_protocol_list(&listing, out, size);
-}
 /* Prepare the environment before fork. The child inherits only the PTY
  * and the slot lock across exec. It must never return to the session loop. */
 static pid_t spawn_local_door(const DoorSpec *g, int slave, int lock, char **env) {
@@ -454,10 +449,6 @@ int doors_areapc88_config(const char *p) {
 }
 int doors_config(const char *p) {
     return !p;
-}
-void doors_list(unsigned l, char *s, size_t n) {
-    (void)l;
-    snprintf(s, n, "GAMES\r\nEND GAMES\r\n");
 }
 void doors_listing(unsigned level, DoorListing *listing) {
     (void)level;
