@@ -809,7 +809,8 @@ static int handle_service_result(Session *s, MmmJob job, const OperationResult *
 }
 
 void mmm_map_article_page(MmmUi *m, const ArticlePage *page, DisplayListRow *rows) {
-    _Static_assert(sizeof(m->rows) / sizeof(m->rows[0]) >= sizeof(page->rows) / sizeof(page->rows[0]),
+    _Static_assert(sizeof(m->rows) / sizeof(m->rows[0]) >=
+                       sizeof(page->rows) / sizeof(page->rows[0]),
                    "article navigation must fit a full page");
     _Static_assert(DISPLAY_LIST_MAX >= sizeof(page->rows) / sizeof(page->rows[0]),
                    "numbered rows must fit a full page");

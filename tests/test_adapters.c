@@ -660,7 +660,8 @@ static void article_page_mapping(void) {
             assert(!count || m->rows[0] == 91);
             assert(count < 2 || m->rows[1] == 17);
             assert(!!strstr((char *)output.data, "FirstTitle") == !!count);
-            assert(!!strstr((char *)output.data, "OtherTitle") == (count == 2 && !ktbbs_active(&s)));
+            assert(!!strstr((char *)output.data, "OtherTitle") ==
+                   (count == 2 && !ktbbs_active(&s)));
             assert(!s.core.pending && !s.core.closing && s.core.board == 7);
         }
         free(s.ui_binding.state);
