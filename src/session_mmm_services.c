@@ -230,10 +230,11 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
     else if (!strcmp(name, "delete") || !strcmp(name, "killmail")) {
         const char *confirm = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
-        if (!confirm || strcmp(confirm, "confirm"))
+        if (!confirm || strcmp(confirm, "confirm")) {
             mmm_bad_service_command(s);
-        else
+        } else {
             mmm_simple_operation(s, 'm', name[0] == 'k' ? 'K' : 'D', id, JOB_MAIL);
+        }
     } else
         return 0;
     return 1;
@@ -504,10 +505,11 @@ static void chat_line(Session *s, char *text) {
     if (!strncmp(text, "/wire ", 6)) {
         uint32_t id;
         const char *body = mmm_number_tail(text + 6, MMM_FIELD_NUMBER, &id);
-        if (body && chat_text_valid(body))
+        if (body && chat_text_valid(body)) {
             mmm_chat_request(s, 'D', id, body);
-        else
+        } else {
             mmm_bad_service_command(s);
+        }
     } else if (chat_text_valid(text) && (*text != '/' || !strncmp(text, "/say ", 5)))
         mmm_chat_request(s, 'S', 0, *text == '/' ? text + 5 : text);
     else
@@ -670,8 +672,9 @@ int mmm_ui_manage_command(Session *s, const char *name, char *arg) {
         op = name[0];
     } else if (!strcmp(name, "group") || !strcmp(name, "ungroup")) {
         const char *group = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
-        if (!group || !mmm_number(group, &cursor))
+        if (!group || !mmm_number(group, &cursor)) {
             return 0;
+        }
         op = '%';
         action = name[0] == 'g' ? 'G' : 'D';
     } else if (!s->core.admin)
