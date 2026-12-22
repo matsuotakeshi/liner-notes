@@ -284,7 +284,10 @@ def run(binary, vaultctl, output=None, door=True):
             bob.cmd("B", CALL)
             page = alice.cmd("4", CALL)
             dest = peer_id(page, "bob")
-            alice.cmd(dest, b"Telegram> ")
+            # A large line number must never wrap back to a displayed peer.
+            for invalid in (str((1 << 32) + int(dest)), dest + " extra"):
+                assert b"Line unavailable" in alice.cmd(invalid, CALL)
+            alice.cmd("#" + dest, b"Telegram> ")
             assert b"Telegram delivered" in alice.cmd("Testing bell", CALL)
             assert b"Testing bell\a" in bob.until(CALL)
             alice.cmd(dest, b"Telegram> ")

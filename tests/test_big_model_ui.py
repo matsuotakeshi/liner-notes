@@ -195,6 +195,10 @@ def run(binary, vaultctl, dbconvert):
             task = alice.cmd("T", b"Task number (0 cancels) > ")
             index = re.search(rb"\[(\d+)\] bob", task)[1]
             alice.cmd(index, b"Telegram (21 characters) > ")
+            alice.cmd("/CANCEL", MAIN)
+            task = alice.cmd("T", b"Task number (0 cancels) > ")
+            index = re.search(rb"\[(\d+)\] bob", task)[1]
+            alice.cmd(index, b"Telegram (21 characters) > ")
             assert b"1\xe2\x80\x9321" in alice.cmd("x" * 22, b"Telegram (21 characters) > ")
             assert b"private hello" in alice.cmd("private hello", MAIN)
             assert b"private hello" in bob.until(b"MAIN>> ")

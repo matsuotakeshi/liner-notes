@@ -561,6 +561,20 @@ static void big_model_input_test(Session *s) {
     big_model_line(s, (char[]){"0"});
     assert(big_model_ready(s) && !u->recipient_count && !u->destination.generation);
     assert(u->shared.screen == BIG_MODEL_EXT_SCREEN);
+
+    /* The displayed choice is not a connection number. Keep the selected
+     * generation until the text is sent or cancelled. */
+    u->input = BIG_MODEL_DESTINATION;
+    u->recipient_count = 2;
+    u->recipients[1].connection = 43;
+    u->recipients[1].generation = UINT64_C(0x100000007);
+    big_model_line(s, (char[]){"2"});
+    assert(u->input == BIG_MODEL_TELEGRAM && u->destination.connection == 43);
+    assert(u->destination.generation == UINT64_C(0x100000007));
+    big_model_line(s, (char[]){"/CANCEL"});
+    assert(big_model_ready(s) && !u->recipient_count);
+    assert(!u->destination.connection && !u->destination.generation);
+    assert(u->shared.screen == BIG_MODEL_EXT_SCREEN);
     big_model_line(s, (char[]){"0"});
     assert(u->shared.screen == MAIN_SCREEN);
     free(s->ui_binding.state);
