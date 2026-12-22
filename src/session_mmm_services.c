@@ -92,17 +92,15 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
 }
 
 int mmm_ui_transfer_protocol(Session *s, const char *name) {
-    static const char *const names[] = {"zmodem", "xmodem", "ymodem",     "ymodem-g",
-                                        "mlink",  "text",   "xmodem-sum", "xmodem-1k"};
-    if (*name) {
-        unsigned index = 0;
-        while (index < sizeof(names) / sizeof(*names) && strcmp(names[index], name))
-            index++;
-        if (index == sizeof(names) / sizeof(*names))
-            return 0;
-        s->connection.transfer_protocol = index;
+    unsigned *selected = &s->connection.transfer_protocol;
+    if (*name && !transfer_protocol_parse(name, TRANSFER_LOWER, selected)) {
+        return 0;
     }
-    const DisplayTransferView selection = {.protocol = names[s->connection.transfer_protocol]};
+    const DisplayTransferView selection = {
+        .protocol = transfer_protocol_name(*selected, TRANSFER_LOWER)};
+    if (!selection.protocol) {
+        return 0;
+    }
     session_display_menu_or_notice(s, DISPLAY_MMM_PROTOCOL_SELECTED,
                                    &(DisplayMenuView){.transfer = &selection});
     return 1;
@@ -115,7 +113,7 @@ void mmm_ui_transfer(Session *s, int mode, uint32_t id, const char *text, int ma
             session_display_menu_or_notice(s, DISPLAY_DIALOG_RESUME_PROTOCOL, NULL);
         return;
     }
-    if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) && (protocol == 1 || protocol >= 5)) {
+    if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) && transfer_single_file_only(protocol)) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL))
             session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
         return;
@@ -320,7 +318,7 @@ int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
                mmm_ui_text_valid(arg, 240) &&
                (!strchr(arg, '|') ||
                 (!strcmp(name, "put") &&
-                 (s->connection.transfer_protocol == 1 || s->connection.transfer_protocol >= 5)))) {
+                 transfer_single_file_only(s->connection.transfer_protocol)))) {
         char text[291];
         const char *path = *m->file_path ? m->file_path : "-";
         int mode = !strcmp(name, "resume") ? 7 : !strcmp(name, "putbatch") ? 6 : 3;

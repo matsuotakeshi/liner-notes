@@ -2,7 +2,30 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+
+static void protocol_selection(void) {
+    static const char *const lower[] = {"zmodem", "xmodem", "ymodem",     "ymodem-g",
+                                        "mlink",  "text",   "xmodem-sum", "xmodem-1k"};
+    unsigned selected = 99;
+    for (unsigned i = 0; i < sizeof(lower) / sizeof(lower[0]); i++) {
+        assert(!strcmp(transfer_protocol_name(i, TRANSFER_LOWER), lower[i]));
+        assert(transfer_protocol_parse(lower[i], TRANSFER_LOWER, &selected) && selected == i);
+        assert(!transfer_protocol_parse(lower[i], TRANSFER_UPPER, &selected));
+        assert(!transfer_protocol_parse(transfer_protocol_name(i, TRANSFER_UPPER), TRANSFER_LOWER,
+                                        &selected));
+        assert(!transfer_protocol_parse("M-LINK", TRANSFER_UPPER, &selected));
+        assert(!transfer_protocol_parse("", TRANSFER_LOWER, &selected));
+        assert(selected == i);
+        assert(transfer_single_file_only(i) == (i == 1 || i >= 5));
+    }
+    assert(!transfer_protocol_name(8, TRANSFER_LOWER));
+    assert(!transfer_protocol_name((unsigned)-1, TRANSFER_UPPER));
+    assert(transfer_single_file_only(8));
+}
+
 int main(void) {
+    protocol_selection();
     const int modes[] = {0, 'a', 'g', 'f', 'v', 'w', 'b', 'o', 'p', 'c'};
     const PasswordAction valid[] = {
         PASSWORD_NONE,         PASSWORD_ACCOUNT,  PASSWORD_ACCOUNT,      PASSWORD_FILE_UNLOCK,

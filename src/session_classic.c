@@ -2,15 +2,13 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_policy_core.h"
 #include "registration_policy.h"
 #include "menu.h"
 #include "session_display.h"
 #include "date_filter.h"
 #include <stdio.h>
 #include <string.h>
-
-static const char *const protocol_names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                             "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
 
 static void classic_run(Session *s, const char *text) {
     char line[INPUT_LINE_MAX + 128];
@@ -262,30 +260,20 @@ static void classic_uppercase(char *value) {
     }
 }
 
-/* Single-file protocols require the sender to supply a name and size. */
-static int classic_needs_filename(unsigned protocol) {
-    return protocol == 1 || protocol >= 5;
-}
-
 static void classic_protocol_input(Session *s, int mode, const char *line) {
     unsigned selected = s->connection.transfer_protocol;
     if (*line) {
         char protocol[32];
         snprintf(protocol, sizeof(protocol), "%s", line);
         classic_uppercase(protocol);
-        const unsigned count = sizeof(protocol_names) / sizeof(*protocol_names);
-        for (selected = 0; selected < count; selected++) {
-            if (!strcmp(protocol, protocol_names[selected]) ||
-                (*line == '1' + (int)selected && !line[1])) {
-                break;
-            }
-        }
-        if (selected == count) {
+        if (*line >= '1' && *line <= '8' && !line[1]) {
+            selected = (unsigned)(*line - '1');
+        } else if (!transfer_protocol_parse(protocol, TRANSFER_UPPER, &selected)) {
             session_rtbbs_file_prompt(s, mode);
             return;
         }
     }
-    if (s->connection.upload_batch && classic_needs_filename(selected)) {
+    if (s->connection.upload_batch && transfer_single_file_only(selected)) {
         session_rtbbs_file_prompt(s, mode);
         return;
     }
@@ -326,7 +314,7 @@ static void classic_upload_input(Session *s, int mode, const char *line) {
         return;
     }
     strcpy(s->connection.upload_description, line);
-    if (classic_needs_filename(s->connection.transfer_protocol)) {
+    if (transfer_single_file_only(s->connection.transfer_protocol)) {
         session_rtbbs_file_prompt(s, CI_FILENAME);
         return;
     }
@@ -657,8 +645,7 @@ static int classic_vault_key(Session *s, const char *line) {
 static void classic_settings_summary(Session *s) {
     const unsigned index = s->connection.transfer_protocol;
     const DisplayTransferView transfer = {
-        .protocol = index < sizeof(protocol_names) / sizeof(*protocol_names) ? protocol_names[index]
-                                                                             : NULL};
+        .protocol = transfer_protocol_name(index, TRANSFER_UPPER)};
     const DisplayMenuView view = {.menu_mode = rtbbs(s)->presentation.menu_mode == 0   ? "BEGINNER"
                                                : rtbbs(s)->presentation.menu_mode == 2 ? "EXPERT"
                                                                                        : "STANDARD",

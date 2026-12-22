@@ -6,6 +6,7 @@
 #include "list_navigation_core.h"
 #include "member_fields.h"
 #include "session_internal.h"
+#include "session_policy_core.h"
 #include "session_display.h"
 #include "traversal_protocol.h"
 #include "vault_commands.h"
@@ -39,10 +40,6 @@ static void uppercase_ascii(char *text) {
     }
 }
 
-static int single_file_protocol(const Session *s) {
-    return s->connection.transfer_protocol == 1 || s->connection.transfer_protocol >= 5;
-}
-
 /* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
 static int mail_transfer_alias(Session *s, const char *line) {
     static const char *const mail_transfers[] = {"MAILUPLOAD", "MAILUPLOADBATCH", "MAILDOWNLOAD",
@@ -52,7 +49,7 @@ static int mail_transfer_alias(Session *s, const char *line) {
         if (strncmp(line, mail_transfers[i], n) || (line[n] && line[n] != ' ')) {
             continue;
         }
-        if ((i == 1 || i == 3) && single_file_protocol(s)) {
+        if ((i == 1 || i == 3) && transfer_single_file_only(s->connection.transfer_protocol)) {
             session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
             return 1;
         }
@@ -354,24 +351,18 @@ static int protocol_command(Session *s, const char *line) {
     if (strcmp(line, "PROTOCOL") && strncmp(line, "PROTOCOL ", 9)) {
         return 0;
     }
-    static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                        "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    if (line[8]) {
-        const size_t count = sizeof(names) / sizeof(names[0]);
-        unsigned i;
-        for (i = 0; i < count; i++) {
-            if (!strcmp(line + 9, names[i])) {
-                break;
-            }
-        }
-        if (i == count) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        s->connection.transfer_protocol = i;
+    unsigned *selected = &s->connection.transfer_protocol;
+    if (line[8] && !transfer_protocol_parse(line + 9, TRANSFER_UPPER, selected)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
+    }
+    const char *name = transfer_protocol_name(*selected, TRANSFER_UPPER);
+    if (!name) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
     }
     char text[160];
-    snprintf(text, sizeof(text), "PROTOCOL %s\r\n", names[s->connection.transfer_protocol]);
+    snprintf(text, sizeof(text), "PROTOCOL %s\r\n", name);
     session_impl_emit(s, text);
     return 1;
 }
@@ -397,7 +388,7 @@ static int protocol_transfer(Session *s, const char *line) {
     q.op = '@';
     const char *arg = strchr(line, ' ') + 1, *tail;
     int receive = *line == 'U', batch = !strncmp(line, "UPLOADBATCH ", 12);
-    if (batch && single_file_protocol(s)) {
+    if (batch && transfer_single_file_only(s->connection.transfer_protocol)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }

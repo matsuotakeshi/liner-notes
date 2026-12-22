@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_internal.h"
+#include "session_policy_core.h"
 #include "utf8_scalar.h"
 #include "chat.h"
 #include "member_fields.h"
@@ -509,13 +510,7 @@ static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg
         return 1;
     }
     if (!strcmp(kind, "settings.protocol")) {
-        static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                            "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-        for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
-            if (!strcmp(value, names[i])) {
-                s->connection.transfer_protocol = i;
-                return 1;
-            }
+        return transfer_protocol_parse(value, TRANSFER_UPPER, &s->connection.transfer_protocol);
     }
     return 0;
 }

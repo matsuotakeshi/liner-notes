@@ -163,7 +163,7 @@ static void batch_send(Session *s) {
         return;
     }
     connection->zmodem_protocol = connection->transfer_protocol;
-    if (connection->zmodem_protocol == 1 || connection->zmodem_protocol >= 5) {
+    if (transfer_single_file_only(connection->zmodem_protocol)) {
         batch_error(s);
         return;
     }
@@ -521,9 +521,10 @@ void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t 
     s->connection.zmodem = 0;
     s->connection.zmodem_start = 0;
     unsigned protocol = s->connection.zmodem_protocol;
-    static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                        "M-LINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    const char *name = protocol < sizeof(names) / sizeof(*names) ? names[protocol] : "?";
+    const char *name = protocol == 4 ? "M-LINK" : transfer_protocol_name(protocol, TRANSFER_UPPER);
+    if (!name) {
+        name = "?";
+    }
     TransferNotice notice =
         transfer_notice(success, s->connection.zmodem_receive, protocol, recovery);
     static const DisplayScreen displays[] = {

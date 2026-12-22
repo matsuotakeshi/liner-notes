@@ -1,4 +1,40 @@
 #include "session_policy_core.h"
+#include <string.h>
+
+/* Keep both command grammars exact. Display aliases are not accepted as commands. */
+static const struct {
+    const char *upper;
+    const char *lower;
+    int single;
+} protocols[] = {
+    {"ZMODEM", "zmodem", 0},         {"XMODEM", "xmodem", 1},
+    {"YMODEM", "ymodem", 0},         {"YMODEM-G", "ymodem-g", 0},
+    {"MLINK", "mlink", 0},           {"TEXT", "text", 1},
+    {"XMODEM-SUM", "xmodem-sum", 1}, {"XMODEM-1K", "xmodem-1k", 1},
+};
+enum { PROTOCOL_COUNT = sizeof(protocols) / sizeof(protocols[0]) };
+
+const char *transfer_protocol_name(unsigned protocol, TransferSpelling spelling) {
+    if (protocol >= PROTOCOL_COUNT) {
+        return NULL;
+    }
+    return spelling == TRANSFER_LOWER ? protocols[protocol].lower : protocols[protocol].upper;
+}
+
+int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigned *selection) {
+    for (unsigned i = 0; i < PROTOCOL_COUNT; i++) {
+        if (!strcmp(name, transfer_protocol_name(i, spelling))) {
+            *selection = i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int transfer_single_file_only(unsigned protocol) {
+    return protocol >= PROTOCOL_COUNT || protocols[protocol].single;
+}
+
 PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes, int old,
                                     int new_value) {
     if (!mode)

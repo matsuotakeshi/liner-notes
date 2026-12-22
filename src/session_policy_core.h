@@ -33,6 +33,15 @@ typedef enum {
     TRANSFER_RECOVERY,
     TRANSFER_FAILED
 } TransferNotice;
+/* Protocol indexes are shared by the session preferences and the transfer worker. */
+typedef enum { TRANSFER_UPPER, TRANSFER_LOWER } TransferSpelling;
+/** @return Borrowed command spelling, or NULL for an unknown protocol index. */
+const char *transfer_protocol_name(unsigned protocol, TransferSpelling spelling);
+/** Match a complete command token, preserving the selection on failure. */
+int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigned *selection);
+/** Single-file protocols need a file name and cannot transfer a batch. */
+int transfer_single_file_only(unsigned protocol);
+
 /* receive/protocol retain existing runtime wire values; caller validates protocol 0..7. */
 TransferNotice transfer_notice(int success, int receive, unsigned protocol, int recovery);
 #endif
