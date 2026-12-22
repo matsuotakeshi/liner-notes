@@ -130,11 +130,11 @@ int terminal_pager_render(const char *text, size_t *offset, unsigned columns, un
 }
 int terminal_pager_response(const char *text) {
     static const char *prefixes[] = {
-        "ARTICLE ",   "PREVIEW ",   "DRAFT LINES ", "NOTES ",   "TREE ",     "UNREAD ",
-        "LIST ",      "SEARCH ",    "AUDIT ",       "FIND ",    "NEWS ",     "INFO ",
-        "PROFILE ",   "PROFILES ",  "FILES",        "FILE ",    "FILEAUDIT", "FILECATEGORIES",
-        "FILEBOARDS", "FILENEWS",   "FILEHISTORY",  "FILETEXT", "USERTABLE", "USERLOG",
-        "BOARDLOG",   "BOARDACCESS", "BOARDS\r\n", "MEMBERS\r\n"};
+        "ARTICLE ",   "PREVIEW ",    "DRAFT LINES ", "NOTES ",     "TREE ",     "UNREAD ",
+        "LIST ",      "SEARCH ",     "AUDIT ",       "FIND ",      "NEWS ",     "INFO ",
+        "PROFILE ",   "PROFILES ",   "FILES",        "FILE ",      "FILEAUDIT", "FILECATEGORIES",
+        "FILEBOARDS", "FILENEWS",    "FILEHISTORY",  "FILETEXT",   "USERTABLE", "USERLOG",
+        "BOARDLOG",   "BOARDACCESS", "BOARDS\r\n",   "MEMBERS\r\n"};
     for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
         if (!strncmp(text, prefixes[i], strlen(prefixes[i]))) {
             return 1;
