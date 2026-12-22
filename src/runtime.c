@@ -1094,10 +1094,9 @@ static int queue_time_notice(Connection *c, SessionNotice notice) {
 /* Check the total budget before accepting input, even during a transfer. */
 static int check_session_time(Connection *c, uint64_t now) {
     ConnectionState state = connection_state(c);
-    uint32_t duration = connection_session_limit(&policy, &state);
-    c->app.connection.session_limit_at =
-        duration ? c->clock.started + (uint64_t)duration * 1000 : 0;
-    ConnectionDecision decision = connection_time_check(&policy, &c->clock, &state, now);
+    ConnectionTime check = connection_time_check(&policy, &c->clock, &state, now);
+    c->app.connection.session_limit_at = check.limit_at;
+    ConnectionDecision decision = check.decision;
     if (decision == CONNECTION_DROP) {
         return 0;
     }

@@ -9,26 +9,26 @@ static void time_limits(void) {
         .level_seconds = {3, 0, 10, 0, 0, 0}, .warning_seconds = 2, .grace_seconds = 1};
     ConnectionClock c = {.started = 1000};
     ConnectionState s = {.user = 1, .level = 2};
-    assert(connection_time_check(&p, &c, &s, 8999) == CONNECTION_NONE);
-    assert(connection_time_check(&p, &c, &s, 9000) == CONNECTION_WARNING);
-    assert(connection_time_check(&p, &c, &s, 9500) == CONNECTION_NONE);
-    assert(connection_time_check(&p, &c, &s, 11000) == CONNECTION_GRACE);
-    assert(connection_time_check(&p, &c, &s, 11999) == CONNECTION_NONE);
-    assert(connection_time_check(&p, &c, &s, 12000) == CONNECTION_DROP);
+    assert(connection_time_check(&p, &c, &s, 8999).decision == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, 9000).decision == CONNECTION_WARNING);
+    assert(connection_time_check(&p, &c, &s, 9500).decision == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, 11000).decision == CONNECTION_GRACE);
+    assert(connection_time_check(&p, &c, &s, 11999).decision == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, 12000).decision == CONNECTION_DROP);
     s.admin = 1;
-    assert(connection_time_check(&p, &c, &s, 999999) == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, 999999).decision == CONNECTION_NONE);
     s.admin = 0;
     s.closing = 1;
-    assert(connection_time_check(&p, &c, &s, 999999) == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, 999999).decision == CONNECTION_NONE);
     s.closing = 0;
     s.level = 1;
-    assert(connection_time_check(&p, &c, &s, 999999) == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, 999999).decision == CONNECTION_NONE);
     s.user = 0;
     s.level = 5;
-    assert(connection_time_check(&p, &c, &s, 5000) == CONNECTION_DROP);
+    assert(connection_time_check(&p, &c, &s, 5000).decision == CONNECTION_DROP);
     s.user = 1;
     s.level = 99;
-    assert(connection_time_check(&p, &c, &s, 5000) == CONNECTION_DROP);
+    assert(connection_time_check(&p, &c, &s, 5000).decision == CONNECTION_DROP);
     s.level = 2;
     for (unsigned mode = 0; mode < 4; mode++) {
         ConnectionClock blocked = {.started = 1000};
@@ -36,41 +36,48 @@ static void time_limits(void) {
         s.zmodem = mode == 1;
         s.binary = mode == 2;
         s.secret = mode == 3;
-        assert(connection_time_check(&p, &blocked, &s, 9000) == CONNECTION_NONE);
-        assert(connection_time_check(&p, &blocked, &s, 11000) == CONNECTION_NONE);
-        assert(connection_time_check(&p, &blocked, &s, 12000) == CONNECTION_DROP);
+        assert(connection_time_check(&p, &blocked, &s, 9000).decision == CONNECTION_NONE);
+        assert(connection_time_check(&p, &blocked, &s, 11000).decision == CONNECTION_NONE);
+        assert(connection_time_check(&p, &blocked, &s, 12000).decision == CONNECTION_DROP);
         assert(!blocked.time_warning && !blocked.time_grace);
     }
     s = (ConnectionState){.user = 1, .level = 2, .pending = 1, .editing = 1};
     c = (ConnectionClock){.started = 1000};
-    assert(connection_time_check(&p, &c, &s, 9000) == CONNECTION_WARNING);
+    assert(connection_time_check(&p, &c, &s, 9000).decision == CONNECTION_WARNING);
     p.grace_seconds = 0;
     c = (ConnectionClock){.started = 1000};
-    assert(connection_time_check(&p, &c, &s, 11000) == CONNECTION_DROP);
+    assert(connection_time_check(&p, &c, &s, 11000).decision == CONNECTION_DROP);
     p.grace_seconds = 1;
     c = (ConnectionClock){.started = 1000};
     s.secret = 1;
-    assert(connection_time_check(&p, &c, &s, 500) ==
+    assert(connection_time_check(&p, &c, &s, 500).decision ==
            CONNECTION_NONE); /* clock rollback clamps elapsed */
 }
 static void session_deadline(void) {
     ConnectionPolicy p = {.level_seconds = {5, 0, 10}, .warning_seconds = 1, .grace_seconds = 2};
     ConnectionClock c = {.started = UINT64_C(4294967200)};
     ConnectionState s = {.level = 2};
-    assert(connection_time_check(&p, &c, &s, c.started + 4000) == CONNECTION_WARNING);
+    ConnectionTime result = connection_time_check(&p, &c, &s, c.started + 4000);
+    assert(result.limit_at == c.started + 5000 && result.decision == CONNECTION_WARNING);
     s.user = 4;
-    assert(connection_time_check(&p, &c, &s, c.started + 7000) == CONNECTION_NONE);
-    assert(connection_time_check(&p, &c, &s, c.started + 9000) == CONNECTION_NONE);
+    result = connection_time_check(&p, &c, &s, c.started + 7000);
+    assert(result.limit_at == c.started + 10000 && result.decision == CONNECTION_NONE);
+    result = connection_time_check(&p, &c, &s, c.started + 9000);
+    assert(result.limit_at == c.started + 10000 && result.decision == CONNECTION_NONE);
     s.admin = 1;
-    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_NONE);
+    result = connection_time_check(&p, &c, &s, c.started + 12000);
+    assert(result.limit_at == 0 && result.decision == CONNECTION_NONE);
     s.admin = 0;
     s.level = 1;
-    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_NONE);
+    result = connection_time_check(&p, &c, &s, c.started + 12000);
+    assert(result.limit_at == 0 && result.decision == CONNECTION_NONE);
     s.level = 2;
     s.closing = 1;
-    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_NONE);
+    result = connection_time_check(&p, &c, &s, c.started + 12000);
+    assert(result.limit_at == c.started + 10000 && result.decision == CONNECTION_NONE);
     s.closing = 0;
-    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_DROP);
+    result = connection_time_check(&p, &c, &s, c.started + 12000);
+    assert(result.limit_at == c.started + 10000 && result.decision == CONNECTION_DROP);
     assert(c.time_warning && !c.time_grace);
 }
 
@@ -136,15 +143,15 @@ static void transfer_to_menu(void) {
         ConnectionState state = {
             .user = 1, .level = 1, .pending = mode == 0, .binary = mode == 1, .zmodem = mode == 2};
         ConnectionClock clock = {.started = 1000, .last_input = 1000};
-        assert(connection_time_check(&p, &clock, &state, 16000) == CONNECTION_NONE);
+        assert(connection_time_check(&p, &clock, &state, 16000).decision == CONNECTION_NONE);
         connection_busy_activity(&clock, &state, 16000);
         state = (ConnectionState){.user = 1, .level = 1, .menu = 1};
         assert(connection_idle_check(&p, &clock, &state, 16000) == CONNECTION_NONE);
         assert(connection_idle_check(&p, &clock, &state, 20999) == CONNECTION_NONE);
-        assert(connection_time_check(&p, &clock, &state, 21000) == CONNECTION_GRACE);
+        assert(connection_time_check(&p, &clock, &state, 21000).decision == CONNECTION_GRACE);
         assert(connection_idle_check(&p, &clock, &state, 21000) == CONNECTION_WARNING);
         connection_input(&clock, 21500);
-        assert(connection_time_check(&p, &clock, &state, 22000) == CONNECTION_DROP);
+        assert(connection_time_check(&p, &clock, &state, 22000).decision == CONNECTION_DROP);
     }
     puts("PASS: worker and transfer completion refresh idle time without extending the session");
 }

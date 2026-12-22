@@ -9,31 +9,30 @@ void connection_input(ConnectionClock *clock, uint64_t now) {
     clock->last_input = now;
     clock->idle_warned = 0;
 }
-uint32_t connection_session_limit(const ConnectionPolicy *policy, const ConnectionState *state) {
+ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionClock *clock,
+                                     const ConnectionState *state, uint64_t now) {
     unsigned level = state->user && state->level < 6 ? state->level : 0;
-    return state->admin ? 0 : policy->level_seconds[level];
-}
-ConnectionDecision connection_time_check(const ConnectionPolicy *policy, ConnectionClock *clock,
-                                         const ConnectionState *state, uint64_t now) {
-    if (state->closing)
-        return CONNECTION_NONE;
-    uint64_t limit = (uint64_t)connection_session_limit(policy, state) * 1000,
-             elapsed = connection_elapsed(now, clock->started);
-    if (!limit)
-        return CONNECTION_NONE;
-    if (elapsed >= limit + (uint64_t)policy->grace_seconds * 1000)
-        return CONNECTION_DROP;
-    if (state->door || state->zmodem || state->binary || state->secret)
-        return CONNECTION_NONE;
-    if (elapsed >= limit && !clock->time_grace) {
+    uint64_t limit = state->admin ? 0 : (uint64_t)policy->level_seconds[level] * 1000;
+    ConnectionTime result = {.limit_at = limit ? clock->started + limit : 0,
+                             .decision = CONNECTION_NONE};
+    if (state->closing || !limit) {
+        return result;
+    }
+
+    /* Door, transfer and secret input suppresses notices, never the hard deadline. */
+    uint64_t elapsed = connection_elapsed(now, clock->started);
+    if (elapsed >= limit + (uint64_t)policy->grace_seconds * 1000) {
+        result.decision = CONNECTION_DROP;
+    } else if (state->door || state->zmodem || state->binary || state->secret) {
+        return result;
+    } else if (elapsed >= limit && !clock->time_grace) {
         clock->time_grace = 1;
-        return CONNECTION_GRACE;
-    }
-    if (!clock->time_warning && elapsed + (uint64_t)policy->warning_seconds * 1000 >= limit) {
+        result.decision = CONNECTION_GRACE;
+    } else if (!clock->time_warning && elapsed + (uint64_t)policy->warning_seconds * 1000 >= limit) {
         clock->time_warning = 1;
-        return CONNECTION_WARNING;
+        result.decision = CONNECTION_WARNING;
     }
-    return CONNECTION_NONE;
+    return result;
 }
 int connection_idle_drained(const ConnectionClock *clock, uint64_t now) {
     return clock->idle_close && now >= clock->idle_close;
