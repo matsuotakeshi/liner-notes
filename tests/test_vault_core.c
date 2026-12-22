@@ -442,6 +442,42 @@ static void board_ancestry(const char *root, const Principal *manager, const Pri
     vault_close(v);
 }
 
+/* Only a grant above the target permits changing that board's own SIGOP. */
+static void board_delegation(const char *root, const Principal *manager, const Principal *reader) {
+    char dir[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/delegation", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    VaultBoard board;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    const char *names[] = {"", "A", "A/B", "A/BB", "A/B/C", "AB", "A/B/C/D"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        assert(vault_board_set(v, manager, names[i], "none", "none") == VAULT_OK);
+    }
+    const char *leaf = "A/B/C/D";
+    assert(vault_board_metadata(v, manager, "A/B", 'o', reader->subject) == VAULT_OK);
+    assert(vault_board_get(v, reader, leaf, &board) == VAULT_OK && board.can_manage);
+    assert(vault_board_get(v, reader, "A/BB", &board) == VAULT_DENIED);
+    assert(vault_board_get(v, reader, "A", &board) == VAULT_DENIED);
+    assert(vault_board_metadata(v, reader, "A/B", 'o', "other") == VAULT_DENIED);
+    assert(vault_board_metadata(v, reader, leaf, 'o', reader->subject) == VAULT_OK);
+    assert(vault_board_set(v, reader, "A/B/new", "none", "none") == VAULT_OK);
+    assert(vault_board_set(v, reader, "A/BB/new", "none", "none") == VAULT_DENIED);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_metadata(v, reader, leaf, 'o', "other") == VAULT_OK);
+    assert(vault_board_get(v, reader, leaf, &board) == VAULT_OK && board.can_manage);
+    assert(vault_board_metadata(v, manager, "A/B", 'o', "") == VAULT_OK);
+    assert(vault_board_get(v, reader, leaf, &board) == VAULT_DENIED);
+    assert(vault_board_metadata(v, reader, leaf, 'o', "other") == VAULT_DENIED);
+    assert(vault_board_metadata(v, manager, "", 'o', reader->subject) == VAULT_OK);
+    assert(vault_board_metadata(v, reader, "", 'o', "other") == VAULT_DENIED);
+    assert(vault_board_metadata(v, reader, "AB", 'o', "other") == VAULT_OK);
+    assert(vault_board_get(v, reader, leaf, &board) == VAULT_OK && board.can_manage);
+    vault_close(v);
+}
+
 /* Docs/sub was registered third but its menu order puts it last, at position 13. */
 static void board_page_grants(Vault *v, const Principal *manager, const Principal *reader) {
     Principal member = *reader;
@@ -1094,6 +1130,7 @@ int main(int argc, char **argv) {
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
     board_ancestry(argv[1], &foreign, &reader);
+    board_delegation(argv[1], &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
     file_attributes(argv[1], argv[2], &foreign, &reader);
