@@ -54,6 +54,10 @@ MMM・MASH・KTBBS・BIG-Model・WANI-BBS・NET-COCK・VSの主画面では、`L
 
 通常の `new`、`new -n` または `open -s/-x` で本文を読み、主メニューで `off` を使うと、今回のログイン時刻が次回の基準になります。`off -n` と通信断では更新しません。`new -n` は前回の基準時刻から新着を連続表示します。`open -n #3` は指定ボードの未読、`open -n -a #3` は同じボードの既読を含めて表示します。連続表示中に `c` を押すと一時停止します。停止中は `c` または `C` で再開し、小文字の `q` または `/` で主メニューに戻ります。`setsequencer` で基準時刻を確認し、`setsequencer YYYY-MM-DD` または `setsequencer reset` で接続中だけ調整できます。
 
+連続表示中に一度だけ `q` を押した場合は一時停止します。終了するには停止中にもう一度 `q` を押します。
+
+During continuous reading, the first `q` pauses the scan. Press `q` again to exit or `c` to resume.
+
 ノートメニューの `retitle 番号 題名` と `withdraw 番号 confirm` は、選択中のボードの記事を対象とします。権限と共有ボードの扱いはRTBBS風UIと共通です。編集中の `s` で記事を下書きに保存し、`draft resume` で再開、`draft drop confirm` で削除します。投稿後も保存済みの下書きは残ります。
 
 設定メニューの `find 語句`、`findfield 項目 語句`、`ingroup グループ番号` は、会員のプロフィールを検索します。`privacy 項目 private|members|monthday` は公開範囲の設定です。`monthday` は誕生日の月日だけを公開します。

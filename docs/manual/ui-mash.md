@@ -34,6 +34,9 @@
 
 `new -n` の連続表示中に `c` を押すと一時停止します。停止中にもう一度 `c` を押すと再開します。巡回を終えて主メニューに戻るには、停止中に小文字の `q` または `/` を押します。
 
+In a continuous article scan, press `c` to pause. Press `c` again to resume, or use lowercase
+`q` or `/` at the pause prompt to return to the main menu.
+
 ## 関連する共通機能
 
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)
