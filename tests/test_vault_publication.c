@@ -373,6 +373,35 @@ static void replay_legacy_hide(void) {
     vault_close(v);
 }
 
+/* A correctly sealed plain entry may open an empty index only as A/a or R/r.
+ * Legacy lowercase rows without a category still have their original byte tag. */
+static void replay_entry_tags(void) {
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEntry entry = {.id = 1, .name = "file.txt", .publisher = "test:a"};
+    vault_record_entry(row, &entry, VAULT_PUBLICATION);
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    for (unsigned tag = 0; tag <= UINT8_MAX; tag++) {
+        row[0] = (unsigned char)tag;
+        assert(vault_record_seal(row));
+        if (tag == 'A' || tag == 'a' || tag == 'R' || tag == 'r') {
+            assert(apply_record(v, row));
+            int reserved = tag == 'R' || tag == 'r';
+            assert(v->last == 1 && v->event_count == 1);
+            assert(v->active.count == (unsigned)reserved);
+            assert(vault_event(v, 0)->action == (reserved ? 'R' : 'A'));
+            vault_close(v);
+            v = calloc(1, sizeof(*v));
+            assert(v);
+        } else {
+            assert(!apply_record(v, row));
+            assert(!v->last && !v->event_count && !v->active.count);
+        }
+        assert(row[0] == tag);
+    }
+    vault_close(v);
+}
+
 static void replay_reservation_ids(void) {
     Vault *v = calloc(1, sizeof(*v));
     assert(v);
@@ -516,6 +545,7 @@ int main(int argc, char **argv) {
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
     replay_legacy_hide();
+    replay_entry_tags();
     replay_reservation_ids();
     reservation_budget();
     refuse_invalid_registration();
