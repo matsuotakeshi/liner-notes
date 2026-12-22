@@ -81,7 +81,7 @@ During continuous reading, the first `q` pauses the scan. Press `q` again to exi
 
 When appending an article or a message, the entire text must fit in the remaining space. Otherwise the personal file stays unchanged.
 
-開発版のMMM・MASHでは、バイナリを扱うときだけ `protocol zmodem` を選び、主メニューで `pfile -bin` を入力して端末から1ファイルを送信します。成功すると、従来のテキストと同じ一時領域（最大10 KiB）の内容を置き換えます。改行やNULもそのまま保持し、失敗時は直前の内容が残ります。`pfile -get` で端末へ `personal.bin` として取得できます。取得後も消えません。バイナリ保管中は表示、編集、記事・メールからの追記、本文への取り込みができません。`pfile -d confirm` で消去するか、`pfile -b` でテキストに置き換えます。ログアウトや切断で消えるため、必要なファイルは先に取得してください。
+開発版のMMM・MASHでは、バイナリを扱うときだけ `protocol zmodem` を選び、主メニューで `pfile -bin` を入力して端末から1ファイルを送信します。成功すると、従来のテキストと同じ一時領域（最大10 KiB）の内容を置き換えます。改行やNULもそのまま保持し、失敗時は直前の内容が残ります。`pfile -get` で端末へ `personal.bin` として取得できます。取得後も消えません。バイナリ保管中は表示、編集、記事・メールからの追記、本文への取り込みができません。中身が文章でも、バイナリとして受信したファイルは同じ扱いです。取り込みを拒否しても、編集中の本文と取り消し用の履歴は変わりません。`pfile -d confirm` で消去するか、`pfile -b` でテキストに置き換えます。ログアウトや切断で消えるため、必要なファイルは先に取得してください。
 
 `pfile -b` でPC上のテキストを取り込めます。端末でログインし、MMMの保管庫またはメール画面で `protocol zmodem` か `protocol ymodem` を選びます。主メニューへ戻って `pfile -b` を入力し、端末のファイル送信を開始します。既定はZMODEMです。XMODEM系を選んだ場合は、ファイルの正確なバイト数を調べて `pfile -b バイト数` を使います。
 
