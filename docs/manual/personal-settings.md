@@ -173,6 +173,11 @@ KTBBS風の端末モードでは会員認証が必要です。利用できる機
 | 端末設定 | `1` メニュー表示量、`2` パスワード、`3` プロフィール、`4` 会員一覧、`5` 探索日仮設定。 `6 #2 #1` で探索順を保存、`6 RESET` で解除、`7` で個人設定、`8` で既定を表示。 `9 ON/OFF` は共通の個別トーク受信設定、`10 方式` は転送方式。 |
 | Liner Notes拡張 | 主メニューの `+` から `talk`、`games`、`manage`、`draft`。ゲーム終了後はゲーム一覧に戻ります。 |
 
+BIG-Modelでは電報を受け取れる相手にだけ宛先番号が付きます。絵理香K版の `CALL>` では回線番号または `#回線番号` を指定します。
+相手が再接続したら一覧を更新して選び直してください。入力中の電報が、同じ回線番号に接続した別の相手に届くことはありません。
+
+BIG-Model numbers only recipients who accept telegrams. At the ERIKA-K `CALL>` prompt, enter the line number with or without `#`. If the recipient reconnects, refresh the list and select the recipient again.
+
 新規記事と返信を同じ段に並べます。最低5桁の `NUM` が記事IDで、大きな番号もそのまま表示します。日時は局のタイムゾーンです。返信の親子関係と既読は他のUIと共有し、見出し表示だけでは既読にしません。日時仮設定は接続中の探索にだけ反映します。
 
 旧来の自動ダウンロード、アンケート、ハムレット、BigMAP専用の動作は未対応です。端末入出力は既存のUTF-8を使います。
