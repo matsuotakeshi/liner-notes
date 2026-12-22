@@ -20,6 +20,12 @@ BOARDは記事を持つボード、MENUは振り分け専用です。長文案�
 
 `BOARDOPTIONS 番号` は種別・表示順・容量・ログ保持数と、パスワード設定のON/OFFを確認します。パスワード自体は表示しません。詳細設定・パスワード変更・長文案内の編集は、全体管理者または親から継承した権限を含む担当SIGOPが行います。記事のあるボードはMENUに変更できません。
 
+`BOARDPASS` は掲示板の番号、`FILEBOARDPASS` は保管庫のボードのパスを指定します。
+それぞれのパスワードと解除状態は別々に管理されます。一方を変更しても他方には反映されません。
+
+Use a message board number with `BOARDPASS` and a vault board path with `FILEBOARDPASS`.
+Changing or clearing one password leaves the other board's settings in place.
+
 RTBBSのコマンドで削除を確定するときは、対象番号を確認して
 `BOARDDELETE 番号 CONFIRM` と入力します。`CONFIRM` の後に引数は付けません。
 子ボードを含む一括削除は別の操作です。
