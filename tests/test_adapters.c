@@ -530,14 +530,10 @@ static void board_parent_commands(void) {
         const char *key;
         KtbbsQuestion question;
     } cases[] = {
-        {session_ui_mmm(), ".", KT_READY},
-        {session_ui_mash(), ".", KT_READY},
-        {session_ui_ktbbs(), "0", KT_READY},
-        {session_ui_ktbbs(), "0", KT_ARTICLE_BOARD},
-        {session_ui_big_model(), "0", KT_READY},
-        {session_ui_wani_bbs(), "cd ..", KT_READY},
-        {session_ui_net_cock(), "Q", KT_READY},
-        {session_ui_vs(), ".", KT_READY},
+        {session_ui_mmm(), ".", KT_READY},       {session_ui_mash(), ".", KT_READY},
+        {session_ui_ktbbs(), "0", KT_READY},     {session_ui_ktbbs(), "0", KT_ARTICLE_BOARD},
+        {session_ui_big_model(), "0", KT_READY}, {session_ui_wani_bbs(), "cd ..", KT_READY},
+        {session_ui_net_cock(), "Q", KT_READY},  {session_ui_vs(), ".", KT_READY},
         {session_ui_erika_k(), "", KT_READY},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
