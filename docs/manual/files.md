@@ -102,9 +102,9 @@ A vault upload reservation counts toward the storage limit even before all bytes
 
 `BATCH ADD 番号`、`REMOVE 番号`、`LIST`、`CLEAR`、`SEND` を使用します。`BATCH MATCH *.LZH` は**現在ボード内だけ**で選択を置き換えます。配下検索とは範囲が異なります。最大16ファイル・合計16GiBで、XMODEMとTEXTの一括送信はできません。
 
-NET-COCKの `BATCH` とWWIVのPDSの `X` では、`Y` で接続を維持し、`O` で全件の取得成功後に切断します。失敗や中断の後に切断を希望するときは、再試行時にもう一度 `O` を選びます。
+NET-COCKの `BATCH` とWWIVのPDSの `X` では、`Y` で接続を維持し、`O` で全件の取得成功後に切断します。失敗や中断の後に切断を希望するときは、再試行時にもう一度 `O` を選びます。パーソナルファイルの転送結果は、保管庫の一括取得の完了判定には使いません。
 
-In NET-COCK’s `BATCH` and WWIV’s PDS `X` menu, choose `Y` to stay connected or `O` to disconnect after all downloads succeed. Select `O` again when retrying an interrupted or failed transfer.
+In NET-COCK’s `BATCH` and WWIV’s PDS `X` menu, choose `Y` to stay connected or `O` to disconnect after all downloads succeed. Select `O` again when retrying an interrupted or failed transfer. Personal file transfers do not count towards completion of a vault batch.
 
 バッチ画面はDで方式を選んで送信、Lで一覧、Cで確認してクリア、Mで担当先へコピーします。同名ファイルはIDを前置して区別します。
 
