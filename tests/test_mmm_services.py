@@ -201,6 +201,8 @@ def run(binary, vaultctl, profile="mmm"):
                 alice.cmd("filer", FILER)
                 assert b"Manual.txt" in alice.cmd("list", FILER)
                 assert b"Manual.txt" in alice.cmd("find *.txt", FILER)
+                for invalid in ("cd a|b", "find a|b", "add 1x", "get 1 2", "putbatch a|b"):
+                    assert b"Invalid command or argument" in alice.cmd(invalid, FILER)
                 assert b"fixture" in alice.cmd("info 1", FILER)
                 assert b"File selected" in alice.cmd("add 1", FILER)
                 if os.name == "posix":

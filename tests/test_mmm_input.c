@@ -267,7 +267,79 @@ static void check_reader_keys(void) {
     }
 }
 
+static void check_filer_commands(void) {
+    static const struct {
+        const char *verb;
+        const char *argument;
+        MmmFileAction action;
+        uint32_t id;
+    } cases[] = {
+        {"", "", MMM_FILE_LIST, 0},
+        {"list", "extra", MMM_FILE_LIST, 0},
+        {"dirs", "", MMM_FILE_DIRS, 0},
+        {"cd", "-", MMM_FILE_CD, 0},
+        {"cd", "a|b", MMM_FILE_CD, 0},
+        {"more", "", MMM_FILE_MORE, 0},
+        {"find", "*.TXT", MMM_FILE_FIND, 0},
+        {"find", "", MMM_FILE_UNMATCHED, 0},
+        {"find", "a|b", MMM_FILE_UNMATCHED, 0},
+        {"find", "a\tb", MMM_FILE_UNMATCHED, 0},
+        {"text", "00001", MMM_FILE_TEXT, 1},
+        {"info", "4294967295", MMM_FILE_INFO, UINT32_MAX},
+        {"add", "17", MMM_FILE_ADD, 17},
+        {"get", "300", MMM_FILE_GET, 300},
+        {"text", "0", MMM_FILE_UNMATCHED, 0},
+        {"info", "4294967296", MMM_FILE_UNMATCHED, 0},
+        {"get", "1 2", MMM_FILE_UNMATCHED, 0},
+        {"add", "1x", MMM_FILE_UNMATCHED, 0},
+        {"unlock", "", MMM_FILE_UNLOCK, 0},
+        {"unlock", "Bad|Path", MMM_FILE_UNMATCHED, 0},
+        {"put", "", MMM_FILE_PUT, 0},
+        {"put", "a\177", MMM_FILE_UNMATCHED, 0},
+        {"putbatch", "Memo", MMM_FILE_PUT_BATCH, 0},
+        {"putbatch", "a|b", MMM_FILE_UNMATCHED, 0},
+        {"resume", "", MMM_FILE_RESUME, 0},
+        {"resume", "a|b", MMM_FILE_UNMATCHED, 0},
+        {"batch", "", MMM_FILE_BATCH, 0},
+        {"clear", "", MMM_FILE_CLEAR, 0},
+        {"1", "", MMM_FILE_UNMATCHED, 0},
+        {"Get", "1", MMM_FILE_UNMATCHED, 0},
+        {"unknown", "", MMM_FILE_UNMATCHED, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        for (int single = 0; single <= 1; single++) {
+            MmmFileInput input = mmm_filer_parse(cases[i].verb, cases[i].argument, single);
+            assert(input.action == cases[i].action && input.id == cases[i].id);
+        }
+    }
+    assert(mmm_filer_parse("put", "A|B", 1).action == MMM_FILE_PUT);
+    assert(mmm_filer_parse("put", "A|B", 0).action == MMM_FILE_UNMATCHED);
+}
+
+static void check_filer_limits(void) {
+    static const struct {
+        const char *verb;
+        size_t limit;
+        MmmFileAction action;
+    } fields[] = {
+        {"find", 80, MMM_FILE_FIND},
+        {"unlock", 48, MMM_FILE_UNLOCK},
+        {"put", 240, MMM_FILE_PUT},
+        {"resume", 240, MMM_FILE_RESUME},
+        {"putbatch", 240, MMM_FILE_PUT_BATCH},
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); i++) {
+        char argument[242] = {0};
+        memset(argument, 'a', fields[i].limit);
+        assert(mmm_filer_parse(fields[i].verb, argument, 0).action == fields[i].action);
+        argument[fields[i].limit] = 'b';
+        assert(mmm_filer_parse(fields[i].verb, argument, 0).action == MMM_FILE_UNMATCHED);
+    }
+}
+
 int main(void) {
+    check_filer_commands();
+    check_filer_limits();
     check_mail_numbers();
     check_reader_keys();
     check_number_fields();
