@@ -125,8 +125,17 @@ static void topic_pages(Session *s, OperationResult *r) {
     page->status = CONFERENCE_DENIED;
     expect(s, r, "denied>");
     page->status = CONFERENCE_OK;
+    const char *history =
+        "queue:#41 alice | text\r\nqueue:#42 alice | text\r\nqueue:TOPIC ALL 42\r\n>";
+    ui.menu = 0;
+    expect(s, r, history);
+    ui.menu = 1;
+    strcpy(s->connection.connector_token, "test");
+    expect(s, r, history);
+    *s->connection.connector_token = 0;
+    expect(s, r, "row row all >");
     s->connection.legacy_connector = 1;
-    expect(s, r, "queue:#41 alice | text\r\nqueue:#42 alice | text\r\nqueue:TOPIC ALL 42\r\n>");
+    expect(s, r, history);
     page->action = TOPIC_UNREAD;
     page->next = 0;
     submission = SESSION_OPERATION_BUSY;
