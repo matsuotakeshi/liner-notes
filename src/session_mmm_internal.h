@@ -262,6 +262,13 @@ void mmm_clear_composition(MmmUi *m);
  * Return 1 after replacing the composition, or 0 with no changes if no draft exists.
  */
 int mmm_restore_note_draft(MmmUi *m, const OperationResult *r);
+/** Replace the personal buffer from separate borrowed storage. Empty input clears it.
+ * Reject oversized or missing nonempty data without modifying the buffer.
+ * The transfer adapter owns the binary length tag.
+ */
+int mmm_pfile_replace(MmmUi *m, const char *data, size_t size);
+/** Start editing a text personal file in a fresh composition, leaving the original intact. */
+void mmm_pfile_edit(MmmUi *m);
 void mmm_pfile_receive(Session *s, const char *bytes);
 void mmm_pfile_append(Session *s, const char *text, size_t size);
 /** Process one password-change line. The adapter owns prompt transitions and

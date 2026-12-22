@@ -486,13 +486,10 @@ void wani_render_article(Session *s, const OperationContent *entry) {
 
 int wani_store_personal(Session *s, const char *body, size_t size) {
     MmmUi *m = &wani(s)->common;
-    if (size > MMM_PFILE_MAX) {
+    if (!mmm_pfile_replace(m, body, size)) {
         session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_LIMIT, NULL);
         return 0;
     }
-    OPENSSL_cleanse(m->pfile, sizeof(m->pfile));
-    if (size)
-        memcpy(m->pfile, body, size);
     session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_REPLACED, NULL);
     return 1;
 }
@@ -1456,10 +1453,7 @@ static int personal_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "edit") && !*arg) {
-        mmm_clear_composition(m);
-        strcpy(m->body, m->pfile);
-        m->pfile_editing = 1;
-        m->input = INPUT_EDITOR;
+        mmm_pfile_edit(m);
         return 1;
     }
     if (wani_equal(word, "pfile")) {

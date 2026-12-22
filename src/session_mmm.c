@@ -356,12 +356,9 @@ static void personal_file(Session *s, const char *arg) {
     else if (!strcmp(arg, "-t"))
         session_impl_queue_text(s, m->pfile);
     else if (!strcmp(arg, "-e")) {
-        mmm_clear_composition(m);
-        strcpy(m->body, m->pfile);
-        m->pfile_editing = 1;
-        m->input = INPUT_EDITOR;
+        mmm_pfile_edit(m);
     } else if (!strcmp(arg, "-d confirm")) {
-        OPENSSL_cleanse(m->pfile, sizeof(m->pfile));
+        mmm_pfile_replace(m, NULL, 0);
         m->binary_size_plus_one = 0;
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_CLEARED, NULL);
     } else
@@ -1628,11 +1625,13 @@ static const char *personal_source(const Session *s, size_t *size) {
 static int personal_receive(Session *s, const char *text, size_t size) {
     MmmUi *m = mmm_state(s);
     int binary = s->connection.zmodem_receive == ZHOST_RECEIVE_BINARY;
-    if (!text || size > MMM_PFILE_MAX || (!binary && memchr(text, 0, size)))
+    if (!text || size > MMM_PFILE_MAX || (!binary && memchr(text, 0, size))) {
         return 0;
+    }
+    if (!mmm_pfile_replace(m, text, size)) {
+        return 0;
+    }
     m->binary_size_plus_one = binary ? size + 1 : 0;
-    OPENSSL_cleanse(m->pfile, sizeof(m->pfile));
-    memcpy(m->pfile, text, size);
     return 1;
 }
 static void transfer_finish(Session *s, int ok, unsigned id, uint64_t size, int recovery) {
