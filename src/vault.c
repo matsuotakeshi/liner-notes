@@ -2248,25 +2248,29 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const FileB
     return r;
 }
 
-/** Recreate the original reservation before its outcome. The commit belongs
- * to the uploader, even if the file now has a different owner. Only the
- * separate destination index may be updated while file is borrowed.
- */
+/** Append the initial record from a separate, locked source index. Direct
+ * publications and unfinished reservations already have the required fields.
+ * Only a committed upload combines current metadata with the reservation's
+ * original publisher and time. Replay applies the commit and owner change later. */
+static VaultResult snapshot_registration(Vault *copy, int out, const FileState *file) {
+    if (!file->upload.id) {
+        return append(copy, out, &file->entry, VAULT_PUBLICATION);
+    }
+    if (file->state != VAULT_UPLOAD_COMMITTED) {
+        return append(copy, out, &file->upload, VAULT_RESERVATION);
+    }
+    VaultEntry reservation = file->entry;
+    strcpy(reservation.publisher, file->upload.publisher);
+    reservation.created = file->upload.created;
+    return append(copy, out, &reservation, VAULT_RESERVATION);
+}
+
+/* Only the destination index may be updated while file is borrowed. */
 static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const FileState *file) {
     if (!file->entry.id && !file->upload.id) {
         return VAULT_OK;
     }
-    VaultEntry entry = file->entry;
-    VaultEntryKind kind = VAULT_PUBLICATION;
-    if (file->upload.id) {
-        if (file->state != VAULT_UPLOAD_COMMITTED) {
-            entry = file->upload;
-        }
-        strcpy(entry.publisher, file->upload.publisher);
-        entry.created = file->upload.created;
-        kind = VAULT_RESERVATION;
-    }
-    VaultResult r = append(copy, out, &entry, kind);
+    VaultResult r = snapshot_registration(copy, out, file);
     if (r == VAULT_OK && *file->protocol) {
         r = write_event(copy, out, 'Q', id, snapshot_origin, file->protocol);
     }
@@ -2281,7 +2285,7 @@ static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const FileSt
     if (r != VAULT_OK || !file->entry.id) {
         return r;
     }
-    if (strcmp(entry.publisher, file->entry.publisher)) {
+    if (file->upload.id && strcmp(file->upload.publisher, file->entry.publisher)) {
         r = write_event(copy, out, 'O', id, snapshot_origin, file->entry.publisher);
     }
     if (r == VAULT_OK && file->entry.ascii) {
