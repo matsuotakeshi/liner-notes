@@ -587,6 +587,7 @@ runtime test-adapters test-vault-queue test-worker-lifecycle: src/worker_thread.
 test-worker-lifecycle: tests/test_worker_lifecycle.c src/board_worker.c src/vault_worker.c src/board_worker.h src/board_conference.h src/vault_worker.h src/vault_bridge.h src/vault_commands.h src/principal.h src/board.h src/operation.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -Isrc tests/test_worker_lifecycle.c src/board_worker.c src/vault_worker.c -lcrypto -o test-worker-lifecycle
 	./test-worker-lifecycle
+	./test-worker-lifecycle idle
 check: test-worker-lifecycle
 
 .PHONY: test-board-topology-core

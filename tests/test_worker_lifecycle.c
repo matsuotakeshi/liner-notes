@@ -144,7 +144,32 @@ static void check_dispatch(BoardRequest *q, Principal *p) {
     assert(!vault_worker_submit(q, p, NULL));
 }
 
-int main(void) {
+/* A separate process covers an immediate stop without assuming either
+ * consumer has reached its first wait or supporting in-process restart. */
+static void stop_idle_workers(void) {
+    static BoardRequest request;
+    static BoardResult result;
+    Principal principal = {.subject = "legacy-member:1"};
+    request.user = request.user_epoch = 1;
+    request.session = 7;
+    assert(board_worker_start());
+    assert(vault_worker_start());
+    vault_worker_session(0, request.session, 1);
+    board_worker_join();
+    vault_worker_stop();
+    assert(!board_count && !vault_count && !checks && !releases);
+    assert(!vault_worker_poll(&result));
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    vault_worker_stop();
+    puts("PASS: idle board and vault stop without jobs or further vault access");
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "idle")) {
+        stop_idle_workers();
+        return 0;
+    }
+    assert(argc == 1);
     static BoardRequest request;
     Principal principal = {.subject = "legacy-member:1"};
     request.user = 1;

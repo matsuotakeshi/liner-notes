@@ -110,6 +110,13 @@ int main(void) {
     assert(!vault_worker_submit(&request, &principal, NULL));
     request.zcontrol = request.session;
     assert(vault_worker_submit(&request, &principal, NULL));
+    /* Stop revokes an already admitted request and blocks the next one
+     * even if a dedicated slot is available and the session is current. */
+    assert(valid_locked(&jobs[JOBS - 1]));
+    ending = 1;
+    assert(!valid_locked(&jobs[JOBS - 1]));
+    jobs[JOBS - 1].state = JOB_FREE;
+    assert(!vault_worker_submit(&request, &principal, NULL));
 #ifdef _WIN32
     DeleteCriticalSection(&worker.mutex);
 #endif
