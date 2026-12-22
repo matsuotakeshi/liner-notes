@@ -77,6 +77,12 @@ In file details, `UNKNOWN` means the registration method was not recorded. This 
 
 ### コピーや削除が途中で止まった場合
 
+保管庫の `index.dat` は先頭8バイトが `LNVLT001` で、続く各記録は640バイトです。
+ヘッダーが違う場合や末尾に不完全な記録がある場合は、読み込みに失敗します。
+長さが合っていても内容の整合性は保証できません。原本を切り詰めず、バックアップのコピーを使って履歴と実体を確認してください。
+
+The vault rejects an unexpected index header or an incomplete final record. A matching file length alone does not establish integrity. Keep the original intact and check the history and payloads on a separate backup copy.
+
 取り込みと管理コピーでは、実体の書き込み・同期に失敗した場合や、索引への記録前に権限・件数の検査で拒否された場合、新しく作成した実体の削除を試みます。
 削除できた未登録の番号は次回の登録で使われることがあります。索引の書き込みを始めてからエラーになった場合は実体を残します。エラーの表示だけで未登録と判断せず、次の手順で確認してください。
 
