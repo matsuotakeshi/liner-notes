@@ -258,6 +258,63 @@ static void check_stock_runtime_notices(Session *s, SessionIO io) {
     }
 }
 
+/* The transport asks about echo suppression, input holds and automatic
+ * reading independently. A non-secret prompt may still prevent UI changes. */
+static void check_input_snapshot(Session *s) {
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    void *state = s->ui_binding.state;
+    MmmUi *shared = state;
+    assert(shared->input == INPUT_NONE && !session_secret(s));
+    assert(!session_auto_read(s) && !session_ui_snapshot(s).hold_input);
+    shared->input = INPUT_PASSWORD;
+    assert(session_secret(s));
+    shared->input = INPUT_BOARD_PASSWORD;
+    assert(session_secret(s));
+    shared->input = INPUT_FILE_PASSWORD;
+    assert(session_secret(s));
+    shared->input = INPUT_BODY;
+    assert(!session_secret(s) && session_ui_snapshot(s).editing);
+    shared->input = INPUT_NONE;
+    if (adapter == session_ui_big_model()) {
+        BigModelUi *u = state;
+        u->input = BIG_MODEL_CONFIRM_PASSWORD;
+        assert(session_secret(s));
+        u->input = BIG_MODEL_READY;
+    } else if (adapter == session_ui_wani_bbs()) {
+        WaniUi *u = state;
+        u->password_step = 1;
+        assert(session_secret(s));
+        u->password_step = 0;
+    } else if (adapter == session_ui_net_cock()) {
+        NetCockUi *u = state;
+        u->input = NC_PASSWORD_NEW;
+        assert(session_secret(s));
+        u->input = NC_IDLE;
+    } else if (adapter == session_ui_vs()) {
+        VsUi *u = state;
+        u->automatic = 1;
+        assert(session_auto_read(s) && !session_secret(s));
+        u->automatic = 0;
+    } else if (adapter == session_ui_wwiv()) {
+        WwivUi *u = state;
+        u->password = 1;
+        assert(session_secret(s) && !session_ui_snapshot(s).hold_input);
+        u->password = 0;
+        u->seen_article = 31;
+        assert(!session_secret(s) && session_ui_snapshot(s).hold_input);
+        u->seen_article = 0;
+    } else if (adapter == session_ui_erika_k()) {
+        ErikaUi *u = state;
+        u->prompt = ERIKA_PASS_REPEAT;
+        assert(session_secret(s));
+        u->prompt = ERIKA_IDLE;
+        u->advance = ERIKA_ADVANCE_SEEN;
+        assert(session_auto_read(s) && !session_secret(s));
+        u->advance = ERIKA_ADVANCE_NONE;
+    }
+    assert(!session_secret(s) && !session_auto_read(s) && !session_ui_snapshot(s).hold_input);
+}
+
 /* A private question must block switching even on the shared main screen. */
 static void check_profile_guard(Session *s) {
     const SessionUiAdapter *adapter = s->ui_binding.active;
@@ -417,6 +474,7 @@ void session_ui_adapter_test(void) {
         session_transfer_receipt(s, 0);
         session_transfer_receipt(s, 17);
         assert(written == before);
+        check_input_snapshot(s);
         check_profile_guard(s);
         session_dispose(s);
     }
