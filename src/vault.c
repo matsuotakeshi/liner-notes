@@ -1176,39 +1176,64 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
 VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char *category) {
     return category ? change(v, p, id, category) : VAULT_INVALID;
 }
-VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
+typedef struct {
+    int index_fd;
+    int blob_fd;
+    const VaultEntry *entry;
+} VaultReader;
+
+static void close_reader(VaultReader *reader) {
+    if (reader->blob_fd >= 0) {
+        CLOSE(reader->blob_fd);
+    }
+    CLOSE(reader->index_fd);
+}
+
+/* On success the caller owns both descriptors. The entry is borrowed under
+ * the index lock until close_reader; do not look up another file in between. */
+static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
+                               VaultReader *reader) {
     if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
     if (!id || id > VAULT_ID_MAX) {
         return VAULT_INVALID;
     }
-    int fd;
-    VaultResult r = begin(v, &fd);
+    VaultResult r = begin(v, &reader->index_fd);
     if (r != VAULT_OK) {
         return r;
     }
-    const VaultEntry *entry = visible_entry(v, p, id);
-    if (!entry) {
+    reader->blob_fd = -1;
+    reader->entry = visible_entry(v, p, id);
+    if (!reader->entry) {
         r = VAULT_NOT_FOUND;
+    } else if (offset > reader->entry->size) {
+        r = VAULT_INVALID;
     } else {
         char file[4096];
         path(v, file, id);
-        int blob = regular_open(file, O_RDONLY);
+        reader->blob_fd = regular_open(file, O_RDONLY);
         struct STAT st;
-        if (blob < 0 || FSTAT(blob, &st) || st.st_size != entry->size) {
+        if (reader->blob_fd < 0 || FSTAT(reader->blob_fd, &st) || st.st_size != reader->entry->size) {
             r = VAULT_STORAGE;
         }
-        if (blob >= 0) {
-            CLOSE(blob);
-        }
-        if (r == VAULT_OK) {
-            *out = *entry;
-        }
     }
-    CLOSE(fd);
+    if (r != VAULT_OK) {
+        close_reader(reader);
+    }
     return r;
 }
+
+VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
+    VaultReader reader;
+    VaultResult r = open_reader(v, p, id, 0, &reader);
+    if (r == VAULT_OK) {
+        *out = *reader.entry;
+        close_reader(&reader);
+    }
+    return r;
+}
+
 VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                        unsigned char out[VAULT_CHUNK], size_t *count) {
     return vault_read_block(v, p, id, offset, out, VAULT_CHUNK, count);
@@ -1216,46 +1241,27 @@ VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offse
 VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                              unsigned char *out, size_t limit, size_t *count) {
     *count = 0;
-    if (!out || !limit || limit > VAULT_BLOCK)
+    if (!out || !limit || limit > VAULT_BLOCK) {
         return VAULT_INVALID;
-    if (!allowed(p, CAP_VAULT_READ))
-        return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX)
-        return VAULT_INVALID;
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
+    }
+    VaultReader reader;
+    VaultResult r = open_reader(v, p, id, offset, &reader);
+    if (r != VAULT_OK) {
         return r;
-    const VaultEntry *entry = visible_entry(v, p, id);
-    if (!entry) {
-        CLOSE(fd);
-        return VAULT_NOT_FOUND;
     }
-    uint32_t size = entry->size;
-    if (offset > size) {
-        CLOSE(fd);
-        return VAULT_INVALID;
+    size_t n = reader.entry->size - offset;
+    if (n > limit) {
+        n = limit;
     }
-    char file[4096];
-    path(v, file, id);
-    int blob = regular_open(file, O_RDONLY);
-    struct STAT st;
-    if (blob < 0 || FSTAT(blob, &st) || st.st_size != size || SEEK(blob, offset, SEEK_SET) < 0)
+    if (SEEK(reader.blob_fd, offset, SEEK_SET) < 0 || !io_all(reader.blob_fd, out, n, 0)) {
         r = VAULT_STORAGE;
-    else {
-        size_t n = size - offset;
-        if (n > limit)
-            n = limit;
-        if (!io_all(blob, out, n, 0))
-            r = VAULT_STORAGE;
-        else
-            *count = n;
+    } else {
+        *count = n;
     }
-    if (blob >= 0)
-        CLOSE(blob);
-    CLOSE(fd);
+    close_reader(&reader);
     return r;
 }
+
 VaultResult vault_hide(Vault *v, const Principal *p, uint32_t id) {
     return change(v, p, id, NULL);
 }
