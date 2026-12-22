@@ -113,6 +113,41 @@ with tempfile.TemporaryDirectory() as d:
     assert (folder / 'index.dat').read_bytes() == index
     assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(saved + records)
 
+    # Board metadata may arrive in any order. Snapshots keep the final values
+    # in replay order and skip cleared fields without skipping the layout.
+    extra = []
+    expected_boards = list(saved)
+    optional = [('n', b'Library'), ('o', b'staff'), ('p', b'0' * 32 + b' ' + b'1' * 64)]
+    guide = [('i', b'5'), ('j', b'guide'), ('k', b'')]
+    for mask in range(8):
+        board = 3 + mask
+        policy = f'Docs/sub{mask}|all|none'.encode()
+        extra.append(event('B', policy, number=0))
+        expected_boards.append(event('B', policy, number=0, actor=b'snapshot', at=0))
+        for tag, value in guide:
+            extra.append(event(tag, value, number=board))
+        layout = ('v', f'BOARD {mask} 1'.encode())
+        extra.append(event(*layout, number=board))
+        for bit, (tag, value) in reversed(list(enumerate(optional))):
+            extra.append(event(tag, value, number=board))
+            if not mask & (1 << bit):
+                extra.append(event(tag, number=board))
+        kept = [item for bit, item in enumerate(optional) if mask & (1 << bit)]
+        for tag, value in [*kept, layout, *guide]:
+            expected_boards.append(event(tag, value, number=board, actor=b'snapshot', at=0))
+    metadata = p / 'metadata'
+    metadata.mkdir(mode=0o700)
+    source = index + b''.join(extra)
+    (metadata / 'index.dat').write_bytes(source)
+    subprocess.run(
+        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(metadata)],
+        check=True,
+        timeout=30,
+    )
+    assert (metadata / 'index.dat').read_bytes() == source
+    snapshot = b'LNVLT001' + b''.join(expected_boards + records)
+    assert (metadata / 'copy.dat').read_bytes() == snapshot
+
     # A committed upload can be renamed and reassigned. Replay must commit
     # under the original uploader before switching to the current owner.
     folder = p / 'reassigned'

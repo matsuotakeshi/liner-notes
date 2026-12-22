@@ -540,6 +540,48 @@ static void replay_copy(void) {
     vault_close(v);
 }
 
+/* One board emits B n o p v i j k. A failed write leaves the prior prefix.
+ * A failed sync leaves that record too, but neither failure permits the next one. */
+static void snapshot_failures(const char *root) {
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    char dir[3500], output[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/board", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_set(v, &manager, "", "all", "none") == VAULT_OK);
+    assert(vault_board_metadata(v, &manager, "", 'n', "Library") == VAULT_OK);
+    assert(vault_board_metadata(v, &manager, "", 'o', "staff") == VAULT_OK);
+    assert(vault_password(v, &manager, "", "fixture only") == VAULT_OK);
+    assert(vault_board_metadata(v, &manager, "", 'i', "guide") == VAULT_OK);
+
+    enum { RECORDS = 8 };
+    for (int on_sync = 0; on_sync <= 1; on_sync++) {
+        unsigned *counter = on_sync ? &syncs_left : &writes_left;
+        /* Header write plus eight records, or eight record syncs plus final sync. */
+        for (unsigned stage = 1; stage <= RECORDS + 1; stage++) {
+            n = snprintf(output, sizeof(output), "%s/partial-%d-%u", root, on_sync, stage);
+            assert(n > 0 && (size_t)n < sizeof(output));
+            *counter = stage;
+            assert(vault_compact_index(v, output) == VAULT_STORAGE && !*counter);
+            unsigned rows = stage > 1 ? stage - 2 : 0;
+            if (on_sync) {
+                rows = stage > RECORDS ? RECORDS : stage;
+            }
+            long expected =
+                (on_sync || stage > 1) ? VAULT_HEADER_BYTES + rows * VAULT_RECORD_BYTES : 0;
+            FILE *file = fopen(output, "rb");
+            assert(file && !fseek(file, 0, SEEK_END) && ftell(file) == expected);
+            assert(!fclose(file));
+        }
+    }
+    n = snprintf(output, sizeof(output), "%s/complete", root);
+    assert(n > 0 && (size_t)n < sizeof(output));
+    assert(vault_compact_index(v, output) == VAULT_OK);
+    assert(vault_compact_index(v, output) == VAULT_STORAGE);
+    vault_close(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -547,6 +589,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    snapshot_failures(argv[1]);
     replay_legacy_hide();
     replay_entry_tags();
     replay_reservation_ids();
