@@ -356,6 +356,47 @@ static void nested_filters(Vault *v, const Principal *manager, const Principal *
     puts("PASS: vault search fields, category modes, wildcard names and inclusive news pages");
 }
 
+/** Clear pagination on every rejection, even when permission and cursor both fail. */
+static void page_admission(Vault *v, const Principal *manager, const Principal *reader,
+                           const Principal *guest) {
+    VaultBoard boards[8];
+    VaultCategory categories[8];
+    VaultEvent events[4];
+    VaultEntry files[8];
+    size_t count = 1;
+    uint32_t next = 1;
+    assert(vault_boards(v, guest, UINT32_MAX, boards, &count, &next) == VAULT_DENIED);
+    assert(!count && !next);
+    count = 1;
+    next = 1;
+    assert(vault_boards(v, reader, 1025, boards, &count, &next) == VAULT_INVALID);
+    assert(!count && !next);
+    assert(vault_boards(v, reader, 1024, boards, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    count = 1;
+    next = 1;
+    assert(vault_categories(v, guest, UINT32_MAX, categories, &count, &next) == VAULT_DENIED);
+    assert(!count && !next);
+    assert(vault_categories(v, reader, VAULT_ID_MAX, categories, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    count = 1;
+    next = 1;
+    assert(vault_audit(v, reader, UINT32_MAX, events, &count, &next) == VAULT_DENIED);
+    assert(!count && !next);
+    count = 1;
+    next = 1;
+    assert(vault_audit(v, manager, VAULT_ID_MAX + 1, events, &count, &next) == VAULT_INVALID);
+    assert(!count && !next);
+    assert(vault_audit(v, manager, VAULT_ID_MAX, events, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    count = 1;
+    next = 1;
+    assert(vault_list(v, reader, VAULT_ID_MAX + 1, files, &count, &next) == VAULT_INVALID);
+    assert(!count && !next);
+    assert(vault_list(v, reader, VAULT_ID_MAX, files, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+}
+
 static void default_board(Vault *v, const Principal *reader) {
     VaultBoard page[8], detail;
     Principal member = *reader;
@@ -1302,6 +1343,7 @@ int main(int argc, char **argv) {
     assert(vault_category(v, &foreign, e.id, "Docs") == VAULT_OK);
     assert(vault_search(v, &reader, 0, "STAND", "Docs", rows, &count, &next) == VAULT_OK &&
            count == 1);
+    page_admission(v, &foreign, &reader, &guest);
     default_board(v, &reader);
     flat_filters(v, &reader, &guest);
     assert(vault_audit(v, &reader, 0, events, &count, &next) == VAULT_DENIED);
