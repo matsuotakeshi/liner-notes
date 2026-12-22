@@ -791,7 +791,8 @@ static void erika_input_test(Session *s) {
     assert(u->prompt == ERIKA_TELEGRAM && u->destination.connection == 9);
     assert(u->destination.generation == UINT64_C(0x100000002));
     erika_line(s, (char[]){""});
-    assert(u->prompt == ERIKA_CALL_SCREEN && !u->destination.connection && !u->destination.generation);
+    assert(u->prompt == ERIKA_CALL_SCREEN && !u->destination.connection &&
+           !u->destination.generation);
     erika_line(s, (char[]){"#009"});
     assert(u->prompt == ERIKA_TELEGRAM && u->destination.connection == 9);
     erika_line(s, (char[]){""});

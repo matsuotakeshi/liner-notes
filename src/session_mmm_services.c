@@ -506,7 +506,8 @@ void mmm_filter_peers(ChatPresence *list, unsigned long self) {
     list->count = kept;
 }
 
-const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, unsigned long id, int telegram) {
+const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, unsigned long id,
+                                          int telegram) {
     for (unsigned i = 0; i < list->count; i++) {
         const ChatPresenceRow *peer = &list->rows[i];
         if (peer->connection == id && (!telegram || peer->accepts_telegram)) {
