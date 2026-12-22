@@ -303,9 +303,43 @@ def missing_member_file(binary):
     print('PASS: member file requirement and service startup order with and without a board')
 
 
+def startup_log_failures(binary):
+    """Check which journal is opened first without reaching the listener."""
+    cases = [
+        ([], ['board'], 'board.userlog', b'userlog'),
+        ([], ['board', 'members'], 'members.userlog', b'userlog'),
+        (['--user-log', 'other'], ['board', 'members'], 'other', b'userlog'),
+        (['--user-log', '-'], ['board', 'members'], 'members.chatlog', b'chat log'),
+        (['--user-log', '-', '--chat-log', 'other'], ['board'], 'other', b'chat log'),
+        (['--chat-log', 'other'], [], 'other', b'chat log'),
+    ]
+    executable = str(pathlib.Path(binary).resolve())
+    for args, files, name, label in cases:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            log = root / name
+            log.write_bytes(b'bad')
+            options = [str(log) if arg == 'other' else arg for arg in args]
+            paths = [str(root / path) for path in files]
+            result = subprocess.run(
+                [executable, *options, '0', *paths], capture_output=True, timeout=15
+            )
+            assert result.returncode == 1 and not result.stdout, (args, files, result)
+            expected = label + b': cannot open/lock/validate'
+            assert result.stderr.splitlines()[-1:] == [expected], (args, files, result)
+            assert log.read_bytes() == b'bad'
+            assert not (root / 'board.chatlog').exists()
+            if label == b'userlog':
+                assert not (root / 'members.chatlog').exists()
+            else:
+                assert not list(root.glob('*.userlog*'))
+    print('PASS: startup log paths, disabled user log and journal failure order')
+
+
 def run(binary):
     startup_options(binary)
     missing_member_file(binary)
+    startup_log_failures(binary)
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), '0'],
         stdout=subprocess.PIPE,
