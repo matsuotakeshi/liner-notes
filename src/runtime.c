@@ -1789,27 +1789,48 @@ static int set_member_choice(const char *value, const char *const choices[], voi
     return 0;
 }
 
+static int set_startup_charset(const char *value) {
+    TerminalCharset probe = {0};
+    if (!terminal_encoding_parse(value, &default_encoding) ||
+        !terminal_charset_set(&probe, default_encoding)) {
+        return 0;
+    }
+    terminal_charset_close(&probe);
+    return 1;
+}
+
 static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
                        const char *value) {
+    /* Each service owns its validation and state. Apply one value at a time
+     * so repeated flags and conflicting socket paths retain their order. */
+    static const struct {
+        const char *name;
+        int (*apply)(const char *);
+        const char *error;
+    } services[] = {
+        {"--areapc88-isolation-socket", doors_areapc88_config,
+         "AREA-PC88 requires FreeBSD and a valid, distinct socket path\n"},
+        {"--door-isolation-socket", doors_isolation_config,
+         "Door isolation unsupported or invalid socket\n"},
+        {"--disable", board_disable_feature, "disable: chat|mail|vault required\n"},
+        {"--display-theme", session_display_default_theme, "invalid --display-theme\n"},
+        {"--charset", set_startup_charset,
+         "invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n"},
+    };
     if (store_argument(options, ssh, name, value)) {
         return 1;
     }
-    if (!strcmp(name, "--areapc88-isolation-socket")) {
-        if (!doors_areapc88_config(value)) {
-            fprintf(stderr, "AREA-PC88 requires FreeBSD and a valid, distinct socket path\n");
+    for (size_t i = 0; i < sizeof(services) / sizeof(*services); i++) {
+        if (strcmp(name, services[i].name)) {
+            continue;
+        }
+        if (!services[i].apply(value)) {
+            fputs(services[i].error, stderr);
             return 0;
         }
-    } else if (!strcmp(name, "--door-isolation-socket")) {
-        if (!doors_isolation_config(value)) {
-            fprintf(stderr, "Door isolation unsupported or invalid socket\n");
-            return 0;
-        }
-    } else if (!strcmp(name, "--disable")) {
-        if (!board_disable_feature(value)) {
-            fprintf(stderr, "disable: chat|mail|vault required\n");
-            return 0;
-        }
-    } else if (!strcmp(name, "--registration-form")) {
+        return 1;
+    }
+    if (!strcmp(name, "--registration-form")) {
         static const char *const forms[] = {"simple", "detailed", NULL};
         return set_member_choice(value, forms, members_registration_form,
                                  "registration-form: simple|detailed required\n");
@@ -1825,21 +1846,6 @@ static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *na
         static const char *const modes[] = {"open", "approval", "closed", NULL};
         return set_member_choice(value, modes, members_registration,
                                  "registration: open|approval|closed required\n");
-    } else if (!strcmp(name, "--display-theme")) {
-        if (!session_display_default_theme(value)) {
-            fprintf(stderr, "invalid --display-theme\n");
-            return 0;
-        }
-    } else if (!strcmp(name, "--charset")) {
-        TerminalCharset probe = {0};
-        if (!terminal_encoding_parse(value, &default_encoding) ||
-            !terminal_charset_set(&probe, default_encoding)) {
-            fprintf(
-                stderr,
-                "invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n");
-            return 0;
-        }
-        terminal_charset_close(&probe);
     } else {
         return apply_limit(ssh, name, value);
     }
