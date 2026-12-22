@@ -63,6 +63,10 @@ RTBBSの `PASSWD` では、現在・新規・確認の各入力で `/CANCEL` を
 
 `RETIRE CONFIRM` は退会処理です。会員番号とログイン名は再利用しません。記事や相手のメールまで一括で消す操作ではありません。管理者の自己退会は制限されます。
 
+会員履歴を整理しても、退会した会員の番号・ログイン名と退会の記録は残ります。整理先にはその会員のパスワード検証用の値と記事の既読印を引き継ぎません。整理前のファイルとバックアップは引き続き保護してください。
+
+Compacting the member journal preserves the retired member’s number, login name and removal record. The compacted copy omits that member’s password verifier and article read marks. Keep the original files and backups protected.
+
 通常メニューの `O` / `Q` はY/Nで終了を確認し、空入力では戻ります。`QUIT` は確認なしで終了します。`LOGOUT` は会員ログアウトで、接続を終了する `QUIT` と区別します。通信断でも設定保存を試みます。通常の要求枠が埋まっていても、切断時の設定保存は別に受け付け、先に受け付けた要求の後に処理します。プロセスの異常終了や権限失効があった場合、保存は保証されません。
 
 ゲストは `HANDLE 名前` で接続中の表示名を変更できます。会員登録名を変更する機能ではありません。[プロフィール](personal-settings.md)も参照してください。
