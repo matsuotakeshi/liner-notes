@@ -1,11 +1,26 @@
 /**
  * @file vault_policy.h
- * @brief Vault board rules without journal, catalog or authentication dependencies.
+ * @brief Vault limits and board rules without journal, catalog or authentication dependencies.
  */
 #ifndef LINER_VAULT_POLICY_H
 #define LINER_VAULT_POLICY_H
 
 #include "vault_types.h"
+
+typedef struct {
+    uint32_t files;
+    uint32_t events;
+    uint64_t bytes;
+} VaultQuota;
+
+/**
+ * @brief Apply one limits.conf setting. A zero value removes that quota.
+ * @param line Borrowed NUL-terminated assignment without the line ending.
+ * @param[in,out] quota Caller-owned limits initialized to the site defaults.
+ * @param[in,out] seen Caller-owned field mask, initially zero for each file.
+ * @return One on success. Unknown, repeated or invalid fields leave both outputs unchanged.
+ */
+int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen);
 
 typedef struct {
     int deny;

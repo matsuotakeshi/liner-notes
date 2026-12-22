@@ -79,8 +79,7 @@ struct Vault {
     /* Rebuilt in increasing ID order by replay. Keep IDs, never cache pointers. */
     uint32_t active_ids[VAULT_UPLOADS];
     unsigned active_uploads;
-    uint32_t file_limit, event_limit;
-    uint64_t byte_limit;
+    VaultQuota quota;
 };
 static FileState *vault_file(Vault *v, uint32_t id) {
     if (!v->files_db.sql)
@@ -649,15 +648,14 @@ VaultResult vault_init(const char *directory) {
     vault_close(v);
     return r;
 }
-static int limits(Vault *v) {
-    v->file_limit = VAULT_MAX_FILES;
-    v->event_limit = VAULT_MAX_EVENTS;
-    v->byte_limit = VAULT_TOTAL_BYTES;
+static int load_limits(Vault *v) {
+    v->quota = (VaultQuota){VAULT_MAX_FILES, VAULT_MAX_EVENTS, VAULT_TOTAL_BYTES};
     char path[4096];
     snprintf(path, sizeof(path), "%s/limits.conf", v->root);
     int fd = regular_open(path, O_RDONLY);
-    if (fd < 0)
+    if (fd < 0) {
         return errno == ENOENT;
+    }
     FILE *f = fdopen(fd, "r");
     if (!f) {
         CLOSE(fd);
@@ -672,40 +670,14 @@ static int limits(Vault *v) {
             break;
         }
         line[strcspn(line, "\r\n")] = 0;
-        if (!*line || *line == '#')
-            continue;
-        char *value = strchr(line, '=');
-        if (!value || !value[1]) {
+        if (*line && *line != '#' && !vault_quota_apply(line, &v->quota, &seen)) {
             ok = 0;
             break;
         }
-        *value++ = 0;
-        uint64_t n = 0;
-        for (char *c = value; *c; c++) {
-            if (*c < '0' || *c > '9' || n > (UINT64_MAX - (unsigned)(*c - '0')) / 10) {
-                ok = 0;
-                break;
-            }
-            n = n * 10 + (unsigned)(*c - '0');
-        }
-        unsigned bit = !strcmp(line, "max_files")    ? 1
-                       : !strcmp(line, "max_bytes")  ? 2
-                       : !strcmp(line, "max_events") ? 4
-                                                     : 0;
-        if (!ok || !bit || (seen & bit) || (bit != 2 && n > VAULT_ID_MAX)) {
-            ok = 0;
-            break;
-        }
-        seen |= bit;
-        if (bit == 1)
-            v->file_limit = n ? (uint32_t)n : VAULT_ID_MAX;
-        else if (bit == 4)
-            v->event_limit = n ? (uint32_t)n : VAULT_ID_MAX;
-        else
-            v->byte_limit = n ? n : UINT64_MAX;
     }
-    if (ferror(f))
+    if (ferror(f)) {
         ok = 0;
+    }
     fclose(f);
     return ok;
 }
@@ -719,7 +691,7 @@ VaultResult vault_open(const char *directory, Vault **out) {
     if (!v)
         return VAULT_STORAGE;
     strcpy(v->root, directory);
-    if (!limits(v)) {
+    if (!load_limits(v)) {
         vault_close(v);
         return VAULT_INVALID;
     }
@@ -761,7 +733,7 @@ enum { UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
  * Replayed records obey the format limit, not this configurable write quota. */
 static int event_room(const Vault *v, size_t additional) {
     uint64_t used = (uint64_t)v->event_count + v->active_uploads;
-    return used <= v->event_limit && additional <= v->event_limit - used;
+    return used <= v->quota.events && additional <= v->quota.events - used;
 }
 
 static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD_BYTES]) {
@@ -1380,7 +1352,7 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
     if (result != VAULT_OK) {
         return result;
     }
-    if (highest >= v->file_limit || total > v->byte_limit || size > v->byte_limit - total)
+    if (highest >= v->quota.files || total > v->quota.bytes || size > v->quota.bytes - total)
         return VAULT_LIMIT;
     *id = highest + 1;
     return VAULT_OK;
@@ -2160,8 +2132,7 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         CLOSE(input);
         return VAULT_STORAGE;
     }
-    copy->event_limit = copy->file_limit = VAULT_ID_MAX;
-    copy->byte_limit = UINT64_MAX;
+    copy->quota = (VaultQuota){VAULT_ID_MAX, VAULT_ID_MAX, UINT64_MAX};
     if (!io_all(out, (unsigned char *)"LNVLT001", 8, 1)) {
         r = VAULT_STORAGE;
     }

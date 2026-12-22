@@ -1,12 +1,50 @@
 /**
  * @file vault_policy.c
- * @brief Vault text constraints, board policy grammar and per-rule decisions.
+ * @brief Vault quotas, text constraints, board policy grammar and per-rule decisions.
  */
 #include "vault_policy.h"
 #include "group_bits.h"
 #include "utf8_plain.h"
 #include <stdio.h>
 #include <string.h>
+
+int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen) {
+    enum { QUOTA_FILES = 1, QUOTA_BYTES = 2, QUOTA_EVENTS = 4 };
+    unsigned field;
+    const char *value = strchr(line, '=');
+    if (!value || !value[1]) {
+        return 0;
+    }
+    if (!strncmp(line, "max_files=", sizeof("max_files=") - 1)) {
+        field = QUOTA_FILES;
+    } else if (!strncmp(line, "max_bytes=", sizeof("max_bytes=") - 1)) {
+        field = QUOTA_BYTES;
+    } else if (!strncmp(line, "max_events=", sizeof("max_events=") - 1)) {
+        field = QUOTA_EVENTS;
+    } else {
+        return 0;
+    }
+    if (*seen & field) {
+        return 0;
+    }
+    uint64_t n = 0;
+    uint64_t maximum = field == QUOTA_BYTES ? UINT64_MAX : VAULT_ID_MAX;
+    for (const char *c = value + 1; *c; c++) {
+        if (*c < '0' || *c > '9' || n > (maximum - (unsigned)(*c - '0')) / 10) {
+            return 0;
+        }
+        n = n * 10 + (unsigned)(*c - '0');
+    }
+    *seen |= field;
+    if (field == QUOTA_FILES) {
+        quota->files = n ? (uint32_t)n : VAULT_ID_MAX;
+    } else if (field == QUOTA_EVENTS) {
+        quota->events = n ? (uint32_t)n : VAULT_ID_MAX;
+    } else {
+        quota->bytes = n ? n : UINT64_MAX;
+    }
+    return 1;
+}
 
 int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
     size_t size = strlen(text);
