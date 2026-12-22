@@ -32,6 +32,13 @@ BIG-Model風UIはLiner Notesの独立実装です。実際に選択できるUI�
 
 ## 関連する共通機能
 
+新着一覧で `L` を入力すると、現在のボードの続きがあればそのページへ進みます。
+続きがなく、個人探索表に次のボードがあれば、そちらの先頭へ進みます。
+Enter は一覧の記事を順に開き、表示分を読み終えると `L` と同じように進みます。
+
+In the news list, `L` continues on the current board before moving to the next board
+in your personal list. Enter opens the listed articles in order, then advances like `L`.
+
 本文のページ停止中は Enter または空白で次へ進みます。`Q` で途中で打ち切ると、
 その読書操作では既読の更新を要求しません。すでに読んだ記事を未読に戻す操作ではありません。
 
