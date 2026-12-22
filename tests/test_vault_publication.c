@@ -116,6 +116,49 @@ static int allow_until(void *context) {
     return 1;
 }
 
+/* Import and an upload reservation both allocate the next ID. Only the
+ * reservation needs a second event slot for its eventual outcome. */
+static void new_entry_order(const char *root, const char *source) {
+    Principal admin = {
+        "test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    char dir[3500], absent[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/new-entry", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    n = snprintf(absent, sizeof(absent), "%s/missing", dir);
+    assert(n > 0 && (size_t)n < sizeof(absent));
+    Vault *v = NULL;
+    VaultEntry entry = {.id = 99};
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    v->quota.events = 0;
+    assert(vault_import(v, NULL, absent, "", "", &entry) == VAULT_DENIED);
+    assert(vault_import_in(v, &admin, absent, "a", "", "../bad", &entry) == VAULT_INVALID);
+    assert(vault_import(v, &admin, absent, "a", "", &entry) == VAULT_STORAGE);
+    assert(vault_import(v, &admin, source, "a", "", &entry) == VAULT_LIMIT);
+    assert(entry.id == 99 && !vault_last_id(v));
+
+    v->quota.events = 1;
+    unsigned remaining = 0;
+    vault_set_guard(v, allow_until, &remaining);
+    assert(vault_import(v, &admin, source, "a", "", &entry) == VAULT_DENIED);
+    assert(entry.id == 99 && !vault_last_id(v));
+    vault_set_guard(v, NULL, NULL);
+    uint32_t id = 99;
+    unsigned char hash[32] = {0};
+    assert(vault_upload_start(v, &admin, 7, hash, "b", "", &id) == VAULT_LIMIT && id == 0);
+    assert(vault_import(v, &admin, source, "a", "", &entry) == VAULT_OK);
+    assert(entry.id == 1 && entry.size == 7 && !strcmp(entry.publisher, admin.subject));
+    v->quota.events = 3;
+    assert(vault_upload_start(v, &admin, 7, entry.sha256, "b", "", &id) == VAULT_OK && id == 2);
+    assert(vault_import(v, &admin, source, "c", "", &entry) == VAULT_LIMIT && entry.id == 1);
+    assert(vault_upload_cancel(v, &admin, id) == VAULT_OK);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_last_id(v) == 2 && vault_info(v, &admin, 1, &entry) == VAULT_OK);
+    assert(vault_import(v, &admin, source, "c", "", &entry) == VAULT_OK && entry.id == 3);
+    vault_close(v);
+}
+
 /* One block, the publication, the COPY tag and the ASCII flag each require
  * separate permission. After publication the stored bytes must survive. */
 static void interrupted_copy(const char *root, const char *source, unsigned permitted) {
@@ -638,6 +681,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    new_entry_order(argv[1], source);
     snapshot_failures(argv[1]);
     replay_legacy_hide();
     replay_entry_tags();
