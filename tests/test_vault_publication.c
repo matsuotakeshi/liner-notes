@@ -267,6 +267,44 @@ static void full_board_catalog(void) {
     free(v);
 }
 
+static void checked_metadata(Vault *v, char tag, uint32_t id, const char *text) {
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEvent event = {.file = id, .at = 42, .action = tag};
+    strcpy(event.actor, "test:scope");
+    strcpy(event.after, text);
+    vault_record_event(row, &event);
+    assert(vault_record_seal(row));
+    VaultEvent decoded = {.action = tag, .sequence = 13};
+    assert(apply_board_event(v, row, &decoded));
+}
+
+/* These three orders differ: insertion, exact-name lookup and display priority. */
+static void stable_catalog_indices(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v && apply_board_policy(v, "-|all|none"));
+    assert(apply_board_policy(v, "z|all|none"));
+    assert(apply_board_policy(v, "z/leaf|all|none"));
+    assert(board_order(v)[2] == 2);
+    assert(apply_board_policy(v, "a|all|none"));
+    assert(board_order(v)[3] == 3);
+    checked_metadata(v, 'n', 2, "Zed");
+    checked_metadata(v, 'v', 2, "BOARD 9 42");
+    checked_metadata(v, 'v', 4, "BOARD 9 7");
+    const unsigned first[] = {0, 2, 1, 3};
+    assert(!memcmp(board_order(v), first, sizeof(first)));
+    assert(apply_board_policy(v, "z|none|none"));
+    assert(!strcmp(v->boards[1].display, "Zed") && v->boards[1].layout.keep == 42);
+    checked_metadata(v, 'v', 4, "BOARD 3 7");
+    const unsigned next[] = {0, 2, 3, 1};
+    assert(!memcmp(board_order(v), next, sizeof(next)));
+    assert(board_index(v, "z") == 1 && board_index(v, "a") == 3);
+    assert(board_parent_index(v, 2) == 1 && board_parent_index(v, 0) == -1);
+    assert(board_ancestor(v, "z/leaf/missing/item") == 2);
+    assert(board_ancestor(v, "z/leaflet/item") == 1);
+    assert(board_ancestor(v, "zz/leaf/item") == 0);
+    free(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -276,6 +314,7 @@ int main(int argc, char **argv) {
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
     delegated_categories();
     full_board_catalog();
+    stable_catalog_indices();
     mismatched_payload(argv[1], source);
     for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
         for (int copy = 0; copy <= 1; copy++) {
