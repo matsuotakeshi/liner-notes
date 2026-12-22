@@ -46,6 +46,17 @@ static void envelopes(void) {
     snprintf(line, sizeof(line), "CONNECTOR SYNC %s %s", token, nonce);
     line[80] = 'g';
     assert(connector_envelope(line, 112, token).kind == CONNECTOR_NONE);
+    /* A bounded frame may be followed immediately by the next frame. */
+    memcpy(line + 80, nonce, 32);
+    line[112] = 'a';
+    line[113] = 0;
+    assert(connector_envelope(line, 112, token).kind == CONNECTOR_SYNC);
+    line[111] = 0;
+    assert(connector_envelope(line, 112, token).kind == CONNECTOR_NONE);
+    snprintf(line, sizeof(line), "CONNECTOR OPEN %sx", token);
+    assert(connector_envelope(line, 79, token).kind == CONNECTOR_OPEN);
+    line[78] = (char)0xff;
+    assert(connector_envelope(line, 79, token).kind == CONNECTOR_NONE);
     assert(connector_envelope("", 0, NULL).kind == CONNECTOR_NONE);
 }
 static int parse(const char *input, LinkWireRequest *q, char *body, size_t cap) {

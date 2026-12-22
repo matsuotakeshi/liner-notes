@@ -207,6 +207,17 @@ static void lookup_and_failure(void) {
     assert(link_core_lookup(&actor, 1, origin, key, &ref) == LINK_OK && ref.id == 42 &&
            ref.revision == 5);
     assert(link_core_lookup(&actor, 1, "bad", key, &ref) == LINK_IDENTITY);
+    assert(link_core_lookup(&actor, 1, NULL, key, &ref) == LINK_IDENTITY);
+    assert(link_core_lookup(&actor, 1, origin, NULL, &ref) == LINK_IDENTITY);
+    char invalid[66];
+    memcpy(invalid, key, 64);
+    invalid[64] = 'f';
+    invalid[65] = 0;
+    assert(link_core_lookup(&actor, 1, origin, invalid, &ref) == LINK_IDENTITY);
+    invalid[64] = 0;
+    invalid[63] = 'F';
+    assert(link_core_lookup(&actor, 1, invalid, key, &ref) == LINK_IDENTITY);
+    assert(lookups == 1);
     zero(&ref, sizeof(ref));
     done = 0;
     assert(link_core_lookup(&actor, 1, origin, key, &ref) == LINK_STORAGE);

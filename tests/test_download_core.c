@@ -524,7 +524,21 @@ static void test_command_responses(void) {
         "PASS: actual legacy parser/formatter, base64 block/EOF, report markers and error precedence");
 }
 
+static void receipt_token_format(void) {
+    char token[34] = "0123456789abcdef0123456789abcdef";
+    assert(!download_token_valid(NULL));
+    assert(download_token_valid(token));
+    token[32] = '0';
+    assert(!download_token_valid(token));
+    token[32] = 0;
+    token[31] = 'A';
+    assert(!download_token_valid(token));
+    token[31] = 0;
+    assert(!download_token_valid(token));
+}
+
 int main(void) {
+    receipt_token_format();
     test_live_retry_after_rotation();
     test_receipt_replay();
     puts("PASS: live retry after rotation, guard and file recheck, newest-first receipt replay");
