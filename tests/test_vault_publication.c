@@ -427,6 +427,21 @@ static void reservation_budget(void) {
     vault_close(v);
 }
 
+static void refuse_invalid_registration(void) {
+    VaultFileState file = {0};
+    VaultActiveUploads active = {.count = VAULT_UPLOADS};
+    VaultEntry entry = {.id = 19, .created = 7, .name = "note", .publisher = "test:c"};
+    VaultEvent event = {.file = 19, .action = 'R'};
+    assert(!vault_file_apply_entry(&file, &active, &entry, &event));
+    assert(!file.upload.id && !file.state && active.count == VAULT_UPLOADS);
+    event.action = 'Q';
+    assert(!vault_file_apply_entry(&file, &active, &entry, &event));
+    assert(!file.entry.id && !file.upload.id && !event.at && !*event.actor);
+    event.action = 'A';
+    assert(vault_file_apply_entry(&file, &active, &entry, &event));
+    assert(file.entry.id == 19 && !file.upload.id && active.count == VAULT_UPLOADS);
+}
+
 /* No lookup or writes are needed to check an outcome against the live slots. */
 static void check_slot_removal(void) {
     VaultActiveUploads active = {.ids = {2, 5, 7}, .count = 3};
@@ -503,6 +518,7 @@ int main(int argc, char **argv) {
     replay_legacy_hide();
     replay_reservation_ids();
     reservation_budget();
+    refuse_invalid_registration();
     check_slot_removal();
     replay_uploads();
     replay_copy();
