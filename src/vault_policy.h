@@ -22,6 +22,21 @@ typedef struct {
  */
 int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen);
 
+/* Initialize highest with the last journal ID and bytes with zero. */
+typedef struct {
+    uint32_t highest;
+    uint64_t bytes;
+} VaultUsage;
+
+/** Count a measured file with a validated ID. Overflow leaves usage unchanged. */
+int vault_usage_payload(VaultUsage *usage, uint32_t number, uint64_t bytes);
+
+/** Add only the missing bytes of one reservation. Overflow leaves usage unchanged. */
+int vault_usage_reservation(VaultUsage *usage, uint32_t reserved, uint64_t bin, uint64_t part);
+
+/** Set id only if both the next number and the new payload fit the configured quotas. */
+int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t size, uint32_t *id);
+
 typedef struct {
     int deny;
     unsigned level;

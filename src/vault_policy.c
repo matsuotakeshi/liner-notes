@@ -46,6 +46,40 @@ int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen) {
     return 1;
 }
 
+static int add_bytes(VaultUsage *usage, uint64_t bytes) {
+    if (bytes > UINT64_MAX - usage->bytes) {
+        return 0;
+    }
+    usage->bytes += bytes;
+    return 1;
+}
+
+int vault_usage_payload(VaultUsage *usage, uint32_t number, uint64_t bytes) {
+    if (!add_bytes(usage, bytes)) {
+        return 0;
+    }
+    if (number > usage->highest) {
+        usage->highest = number;
+    }
+    return 1;
+}
+
+int vault_usage_reservation(VaultUsage *usage, uint32_t reserved, uint64_t bin, uint64_t part) {
+    if (bin >= reserved || part >= reserved - bin) {
+        return 1;
+    }
+    return add_bytes(usage, reserved - bin - part);
+}
+
+int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t size, uint32_t *id) {
+    if (usage->highest >= quota->files || usage->bytes > quota->bytes ||
+        size > quota->bytes - usage->bytes) {
+        return 0;
+    }
+    *id = usage->highest + 1;
+    return 1;
+}
+
 int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
     size_t size = strlen(text);
     return size <= maximum && (allow_empty || size) &&

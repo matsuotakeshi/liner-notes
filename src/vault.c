@@ -1243,7 +1243,7 @@ static int file_size(const char *name, uint64_t *size) {
 
 /* The directory scan already includes every numbered file, even orphaned
  * parts. Only add the unreceived portion of each live reservation. */
-static VaultResult count_reserved_bytes(Vault *v, uint64_t *total) {
+static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
     for (unsigned i = 0; i < v->active_uploads; i++) {
         uint32_t id = v->active_ids[i];
         uint32_t reserved = vault_file(v, id)->upload.size;
@@ -1254,16 +1254,8 @@ static VaultResult count_reserved_bytes(Vault *v, uint64_t *total) {
         int b = file_size(file, &bin);
         part_path(v, id, file);
         int t = file_size(file, &part);
-        if (b < 0 || t < 0) {
+        if (b < 0 || t < 0 || !vault_usage_reservation(usage, reserved, bin, part)) {
             return VAULT_STORAGE;
-        }
-        uint64_t used = bin + part;
-        if (used < reserved) {
-            uint64_t remaining = reserved - used;
-            if (*total > UINT64_MAX - remaining) {
-                return VAULT_STORAGE;
-            }
-            *total += remaining;
         }
     }
     return VAULT_OK;
@@ -1287,11 +1279,11 @@ static int payload_number(const char *name, uint32_t *number) {
 }
 
 static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
-    uint64_t total = 0;
-    uint32_t highest = v->last;
+    VaultUsage usage = {.highest = v->last};
     DIR *dir = opendir(v->root);
-    if (!dir)
+    if (!dir) {
         return VAULT_STORAGE;
+    }
     struct dirent *de;
     VaultResult result = VAULT_OK;
     while ((de = readdir(dir)) != NULL) {
@@ -1303,26 +1295,19 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
         uint64_t bytes = 0;
         snprintf(file, sizeof(file), "%s/%s", v->root, de->d_name);
         if (!number || number > VAULT_ID_MAX || file_size(file, &bytes) != 1 ||
-            total > UINT64_MAX - bytes) {
+            !vault_usage_payload(&usage, number, bytes)) {
             result = VAULT_STORAGE;
             break;
         }
-        total += bytes;
-        if (number > highest)
-            highest = number;
     }
     closedir(dir);
     if (result == VAULT_OK) {
-        result = count_reserved_bytes(v, &total);
+        result = count_reserved_bytes(v, &usage);
     }
     if (result != VAULT_OK) {
         return result;
     }
-    if (highest >= v->quota.files || total > v->quota.bytes || size > v->quota.bytes - total) {
-        return VAULT_LIMIT;
-    }
-    *id = highest + 1;
-    return VAULT_OK;
+    return vault_quota_next(&v->quota, &usage, size, id) ? VAULT_OK : VAULT_LIMIT;
 }
 
 /* Both callers validate the category path before copying into a fresh entry.
