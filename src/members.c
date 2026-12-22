@@ -735,8 +735,9 @@ int members_auth(const char *name, const char *password, int create) {
     } else if (id)
         memcpy(salt, (*user_at(id - 1)).salt, 16);
     if (PKCS5_PBKDF2_HMAC(password, (int)strlen(password), salt, 16, MEMBER_PASSWORD_ITERATIONS,
-                          EVP_sha256(), 32, hash) != 1)
+                          EVP_sha256(), 32, hash) != 1) {
         return 0;
+    }
     if (!create) {
         int okay = id && !(*user_at(id - 1)).deleted && !(*user_at(id - 1)).pending &&
                    CRYPTO_memcmp(hash, (*user_at(id - 1)).hash, 32) == 0;
