@@ -448,6 +448,27 @@ static void draft_failures(void) {
     assert(mail_core_draft_get(&alice, 1, &out, NULL, 0) == MAIL_CORE_UNAVAILABLE);
     puts("PASS partial draft-body errors and buffer bounds clear whole output");
 }
+static void draft_and_delivery_gates(void) {
+    reset();
+    input.attachments = (MailAttachments){.count = 1, .ids = {101}};
+    assert(mail_core_send(&alice, &input, NULL) == MAIL_CORE_UNAVAILABLE);
+    assert(mail_core_draft_save(&alice, &input, NULL) == MAIL_CORE_UNAVAILABLE);
+    assert(!writes && !ownership_checks && !cleanup);
+
+    /* The recipient can be suspended while a draft is being edited. */
+    blocked[2] = 1;
+    uint32_t id = 99;
+    assert(mail_core_draft_save(&alice, &input, &id) == MAIL_CORE_OK && id == 41);
+    input.revision = id;
+    assert(mail_core_send(&alice, &input, &id) == MAIL_CORE_UNAVAILABLE && !id);
+    assert(writes == 1 && ownership_checks == 2 && cleanup == 1 && drafts[1].id == 41);
+
+    blocked[2] = 0;
+    assert(mail_core_send(&alice, &input, &id) == MAIL_CORE_OK && id == 21);
+    assert(writes == 2 && ownership_checks == 3 && cleanup == 2 && !drafts[1].id);
+    assert(last_recipient == 2 && last_revision == 41 && committed_attachments.ids[0] == 101);
+}
+
 static void lifecycle(void) {
     reset();
     uint32_t revision = 0, id = 0;
@@ -1200,6 +1221,7 @@ int main(void) {
     prepare();
     draft_views();
     draft_failures();
+    draft_and_delivery_gates();
     lifecycle();
     attachment_selection();
     attachment_writes();
