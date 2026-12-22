@@ -12,6 +12,7 @@ from formatting import executable
 TEST = Path("tests/test_session_boundaries.py")
 # Each specimen must fail in the named test, independently of all other checks.
 SPECIMENS = (
+    ("session_policy_core.c", "core_policy_has_no_adapter_or_io_dependencies", "#include <stdio.h>"),
     (
         "session_mmm.c",
         "adapter_include_graph_and_calls_stay_above_storage",
