@@ -1446,13 +1446,14 @@ static int accept_connection(socket_t listener, LnSshServer *ssh, const SessionU
     return 1;
 }
 
-/* The first entries are the main and optional SSH listeners. Negative slots
- * wake the loop but never dispatch ordinary socket I/O. */
+/* Nonnegative slots identify existing connections. Negative slots identify
+ * listeners or wake the loop for work handled on the next iteration. */
 enum {
     POLL_CAP = CONNECTION_MAX + 3 + ZMODEM_MAX,
     WAKE_BOARD = -1,
     WAKE_SSH = -2,
-    WAKE_TRANSFER = -3
+    WAKE_TRANSFER = -3,
+    WAKE_LISTENER = -4
 };
 typedef struct {
     pollfd_t fds[POLL_CAP];
@@ -1463,8 +1464,8 @@ typedef struct {
 
 static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot) {
     unsigned index = poll->count++;
-    poll->fds[index].fd = fd;
-    poll->fds[index].events = events;
+    /* Initialize the whole active entry, including revents, on each pass. */
+    poll->fds[index] = (pollfd_t){.fd = fd, .events = events};
     poll->slots[index] = slot;
 }
 
@@ -1509,9 +1510,8 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
 }
 
 static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) {
-    memset(poll->fds, 0, sizeof(poll->fds));
     poll->count = 0;
-    watch_socket(poll, listener, POLLIN, -1);
+    watch_socket(poll, listener, POLLIN, WAKE_LISTENER);
     if (ssh) {
         watch_socket(poll, ln_ssh_listener(ssh), POLLIN, WAKE_SSH);
     }
@@ -1594,6 +1594,32 @@ static void drain_sessions(uint64_t clock) {
     }
 }
 
+/* Finish existing sockets before reusing a slot, regardless of where the
+ * listeners appear in the poll array. Plain accepts still precede SSH. */
+static int dispatch_poll(const RuntimePoll *poll, socket_t listener, LnSshServer *ssh,
+                         const SessionUiConfig *ui) {
+    int plain_ready = 0;
+    int ssh_ready = 0;
+    for (unsigned i = 0; i < poll->count; i++) {
+        int slot = poll->slots[i];
+        short events = poll->fds[i].revents;
+        if (slot >= 0) {
+            handle_socket(&connections[slot], events);
+        } else if (slot == WAKE_LISTENER) {
+            plain_ready = events & POLLIN;
+        } else if (slot == WAKE_SSH) {
+            ssh_ready = events & POLLIN;
+        }
+    }
+    if (plain_ready && !accept_connection(listener, NULL, ui)) {
+        return 0;
+    }
+    if (ssh && ssh_ready) {
+        return accept_connection((socket_t)ln_ssh_listener(ssh), ssh, ui);
+    }
+    return 1;
+}
+
 /* Finish the prepared part of the poll cycle on a log failure. Existing
  * sockets are serviced before accepting either listener into a free slot. */
 static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiConfig *ui) {
@@ -1622,18 +1648,7 @@ static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiCo
             }
             return 1;
         }
-        for (unsigned j = 1; j < events.count; j++) {
-            if (events.slots[j] >= 0) {
-                handle_socket(&connections[events.slots[j]], events.fds[j].revents);
-            }
-        }
-        if ((events.fds[0].revents & POLLIN) && !accept_connection(listener, NULL, ui)) {
-            result = 1;
-            stopping = 1;
-            break;
-        }
-        if (ssh && (events.fds[1].revents & POLLIN) &&
-            !accept_connection((socket_t)ln_ssh_listener(ssh), ssh, ui)) {
+        if (!dispatch_poll(&events, listener, ssh, ui)) {
             result = 1;
             stopping = 1;
             break;
