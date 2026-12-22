@@ -1,4 +1,5 @@
 /* Verify result priority without a live connection or worker. */
+#include "chat.h"
 #include "session_big_model.h"
 #include "session_erika_k.h"
 #include "session_internal.h"
@@ -328,6 +329,38 @@ static void mmm_input_test(Session *s, const SessionUiAdapter *ui) {
     free(s->ui_binding.state);
 }
 
+static int ignore_telegram(void *context, const ChatEvent *event) {
+    (void)context;
+    (void)event;
+    return 1;
+}
+
+/* KTBBS resolves a typed line at selection, before the message is entered. */
+static void ktbbs_recipient_test(Session *s, KtbbsUi *k) {
+    ChatPreferences prefs = {0};
+    s->core.id = 21;
+    assert(chat_register(21, s->core.user, "from", "Sender", ignore_telegram, NULL, &prefs));
+    assert(chat_register(23, 4, "first", "First", ignore_telegram, NULL, &prefs));
+    uint64_t generation = chat_target_generation(21, 23);
+    assert(generation);
+    ktbbs_line(s, (char[]){"T #23"});
+    assert(k->question == KT_TELEGRAM_TEXT && k->telegram_target == 23);
+    chat_disconnect(23);
+    assert(chat_register(23, 5, "next", "Next", ignore_telegram, NULL, &prefs));
+    assert(chat_target_generation(21, 23) != generation);
+    assert(k->telegram_generation == generation);
+    ktbbs_line(s, (char[]){""});
+    assert(k->question == KT_READY);
+    ktbbs_line(s, (char[]){"T"});
+    ktbbs_line(s, (char[]){"23"});
+    assert(k->question == KT_TELEGRAM_TEXT && k->telegram_target == 23);
+    assert(k->telegram_generation == chat_target_generation(21, 23));
+    ktbbs_line(s, (char[]){""});
+    assert(k->question == KT_READY);
+    chat_disconnect(23);
+    chat_disconnect(21);
+}
+
 static void ktbbs_route_test(Session *s) {
     memset(s, 0, sizeof(*s));
     const SessionUiAdapter *ui = session_ui_ktbbs();
@@ -351,6 +384,7 @@ static void ktbbs_route_test(Session *s) {
     ktbbs_line(s, (char[]){"T"});
     assert(k->question == KT_TELEGRAM_TO);
     ktbbs_line(s, (char[]){"0"});
+    ktbbs_recipient_test(s, k);
     k->shared.screen = FILER_SCREEN;
     k->upload_protocol = 1;
     ktbbs_line(s, (char[]){"0"});

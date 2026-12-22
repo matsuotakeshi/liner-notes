@@ -131,6 +131,8 @@ def run(binary, vaultctl, dbconvert):
         online = alice.cmd("W", MAIN)
         target = re.search(rb"(?m)^([0-9]+)  bob  [^\r\n]*\r?$", online)
         assert target, online
+        alice.cmd("T #" + target[1].decode(), b"Telegram text > ")
+        alice.cmd("", MAIN)
         alice.cmd("T", b"Connection # (0 back) > ")
         alice.cmd(target[1].decode(), b"Telegram text > ")
         alice.cmd("private greeting", MAIN)
