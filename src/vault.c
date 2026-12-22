@@ -245,12 +245,33 @@ static int board_allows(Vault *v, const Principal *p, const char *name, int uplo
     return board_allows_at(v, p, (unsigned)index, upload);
 }
 
-static int upload_destination(Vault *v, const Principal *p, const char *name) {
-    if (!v->catalog.board_count) {
+typedef struct {
+    const char *name; /* NULL when hiding, "" for the root. */
+    int index;        /* -1 when no catalog lookup is needed. */
+} FileDestination;
+
+/* Resolve once under the journal lock. Each caller determines when a missing
+ * destination takes precedence over a missing or hidden source file. */
+static int resolve_destination(const Vault *v, const char *name, FileDestination *dest) {
+    dest->name = name;
+    dest->index = -1;
+    if (!name || !v->catalog.board_count) {
         return 1;
     }
-    int index = vault_catalog_index(&v->catalog, name);
-    return index >= 0 && board_allows_at(v, p, (unsigned)index, 1);
+    dest->index = vault_catalog_index(&v->catalog, name);
+    return dest->index >= 0;
+}
+
+/* Live uploads and copies require a writable, non-menu destination.
+ * Administrative import and recategorization only require resolution here. */
+static int accepts_upload(Vault *v, const Principal *p, const FileDestination *dest) {
+    return !v->catalog.board_count ||
+           (dest->index >= 0 && board_allows_at(v, p, (unsigned)dest->index, 1));
+}
+
+static int upload_destination(Vault *v, const Principal *p, const char *name) {
+    FileDestination dest;
+    return resolve_destination(v, name, &dest) && accepts_upload(v, p, &dest);
 }
 
 static uint64_t timestamp(void) {
@@ -990,23 +1011,6 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
     return VAULT_OK;
 }
 
-typedef struct {
-    const char *name; /* NULL when hiding, "" for the root. */
-    int index;        /* -1 when no catalog lookup is needed. */
-} FileDestination;
-
-/* Resolve once under the journal lock. Each caller determines when a missing
- * destination takes precedence over a missing or hidden source file. */
-static int resolve_destination(const Vault *v, const char *name, FileDestination *dest) {
-    dest->name = name;
-    dest->index = -1;
-    if (!name || !v->catalog.board_count) {
-        return 1;
-    }
-    dest->index = vault_catalog_index(&v->catalog, name);
-    return dest->index >= 0;
-}
-
 static int manages_file_boards(const Vault *v, const Principal *p, const char *source,
                                const FileDestination *dest) {
     if (!board_manage(v, p, source)) {
@@ -1326,7 +1330,8 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         CLOSE(source_fd);
         return r;
     }
-    if (v->catalog.board_count && vault_catalog_index(&v->catalog, category) < 0) {
+    FileDestination dest;
+    if (!resolve_destination(v, category, &dest)) {
         CLOSE(fd);
         CLOSE(source_fd);
         return VAULT_INVALID;
@@ -2135,8 +2140,7 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
     *copy = file->entry;
     FileDestination dest;
     if (!resolve_destination(v, category, &dest) ||
-        !manages_file_boards(v, p, copy->category, &dest) ||
-        (dest.index >= 0 && !board_allows_at(v, p, (unsigned)dest.index, 1))) {
+        !manages_file_boards(v, p, copy->category, &dest) || !accepts_upload(v, p, &dest)) {
         return VAULT_DENIED;
     }
     if (copy->size > ln_limit("FILE", VAULT_MAX_BYTES)) {
