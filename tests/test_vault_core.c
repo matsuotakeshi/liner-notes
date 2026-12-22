@@ -412,6 +412,35 @@ static void nested_filters(Vault *v, const Principal *manager, const Principal *
     puts("PASS: vault search fields, category modes, wildcard names and inclusive news pages");
 }
 
+/* A missing index distinguishes checks done before begin() from storage errors. */
+static void page_without_index(const Principal *manager, const Principal *reader) {
+    VaultBoard boards[8];
+    VaultCategory categories[8];
+    VaultEvent events[4];
+    VaultEntry files[8];
+    size_t count = 7;
+    uint32_t next = 5;
+    assert(vault_boards(NULL, reader, 0, boards, &count, &next) == VAULT_STORAGE);
+    assert(!count && !next);
+    count = 7;
+    next = 5;
+    assert(vault_categories(NULL, reader, 1, categories, &count, &next) == VAULT_STORAGE);
+    assert(!count && !next);
+    count = 7;
+    next = 5;
+    assert(vault_audit(NULL, manager, 0, events, &count, &next) == VAULT_STORAGE);
+    assert(!count && !next);
+    count = 7;
+    next = 5;
+    assert(vault_search(NULL, reader, 0, NULL, NULL, files, &count, &next) == VAULT_INVALID);
+    assert(!count && !next);
+    assert(vault_search(NULL, reader, 0, "ok", "bad\n", files, &count, &next) == VAULT_INVALID);
+    assert(vault_search(NULL, reader, 0, "ok", NULL, files, &count, &next) == VAULT_STORAGE);
+    assert(vault_search(NULL, NULL, 0, NULL, NULL, files, &count, &next) == VAULT_DENIED);
+    assert(vault_news(NULL, reader, 0, 0, files, &count, &next) == VAULT_STORAGE);
+    assert(!count && !next);
+}
+
 /** Clear pagination on every rejection, even when permission and cursor both fail. */
 static void page_admission(Vault *v, const Principal *manager, const Principal *reader,
                            const Principal *guest) {
@@ -1523,6 +1552,7 @@ int main(int argc, char **argv) {
     assert(vault_search(v, &reader, 0, "STAND", "Docs", rows, &count, &next) == VAULT_OK &&
            count == 1);
     page_admission(v, &foreign, &reader, &guest);
+    page_without_index(&foreign, &reader);
     default_board(v, &reader);
     flat_filters(v, &reader, &guest);
     assert(vault_audit(v, &reader, 0, events, &count, &next) == VAULT_DENIED);
