@@ -20,14 +20,10 @@ typedef enum {
 /** @return Borrowed receipt label, or NULL for an invalid worker value. */
 static inline const char *download_protocol_name(unsigned protocol) {
     static const char *const names[DOWNLOAD_PROTOCOL_COUNT] = {
-        [DOWNLOAD_LINE] = "LINE",
-        [DOWNLOAD_ZMODEM] = "ZMODEM",
-        [DOWNLOAD_XMODEM] = "XMODEM",
-        [DOWNLOAD_YMODEM] = "YMODEM",
-        [DOWNLOAD_YMODEM_G] = "YMODEM-G",
-        [DOWNLOAD_MLINK] = "MLINK",
-        [DOWNLOAD_TEXT] = "TEXT",
-        [DOWNLOAD_XMODEM_SUM] = "XMODEM-SUM",
+        [DOWNLOAD_LINE] = "LINE",           [DOWNLOAD_ZMODEM] = "ZMODEM",
+        [DOWNLOAD_XMODEM] = "XMODEM",       [DOWNLOAD_YMODEM] = "YMODEM",
+        [DOWNLOAD_YMODEM_G] = "YMODEM-G",   [DOWNLOAD_MLINK] = "MLINK",
+        [DOWNLOAD_TEXT] = "TEXT",           [DOWNLOAD_XMODEM_SUM] = "XMODEM-SUM",
         [DOWNLOAD_XMODEM_1K] = "XMODEM-1K",
     };
     return protocol < DOWNLOAD_PROTOCOL_COUNT ? names[protocol] : NULL;
