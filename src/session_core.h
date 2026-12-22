@@ -69,6 +69,12 @@ static inline int session_core_live(const SessionCore *s) {
     return s->active && !s->closing;
 }
 
+/** Initialize caller-owned transfer helper storage with the current actor and vault grants.
+ * No board grants, output mode or pending state are inherited. This does not enqueue
+ * a request or authorize it. The worker still checks the account epoch and ACL.
+ */
+void session_core_init_transfer(const SessionCore *s, OperationRequest *q);
+
 SessionOperationStatus session_core_submit(SessionCore *, OperationRequest *, SessionOperationPort);
 /* Event-loop owner only. Init starts a fresh identity, not an authenticated user. */
 void session_core_init(SessionCore *, unsigned long id, int slot, int boards, int members);

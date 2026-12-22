@@ -19,6 +19,13 @@ SessionTransferLine session_transfer_line(const char *line);
 /** Copy a recognized line into a fresh request, preserving session and transport fields. */
 void session_transfer_assign(BoardRequest *request, SessionTransferLine line);
 
+/** Prepare a worker request from a borrowed transfer helper line.
+ * Only the helper accepts ADMIN and FILE here. Never use this for connector input.
+ * On success the caller owns the complete request. On failure discard it.
+ */
+int session_transfer_helper_request(const Session *s, int generation, const char *line,
+                                    BoardRequest *request);
+
 /**
  * @brief Select the worker request for an already parsed helper operation.
  * @param mode Transfer mode selected by the adapter.

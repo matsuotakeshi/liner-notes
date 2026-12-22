@@ -3,6 +3,21 @@
 #include <string.h>
 #include <stdio.h>
 
+/* Both worker paths take their actor and vault grants from the live session.
+ * Only ordinary submissions carry board grants and structured output settings. */
+static void bind_actor(const SessionCore *s, OperationRequest *q) {
+    q->session = s->id;
+    q->slot = s->slot;
+    q->user = s->user;
+    q->user_epoch = s->user_epoch;
+    memcpy(q->vault_grants, s->vault_grants, sizeof(q->vault_grants));
+}
+
+void session_core_init_transfer(const SessionCore *s, OperationRequest *q) {
+    memset(q, 0, sizeof(*q));
+    bind_actor(s, q);
+}
+
 SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
                                            SessionOperationPort port) {
     if (!session_core_live(s)) {
@@ -16,12 +31,8 @@ SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
     if (credential_attempt && s->now < s->auth_after)
         return SESSION_OPERATION_THROTTLED;
     q->structured = s->structured;
-    q->session = s->id;
-    q->slot = s->slot;
-    q->user = s->user;
-    q->user_epoch = s->user_epoch;
+    bind_actor(s, q);
     memcpy(q->board_grants, s->board_grants, sizeof(q->board_grants));
-    memcpy(q->vault_grants, s->vault_grants, sizeof(q->vault_grants));
     if (!s->user && q->op == 'P')
         snprintf(q->username, sizeof(q->username), "%s",
                  *s->guest_handle ? s->guest_handle : "guest");
