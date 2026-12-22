@@ -1,8 +1,9 @@
 #ifndef LINER_BATCH_CORE_H
 #define LINER_BATCH_CORE_H
+#include "app_limits.h"
 #include <stddef.h>
 #include <stdint.h>
-enum { BATCH_CAPACITY = 16, BATCH_PATH_MAX = 48 };
+enum { BATCH_PATH_MAX = 48 };
 /* Session-owned selection; completion flags travel with their IDs on removal.
  * No file/DB I/O, authentication or transfer engine access. Zero-init/reset. */
 typedef struct {

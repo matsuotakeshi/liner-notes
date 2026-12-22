@@ -1,13 +1,12 @@
 #ifndef LINER_VAULT_TYPES_H
 #define LINER_VAULT_TYPES_H
+#include "app_limits.h"
 #include "principal.h"
 #include <stddef.h>
 #include <stdint.h>
 #define VAULT_ID_MAX 0x7ffffffeu
 #define VAULT_MAX_FILES 2000
-#define VAULT_MAX_BYTES (1024u * 1024u * 1024u)
 #define VAULT_TOTAL_BYTES (16ULL * 1024 * 1024 * 1024)
-#define VAULT_BATCH_BYTES (16ULL * 1024 * 1024 * 1024)
 #define VAULT_CHUNK 768
 #define VAULT_BLOCK 65536
 #define VAULT_MAX_EVENTS 10000

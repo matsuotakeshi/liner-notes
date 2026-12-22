@@ -297,7 +297,7 @@ static void classic_upload_input(Session *s, int mode, const char *line) {
     }
     if (mode == CI_FILESIZE) {
         uint32_t bytes;
-        if (!classic_count(line, &bytes) || bytes > ln_limit("FILE", 1073741824u)) {
+        if (!classic_count(line, &bytes) || bytes > ln_file_byte_limit()) {
             session_rtbbs_file_prompt(s, CI_FILESIZE);
             return;
         }

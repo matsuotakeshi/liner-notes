@@ -1363,7 +1363,7 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
 static VaultResult import_open_file(Vault *v, const Principal *p, int source_fd, VaultEntry *entry,
                                     VaultEntry *out) {
     uint64_t size;
-    if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_limit("FILE", VAULT_MAX_BYTES)) {
+    if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_file_byte_limit()) {
         return VAULT_LIMIT;
     }
     LockedDestination locked;
@@ -1415,7 +1415,7 @@ VaultResult vault_upload_start(Vault *v, const Principal *p, uint32_t size,
 VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
                                   const unsigned char hash[32], const char *name,
                                   const char *description, const char *category, uint32_t *id) {
-    if (size > ln_limit("FILE", 1073741824u))
+    if (size > ln_file_byte_limit())
         return VAULT_LIMIT;
     *id = 0;
     if (!allowed(p, CAP_VAULT_UPLOAD))
@@ -2204,7 +2204,7 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
         !manages_file_boards(v, p, copy->category, &dest) || !accepts_upload(v, p, &dest)) {
         return VAULT_DENIED;
     }
-    if (copy->size > ln_limit("FILE", VAULT_MAX_BYTES)) {
+    if (copy->size > ln_file_byte_limit()) {
         return VAULT_LIMIT;
     }
     return allocate_file_id(v, COPY_EVENTS, copy->size, &copy->id);

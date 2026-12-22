@@ -1,6 +1,7 @@
 #ifndef OPERATION_H
 #define OPERATION_H
 #include <stdint.h>
+#include "app_limits.h"
 #include "registration_receipt.h"
 #include <stddef.h>
 #include "chat_preferences.h"
@@ -106,7 +107,7 @@ typedef struct {
     int connection_control;
     uint32_t grant_board, grant_revision;
     unsigned count;
-    uint32_t ids[16];
+    uint32_t ids[BATCH_CAPACITY];
     unsigned child_count;
     uint32_t child_next;
     char children[16][49];

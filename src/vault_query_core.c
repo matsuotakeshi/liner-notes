@@ -68,9 +68,8 @@ VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern,
         for (size_t i = 0; i < n; i++) {
             if (scope && strcmp(rows[i].category, scope))
                 continue;
-            if (out->count >= ln_limit("BATCH_FILES", 16) ||
-                rows[i].size > ln_limit("FILE", 1073741824u) ||
-                out->bytes + rows[i].size > ln_limit("BATCH_BYTES", VAULT_BATCH_BYTES)) {
+            if (out->count >= ln_batch_file_limit() || rows[i].size > ln_file_byte_limit() ||
+                out->bytes + rows[i].size > ln_batch_byte_limit()) {
                 r = VAULT_LIMIT;
                 break;
             }

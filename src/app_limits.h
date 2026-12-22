@@ -7,4 +7,7 @@
 #define AREA_DOOR_SLOTS_MAX 256
 #define INPUT_LINE_MAX 4096
 #define ZMODEM_MAX 24
+#define VAULT_MAX_BYTES (1024u * 1024u * 1024u)
+#define VAULT_BATCH_BYTES (16ULL * 1024 * 1024 * 1024)
+enum { BATCH_CAPACITY = 16 };
 #endif

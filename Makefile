@@ -771,7 +771,7 @@ check: test-editor-interface
 # Per-session file selection and individual completion receipts.
 runtime test-adapters: src/batch_core.h src/batch_protocol.h
 .PHONY: test-batch-core
-test-batch-core: tests/test_batch_core.c src/batch_core.c src/batch_core.h src/batch_protocol.c src/batch_protocol.h
+test-batch-core: src/app_limits.h tests/test_batch_core.c src/batch_core.c src/batch_core.h src/batch_protocol.c src/batch_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_batch_core.c src/batch_core.c src/batch_protocol.c -o test-batch-core
 	./test-batch-core
 check: test-batch-core
@@ -852,11 +852,11 @@ runtime test-adapters test-session-core test-session-ui-lifecycle: $(SESSION_CON
 test-authentication-core test-member-core: src/member_fields.h src/registration_policy.h
 memberctl: src/registration_policy.h
 test-transfer-connector: src/vault_commands.h
-runtime test-adapters test-transfer-connector test-vault-bridge: src/vault_reply.h src/vault_types.h
+runtime test-adapters test-transfer-connector test-vault-bridge: src/vault_reply.h src/vault_types.h src/app_limits.h
 runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
 runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
-vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector: src/vault_types.h
+vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector test-vault-publication: src/vault_types.h src/app_limits.h
 
 
 .PHONY: test-session-ui-lifecycle

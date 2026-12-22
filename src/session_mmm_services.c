@@ -888,8 +888,8 @@ static void show_file_board(Session *s, const VaultBoard *board, int extended) {
 static void file_detail_result(Session *s, const VaultQueryDetail *file, int add) {
     if (add) {
         MmmUi *m = mmm_state(s);
-        int selected = batch_add_sized(&m->files, file->entry.id,
-                                       ln_limit("BATCH_FILES", BATCH_CAPACITY), file->entry.size);
+        int selected =
+            batch_add_sized(&m->files, file->entry.id, ln_batch_file_limit(), file->entry.size);
         session_display_menu_or_notice(
             s, selected ? DISPLAY_GUIDE_FILE_SELECTED : DISPLAY_GUIDE_FILE_QUEUE_FULL, NULL);
         return;

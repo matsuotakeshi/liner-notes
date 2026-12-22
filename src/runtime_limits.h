@@ -20,6 +20,16 @@ static inline uint64_t ln_limit_default(const char *name, uint64_t maximum, uint
 static inline uint64_t ln_limit(const char *name, uint64_t maximum) {
     return ln_limit_default(name, maximum, maximum);
 }
+/* Use the same hard ceilings for configuration, selection and publication. */
+static inline uint64_t ln_file_byte_limit(void) {
+    return ln_limit("FILE", VAULT_MAX_BYTES);
+}
+static inline uint64_t ln_batch_file_limit(void) {
+    return ln_limit("BATCH_FILES", BATCH_CAPACITY);
+}
+static inline uint64_t ln_batch_byte_limit(void) {
+    return ln_limit("BATCH_BYTES", VAULT_BATCH_BYTES);
+}
 static inline int ln_limits_load(const char *path) {
     static const struct {
         const char *key, *env;
@@ -30,9 +40,9 @@ static inline int ln_limits_load(const char *path) {
                   {"body_bytes", "BODY", CONTENT_BODY},
                   {"connections", "CONNECTIONS", CONNECTION_MAX},
                   {"transfers", "TRANSFERS", ZMODEM_MAX},
-                  {"file_bytes", "FILE", UINT64_C(1073741824)},
-                  {"batch_files", "BATCH_FILES", 16},
-                  {"batch_bytes", "BATCH_BYTES", UINT64_C(17179869184)}};
+                  {"file_bytes", "FILE", VAULT_MAX_BYTES},
+                  {"batch_files", "BATCH_FILES", BATCH_CAPACITY},
+                  {"batch_bytes", "BATCH_BYTES", VAULT_BATCH_BYTES}};
     FILE *f = fopen(path, "r");
     if (!f)
         return 0;

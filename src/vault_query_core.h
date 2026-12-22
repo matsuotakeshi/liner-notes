@@ -23,7 +23,7 @@ typedef struct {
 typedef struct {
     size_t count;
     uint64_t bytes;
-    uint32_t ids[16];
+    uint32_t ids[BATCH_CAPACITY];
 } VaultQueryMatch;
 typedef struct {
     char name[49], display[81];

@@ -231,7 +231,7 @@ static int batch_select(BatchSelection *batch, const char *line) {
         return 0;
     }
     if (add) {
-        return batch_add(batch, id, ln_limit("BATCH_FILES", BATCH_CAPACITY));
+        return batch_add(batch, id, ln_batch_file_limit());
     }
     batch_remove(batch, id);
     return 1;
