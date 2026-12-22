@@ -1,0 +1,86 @@
+#include "member_record.h"
+#include "record_bytes.h"
+#include <string.h>
+
+/** Fixed journal rows use zero padding and an allocated account ID. */
+static void fixed_event(unsigned char *row, unsigned char tag, uint32_t id) {
+    memset(row, 0, 128);
+    row[0] = tag;
+    record_put32(row + 4, id);
+}
+
+void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
+                           const unsigned char salt[16], const unsigned char hash[32]) {
+    fixed_event(row, pending ? 'J' : 'A', id);
+    row[1] = (unsigned char)pending;
+    memcpy(row + 8, name, strlen(name));
+    memcpy(row + 40, salt, 16);
+    memcpy(row + 56, hash, 32);
+    record_put32(row + 88, MEMBER_PASSWORD_ITERATIONS);
+}
+
+void member_record_profile(unsigned char *row, uint32_t id) {
+    fixed_event(row, 'p', id);
+}
+
+void member_record_removal(unsigned char *row, uint32_t id, unsigned kind, uint32_t actor,
+                           uint64_t when) {
+    fixed_event(row, 'X', id);
+    row[8] = (unsigned char)kind;
+    record_put32(row + 12, actor);
+    record_put64(row + 16, when);
+}
+
+void member_record_seen(unsigned char *row, uint32_t id, uint32_t article, int seen) {
+    fixed_event(row, 'R', id);
+    record_put32(row + 8, article);
+    row[12] = (unsigned char)seen;
+}
+
+/* The same 128-byte event is sealed by append or by the offline snapshot writer. */
+void member_record_preferences(unsigned char *row, uint32_t id, const PreferenceRecord *value) {
+    fixed_event(row, value->columns ? 'f' : 'F', id);
+    row[8] = (unsigned char)value->language;
+    row[9] = (unsigned char)value->pager;
+    if (value->columns) {
+        row[10] = (unsigned char)value->editor;
+        row[11] = (unsigned char)value->aux;
+        record_put32(row + 12, value->columns);
+        record_put32(row + 16, value->rows);
+    }
+}
+
+void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
+                               uint32_t target) {
+    fixed_event(row, tag, id);
+    row[8] = (unsigned char)enabled;
+    record_put32(row + 12, target);
+}
+
+static void rights_event(unsigned char *row, unsigned char tag, uint32_t id, uint32_t actor,
+                         uint64_t when) {
+    fixed_event(row, tag, id);
+    record_put32(row + 16, actor);
+    record_put64(row + 20, when);
+}
+
+void member_record_approval(unsigned char *row, uint32_t id, uint32_t actor, uint64_t when) {
+    rights_event(row, 'V', id, actor, when);
+}
+
+void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int level,
+                         uint32_t groups, uint64_t when) {
+    rights_event(row, 'L', id, actor, when);
+    row[8] = (unsigned char)level;
+    record_put32(row + 12, groups);
+}
+
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
+                          const uint32_t words[4], uint64_t when) {
+    fixed_event(row, 'G', id);
+    for (unsigned i = 0; i < 4; i++) {
+        record_put32(row + 8 + 4 * i, words[i]);
+    }
+    record_put32(row + 24, actor);
+    record_put64(row + 28, when);
+}

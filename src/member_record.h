@@ -1,0 +1,34 @@
+#ifndef LINER_MEMBER_RECORD_H
+#define LINER_MEMBER_RECORD_H
+
+/** @file
+ * @brief Fixed RTMEMB01 rows shared by the live journal and offline compaction.
+ *
+ * Callers validate the fields and provide 128 writable bytes. Each encoder clears
+ * reserved bytes and leaves the last four bytes for the writer's checksum.
+ * No account lookup, clock access, authorization or index updates occur here.
+ */
+#include "preference_record.h"
+#include <stdint.h>
+
+enum { MEMBER_PASSWORD_ITERATIONS = 600000 };
+
+/** Name is a validated login (at most 32 bytes). Salt and hash are already computed. */
+void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
+                           const unsigned char salt[16], const unsigned char hash[32]);
+void member_record_profile(unsigned char *row, uint32_t id);
+void member_record_removal(unsigned char *row, uint32_t id, unsigned kind, uint32_t actor,
+                           uint64_t when);
+void member_record_seen(unsigned char *row, uint32_t id, uint32_t article, int seen);
+void member_record_preferences(unsigned char *row, uint32_t id, const PreferenceRecord *value);
+/** C and N store the deny flag with target zero. M stores a mute flag and its target ID. */
+void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
+                                uint32_t target);
+void member_record_approval(unsigned char *row, uint32_t id, uint32_t actor, uint64_t when);
+/** L replaces only the low word. G records all four words. */
+void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int level,
+                         uint32_t groups, uint64_t when);
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
+                          const uint32_t words[4], uint64_t when);
+
+#endif
