@@ -17,6 +17,10 @@ SCAN DESC SUBTREE * FreeBSD
 
 HEREは現在ボード、SUBTREEは現在ボードと子孫、ALLは閲覧可能な全ボードです。投稿者に `*` で全員、検索語に `*` で語句指定なしにします。検索結果の `+` は続き、番号は該当ボードへ移動して本文を表示します。非公開・取り消し・権限外の記事を検索から取得することはできません。
 
+検索結果の一覧では、候補を一定数調べるごとに区切ります。該当記事が表示されなくても、続きがある場合は `+` で次の範囲を確認できます。
+
+A search page can be empty when the candidates examined so far do not match. If the menu offers a continuation, enter `+` to search the next range.
+
 `SCAN [ASC|DESC] 範囲 投稿者 語句` で条件に合う記事を連続表示します。`FIND` は一覧を返します。同じ条件で本文を読み進めるには、記事番号の小さい順に `SCAN ASC`、大きい順に `SCAN DESC` を使います。Enter / CONTINUE、P、+N / -N、Fを使えます。Lは同じ記事を再表示し、Pは現在の読書方向を反転して前の候補へ進みます。移動中も開始時の範囲・投稿者・検索語を使います。STOP / 0 / Qは連続読書の終了で、接続終了ではありません。ページ停止中のQも連続表示を止めます。
 
 ## 未読を扱う
