@@ -4,6 +4,12 @@ MMM風UIの保管庫・メール画面でも `protocol 方式名` で方式を�
 
 ## 保管庫を開く
 
+保管庫で一階層上に戻るには、WANI-BBSでは `cd ..`、VSでは `.` を入力します。
+たとえば `Tools/Docs` からは `Tools` に戻ります。移動要求を受け付けられない場合、現在位置は変わりません。
+
+In the vault, enter `cd ..` in WANI-BBS or `.` in VS to move up one level.
+If the request is busy, the current directory stays the same.
+
 日付を指定して新着ファイルを探すときは、次のように入力します。
 
 - KTBBSでは保管庫で `N 24/02/29` または `N 2024-02-29`。年を2桁で指定すると、70～99は1900年代、00～69は2000年代として扱います。
