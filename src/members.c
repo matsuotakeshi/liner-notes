@@ -4,6 +4,7 @@
 #include "group_bits.h"
 #include "runtime_limits.h"
 #include "terminal_limits.h"
+#include "preference_record.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
 #include "members.h"
@@ -389,30 +390,47 @@ static int replay_password(const unsigned char *row, uint32_t id) {
     return 1;
 }
 
+/* A full record must carry valid dimensions. Never interpret an invalid f as F. */
+static int valid_preferences(const PreferenceRecord *value, int full) {
+    if (value->language < 0 || value->language > 1 || value->pager < 0 || value->pager > 1) {
+        return 0;
+    }
+    if (!full) {
+        return value->columns == 0 && value->rows == 0;
+    }
+    return value->editor >= 0 && value->editor <= 1 && value->aux <= 15 &&
+           terminal_size_valid(value->columns, value->rows);
+}
+
 /** An F record changes only language and paging, even after a newer f record. */
-static int replay_preferences(const unsigned char *row, uint32_t id) {
-    if (!zero_range(row, 1, 4) || row[8] > 1 || row[9] > 1) {
-        return 0;
-    }
-    if (row[0] == 'f') {
-        unsigned columns = record_get32(row + 12);
-        unsigned rows = record_get32(row + 16);
-        if (row[10] > 1 || row[11] > 15 || !terminal_size_valid(columns, rows) ||
-            !zero_range(row, 20, 124)) {
-            return 0;
-        }
-        User *user = user_at(id - 1);
-        user->aux = row[11];
-        user->editor = row[10];
-        user->columns = columns;
-        user->rows = rows;
-    } else if (!zero_range(row, 10, 124)) {
-        return 0;
-    }
-    User *user = user_at(id - 1);
+static void apply_preferences(User *user, const PreferenceRecord *value) {
     user->preferences = 1;
-    user->language = row[8];
-    user->pager = row[9];
+    user->language = value->language;
+    user->pager = value->pager;
+    if (value->columns) {
+        user->aux = value->aux;
+        user->editor = value->editor;
+        user->columns = value->columns;
+        user->rows = value->rows;
+    }
+}
+
+static int replay_preferences(const unsigned char *row, uint32_t id) {
+    int full = row[0] == 'f';
+    if (!zero_range(row, 1, 4) || !zero_range(row, full ? 20 : 10, 124)) {
+        return 0;
+    }
+    PreferenceRecord value = {.language = row[8], .pager = row[9]};
+    if (full) {
+        value.editor = row[10];
+        value.aux = row[11];
+        value.columns = record_get32(row + 12);
+        value.rows = record_get32(row + 16);
+    }
+    if (!valid_preferences(&value, full)) {
+        return 0;
+    }
+    apply_preferences(user_at(id - 1), &value);
     return 1;
 }
 
@@ -832,31 +850,65 @@ int members_password(uint32_t user, const char *current, const char *replacement
     return store_password_change(user, 0, replacement, n);
 }
 
-int members_preferences(uint32_t user, int *language, int *pager) {
-    if (!members_name(user) || !(*user_at(user - 1)).preferences)
+/** Fixed journal rows use zero padding and an allocated account ID. */
+static void fixed_event(unsigned char *row, unsigned char tag, uint32_t id) {
+    memset(row, 0, 128);
+    row[0] = tag;
+    record_put32(row + 4, id);
+}
+
+/* The same 128-byte event is sealed by append or by the offline snapshot writer. */
+static void preference_event(unsigned char *row, uint32_t id, const PreferenceRecord *value) {
+    fixed_event(row, value->columns ? 'f' : 'F', id);
+    row[8] = (unsigned char)value->language;
+    row[9] = (unsigned char)value->pager;
+    if (value->columns) {
+        row[10] = (unsigned char)value->editor;
+        row[11] = (unsigned char)value->aux;
+        record_put32(row + 12, value->columns);
+        record_put32(row + 16, value->rows);
+    }
+}
+
+static int store_preferences(uint32_t id, const PreferenceRecord *value, int full) {
+    if (!members_name(id) || !valid_preferences(value, full)) {
         return 0;
-    *language = (*user_at(user - 1)).language;
-    *pager = (*user_at(user - 1)).pager;
+    }
+    /* append does not touch account_db, so this cache slot stays valid until publication. */
+    User *user = user_at(id - 1);
+    if (user->preferences && user->language == value->language && user->pager == value->pager &&
+        (!full || (user->editor == value->editor && user->columns == value->columns &&
+                   user->rows == value->rows && user->aux == value->aux))) {
+        return 1;
+    }
+    unsigned char row[128];
+    preference_event(row, id, value);
+    if (!append(row)) {
+        return 0;
+    }
+    apply_preferences(user, value);
     return 1;
 }
-int members_save_preferences(uint32_t user, int language, int pager) {
-    if (fd < 0 || broken || !members_name(user) || language < 0 || language > 1 || pager < 0 ||
-        pager > 1)
+
+int members_preferences(uint32_t user, int *language, int *pager) {
+    if (!members_name(user)) {
         return 0;
-    if ((*user_at(user - 1)).preferences && (*user_at(user - 1)).language == language &&
-        (*user_at(user - 1)).pager == pager)
-        return 1;
-    unsigned char row[128] = {0};
-    row[0] = 'F';
-    record_put32(row + 4, user);
-    row[8] = (unsigned char)language;
-    row[9] = (unsigned char)pager;
-    if (!append(row))
+    }
+    const User *stored = user_at(user - 1);
+    if (!stored->preferences) {
         return 0;
-    (*user_at(user - 1)).preferences = 1;
-    (*user_at(user - 1)).language = language;
-    (*user_at(user - 1)).pager = pager;
+    }
+    *language = stored->language;
+    *pager = stored->pager;
     return 1;
+}
+
+int members_save_preferences(uint32_t user, int language, int pager) {
+    if (fd < 0 || broken) {
+        return 0;
+    }
+    const PreferenceRecord value = {.language = language, .pager = pager};
+    return store_preferences(user, &value, 0);
 }
 
 int members_draft(uint32_t user, MemberDraft *draft) {
@@ -1109,45 +1161,29 @@ void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsig
     *columns = 0;
     *rows = 0;
     *aux = 0;
-    if (!members_name(user))
+    if (!members_name(user)) {
         return;
-    *aux = (*user_at(user - 1)).aux;
-    *editor = (*user_at(user - 1)).editor;
-    if ((*user_at(user - 1)).columns)
-        *columns = (*user_at(user - 1)).columns;
-    if ((*user_at(user - 1)).rows)
-        *rows = (*user_at(user - 1)).rows;
+    }
+    const User *stored = user_at(user - 1);
+    *aux = stored->aux;
+    *editor = stored->editor;
+    if (stored->columns) {
+        *columns = stored->columns;
+    }
+    if (stored->rows) {
+        *rows = stored->rows;
+    }
 }
+
 int members_save_ui_preferences(uint32_t user, int language, int pager, int editor,
                                 unsigned columns, unsigned rows, unsigned aux) {
-    if (!members_name(user) || language < 0 || language > 1 || pager < 0 || pager > 1 ||
-        editor < 0 || editor > 1 || aux > 15 || !terminal_size_valid(columns, rows)) {
-        return 0;
-    }
-    if ((*user_at(user - 1)).preferences && (*user_at(user - 1)).language == language &&
-        (*user_at(user - 1)).pager == pager && (*user_at(user - 1)).editor == editor &&
-        (*user_at(user - 1)).columns == columns && (*user_at(user - 1)).rows == rows &&
-        (*user_at(user - 1)).aux == aux)
-        return 1;
-    unsigned char row[128] = {0};
-    row[0] = 'f';
-    record_put32(row + 4, user);
-    row[8] = (unsigned char)language;
-    row[9] = (unsigned char)pager;
-    row[11] = (unsigned char)aux;
-    row[10] = (unsigned char)editor;
-    record_put32(row + 12, columns);
-    record_put32(row + 16, rows);
-    if (!append(row))
-        return 0;
-    (*user_at(user - 1)).preferences = 1;
-    (*user_at(user - 1)).language = language;
-    (*user_at(user - 1)).pager = pager;
-    (*user_at(user - 1)).aux = aux;
-    (*user_at(user - 1)).editor = editor;
-    (*user_at(user - 1)).columns = columns;
-    (*user_at(user - 1)).rows = rows;
-    return 1;
+    const PreferenceRecord value = {.language = language,
+                                    .pager = pager,
+                                    .editor = editor,
+                                    .columns = columns,
+                                    .rows = rows,
+                                    .aux = aux};
+    return store_preferences(user, &value, 1);
 }
 
 int members_profile_marker(uint32_t user) {
@@ -1180,15 +1216,8 @@ static int snapshot_row(int out, unsigned char *row, size_t size) {
     return 1;
 }
 
-/** Fixed snapshot rows use zero padding and an allocated account ID. */
-static void snapshot_event(unsigned char *row, unsigned char tag, uint32_t id) {
-    memset(row, 0, 128);
-    row[0] = tag;
-    record_put32(row + 4, id);
-}
-
 static int snapshot_account(int out, unsigned char *row, uint32_t id, const User *user) {
-    snapshot_event(row, user->pending ? 'J' : 'A', id);
+    fixed_event(row, user->pending ? 'J' : 'A', id);
     row[1] = (unsigned char)user->pending;
     memcpy(row + 8, user->name, strlen(user->name));
     memcpy(row + 40, user->salt, sizeof(user->salt));
@@ -1198,7 +1227,7 @@ static int snapshot_account(int out, unsigned char *row, uint32_t id, const User
 }
 
 static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
-    snapshot_event(row, 'L', id);
+    fixed_event(row, 'L', id);
     row[8] = (unsigned char)user->level;
     record_put32(row + 12, user->groups);
     record_put32(row + 16, id);
@@ -1208,7 +1237,7 @@ static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User 
     if (!user->group_high[0] && !user->group_high[1] && !user->group_high[2]) {
         return 1;
     }
-    snapshot_event(row, 'G', id);
+    fixed_event(row, 'G', id);
     for (unsigned i = 0; i < 4; i++) {
         record_put32(row + 8 + 4 * i, members_group_word(id, i));
     }
@@ -1220,21 +1249,19 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
     if (!user->preferences) {
         return 1;
     }
-    snapshot_event(row, user->columns ? 'f' : 'F', id);
-    row[8] = (unsigned char)user->language;
-    row[9] = (unsigned char)user->pager;
-    if (row[0] == 'f') {
-        row[11] = (unsigned char)user->aux;
-        row[10] = (unsigned char)user->editor;
-        record_put32(row + 12, user->columns);
-        record_put32(row + 16, user->rows);
-    }
+    const PreferenceRecord value = {.language = user->language,
+                                    .pager = user->pager,
+                                    .editor = user->editor,
+                                    .columns = user->columns,
+                                    .rows = user->rows,
+                                    .aux = user->aux};
+    preference_event(row, id, &value);
     return snapshot_row(out, row, 128);
 }
 
 static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
                                  uint32_t target) {
-    snapshot_event(row, tag, id);
+    fixed_event(row, tag, id);
     row[8] = 1;
     record_put32(row + 12, target);
     return snapshot_row(out, row, 128);
@@ -1256,7 +1283,7 @@ static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t
                               unsigned char bits) {
     for (unsigned bit = 0; bit < 8; bit++) {
         if (bits & (1u << bit)) {
-            snapshot_event(row, 'R', id);
+            fixed_event(row, 'R', id);
             record_put32(row + 8, start + bit);
             row[12] = 1;
             if (!snapshot_row(out, row, 128)) {
@@ -1311,7 +1338,7 @@ static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
 static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
     const User *user = user_at(id - 1);
     if (user->deleted) {
-        snapshot_event(row, 'X', id);
+        fixed_event(row, 'X', id);
         row[8] = (unsigned char)user->deleted;
         record_put32(row + 12, user->removed_actor);
         record_put64(row + 16, user->removed_time);
@@ -1345,7 +1372,7 @@ int members_compact(const char *output) {
         ok = snapshot_member_state(out, row, id);
     }
     if (ok && profile_required) {
-        snapshot_event(row, 'p', 1);
+        fixed_event(row, 'p', 1);
         ok = snapshot_row(out, row, 128);
     }
     if (ok) {

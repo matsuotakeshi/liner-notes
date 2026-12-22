@@ -772,6 +772,7 @@ test-traversal-core: tests/test_traversal_core.c src/traversal_core.c src/traver
 	./test-traversal-core
 check: test-traversal-core
 
+runtime test-adapters memberctl test-session-core test-session-ui-lifecycle test-preference-core: src/preference_record.h
 runtime test-adapters test-session-core test-session-ui-lifecycle: src/preference_core.h
 .PHONY: test-preference-core
 test-preference-core: tests/test_preference_core.c src/preference_core.c src/preference_core.h
