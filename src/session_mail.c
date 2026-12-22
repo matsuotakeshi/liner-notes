@@ -441,12 +441,10 @@ typedef enum { MAIL_UNHANDLED, MAIL_INVALID, MAIL_HANDLED, MAIL_SUBMIT } MailCom
 static MailCommandResult mail_filtered_list(Session *s, BoardRequest *q, MailListMode mode,
                                             const char *value, int with_cursor) {
     if (with_cursor) {
-        const char *tail;
-        if (!session_impl_number_arg(value, &q->cursor, &tail) || *tail != ' ' ||
-            q->cursor > CONTENT_ID_MAX) {
+        value = session_impl_page_filter(value, CONTENT_ID_MAX, &q->cursor);
+        if (!value) {
             return MAIL_INVALID;
         }
-        value = tail + 1;
     }
     uint64_t stamp;
     if (mode == MAIL_LIST_NEWS && !date_filter(value, &stamp)) {

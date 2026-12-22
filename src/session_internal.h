@@ -339,6 +339,15 @@ void session_impl_emit(Session *s, const char *text);
 void session_impl_show_menu(Session *s, int explicit_request);
 void session_impl_show_help(Session *s, const char *topic);
 int session_impl_number_arg(const char *p, uint32_t *number, const char **rest);
+/**
+ * @brief Read the positive continuation number preceding a list filter.
+ * @param text Borrowed command argument or NULL if absent.
+ * @param maximum Inclusive upper bound for this operation, within the content cursor range.
+ * @param[out] cursor Set only when the number and separator are valid.
+ * @return Borrowed suffix after one space, possibly empty, or NULL on a cursor error.
+ * The caller checks the suffix so a bad filter retains its own error response.
+ */
+const char *session_impl_page_filter(const char *text, uint32_t maximum, uint32_t *cursor);
 int session_impl_audit_number(const char *p, uint32_t *out);
 int session_impl_audit_arguments(const char *args, BoardRequest *q);
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size);

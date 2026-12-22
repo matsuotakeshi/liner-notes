@@ -10,6 +10,7 @@
 #include "connector_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
+#include "content_limits.h"
 #include "session_internal.h"
 #include "session_display.h"
 #include "menu.h"
@@ -61,12 +62,11 @@ int session_impl_search_command(Session *s, char *line) {
     q.op = 'f';
     const char *query = reading_argument(line);
     if (from) {
-        const char *tail;
-        if (!query || !session_impl_number_arg(query, &q.cursor, &tail) || *tail != ' ') {
+        query = session_impl_page_filter(query, CONTENT_ID_MAX + 1u, &q.cursor);
+        if (!query) {
             session_impl_emit(s, "ERR search cursor\r\n");
             return 1;
         }
-        query = tail + 1;
     }
     if (!query || !*query || strlen(query) > BOARD_TITLE || !session_impl_safe_text(query)) {
         session_impl_emit(s, "ERR search query\r\n");

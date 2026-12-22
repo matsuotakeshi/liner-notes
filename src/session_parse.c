@@ -26,6 +26,16 @@ int session_impl_number_arg(const char *p, uint32_t *number, const char **rest) 
     return decimal_content_prefix(p, number, rest);
 }
 
+const char *session_impl_page_filter(const char *text, uint32_t maximum, uint32_t *cursor) {
+    const char *tail;
+    uint32_t value;
+    if (!text || !session_impl_number_arg(text, &value, &tail) || *tail != ' ' || value > maximum) {
+        return NULL;
+    }
+    *cursor = value;
+    return tail + 1;
+}
+
 int session_impl_audit_number(const char *p, uint32_t *out) {
     return decimal_field(p, 1, out);
 }

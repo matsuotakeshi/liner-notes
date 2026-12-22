@@ -614,19 +614,24 @@ static int profile_shortcut(Session *s, const char *line) {
  * over board availability, even for a session with no board. */
 typedef enum { NOT_MATCHED, INVALID_ARGUMENTS, REQUEST_READY } ParseResult;
 
-static ParseResult parse_article_request(const char *line, BoardRequest *q) {
-    const char *arg = NULL, *tail = NULL;
-    if (!strncmp(line, "NEWS ", 5) || !strncmp(line, "NEWSFROM ", 9)) {
-        q->action = EXTRA_NEWS;
-        q->cursor = 1;
-        if (!strncmp(line, "NEWSFROM ", 9)) {
-            if (!session_impl_number_arg(line + 9, &q->cursor, &tail) || *tail != ' ') {
-                return INVALID_ARGUMENTS;
-            }
-            arg = tail + 1;
-        } else {
-            arg = line + 5;
+/* Only NEWS and FIND have a FROM form. Keep the default start separate
+ * from the descending scan sentinel and from mail's zero start. */
+static ParseResult parse_article_listing(const char *line, BoardRequest *q) {
+    const char *arg;
+    if (!strncmp(line, "NEWSFROM ", 9) || !strncmp(line, "FINDFROM ", 9)) {
+        arg = session_impl_page_filter(line + 9, CONTENT_ID_MAX + 1u, &q->cursor);
+        if (!arg) {
+            return INVALID_ARGUMENTS;
         }
+    } else if (!strncmp(line, "NEWS ", 5) || !strncmp(line, "FIND ", 5) ||
+               !strncmp(line, "SCAN ", 5)) {
+        arg = line + 5;
+        q->cursor = 1;
+    } else {
+        return NOT_MATCHED;
+    }
+    if (line[0] == 'N') {
+        q->action = EXTRA_NEWS;
         if (!strncmp(arg, "ALL ", 4)) {
             q->scope = 1;
             arg += 4;
@@ -634,11 +639,29 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
             arg += 5;
         }
         uint64_t stamp;
-        if (q->cursor > CONTENT_ID_MAX + 1 || !date_filter(arg, &stamp)) {
+        if (!date_filter(arg, &stamp)) {
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, arg);
-    } else if (!strncmp(line, "WITHDRAW ", 9)) {
+    } else {
+        q->action = line[0] == 'S' ? EXTRA_SCAN : EXTRA_FIND;
+        if (q->action == EXTRA_SCAN && (!strncmp(arg, "DESC ", 5) || !strncmp(arg, "ASC ", 4))) {
+            q->descending = *arg == 'D';
+            arg += q->descending ? 5 : 4;
+            if (q->descending) {
+                q->cursor = UINT32_MAX;
+            }
+        }
+        if (!session_impl_find_arguments(arg, q)) {
+            return INVALID_ARGUMENTS;
+        }
+    }
+    return REQUEST_READY;
+}
+
+static ParseResult parse_article_request(const char *line, BoardRequest *q) {
+    const char *tail;
+    if (!strncmp(line, "WITHDRAW ", 9)) {
         q->action = EXTRA_WITHDRAW;
         if (!session_impl_number_arg(line + 9, &q->number, &tail) ||
             (*tail && strcmp(tail, " CONFIRM"))) {
@@ -652,28 +675,6 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, tail + 1);
-    } else if (!strncmp(line, "FIND ", 5) || !strncmp(line, "FINDFROM ", 9) ||
-               !strncmp(line, "SCAN ", 5)) {
-        q->action = line[0] == 'S' ? EXTRA_SCAN : EXTRA_FIND;
-        q->cursor = 1;
-        if (!strncmp(line, "FINDFROM ", 9)) {
-            if (!session_impl_number_arg(line + 9, &q->cursor, &tail) || *tail != ' ') {
-                return INVALID_ARGUMENTS;
-            }
-            arg = tail + 1;
-        } else {
-            arg = line + 5;
-        }
-        if (q->action == EXTRA_SCAN && (!strncmp(arg, "DESC ", 5) || !strncmp(arg, "ASC ", 4))) {
-            q->descending = *arg == 'D';
-            arg += q->descending ? 5 : 4;
-            if (q->descending) {
-                q->cursor = UINT32_MAX;
-            }
-        }
-        if (!session_impl_find_arguments(arg, q)) {
-            return INVALID_ARGUMENTS;
-        }
     } else if (!strncmp(line, "READGLOBAL ", 11)) {
         q->action = EXTRA_DIRECT;
         if (!session_impl_number_arg(line + 11, &q->number, &tail) || *tail) {
@@ -685,7 +686,7 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
             return INVALID_ARGUMENTS;
         }
     } else {
-        return NOT_MATCHED;
+        return parse_article_listing(line, q);
     }
     return REQUEST_READY;
 }
@@ -725,24 +726,19 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
     } else if (!strcmp(line, "PROFILES") || !strncmp(line, "PROFILES ", 9) ||
                !strncmp(line, "PROFILESFROM ", 13)) {
         q->action = EXTRA_PROFILES;
-        q->scope = rtbbs(s)->reading.profile_filter;
-        q->number = rtbbs(s)->reading.profile_group;
-        if (strncmp(line, "PROFILESFROM ", 13)) {
-            q->scope = 0;
-            q->number = 0;
-            rtbbs(s)->reading.profile_filter = 0;
-            rtbbs(s)->reading.profile_group = 0;
-        }
-        q->cursor = 1;
-        arg = "*";
         if (!strncmp(line, "PROFILESFROM ", 13)) {
-            if (!session_impl_number_arg(line + 13, &q->cursor, &tail) || *tail != ' ' ||
-                q->cursor > MEMBER_MAX) {
+            q->scope = rtbbs(s)->reading.profile_filter;
+            q->number = rtbbs(s)->reading.profile_group;
+            arg = session_impl_page_filter(line + 13, MEMBER_MAX, &q->cursor);
+            if (!arg) {
                 return INVALID_ARGUMENTS;
             }
-            arg = tail + 1;
-        } else if (line[8]) {
-            arg = line + 9;
+        } else {
+            /* A fresh search clears the old group even when its filter is invalid. */
+            rtbbs(s)->reading.profile_filter = 0;
+            rtbbs(s)->reading.profile_group = 0;
+            q->cursor = 1;
+            arg = line[8] ? line + 9 : "*";
         }
         if (!*arg || strlen(arg) > BOARD_TITLE || !session_impl_safe_text(arg)) {
             return INVALID_ARGUMENTS;
