@@ -123,8 +123,9 @@ MMMとMASHで本文を入力している間は、`w` だけの行も本文にな
 
 MMM・MASHで `pfile -e` を開くと、現在のテキストを編集できます。`q` で編集を取り消すと元の内容が残ります。消去する場合は `pfile -d confirm` と入力してください。`-d` だけでは消去されません。
 `w` で保存すると編集結果が元の内容を置き換えます。メールの原文や掲示板の記事は変わりません。
+行を挿入するには `i 2` のように行番号を指定します。`i` だけなら末尾に追加します。先頭行は1です。
 
-In MMM and MASH, `pfile -e` opens the current text for editing. Use `q` to discard changes or `w` to replace the personal copy. The original mail or article stays unchanged. To clear the personal file, enter `pfile -d confirm`. The `-d` option alone leaves it intact.
+In MMM and MASH, `pfile -e` opens the current text for editing. Use `q` to discard changes or `w` to replace the personal copy. The original mail or article stays unchanged. To clear the personal file, enter `pfile -d confirm`. The `-d` option alone leaves it intact. Use `i 2` to insert before line 2 or `i` to append. Line numbers start at 1.
 
 `pfile -b` でPC上のテキストを取り込めます。端末でログインし、MMMの保管庫またはメール画面で `protocol zmodem` か `protocol ymodem` を選びます。主メニューへ戻って `pfile -b` を入力し、端末のファイル送信を開始します。既定はZMODEMです。XMODEM系を選んだ場合は、ファイルの正確なバイト数を調べて `pfile -b バイト数` を使います。
 
