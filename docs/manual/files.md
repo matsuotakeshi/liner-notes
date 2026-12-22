@@ -4,6 +4,14 @@ MMM風UIの保管庫・メール画面でも `protocol 方式名` で方式を�
 
 ## 保管庫を開く
 
+標準のRTBBSのファイル一覧では、番号・サイズ・ファイル名の次の行に
+ASCII／BINARYの区分、取得回数、説明が並びます。MMM・MASH・WWIVの標準一覧は
+番号・サイズ・ファイル名を一行にまとめます。
+
+The default RTBBS listing places the file type, download count and description
+below each file. The standard MMM, MASH and WWIV lists show the number, size
+and filename on one line.
+
 保管庫で一階層上に戻るには、WANI-BBSでは `cd ..`、VSでは `.` を入力します。
 たとえば `Tools/Docs` からは `Tools` に戻ります。移動要求を受け付けられない場合、現在位置は変わりません。
 
