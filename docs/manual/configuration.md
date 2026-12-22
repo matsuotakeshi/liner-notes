@@ -526,9 +526,11 @@ WANI-BBS風UIの対応版では `layout 掲示板番号 flat|mnotes|inherit` で
 
 `--admins`, `--banner`, `--bind`, `--chat-log`, `--database`, `--database-structured`, `--disable`, `--doors`, `--gather-count`, `--goodbye`, `--help-dir`, `--id-digits`, `--id-first`, `--id-mode`, `--id-prefix`, `--idle-seconds`, `--lang`, `--level-seconds`, `--limits`, `--link-accounts`, `--login-text-dir`, `--max-articles`, `--max-mail`, `--max-user-posts`, `--menu`, `--menu-dir`, `--registration`, `--registration-form`, `--rtbbs-member-policy`, `--sysinfo`, `--telnet`, `--time-grace`, `--time-warning`, `--timezone`, `--user-log`, `--userlog-keep`, `--userlog-public`, `--vault-dir`, `--zmodem-helper`
 
-`--disable chat` / `--disable mail` / `--disable vault` は繰り返し指定できます。
+`--disable chat` / `--disable mail` / `--disable vault` は繰り返し指定できます。機能名は小文字で指定します。不正な値があると、その項目で起動処理が止まります。
 メール添付のバイナリ転送開始を止めるには `--disable mail`、保管庫のバイナリ転送開始を止めるには `--disable vault` を指定します。
 個人用のバイナリ転送開始はこの二つの設定に連動しません。いずれの場合も本人確認は必要です。
+
+Use lowercase feature names with `--disable`. You can repeat the option. An invalid value stops startup at that option.
 
 `--max-articles` / `--max-mail` / `--max-user-posts` は0でquotaなし。各値は0〜2147483646の十進数で指定します。先頭のゼロは使えます。符号や空白は含めません。`--idle-seconds` は0〜86400で0は無入力切断なし。`--level-seconds LEVEL:SECONDS` は0〜5のレベルごと、0秒は時間制限なし。警告と猶予は `--time-warning` / `--time-grace`。`--gather-count` は0〜1000で0は無効です。`--userlog-keep` の0は保持件数無制限。`--user-log -` / `--chat-log -` は該当ログを無効にします。
 
