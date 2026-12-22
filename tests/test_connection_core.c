@@ -258,6 +258,17 @@ static void reports(void) {
     assert(connection_protocol_list(rows, 2, out, length + 1));
     assert(connection_protocol_list(NULL, 0, out, sizeof(out)) &&
            !strcmp(out, "CONNECTIONS\r\nEND CONNECTIONS\r\n"));
+    assert(!connection_protocol_list(rows, 2, NULL, sizeof(out)));
+    rows[1].telnet = 2;
+    assert(connection_protocol_list(rows, 2, out, sizeof(out)));
+    assert(strstr(out, "CONNECTION 8 guest AUTH SSH unknown 0 0 0 0 0 100 30\r\n"));
+    /* Even a late error must clear the first row and the remainder of the buffer. */
+    rows[1].mode = (ConnectionMode)-1;
+    memset(out, '!', sizeof(out));
+    assert(!connection_protocol_list(rows, 2, out, sizeof(out)));
+    for (size_t i = 0; i < sizeof(out); i++) {
+        assert(out[i] == 0);
+    }
     rows[0].mode = (ConnectionMode)99;
     assert(!connection_protocol_list(rows, 1, out, sizeof(out)) && !*out);
     assert(connection_elapsed(10, 20) == 0 && connection_elapsed(2000, 1000) == 1000);
