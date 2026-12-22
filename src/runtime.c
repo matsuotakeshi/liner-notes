@@ -324,7 +324,8 @@ static const char *userlog_page(BoardResult *r, int all, uint64_t now) {
     uint32_t next;
     if (r->service_action == 'u') {
         UserlogSessionPage page;
-        const char *error = userlog_session_page(r->service_number, r->service_next, all, now, &page);
+        const char *error =
+            userlog_session_page(r->service_number, r->service_next, all, now, &page);
         if (error) {
             return error;
         }
@@ -333,7 +334,8 @@ static const char *userlog_page(BoardResult *r, int all, uint64_t now) {
     } else {
         int stats = r->service_action == 'V';
         UserlogReport page;
-        const char *error = userlog_snapshot(r->service_number, r->service_next, all, stats, now, &page);
+        const char *error =
+            userlog_snapshot(r->service_number, r->service_next, all, stats, now, &page);
         if (error) {
             return error;
         }
