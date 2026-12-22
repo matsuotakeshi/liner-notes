@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "efecd2b7abd9a0e9bcb8b6bc62dfbd25924236d231aa11668b20065c12af83af",
+  "Makefile": "fbfe3433b3e1be336e705b647839edbe538a960494ef845758e26270abf0c071",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -67,7 +67,7 @@
   "src/transfer_line.c": "95be7d4a75ed9c5744ff6afaf19364c4401542d818aa69b02229edf991192398",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "2306d111acc3beda95e8cee60f172e7962473455cc69bba5be04b849c47c9900",
-  "src/vault.c": "3aa866ef346629d1415c1cd187578c2cc2da9b4411a1d8796e105fb1ab1e2b75",
+  "src/vault.c": "48cbf7e9f11ea0797e46d36299964fe70f3c9b40bf8e503b51d92f6cf6fc4396",
   "src/vault.h": "fcc08cfd56501d76125544f586b651bab8a8c81ec41338c3ca27c31374d4d66a",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -592,7 +592,7 @@
   "tests/test_member_journal.py": "c8c73bedcc56a4140d63a46926eb4456da1b14d47b33135ecc92576b129178bf",
   "tests/test_vault_journal.py": "a27a7c7f6330cd045fcdd7723d329cebe7b464e8396c89e9df2577cbec34c246",
   "tests/test_upload_core.c": "74dd8df86dd30d0b6e35c3fbd16ddfee35b1c496ce43d79eb3f655988b89d4f3",
-  "tests/test_vault_core.c": "0cff53d716d49e8fba6b1867c518eec64bf7a85a332661c0d9027784487f09ad",
+  "tests/test_vault_core.c": "c7155eabaec126bfb7a3fb0d10148b7b87577b7687ff7937fa27975a44b88118",
   "tests/test_storage_normalized.c": "7e32ca62caf941fc83d1c4b2b01af093d89fc0b08ec351e9ab52204f2a19c2c5",
   "tests/test_storage_relations.c": "0d08fdcc6c783fbe86cff7c102f1d8b009cfd888e2b887b2ca183f1accd8c475",
   "src/session_wwiv.c": "9ecf9ef15bfda63f2cf2625148a0ff5b62dfc0bc8fd0ca8c2c442e37dfb4ff3d",
@@ -655,5 +655,6 @@
   "src/config_entry.h": "15ccd3fea912823547b780bdadf46e858fbaa5e327c38283a13080ea0011b7bc",
   "src/vault_core_result.h": "eb38e1f602b768fefb356284ca72f7be856f403431f85a942ed2ad883a9ed529",
   "src/hex_lower.h": "bf36faa52e21fcbcecd154e41d796a6b90533a9921d9adb67509eeabfced821b",
-  "src/journal_retention.h": "a0221a492cf92e89f1398becd8e2076e220b8c0d359ffc6afe8a4aae9fbf03c1"
+  "src/journal_retention.h": "a0221a492cf92e89f1398becd8e2076e220b8c0d359ffc6afe8a4aae9fbf03c1",
+  "src/vault_paths.h": "fb0af2efb5643cac7d29d84e0492c0b1333f2fc56fa0c8864bdbe0d983638770"
 }

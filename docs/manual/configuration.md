@@ -257,6 +257,8 @@ transfers=24
 
 保管庫ごとの `limits.conf` では、コメントの `#` を行頭に置きます。空行は無視します。コメントを含め、改行を除く本文は LF の場合に1行158バイト以内に収めてください。長すぎる行や同じ項目の重複があると保管庫を開けません。
 
+`max_files` は次に発行できるファイル番号の上限です。欠番は詰めません。索引にない番号付きの `.bin` や `.part` も採番に影響するので、空き件数だけで判断しないでください。ファイル名の数字は最低8桁で、9桁以上の番号もそのまま使います。
+
 ```text
 # Copy to PUBLIC_VAULT/limits.conf and/or MEMBERS_FILE.mailfiles/limits.conf.
 # Read at store open; restart the BBS after changes. Omitted keys use defaults.
