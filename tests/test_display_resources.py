@@ -42,6 +42,20 @@ def validate(options):
     )
 
 
+def check_validation_mode(options):
+    """Strict checking never starts a listener or recovers from a missing locale."""
+    for args in ([], [*options, "0"]):
+        result = validate(args)
+        assert result.returncode == 2 and b"usage: runtime" in result.stderr, result
+        assert b"display resources: OK" not in result.stdout, result
+    for tag, reason in (("../en", b"malformed"), ("fr-CA", b"not registered")):
+        result = validate([*options, "--lang", tag])
+        assert result.returncode == 2 and reason in result.stderr, result
+        assert b"display resources: OK" not in result.stdout, result
+    result = validate([*options, "--lang", "EN"])
+    assert result.returncode == 0 and result.stdout.strip() == b"display resources: OK", result
+
+
 def read_until(sock, marker):
     data = b""
     while marker not in data:
@@ -4379,6 +4393,7 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     interactive = ["--menu", "--telnet", "--banner", str(root / "legacy.txt")]
     missing = validate(["--display-local-dir", str(root / "missing")])
     assert missing.returncode == 2 and b"directory is missing or unsafe" in missing.stderr, missing
+    check_validation_mode(options)
     checked = validate(options)
     assert checked.returncode == 0, checked.stderr
     ja = connect([*options, *interactive])
