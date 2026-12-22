@@ -53,6 +53,26 @@ static ClassicTrace enter(Session *s, const char *line, int expected) {
     return trace;
 }
 
+static void download_keys(Session *s) {
+    SessionRtbbsState *state = rtbbs(s);
+    static const struct {
+        const char *key;
+        unsigned protocol;
+    } cases[] = {{"S", 6}, {"C", 1}, {"X", 7}, {"Y", 2}, {"G", 3}, {"Z", 0}, {"M", 4}};
+    s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        state->files.file_selected = 17;
+        state->presentation.classic_input = CI_FILE_ACTION;
+        s->connection.transfer_protocol = 5;
+        enter(s, cases[i].key, 1);
+        assert(s->connection.transfer_protocol == cases[i].protocol);
+    }
+    state->presentation.classic_input = CI_FILE_ACTION;
+    enter(s, "XX", 1);
+    assert(state->presentation.classic_input == CI_FILE_ACTION);
+    assert(s->connection.transfer_protocol == 4);
+}
+
 static void page_lines(Session *s) {
     SessionPresentation *p = &rtbbs(s)->presentation;
     p->classic_area = CM_MAIN;
@@ -151,6 +171,9 @@ void session_classic_test(void) {
     priorities(s);
     page_lines(s);
     reading(s);
+    state->mail_state.mail_mode = 0;
+    state->mail_state.mail.reading = 0;
+    download_keys(s);
     free(state);
     free(s);
 }
