@@ -17,12 +17,9 @@ static inline int session_transfer_key(TransferKeySet keys, char key, unsigned *
         unsigned protocol;
         char classic, vs, wwiv;
     } bindings[] = {
-        {PROTOCOL_ZMODEM, 'Z', 'Z', 'Z'},
-        {PROTOCOL_XMODEM, 'C', 'X', 'X'},
-        {PROTOCOL_YMODEM, 'Y', 'Y', 'Y'},
-        {PROTOCOL_YMODEM_G, 'G', 'G', 'G'},
-        {PROTOCOL_MLINK, 'M', 'M', 0},
-        {PROTOCOL_XMODEM_SUM, 'S', 0, 0},
+        {PROTOCOL_ZMODEM, 'Z', 'Z', 'Z'}, {PROTOCOL_XMODEM, 'C', 'X', 'X'},
+        {PROTOCOL_YMODEM, 'Y', 'Y', 'Y'}, {PROTOCOL_YMODEM_G, 'G', 'G', 'G'},
+        {PROTOCOL_MLINK, 'M', 'M', 0},    {PROTOCOL_XMODEM_SUM, 'S', 0, 0},
         {PROTOCOL_XMODEM_1K, 'X', 0, 0},
     };
     if (!key) {
