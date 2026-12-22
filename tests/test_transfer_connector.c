@@ -5,6 +5,15 @@
 #include <string.h>
 /* Alternate in-memory backend: connector tests link without vault.c, BBS,
  * membership or filesystem implementation. */
+#define EXAMPLE_HASH "000102030405060708090a0b0c0d0e0ff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+
+static void sample_digest(unsigned char digest[32]) {
+    for (unsigned i = 0; i < 16; i++) {
+        digest[i] = (unsigned char)i;
+        digest[i + 16] = (unsigned char)(240 + i);
+    }
+}
+
 static VaultResult fake(void *context, const Principal *p, const TransferRequest *q,
                         TransferReply *r) {
     (*(int *)context)++;
@@ -23,10 +32,12 @@ static VaultResult fake(void *context, const Principal *p, const TransferRequest
     } else if (q->operation == TRANSFER_STATUS) {
         r->upload.state = VAULT_UPLOAD_ACTIVE;
         r->upload.size = 2;
+        sample_digest(r->upload.sha256);
         r->upload.received = 2;
     } else if (q->operation == TRANSFER_INFO || q->operation == TRANSFER_FINISH) {
         r->entry.id = 7;
         r->entry.size = 2;
+        sample_digest(r->entry.sha256);
     }
     return VAULT_OK;
 }
@@ -137,11 +148,11 @@ int main(void) {
     transfer_line_execute(backend, &p, "FILEGET 7 0", out, sizeof(out));
     assert(!strcmp(out, "FILEDATA 7 0 2 /wA=\r\n"));
     transfer_line_execute(backend, &p, "FILESTATUS 7", out, sizeof(out));
-    assert(strstr(out, "UPLOADSTATUS 7 ACTIVE 2 2 "));
+    assert(!strcmp(out, "UPLOADSTATUS 7 ACTIVE 2 2 " EXAMPLE_HASH "\r\n"));
     transfer_line_execute(backend, &p, "FILEMETA 7", out, sizeof(out));
-    assert(strstr(out, "FILE 7 2 "));
+    assert(!strcmp(out, "FILE 7 2 " EXAMPLE_HASH "\r\nEND FILE\r\n"));
     transfer_line_execute(backend, &p, "FILEFINISH 7", out, sizeof(out));
-    assert(strstr(out, "UPLOADED 7 2 "));
+    assert(!strcmp(out, "UPLOADED 7 2 " EXAMPLE_HASH "\r\n"));
     transfer_line_execute(backend, &p, "FILECANCEL 7", out, sizeof(out));
     assert(!strcmp(out, "UPLOAD CANCELLED 7\r\n"));
     int before = calls;

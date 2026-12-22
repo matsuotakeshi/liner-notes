@@ -869,6 +869,20 @@ static void entry_tags(void) {
     }
 }
 
+static void digest_text(void) {
+    unsigned char bytes[32];
+    char text[66], expected[65];
+    for (unsigned base = 0; base < 256; base += sizeof(bytes)) {
+        for (unsigned i = 0; i < sizeof(bytes); i++) {
+            bytes[i] = (unsigned char)(base + i);
+            assert(snprintf(expected + 2 * i, 3, "%02x", base + i) == 2);
+        }
+        memset(text, '?', sizeof(text));
+        vault_hex(bytes, text);
+        assert(!memcmp(text, expected, sizeof(expected)) && text[65] == '?');
+    }
+}
+
 static void index_lengths(void) {
     const int64_t maximum = 8 + (int64_t)VAULT_ID_MAX * 640;
     assert(!vault_index_size_valid(INT64_MIN));
@@ -1352,6 +1366,7 @@ int main(int argc, char **argv) {
     policy_value();
     board_layout();
     quota_policy();
+    digest_text();
     index_lengths();
     entry_tags();
     quota_usage();
