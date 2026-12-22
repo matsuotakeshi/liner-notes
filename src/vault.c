@@ -892,15 +892,25 @@ static VaultResult check_payload(Vault *v, PayloadOperation operation, int sourc
     return VAULT_OK;
 }
 
-VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed_or_manager(p, CAP_VAULT_READ)) {
+static int valid_file_id(uint32_t id) {
+    return id && id <= VAULT_ID_MAX;
+}
+
+/* Apply the operation's capability check before reporting an invalid ID.
+ * Only success hands the caller a locked index for board and owner checks. */
+static VaultResult begin_file(Vault *v, uint32_t id, int permitted, int *fd) {
+    if (!permitted) {
         return VAULT_DENIED;
     }
-    if (!id || id > VAULT_ID_MAX) {
+    if (!valid_file_id(id)) {
         return VAULT_INVALID;
     }
+    return begin(v, fd);
+}
+
+VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     int fd;
-    VaultResult r = begin(v, &fd);
+    VaultResult r = begin_file(v, id, allowed_or_manager(p, CAP_VAULT_READ), &fd);
     if (r != VAULT_OK) {
         return r;
     }
@@ -1027,7 +1037,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     if (!allowed_or_manager(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!id || id > VAULT_ID_MAX || (category && !vault_category_valid(category))) {
+    if (!valid_file_id(id) || (category && !vault_category_valid(category))) {
         return VAULT_INVALID;
     }
     int fd;
@@ -1071,13 +1081,7 @@ static void close_reader(VaultReader *reader) {
  * the index lock until close_reader; do not look up another file in between. */
 static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                                VaultReader *reader) {
-    if (!allowed(p, CAP_VAULT_READ)) {
-        return VAULT_DENIED;
-    }
-    if (!id || id > VAULT_ID_MAX) {
-        return VAULT_INVALID;
-    }
-    VaultResult r = begin(v, &reader->index_fd);
+    VaultResult r = begin_file(v, id, allowed(p, CAP_VAULT_READ), &reader->index_fd);
     if (r != VAULT_OK) {
         return r;
     }
@@ -1198,7 +1202,7 @@ static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint
         char file[VAULT_PATH_CAPACITY];
         uint64_t bytes = 0;
         snprintf(file, sizeof(file), "%s/%s", v->root, de->d_name);
-        if (!number || number > VAULT_ID_MAX || file_size(file, &bytes) != 1 ||
+        if (!valid_file_id(number) || file_size(file, &bytes) != 1 ||
             !vault_usage_payload(&usage, number, bytes)) {
             result = VAULT_STORAGE;
             break;
@@ -1404,7 +1408,7 @@ typedef enum { UPLOAD_OWNER, UPLOAD_OWNER_OR_MANAGER } UploadScope;
  * Management access applies to status and cancellation only. */
 static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, UploadScope scope,
                                  const VaultFileState **out) {
-    if (!id || id > VAULT_ID_MAX) {
+    if (!valid_file_id(id)) {
         return VAULT_INVALID;
     }
     const VaultFileState *file = id <= v->last ? vault_file(v, id) : NULL;
@@ -1653,14 +1657,8 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
 }
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
-        return VAULT_DENIED;
-    }
-    if (!id || id > VAULT_ID_MAX) {
-        return VAULT_INVALID;
-    }
     int fd;
-    VaultResult result = begin(v, &fd);
+    VaultResult result = begin_file(v, id, allowed_or_manager(p, CAP_VAULT_UPLOAD), &fd);
     if (result == VAULT_OK) {
         result = reclaim_locked(v, fd, p, id);
         CLOSE(fd);
@@ -1803,7 +1801,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     } else if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!id || id > VAULT_ID_MAX || !vault_property_valid(kind, value)) {
+    if (!valid_file_id(id) || !vault_property_valid(kind, value)) {
         return VAULT_INVALID;
     }
     int fd;
