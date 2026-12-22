@@ -397,6 +397,9 @@ void mmm_render_profile(Session *s, const OperationPage *page);
 void mmm_map_article_page(MmmUi *m, const ArticlePage *page, DisplayListRow *rows);
 void mmm_render_news(Session *s, const ArticlePage *page);
 /* Shared typed terminal actions. Each profile owns its input grammar. */
+/** Submit a catalog page without changing menu slots. Flat scans use parent zero.
+ * Returns one only if the request was accepted. Each UI handles its own scan state. */
+int mmm_submit_board_page(Session *s, uint32_t parent, uint32_t cursor, int flat, MmmJob job);
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
 void mmm_ui_shared_logout(Session *);

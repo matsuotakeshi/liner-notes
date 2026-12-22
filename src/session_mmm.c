@@ -178,17 +178,23 @@ int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
     return 0;
 }
 
-void mmm_ui_boards(Session *s, uint32_t cursor) {
+int mmm_submit_board_page(Session *s, uint32_t parent, uint32_t cursor, int flat, MmmJob job) {
     OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
-        return;
-    MmmUi *m = mmm_state(s);
+    if (!q) {
+        return 0;
+    }
     q->action = 'B';
-    q->number = m->parent;
+    q->number = parent;
     q->cursor = cursor;
-    q->scope = (ktbbs_active(s) || wwiv_active(s) || (erika_active(s) && erika_view(s)->map)) &&
+    q->scope = flat;
+    return mmm_submit(s, q, job);
+}
+
+void mmm_ui_boards(Session *s, uint32_t cursor) {
+    MmmUi *m = mmm_state(s);
+    int flat = (ktbbs_active(s) || wwiv_active(s) || (erika_active(s) && erika_view(s)->map)) &&
                !m->parent;
-    if (mmm_submit(s, q, JOB_BOARDS)) {
+    if (mmm_submit_board_page(s, m->parent, cursor, flat, JOB_BOARDS)) {
         m->screen = NOTES_SCREEN;
         m->row_count = m->next = 0;
         m->listed_groups = 0;

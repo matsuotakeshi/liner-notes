@@ -319,16 +319,6 @@ static void next_message(Session *s, uint32_t cursor) {
         wwiv_home(s);
 }
 
-static void request_scan_boards(Session *s, uint32_t cursor) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (q) {
-        q->action = 'B';
-        q->scope = 1;
-        q->cursor = cursor;
-        mmm_submit(s, q, JOB_WWIV_SCAN_BOARDS);
-    }
-}
-
 static void scan_next_board(Session *s) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
@@ -339,7 +329,7 @@ static void scan_next_board(Session *s) {
         u->reading_board = u->scan_boards[u->scan_index++];
         next_message(s, 0);
     } else if (!u->scan_custom && u->scan_page_next) {
-        request_scan_boards(s, u->scan_page_next);
+        mmm_submit_board_page(s, 0, u->scan_page_next, 1, JOB_WWIV_SCAN_BOARDS);
     } else {
         if (!session_display_emit(s, DISPLAY_NEWS_COMPLETE)) {
             session_display_menu_or_notice(s, DISPLAY_DIALOG_WWIV_NEWS_COMPLETE, NULL);
@@ -926,7 +916,7 @@ static void scan_targets(Session *s, const MmmScanList *list) {
         if (u->scan_custom) {
             scan_next_board(s);
         } else {
-            request_scan_boards(s, 0);
+            mmm_submit_board_page(s, 0, 0, 1, JOB_WWIV_SCAN_BOARDS);
         }
         return;
     }

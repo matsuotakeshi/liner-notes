@@ -253,16 +253,10 @@ static void scan_continue(Session *s) {
     if (u->scan_at < u->scan_count) {
         index_page(s, u->scan_boards[u->scan_at], u->scan_index_next, 1, JOB_ERIKA_SCAN_INDEX);
     } else if (u->scan_catalog_next) {
-        OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-        if (q) {
-            q->action = 'B';
-            q->scope = 1;
-            q->cursor = u->scan_catalog_next == UINT32_MAX ? 0 : u->scan_catalog_next;
-            if (mmm_submit(s, q, JOB_ERIKA_SCAN_BOARDS)) {
-                return;
-            }
+        uint32_t cursor = u->scan_catalog_next == UINT32_MAX ? 0 : u->scan_catalog_next;
+        if (!mmm_submit_board_page(s, 0, cursor, 1, JOB_ERIKA_SCAN_BOARDS)) {
+            erika_stop(s);
         }
-        erika_stop(s);
     } else {
         erika_stop(s);
         u->shared.screen = MAIN_SCREEN;
