@@ -130,10 +130,12 @@ In MMM and MASH, `pfile -e` opens the current text for editing. Use `q` to disca
 
 MMM・MASHでは、XMODEM、XMODEM-SUM、XMODEM-1Kで `pfile -b 120` のように0～10,240バイトの範囲で指定します。
 ZMODEMとYMODEMではサイズを省略してください。YMODEM-G、MLINK、TEXTではこの操作を利用できません。
+バイト数は半角数字だけで指定します。例えば `pfile -b 00120` と `pfile -b 120` は同じ指定です。
 
 In MMM and MASH, use `pfile -b` without a size for ZMODEM and YMODEM.
 For XMODEM, XMODEM-SUM and XMODEM-1K, supply the exact byte count from 0 to 10,240, for example `pfile -b 120`.
 YMODEM-G, MLINK and TEXT do not support this operation.
+Enter the count using digits only. Leading zeroes are optional.
 
 UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バイトまで受け付けます。先頭のUTF-8 BOMを取り除き、改行をCRLFに揃えます。不正な文字コードや改行以外の制御文字を含むファイルは拒否します。成功すると現在の内容を置き換え、空ファイルなら消去します。中断や失敗時は元の内容を保持します。受信したファイルは保管庫・メール添付へ登録されず、ログアウト・切断で消去されます。
 
