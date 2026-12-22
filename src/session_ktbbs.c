@@ -332,16 +332,9 @@ static void browse(Session *s, MmmBrowse kind, uint32_t start, int reverse) {
 }
 
 static void find_page(Session *s, uint32_t cursor) {
-    KtbbsUi *k = kt(s);
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (!q)
-        return;
-    q->action = EXTRA_FIND;
-    q->scope = ARTICLE_HERE;
-    q->cursor = cursor;
-    strcpy(q->username, k->find_author ? k->find_text : "*");
-    strcpy(q->title, k->find_author ? "*" : k->find_text);
-    mmm_submit(s, q, JOB_KTBBS_FIND);
+    const KtbbsUi *k = view(s);
+    MmmFindField field = k->find_author ? MMM_FIND_AUTHOR : MMM_FIND_TEXT;
+    mmm_find_board_articles(s, field, k->find_text, cursor, JOB_KTBBS_FIND);
 }
 
 int ktbbs_keys(const Session *s) {

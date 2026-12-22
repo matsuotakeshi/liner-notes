@@ -357,29 +357,27 @@ static void list_page(Session *s, uint32_t cursor) {
         mmm_ui_browse(s, BROWSE_FLAT_LIST, 0, cursor, 0, 0);
         return;
     }
-    OperationRequest *q = mmm_request(s, ui->list == BIG_MODEL_FIND ? 'Z' : BOARD_NOTE_VIEW);
-    if (!q)
-        return;
-    q->cursor = cursor;
     if (ui->list == BIG_MODEL_FIND) {
-        q->action = EXTRA_FIND;
+        mmm_find_board_articles(s, MMM_FIND_TEXT, ui->query, cursor, JOB_BIG_MODEL_PAGE);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    if (!q) {
+        return;
+    }
+    q->cursor = cursor;
+    const MmmUi *m = &ui->shared;
+    q->action = 'n';
+    q->scope = ui->scope;
+    q->board = ui->news_board;
+    q->since = ui->since;
+    q->until = ui->until;
+    q->notes_unread = ui->unread;
+    const MmmScanEntry *entry = mmm_scan_current(&m->scan);
+    if (entry) {
+        q->board = entry->board;
         q->scope = ARTICLE_HERE;
-        strcpy(q->username, "*");
-        strcpy(q->title, ui->query);
-    } else {
-        const MmmUi *m = &ui->shared;
-        q->action = 'n';
-        q->scope = ui->scope;
-        q->board = ui->news_board;
-        q->since = ui->since;
-        q->until = ui->until;
-        q->notes_unread = ui->unread;
-        const MmmScanEntry *entry = mmm_scan_current(&m->scan);
-        if (entry) {
-            q->board = entry->board;
-            q->scope = ARTICLE_HERE;
-            q->number = 1;
-        }
+        q->number = 1;
     }
     if (mmm_submit(s, q, JOB_BIG_MODEL_PAGE) && ui->list == BIG_MODEL_NEWS)
         ui->news_cursor = cursor;

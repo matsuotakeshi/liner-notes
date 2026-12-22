@@ -232,6 +232,29 @@ void mmm_ui_enter_board(Session *s, const char *name, MmmBoardAction action) {
     mmm_submit(s, q, JOB_NAMED);
 }
 
+int mmm_find_board_articles(Session *s, MmmFindField field, const char *term, uint32_t cursor,
+                            MmmJob job) {
+    if (!term || !*term || (field != MMM_FIND_TEXT && field != MMM_FIND_AUTHOR)) {
+        return 0;
+    }
+    const char *author = field == MMM_FIND_AUTHOR ? term : "*";
+    const char *query = field == MMM_FIND_TEXT ? term : "*";
+    OperationRequest *q;
+    if (strlen(author) >= sizeof(q->username) || strlen(query) >= sizeof(q->title)) {
+        return 0;
+    }
+    q = mmm_request(s, 'Z');
+    if (!q) {
+        return 0;
+    }
+    q->action = EXTRA_FIND;
+    q->scope = ARTICLE_HERE;
+    q->cursor = cursor;
+    strcpy(q->username, author);
+    strcpy(q->title, query);
+    return mmm_submit(s, q, job);
+}
+
 /* A missing thread root still requires the selected board. Only the separate
  * global read operation may follow an ID to an unrelated board. */
 static OperationRequest *scoped_article_request(Session *s, uint32_t root) {

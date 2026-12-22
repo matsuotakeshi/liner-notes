@@ -382,6 +382,11 @@ void mmm_editor_line(Session *s, char *text);
 void mmm_ui_editor(Session *s, char *text);
 void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
 void mmm_ui_read_article(Session *s, uint32_t id);
+typedef enum { MMM_FIND_TEXT, MMM_FIND_AUTHOR } MmmFindField;
+/** Submit a current-board FIND with a borrowed search term and inclusive cursor.
+ * The dialect validates its input and keeps its page state unless accepted. */
+int mmm_find_board_articles(Session *s, MmmFindField field, const char *term, uint32_t cursor,
+                            MmmJob job);
 /** Submit a current-board read, constrained to a thread when root is nonzero.
  * Only a nonzero return permits the caller to change the accepted read context. */
 int mmm_read_board_article(Session *s, uint32_t id, uint32_t root, MmmJob job);

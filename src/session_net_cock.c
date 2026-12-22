@@ -914,14 +914,7 @@ static void find_article(Session *s, char *arg) {
         invalid(s);
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_FIND;
-        q->scope = ARTICLE_HERE;
-        strcpy(q->username, "*");
-        strcpy(q->title, arg);
-        mmm_submit(s, q, JOB_NET_FIND);
-    }
+    mmm_find_board_articles(s, MMM_FIND_TEXT, arg, 0, JOB_NET_FIND);
 }
 
 static void open_pds(Session *s, const char *path, int heading) {

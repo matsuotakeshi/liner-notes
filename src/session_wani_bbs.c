@@ -281,20 +281,13 @@ static void search_articles(Session *s, const char *term, uint32_t cursor) {
         list_articles(s, WANI_INDEX, cursor, 0, 0);
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (!q)
-        return;
-    q->action = EXTRA_FIND;
-    q->scope = ARTICLE_HERE;
-    q->cursor = cursor;
+    MmmFindField field = MMM_FIND_TEXT;
+    const char *query = term;
     if (*term == '@' && term[1] && strlen(term + 1) <= 32 && !strpbrk(term + 1, " \t")) {
-        strcpy(q->username, term + 1);
-        strcpy(q->title, "*");
-    } else {
-        strcpy(q->username, "*");
-        strcpy(q->title, term);
+        field = MMM_FIND_AUTHOR;
+        query = term + 1;
     }
-    if (mmm_submit(s, q, JOB_WANI_PAGE)) {
+    if (mmm_find_board_articles(s, field, query, cursor, JOB_WANI_PAGE)) {
         if (term != u->query)
             strcpy(u->query, term);
         u->view = WANI_INDEX;

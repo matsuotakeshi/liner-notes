@@ -756,19 +756,16 @@ static void titles(Session *s, char *arg) {
         page(s, VS_LIST, 0, 0, 0, 1);
         return;
     }
-    if ((key(filter, "BY") || key(filter, "TITLE")) && *filter.argument &&
-        mmm_ui_text_valid(filter.argument, key(filter, "BY") ? 32 : 80)) {
-        OperationRequest *q = mmm_request(s, 'Z');
-        if (q) {
-            q->action = EXTRA_FIND;
-            q->scope = ARTICLE_HERE;
-            strcpy(q->username, key(filter, "BY") ? filter.argument : "*");
-            strcpy(q->title, key(filter, "TITLE") ? filter.argument : "*");
-            if (mmm_submit(s, q, JOB_VS_PAGE))
-                u->page = VS_LIST;
-        }
-    } else
+    int author = key(filter, "BY");
+    if ((!author && !key(filter, "TITLE")) || !*filter.argument ||
+        !mmm_ui_text_valid(filter.argument, author ? 32 : 80)) {
         bad(s);
+        return;
+    }
+    MmmFindField field = author ? MMM_FIND_AUTHOR : MMM_FIND_TEXT;
+    if (mmm_find_board_articles(s, field, filter.argument, 0, JOB_VS_PAGE)) {
+        u->page = VS_LIST;
+    }
 }
 
 static void telegram(Session *s, char *arg) {
