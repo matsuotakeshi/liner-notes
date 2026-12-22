@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-import time
 
 from test_board import Server, post as raw_post, read
 from test_members import PASSWORD, auth
