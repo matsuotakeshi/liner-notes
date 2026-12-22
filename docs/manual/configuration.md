@@ -532,6 +532,10 @@ WANI-BBS風UIの対応版では `layout 掲示板番号 flat|mnotes|inherit` で
 
 `--max-articles` / `--max-mail` / `--max-user-posts` は0でquotaなし。各値は0〜2147483646の十進数で指定します。先頭のゼロは使えます。符号や空白は含めません。`--idle-seconds` は0〜86400で0は無入力切断なし。`--level-seconds LEVEL:SECONDS` は0〜5のレベルごと、0秒は時間制限なし。警告と猶予は `--time-warning` / `--time-grace`。`--gather-count` は0〜1000で0は無効です。`--userlog-keep` の0は保持件数無制限。`--user-log -` / `--chat-log -` は該当ログを無効にします。
 
+サーバーが処理結果を待つ間とバイナリ転送・ZMODEM転送中は、無入力による切断を保留します。会員レベル別の接続時間制限は延長されません。
+
+While a server request is pending or a binary or ZMODEM transfer is active, the idle timeout is suspended. The session time limit for the member’s level still applies.
+
 本体を直接起動する場合、記事・メール・会員別投稿の件数上限は0〜2147483646、
 時間警告・猶予とUSERLOG保持は0〜1000000の半角数字で指定します。
 符号や空白は付けません。引数の読み取りは最初の不正な指定で止まります。
