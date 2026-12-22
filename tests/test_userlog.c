@@ -2,6 +2,39 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+/** Compare the structured and RAW cursors, including errors after a successful page. */
+static void check_reports(uint64_t now) {
+    UserlogReport history;
+    UserlogSessionPage sessions;
+    char text[8192];
+    char marker[64];
+    assert(!userlog_snapshot(2, 0, 0, 0, now, &history));
+    assert(history.count == 8 && history.next);
+    userlog_report(2, 0, 0, 0, now, text, sizeof(text));
+    snprintf(marker, sizeof(marker), "END NEXT %u\r\n", history.next);
+    assert(strstr(text, marker));
+    assert(!userlog_session_page(2, 0, 0, now, &sessions));
+    assert(sessions.next && sessions.next != history.next);
+    userlog_table(2, 0, 0, now, text, sizeof(text));
+    snprintf(marker, sizeof(marker), "END NEXT %u\r\n", sessions.next);
+    assert(strstr(text, marker));
+
+    const char *error = userlog_snapshot(2, UINT32_MAX, 0, 0, now, &history);
+    assert(error && !history.next && !history.count);
+    userlog_report(2, UINT32_MAX, 0, 0, now, text, sizeof(text));
+    assert(!strcmp(text, error));
+    error = userlog_session_page(2, UINT32_MAX, 0, now, &sessions);
+    assert(error && !sessions.next && !sessions.count);
+    userlog_table(2, UINT32_MAX, 0, now, text, sizeof(text));
+    assert(!strcmp(text, error));
+
+    assert(!userlog_snapshot(2, 0, 0, 1, now, &history));
+    assert(!history.count && !history.next && history.logins == 12);
+    userlog_report(2, 0, 0, 1, now, text, sizeof(text));
+    assert(strstr(text, "END USERSTATS\r\n") && !strstr(text, "END NEXT"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char text[8192];
@@ -36,6 +69,7 @@ int main(int argc, char **argv) {
         assert(userlog_update(3, 2, 3000000));
         assert(userlog_disconnect(3, 3001000));
     }
+    check_reports(3002000);
     UserlogSessionPage page;
     assert(!userlog_session_page(2, 0, 0, 3002000, &page));
     assert(page.count == 8 && page.next);
