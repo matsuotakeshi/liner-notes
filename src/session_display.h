@@ -55,8 +55,6 @@ int session_display_render_charset_notice(const Session *, DisplayScreen, const 
 int session_display_terminal_notice(const Session *, SessionNotice, unsigned, uint64_t, uint64_t,
                                     char *, size_t);
 int session_display_runtime_notice(const Session *, SessionNotice, char *, size_t);
-int session_display_render_transfer(const Session *, DisplayScreen, const DisplayTransferView *,
-                                    char *, size_t);
 int session_display_emit_transfer(Session *, DisplayScreen, const DisplayTransferView *);
 int session_display_transfer_progress(const Session *, unsigned percent, uint64_t bytes,
                                       uint64_t total, char *, size_t);
@@ -66,6 +64,20 @@ int session_display_transfer_progress(const Session *, unsigned percent, uint64_
 typedef enum { TRANSFER_PROMPTS_CLASSIC, TRANSFER_PROMPTS_MMM } TransferPromptSet;
 DisplayScreen session_display_transfer_ready(TransferPromptSet prompts, int mode,
                                              unsigned protocol);
+typedef struct {
+    DisplayScreen screen;
+    char text[1024];
+} TransferStartNotice;
+
+/**
+ * @brief Prepare the notice while the connection still accepts terminal rendering.
+ * @param s Borrowed session before the switch to binary I/O.
+ * @param prompts UI family selecting the start notice.
+ * @param[out] notice Caller-owned storage. The selected screen is always available.
+ * @return 1 if text is ready to queue, 0 if the UI must use its fallback.
+ */
+int session_display_prepare_transfer(const Session *s, TransferPromptSet prompts,
+                                     TransferStartNotice *notice);
 DisplayScreen session_display_transfer_error(int recovery);
 
 enum { DISPLAY_LIST_MAX = 8, DISPLAY_DIRECTORY_MAX = 15 };

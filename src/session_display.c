@@ -524,9 +524,8 @@ int session_display_runtime_notice(const Session *s, SessionNotice kind, char *t
     return render_plain_notice(s, ui.language, screen, NULL, text, capacity);
 }
 
-int session_display_render_transfer(const Session *s, DisplayScreen screen,
-                                    const DisplayTransferView *transfer, char *text,
-                                    size_t capacity) {
+static int render_transfer(const Session *s, DisplayScreen screen,
+                           const DisplayTransferView *transfer, char *text, size_t capacity) {
     return !*s->connection.connector_token &&
            render_menu(s, screen, &(DisplayMenuView){.transfer = transfer}, 0, 0,
                        MENU_ALL_RESOURCES, text, capacity);
@@ -535,8 +534,9 @@ int session_display_render_transfer(const Session *s, DisplayScreen screen,
 int session_display_emit_transfer(Session *s, DisplayScreen screen,
                                   const DisplayTransferView *transfer) {
     char text[1024];
-    if (!session_display_render_transfer(s, screen, transfer, text, sizeof(text)))
+    if (!render_transfer(s, screen, transfer, text, sizeof(text))) {
         return 0;
+    }
     session_impl_queue_text(s, text);
     return 1;
 }
@@ -615,6 +615,13 @@ DisplayScreen session_display_transfer_ready(TransferPromptSet prompts, int mode
     default:
         return DISPLAY_TRANSFER_ZMODEM_READY;
     }
+}
+
+int session_display_prepare_transfer(const Session *s, TransferPromptSet prompts,
+                                     TransferStartNotice *notice) {
+    notice->screen = session_display_transfer_ready(prompts, s->connection.zmodem_receive,
+                                                    s->connection.zmodem_protocol);
+    return render_transfer(s, notice->screen, NULL, notice->text, sizeof(notice->text));
 }
 
 DisplayScreen session_display_transfer_error(int recovery) {

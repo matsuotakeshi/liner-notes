@@ -536,15 +536,13 @@ int session_impl_transfer_result(Session *s, const BoardResult *completion, uint
     }
 
     /* The renderer needs the terminal state before the transition to binary I/O. */
-    DisplayScreen screen = session_display_transfer_ready(
-        TRANSFER_PROMPTS_CLASSIC, s->connection.zmodem_receive, s->connection.zmodem_protocol);
-    char notice[1024];
-    int rendered = session_display_render_transfer(s, screen, NULL, notice, sizeof(notice));
+    TransferStartNotice notice;
+    int rendered = session_display_prepare_transfer(s, TRANSFER_PROMPTS_CLASSIC, &notice);
     s->connection.zmodem = 1;
     session_impl_page_clear(s);
     rtbbs(s)->reading.reader.active = 0;
     const Ui *ui = &rtbbs(s)->presentation.ui;
-    session_impl_queue_text(s, rendered ? notice : transfer_ready_fallback(ui, screen));
+    session_impl_queue_text(s, rendered ? notice.text : transfer_ready_fallback(ui, notice.screen));
     return 1;
 }
 

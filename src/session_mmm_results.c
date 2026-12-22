@@ -744,13 +744,11 @@ static void transfer_result(Session *s, const OperationResult *r) {
     MmmUi *m = mmm_state(s);
     s->connection.zmodem_start = 0;
     if (r->binary_enter) {
-        DisplayScreen ready = session_display_transfer_ready(
-            TRANSFER_PROMPTS_MMM, s->connection.zmodem_receive, s->connection.zmodem_protocol);
-        char text[1024];
-        int rendered = session_display_render_transfer(s, ready, NULL, text, sizeof(text));
+        TransferStartNotice notice;
+        int rendered = session_display_prepare_transfer(s, TRANSFER_PROMPTS_MMM, &notice);
         s->connection.zmodem = 1;
-        session_impl_queue_text(s,
-                                rendered ? text : message_text(m->language, MSG_MENU_UNAVAILABLE));
+        session_impl_queue_text(s, rendered ? notice.text
+                                            : message_text(m->language, MSG_MENU_UNAVAILABLE));
     }
 }
 
