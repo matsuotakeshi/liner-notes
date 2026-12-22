@@ -760,8 +760,9 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
     }
     consume_input(c, used);
     apply_naws(c, done ? NULL : c->door, old_width, old_height);
-    if (!done && output_ready(c))
+    if (!done && output_ready(c)) {
         done = door_pump(c->door, zbytes, c, now);
+    }
     if (done) {
         door_stop(c->door);
         c->door = NULL;
