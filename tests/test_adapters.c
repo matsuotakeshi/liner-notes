@@ -844,6 +844,52 @@ static void board_pages(void) {
     puts("PASS: board page slots, NET-COCK groups and independent WWIV continuation");
 }
 
+/** A failed catalog submission must not replace the user's board menu.
+ * WWIV keeps the current scan. Erika stops reading and clears the thread. */
+static void busy_board_catalog(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    result.page.kind = OPERATION_PAGE_BOARDS;
+    result.page.data.boards.next = 77;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 14;
+    const SessionUiAdapter *profiles[] = {session_ui_wwiv(), session_ui_erika_k()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->parent = 4;
+        m->row_count = 1;
+        m->rows[0] = 19;
+        m->next = 31;
+        m->screen = MAIN_SCREEN;
+        mmm_ui_boards(&s, 31);
+        assert(m->screen == MAIN_SCREEN && m->row_count == 1 && m->next == 31);
+        reset(&output);
+        if (wwiv_active(&s)) {
+            WwivUi *u = wwiv_state(&s);
+            u->scan = WWIV_SCAN_ALL;
+            wwiv_result(&s, JOB_WWIV_SCAN_BOARDS, &result, view);
+            assert(u->scan == WWIV_SCAN_ALL && u->scan_page_next == 77);
+        } else {
+            ErikaUi *u = erika_state(&s);
+            u->reading = ERIKA_READING_SCAN;
+            u->thread_id = 98;
+            assert(erika_board_result(&s, JOB_ERIKA_SCAN_BOARDS, &result, view));
+            assert(u->reading == ERIKA_READING_NONE && !u->thread_id);
+        }
+        assert(output.size && s.core.pending && s.core.board == 14);
+        assert(m->parent == 4 && m->row_count == 1 && m->rows[0] == 19 && m->next == 31);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** Showing configured boards must not start a scan or change the current board. */
 static void scan_rows(void) {
     static Session s;
@@ -2288,6 +2334,7 @@ int main(int argc, char **argv) {
     topic_pages();
     board_parent_commands();
     board_pages();
+    busy_board_catalog();
     scan_rows();
     article_page_mapping();
     return 0;
