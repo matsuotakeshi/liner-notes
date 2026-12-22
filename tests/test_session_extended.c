@@ -48,6 +48,34 @@ static const OperationRequest *expect_request(Session *s, const char *command, i
     return q;
 }
 
+static void test_vault_metadata(Session *s) {
+    const OperationRequest *q = expect_request(s, "FILECOPY 4 Docs/Old", 'Y', VAULT_CMD_COPY);
+    assert(q->number == 4 && !strcmp(q->body, "Docs/Old"));
+    q = expect_request(s, "FILECOPY 4 ", 'Y', VAULT_CMD_COPY);
+    assert(q->number == 4 && !*q->body);
+    q = expect_request(s, "FILEOWNER 4 29", 'Y', VAULT_CMD_OWNER);
+    assert(q->number == 4 && q->cursor == 29);
+    q = expect_request(s, "FILETYPE 4", 'Y', VAULT_CMD_TEXT);
+    assert(!q->cursor && !strcmp(q->body, "0"));
+    q = expect_request(s, "FILEBOARDNAME Docs|A Name", 'Y', VAULT_CMD_BOARDNAME);
+    assert(!strcmp(q->body, "Docs|A Name"));
+    q = expect_request(s, "FILEBOARDSIGOP Docs|17", 'Y', VAULT_CMD_BOARDSIGOP);
+    assert(!strcmp(q->title, "Docs") && q->cursor == 17);
+    q = expect_request(s, "FILEBOARDSIGOP Docs|NONE", 'Y', VAULT_CMD_BOARDSIGOP);
+    assert(!strcmp(q->title, "Docs") && !q->cursor);
+    q = expect_request(s, "FILEINFOEDIT Docs/Sub", 'Y', VAULT_CMD_BOARDEDIT);
+    assert(!strcmp(q->body, "Docs/Sub"));
+    expect_reply(s, "FILEOWNER", NULL);
+    expect_reply(s, "FILETYPEX 4", NULL);
+    expect_reply(s, "FILECOPY", NULL);
+    expect_reply(s, "FILECOPY ", "ERR file copy\r\n");
+    expect_reply(s, "FILEOWNER 4 29 extra", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEASCII 4 TRUE", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEBOARDNAME Docs", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEBOARDSIGOP Docs|NONE!", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEINFOEDIT ", "ERR vault syntax\r\n");
+}
+
 static void test_extended_vault(Session *s) {
     VaultNavigation *vault = &rtbbs(s)->files.vault;
     strcpy(vault->path, "local");
@@ -210,6 +238,7 @@ void session_extended_test(void) {
     /* Reject requests only after the adapter has observed the prepared arguments. */
     s->core.wake = 1;
     test_extended_vault(s);
+    test_vault_metadata(s);
     test_extended_transfer(s);
     test_extended_members(s);
     test_extended_reading(s);
