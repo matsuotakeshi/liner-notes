@@ -27,6 +27,12 @@ RAWの `CONNECTIONS` で `ERR connection report` が返った場合は、一覧�
 For RAW clients, `ERR connection report` means the server could not produce a complete list.
 It returns no partial rows. This error does not indicate whether anyone is connected.
 
+ZMODEM転送中、サーバーは全回線の入出力を確認する際の待ち時間を最長1ミリ秒に短縮します。
+これは待ち時間の上限です。転送速度や応答時間を保証する値ではありません。
+
+During ZMODEM transfers the server limits the shared I/O poll timeout to one millisecond.
+Actual response time also depends on processing and scheduling.
+
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
 送信待ちが回線ごとの出力バッファの半分を超えると、その回線では新たな端末入力や次の記事の自動表示などを一時保留します。半分以下になると再び処理できます。
