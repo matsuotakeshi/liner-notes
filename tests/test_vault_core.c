@@ -414,6 +414,56 @@ static void payload_publication(const char *root, const char *source, const Prin
     puts("PASS: import and copy discard rejected payloads without consuming a file ID");
 }
 
+static void quota_settings(const char *root, const char *source, const Principal *manager) {
+    char dir[3600], path[4096];
+    snprintf(dir, sizeof(dir), "%s/quota-settings", root);
+    assert(vault_init(dir) == VAULT_OK);
+    snprintf(path, sizeof(path), "%s/limits.conf", dir);
+    const char *invalid[] = {
+        "max_files=1\nmax_files=0",
+        "max_events=1\nmax_events=1",
+        "max_bytes=0\nmax_bytes=0",
+        "max_bytes=18446744073709551616",
+        "max_files=2147483647",
+        "max_events=2147483647",
+        "max_files=",
+        "max_files=-1",
+        "max_files=+1",
+        "max_bytes= 5",
+        "max_bytes=3 ",
+        "max_events=1=2",
+        "max_events=10x",
+        "max_file=1",
+        "=2",
+        "unknown",
+        " #comment",
+    };
+    Vault *v = NULL;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        FILE *file = fopen(path, "wb");
+        assert(file && fputs(invalid[i], file) >= 0 && !fclose(file));
+        assert(vault_open(dir, &v) == VAULT_INVALID && !v);
+    }
+
+    FILE *file = fopen(path, "wb");
+    assert(file &&
+           fputs("# defaults overridden\r\n\nmax_events=2147483646\r\nmax_files=0001\n"
+                 "max_bytes=18446744073709551615",
+                 file) >= 0 &&
+           !fclose(file));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    assert(vault_import(v, manager, source, "a", "", &entry) == VAULT_OK);
+    assert(vault_import(v, manager, source, "b", "", &entry) == VAULT_LIMIT);
+    vault_close(v);
+    file = fopen(path, "wb");
+    assert(file && fputs("max_files=0\nmax_bytes=0\nmax_events=0\n", file) >= 0 && !fclose(file));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_import(v, manager, source, "b", "", &entry) == VAULT_OK && entry.id == 2);
+    vault_close(v);
+    puts("PASS: vault limit keys, duplicate detection, ranges, zero and reload");
+}
+
 static void limit_events(const char *dir, unsigned limit) {
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s/limits.conf", dir);
@@ -682,6 +732,7 @@ int main(int argc, char **argv) {
     assert(vault_restore(v, &foreign, 1) == VAULT_OK);
     partial_operations(argv[1], v, &foreign, &reader);
     payload_publication(argv[1], argv[2], &foreign);
+    quota_settings(argv[1], argv[2], &foreign);
     reserved_events(argv[1], argv[2], &foreign);
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
