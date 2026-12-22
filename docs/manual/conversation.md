@@ -59,7 +59,7 @@ RTBBS風UIは `LINECONF` で部屋一覧、`LINECONF HISTORY 部屋` で履歴�
 RTBBS風UIの `TOPIC` は未読の伝言をページ単位で表示し、そのページの最後の伝言まで既読にします。既読位置を動かさずに履歴を確認するときは `TOPIC ALL` を使います。
 
 WANI-BBS・NET-COCK・VS風UIでも、`TOPIC` は未読、`TOPIC ALL` は履歴を表示します。
-続きがある場合は `TOPIC MORE` を使います。本文はUTF-8で最大512バイトです。
+続きがある場合は `TOPIC MORE` を使います。未読一覧からは未読の続き、履歴からは履歴の続きが開きます。伝言の投稿・削除や既読の応答を受けても、直前の一覧の続きは保持されます。本文はUTF-8で最大512バイトです。
 WANI-BBS風UIでは投稿に `topic -w 本文`、自分の伝言の削除に `topic -d 番号` と小文字のオプションを使います。
 NET-COCK・VS風UIでは `TOPIC -W 本文`、`TOPIC -D 番号` です。
 
