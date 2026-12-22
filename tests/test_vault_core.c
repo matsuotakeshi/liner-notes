@@ -170,6 +170,12 @@ static void board_metadata(const char *root, const Principal *manager, const Pri
     board_group_access(v, manager, reader);
     assert(vault_board_metadata(v, reader, "Docs", 'n', "No") == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "absent", 'n', "No") == VAULT_NOT_FOUND);
+    /* Check syntax before lookup, even when the caller does not manage the board. */
+    assert(vault_board_metadata(v, reader, "absent", 'v', "BOARD 4294967295 1000000") ==
+           VAULT_NOT_FOUND);
+    assert(vault_board_metadata(v, reader, "absent", 'v', "BOARD 4294967296 0") == VAULT_INVALID);
+    assert(vault_board_metadata(v, reader, "absent", 'v', "BOARD 1 1000001") == VAULT_INVALID);
+    assert(vault_board_metadata(v, reader, "Docs", 'v', "MENU 0 0") == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "absent", 'v', "MENU 07 1") == VAULT_INVALID);
     assert(vault_board_metadata(v, manager, "Docs", 'o', reader->subject) == VAULT_OK);
     assert(vault_board_metadata(v, reader, "Docs", 'o', "other") == VAULT_DENIED);

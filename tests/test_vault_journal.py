@@ -76,6 +76,34 @@ def policies(binary, folder):
         audit(binary, folder, records)
 
 
+def layouts(binary, folder):
+    """Accept canonical v events and preserve their payload in compacted indexes."""
+    policy = b'-|all|none'
+    root = event('B', policy, number=0)
+    for i, value in enumerate((b'BOARD 0 0', b'MENU 4294967295 1000000')):
+        audit(binary, folder, [root, event('v', value)], 'Bv')
+        output = folder / f'layout-{i}.dat'
+        args = [binary, 'compact-index', folder, output]
+        subprocess.run(args, check=True, capture_output=True, timeout=30)
+        expected = event('B', policy, number=0, actor=b'snapshot', at=0)
+        expected += event('v', value, actor=b'snapshot', at=0)
+        assert output.read_bytes() == b'LNVLT001' + expected
+
+    for value in (
+        b'board 0 0',
+        b'BOARD 4294967296 0',
+        b'BOARD -1 0',
+        b'BOARD +1 0',
+        b'BOARD 1 1000001',
+        b'MENU 1 01',
+        b'MENU  1 0',
+        b'MENU 1\t0',
+        b'MENU 1 0 ',
+        b'MENU 1',
+    ):
+        audit(binary, folder, [root, event('v', value)])
+
+
 def guide_replay(binary, folder):
     root = event('B', b'-|all|none', number=0)
     child = event('B', b'Docs|all|none', number=0)
@@ -263,6 +291,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as root:
         tool = Path(sys.argv[1]).resolve()
         policies(tool, Path(root))
+        layouts(tool, Path(root))
         guide_replay(tool, Path(root))
         files(tool, Path(root))
         record_fields(tool, Path(root))
