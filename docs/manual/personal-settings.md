@@ -203,6 +203,10 @@ KTBBS風の端末モードでは会員認証が必要です。利用できる機
 | 端末設定 | `1` メニュー表示量、`2` パスワード、`3` プロフィール、`4` 会員一覧、`5` 探索日仮設定。 `6 #2 #1` で探索順を保存、`6 RESET` で解除、`7` で個人設定、`8` で既定を表示。 `9 ON/OFF` は共通の個別トーク受信設定、`10 方式` は転送方式。 |
 | Liner Notes拡張 | 主メニューの `+` から `talk`、`games`、`manage`、`draft`。ゲーム終了後はゲーム一覧に戻ります。 |
 
+BIG-Modelの端末設定で `1` を選ぶとメニュー表示量を変更できます。保存に成功すると表示が切り替わり、次回ログイン時にもその設定が使われます。保存に失敗した場合は元の表示量を維持します。
+
+In BIG-Model, choose `1` in terminal settings to change the menu detail level. The change takes effect on a successful save and is restored at the next login. A failed save leaves the current level unchanged.
+
 BIG-Modelでは電報を受け取れる相手にだけ宛先番号が付きます。
 電報を受け取れない人の行は数えず、宛先番号は上から1、2、3と続きます。
 一覧を開き直したら、その都度表示された番号を使ってください。
