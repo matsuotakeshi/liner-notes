@@ -313,6 +313,10 @@ MmmTelegramTarget mmm_telegram_select(const Session *s, unsigned long connection
 /** Send to the selected generation, including zero for an unavailable line. */
 void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text);
 void mmm_sysop_call(Session *, const char *);
+/* Consumes the request. Only mute changes carry a login from the peer list. */
+void mmm_submit_chat_preference(Session *s, OperationRequest *request, ChatPreferenceAction setting,
+                                const ChatPresenceRow *peer);
+void mmm_set_telegram_reception(Session *s, int enabled);
 void mmm_chat_request(Session *s, int action, unsigned long target, const char *text);
 void mmm_games(Session *s, uint32_t id);
 void mmm_new_page(Session *s, uint32_t cursor);

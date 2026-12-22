@@ -243,18 +243,21 @@ static void call_open(Session *s) {
 
 static void receive_setting(Session *s, char *arg) {
     OperationRequest *q = mmm_request(s, '&');
-    if (!q)
+    if (!q) {
         return;
+    }
     ErikaCommand c = erika_k_command(arg);
-    if (*c.argument || (*c.key && !key(c, "ON") && !key(c, "OFF"))) {
+    int on = key(c, "ON");
+    if (*c.argument || (*c.key && !on && !key(c, "OFF"))) {
+        free(q);
         mmm_bad_service_command(s);
         return;
     }
-    q->action = 'p';
-    q->number = key(c, "ON")    ? CHAT_PREF_RECEIVE_ON
-                : key(c, "OFF") ? CHAT_PREF_RECEIVE_OFF
-                                : CHAT_PREF_QUERY;
-    mmm_submit(s, q, JOB_CHAT);
+    ChatPreferenceAction setting = CHAT_PREF_QUERY;
+    if (*c.key) {
+        setting = on ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
+    }
+    mmm_submit_chat_preference(s, q, setting, NULL);
 }
 
 /* Use the generation from the displayed list, even if the line has since been reused. */

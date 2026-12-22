@@ -1073,12 +1073,7 @@ static void telegram_preference(Session *s, VsCommand choice) {
         bad(s);
         return;
     }
-    OperationRequest *q = mmm_request(s, '&');
-    if (q) {
-        q->action = 'p';
-        q->number = on ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
-        mmm_submit(s, q, JOB_CHAT);
-    }
+    mmm_set_telegram_reception(s, on);
 }
 
 static void mode_input(Session *s, VsCommand c) {

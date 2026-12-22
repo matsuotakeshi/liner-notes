@@ -867,18 +867,6 @@ static void leave_chat(Session *s) {
     home(s);
 }
 
-static void preference(Session *s, uint32_t setting, const char *peer_login) {
-    OperationRequest *q = mmm_request(s, '&');
-    if (q) {
-        q->action = 'p';
-        q->number = setting;
-        if (peer_login) {
-            strcpy(q->body, peer_login);
-        }
-        mmm_submit(s, q, JOB_CHAT);
-    }
-}
-
 static void chat_line(Session *s, char *line) {
     if (*line != '.') {
         if (chat_text_valid(line)) {
@@ -903,7 +891,9 @@ static void chat_line(Session *s, char *line) {
             invalid(s);
             return;
         }
-        preference(s, same(c.word, ".O") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE, peer->login);
+        ChatPreferenceAction setting = same(c.word, ".O") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE;
+        OperationRequest *request = mmm_request(s, '&');
+        mmm_submit_chat_preference(s, request, setting, peer);
     } else if (same(c.word, ".C") && chat_text_valid(c.argument)) {
         mmm_chat_request(s, 'C', 0, c.argument);
     } else if ((same(c.word, ".T") || same(c.word, ".B")) && chat_text_valid(c.argument)) {
@@ -1116,9 +1106,9 @@ static int chat_command(Session *s, NetCommand cmd, char *arg) {
         break;
     case NC_TSET:
         if (same(arg, "ON")) {
-            preference(s, CHAT_PREF_RECEIVE_ON, NULL);
+            mmm_set_telegram_reception(s, 1);
         } else if (same(arg, "OFF")) {
-            preference(s, CHAT_PREF_RECEIVE_OFF, NULL);
+            mmm_set_telegram_reception(s, 0);
         } else {
             invalid(s);
         }

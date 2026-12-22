@@ -1131,13 +1131,7 @@ static int extension_chat(Session *s, MmmExtension input) {
         }
         mmm_chat_request(s, 'C', 0, input.argument);
     } else if (input.action == MMM_LN_RECEIVE_ON || input.action == MMM_LN_RECEIVE_OFF) {
-        OperationRequest *q = mmm_request(s, '&');
-        if (q) {
-            q->action = 'p';
-            q->number =
-                input.action == MMM_LN_RECEIVE_ON ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
-            mmm_submit(s, q, JOB_CHAT);
-        }
+        mmm_set_telegram_reception(s, input.action == MMM_LN_RECEIVE_ON);
     } else {
         return 0;
     }

@@ -527,6 +527,25 @@ void mmm_list_peers(Session *s, ChatPresence *list) {
     }
 }
 
+void mmm_submit_chat_preference(Session *s, OperationRequest *request, ChatPreferenceAction setting,
+                                const ChatPresenceRow *peer) {
+    if (!request) {
+        return;
+    }
+    request->action = 'p';
+    request->number = setting;
+    if (peer) {
+        strcpy(request->body, peer->login);
+    }
+    mmm_submit(s, request, JOB_CHAT);
+}
+
+void mmm_set_telegram_reception(Session *s, int enabled) {
+    OperationRequest *request = mmm_request(s, '&');
+    ChatPreferenceAction setting = enabled ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
+    mmm_submit_chat_preference(s, request, setting, NULL);
+}
+
 static void submit_chat(Session *s, int action, unsigned long target, uint64_t generation,
                         const char *text) {
     OperationRequest *q = mmm_request(s, '&');
@@ -1130,6 +1149,11 @@ void mmm_sysop_call(Session *s, const char *reason) {
         mmm_bad_service_command(s);
 }
 
+static void show_telegram_reception(Session *s, const ChatPreferences *settings) {
+    session_display_menu_or_notice(
+        s, settings->deny ? DISPLAY_GUIDE_TELEGRAMS_OFF : DISPLAY_GUIDE_TELEGRAMS_ON, NULL);
+}
+
 void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
     MmmUi *m = mmm_state(s);
     int ok = 0;
@@ -1164,10 +1188,7 @@ void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
         break;
     case 'p':
         if (erika_active(s)) {
-            if (r->chat_preferences.deny)
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_TELEGRAMS_OFF, NULL);
-            else
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_TELEGRAMS_ON, NULL);
+            show_telegram_reception(s, &r->chat_preferences);
             return;
         }
         if (s->ui_binding.active == session_ui_net_cock()) {
@@ -1177,10 +1198,7 @@ void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
         break;
     case 'P':
         if (big_model_active(s)) {
-            if (r->chat_preferences.deny)
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_TELEGRAMS_OFF, NULL);
-            else
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_TELEGRAMS_ON, NULL);
+            show_telegram_reception(s, &r->chat_preferences);
             return;
         }
         break;
