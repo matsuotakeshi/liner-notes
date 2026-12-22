@@ -107,6 +107,55 @@ static void failed_publication(const char *root, const char *source, int copy, F
     vault_close(v);
 }
 
+static int allow_until(void *context) {
+    unsigned *remaining = context;
+    if (!*remaining) {
+        return 0;
+    }
+    (*remaining)--;
+    return 1;
+}
+
+/* One block, the publication, the COPY tag and the ASCII flag each require
+ * separate permission. After publication the stored bytes must survive. */
+static void interrupted_copy(const char *root, const char *source, unsigned permitted) {
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    char dir[3500];
+    int length = snprintf(dir, sizeof(dir), "%s/guard-%u", root, permitted);
+    assert(length > 0 && (size_t)length < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry original, copy = {.id = 99};
+    assert(vault_import(v, &manager, source, "a", "", &original) == VAULT_OK);
+    assert(vault_ascii(v, &manager, original.id, 1) == VAULT_OK);
+    unsigned remaining = permitted;
+    vault_set_guard(v, allow_until, &remaining);
+    VaultResult result = vault_copy(v, &manager, original.id, "", &copy);
+    assert(!remaining);
+    assert(result == (permitted == 4 ? VAULT_OK : VAULT_DENIED));
+    assert(copy.id == (permitted == 4 ? 2u : 99u));
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_info(v, &manager, 1, &original) == VAULT_OK && original.ascii);
+    if (permitted == 1) {
+        assert(vault_info(v, &manager, 2, &copy) == VAULT_NOT_FOUND);
+        assert(vault_copy(v, &manager, 1, "", &copy) == VAULT_OK && copy.id == 2);
+    } else {
+        char protocol[12];
+        assert(vault_info(v, &manager, 2, &copy) == VAULT_OK);
+        assert(vault_protocol(v, &manager, 2, protocol) == VAULT_OK);
+        assert(!strcmp(protocol, permitted >= 3 ? "COPY" : "UNKNOWN"));
+        assert(copy.ascii == (permitted == 4));
+    }
+    assert(!memcmp(copy.sha256, original.sha256, sizeof(copy.sha256)));
+    unsigned char data[8];
+    size_t count = 0;
+    assert(vault_read_block(v, &manager, 2, 0, data, sizeof(data), &count) == VAULT_OK);
+    assert(count == 7 && !memcmp(data, "payload", count));
+    vault_close(v);
+}
+
 /* Reclaim must record deletion before unlinking. Cancellation deliberately
  * removes uncommitted bytes first. Simulate failures on both sides of sync. */
 static void failed_removal(const char *root, const char *source, int cancel, int on_sync) {
@@ -602,6 +651,9 @@ int main(int argc, char **argv) {
     full_board_catalog();
     stable_catalog_indices();
     mismatched_payload(argv[1], source);
+    for (unsigned permitted = 1; permitted <= 4; permitted++) {
+        interrupted_copy(argv[1], source, permitted);
+    }
     for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
         for (int copy = 0; copy <= 1; copy++) {
             failed_publication(argv[1], source, copy, FAIL_PAYLOAD, sync_failure);
