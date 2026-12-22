@@ -4,6 +4,7 @@
 #include "vault_query_core.h"
 #include "vault_management_core.h"
 #include "download.h"
+#include "download_protocol.h"
 #include <stdlib.h>
 #include "date_display.h"
 #include "transfer_line.h"
@@ -751,12 +752,11 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
     if (!resolve_principal(identity, user, epoch, &principal, response)) {
         return;
     }
-    static const char *const protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
-                                            "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    if (protocol >= sizeof(protocols) / sizeof(protocols[0])) {
-        protocol = 0;
+    const char *label = download_protocol_name(protocol);
+    if (!label) {
+        label = download_protocol_name(DOWNLOAD_LINE);
     }
-    if (downloads_command_result(store, &principal, line, protocols[protocol], out, size,
+    if (downloads_command_result(store, &principal, line, label, out, size,
                                  &response->feedback.failed, &response->feedback.downloaded_file)) {
         return;
     }
@@ -764,7 +764,7 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
     int consumed = 0;
     /* A finish must be logged before publication. A new reservation is logged afterwards. */
     if (sscanf(line, "FILEFINISH %u%n", &id, &consumed) == 1 && !line[consumed]) {
-        VaultResult logged = vault_upload_protocol(store, &principal, id, protocols[protocol]);
+        VaultResult logged = vault_upload_protocol(store, &principal, id, label);
         if (logged != VAULT_OK) {
             response->feedback.failed = 1;
             snprintf(out, size, "ERR vault protocol log %s\r\n", vault_result_name(logged));
@@ -774,7 +774,7 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
     response->feedback.failed = transfer_line_result(vault_transfer_backend(store), &principal,
                                                      line, out, size, &id) != VAULT_OK;
     if (id) {
-        VaultResult logged = vault_upload_protocol(store, &principal, id, protocols[protocol]);
+        VaultResult logged = vault_upload_protocol(store, &principal, id, label);
         if (logged != VAULT_OK) {
             response->feedback.failed = 1;
             snprintf(out, size, "ERR vault protocol log %s reservation %u\r\n",

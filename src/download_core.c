@@ -125,9 +125,8 @@ DownloadOutcome download_core_open(Vault *vault, const Principal *principal, uin
     if (status != DOWNLOAD_OK) {
         return status;
     }
-    static const char *const protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
-                                            "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    if (!id || id > VAULT_ID_MAX || (unsigned)protocol >= sizeof(protocols) / sizeof(*protocols)) {
+    const char *name = download_protocol_name((unsigned)protocol);
+    if (!id || id > VAULT_ID_MAX || !name) {
         return DOWNLOAD_INVALID;
     }
     VaultEntry entry;
@@ -147,7 +146,7 @@ DownloadOutcome download_core_open(Vault *vault, const Principal *principal, uin
     for (size_t i = 0; i < sizeof(random); i++) {
         snprintf(ticket->token + i * 2, 3, "%02x", random[i]);
     }
-    strcpy(ticket->protocol, protocols[protocol]);
+    strcpy(ticket->protocol, name);
     strcpy(ticket->subject, principal->subject);
     ticket->file = id;
     ticket->size = entry.size;

@@ -58,13 +58,8 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
     if (!strncmp(line, "FILEOPEN ", 9)) {
         if (sscanf(line + 9, "%u%n", &id, &n) != 1 || line[9 + n])
             goto fail;
-        const char *names[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
-                               "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-        unsigned kind = 0;
-        while (kind < 9 && strcmp(protocol, names[kind]))
-            kind++;
         DownloadOpened opened;
-        status = download_core_open(v, p, id, (DownloadProtocol)kind, &opened);
+        status = download_core_open(v, p, id, download_protocol_parse(protocol), &opened);
         if (status != DOWNLOAD_OK)
             goto fail;
         vault_hex(opened.sha256, hash);

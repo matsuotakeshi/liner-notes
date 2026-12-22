@@ -426,7 +426,10 @@ static void test_protocol_receipts(void) {
         assert(!strcmp(output, "ERR vault syntax\r\n"));
     }
     assert(!receipt_count);
+    assert(!download_protocol_name(9) && !download_protocol_name(UINT32_MAX));
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        assert(!strcmp(download_protocol_name((unsigned)i), names[i]));
+        assert((size_t)download_protocol_parse(names[i]) == i);
         char token[33], hash[65], command[128];
         unsigned length;
         assert(downloads_command(vault, &alice, "FILEOPEN 1", names[i], output, sizeof(output)));

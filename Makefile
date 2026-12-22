@@ -613,6 +613,7 @@ test-activity-store: tests/test_activity_store.c src/activity_store.c src/activi
 check: test-activity-core test-activity-store
 
 runtime test-adapters: src/download_core.h src/download_repository.h
+runtime test-adapters test-download-core test-download-store test-vault-bridge: src/download_protocol.h
 
 .PHONY: test-download-core test-download-store
 test-download-core: tests/test_download_core.c src/download_core.c src/download.c src/download_core.h src/download_repository.h src/download.h

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "download.h"
+#include "download_protocol.h"
 #include "download_repository.h"
 #include "durable.h"
 #include "store_limits.h"
@@ -41,12 +42,10 @@ static int prepare_receipt(const DurableRow *row, Receipt *out) {
         return 0;
     if (row->kind == 'D')
         strcpy(r.protocol, "UNKNOWN");
-    if (strcmp(r.protocol, "UNKNOWN") && strcmp(r.protocol, "LINE") &&
-        strcmp(r.protocol, "ZMODEM") && strcmp(r.protocol, "XMODEM") &&
-        strcmp(r.protocol, "YMODEM") && strcmp(r.protocol, "YMODEM-G") &&
-        strcmp(r.protocol, "MLINK") && strcmp(r.protocol, "TEXT") &&
-        strcmp(r.protocol, "XMODEM-SUM") && strcmp(r.protocol, "XMODEM-1K"))
+    if (strcmp(r.protocol, "UNKNOWN") &&
+        download_protocol_parse(r.protocol) == DOWNLOAD_PROTOCOL_COUNT) {
         return 0;
+    }
     if (!store_reserve((void **)&totals, &total_capacity, (size_t)row->target + 1,
                        sizeof(*totals)) ||
         totals[row->target] == UINT64_MAX)
