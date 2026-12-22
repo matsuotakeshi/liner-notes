@@ -408,39 +408,51 @@ static int protocol_transfer(Session *s, const char *line) {
     return 1;
 }
 
-static int vault_copy_command(Session *s, const char *line) {
-    if (strncmp(line, "FILECOPY ", 9)) {
+/** Match a complete name before building the request. A missing separator
+ * leaves the command unhandled. A trailing space passes an empty argument. */
+static int vault_metadata_action(const char *line, const char **argument) {
+    static const struct {
+        const char *name;
+        int action;
+    } commands[] = {
+        {"FILECOPY", VAULT_CMD_COPY},
+        {"FILEOWNER", VAULT_CMD_OWNER},
+        {"FILEASCII", VAULT_CMD_ASCII},
+        {"FILETYPE", VAULT_CMD_TEXT},
+        {"FILEBOARDNAME", VAULT_CMD_BOARDNAME},
+        {"FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP},
+        {"FILEINFOEDIT", VAULT_CMD_BOARDEDIT},
+    };
+    if (strncmp(line, "FILE", 4)) {
         return 0;
     }
-    BoardRequest q = {0};
-    const char *end;
-    q.op = 'Y';
-    q.action = VAULT_CMD_COPY;
-    if (!session_impl_number_arg(line + 9, &q.number, &end) || *end != ' ' ||
-        strlen(end + 1) > VAULT_PATH_BYTES || !session_impl_safe_text(end + 1)) {
-        session_impl_emit(s, "ERR file copy\r\n");
-        return 1;
+    const char *space = strchr(line, ' ');
+    if (!space) {
+        return 0;
     }
-    strcpy(q.body, end + 1);
-    session_impl_submit(s, &q);
-    return 1;
+    size_t length = (size_t)(space - line);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (strlen(commands[i].name) == length && !memcmp(line, commands[i].name, length)) {
+            *argument = space + 1;
+            return commands[i].action;
+        }
+    }
+    return 0;
 }
 
-static int parse_vault_board_fields(const char *line, const char *arg, BoardRequest *q) {
+static int parse_vault_board_fields(const char *arg, BoardRequest *q) {
     const char *tail;
     const char *bar = strchr(arg, '|');
     if (!bar || bar - arg > VAULT_PATH_BYTES) {
         return 0;
     }
-    if (!strncmp(line, "FILEBOARDSIGOP ", 15)) {
-        q->action = VAULT_CMD_BOARDSIGOP;
+    if (q->action == VAULT_CMD_BOARDSIGOP) {
         if (strcmp(bar + 1, "NONE") &&
             (!session_impl_number_arg(bar + 1, &q->cursor, &tail) || *tail)) {
             return 0;
         }
         memcpy(q->title, arg, (size_t)(bar - arg));
     } else {
-        q->action = VAULT_CMD_BOARDNAME;
         if (strlen(arg) > 129 || !session_impl_safe_text(arg)) {
             return 0;
         }
@@ -449,47 +461,64 @@ static int parse_vault_board_fields(const char *line, const char *arg, BoardRequ
     return 1;
 }
 
-static int vault_metadata_command(Session *s, const char *line) {
-    if (strncmp(line, "FILEOWNER ", 10) && strncmp(line, "FILEASCII ", 10) &&
-        strncmp(line, "FILETYPE ", 9) && strncmp(line, "FILEBOARDNAME ", 14) &&
-        strncmp(line, "FILEBOARDSIGOP ", 15) && strncmp(line, "FILEINFOEDIT ", 13)) {
+static int parse_vault_metadata(BoardRequest *q, const char *arg) {
+    if (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_BOARDSIGOP) {
+        return parse_vault_board_fields(arg, q);
+    }
+    if (q->action == VAULT_CMD_BOARDEDIT) {
+        if (!*arg || strlen(arg) > VAULT_PATH_BYTES || !session_impl_safe_text(arg)) {
+            return 0;
+        }
+        strcpy(q->body, arg);
+        return 1;
+    }
+    const char *tail;
+    if (!session_impl_number_arg(arg, &q->number, &tail)) {
         return 0;
     }
-    BoardRequest q = {0};
-    q.op = 'Y';
-    const char *arg = strchr(line, ' ') + 1, *tail;
-    if (!strncmp(line, "FILEOWNER ", 10)) {
-        q.action = VAULT_CMD_OWNER;
-        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ' ||
-            !session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail) {
-            goto newvault_bad;
-        }
-    } else if (!strncmp(line, "FILEASCII ", 10)) {
-        q.action = VAULT_CMD_ASCII;
-        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ' ||
-            strlen(tail + 1) > 3) {
-            goto newvault_bad;
-        }
-        strcpy(q.body, tail + 1);
-        uppercase_ascii(q.body);
-    } else if (!strncmp(line, "FILETYPE ", 9)) {
-        q.action = VAULT_CMD_TEXT;
-        if (!session_impl_number_arg(arg, &q.number, &tail)) {
-            goto newvault_bad;
-        }
+    if (q->action == VAULT_CMD_TEXT) {
         if (*tail &&
-            (*tail != ' ' || !session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail)) {
-            goto newvault_bad;
+            (*tail != ' ' || !session_impl_number_arg(tail + 1, &q->cursor, &tail) || *tail)) {
+            return 0;
         }
-        snprintf(q.body, sizeof(q.body), "%u", q.cursor);
-    } else if (!strncmp(line, "FILEINFOEDIT ", 13)) {
-        q.action = VAULT_CMD_BOARDEDIT;
-        if (!*arg || strlen(arg) > VAULT_PATH_BYTES || !session_impl_safe_text(arg)) {
-            goto newvault_bad;
+        snprintf(q->body, sizeof(q->body), "%u", q->cursor);
+        return 1;
+    }
+    if (*tail != ' ') {
+        return 0;
+    }
+    const char *value = tail + 1;
+    switch (q->action) {
+    case VAULT_CMD_COPY:
+        if (strlen(value) > VAULT_PATH_BYTES || !session_impl_safe_text(value)) {
+            return 0;
         }
-        strcpy(q.body, arg);
-    } else if (!parse_vault_board_fields(line, arg, &q)) {
-        goto newvault_bad;
+        strcpy(q->body, value);
+        return 1;
+    case VAULT_CMD_OWNER:
+        return session_impl_number_arg(value, &q->cursor, &tail) && !*tail;
+    case VAULT_CMD_ASCII:
+        if (strlen(value) > 3) {
+            return 0;
+        }
+        strcpy(q->body, value);
+        uppercase_ascii(q->body);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int vault_metadata_command(Session *s, const char *line) {
+    const char *arg;
+    int action = vault_metadata_action(line, &arg);
+    if (!action) {
+        return 0;
+    }
+    BoardRequest q = {.op = 'Y', .action = action};
+    if (!parse_vault_metadata(&q, arg)) {
+        session_impl_emit(s, action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
+        return 1;
     }
     if (q.action == VAULT_CMD_TEXT) {
         session_rtbbs_submit_display(s, &q);
@@ -499,9 +528,6 @@ static int vault_metadata_command(Session *s, const char *line) {
     } else {
         session_impl_submit(s, &q);
     }
-    return 1;
-newvault_bad:
-    session_impl_emit(s, "ERR vault syntax\r\n");
     return 1;
 }
 
@@ -782,7 +808,7 @@ int session_impl_extended_command(Session *s, char *line) {
         mail_transfer_alias,    vault_navigation_command, check_command,
         board_group_command,    application_command,      mail_download_all,
         vault_password_command, vault_options_command,    member_profile_command,
-        protocol_command,       protocol_transfer,        vault_copy_command,
+        protocol_command,       protocol_transfer,
         vault_metadata_command, profile_edit_command,     profile_shortcut,
         extended_board_command,
     };
