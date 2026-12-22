@@ -12,8 +12,11 @@
 `/wire 回線番号 電文` でその相手に電報を送ります。`/say /w` は部屋の全員に
 `/w` を発言する操作です。退室は `/leave` です。
 
+チャット中は `! 4 こんにちは` と `/wire 4 こんにちは` のどちらでも、回線4に電報を送れます。送信前に回線一覧で宛先を確認してください。
+
 In the room, `/w` and `/who` list connections. Use `/wire number message` for a
 telegram. The command `/say /w` sends the literal text `/w` to the room.
+Both `! 4 Hello` and `/wire 4 Hello` address line 4 in chat. Check the current line list before sending. The `!` shortcut accepts up to ten digits including leading zeros.
 
 局が許可していれば、Telnetまたは内蔵SSHでログインし、主メニューで `UI mash` を入力します。操作中のUIは `UI` で確認できます。管理者は `--ui-allow rtbbs,mmm,mash` で候補に追加し、MASHを接続時の既定にするときは `--ui-default mash` を指定します。既定のRTBBS風は、設定で変更するまで維持されます。MASHの機能にはログインが必要です。
 
