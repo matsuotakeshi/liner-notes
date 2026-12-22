@@ -27,11 +27,16 @@ def account(member, name, pending=False):
     return data
 
 
-def draft(kind, revision, body):
+def draft(kind, revision, body, *, member=1, parent=0, title=b'T'):
     size = 1152 if kind == 'D' else max(128, 116 + len(body))
-    data = row(kind, size=size, values=[(8, 7), (16, revision), (20, 1), (24, len(body))])
+    data = row(
+        kind,
+        member,
+        size=size,
+        values=[(8, 7), (12, parent), (16, revision), (20, len(title)), (24, len(body))],
+    )
     data[1] = 1
-    data[32] = ord('T')
+    data[32 : 32 + len(title)] = title
     data[112 : 112 + len(body)] = body
     return data
 
@@ -130,6 +135,34 @@ def draft_lengths(binary, source):
         compact(binary, source, expected, expected)
     drop = row('D', values=[(16, 2)], size=1152)
     compact(binary, source, journal([owner, record, drop]), journal([owner, level]))
+
+
+def draft_replacement(binary, source):
+    accounts = [account(1, b'owner'), account(2, b'other')]
+    body = b'a' * (262144 - 2) + b'\r\n'
+    long = draft('d', 1, body, parent=0x7FFFFFFE, title=b'T' * 80)
+    small = b'b' * 9 + b'\r\n'
+    # The second snapshot must not inherit any bytes from the first member.
+    events = [
+        long,
+        draft('d', 1, body, member=2),
+        draft('D', 2, small, member=2, parent=17),
+    ]
+    expected = journal(
+        accounts
+        + [
+            row('L', values=[(8, 2), (16, 1)]),
+            long,
+            row('L', 2, values=[(8, 2), (16, 2)]),
+            draft('d', 1, small, member=2, parent=17),
+        ]
+    )
+    compact(binary, source, journal(accounts + events), expected)
+    compact(binary, source, expected, expected)
+    for offset in (33, 112 + len(small)):
+        invalid = draft('d', 1, small)
+        invalid[offset] = 1
+        compact(binary, source, journal(accounts + [invalid]))
 
 
 def group_and_mute_limits(binary, source):
@@ -250,6 +283,7 @@ def run(binary):
         group_and_mute_limits(binary, source)
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
+        draft_replacement(binary, source)
         read_pages(binary, source)
         rejected(binary, source)
     print('PASS: member journal replay, repeat compaction, legacy drafts and invalid events')
