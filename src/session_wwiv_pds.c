@@ -162,9 +162,10 @@ static void batch_command(Session *s, WwivCommand c) {
     else if (wwiv_key(c, "?"))
         wwiv_pds_menu(s);
     else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
-             mmm_ui_transfer_protocol(s, c.argument))
+             mmm_ui_transfer_protocol(s, c.argument)) {
         return;
-    else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument && session_helper_transfer_available(s)) {
+    } else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument &&
+               session_helper_transfer_available(s)) {
         mmm_ui_filer_command(s, "batch", c.argument);
         u->disconnect_after = wwiv_key(c, "O") && s->connection.zmodem_start;
     } else
@@ -238,8 +239,8 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
             u->question = WWIV_FILE_ID;
         else
             mmm_bad_service_command(s);
-    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) && mmm_ui_text_valid(c.argument, 240) &&
-               !strchr(c.argument, '|')) {
+    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
+               mmm_ui_text_valid(c.argument, 240) && !strchr(c.argument, '|')) {
         strcpy(u->upload_text, c.argument);
         protocol_menu(s, 1);
     } else if ((wwiv_key(c, "S") || wwiv_key(c, "F")) && *c.argument &&
@@ -261,11 +262,12 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         wwiv_pds_menu(s);
         batch_list(s);
     } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s) &&
-               mmm_ui_filer_command(s, "resume", c.argument))
+               mmm_ui_filer_command(s, "resume", c.argument)) {
         return;
-    else if (wwiv_key(c, "UNLOCK") && !*c.argument && mmm_ui_filer_command(s, "unlock", c.argument))
+    } else if (wwiv_key(c, "UNLOCK") && !*c.argument &&
+               mmm_ui_filer_command(s, "unlock", c.argument)) {
         return;
-    else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
+    } else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
         u->file_delete = id;
         u->question = WWIV_FILE_DELETE;
     } else
