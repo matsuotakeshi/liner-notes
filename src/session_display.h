@@ -103,12 +103,7 @@ void session_display_restore_theme(Session *, DisplayTheme);
 int session_display_default_theme(const char *);
 /* Only the upper and lower spellings of setting actions are reserved.
  * Each setting decides which actions it supports. */
-typedef enum {
-    SETTING_VALUE,
-    SETTING_LIST,
-    SETTING_SAVE,
-    SETTING_RESET
-} DisplaySettingAction;
+typedef enum { SETTING_VALUE, SETTING_LIST, SETTING_SAVE, SETTING_RESET } DisplaySettingAction;
 DisplaySettingAction session_display_action(const char *value);
 /** Return 1 for a queued save. On immediate failure, emit the notice and
  * return 0 so the caller can restore the prompt in the active encoding. */

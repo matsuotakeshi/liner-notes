@@ -152,7 +152,8 @@ static void probe_codecs(void) {
             continue;
         }
         size_t used = strlen(expected);
-        int length = snprintf(expected + used, sizeof(expected) - used, "%s%s", i ? " " : "", names[i]);
+        int length =
+            snprintf(expected + used, sizeof(expected) - used, "%s%s", i ? " " : "", names[i]);
         assert(length > 0 && (size_t)length < sizeof(expected) - used);
         unsigned char data[8];
         if (i) {

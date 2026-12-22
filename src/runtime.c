@@ -924,7 +924,8 @@ static int encoding_command(Connection *c) {
         menu.charset_list = available;
         screen = DISPLAY_CHARSET_LIST;
     } else if (action == SETTING_SAVE || action == SETTING_RESET) {
-        TerminalEncoding target = action == SETTING_RESET ? CHARSET_UNSET : c->terminal.charset.encoding;
+        TerminalEncoding target =
+            action == SETTING_RESET ? CHARSET_UNSET : c->terminal.charset.encoding;
         if (!session_display_charset_save(s, target, &menu)) {
             session_impl_prompt(s);
         }
