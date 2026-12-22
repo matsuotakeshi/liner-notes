@@ -159,6 +159,22 @@ static void role_hints(void) {
     assert(!ui_menu(&ui, 1, too_large));
 }
 
+static void login_documents(void) {
+    const char *dir = "tests/fixtures/ui-format/login";
+    assert(login_text_load(dir));
+    assert(login_text(0) && !*login_text(0));
+    assert(login_text(1) && !strcmp(login_text(1), "News\r\n"));
+    assert(!login_text(2));
+    assert(banner_load("tests/fixtures/ui-format/login/systemnews.txt"));
+    assert(banner_text() && !strcmp(banner_text(), login_text(1)));
+    assert(banner_load("tests/fixtures/ui-format/login/welcome.txt"));
+    assert(banner_text() && !*banner_text());
+    assert(banner_load("tests/fixtures/ui-format/login/missing.txt"));
+    assert(!banner_text());
+    assert(login_text_load("tests/fixtures/ui-format"));
+    assert(!login_text(0) && !login_text(1) && !login_text(2));
+}
+
 static void resource_loading(void) {
     assert(menu_load("menus", 1));
     const char *board = menu_section_text(LANGUAGE_EN, 0);
@@ -184,6 +200,7 @@ static void resource_loading(void) {
 }
 
 int main(void) {
+    login_documents();
     resource_loading();
     role_hints();
     for (int language = 0; language < LANGUAGE_COUNT; language++) {
