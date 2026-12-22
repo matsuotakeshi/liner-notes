@@ -34,7 +34,11 @@ def run(binary):
             assert "日本語の案内".encode() in client.until()
             choices = client.cmd("CHARSET LIST")
             assert b"Available: UTF-8" in choices, choices
-            for command in ("CHARSET SAVE", "CHARSET RESET"):
+            for command in ("CHARSET list", "charset    LIST"):
+                assert b"Available: UTF-8" in client.cmd(command)
+            for command in ("CHARSET LISTS", "CHARSET SAVED", "CHARSET RESET!"):
+                assert b"Unsupported charset" in client.cmd(command)
+            for command in ("CHARSET SAVE", "CHARSET RESET", "CHARSET save", "CHARSET reset"):
                 assert b"Please log in" in client.cmd(command)
             for codec in ("CP932", "Shift_JIS", "EUC-JP"):
                 if codec.encode() not in choices:
@@ -42,6 +46,9 @@ def run(binary):
                     print(f"UNAVAILABLE: {codec} in this system iconv")
                     continue
                 assert f"CHARSET {codec}\r\n".encode() in client.cmd(f"charset {codec}")
+                current = client.cmd("CHARSET LIST")
+                assert f"CHARSET {codec}\r\n".encode() in current
+                assert b"Available: UTF-8" in current
                 encoded = "日本語".encode(codec)
                 client.send(b"ECHO " + encoded[:1])
                 client.send(b"\xff\xf1")

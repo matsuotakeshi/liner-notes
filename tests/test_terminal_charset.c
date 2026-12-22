@@ -139,7 +139,34 @@ static void erase_widths(void) {
     check_erase("\xf0\xa0\x80\x80", 2); /* U+20000 */
 }
 
+/* A failed selection must leave any in-flight character and the codec intact. */
+static void probe_codecs(void) {
+    TerminalCharset live = {0};
+    const char *names[] = {"UTF-8", "CP932", "Shift_JIS", "EUC-JP"};
+    assert(sizeof(names) / sizeof(*names) == CHARSET_COUNT);
+    for (unsigned i = 0; i < CHARSET_COUNT; i++) {
+        TerminalEncoding encoding = (TerminalEncoding)i;
+        assert(!strcmp(terminal_encoding_name(encoding), names[i]));
+        if (!terminal_charset_set(&live, encoding)) {
+            continue;
+        }
+        unsigned char data[8];
+        if (i) {
+            assert(terminal_charset_byte(&live, i == CHARSET_EUC_JP ? 0xa4 : 0x82, data) == 0);
+        }
+        assert(!terminal_charset_set(&live, CHARSET_UNSET));
+        assert(!terminal_charset_set(&live, CHARSET_COUNT));
+        assert(live.encoding == encoding);
+        if (i) {
+            assert(terminal_charset_byte(&live, i == CHARSET_EUC_JP ? 0xa2 : 0xa0, data) == 3);
+            assert(!memcmp(data, "\xe3\x81\x82", 3));
+        }
+    }
+    terminal_charset_close(&live);
+}
+
 int main(void) {
+    probe_codecs();
     erase_widths();
     input_boundaries();
     binary_handoff();
