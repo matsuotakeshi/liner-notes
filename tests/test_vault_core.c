@@ -42,25 +42,47 @@ static void entry_permissions(Vault *v, const Principal *p, int read, int upload
     assert(entry.id == 88 && !vault_last_id(v));
 }
 
-static void check_entry_permissions(Vault *v) {
-    Principal p = {.subject = "local:7"};
-    for (unsigned caps = 0; caps < 8; ++caps) {
-        p.capabilities = caps;
-        entry_permissions(v, &p, caps & CAP_VAULT_READ, caps & CAP_VAULT_UPLOAD,
-                          caps & CAP_VAULT_MANAGE);
-    }
-    entry_permissions(v, NULL, 0, 0, 0);
-    strcpy(p.subject, "bad\nsubject");
-    entry_permissions(v, &p, 0, 0, 0);
-    p.subject[0] = 0;
-    entry_permissions(v, &p, 0, 0, 0);
-}
-
 static void check_protocol(Vault *v, const Principal *p, uint32_t id, VaultResult expected,
                            const char *label) {
     char protocol[12] = "unchanged";
     assert(vault_protocol(v, p, id, protocol) == expected);
     assert(!strcmp(protocol, expected == VAULT_OK ? label : "unchanged"));
+}
+
+/* Check authority before disclosing an invalid file number. A manager still
+ * needs read access to open a payload. A valid missing ID reaches lookup. */
+static void file_number_permissions(Vault *v, const Principal *p) {
+    unsigned caps = p ? p->capabilities : 0;
+    const uint32_t ids[] = {0, VAULT_ID_MAX, VAULT_ID_MAX + 1, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        uint32_t id = ids[i];
+        VaultResult result = id == VAULT_ID_MAX ? VAULT_NOT_FOUND : VAULT_INVALID;
+        int curate = caps & (CAP_VAULT_READ | CAP_VAULT_MANAGE);
+        int reclaim = caps & (CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE);
+        VaultResult view = curate ? result : VAULT_DENIED;
+        assert(vault_restore(v, p, id) == view);
+        assert(vault_hide(v, p, id) == view);
+        assert(vault_category(v, p, id, "Docs") == view);
+        assert(vault_reclaim(v, p, id) == (reclaim ? result : VAULT_DENIED));
+        check_protocol(v, p, id, caps & CAP_VAULT_READ ? result : VAULT_DENIED, NULL);
+    }
+    assert(!vault_last_id(v));
+}
+
+static void check_entry_permissions(Vault *v) {
+    Principal p = {.subject = "local:7"};
+    for (unsigned caps = 0; caps < 8; ++caps) {
+        p.capabilities = caps;
+        file_number_permissions(v, &p);
+        entry_permissions(v, &p, caps & CAP_VAULT_READ, caps & CAP_VAULT_UPLOAD,
+                          caps & CAP_VAULT_MANAGE);
+    }
+    file_number_permissions(v, NULL);
+    entry_permissions(v, NULL, 0, 0, 0);
+    strcpy(p.subject, "bad\nsubject");
+    entry_permissions(v, &p, 0, 0, 0);
+    p.subject[0] = 0;
+    entry_permissions(v, &p, 0, 0, 0);
 }
 
 static void check_payload_reads(Vault *v, const Principal *reader, const char *payload,
