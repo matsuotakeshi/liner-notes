@@ -983,8 +983,9 @@ static void topic_result(Session *s, const ConferenceReply *reply) {
         if (u->topic_latest)
             break;
     }
-    if (u->topic.next && !u->topic_latest)
+    if (u->topic.next && !u->topic_latest) {
         session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_MORE, NULL);
+    }
     if (!session_core_live(&s->core)) {
         u->topic_latest = 0;
         return;
@@ -1003,15 +1004,15 @@ static void topic_command(Session *s, char *arg) {
     WaniCommand c = wani_command(arg);
     uint32_t id;
     u->topic_latest = 0;
-    if (!*c.word)
+    if (!*c.word) {
         mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
-    else if (wani_equal(c.word, "all") && !*c.argument)
+    } else if (wani_equal(c.word, "all") && !*c.argument) {
         mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_HISTORY, 0, NULL);
-    else if (wani_equal(c.word, "more") && !*c.argument && u->topic.next)
+    } else if (wani_equal(c.word, "more") && !*c.argument && u->topic.next) {
         mmm_topic_request(s, JOB_WANI_TOPIC, u->topic.action, u->topic.next, NULL);
-    else if ((!strcmp(c.word, "-n") || !strcmp(c.word, "-m")) && !*c.argument)
+    } else if ((!strcmp(c.word, "-n") || !strcmp(c.word, "-m")) && !*c.argument) {
         mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
-    else if (!strcmp(c.word, "-w")) {
+    } else if (!strcmp(c.word, "-w")) {
         if (*c.argument)
             mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_POST, 0, c.argument);
         else

@@ -959,18 +959,19 @@ static int extensions(Session *s, VsCommand c) {
         mmm_conference_enter(s, c.argument);
     else if (key(c, "TOPIC")) {
         VsCommand sub = vs_command(c.argument);
-        if (key(sub, "-W") && *sub.argument)
+        if (key(sub, "-W") && *sub.argument) {
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_POST, 0, sub.argument);
-        else if (key(sub, "-D") && mmm_number(sub.argument, &id))
+        } else if (key(sub, "-D") && mmm_number(sub.argument, &id)) {
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_DELETE, id, NULL);
-        else if (key(sub, "ALL"))
+        } else if (key(sub, "ALL")) {
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_HISTORY, 0, NULL);
-        else if (key(sub, "MORE") && u->topic.next)
+        } else if (key(sub, "MORE") && u->topic.next) {
             mmm_topic_request(s, JOB_VS_TOPIC, u->topic.action, u->topic.next, NULL);
-        else if (!*sub.key)
+        } else if (!*sub.key) {
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_UNREAD, 0, NULL);
-        else
+        } else {
             bad(s);
+        }
     } else if (key(c, "DRAFT"))
         mmm_ui_note_draft_command(s, c.argument);
     else if (key(c, "MANAGE")) {
