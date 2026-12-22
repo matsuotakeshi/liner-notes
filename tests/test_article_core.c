@@ -891,6 +891,53 @@ static ArticleActor tree_reset(uint32_t count) {
     }
     return actor;
 }
+static void check_reply_summary(const ArticleSummary *row) {
+    assert(row->id == 2 && row->board == 2 && row->parent == 1);
+    assert(!strcmp(row->title, "row 2") && !row->author[0] && !row->created);
+}
+
+static void summary_tests(void) {
+    ArticleActor actor = tree_reset(3);
+    page_items[1].child = 2;
+    for (unsigned i = 1; i <= 3; i++) {
+        page_items[i].created = 100 + i;
+        strcpy(page_items[i].author, "alice");
+    }
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "*"};
+    ArticlePage list;
+    ArticleScan scan;
+    ArticleSummary child;
+    ArticleTreePage tree;
+    ArticleUnreadPage unread;
+    assert(article_find(&actor, &filter, 2, &list) == ARTICLE_OK && list.count == 2);
+    assert(list.rows[0].id == 2 && list.rows[0].parent == 1 && list.rows[0].board == 2);
+    assert(list.rows[0].created == 102 && !strcmp(list.rows[0].author, "alice"));
+    assert(article_scan(&actor, &filter, 2, 0, &scan) == ARTICLE_OK);
+    assert(article_navigate(&actor, 2, 1, ARTICLE_CHILD, &child) == ARTICLE_OK);
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_OK && tree.count == 3);
+    assert(article_unread(&actor, 2, 0, 2, &unread) == ARTICLE_OK && unread.count == 2);
+    page_items[2].title[0] = 'X';
+    assert(!strcmp(list.rows[0].title, "row 2"));
+    check_reply_summary(&scan.article);
+    check_reply_summary(&child);
+    check_reply_summary(&tree.rows[1].summary);
+    check_reply_summary(&unread.rows[0].summary);
+
+    ArticleNotesPage notes;
+    assert(article_notes_window(&actor, 2, 0, 102, 102, &notes) == ARTICLE_OK);
+    assert(notes.count == 1 && notes.rows[0].unread == 1 && notes.rows[0].replies == 2);
+    const ArticleNoteRow *root = &notes.rows[0];
+    assert(root->created == 101 && !strcmp(root->author, "alice"));
+    assert(root->summary.id == 1 && root->summary.board == 2 && !root->summary.parent);
+    assert(!strcmp(root->summary.title, "row 1") && !root->summary.author[0] &&
+           !root->summary.created);
+    assert(article_notes_window(&actor, 2, 0, 104, 0, &notes) == ARTICLE_OK && !notes.count);
+    visibility_error = 3;
+    assert(article_notes_window(&actor, 2, 0, 0, 0, &notes) == ARTICLE_STORAGE);
+    assert(!notes.count && !notes.total && !notes.unread_known && !context && !mark_calls);
+    assert(article_notes_window(&actor, 2, 0, 0, 0, NULL) == ARTICLE_INVALID_READ);
+}
+
 static void tree_cleared(const ArticleTreePage *page) {
     const unsigned char *p = (const unsigned char *)page;
     for (size_t i = 0; i < sizeof(*page); i++)
@@ -3526,6 +3573,7 @@ int main(void) {
     read_tests();
     moderation_tests();
     page_tests();
+    summary_tests();
     tree_tests();
     unread_tests();
     notes_tests();
