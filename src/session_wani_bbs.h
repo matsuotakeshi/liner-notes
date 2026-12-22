@@ -24,6 +24,7 @@ typedef struct {
 static inline int wani_active(const Session *s) {
     return s->ui_binding.active == session_ui_wani_bbs();
 }
+void wani_refresh(Session *);
 int wani_prompt(Session *);
 void wani_menu(Session *, int);
 void wani_manage_menu(Session *);

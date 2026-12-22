@@ -46,6 +46,11 @@ typedef struct {
     int (*secret)(const Session *);
     int (*automatic)(const Session *);
     int (*hold_input)(const Session *);
+    /* Optional lifecycle hooks. Each dialect owns its private cursor state. */
+    void (*enter_member)(Session *);
+    void (*refresh)(Session *);
+    void (*stop_scan)(Session *);
+    void (*tick)(Session *);
 } MmmProfileOps;
 
 static const MmmProfileOps *profile_ops(const Session *s);
@@ -1516,15 +1521,10 @@ static void enter(Session *s, int initial, int interactive, Language language) {
             session_display_station(s, DISPLAY_WELCOME, login_text(0));
         }
     }
-    if (vs_active(s) && s->core.user)
-        vs_enter(s);
-    else if (wwiv_active(s) && s->core.user)
-        wwiv_enter(s);
-    else if (erika_active(s) && s->core.user)
-        erika_enter(s, NULL);
-    else if (net_cock_active(s) && s->core.user)
-        ((NetCockUi *)m)->restore_mode = 1;
-    else {
+    const MmmProfileOps *ops = profile_ops(s);
+    if (s->core.user && ops && ops->enter_member) {
+        ops->enter_member(s);
+    } else {
         mmm_menu(s, 1);
         mmm_prompt(s);
     }
@@ -1548,22 +1548,19 @@ static void noop(Session *s) {
     (void)s;
 }
 static void scan_stop(Session *s) {
-    if (vs_active(s))
-        vs_scan_stop(s);
-    if (erika_active(s)) {
-        erika_stop(s);
-        mmm_prompt(s);
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops && ops->stop_scan) {
+        ops->stop_scan(s);
     }
 }
+
 static void refresh_board_list(Session *s) {
     MmmUi *m = mmm_state(s);
     mmm_clear_article_page(s);
-    if (wwiv_active(s))
-        wwiv_refresh(s);
-    if (erika_active(s))
-        erika_stop(s);
-    if (wani_active(s))
-        ((WaniUi *)m)->row_count = 0;
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops && ops->refresh) {
+        ops->refresh(s);
+    }
     if (m->screen == NOTES_SCREEN || m->screen == INDEX_SCREEN)
         m->row_count = m->next = 0;
     if (m->screen == NEW_SCREEN)
@@ -1710,14 +1707,10 @@ static void tick(Session *s, uint64_t now) {
         session_output_drained(s)) {
         mmm_conference_tick(s);
     }
-    if (net_cock_active(s) && !s->core.pending)
-        net_cock_tick(s);
-    if (vs_active(s) && !s->core.pending)
-        vs_tick(s);
-    if (wwiv_active(s))
-        wwiv_tick(s);
-    if (erika_active(s))
-        erika_tick(s);
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops && ops->tick) {
+        ops->tick(s);
+    }
     NotificationAudience audience = mail_audience(s);
     uint32_t arrivals = notification_mail_take(&mmm_state(s)->notifications, &audience);
     if (arrivals) {
@@ -1857,20 +1850,30 @@ const SessionUiAdapter *session_ui_erika_k(void) {
     return &erika_adapter;
 }
 
+static void erika_member_entry(Session *s) {
+    erika_enter(s, NULL);
+}
+
+/* A user cancellation restores the prompt. A catalog refresh must stay silent. */
+static void erika_cancel_scan(Session *s) {
+    erika_stop(s);
+    mmm_prompt(s);
+}
+
 /** MMM and MASH use the shared commands, prompts and menus directly. */
 static const MmmProfileOps *profile_ops(const Session *s) {
     static const MmmProfileOps profiles[] = {
         {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .secret = NULL},
         {&big_model_adapter, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
          .secret = big_model_secret},
-        {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret},
+        {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret, .refresh = wani_refresh},
         {&net_cock_adapter, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
-         .secret = net_cock_secret},
-        {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic},
+         .secret = net_cock_secret, .enter_member = net_cock_enter, .tick = net_cock_tick},
+        {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic, .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
         {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
-         .hold_input = wwiv_receipt_pending},
+         .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter, .refresh = wwiv_refresh, .tick = wwiv_tick},
         {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
-         .automatic = erika_automatic},
+         .automatic = erika_automatic, .enter_member = erika_member_entry, .refresh = erika_stop, .stop_scan = erika_cancel_scan, .tick = erika_tick},
     };
     const SessionUiAdapter *active = s->ui_binding.active;
     if (active == session_ui_mmm() || active == session_ui_mash()) {

@@ -28,6 +28,10 @@ int wani_ready(const Session *s) {
     return !view(s)->password_step && !view(s)->topic_step;
 }
 
+void wani_refresh(Session *s) {
+    wani(s)->row_count = 0;
+}
+
 int wani_prompt(Session *s) {
     const WaniUi *u = view(s);
     const MmmUi *m = &u->common;

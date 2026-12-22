@@ -1692,6 +1692,9 @@ static void flush_telegrams(Session *s, VsUi *u) {
 }
 
 void vs_tick(Session *s) {
+    if (s->core.pending) {
+        return;
+    }
     VsUi *u = vs(s);
     if (u->restore_mode) {
         u->restore_mode = 0;

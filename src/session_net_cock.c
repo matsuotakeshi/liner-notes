@@ -50,6 +50,10 @@ static void date_text(uint64_t stamp, char out[32]) {
         strcpy(out, "--/--/-- --:--");
 }
 
+void net_cock_enter(Session *s) {
+    nc(s)->restore_mode = 1;
+}
+
 void net_cock_login(Session *s, const OperationResult *r) {
     NetCockUi *u = nc(s);
     char before[32], now[32];
@@ -61,7 +65,7 @@ void net_cock_login(Session *s, const OperationResult *r) {
                                    .rights = &rights,
                                    .unread_mail = r->mail_notice != 0};
     session_display_menu_or_notice(s, DISPLAY_NET_LOGIN_DETAIL, &login);
-    u->restore_mode = 1;
+    net_cock_enter(s);
 }
 
 int net_cock_prompt(Session *s) {
@@ -1642,6 +1646,9 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
 }
 
 void net_cock_tick(Session *s) {
+    if (s->core.pending) {
+        return;
+    }
     NetCockUi *u = nc(s);
     if (u->restore_mode) {
         u->restore_mode = 0;

@@ -42,6 +42,7 @@ typedef struct {
 static inline int net_cock_active(const Session *s) {
     return s->ui_binding.active == session_ui_net_cock();
 }
+void net_cock_enter(Session *);
 int net_cock_prompt(Session *);
 void net_cock_help(Session *, const char *);
 void net_cock_menu(Session *, int);
