@@ -140,4 +140,8 @@ When an upload is cancelled, the server removes the pending data before recordin
 
 An administrator may inspect or cancel another user's pending upload. Even with upload permission, the administrator cannot append data or finish that upload on the owner's behalf. A committed upload cannot be cancelled.
 
+管理権限を持たない登録者が自分のファイルの説明文を変更するときは、閲覧・登録の両方の権限が必要です。対象の保管庫で両方が許可されていることも確認してください。
+
+Publishers without management rights who edit their own descriptions need both read and upload permission, including access to the target file board.
+
 If the server staged the data before recording publication, the reservation can still be active. The server reports the staged size and refuses more writes. Retrying completion verifies the staged data again. If verification fails, preserve both files and the index. The server does not fall back to the partial file.
