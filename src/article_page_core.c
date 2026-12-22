@@ -313,6 +313,22 @@ ArticleOutcome article_search(const ArticleActor *actor, uint32_t board, uint32_
     return finish_page(result, out);
 }
 
+/* Multi-board candidates need a read check on their own board before visibility lookup.
+ * Return -1 on storage failure, 0 for an excluded row, 1 for a visible row. */
+static int scoped_summary(const ArticleActor *actor, uint32_t board, ArticleScope scope,
+                          uint32_t id, ArticleMetadata *article) {
+    if (!article_repository_find(id, article)) {
+        return -1;
+    }
+    if ((scope == ARTICLE_HERE && article->board != board) ||
+        (scope == ARTICLE_SUBTREE && !catalog_under(article->board, board)) ||
+        !catalog_read(article->board, actor ? actor->user : 0)) {
+        return 0;
+    }
+    int hidden = article_repository_unavailable(id);
+    return hidden < 0 ? -1 : !hidden;
+}
+
 static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, ArticleScope scope,
                                     uint32_t start, uint64_t since, uint64_t until, int unread,
                                     ArticlePage *out) {
@@ -337,19 +353,11 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
     }
     for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
         ArticleMetadata article;
-        if (!article_repository_find(id, &article)) {
+        int visible = scoped_summary(actor, board, scope, id, &article);
+        if (visible < 0) {
             return ARTICLE_STORAGE;
         }
-        if ((scope == ARTICLE_HERE && article.board != board) ||
-            (scope == ARTICLE_SUBTREE && !catalog_under(article.board, board)) ||
-            !catalog_read(article.board, user)) {
-            continue;
-        }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden || !article.created || article.created < since ||
+        if (!visible || !article.created || article.created < since ||
             (until && article.created > until)) {
             continue;
         }
@@ -412,17 +420,9 @@ static ArticleOutcome validate_filter(const ArticleActor *actor, const ArticleFi
 /* -1 storage failure, 0 excluded, 1 visible exact match. */
 static int filter_match(const ArticleActor *actor, const ArticleFilter *filter, uint32_t id,
                         ArticleMetadata *article) {
-    if (!article_repository_find(id, article)) {
-        return -1;
-    }
-    if ((filter->scope == ARTICLE_HERE && article->board != filter->board) ||
-        (filter->scope == ARTICLE_SUBTREE && !catalog_under(article->board, filter->board)) ||
-        !catalog_read(article->board, actor ? actor->user : 0)) {
-        return 0;
-    }
-    int hidden = article_repository_unavailable(id);
-    if (hidden) {
-        return hidden < 0 ? -1 : 0;
+    int visible = scoped_summary(actor, filter->board, filter->scope, id, article);
+    if (visible <= 0) {
+        return visible;
     }
     if (strcmp(filter->author, "*") && strcmp(filter->author, article->author)) {
         return 0;
