@@ -102,6 +102,10 @@ When appending an article or a message, the entire text must fit in the remainin
 
 UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バイトまで受け付けます。先頭のUTF-8 BOMを取り除き、改行をCRLFに揃えます。不正な文字コードや改行以外の制御文字を含むファイルは拒否します。成功すると現在の内容を置き換え、空ファイルなら消去します。中断や失敗時は元の内容を保持します。受信したファイルは保管庫・メール添付へ登録されず、ログアウト・切断で消去されます。
 
+MMMとMASHでは、転送を開始した接続と会員の認証状態を受信の確定時に再確認します。接続が終了するか、途中で認証が失効した場合、受信内容は別の接続に引き継がれません。
+
+MMM and MASH check that the same member is still signed in on the original connection before accepting a personal file. If the session closes or its authorization expires, the incoming file does not carry over to another session.
+
 `regsign -e` で署名を編集し、エディタの `w` で保存します。`regsign -t` は確認、`regsign -d confirm` は消去です。`regsign -a` で有効にすると記事の返信とメールの送信時に自動で付けます。`regsign -n` で停止できます。自動署名は下書きに含まれません。送信時に本文と署名の合計が局の本文上限を超えたときは、本文か署名を短くしてから送信してください。
 
 `notes` または主画面の `2` で最上位のボードを表示します。`[+]` のあるボードを番号で開き、メニューの `3` で直下の子ボードを選べます。`.` で上位へ戻り、`L` で一覧の続きに進みます。局間の共有ボードも同じ経路で開けます。
