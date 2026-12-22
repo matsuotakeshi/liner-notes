@@ -8,6 +8,10 @@ Telnetは平文です。インターネットからの利用にはHTTPS WebUIま
 
 端末UIを切り替えても会員の管理権限とパスワード変更の試行間隔は共通です。個別トークや電報は、相手がログインし直した場合に宛先を選び直してください。
 
+パスワード変更前のログイン結果が遅れて届いても、変更後の接続には使えません。別の端末が切断された場合は、新しいパスワードでログインし直してください。
+
+A delayed login result from before a password change cannot restore access. If another terminal was disconnected, sign in again with the new password.
+
 BIG-Model・WANI-BBS・NET-COCK・WWIV・絵理香K版風UIでパスワードを変更するときは、
 現在のパスワード、新しいパスワード、確認用の再入力の順に進みます。
 途中で中止するには、パスワードの入力欄で `/CANCEL` を大文字で入力してください。
