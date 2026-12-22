@@ -293,6 +293,14 @@ static void detail(void) {
 }
 static void reports(void) {
     reset();
+    VaultQueryDetail detail_out;
+    assert(vault_query_detail(NULL, NULL, 1, NULL) == VAULT_INVALID);
+    memset(&detail_out, 0xff, sizeof(detail_out));
+    assert(vault_query_detail(NULL, NULL, 1, &detail_out) == VAULT_STORAGE);
+    zero(&detail_out, sizeof(detail_out));
+    memset(&detail_out, 0xff, sizeof(detail_out));
+    assert(vault_query_detail(v, NULL, 1, &detail_out) == VAULT_DENIED);
+    zero(&detail_out, sizeof(detail_out));
     VaultQueryBoards b;
     VaultQueryCategories c;
     VaultQueryAudit a;

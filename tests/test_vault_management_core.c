@@ -210,6 +210,11 @@ static void invalid_context(void) {
     VaultFileChange c = {.kind = VAULT_FILE_HIDE};
     assert(vault_manage_file(v, NULL, 1, &c) == VAULT_DENIED);
     assert(vault_manage_file(NULL, &actor, 1, &c) == VAULT_STORAGE);
+    assert(vault_manage_copy(NULL, NULL, 1, NULL, NULL) == VAULT_INVALID);
+    memset(&e, 0xff, sizeof(e));
+    assert(vault_manage_copy(NULL, NULL, 1, NULL, &e) == VAULT_STORAGE);
+    zero(&e, sizeof(e));
+    memset(&e, 0xff, sizeof(e));
     assert(vault_manage_copy(v, NULL, 1, "", &e) == VAULT_DENIED);
     zero(&e, sizeof(e));
     assert(vault_manage_copy(v, &actor, 1, NULL, &e) == VAULT_INVALID);
