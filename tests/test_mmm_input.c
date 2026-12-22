@@ -355,7 +355,21 @@ static void check_scanlist_update(void) {
     assert(mmm_scanlist_update((char[]){"-D"}, &targets) && targets.count == 0);
 }
 
+/* MASH aliases retain the exact argument before the underlying operation
+ * applies its own length and whitespace rules. */
+static void check_mash_aliases(void) {
+    MashInput news = mash_parse("READNEWS  -N");
+    assert(news.command == MASH_NEWS && !strcmp(news.argument, "-N"));
+    MashInput sequence = mash_parse("Sets\treset  ");
+    assert(sequence.command == MASH_SEQUENCER && !strcmp(sequence.argument, "reset  "));
+    MmmInput shared = parse("setsequencer reset  ", 1);
+    assert(shared.command == MMM_SEQUENCER && !strcmp(shared.argument, "reset"));
+    assert(parse("setsequencer -? ", 1).usage);
+    assert(parse("setsequencer reset", 0).command == MMM_UNKNOWN);
+}
+
 int main(void) {
+    check_mash_aliases();
     check_scanlist_update();
     check_filer_commands();
     check_filer_limits();
