@@ -27,7 +27,9 @@
 
 `N@` の中断中は、`Y` で再開、`N` または `0` で主メニューへ戻ります。
 
-During an `N@` scan, press `C` to pause. At the prompt, press `Y` to continue or `N` or `0` to exit.
+日付を指定して連続表示するには、主メニューで `N @ 2026-12-22` のように入力します。`N` の後で日付を聞かれた場合は `@ 2026-12-22` と入力できます。
+
+During an `N@` scan, press `C` to pause. At the prompt, press `Y` to continue or `N` or `0` to exit. To start continuous reading from a date, enter `N @ 2026-12-22` at the main menu or `@ 2026-12-22` at the date prompt.
 
 KTBBS風の端末モードでは会員認証が必要です。利用できる機能や公開範囲は局の設定と共通のアクセス権に従います。このUIはUTF-8を使います。DOS版の通信制御や旧ゲストIDの自動発行はありません。
 
