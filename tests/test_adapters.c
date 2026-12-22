@@ -515,6 +515,68 @@ static void file_news_selection(void) {
     }
 }
 
+/* RTBBS always shows the final cursor. The shared mail screen only shows a
+ * continuation for attachment pages that have more rows. */
+static void mail_page_output(void) {
+    static Session s;
+    static Memory output;
+    static BoardResult result;
+    SessionUiConfig full = session_ui_default();
+    assert(session_display_configure(&full, "resources/default", NULL));
+    const SessionUiAdapter *profiles[] = {session_ui_rtbbs(), session_ui_mmm(), session_ui_mash(),
+                                          session_ui_ktbbs()};
+    SessionIO io = {&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
+            SessionUiConfig config = session_ui_default();
+            int classic = profiles[i] == session_ui_rtbbs();
+            assert(session_ui_configure(&config, "FIXED", profiles[i]->name, profiles[i]->name));
+            assert(session_init_ui(&s, io, 145, 4, 1, 1, 1, (Language)lang, &config));
+            assert(s.ui_binding.active == profiles[i]);
+            s.core.user = 2;
+            if (classic) {
+                rtbbs(&s)->presentation.pager_enabled = 0;
+            }
+            for (int files = 0; files < 2; files++) {
+                memset(&result, 0, sizeof(result));
+                result.mail_action = files ? 'I' : 'L';
+                result.page.kind = files ? OPERATION_PAGE_MAIL_FILES : OPERATION_PAGE_MAIL;
+                if (files) {
+                    MailFilePage *page = &result.page.data.mail_files;
+                    page->count = 1;
+                    page->rows[0] = (MailFileInfo){.id = 27, .size = 166, .name = "sample.txt"};
+                } else {
+                    MailPage *page = &result.page.data.mail;
+                    page->count = page->unread = 1;
+                    page->next = result.mail_next = 75;
+                    page->rows[0] = (MailSummary){
+                        .id = 15, .from = "Alice", .to = "Bob", .title = "Note @RESET@"};
+                }
+                SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+                reset(&output);
+                if (classic) {
+                    rtbbs(&s)->mail_state.mail_pending = 1;
+                    assert(session_impl_mail_result(&s, &result, view));
+                } else {
+                    mmm_mail_result(&s, &result, view);
+                    assert(mmm_view(&s)->service_next == 75);
+                }
+                const char *body = (const char *)output.data;
+                if (files) {
+                    assert(strstr(body, "sample.txt") && strstr(body, "166"));
+                    assert((strstr(body, "MAIL FILES 0") != NULL) == classic);
+                    assert(!strstr(body, "files 0"));
+                } else {
+                    assert(strstr(body, "Alice") && strstr(body, "Bob") &&
+                           strstr(body, "Note @RESET@"));
+                    assert(strstr(body, classic ? "75" : "#15 *"));
+                }
+            }
+            session_dispose(&s);
+        }
+    }
+}
+
 /* A parent lookup must not replace a pending path or navigate on rejection. */
 static void busy_parent_lookup(void) {
     static Session session;
@@ -1372,6 +1434,7 @@ int main(int argc, char **argv) {
     busy_telegram_lines();
     busy_scanlist_updates();
     busy_parent_lookup();
+    mail_page_output();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
