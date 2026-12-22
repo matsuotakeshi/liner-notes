@@ -92,6 +92,10 @@ RTBBSの `PAGER SIZE 列 行` とMMM・MASHの `term` で使う `size 列 行` �
 For RTBBS `PAGER SIZE` or MMM/MASH `term` → `size`, enter 20–240 columns and 5–100 rows.
 If either value is out of range, both current settings stay in effect.
 
+記事のページ表示では端末の右端を1列空けます。次の全角文字が入らなければ、文字全体を次の行に送ります。そこでページ停止した場合は、続きの先頭にその文字が表示されます。
+
+The article pager leaves the last column free. If a wide character would cross that boundary, it starts the next line, even when that line starts a new page.
+
 端末で通常の行入力を行うとき、BSは末尾の文字を1つ消します。たとえば「あ」は2桁分を消します。
 結合記号を使った文字や絵文字は画面上で1文字に見えても、複数回のBSが必要な場合があります。
 
