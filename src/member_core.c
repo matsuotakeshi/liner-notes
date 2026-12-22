@@ -478,6 +478,16 @@ MemberOutcome member_core_reset_check(const MemberActor *actor, uint32_t target)
     return MEMBER_CORE_OK;
 }
 
+/* Password writes have no successful no-op. Publish only a committed change
+ * to the account whose password was written, including an administrator reset. */
+static MemberOutcome finish_password_change(int changed, uint32_t target, MemberChange *out) {
+    if (changed != 1) {
+        return changed < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_PASSWORD;
+    }
+    publish_change(target, out);
+    return MEMBER_CORE_OK;
+}
+
 MemberOutcome member_core_reset_password(const MemberActor *actor, uint32_t target,
                                          const char *replacement, MemberChange *out) {
     if (!out) {
@@ -492,11 +502,7 @@ MemberOutcome member_core_reset_password(const MemberActor *actor, uint32_t targ
         return MEMBER_CORE_PASSWORD;
     }
     int changed = members_reset_password(target, actor->user, replacement);
-    if (changed != 1) {
-        return changed < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_PASSWORD;
-    }
-    publish_change(target, out);
-    return MEMBER_CORE_OK;
+    return finish_password_change(changed, target, out);
 }
 
 MemberOutcome member_core_password(const MemberActor *actor, const char *current,
@@ -513,11 +519,7 @@ MemberOutcome member_core_password(const MemberActor *actor, const char *current
         return MEMBER_CORE_PASSWORD;
     }
     int changed = members_password(actor->user, current, replacement);
-    if (changed != 1) {
-        return changed < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_PASSWORD;
-    }
-    publish_change(actor->user, out);
-    return MEMBER_CORE_OK;
+    return finish_password_change(changed, actor->user, out);
 }
 
 static MemberOutcome preferences_read(uint32_t user, MemberPreferences *out) {
