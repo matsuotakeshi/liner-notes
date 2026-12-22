@@ -162,6 +162,32 @@ static void selection_and_rules(void) {
     failed_board = 0;
 }
 
+static void overlapping_rules(void) {
+    MmmScanList out;
+    MmmScanTargets rules = {.count = 4,
+                            .targets = {{.label = "mu*", .mode = MMM_SCAN_INDEX},
+                                        {.board = 5, .mode = MMM_SCAN_FALLBACK},
+                                        {.label = "m?s*", .mode = MMM_SCAN_NEW},
+                                        {.label = "*eum", .exclude = 1}}};
+    assert(mmm_notes_label_save(6, "museum") == 1);
+    failed_board = 6;
+    assert(mmm_note_scanlist_save(&member, &rules) == ARTICLE_OK);
+    entrances = 0;
+    assert(mmm_note_scanlist(&member, &out) == ARTICLE_OK);
+    assert(entrances == 1 && out.custom && out.count == 1);
+    assert(out.rows[0].board == 5 && out.rows[0].mode == MMM_SCAN_INDEX);
+
+    assert(mmm_notes_label_save(6, "muscle") == 1);
+    assert(mmm_note_scanlist(&member, &out) == ARTICLE_POLICY_STORAGE);
+    assert_empty(&out);
+    failed_board = 0;
+    assert(mmm_notes_label_save(5, "local") == 1);
+    assert(mmm_note_scanlist(&member, &out) == ARTICLE_OK);
+    assert(out.count == 2 && out.rows[0].board == 6 && out.rows[0].mode == MMM_SCAN_INDEX);
+    assert(out.rows[1].board == 5 && out.rows[1].mode == MMM_SCAN_FALLBACK);
+    puts("PASS: exclusions precede board entry and the first matching rule sets order and mode");
+}
+
 static void labels_only_for_notes(void) {
     const uint32_t order[] = {5, 1};
     MmmScanList out;
@@ -170,6 +196,14 @@ static void labels_only_for_notes(void) {
     assert(flat_scanlist(&member, FLAT_SCAN_WWIV, &out) == ARTICLE_OK && out.count == 2);
     assert(mmm_note_scanlist(&member, &out) == ARTICLE_SETTINGS_STORAGE);
     assert_empty(&out);
+
+    MmmScanTargets rules = {.count = 1, .targets = {{.label = "*"}}};
+    hide_all = 1;
+    assert(mmm_note_scanlist_save(&member, &rules) == ARTICLE_OK);
+    assert(mmm_note_scanlist(&member, &out) == ARTICLE_OK && out.custom && !out.count);
+    strcpy(rules.targets[0].label, "m*");
+    assert(mmm_note_scanlist_save(&member, &rules) == ARTICLE_SETTINGS_STORAGE);
+    hide_all = 0;
 }
 
 int main(void) {
@@ -179,6 +213,7 @@ int main(void) {
     failure_and_revocation();
     save_validation_order();
     selection_and_rules();
+    overlapping_rules();
     labels_only_for_notes();
     assert(sqlite3_close(features_db) == SQLITE_OK);
     puts("PASS: saved scan visibility, failure cleanup, explicit denials, exclusions and capacity");
