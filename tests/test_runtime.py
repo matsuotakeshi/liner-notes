@@ -64,6 +64,26 @@ def pipelined_echo(port):
     print('PASS: pipelined echo boundaries and reply ordering')
 
 
+def pipelined_suffix(port):
+    """Keep an unfinished line intact while consuming many shorter ones."""
+    client = Client(port)
+    try:
+        # Leave the final line open until all complete replies have drained.
+        items = [f'line-{i}'.encode() for i in range(48)]
+        prefix = b'x' * 509
+        client.send(b''.join(b'ECHO ' + item + b'\r\n' for item in items) + b'ECHO ' + prefix)
+        for item in items:
+            client.expect(item)
+        client.send(b'-end\r\nPING\r\nQUIT\r\n')
+        client.expect(prefix + b'-end')
+        client.expect(b'PONG')
+        client.expect(b'BYE')
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: an unfinished input suffix survives earlier commands')
+
+
 def pipelined_reconnect(port):
     """A quit must drain prior replies before its slot can serve a new client."""
     previous = None
@@ -266,6 +286,7 @@ def run(binary):
         assert b.sock.recv(1) == b''
         print('PASS: graceful quit drains output')
         pipelined_echo(port)
+        pipelined_suffix(port)
         pipelined_reconnect(port)
     finally:
         for c in clients:
