@@ -19,7 +19,9 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 
 既存ボードの `FILEBOARDSET` で変わるのは閲覧と登録の条件です。表示名、案内文、担当者、パスワード、表示順、取得履歴の保持件数は維持されます。子ボードを新設する場合は、先に親ボードを作成してください。
 
-On an existing board, `FILEBOARDSET` updates the read and upload rules together. It preserves the display name, guide, SIGOP, password, display order and download history limit. Create the parent before adding a child.
+閲覧条件と登録条件の両方に保存済みの文字列をそのまま指定すると、管理権限を確認したうえで成功を返します。この場合、索引に新しい設定記録は追加されません。
+
+On an existing board, `FILEBOARDSET` updates the read and upload rules together. It preserves the display name, guide, SIGOP, password, display order and download history limit. Create the parent before adding a child. If both rules match the stored text exactly, the command checks management rights and succeeds without adding another index record.
 
 `FILEBOARDINFO パス` は閲覧可能なボードの設定・案内表示です。`FILEINFOEDIT パス` による編集には管理権限が必要で、閲覧できるだけでは編集できません。担当解除やパスワード変更は後続の操作にも適用されます。
 
