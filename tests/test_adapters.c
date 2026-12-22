@@ -546,6 +546,17 @@ static void password_cancel(Session *s, void (*input)(Session *, char *), char *
     assert(!s->core.pending);
 }
 
+/* A secret line reaches the selected dialect and restores its prompt. */
+static void password_via_adapter(Session *s, char *line) {
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    Memory *output = s->connection.io.context;
+    reset(output);
+    assert(adapter->snapshot(s).secret);
+    adapter->line(s, line, strlen(line));
+    assert(output->size && !strstr((char *)output->data, "aaaaaaaa") &&
+           !strstr((char *)output->data, "bbbbbbbb"));
+}
+
 static void password_cancellation(void) {
     static Session s;
     WwivUi *w = calloc(1, sizeof(*w));
@@ -554,6 +565,14 @@ static void password_cancellation(void) {
     w->password = 'o';
     password_cancel(&s, wwiv_password, w->change.old_password, w->change.new_password);
     assert(!w->password);
+    static Memory output;
+    s.core.active = s.core.user = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.active = session_ui_wwiv();
+    w->password = 'o';
+    password_cancel(&s, password_via_adapter, w->change.old_password, w->change.new_password);
+    assert(!w->password && !s.ui_binding.active->snapshot(&s).secret);
+    s.ui_binding.active = NULL;
     s.ui_binding.state = NULL;
     free(w);
 
@@ -563,6 +582,11 @@ static void password_cancellation(void) {
     e->prompt = ERIKA_PASS_OLD;
     password_cancel(&s, erika_password, e->change.old_password, e->change.new_password);
     assert(e->prompt == ERIKA_IDLE);
+    s.ui_binding.active = session_ui_erika_k();
+    e->prompt = ERIKA_PASS_OLD;
+    password_cancel(&s, password_via_adapter, e->change.old_password, e->change.new_password);
+    assert(e->prompt == ERIKA_IDLE && !s.ui_binding.active->snapshot(&s).secret);
+    s.ui_binding.active = NULL;
     s.ui_binding.state = NULL;
     free(e);
 }
