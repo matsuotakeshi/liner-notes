@@ -3,6 +3,18 @@
 #define LINER_VERSION_TEXT "Liner notes 0.78"
 #include "session.h"
 #include "board_features.h"
+
+/**
+ * @brief Check the local output queue before advancing an automatic display.
+ * @param s Live session. A synchronous writer has no drain callback.
+ * @return Nonzero when no bytes are queued. This is not a peer acknowledgement.
+ * @note Query at the point of use because a preceding operation may queue output.
+ */
+static inline int session_output_drained(const Session *s) {
+    const SessionIO *io = &s->connection.io;
+    return !io->drained || io->drained(io->context);
+}
+
 /* Authorized adapter output. Queue/write failure invalidates the Session.
  * No RTBBS state, interpretation of text, or permission grant occurs here. */
 void session_impl_binary_frame(Session *, unsigned char, const void *, size_t);

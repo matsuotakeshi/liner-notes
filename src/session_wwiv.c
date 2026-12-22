@@ -31,7 +31,7 @@ void wwiv_tick(Session *s) {
     if (!s->core.user || s->core.pending || !s->core.active || s->core.closing)
         return;
     if (u->seen_article) {
-        if (s->connection.io.drained && !s->connection.io.drained(s->connection.io.context))
+        if (!session_output_drained(s))
             return;
         OperationRequest *q = mmm_request(s, 's');
         if (q) {

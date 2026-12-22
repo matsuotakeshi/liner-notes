@@ -271,7 +271,7 @@ void session_rtbbs_count_notice(Session *s, MessageId id, uint32_t count, uint32
 void session_rtbbs_tick(Session *s, uint64_t now) {
     if (check_traversal_auto_ready(&rtbbs(s)->reading.check, rtbbs(s)->presentation.page[0] != 0,
                                    s->core.pending, s->core.closing, 1) &&
-        (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context))) {
+        session_output_drained(s)) {
         session_impl_extended_command(s, "CHECK DONE");
         return;
     }

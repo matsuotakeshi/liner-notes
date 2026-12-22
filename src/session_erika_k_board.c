@@ -220,7 +220,7 @@ void erika_tick(Session *s) {
         erika_restore_settings(s);
     }
     if (!u->advance || s->core.pending || s->core.closing || !s->core.active ||
-        (s->connection.io.drained && !s->connection.io.drained(s->connection.io.context))) {
+        !session_output_drained(s)) {
         return;
     }
     ErikaAdvance advance = u->advance;

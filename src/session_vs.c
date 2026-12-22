@@ -1705,7 +1705,7 @@ void vs_tick(Session *s) {
         if (!setting(s, VS_MODE_GET, 0, 0, 0, 0))
             mmm_prompt(s);
     } else if (u->automatic && u->next_display &&
-               (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context))) {
+               session_output_drained(s)) {
         u->next_display = 0;
         news_next(s);
     } else if (u->telegram_count && !u->scan && vs_ready(s) && u->common.input == INPUT_NONE &&

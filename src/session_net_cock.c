@@ -1707,7 +1707,7 @@ void net_cock_tick(Session *s) {
         if (!operation(s, NET_MODE, 0, 0))
             mmm_prompt(s);
     } else if (u->continuous && u->common.screen == OPEN_SCREEN &&
-               (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context)))
+               session_output_drained(s))
         next_article(s);
 }
 
