@@ -17,6 +17,10 @@ SCAN DESC SUBTREE * FreeBSD
 
 HEREは現在ボード、SUBTREEは現在ボードと子孫、ALLは閲覧可能な全ボードです。投稿者に `*` で全員、検索語に `*` で語句指定なしにします。検索結果の `+` は続き、番号は該当ボードへ移動して本文を表示します。非公開・取り消し・権限外の記事を検索から取得することはできません。
 
+子ボードを含む新着一覧や検索では、記事があるボードごとに閲覧権限を確認します。親ボードを読めても、閲覧が制限された子ボードの記事は表示されません。
+
+News and searches across multiple boards check read access on each article’s own board. Reading a parent board does not grant access to a restricted child.
+
 検索結果の一覧では、候補を一定数調べるごとに区切ります。該当記事が表示されなくても、続きがある場合は `+` で次の範囲を確認できます。
 
 A search page can be empty when the candidates examined so far do not match. If the menu offers a continuation, enter `+` to search the next range.
