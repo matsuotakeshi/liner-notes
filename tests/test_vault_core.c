@@ -678,8 +678,7 @@ static void allocation_order(const char *root, const char *source, const Princip
         assert(vault_upload_start(v, &uploader, 1, hash, "c", "", &id) ==
                (spare < 2 ? VAULT_LIMIT : VAULT_STORAGE));
         assert(!id);
-        assert(vault_copy(v, manager, 1, "", &entry) ==
-               (spare < 3 ? VAULT_LIMIT : VAULT_STORAGE));
+        assert(vault_copy(v, manager, 1, "", &entry) == (spare < 3 ? VAULT_LIMIT : VAULT_STORAGE));
         assert(entry.id == 99);
         vault_close(v);
     }
