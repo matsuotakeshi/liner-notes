@@ -99,11 +99,6 @@ int session_line(Session *s, const char *text, size_t size, uint64_t now) {
     return 1;
 }
 
-int session_keys(const Session *s) {
-    const SessionUiAdapter *a = s->ui_binding.active;
-    return a && a->keys && a->key && !session_secret(s) && a->keys(s);
-}
-
 void session_key(Session *s, unsigned char key, uint64_t now) {
     if (!session_ready(s) || !session_keys(s))
         return;

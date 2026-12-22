@@ -114,9 +114,13 @@ static void text_controls(Session *s, SessionUiAdapter *ui) {
     assert(s->ui_binding.active == ui);
     ui->keys = ready;
     ui->key = input_key;
+    SessionTextInput mode = session_text_input(s, "x", 1);
+    assert(!mode.secret && mode.keys && mode.uppercase);
     assert(session_keys(s) && session_uppercase(s, "x", 1));
     unsigned before = state(s)->events;
     state(s)->view.secret = 1;
+    mode = session_text_input(s, "x", 1);
+    assert(mode.secret && !mode.keys && !mode.uppercase);
     assert(!session_keys(s) && !session_uppercase(s, "x", 1));
     session_key(s, 'x', 10);
     assert(state(s)->events == before);

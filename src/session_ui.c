@@ -724,11 +724,36 @@ void session_impl_show_menu(Session *s, int explicit_request) {
 void session_impl_show_help(Session *s, const char *topic) {
     s->ui_binding.active->help(s, topic);
 }
-int session_uppercase(const Session *s, const char *line, size_t size) {
-    if (session_secret(s) || s->connection.binary || s->connection.zmodem)
+
+static int text_uppercase(const Session *s, const char *line, size_t size) {
+    if (s->connection.binary || s->connection.zmodem) {
         return 0;
+    }
     return s->ui_binding.active->uppercase(s, line, size);
 }
+
+static int text_keys(const Session *s) {
+    const SessionUiAdapter *a = s->ui_binding.active;
+    return a && a->keys && a->key && a->keys(s);
+}
+
+int session_uppercase(const Session *s, const char *line, size_t size) {
+    return session_secret(s) ? 0 : text_uppercase(s, line, size);
+}
+
+int session_keys(const Session *s) {
+    return !session_secret(s) && text_keys(s);
+}
+
+SessionTextInput session_text_input(const Session *s, const char *line, size_t size) {
+    SessionTextInput policy = {.secret = session_secret(s)};
+    if (!policy.secret) {
+        policy.uppercase = text_uppercase(s, line, size);
+        policy.keys = text_keys(s);
+    }
+    return policy;
+}
+
 void session_door_finish(Session *s) {
     s->connection.door = 0;
     if (s->core.active && !s->core.closing)

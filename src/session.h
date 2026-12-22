@@ -89,6 +89,13 @@ int session_disconnect_preferences(const Session *, BoardRequest *);
 void session_dispose(Session *);
 int session_ready(const Session *);
 int session_secret(const Session *);
+/** Text policy for one byte only. Recheck after dispatch, even within one read. */
+typedef struct {
+    int secret;
+    int uppercase;
+    int keys;
+} SessionTextInput;
+SessionTextInput session_text_input(const Session *, const char *line, size_t size);
 int session_uppercase(const Session *, const char *, size_t);
 /* Caller retains a line while not ready; one accepted line per scheduler turn.
  * Secret input must not be echoed by adapters. Lines exclude CR/LF. */

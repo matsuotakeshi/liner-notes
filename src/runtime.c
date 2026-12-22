@@ -980,9 +980,8 @@ static int receive_frame_byte(Connection *c, unsigned char input, uint64_t now) 
     return s->core.active ? complete : -1;
 }
 
-static int secret_echo_refused(const Connection *c) {
-    return session_secret(&c->app) && c->terminal.mode == TERMINAL_TELNET &&
-           !telnet_echo(&c->terminal.telnet);
+static int secret_echo_refused(const Terminal *t, int secret) {
+    return secret && t->mode == TERMINAL_TELNET && !telnet_echo(&t->telnet);
 }
 
 static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
@@ -990,14 +989,17 @@ static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     Terminal *t = &c->terminal;
     unsigned old_width = t->telnet.width, old_height = t->telnet.height;
     size_t old_size = t->size;
-    t->uppercase = session_uppercase(s, t->line, t->size);
-    t->keys = session_keys(s);
-    int result = terminal_receive(t, input, session_secret(s));
+    /* The decoder can change Telnet echo and dimensions, but only dispatch
+     * below can switch prompts. Use one UI decision for this byte. */
+    SessionTextInput mode = session_text_input(s, t->line, t->size);
+    t->uppercase = mode.uppercase;
+    t->keys = mode.keys;
+    int result = terminal_receive(t, input, mode.secret);
     if (result > 0 || t->size != old_size) {
         connection_input(&c->clock, now);
     }
     apply_naws(c, NULL, old_width, old_height);
-    if (result < 0 || secret_echo_refused(c)) {
+    if (result < 0 || secret_echo_refused(t, mode.secret)) {
         return -1;
     }
     if (!result) {
@@ -1017,7 +1019,7 @@ static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     }
     terminal_clear(t);
     /* A completed command may have just switched to secret input. */
-    if (secret_echo_refused(c)) {
+    if (secret_echo_refused(t, session_secret(s))) {
         session_abort(s);
     }
     return 1;
