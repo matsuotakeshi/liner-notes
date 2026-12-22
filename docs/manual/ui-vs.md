@@ -18,6 +18,9 @@
 - `M` はメール、`F` はファイル保管庫、`C` はチャット、`/T` は電報です。`GAMES`、`TALK`、`TOPIC` はLiner Notes拡張です。
 
 ニュースの巡回や入力、ファイル転送などで電報をすぐに表示できないときは、VS画面で最大4件まで保留します。操作に戻ると受け付けた順に表示します。ログインし直した場合、前の利用者や前回のログインに宛てた保留分は引き継ぎません。
+Doorの実行中とZMODEMの開始待ちも保留の対象です。SYSOP呼び出しはこの電報の待ち行列に入りません。
+
+VS defers incoming telegrams while a Door is active or ZMODEM is starting. SYSOP calls do not use the telegram queue.
 
 | 画面 | 操作の例 |
 |---|---|
