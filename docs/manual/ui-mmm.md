@@ -8,6 +8,15 @@
 
 ## 操作とコマンド
 
+**チャット**　`chat` で入室し、`/who` で接続中の回線を確認します。
+`/wire 4 こんにちは` は回線4への電報です。送信前に宛先を確認してください。
+部屋でコマンドの書き方を説明するには、`/say /who` と入力すると `/who` が発言になります。
+この場合は `/say ` の5バイトも本文の上限512バイトに含みます。`/leave` で退室します。
+
+In chat, `/who` lists connections. Check the line number before using `/wire 4 Hello`.
+To say a command literally, use `/say /who`. The 512-byte UTF-8 limit includes
+the five-byte prefix. Leave the room with `/leave`.
+
 **保管庫の番号指定**　`filer` の `list` で番号を確認します。`info 12` は詳細の確認、`add 12` は一括転送への追加、`get 12` は単体の取得です。どれも番号を一つだけ指定します。一括転送では必要な番号ごとに `add` を繰り返してから `batch` を使います。転送方式の選び方は[ファイルの操作](files.md)を参照してください。
 
 In `filer`, use `list` to find a file number. Use `info 12` for details, `add 12` to select the file for a batch, or `get 12` for a single download. Select one number per `add` command, then use `batch`.
