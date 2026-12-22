@@ -238,6 +238,14 @@ static int seek_page_candidate(uint32_t *id, uint32_t count, const char *query) 
     return 1;
 }
 
+/* Only for visible candidates. A title hit avoids a body lookup, including its errors. */
+static int literal_match(uint32_t id, const ArticleMetadata *article, const char *query) {
+    if (strstr(article->title, query)) {
+        return 1;
+    }
+    return article_repository_body_contains(id, query);
+}
+
 /* SEARCH resumes at the first unscanned ID, even when this page is empty. */
 static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count, const char *query,
                                      ArticlePage *out) {
@@ -259,14 +267,12 @@ static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count
         if (!visible) {
             continue;
         }
-        if (!strstr(article.title, query)) {
-            int matched = article_repository_body_contains(id, query);
-            if (matched < 0) {
-                return ARTICLE_STORAGE;
-            }
-            if (!matched) {
-                continue;
-            }
+        int matched = literal_match(id, &article, query);
+        if (matched < 0) {
+            return ARTICLE_STORAGE;
+        }
+        if (!matched) {
+            continue;
         }
         add_summary(out, id, &article);
     }
@@ -274,40 +280,41 @@ static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count
     return ARTICLE_OK;
 }
 
-ArticleOutcome article_list(const ArticleActor *actor, uint32_t board, uint32_t start,
-                            ArticlePage *out) {
+typedef enum { LIST_BOARD, SEARCH_BOARD } BoardPageKind;
+
+/* A missing SEARCH query must fail validation, never select LIST. */
+static ArticleOutcome board_page(const ArticleActor *actor, uint32_t board, uint32_t start,
+                                 BoardPageKind kind, const char *query, ArticlePage *out) {
     if (!out) {
         return ARTICLE_INVALID_READ;
     }
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = article_check_board(actor, ARTICLE_ALLOW_GUEST, board);
-    if (result == ARTICLE_OK) {
-        uint32_t count = article_repository_count();
-        uint32_t id = start ? start : 1;
-        result = count > CONTENT_ID_MAX ? ARTICLE_STORAGE : list_visible(board, id, count, out);
+    if (result != ARTICLE_OK) {
+        return finish_page(result, out);
     }
+    if (kind == SEARCH_BOARD && !article_plain_text(query, ARTICLE_TITLE_BYTES)) {
+        return finish_page(ARTICLE_INVALID_QUERY, out);
+    }
+    uint32_t count = article_repository_count();
+    if (count > CONTENT_ID_MAX) {
+        return finish_page(ARTICLE_STORAGE, out);
+    }
+    uint32_t id = start ? start : 1;
+    result = kind == SEARCH_BOARD ? search_visible(board, id, count, query, out)
+                                  : list_visible(board, id, count, out);
     return finish_page(result, out);
+}
+
+ArticleOutcome article_list(const ArticleActor *actor, uint32_t board, uint32_t start,
+                            ArticlePage *out) {
+    return board_page(actor, board, start, LIST_BOARD, NULL, out);
 }
 
 ArticleOutcome article_search(const ArticleActor *actor, uint32_t board, uint32_t start,
                               const char *query, ArticlePage *out) {
-    if (!out) {
-        return ARTICLE_INVALID_READ;
-    }
-    memset(out, 0, sizeof(*out));
-    policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result = article_check_board(actor, ARTICLE_ALLOW_GUEST, board);
-    if (result == ARTICLE_OK && !article_plain_text(query, ARTICLE_TITLE_BYTES)) {
-        result = ARTICLE_INVALID_QUERY;
-    }
-    if (result == ARTICLE_OK) {
-        uint32_t count = article_repository_count();
-        uint32_t id = start ? start : 1;
-        result =
-            count > CONTENT_ID_MAX ? ARTICLE_STORAGE : search_visible(board, id, count, query, out);
-    }
-    return finish_page(result, out);
+    return board_page(actor, board, start, SEARCH_BOARD, query, out);
 }
 
 /* Multi-board candidates need a read check on their own board before visibility lookup.
@@ -424,10 +431,10 @@ static int filter_match(const ArticleActor *actor, const ArticleFilter *filter, 
     if (strcmp(filter->author, "*") && strcmp(filter->author, article->author)) {
         return 0;
     }
-    if (!strcmp(filter->query, "*") || strstr(article->title, filter->query)) {
+    if (!strcmp(filter->query, "*")) {
         return 1;
     }
-    return article_repository_body_contains(id, filter->query);
+    return literal_match(id, article, filter->query);
 }
 
 typedef struct {
