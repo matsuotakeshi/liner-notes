@@ -33,6 +33,10 @@ interrupted, do not infer the next position from the last row received.
 
 `FILEHISTORY` は全体管理者向けの取得履歴です。`FILESTATS` は閲覧可能なファイルの回数を表示し、全体管理者には非公開・削除済みでも累計が残るファイルの回数を表示できます。ファイルボードの取得履歴保持件数を減らしても、累計取得回数は維持します。履歴の継続番号は保持中の記録に対する位置であり、整理をまたいで固定される識別子ではありません。
 
+取得回数が見えても、誰が取得したかを確認するには全体管理者の権限が必要です。非公開・削除済みで累計が0のファイルは、管理者の回数一覧にも出ません。
+
+Viewing a file’s download count does not grant access to individual download records. Even the administrator’s count list omits inaccessible or deleted files with no recorded downloads.
+
 取得完了は転送コネクタの個別完了通知に基づきます。一括途中失敗でも成功分の履歴は保持し、未完了を成功にしません。WebではHTTPへの送出完了であり、利用者のディスク保存完了までは保証しません。
 
 ログの保存先は[設定一覧](configuration.md)。保持件数は全体またはボード設定、日数整理は[外部管理ツール](backup-recovery.md)で明示します。集計・業務IDは保持しても整理後の内部連番・接続番号は変わる場合があります。監査証跡を必要な期間保存してから整理してください。
