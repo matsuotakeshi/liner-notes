@@ -239,6 +239,7 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"Alice-synth" in alice.cmd("findfield handle Alice-synth", TERM)
                 assert b"Profile saved" in alice.cmd("set interests PrivateHobby", TERM)
                 assert b"Profile saved" in alice.cmd("privacy interests private", TERM)
+                assert b"Invalid command or argument" in alice.cmd("privacy interests MEMBERS", TERM)
                 bob.cmd("term", TERM)
                 assert b"PrivateHobby" not in bob.cmd("profile alice", TERM)
                 assert b"No matching profiles" in bob.cmd("find PrivateHobby", TERM)

@@ -76,6 +76,39 @@ static void birthdays(void) {
     assert(!profile_text_valid(field, "2000-04-31"));
 }
 
+static void visibility_tokens(void) {
+    static const struct {
+        const char *upper;
+        const char *lower;
+        uint32_t mode;
+    } cases[] = {
+        {"PRIVATE", "private", 0},
+        {"MEMBERS", "members", 1},
+        {"MONTHDAY", "monthday", 2},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        uint32_t mode = UINT32_MAX;
+        assert(profile_visibility_parse(cases[i].upper, PROFILE_UPPER, &mode));
+        assert(mode == cases[i].mode);
+        mode = UINT32_MAX;
+        assert(profile_visibility_parse(cases[i].lower, PROFILE_LOWER, &mode));
+        assert(mode == cases[i].mode);
+        mode = UINT32_MAX;
+        assert(!profile_visibility_parse(cases[i].lower, PROFILE_UPPER, &mode));
+        assert(!profile_visibility_parse(cases[i].upper, PROFILE_LOWER, &mode));
+        assert(mode == UINT32_MAX);
+    }
+    static const char *const bad[] = {
+        "", "Private", "mEmbers", "MONTH", " MEMBERS", "monthday ", "private\t", "0", "all",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
+        uint32_t mode = UINT32_MAX;
+        assert(!profile_visibility_parse(bad[i], PROFILE_UPPER, &mode));
+        assert(!profile_visibility_parse(bad[i], PROFILE_LOWER, &mode));
+        assert(mode == UINT32_MAX);
+    }
+}
+
 static void visibility_modes(void) {
     for (unsigned field = 0; field <= PROFILE_BUFFER; field++) {
         assert(profile_visibility_valid(field, 0) == (field > 0 && field < PROFILE_FIELDS));
@@ -88,6 +121,7 @@ static void visibility_modes(void) {
 }
 
 int main(void) {
+    visibility_tokens();
     visibility_modes();
     field_names();
     field_limits();

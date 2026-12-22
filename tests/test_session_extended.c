@@ -123,6 +123,9 @@ static void test_extended_members(Session *s) {
     expect_request(s, "APPLICATIONSET 4 CUSTOM note", '}', 'a');
     expect_request(s, "MEMBERPROFILE 4 location Tokyo", ')', 'A');
     expect_reply(s, "GROUPMOVE 1 2", "ERR profile text\r\n");
+    expect_reply(s, "PROFILEVIS location members", "ERR profile text\r\n");
+    q = expect_request(s, "PROFILEVIS birthday MONTHDAY", ')', 'V');
+    assert(q->number == 8 && q->cursor == 2);
     q = expect_request(s, "PROFILEVIS location MEMBERS", ')', 'V');
     assert(q->cursor == 1);
     expect_reply(s, "PROFILEFIND GROUP 101", "ERR profile text\r\n");
