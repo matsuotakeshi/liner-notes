@@ -57,6 +57,53 @@ static MenuTrace enter_line(Session *s, const char *input) {
     return trace;
 }
 
+/* Exercise the command chain, including classic aliases that re-enter it. */
+static void test_menu_priority(Session *s) {
+    SessionRtbbsState *state = rtbbs(s);
+    s->core.member_mode = 1;
+    s->core.user = 0;
+    s->core.current = 42;
+    state->presentation.ui.enabled = 1;
+    MenuTrace trace = enter_line(s, "W");
+    assert(!trace.op && !strcmp(trace.reply, "ERR login required\r\n"));
+    trace = enter_line(s, "R");
+    assert(!trace.op && !strcmp(trace.reply, "ERR command\r\n"));
+    trace = enter_line(s, "G");
+    assert(trace.op == '!' && trace.action == 'G');
+    trace = enter_line(s, "L");
+    assert(trace.op == '!' && trace.action == 'u');
+    assert(!state->presentation.ui.input);
+
+    trace = enter_line(s, "POST");
+    assert(trace.op == 'e' && trace.action == '?' && !trace.number);
+    assert(state->presentation.classic_area == CM_BOARD && trace.prompts == 1);
+    trace = enter_line(s, "REPLY");
+    assert(trace.op == 'e' && trace.action == '?' && trace.number == 42);
+    assert(!state->presentation.ui.input);
+    trace = enter_line(s, "R");
+    assert(!trace.op && state->presentation.ui.input == UI_REPLY && trace.prompts == 1);
+
+    memset(state, 0, sizeof(*state));
+    state->presentation.ui.enabled = 1;
+    s->core.user = 1;
+    trace = enter_line(s, ">");
+    assert(trace.op == 'N' && trace.number == 42);
+    trace = enter_line(s, "<");
+    assert(trace.op == 'B' && trace.number == 42);
+    trace = enter_line(s, "2");
+    assert(trace.op == 'R' && trace.number == 2);
+    state->presentation.ui.next = 9;
+    trace = enter_line(s, "+");
+    assert(trace.op == 'L' && trace.number == 9);
+    s->core.current = 0;
+    trace = enter_line(s, "REPLY");
+    assert(!trace.op && !strcmp(trace.reply, "ERR no current article\r\n"));
+    trace = enter_line(s, "POST");
+    assert(!trace.op && state->presentation.ui.input == UI_POST);
+    memset(state, 0, sizeof(*state));
+    s->core.member_mode = 0;
+}
+
 static void test_reader_menu(Session *s) {
     SessionRtbbsState *state = rtbbs(s);
     state->reading.reader.active = 1;
@@ -184,7 +231,8 @@ static void test_output_routes(Session *s) {
 }
 
 void session_menu_test(void) {
-    static const SessionUiAdapter observer = {.prepare_request = capture_menu_request,
+    static const SessionUiAdapter observer = {.name = "rtbbs",
+                                              .prepare_request = capture_menu_request,
                                               .emit = emit_menu,
                                               .prompt = count_prompt,
                                               .menu = count_menu};
@@ -200,6 +248,7 @@ void session_menu_test(void) {
     s->core.user = 1;
     s->core.wake = 1;
     s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    test_menu_priority(s);
     test_reader_menu(s);
     test_game_menu(s);
     test_menu_input(s);
