@@ -1,5 +1,6 @@
 #include "vault.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <openssl/evp.h>
@@ -166,6 +167,49 @@ static void reservation_limits(const char *root, const Principal *owner, const P
     puts("PASS: sparse IDs, byte reservations, restart, cancellation and index snapshot");
 }
 
+/* Simulate a restart with both names present and different bytes. The staged
+ * file wins even when only the partial file matches the reservation. */
+static void staged_retry(const char *root, const Principal *owner) {
+    char dir[3600], part[4096], staged[4096];
+    snprintf(dir, sizeof(dir), "%s/staged-retry", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    unsigned char hash[32];
+    sha("abc", hash);
+    uint32_t id, next;
+    VaultEntry entry = {.id = 99};
+    VaultUpload state;
+    assert(vault_upload_start(v, owner, 3, hash, "missing", "", &id) == VAULT_OK);
+    snprintf(part, sizeof(part), "%s/%08u.part", dir, (unsigned)id);
+    snprintf(staged, sizeof(staged), "%s/%08u.bin", dir, (unsigned)id);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_STORAGE && entry.id == 99);
+    assert(!fopen(part, "rb") && errno == ENOENT);
+    assert(!fopen(staged, "rb") && errno == ENOENT);
+    const unsigned char bytes[] = "abc";
+    assert(vault_upload_write(v, owner, id, 0, bytes, 3, &next) == VAULT_OK && next == 3);
+    vault_close(v);
+
+    FILE *file = fopen(staged, "wb");
+    assert(file && fputc('x', file) == 'x' && !fclose(file));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_status(v, owner, id, &state) == VAULT_OK);
+    assert(state.state == VAULT_UPLOAD_ACTIVE && state.received == 1);
+    assert(vault_upload_write(v, owner, id, 1, bytes + 1, 2, &next) == VAULT_INVALID && !next);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_INVALID && entry.id == 99);
+    vault_close(v);
+
+    file = fopen(staged, "rb");
+    assert(file && fgetc(file) == 'x' && fgetc(file) == EOF && !ferror(file) && !fclose(file));
+    assert(!remove(staged));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_status(v, owner, id, &state) == VAULT_OK && state.received == 3);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK && entry.id == id);
+    assert(!fopen(part, "rb") && errno == ENOENT);
+    vault_close(v);
+    puts("PASS: missing upload, staged precedence and preservation of partial data on retry");
+}
+
 static void payload_checks(Vault *v, const Principal *owner) {
     unsigned char bytes[8193], sum[32], readback[sizeof(bytes)];
     memset(bytes, 0xa5, sizeof(bytes));
@@ -302,6 +346,7 @@ int main(int argc, char **argv) {
     assert(vault_upload_start(v, &owner, 0, empty, "again", "", &id) == VAULT_OK);
     vault_close(v);
     reservation_limits(argv[1], &owner, &other);
+    staged_retry(argv[1], &owner);
     puts(
         "PASS: independent upload API, owner/capability checks, resume/retry, out-of-order commits, empty file, global/per-subject limits and administrative cancellation");
     return 0;
