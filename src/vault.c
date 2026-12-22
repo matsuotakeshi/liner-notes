@@ -685,7 +685,7 @@ uint32_t vault_last_id(Vault *v) {
 
 /* A new upload needs its reservation and one terminal record. Copy
  * preflights the entry, its protocol and a possible ASCII flag. */
-enum { UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
+enum { IMPORT_EVENTS = 1, UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
 
 /* Under the index lock each active upload already owns one terminal slot.
  * Replayed records obey the format limit, not this configurable write quota. */
@@ -1283,7 +1283,14 @@ static int payload_number(const char *name, uint32_t *number) {
     return 1;
 }
 
-static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
+/** Under the index lock, check journal space before examining payloads.
+ * The caller has checked destination access and operation-specific limits.
+ * Assign an ID only after counting stored and reserved bytes.
+ */
+static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint32_t *id) {
+    if (!event_room(v, events)) {
+        return VAULT_LIMIT;
+    }
     VaultUsage usage = {.highest = v->last};
     DIR *dir = opendir(v->root);
     if (!dir) {
@@ -1316,7 +1323,7 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
 }
 
 /* Both callers validate the category path before copying into a fresh entry.
- * Only capacity() assigns the ID, under the vault lock. */
+ * Only allocate_file_id() assigns the ID, under the vault lock. */
 static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name,
                          const char *description, const char *category) {
     if (!vault_entry_text_valid(name, description, p->subject)) {
@@ -1435,14 +1442,10 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         CLOSE(source_fd);
         return VAULT_INVALID;
     }
-    if (!event_room(v, 1)) {
-        CLOSE(fd);
-        CLOSE(source_fd);
-        return VAULT_LIMIT;
-    }
-    r = capacity(v, (uint32_t)source_stat.st_size, &e.id);
-    if (r != VAULT_OK)
+    r = allocate_file_id(v, IMPORT_EVENTS, (uint32_t)source_stat.st_size, &e.id);
+    if (r != VAULT_OK) {
         goto done;
+    }
     e.size = (uint32_t)source_stat.st_size;
     e.created = timestamp();
     r = publish_payload(v, PAYLOAD_IMPORT, source_fd, fd, &e);
@@ -1485,10 +1488,12 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
         return VAULT_DENIED;
     }
     unsigned own = active_by_subject(v, p->subject);
-    if (v->active_uploads >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT ||
-        !event_room(v, UPLOAD_EVENTS)) {
+    if (v->active_uploads >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT) {
         r = VAULT_LIMIT;
-    } else if ((r = capacity(v, size, &e.id)) == VAULT_OK) {
+    } else {
+        r = allocate_file_id(v, UPLOAD_EVENTS, size, &e.id);
+    }
+    if (r == VAULT_OK) {
         e.created = timestamp();
         r = append(v, fd, &e, *category ? 'r' : 'R');
         if (r == VAULT_OK)
@@ -2208,13 +2213,14 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         r = VAULT_DENIED;
         goto done_copy;
     }
-    if (e.size > ln_limit("FILE", VAULT_MAX_BYTES) || !event_room(v, COPY_EVENTS)) {
+    if (e.size > ln_limit("FILE", VAULT_MAX_BYTES)) {
         r = VAULT_LIMIT;
         goto done_copy;
     }
-    r = capacity(v, e.size, &e.id);
-    if (r != VAULT_OK)
+    r = allocate_file_id(v, COPY_EVENTS, e.size, &e.id);
+    if (r != VAULT_OK) {
         goto done_copy;
+    }
     path(v, src, id);
     source = regular_open(src, O_RDONLY);
     if (source < 0) {
