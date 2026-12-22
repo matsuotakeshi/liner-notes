@@ -380,7 +380,7 @@ static void list_page(Session *s, uint32_t cursor) {
         ui->news_cursor = cursor;
 }
 
-void big_model_scanlist(Session *s, const MmmScanList *list) {
+static void big_model_scanlist(Session *s, const MmmScanList *list) {
     if (!list->custom) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_DEFAULT, NULL);
         return;
@@ -394,7 +394,7 @@ void big_model_scanlist(Session *s, const MmmScanList *list) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_EMPTY, NULL);
 }
 
-void big_model_window(Session *s, uint64_t since, uint64_t until, const MmmScanList *list) {
+static void big_model_window(Session *s, uint64_t since, uint64_t until, const MmmScanList *list) {
     BigModelUi *ui = big(s);
     MmmUi *m = &ui->shared;
     ui->since = ui->override_date        ? ui->override_since
@@ -504,7 +504,7 @@ void big_model_index_recipients(BigModelUi *ui, const ChatPresence *peers,
     }
 }
 
-void big_model_destinations(Session *s) {
+static void big_model_destinations(Session *s) {
     BigModelUi *ui = big(s);
     ChatPresence peers;
     unsigned numbers[CONNECTION_MAX];
@@ -517,6 +517,47 @@ void big_model_destinations(Session *s) {
     if (!session_display_emit_peers(s, peers.rows, peers.count, numbers)) {
         session_impl_queue_text(s, message_text(ui->shared.language, MSG_MENU_UNAVAILABLE));
     }
+}
+
+void big_model_set_menu_mode(Session *s, uint32_t mode) {
+    big(s)->quiet = mode == MEMBER_MENU_EXPERT;
+}
+
+int big_model_catalog_result(Session *s, MmmJob job, const OperationResult *r,
+                             const OperationPage *page) {
+    switch (job) {
+    case JOB_BIG_MODEL_DESTINATIONS:
+        big_model_destinations(s);
+        break;
+    case JOB_BIG_MODEL_WINDOW:
+        big_model_window(
+            s, r->since, r->until,
+            page && page->kind == OPERATION_PAGE_MMM_SCANLIST ? &page->data.mmm_scanlist : NULL);
+        break;
+    case JOB_BIG_MODEL_LIST:
+        if (page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
+            big_model_scanlist(s, &page->data.mmm_scanlist);
+        }
+        break;
+    case JOB_BIG_MODEL_LIST_SAVE:
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_EXPLORATION_SAVED, NULL);
+        break;
+    case JOB_BIG_MODEL_MENU:
+        big_model_set_menu_mode(s, r->service_number);
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_MENU_MODE_SAVED, NULL);
+        break;
+    case JOB_BIG_MODEL_PASSWORD:
+        session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_CHANGED, NULL);
+        break;
+    case JOB_BIG_MODEL_PAGE:
+        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
+            big_model_articles(s, &page->data.articles, 0);
+        }
+        break;
+    default:
+        return 0;
+    }
+    return 1;
 }
 
 /** Leave an input prompt without changing the current menu. */

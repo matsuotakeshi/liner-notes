@@ -200,13 +200,31 @@ static void open_news_result(Session *s, const ArticlePage *page) {
     }
 }
 
+static void apply_preferences(Session *s, const OperationResult *r) {
+    MmmUi *m = mmm_state(s);
+    if (!r->preferences) {
+        return;
+    }
+    if (big_model_active(s)) {
+        big_model_set_menu_mode(s, r->menu_mode);
+    }
+    m->language = (Language)r->language;
+    m->pager = r->pager;
+    m->editor = r->editor_preference;
+    m->ui_aux = r->ui_aux;
+    if (r->columns && r->rows) {
+        session_dimensions(s, r->columns, r->rows);
+    }
+}
+
 /** Restore settings before entering the active dialect. Some entry points prompt themselves. */
 static void signed_in(Session *s, const OperationResult *r) {
     MmmUi *m = mmm_state(s);
-    mmm_load_preferences(s, r);
+    apply_preferences(s, r);
     session_display_restore_language(s, r->display_language, &m->language);
-    if (big_model_active(s)) {
-        ((BigModelUi *)m)->quiet = r->menu_mode == MEMBER_MENU_EXPERT;
+    /* Login supplies a menu mode even when no preferences were returned. */
+    if (!r->preferences && big_model_active(s)) {
+        big_model_set_menu_mode(s, r->menu_mode);
     }
     time_t started = time(NULL);
     m->login_at = started > 0 ? (uint64_t)started : 0;
@@ -478,55 +496,6 @@ static void dialect_result(Session *s, MmmJob job, const OperationResult *r,
     }
 }
 
-static int handle_catalog_result(Session *s, MmmJob job, const OperationResult *r,
-                                 const OperationPage *page) {
-    MmmUi *m = mmm_state(s);
-    switch (job) {
-    case JOB_BIG_MODEL_DESTINATIONS:
-        big_model_destinations(s);
-        break;
-    case JOB_BIG_MODEL_WINDOW:
-        big_model_window(
-            s, r->since, r->until,
-            page && page->kind == OPERATION_PAGE_MMM_SCANLIST ? &page->data.mmm_scanlist : NULL);
-        break;
-    case JOB_BIG_MODEL_LIST:
-        if (page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
-            big_model_scanlist(s, &page->data.mmm_scanlist);
-        }
-        break;
-    case JOB_BIG_MODEL_LIST_SAVE:
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_EXPLORATION_SAVED, NULL);
-        break;
-    case JOB_BIG_MODEL_MENU:
-        ((BigModelUi *)m)->quiet = r->service_number == MEMBER_MENU_EXPERT;
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_MENU_MODE_SAVED, NULL);
-        break;
-    case JOB_BIG_MODEL_PASSWORD:
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_CHANGED, NULL);
-        break;
-    case JOB_BIG_MODEL_PAGE:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            big_model_articles(s, &page->data.articles, 0);
-        }
-        break;
-    case JOB_KTBBS_FIND:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            ktbbs_render_articles(s, &page->data.articles, 0);
-        }
-        break;
-    case JOB_KTBBS_STATUS:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            const DisplayMenuView view = {.row_count = page->data.articles.total};
-            session_display_menu_or_notice(s, DISPLAY_KT_ARTICLE_COUNT, &view);
-        }
-        break;
-    default:
-        return 0;
-    }
-    return 1;
-}
-
 /** Stream reads retain their article and board for the next step. Open resets search. */
 static void article_result(Session *s, MmmJob job, SessionResultView projection) {
     MmmUi *m = mmm_state(s);
@@ -744,7 +713,7 @@ static int handle_service_result(Session *s, MmmJob job, const OperationResult *
         mmm_chat_result(s, r, now);
         break;
     case JOB_PREF:
-        mmm_load_preferences(s, r);
+        apply_preferences(s, r);
         mmm_settings_summary(s);
         break;
     case JOB_PROFILE:
@@ -882,7 +851,10 @@ static void successful_operation(Session *s, MmmJob job, const OperationResult *
     if (handle_scan_result(s, job, r, projection.page)) {
         return;
     }
-    if (handle_catalog_result(s, job, r, projection.page)) {
+    if (big_model_active(s) && big_model_catalog_result(s, job, r, projection.page)) {
+        return;
+    }
+    if (ktbbs_active(s) && ktbbs_catalog_result(s, job, projection.page)) {
         return;
     }
     if (handle_composition_result(s, job, r, projection)) {

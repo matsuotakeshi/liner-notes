@@ -46,13 +46,13 @@ void big_model_key(Session *s, unsigned char ch);
 void big_model_articles(Session *s, const ArticlePage *page, int read_first);
 void big_model_header(Session *s, uint32_t id, uint64_t timestamp, const char *author,
                       const char *title);
-void big_model_window(Session *s, uint64_t since, uint64_t until, const MmmScanList *list);
-void big_model_scanlist(Session *s, const MmmScanList *list);
+void big_model_set_menu_mode(Session *s, uint32_t mode);
+int big_model_catalog_result(Session *s, MmmJob job, const OperationResult *r,
+                             const OperationPage *page);
 int big_model_article_body(Session *s, const OperationContent *article, const char *body);
 void big_model_clear_page(Session *s);
 /* Build menu numbers and the matching addresses from the same filtered snapshot. */
 void big_model_index_recipients(BigModelUi *ui, const ChatPresence *peers,
                                 unsigned numbers[CONNECTION_MAX]);
-void big_model_destinations(Session *s);
 
 #endif

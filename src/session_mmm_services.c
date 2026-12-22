@@ -1225,20 +1225,6 @@ void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_UNAVAILABLE, NULL);
 }
 
-void mmm_load_preferences(Session *s, const OperationResult *r) {
-    MmmUi *m = mmm_state(s);
-    if (!r->preferences)
-        return;
-    if (big_model_active(s))
-        ((BigModelUi *)m)->quiet = r->menu_mode == MEMBER_MENU_EXPERT;
-    m->language = (Language)r->language;
-    m->pager = r->pager;
-    m->editor = r->editor_preference;
-    m->ui_aux = r->ui_aux;
-    if (r->columns && r->rows)
-        session_dimensions(s, r->columns, r->rows);
-}
-
 void mmm_settings_summary(Session *s) {
     const DisplayMenuView settings = {.term_columns = s->connection.columns,
                                       .term_rows = s->connection.rows};

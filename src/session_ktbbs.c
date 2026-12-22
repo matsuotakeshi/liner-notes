@@ -309,6 +309,25 @@ void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only) 
         session_display_unavailable(s);
 }
 
+int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page) {
+    switch (job) {
+    case JOB_KTBBS_FIND:
+        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
+            ktbbs_render_articles(s, &page->data.articles, 0);
+        }
+        break;
+    case JOB_KTBBS_STATUS:
+        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
+            const DisplayMenuView view = {.row_count = page->data.articles.total};
+            session_display_menu_or_notice(s, DISPLAY_KT_ARTICLE_COUNT, &view);
+        }
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
 static void browse(Session *s, MmmBrowse kind, uint32_t start, int reverse) {
     MmmUi *m = mmm_state(s);
     m->search_next = m->search_responses = 0;
