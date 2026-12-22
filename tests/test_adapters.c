@@ -844,6 +844,50 @@ static void board_pages(void) {
     puts("PASS: board page slots, NET-COCK groups and independent WWIV continuation");
 }
 
+/* With no helper, valid input reaches the availability notice. An over-limit
+ * final digit has a size hint, but another digit makes it a syntax error. */
+static void personal_size_notices(void) {
+    static Session s;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash(),
+                                          session_ui_wani_bbs()};
+    const struct {
+        unsigned protocol;
+        const char *argument;
+        const char *notice;
+    } cases[] = {
+        {PROTOCOL_XMODEM, "", "Use pfile -b bytes"},
+        {PROTOCOL_XMODEM, "0", "ZMODEM is unavailable"},
+        {PROTOCOL_XMODEM_1K, "00010240", "ZMODEM is unavailable"},
+        {PROTOCOL_XMODEM_SUM, "10241", "Use pfile -b bytes"},
+        {PROTOCOL_XMODEM, "102409", "Use pfile -b bytes"},
+        {PROTOCOL_XMODEM, "102410", "Invalid command"},
+        {PROTOCOL_XMODEM, "10241x", "Invalid command"},
+        {PROTOCOL_XMODEM, "-1", "Invalid command"},
+        {PROTOCOL_ZMODEM, "0", "Invalid command"},
+        {PROTOCOL_YMODEM, "", "ZMODEM is unavailable"},
+        {PROTOCOL_TEXT, "x", "cannot receive a personal file"},
+    };
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = 1;
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        mmm_state(&s)->language = LANGUAGE_EN;
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            reset(&output);
+            s.connection.transfer_protocol = cases[j].protocol;
+            mmm_pfile_receive(&s, cases[j].argument);
+            assert(strstr((char *)output.data, cases[j].notice));
+            assert(!s.connection.zmodem_start && !s.core.pending);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A failed catalog submission must not replace the user's board menu.
  * WWIV keeps the current scan. Erika stops reading and clears the thread. */
 static void busy_board_catalog(void) {
@@ -2334,6 +2378,7 @@ int main(int argc, char **argv) {
     topic_pages();
     board_parent_commands();
     board_pages();
+    personal_size_notices();
     busy_board_catalog();
     scan_rows();
     article_page_mapping();
