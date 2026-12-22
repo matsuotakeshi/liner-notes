@@ -1,5 +1,6 @@
 /* Exercise the worker adapter independently of the real storage and transport. */
 #include "vault_bridge.h"
+#include "reply_text.h"
 #include "vault_management_core.h"
 #include "vault_query_core.h"
 #include "download.h"
@@ -520,6 +521,30 @@ static void queries(void) {
     assert(!strcmp(reply.text, "FILEAUDIT\r\nVEVENT 0 0 unknown E\tp\t-\t-\r\nEND NEXT 0\r\n"));
     puts("PASS: listing scopes, fields, date windows, counts, batch, child paths and audit output");
 }
+static void reply_capacity(void) {
+    char bytes[9] = {0};
+    bytes[8] = '!';
+    ReplyText out = {.text = bytes, .capacity = 8};
+    reply_append(&out, "%s", "NEXT ");
+    reply_append(&out, "%u", 12u);
+    assert(!out.failed && out.used == 7 && !strcmp(bytes, "NEXT 12"));
+    reply_append(&out, "\r\n");
+    assert(out.failed && out.used == 7 && bytes[8] == '!');
+
+    out = (ReplyText){.text = bytes, .capacity = 8};
+    reply_append(&out, "END ");
+    reply_append(&out, "%u", 1234u);
+    assert(out.failed && out.used == 4 && bytes[8] == '!');
+    char snapshot[sizeof(bytes)];
+    memcpy(snapshot, bytes, sizeof(bytes));
+    reply_append(&out, "x");
+    assert(out.failed && out.used == 4 && !memcmp(bytes, snapshot, sizeof(bytes)));
+
+    out = (ReplyText){0};
+    reply_append(&out, "x");
+    assert(out.failed && !out.used);
+}
+
 static void listing_boundaries(void) {
     expected_scope = NULL;
     expected_pattern = "";
@@ -669,6 +694,7 @@ int main(void) {
     changes();
     board_changes();
     queries();
+    reply_capacity();
     listing_boundaries();
     text_and_reports();
     transfer_tests();
