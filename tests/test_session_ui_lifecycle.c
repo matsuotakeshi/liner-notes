@@ -696,6 +696,31 @@ static void chat_removal_targets(void) {
     }
 }
 
+/* The terminal drain can finish after the session changes. Neither direction
+ * may use the new session's private buffer on behalf of the original sender. */
+static void stale_personal_transfer(Session *s) {
+    unsigned long session = s->core.id;
+    uint32_t user = s->core.user;
+    uint32_t epoch = s->core.user_epoch;
+    assert(session == 77 && user == 12 && epoch == 3);
+    s->core.user_epoch++;
+    assert(!session_personal_received(s, session, user, epoch, "stale", 5));
+    s->connection.zmodem_receive = ZHOST_SEND_BINARY;
+    size_t length = 42;
+    assert(!session_personal_source(s, session, user, epoch, &length) && length == 0);
+    s->core.user_epoch = epoch;
+    s->core.closing = 1;
+    length = 42;
+    assert(!session_personal_source(s, session, user, epoch, &length) && length == 0);
+    s->connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
+    assert(!session_personal_received(s, session, user, epoch, "closing", 7));
+    s->core.closing = 0;
+    s->core.user = 0;
+    assert(!session_personal_received(s, session, 0, epoch, "guest", 5));
+    s->core.user = user;
+    assert(!strcmp(state(s)->draft, "private to second"));
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -767,6 +792,7 @@ int main(int argc, char **argv) {
     s.connection.zmodem = 1;
     s.connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
     assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
+    stale_personal_transfer(&s);
     assert(!session_personal_received(&s, 76, 12, 3, "old session", 11));
     assert(!session_personal_received(&s, 77, 12, 2, "old epoch", 9));
     assert(!session_personal_received(&s, 77, 11, 3, "other member", 12));
