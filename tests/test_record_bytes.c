@@ -1,5 +1,6 @@
 /* Golden bytes are independent of the production encoder and its checksums. */
 #include "board_record.h"
+#include "member_record.h"
 #include "record_bytes.h"
 #include <assert.h>
 #include <stdio.h>
@@ -63,8 +64,78 @@ static void primitive_bytes(void) {
     assert(record_fnv1a((const unsigned char *)"foobar", 6) == 0xbf9cf968u);
 }
 
+static void account_bytes(void) {
+    unsigned char row[128], salt[16], hash[32];
+    memset(row, 0xaa, sizeof(row));
+    memset(salt, 0x71, sizeof(salt));
+    memset(hash, 0x39, sizeof(hash));
+    unsigned char want[128] = {'J', 1, 0, 0, 0x34, 0x12, 0, 0, 'a', 'b'};
+    memset(want + 40, 0x71, 16);
+    memset(want + 56, 0x39, 32);
+    memcpy(want + 88, "\xc0\x27\x09", 3);
+    member_record_account(row, 0x1234, 1, "ab", salt, hash);
+    assert(!memcmp(row, want, sizeof(row)));
+    want[0] = 'A';
+    want[1] = 0;
+    member_record_account(row, 0x1234, 0, "ab", salt, hash);
+    assert(!memcmp(row, want, sizeof(row)));
+    member_record_profile(row, 1);
+    assert(!memcmp(row, (const unsigned char[128]){'p', 0, 0, 0, 1}, sizeof(row)));
+}
+
+static void member_event_bytes(void) {
+    unsigned char row[128];
+    memset(row, 0xaa, sizeof(row));
+    const uint64_t when = UINT64_C(0x0123456789);
+    const unsigned char removed[128] = {
+        'X', 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0x89, 0x67, 0x45, 0x23, 1};
+    member_record_removal(row, 3, 4, 2, when);
+    assert(!memcmp(row, removed, sizeof(row)));
+    const unsigned char read[128] = {'R', 0, 0, 0, 3, 0, 0, 0, 0xfe, 0xff, 0xff, 0x7f, 1};
+    member_record_seen(row, 3, 0x7ffffffe, 1);
+    assert(!memcmp(row, read, sizeof(row)));
+    const unsigned char mute[128] = {'M', 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 2};
+    member_record_notification(row, 'M', 3, 1, 2);
+    assert(!memcmp(row, mute, sizeof(row)));
+    const PreferenceRecord settings = {.language = 1, .columns = 80, .rows = 24};
+    const unsigned char pref[128] = {'f', 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 80, 0, 0, 0, 24};
+    member_record_preferences(row, 3, &settings);
+    assert(!memcmp(row, pref, sizeof(row)));
+}
+
+static void member_rights_bytes(void) {
+    const uint64_t when = UINT64_C(0x0123456789);
+    const uint32_t words[4] = {0x80000001u, 2, 4, 8};
+    unsigned char row[128], want[128] = {'G', 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0x80};
+    memset(row, 0xaa, sizeof(row));
+    want[12] = 2;
+    want[16] = 4;
+    want[20] = 8;
+    want[24] = 2;
+    memcpy(want + 28, "\x89\x67\x45\x23\x01", 5);
+    member_record_groups(row, 3, 2, words, when);
+    assert(!memcmp(row, want, sizeof(row)));
+    memset(want + 8, 0, sizeof(want) - 8);
+    want[0] = 'L';
+    want[8] = 5;
+    want[12] = 1;
+    want[15] = 0x80;
+    want[16] = 2;
+    memcpy(want + 20, "\x89\x67\x45\x23\x01", 5);
+    member_record_level(row, 3, 2, 5, words[0], when);
+    assert(!memcmp(row, want, sizeof(row)));
+    want[0] = 'V';
+    memset(want + 8, 0, 8);
+    member_record_approval(row, 3, 2, when);
+    assert(!memcmp(row, want, sizeof(row)));
+}
+
 int main(void) {
     primitive_bytes();
+    account_bytes();
+    member_event_bytes();
+    member_rights_bytes();
+    puts("PASS: member account, read, notification, removal and rights record bytes");
     board_bytes(1, 1, 1124, (const unsigned char[]){0x69, 0x80, 0xf1, 0x24});
     board_bytes(2, 1, 1132, (const unsigned char[]){0xca, 0xe7, 0xff, 0x59});
     board_bytes(3, 1, 1164, (const unsigned char[]){0x05, 0x1d, 0x88, 0xdb});
