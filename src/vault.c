@@ -992,6 +992,52 @@ static VaultResult append(Vault *v, int fd, const VaultEntry *e, VaultEntryKind 
     vault_record_entry(row, e, kind);
     return write_record(v, fd, row);
 }
+
+/* Iterate [first, end) under the index lock. For sparse ranges the A and R
+ * audit records are a sorted index of every assigned ID: apply_entry_record
+ * normalizes the tags and accepts each new ID only once, in increasing order.
+ * Read current state and permissions separately. Never retain a borrowed cell.
+ */
+typedef struct {
+    uint32_t first;
+    uint32_t end;
+    uint32_t event;
+    int sparse;
+} VaultFileRange;
+
+static VaultFileRange file_range(const Vault *v, uint32_t first, uint32_t end) {
+    /* A sparse pass needs at most one event and one file lookup per record.
+     * Dense ranges can read the files directly, without touching the audit. */
+    int sparse = first < end && v->event_count < (end - first) / 2;
+    return (VaultFileRange){.first = first, .end = end, .sparse = sparse};
+}
+
+static int next_file_id(Vault *v, VaultFileRange *range, uint32_t *id) {
+    if (!range->sparse) {
+        if (range->first >= range->end) {
+            return 0;
+        }
+        *id = range->first;
+        range->first++;
+        return 1;
+    }
+    while (range->event < v->event_count) {
+        const VaultEvent *event = vault_event(v, range->event);
+        range->event++;
+        if (event->action != 'A' && event->action != 'R') {
+            continue;
+        }
+        if (event->file >= range->end) {
+            break;
+        }
+        if (event->file >= range->first) {
+            *id = event->file;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Under the index lock, a reserved ID need not have a published entry.
  * Keep hidden and reclaimed entries for callers that need them. The borrowed
  * cell expires on another file lookup, guard callback, write or unlock. */
@@ -1182,7 +1228,9 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
         }
     }
     size_t remaining = window.used;
-    for (uint32_t id = 1; remaining && id < start; id++) {
+    VaultFileRange earlier = file_range(v, 1, start);
+    uint32_t id;
+    while (remaining && next_file_id(v, &earlier, &id)) {
         VaultCategory *row = visible_category(v, p, id, window.rows, window.used);
         if (row && row->count) {
             row->count = 0;
@@ -1192,7 +1240,8 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
     uint32_t resume = end;
     size_t count = vault_category_select(&window, out, &resume);
     *next = resume <= v->last ? resume : 0;
-    for (uint32_t id = end; count && id <= v->last; id++) {
+    VaultFileRange later = file_range(v, end, v->last + 1);
+    while (count && next_file_id(v, &later, &id)) {
         VaultCategory *row = visible_category(v, p, id, out, count);
         if (row) {
             row->count++;
@@ -2065,8 +2114,10 @@ VaultResult vault_ascii(Vault *v, const Principal *p, uint32_t id, int ascii) {
 }
 
 static int vault_board_has_files(Vault *v, const char *name) {
-    for (uint32_t i = 1; i <= v->last; i++) {
-        const FileState *file = vault_file(v, i);
+    VaultFileRange files = file_range(v, 1, v->last + 1);
+    uint32_t id;
+    while (next_file_id(v, &files, &id)) {
+        const FileState *file = vault_file(v, id);
         if (!file->deleted &&
             ((file->entry.id && !strcmp(file->entry.category, name)) ||
              (file->state == VAULT_UPLOAD_ACTIVE && !strcmp(file->upload.category, name)))) {
@@ -2253,7 +2304,9 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
     for (unsigned i = 0; r == VAULT_OK && i < v->board_count; i++) {
         r = snapshot_board(copy, out, i + 1, &v->boards[i]);
     }
-    for (uint32_t id = 1; r == VAULT_OK && id <= v->last; id++) {
+    VaultFileRange files = file_range(v, 1, v->last + 1);
+    uint32_t id;
+    while (r == VAULT_OK && next_file_id(v, &files, &id)) {
         r = snapshot_file(copy, out, id, vault_file(v, id));
     }
     if (r == VAULT_OK &&
