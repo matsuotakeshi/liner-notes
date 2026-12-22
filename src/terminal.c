@@ -237,6 +237,19 @@ int terminal_receive(Terminal *t, unsigned char byte, int secret) {
     return TERMINAL_KEY;
 }
 
+int terminal_receive_interrupt(Terminal *t, const unsigned char *data, size_t size) {
+    for (size_t i = 0; i < size; i++) {
+        int event = terminal_receive(t, data[i], 0);
+        if (event < 0) {
+            return -1;
+        }
+        if (event > 0 || t->size) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int terminal_binary_ready(const Terminal *t) {
     return t->mode != TERMINAL_TELNET || telnet_binary(&t->telnet);
 }

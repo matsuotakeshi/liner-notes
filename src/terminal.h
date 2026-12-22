@@ -22,14 +22,21 @@ int terminal_init(Terminal *, TerminalMode, ByteSink, void *);
 int terminal_write(Terminal *, const unsigned char *, size_t);
 int terminal_write_text(Terminal *, const unsigned char *, size_t);
 void terminal_set_text_encoding(Terminal *, int);
-/* A positive result is a line, a key, or a recoverable encoding error.
- * Call terminal_clear after processing a result, before further input.
- * secret is sampled for EVERY byte, never once per received packet. */
 int terminal_binary_ready(const Terminal *);
 void terminal_set_binary(Terminal *, int);
 /* Decoded binary byte; no echo, CR translation, ANSI editing or EC/EL. */
 int terminal_binary_receive(Terminal *, unsigned char, unsigned char *);
+/* A positive result is a line, a key, or a recoverable encoding error.
+ * Call terminal_clear after processing a result, before further input.
+ * secret is sampled for EVERY byte, never once per received packet. */
 int terminal_receive(Terminal *, unsigned char, int secret);
+/**
+ * Decode non-secret input only up to the first character or terminal event.
+ * Return 1 on interruption, 0 for control or incomplete input, -1 on failure.
+ * The caller discards the entire buffer on success and clears the line on
+ * interruption. Never use for command parsing or password input.
+ */
+int terminal_receive_interrupt(Terminal *t, const unsigned char *data, size_t size);
 enum { TERMINAL_LINE = 1, TERMINAL_KEY = 2, TERMINAL_ENCODING_ERROR = 3 };
 void terminal_clear(Terminal *);
 void terminal_dispose(Terminal *);

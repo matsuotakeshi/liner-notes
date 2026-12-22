@@ -200,6 +200,13 @@ static void consume_input(Connection *c, size_t consumed) {
     OPENSSL_cleanse(c->input + c->used, consumed);
 }
 
+/* Both sides of a Door transition and an interrupted scan drop queued
+ * keystrokes as well as partial text. Leave protocol negotiation intact. */
+static void discard_typeahead(Connection *c) {
+    consume_input(c, c->used);
+    terminal_clear(&c->terminal);
+}
+
 /* Include previously sent bytes and any stale tail left by compaction. */
 static void discard_output(Connection *c) {
     OPENSSL_cleanse(c->output, c->pending.highwater);
@@ -408,8 +415,7 @@ static void door_result(BoardResult *r) {
         return;
     }
     s->connection.door = 1;
-    consume_input(c, c->used);
-    terminal_clear(&c->terminal);
+    discard_typeahead(c);
     session_scan_pause(s);
     if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text))) {
         session_abort(s);
@@ -816,8 +822,7 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
     if (done) {
         stop_door(c);
         s->connection.door = 0;
-        consume_input(c, c->used);
-        terminal_clear(&c->terminal);
+        discard_typeahead(c);
         terminal_set_binary(&c->terminal, 0);
         session_door_finish(s);
     }
@@ -917,25 +922,16 @@ static int encoding_command(Connection *c) {
 }
 
 static int handle_scan_input(Connection *c, uint64_t now) {
-    Session *s = &c->app;
-    size_t consumed = 0;
-    int stop = 0;
-    while (consumed < c->used) {
-        int rc = terminal_receive(&c->terminal, c->input[consumed++], 0);
-        if (rc < 0) {
-            return 0;
-        }
-        if (rc > 0 || c->terminal.size) {
-            stop = 1;
-            break;
-        }
+    int stop = terminal_receive_interrupt(&c->terminal, c->input, c->used);
+    if (stop < 0) {
+        return 0;
     }
-    consume_input(c, consumed);
     if (stop) {
         connection_input(&c->clock, now);
-        terminal_clear(&c->terminal);
+        discard_typeahead(c);
+        session_scan_stop(&c->app);
+    } else {
         consume_input(c, c->used);
-        session_scan_stop(s);
     }
     return 1;
 }
