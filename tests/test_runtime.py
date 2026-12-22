@@ -101,6 +101,33 @@ def pipelined_timers(port):
     print('PASS: idle and buffered timers, ordered replies and drained quit')
 
 
+def changing_peers(port):
+    """An existing socket keeps its line as other slots disappear and rejoin."""
+    anchor = Client(port)
+    try:
+        for number in range(4):
+            prefix = f'anchor-{number}'.encode()
+            anchor.send(b'PING\r\nECHO ' + prefix)
+            anchor.expect(b'PONG')
+            peer = Client(port)
+            try:
+                assert peer.greeting != anchor.greeting
+                peer.send(b'ECHO peer\r\nQUIT\r\n')
+                anchor.send(b'-done\r\n')
+                peer.expect(b'peer')
+                peer.expect(b'BYE')
+                assert not peer.buf and peer.sock.recv(1) == b''
+                anchor.expect(prefix + b'-done')
+            finally:
+                peer.close()
+        anchor.send(b'QUIT\r\n')
+        anchor.expect(b'BYE')
+        assert not anchor.buf and anchor.sock.recv(1) == b''
+    finally:
+        anchor.close()
+    print('PASS: client input and replies stay separate across changing peers')
+
+
 def pipelined_reconnect(port):
     """A quit must drain prior replies before its slot can serve a new client."""
     previous = None
@@ -305,6 +332,7 @@ def run(binary):
         pipelined_echo(port)
         pipelined_suffix(port)
         pipelined_timers(port)
+        changing_peers(port)
         pipelined_reconnect(port)
     finally:
         for c in clients:
