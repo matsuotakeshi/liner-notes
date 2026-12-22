@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "4697cd45139d2126ce7dbe44edb940093a91a9b0d0018049ea3087767a31c248",
+  "Makefile": "418053fcdf4c0dd18ef607cc0b06fda380809f678f59dd46afca3692d985ec86",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "14849dbd84966eb9d8988c04621b2e7a044b7dd8376ab49f1d4ff70e7b4bc289",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "a40a9719037bd24459667fcef242ed1b52adfd31bf559323e0e0bce95e8cbb63",
+  "tests/test_adapters.c": "06a517d6df8c84a5f56cfff0977e0edefc355687eae3602342091b6199b98d17",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -575,7 +575,7 @@
   "src/member_display_name.c": "0c2890819ee806ea0b28e96f5d249b9b2b7cc7f6545a301a3fd34d8232ea93b6",
   "src/member_display_name.h": "e82be6ca2ffcefacce49888c232075b48901f159e2e24715a039fb361e6becc6",
   "src/preference_protocol.h": "7fad6f551d7318d89c9ff4eccece25f8884b1efa497de1f5e4c52057d61128df",
-  "src/session_display.c": "afdda9eb6a1a6b48e8a6fa22cb69a3eeb1b10d89fd6c16553237de41252a9fda",
+  "src/session_display.c": "ac08476e0a44daa7810382625d6f802b73c3fa8f1714f659143dea574814299e",
   "src/group_epoch.c": "65dc26860b8cff74ff4133e827bdafea2749d8aa5704dc62d4aa97b09d08b301",
   "src/group_epoch.h": "b6b1d70904fb7d2b021fcf6be13fe8c3c2f1655c35db3b874a07da4391ecef0a",
   "src/group_epoch_internal.h": "3688214dbdb8f83e33fbbe2413b357ff9a764d4113c238b2f5488c1b67add4c8",
@@ -660,5 +660,6 @@
   "src/utf8_scalar.h": "8847f60d19a79710d9333e1eae405a3c28c94b492a5dc7665a39af7d8618db3d",
   "src/session_mmm_transfer.c": "ebc665a10b4b5036fc18fa768868ff0b4afc4c5b32a3c4fec1e9c57c83e842db",
   "src/session_mmm_personal.c": "dc80bb5f51058e5a25738eebe5db4d49f25518efdb17a5bbf2be2d4d48d597d4",
-  "src/vault_board_path.h": "3e72382ff224d11bf056fa747d1ce45de2f43848866d0857b4cf2b33ec4cb835"
+  "src/vault_board_path.h": "3e72382ff224d11bf056fa747d1ce45de2f43848866d0857b4cf2b33ec4cb835",
+  "src/session_display_lists.c": "82d0646d6d862f2d4238b5d402a6d8f5ea7b020adfcc70d0545160799e1a4941"
 }

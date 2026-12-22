@@ -616,6 +616,14 @@ RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者に�
 
 RTBBSの管理者用回線一覧は `common/<言語>/lists/admin-connections-heading.txt`、`admin-connection-row.txt`、`admin-connections-footer.txt` で編集できます。ボードの運用設定は `reader/board-options.txt` が担当します。対象番号、並び順、記事数・バイト数上限、ログ保持件数、ボード種別、パスワード設定の有無を表示できます。
 
+管理者用回線一覧と電報の宛先一覧は、見出し・全行・末尾を合わせて96 KiB未満、
+各テンプレートの展開結果は32 KiB未満に収めてください。一覧の途中で展開に失敗すると
+その一覧は送信されません。行の装飾を増やす際は、接続数が多い状態でも確認してください。
+
+For the administrator's connection list and the telegram roster, keep each rendered
+fragment below 32 KiB and the complete list below 96 KiB, including the heading and
+footer. If a fragment fails to render, the list is withheld. Test longer rows with a full roster.
+
 Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
 
 共通TOPICの操作エラーは `common/<言語>/messages.txt` の `GUIDE_TOPIC_*` で変更できます。他会員の伝言を削除しようとした場合と、指定した伝言が存在しない場合は同じ `GUIDE_TOPIC_MISSING` を使います。
