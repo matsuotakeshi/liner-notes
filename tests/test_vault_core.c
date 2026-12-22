@@ -373,6 +373,45 @@ static void category_pages(const char *root, const char *source, const Principal
     puts("PASS: vault category counts, first visible file, board permissions and page cursor");
 }
 
+/* Import keeps an unindexed payload on rejection. Copy owns its new file
+ * only until the index write, and must verify it against the original hash. */
+static void payload_publication(const char *root, const char *source, const Principal *manager) {
+    char dir[3600], path[4096];
+    snprintf(dir, sizeof(dir), "%s/publication", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry = {.id = 99};
+    unsigned remaining = 0;
+    vault_set_guard(v, budget, &remaining);
+    assert(vault_import(v, manager, source, "a", "", &entry) == VAULT_DENIED);
+    assert(!vault_last_id(v) && entry.id == 99);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_info(v, manager, 1, &entry) == VAULT_NOT_FOUND);
+    assert(vault_import(v, manager, source, "b", "", &entry) == VAULT_OK);
+    assert(entry.id == 2 && entry.size);
+    VaultEntry copy = {.id = 99};
+    vault_set_guard(v, budget, &remaining);
+    assert(vault_copy(v, manager, 2, "", &copy) == VAULT_STORAGE);
+    assert(vault_last_id(v) == 2 && copy.id == 99);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_copy(v, manager, 2, "", &copy) == VAULT_OK);
+    assert(copy.id == 3 && !memcmp(entry.sha256, copy.sha256, sizeof(copy.sha256)));
+
+    snprintf(path, sizeof(path), "%s/00000002.bin", dir);
+    FILE *file = fopen(path, "r+b");
+    assert(file);
+    int first = fgetc(file);
+    assert(first != EOF && !fseek(file, 0, SEEK_SET));
+    assert(fputc(first ^ 1, file) != EOF && !fclose(file));
+    assert(vault_copy(v, manager, 2, "", &copy) == VAULT_STORAGE);
+    assert(vault_last_id(v) == 3 && copy.id == 3);
+    assert(vault_copy(v, manager, 3, "", &copy) == VAULT_OK && copy.id == 4);
+    vault_close(v);
+}
+
 /* Unindexed payloads count toward capacity. Lookalike names do not reserve IDs. */
 static void payload_names(const char *root, const char *source, const Principal *manager) {
     char dir[3600], path[4096];
@@ -572,6 +611,7 @@ int main(int argc, char **argv) {
     assert(vault_info(v, &reader, e.id, &e) == VAULT_NOT_FOUND);
     assert(vault_restore(v, &foreign, 1) == VAULT_OK);
     partial_operations(argv[1], v, &foreign, &reader);
+    payload_publication(argv[1], argv[2], &foreign);
     payload_names(argv[1], argv[2], &foreign);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
