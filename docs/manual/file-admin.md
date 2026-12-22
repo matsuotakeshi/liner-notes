@@ -15,6 +15,8 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 
 ルートのパスは `-`。階層の親から閲覧条件・パスワード・SIGOP権限を適用します。MENUは振り分け専用で登録できません。取得履歴保持0は無制限です。履歴を削っても累計取得回数は保持します。
 
+例えば `FILEBOARDOPTIONS Docs|BOARD 7 100` で、Docsの表示順を7、取得履歴の保持件数を100に設定します。`BOARD` または `MENU` に続けて、表示順（0～4294967295）と保持件数（0～1000000）を半角空白一つずつで区切ります。数値は符号や先頭のゼロを付けずに入力します。ファイルまたは進行中のアップロードがあるボードは `MENU` に変更できません。
+
 既存ボードの `FILEBOARDSET` で変わるのは閲覧と登録の条件です。表示名、案内文、担当者、パスワード、表示順、取得履歴の保持件数は維持されます。子ボードを新設する場合は、先に親ボードを作成してください。
 
 On an existing board, `FILEBOARDSET` updates the read and upload rules together. It preserves the display name, guide, SIGOP, password, display order and download history limit. Create the parent before adding a child.
