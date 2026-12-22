@@ -43,6 +43,12 @@ static void add_summary(ArticlePage *out, uint32_t id, const ArticleMetadata *ar
     row->created = article->created;
 }
 
+/* A skipped candidate consumes scan budget but no output row. LIST and
+ * single-hit SCAN have different limits and do not use this page policy. */
+static int page_has_room(const ArticlePage *page, unsigned scanned) {
+    return page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned < ARTICLE_SCAN_LIMIT;
+}
+
 static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, uint32_t root,
                                    uint32_t start, int descending, int unread, const char *query,
                                    int flat, ArticlePage *out) {
@@ -66,8 +72,7 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
     }
     uint32_t id = page_start(start, descending, 1, count);
     for (unsigned scanned = 0;
-         id && id <= count && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
-         scanned < ARTICLE_SCAN_LIMIT;
+         id && id <= count && page_has_room(out, scanned);
          scanned++) {
         int visible = visible_summary(id, board, &entry);
         if (visible < 0) {
@@ -145,8 +150,7 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
     }
     uint32_t id = page_start(cursor, descending, root, count);
     for (unsigned scanned = 0;
-         id && id >= root && id <= count && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
-         scanned < ARTICLE_SCAN_LIMIT;
+         id && id >= root && id <= count && page_has_room(out, scanned);
          scanned++) {
         uint32_t candidate = id;
         id = descending ? id - 1 : id + 1;
@@ -228,6 +232,18 @@ static ArticleOutcome list_visible(uint32_t board, uint32_t id, uint32_t count, 
     return ARTICLE_OK;
 }
 
+/* Move to the first indexed candidate at or after the requested ID.
+ * Zero means exhaustion. A backwards or out-of-range result is a storage
+ * failure. Each search still authorizes candidates before looking at bodies. */
+static int seek_page_candidate(uint32_t *id, uint32_t count, const char *query) {
+    uint32_t candidate = article_repository_search_next(*id, query);
+    if (candidate && (candidate < *id || candidate > count)) {
+        return 0;
+    }
+    *id = candidate;
+    return 1;
+}
+
 /* SEARCH resumes at the first unscanned ID, even when this page is empty. */
 static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count, const char *query,
                                      ArticlePage *out) {
@@ -235,18 +251,14 @@ static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count
         return ARTICLE_INVALID_CURSOR;
     }
     for (unsigned scanned = 0;
-         id <= count && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
-         scanned < ARTICLE_SCAN_LIMIT;
+         id <= count && page_has_room(out, scanned);
          id++, scanned++) {
-        uint32_t candidate = article_repository_search_next(id, query);
-        if (!candidate) {
-            id = count + 1;
-            break;
-        }
-        if (candidate < id || candidate > count) {
+        if (!seek_page_candidate(&id, count, query)) {
             return ARTICLE_STORAGE;
         }
-        id = candidate;
+        if (!id) {
+            break;
+        }
         ArticleMetadata article;
         int visible = visible_summary(id, board, &article);
         if (visible < 0) {
@@ -328,9 +340,7 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
-    unsigned scanned = 0;
-    for (; id <= count && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
-           scanned < ARTICLE_SCAN_LIMIT;
+    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned);
          id++, scanned++) {
         ArticleMetadata article;
         if (!article_repository_find(id, &article)) {
@@ -465,19 +475,14 @@ static ArticleOutcome find_articles(const ArticleActor *actor, const ArticleFilt
     }
     uint32_t id = range.first;
     const uint32_t count = range.count;
-    unsigned scanned = 0;
-    for (; id <= count && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
-           scanned < ARTICLE_SCAN_LIMIT;
+    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned);
          id++, scanned++) {
-        uint32_t candidate = article_repository_search_next(id, filter->query);
-        if (!candidate) {
-            id = count + 1;
-            break;
-        }
-        if (candidate < id || candidate > count) {
+        if (!seek_page_candidate(&id, count, filter->query)) {
             return ARTICLE_STORAGE;
         }
-        id = candidate;
+        if (!id) {
+            break;
+        }
         ArticleMetadata article;
         int match = filter_match(actor, filter, id, &article);
         if (match < 0) {
