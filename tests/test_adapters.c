@@ -480,6 +480,11 @@ static void directory_pages(void) {
                 const KtbbsUi *k = s.ui_binding.state;
                 assert(k->file_board_count == 15 && !strcmp(k->file_boards[14], "group15"));
                 assert(strstr(shown, "15  group15  Guide"));
+                page->count++;
+                ktbbs_remember_file_children(&s, page);
+                assert(!k->file_board_count);
+                assert(!session_display_emit_vault_children(&s, page, (DisplayListView){0}, 1));
+                page->count--;
             } else {
                 assert(strstr(shown, "\r\ngroup15  Guide"));
             }

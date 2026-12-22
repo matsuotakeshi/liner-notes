@@ -847,6 +847,24 @@ void session_display_attachment_rows(const MailFilePage *page,
     }
 }
 
+int session_display_emit_vault_children(Session *s, const VaultQueryChildren *page,
+                                        DisplayListView view, int numbered) {
+    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
+    _Static_assert(DISPLAY_DIRECTORY_MAX == sizeof(page->rows) / sizeof(page->rows[0]),
+                   "directory display must hold a complete query page");
+    if (page->count > DISPLAY_DIRECTORY_MAX) {
+        return 0;
+    }
+    for (size_t i = 0; i < page->count; i++) {
+        const VaultQueryChild *child = &page->rows[i];
+        rows[i] = (DisplayListRow){.title = child->name,
+                                   .description = child->display,
+                                   .number = numbered ? (unsigned)i + 1 : 0};
+    }
+    view.next = page->next;
+    return session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS, view, rows, page->count);
+}
+
 void session_display_vault_rows(const VaultQueryFiles *page,
                                 DisplayListRow rows[DISPLAY_LIST_MAX]) {
     for (size_t i = 0; i < page->count; i++) {

@@ -99,6 +99,10 @@ int session_display_render_menu(Session *, DisplayScreen, const DisplayMenuView 
                                 size_t);
 void session_display_mail_rows(const MailPage *, DisplayListRow[DISPLAY_LIST_MAX]);
 void session_display_attachment_rows(const MailFilePage *, DisplayListRow[DISPLAY_LIST_MAX]);
+/** Render borrowed child rows now. The page supplies the continuation.
+ * Callers choose the path, final footer and one-based numbering. */
+int session_display_emit_vault_children(Session *s, const VaultQueryChildren *page,
+                                        DisplayListView view, int numbered);
 void session_display_vault_rows(const VaultQueryFiles *, DisplayListRow[DISPLAY_LIST_MAX]);
 int session_display_vault_detail(Session *, const VaultQueryDetail *, int ansi, char *, size_t);
 int session_display_render(Session *, DisplayScreen, int ansi, char *, size_t);

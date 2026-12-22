@@ -400,6 +400,10 @@ void ktbbs_mail_read(Session *s, uint32_t id) {
 
 void ktbbs_remember_file_children(Session *s, const VaultQueryChildren *page) {
     KtbbsUi *k = kt(s);
+    if (page->count > sizeof(k->file_boards) / sizeof(k->file_boards[0])) {
+        k->file_board_count = 0;
+        return;
+    }
     k->file_board_count = (unsigned)page->count;
     for (unsigned i = 0; i < k->file_board_count; i++)
         strcpy(k->file_boards[i], page->rows[i].name);

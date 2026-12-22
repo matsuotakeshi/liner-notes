@@ -281,15 +281,8 @@ static int render_children(Session *s, const OperationPage *page) {
     if (page->kind != OPERATION_PAGE_FILE_CHILDREN || !session_rtbbs_display_available(s)) {
         return 0;
     }
-    const VaultQueryChildren *children = &page->data.file_children;
-    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
-    for (size_t i = 0; i < children->count; i++) {
-        const VaultQueryChild *child = &children->rows[i];
-        rows[i] = (DisplayListRow){
-            .number = (unsigned)i + 1, .title = child->name, .description = child->display};
-    }
-    DisplayListView view = {.path = page->vault.argument, .next = children->next, .show_footer = 1};
-    return session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS, view, rows, children->count);
+    DisplayListView view = {.path = page->vault.argument, .show_footer = 1};
+    return session_display_emit_vault_children(s, &page->data.file_children, view, 1);
 }
 
 typedef enum {

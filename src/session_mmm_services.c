@@ -928,16 +928,10 @@ static void file_directories(Session *s, const VaultQueryChildren *children, con
     const int numbered = ktbbs_active(s);
     if (numbered)
         ktbbs_remember_file_children(s, children);
-    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
-    for (size_t i = 0; i < children->count; i++) {
-        const VaultQueryChild *child = &children->rows[i];
-        rows[i] = (DisplayListRow){.title = child->name,
-                                   .description = child->display,
-                                   .number = numbered ? (unsigned)i + 1 : 0};
-    }
-    DisplayListView view = {.path = *path ? path : "/", .next = children->next};
-    if (!session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS, view, rows, children->count))
+    DisplayListView view = {.path = *path ? path : "/"};
+    if (!session_display_emit_vault_children(s, children, view, numbered)) {
         session_display_unavailable(s);
+    }
 }
 
 static void show_file_board(Session *s, const VaultBoard *board, int extended) {
