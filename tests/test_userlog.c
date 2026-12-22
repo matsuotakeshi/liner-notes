@@ -16,8 +16,8 @@ static void check_page_capacity(int table, uint64_t now, const char *expected) {
     char buffer[8192];
     const size_t required = strlen(expected) + 1;
     assert(required < sizeof(buffer));
-    const char *header = table ? "USERTABLE LOGIN LOGOUT SECONDS COUNT TRANSPORT\r\n"
-                               : "USERLOG\r\n";
+    const char *header =
+        table ? "USERTABLE LOGIN LOGOUT SECONDS COUNT TRANSPORT\r\n" : "USERLOG\r\n";
     const char *row = table ? "SESSIONROW " : "USERROW ";
     assert(!strncmp(expected, header, strlen(header)));
     const char *line = expected + strlen(header);

@@ -353,9 +353,8 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
     reply_append(&reply, "USERLOG\r\n");
     for (unsigned i = 0; i < page.count; i++) {
         const UserlogRow *e = &page.rows[i];
-        reply_append(&reply,
-                                 "USERROW %u %u %u %c %" PRIu64 " %" PRIu64 "\r\n", e->id,
-                                 e->connection, e->user, e->kind, e->at, e->seconds);
+        reply_append(&reply, "USERROW %u %u %u %c %" PRIu64 " %" PRIu64 "\r\n", e->id,
+                     e->connection, e->user, e->kind, e->at, e->seconds);
     }
     finish_log_page(&reply, page.next);
 }
@@ -640,10 +639,9 @@ void userlog_table(uint32_t user, uint32_t cursor, int all, uint64_t now, char *
     for (unsigned i = 0; i < page.count; i++) {
         const UserlogSessionRow *row = &page.rows[i];
         reply_append(&reply,
-                                 "SESSIONROW %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
-                                 " %s\r\n",
-                                 row->connection, row->user, row->login_at, row->logout_at,
-                                 row->seconds, row->ordinal, row->transport);
+                     "SESSIONROW %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %s\r\n",
+                     row->connection, row->user, row->login_at, row->logout_at, row->seconds,
+                     row->ordinal, row->transport);
     }
     finish_log_page(&reply, page.next);
 }
