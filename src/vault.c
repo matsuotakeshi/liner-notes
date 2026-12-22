@@ -1756,21 +1756,48 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
     return VAULT_OK;
 }
 
-static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *size) {
-    char file[4096];
-    uint64_t n = 0;
-    path(v, file, id);
-    int exists = file_size(file, &n);
-    if (!exists) {
-        part_path(v, id, file);
-        exists = file_size(file, &n);
+typedef struct {
+    char name[4096];
+    uint64_t size;
+    int staged;
+} UploadSource;
+
+/* Under the index lock, prefer the numbered payload even if the partial
+ * file still exists. Only absence permits falling back to the partial file. */
+static int locate_upload(Vault *v, uint32_t id, UploadSource *source) {
+    path(v, source->name, id);
+    source->size = 0;
+    source->staged = file_size(source->name, &source->size);
+    if (!source->staged) {
+        part_path(v, id, source->name);
     }
-    if (exists < 0 || n > reserved) {
+    return source->staged >= 0;
+}
+
+/* Never recreate a staged payload. The caller owns a successful descriptor. */
+static int open_upload_source(const UploadSource *source, int create_part) {
+    int fd = regular_open(source->name, O_RDWR);
+    if (fd < 0 && errno == ENOENT && !source->staged && create_part) {
+        fd = regular_open(source->name, O_RDWR | O_CREAT | O_EXCL);
+    }
+    return fd;
+}
+
+static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *size) {
+    UploadSource source;
+    if (!locate_upload(v, id, &source)) {
         return VAULT_STORAGE;
     }
-    *size = (uint32_t)n;
+    if (!source.staged && file_size(source.name, &source.size) < 0) {
+        return VAULT_STORAGE;
+    }
+    if (source.size > reserved) {
+        return VAULT_STORAGE;
+    }
+    *size = (uint32_t)source.size;
     return VAULT_OK;
 }
+
 VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, VaultUpload *out) {
     if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE))
         return VAULT_DENIED;
@@ -1812,18 +1839,14 @@ typedef struct {
 /* Once staged for publication, a payload may only be verified again or
  * cancelled. Only success transfers an open descriptor to the caller. */
 static VaultResult open_upload_part(Vault *v, uint32_t id, uint32_t reserved, UploadPart *part) {
-    char file[4096];
-    uint64_t n = 0;
-    path(v, file, id);
-    int staged = file_size(file, &n);
-    if (staged) {
-        return staged < 0 ? VAULT_STORAGE : VAULT_INVALID;
+    UploadSource source;
+    if (!locate_upload(v, id, &source)) {
+        return VAULT_STORAGE;
     }
-    part_path(v, id, file);
-    int blob = regular_open(file, O_RDWR);
-    if (blob < 0 && errno == ENOENT) {
-        blob = regular_open(file, O_RDWR | O_CREAT | O_EXCL);
+    if (source.staged) {
+        return VAULT_INVALID;
     }
+    int blob = open_upload_source(&source, 1);
     if (blob < 0) {
         return VAULT_STORAGE;
     }
@@ -1995,23 +2018,26 @@ static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
     return SYNC(blob) ? VAULT_STORAGE : VAULT_OK;
 }
 
+static int link_upload(Vault *v, uint32_t id, const char *part) {
+    char file[4096];
+    path(v, file, id);
+#ifdef _WIN32
+    return CreateHardLinkA(file, part, NULL) != 0;
+#else
+    return link(part, file) == 0;
+#endif
+}
+
 /** Under the index lock, stage verified data without publishing it in the index.
  * A retry may find the numbered file already linked. Verify it again and never
  * replace it. Keep the two directory syncs on either side of part removal.
  */
 static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload) {
-    char file[4096], part[4096];
-    path(v, file, id);
-    part_path(v, id, part);
-    uint64_t size = 0;
-    int staged = file_size(file, &size);
-    if (staged < 0) {
+    UploadSource source;
+    if (!locate_upload(v, id, &source)) {
         return VAULT_STORAGE;
     }
-    int blob = regular_open(staged ? file : part, O_RDWR);
-    if (blob < 0 && errno == ENOENT && !staged && !upload->size) {
-        blob = regular_open(part, O_RDWR | O_CREAT | O_EXCL);
-    }
+    int blob = open_upload_source(&source, !upload->size);
     if (blob < 0) {
         return VAULT_STORAGE;
     }
@@ -2020,21 +2046,17 @@ static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload)
     if (r != VAULT_OK) {
         return r;
     }
-    if (!staged) {
-#ifdef _WIN32
-        if (!CreateHardLinkA(file, part, NULL)) {
-            return VAULT_STORAGE;
-        }
-#else
-        if (link(part, file)) {
-            return VAULT_STORAGE;
-        }
-#endif
+    if (!source.staged && !link_upload(v, id, source.name)) {
+        return VAULT_STORAGE;
     }
     if (!dir_sync(v)) {
         return VAULT_STORAGE;
     }
-    return remove_and_sync(v, part);
+    /* Cleanup always targets the partial name, never the staged payload. */
+    if (source.staged) {
+        part_path(v, id, source.name);
+    }
+    return remove_and_sync(v, source.name);
 }
 
 VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
