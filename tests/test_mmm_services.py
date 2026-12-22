@@ -31,6 +31,25 @@ def login(client, name, register=False):
     assert ("Logged in: " + name).encode() in client.cmd(SECRET, MAIN)
 
 
+def check_personal_file(client):
+    """Editing replaces the saved mail copy only on write, and clearing needs confirmation."""
+    assert b"private text" in client.cmd("pfile -t", MAIN)
+    for command, extra in (("q", "discarded edit"), ("w", "kept edit")):
+        client.cmd("pfile -e", b"Editor>> ")
+        client.cmd("a", b"Text> ")
+        client.cmd(extra, b"Text> ")
+        client.cmd(".", b"Editor>> ")
+        client.cmd(command, MAIN)
+        text = client.cmd("pfile -t", MAIN)
+        assert text.count(b"private text") == 1 and b"discarded edit" not in text
+        assert (b"kept edit" in text) == (command == "w")
+    client.cmd("pfile -d", MAIN)
+    assert b"kept edit" in client.cmd("pfile -t", MAIN)
+    client.cmd("pfile -d confirm", MAIN)
+    cleared = client.cmd("pfile -t", MAIN)
+    assert b"private text" not in cleared and b"kept edit" not in cleared
+
+
 def check_terminal_preferences(binary, profile):
     """Cross-check TERM against the stored RTBBS values, including unequal flag pairs."""
     cases = (
@@ -197,6 +216,8 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"retractable" not in bob.cmd("inbox", MAIL)
                 alice.cmd(".", MAIN)
                 bob.cmd(".", MAIN)
+
+                check_personal_file(bob)
 
                 alice.cmd("filer", FILER)
                 assert b"Manual.txt" in alice.cmd("list", FILER)
