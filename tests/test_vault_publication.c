@@ -206,6 +206,40 @@ static void mismatched_payload(const char *root, const char *source) {
     vault_close(v);
 }
 
+/* Legacy file categories can have missing components. A delegation covers
+ * exactly the named board and descendants separated by a literal slash. */
+static void delegated_categories(void) {
+    static const char *const names[] = {"", "A", "A/B", "A/B/C", "A/BB", "AB", "a"};
+    static const char *const targets[] = {"", "A", "a", "A/B", "A/BB", "A/B/C", "A/BBB", "AB/C",
+                                          "A/B/C/deep/new", "A/B//d", "A/", "/A", "a/B", "Other"};
+    enum { COUNT = sizeof(names) / sizeof(*names) };
+    Principal reader = {"test:scope", CAP_VAULT_READ, 0, 0, {0}, {0}};
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v && !board_manage(v, &reader, "A/B"));
+    for (unsigned i = 0; i < COUNT; i++) {
+        char text[241];
+        vault_policy_format(text, names[i], "none", "none");
+        assert(apply_board_policy(v, text));
+    }
+    for (unsigned mask = 0; mask < (1u << COUNT); mask++) {
+        for (unsigned i = 0; i < COUNT; i++) {
+            strcpy(v->boards[i].sigop, mask & (1u << i) ? reader.subject : "other");
+        }
+        for (size_t j = 0; j < sizeof(targets) / sizeof(*targets); j++) {
+            int expected = 0;
+            for (unsigned i = 0; i < COUNT; i++) {
+                expected |= (mask & (1u << i)) && vault_category_under(targets[j], names[i]);
+            }
+            assert(board_manage(v, &reader, targets[j]) == expected);
+        }
+    }
+    reader.capabilities = 0;
+    assert(!board_manage(v, &reader, "A/B/C/deep/new"));
+    reader.capabilities = CAP_VAULT_MANAGE;
+    assert(board_manage(v, &reader, "Other"));
+    free(v);
+}
+
 /* Exercise every catalog slot without requiring one durable sync per board. */
 static void full_board_catalog(void) {
     Vault *v = calloc(1, sizeof(*v));
@@ -239,6 +273,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    delegated_categories();
     full_board_catalog();
     mismatched_payload(argv[1], source);
     for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
