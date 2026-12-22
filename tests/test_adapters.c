@@ -930,6 +930,33 @@ static void article_page_mapping(void) {
                    (count == 2 && !ktbbs_active(&s)));
             assert(!s.core.pending && !s.core.closing && s.core.board == 7);
         }
+        MmmScanList list = {.custom = 1, .count = 2};
+        list.rows[0].board = 7;
+        list.rows[1].board = 11;
+        mmm_scan_begin(&m->scan, &list);
+        page.count = 2;
+        page.next = 38;
+        if (ktbbs_active(&s)) {
+            ((KtbbsUi *)m)->news_at = 1;
+        }
+        reset(&output);
+        mmm_render_news(&s, &page);
+        assert(m->service_next == 38 && m->scan.at == 0);
+        assert(m->row_count == 2 && m->rows[0] == 91 && m->rows[1] == 17);
+        if (ktbbs_active(&s)) {
+            assert(!((KtbbsUi *)m)->news_at);
+        }
+        page.count = 1;
+        page.next = 0;
+        reset(&output);
+        mmm_render_news(&s, &page);
+        assert(m->row_count == 1 && m->service_next == 1 && m->scan.at == 1);
+        assert(mmm_scan_current(&m->scan) && mmm_scan_current(&m->scan)->board == 11);
+        page.count = 0;
+        reset(&output);
+        mmm_render_news(&s, &page);
+        assert(!m->row_count && !m->service_next && !mmm_scan_current(&m->scan));
+        assert(!s.core.pending && !s.core.closing && s.core.board == 7);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
