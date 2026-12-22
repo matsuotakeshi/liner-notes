@@ -23,6 +23,10 @@ RTBBS の `BIOEDIT` では、保存済みの自己紹介から編集を始めま
 
 With `PROFILEVIS BIRTHDAY MONTHDAY`, other regular members see `02-29` for a birthday of `2000-02-29`. You and administrators still see the year. Only birthdays support this setting. Your handle remains visible to members.
 
+同じ設定をMMM・MASHの設定画面で行うには `privacy birthday monthday` を使います。公開範囲は小文字で入力します。誤った指定を拒否された場合、以前の公開範囲が維持されます。
+
+In the MMM or MASH settings menu, use `privacy birthday monthday` for the same setting. Enter the visibility keyword in lowercase. A rejected keyword leaves the previous setting in place.
+
 `PROFILEFIND 項目 検索語`、`PROFILEFIND GROUP 1..100` で項目検索します。メニューの項目検索で「次の会員」が表示されたときは、Enterで同じ条件の次の会員へ進み、0で巡回を終えます。非公開情報を検索結果から漏らさないよう公開範囲を適用します。プロフィール画面のEは項目番号で編集、Sは項目と条件で検索。Webは全13項目を表示します。 編集は13項目、検索はGROUPを加えた14項目です。項目番号の0で戻れます。管理者のEでは最初に編集対象の会員番号を指定し、Enterなら本人を対象にします。
 
 任意の互換ポリシーが有効な場合、住所・誕生日の本人変更は管理者へ依頼し、グループ検索はSIGOP以上、氏名・カナ・住所・電話の項目検索は管理者に限定されます。既存の公開設定を一括変更する機能ではありません。
