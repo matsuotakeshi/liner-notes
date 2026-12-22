@@ -35,23 +35,27 @@ static const struct {
 
 MmmReadKey mmm_read_key(unsigned char ch, int index) {
     static const MmmReadAction common[] = {
-        ['q'] = MMM_READ_QUIT, [4] = MMM_READ_QUIT,
-        ['?'] = MMM_READ_HELP, ['&'] = MMM_READ_HELP,
-        ['w'] = MMM_READ_POST, ['b'] = MMM_READ_NOTE,
-        ['l'] = MMM_READ_UNREAD, ['\t'] = MMM_READ_UNREAD, ['L'] = MMM_READ_UNREAD_ALL,
-        ['='] = MMM_READ_BASE, [12] = MMM_READ_REFRESH,
-        ['v'] = MMM_READ_REFRESH, ['X'] = MMM_READ_REFRESH,
-        [' '] = MMM_READ_NEXT, ['\r'] = MMM_READ_NEXT, [24] = MMM_READ_NEXT,
-        [8] = MMM_READ_PREVIOUS, [127] = MMM_READ_PREVIOUS, [5] = MMM_READ_PREVIOUS,
-        ['*'] = MMM_READ_LAST,
-        ['f'] = MMM_READ_FIND, ['F'] = MMM_READ_REPEAT,
+        ['q'] = MMM_READ_QUIT,    [4] = MMM_READ_QUIT,      ['?'] = MMM_READ_HELP,
+        ['&'] = MMM_READ_HELP,    ['w'] = MMM_READ_POST,    ['b'] = MMM_READ_NOTE,
+        ['l'] = MMM_READ_UNREAD,  ['\t'] = MMM_READ_UNREAD, ['L'] = MMM_READ_UNREAD_ALL,
+        ['='] = MMM_READ_BASE,    [12] = MMM_READ_REFRESH,  ['v'] = MMM_READ_REFRESH,
+        ['X'] = MMM_READ_REFRESH, [' '] = MMM_READ_NEXT,    ['\r'] = MMM_READ_NEXT,
+        [24] = MMM_READ_NEXT,     [8] = MMM_READ_PREVIOUS,  [127] = MMM_READ_PREVIOUS,
+        [5] = MMM_READ_PREVIOUS,  ['*'] = MMM_READ_LAST,    ['f'] = MMM_READ_FIND,
+        ['F'] = MMM_READ_REPEAT,
     };
     static const MmmReadAction article[] = {
-        ['>'] = MMM_READ_NEXT, ['<'] = MMM_READ_PREVIOUS,
-        ['+'] = MMM_READ_NEXT_NOTE, ['j'] = MMM_READ_NEXT_NOTE,
-        ['-'] = MMM_READ_PREVIOUS_NOTE, ['t'] = MMM_READ_TITLES,
-        ['p'] = MMM_READ_PARENT, ['s'] = MMM_READ_SAVE, ['i'] = MMM_READ_INDEX,
-        ['\''] = MMM_READ_FIND_RESPONSE, ['"'] = MMM_READ_REPEAT_RESPONSE,
+        ['>'] = MMM_READ_NEXT,
+        ['<'] = MMM_READ_PREVIOUS,
+        ['+'] = MMM_READ_NEXT_NOTE,
+        ['j'] = MMM_READ_NEXT_NOTE,
+        ['-'] = MMM_READ_PREVIOUS_NOTE,
+        ['t'] = MMM_READ_TITLES,
+        ['p'] = MMM_READ_PARENT,
+        ['s'] = MMM_READ_SAVE,
+        ['i'] = MMM_READ_INDEX,
+        ['\''] = MMM_READ_FIND_RESPONSE,
+        ['"'] = MMM_READ_REPEAT_RESPONSE,
     };
     if (ch >= '1' && ch <= (index ? '8' : '9')) {
         return (MmmReadKey){MMM_READ_NUMBER, (unsigned)(ch - '0')};
