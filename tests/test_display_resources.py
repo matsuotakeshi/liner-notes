@@ -3048,6 +3048,7 @@ def check_help_and_conference(root):
     put(local, "common/en/notices/conference-input-limit.txt", "Line too long fixture\n")
     put(local, "ui/vs/en/menus/direct-board-prompt.txt", "Choose target board> ")
     put(local, "ui/vs/en/menus/direct-reply-prompt.txt", "Choose reply parent> ")
+    put(local, "ui/mash/en/notices/runtime-version.txt", "MASH build ${ITEM_TITLE}\n")
     put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
     put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
     assert (
@@ -3169,6 +3170,8 @@ def check_help_and_conference(root):
         client.cmd("Q", b"VS> ")
 
         client.cmd("UI mash", b"MAIN>> ")
+        for alias in ("v", "version"):
+            assert b"MASH build Liner notes " in client.cmd(alias, b"MAIN>> ")
         assert b"Local online menu" in client.cmd("6", b"Local online> ")
         client.cmd("3", b"Rooms> ")
         client.cmd("q", b"MAIN>> ")
@@ -3635,6 +3638,8 @@ def check_activity_and_reading(root):
         "ktbbs/en/notices/visible-articles.txt": "Available articles ${LIST_ROW_COUNT}\n",
         "ktbbs/en/notices/runtime-version.txt": "Station version ${ITEM_TITLE}\n",
         "ktbbs/en/menus/terminal-summary.txt": "Terminal ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS}\n",
+        "wwiv/en/notices/runtime-version.txt": "WWIV build ${ITEM_TITLE}\n",
+        "wwiv/en/menus/terminal-summary.txt": "WWIV terminal ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS}\n",
         "wwiv/en/reports/usertable-row.txt": "Today member ${REPORT_MEMBER} at ${REPORT_DATE} via ${REPORT_TRANSPORT} for ${REPORT_SECONDS}s\n",
         "erika-k/en/notices/previous-access.txt": "Last visit ${PREVIOUS_LOGIN}\n",
         "erika-k/en/systemnews.txt": "Station bulletin fixture\n",
@@ -3760,6 +3765,8 @@ def check_activity_and_reading(root):
         for name in ("viewer", "operator"):
             with closing(Client(server.port)) as client:
                 wwiv_login(client, name, wwiv_prompt)
+                info = client.cmd("I", wwiv_prompt)
+                assert info.index(b"WWIV build Liner notes ") < info.index(b"WWIV terminal ")
                 page = client.cmd("L", wwiv_prompt)
                 rows = re.findall(
                     rb"(?m)^Today member (\d+) at \d\d:\d\d:\d\d via \w+ for \d+s", page
