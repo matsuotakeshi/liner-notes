@@ -274,6 +274,33 @@ static void transfer_capacity(const char *path) {
     }
 }
 
+/* The terminal may resume after the helper and its control buffer are gone. */
+static void saved_receipts(void) {
+    static const struct {
+        const char *command;
+        unsigned id;
+        uint64_t bytes;
+        int recovery;
+    } cases[] = {
+        {"DONE OK 0 0", 0, 0, 0},          {"DONE OK 27 4294967297", 27, UINT64_C(4294967297), 0},
+        {"DONE RECOVER partial", 0, 0, 1}, {"DONE FAIL NO_PENDING", 0, 0, 2},
+        {"DONE FAIL MISMATCH", 0, 0, 3},   {"DONE FAIL RECEIVER", 0, 0, 4},
+        {"DONE FAIL TIMEOUT", 0, 0, 5},    {"DONE FAIL OTHER", 0, 0, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ZHost host = {0};
+        strcpy(host.command, cases[i].command);
+        assert(accept_receipt(&host));
+        assert(host.done == (i < 2 ? 1 : -1));
+        unsigned id;
+        uint64_t bytes;
+        int recovery;
+        zhost_receipt(&host, &id, &bytes, &recovery);
+        memset(&host, 0, sizeof(host));
+        assert(id == cases[i].id && bytes == cases[i].bytes && recovery == cases[i].recovery);
+    }
+}
+
 static void large_receipt(const char *path) {
     FILE *f = fopen(path, "w");
     assert(f);
@@ -322,6 +349,7 @@ static void watchdog(const char *path) {
 }
 
 int main(void) {
+    saved_receipts();
     personal_frames();
     personal_digits();
     control_chunks();
