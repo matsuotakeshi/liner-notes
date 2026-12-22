@@ -64,6 +64,10 @@ During continuous reading, the first `q` pauses the scan. Press `q` again to exi
 
 `pfile` は接続中だけの10KiBのパーソナルファイルです。記事読書中の `s`、メールメニューの `save 番号` で本文を追加します。`pfile -t` で表示、`pfile -e` で編集、`pfile -d confirm` で消去できます。記事やメールの編集中は `g` で本文に取り込めます。
 
+記事やメールを追記するときは、残り容量に本文全体が収まる場合だけ保存します。収まらない場合、保存済みの内容は変わりません。
+
+When appending an article or a message, the entire text must fit in the remaining space. Otherwise the personal file stays unchanged.
+
 開発版のMMM・MASHでは、バイナリを扱うときだけ `protocol zmodem` を選び、主メニューで `pfile -bin` を入力して端末から1ファイルを送信します。成功すると、従来のテキストと同じ一時領域（最大10 KiB）の内容を置き換えます。改行やNULもそのまま保持し、失敗時は直前の内容が残ります。`pfile -get` で端末へ `personal.bin` として取得できます。取得後も消えません。バイナリ保管中は表示、編集、記事・メールからの追記、本文への取り込みができません。`pfile -d confirm` で消去するか、`pfile -b` でテキストに置き換えます。ログアウトや切断で消えるため、必要なファイルは先に取得してください。
 
 `pfile -b` でPC上のテキストを取り込めます。端末でログインし、MMMの保管庫またはメール画面で `protocol zmodem` か `protocol ymodem` を選びます。主メニューへ戻って `pfile -b` を入力し、端末のファイル送信を開始します。既定はZMODEMです。XMODEM系を選んだ場合は、ファイルの正確なバイト数を調べて `pfile -b バイト数` を使います。
