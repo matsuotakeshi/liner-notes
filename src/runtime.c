@@ -264,6 +264,7 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
 }
 typedef struct {
     int next;
+    int slot; /* Physical slot, valid together with current after a successful advance. */
     Connection *current;
 } ConnectionCursor;
 
@@ -272,9 +273,10 @@ typedef struct {
  * so nested queries cannot affect an ongoing broadcast. */
 static int advance_cursor(ConnectionCursor *cursor) {
     while (cursor->next < SLOTS) {
-        Connection *c = &connections[cursor->next];
-        cursor->next++;
+        int slot = cursor->next++;
+        Connection *c = &connections[slot];
         if (c->fd != INVALID) {
+            cursor->slot = slot;
             cursor->current = c;
             return 1;
         }
@@ -1424,12 +1426,10 @@ static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) 
     }
     uint64_t now = now_ms();
     poll->timeout = 50;
-    for (int i = 0; i < SLOTS; i++) {
-        Connection *c = &connections[i];
-        if (c->fd == INVALID) {
-            continue;
-        }
-        if (!userlog_update(i, c->app.core.user, now) || !userlog_maintain()) {
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Connection *c = cursor.current;
+        if (!userlog_update(cursor.slot, c->app.core.user, now) || !userlog_maintain()) {
             fprintf(stderr, "userlog: write failed\n");
             return 0;
         }
@@ -1437,13 +1437,14 @@ static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) 
             drop(c);
             continue;
         }
+        /* A command may have closed this session during the advance. */
         if (c->fd == INVALID) {
             continue;
         }
-        if (!userlog_update(i, c->app.core.user, now)) {
+        if (!userlog_update(cursor.slot, c->app.core.user, now)) {
             return 0;
         }
-        watch_session(poll, i, now);
+        watch_session(poll, cursor.slot, now);
     }
     return 1;
 }
@@ -2112,8 +2113,9 @@ static int open_listener(struct sockaddr_in addr, const char *bind_address, sock
 }
 
 static void stop_services(socket_t listener, LnSshServer *ssh_server) {
-    for (int i = 0; i < SLOTS; i++) {
-        drop(&connections[i]);
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        drop(cursor.current);
     }
     free(connections);
 #ifndef _WIN32
