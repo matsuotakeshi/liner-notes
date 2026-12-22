@@ -55,6 +55,13 @@ connection deadlines. A buffered stop key takes priority over displaying the nex
 
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
+
+一度に送信しきれなかった部分は次の書き込みまで送信待ちに残ります。
+一時的に書き込めない間も、その分が送信済みの通信量に重複して加算されることはありません。
+
+After a short write, the unsent bytes stay queued for the next write.
+Waiting for the connection to become writable adds nothing to the transmitted byte count.
+
 送信待ちが回線ごとの出力バッファの半分を超えると、その回線では新たな端末入力や次の記事の自動表示などを一時保留します。半分以下になると再び処理できます。
 
 When pending output exceeds half of a connection's buffer, the server pauses work such as reading new terminal input and advancing through articles on that connection. It can resume once the queue falls to half capacity or less.
