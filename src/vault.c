@@ -1065,6 +1065,20 @@ static int payload_digest(Vault *v, PayloadOperation operation, int source, int 
     return ok;
 }
 
+/** Copy and restore check stored data. Only an upload can reject a mismatch
+ * as bad input. An I/O or digest failure is always a storage error. */
+static VaultResult check_payload(Vault *v, PayloadOperation operation, int source, int target,
+                                 uint32_t size, const unsigned char expected[32]) {
+    unsigned char actual[32];
+    if (!payload_digest(v, operation, source, target, size, actual)) {
+        return VAULT_STORAGE;
+    }
+    if (memcmp(actual, expected, sizeof(actual))) {
+        return operation == PAYLOAD_UPLOAD ? VAULT_INVALID : VAULT_STORAGE;
+    }
+    return VAULT_OK;
+}
+
 VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
@@ -1082,17 +1096,15 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     } else if (file->hidden) {
         /* The payload guard can run between blocks. Do not borrow across it. */
         uint32_t size = file->entry.size;
-        unsigned char expected[32], value[32];
+        unsigned char expected[32];
         memcpy(expected, file->entry.sha256, sizeof(expected));
         int blob = open_payload(v, id, &size);
-        int okay = blob >= 0 && payload_digest(v, PAYLOAD_RESTORE, blob, -1, size, value) &&
-                   !memcmp(value, expected, sizeof(value));
+        r = VAULT_STORAGE;
         if (blob >= 0) {
+            r = check_payload(v, PAYLOAD_RESTORE, blob, -1, size, expected);
             CLOSE(blob);
         }
-        if (!okay) {
-            r = VAULT_STORAGE;
-        } else {
+        if (r == VAULT_OK) {
             r = write_event(v, fd, 'S', id, p->subject, "", timestamp());
         }
     }
@@ -1485,9 +1497,11 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
         return VAULT_STORAGE;
     }
     unsigned char sum[32];
-    int ok = payload_digest(v, operation, source, target, entry->size, sum);
-    if (ok && operation == PAYLOAD_COPY) {
-        ok = !memcmp(sum, entry->sha256, sizeof(sum));
+    int ok;
+    if (operation == PAYLOAD_COPY) {
+        ok = check_payload(v, operation, source, target, entry->size, entry->sha256) == VAULT_OK;
+    } else {
+        ok = payload_digest(v, operation, source, target, entry->size, sum);
     }
     if (ok) {
         ok = !SYNC(target);
@@ -1863,12 +1877,9 @@ static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
     if (st.st_size != upload->size) {
         return VAULT_INVALID;
     }
-    unsigned char sum[32];
-    if (!payload_digest(v, PAYLOAD_UPLOAD, blob, -1, upload->size, sum)) {
-        return VAULT_STORAGE;
-    }
-    if (memcmp(sum, upload->sha256, sizeof(sum))) {
-        return VAULT_INVALID;
+    VaultResult r = check_payload(v, PAYLOAD_UPLOAD, blob, -1, upload->size, upload->sha256);
+    if (r != VAULT_OK) {
+        return r;
     }
     return SYNC(blob) ? VAULT_STORAGE : VAULT_OK;
 }
