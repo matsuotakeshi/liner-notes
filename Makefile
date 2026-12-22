@@ -338,6 +338,7 @@ test-stage65-zmodem: runtime vaultctl
 
 check: test-stage65
 
+runtime test-adapters vaultctl test-vault-core test-upload-core test-vault-publication: src/vault_paths.h
 runtime test-adapters vaultctl test-vault-core test-upload-core: src/vault_catalog.h src/vault_file_state.h src/vault_record.h src/vault_filter.h src/vault_policy.h src/board_password.h
 vaultctl test-vault-core test-upload-core: src/utf8_scalar.h src/utf8_plain.h
 vaultctl test-vault-core test-upload-core: src/db_index.h

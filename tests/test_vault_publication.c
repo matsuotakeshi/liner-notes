@@ -127,11 +127,11 @@ static void failed_removal(const char *root, const char *source, int cancel, int
         assert(vault_upload_write(v, &owner, id, 0, (const unsigned char *)"A", 1, &received) ==
                VAULT_OK);
         assert(received == 1);
-        part_path(v, id, file);
+        assert(vault_payload_path(dir, id, VAULT_PART, file));
     } else {
         assert(vault_import(v, &owner, source, "a", "", &entry) == VAULT_OK);
         id = entry.id;
-        assert(path(v, file, id));
+        assert(vault_payload_path(dir, id, VAULT_BIN, file));
     }
     uint64_t size;
     assert(file_size(file, &size) == 1 && size == (cancel ? 1u : 7u));
@@ -173,7 +173,7 @@ static void mismatched_payload(const char *root, const char *source) {
     assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
     VaultEntry original, out = {.id = 99};
     assert(vault_import(v, &owner, source, "a", "", &original) == VAULT_OK);
-    assert(path(v, file, original.id));
+    assert(vault_payload_path(dir, original.id, VAULT_BIN, file));
     FILE *blob = fopen(file, "wb");
     assert(blob && fputs("changed", blob) >= 0 && !fclose(blob));
 
@@ -181,7 +181,7 @@ static void mismatched_payload(const char *root, const char *source) {
     assert(vault_copy(v, &owner, original.id, "", &out) == VAULT_STORAGE);
     assert(syncs_left == 1 && out.id == 99);
     syncs_left = 0;
-    assert(path(v, file, original.id + 1));
+    assert(vault_payload_path(dir, original.id + 1, VAULT_BIN, file));
     uint64_t size;
     assert(file_size(file, &size) == 0);
     assert(vault_hide(v, &owner, original.id) == VAULT_OK);
