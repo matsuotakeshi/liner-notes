@@ -32,7 +32,23 @@ static void protocol_selection(void) {
     assert(transfer_personal_text_mode((unsigned)-1) == PERSONAL_TEXT_UNSUPPORTED);
 }
 
+static void selected_transfer_modes(void) {
+    for (unsigned protocol = 0; protocol <= 8; protocol++) {
+        const int single = protocol == 1 || protocol >= 5;
+        for (unsigned mode = 0; mode <= 15; mode++) {
+            TransferSelection expected = TRANSFER_SELECTION_OK;
+            if ((mode == 7 || mode == 12) && protocol) {
+                expected = TRANSFER_NEEDS_ZMODEM;
+            } else if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) && single) {
+                expected = TRANSFER_NEEDS_BATCH;
+            }
+            assert(transfer_check_selection((TransferMode)mode, protocol) == expected);
+        }
+    }
+}
+
 int main(void) {
+    selected_transfer_modes();
     protocol_selection();
     const int modes[] = {0, 'a', 'g', 'f', 'v', 'w', 'b', 'o', 'p', 'c'};
     const PasswordAction valid[] = {

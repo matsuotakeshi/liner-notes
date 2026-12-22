@@ -1,5 +1,4 @@
 #include "session_policy_core.h"
-#include "transfer_mode.h"
 #include <string.h>
 
 /* Keep both command grammars exact. Display aliases are not accepted as commands. */
@@ -43,6 +42,21 @@ PersonalTextMode transfer_personal_text_mode(unsigned protocol) {
 
 int transfer_single_file_only(unsigned protocol) {
     return protocol >= PROTOCOL_COUNT || protocols[protocol].single;
+}
+
+TransferSelection transfer_check_selection(TransferMode mode, unsigned protocol) {
+    switch (mode) {
+    case VAULT_RESUME:
+    case MAIL_RESUME_BATCH:
+        return protocol == PROTOCOL_ZMODEM ? TRANSFER_SELECTION_OK : TRANSFER_NEEDS_ZMODEM;
+    case VAULT_SEND_BATCH:
+    case VAULT_UPLOAD_BATCH:
+    case MAIL_SEND_BATCH:
+    case MAIL_UPLOAD_BATCH:
+        return transfer_single_file_only(protocol) ? TRANSFER_NEEDS_BATCH : TRANSFER_SELECTION_OK;
+    default:
+        return TRANSFER_SELECTION_OK;
+    }
 }
 
 PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes, int old,

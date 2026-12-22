@@ -90,17 +90,19 @@ int mmm_ui_transfer_protocol(Session *s, const char *name) {
 
 void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text) {
     unsigned protocol = s->connection.transfer_protocol;
-    if ((mode == VAULT_RESUME || mode == MAIL_RESUME_BATCH) && protocol) {
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_RESUME_PROTOCOL, NULL))
+    switch (transfer_check_selection(mode, protocol)) {
+    case TRANSFER_NEEDS_ZMODEM:
+        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_RESUME_PROTOCOL, NULL)) {
             session_display_menu_or_notice(s, DISPLAY_DIALOG_RESUME_PROTOCOL, NULL);
+        }
         return;
-    }
-    if ((mode == VAULT_SEND_BATCH || mode == VAULT_UPLOAD_BATCH || mode == MAIL_SEND_BATCH ||
-         mode == MAIL_UPLOAD_BATCH) &&
-        transfer_single_file_only(protocol)) {
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL))
+    case TRANSFER_NEEDS_BATCH:
+        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL)) {
             session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
+        }
         return;
+    case TRANSFER_SELECTION_OK:
+        break;
     }
     if (!session_helper_transfer_available(s)) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL))

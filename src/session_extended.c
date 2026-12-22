@@ -42,14 +42,22 @@ static void uppercase_ascii(char *text) {
 
 /* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
 static int mail_transfer_alias(Session *s, const char *line) {
-    static const char *const mail_transfers[] = {"MAILUPLOAD", "MAILUPLOADBATCH", "MAILDOWNLOAD",
-                                                 "MAILDOWNLOADALL"};
+    static const struct {
+        const char *name;
+        TransferMode mode;
+    } mail_transfers[] = {
+        {"MAILUPLOAD", MAIL_UPLOAD},
+        {"MAILUPLOADBATCH", MAIL_UPLOAD_BATCH},
+        {"MAILDOWNLOAD", MAIL_DOWNLOAD},
+        {"MAILDOWNLOADALL", MAIL_SEND_BATCH},
+    };
     for (unsigned i = 0; i < sizeof(mail_transfers) / sizeof(mail_transfers[0]); i++) {
-        size_t n = strlen(mail_transfers[i]);
-        if (strncmp(line, mail_transfers[i], n) || (line[n] && line[n] != ' ')) {
+        size_t n = strlen(mail_transfers[i].name);
+        if (strncmp(line, mail_transfers[i].name, n) || (line[n] && line[n] != ' ')) {
             continue;
         }
-        if ((i == 1 || i == 3) && transfer_single_file_only(s->connection.transfer_protocol)) {
+        if (transfer_check_selection(mail_transfers[i].mode, s->connection.transfer_protocol) !=
+            TRANSFER_SELECTION_OK) {
             session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
             return 1;
         }
@@ -388,7 +396,11 @@ static int protocol_transfer(Session *s, const char *line) {
     q.op = '@';
     const char *arg = strchr(line, ' ') + 1, *tail;
     int receive = *line == 'U', batch = !strncmp(line, "UPLOADBATCH ", 12);
-    if (batch && transfer_single_file_only(s->connection.transfer_protocol)) {
+    TransferMode mode = receive ? VAULT_UPLOAD_IN : VAULT_DOWNLOAD;
+    if (batch) {
+        mode = VAULT_UPLOAD_BATCH;
+    }
+    if (transfer_check_selection(mode, s->connection.transfer_protocol) != TRANSFER_SELECTION_OK) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }
@@ -406,9 +418,7 @@ static int protocol_transfer(Session *s, const char *line) {
         strcpy(s->connection.zmodem_text, arg);
     }
     s->connection.zmodem_id = q.number;
-    s->connection.zmodem_receive = batch     ? VAULT_UPLOAD_BATCH
-                                   : receive ? VAULT_UPLOAD_IN
-                                             : VAULT_DOWNLOAD;
+    s->connection.zmodem_receive = mode;
     s->connection.zmodem_protocol = s->connection.transfer_protocol;
     session_rtbbs_submit_transfer(s, &q);
     return 1;

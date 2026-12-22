@@ -1,5 +1,6 @@
 #ifndef SESSION_POLICY_CORE_H
 #define SESSION_POLICY_CORE_H
+#include "transfer_mode.h"
 #include <stddef.h>
 /* Pure decisions: no Session, secrets, UI, handles, persistence or authorization.
  * Equality flags come from the owning adapter; lengths are bytes, not characters. */
@@ -59,6 +60,16 @@ PersonalTextMode transfer_personal_text_mode(unsigned protocol);
 
 /** Single-file protocols need a file name and cannot transfer a batch. */
 int transfer_single_file_only(unsigned protocol);
+
+/** Check the mode against a selected terminal protocol, before requesting a helper.
+ * Commands that always force ZMODEM do not negotiate a protocol here.
+ * This does not validate arguments, transport availability or authorization. */
+typedef enum {
+    TRANSFER_SELECTION_OK,
+    TRANSFER_NEEDS_ZMODEM,
+    TRANSFER_NEEDS_BATCH
+} TransferSelection;
+TransferSelection transfer_check_selection(TransferMode mode, unsigned protocol);
 
 /* receive/protocol retain existing runtime wire values; caller validates protocol 0..7. */
 TransferNotice transfer_notice(int success, int receive, unsigned protocol, int recovery);

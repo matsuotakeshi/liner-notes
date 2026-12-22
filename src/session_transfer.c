@@ -166,7 +166,8 @@ static void batch_send(Session *s) {
         return;
     }
     connection->zmodem_protocol = connection->transfer_protocol;
-    if (transfer_single_file_only(connection->zmodem_protocol)) {
+    if (transfer_check_selection(VAULT_SEND_BATCH, connection->zmodem_protocol) !=
+        TRANSFER_SELECTION_OK) {
         batch_error(s);
         return;
     }
