@@ -803,6 +803,17 @@ static void direct_board_tests(void) {
     assert(!board);
     assert(article_direct_board(NULL, 2, ARTICLE_DIRECT_ANY, 3, 2, &board) == ARTICLE_OK);
     assert(board == 2 && !context);
+
+    /* A scan may follow an ID across boards. Header and note selections
+     * must preserve the board restriction even when there is no thread. */
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 3, 0, &board) == ARTICLE_OK);
+    assert(board == 2);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 3, 0, &board), ARTICLE_NOT_FOUND);
+    assert(!board);
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 2, 0, &board) == ARTICLE_OK);
+    assert(board == 2);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 2, 0, &board), ARTICLE_NOT_FOUND);
+    assert(!board && !body_reads && !seen_calls && !mark_calls && !context);
     locked = 1;
     denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 2, 1, &board), ARTICLE_NOT_FOUND);
     assert(!board);
