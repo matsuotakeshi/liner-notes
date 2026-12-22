@@ -1113,13 +1113,7 @@ static void withdraw_answer(Session *s, VsCommand c) {
         mmm_simple_operation(s, 'm', 'D', u->current, JOB_MAIL);
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_WITHDRAW;
-        q->number = u->current;
-        q->cursor = 1;
-        mmm_submit(s, q, JOB_NOTE_CHANGE);
-    }
+    mmm_withdraw_confirmed(s, u->current);
 }
 
 static int pending_input(Session *s, VsCommand c, char *line) {

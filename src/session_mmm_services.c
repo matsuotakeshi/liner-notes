@@ -46,13 +46,14 @@ void mmm_bad_service_command(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_DIALOG_INVALID_ARGUMENT, NULL);
 }
 
-void mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job) {
+int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job) {
     OperationRequest *q = mmm_request(s, op);
-    if (q) {
-        q->action = action;
-        q->number = number;
-        mmm_submit(s, q, job);
+    if (!q) {
+        return 0;
     }
+    q->action = action;
+    q->number = number;
+    return mmm_submit(s, q, job);
 }
 
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {

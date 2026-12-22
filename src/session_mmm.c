@@ -192,23 +192,13 @@ void mmm_ui_boards(Session *s, uint32_t cursor) {
 }
 
 void mmm_index_page(Session *s, uint32_t cursor) {
-    OperationRequest *q = mmm_request(s, 'O');
-    if (!q) {
-        return;
-    }
-    q->number = cursor;
-    if (mmm_submit(s, q, JOB_INDEX)) {
+    if (mmm_simple_operation(s, 'O', 0, cursor, JOB_INDEX)) {
         mmm_state(s)->page_start = cursor;
     }
 }
 
 void mmm_ui_board(Session *s, uint32_t id) {
-    OperationRequest *q = mmm_request(s, 'j');
-    if (!q) {
-        return;
-    }
-    q->number = id;
-    if (mmm_submit(s, q, JOB_BOARD)) {
+    if (mmm_simple_operation(s, 'j', 0, id, JOB_BOARD)) {
         mmm_state(s)->board_target = id;
     }
 }
@@ -288,12 +278,9 @@ static void read_search(Session *s, int response, uint32_t start) {
 }
 
 void mmm_ui_prepare_post(Session *s, uint32_t parent) {
-    OperationRequest *q = mmm_request(s, 'e');
-    if (!q)
-        return;
-    q->number = parent;
-    if (mmm_submit(s, q, JOB_PREPARE))
+    if (mmm_simple_operation(s, 'e', 0, parent, JOB_PREPARE)) {
         mmm_state(s)->post_parent = parent;
+    }
 }
 
 void mmm_pfile_append(Session *s, const char *text, size_t size) {
@@ -522,6 +509,16 @@ void mmm_ui_note_draft_command(Session *s, const char *arg) {
         mmm_bad_service_command(s);
 }
 
+void mmm_withdraw_confirmed(Session *s, uint32_t id) {
+    OperationRequest *q = mmm_request(s, 'Z');
+    if (q) {
+        q->action = EXTRA_WITHDRAW;
+        q->number = id;
+        q->cursor = 1;
+        mmm_submit(s, q, JOB_NOTE_CHANGE);
+    }
+}
+
 static void note_change(Session *s, const char *arg, int withdraw) {
     uint32_t id;
     const char *value = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
@@ -530,13 +527,15 @@ static void note_change(Session *s, const char *arg, int withdraw) {
         mmm_bad_service_command(s);
         return;
     }
+    if (withdraw) {
+        mmm_withdraw_confirmed(s, id);
+        return;
+    }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = withdraw ? EXTRA_WITHDRAW : EXTRA_RETITLE;
+        q->action = EXTRA_RETITLE;
         q->number = id;
-        q->cursor = withdraw ? 1 : 0;
-        if (!withdraw)
-            strcpy(q->title, value);
+        strcpy(q->title, value);
         mmm_submit(s, q, JOB_NOTE_CHANGE);
     }
 }
@@ -1404,12 +1403,7 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
         uint32_t parent = mmm_is_mash(s) ? m->article : m->root;
         mmm_ui_prepare_post(s, index ? 0 : parent);
     } else if (action == MMM_READ_SAVE && m->article) {
-        OperationRequest *q = mmm_request(s, 'Z');
-        if (q) {
-            q->action = EXTRA_DIRECT;
-            q->number = m->article;
-            mmm_submit(s, q, JOB_PFILE_APPEND);
-        }
+        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->article, JOB_PFILE_APPEND);
     } else if (action == MMM_READ_NOTE) {
         m->input = INPUT_NOTE;
     } else if (action == MMM_READ_INDEX) {
@@ -1672,14 +1666,9 @@ void mmm_stream_step(Session *s) {
     if (!m->continuous)
         return;
     if (m->stream_at < m->row_count) {
-        OperationRequest *q = mmm_request(s, 'Z');
-        if (q) {
-            q->action = EXTRA_DIRECT;
-            q->number = m->rows[m->stream_at];
-            if (mmm_submit(s, q, JOB_STREAM_READ)) {
-                m->stream_at++;
-                return;
-            }
+        if (mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[m->stream_at], JOB_STREAM_READ)) {
+            m->stream_at++;
+            return;
         }
         mmm_stream_pause(s);
     } else if (m->stream_next)

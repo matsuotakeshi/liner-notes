@@ -276,7 +276,8 @@ void mmm_pfile_append(Session *s, const char *text, size_t size);
 PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
                                  MmmPasswordStep step);
 void mmm_bad_service_command(Session *s);
-void mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
+/** Only an accepted request can advance the selection or consume a stream row. */
+int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
 void mmm_file_enter(Session *s, const char *path);
 void mmm_profile(Session *s, const char *arg);
@@ -369,6 +370,8 @@ void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
 void mmm_ui_read_article(Session *, uint32_t);
 void mmm_ui_browse(Session *, MmmBrowse, uint32_t, uint32_t, int, int);
 void mmm_ui_prepare_post(Session *, uint32_t);
+/** Submit an article withdrawal after the calling UI has checked its confirmation. */
+void mmm_withdraw_confirmed(Session *s, uint32_t id);
 void mmm_ui_auth_start(Session *, const char *, AuthenticationMode);
 void mmm_ui_choose_profile(Session *, char *);
 void mmm_ui_note_draft_command(Session *, const char *);

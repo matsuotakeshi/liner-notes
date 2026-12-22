@@ -705,13 +705,7 @@ static void answer_question(Session *s, WwivCommand c, char *line) {
         return;
     }
     if (question == WWIV_WITHDRAW) {
-        OperationRequest *q = mmm_request(s, 'Z');
-        if (q) {
-            q->action = EXTRA_WITHDRAW;
-            q->number = u->target_id;
-            q->cursor = 1;
-            mmm_submit(s, q, JOB_NOTE_CHANGE);
-        }
+        mmm_withdraw_confirmed(s, u->target_id);
     } else {
         mmm_simple_operation(s, 'm', question == WWIV_DELETE_MAIL ? 'D' : 'K', u->target_id,
                              JOB_MAIL);

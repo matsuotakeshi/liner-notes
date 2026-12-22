@@ -645,13 +645,7 @@ static void delete_answer(Session *s, KtbbsQuestion question, const char *line) 
         mmm_simple_operation(s, 'm', 'D', k->delete_id, JOB_MAIL);
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_WITHDRAW;
-        q->cursor = 1;
-        q->number = k->delete_id;
-        mmm_submit(s, q, JOB_NOTE_CHANGE);
-    }
+    mmm_withdraw_confirmed(s, k->delete_id);
 }
 
 /* Even an invalid answer belongs to its prompt. Only idle input may become a command. */
