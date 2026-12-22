@@ -76,6 +76,12 @@ RTBBSの `PAGER SIZE 列 行` とMMM・MASHの `term` で使う `size 列 行` �
 For RTBBS `PAGER SIZE` or MMM/MASH `term` → `size`, enter 20–240 columns and 5–100 rows.
 If either value is out of range, both current settings stay in effect.
 
+端末で通常の行入力を行うとき、BSは末尾の文字を1つ消します。たとえば「あ」は2桁分を消します。
+結合記号を使った文字や絵文字は画面上で1文字に見えても、複数回のBSが必要な場合があります。
+
+During normal line input, Backspace removes one code point at a time.
+A combined character or an emoji sequence may require several presses.
+
 `new` はMMMで前回確認した時刻以降の閲覧可能な記事を巡回します。`scanlist` で現在の巡回先を確認し、`scanlist set #3 @synth #1` のように指定すると、会員ごとに最大64ボードを指定順に保存できます。`@syn*` や `@t?st` はアクセスラベルのパターン、`*` は閲覧可能な全ボード、`!#3` は除外です。`scanlist set -i #3 -x @syn* !#2` のように項目の前に `-i`（索引）または `-x`（新着がなければ索引）を指定できます。ワイルドカードは巡回開始時のボードと権限で評価します。`scanlist reset` または `scanlist -d` で閲覧可能な全ボードを対象に戻します。この操作でBIG-Model、WWIV、絵理香K版の巡回先は変わりません。個人リストではアクセスを失ったボードを飛ばし、閲覧できる巡回先がなくなった場合は空の結果を表示します。
 
 `open -s @synth` と `open -x @synth` は、指定したボードの最初の新着記事を開きます。新着がなければ `-s` は元の画面へ戻り、`-x` は索引を表示します。 `@synth` は[全体管理者が割り当てるアクセスラベル](board-admin.md#mmm-access-label)です。従来の `#番号` と表示名も使えます。
