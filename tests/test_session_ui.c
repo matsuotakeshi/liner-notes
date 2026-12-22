@@ -292,8 +292,10 @@ static void check_displayed_peers(void) {
     list->rows[0] = (ChatPresenceRow){.connection = 3, .login = "self"};
     list->rows[1] = (ChatPresenceRow){.connection = 5, .generation = 123, .login = "alice"};
     list->rows[2] = (ChatPresenceRow){.connection = 8, .accepts_telegram = 1};
-    list->rows[3] = (ChatPresenceRow){
-        .connection = 13, .generation = UINT64_C(4294967312), .login = "bob", .accepts_telegram = 1};
+    list->rows[3] = (ChatPresenceRow){.connection = 13,
+                                      .generation = UINT64_C(4294967312),
+                                      .login = "bob",
+                                      .accepts_telegram = 1};
     mmm_filter_peers(list, 3);
     assert(list->count == 2);
     assert(list->rows[0].connection == 5 && list->rows[1].connection == 13);
