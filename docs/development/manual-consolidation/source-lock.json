@@ -415,7 +415,7 @@
   "src/wani_bbs_input.c": "be4b6592309e9f88638e6a0dd4fd2c3f138f9bf28a360c33bd438c073b02cd31",
   "src/wani_bbs_input.h": "a9991fb309daf307dbb04ee195f3e924d7c8b6c1334a754c33be6d0eb052f899",
   "src/wani_core.h": "145768377ee440fbb4910f8a58f675de1dbef6ed788723c1f8a75a6a768ddda2",
-  "src/session_net_cock.c": "323b0345f18d0a599dc3b0a8fdb6e8bfbf389c5b2b95d082433575feb098dc0b",
+  "src/session_net_cock.c": "7ccc86cf715c16cf2140d0775fcba5545de88378c8e0bb5a82fe1ccac6b1189c",
   "src/session_net_cock.h": "1e765d5a329e819521edb06252d26c6d6b57b4b14f5f1b75ff6599dc3fbaadce",
   "src/net_cock_input.c": "380f47c64f85d9282560dede425ec9bedb01af57616077bd9b7b54b177ea63c0",
   "src/net_cock_input.h": "586ed699f01d8c2c82a64369d4442271586ec4c749682d2862f437176deb3eb5",
