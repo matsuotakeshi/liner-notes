@@ -36,6 +36,19 @@ UTF-8のバイト数であり、日本語の文字数ではありません。Web
 新しい受信を始めるには開始と終了の計2件分が必要です。再起動しても受信予約は残り、取り込みなどにその終了枠は使えません。
 管理コピーは登録・転送方式・ASCII属性の最大3件分の空きを確認してから開始します。実際に記録するのは必要な項目だけです。
 
+`max_events` を引き下げるときは、記録済みの件数と進行中の受信予約数の合計を確認します。
+たとえば記録済みが3件、受信中が1件なら、合計4件です。上限4件ではその予約の確定・取消分が残ります。
+上限を3件に下げると、既存の索引を読み戻せても確定・取消を追記できません。
+取消時は転送途中のファイルを削除した後で取消を記録するため、記録できなければ予約だけが残ります。
+上限を変更する前に受信を終えるか、必要分の上限を確保してください。
+
+Before reducing `max_events`, add one slot per active upload to the recorded count.
+With three records and one active upload, a limit of four leaves room to record
+the outcome. A limit of three still lets the vault read the index but prevents
+it from recording completion or cancellation. Cancellation removes the partial
+file before appending its record. An active reservation can therefore remain
+without the partial file if the write fails.
+
 取り込みは1件分の空きが必要です。これらの操作では、索引に必要な空きがない場合、ファイル番号を割り当てずに上限エラーを返します。
 このエラーだけでは保管庫内のファイルの状態や空き容量は確認できません。
 
