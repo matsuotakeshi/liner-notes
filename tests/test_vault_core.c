@@ -545,6 +545,37 @@ static void quota_policy(void) {
            quota.bytes == UINT64_MAX);
 }
 
+/* Replay keeps the original tag even when the stored category is empty. */
+static void entry_tags(void) {
+    VaultEntry entry = {.id = 1, .name = "file.txt", .publisher = "alice"};
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEntry restored;
+    for (const char *kind = "AR"; *kind; kind++) {
+        for (int named = 0; named <= 1; named++) {
+            strcpy(entry.category, named ? "tools/edit" : "");
+            char tag = named ? (*kind == 'A' ? 'a' : 'r') : *kind;
+            vault_record_entry(row, &entry, tag);
+            assert(row[0] == tag && vault_record_seal(row));
+            assert(vault_record_read_entry(row, &restored));
+            assert(!strcmp(restored.category, entry.category));
+            if (named) {
+                /* An uppercase record cannot carry a category, even if resealed. */
+                row[0] = (unsigned char)*kind;
+                assert(vault_record_seal(row));
+                assert(!vault_record_read_entry(row, &restored));
+            }
+        }
+    }
+    entry.category[0] = 0;
+    vault_record_entry(row, &entry, 'A');
+    for (const char *legacy = "Dar"; *legacy; legacy++) {
+        row[0] = (unsigned char)*legacy;
+        assert(vault_record_seal(row));
+        assert(vault_record_read_entry(row, &restored));
+        assert(!*restored.category && restored.id == entry.id);
+    }
+}
+
 static void index_lengths(void) {
     const int64_t maximum = 8 + (int64_t)VAULT_ID_MAX * 640;
     assert(!vault_index_size_valid(INT64_MIN));
@@ -959,6 +990,7 @@ int main(int argc, char **argv) {
     board_layout();
     quota_policy();
     index_lengths();
+    entry_tags();
     quota_usage();
     assert(argc == 3);
     Principal foreign = {
