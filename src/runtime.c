@@ -1009,8 +1009,7 @@ static void apply_account_epoch(uint32_t user, uint32_t epoch) {
     ConnectionCursor cursor = {0};
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
-        if (c->app.core.user == user &&
-            c->app.core.user_epoch < account_epochs[user]) {
+        if (c->app.core.user == user && c->app.core.user_epoch < account_epochs[user]) {
             revoke_connection(c);
         }
     }
@@ -1051,8 +1050,7 @@ static void kick_chat_sessions(BoardResult *r) {
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
         Session *s = &c->app;
-        if (s->core.active && !s->core.closing &&
-            s->core.user == r->chat_kick_user &&
+        if (s->core.active && !s->core.closing && s->core.user == r->chat_kick_user &&
             (session_ui_snapshot(s).chatting || session_ui_snapshot(s).chat_pending)) {
             discard_pending_input(c);
             session_chat_kick(s);
