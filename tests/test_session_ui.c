@@ -158,6 +158,54 @@ static void wwiv_output_receipt(Session *s, OperationResult *r, SessionUiConfig 
     session_dispose(s);
 }
 
+/** @brief A busy screen retains only its own mail and consumes the batch once. */
+static void check_deferred_mail(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 504, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    MmmUi *m = mmm_state(s);
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    for (unsigned mode = 0; mode < 8; mode++) {
+        s->connection.door = mode == 0;
+        s->connection.binary = mode == 1;
+        s->connection.zmodem = mode == 2;
+        s->connection.zmodem_start = mode == 3;
+        s->core.pending = mode == 4;
+        m->input = mode == 5 ? INPUT_LOGIN : INPUT_NONE;
+        m->chatting = mode == 6;
+        m->continuous = mode == 7;
+        size_t before = written;
+        session_mail_arrived(s, 8);
+        session_mail_arrived(s, 7);
+        session_mail_arrived(s, 7);
+        adapter->tick(s, 100);
+        assert(written == before && m->notifications.mail.arrivals == 2);
+
+        s->connection.door = 0;
+        s->connection.binary = 0;
+        s->connection.zmodem = 0;
+        s->connection.zmodem_start = 0;
+        s->core.pending = 0;
+        m->input = INPUT_NONE;
+        m->chatting = 0;
+        m->continuous = 0;
+        adapter->tick(s, 101);
+        assert(written > before && !m->notifications.mail.arrivals);
+        before = written;
+        adapter->tick(s, 102);
+        assert(written == before);
+    }
+    session_mail_arrived(s, 7);
+    session_mail_notify(s, 7, 1, 5);
+    session_mail_notify(s, 7, 0, 4);
+    session_mail_arrived(s, 7);
+    assert(m->notifications.mail.denied && !m->notifications.mail.arrivals);
+    session_dispose(s);
+}
+
 static void check_stock_runtime_notices(Session *s, SessionIO io) {
     SessionUiConfig config = session_ui_default();
     const SessionNotice timings[] = {SESSION_NOTICE_TIME_WARNING, SESSION_NOTICE_TIME_GRACE,
@@ -254,6 +302,8 @@ void session_ui_adapter_test(void) {
                                 "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
     assert(wwiv.default_index == 8 && wwiv.allowed == 511 && wwiv.adapters[8] == session_ui_wwiv());
     wwiv_output_receipt(s, r, wwiv);
+    check_deferred_mail(s, "mmm");
+    check_deferred_mail(s, "mash");
     SessionUiConfig erika = c;
     assert(
         session_ui_configure(&erika, "ALL", "erika-k",
