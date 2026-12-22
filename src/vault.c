@@ -907,8 +907,6 @@ static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id
     return file ? &file->entry : NULL;
 }
 
-enum { VAULT_PAGE_ENTRIES = 8, VAULT_SCAN_IDS = 256 };
-
 /* A page can be empty and still have a continuation. Count every ID
  * against the scan budget, but only copy visible matches under the lock.
  */
@@ -1043,18 +1041,43 @@ VaultResult vault_list(Vault *v, const Principal *p, uint32_t cursor, VaultEntry
                        size_t *count, uint32_t *next) {
     return vault_search(v, p, cursor, "", NULL, out, count, next);
 }
-/** Only the first visible file represents a category, even on a later page.
- * The caller owns name so looking up another file cannot invalidate it.
+
+/** Return a row in caller-owned memory, never a borrowed index entry. */
+static VaultCategory *visible_category(Vault *v, const Principal *p, uint32_t id,
+                                       VaultCategory *rows, size_t count) {
+    const VaultEntry *entry = visible_entry(v, p, id);
+    return entry ? vault_category_match(rows, count, entry->category) : NULL;
+}
+
+/** Count each visible file at most once under the index lock. Only the window
+ * supplies new names. Earlier files suppress duplicates, later ones affect
+ * totals but never the continuation ID.
  */
-static unsigned category_size(Vault *v, const Principal *p, uint32_t id, const char *name) {
-    unsigned count = 0;
-    for (uint32_t i = 1; i <= v->last; i++) {
-        const VaultEntry *entry = visible_entry(v, p, i);
-        if (entry && !strcmp(name, entry->category)) {
-            if (i < id) {
-                return 0;
-            }
-            count++;
+static size_t category_page(Vault *v, const Principal *p, uint32_t start,
+                            VaultCategory out[VAULT_PAGE_ENTRIES], uint32_t *next) {
+    VaultCategoryWindow window = {0};
+    uint32_t end = start;
+    while (end <= v->last && end - start < VAULT_SCAN_IDS) {
+        const VaultEntry *entry = visible_entry(v, p, end++);
+        if (entry) {
+            vault_category_collect(&window, entry);
+        }
+    }
+    size_t remaining = window.used;
+    for (uint32_t id = 1; remaining && id < start; id++) {
+        VaultCategory *row = visible_category(v, p, id, window.rows, window.used);
+        if (row && row->count) {
+            row->count = 0;
+            remaining--;
+        }
+    }
+    uint32_t resume = end;
+    size_t count = vault_category_select(&window, out, &resume);
+    *next = resume <= v->last ? resume : 0;
+    for (uint32_t id = end; count && id <= v->last; id++) {
+        VaultCategory *row = visible_category(v, p, id, out, count);
+        if (row) {
+            row->count++;
         }
     }
     return count;
@@ -1064,33 +1087,21 @@ VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, Vaul
                              size_t *count, uint32_t *next) {
     *count = 0;
     *next = 0;
-    if (!allowed(p, CAP_VAULT_READ))
+    if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
-    if (cursor > VAULT_ID_MAX)
+    }
+    if (cursor > VAULT_ID_MAX) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    uint32_t id = cursor ? cursor : 1;
-    unsigned scanned = 0;
-    for (; id <= v->last && *count < 8 && scanned < 256; id++, scanned++) {
-        const VaultEntry *entry = visible_entry(v, p, id);
-        if (!entry) {
-            continue;
-        }
-        char name[VAULT_CATEGORY_BYTES + 1];
-        strcpy(name, entry->category);
-        unsigned size = category_size(v, p, id, name);
-        if (size) {
-            strcpy(out[*count].name, name);
-            out[(*count)++].count = size;
-        }
+    if (r == VAULT_OK) {
+        *count = category_page(v, p, cursor ? cursor : 1, out, next);
+        CLOSE(fd);
     }
-    *next = id <= v->last ? id : 0;
-    CLOSE(fd);
-    return VAULT_OK;
+    return r;
 }
+
 VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEvent out[4],
                         size_t *count, uint32_t *next) {
     *count = 0;

@@ -86,3 +86,40 @@ int vault_filter_matches(const VaultFilter *filter, const VaultEntry *entry, int
     }
     return matches_file(entry, filter->query, filter->field);
 }
+
+VaultCategory *vault_category_match(VaultCategory *rows, size_t count, const char *name) {
+    for (size_t i = 0; i < count; i++) {
+        if (!strcmp(rows[i].name, name)) {
+            return &rows[i];
+        }
+    }
+    return NULL;
+}
+
+void vault_category_collect(VaultCategoryWindow *window, const VaultEntry *entry) {
+    VaultCategory *row = vault_category_match(window->rows, window->used, entry->category);
+    if (row) {
+        row->count++;
+    } else if (window->used < VAULT_SCAN_IDS) {
+        size_t i = window->used++;
+        window->first[i] = entry->id;
+        strcpy(window->rows[i].name, entry->category);
+        window->rows[i].count = 1;
+    }
+}
+
+size_t vault_category_select(const VaultCategoryWindow *window, VaultCategory out[VAULT_PAGE_ENTRIES],
+                             uint32_t *resume) {
+    size_t count = 0;
+    for (size_t i = 0; i < window->used; i++) {
+        if (!window->rows[i].count) {
+            continue;
+        }
+        out[count++] = window->rows[i];
+        if (count == VAULT_PAGE_ENTRIES) {
+            *resume = window->first[i] + 1;
+            break;
+        }
+    }
+    return count;
+}
