@@ -5,9 +5,9 @@
 #include "app_limits.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_retention.h"
 #include <stdlib.h>
 #include <inttypes.h>
-#include <openssl/rand.h>
 unsigned userlog_keep = 1000;
 int userlog_public;
 static uint32_t checked;
@@ -457,25 +457,6 @@ static int replace_journal(Durable *next, const char *temporary) {
     return 1;
 }
 
-static int open_retention_file(char *temporary, size_t size) {
-    unsigned char random[8] = {0};
-    char suffix[17];
-    int ok = RAND_bytes(random, sizeof(random)) == 1;
-    for (unsigned i = 0; i < 8; i++) {
-        snprintf(suffix + i * 2, 3, "%02x", random[i]);
-    }
-    snprintf(temporary, size, "%s.retaining-%s", journal_path, suffix);
-    int fd = -1;
-    if (ok) {
-#ifdef _WIN32
-        fd = _open(temporary, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-        fd = open(temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#endif
-    }
-    return fd;
-}
-
 int userlog_maintain(void) {
     if (!enabled || !userlog_keep) {
         return 1;
@@ -511,7 +492,7 @@ int userlog_maintain(void) {
     }
     retention_baseline(keep, previous, base);
     char temporary[4160];
-    int fd = open_retention_file(temporary, sizeof(temporary));
+    int fd = journal_retention_open(journal_path, temporary, sizeof(temporary));
     Durable next = {fd, 0, 0};
     int ok = fd >= 0;
     unsigned char magic[] = "LNUSER01";

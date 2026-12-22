@@ -8,8 +8,8 @@
 #include "members.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_retention.h"
 #include "db_index.h"
-#include <openssl/rand.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -93,26 +93,6 @@ static size_t select_retained(unsigned char *retain) {
     return kept;
 }
 
-static int open_snapshot(char *temporary, size_t capacity) {
-    unsigned char random[8];
-    char suffix[17];
-    if (RAND_bytes(random, sizeof(random)) != 1) {
-        return -1;
-    }
-    for (unsigned i = 0; i < 8; i++) {
-        snprintf(suffix + i * 2, 3, "%02x", random[i]);
-    }
-    int size = snprintf(temporary, capacity, "%s.retaining-%s", access_path, suffix);
-    if (size <= 0 || (size_t)size >= capacity) {
-        return -1;
-    }
-#ifdef _WIN32
-    return _open(temporary, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-    return open(temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#endif
-}
-
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
 static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
     char board[20];
@@ -192,7 +172,8 @@ static int access_prune(int force) {
         return 1;
     }
     char temporary[4160];
-    Durable next = {open_snapshot(temporary, sizeof(temporary)), 0, 0};
+    int fd = journal_retention_open(access_path, temporary, sizeof(temporary));
+    Durable next = {fd, 0, 0};
     int ok = 0;
     if (next.fd >= 0 && write_snapshot(&next, retain)) {
         ok = publish_snapshot(next, temporary, retain);

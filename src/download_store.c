@@ -4,10 +4,10 @@
 #include "download_repository.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_retention.h"
 #include "store_limits.h"
 #include <stdlib.h>
 #include <inttypes.h>
-#include <openssl/rand.h>
 typedef DownloadReceipt Receipt;
 static Durable journal = {-1, 0, 0};
 static char journal_path[4096];
@@ -245,15 +245,10 @@ static int publish_retention(Durable next, const char *temp, const Retention *pl
 }
 
 static int replace_receipts(const Retention *plan) {
-    unsigned char random[8];
-    char suffix[17], temp[4160];
-    if (RAND_bytes(random, 8) != 1) {
+    char temp[4160];
+    if (!journal_retention_path(journal_path, temp, sizeof(temp))) {
         return 0;
     }
-    for (unsigned i = 0; i < 8; i++) {
-        snprintf(suffix + i * 2, 3, "%02x", random[i]);
-    }
-    snprintf(temp, sizeof(temp), "%s.retaining-%s", journal_path, suffix);
     Durable next = {-1, 0, 0};
     if (!dj_open(&next, temp, "LNDOWN01", NULL, NULL) || !write_retention(&next, plan)) {
         dj_close(&next);

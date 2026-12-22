@@ -352,6 +352,7 @@ check: test-stage66
 runtime test-adapters test-vault-management-core test-vault-query-core: src/vault_core_result.h
 runtime test-adapters vaultctl test-vault-core test-upload-core: src/config_entry.h
 runtime test-adapters vaultctl memberctl test-vault-core test-upload-core: src/journal_lock.h
+runtime test-adapters test-userlog test-stage61-userlog test-download-store: src/journal_retention.h src/hex_lower.h
 test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-scale generate-members: src/storage_records.inc src/storage_sqlite.c src/storage_sqlite.h src/runtime_limits.h src/session_internal.h
 
