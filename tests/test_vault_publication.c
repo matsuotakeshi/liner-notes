@@ -220,11 +220,11 @@ static void delegated_categories(void) {
     for (unsigned i = 0; i < COUNT; i++) {
         char text[241];
         vault_policy_format(text, names[i], "none", "none");
-        assert(apply_board_policy(v, text));
+        assert(vault_catalog_apply_policy(&v->catalog, text));
     }
     for (unsigned mask = 0; mask < (1u << COUNT); mask++) {
         for (unsigned i = 0; i < COUNT; i++) {
-            strcpy(v->boards[i].sigop, mask & (1u << i) ? reader.subject : "other");
+            strcpy(v->catalog.boards[i].sigop, mask & (1u << i) ? reader.subject : "other");
         }
         for (size_t j = 0; j < sizeof(targets) / sizeof(*targets); j++) {
             int expected = 0;
@@ -244,25 +244,25 @@ static void delegated_categories(void) {
 /* Exercise every catalog slot without requiring one durable sync per board. */
 static void full_board_catalog(void) {
     Vault *v = calloc(1, sizeof(*v));
-    assert(v && board_index(v, "") == -1);
-    assert(apply_board_policy(v, "-|all|none"));
-    assert(!apply_board_policy(v, "missing/sub|all|none"));
+    assert(v && vault_catalog_index(&v->catalog, "") == -1);
+    assert(vault_catalog_apply_policy(&v->catalog, "-|all|none"));
+    assert(!vault_catalog_apply_policy(&v->catalog, "missing/sub|all|none"));
     char name[32], text[241];
-    for (unsigned i = 1; i < FILE_BOARDS; i++) {
-        snprintf(name, sizeof(name), "Board%04u", FILE_BOARDS - i);
-        assert(board_index(v, name) == -1);
+    for (unsigned i = 1; i < VAULT_CATALOG_CAPACITY; i++) {
+        snprintf(name, sizeof(name), "Board%04u", VAULT_CATALOG_CAPACITY - i);
+        assert(vault_catalog_index(&v->catalog, name) == -1);
         vault_policy_format(text, name, "all", "none");
-        assert(apply_board_policy(v, text));
+        assert(vault_catalog_apply_policy(&v->catalog, text));
     }
-    assert(v->board_count == FILE_BOARDS && board_index(v, "") == 0);
-    assert(!apply_board_policy(v, "extra|none|none"));
-    assert(apply_board_policy(v, "Board0001|none|none"));
-    assert(!strcmp(v->boards[FILE_BOARDS - 1].policy.read, "none"));
-    for (unsigned i = 1; i < FILE_BOARDS; i++) {
+    assert(v->catalog.board_count == VAULT_CATALOG_CAPACITY && vault_catalog_index(&v->catalog, "") == 0);
+    assert(!vault_catalog_apply_policy(&v->catalog, "extra|none|none"));
+    assert(vault_catalog_apply_policy(&v->catalog, "Board0001|none|none"));
+    assert(!strcmp(v->catalog.boards[VAULT_CATALOG_CAPACITY - 1].policy.read, "none"));
+    for (unsigned i = 1; i < VAULT_CATALOG_CAPACITY; i++) {
         snprintf(name, sizeof(name), "Board%04u", i);
-        assert(board_index(v, name) == (int)(FILE_BOARDS - i));
+        assert(vault_catalog_index(&v->catalog, name) == (int)(VAULT_CATALOG_CAPACITY - i));
         name[0] = 'b';
-        assert(board_index(v, name) == -1);
+        assert(vault_catalog_index(&v->catalog, name) == -1);
     }
     free(v);
 }
@@ -275,33 +275,33 @@ static void checked_metadata(Vault *v, char tag, uint32_t id, const char *text) 
     vault_record_event(row, &event);
     assert(vault_record_seal(row));
     VaultEvent decoded = {.action = tag, .sequence = 13};
-    assert(apply_board_event(v, row, &decoded));
+    assert(vault_catalog_apply_event(&v->catalog, row, &decoded));
 }
 
 /* These three orders differ: insertion, exact-name lookup and display priority. */
 static void stable_catalog_indices(void) {
     Vault *v = calloc(1, sizeof(*v));
-    assert(v && apply_board_policy(v, "-|all|none"));
-    assert(apply_board_policy(v, "z|all|none"));
-    assert(apply_board_policy(v, "z/leaf|all|none"));
-    assert(board_order(v)[2] == 2);
-    assert(apply_board_policy(v, "a|all|none"));
-    assert(board_order(v)[3] == 3);
+    assert(v && vault_catalog_apply_policy(&v->catalog, "-|all|none"));
+    assert(vault_catalog_apply_policy(&v->catalog, "z|all|none"));
+    assert(vault_catalog_apply_policy(&v->catalog, "z/leaf|all|none"));
+    assert(vault_catalog_order(&v->catalog)[2] == 2);
+    assert(vault_catalog_apply_policy(&v->catalog, "a|all|none"));
+    assert(vault_catalog_order(&v->catalog)[3] == 3);
     checked_metadata(v, 'n', 2, "Zed");
     checked_metadata(v, 'v', 2, "BOARD 9 42");
     checked_metadata(v, 'v', 4, "BOARD 9 7");
     const unsigned first[] = {0, 2, 1, 3};
-    assert(!memcmp(board_order(v), first, sizeof(first)));
-    assert(apply_board_policy(v, "z|none|none"));
-    assert(!strcmp(v->boards[1].display, "Zed") && v->boards[1].layout.keep == 42);
+    assert(!memcmp(vault_catalog_order(&v->catalog), first, sizeof(first)));
+    assert(vault_catalog_apply_policy(&v->catalog, "z|none|none"));
+    assert(!strcmp(v->catalog.boards[1].display, "Zed") && v->catalog.boards[1].layout.keep == 42);
     checked_metadata(v, 'v', 4, "BOARD 3 7");
     const unsigned next[] = {0, 2, 3, 1};
-    assert(!memcmp(board_order(v), next, sizeof(next)));
-    assert(board_index(v, "z") == 1 && board_index(v, "a") == 3);
-    assert(board_parent_index(v, 2) == 1 && board_parent_index(v, 0) == -1);
-    assert(board_ancestor(v, "z/leaf/missing/item") == 2);
-    assert(board_ancestor(v, "z/leaflet/item") == 1);
-    assert(board_ancestor(v, "zz/leaf/item") == 0);
+    assert(!memcmp(vault_catalog_order(&v->catalog), next, sizeof(next)));
+    assert(vault_catalog_index(&v->catalog, "z") == 1 && vault_catalog_index(&v->catalog, "a") == 3);
+    assert(vault_catalog_parent(&v->catalog, 2) == 1 && vault_catalog_parent(&v->catalog, 0) == -1);
+    assert(vault_catalog_ancestor(&v->catalog, "z/leaf/missing/item") == 2);
+    assert(vault_catalog_ancestor(&v->catalog, "z/leaflet/item") == 1);
+    assert(vault_catalog_ancestor(&v->catalog, "zz/leaf/item") == 0);
     free(v);
 }
 
