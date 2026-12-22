@@ -2,6 +2,7 @@
 #include "storage_sqlite.h"
 #include "vault_record.h"
 #include "vault_catalog.h"
+#include "vault_file_state.h"
 #include "runtime_limits.h"
 #include "vault.h"
 #include "vault_filter.h"
@@ -51,11 +52,6 @@ _Static_assert(sizeof(((VaultBoard *)0)->display) == VAULT_BOARD_DISPLAY_BYTES +
                "board display size");
 _Static_assert(sizeof(((VaultBoard *)0)->sigop) == VAULT_BOARD_SIGOP_BYTES + 1, "board SIGOP size");
 _Static_assert(sizeof(((VaultBoard *)0)->info) == VAULT_GUIDE_BYTES + 1, "board guide size");
-typedef struct {
-    VaultEntry entry, upload;
-    unsigned char state, hidden, deleted;
-    char protocol[VAULT_PROTOCOL_BYTES + 1];
-} FileState;
 struct Vault {
     char root[3500];
     uint32_t last;
@@ -67,14 +63,12 @@ struct Vault {
     uint32_t event_count;
     DbIndex events_db;
     DbIndex files_db;
-    /* Rebuilt in increasing ID order by replay. Keep IDs, never cache pointers. */
-    uint32_t active_ids[VAULT_UPLOADS];
-    unsigned active_uploads;
+    VaultActiveUploads active;
     VaultQuota quota;
 };
-static FileState *vault_file(Vault *v, uint32_t id) {
+static VaultFileState *vault_file(Vault *v, uint32_t id) {
     if (!v->files_db.sql)
-        db_open(&v->files_db, NULL, "", sizeof(FileState));
+        db_open(&v->files_db, NULL, "", sizeof(VaultFileState));
     return db_at(&v->files_db, id);
 }
 static VaultEvent *vault_event(Vault *v, uint32_t id) {
@@ -273,8 +267,8 @@ static uint64_t timestamp(void) {
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
     unsigned count = 0;
-    for (unsigned i = 0; i < v->active_uploads; i++) {
-        const FileState *file = vault_file(v, v->active_ids[i]);
+    for (unsigned i = 0; i < v->active.count; i++) {
+        const VaultFileState *file = vault_file(v, v->active.ids[i]);
         if (!strcmp(file->upload.publisher, subject)) {
             count++;
         }
@@ -291,7 +285,7 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
     }
     event->file = entry.id;
     if (row[0] == 'D') {
-        FileState *file = vault_file(v, entry.id);
+        VaultFileState *file = vault_file(v, entry.id);
         if (!file->entry.id || file->hidden) {
             return 0;
         }
@@ -307,15 +301,15 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
         return 0;
     }
     if (vault_record_is_reservation(row)) {
-        if (v->active_uploads >= VAULT_UPLOADS ||
-            v->event_count + v->active_uploads + 2 > VAULT_ID_MAX ||
+        if (v->active.count >= VAULT_UPLOADS ||
+            v->event_count + v->active.count + 2 > VAULT_ID_MAX ||
             active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT) {
             return 0;
         }
-        FileState *file = vault_file(v, entry.id);
+        VaultFileState *file = vault_file(v, entry.id);
         file->upload = entry;
         file->state = VAULT_UPLOAD_ACTIVE;
-        v->active_ids[v->active_uploads++] = entry.id;
+        v->active.ids[v->active.count++] = entry.id;
         event->action = 'R';
     } else {
         vault_file(v, entry.id)->entry = entry;
@@ -327,115 +321,13 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
     return 1;
 }
 
-static int apply_upload_event(Vault *v, FileState *file, const VaultEvent *event) {
-    if (file->state != VAULT_UPLOAD_ACTIVE || *event->after) {
-        return 0;
-    }
-    unsigned slot = 0;
-    while (slot < v->active_uploads && v->active_ids[slot] != event->file) {
-        slot++;
-    }
-    if (slot == v->active_uploads) {
-        return 0;
-    }
-    if (event->action == 'P') {
-        if (strcmp(event->actor, file->upload.publisher)) {
-            return 0;
-        }
-        file->entry = file->upload;
-        file->entry.created = event->at;
-        file->state = VAULT_UPLOAD_COMMITTED;
-    } else {
-        file->state = VAULT_UPLOAD_CANCELLED;
-    }
-    v->active_uploads--;
-    for (; slot < v->active_uploads; slot++) {
-        v->active_ids[slot] = v->active_ids[slot + 1];
-    }
-    return 1;
-}
-
-/** Apply a validated file event after checking the current entry state. */
-static int apply_entry_change(FileState *file, VaultEvent *event) {
-    VaultEntry *entry = &file->entry;
-    const char *value = event->after;
-    if (!entry->id || file->deleted) {
-        return 0;
-    }
-    switch (event->action) {
-    case 'F':
-        if (*value) {
-            return 0;
-        }
-        file->deleted = file->hidden = 1;
-        return 1;
-    case 'S':
-        if (!file->hidden || *value) {
-            return 0;
-        }
-        file->hidden = 0;
-        return 1;
-    case VAULT_EDIT_OWNER:
-        strcpy(event->before, entry->publisher);
-        strcpy(entry->publisher, value);
-        return 1;
-    case VAULT_EDIT_NAME:
-        strcpy(event->before, entry->name);
-        strcpy(entry->name, value);
-        return 1;
-    case VAULT_EDIT_ASCII:
-        entry->ascii = *value == '1';
-        return 1;
-    case VAULT_EDIT_DESCRIPTION:
-        if (!strcmp(entry->description, value)) {
-            return 0;
-        }
-        strcpy(event->before, entry->description);
-        strcpy(entry->description, value);
-        return 1;
-    case 'H':
-        if (file->hidden || *value) {
-            return 0;
-        }
-        file->hidden = 1;
-        return 1;
-    case 'C':
-        if (file->hidden || !strcmp(entry->category, value)) {
-            return 0;
-        }
-        strcpy(event->before, entry->category);
-        strcpy(entry->category, value);
-        return 1;
-    default:
-        return 0;
-    }
-}
-
-/* Journal decoding already validates the category character set. Both live
- * uploads and replay (including COPY records) require a nonempty label. */
-static int protocol_fits(const char *label) {
-    return *label && strlen(label) <= VAULT_PROTOCOL_BYTES;
-}
-
 static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
                             VaultEvent *event) {
     if (!vault_record_read_file_event(row, event, v->last)) {
         return 0;
     }
-    const char *value = event->after;
-    FileState *file = vault_file(v, event->file);
-    if (event->action == 'Q') {
-        if ((!file->entry.id && !file->upload.id) || !protocol_fits(value)) {
-            return 0;
-        }
-        strcpy(event->before, file->protocol);
-        strcpy(file->protocol, value);
-        return 1;
-    }
-    if (event->action == 'P' || event->action == 'X') {
-        return apply_upload_event(v, file, event);
-    }
-    return apply_entry_change(file, event);
+    VaultFileState *file = vault_file(v, event->file);
+    return vault_file_apply_event(file, &v->active, event);
 }
 
 /** Both state and audit derive from the same durable record. Reject unknown tags
@@ -461,7 +353,7 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     } else {
         ok = apply_file_event(v, row, &event);
     }
-    if (!ok || v->event_count + 1 + v->active_uploads > VAULT_ID_MAX) {
+    if (!ok || v->event_count + 1 + v->active.count > VAULT_ID_MAX) {
         return 0;
     }
     *vault_event(v, v->event_count++) = event;
@@ -640,7 +532,7 @@ enum { IMPORT_EVENTS = 1, UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
 /* Under the index lock each active upload already owns one terminal slot.
  * Replayed records obey the format limit, not this configurable write quota. */
 static int event_room(const Vault *v, size_t additional) {
-    uint64_t used = (uint64_t)v->event_count + v->active_uploads;
+    uint64_t used = (uint64_t)v->event_count + v->active.count;
     return used <= v->quota.events && additional <= v->quota.events - used;
 }
 
@@ -649,7 +541,7 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
         return VAULT_DENIED;
     }
     size_t needed = 1;
-    if ((row[0] == 'P' || row[0] == 'X') && v->active_uploads) {
+    if ((row[0] == 'P' || row[0] == 'X') && v->active.count) {
         needed = 0;
     } else if (vault_record_is_reservation(row)) {
         needed = UPLOAD_EVENTS;
@@ -895,17 +787,17 @@ static int next_file_id(Vault *v, VaultFileRange *range, uint32_t *id) {
 /* Under the index lock, a reserved ID need not have a published entry.
  * Keep hidden and reclaimed entries for callers that need them. The borrowed
  * cell expires on another file lookup, guard callback, write or unlock. */
-static const FileState *indexed_file(Vault *v, uint32_t id) {
+static const VaultFileState *indexed_file(Vault *v, uint32_t id) {
     if (!id || id > v->last) {
         return NULL;
     }
-    const FileState *file = vault_file(v, id);
+    const VaultFileState *file = vault_file(v, id);
     return file->entry.id ? file : NULL;
 }
 
 /* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
-static const FileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
-    const FileState *file = indexed_file(v, id);
+static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
+    const VaultFileState *file = indexed_file(v, id);
     if (!file || file->hidden || !board_allows(v, p, file->entry.category, 0)) {
         return NULL;
     }
@@ -913,7 +805,7 @@ static const FileState *visible_file(Vault *v, const Principal *p, uint32_t id) 
 }
 
 static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id) {
-    const FileState *file = visible_file(v, p, id);
+    const VaultFileState *file = visible_file(v, p, id);
     return file ? &file->entry : NULL;
 }
 
@@ -1031,7 +923,7 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     if (r != VAULT_OK) {
         return r;
     }
-    const FileState *file = indexed_file(v, id);
+    const VaultFileState *file = indexed_file(v, id);
     if (!file || file->deleted) {
         r = VAULT_NOT_FOUND;
     } else if (!board_manage(v, p, file->entry.category)) {
@@ -1184,7 +1076,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
         CLOSE(fd);
         return VAULT_INVALID;
     }
-    const FileState *file = indexed_file(v, id);
+    const VaultFileState *file = indexed_file(v, id);
     if (!file || (category && file->hidden)) {
         r = VAULT_NOT_FOUND;
     } else if (!manages_file_boards(v, p, file->entry.category, &dest)) {
@@ -1201,7 +1093,7 @@ VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char
 typedef struct {
     int index_fd;
     int blob_fd;
-    const FileState *file;
+    const VaultFileState *file;
 } VaultReader;
 
 static void close_reader(VaultReader *reader) {
@@ -1303,8 +1195,8 @@ static int file_size(const char *name, uint64_t *size) {
 /* The directory scan already includes every numbered file, even orphaned
  * parts. Only add the unreceived portion of each live reservation. */
 static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
-    for (unsigned i = 0; i < v->active_uploads; i++) {
-        uint32_t id = v->active_ids[i];
+    for (unsigned i = 0; i < v->active.count; i++) {
+        uint32_t id = v->active.ids[i];
         uint32_t reserved = vault_file(v, id)->upload.size;
         char file[4096];
         uint64_t bin = 0;
@@ -1544,7 +1436,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
         return VAULT_DENIED;
     }
     unsigned own = active_by_subject(v, p->subject);
-    if (v->active_uploads >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT) {
+    if (v->active.count >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT) {
         r = VAULT_LIMIT;
     } else {
         r = allocate_file_id(v, UPLOAD_EVENTS, size, &e.id);
@@ -1565,11 +1457,11 @@ typedef enum { UPLOAD_OWNER, UPLOAD_OWNER_OR_MANAGER } UploadScope;
  * before another file lookup, a guard callback or a journal write can evict it.
  * Management access applies to status and cancellation only. */
 static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, UploadScope scope,
-                                 const FileState **out) {
+                                 const VaultFileState **out) {
     if (!id || id > VAULT_ID_MAX) {
         return VAULT_INVALID;
     }
-    const FileState *file = id <= v->last ? vault_file(v, id) : NULL;
+    const VaultFileState *file = id <= v->last ? vault_file(v, id) : NULL;
     if (!file || !file->state) {
         return VAULT_NOT_FOUND;
     }
@@ -1590,7 +1482,7 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
 
 typedef struct {
     int index_fd;
-    const FileState *reservation;
+    const VaultFileState *reservation;
 } LockedUpload;
 
 /** Only success transfers the index lock to the caller. The reservation is
@@ -1662,7 +1554,7 @@ VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, Vault
     if (result != VAULT_OK) {
         return result;
     }
-    const FileState *reservation = locked.reservation;
+    const VaultFileState *reservation = locked.reservation;
     memset(out, 0, sizeof(*out));
     out->id = id;
     out->size = reservation->upload.size;
@@ -1786,7 +1678,7 @@ static int publisher_access(Vault *v, const Principal *p, const VaultEntry *entr
 /* Record deletion first. Recheck permissions even when retrying just the
  * cleanup. The borrowed file must not be used after writing the event. */
 static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t id) {
-    const FileState *file = indexed_file(v, id);
+    const VaultFileState *file = indexed_file(v, id);
     if (!file) {
         return VAULT_NOT_FOUND;
     }
@@ -1967,7 +1859,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     /* Hidden entries remain editable. Only an unchanged description skips
      * the event, and only after the caller has passed the same checks.
      */
-    const FileState *file = indexed_file(v, id);
+    const VaultFileState *file = indexed_file(v, id);
     if (!file || file->deleted) {
         result = VAULT_NOT_FOUND;
     } else if (!can_edit_property(v, p, &file->entry, kind)) {
@@ -2002,7 +1894,7 @@ static int vault_board_has_files(Vault *v, const char *name) {
     VaultFileRange files = file_range(v, 1, v->last + 1);
     uint32_t id;
     while (next_file_id(v, &files, &id)) {
-        const FileState *file = vault_file(v, id);
+        const VaultFileState *file = vault_file(v, id);
         if (!file->deleted &&
             ((file->entry.id && !strcmp(file->entry.category, name)) ||
              (file->state == VAULT_UPLOAD_ACTIVE && !strcmp(file->upload.category, name)))) {
@@ -2125,7 +2017,7 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
  * publications and unfinished reservations already have the required fields.
  * Only a committed upload combines current metadata with the reservation's
  * original publisher and time. Replay applies the commit and owner change later. */
-static VaultResult snapshot_registration(Vault *copy, int out, const FileState *file) {
+static VaultResult snapshot_registration(Vault *copy, int out, const VaultFileState *file) {
     if (!file->upload.id) {
         return append(copy, out, &file->entry, VAULT_PUBLICATION);
     }
@@ -2139,7 +2031,7 @@ static VaultResult snapshot_registration(Vault *copy, int out, const FileState *
 }
 
 /* Only the destination index may be updated while file is borrowed. */
-static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const FileState *file) {
+static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const VaultFileState *file) {
     if (!file->entry.id && !file->upload.id) {
         return VAULT_OK;
     }
@@ -2202,8 +2094,8 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         r = snapshot_file(copy, out, id, vault_file(v, id));
     }
     if (r == VAULT_OK &&
-        (copy->last != v->last || copy->active_uploads != v->active_uploads ||
-         memcmp(copy->active_ids, v->active_ids, v->active_uploads * sizeof(v->active_ids[0])) ||
+        (copy->last != v->last || copy->active.count != v->active.count ||
+         memcmp(copy->active.ids, v->active.ids, v->active.count * sizeof(v->active.ids[0])) ||
          SYNC(out))) {
         r = VAULT_STORAGE;
     }
@@ -2274,7 +2166,7 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return 0;
-    const FileState *state = indexed_file(v, file);
+    const VaultFileState *state = indexed_file(v, file);
     int i = state ? vault_catalog_index(&v->catalog, state->entry.category) : -1;
     *board = i >= 0 ? (unsigned)i + 1 : 0;
     *keep = i >= 0 ? v->catalog.boards[i].layout.keep : 0;
@@ -2286,7 +2178,7 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
  * can evict the borrowed file. Never use the new ID to open the source. */
 static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                                 VaultEntry *copy) {
-    const FileState *file = indexed_file(v, id);
+    const VaultFileState *file = indexed_file(v, id);
     if (!file || file->hidden) {
         return VAULT_NOT_FOUND;
     }
@@ -2348,7 +2240,7 @@ static VaultResult log_upload_protocol(Vault *v, int fd, const Principal *p, uin
     if (!id || id > v->last) {
         return VAULT_NOT_FOUND;
     }
-    const FileState *file = vault_file(v, id);
+    const VaultFileState *file = vault_file(v, id);
     if (!file->upload.id || strcmp(file->upload.publisher, p->subject)) {
         return VAULT_DENIED;
     }
@@ -2362,7 +2254,7 @@ static VaultResult log_upload_protocol(Vault *v, int fd, const Principal *p, uin
 }
 
 VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, const char *protocol) {
-    if (!protocol_fits(protocol) || !vault_category_valid(protocol)) {
+    if (!vault_protocol_fits(protocol) || !vault_category_valid(protocol)) {
         return VAULT_INVALID;
     }
     int fd;
