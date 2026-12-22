@@ -164,6 +164,16 @@ static int sink(void *ctx, const unsigned char *data, size_t size) {
 
 /** @brief Preserve the distinction between a numeric field and an entire number. */
 static void check_number_fields(void) {
+    uint32_t selection = 19;
+    assert(mmm_number_or("", 0, &selection) && selection == 0);
+    assert(mmm_number_or("", 13, &selection) && selection == 13);
+    assert(mmm_number_or("002", 13, &selection) && selection == 2);
+    assert(mmm_number_or("4294967295", 13, &selection) && selection == UINT32_MAX);
+    assert(!mmm_number_or("0", 13, &selection));
+    assert(!mmm_number_or(" ", 13, &selection));
+    assert(!mmm_number_or("4294967296", 13, &selection));
+    assert(!mmm_number_or("3x", 13, &selection) && selection == 3);
+
     static const struct {
         const char *text;
         uint32_t number;

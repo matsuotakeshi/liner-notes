@@ -172,6 +172,9 @@ MmmInput mmm_parse(char *line, MmmInputMode mode);
  * @return 1 for a complete number, 0 otherwise.
  */
 int mmm_number(const char *text, uint32_t *out);
+/** Accept an omitted number with the caller's default. Nonempty input must
+ * satisfy mmm_number, including its output contract on a trailing suffix. */
+int mmm_number_or(const char *text, uint32_t fallback, uint32_t *out);
 
 enum { MMM_PFILE_MAX = 10240 };
 

@@ -1464,8 +1464,8 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "g") || wani_equal(word, "game")) {
-        uint32_t id = 0;
-        if (!*arg || mmm_number(arg, &id)) {
+        uint32_t id;
+        if (mmm_number_or(arg, 0, &id)) {
             mmm_games(s, id);
         } else {
             mmm_bad_service_command(s);

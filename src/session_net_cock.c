@@ -1017,8 +1017,8 @@ static int member_command(Session *s, NetCommand cmd, char *arg) {
         mmm_simple_operation(s, '!', 'V', 0, JOB_MANAGE);
         break;
     case NC_LOG: {
-        if (!*arg || mmm_number(arg, &id)) {
-            mmm_simple_operation(s, '!', 'U', *arg ? id : 0, JOB_MANAGE);
+        if (mmm_number_or(arg, 0, &id)) {
+            mmm_simple_operation(s, '!', 'U', id, JOB_MANAGE);
         } else {
             invalid(s);
         }
@@ -1106,8 +1106,8 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         session_display_menu_or_notice(s, DISPLAY_NET_JOIN_HINT, NULL);
         break;
     case NC_GAMES:
-        if (!*arg || mmm_number(arg, &id)) {
-            mmm_games(s, *arg ? id : 0);
+        if (mmm_number_or(arg, 0, &id)) {
+            mmm_games(s, id);
         } else {
             invalid(s);
         }

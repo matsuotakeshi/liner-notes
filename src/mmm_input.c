@@ -125,6 +125,14 @@ int mmm_number(const char *text, uint32_t *out) {
     return end && !*end;
 }
 
+int mmm_number_or(const char *text, uint32_t fallback, uint32_t *out) {
+    if (*text) {
+        return mmm_number(text, out);
+    }
+    *out = fallback;
+    return 1;
+}
+
 MmmPfileInput mmm_pfile_parse(const char *arg) {
     static const struct {
         const char *option;

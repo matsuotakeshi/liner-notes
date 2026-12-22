@@ -978,8 +978,8 @@ void big_model_line(Session *s, char *line) {
         news_line(s, line, command.key, command.argument);
         break;
     case GAMES_SCREEN:
-        if (mmm_number(line, &id) || !*line) {
-            mmm_games(s, *line ? id : 0);
+        if (mmm_number_or(line, 0, &id)) {
+            mmm_games(s, id);
         } else {
             mmm_bad_service_command(s);
         }

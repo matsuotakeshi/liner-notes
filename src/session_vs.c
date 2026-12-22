@@ -721,9 +721,9 @@ static void titles(Session *s, char *arg) {
     VsCommand filter = vs_command(arg);
     uint32_t id;
     u->filtered_list = 1;
-    if (!*arg || mmm_number(arg, &id)) {
+    if (mmm_number_or(arg, 0, &id)) {
         u->filtered_list = 0;
-        page(s, VS_LIST, 0, *arg ? id : 0, !*arg, 0);
+        page(s, VS_LIST, 0, id, !*arg, 0);
         return;
     }
     if (key(filter, "BASE") && !*filter.argument) {
@@ -953,9 +953,9 @@ static int extensions(Session *s, VsCommand c) {
     uint32_t id;
     if (key(c, "UI"))
         mmm_ui_choose_profile(s, c.argument);
-    else if (key(c, "GAMES") && (!*c.argument || mmm_number(c.argument, &id)))
-        mmm_games(s, *c.argument ? id : 0);
-    else if (key(c, "TALK"))
+    else if (key(c, "GAMES") && mmm_number_or(c.argument, 0, &id)) {
+        mmm_games(s, id);
+    } else if (key(c, "TALK"))
         mmm_conference_enter(s, c.argument);
     else if (key(c, "TOPIC")) {
         VsCommand sub = vs_command(c.argument);

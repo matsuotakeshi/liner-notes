@@ -278,10 +278,8 @@ static void edit_lines(Session *s, EditorDocument *d, char *text) {
         while (*number == ' ' || *number == '\t') {
             number++;
         }
-        if (!*number) {
-            m->insert_at = info.lines + 1;
-        }
-        if ((!*number || mmm_number(number, &m->insert_at)) && m->insert_at <= info.lines + 1) {
+        uint32_t end = info.lines + 1;
+        if (mmm_number_or(number, end, &m->insert_at) && m->insert_at <= end) {
             m->numbered = 0;
             m->input = INPUT_BODY;
             return;
