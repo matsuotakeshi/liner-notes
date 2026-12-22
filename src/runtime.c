@@ -1467,15 +1467,26 @@ static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot)
     poll->slots[index] = slot;
 }
 
+/* SSH still needs transport control messages while application input is paused.
+ * The channel's output queue is drained separately in advance_ssh. */
+static short socket_interests(const Connection *c) {
+    if (c->ssh) {
+        return ln_ssh_wants_write(c->ssh) ? POLLIN | POLLOUT : POLLIN;
+    }
+    short events = c->pending.queued ? POLLOUT : 0;
+    if (!c->app.core.closing && can_buffer_input(c)) {
+        events |= POLLIN;
+    }
+    return events;
+}
+
 static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &connections[slot];
     Session *s = &c->app;
-    if (s->core.closing && !c->pending.queued) {
-        drop(c);
-        return;
-    }
+    int drained = s->core.closing && !c->pending.queued;
     /* A paused SSH reader cannot consume the buffer until controls drain. */
-    if (c->used == CAP && !c->ssh_input_held && !s->connection.zmodem) {
+    int input_stalled = c->used == CAP && !c->ssh_input_held && !s->connection.zmodem;
+    if (drained || input_stalled) {
         drop(c);
         return;
     }
@@ -1489,22 +1500,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     int input_ready = c->used && can_process_input(c);
     poll->timeout = connection_poll_timeout(poll->timeout, s->connection.zmodem, input_ready,
                                             s->core.wake, now);
-
-    short events = 0;
-    if (c->ssh) {
-        events = POLLIN;
-        if (ln_ssh_wants_write(c->ssh)) {
-            events |= POLLOUT;
-        }
-    } else {
-        if (!s->core.closing && can_buffer_input(c)) {
-            events = POLLIN;
-        }
-        if (c->pending.queued) {
-            events |= POLLOUT;
-        }
-    }
-    watch_socket(poll, c->fd, events, slot);
+    watch_socket(poll, c->fd, socket_interests(c), slot);
 }
 
 static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) {
@@ -1544,24 +1540,16 @@ static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) 
 
 /* SSH channel I/O runs in advance_ssh. Plain sockets flush before reading,
  * including when the peer hangs up in the same poll cycle. */
-static void handle_socket(Connection *c, short events) {
-    if (events & (POLLERR | POLLNVAL)) {
-        drop(c);
-        return;
-    }
-    if (c->ssh) {
-        if (events & POLLHUP) {
-            drop(c);
-        }
-        return;
-    }
+static int exchange_plain_bytes(Connection *c, short events) {
     if (events & POLLOUT) {
         const char *data = (const char *)c->output + c->pending.head;
         int written = (int)send(c->fd, data, (int)c->pending.queued, 0);
-        int ok = written > 0 ? consume_output(c, (size_t)written) : written < 0 && retryable();
-        if (!ok) {
-            drop(c);
-            return;
+        if (written > 0) {
+            if (!consume_output(c, (size_t)written)) {
+                return 0;
+            }
+        } else if (written == 0 || !retryable()) {
+            return 0;
         }
     }
     if (events & POLLIN) {
@@ -1569,11 +1557,18 @@ static void handle_socket(Connection *c, short events) {
         if (received > 0) {
             record_received(c, (size_t)received);
         } else if (received == 0 || !retryable()) {
-            drop(c);
-            return;
+            return 0;
         }
     }
-    if (events & POLLHUP) {
+    return 1;
+}
+
+static void handle_socket(Connection *c, short events) {
+    int failed = events & (POLLERR | POLLNVAL);
+    if (!failed && !c->ssh) {
+        failed = !exchange_plain_bytes(c, events);
+    }
+    if (failed || (events & POLLHUP)) {
         drop(c);
     }
 }
