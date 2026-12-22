@@ -1137,6 +1137,29 @@ static void personal_editor_import(Session *s, const SessionUiAdapter *ui) {
     assert(m->input == INPUT_NONE && !m->undo && !*m->body);
 }
 
+/* Omission means append. An explicit zero or malformed number never does. */
+static void editor_insert_positions(Session *s) {
+    MmmUi *m = mmm_state(s);
+    static const struct {
+        const char *line;
+        uint32_t position;
+    } cases[] = {{"i", 3},  {"i  \t", 3}, {"i1", 1},  {"i 02", 2},        {"i 3", 3},
+                 {"i0", 0}, {"i4", 0},    {"i2x", 0}, {"i 4294967296", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char line[24];
+        strcpy(line, cases[i].line);
+        m->input = INPUT_EDITOR;
+        strcpy(m->body, "first\r\nsecond\r\n");
+        mmm_editor_line(s, line);
+        if (cases[i].position) {
+            assert(m->input == INPUT_BODY && m->insert_at == cases[i].position);
+        } else {
+            assert(m->input == INPUT_EDITOR);
+        }
+        assert(!strcmp(m->body, "first\r\nsecond\r\n"));
+    }
+}
+
 static void personal_file_test(Session *s, const SessionUiAdapter *ui) {
     memset(s, 0, sizeof(*s));
     s->ui_binding.active = ui;
@@ -1205,6 +1228,7 @@ static void personal_file_test(Session *s, const SessionUiAdapter *ui) {
         ui->line(s, (char[]){"pfile -d confirm"}, 16);
         assert(!*m->pfile);
         personal_editor_import(s, ui);
+        editor_insert_positions(s);
     }
     free(s->ui_binding.state);
 }
