@@ -1346,6 +1346,31 @@ static int remove_staged(const char *file) {
     return exists == 0 || (exists == 1 && !remove(file));
 }
 
+/* Finish a group of removals under the index lock. Sync even if a retry
+ * finds the last name already gone. Earlier failures must short-circuit. */
+static VaultResult remove_and_sync(Vault *v, const char *file) {
+    if (!remove_staged(file) || !dir_sync(v)) {
+        return VAULT_STORAGE;
+    }
+    return VAULT_OK;
+}
+
+typedef enum { REMOVE_DELETED_FILE, REMOVE_ACTIVE_UPLOAD } PayloadRemoval;
+
+static VaultResult remove_numbered_payload(Vault *v, uint32_t id, PayloadRemoval removal) {
+    char file[4096];
+    if (removal == REMOVE_ACTIVE_UPLOAD) {
+        part_path(v, id, file);
+        if (!remove_staged(file)) {
+            return VAULT_STORAGE;
+        }
+    }
+    if (!path(v, file, id)) {
+        return VAULT_STORAGE;
+    }
+    return remove_and_sync(v, file);
+}
+
 /** Import and copy own their exclusive target until the index write.
  * Borrow both descriptors under the index lock. Only import fills the digest.
  * Discard the target only when we know no index record could reference it.
@@ -1384,10 +1409,8 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
             return result;
         }
     }
-    if (!remove_staged(dest) || !dir_sync(v)) {
-        return VAULT_STORAGE;
-    }
-    return result;
+    VaultResult cleanup = remove_and_sync(v, dest);
+    return cleanup == VAULT_OK ? result : cleanup;
 }
 
 VaultResult vault_import(Vault *v, const Principal *p, const char *source, const char *name,
@@ -1658,64 +1681,83 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     CLOSE(fd);
     return r;
 }
-VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE))
-        return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX)
-        return VAULT_INVALID;
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
+
+/* Only the current publisher can use the non-manager path. The calling
+ * operation checks its own capabilities before applying board permissions. */
+static int publisher_access(Vault *v, const Principal *p, const VaultEntry *entry,
+                            int require_read) {
+    return !strcmp(entry->publisher, p->subject) &&
+           (!require_read || board_allows(v, p, entry->category, 0)) &&
+           board_allows(v, p, entry->category, 1);
+}
+
+/* Record deletion first. Recheck permissions even when retrying just the
+ * cleanup. The borrowed file must not be used after writing the event. */
+static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t id) {
     const FileState *file = indexed_file(v, id);
     if (!file) {
-        CLOSE(fd);
         return VAULT_NOT_FOUND;
     }
-    const VaultEntry *e = &file->entry;
-    if (!board_manage(v, p, e->category) &&
-        (!allowed(p, CAP_VAULT_READ) || strcmp(e->publisher, p->subject) ||
-         !board_allows(v, p, e->category, 0) || !board_allows(v, p, e->category, 1))) {
-        r = VAULT_DENIED;
-    } else {
-        if (!file->deleted) {
-            r = write_event(v, fd, 'F', id, p->subject, "", timestamp());
-        }
-        if (r == VAULT_OK) {
-            char name[4096];
-            path(v, name, id);
-            if (!remove_staged(name) || !dir_sync(v)) {
-                r = VAULT_STORAGE;
-            }
-        }
-    }
-    CLOSE(fd);
-    return r;
-}
-VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE))
+    const VaultEntry *entry = &file->entry;
+    if (!board_manage(v, p, entry->category) &&
+        (!allowed(p, CAP_VAULT_READ) || !publisher_access(v, p, entry, 1))) {
         return VAULT_DENIED;
+    }
+    if (!file->deleted) {
+        VaultResult result = write_event(v, fd, 'F', id, p->subject, "", timestamp());
+        if (result != VAULT_OK) {
+            return result;
+        }
+    }
+    return remove_numbered_payload(v, id, REMOVE_DELETED_FILE);
+}
+
+VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
+    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
+        return VAULT_DENIED;
+    }
+    if (!id || id > VAULT_ID_MAX) {
+        return VAULT_INVALID;
+    }
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
+    VaultResult result = begin(v, &fd);
+    if (result == VAULT_OK) {
+        result = reclaim_locked(v, fd, p, id);
+        CLOSE(fd);
+    }
+    return result;
+}
+
+/* Do not close the reservation until both names are gone. Unlike
+ * reclaim, the cancellation record follows cleanup and directory sync. */
+static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, uint32_t id) {
+    VaultResult result = remove_numbered_payload(v, id, REMOVE_ACTIVE_UPLOAD);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    return write_event(v, fd, 'X', id, p->subject, "", timestamp());
+}
+
+VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
+    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
+        return VAULT_DENIED;
+    }
+    int fd;
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
+    }
     const FileState *reservation;
-    r = upload_access(v, p, id, UPLOAD_OWNER_OR_MANAGER, &reservation);
-    if (r == VAULT_OK && reservation->state == VAULT_UPLOAD_COMMITTED) {
-        r = VAULT_INVALID;
-    } else if (r == VAULT_OK && reservation->state == VAULT_UPLOAD_ACTIVE) {
-        char file[4096];
-        part_path(v, id, file);
-        int ok = remove_staged(file);
-        path(v, file, id);
-        if (!ok || !remove_staged(file) || !dir_sync(v))
-            r = VAULT_STORAGE;
-        else
-            r = write_event(v, fd, 'X', id, p->subject, "", timestamp());
+    result = upload_access(v, p, id, UPLOAD_OWNER_OR_MANAGER, &reservation);
+    if (result == VAULT_OK && reservation->state == VAULT_UPLOAD_COMMITTED) {
+        result = VAULT_INVALID;
+    } else if (result == VAULT_OK && reservation->state == VAULT_UPLOAD_ACTIVE) {
+        result = cancel_active_upload(v, fd, p, id);
     }
     CLOSE(fd);
-    return r;
+    return result;
 }
+
 /** Verify an already open payload against the reservation. The descriptor
  * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
  */
@@ -1773,10 +1815,10 @@ static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload)
         }
 #endif
     }
-    if (!dir_sync(v) || !remove_staged(part) || !dir_sync(v)) {
+    if (!dir_sync(v)) {
         return VAULT_STORAGE;
     }
-    return VAULT_OK;
+    return remove_and_sync(v, part);
 }
 
 VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
@@ -1819,9 +1861,7 @@ static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *ent
     if (kind != VAULT_EDIT_DESCRIPTION && kind != VAULT_EDIT_ASCII) {
         return 0;
     }
-    return !strcmp(entry->publisher, p->subject) &&
-           (kind != VAULT_EDIT_DESCRIPTION || board_allows(v, p, entry->category, 0)) &&
-           board_allows(v, p, entry->category, 1);
+    return publisher_access(v, p, entry, kind == VAULT_EDIT_DESCRIPTION);
 }
 
 static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
