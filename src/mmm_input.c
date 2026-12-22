@@ -396,6 +396,18 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
     return out->count != 0;
 }
 
+int mmm_scanlist_update(char *argument, MmmScanTargets *out) {
+    char *entries = mmm_split_verb(argument);
+    if (!strcmp(argument, "set")) {
+        return mmm_scanlist_parse(entries, out);
+    }
+    if (*entries || (strcmp(argument, "reset") && strcmp(argument, "-d"))) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    return 1;
+}
+
 MmmInput mmm_parse(char *line, MmmInputMode mode) {
     static const MmmCommand main_choices[] = {
         MMM_MAIL, MMM_NOTES, MMM_FILER, MMM_CHAT, MMM_TERM, MMM_GAMES, MMM_OFF,

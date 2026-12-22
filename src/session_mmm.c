@@ -561,17 +561,11 @@ static void scanlist_command(Session *s, char *arg) {
         mmm_simple_operation(s, BOARD_NOTE_VIEW, 'D', 0, JOB_SCANLIST);
         return;
     }
-    char *entries = arg + strcspn(arg, " \t");
-    if (*entries)
-        *entries++ = 0;
-    for (char *p = arg; *p; p++)
-        if (*p >= 'A' && *p <= 'Z')
-            *p = (char)(*p + 'a' - 'A');
     OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
+    if (!q) {
         return;
-    int reset = (!strcmp(arg, "reset") || !strcmp(arg, "-d")) && !*entries;
-    if (!reset && (strcmp(arg, "set") || !mmm_scanlist_parse(entries, &q->mmm_scanlist))) {
+    }
+    if (!mmm_scanlist_update(arg, &q->mmm_scanlist)) {
         free(q);
         mmm_bad_service_command(s);
         return;

@@ -337,7 +337,26 @@ static void check_filer_limits(void) {
     }
 }
 
+static void check_scanlist_update(void) {
+    MmmScanTargets targets;
+    MmmInput input = parse("scanlist SeT\t -x @Case*  !#2", 1);
+    assert(input.command == MMM_SCANLIST && mmm_scanlist_update(input.argument, &targets));
+    assert(targets.count == 2 && targets.targets[0].mode == MMM_SCAN_FALLBACK);
+    assert(!strcmp(targets.targets[0].label, "Case*"));
+    assert(targets.targets[1].exclude && targets.targets[1].board == 2);
+    assert(!mmm_scanlist_update((char[]){"reset #2"}, &targets));
+    assert(!mmm_scanlist_update((char[]){"-D now"}, &targets));
+    assert(!mmm_scanlist_update((char[]){"set"}, &targets));
+    assert(!mmm_scanlist_update((char[]){"set -I #2"}, &targets));
+    assert(!mmm_scanlist_update((char[]){"s #2"}, &targets));
+    targets.count = 2;
+    assert(mmm_scanlist_update((char[]){"ReSeT"}, &targets) && targets.count == 0);
+    targets.count = 2;
+    assert(mmm_scanlist_update((char[]){"-D"}, &targets) && targets.count == 0);
+}
+
 int main(void) {
+    check_scanlist_update();
     check_filer_commands();
     check_filer_limits();
     check_mail_numbers();

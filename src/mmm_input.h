@@ -266,4 +266,8 @@ typedef struct {
 } MmmOpen;
 int mmm_open_parse(char *, MmmOpen *);
 int mmm_scanlist_parse(char *, MmmScanTargets *);
+/** Parse the trimmed MMM scanlist argument in place. A successful empty
+ * selection means reset. Ignore output on failure.
+ */
+int mmm_scanlist_update(char *argument, MmmScanTargets *out);
 #endif
