@@ -1352,8 +1352,9 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
     if (result != VAULT_OK) {
         return result;
     }
-    if (highest >= v->quota.files || total > v->quota.bytes || size > v->quota.bytes - total)
+    if (highest >= v->quota.files || total > v->quota.bytes || size > v->quota.bytes - total) {
         return VAULT_LIMIT;
+    }
     *id = highest + 1;
     return VAULT_OK;
 }
