@@ -19,6 +19,7 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 To copy file 4 to the board named `Docs/Old`, enter `FILECOPY 4 Docs/Old`. Use `FILETYPE 4` to read text from the beginning and `+` to continue.
 SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` の担当者は `A/B/C` も担当しますが、
 `A/BB` はその範囲に含まれません。ボードを設定した保管庫では、複製先に既存のボードを指定します。
+管理者もメニュー専用ボードには複製やアップロードができません。配下の登録可能なボードを選んでください。
 
 保管庫のファイル番号には欠番があるため、最大の番号から登録件数は分かりません。
 索引を整理して別ファイルに複製しても、ファイル番号は振り直されません。
@@ -32,6 +33,7 @@ Changing a display name or the order of the list leaves the destination path and
 Use the exact path shown in the list when copying or uploading a file.
 A SIGOP for `A/B` also manages `A/B/C`. The similarly named `A/BB` is outside that delegation.
 When vault boards are configured, select an existing destination board for a copy.
+Even managers cannot copy or upload files to a menu-only board. Choose a writable board under it.
 
 File IDs may have gaps. The highest ID does not indicate the file count.
 Compacting the vault index into a separate file preserves the original IDs.
