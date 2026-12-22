@@ -21,6 +21,9 @@ When a member has several connections, use the connection ID shown for the inten
 
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
+送信待ちが回線ごとの出力バッファの半分を超えると、その回線では新たな端末入力や次の記事の自動表示などを一時保留します。半分以下になると再び処理できます。
+
+When pending output exceeds half of a connection's buffer, the server pauses work such as reading new terminal input and advancing through articles on that connection. It can resume once the queue falls to half capacity or less.
 
 RTBBSの管理者画面で `DISCONNECT 接続番号` または `SHUTDOWN NOW` を入力すると、確認方法が表示されます。この時点では切断も停止も実行されません。RAW接続では確認語を省いたこれらの入力はエラーになります。
 
