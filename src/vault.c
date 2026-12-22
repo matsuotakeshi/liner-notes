@@ -274,23 +274,6 @@ static int is_board_sigop(const FileBoard *board, const Principal *p) {
     return *board->sigop && !strcmp(board->sigop, p->subject);
 }
 
-/* A new board or an arbitrary file category need not have a catalog entry. */
-static int board_manage(const Vault *v, const Principal *p, const char *name) {
-    if (allowed(p, CAP_VAULT_MANAGE)) {
-        return 1;
-    }
-    if (!allowed(p, CAP_VAULT_READ)) {
-        return 0;
-    }
-    for (unsigned i = 0; i < v->board_count; i++) {
-        const FileBoard *board = &v->boards[i];
-        if (is_board_sigop(board, p) && vault_category_under(name, board->policy.name)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /* For a resolved board only its own path can grant authority. Delegating a
  * SIGOP starts at the parent. With no parent (-1), only global managers qualify. */
 static int board_manage_at(const Vault *v, const Principal *p, int index) {
@@ -306,6 +289,34 @@ static int board_manage_at(const Vault *v, const Principal *p, int index) {
         }
     }
     return 0;
+}
+
+/* An unregistered file category can be several levels below a delegation.
+ * Find the closest catalog ancestor without treating a prefix as a path.
+ * This is a scope lookup only. It must never resolve an upload destination. */
+static int board_ancestor(const Vault *v, const char *name) {
+    char parent[VAULT_CATEGORY_BYTES + 1];
+    size_t size = strlen(name);
+    if (size >= sizeof(parent)) {
+        return -1;
+    }
+    memcpy(parent, name, size + 1);
+    while (*parent) {
+        board_parent(parent);
+        int index = board_index(v, parent);
+        if (index >= 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+static int board_manage(const Vault *v, const Principal *p, const char *name) {
+    int index = board_index(v, name);
+    if (index < 0 && v->board_count) {
+        index = board_ancestor(v, name);
+    }
+    return board_manage_at(v, p, index);
 }
 
 /* Use the catalog index, never the sorted page position, for password grants. */
@@ -344,7 +355,10 @@ static int board_allows(Vault *v, const Principal *p, const char *name, int uplo
         return 1;
     }
     int index = board_index(v, name);
-    return index < 0 ? board_manage(v, p, name) : board_allows_at(v, p, (unsigned)index, upload);
+    if (index < 0) {
+        return board_manage_at(v, p, board_ancestor(v, name));
+    }
+    return board_allows_at(v, p, (unsigned)index, upload);
 }
 
 static int upload_destination(Vault *v, const Principal *p, const char *name) {
@@ -869,7 +883,8 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
         if (!v->board_count && !*name) {
             board_summary(NULL, out);
         } else {
-            r = !v->board_count || board_manage(v, p, name) ? VAULT_NOT_FOUND : VAULT_DENIED;
+            int visible = !v->board_count || board_manage_at(v, p, board_ancestor(v, name));
+            r = visible ? VAULT_NOT_FOUND : VAULT_DENIED;
         }
     } else if (!board_allows_at(v, p, (unsigned)i, 0)) {
         r = VAULT_DENIED;
