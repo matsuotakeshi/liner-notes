@@ -90,6 +90,11 @@ A combined character or an emoji sequence may require several presses.
 
 `new` はMMMで前回確認した時刻以降の閲覧可能な記事を巡回します。`scanlist` で現在の巡回先を確認し、`scanlist set #3 @synth #1` のように指定すると、会員ごとに最大64ボードを指定順に保存できます。`@syn*` や `@t?st` はアクセスラベルのパターン、`*` は閲覧可能な全ボード、`!#3` は除外です。`scanlist set -i #3 -x @syn* !#2` のように項目の前に `-i`（索引）または `-x`（新着がなければ索引）を指定できます。ワイルドカードは巡回開始時のボードと権限で評価します。`scanlist reset` または `scanlist -d` で閲覧可能な全ボードを対象に戻します。この操作でBIG-Model、WWIV、絵理香K版の巡回先は変わりません。個人リストではアクセスを失ったボードを飛ばし、閲覧できる巡回先がなくなった場合は空の結果を表示します。
 
+`scanlist reset` と `scanlist -d` は、ボード番号を付けずに使います。
+`scanlist reset #2` のように引数を追加すると変更は受け付けられず、現在の設定が残ります。
+
+Use `scanlist reset` or `scanlist -d` without a board number. An extra argument such as `#2` leaves your current selection unchanged.
+
 `open -s @synth` と `open -x @synth` は、指定したボードの最初の新着記事を開きます。新着がなければ `-s` は元の画面へ戻り、`-x` は索引を表示します。 `@synth` は[全体管理者が割り当てるアクセスラベル](board-admin.md#mmm-access-label)です。従来の `#番号` と表示名も使えます。
 
 通常の `new`、`new -n` または `open -s/-x` で本文を読み、主メニューで `off` を使うと、今回のログイン時刻が次回の基準になります。`off -n` と通信断では更新しません。`new -n` は前回の基準時刻から新着を連続表示します。`open -n #3` は指定ボードの未読、`open -n -a #3` は同じボードの既読を含めて表示します。連続表示中にキーを押すと中断でき、`C` で再開、`Q` で巡回を終了できます。`setsequencer` で基準時刻を確認し、`setsequencer YYYY-MM-DD` または `setsequencer reset` で接続中だけ調整できます。
