@@ -468,7 +468,7 @@
   "tests/test_session_menu.c": "55d444d793c2058decc482c24125e1e90db25346c3cb64cfb23ce9254bead744",
   "tests/test_session_classic.c": "7aa588372b7ed5e9010f622e36e060331579a5d5567ae5c3d126e65754fd4884",
   "tests/test_zmodem_relay.py": "3afdc2878a6ca35a5f95eeaf111490b9bb9a49232892ee5c698abf9eeab07214",
-  "tests/test_display_resources.py": "99eb09fcfef632916a962ec49f235d34d9b4f1e14fe4ab04d91bcb043c70d2ef",
+  "tests/test_display_resources.py": "483fec0781820dee6deb1eef339e77ea7928a0743823a5dddca876210d3aaa0c",
   "tests/test_session_editor.c": "0c19a40dd466863224e9b95e70bcbf564e0e4b18f2893fa26b4f18e144ed9326",
   "tests/test_session_mail.c": "f3aec55549c11df26868e3d9b00e548ad9a13272219e7e6c75e66491bac1127b",
   "tests/test_session_reading.c": "fb7f178c9097d09d9075b042daab81f9584c78659d22b401ea62ede429e39f2c",
