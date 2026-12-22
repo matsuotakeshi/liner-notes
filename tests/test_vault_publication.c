@@ -307,6 +307,85 @@ static void stable_catalog_indices(void) {
     free(v);
 }
 
+static void register_file(Vault *v, uint32_t id, const char *owner, VaultEntryKind kind) {
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEntry entry = {.id = id, .created = 10};
+    strcpy(entry.name, "file.txt");
+    strcpy(entry.publisher, owner);
+    vault_record_entry(row, &entry, kind);
+    assert(vault_record_seal(row) && apply_record(v, row));
+}
+
+static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
+                          const char *value, const char *before) {
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEvent e = {.file = id, .action = action, .at = 25};
+    strcpy(e.actor, actor);
+    strcpy(e.after, value);
+    vault_record_event(row, &e);
+    uint32_t count = v->event_count;
+    assert(vault_record_seal(row));
+    assert(apply_record(v, row) == (before != NULL));
+    assert(v->event_count == count + (before != NULL));
+    if (before) {
+        const VaultEvent *record = vault_event(v, count);
+        assert(record->sequence == count + 1 && record->file == id && record->action == action);
+        assert(!strcmp(record->before, before) && !strcmp(record->after, value));
+    }
+}
+
+/* A rejected event must not consume a reservation or create an audit record.
+ * Resolve the middle reservation first, then both of its neighbors. */
+static void replay_uploads(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    register_file(v, 2, "test:a", VAULT_RESERVATION);
+    register_file(v, 3, "test:b", VAULT_RESERVATION);
+    register_file(v, 4, "test:a", VAULT_RESERVATION);
+    replay_change(v, 1, 'Q', "test:a", "COPY", NULL);
+    replay_change(v, 3, 'Q', "test:b", "ZMODEM", "");
+    replay_change(v, 3, 'P', "test:a", "", NULL);
+    replay_change(v, 3, 'X', "test:b", "bad", NULL);
+    assert(active_by_subject(v, "test:a") == 2 && active_by_subject(v, "test:b") == 1);
+    replay_change(v, 3, 'P', "test:b", "", "");
+    assert(vault_file(v, 3)->entry.created == 25);
+    assert(!strcmp(vault_file(v, 3)->protocol, "ZMODEM"));
+    replay_change(v, 3, 'P', "test:b", "", NULL);
+    replay_change(v, 3, 'X', "test:b", "", NULL);
+    replay_change(v, 2, 'X', "test:a", "", "");
+    assert(!vault_file(v, 2)->entry.id && active_by_subject(v, "test:a") == 1);
+    replay_change(v, 4, 'P', "test:a", "", "");
+    assert(!active_by_subject(v, "test:a") && !active_by_subject(v, "test:b"));
+    vault_close(v);
+}
+
+/* Copy metadata follows publication. Replay keeps the old values for audit
+ * and distinguishes a temporary hide from a permanent deletion. */
+static void replay_copy(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    register_file(v, 1, "test:a", VAULT_PUBLICATION);
+    replay_change(v, 1, 'Q', "test:a", "COPY", "");
+    replay_change(v, 1, 'Q', "test:a", "", NULL);
+    replay_change(v, 1, 'Q', "test:a", "012345678901", NULL);
+    replay_change(v, 1, 'Q', "test:a", "01234567890", "COPY");
+    replay_change(v, 1, 'T', "test:a", "1", "");
+    assert(vault_file(v, 1)->entry.ascii);
+    replay_change(v, 1, 'N', "test:a", "other.txt", "file.txt");
+    replay_change(v, 1, 'O', "test:a", "test:b", "test:a");
+    replay_change(v, 1, 'E', "test:a", "note", "");
+    replay_change(v, 1, 'E', "test:a", "note", NULL);
+    replay_change(v, 1, 'H', "test:a", "", "");
+    replay_change(v, 1, 'H', "test:a", "", NULL);
+    replay_change(v, 1, 'C', "test:a", "new", NULL);
+    replay_change(v, 1, 'S', "test:a", "", "");
+    replay_change(v, 1, 'C', "test:a", "new", "");
+    replay_change(v, 1, 'F', "test:a", "", "");
+    replay_change(v, 1, 'S', "test:a", "", NULL);
+    assert(vault_file(v, 1)->deleted && vault_file(v, 1)->hidden);
+    vault_close(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -314,6 +393,8 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    replay_uploads();
+    replay_copy();
     delegated_categories();
     full_board_catalog();
     stable_catalog_indices();
