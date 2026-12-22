@@ -334,6 +334,69 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
     }
 }
 
+/* Old D records omit the category and contain the entry itself. They hide
+ * a matching entry without deleting it or changing its current board. */
+static void replay_legacy_hide(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEntry entry = {.id = 8, .created = 29, .name = "old.bin", .publisher = "test:a"};
+    vault_record_entry(row, &entry, VAULT_PUBLICATION);
+    row[0] = 'D';
+    assert(vault_record_seal(row) && !apply_record(v, row));
+    assert(!v->event_count && !v->last);
+    strcpy(entry.category, "Docs");
+    vault_record_entry(row, &entry, VAULT_PUBLICATION);
+    assert(row[0] == 'a' && vault_record_seal(row) && apply_record(v, row));
+    assert(!apply_record(v, row) && v->event_count == 1);
+    const VaultEvent *published = vault_event(v, 0);
+    assert(published->action == 'A' && published->at == 29 && published->file == 8);
+    assert(!strcmp(published->actor, "test:a"));
+    entry.category[0] = 0;
+    entry.size = 1;
+    vault_record_entry(row, &entry, VAULT_PUBLICATION);
+    row[0] = 'D';
+    assert(vault_record_seal(row) && !apply_record(v, row));
+    assert(v->event_count == 1 && !vault_file(v, 8)->hidden);
+    entry.size = 0;
+    vault_record_entry(row, &entry, VAULT_PUBLICATION);
+    row[0] = 'D';
+    assert(vault_record_seal(row) && apply_record(v, row));
+    assert(!apply_record(v, row) && v->event_count == 2 && v->last == 8);
+    const VaultEvent *hidden = vault_event(v, 1);
+    assert(hidden->action == 'D' && hidden->file == 8 && !hidden->at);
+    assert(!strcmp(hidden->actor, "unknown"));
+    const VaultFileState *file = vault_file(v, 8);
+    assert(file->hidden && !file->deleted && !strcmp(file->entry.category, "Docs"));
+    replay_change(v, 8, 'S', "test:b", "", "");
+    assert(!vault_file(v, 8)->hidden);
+    vault_close(v);
+}
+
+static void replay_reservation_ids(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    register_file(v, 3, "test:a", VAULT_RESERVATION);
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEntry entry = {.id = 7, .created = 23, .name = "part", .publisher = "test:a",
+                        .category = "Docs"};
+    vault_record_entry(row, &entry, VAULT_RESERVATION);
+    assert(row[0] == 'r' && vault_record_seal(row) && apply_record(v, row));
+    const VaultEvent *registered = vault_event(v, 1);
+    assert(registered->action == 'R' && registered->at == 23 && registered->file == 7);
+    assert(!strcmp(registered->actor, "test:a"));
+    entry.id = 9;
+    vault_record_entry(row, &entry, VAULT_RESERVATION);
+    assert(vault_record_seal(row) && !apply_record(v, row));
+    assert(v->last == 7 && v->event_count == 2 && v->active.count == 2);
+    assert(!vault_file(v, 9)->upload.id);
+    replay_change(v, 3, 'X', "test:a", "", "");
+    assert(apply_record(v, row) && v->last == 9 && v->active.count == 2);
+    assert(v->active.ids[0] == 7 && v->active.ids[1] == 9);
+    assert(!strcmp(vault_file(v, 9)->upload.category, "Docs"));
+    vault_close(v);
+}
+
 /* A reservation occupies a journal row now and a second row at completion.
  * Replay ignores the local write quota but must still leave room for the outcome. */
 static void reservation_budget(void) {
@@ -437,6 +500,8 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    replay_legacy_hide();
+    replay_reservation_ids();
     reservation_budget();
     check_slot_removal();
     replay_uploads();
