@@ -151,6 +151,30 @@ static void interrupted_selection(const char *directory) {
     }
 }
 
+/** Preparation leaves the descriptor with the caller, including on sync failure. */
+static void check_journal_prepare(const char *path) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0);
+#ifndef _WIN32
+    char invalid[4097];
+    int n = snprintf(invalid, sizeof(invalid), "%s/missing/row", path);
+    assert(n > 0 && (size_t)n < sizeof(invalid));
+    assert(!dj_prepare(fd, invalid, "LNDOWN01"));
+    assert(DJ_SEEK(fd, 0, SEEK_END) == 0);
+    memset(invalid, 'x', sizeof(invalid) - 1);
+    invalid[sizeof(invalid) - 1] = 0;
+    assert(!dj_prepare(fd, invalid, "LNDOWN01"));
+    assert(DJ_SEEK(fd, 0, SEEK_END) == 0);
+#endif
+    assert(dj_prepare(fd, path, "LNDOWN01"));
+    assert(DJ_SEEK(fd, 0, SEEK_CUR) == 8);
+    assert(!DJ_CLOSE(fd));
+    fd = DJ_OPEN(path);
+    assert(fd >= 0 && !dj_prepare(fd, path, "BADMAGIC"));
+    assert(DJ_SEEK(fd, 0, SEEK_END) == 8);
+    assert(!DJ_CLOSE(fd));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
 #ifndef _WIN32
@@ -159,6 +183,13 @@ int main(int argc, char **argv) {
 #endif
     char path[4096];
     assert(snprintf(path, sizeof(path), "%s/downloads.dat", argv[1]) > 0);
+    if (argc == 2) {
+        char probe[4096];
+        int n = snprintf(probe, sizeof(probe), "%s/prepare.dat", argv[1]);
+        assert(n > 0 && (size_t)n < sizeof(probe));
+        check_journal_prepare(probe);
+        assert(!remove(probe));
+    }
     /* Real legacy D row, before transfer protocol was recorded. */
     Durable old = {-1, 0, 0};
     assert(dj_open(&old, path, "LNDOWN01", NULL, NULL));
