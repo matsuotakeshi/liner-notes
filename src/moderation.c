@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "config_entry.h"
 #include "app_limits.h"
 #include "moderation.h"
 #include "store_limits.h"
@@ -30,15 +31,7 @@ int moderation_admins(const char *path) {
     }
     char line[128];
     int ok = 1;
-    while (fgets(line, sizeof(line), f)) {
-        if (!strchr(line, '\n') && !feof(f)) {
-            ok = 0;
-            break;
-        }
-        line[strcspn(line, "\r\n")] = 0;
-        if (!*line || *line == '#') {
-            continue;
-        }
+    while (config_next_entry(f, line, sizeof(line), &ok)) {
         uint32_t user = 0;
         for (const char *p = line; *p; p++) {
             if (*p < '0' || *p > '9') {
@@ -56,9 +49,6 @@ int moderation_admins(const char *path) {
             break;
         }
         admins[user] = 1;
-    }
-    if (ferror(f)) {
-        ok = 0;
     }
     fclose(f);
     if (!ok) {

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "config_entry.h"
 #include "vault_record.h"
 #include "vault_catalog.h"
 #include "vault_file_state.h"
@@ -442,19 +443,11 @@ static int load_limits(Vault *v) {
     char line[160];
     unsigned seen = 0;
     int ok = 1;
-    while (fgets(line, sizeof(line), f)) {
-        if (!strchr(line, '\n') && !feof(f)) {
+    while (config_next_entry(f, line, sizeof(line), &ok)) {
+        if (!vault_quota_apply(line, &v->quota, &seen)) {
             ok = 0;
             break;
         }
-        line[strcspn(line, "\r\n")] = 0;
-        if (*line && *line != '#' && !vault_quota_apply(line, &v->quota, &seen)) {
-            ok = 0;
-            break;
-        }
-    }
-    if (ferror(f)) {
-        ok = 0;
     }
     fclose(f);
     return ok;

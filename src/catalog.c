@@ -3,6 +3,7 @@
 #include "app_limits.h"
 /* Board-worker-owned catalog. Online changes are durable overlays. */
 #include "catalog.h"
+#include "config_entry.h"
 #include "board_policy.h"
 #include "members.h"
 #include "moderation.h"
@@ -218,15 +219,7 @@ int catalog_load(const char *path) {
     }
     char line[1024];
     int ok = 1;
-    while (fgets(line, sizeof(line), f)) {
-        if (!strchr(line, '\n') && !feof(f)) {
-            ok = 0;
-            break;
-        }
-        line[strcspn(line, "\r\n")] = 0;
-        if (!*line || line[0] == '#') {
-            continue;
-        }
+    while (config_next_entry(f, line, sizeof(line), &ok)) {
         Board board;
         uint32_t id;
         if (!parse_board(line, BOARD_FILE, &board, &id)) {
@@ -234,9 +227,6 @@ int catalog_load(const char *path) {
             break;
         }
         boards[id] = board;
-    }
-    if (ferror(f)) {
-        ok = 0;
     }
     fclose(f);
     return ok && valid_hierarchy();
