@@ -930,6 +930,44 @@ static void allocation_order(const char *root, const char *source, const Princip
     vault_close(v);
 }
 
+/* A repeated protocol must not consume the last slot reserved for the outcome. */
+static void protocol_retries(const char *root, const char *source, const Principal *manager) {
+    char dir[3600];
+    snprintf(dir, sizeof(dir), "%s/protocol-retries", root);
+    assert(vault_init(dir) == VAULT_OK);
+    limit_events(dir, 4);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    Principal owner = {"sender", CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    unsigned char hash[32] = {0};
+    uint32_t id;
+    VaultEntry entry;
+    assert(vault_import(v, manager, source, "direct", "", &entry) == VAULT_OK);
+    assert(vault_upload_start(v, &owner, 1, hash, "part", "", &id) == VAULT_OK);
+    assert(vault_upload_protocol(v, manager, entry.id, "COPY") == VAULT_DENIED);
+    assert(vault_upload_protocol(v, &owner, 0, "LINE") == VAULT_NOT_FOUND);
+    assert(vault_upload_protocol(v, &owner, id + 1, "LINE") == VAULT_NOT_FOUND);
+    assert(vault_upload_protocol(v, &owner, id, "") == VAULT_INVALID);
+    assert(vault_upload_protocol(v, &owner, id, "-") == VAULT_INVALID);
+    assert(vault_upload_protocol(v, &owner, id, "ABCDEFGHIJKL") == VAULT_INVALID);
+    assert(vault_upload_protocol(v, &owner, id, "ABCDEFGHIJK") == VAULT_OK);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_protocol(v, manager, id, "ABCDEFGHIJK") == VAULT_DENIED);
+    assert(vault_upload_protocol(v, &owner, id, "ABCDEFGHIJK") == VAULT_OK);
+    assert(vault_upload_protocol(v, &owner, id, "LINE") == VAULT_LIMIT);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+    VaultEvent events[4];
+    size_t count;
+    uint32_t next;
+    assert(vault_audit(v, manager, 0, events, &count, &next) == VAULT_OK);
+    assert(count == 4 && !next && events[2].action == 'Q' && events[3].action == 'X');
+    assert(events[2].file == id && !strcmp(events[2].actor, owner.subject));
+    assert(!*events[2].before && !strcmp(events[2].after, "ABCDEFGHIJK"));
+    vault_close(v);
+}
+
 static void reserved_events(const char *root, const char *source, const Principal *manager) {
     char dir[3600];
     snprintf(dir, sizeof(dir), "%s/reserved", root);
@@ -1278,6 +1316,7 @@ int main(int argc, char **argv) {
     payload_publication(argv[1], argv[2], &foreign);
     quota_settings(argv[1], argv[2], &foreign);
     allocation_order(argv[1], argv[2], &foreign);
+    protocol_retries(argv[1], argv[2], &foreign);
     reserved_events(argv[1], argv[2], &foreign);
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
