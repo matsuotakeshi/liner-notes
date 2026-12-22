@@ -45,6 +45,7 @@ def run(binary, sqlite):
             a = stack.enter_context(closing(Client(server.port)))
             b = stack.enter_context(closing(Client(server.port)))
             guest = stack.enter_context(closing(Client(server.port)))
+            later = stack.enter_context(closing(Client(server.port)))
             auth(a, 'alice')
             auth(b, 'bob')
             for command in ('GATHER READ', 'USERLOG', 'USERTABLE', 'USERSTATS'):
@@ -110,6 +111,12 @@ def run(binary, sqlite):
             assert not any(x.startswith(f'CONNECTION {connection_id} '.encode()) for x in current)
             other_id = int(b.greeting.split()[1])
             assert any(x.startswith(f'CONNECTION {other_id} '.encode()) for x in current)
+            # The free slot must not end a sweep before the following live connection.
+            later_id = int(later.greeting.split()[1])
+            live = [int(line.split()[1]) for line in current if line.startswith(b'CONNECTION ')]
+            assert live == [int(a.greeting.split()[1]), other_id, later_id], current
+            expect(a, f'DISCONNECT {later_id} CONFIRM', f'DISCONNECTED {later_id}'.encode())
+            assert not later.sock.recv(1)
             expect(a, 'DISCONNECT 999999 CONFIRM', b'ERR no connection')
             expect(a, 'SHUTDOWN 30 activity-test', b'SHUTDOWN SCHEDULED 30')
             expect(a, 'SHUTDOWN CANCEL', b'SHUTDOWN CANCELLED')
