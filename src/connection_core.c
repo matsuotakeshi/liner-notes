@@ -6,6 +6,35 @@ uint64_t connection_elapsed(uint64_t now, uint64_t since) {
     return now >= since ? now - since : 0;
 }
 
+int connection_output_append(ConnectionOutput *queue, unsigned char *buffer, size_t capacity,
+                             const unsigned char *data, size_t size) {
+    if (size > capacity - queue->queued) {
+        return 0;
+    }
+    if (queue->head > capacity - queue->queued - size) {
+        memmove(buffer, buffer + queue->head, queue->queued);
+        queue->head = 0;
+    }
+    if (size) {
+        memcpy(buffer + queue->head + queue->queued, data, size);
+        queue->queued += size;
+    }
+    size_t end = queue->head + queue->queued;
+    if (end > queue->highwater) {
+        queue->highwater = end;
+    }
+    return 1;
+}
+
+int connection_output_consume(ConnectionOutput *queue, size_t size) {
+    if (size > queue->queued) {
+        return 0;
+    }
+    queue->queued -= size;
+    queue->head = queue->queued ? queue->head + size : 0;
+    return 1;
+}
+
 int connection_poll_timeout(int budget, int zmodem, int input_ready, uint64_t wake, uint64_t now) {
     if (input_ready || budget <= 0) {
         return 0;

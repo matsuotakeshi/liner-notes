@@ -28,6 +28,18 @@ typedef struct {
     uint64_t limit_at; /* Monotonic milliseconds, zero for an unlimited session. */
     ConnectionDecision decision;
 } ConnectionTime;
+/* The transport owns the byte array. Zero-initialize these offsets and keep
+ * the same capacity until reset. highwater includes consumed data to erase. */
+typedef struct {
+    size_t head, queued, highwater;
+} ConnectionOutput;
+
+/** Append all or nothing. Input must not alias the output array. */
+int connection_output_append(ConnectionOutput *queue, unsigned char *buffer, size_t capacity,
+                             const unsigned char *data, size_t size);
+/** Advance past bytes accepted by the transport, leaving the rest in place. */
+int connection_output_consume(ConnectionOutput *queue, size_t size);
+
 /* Allow another producer step while at least half the queue is free.
  * Each write must still fit the remaining space. */
 static inline int connection_output_ready(size_t queued, size_t capacity) {

@@ -118,7 +118,8 @@ typedef struct {
     Session app;
     Terminal terminal;
     unsigned char input[CAP], output[OUT_CAP];
-    size_t used, queued, output_highwater;
+    size_t used;
+    ConnectionOutput pending;
     unsigned long zsession;
     uint32_t zuser, zepoch;
     Door *door;
@@ -188,6 +189,12 @@ static int finish_userlog(const Connection *c) {
     return userlog_update(slot, c->app.core.user, now_ms()) && userlog_disconnect(slot, now_ms());
 }
 
+/* Include previously sent bytes and any stale tail left by compaction. */
+static void discard_output(Connection *c) {
+    OPENSSL_cleanse(c->output, c->pending.highwater);
+    c->pending = (ConnectionOutput){0};
+}
+
 static void drop(Connection *c) {
     if (c->fd == INVALID) {
         return; /* Unused slots contain no live secrets/resources. */
@@ -215,7 +222,7 @@ static void drop(Connection *c) {
     /* Only output bytes ever written can contain data. Avoid touching several
      * MiB of unused BSS for each idle connection while shutting down. */
     OPENSSL_cleanse(c->input, sizeof(c->input));
-    OPENSSL_cleanse(c->output, c->output_highwater);
+    discard_output(c);
     OPENSSL_cleanse(c, offsetof(Connection, app));
     OPENSSL_cleanse((char *)c + offsetof(Connection, used),
                     sizeof(*c) - offsetof(Connection, used));
@@ -238,21 +245,15 @@ static ConnectionState connection_state(Connection *c) {
                              ui.editing};
 }
 static int output_ready(const Connection *c) {
-    return connection_output_ready(c->queued, sizeof(c->output));
+    return connection_output_ready(c->pending.queued, sizeof(c->output));
 }
 
 static int app_drained(void *context) {
-    return ((Connection *)context)->queued == 0;
+    return ((Connection *)context)->pending.queued == 0;
 }
 static int queue_bytes(void *context, const unsigned char *data, size_t size) {
     Connection *c = context;
-    if (size > OUT_CAP - c->queued)
-        return 0;
-    memcpy(c->output + c->queued, data, size);
-    c->queued += size;
-    if (c->queued > c->output_highwater)
-        c->output_highwater = c->queued;
-    return 1;
+    return connection_output_append(&c->pending, c->output, sizeof(c->output), data, size);
 }
 static int interactive_text(const Connection *c) {
     const Session *s = &c->app;
@@ -448,7 +449,7 @@ static void summarize_connection(Connection *c, ConnectionSummary *row) {
     row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
     row->rx = c->rx_bytes;
     row->tx = c->tx_bytes;
-    row->queued = c->queued;
+    row->queued = c->pending.queued;
     row->columns = c->app.connection.columns;
     row->rows = c->app.connection.rows;
 }
@@ -1059,7 +1060,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
 }
 static void discard_pending_input(Connection *c) {
     c->used = 0;
-    c->queued = 0;
+    discard_output(c);
     OPENSSL_cleanse(c->input, sizeof(c->input));
     terminal_clear(&c->terminal);
 }
@@ -1157,8 +1158,7 @@ static void complete_session(BoardResult *r) {
     int ssh_reply =
         c->ssh && ln_ssh_auth_pending(c->ssh) && session_core_matches_ssh_auth(&c->app.core, r);
     if (ssh_reply) {
-        OPENSSL_cleanse(c->output, c->queued);
-        c->queued = 0;
+        discard_output(c);
     }
     if (c->app.core.id == r->session && r->auth > 0 && r->auth <= MEMBER_MAX &&
         r->user_epoch < account_epochs[r->auth]) {
@@ -1246,19 +1246,20 @@ static void record_received(Connection *c, size_t bytes) {
     c->rx_bytes += bytes;
 }
 
-static void consume_output(Connection *c, size_t bytes) {
+static int consume_output(Connection *c, size_t bytes) {
+    if (!connection_output_consume(&c->pending, bytes)) {
+        return 0;
+    }
     c->tx_bytes += bytes;
-    c->queued -= bytes;
-    memmove(c->output, c->output + bytes, c->queued);
+    return 1;
 }
 
 static int exchange_ssh_bytes(Connection *c) {
-    if (c->queued) {
-        int written = ln_ssh_write(c->ssh, c->output, c->queued);
-        if (written < 0) {
+    if (c->pending.queued) {
+        int written = ln_ssh_write(c->ssh, c->output + c->pending.head, c->pending.queued);
+        if (written < 0 || !consume_output(c, (size_t)written)) {
             return 0;
         }
-        consume_output(c, (size_t)written);
     }
     if (!c->ssh_input_held && can_buffer_input(c)) {
         int received = ln_ssh_read(c->ssh, c->input + c->used, receive_window(c));
@@ -1437,7 +1438,7 @@ static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot)
 static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &connections[slot];
     Session *s = &c->app;
-    if (s->core.closing && !c->queued) {
+    if (s->core.closing && !c->pending.queued) {
         drop(c);
         return;
     }
@@ -1467,7 +1468,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
         if (!s->core.closing && can_buffer_input(c)) {
             events = POLLIN;
         }
-        if (c->queued) {
+        if (c->pending.queued) {
             events |= POLLOUT;
         }
     }
@@ -1524,10 +1525,10 @@ static void handle_socket(Connection *c, short events) {
         return;
     }
     if (events & POLLOUT) {
-        int written = (int)send(c->fd, (const char *)c->output, (int)c->queued, 0);
-        if (written > 0) {
-            consume_output(c, (size_t)written);
-        } else if (written == 0 || !retryable()) {
+        const char *data = (const char *)c->output + c->pending.head;
+        int written = (int)send(c->fd, data, (int)c->pending.queued, 0);
+        int ok = written > 0 ? consume_output(c, (size_t)written) : written < 0 && retryable();
+        if (!ok) {
             drop(c);
             return;
         }
