@@ -520,6 +520,10 @@ MASH の `v` と `version`、WWIV の BBS メニューの `I` でも、各UIの 
 
 `runtime [オプション] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]]` の順です。`liner-notes` はインストール時の実行名です。全オプションはポートより前へ置きます。
 
+`--admins`、`--link-accounts`、`--vault-dir` または内蔵SSHの待ち受けを使う局では、ポートに続けて掲示板ファイルと会員ファイルの両方を指定してください。カタログファイルを指定する場合はその後に置きます。
+
+When using `--admins`, `--link-accounts`, `--vault-dir` or the built-in SSH listener, supply both the board file and the member file after the port. The optional catalog file comes last.
+
 端末UIも起動引数で設定できます。端末UIの登録枠は16、識別子は最大31文字、許可一覧の上限はカンマを含め511バイトです。起動引数には導入済みの識別子を指定します。選択範囲は `--ui-policy FIXED|MEMBERS|ALL`、接続時の既定は `--ui-default NAME`、許可一覧は `--ui-allow NAME,...` です。例は `--ui-policy MEMBERS --ui-default rtbbs --ui-allow rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv,erika-k`。[KTBBS風UI](personal-settings.md#ktbbs-ui)、[WANI-BBS風UI](personal-settings.md#wani-bbs-ui)、[NET-COCK風UI](personal-settings.md#net-cock-ui)、[VS風UI](personal-settings.md#vs-ui)、[WWIV風UI](ui-wwiv.md)、[絵理香K版風UI](ui-erika-k.md)を参照してください。
 
 WANI-BBS風UIの対応版では `layout 掲示板番号 flat|mnotes|inherit` で表示形式を設定します。ボード管理権限が必要です。管理者は `layout default flat|mnotes` で局の既定値を変更できます。初期値はマルチノーツです。
