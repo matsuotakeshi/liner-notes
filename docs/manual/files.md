@@ -144,6 +144,10 @@ before retrying. A retry may create another copy under a different number.
 管理者は元のファイル番号とバックアップを確認してください。アップロード確定時に申告値と内容が異なる場合は入力エラーです。
 送信元のファイルを確認し、必要に応じて予約を取り消してから登録し直してください。
 
+受信途中のファイルが予約サイズを超えると、受信状況の照会や追記では保存エラーになり、登録の確定では入力エラーになります。そのまま公開されることはありません。
+
+If a partial upload exceeds its reserved size, status checks and further writes report a storage error. Finalization reports invalid data and leaves the file unpublished.
+
 A managed copy or restore reports a storage error if the contents differ from the recorded
 SHA-256 even when the size matches. Check the original file number and backup.
 Successful `FILEMETA`, `FILESTATUS` and `FILEFINISH` responses use 64 lowercase hexadecimal digits for SHA-256, including leading zeros.
