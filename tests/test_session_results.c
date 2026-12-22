@@ -1183,6 +1183,27 @@ static void personal_file_test(Session *s, const SessionUiAdapter *ui) {
         assert(ui->personal_source(s, &size) == m->pfile && !size);
         ui->line(s, (char[]){"pfile -d confirm"}, 16);
         assert(!ui->personal_source(s, &size));
+        s->connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
+        assert(ui->personal_receive(s, "keep", 4));
+        const char *commands[] = {"pfile",
+                                  "pfile -t",
+                                  "pfile -d",
+                                  "pfile -d CONFIRM",
+                                  "pfile -d confirm extra",
+                                  "pfile -dconfirm",
+                                  "pfile -e extra"};
+        for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+            char line[48];
+            strcpy(line, commands[i]);
+            ui->line(s, line, strlen(line));
+            assert(!m->pfile_editing && !strcmp(m->pfile, "keep"));
+        }
+        ui->line(s, (char[]){"pfile -e"}, 8);
+        assert(m->pfile_editing && !strcmp(m->body, "keep"));
+        mmm_editor_line(s, (char[]){"q"});
+        assert(!m->pfile_editing && !strcmp(m->pfile, "keep"));
+        ui->line(s, (char[]){"pfile -d confirm"}, 16);
+        assert(!*m->pfile);
         personal_editor_import(s, ui);
     }
     free(s->ui_binding.state);
