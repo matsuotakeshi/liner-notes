@@ -397,7 +397,8 @@ static int replay_preferences(const unsigned char *row, uint32_t id) {
     if (row[0] == 'f') {
         unsigned columns = record_get32(row + 12);
         unsigned rows = record_get32(row + 16);
-        if (row[10] > 1 || row[11] > 15 || !terminal_size_valid(columns, rows) || !zero_range(row, 20, 124)) {
+        if (row[10] > 1 || row[11] > 15 || !terminal_size_valid(columns, rows) ||
+            !zero_range(row, 20, 124)) {
             return 0;
         }
         User *user = user_at(id - 1);

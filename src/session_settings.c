@@ -49,7 +49,8 @@ int session_impl_preference_command(Session *s, char *line) {
         uint32_t cols, rows;
         const char *tail;
         if (!session_impl_number_arg(line + 11, &cols, &tail) || *tail != ' ' ||
-            !session_impl_number_arg(tail + 1, &rows, &tail) || *tail || !terminal_size_valid(cols, rows)) {
+            !session_impl_number_arg(tail + 1, &rows, &tail) || *tail ||
+            !terminal_size_valid(cols, rows)) {
             session_impl_emit(s, "ERR pager size\r\n");
             return 1;
         }
