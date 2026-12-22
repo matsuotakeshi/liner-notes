@@ -1072,7 +1072,8 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     } else if (!manages_file_boards(v, p, file->entry.category, &locked.target)) {
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
-        r = write_event(v, locked.index_fd, category ? 'C' : 'H', id, live_origin(p), category ? category : "");
+        r = write_event(v, locked.index_fd, category ? 'C' : 'H', id, live_origin(p),
+                        category ? category : "");
     }
     CLOSE(locked.index_fd);
     return r;
