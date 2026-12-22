@@ -1249,6 +1249,50 @@ static void guide_budget(const char *root, const Principal *manager) {
     vault_close(v);
 }
 
+/* A partial file larger than its reservation cannot be extended or published.
+ * A complete payload that later changes length cannot be read or copied. */
+static void payload_size_changes(const char *root, const Principal *manager) {
+    char dir[3600];
+    char path[4096];
+    snprintf(dir, sizeof(dir), "%s/lengths", root);
+    assert(vault_init(dir) == VAULT_OK);
+    snprintf(path, sizeof(path), "%s/input", dir);
+    FILE *file = fopen(path, "wb");
+    assert(file && fputs("x", file) >= 0 && !fclose(file));
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    assert(vault_import(v, manager, path, "source", "", &entry) == VAULT_OK);
+    Principal owner = {"sender", CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    uint32_t id;
+    assert(vault_upload_start(v, &owner, 1, entry.sha256, "part", "", &id) == VAULT_OK && id == 2);
+    snprintf(path, sizeof(path), "%s/00000002.part", dir);
+    file = fopen(path, "wb");
+    assert(file && fputs("xx", file) >= 0 && !fclose(file));
+    VaultUpload status;
+    assert(vault_upload_status(v, &owner, id, &status) == VAULT_STORAGE);
+    assert(status.state == VAULT_UPLOAD_ACTIVE && status.size == 1 && !status.received);
+    unsigned char byte = 'x';
+    uint32_t end = 91;
+    assert(vault_upload_write(v, &owner, id, 0, &byte, 1, &end) == VAULT_STORAGE && !end);
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_INVALID && entry.id == 1);
+    assert(vault_info(v, manager, id, &entry) == VAULT_NOT_FOUND);
+    vault_close(v);
+
+    assert(!remove(path));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_write(v, &owner, id, 0, &byte, 1, &end) == VAULT_OK && end == 1);
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_OK && entry.id == id);
+    snprintf(path, sizeof(path), "%s/00000002.bin", dir);
+    file = fopen(path, "ab");
+    assert(file && fputs("y", file) >= 0 && !fclose(file));
+    size_t count = 91;
+    assert(vault_read_block(v, manager, id, 0, &byte, 1, &count) == VAULT_STORAGE && !count);
+    assert(vault_copy(v, manager, id, "", &entry) == VAULT_STORAGE && entry.id == id);
+    assert(vault_last_id(v) == id);
+    vault_close(v);
+}
+
 /* A staged file and a partial file with the same ID occupy separate bytes.
  * Both count before copying, even if neither appears in the index. */
 static void copy_with_unindexed_pair(const char *root, const Principal *manager) {
@@ -1610,6 +1654,7 @@ int main(int argc, char **argv) {
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
+    payload_size_changes(argv[1], &foreign);
     copy_with_unindexed_pair(argv[1], &foreign);
     board_order_changes(argv[1], &foreign, &reader);
     board_ancestry(argv[1], &foreign, &reader);
