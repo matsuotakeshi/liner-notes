@@ -115,8 +115,18 @@ def run(binary, sqlite):
             later_id = int(later.greeting.split()[1])
             live = [int(line.split()[1]) for line in current if line.startswith(b'CONNECTION ')]
             assert live == [int(a.greeting.split()[1]), other_id, later_id], current
-            expect(a, f'DISCONNECT {later_id} CONFIRM', f'DISCONNECTED {later_id}'.encode())
-            assert not later.sock.recv(1)
+            # A hole in the poll set must not shift socket events to a different session.
+            expect(later, 'PING', b'PONG')
+            with closing(Client(server.port)) as replacement:
+                replacement_id = int(replacement.greeting.split()[1])
+                assert replacement_id not in live and replacement_id != connection_id
+                later.send(b'PING\n')
+                replacement.send(b'CONNECTIONS\n')
+                assert later.line() == b'PONG'
+                assert replacement.line() == b'ERR admin required'
+                expect(a, f'DISCONNECT {later_id} CONFIRM', f'DISCONNECTED {later_id}'.encode())
+                assert not later.sock.recv(1)
+                expect(replacement, 'PING', b'PONG')
             expect(a, 'DISCONNECT 999999 CONFIRM', b'ERR no connection')
             expect(a, 'SHUTDOWN 30 activity-test', b'SHUTDOWN SCHEDULED 30')
             expect(a, 'SHUTDOWN CANCEL', b'SHUTDOWN CANCELLED')
