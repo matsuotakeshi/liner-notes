@@ -1,12 +1,21 @@
 #ifndef LINER_ARTICLE_CORE_INTERNAL_H
 #define LINER_ARTICLE_CORE_INTERNAL_H
 #include "article_core.h"
+#include "article_repository.h"
 #include "catalog.h"
 
 /** Guest eligibility only. Board and content permissions still apply per operation. */
 typedef enum { ARTICLE_MEMBER_ONLY, ARTICLE_ALLOW_GUEST } ArticleAccess;
 
 enum { ARTICLE_SCAN_LIMIT = 256, ARTICLE_TITLE_BYTES = 80, ARTICLE_NAME_BYTES = 32 };
+
+/**
+ * @brief Copy the common fields of a visible article without adding list-only details.
+ * @param[out] out Caller-owned, zero-initialized row. Author and date remain untouched.
+ * @param[in] id Validated article ID.
+ * @param[in] article Borrowed metadata after the caller's scope and visibility checks.
+ */
+void article_copy_summary(ArticleSummary *out, uint32_t id, const ArticleMetadata *article);
 
 /**
  * @brief Check stores in the legacy error order, then revalidate session identity.

@@ -220,6 +220,13 @@ static uint32_t related_id(const ArticleMetadata *article, ArticleDirection dire
     return 0;
 }
 
+void article_copy_summary(ArticleSummary *out, uint32_t id, const ArticleMetadata *article) {
+    out->id = id;
+    out->board = article->board;
+    out->parent = article->parent;
+    memcpy(out->title, article->title, sizeof(out->title));
+}
+
 static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board, uint32_t current,
                                        ArticleDirection direction, ArticleSummary *out) {
     ArticleOutcome result = article_check_board(actor, ARTICLE_ALLOW_GUEST, board);
@@ -253,10 +260,7 @@ static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board
             return ARTICLE_STORAGE;
         }
         if (!hidden) {
-            out->id = target;
-            out->board = board;
-            out->parent = article.parent;
-            memcpy(out->title, article.title, sizeof(out->title));
+            article_copy_summary(out, target, &article);
             return ARTICLE_OK;
         }
         /* For CHILD, skip hidden children along the sibling chain. */
@@ -326,10 +330,7 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
             break;
         }
         ArticleTreeRow *row = &out->rows[out->count++];
-        row->summary.id = id;
-        row->summary.board = board;
-        row->summary.parent = article.parent;
-        memcpy(row->summary.title, article.title, sizeof(row->summary.title));
+        article_copy_summary(&row->summary, id, &article);
         row->depth = article.depth;
     }
     return ARTICLE_OK;
@@ -394,10 +395,7 @@ static ArticleOutcome note_summary(uint32_t user, uint32_t board, uint32_t root,
             continue;
         }
         if (id == root) {
-            row->summary.id = id;
-            row->summary.board = board;
-            row->summary.parent = 0;
-            memcpy(row->summary.title, article.title, sizeof(row->summary.title));
+            article_copy_summary(&row->summary, id, &article);
             row->created = article.created;
             memcpy(row->author, article.author, sizeof(row->author));
         } else {
@@ -474,14 +472,15 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
     return ARTICLE_OK;
 }
 
-ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t start,
-                             int unread_only, ArticleNotesPage *out) {
+static ArticleOutcome notes_page(const ArticleActor *actor, uint32_t board, uint32_t start,
+                                 int unread_only, uint64_t since, uint64_t until,
+                                 ArticleNotesPage *out) {
     if (!out) {
         return ARTICLE_INVALID_READ;
     }
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result = notes_articles(actor, board, start, unread_only, 0, 0, out);
+    ArticleOutcome result = notes_articles(actor, board, start, unread_only, since, until, out);
     policy_context(NULL);
     if (result != ARTICLE_OK) {
         memset(out, 0, sizeof(*out));
@@ -489,19 +488,14 @@ ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t
     return result;
 }
 
+ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t start,
+                             int unread_only, ArticleNotesPage *out) {
+    return notes_page(actor, board, start, unread_only, 0, 0, out);
+}
+
 ArticleOutcome article_notes_window(const ArticleActor *actor, uint32_t board, uint32_t start,
                                     uint64_t since, uint64_t until, ArticleNotesPage *out) {
-    if (!out) {
-        return ARTICLE_INVALID_READ;
-    }
-    memset(out, 0, sizeof(*out));
-    policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result = notes_articles(actor, board, start, 1, since, until, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return notes_page(actor, board, start, 1, since, until, out);
 }
 
 static ArticleOutcome import_buffer(const ArticleActor *actor, uint32_t board, uint32_t id,

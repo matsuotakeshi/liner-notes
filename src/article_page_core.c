@@ -35,10 +35,7 @@ static int visible_summary(uint32_t id, uint32_t board, ArticleMetadata *article
 
 static void add_summary(ArticlePage *out, uint32_t id, const ArticleMetadata *article) {
     ArticleSummary *row = &out->rows[out->count++];
-    row->id = id;
-    row->board = article->board;
-    row->parent = article->parent;
-    memcpy(row->title, article->title, sizeof(row->title));
+    article_copy_summary(row, id, article);
     memcpy(row->author, article->author, sizeof(row->author));
     row->created = article->created;
 }
@@ -547,10 +544,7 @@ static ArticleOutcome scan_articles(const ArticleActor *actor, const ArticleFilt
         if (!match) {
             continue;
         }
-        out->article.id = id;
-        out->article.board = article.board;
-        out->article.parent = article.parent;
-        memcpy(out->article.title, article.title, sizeof(out->article.title));
+        article_copy_summary(&out->article, id, &article);
         if (descending) {
             out->next = id - 1;
         } else {
@@ -652,10 +646,7 @@ static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board,
             continue;
         }
         ArticleUnreadRow *row = &out->rows[out->count++];
-        row->summary.id = id;
-        row->summary.board = board;
-        row->summary.parent = article.parent;
-        memcpy(row->summary.title, article.title, sizeof(row->summary.title));
+        article_copy_summary(&row->summary, id, &article);
         row->root = article.root;
     }
     return ARTICLE_OK;
