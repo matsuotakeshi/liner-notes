@@ -10,6 +10,7 @@
 #define __EXTENSIONS__ 1
 #endif
 #include "doors.h"
+#include "terminal_limits.h"
 #include "door_lock.h"
 #include "door_core.h"
 #include "door_config.h"
@@ -349,8 +350,9 @@ int door_room(Door *d) {
 }
 int door_resize(Door *d, unsigned columns, unsigned rows) {
     /* Match session_dimensions(); do not introduce a game-specific limit. */
-    if (!d || columns < 20 || columns > 240 || rows < 5 || rows > 100)
+    if (!d || !terminal_size_valid(columns, rows)) {
         return 0;
+    }
     struct winsize current = {0};
     if (ioctl(d->fd, TIOCGWINSZ, &current))
         return 0;

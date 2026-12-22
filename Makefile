@@ -726,6 +726,8 @@ check: test-connector-core
 
 # Terminal input/display policy is independent of Session and business Core.
 runtime test-adapters: src/classic_input.h src/terminal_pager.h
+runtime test-adapters memberctl test-terminal-policy test-session-ui-lifecycle: src/terminal_limits.h
+test-display-template test-display-catalog: src/terminal_limits.h
 .PHONY: test-terminal-policy
 test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/classic_input.h src/terminal_pager.c src/terminal_pager.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_terminal_policy.c src/classic_input.c src/terminal_pager.c -o test-terminal-policy

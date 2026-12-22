@@ -1,5 +1,6 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
+#include "terminal_limits.h"
 #include <assert.h>
 #include <limits.h>
 #include <stdio.h>
@@ -107,6 +108,7 @@ static void dimension_boundaries(void) {
             TerminalDimensions size = terminal_dimensions(cols, rows);
             assert(size.columns == (cols < 20 || cols > 240 ? 80 : cols));
             assert(size.rows == (rows < 5 || rows > 100 ? 24 : rows));
+            assert(terminal_size_valid(cols, rows) == (size.columns == cols && size.rows == rows));
         }
     }
 }

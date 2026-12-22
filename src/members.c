@@ -3,6 +3,7 @@
 #include "record_bytes.h"
 #include "group_bits.h"
 #include "runtime_limits.h"
+#include "terminal_limits.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
 #include "members.h"
@@ -396,8 +397,7 @@ static int replay_preferences(const unsigned char *row, uint32_t id) {
     if (row[0] == 'f') {
         unsigned columns = record_get32(row + 12);
         unsigned rows = record_get32(row + 16);
-        if (row[10] > 1 || row[11] > 15 || columns < 20 || columns > 240 || rows < 5 ||
-            rows > 100 || !zero_range(row, 20, 124)) {
+        if (row[10] > 1 || row[11] > 15 || !terminal_size_valid(columns, rows) || !zero_range(row, 20, 124)) {
             return 0;
         }
         User *user = user_at(id - 1);
@@ -1120,9 +1120,9 @@ void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsig
 int members_save_ui_preferences(uint32_t user, int language, int pager, int editor,
                                 unsigned columns, unsigned rows, unsigned aux) {
     if (!members_name(user) || language < 0 || language > 1 || pager < 0 || pager > 1 ||
-        editor < 0 || editor > 1 || aux > 15 || columns < 20 || columns > 240 || rows < 5 ||
-        rows > 100)
+        editor < 0 || editor > 1 || aux > 15 || !terminal_size_valid(columns, rows)) {
         return 0;
+    }
     if ((*user_at(user - 1)).preferences && (*user_at(user - 1)).language == language &&
         (*user_at(user - 1)).pager == pager && (*user_at(user - 1)).editor == editor &&
         (*user_at(user - 1)).columns == columns && (*user_at(user - 1)).rows == rows &&

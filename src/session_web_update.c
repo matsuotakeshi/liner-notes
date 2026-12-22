@@ -5,6 +5,7 @@
 #include "chat.h"
 #include "member_fields.h"
 #include "runtime_limits.h"
+#include "terminal_limits.h"
 #include "content_limits.h"
 #include "vault_commands.h"
 #include "vault_types.h"
@@ -470,8 +471,9 @@ static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg
                          const char *value) {
     SessionRtbbsState *ui = rtbbs(s);
     if (!strcmp(kind, "settings.dimensions")) {
-        if (*value || id < 20 || id > 240 || arg < 5 || arg > 100)
+        if (*value || !terminal_size_valid(id, arg)) {
             return 0;
+        }
         session_dimensions(s, id, arg);
         return 1;
     }

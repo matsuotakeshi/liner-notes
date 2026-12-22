@@ -1,8 +1,9 @@
 #include "terminal_pager.h"
+#include "terminal_limits.h"
 #include <string.h>
 TerminalDimensions terminal_dimensions(unsigned columns, unsigned rows) {
-    return (TerminalDimensions){columns >= 20 && columns <= 240 ? columns : 80,
-                                rows >= 5 && rows <= 100 ? rows : 24};
+    return (TerminalDimensions){terminal_columns_valid(columns) ? columns : 80,
+                                terminal_rows_valid(rows) ? rows : 24};
 }
 /* Count common UTF-8 terminal cells without relying on the process locale. */
 unsigned terminal_cell_width(const unsigned char *p, size_t available, size_t *bytes) {

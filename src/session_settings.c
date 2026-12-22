@@ -8,6 +8,7 @@
 #include "editor_view.h"
 #include "classic_input.h"
 #include "terminal_pager.h"
+#include "terminal_limits.h"
 #include "connector_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
@@ -48,8 +49,7 @@ int session_impl_preference_command(Session *s, char *line) {
         uint32_t cols, rows;
         const char *tail;
         if (!session_impl_number_arg(line + 11, &cols, &tail) || *tail != ' ' ||
-            !session_impl_number_arg(tail + 1, &rows, &tail) || *tail || cols < 20 || cols > 240 ||
-            rows < 5 || rows > 100) {
+            !session_impl_number_arg(tail + 1, &rows, &tail) || *tail || !terminal_size_valid(cols, rows)) {
             session_impl_emit(s, "ERR pager size\r\n");
             return 1;
         }

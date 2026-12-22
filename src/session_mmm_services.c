@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
 #include "session_display.h"
+#include "terminal_limits.h"
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
 #include "session_vs.h"
@@ -461,8 +462,7 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         uint32_t cols;
         uint32_t rows;
         const char *height = mmm_number_tail(arg, MMM_FIELD_NUMBER, &cols);
-        if (!height || !mmm_number(height, &rows) || cols < 20 || cols > 240 || rows < 5 ||
-            rows > 100) {
+        if (!height || !mmm_number(height, &rows) || !terminal_size_valid(cols, rows)) {
             return 0;
         }
         session_dimensions(s, cols, rows);
