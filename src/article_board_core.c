@@ -114,12 +114,26 @@ ArticleOutcome article_board_info(const ArticleActor *actor, uint32_t board, Art
     return result;
 }
 
+/* Validate every catalog link, including boards skipped by the caller's filters. */
+static int visit_board(uint32_t id, unsigned char *visited) {
+    if (!id || id > CATALOG_MAX || !catalog_exists(id) || visited[id]) {
+        return 0;
+    }
+    visited[id] = 1;
+    return 1;
+}
+
 /* Catalog-sized scratch only: no per-article array or body materialization. */
-static ArticleOutcome board_unread_counts(const ArticleActor *actor, int *readable,
-                                          uint32_t *unread) {
+typedef struct {
+    int readable[CATALOG_MAX + 1];
+    uint32_t unread[CATALOG_MAX + 1];
+} BoardUnreadCounts;
+
+static ArticleOutcome board_unread_counts(const ArticleActor *actor, BoardUnreadCounts *counts) {
+    memset(counts, 0, sizeof(*counts));
     uint32_t user = actor ? actor->user : 0;
     for (uint32_t board = 1; board <= CATALOG_MAX; board++) {
-        readable[board] = catalog_read(board, user);
+        counts->readable[board] = catalog_read(board, user);
     }
     if (!user) {
         return ARTICLE_OK;
@@ -134,7 +148,7 @@ static ArticleOutcome board_unread_counts(const ArticleActor *actor, int *readab
             article.board > CATALOG_MAX) {
             return ARTICLE_STORAGE;
         }
-        if (!readable[article.board]) {
+        if (!counts->readable[article.board]) {
             continue;
         }
         int hidden = article_repository_unavailable(id);
@@ -149,14 +163,14 @@ static ArticleOutcome board_unread_counts(const ArticleActor *actor, int *readab
             return ARTICLE_READ_STATE_STORAGE;
         }
         if (!seen) {
-            unread[article.board]++;
+            counts->unread[article.board]++;
         }
     }
     return ARTICLE_OK;
 }
 
-static ArticleOutcome board_summary(const ArticleActor *actor, uint32_t id, int readable,
-                                    uint32_t unread, ArticleBoardRow *out) {
+static ArticleOutcome board_summary(const ArticleActor *actor, uint32_t id,
+                                    const BoardUnreadCounts *counts, ArticleBoardRow *out) {
     const char *title = catalog_title(id);
     uint32_t parent = catalog_parent(id);
     unsigned depth = catalog_depth(id);
@@ -168,8 +182,8 @@ static ArticleOutcome board_summary(const ArticleActor *actor, uint32_t id, int 
     out->parent = parent;
     out->depth = depth;
     out->writable = !!catalog_write(id, actor ? actor->user : 0);
-    out->unread_known = actor && actor->user && readable;
-    out->unread = out->unread_known ? unread : 0;
+    out->unread_known = actor && actor->user && counts && counts->readable[id];
+    out->unread = out->unread_known ? counts->unread[id] : 0;
     memcpy(out->title, title, strlen(title) + 1);
     return ARTICLE_OK;
 }
@@ -185,18 +199,16 @@ static ArticleOutcome list_boards(const ArticleActor *actor, uint32_t start, int
     if (first > CATALOG_MAX || !catalog_exists(first)) {
         return ARTICLE_BOARD_DENIED;
     }
-    int readable[CATALOG_MAX + 1] = {0};
-    uint32_t unread[CATALOG_MAX + 1] = {0};
+    BoardUnreadCounts counts;
     unsigned char visited[CATALOG_MAX + 1] = {0};
-    result = board_unread_counts(actor, readable, unread);
+    result = board_unread_counts(actor, &counts);
     if (result != ARTICLE_OK) {
         return result;
     }
     for (uint32_t id = first; id; id = catalog_next(id)) {
-        if (id > CATALOG_MAX || !catalog_exists(id) || visited[id]) {
+        if (!visit_board(id, visited)) {
             return ARTICLE_STORAGE;
         }
-        visited[id] = 1;
         if (!catalog_visible(id, user) || (children_only && catalog_parent(id) != first)) {
             continue;
         }
@@ -204,7 +216,7 @@ static ArticleOutcome list_boards(const ArticleActor *actor, uint32_t start, int
             out->next = id;
             return ARTICLE_OK;
         }
-        result = board_summary(actor, id, readable[id], unread[id], &out->rows[out->count]);
+        result = board_summary(actor, id, &counts, &out->rows[out->count]);
         if (result != ARTICLE_OK) {
             return result;
         }
@@ -261,10 +273,9 @@ static ArticleOutcome board_catalog(const ArticleActor *actor, ArticleBoardList 
         }
     }
     for (uint32_t id = start ? start : 1; id; id = catalog_next(id)) {
-        if (id > CATALOG_MAX || !catalog_exists(id) || visited[id]) {
+        if (!visit_board(id, visited)) {
             return ARTICLE_STORAGE;
         }
-        visited[id] = 1;
         if (!visible[id]) {
             continue;
         }
@@ -280,7 +291,7 @@ static ArticleOutcome board_catalog(const ArticleActor *actor, ArticleBoardList 
             break;
         }
         ArticleBoardRow *row = &out->rows[out->count];
-        result = board_summary(actor, id, 0, 0, row);
+        result = board_summary(actor, id, NULL, row);
         if (result != ARTICLE_OK) {
             return result;
         }
@@ -374,10 +385,9 @@ static ArticleOutcome next_unread_board(const ArticleActor *actor, uint32_t curr
     if (!current || current > CATALOG_MAX || !catalog_exists(current)) {
         return ARTICLE_BOARD_DENIED;
     }
-    int readable[CATALOG_MAX + 1] = {0};
-    uint32_t unread[CATALOG_MAX + 1] = {0};
+    BoardUnreadCounts counts;
     unsigned char visited[CATALOG_MAX + 1] = {0};
-    result = board_unread_counts(actor, readable, unread);
+    result = board_unread_counts(actor, &counts);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -390,12 +400,11 @@ static ArticleOutcome next_unread_board(const ArticleActor *actor, uint32_t curr
         if (next == current) {
             return ARTICLE_OK;
         }
-        if (next > CATALOG_MAX || !catalog_exists(next) || visited[next]) {
+        if (!visit_board(next, visited)) {
             return ARTICLE_STORAGE;
         }
-        visited[next] = 1;
-        if (readable[next] && unread[next]) {
-            return board_summary(actor, next, 1, unread[next], out);
+        if (counts.readable[next] && counts.unread[next]) {
+            return board_summary(actor, next, &counts, out);
         }
     }
     return ARTICLE_STORAGE;
