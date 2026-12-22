@@ -104,6 +104,11 @@ static void selection(void) {
     assert(door_protocol_list(&listing, output, sizeof(output)));
     assert(!strcmp(output, "GAMES\r\nGAME 7 30 Public\r\nEND GAMES\r\n"));
     assert(!strstr(output, "private") && !strstr(output, "Restricted"));
+    DoorListing filtered = listing;
+    door_core_list(&catalog, 5, &listing);
+    assert(listing.count == 2);
+    assert(door_protocol_list(&filtered, output, sizeof(output)));
+    assert(!strcmp(output, "GAMES\r\nGAME 7 30 Public\r\nEND GAMES\r\n"));
     assert(!door_core_launch(&catalog, 7, 5, 0, 0));
     assert(!door_core_launch(&catalog, 7, 5, 1, 1));
     assert(!door_core_launch(&catalog, 2, 4, 1, 0));
@@ -126,6 +131,9 @@ static void selection(void) {
     door_core_clear(&catalog);
     assert(listing.count == 2 &&
            !strcmp(listing.games[1].title, "Restricted")); /* owned snapshot */
+    memset(output, '!', sizeof(output));
+    assert(door_protocol_list(&listing, output, sizeof(output)));
+    assert(!strcmp(output, "GAMES\r\nGAME 7 30 Public\r\nGAME 2 90 Restricted\r\nEND GAMES\r\n"));
     door_core_list(&catalog, 5, &listing);
     assert(!listing.count);
     assert(door_protocol_list(&listing, output, sizeof(output)));
