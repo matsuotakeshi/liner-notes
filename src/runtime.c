@@ -319,45 +319,51 @@ static void door_result(BoardResult *r) {
     }
 }
 
+/** Publish an authorized snapshot only on success. Statistics never carry a cursor. */
+static const char *userlog_page(BoardResult *r, int all, uint64_t now) {
+    uint32_t next;
+    if (r->service_action == 'u') {
+        UserlogSessionPage page;
+        const char *error = userlog_session_page(r->service_number, r->service_next, all, now, &page);
+        if (error) {
+            return error;
+        }
+        OPERATION_PAGE(r, USERTABLE, usertable, page);
+        next = page.next;
+    } else {
+        int stats = r->service_action == 'V';
+        UserlogReport page;
+        const char *error = userlog_snapshot(r->service_number, r->service_next, all, stats, now, &page);
+        if (error) {
+            return error;
+        }
+        if (stats) {
+            OPERATION_PAGE(r, USERSTATS, userlog, page);
+            return NULL;
+        }
+        OPERATION_PAGE(r, USERLOG, userlog, page);
+        next = page.next;
+    }
+    r->feedback.page_found = 1;
+    r->feedback.page_next = next;
+    return NULL;
+}
+
+/** Keep the RAW report and error text separate from structured page feedback. */
 static void userlog_result(BoardResult *r) {
     int all = !strcmp(r->service_text, "ALL");
-    if (r->service_action == 'u') {
-        if (r->structured) {
-            UserlogSessionPage page;
-            const char *error =
-                userlog_session_page(r->service_number, r->service_next, all, now_ms(), &page);
-            if (error) {
-                r->feedback.failed = 1;
-                snprintf(r->text, sizeof(r->text), "%s", error);
-            } else {
-                OPERATION_PAGE(r, USERTABLE, usertable, page);
-                r->feedback.page_found = 1;
-                r->feedback.page_next = page.next;
-            }
-        } else {
-            userlog_table(r->service_number, r->service_next, all, now_ms(), r->text,
-                          sizeof(r->text));
-        }
-        return;
-    }
-    int stats = r->service_action == 'V';
+    uint64_t now = now_ms();
     if (r->structured) {
-        UserlogReport page;
-        const char *error =
-            userlog_snapshot(r->service_number, r->service_next, all, stats, now_ms(), &page);
+        const char *error = userlog_page(r, all, now);
         if (error) {
             r->feedback.failed = 1;
             snprintf(r->text, sizeof(r->text), "%s", error);
-        } else if (stats) {
-            OPERATION_PAGE(r, USERSTATS, userlog, page);
-        } else {
-            OPERATION_PAGE(r, USERLOG, userlog, page);
-            r->feedback.page_found = 1;
-            r->feedback.page_next = page.next;
         }
+    } else if (r->service_action == 'u') {
+        userlog_table(r->service_number, r->service_next, all, now, r->text, sizeof(r->text));
     } else {
-        userlog_report(r->service_number, r->service_next, all, stats, now_ms(), r->text,
-                       sizeof(r->text));
+        userlog_report(r->service_number, r->service_next, all, r->service_action == 'V', now,
+                       r->text, sizeof(r->text));
     }
 }
 
