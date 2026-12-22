@@ -6,6 +6,18 @@ uint64_t connection_elapsed(uint64_t now, uint64_t since) {
     return now >= since ? now - since : 0;
 }
 
+int connection_poll_timeout(int budget, int zmodem, int input_ready, uint64_t wake, uint64_t now) {
+    if (input_ready || budget <= 0) {
+        return 0;
+    }
+    if (zmodem) {
+        return 1;
+    }
+    /* This slot already advanced. Only future timers shorten the next poll. */
+    uint64_t delay = wake > now ? wake - now : 0;
+    return delay && delay < (uint64_t)budget ? (int)delay : budget;
+}
+
 void connection_transfer_end(ConnectionTransferDrain *drain, uint64_t now) {
     drain->finished = now;
     drain->quiet_since = now;

@@ -1447,21 +1447,15 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
         return;
     }
     if (s->connection.zmodem) {
-        if (poll->timeout > 1) {
-            poll->timeout = 1;
-        }
         /* Only the next transfer pump may consume a request between chunks. */
         int control = zhost_control_fd(c->zhost);
         if (control >= 0) {
             watch_socket(poll, control, POLLIN, WAKE_TRANSFER);
         }
     }
-    if (session_ready(s) && output_ready(c) && c->used) {
-        poll->timeout = 0;
-    }
-    if (s->core.wake > now && s->core.wake - now < (uint64_t)poll->timeout) {
-        poll->timeout = (int)(s->core.wake - now);
-    }
+    int input_ready = session_ready(s) && output_ready(c) && c->used;
+    poll->timeout = connection_poll_timeout(poll->timeout, s->connection.zmodem, input_ready,
+                                            s->core.wake, now);
 
     short events = 0;
     if (c->ssh) {

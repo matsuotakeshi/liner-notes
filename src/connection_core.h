@@ -34,6 +34,9 @@ static inline int connection_output_ready(size_t queued, size_t capacity) {
     return queued <= capacity / 2;
 }
 
+/* Reduce a nonnegative poll budget in milliseconds across all active slots. */
+int connection_poll_timeout(int budget, int zmodem, int input_ready, uint64_t wake, uint64_t now);
+
 void connection_input(ConnectionClock *, uint64_t);
 ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionClock *clock,
                                      const ConnectionState *state, uint64_t now);
