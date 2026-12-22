@@ -888,8 +888,17 @@ int session_display_emit_vault_children(Session *s, const VaultQueryChildren *pa
     return session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS, view, rows, page->count);
 }
 
-void session_display_vault_rows(const VaultQueryFiles *page,
-                                DisplayListRow rows[DISPLAY_LIST_MAX]) {
+int session_display_render_vault_files(Session *s, const VaultQueryFiles *page,
+                                       DisplayListView view, int ansi, char *text,
+                                       size_t capacity) {
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    _Static_assert(DISPLAY_LIST_MAX == sizeof(page->rows) / sizeof(page->rows[0]),
+                   "file display must hold a complete query page");
+    _Static_assert(DISPLAY_LIST_MAX == sizeof(page->downloads) / sizeof(page->downloads[0]),
+                   "each file must have a download count");
+    if (page->count > DISPLAY_LIST_MAX) {
+        return 0;
+    }
     for (size_t i = 0; i < page->count; i++) {
         const VaultEntry *file = &page->rows[i];
         rows[i] = (DisplayListRow){.id = file->id,
@@ -900,6 +909,9 @@ void session_display_vault_rows(const VaultQueryFiles *page,
                                    .downloads = page->downloads[i],
                                    .ascii = file->ascii};
     }
+    view.next = page->next;
+    return session_display_render_list(s, DISPLAY_FILE_ROWS, view, rows, page->count, ansi, text,
+                                       capacity);
 }
 
 int session_display_emit_peers(Session *s, const ChatPresenceRow *peers, size_t count,

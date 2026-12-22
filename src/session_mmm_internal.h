@@ -546,6 +546,6 @@ int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page);
 void ktbbs_mail_page(Session *, const MailPage *);
 void ktbbs_mail_read(Session *, uint32_t);
 void ktbbs_remember_file_children(Session *, const VaultQueryChildren *);
-int mmm_render_vault_files(Session *, const VaultQueryFiles *);
+void mmm_show_vault_files(Session *, const VaultQueryFiles *);
 void ktbbs_help(Session *, const char *);
 #endif

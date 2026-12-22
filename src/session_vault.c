@@ -248,16 +248,12 @@ int session_rtbbs_vault_display(Session *s, const OperationPage *page) {
     } else if (page->kind == OPERATION_PAGE_FILES) {
         const VaultQueryFiles *data = &page->data.files;
         VaultListingKind mode = page->vault.kind;
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_vault_rows(data, rows);
         DisplayListView view = {.query = page->vault.argument,
                                 .search = mode == VAULT_LIST_SEARCH,
                                 .scoped = mode == VAULT_LIST_SCOPE,
                                 .news = mode == VAULT_LIST_NEWS,
-                                .next = data->next,
                                 .show_footer = 1};
-        if (!session_display_render_list(s, DISPLAY_FILE_ROWS, view, rows, data->count, !paginate,
-                                         text, sizeof(text))) {
+        if (!session_display_render_vault_files(s, data, view, !paginate, text, sizeof(text))) {
             return 0;
         }
         ui->view = UI_FILES;

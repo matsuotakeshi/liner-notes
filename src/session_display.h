@@ -117,7 +117,10 @@ int session_display_render_mail_list(Session *s, const OperationPage *page, Disp
  * Callers choose the path, final footer and one-based numbering. */
 int session_display_emit_vault_children(Session *s, const VaultQueryChildren *page,
                                         DisplayListView view, int numbered);
-void session_display_vault_rows(const VaultQueryFiles *, DisplayListRow[DISPLAY_LIST_MAX]);
+/* Borrow the authorized file page for this render only. The caller keeps
+ * the search context and decides when to advance its own cursor. */
+int session_display_render_vault_files(Session *s, const VaultQueryFiles *page,
+                                       DisplayListView view, int ansi, char *text, size_t capacity);
 int session_display_vault_detail(Session *, const VaultQueryDetail *, int ansi, char *, size_t);
 int session_display_render(Session *, DisplayScreen, int ansi, char *, size_t);
 int session_display_label(const Session *, DisplayScreen, char *, size_t);

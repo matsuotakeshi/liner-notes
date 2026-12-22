@@ -268,13 +268,6 @@ static void show_directories(Session *s, const VaultQueryBoards *boards) {
         session_display_unavailable(s);
 }
 
-static void show_files(Session *s, const VaultQueryFiles *files) {
-    WwivUi *u = wwiv_state(s);
-    u->file_next = files->next;
-    if (!mmm_render_vault_files(s, files))
-        session_display_unavailable(s);
-}
-
 void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
@@ -288,9 +281,10 @@ void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
             session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
     } else if (p && p->kind == OPERATION_PAGE_FILE_BOARDS)
         show_directories(s, &p->data.file_boards);
-    else if (p && p->kind == OPERATION_PAGE_FILES)
-        show_files(s, &p->data.files);
-    else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {
+    else if (p && p->kind == OPERATION_PAGE_FILES) {
+        u->file_next = p->data.files.next;
+        mmm_show_vault_files(s, &p->data.files);
+    } else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {
         strcpy(m->file_path, m->requested_path);
         u->dir_selected = u->dir_pending;
         strcpy(u->dir_label, u->pending_label);

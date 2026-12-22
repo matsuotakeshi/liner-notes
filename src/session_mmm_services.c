@@ -837,11 +837,13 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
     }
 }
 
-int mmm_render_vault_files(Session *s, const VaultQueryFiles *files) {
-    DisplayListRow rows[DISPLAY_LIST_MAX];
-    session_display_vault_rows(files, rows);
-    return session_display_emit_list(s, DISPLAY_FILE_ROWS, (DisplayListView){.next = files->next},
-                                     rows, files->count);
+void mmm_show_vault_files(Session *s, const VaultQueryFiles *files) {
+    char text[DISPLAY_OUTPUT_MAX];
+    if (session_display_render_vault_files(s, files, (DisplayListView){0}, 1, text, sizeof(text))) {
+        session_impl_queue_text(s, text);
+    } else {
+        session_display_unavailable(s);
+    }
 }
 
 static void file_directories(Session *s, const VaultQueryChildren *children, const char *path) {
@@ -917,9 +919,7 @@ void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *
     } else if (page->kind == OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files = &page->data.files;
         m->service_next = files->next;
-        if (!mmm_render_vault_files(s, files)) {
-            session_display_unavailable(s);
-        }
+        mmm_show_vault_files(s, files);
     } else if (page->kind == OPERATION_PAGE_FILE_CHILDREN) {
         const VaultQueryChildren *children = &page->data.file_children;
         strcpy(m->file_path, m->requested_path);
