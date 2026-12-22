@@ -29,6 +29,10 @@ SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` �
 事前確認では登録先を確保しません。予約前にボードの設定が変わって登録を拒否された場合は、一覧を開き直して登録先を確認してください。
 
 保管庫のファイル番号には欠番があるため、最大の番号から登録件数は分かりません。
+
+索引にないファイルでも、保管庫の命名規則に沿う同じ番号の「.bin」と「.part」が残っていれば、複製時の容量確認には両方のサイズが含まれます。
+
+When copying a file, the vault counts both the .bin and .part files for the same number if their names match the vault format, even when the index has no entry for that number.
 索引を整理して別ファイルに複製しても、ファイル番号は振り直されません。
 
 `FILEBOARDS` lists lower order numbers first and breaks ties by registration order.
