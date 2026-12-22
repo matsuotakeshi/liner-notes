@@ -1141,6 +1141,30 @@ static void category_windows(const char *root, const Principal *reader) {
     puts("PASS: vault category counts across empty windows and eight-row page breaks");
 }
 
+/* Skip holes for counts and copying, but keep the ID budget of a page. */
+static void sparse_files(const char *root, const Principal *manager, const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    VaultCategory page[8];
+    size_t count;
+    uint32_t next;
+    assert(vault_categories(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && next == 257 && !strcmp(page[0].name, "Docs") && page[0].count == 2);
+    assert(vault_categories(v, reader, next, page, &count, &next) == VAULT_OK);
+    assert(count == 0 && next == 513);
+    assert(vault_categories(v, reader, 4096, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && !next && !*page[0].name && page[0].count == 1);
+    assert(vault_categories(v, reader, 4097, page, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    assert(vault_board_metadata(v, manager, "", 'v', "MENU 0 0") == VAULT_INVALID);
+    char output[4096];
+    int n = snprintf(output, sizeof(output), "%s/copy.dat", root);
+    assert(n > 0 && (size_t)n < sizeof(output));
+    assert(vault_compact_index(v, output) == VAULT_OK);
+    vault_close(v);
+    puts("PASS: sparse vault totals, board occupancy and snapshot");
+}
+
 static void scan_limit(const char *root, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
@@ -1172,6 +1196,10 @@ int main(int argc, char **argv) {
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     Principal reader = {"another-provider:9", CAP_VAULT_READ, 0, 0, {0}, {0}}, guest = {0};
+    if (!strcmp(argv[1], "--sparse")) {
+        sparse_files(argv[2], &foreign, &reader);
+        return 0;
+    }
     if (!strcmp(argv[1], "--category-windows")) {
         category_windows(argv[2], &reader);
         return 0;

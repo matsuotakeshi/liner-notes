@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-from test_vault_journal import entry, seal
+from test_vault_journal import entry, event, seal
 
 
 def category_entry(number, name):
@@ -60,3 +60,36 @@ with tempfile.TemporaryDirectory() as d:
         timeout=30,
     )
     assert (folder / 'index.dat').read_bytes() == index
+
+    # The same sparse range must survive a snapshot without renumbering files.
+    boards = [b'-|all|all', b'Docs|all|all']
+    records = [
+        entry('a', 1),
+        entry('A', 4096),
+        event('Q', b'COPY', number=4096),
+        event('T', b'1', number=4096),
+        entry('r', 4097),
+        event('P', number=4097),
+        entry('a', 4098),
+        event('H', number=4098),
+        entry('R', 4099),
+        event('X', number=4099),
+        entry('r', 4100),
+    ]
+    index = b'LNVLT001' + b''.join(event('B', b, number=0) for b in boards) + b''.join(records)
+    (folder / 'index.dat').write_bytes(index)
+    subprocess.run(
+        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(folder)],
+        check=True,
+        timeout=30,
+    )
+    saved = []
+    for i, policy in enumerate(boards, 1):
+        saved.append(event('B', policy, number=0, actor=b'snapshot', at=0))
+        saved.append(event('v', b'BOARD 0 0', number=i, actor=b'snapshot', at=0))
+    records[2] = event('Q', b'COPY', number=4096, actor=b'snapshot', at=0)
+    records[3] = event('T', b'1', number=4096, actor=b'snapshot', at=0)
+    records[7] = event('H', number=4098, actor=b'snapshot', at=0)
+    records[9] = event('X', number=4099, at=0)
+    assert (folder / 'index.dat').read_bytes() == index
+    assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(saved + records)
