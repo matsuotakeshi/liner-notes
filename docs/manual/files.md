@@ -109,6 +109,14 @@ To resume a text preview, use the byte offset returned by the server. It counts 
 
 ## 登録・取得
 
+KTBBSのファイル画面では `X`（XMODEM）、`Y`（YMODEM）、`Z`（ZMODEM）、
+`M`（MLINK）で方式を選び、取得は `D`、登録は `U` に進みます。
+NET-COCKの取得キーは `X`、`Y`、`Z` です。どちらの画面でも `X` は通常のXMODEMです。
+
+On the KTBBS file screen, select `X` (XMODEM), `Y` (YMODEM), `Z` (ZMODEM) or
+`M` (MLINK), then use `D` to download or `U` to upload.
+NET-COCK offers `X`, `Y` and `Z` for downloads. Both screens use ordinary XMODEM for `X`.
+
 RTBBSのコマンドでは `PROTOCOL` で現在の方式を確認し、たとえば `PROTOCOL YMODEM` で変更します。一括転送に使える方式は `ZMODEM`、`YMODEM`、`YMODEM-G`、`MLINK` です。`XMODEM`、`TEXT`、`XMODEM-SUM`、`XMODEM-1K` は単体用です。結果表示の `M-LINK` はコマンドでは `MLINK` と入力してください。実際に転送できるかは局の設定と接続方法によります。
 
 一括取得の開始案内が出たら、端末側は受信にします。保管庫への一括登録やメールへの一括添付は端末側から送信します。
