@@ -3,6 +3,7 @@
  * @brief Canonical byte layout shared by live vault writes, replay and compaction.
  */
 #include "vault_record.h"
+#include "utf8_scalar.h"
 #include "decimal_input.h"
 #include "record_bytes.h"
 #include "vault_policy.h"
@@ -339,12 +340,5 @@ size_t vault_guide_fragment(const char *value, size_t remaining, VaultGuideForma
     if (format == VAULT_GUIDE_SNAPSHOT) {
         return remaining > VAULT_GUIDE_COPY_BYTES ? VAULT_GUIDE_COPY_BYTES : remaining;
     }
-    if (remaining <= VAULT_GUIDE_LIVE_BYTES) {
-        return remaining;
-    }
-    size_t size = VAULT_GUIDE_LIVE_BYTES;
-    while (size && ((unsigned char)value[size] & 0xc0) == 0x80) {
-        size--;
-    }
-    return size;
+    return utf8_prefix_bytes(value, remaining, VAULT_GUIDE_LIVE_BYTES);
 }

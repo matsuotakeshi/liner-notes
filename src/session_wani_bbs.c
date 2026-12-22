@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_wani_bbs.h"
+#include "utf8_scalar.h"
 #include "wani_bbs_input.h"
 #include "mmm_input.h"
 #include "date_filter.h"
@@ -456,10 +457,7 @@ void wani_render_article(Session *s, const OperationContent *entry) {
     u->article = entry->id;
     u->parent = entry->parent;
     memcpy(u->author, entry->author, sizeof(u->author));
-    const size_t size = strlen(entry->title);
-    size_t length = size > 76 ? 76 : size;
-    while (length && ((unsigned char)entry->title[length] & 0xc0) == 0x80)
-        length--;
+    size_t length = utf8_prefix_bytes(entry->title, strlen(entry->title), 76);
     if (!strncmp(entry->title, "Re: ", 4))
         strcpy(u->reply_title, entry->title);
     else

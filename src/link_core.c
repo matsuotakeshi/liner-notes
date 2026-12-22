@@ -1,4 +1,5 @@
 #include "link_core.h"
+#include "utf8_scalar.h"
 #include "link_repository.h"
 #include "members.h"
 #include "moderation.h"
@@ -149,13 +150,7 @@ static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref)
 }
 
 static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {
-    size_t author_size = strlen(event->author);
-    if (author_size > 22) {
-        author_size = 22;
-        while (author_size && ((unsigned char)event->author[author_size] & 0xc0) == 0x80) {
-            author_size--;
-        }
-    }
+    size_t author_size = utf8_prefix_bytes(event->author, strlen(event->author), 22);
     snprintf(alias, capacity, "@%.8s:%.*s", event->origin, (int)author_size, event->author);
 }
 

@@ -1,6 +1,6 @@
 /**
  * @file utf8_scalar.h
- * @brief Strict UTF-8 decoding shared by display and connector input.
+ * @brief UTF-8 decoding and byte boundaries for borrowed text.
  */
 #ifndef LINER_UTF8_SCALAR_H
 #define LINER_UTF8_SCALAR_H
@@ -42,6 +42,24 @@ static inline size_t utf8_scalar(const unsigned char *text, size_t size, unsigne
     }
     *cp = value;
     return length;
+}
+
+/**
+ * @brief Fit a prefix without splitting a UTF-8 character.
+ * @param text Borrowed bytes. No terminator is required.
+ * @param size Number of readable bytes.
+ * @param limit Maximum prefix size in bytes.
+ * @return The full size if it fits. Otherwise back up over continuation
+ *         bytes, possibly to zero. This does not validate the input.
+ */
+static inline size_t utf8_prefix_bytes(const char *text, size_t size, size_t limit) {
+    if (size <= limit) {
+        return size;
+    }
+    while (limit && ((unsigned char)text[limit] & 0xc0) == 0x80) {
+        limit--;
+    }
+    return limit;
 }
 
 #endif

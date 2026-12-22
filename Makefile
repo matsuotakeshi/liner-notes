@@ -665,7 +665,7 @@ check: test-authentication-core
 
 runtime test-adapters: src/link_core.h src/link_repository.h src/link_adapter.h
 .PHONY: test-link-core
-test-link-core: tests/test_link_core.c src/link_core.c src/link_core.h src/link_repository.h src/moderation.h
+test-link-core: tests/test_link_core.c src/link_core.c src/link_core.h src/utf8_scalar.h src/link_repository.h src/moderation.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_link_core.c src/link_core.c -lcrypto -o test-link-core
 	./test-link-core
 check: test-link-core

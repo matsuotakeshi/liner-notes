@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
+#include "utf8_scalar.h"
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "app_limits.h"
@@ -682,13 +683,8 @@ static void editor_start_line(Session *s, LineCommand request) {
             return;
         }
         char old[INPUT_LINE_MAX + 1];
-        size_t length = span.size - 2; /* editor_range includes the terminating CRLF. */
-        if (length > INPUT_LINE_MAX) {
-            length = INPUT_LINE_MAX;
-            while (length && ((unsigned char)span.text[length] & 0xc0) == 0x80) {
-                length--;
-            }
-        }
+        /* editor_range includes the terminating CRLF. */
+        size_t length = utf8_prefix_bytes(span.text, span.size - 2, INPUT_LINE_MAX);
         memcpy(old, span.text, length);
         old[length] = 0;
         const DisplayListRow row = {.number = first, .description = old};
