@@ -414,6 +414,30 @@ static void payload_publication(const char *root, const char *source, const Prin
     puts("PASS: import and copy discard rejected payloads without consuming a file ID");
 }
 
+static void quota_policy(void) {
+    VaultQuota quota = {11, 12, 13};
+    unsigned seen = 0;
+    assert(!vault_quota_apply("max_events=2147483647", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=18446744073709551616", &quota, &seen));
+    assert(!vault_quota_apply("max_files=2x", &quota, &seen));
+    assert(!seen && quota.files == 11 && quota.events == 12 && quota.bytes == 13);
+
+    assert(vault_quota_apply("max_events=0009", &quota, &seen));
+    unsigned previous = seen;
+    assert(!vault_quota_apply("max_events=0", &quota, &seen));
+    assert(previous && previous == seen && quota.events == 9);
+    assert(vault_quota_apply("max_files=2147483646", &quota, &seen));
+    assert(vault_quota_apply("max_bytes=4294967297", &quota, &seen));
+    assert(quota.files == VAULT_ID_MAX && quota.events == 9 && quota.bytes == UINT64_C(4294967297));
+
+    seen = 0;
+    assert(vault_quota_apply("max_bytes=0", &quota, &seen));
+    assert(vault_quota_apply("max_files=0", &quota, &seen));
+    assert(vault_quota_apply("max_events=0", &quota, &seen));
+    assert(quota.files == VAULT_ID_MAX && quota.events == VAULT_ID_MAX &&
+           quota.bytes == UINT64_MAX);
+}
+
 static void quota_settings(const char *root, const char *source, const Principal *manager) {
     char dir[3600], path[4096];
     snprintf(dir, sizeof(dir), "%s/quota-settings", root);
@@ -696,6 +720,7 @@ static void scan_limit(const char *root, const Principal *reader) {
 
 int main(int argc, char **argv) {
     policy_value();
+    quota_policy();
     assert(argc == 3);
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
