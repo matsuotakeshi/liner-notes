@@ -111,15 +111,25 @@ ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionC
 int connection_idle_drained(const ConnectionClock *clock, uint64_t now) {
     return clock->idle_close && now >= clock->idle_close;
 }
-void connection_busy_activity(ConnectionClock *clock, const ConnectionState *state, uint64_t now) {
-    if (state->binary || state->pending || state->zmodem)
-        connection_input(clock, now);
+
+/* The runtime samples activity before dispatch and checks expiry afterwards.
+ * Use the same rule on both snapshots. Door and secret input alone do not
+ * count as activity, even when they suppress a time-limit notice. */
+static int counts_as_input(const ConnectionState *state) {
+    return state->pending || state->binary || state->zmodem;
 }
+
+void connection_busy_activity(ConnectionClock *clock, const ConnectionState *state, uint64_t now) {
+    if (counts_as_input(state)) {
+        connection_input(clock, now);
+    }
+}
+
 ConnectionDecision connection_idle_check(const ConnectionPolicy *policy, ConnectionClock *clock,
                                          const ConnectionState *state, uint64_t now) {
-    if (!policy->idle_seconds || state->admin || state->closing || state->pending ||
-        state->binary || state->zmodem)
+    if (!policy->idle_seconds || state->admin || state->closing || counts_as_input(state)) {
         return CONNECTION_NONE;
+    }
     uint64_t elapsed = connection_elapsed(now, clock->last_input),
              limit = (uint64_t)policy->idle_seconds * 1000;
     uint64_t warning = policy->idle_seconds > 120 ? 60000 : limit / 2;
