@@ -8,6 +8,14 @@ In the MMM mailbox, `12` is shorthand for `read 12`. Use `delete 12 confirm` to 
 
 ## 読む・返信する
 
+メール画面の `R` はUIによって異なります。NET-COCKの `R 7` は7番のメールを開き、
+KTBBSの `R 7` は7番への返信に進みます。WWIVの `R` は表示中のメールを読み直し、
+`A` は受信メールへの返信です。削除や送信取消の確認は、対象を確かめてから行ってください。
+
+In the mailbox, `R 7` opens message 7 in NET-COCK and starts a reply to it in KTBBS.
+In WWIV, `R` rereads the current message and `A` replies to incoming mail.
+Check the target before confirming deletion or retraction.
+
 標準表示では、RTBBSのメール一覧と添付一覧は続き位置が `0` なら末尾です。
 MMMの添付一覧では、続きがあるときだけ `files` と続き位置が表示されます。
 
