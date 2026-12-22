@@ -316,8 +316,8 @@ static void register_file(Vault *v, uint32_t id, const char *owner, VaultEntryKi
     assert(vault_record_seal(row) && apply_record(v, row));
 }
 
-static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
-                          const char *value, const char *before) {
+static void replay_change(Vault *v, uint32_t id, char action, const char *actor, const char *value,
+                          const char *before) {
     unsigned char row[VAULT_RECORD_BYTES];
     VaultEvent e = {.file = id, .action = action, .at = 25};
     strcpy(e.actor, actor);
@@ -337,7 +337,8 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
 /* No lookup or writes are needed to check an outcome against the live slots. */
 static void check_slot_removal(void) {
     VaultActiveUploads active = {.ids = {2, 5, 7}, .count = 3};
-    VaultFileState file = {.upload = {.id = 4, .publisher = "test:a"}, .state = VAULT_UPLOAD_ACTIVE};
+    VaultFileState file = {.upload = {.id = 4, .publisher = "test:a"},
+                           .state = VAULT_UPLOAD_ACTIVE};
     VaultEvent event = {.file = 4, .action = 'P', .actor = "test:a", .at = 41};
     assert(!vault_file_apply_event(&file, &active, &event));
     assert(!file.entry.id && file.state == VAULT_UPLOAD_ACTIVE && active.count == 3);

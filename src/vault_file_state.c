@@ -2,7 +2,8 @@
 #include "vault_policy.h"
 #include <string.h>
 
-static int apply_upload_event(VaultActiveUploads *active, VaultFileState *file, const VaultEvent *event) {
+static int apply_upload_event(VaultActiveUploads *active, VaultFileState *file,
+                              const VaultEvent *event) {
     if (file->state != VAULT_UPLOAD_ACTIVE || *event->after) {
         return 0;
     }
