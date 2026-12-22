@@ -3,6 +3,11 @@
 #include "session_internal.h"
 #include "session_display.h"
 #include "session_wwiv.h"
+#include "session_big_model.h"
+#include "session_wani_bbs.h"
+#include "session_net_cock.h"
+#include "session_vs.h"
+#include "session_erika_k.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -253,6 +258,32 @@ static void check_stock_runtime_notices(Session *s, SessionIO io) {
     }
 }
 
+/* A private question must block switching even on the shared main screen. */
+static void check_profile_guard(Session *s) {
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    void *state = s->ui_binding.state;
+    assert(adapter->can_leave(s));
+    if (adapter == session_ui_ktbbs()) {
+        ((KtbbsUi *)state)->question = KT_FILE_BOARD;
+    } else if (adapter == session_ui_big_model()) {
+        ((BigModelUi *)state)->input = BIG_MODEL_OLD_PASSWORD;
+    } else if (adapter == session_ui_wani_bbs()) {
+        ((WaniUi *)state)->topic_step = 1;
+    } else if (adapter == session_ui_net_cock()) {
+        ((NetCockUi *)state)->in_batch = 1;
+    } else if (adapter == session_ui_vs()) {
+        ((VsUi *)state)->posting = 1;
+    } else if (adapter == session_ui_wwiv()) {
+        ((WwivUi *)state)->question = WWIV_RECIPIENT;
+    } else if (adapter == session_ui_erika_k()) {
+        ((ErikaUi *)state)->restore_settings = 1;
+    } else {
+        assert(adapter == session_ui_mmm() || adapter == session_ui_mash());
+        ((MmmUi *)state)->input = INPUT_PASSWORD;
+    }
+    assert(!adapter->can_leave(s));
+}
+
 void session_ui_adapter_test(void) {
     Session *s = calloc(1, sizeof(*s));
     OperationResult *r = calloc(1, sizeof(*r));
@@ -323,6 +354,7 @@ void session_ui_adapter_test(void) {
         session_transfer_receipt(s, 0);
         session_transfer_receipt(s, 17);
         assert(written == before);
+        check_profile_guard(s);
         session_dispose(s);
     }
     /* Runtime routes a committed removal only to this member's chat connections.
