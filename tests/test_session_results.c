@@ -558,6 +558,57 @@ static void mmm_service_test(Session *s, OperationResult *r) {
     free(s->ui_binding.state);
 }
 
+static int count_output(void *context, const char *text, size_t length) {
+    assert(length == strlen(text));
+    *(size_t *)context += length;
+    return 1;
+}
+
+static void big_model_preferences_test(Session *s, OperationResult *r) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    size_t bytes = 0;
+    s->connection.io = (SessionIO){.context = &bytes, .write = count_output};
+    s->ui_binding.active = session_ui_big_model();
+    BigModelUi *ui = calloc(1, sizeof(*ui));
+    assert(ui);
+    s->ui_binding.state = ui;
+    s->core.active = 1;
+    s->core.user = 3;
+    session_dimensions(s, 80, 24);
+    SessionResultView view = {.status = SESSION_RESULT_OK};
+
+    /* Login carries a menu mode even without a terminal settings record. */
+    ui->shared.job = JOB_AUTH;
+    r->auth = 3;
+    r->menu_mode = MEMBER_MENU_EXPERT;
+    mmm_result(s, r, view, 1, 0);
+    assert(ui->quiet && ui->shared.screen == MAIN_SCREEN && bytes);
+    r->auth = 0;
+    r->menu_mode = MEMBER_MENU_STANDARD;
+    r->pager = 1;
+    ui->shared.job = JOB_PREF;
+    mmm_result(s, r, view, 2, 0);
+    assert(ui->quiet && !ui->shared.pager);
+    r->preferences = 1;
+    ui->shared.job = JOB_PREF;
+    mmm_result(s, r, view, 3, 0);
+    assert(!ui->quiet && ui->shared.pager);
+
+    /* The save receipt uses service_number, independently of menu_mode. */
+    r->service_number = MEMBER_MENU_EXPERT;
+    ui->shared.job = JOB_BIG_MODEL_MENU;
+    mmm_result(s, r, view, 4, 0);
+    assert(ui->quiet && ui->shared.job == JOB_NONE);
+    r->service_number = MEMBER_MENU_STANDARD;
+    ui->shared.job = JOB_BIG_MODEL_MENU;
+    view.status = SESSION_RESULT_FAILED;
+    mmm_result(s, r, view, 5, 0);
+    assert(ui->quiet && ui->shared.job == JOB_NONE);
+    s->connection.io = (SessionIO){0};
+    free(ui);
+}
+
 static void big_model_input_test(Session *s) {
     memset(s, 0, sizeof(*s));
     const SessionUiAdapter *ui = session_ui_big_model();
@@ -895,6 +946,7 @@ void session_results_test(void) {
     wani_route_test(s);
     net_cock_input_test(s, r);
     mmm_service_test(s, r);
+    big_model_preferences_test(s, r);
     big_model_input_test(s);
     wwiv_input_test(s, r);
     vs_route_test(s, r);
