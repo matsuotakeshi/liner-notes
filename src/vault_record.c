@@ -43,9 +43,20 @@ static int valid_checksum(const unsigned char row[VAULT_RECORD_BYTES]) {
     return checksum(row, sum) && !memcmp(sum, row + PAYLOAD_BYTES, CHECKSUM_BYTES);
 }
 
-void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *e, char kind) {
+int vault_record_is_reservation(const unsigned char row[VAULT_RECORD_BYTES]) {
+    return row[0] == 'R' || row[0] == 'r';
+}
+
+static int stores_category(unsigned char tag) {
+    return tag == 'a' || tag == 'r';
+}
+
+/* Canonical validation must preserve the tag read from disk, including D and
+ * lowercase records with an empty path. Only new records choose a tag. */
+static void encode_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *e,
+                         unsigned char tag) {
     memset(row, 0, VAULT_RECORD_BYTES);
-    row[0] = (unsigned char)kind;
+    row[0] = tag;
     record_put32(row + 4, e->id);
     record_put32(row + 8, e->size);
     record_put64(row + 12, e->created);
@@ -56,10 +67,21 @@ void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry 
     memcpy(row + 188, e->description, strlen(e->description));
     memcpy(row + 444, e->publisher, strlen(e->publisher));
     record_put32(row + 524, (uint32_t)strlen(e->publisher));
-    if (kind == 'a' || kind == 'r') {
+    if (stores_category(tag)) {
         record_put32(row + 528, (uint32_t)strlen(e->category));
         memcpy(row + 532, e->category, strlen(e->category));
     }
+}
+
+void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *e,
+                        VaultEntryKind kind) {
+    unsigned char tag;
+    if (kind == VAULT_RESERVATION) {
+        tag = *e->category ? 'r' : 'R';
+    } else {
+        tag = *e->category ? 'a' : 'A';
+    }
+    encode_entry(row, e, tag);
 }
 
 int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEntry *e) {
@@ -77,7 +99,7 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
     memcpy(e->name, row + 60, n);
     memcpy(e->description, row + 188, d);
     memcpy(e->publisher, row + 444, p);
-    if (row[0] == 'a' || row[0] == 'r') {
+    if (stores_category(row[0])) {
         uint32_t c = record_get32(row + 528);
         if (c > VAULT_CATEGORY_BYTES) {
             return 0;
@@ -91,7 +113,7 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
         !vault_entry_text_valid(e->name, e->description, e->publisher)) {
         return 0;
     }
-    vault_record_entry(canonical, e, (char)row[0]);
+    encode_entry(canonical, e, row[0]);
     return !memcmp(row, canonical, PAYLOAD_BYTES);
 }
 

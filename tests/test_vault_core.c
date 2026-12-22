@@ -554,7 +554,9 @@ static void entry_tags(void) {
         for (int named = 0; named <= 1; named++) {
             strcpy(entry.category, named ? "tools/edit" : "");
             char tag = named ? (*kind == 'A' ? 'a' : 'r') : *kind;
-            vault_record_entry(row, &entry, tag);
+            VaultEntryKind type = *kind == 'A' ? VAULT_PUBLICATION : VAULT_RESERVATION;
+            vault_record_entry(row, &entry, type);
+            assert(vault_record_is_reservation(row) == (type == VAULT_RESERVATION));
             assert(row[0] == tag && vault_record_seal(row));
             assert(vault_record_read_entry(row, &restored));
             assert(!strcmp(restored.category, entry.category));
@@ -567,7 +569,7 @@ static void entry_tags(void) {
         }
     }
     entry.category[0] = 0;
-    vault_record_entry(row, &entry, 'A');
+    vault_record_entry(row, &entry, VAULT_PUBLICATION);
     for (const char *legacy = "Dar"; *legacy; legacy++) {
         row[0] = (unsigned char)*legacy;
         assert(vault_record_seal(row));

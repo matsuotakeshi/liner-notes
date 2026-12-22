@@ -317,7 +317,7 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
     if (entry.id <= v->last) {
         return 0;
     }
-    if (row[0] == 'R' || row[0] == 'r') {
+    if (vault_record_is_reservation(row)) {
         if (v->active_uploads >= VAULT_UPLOADS ||
             v->event_count + v->active_uploads + 2 > VAULT_ID_MAX ||
             active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT) {
@@ -701,7 +701,7 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
     size_t needed = 1;
     if ((row[0] == 'P' || row[0] == 'X') && v->active_uploads) {
         needed = 0;
-    } else if (row[0] == 'R' || row[0] == 'r') {
+    } else if (vault_record_is_reservation(row)) {
         needed = UPLOAD_EVENTS;
     }
     if (!event_room(v, needed)) {
@@ -877,7 +877,7 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoa
     CLOSE(fd);
     return VAULT_OK;
 }
-static VaultResult append(Vault *v, int fd, VaultEntry *e, char kind) {
+static VaultResult append(Vault *v, int fd, const VaultEntry *e, VaultEntryKind kind) {
     unsigned char row[VAULT_RECORD_BYTES];
     vault_record_entry(row, e, kind);
     return write_record(v, fd, row);
@@ -1410,7 +1410,7 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
         if (operation == PAYLOAD_IMPORT) {
             memcpy(entry->sha256, sum, sizeof(sum));
         }
-        result = append(v, index_fd, entry, *entry->category ? 'a' : 'A');
+        result = append(v, index_fd, entry, VAULT_PUBLICATION);
         /* Denial and capacity errors precede the first write. A storage error
          * may mean the record was written but could not be synced. */
         if (result != VAULT_DENIED && result != VAULT_LIMIT) {
@@ -1506,7 +1506,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     if (r == VAULT_OK) {
         e.created = timestamp();
-        r = append(v, fd, &e, *category ? 'r' : 'R');
+        r = append(v, fd, &e, VAULT_RESERVATION);
         if (r == VAULT_OK)
             *id = e.id;
     }
@@ -2052,16 +2052,16 @@ static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const FileSt
         return VAULT_OK;
     }
     VaultEntry entry = file->entry;
-    char tag = *entry.category ? 'a' : 'A';
+    VaultEntryKind kind = VAULT_PUBLICATION;
     if (file->upload.id) {
         if (file->state != VAULT_UPLOAD_COMMITTED) {
             entry = file->upload;
         }
         strcpy(entry.publisher, file->upload.publisher);
         entry.created = file->upload.created;
-        tag = *entry.category ? 'r' : 'R';
+        kind = VAULT_RESERVATION;
     }
-    VaultResult r = append(copy, out, &entry, tag);
+    VaultResult r = append(copy, out, &entry, kind);
     if (r == VAULT_OK && *file->protocol) {
         r = write_event(copy, out, 'Q', id, "snapshot", file->protocol, 0);
     }

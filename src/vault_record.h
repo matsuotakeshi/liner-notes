@@ -19,8 +19,14 @@ int vault_index_size_valid(int64_t bytes);
 /** Peek at the stored ID for routing only. This does not validate the row. */
 uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]);
 
-/** Encode validated NUL-terminated fields. Only a/r records store the board path. */
-void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *entry, char kind);
+typedef enum { VAULT_PUBLICATION, VAULT_RESERVATION } VaultEntryKind;
+
+/** Encode a new entry. Only nonempty board paths select the lowercase variant. */
+void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *entry,
+                        VaultEntryKind kind);
+
+/** Identify both forms of a reservation for replay and event accounting. */
+int vault_record_is_reservation(const unsigned char row[VAULT_RECORD_BYTES]);
 
 /** Encode an event with a validated actor and payload, leaving the checksum unset. */
 void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent *event);
