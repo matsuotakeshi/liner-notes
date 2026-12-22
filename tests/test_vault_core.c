@@ -478,6 +478,45 @@ static void board_delegation(const char *root, const Principal *manager, const P
     vault_close(v);
 }
 
+/* Copy and recategorization require authority at both ends. A missing
+ * destination has different precedence in the two public operations. */
+static void board_destinations(const char *root, const char *source, const Principal *manager,
+                               const Principal *reader) {
+    char dir[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/destinations", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    VaultEntry file, copy = {0};
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    const char *names[] = {"", "From", "From/sub", "To", "To/sub", "Too", "To/menu"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        assert(vault_board_set(v, manager, names[i], "none", "none") == VAULT_OK);
+    }
+    assert(vault_board_metadata(v, manager, "To/menu", 'v', "MENU 7 1") == VAULT_OK);
+    assert(vault_import_in(v, manager, source, "original", "", "From/sub", &file) == VAULT_OK);
+    assert(vault_copy(v, manager, 99, "missing", &copy) == VAULT_NOT_FOUND);
+    assert(vault_category(v, manager, 99, "missing") == VAULT_INVALID);
+    assert(vault_copy(v, manager, file.id, "missing", &copy) == VAULT_DENIED);
+    assert(vault_copy(v, manager, file.id, "To/menu", &copy) == VAULT_DENIED);
+    assert(vault_board_metadata(v, manager, "To", 'o', reader->subject) == VAULT_OK);
+    assert(vault_copy(v, reader, file.id, "To/sub", &copy) == VAULT_DENIED);
+    assert(vault_category(v, reader, file.id, "To/sub") == VAULT_DENIED);
+    assert(vault_board_metadata(v, manager, "From", 'o', reader->subject) == VAULT_OK);
+    assert(vault_copy(v, reader, file.id, "Too", &copy) == VAULT_DENIED);
+    assert(vault_category(v, reader, file.id, "Too") == VAULT_DENIED);
+    assert(vault_copy(v, reader, file.id, "To/menu", &copy) == VAULT_DENIED);
+    assert(!copy.id);
+    assert(vault_copy(v, reader, file.id, "To/sub", &copy) == VAULT_OK);
+    assert(copy.id == file.id + 1 && !strcmp(copy.category, "To/sub"));
+    /* Moving an existing entry does not start an upload. */
+    assert(vault_category(v, reader, file.id, "To/menu") == VAULT_OK);
+    assert(vault_category(v, reader, file.id, "To/sub") == VAULT_OK);
+    assert(vault_board_metadata(v, manager, "To", 'o', "") == VAULT_OK);
+    assert(vault_copy(v, reader, copy.id, "From/sub", &copy) == VAULT_DENIED);
+    assert(vault_category(v, reader, file.id, "From/sub") == VAULT_DENIED);
+    vault_close(v);
+}
+
 /* Docs/sub was registered third but its menu order puts it last, at position 13. */
 static void board_page_grants(Vault *v, const Principal *manager, const Principal *reader) {
     Principal member = *reader;
@@ -1131,6 +1170,7 @@ int main(int argc, char **argv) {
     payload_names(argv[1], argv[2], &foreign);
     board_ancestry(argv[1], &foreign, &reader);
     board_delegation(argv[1], &foreign, &reader);
+    board_destinations(argv[1], argv[2], &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
     file_attributes(argv[1], argv[2], &foreign, &reader);
