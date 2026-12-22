@@ -87,6 +87,14 @@ Both `FILECATEGORY` and `FILECOPY` require management rights on the source and d
 Changing the category keeps the file and its ID. A copy needs a new ID and a destination that accepts files.
 You cannot copy a file to a `MENU` board.
 
+管理コピーの実行者を調べるときは、コピー先の登録番号に対応する `COPY` の履歴を確認します。
+ファイルの登録者と登録日はコピー元から引き継がれます。索引を整理した後に元の操作履歴を
+調べるには、整理前に保存した索引のバックアップを使ってください。
+
+To identify who copied a file, check the COPY event for the new file number.
+The file retains the original publisher and registration date. After index
+compaction, use the pre-compaction backup to inspect the original audit trail.
+
 `FILEAUDIT [位置]` は全体管理者向けの変更履歴、`FILEHISTORY` は取得履歴、`FILESTATS` は完了確認済み取得回数です。履歴の転送方式は実際の登録・転送記録に基づき、古い未記録分を推測して補完しません。
 
 取得履歴の `LINE` は行単位の転送、`UNKNOWN` は方式の記録がない履歴です。転送方式を変更しても過去の記録は変わりません。保管庫での管理コピーを示す `COPY` はファイルの登録方式で、取得方式の名前には使いません。
