@@ -1030,7 +1030,8 @@ static void apply_mail_changes(const BoardResult *r) {
     if (r->mail_notify_user) {
         SessionCursor cursor = {0};
         while (advance_session(&cursor)) {
-            session_mail_notify(cursor.session, r->mail_notify_user, r->mail_notify_deny, r->mail_notify_revision);
+            session_mail_notify(cursor.session, r->mail_notify_user, r->mail_notify_deny,
+                                r->mail_notify_revision);
         }
     }
     if (r->mail_delivery) {
