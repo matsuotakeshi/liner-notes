@@ -34,6 +34,10 @@ RTBBSでは `MAIL SEND` で宛先と題名を順に入力できます。宛先�
 
 下書きは本人専用です。`MAIL RESUME` で再開した下書きは、送信が完了すると下書きとしては残りません。同じ会員で複数接続から編集した場合、古い版による保存・送信・削除は拒否されます。最新の下書きを再開して内容を確認してください。`MAIL DRAFT DELETE 版番号` で削除できます。宛先が利用停止になった場合や返信先メールが削除された場合は再開できませんが、下書きの版確認・削除は可能です。
 
+編集中に宛先が利用停止になると、下書きを保存できても送信は拒否されます。送信に失敗した場合は `MAIL DRAFT` で保存済みの版を確認してください。
+
+If a recipient is suspended while you are editing, you may still save a draft. Delivery will be refused. Use `MAIL DRAFT` to check the saved revision.
+
 `SYSOPMAIL 題名` はゲストからも利用でき、設定済み管理者のうち会員番号が最小の有効会員へ送信します。管理者の設定が必要です。宛先不明の公開伝言にはGatherを使います。
 
 `SYSOPMAIL` は送信成功後、同じ接続から次の作成を始めるまで30秒の間隔を設けます。送信エラーでは本文を残して編集へ戻ります。この送信間隔は成功時から数えます。
