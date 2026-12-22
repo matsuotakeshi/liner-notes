@@ -448,18 +448,18 @@ static int replay_preferences(const unsigned char *row, uint32_t id) {
 }
 
 /** Retain the last matching and last free slot to preserve mute ordering on replay. */
-static int mute_slot(const User *user, uint32_t target, int *empty) {
+static int mute_slot(const User *user, uint32_t target, int enable) {
     int slot = -1;
-    *empty = -1;
+    int empty = -1;
     for (int i = 0; i < 32; i++) {
         if (user->muted[i] == target) {
             slot = i;
         }
         if (!user->muted[i]) {
-            *empty = i;
+            empty = i;
         }
     }
-    return slot;
+    return enable && slot < 0 ? empty : slot;
 }
 
 static int replay_mute(User *user, uint32_t id, const unsigned char *row) {
@@ -470,19 +470,11 @@ static int replay_mute(User *user, uint32_t id, const unsigned char *row) {
     if (!allocated_id(target) || target == id) {
         return 0;
     }
-    int empty;
-    int slot = mute_slot(user, target, &empty);
-    if (row[8]) {
-        if (slot < 0) {
-            slot = empty;
-        }
-        if (slot < 0) {
-            return 0;
-        }
-        user->muted[slot] = target;
-    } else if (slot >= 0) {
-        user->muted[slot] = 0;
+    int slot = mute_slot(user, target, row[8]);
+    if (slot < 0) {
+        return !row[8];
     }
+    user->muted[slot] = row[8] ? target : 0;
     return 1;
 }
 
@@ -1009,6 +1001,25 @@ void members_chat_preferences(uint32_t user, ChatPreferences *out) {
         if ((*user_at(user - 1)).muted[i])
             strcpy(out->muted[i], members_name((*user_at(user - 1)).muted[i]));
 }
+
+static void notification_event(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
+                               uint32_t target) {
+    fixed_event(row, tag, id);
+    row[8] = (unsigned char)enabled;
+    record_put32(row + 12, target);
+}
+
+/* Resolve the name before borrowing the owner's cell. A long scan can evict it. */
+static uint32_t mute_target(const char *name) {
+    uint32_t target = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (!strcmp(name, user_at(i)->name)) {
+            target = i + 1;
+        }
+    }
+    return target;
+}
+
 int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *name) {
     if (fd < 0 || broken || !members_name(user))
         return -1;
@@ -1019,43 +1030,36 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
         return 0;
     if (action == CHAT_PREF_QUERY)
         return 1;
-    unsigned char row[128] = {0};
-    record_put32(row + 4, user);
-    int slot = -1, enabled = 0;
-    if (action == CHAT_PREF_RECEIVE_ON || action == CHAT_PREF_RECEIVE_OFF) {
-        int deny = action == CHAT_PREF_RECEIVE_OFF;
-        if ((*user_at(user - 1)).chat_deny == deny)
-            return 1;
-        row[0] = 'C';
-        row[8] = (unsigned char)deny;
-    } else {
-        enabled = action == CHAT_PREF_MUTE;
-        uint32_t target = 0;
-        for (uint32_t i = 0; i < count; i++)
-            if (!strcmp(name, (*user_at(i)).name))
-                target = i + 1;
-        if (!target || target == user)
-            return 0;
-        int empty;
-        slot = mute_slot(user_at(user - 1), target, &empty);
-        if ((enabled && slot >= 0) || (!enabled && slot < 0))
-            return 1;
-        if (enabled) {
-            slot = empty;
-            if (slot < 0)
-                return 0;
-        }
-        row[0] = 'M';
-        row[8] = (unsigned char)enabled;
-        record_put32(row + 12, target);
+    uint32_t target = target_action ? mute_target(name) : 0;
+    if (target_action && (!target || target == user)) {
+        return 0;
     }
-    if ((*user_at(user - 1)).chat_revision == UINT32_MAX || !append(row))
+    User *owner = user_at(user - 1);
+    int enabled = action == CHAT_PREF_RECEIVE_OFF || action == CHAT_PREF_MUTE;
+    int slot = -1;
+    if (target_action) {
+        slot = mute_slot(owner, target, enabled);
+        if (slot < 0) {
+            return !enabled;
+        }
+        if (enabled && owner->muted[slot] == target) {
+            return 1;
+        }
+    } else if (owner->chat_deny == enabled) {
+        return 1;
+    }
+
+    unsigned char row[128];
+    notification_event(row, target_action ? 'M' : 'C', user, enabled, target);
+    if (owner->chat_revision == UINT32_MAX || !append(row)) {
         return -1;
-    if (row[0] == 'C')
-        (*user_at(user - 1)).chat_deny = row[8];
-    else
-        (*user_at(user - 1)).muted[slot] = enabled ? record_get32(row + 12) : 0;
-    (*user_at(user - 1)).chat_revision++;
+    }
+    if (target_action) {
+        owner->muted[slot] = enabled ? target : 0;
+    } else {
+        owner->chat_deny = enabled;
+    }
+    owner->chat_revision++;
     return 1;
 }
 
@@ -1070,18 +1074,17 @@ void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
 int members_set_mail_notify(uint32_t user, int deny) {
     if (fd < 0 || broken || !members_name(user) || (deny != 0 && deny != 1))
         return 0;
-    if ((*user_at(user - 1)).mail_notify_deny == deny)
+    User *owner = user_at(user - 1);
+    if (owner->mail_notify_deny == deny) {
         return 1;
-    if ((*user_at(user - 1)).mail_notify_revision == UINT32_MAX)
+    }
+    unsigned char row[128];
+    notification_event(row, 'N', user, deny, 0);
+    if (owner->mail_notify_revision == UINT32_MAX || !append(row)) {
         return 0;
-    unsigned char row[128] = {0};
-    row[0] = 'N';
-    record_put32(row + 4, user);
-    row[8] = (unsigned char)deny;
-    if (!append(row))
-        return 0;
-    (*user_at(user - 1)).mail_notify_deny = deny;
-    (*user_at(user - 1)).mail_notify_revision++;
+    }
+    owner->mail_notify_deny = deny;
+    owner->mail_notify_revision++;
     return 1;
 }
 
@@ -1284,9 +1287,7 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
 
 static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
                                  uint32_t target) {
-    fixed_event(row, tag, id);
-    row[8] = 1;
-    record_put32(row + 12, target);
+    notification_event(row, tag, id, 1, target);
     return snapshot_row(out, row, 128);
 }
 
