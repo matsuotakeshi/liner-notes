@@ -1045,7 +1045,7 @@ DISPLAY_NET_READ_END	notices/read-end.txt	session_net_cock.c	―	―	―	―	―
 DISPLAY_NET_READ_UNAVAILABLE	notices/read-unavailable.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_DIALOG_REQUEST_UNAVAILABLE	notices/request-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_classic.c, session_ktbbs.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wwiv.c	UI	―	UI	UI	―	―	UI	UI	UI	―
+DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_display.c	UI	―	UI	UI	―	―	UI	UI	UI	―
 DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm.c, session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
