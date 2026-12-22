@@ -969,16 +969,26 @@ static const unsigned *board_order(Vault *v) {
     return order;
 }
 
-VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoard out[8],
-                         size_t *count, uint32_t *next) {
+/** Discard the previous page before any failure. Check permission before
+ * reporting a bad cursor, and leave request-specific validation before begin(). */
+static VaultResult prepare_page(const Principal *p, unsigned capability, uint32_t cursor,
+                                uint32_t limit, size_t *count, uint32_t *next) {
     *count = 0;
     *next = 0;
-    if (!allowed(p, CAP_VAULT_READ))
+    if (!allowed(p, capability)) {
         return VAULT_DENIED;
-    if (cursor > FILE_BOARDS)
-        return VAULT_INVALID;
+    }
+    return cursor > limit ? VAULT_INVALID : VAULT_OK;
+}
+
+VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoard out[8],
+                         size_t *count, uint32_t *next) {
+    VaultResult r = prepare_page(p, CAP_VAULT_READ, cursor, FILE_BOARDS, count, next);
+    if (r != VAULT_OK) {
+        return r;
+    }
     int fd;
-    VaultResult r = begin(v, &fd);
+    r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
     if (!v->board_count) {
@@ -1088,13 +1098,9 @@ static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id
 static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
                              const VaultFilter *filter, VaultEntry out[VAULT_PAGE_ENTRIES],
                              size_t *count, uint32_t *next) {
-    *count = 0;
-    *next = 0;
-    if (!allowed(p, CAP_VAULT_READ)) {
-        return VAULT_DENIED;
-    }
-    if (cursor > VAULT_ID_MAX) {
-        return VAULT_INVALID;
+    VaultResult result = prepare_page(p, CAP_VAULT_READ, cursor, VAULT_ID_MAX, count, next);
+    if (result != VAULT_OK) {
+        return result;
     }
     if (filter->kind == VAULT_FILTER_SEARCH &&
         (!filter->query || !vault_text_valid(filter->query, 80, 1) ||
@@ -1102,7 +1108,7 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
         return VAULT_INVALID;
     }
     int fd;
-    VaultResult result = begin(v, &fd);
+    result = begin(v, &fd);
     if (result != VAULT_OK) {
         return result;
     }
@@ -1271,16 +1277,12 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
 
 VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, VaultCategory out[8],
                              size_t *count, uint32_t *next) {
-    *count = 0;
-    *next = 0;
-    if (!allowed(p, CAP_VAULT_READ)) {
-        return VAULT_DENIED;
-    }
-    if (cursor > VAULT_ID_MAX) {
-        return VAULT_INVALID;
+    VaultResult r = prepare_page(p, CAP_VAULT_READ, cursor, VAULT_ID_MAX, count, next);
+    if (r != VAULT_OK) {
+        return r;
     }
     int fd;
-    VaultResult r = begin(v, &fd);
+    r = begin(v, &fd);
     if (r == VAULT_OK) {
         *count = category_page(v, p, cursor ? cursor : 1, out, next);
         CLOSE(fd);
@@ -1290,14 +1292,12 @@ VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, Vaul
 
 VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEvent out[4],
                         size_t *count, uint32_t *next) {
-    *count = 0;
-    *next = 0;
-    if (!allowed(p, CAP_VAULT_MANAGE))
-        return VAULT_DENIED;
-    if (cursor > VAULT_ID_MAX)
-        return VAULT_INVALID;
+    VaultResult r = prepare_page(p, CAP_VAULT_MANAGE, cursor, VAULT_ID_MAX, count, next);
+    if (r != VAULT_OK) {
+        return r;
+    }
     int fd;
-    VaultResult r = begin(v, &fd);
+    r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
     uint32_t index = cursor ? cursor - 1 : 0;
