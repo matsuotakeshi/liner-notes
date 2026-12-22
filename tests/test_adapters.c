@@ -240,6 +240,43 @@ static void accepted_transfer_notices(void) {
     s.ui_binding.state = NULL;
 }
 
+/** Protocol and attachment errors precede helper availability, including fallback dialogs. */
+static void transfer_preflight_notices(void) {
+    static Session s;
+    static Memory output;
+    static MmmUi ui;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    ui.language = LANGUAGE_EN;
+    ui.screen = MAIN_SCREEN;
+    for (int blocked = 0; blocked < 2; blocked++) {
+        s.connection.connector_token[0] = blocked ? 'a' : 0;
+        s.connection.transfer_protocol = PROTOCOL_XMODEM;
+        reset(&output);
+        mmm_ui_transfer(&s, VAULT_RESUME, 1, "");
+        assert(strstr((char *)output.data, "Resume requires ZMODEM"));
+        reset(&output);
+        mmm_ui_transfer(&s, VAULT_SEND_BATCH, 1, "1");
+        assert(strstr((char *)output.data, "one file at a time"));
+        reset(&output);
+        mmm_pfile_receive(&s, "");
+        assert(strstr((char *)output.data, "Use pfile -b bytes"));
+        reset(&output);
+        s.connection.transfer_protocol = PROTOCOL_TEXT;
+        mmm_pfile_receive(&s, "");
+        assert(strstr((char *)output.data, "cannot receive a personal file"));
+        reset(&output);
+        mmm_mail_batch_result(&s, &(OperationFeedback){0});
+        assert(strstr((char *)output.data, "No attachments available"));
+        assert(!s.connection.zmodem_start && !s.core.pending && ui.job == JOB_NONE);
+    }
+}
+
 /** A rejected save keeps the pending job. Invalid syntax must not reach submission. */
 static void busy_scanlist_updates(void) {
     static Session session;
@@ -1134,6 +1171,7 @@ int main(int argc, char **argv) {
     busy_scanlist_updates();
     failed_job_notices();
     accepted_transfer_notices();
+    transfer_preflight_notices();
     web_view_test();
     web_request_test();
     web_update_test();
