@@ -528,7 +528,7 @@ void mmm_list_peers(Session *s, ChatPresence *list) {
 }
 
 static void submit_chat(Session *s, int action, unsigned long target, uint64_t generation,
-                     const char *text) {
+                        const char *text) {
     OperationRequest *q = mmm_request(s, '&');
     if (!q)
         return;
