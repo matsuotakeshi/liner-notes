@@ -9,6 +9,7 @@
 #include "session_wwiv.h"
 #include "session_erika_k.h"
 #include "terminal.h"
+#include "transfer_mode.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -187,6 +188,56 @@ static void failed_job_notices(void) {
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
+}
+
+/** Render before entering transfer mode. The MMM family keeps its own fallback. */
+static void accepted_transfer_notices(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    static const struct {
+        TransferMode mode;
+        unsigned protocol;
+        const char *notice;
+    } cases[] = {
+        {ZHOST_RECEIVE_PERSONAL, PROTOCOL_XMODEM, "personal file, one text file"},
+        {VAULT_RESUME_BATCH, PROTOCOL_ZMODEM, "Start ZMODEM in your terminal"},
+        {MAIL_RESUME_BATCH, PROTOCOL_ZMODEM, "Start batch upload"},
+        {MAIL_SEND_BATCH, PROTOCOL_YMODEM, "using the selected protocol"},
+    };
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = calloc(1, s.ui_binding.active->state_size);
+    assert(s.ui_binding.state);
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    MmmUi *ui = mmm_state(&s);
+    ui->language = LANGUAGE_EN;
+    ui->screen = MAIN_SCREEN;
+    result.binary_enter = 1;
+    for (int blocked = 0; blocked < 2; blocked++) {
+        s.connection.connector_token[0] = blocked ? 'a' : 0;
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            ui->job = JOB_TRANSFER;
+            s.connection.zmodem_start = 1;
+            s.connection.zmodem_protocol = cases[i].protocol;
+            s.connection.zmodem_receive = cases[i].mode;
+            reset(&output);
+            mmm_result(&s, &result, (SessionResultView){.status = SESSION_RESULT_OK}, 50, 0);
+            assert(!s.connection.zmodem_start && s.connection.zmodem);
+            if (blocked) {
+                assert(
+                    !strcmp((char *)output.data, message_text(ui->language, MSG_MENU_UNAVAILABLE)));
+            } else {
+                assert(strstr((char *)output.data, cases[i].notice));
+            }
+            s.connection.zmodem = 0;
+        }
+    }
+    free(s.ui_binding.state);
+    s.ui_binding.state = NULL;
 }
 
 /** A rejected save keeps the pending job. Invalid syntax must not reach submission. */
@@ -1082,6 +1133,7 @@ int main(int argc, char **argv) {
     busy_chat_commands();
     busy_scanlist_updates();
     failed_job_notices();
+    accepted_transfer_notices();
     web_view_test();
     web_request_test();
     web_update_test();
