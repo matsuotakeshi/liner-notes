@@ -90,6 +90,9 @@ def check_terminal_preferences(binary, profile):
                     client.cmd("term", TERM)
                     client.cmd("lang " + language, TERM)
                     client.cmd("size 100 30", TERM)
+                    # Unlike a terminal report, an explicit size must be valid on both axes.
+                    for invalid in ("19 31", "241 31", "101 4", "101 101"):
+                        client.cmd("size " + invalid, TERM)
                     expected = f"LANG {language}  SIZE 100 30".encode()
                     assert expected in client.cmd("save", TERM)
                     client.cmd("lang en" if language == "ja" else "lang ja", TERM)

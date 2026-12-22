@@ -1,6 +1,7 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -94,6 +95,22 @@ static void dimensions(void) {
     size = terminal_dimensions(100, 0);
     assert(size.columns == 100 && size.rows == 24);
 }
+
+/* An invalid axis in a size report must not discard the other one. */
+static void dimension_boundaries(void) {
+    const unsigned widths[] = {0, 19, 20, 21, 239, 240, 241, UINT_MAX};
+    const unsigned heights[] = {0, 4, 5, 6, 99, 100, 101, UINT_MAX};
+    for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+        for (size_t j = 0; j < sizeof(heights) / sizeof(heights[0]); j++) {
+            unsigned cols = widths[i];
+            unsigned rows = heights[j];
+            TerminalDimensions size = terminal_dimensions(cols, rows);
+            assert(size.columns == (cols < 20 || cols > 240 ? 80 : cols));
+            assert(size.rows == (rows < 5 || rows > 100 ? 24 : rows));
+        }
+    }
+}
+
 static void pages(void) {
     const char sequence[] = "\xe3\x81\x82";
     for (size_t span = 0; span < sizeof(sequence); span++)
@@ -167,6 +184,7 @@ static void selection(void) {
 int main(void) {
     inputs();
     dimensions();
+    dimension_boundaries();
     pages();
     selection();
     puts(
