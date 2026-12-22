@@ -22,6 +22,13 @@ static int budget(void *arg) {
     (*remaining)--;
     return 1;
 }
+static void check_protocol(Vault *v, const Principal *p, uint32_t id, VaultResult expected,
+                           const char *label) {
+    char protocol[12] = "unchanged";
+    assert(vault_protocol(v, p, id, protocol) == expected);
+    assert(!strcmp(protocol, expected == VAULT_OK ? label : "unchanged"));
+}
+
 static void check_payload_reads(Vault *v, const Principal *reader, const char *payload,
                                 const char *saved) {
     unsigned char block[4];
@@ -34,8 +41,10 @@ static void check_payload_reads(Vault *v, const Principal *reader, const char *p
     assert(vault_read_block(v, reader, 2, end, block, sizeof(block), &count) == VAULT_OK);
     assert(count == 0);
     assert(rename(payload, saved) == 0);
+    check_protocol(v, reader, 2, VAULT_STORAGE, NULL);
     FILE *short_file = fopen(payload, "wb");
     assert(short_file && fclose(short_file) == 0);
+    check_protocol(v, reader, 2, VAULT_STORAGE, NULL);
     entry.id = 0;
     assert(vault_info(v, reader, 2, &entry) == VAULT_STORAGE && entry.id == 0);
     count = 1;
@@ -68,6 +77,7 @@ static void partial_operations(const char *root, Vault *v, const Principal *mana
     vault_close(v);
     assert(vault_open(root, &v) == VAULT_OK);
     assert(vault_info(v, manager, 2, &copy) == VAULT_OK && copy.id == 2);
+    check_protocol(v, reader, 2, VAULT_OK, "UNKNOWN");
     check_payload_reads(v, reader, payload, saved);
     /* A directory at the expected path must never be removed as payload. */
     assert(rename(payload, saved) == 0 && make_directory(payload) == 0);
@@ -429,6 +439,7 @@ static void category_pages(const char *root, const char *source, const Principal
     unsigned char bytes[VAULT_CHUNK];
     /* File 2 was deleted; 5 is in a denied board and 6 was hidden by its manager. */
     for (uint32_t id = 5; id <= 6; id++) {
+        check_protocol(v, reader, id, VAULT_NOT_FOUND, NULL);
         assert(vault_info(v, reader, id, &file) == VAULT_NOT_FOUND);
         assert(vault_read(v, reader, id, 0, bytes, &count) == VAULT_NOT_FOUND && !count);
     }
@@ -609,6 +620,10 @@ static void reserved_events(const char *root, const char *source, const Principa
     assert(vault_copy(v, manager, 2, "", &entry) == VAULT_OK && entry.id == 3);
     assert(vault_hide(v, manager, 2) == VAULT_OK);
     assert(vault_hide(v, manager, 3) == VAULT_LIMIT);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    check_protocol(v, manager, 2, VAULT_NOT_FOUND, NULL);
+    check_protocol(v, manager, 3, VAULT_OK, "COPY");
     vault_close(v);
 }
 
@@ -816,6 +831,11 @@ int main(int argc, char **argv) {
     assert(vault_import(v, &reader, argv[2], "x", "", &e) == VAULT_DENIED);
     assert(vault_import(v, &foreign, argv[2], "x", "standalone", &e) == VAULT_OK);
     assert(!strcmp(e.publisher, foreign.subject));
+    check_protocol(v, &guest, 0, VAULT_DENIED, NULL);
+    check_protocol(v, &guest, 1, VAULT_DENIED, NULL);
+    check_protocol(v, &reader, 0, VAULT_INVALID, NULL);
+    check_protocol(v, &reader, 2, VAULT_NOT_FOUND, NULL);
+    check_protocol(v, &reader, 1, VAULT_OK, "UNKNOWN");
     assert(vault_list(v, &guest, 0, rows, &count, &next) == VAULT_DENIED);
     assert(vault_list(v, &reader, 0, rows, &count, &next) == VAULT_OK && count == 1);
     VaultEvent events[4];
