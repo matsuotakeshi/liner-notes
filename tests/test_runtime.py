@@ -64,6 +64,30 @@ def pipelined_echo(port):
     print('PASS: pipelined echo boundaries and reply ordering')
 
 
+def duplex_replies(port):
+    """Keep sending new lines before reading the last replies of each batch."""
+    client = Client(port)
+    try:
+        pending = []
+        for batch in range(8):
+            # Vary the line boundary relative to the transport's 512-byte receive window.
+            lines = [f'{batch}-{i}:'.encode() + b'x' * (508 + i) for i in range(6)]
+            client.send(b''.join(b'ECHO ' + line + b'\r\n' for line in lines))
+            pending.extend(lines)
+            for reply in pending[:-2]:
+                client.expect(reply)
+            pending = pending[-2:]
+        client.send(b'PING\r\nQUIT\r\n')
+        for reply in pending:
+            client.expect(reply)
+        client.expect(b'PONG')
+        client.expect(b'BYE')
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: duplex traffic preserves reply order through graceful close')
+
+
 def pipelined_suffix(port):
     """Keep an unfinished line intact while consuming many shorter ones."""
     client = Client(port)
@@ -330,6 +354,7 @@ def run(binary):
         assert b.sock.recv(1) == b''
         print('PASS: graceful quit drains output')
         pipelined_echo(port)
+        duplex_replies(port)
         pipelined_suffix(port)
         pipelined_timers(port)
         changing_peers(port)
