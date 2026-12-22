@@ -334,6 +334,19 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
     }
 }
 
+/* No lookup or writes are needed to check an outcome against the live slots. */
+static void check_slot_removal(void) {
+    VaultActiveUploads active = {.ids = {2, 5, 7}, .count = 3};
+    VaultFileState file = {.upload = {.id = 4, .publisher = "test:a"}, .state = VAULT_UPLOAD_ACTIVE};
+    VaultEvent event = {.file = 4, .action = 'P', .actor = "test:a", .at = 41};
+    assert(!vault_file_apply_event(&file, &active, &event));
+    assert(!file.entry.id && file.state == VAULT_UPLOAD_ACTIVE && active.count == 3);
+    active.ids[1] = 4;
+    assert(vault_file_apply_event(&file, &active, &event));
+    assert(active.count == 2 && active.ids[0] == 2 && active.ids[1] == 7);
+    assert(file.entry.id == 4 && file.entry.created == 41 && file.state == VAULT_UPLOAD_COMMITTED);
+}
+
 /* A rejected event must not consume a reservation or create an audit record.
  * Resolve the middle reservation first, then both of its neighbors. */
 static void replay_uploads(void) {
@@ -393,6 +406,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    check_slot_removal();
     replay_uploads();
     replay_copy();
     delegated_categories();
