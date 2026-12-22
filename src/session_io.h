@@ -24,10 +24,9 @@ static inline int session_output_drained(const Session *s) {
  * @note Refresh after writing output because a failed write can close the session.
  */
 static inline NotificationAudience session_notification_audience(const Session *s) {
-    unsigned blocked = (s->connection.door ? NOTICE_DOOR : 0) |
-                       (s->connection.binary ? NOTICE_BINARY : 0) |
-                       (s->connection.zmodem ? NOTICE_TRANSFER : 0) |
-                       (s->core.pending ? NOTICE_PENDING : 0);
+    unsigned blocked =
+        (s->connection.door ? NOTICE_DOOR : 0) | (s->connection.binary ? NOTICE_BINARY : 0) |
+        (s->connection.zmodem ? NOTICE_TRANSFER : 0) | (s->core.pending ? NOTICE_PENDING : 0);
     return (NotificationAudience){.user = s->core.user,
                                   .blocked = blocked,
                                   .active = s->core.active,

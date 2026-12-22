@@ -201,8 +201,8 @@ static NotificationAudience notification_audience(const Session *s) {
     audience.restore_interactive = s->connection.binary_menu;
     audience.blocked |= (ui->auth.password_mode ? NOTICE_SECRET : 0) |
                         (ui->presentation.page[0] ? NOTICE_PAGE : 0) |
-                        (ui->editor.editing ? NOTICE_EDITOR : 0) | (s->core.wake ? NOTICE_TIMER : 0) |
-                        (awaiting_input ? NOTICE_INPUT : 0) |
+                        (ui->editor.editing ? NOTICE_EDITOR : 0) |
+                        (s->core.wake ? NOTICE_TIMER : 0) | (awaiting_input ? NOTICE_INPUT : 0) |
                         (ui->conversation.chatting ? NOTICE_CHAT : 0) |
                         (ui->reading.reader.active ? NOTICE_SCAN : 0);
     return audience;
