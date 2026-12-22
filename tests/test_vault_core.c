@@ -414,6 +414,74 @@ static void payload_publication(const char *root, const char *source, const Prin
     puts("PASS: import and copy discard rejected payloads without consuming a file ID");
 }
 
+static void limit_events(const char *dir, unsigned limit) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s/limits.conf", dir);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    FILE *file = fopen(path, "wb");
+    assert(file && fprintf(file, "max_events=%u\n", limit) > 0 && !fclose(file));
+}
+
+static void reserved_events(const char *root, const char *source, const Principal *manager) {
+    char dir[3600];
+    snprintf(dir, sizeof(dir), "%s/reserved", root);
+    assert(vault_init(dir) == VAULT_OK);
+    limit_events(dir, 3);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    Principal owner = *manager;
+    owner.capabilities |= CAP_VAULT_UPLOAD;
+    VaultEntry entry;
+    unsigned char hash[32] = {0};
+    uint32_t id, next;
+    assert(vault_upload_start(v, &owner, 1, hash, "a", "", &id) == VAULT_OK);
+    assert(vault_upload_start(v, &owner, 1, hash, "b", "", &next) == VAULT_LIMIT && !next);
+    assert(vault_import(v, manager, source, "b", "", &entry) == VAULT_OK && entry.id == 2);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_protocol(v, &owner, id, "ZMODEM") == VAULT_LIMIT);
+    assert(vault_import(v, manager, source, "c", "", &entry) == VAULT_LIMIT);
+    assert(vault_hide(v, manager, 2) == VAULT_LIMIT);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+    assert(vault_hide(v, manager, 2) == VAULT_LIMIT);
+    vault_close(v);
+
+    /* Two spare events do not cover a possible ASCII flag on a copy. */
+    limit_events(dir, 5);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_copy(v, manager, 2, "", &entry) == VAULT_LIMIT);
+    vault_close(v);
+    limit_events(dir, 6);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_copy(v, manager, 2, "", &entry) == VAULT_OK && entry.id == 3);
+    assert(vault_hide(v, manager, 2) == VAULT_OK);
+    assert(vault_hide(v, manager, 3) == VAULT_LIMIT);
+    vault_close(v);
+}
+
+static void guide_budget(const char *root, const Principal *manager) {
+    char dir[3600], guide[238];
+    snprintf(dir, sizeof(dir), "%s/guide-budget", root);
+    assert(vault_init(dir) == VAULT_OK);
+    limit_events(dir, 5);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "Docs", "all", "none") == VAULT_OK);
+    memset(guide, 'g', 237);
+    guide[237] = 0;
+    assert(vault_board_metadata(v, manager, "Docs", 'i', guide) == VAULT_LIMIT);
+    guide[236] = 0;
+    assert(vault_board_metadata(v, manager, "Docs", 'i', guide) == VAULT_OK);
+    vault_close(v);
+    VaultBoard board;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_get(v, manager, "Docs", &board) == VAULT_OK && !strcmp(board.info, guide));
+    vault_close(v);
+}
+
 /* Unindexed payloads count toward capacity. Lookalike names do not reserve IDs. */
 static void payload_names(const char *root, const char *source, const Principal *manager) {
     char dir[3600], path[4096];
@@ -614,6 +682,9 @@ int main(int argc, char **argv) {
     assert(vault_restore(v, &foreign, 1) == VAULT_OK);
     partial_operations(argv[1], v, &foreign, &reader);
     payload_publication(argv[1], argv[2], &foreign);
+    reserved_events(argv[1], argv[2], &foreign);
+    guide_budget(argv[1], &foreign);
+    puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
