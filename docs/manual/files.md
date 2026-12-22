@@ -118,11 +118,13 @@ before retrying. A retry may create another copy under a different number.
 
 管理コピーと復元では、元ファイルのサイズが合っていても、内容が登録時のSHA-256と一致しないと保存エラーになります。
 転送用の `FILEMETA`・`FILESTATUS`・`FILEFINISH` の成功応答では、SHA-256を先頭のゼロを含む小文字の16進数64桁で表します。
+`vaultctl upload-start`、`FILESTART`、`FILESTARTIN`、`FILEDONE` に渡すときも64桁を保ってください。大文字や `0x` は使えません。ファイル番号は1から始まります。サイズと開始位置には0も指定できます。
 管理者は元のファイル番号とバックアップを確認してください。アップロード確定時に申告値と内容が異なる場合は入力エラーです。
 送信元のファイルを確認し、必要に応じて予約を取り消してから登録し直してください。
 
 A managed copy or restore reports a storage error if the contents differ from the recorded
 SHA-256 even when the size matches. Check the original file number and backup.
 Successful `FILEMETA`, `FILESTATUS` and `FILEFINISH` responses use 64 lowercase hexadecimal digits for SHA-256, including leading zeros.
+Keep all 64 digits for `vaultctl upload-start`, `FILESTART`, `FILESTARTIN` and `FILEDONE`. Uppercase letters and a `0x` prefix are invalid. File numbers start at 1. Sizes and offsets may be zero.
 An upload that fails the checksum check at completion reports invalid input. Check the source
 file and cancel the reservation before starting over if needed.
