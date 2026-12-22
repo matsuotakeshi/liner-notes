@@ -310,6 +310,15 @@ int main(void) {
     r->ssh_auth_request = 1;
     assert(!session_core_matches_ssh_auth(&s, r));
     r->session = s.id;
+    /* A matching session number alone does not own a different connection slot. */
+    const int other_slots[] = {-1, 0, s.slot - 1, s.slot + 1, CONNECTION_MAX};
+    for (size_t i = 0; i < sizeof(other_slots) / sizeof(other_slots[0]); i++) {
+        r->slot = other_slots[i];
+        assert(!session_core_matches_ssh_auth(&s, r));
+        assert(!session_core_complete(&s, r, 6001));
+        assert(s.pending && s.active && !s.closing);
+    }
+    r->slot = s.slot;
     assert(session_core_matches_ssh_auth(&s, r));
     s.pending = 0;
     assert(!session_core_matches_ssh_auth(&s, r));
