@@ -1154,6 +1154,36 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
     CLOSE(fd);
     return VAULT_OK;
 }
+
+typedef struct {
+    const char *name; /* NULL when hiding, "" for the root. */
+    int index;        /* -1 when no catalog lookup is needed. */
+} FileDestination;
+
+/* Resolve once under the journal lock. Each caller determines when a missing
+ * destination takes precedence over a missing or hidden source file. */
+static int resolve_destination(const Vault *v, const char *name, FileDestination *dest) {
+    dest->name = name;
+    dest->index = -1;
+    if (!name || !v->board_count) {
+        return 1;
+    }
+    dest->index = board_index(v, name);
+    return dest->index >= 0;
+}
+
+static int manages_file_boards(const Vault *v, const Principal *p, const char *source,
+                               const FileDestination *dest) {
+    if (!board_manage(v, p, source)) {
+        return 0;
+    }
+    if (!dest->name) {
+        return 1;
+    }
+    return v->board_count ? dest->index >= 0 && board_manage_at(v, p, dest->index)
+                          : board_manage(v, p, dest->name);
+}
+
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
     if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
@@ -1164,15 +1194,15 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if (category && v->board_count && board_index(v, category) < 0) {
+    FileDestination dest;
+    if (!resolve_destination(v, category, &dest)) {
         CLOSE(fd);
         return VAULT_INVALID;
     }
     const FileState *file = indexed_file(v, id);
     if (!file || (category && file->hidden)) {
         r = VAULT_NOT_FOUND;
-    } else if (!board_manage(v, p, file->entry.category) ||
-               (category && !board_manage(v, p, category))) {
+    } else if (!manages_file_boards(v, p, file->entry.category, &dest)) {
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
         r = write_event(v, fd, category ? 'C' : 'H', id, p->subject, category ? category : "",
@@ -2245,8 +2275,10 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         goto done_copy;
     }
     e = file->entry;
-    if ((v->board_count && board_index(v, category) < 0) || !board_manage(v, p, e.category) ||
-        !board_manage(v, p, category) || !board_allows(v, p, category, 1)) {
+    /* Only a copy publishes a new payload and needs an upload destination. */
+    FileDestination dest;
+    if (!resolve_destination(v, category, &dest) || !manages_file_boards(v, p, e.category, &dest) ||
+        (dest.index >= 0 && !board_allows_at(v, p, (unsigned)dest.index, 1))) {
         r = VAULT_DENIED;
         goto done_copy;
     }
