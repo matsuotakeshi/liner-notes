@@ -225,8 +225,9 @@ void erika_restore_settings(Session *s) {
 static void connections(Session *s) {
     ErikaUi *u = erika_state(s);
     chat_presence(s->core.id, s->core.user, 0, &u->connections);
-    if (!session_display_emit_peers(s, u->connections.rows, u->connections.count, NULL))
+    if (!session_display_emit_peers(s, u->connections.rows, u->connections.count, NULL)) {
         session_display_unavailable(s);
+    }
 }
 
 static void call_open(Session *s) {
