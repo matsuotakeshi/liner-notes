@@ -20,7 +20,7 @@ typedef struct {
     BigModelList list;
     ArticleScope scope;
     MmmScreen article_return, news_return;
-    ChatPresenceRow recipients[CONNECTION_MAX], destination;
+    MmmTelegramTarget recipients[CONNECTION_MAX], destination;
     unsigned recipient_count;
     uint64_t since, until, override_since;
     uint32_t news_board, news_cursor;

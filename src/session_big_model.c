@@ -495,21 +495,31 @@ void big_model_destinations(Session *s) {
     BigModelUi *ui = big(s);
     ChatPresence peers;
     ui->recipient_count = 0;
-    unsigned visible = 0;
     if (chat_presence(s->core.id, s->core.user, 0, &peers)) {
+        mmm_filter_peers(&peers, s->core.id);
+        /* Match only the numbered rows, in display order. */
         for (unsigned i = 0; i < peers.count; i++) {
             const ChatPresenceRow *peer = &peers.rows[i];
-            if (peer->connection == s->core.id || !*peer->login)
-                continue;
-            if (peer->accepts_telegram)
-                ui->recipients[ui->recipient_count++] = *peer;
-            peers.rows[visible++] = *peer;
+            if (peer->accepts_telegram) {
+                ui->recipients[ui->recipient_count++] = mmm_telegram_target(peer);
+            }
         }
+    } else {
+        peers.count = 0;
     }
-    if (ui->recipient_count)
+    if (ui->recipient_count) {
         ui->input = BIG_MODEL_DESTINATION;
-    if (!session_display_emit_peers(s, peers.rows, visible, 1))
+    }
+    if (!session_display_emit_peers(s, peers.rows, peers.count, 1)) {
         session_impl_queue_text(s, message_text(ui->shared.language, MSG_MENU_UNAVAILABLE));
+    }
+}
+
+/** Leave an input prompt without changing the current menu. */
+static void finish_input(BigModelUi *ui) {
+    ui->input = BIG_MODEL_READY;
+    ui->recipient_count = 0;
+    ui->destination = (MmmTelegramTarget){0};
 }
 
 static void password_line(Session *s, char *line) {
@@ -543,9 +553,7 @@ static int input_line(Session *s, char *line) {
         return 1;
     }
     if (!strcmp(line, "/CANCEL") || (ui->input == BIG_MODEL_DESTINATION && !strcmp(line, "0"))) {
-        ui->input = BIG_MODEL_READY;
-        ui->recipient_count = 0;
-        memset(&ui->destination, 0, sizeof(ui->destination));
+        finish_input(ui);
         return 1;
     }
     uint32_t number;
@@ -559,17 +567,8 @@ static int input_line(Session *s, char *line) {
         break;
     case BIG_MODEL_TELEGRAM:
         if (big_model_telegram_valid(line)) {
-            OperationRequest *q = mmm_request(s, '&');
-            if (q) {
-                q->action = 'D';
-                q->chat_target = ui->destination.connection;
-                q->chat_generation = ui->destination.generation;
-                strcpy(q->body, line);
-                mmm_submit(s, q, JOB_CHAT);
-            }
-            ui->input = BIG_MODEL_READY;
-            ui->recipient_count = 0;
-            memset(&ui->destination, 0, sizeof(ui->destination));
+            mmm_chat_submit(s, 'D', ui->destination.connection, ui->destination.generation, line);
+            finish_input(ui);
         } else
             session_display_menu_or_notice(s, DISPLAY_BIG_TELEGRAM_LIMIT, NULL);
         break;

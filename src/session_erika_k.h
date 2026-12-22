@@ -45,8 +45,7 @@ typedef struct {
     uint32_t scan_boards[MMM_SCAN_MAX], scan_catalog_next, scan_index_next;
     MmmPasswordChange change;
     ChatPresence connections;
-    unsigned long peer;
-    uint64_t peer_generation;
+    MmmTelegramTarget destination;
 } ErikaUi;
 
 static inline int erika_active(const Session *s) {

@@ -788,12 +788,12 @@ static void erika_input_test(Session *s) {
 
     /* CALL takes precedence over the main menu's disconnect key. */
     erika_line(s, (char[]){"9"});
-    assert(u->prompt == ERIKA_TELEGRAM && u->peer == 9);
-    assert(u->peer_generation == UINT64_C(0x100000002));
+    assert(u->prompt == ERIKA_TELEGRAM && u->destination.connection == 9);
+    assert(u->destination.generation == UINT64_C(0x100000002));
     erika_line(s, (char[]){""});
-    assert(u->prompt == ERIKA_CALL_SCREEN && !u->peer && !u->peer_generation);
+    assert(u->prompt == ERIKA_CALL_SCREEN && !u->destination.connection && !u->destination.generation);
     erika_line(s, (char[]){"#009"});
-    assert(u->prompt == ERIKA_TELEGRAM && u->peer == 9);
+    assert(u->prompt == ERIKA_TELEGRAM && u->destination.connection == 9);
     erika_line(s, (char[]){""});
     u->prompt = ERIKA_CHAT_PICK;
     erika_line(s, (char[]){""});

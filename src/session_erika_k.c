@@ -192,8 +192,7 @@ void erika_enter(Session *s, const OperationResult *result) {
     ErikaUi *u = erika_state(s);
     u->shared.screen = MAIN_SCREEN;
     u->prompt = ERIKA_IDLE;
-    u->peer = 0;
-    u->peer_generation = 0;
+    u->destination = (MmmTelegramTarget){0};
     erika_stop(s);
     u->restore_settings = 1;
     if (result) {
@@ -237,8 +236,7 @@ static void call_open(Session *s) {
         u->call_return = u->shared.screen;
     u->shared.screen = MAIN_SCREEN;
     u->prompt = ERIKA_CALL_SCREEN;
-    u->peer = 0;
-    u->peer_generation = 0;
+    u->destination = (MmmTelegramTarget){0};
     call_menu(s);
     connections(s);
 }
@@ -270,14 +268,7 @@ static const ChatPresenceRow *telegram_peer(const Session *s, ErikaCommand comma
     if (errno || id == s->core.id) {
         return NULL;
     }
-    const ChatPresence *list = &erika_view(s)->connections;
-    for (unsigned i = 0; i < list->count; i++) {
-        const ChatPresenceRow *row = &list->rows[i];
-        if (row->connection == id && row->accepts_telegram) {
-            return row;
-        }
-    }
-    return NULL;
+    return mmm_displayed_peer(&erika_view(s)->connections, id, 1);
 }
 
 static void telegram_input(Session *s, const char *line) {
@@ -288,10 +279,9 @@ static void telegram_input(Session *s, const char *line) {
     }
     u->prompt = ERIKA_CALL_SCREEN;
     if (*line) {
-        mmm_chat_submit(s, 'D', u->peer, u->peer_generation, line);
+        mmm_chat_submit(s, 'D', u->destination.connection, u->destination.generation, line);
     }
-    u->peer = 0;
-    u->peer_generation = 0;
+    u->destination = (MmmTelegramTarget){0};
 }
 
 static void call_input(Session *s, ErikaCommand c) {
@@ -323,8 +313,7 @@ static void call_input(Session *s, ErikaCommand c) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_CALL_REFRESH, NULL);
             return;
         }
-        u->peer = peer->connection;
-        u->peer_generation = peer->generation;
+        u->destination = mmm_telegram_target(peer);
         u->prompt = ERIKA_TELEGRAM;
     }
 }

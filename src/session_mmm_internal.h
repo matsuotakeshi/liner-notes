@@ -289,10 +289,23 @@ DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback);
 void mmm_area_prompt(Session *s, MmmScreen screen);
 int mmm_custom_submenu(Session *s, MmmScreen screen);
 int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view);
+/** Address selected before the telegram text is entered. Never retarget
+ * a draft by looking up a new generation when submitting it.
+ */
+typedef struct {
+    unsigned long connection;
+    uint64_t generation;
+} MmmTelegramTarget;
+
+/** Retain only the address, not the display name, login or profile. */
+static inline MmmTelegramTarget mmm_telegram_target(const ChatPresenceRow *peer) {
+    return (MmmTelegramTarget){peer->connection, peer->generation};
+}
+
 /** Keep named peers other than the local connection in display order. */
 void mmm_filter_peers(ChatPresence *list, unsigned long self);
 /** Borrow a row from the last display until the next refresh. Delivery rechecks the generation. */
-const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, uint32_t id, int telegram);
+const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, unsigned long id, int telegram);
 /** Refresh the session-owned connection list without numbering the rows. */
 void mmm_list_peers(Session *s, ChatPresence *list);
 void mmm_chat_submit(Session *, int action, unsigned long target, uint64_t generation,
