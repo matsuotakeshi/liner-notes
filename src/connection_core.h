@@ -46,6 +46,11 @@ static inline int connection_output_ready(size_t queued, size_t capacity) {
     return queued <= capacity / 2;
 }
 
+/* Bytes per read, independent of transport and the configured line limit. */
+size_t connection_receive_window(size_t used, size_t capacity);
+/* Decide before polling. A paused input consumer can resume with a full buffer. */
+int connection_poll_drop(int closing, size_t queued, size_t window, int ssh_input_held, int zmodem);
+
 /* Reduce a nonnegative poll budget in milliseconds across all active slots. */
 int connection_poll_timeout(int budget, int zmodem, int input_ready, uint64_t wake, uint64_t now);
 

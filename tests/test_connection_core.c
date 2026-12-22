@@ -38,6 +38,27 @@ static void output_queue(void) {
     assert(!queue.head && !queue.queued && queue.highwater == 8);
 }
 
+static void receive_pressure(void) {
+    assert(connection_receive_window(0, 0) == 0);
+    assert(connection_receive_window(1, 0) == 0);
+    assert(connection_receive_window(0, SIZE_MAX) == 512);
+    assert(connection_receive_window(511, 1024) == 512);
+    assert(connection_receive_window(512, 1024) == 512);
+    assert(connection_receive_window(513, 1024) == 511);
+    assert(connection_receive_window(1023, 1024) == 1);
+    assert(connection_receive_window(1024, 1024) == 0);
+
+    /* Closing takes precedence once output drains, including held input. */
+    for (unsigned flags = 0; flags < 16; ++flags) {
+        int closing = flags & 1, held = flags & 2, transfer = flags & 4;
+        size_t queued = flags & 8;
+        int drained = closing && !queued;
+        assert(connection_poll_drop(closing, queued, 1, held, transfer) == drained);
+        assert(connection_poll_drop(closing, queued, 0, held, transfer) ==
+               (drained || (!held && !transfer)));
+    }
+}
+
 static void poll_budget(void) {
     /* A poll covers every slot. Later slots must never lengthen the wait. */
     int wait = connection_poll_timeout(50, 0, 0, 117, 100);
@@ -370,6 +391,7 @@ static void control_replies(void) {
 int main(void) {
     output_pressure();
     output_queue();
+    receive_pressure();
     poll_budget();
     time_limits();
     session_deadline();

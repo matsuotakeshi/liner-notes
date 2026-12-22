@@ -1254,15 +1254,14 @@ static int check_session_time(Connection *c, uint64_t now) {
     return 1;
 }
 
+static size_t receive_window(const Connection *c) {
+    return connection_receive_window(c->used, CAP);
+}
+
 /* Plain sockets request POLLIN in watch_session. SSH checks after writing,
  * because a partial flush may already have relieved output backpressure. */
 static int can_buffer_input(const Connection *c) {
-    return c->used < CAP && output_ready(c);
-}
-
-static size_t receive_window(const Connection *c) {
-    size_t room = CAP - c->used;
-    return room < 512 ? room : 512;
+    return receive_window(c) != 0 && output_ready(c);
 }
 
 static void record_received(Connection *c, size_t bytes) {
@@ -1476,10 +1475,8 @@ static short socket_interests(const Connection *c) {
 static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &connections[slot];
     Session *s = &c->app;
-    int drained = s->core.closing && !c->pending.queued;
-    /* A paused SSH reader cannot consume the buffer until controls drain. */
-    int input_stalled = c->used == CAP && !c->ssh_input_held && !s->connection.zmodem;
-    if (drained || input_stalled) {
+    if (connection_poll_drop(s->core.closing, c->pending.queued, receive_window(c),
+                             c->ssh_input_held, s->connection.zmodem)) {
         drop(c);
         return;
     }
