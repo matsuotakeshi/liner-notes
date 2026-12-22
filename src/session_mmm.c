@@ -471,7 +471,6 @@ void mmm_ui_subboards(Session *s, uint32_t parent) {
 }
 
 void mmm_ui_choose_profile(Session *s, char *arg) {
-    const SessionUiConfig *c = &s->ui_binding.config;
     if (!*arg) {
         if (mmm_original_profile(s))
             session_ui_list_choices_with(s, mmm_ui_choice_panel);
@@ -485,13 +484,13 @@ void mmm_ui_choose_profile(Session *s, char *arg) {
     if (!strcmp(arg, "cancel"))
         return;
     int reset = !strcmp(arg, "reset");
-    const char *name = reset ? c->adapters[c->default_index]->name : session_ui_choice_name(s, arg);
-    SessionUiSelection result = session_ui_choose(s, name);
-    if (result == SESSION_UI_SELECTED || result == SESSION_UI_UNCHANGED) {
-        if (s->core.user && !session_ui_save_choice(s, reset ? "" : name))
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_UI_STORAGE, NULL);
-    } else
+    const char *name = reset ? NULL : session_ui_choice_name(s, arg);
+    SessionUiChoice choice = session_ui_apply_choice(s, name, reset);
+    if (choice == UI_CHOICE_SAVE_FAILED) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_UI_STORAGE, NULL);
+    } else if (choice == UI_CHOICE_BUSY || choice == UI_CHOICE_UNAVAILABLE) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_UI_UNAVAILABLE, NULL);
+    }
 }
 
 /* Both open and readnews resolve the board through the same authorized request. */

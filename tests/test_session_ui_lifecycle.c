@@ -335,9 +335,16 @@ void board_conference_session(int slot, unsigned long session, uint32_t user, ui
 }
 static TerminalEncoding requested_encoding;
 static int refuse_charset;
+static int refuse_ui;
+static char requested_ui[UI_PROFILE_NAME_MAX + 1];
 int board_submit(const BoardRequest *q) {
     assert(q->user == 12 && q->user_epoch == 3 && q->session == 77 && q->slot == 2);
     requests++;
+    if (q->op == BOARD_PREFERENCES && q->number == BOARD_PREF_UI_SAVE) {
+        assert(strlen(q->title) < sizeof(requested_ui));
+        strcpy(requested_ui, q->title);
+        return !refuse_ui;
+    }
     if (q->op == BOARD_SAVE_CHARSET) {
         requested_encoding = q->charset;
         return !refuse_charset;
@@ -776,6 +783,26 @@ static void startup_languages(void) {
     assert(language == LANGUAGE_EN && !strcmp(s.connection.display_language, "en"));
 }
 
+/* The active UI changes immediately. The preferred name belongs to the
+ * last confirmed result, including when the member resets to the default. */
+static void choice_confirmation(Session *s, OperationResult *reply) {
+    unsigned before = requests;
+    refuse_ui = 1;
+    assert(session_ui_apply_choice(s, "first", 0) == UI_CHOICE_SAVE_FAILED);
+    assert(requests == before + 1 && !s->core.pending && !strcmp(requested_ui, "first"));
+    assert(!strcmp(session_ui_name(s), "first") && !strcmp(s->ui_binding.preferred, "second"));
+
+    refuse_ui = 0;
+    assert(session_ui_apply_choice(s, NULL, 1) == UI_CHOICE_SAVE_PENDING);
+    assert(requests == before + 2 && s->core.pending && !*requested_ui);
+    assert(!strcmp(s->ui_binding.preferred, "second"));
+    assert(session_ui_apply_choice(s, "second", 0) == UI_CHOICE_BUSY);
+    assert(requests == before + 2 && !strcmp(session_ui_name(s), "first"));
+    reply->ui_profile[0] = 0;
+    session_result(s, reply, 102);
+    assert(!s->core.pending && !*s->ui_binding.preferred);
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -964,6 +991,7 @@ int main(int argc, char **argv) {
             r->feedback.ui_profile_saved = 1;
             session_result(&s, r, 101);
             assert(!s.core.pending && !strcmp(s.ui_binding.preferred, "second"));
+            choice_confirmation(&s, r);
         }
         session_chat_kick(&s);
         assert(s.core.closing && !registered_chat && !session_core_matches(&s.core, r));

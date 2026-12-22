@@ -702,6 +702,24 @@ int session_ui_save_choice(Session *s, const char *name) {
     return status == SESSION_OPERATION_ACCEPTED;
 }
 
+SessionUiChoice session_ui_apply_choice(Session *s, const char *name, int reset) {
+    if (reset) {
+        const SessionUiConfig *config = &s->ui_binding.config;
+        name = config->adapters[config->default_index]->name;
+    }
+    SessionUiSelection result = session_ui_choose(s, name);
+    if (result != SESSION_UI_SELECTED && result != SESSION_UI_UNCHANGED) {
+        return result == SESSION_UI_BUSY ? UI_CHOICE_BUSY : UI_CHOICE_UNAVAILABLE;
+    }
+    if (!s->core.user) {
+        return UI_CHOICE_SESSION_ONLY;
+    }
+    /* The old adapter may own the input. Save the active adapter's stable
+     * name, even on reselection, and wait for the worker to confirm it. */
+    int queued = session_ui_save_choice(s, reset ? "" : session_ui_name(s));
+    return queued ? UI_CHOICE_SAVE_PENDING : UI_CHOICE_SAVE_FAILED;
+}
+
 void session_impl_emit(Session *s, const char *text) {
     if (s->connection.binary) {
         session_impl_binary_frame(s, 'T', text, strlen(text));

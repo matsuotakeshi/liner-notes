@@ -61,11 +61,10 @@ static void selection_notice(Session *s, DisplayScreen notice, int interactive, 
     }
 }
 
-/* The selected adapter can change during session_ui_choose. Capture display settings first. */
+/* The selected adapter can change during session_ui_apply_choice. Capture display settings first. */
 static void choose_ui(Session *s, const char *line) {
     int en = rtbbs(s)->presentation.ui.language == LANGUAGE_EN;
     int interactive = session_rtbbs_display_available(s);
-    const SessionUiConfig *config = &s->ui_binding.config;
     if (!strcmp(line, "UI")) {
         session_ui_list_choices(s, rtbbs(s)->presentation.ui.enabled);
         session_impl_prompt(s);
@@ -81,9 +80,6 @@ static void choose_ui(Session *s, const char *line) {
     if (rtbbs(s)->presentation.ui.enabled && !reset) {
         input = session_ui_choice_name(s, input);
     }
-    if (reset) {
-        input = config->adapters[config->default_index]->name;
-    }
     size_t n = strlen(input);
     if (!n || n >= sizeof(name)) {
         session_impl_emit(s, "ERR UI\r\n");
@@ -93,16 +89,24 @@ static void choose_ui(Session *s, const char *line) {
     for (size_t i = 0; i <= n; i++) {
         name[i] = input[i] >= 'A' && input[i] <= 'Z' ? (char)(input[i] + 32) : input[i];
     }
-    SessionUiSelection result = session_ui_choose(s, name);
+    SessionUiChoice choice = session_ui_apply_choice(s, name, reset);
     DisplayScreen notice;
-    if (result == SESSION_UI_SELECTED || result == SESSION_UI_UNCHANGED) {
-        if (s->core.user && session_ui_save_choice(s, reset ? "" : name)) {
-            session_impl_prompt(s);
-            return;
-        }
-        notice = s->core.user ? DISPLAY_GUIDE_UI_SAVE_FAILED : DISPLAY_GUIDE_UI_SESSION_ONLY;
-    } else {
-        notice = result == SESSION_UI_BUSY ? DISPLAY_GUIDE_UI_BUSY : DISPLAY_GUIDE_UI_DENIED;
+    switch (choice) {
+    case UI_CHOICE_SAVE_PENDING:
+        session_impl_prompt(s);
+        return;
+    case UI_CHOICE_SAVE_FAILED:
+        notice = DISPLAY_GUIDE_UI_SAVE_FAILED;
+        break;
+    case UI_CHOICE_SESSION_ONLY:
+        notice = DISPLAY_GUIDE_UI_SESSION_ONLY;
+        break;
+    case UI_CHOICE_BUSY:
+        notice = DISPLAY_GUIDE_UI_BUSY;
+        break;
+    default:
+        notice = DISPLAY_GUIDE_UI_DENIED;
+        break;
     }
     selection_notice(s, notice, interactive, en);
     session_impl_prompt(s);
