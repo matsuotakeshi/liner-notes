@@ -466,6 +466,19 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(headers.isdisjoint(forbidden | {'session_internal.h'}))
         self.assertIn('vault_record.h', reachable(SRC / 'vault.c'))
 
+    def test_scan_cursor_uses_projected_boards_only(self):
+        source = SRC / 'mmm_scan_cursor.c'
+        if not source.exists():  # The baseline advances board positions in the adapter.
+            self.assertIn('scan_custom', tokens((SRC / 'session_mmm.c').read_text(encoding='utf-8')))
+            return
+        for target in ('runtime', 'test-adapters', 'test-traversal-core'):
+            self.assertEqual(compile_recipe(target).count('src/mmm_scan_cursor.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertIn('mmm_notes.h', headers)
+        self.assertTrue(headers.isdisjoint(PRIVATE_HEADERS))
+        self.assertFalse(any(name.startswith('session') for name in headers))
+        self.assertIn('mmm_scan_cursor.h', reachable(SRC / 'session_big_model.c'))
+
     def test_fixed_member_records_do_not_depend_on_the_live_store(self):
         source = SRC / 'member_record.c'
         if not source.exists():  # The baseline encodes these rows inside members.c.

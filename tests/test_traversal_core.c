@@ -1,4 +1,5 @@
 #include "traversal_core.h"
+#include "mmm_scan_cursor.h"
 #include "traversal_protocol.h"
 #include "store_limits.h"
 #include <assert.h>
@@ -115,7 +116,46 @@ static void checkpoints(void) {
     check_traversal_response(&a, "END NEXT 2147483647");
     assert(a.cursor == 2147483647u && !a.finished);
 }
+static void ordered_scans(void) {
+    MmmScanCursor scan;
+    mmm_scan_begin(&scan, NULL);
+    assert(!scan.custom && !mmm_scan_current(&scan));
+    assert(!mmm_scan_advance(&scan) && !mmm_scan_retry(&scan, 0, 0));
+    MmmScanList list = {.custom = 1};
+    mmm_scan_begin(&scan, &list);
+    assert(scan.custom && !mmm_scan_current(&scan));
+    assert(!mmm_scan_continuation(&scan, 0) && !scan.at);
+    list.count = MMM_SCAN_MAX + 1;
+    mmm_scan_begin(&scan, &list);
+    assert(scan.custom && !mmm_scan_current(&scan) && !mmm_scan_has_next(&scan));
+
+    list.count = MMM_SCAN_MAX;
+    for (unsigned i = 0; i < list.count; i++) {
+        list.rows[i].board = MMM_SCAN_MAX - i;
+        list.rows[i].mode = (MmmScanMode)(i % 3);
+    }
+    mmm_scan_begin(&scan, &list);
+    memset(&list, 0, sizeof(list));
+    for (unsigned i = 0; i < MMM_SCAN_MAX; i++) {
+        const MmmScanEntry *entry = mmm_scan_current(&scan);
+        assert(entry && entry->board == MMM_SCAN_MAX - i && entry->mode == (MmmScanMode)(i % 3));
+        assert(!scan.had_match && !scan.fallback);
+        assert(mmm_scan_retry(&scan, 0, CONTENT_ID_MAX) && !scan.fallback && scan.at == i);
+        if (entry->mode == MMM_SCAN_FALLBACK) {
+            assert(mmm_scan_retry(&scan, 0, 0) && scan.fallback && scan.at == i);
+        }
+        assert(!mmm_scan_retry(&scan, 1, 22) && scan.had_match);
+        assert(mmm_scan_continuation(&scan, 22) == 22 && scan.at == i);
+        int more = i + 1 < MMM_SCAN_MAX;
+        assert(mmm_scan_has_next(&scan) == more);
+        assert(mmm_scan_continuation(&scan, 0) == (uint32_t)more);
+    }
+    assert(!mmm_scan_current(&scan) && !mmm_scan_advance(&scan));
+    assert(!mmm_scan_continuation(&scan, 0) && scan.at == MMM_SCAN_MAX);
+}
+
 int main(void) {
+    ordered_scans();
     navigation();
     checkpoints();
     puts(
