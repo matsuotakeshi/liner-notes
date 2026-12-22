@@ -279,7 +279,7 @@ static void telegram_input(Session *s, const char *line) {
     }
     u->prompt = ERIKA_CALL_SCREEN;
     if (*line) {
-        mmm_chat_submit(s, 'D', u->destination.connection, u->destination.generation, line);
+        mmm_telegram_send(s, u->destination, line);
     }
     u->destination = (MmmTelegramTarget){0};
 }

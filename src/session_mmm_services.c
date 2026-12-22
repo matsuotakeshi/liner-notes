@@ -527,7 +527,7 @@ void mmm_list_peers(Session *s, ChatPresence *list) {
     }
 }
 
-void mmm_chat_submit(Session *s, int action, unsigned long target, uint64_t generation,
+static void submit_chat(Session *s, int action, unsigned long target, uint64_t generation,
                      const char *text) {
     OperationRequest *q = mmm_request(s, '&');
     if (!q)
@@ -538,9 +538,21 @@ void mmm_chat_submit(Session *s, int action, unsigned long target, uint64_t gene
     strcpy(q->body, text);
     mmm_submit(s, q, JOB_CHAT);
 }
+
+MmmTelegramTarget mmm_telegram_select(const Session *s, unsigned long connection) {
+    return (MmmTelegramTarget){connection, chat_target_generation(s->core.id, connection)};
+}
+
+void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text) {
+    submit_chat(s, 'D', target.connection, target.generation, text);
+}
+
 void mmm_chat_request(Session *s, int action, unsigned long target, const char *text) {
-    uint64_t generation = action == 'D' ? chat_target_generation(s->core.id, target) : 0;
-    mmm_chat_submit(s, action, target, generation, text);
+    if (action == 'D') {
+        mmm_telegram_send(s, mmm_telegram_select(s, target), text);
+        return;
+    }
+    submit_chat(s, action, target, 0, text);
 }
 
 static void chat_line(Session *s, char *text) {

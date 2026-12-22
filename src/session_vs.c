@@ -787,7 +787,7 @@ static void telegram(Session *s, char *arg) {
     if (mmm_number(target.key, &id) && chat_text_valid(target.argument)) {
         const ChatPresenceRow *peer = mmm_displayed_peer(&vs(s)->peers, id, 1);
         if (peer) {
-            mmm_chat_submit(s, 'D', peer->connection, peer->generation, target.argument);
+            mmm_telegram_send(s, mmm_telegram_target(peer), target.argument);
             return;
         }
     }

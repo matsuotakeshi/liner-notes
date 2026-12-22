@@ -858,7 +858,7 @@ static void private_line(Session *s, char *arg) {
         session_display_menu_or_notice(s, DISPLAY_NET_LINE_HELP, NULL);
         return;
     }
-    mmm_chat_submit(s, 'D', peer->connection, peer->generation, c.argument);
+    mmm_telegram_send(s, mmm_telegram_target(peer), c.argument);
 }
 
 static void leave_chat(Session *s) {

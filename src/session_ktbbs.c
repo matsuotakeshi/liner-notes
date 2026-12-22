@@ -484,11 +484,12 @@ static void telegram(Session *s, const char *argument) {
         k->question = KT_TELEGRAM_TO;
         return;
     }
-    if (!ktbbs_id(argument, &k->telegram_target)) {
+    uint32_t connection;
+    if (!ktbbs_id(argument, &connection)) {
         mmm_bad_service_command(s);
         return;
     }
-    k->telegram_generation = chat_target_generation(s->core.id, k->telegram_target);
+    k->destination = mmm_telegram_select(s, connection);
     k->question = KT_TELEGRAM_TEXT;
 }
 
@@ -654,7 +655,7 @@ static void telegram_answer(Session *s, KtbbsQuestion question, const char *line
         return;
     }
     if (chat_text_valid(line)) {
-        mmm_chat_submit(s, 'D', k->telegram_target, k->telegram_generation, line);
+        mmm_telegram_send(s, k->destination, line);
     } else {
         mmm_bad_service_command(s);
     }

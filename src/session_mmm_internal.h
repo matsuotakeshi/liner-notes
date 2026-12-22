@@ -308,8 +308,10 @@ void mmm_filter_peers(ChatPresence *list, unsigned long self);
 const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, unsigned long id, int telegram);
 /** Refresh the session-owned connection list without numbering the rows. */
 void mmm_list_peers(Session *s, ChatPresence *list);
-void mmm_chat_submit(Session *, int action, unsigned long target, uint64_t generation,
-                     const char *text);
+/** Resolve a typed line once, when chosen. Listed peers use mmm_telegram_target instead. */
+MmmTelegramTarget mmm_telegram_select(const Session *s, unsigned long connection);
+/** Send to the selected generation, including zero for an unavailable line. */
+void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text);
 void mmm_sysop_call(Session *, const char *);
 void mmm_chat_request(Session *s, int action, unsigned long target, const char *text);
 void mmm_games(Session *s, uint32_t id);
@@ -401,8 +403,8 @@ typedef struct {
     MmmUi shared;
     KtbbsQuestion question;
     MmmBoardAction board_action;
-    uint32_t selected_title, mail_id, telegram_target, delete_id;
-    uint64_t telegram_generation;
+    uint32_t selected_title, mail_id, delete_id;
+    MmmTelegramTarget destination;
     uint32_t mail_rows[8];
     unsigned news_at, mail_count, mail_at;
     int reverse, title_mode, find_author, find_active, reply_after_board;

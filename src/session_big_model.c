@@ -567,7 +567,7 @@ static int input_line(Session *s, char *line) {
         break;
     case BIG_MODEL_TELEGRAM:
         if (big_model_telegram_valid(line)) {
-            mmm_chat_submit(s, 'D', ui->destination.connection, ui->destination.generation, line);
+            mmm_telegram_send(s, ui->destination, line);
             finish_input(ui);
         } else
             session_display_menu_or_notice(s, DISPLAY_BIG_TELEGRAM_LIMIT, NULL);
