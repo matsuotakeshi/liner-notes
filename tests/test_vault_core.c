@@ -529,6 +529,38 @@ static void board_delegation(const char *root, const Principal *manager, const P
     vault_close(v);
 }
 
+/* The publication retains the original publisher. The following COPY and
+ * category changes must identify the delegated operator, even after replay. */
+static void check_copy_actors(Vault *v, const Principal *manager, const Principal *delegate,
+                              const VaultEntry *original, uint32_t copy_id) {
+    const char *values[] = {NULL, "COPY", "To/menu", "To/sub"};
+    VaultEvent events[4];
+    uint32_t cursor = 0;
+    unsigned seen = 0;
+    do {
+        size_t count;
+        assert(vault_audit(v, manager, cursor, events, &count, &cursor) == VAULT_OK);
+        for (size_t i = 0; i < count; i++) {
+            const VaultEvent *event = &events[i];
+            if (event->action != 'Q' && event->action != 'C' &&
+                !(event->action == 'A' && event->file == copy_id)) {
+                continue;
+            }
+            assert(seen < 4 && event->action == "AQCC"[seen]);
+            assert(event->file == (seen < 2 ? copy_id : original->id));
+            if (seen == 0) {
+                assert(!strcmp(event->actor, original->publisher) &&
+                       event->at == original->created);
+            } else {
+                assert(!strcmp(event->actor, delegate->subject) && event->at > 0);
+                assert(!strcmp(event->after, values[seen]));
+            }
+            seen++;
+        }
+    } while (cursor);
+    assert(seen == 4);
+}
+
 /* Copy and recategorization require authority at both ends. A missing
  * destination has different precedence in the two public operations. */
 static void board_destinations(const char *root, const char *source, const Principal *manager,
@@ -565,6 +597,9 @@ static void board_destinations(const char *root, const char *source, const Princ
     assert(vault_board_metadata(v, manager, "To", 'o', "") == VAULT_OK);
     assert(vault_copy(v, reader, copy.id, "From/sub", &copy) == VAULT_DENIED);
     assert(vault_category(v, reader, file.id, "From/sub") == VAULT_DENIED);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    check_copy_actors(v, manager, reader, &file, file.id + 1);
     vault_close(v);
 }
 
