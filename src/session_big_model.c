@@ -29,27 +29,29 @@ int big_model_secret(const Session *s) {
 
 int big_model_prompt(Session *s) {
     const BigModelUi *ui = big_view(s);
-    if (ui->shared.input != INPUT_NONE)
+    if (ui->shared.input != INPUT_NONE) {
         return 0;
-    if (!s->core.user)
+    }
+    if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_ID_PROMPT, NULL);
-    else if (ui->input == BIG_MODEL_DESTINATION)
+    } else if (ui->input == BIG_MODEL_DESTINATION) {
         session_display_menu_or_notice(s, DISPLAY_BIG_TELEGRAM_RECIPIENT, NULL);
-    else if (ui->input == BIG_MODEL_TELEGRAM)
+    } else if (ui->input == BIG_MODEL_TELEGRAM) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_TELEGRAM_TEXT, NULL);
-    else if (ui->input == BIG_MODEL_OLD_PASSWORD)
+    } else if (ui->input == BIG_MODEL_OLD_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CURRENT, NULL);
-    else if (ui->input == BIG_MODEL_NEW_PASSWORD)
+    } else if (ui->input == BIG_MODEL_NEW_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_NEW, NULL);
-    else if (ui->input == BIG_MODEL_CONFIRM_PASSWORD)
+    } else if (ui->input == BIG_MODEL_CONFIRM_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CONFIRM, NULL);
-    else if (ui->input == BIG_MODEL_TERM_DATE)
+    } else if (ui->input == BIG_MODEL_TERM_DATE) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_NEWS_DATE, NULL);
-    else if (ui->page.body)
+    } else if (ui->page.body) {
         session_display_menu_or_notice(s, DISPLAY_READER_MORE, NULL);
-    else {
-        if (ui->shared.screen == TALK_SCREEN)
+    } else {
+        if (ui->shared.screen == TALK_SCREEN) {
             return 0;
+        }
         mmm_area_prompt(s, ui->shared.screen);
     }
     return 1;
@@ -435,10 +437,11 @@ int big_model_keys(const Session *s) {
 }
 
 void big_model_key(Session *s, unsigned char ch) {
-    if (ch == ' ' || ch == '\r')
+    if (ch == ' ' || ch == '\r') {
         mmm_next_article_page(s);
-    else if (ch == 'Q' || ch == 'q' || ch == 3)
+    } else if (ch == 'Q' || ch == 'q' || ch == 3) {
         mmm_clear_article_page(s);
+    }
     mmm_prompt(s);
 }
 
