@@ -6,6 +6,12 @@
 
 `//` / `/LEAVE` で退出、`/SAY 文章` で命令に似た文をそのまま発言します。Wは室外も含む接続者、`#` は時刻・接続時間・人数・本人集計、DはSYSOP呼び出し、`\` または二重バッククォートは接続者メモです。Tは一言トーク後に元画面へ戻り、`/TALK` は継続会話、`//` でチャットへ戻ります。
 
+RTBBS風の端末メニューでは、チャットの通知後にプロンプトが出ると入力途中の行も再表示します。
+再表示だけで発言が送信されることはありません。パスワード入力、バイナリ転送、Doorの実行中はこの再表示を行いません。
+
+In the RTBBS terminal menu, the prompt after a chat notice can redisplay a partially typed
+line. The line stays unsent. Password entry, binary transfers and Door sessions suppress this redraw.
+
 ## 個別トークと接続者
 
 主画面からも `ONLINE`、`TALK` を使えます。接続番号で相手を指定し、その接続だけに送ります。同じ会員が複数接続している場合も混同しないでください。相手が編集中・転送中など受信できない状態では拒否されます。
