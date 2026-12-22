@@ -19,6 +19,16 @@ configuration even when normal startup could recover using standard resources.
 A catalog load failure or an unregistered language returns 2. Success prints
 `display resources: OK` and returns 0.
 
+たとえば `zh-Hant-TW` だけを追加登録すると、欠けた画面を `zh-Hant`、`zh`、英語の順で探します。
+このとき `LANG zh-Hant` で選択するには `zh-Hant` 自体の登録が必要です。
+通常起動時に指定の表示資源を読み込めず復旧する場合に限り、指定言語を選べなければ
+選択可能な親言語、最後に英語を使います。不正な形式の言語タグは復旧対象外です。
+
+Registering `zh-Hant-TW` lets missing screens inherit from `zh-Hant`, then `zh`,
+then English. Register `zh-Hant` separately to select it with `LANG`.
+Only startup recovery after a catalog load failure can substitute a selectable
+parent or English for an unavailable default language. Malformed tags still fail.
+
 以下は0.78リリース候補の設定例です。**設定例の値と、省略時にコードが採用する既定値は別**の場合があります。パス・ホスト名・会員番号・共有IDを実環境へ置き換えます。秘密情報を公開ファイルへ入れないでください。
 
 ## 局共通のログインID
