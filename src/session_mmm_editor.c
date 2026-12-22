@@ -220,11 +220,10 @@ static void write_composition(Session *s) {
 }
 
 static void import_personal(Session *s, EditorDocument *d) {
-    MmmUi *m = mmm_state(s);
-    if (m->binary_size_plus_one) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
+    if (!mmm_pfile_require_text(s)) {
         return;
     }
+    MmmUi *m = mmm_state(s);
     if (!*m->pfile || editor_apply(d, EDITOR_APPEND_BLOCK, 0, 0, m->pfile) != EDITOR_OK) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED, NULL);
     } else {

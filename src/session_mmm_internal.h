@@ -270,6 +270,10 @@ int mmm_pfile_replace(MmmUi *m, const char *data, size_t size);
 /** Start editing a text personal file in a fresh composition, leaving the original intact. */
 void mmm_pfile_edit(MmmUi *m);
 void mmm_pfile_receive(Session *s, const char *bytes);
+/** Return 1 for text, including an empty file. For binary data, notify once and return 0.
+ * The length tag and the stored bytes remain unchanged.
+ */
+int mmm_pfile_require_text(Session *s);
 void mmm_pfile_append(Session *s, const char *text, size_t size);
 /** Process one password-change line. The adapter owns prompt transitions and
  * clears the input and temporary fields. Only the worker may change the account. */

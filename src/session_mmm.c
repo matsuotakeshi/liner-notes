@@ -369,12 +369,19 @@ static int personal_receive(Session *s, const char *text, size_t size) {
     return replace_personal_file(mmm_state(s), text, size, binary);
 }
 
-void mmm_pfile_append(Session *s, const char *text, size_t size) {
-    MmmUi *m = mmm_state(s);
-    if (m->binary_size_plus_one) {
+int mmm_pfile_require_text(Session *s) {
+    if (mmm_view(s)->binary_size_plus_one) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
+        return 0;
+    }
+    return 1;
+}
+
+void mmm_pfile_append(Session *s, const char *text, size_t size) {
+    if (!mmm_pfile_require_text(s)) {
         return;
     }
+    MmmUi *m = mmm_state(s);
     size_t used = personal_size(m);
     if (size > MMM_PFILE_MAX - used) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_FULL, NULL);
@@ -411,8 +418,8 @@ static void personal_file(Session *s, const char *arg) {
     } else if (!strcmp(arg, "-d confirm")) {
         replace_personal_file(m, NULL, 0, 0);
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_CLEARED, NULL);
-    } else if (m->binary_size_plus_one) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
+    } else if (!mmm_pfile_require_text(s)) {
+        return;
     } else if (!strcmp(arg, "-t")) {
         session_impl_queue_text(s, m->pfile);
     } else if (!strcmp(arg, "-e")) {
