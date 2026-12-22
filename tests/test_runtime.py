@@ -84,6 +84,23 @@ def pipelined_suffix(port):
     print('PASS: an unfinished input suffix survives earlier commands')
 
 
+def pipelined_timers(port):
+    """A timer must wake on an idle socket and between buffered commands."""
+    client = Client(port)
+    try:
+        client.send(b'WAIT 20\r\n')
+        client.expect(b'WAITING')
+        client.expect(b'AWAKE')
+        payload = b'x' * 510
+        client.send(b'WAIT 20\r\nECHO ' + payload + b'\r\nWAIT 20\r\nPING\r\nQUIT\r\n')
+        for reply in (b'WAITING', b'AWAKE', payload, b'WAITING', b'AWAKE', b'PONG', b'BYE'):
+            client.expect(reply)
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: idle and buffered timers, ordered replies and drained quit')
+
+
 def pipelined_reconnect(port):
     """A quit must drain prior replies before its slot can serve a new client."""
     previous = None
@@ -287,6 +304,7 @@ def run(binary):
         print('PASS: graceful quit drains output')
         pipelined_echo(port)
         pipelined_suffix(port)
+        pipelined_timers(port)
         pipelined_reconnect(port)
     finally:
         for c in clients:
