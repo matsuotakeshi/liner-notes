@@ -443,6 +443,7 @@ static void test_protocol_receipts(void) {
 
 static void test_command_responses(void) {
     reset();
+    hash_byte = 0xaf;
     Principal nobody = {0};
     char output[100000];
     char command[160];
@@ -465,6 +466,11 @@ static void test_command_responses(void) {
     snprintf(command, sizeof(command), "FILEFETCH %s 3", token);
     downloads_command(vault, &alice, command, "LINE", output, sizeof(output));
     assert(!strcmp(output, "DOWNLOADDATA 3 0 -\r\n"));
+    assert(!strncmp(hash, "af", 2));
+    snprintf(command, sizeof(command), "FILEDONE %s AF%s", token, hash + 2);
+    assert(downloads_command_result(vault, &alice, command, "LINE", output, sizeof(output), &failed,
+                                    &notified));
+    assert(failed && !notified && !receipt_count && !strcmp(output, "ERR vault syntax\r\n"));
     snprintf(command, sizeof(command), "FILEDONE %s %s", token, hash);
     assert(downloads_command_result(vault, &alice, command, "LINE", output, sizeof(output), &failed,
                                     &notified));

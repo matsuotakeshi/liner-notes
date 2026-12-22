@@ -73,6 +73,14 @@ def run(binary, ctl):
         assert cli('info', vault, 1).stdout.startswith(first)
         assert cli('upload-write', vault, 1, 'bad', source, ok=False).returncode == 1
         assert cli('upload-write', vault, 'bad', 0, source, ok=False).returncode == 2
+        staging = p / 'upload fields'
+        cli('init', staging)
+        digest = hashlib.sha256(b'').hexdigest()
+        for raw in (digest.upper(), digest[:-1], digest + '0', digest[:-1] + 'g'):
+            rejected = cli('upload-start', staging, '0', raw, 'empty', 'zero', ok=False)
+            assert rejected.returncode == 1 and rejected.stderr.strip() == 'INVALID'
+        assert cli('upload-start', staging, '000', digest, 'empty', 'zero').stdout == 'UPLOAD 1\n'
+        cli('upload-cancel', staging, '0001')
         s = Server(binary, data, members=users)
         a, b = Client(s.port), Client(s.port)
         try:

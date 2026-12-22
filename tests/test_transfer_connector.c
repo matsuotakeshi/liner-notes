@@ -93,6 +93,9 @@ static VaultResult check_request(void *context, const Principal *actor, const Tr
     assert(!strcmp(q->category, "cat"));
     if (q->operation == TRANSFER_START) {
         assert(q->size == 2 && !strcmp(q->name, "x") && !strcmp(q->description, "info"));
+        unsigned char expected[32];
+        sample_digest(expected);
+        assert(!memcmp(q->sha256, expected, sizeof(expected)));
         reply->id = 12;
     } else {
         assert(q->operation == TRANSFER_CHECK);
@@ -106,7 +109,7 @@ static void check_frames(const Principal *actor) {
     char out[128];
     uint32_t started = 99;
     const char *start =
-        "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 "
+        "FILESTARTIN 0002 " EXAMPLE_HASH " "
         "eA== aW5mbw== Y2F0";
     assert(transfer_line_result(backend, actor, start, out, sizeof(out), &started) == VAULT_OK);
     assert(started == 12 && !strcmp(out, "UPLOAD 12\r\n"));
@@ -160,6 +163,11 @@ int main(void) {
         "FILEPUT 7 0 /x==",
         "FILEPUT 7 0 -",
         "FILEPUT 7 0 AAA= extra",
+        "FILEMETA 2147483647",
+        "FILEGET 1 1073741825",
+        "FILESTART 1073741825 " EXAMPLE_HASH " eA== -",
+        "FILESTART 2 " EXAMPLE_HASH "0 eA== -",
+        "FILESTART 2 000102030405060708090a0b0c0d0e0ff0f1f2f3f4f5f6f7f8f9fafbfcfdfeFF eA== -",
         "FILEGET 0 0",
         "FILEGET 1 999999999999999999999",
         "FILEMETA 7 ",
