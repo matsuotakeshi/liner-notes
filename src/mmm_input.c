@@ -184,20 +184,26 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
         MMM_MAIL, MMM_NOTES, MMM_FILER, MMM_CHAT, MMM_TERM, MMM_GAMES, MMM_OFF,
     };
     int authenticated = mode == MMM_INPUT_MAIN || mode == MMM_INPUT_MEMBER;
-    while (space(*line))
+    while (space(*line)) {
         line++;
+    }
     size_t n = strlen(line);
-    while (n && space(line[n - 1]))
+    while (n && space(line[n - 1])) {
         line[--n] = 0;
-    if (!n)
+    }
+    if (!n) {
         return (MmmInput){.command = MMM_MENU};
+    }
     if (n == 1) {
-        if (*line == '/')
+        if (*line == '/') {
             return (MmmInput){.command = MMM_HOME};
-        if (*line == '.')
+        }
+        if (*line == '.') {
             return (MmmInput){.command = MMM_UP};
-        if (*line == '?')
+        }
+        if (*line == '?') {
             return (MmmInput){.command = MMM_HELP};
+        }
     }
     uint32_t selection;
     if (mmm_number(line, &selection)) {
@@ -213,16 +219,20 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
         argument++;
     }
     size_t length = (size_t)(argument - line);
-    if (*argument)
+    if (*argument) {
         *argument++ = 0;
-    while (space(*argument))
+    }
+    while (space(*argument)) {
         argument++;
+    }
     MmmCommand match = MMM_UNKNOWN;
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (commands[i].auth && !authenticated)
+        if (commands[i].auth && !authenticated) {
             continue;
-        if (strncmp(line, commands[i].name, length))
+        }
+        if (strncmp(line, commands[i].name, length)) {
             continue;
+        }
         if (!commands[i].name[length]) {
             match = commands[i].command;
             break;
