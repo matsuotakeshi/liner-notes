@@ -26,6 +26,9 @@ void batch_remove(BatchSelection *, uint32_t);
 void batch_replace(BatchSelection *, const BatchIds *);
 void batch_downloaded(BatchSelection *, uint32_t);
 BatchIds batch_ids(const BatchSelection *, int pending_only);
+/* A finished download needs both transport success and no pending IDs.
+ * An empty selection has no pending IDs. Copy receipts do not count. */
+int batch_download_complete(const BatchSelection *, int transfer_ok);
 /* -1 invalid, 0 already copied, 1 next ID. Destination changes reset only copy
  * receipts, never download receipts. Caller authorizes each actual copy. */
 int batch_copy_begin(BatchSelection *, const char *, uint32_t *);

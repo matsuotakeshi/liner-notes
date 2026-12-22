@@ -721,7 +721,7 @@ void net_cock_transfer_finished(Session *s, int ok) {
     NetCockUi *u = nc(s);
     int close = u->close_after_batch;
     u->close_after_batch = 0;
-    if (close && ok && !batch_ids(&u->common.files, 1).count)
+    if (close && batch_download_complete(&u->common.files, ok))
         session_core_close(&s->core);
 }
 

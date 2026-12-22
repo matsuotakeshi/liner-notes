@@ -158,9 +158,14 @@ static void completion_orders(void) {
             if (!(mask & (1u << (n - 1))))
                 assert(pending.ids[at++] == n);
         assert(at == pending.count);
+        assert(!batch_download_complete(&b, 0));
+        assert(batch_download_complete(&b, 1) == (mask == 65535));
     }
 }
 int main(void) {
+    BatchSelection empty = {0};
+    assert(!batch_download_complete(&empty, 0));
+    assert(batch_download_complete(&empty, 1));
     selected_sizes();
     selection();
     transfer_and_copy();

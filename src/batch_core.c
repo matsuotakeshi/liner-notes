@@ -70,6 +70,9 @@ BatchIds batch_ids(const BatchSelection *b, int pending_only) {
             out.ids[out.count++] = b->ids[i];
     return out;
 }
+int batch_download_complete(const BatchSelection *b, int transfer_ok) {
+    return transfer_ok && !batch_ids(b, 1).count;
+}
 static uint32_t copy_next(BatchSelection *b) {
     while (b->copy_at < b->count && b->copied[b->copy_at])
         b->copy_at++;
