@@ -77,6 +77,31 @@ void session_core_close(SessionCore *s) {
 void session_core_throttle(SessionCore *s, uint64_t now) {
     s->auth_after = now + 1000;
 }
+int session_core_observe_epoch(SessionAccountEpochs *epochs, uint32_t user, uint32_t epoch) {
+    if (!user || user > MEMBER_MAX) {
+        return 0;
+    }
+    if (epochs->latest[user] < epoch) {
+        epochs->latest[user] = epoch;
+    }
+    return 1;
+}
+
+static int stale_epoch(const SessionAccountEpochs *epochs, uint32_t user, uint32_t epoch) {
+    return user && user <= MEMBER_MAX && epoch < epochs->latest[user];
+}
+
+int session_core_account_stale(const SessionAccountEpochs *epochs, const SessionCore *s,
+                               uint32_t user) {
+    return s->user == user && stale_epoch(epochs, user, s->user_epoch);
+}
+
+int session_core_auth_stale(const SessionAccountEpochs *epochs, const SessionCore *s,
+                            const OperationResult *r) {
+    return s->id == r->session && r->auth > 0 &&
+           stale_epoch(epochs, (uint32_t)r->auth, r->user_epoch);
+}
+
 int session_core_password_epoch(SessionCore *s, unsigned long session, uint32_t user,
                                 uint32_t epoch) {
     if (!s->active || s->closing || s->id != session || !user || s->user != user ||

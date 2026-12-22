@@ -135,7 +135,7 @@ static unsigned long next_id = 1;
 static const char *zhelper;
 static unsigned service_port;
 static int next_zgeneration = 1;
-static uint32_t account_epochs[MEMBER_MAX + 1];
+static SessionAccountEpochs account_epochs;
 static int board_enabled, member_mode, menu_mode;
 static TerminalMode terminal_mode = TERMINAL_RAW;
 static const char *admins_path;
@@ -1118,16 +1118,13 @@ static void revoke_connection(Connection *c) {
 /* A delayed completion cannot lower the epoch or revive an earlier login.
  * Also check the live connections when the watermark is already current. */
 static void apply_account_epoch(uint32_t user, uint32_t epoch) {
-    if (!user || user > MEMBER_MAX) {
+    if (!session_core_observe_epoch(&account_epochs, user, epoch)) {
         return;
-    }
-    if (account_epochs[user] < epoch) {
-        account_epochs[user] = epoch;
     }
     ConnectionCursor cursor = {0};
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
-        if (c->app.core.user == user && c->app.core.user_epoch < account_epochs[user]) {
+        if (session_core_account_stale(&account_epochs, &c->app.core, user)) {
             revoke_connection(c);
         }
     }
@@ -1208,8 +1205,7 @@ static void complete_session(BoardResult *r) {
     if (ssh_reply) {
         discard_output(c);
     }
-    if (c->app.core.id == r->session && r->auth > 0 && r->auth <= MEMBER_MAX &&
-        r->user_epoch < account_epochs[r->auth]) {
+    if (session_core_auth_stale(&account_epochs, &c->app.core, r)) {
         revoke_connection(c);
     } else {
         if (r->auth > 0 && session_core_matches(&c->app.core, r)) {

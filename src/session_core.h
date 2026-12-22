@@ -1,5 +1,6 @@
 #ifndef SESSION_CORE_H
 #define SESSION_CORE_H
+#include "app_limits.h"
 #include "operation.h"
 #include <stdint.h>
 typedef struct {
@@ -29,6 +30,25 @@ typedef struct {
     int admin, sigop;
     char username[33];
 } SessionCore;
+/** One zero-initialized table per event loop, never per connection.
+ * Keep this member-sized array in static or heap storage. */
+typedef struct {
+    uint32_t latest[MEMBER_MAX + 1];
+} SessionAccountEpochs;
+
+/** Record a committed account change. Return one to scan peers for any valid
+ * member, including duplicate or older notifications. Never lower an epoch. */
+int session_core_observe_epoch(SessionAccountEpochs *epochs, uint32_t user, uint32_t epoch);
+
+/** Check only a peer of the affected account, including a closing session. */
+int session_core_account_stale(const SessionAccountEpochs *epochs, const SessionCore *s,
+                               uint32_t user);
+
+/** Check a login reply after slot lookup, before accepting the new identity.
+ * A zero result does not authorize the reply. Normal routing checks still apply. */
+int session_core_auth_stale(const SessionAccountEpochs *epochs, const SessionCore *s,
+                            const OperationResult *r);
+
 /* Single event-loop owner. Queue copies the request synchronously; no pointer is
  * retained. Domain workers still validate epoch, account state and ACL. */
 typedef struct {

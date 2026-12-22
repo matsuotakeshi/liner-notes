@@ -836,7 +836,7 @@ runtime test-adapters: src/session_ui.h src/session_state.h src/session_io.h
 
 # Public record shapes are shared with isolated Core/Session contract tests.
 SESSION_CONTRACT_HEADERS= src/board_features.h src/registration_policy.h src/member_fields.h src/userlog_types.h src/vault_commands.h src/vault_types.h
-runtime test-adapters test-session-core test-session-ui-lifecycle: $(SESSION_CONTRACT_HEADERS)
+runtime test-adapters test-session-core test-session-ui-lifecycle: $(SESSION_CONTRACT_HEADERS) src/session_core.h src/app_limits.h
 test-authentication-core test-member-core: src/member_fields.h src/registration_policy.h
 memberctl: src/registration_policy.h
 test-transfer-connector: src/vault_commands.h
