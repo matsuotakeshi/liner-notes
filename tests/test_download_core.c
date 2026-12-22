@@ -371,6 +371,38 @@ static void test_block_boundary(void) {
     puts("PASS: full 64KiB block and final partial block completion boundary");
 }
 
+static void rejected_reports(const Principal *principal, uint32_t file, DownloadOutcome wanted) {
+    DownloadHistory history;
+    DownloadStats stats;
+    memset(&history, 1, sizeof(history));
+    memset(&stats, 1, sizeof(stats));
+    assert(download_core_history(principal, file, UINT32_MAX, &history) == wanted);
+    assert(download_core_stats(vault, principal, file, UINT32_MAX, &stats) == wanted);
+    assert(zero(&history, sizeof(history)) && zero(&stats, sizeof(stats)));
+}
+
+static void test_report_access(void) {
+    reset();
+    ready = 0;
+    assert(download_core_history(NULL, UINT32_MAX, 0, NULL) == DOWNLOAD_INVALID);
+    assert(download_core_stats(vault, NULL, UINT32_MAX, 0, NULL) == DOWNLOAD_INVALID);
+    rejected_reports(NULL, UINT32_MAX, DOWNLOAD_STORAGE);
+    ready = 1;
+    rejected_reports(NULL, UINT32_MAX, DOWNLOAD_INVALID);
+    rejected_reports(NULL, 0, DOWNLOAD_DENIED);
+    Principal invalid = admin;
+    memset(invalid.subject, 'a', sizeof(invalid.subject));
+    rejected_reports(&invalid, 1, DOWNLOAD_DENIED);
+
+    DownloadHistory history;
+    DownloadStats stats;
+    assert(download_core_history(&alice, 1, UINT32_MAX, &history) == DOWNLOAD_DENIED);
+    assert(download_core_stats(vault, &alice, 1, UINT32_MAX, &stats) == DOWNLOAD_OK);
+    assert(stats.count == 1 && stats.rows[0].file == 1 && !stats.rows[0].count);
+    assert(download_core_stats(vault, &admin, 2, 0, &stats) == DOWNLOAD_OK && !stats.count);
+    puts("PASS: report failure order, private history and separate file count visibility");
+}
+
 static void test_history_and_stats(void) {
     reset();
     DownloadHistory history;
@@ -499,6 +531,7 @@ int main(void) {
     test_access_and_completion();
     test_lifetime_and_quota();
     test_block_boundary();
+    test_report_access();
     test_history_and_stats();
     test_command_responses();
     test_protocol_receipts();
