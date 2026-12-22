@@ -40,7 +40,8 @@ size_t connection_receive_window(size_t used, size_t capacity) {
     return room < 512 ? room : 512;
 }
 
-int connection_poll_drop(int closing, size_t queued, size_t window, int ssh_input_held, int zmodem) {
+int connection_poll_drop(int closing, size_t queued, size_t window, int ssh_input_held,
+                         int zmodem) {
     int drained = closing && !queued;
     int input_stalled = !window && !ssh_input_held && !zmodem;
     return drained || input_stalled;
