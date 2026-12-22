@@ -81,6 +81,26 @@ static void check_banner(const DisplayResources *catalog, const DisplayContext *
     assert(strcmp(out, expected) == 0);
 }
 
+/* A resource parent is not necessarily a selectable login language. */
+static void check_language_parents(void) {
+    const char *uis[] = {"net-cock"};
+    DisplayResources *catalog = NULL;
+    assert(display_resources_load(&catalog, NULL, "tests/fixtures/display-languages", uis, 1));
+    char code[DISPLAY_LANGUAGE_SIZE] = "ja";
+    assert(!display_language_select(catalog, "zh-Hant", code));
+    assert(!display_language_select(catalog, "zh", code));
+    assert(!strcmp(code, "ja"));
+    assert(display_language_select(catalog, "ZH-hant-tw", code));
+    assert(!strcmp(code, "zh-Hant-TW"));
+    DisplayContext view = {.ui = "net-cock", .language = code};
+    check_banner(catalog, &view, "from script\r\n");
+    view.language = "zh-Hans";
+    check_banner(catalog, &view, "from English\r\n");
+    view.language = "zh-Hant";
+    check_banner(catalog, &view, "from English\r\n");
+    display_resources_free(catalog);
+}
+
 static void check_fields(void) {
     const char *uis[] = {"net-cock"};
     DisplayResources *catalog = NULL;
@@ -117,6 +137,7 @@ static void check_fields(void) {
 int main(void) {
     check_schema();
     check_stock();
+    check_language_parents();
     check_fields();
     return 0;
 }

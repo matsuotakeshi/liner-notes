@@ -719,6 +719,36 @@ static void stale_personal_transfer(Session *s) {
     assert(!strcmp(state(s)->draft, "private to second"));
 }
 
+/* Startup may recover from a failed catalog. Explicit selection stays strict. */
+static void startup_languages(void) {
+    SessionUiConfig config = session_ui_default();
+    assert(session_display_configure(&config, NULL, "tests/fixtures/display-languages"));
+    Session s = {0};
+    Language language = LANGUAGE_EN;
+    assert(session_display_default_language("ZH-hans", &language, 1) == 1);
+    assert(language == LANGUAGE_EN);
+    session_display_init_language(&s);
+    assert(!strcmp(s.connection.display_language, "zh-Hans"));
+    assert(!session_display_choose_language(&s, "zh-Hans-CN", &language));
+    assert(!strcmp(s.connection.display_language, "zh-Hans"));
+    assert(session_display_default_language("zh-Hans-CN", &language, 1) == 2);
+    session_display_init_language(&s);
+    assert(!strcmp(s.connection.display_language, "zh-Hans"));
+    assert(session_display_default_language("fr-Latn-CA", &language, 1) == 2);
+    session_display_init_language(&s);
+    assert(!strcmp(s.connection.display_language, "fr"));
+    assert(session_display_default_language("ja-JP", &language, 1) == 2);
+    assert(language == LANGUAGE_JA);
+    assert(!session_display_default_language("fr-CA", &language, 0));
+    assert(!session_display_default_language("fr-", &language, 1));
+    assert(language == LANGUAGE_JA);
+    session_display_init_language(&s);
+    assert(!strcmp(s.connection.display_language, "ja"));
+    assert(session_display_default_language("zh-Hant-HK", &language, 1) == 2);
+    session_display_init_language(&s);
+    assert(language == LANGUAGE_EN && !strcmp(s.connection.display_language, "en"));
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -909,6 +939,7 @@ int main(int argc, char **argv) {
     menu_layout();
     display_permissions(io);
     charset_preferences(io);
+    startup_languages();
     free(q);
     free(r);
     puts(
