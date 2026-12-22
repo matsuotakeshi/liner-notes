@@ -1681,38 +1681,6 @@ static void mail_arrived(Session *s, uint32_t id) {
     NotificationAudience audience = mail_audience(s);
     notification_mail_arrived(&mmm_state(s)->notifications, &audience, id);
 }
-static void transfer_finish(Session *s, int ok, unsigned id, uint64_t size, int recovery) {
-    if (s->connection.zmodem_receive == ZHOST_RECEIVE_BINARY ||
-        s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
-        DisplayScreen result = !ok ? DISPLAY_GUIDE_PERSONAL_BINARY_FAILED
-                               : s->connection.zmodem_receive == ZHOST_SEND_BINARY
-                                   ? DISPLAY_GUIDE_PERSONAL_SENT
-                                   : DISPLAY_GUIDE_PERSONAL_BINARY;
-        session_display_menu_or_notice(s, result, NULL);
-        mmm_prompt(s);
-        return;
-    }
-    if (s->connection.zmodem_receive == ZHOST_RECEIVE_PERSONAL) {
-        if (!session_display_emit_transfer(
-                s, ok ? DISPLAY_TRANSFER_PERSONAL_RECEIVED : DISPLAY_TRANSFER_PERSONAL_FAILED,
-                NULL))
-            session_display_unavailable(s);
-        mmm_prompt(s);
-        return;
-    }
-    DisplayScreen screen =
-        ok ? DISPLAY_TRANSFER_COMPLETE : session_display_transfer_error(recovery);
-    if (!session_display_emit_transfer(s, screen,
-                                       &(DisplayTransferView){.number = id, .bytes = size}))
-        session_display_unavailable(s);
-    MmmUi *m = mmm_state(s);
-    int close = m->close_after_batch;
-    m->close_after_batch = 0;
-    if (close && batch_download_complete(&m->files, ok)) {
-        session_core_close(&s->core);
-    }
-    mmm_prompt(s);
-}
 static void transfer_receipt(Session *s, uint32_t file) {
     batch_downloaded(&mmm_state(s)->files, file);
 }
@@ -1837,7 +1805,7 @@ static void notify(Session *s, MessageId id, uint32_t number, const char *body) 
         .personal_source = personal_source,                                                        \
         .personal_receive = personal_receive,                                                      \
         .transfer_receipt = transfer_receipt,                                                      \
-        .transfer_finish = transfer_finish,                                                        \
+        .transfer_finish = mmm_transfer_finish,                                                    \
         .notice = session_display_terminal_notice,                                                 \
         .enter = enter,                                                                            \
         .leave = noop,                                                                             \

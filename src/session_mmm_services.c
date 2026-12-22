@@ -68,92 +68,6 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
     }
 }
 
-int mmm_ui_select_protocol(Session *s, unsigned protocol) {
-    const DisplayTransferView selection = {.protocol =
-                                               transfer_protocol_name(protocol, TRANSFER_LOWER)};
-    if (!selection.protocol) {
-        return 0;
-    }
-    s->connection.transfer_protocol = protocol;
-    session_display_menu_or_notice(s, DISPLAY_MMM_PROTOCOL_SELECTED,
-                                   &(DisplayMenuView){.transfer = &selection});
-    return 1;
-}
-
-int mmm_ui_transfer_protocol(Session *s, const char *name) {
-    unsigned selected = s->connection.transfer_protocol;
-    if (*name && !transfer_protocol_parse(name, TRANSFER_LOWER, &selected)) {
-        return 0;
-    }
-    return mmm_ui_select_protocol(s, selected);
-}
-
-/* Try the transfer resource first. Keep the original dialog for each error. */
-static void transfer_hint(Session *s, DisplayScreen screen, DisplayScreen fallback) {
-    if (!session_display_emit_transfer(s, screen, NULL)) {
-        session_display_menu_or_notice(s, fallback, NULL);
-    }
-}
-
-void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text) {
-    unsigned protocol = s->connection.transfer_protocol;
-    switch (transfer_check_selection(mode, protocol)) {
-    case TRANSFER_NEEDS_ZMODEM:
-        transfer_hint(s, DISPLAY_TRANSFER_RESUME_PROTOCOL, DISPLAY_DIALOG_RESUME_PROTOCOL);
-        return;
-    case TRANSFER_NEEDS_BATCH:
-        transfer_hint(s, DISPLAY_TRANSFER_SINGLE_ONLY, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL);
-        return;
-    case TRANSFER_SELECTION_OK:
-        break;
-    }
-    if (!session_helper_transfer_available(s)) {
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL))
-            session_display_unavailable(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, '@');
-    if (!q)
-        return;
-    q->action = session_transfer_action(mode);
-    if (!mmm_submit(s, q, JOB_TRANSFER))
-        return;
-    s->connection.zmodem_protocol = protocol;
-    s->connection.zmodem_receive = mode;
-    s->connection.zmodem_id = id;
-    snprintf(s->connection.zmodem_text, sizeof(s->connection.zmodem_text), "%s", text);
-    s->connection.zmodem_start = 1;
-}
-
-void mmm_pfile_receive(Session *s, const char *bytes) {
-    PersonalTextMode mode = transfer_personal_text_mode(s->connection.transfer_protocol);
-    if (mode == PERSONAL_TEXT_EXACT_SIZE) {
-        uint32_t length;
-        MmmPfileSize result = mmm_pfile_size(bytes, &length);
-        if (result == MMM_PFILE_SIZE_INVALID) {
-            mmm_bad_service_command(s);
-            return;
-        }
-        if (result == MMM_PFILE_SIZE_REQUIRED) {
-            transfer_hint(s, DISPLAY_TRANSFER_PERSONAL_SIZE, DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE);
-            return;
-        }
-        char count[16];
-        snprintf(count, sizeof(count), "%u", (unsigned)length);
-        mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, count);
-        return;
-    }
-    if (mode == PERSONAL_TEXT_UNSUPPORTED) {
-        transfer_hint(s, DISPLAY_TRANSFER_PERSONAL_PROTOCOL, DISPLAY_DIALOG_PERSONAL_PROTOCOL);
-        return;
-    }
-    if (*bytes) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, "");
-}
-
 static int numbered_mail(Session *s, MmmMailNumber input) {
     switch (input.action) {
     case MMM_MAIL_UNMATCHED:
@@ -902,19 +816,6 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
     } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_NO_UNREAD, NULL);
     }
-}
-
-void mmm_mail_batch_result(Session *s, const OperationFeedback *feedback) {
-    if (feedback->mail_batch && feedback->count && feedback->count <= BATCH_CAPACITY) {
-        BatchIds files = {.count = feedback->count};
-        char text[180];
-        memcpy(files.ids, feedback->ids, files.count * sizeof(files.ids[0]));
-        if (batch_format_ids(&files, text, sizeof(text))) {
-            mmm_ui_transfer(s, MAIL_SEND_BATCH, 0, text);
-            return;
-        }
-    }
-    transfer_hint(s, DISPLAY_TRANSFER_NO_ATTACHMENTS, DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS);
 }
 
 int mmm_render_vault_files(Session *s, const VaultQueryFiles *files) {

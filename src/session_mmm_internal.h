@@ -245,6 +245,10 @@ void mmm_continue_browse(Session *s, uint32_t cursor);
  */
 void mmm_result(Session *s, const OperationResult *r, SessionResultView projection, uint64_t now,
                 int cancelled);
+/** Display the final transfer outcome and restore the prompt. Only non-personal
+ * transfers consume a pending batch disconnect request. */
+void mmm_transfer_finish(Session *s, int ok, unsigned id, uint64_t size, int recovery);
+
 static inline int mmm_original_profile(const Session *s) {
     return s->ui_binding.active == session_ui_mmm();
 }
