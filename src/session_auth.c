@@ -371,8 +371,7 @@ int session_impl_authentication_result(Session *s, const BoardResult *completion
         notification_mail_reset(&rtbbs(s)->conversation.notifications);
     }
     if (completion->auth > 0)
-        session_mail_notify(s, completion->mail_notify_user, completion->mail_notify_deny,
-                            completion->mail_notify_revision);
+        session_mail_notify_result(s, completion);
     if (completion->auth > 0) {
         rtbbs(s)->presentation.menu_mode = completion->menu_mode;
         rtbbs(s)->presentation.menu_shown = 0;

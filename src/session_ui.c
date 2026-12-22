@@ -290,8 +290,7 @@ void session_result(Session *s, const BoardResult *completion, uint64_t now) {
         board_conference_session(s->core.slot, s->core.id, s->core.user, s->core.user_epoch);
     }
     if (view.status == SESSION_RESULT_OK && completion->mail_notify_user) {
-        session_mail_notify(s, completion->mail_notify_user, completion->mail_notify_deny,
-                            completion->mail_notify_revision);
+        session_mail_notify_result(s, completion);
     }
     if (setting_reply(s, completion, view.status)) {
         return;
@@ -863,11 +862,14 @@ void session_mail_arrived(Session *s, uint32_t user) {
     s->ui_binding.active->mail_arrived(s, user);
 }
 void session_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision) {
-    if (!user || user != s->core.user || revision < s->core.mail_notify_revision)
-        return;
-    s->core.mail_notify_deny = deny;
-    s->core.mail_notify_revision = revision;
-    s->ui_binding.active->mail_notify(s, user, deny, revision);
+    if (session_core_mail_notify(&s->core, user, deny, revision)) {
+        s->ui_binding.active->mail_notify(s, user, deny, revision);
+    }
+}
+
+void session_mail_notify_result(Session *s, const OperationResult *result) {
+    session_mail_notify(s, result->mail_notify_user, result->mail_notify_deny,
+                        result->mail_notify_revision);
 }
 void session_transfer_receipt(Session *s, uint32_t file) {
     if (file && s->connection.zmodem_receive == VAULT_SEND_BATCH) {

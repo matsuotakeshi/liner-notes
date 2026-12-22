@@ -66,6 +66,9 @@ typedef enum {
 SessionOperationStatus session_core_submit(SessionCore *, OperationRequest *, SessionOperationPort);
 /* Event-loop owner only. Init starts a fresh identity, not an authenticated user. */
 void session_core_init(SessionCore *, unsigned long id, int slot, int boards, int members);
+/** Apply a committed preference for the current account. Return zero without
+ * changing state for a different account or an older revision. */
+int session_core_mail_notify(SessionCore *s, uint32_t user, int deny, uint32_t revision);
 int session_core_matches(const SessionCore *, const OperationResult *);
 int session_core_matches_ssh_auth(const SessionCore *, const OperationResult *);
 /* Complete atomically validates routing and applies identity, grants, password

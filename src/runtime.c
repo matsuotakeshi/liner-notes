@@ -1134,8 +1134,7 @@ static void apply_mail_changes(const BoardResult *r) {
     if (r->mail_notify_user) {
         ConnectionCursor cursor = {0};
         while (advance_cursor(&cursor)) {
-            session_mail_notify(&cursor.current->app, r->mail_notify_user, r->mail_notify_deny,
-                                r->mail_notify_revision);
+            session_mail_notify_result(&cursor.current->app, r);
         }
     }
     if (r->mail_delivery) {

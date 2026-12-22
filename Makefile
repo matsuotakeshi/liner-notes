@@ -709,7 +709,7 @@ test-connection-core: tests/test_connection_core.c src/connection_core.c src/con
 check: test-connection-core
 
 # Session-local notification policy, independent of stores, transport and rendering.
-runtime test-adapters: src/notification_core.h
+runtime test-adapters test-session-core test-session-ui-lifecycle: src/notification_core.h
 .PHONY: test-notification-core
 test-notification-core: tests/test_notification_core.c src/notification_core.c src/notification_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_notification_core.c src/notification_core.c -o test-notification-core

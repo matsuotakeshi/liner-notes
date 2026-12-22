@@ -13,8 +13,9 @@ void notification_mail_discard(NotificationState *state) {
 }
 void notification_mail_preference(NotificationState *state, uint32_t current, uint32_t user,
                                   int deny, uint32_t revision) {
-    if (!user || current != user || revision < state->mail.revision)
+    if (!notification_mail_applies(current, state->mail.revision, user, revision)) {
         return;
+    }
     state->mail.revision = revision;
     state->mail.denied = deny;
     if (deny)

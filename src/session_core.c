@@ -1,4 +1,5 @@
 #include "session_core.h"
+#include "notification_core.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -110,6 +111,16 @@ int session_core_password_epoch(SessionCore *s, unsigned long session, uint32_t 
     s->user_epoch = epoch;
     return 1;
 }
+
+int session_core_mail_notify(SessionCore *s, uint32_t user, int deny, uint32_t revision) {
+    if (!notification_mail_applies(s->user, s->mail_notify_revision, user, revision)) {
+        return 0;
+    }
+    s->mail_notify_deny = deny;
+    s->mail_notify_revision = revision;
+    return 1;
+}
+
 int session_core_matches(const SessionCore *s, const OperationResult *r) {
     return s->active && !s->closing && s->id == r->session && s->slot == r->slot;
 }

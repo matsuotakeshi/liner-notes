@@ -124,7 +124,11 @@ int session_personal_received(Session *, unsigned long session, uint32_t user, u
                               const char *, size_t);
 void session_zmodem_finish(Session *, int success, unsigned id, uint64_t size, int recovery);
 void session_mail_arrived(Session *, uint32_t recipient);
-void session_mail_notify(Session *, uint32_t user, int deny, uint32_t revision);
+/** Update the active adapter only after the session accepts the preference. */
+void session_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision);
+/** Project only the committed mail preference from a borrowed completion.
+ * The requesting connection need not be the recipient of the update. */
+void session_mail_notify_result(Session *s, const OperationResult *result);
 int session_binary_byte(Session *, unsigned char, uint64_t now);
 void session_result(Session *, const BoardResult *, uint64_t now);
 #endif
