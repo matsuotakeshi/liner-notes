@@ -17,8 +17,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include "board_password.h"
 #include <openssl/evp.h>
-#include <openssl/rand.h>
 #include <openssl/crypto.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -2127,29 +2127,26 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
     return r;
 }
 
+_Static_assert((int)BOARD_PASSWORD_TEXT == (int)VAULT_BOARD_PASSWORD_BYTES,
+               "vault board password record size");
+
 VaultResult vault_password(Vault *v, const Principal *p, const char *name, const char *password) {
-    if (!*password)
+    if (!*password) {
         return vault_board_metadata(v, p, name, 'p', "");
-    size_t n = strlen(password);
-    unsigned char salt[16], hash[32];
-    char encoded[98];
-    if (n < 8 || n > 128)
-        return VAULT_INVALID;
-    if (RAND_bytes(salt, 16) != 1 ||
-        PKCS5_PBKDF2_HMAC(password, (int)n, salt, 16, 600000, EVP_sha256(), 32, hash) != 1)
-        return VAULT_STORAGE;
-    for (unsigned i = 0; i < 16; i++)
-        snprintf(encoded + i * 2, 3, "%02x", salt[i]);
-    encoded[32] = ' ';
-    for (unsigned i = 0; i < 32; i++)
-        snprintf(encoded + 33 + i * 2, 3, "%02x", hash[i]);
+    }
+    char encoded[BOARD_PASSWORD_TEXT + 1];
+    BoardPasswordResult status = board_password_create(password, encoded);
+    if (status != BOARD_PASSWORD_OK) {
+        return status == BOARD_PASSWORD_INVALID ? VAULT_INVALID : VAULT_STORAGE;
+    }
     VaultResult result = vault_board_metadata(v, p, name, 'p', encoded);
-    OPENSSL_cleanse(hash, sizeof(hash));
+    OPENSSL_cleanse(encoded, sizeof(encoded));
     return result;
 }
+
 VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const char *password,
                          uint32_t *id, uint32_t *revision) {
-    if (!allowed(p, CAP_VAULT_READ) || strlen(password) > 128)
+    if (!allowed(p, CAP_VAULT_READ) || strlen(password) > BOARD_PASSWORD_MAX_BYTES)
         return VAULT_DENIED;
     int fd;
     VaultResult r = begin(v, &fd);
@@ -2159,7 +2156,7 @@ VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const c
     if (i < 0 || !v->boards[i].revision)
         r = VAULT_NOT_FOUND;
     else {
-        unsigned char salt[16], expected[32], hash[32];
+        unsigned char salt[BOARD_PASSWORD_SALT], expected[BOARD_PASSWORD_HASH];
         FileBoard *b = &v->boards[i];
         for (unsigned j = 0; j < 48; j++) {
             unsigned x;
@@ -2173,16 +2170,13 @@ VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const c
             else
                 expected[j - 16] = (unsigned char)x;
         }
-        if (PKCS5_PBKDF2_HMAC(password, (int)strlen(password), salt, 16, 600000, EVP_sha256(), 32,
-                              hash) != 1)
-            r = VAULT_STORAGE;
-        else if (CRYPTO_memcmp(hash, expected, 32))
-            r = VAULT_DENIED;
-        else {
+        BoardPasswordResult status = board_password_check(password, salt, expected);
+        if (status == BOARD_PASSWORD_OK) {
             *id = (uint32_t)i + 1;
             *revision = b->revision;
+        } else {
+            r = status == BOARD_PASSWORD_INVALID ? VAULT_DENIED : VAULT_STORAGE;
         }
-        OPENSSL_cleanse(hash, sizeof(hash));
     }
     CLOSE(fd);
     return r;
