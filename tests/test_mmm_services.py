@@ -180,6 +180,7 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"MMM mail" in bob.cmd("find private text", MAIL)
                 assert b"MMM mail" in bob.cmd("news 2000-01-01", MAIL)
                 assert b"unavailable" in bob.cmd("killmail 1 confirm", MAIL)
+                assert b"Invalid command or argument" in bob.cmd("delete 1", MAIL)
                 delivered = bob.cmd("read 1", MAIL)
                 assert b"private text" in delivered and b"Alice signature" in delivered
                 assert b"personal file" in bob.cmd("save 1", MAIL)
@@ -191,6 +192,7 @@ def run(binary, vaultctl, profile="mmm"):
                 alice.cmd("not seen", b"Text> ")
                 alice.cmd(".", b"Editor>> ")
                 assert b"Mail sent" in alice.cmd("w", MAIL)
+                assert b"Invalid command or argument" in alice.cmd("killmail 2", MAIL)
                 assert b"retracted" in alice.cmd("killmail 2 confirm", MAIL)
                 assert b"retractable" not in bob.cmd("inbox", MAIL)
                 alice.cmd(".", MAIN)
