@@ -15,6 +15,10 @@ SCAN DESC SUBTREE * FreeBSD
 
 現在のボードで全投稿者を対象に検索する例は `FIND HERE * FreeBSD` です。`FIND` と `SCAN` では、投稿者を絞らないときも投稿者欄の `*` を入力してください。
 
+検索語に `*` 一文字を指定すると、`SEARCH *` は題名か本文に星印そのものを含む記事を探します。`FIND HERE * *` は投稿者と検索語の両方で絞り込みを外します。
+
+`SEARCH *` looks for a literal asterisk in the title or body. In `FIND HERE * *`, the two asterisks leave both author and text unrestricted.
+
 HEREは現在ボード、SUBTREEは現在ボードと子孫、ALLは閲覧可能な全ボードです。投稿者に `*` で全員、検索語に `*` で語句指定なしにします。検索結果の `+` は続き、番号は該当ボードへ移動して本文を表示します。非公開・取り消し・権限外の記事を検索から取得することはできません。
 
 子ボードを含む新着一覧や検索では、記事があるボードごとに閲覧権限を確認します。親ボードを読めても、閲覧が制限された子ボードの記事は表示されません。
