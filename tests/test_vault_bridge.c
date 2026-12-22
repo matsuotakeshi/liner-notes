@@ -29,6 +29,7 @@ static const unsigned char sample[] = {'a',  0xe3, 0x81, 0x82, 0x1b, 0xc0, 0x80,
                                        0x89, 0xf0, 0x80, 0x80, 0x8d, 0xed, 0xa0, 0x80, 0xf4, 0x90,
                                        0x80, 0x80, '\t', '\r', 0xf0, 0x9f, 0x98, 0x80, 0xe3, 0x81};
 static unsigned reads;
+static size_t first_read = 3;
 
 static void event(char c) {
     size_t i = strlen(events);
@@ -240,7 +241,7 @@ VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offse
         return VAULT_BUSY;
     }
     if (text_size == sizeof(sample)) {
-        *count = offset ? text_size - offset : 3;
+        *count = reads == 1 ? first_read : text_size - offset;
         memcpy(out, sample + offset, *count);
     } else {
         *count = VAULT_CHUNK;
@@ -614,6 +615,24 @@ static void text_and_reports(void) {
     assert(!strcmp(reply.text, line));
     assert(reply.page.data.file_text.size == sizeof(expected) - 1);
     assert(!memcmp(reply.page.data.file_text.text, expected, sizeof(expected) - 1));
+    /* Splitting anywhere in a valid or rejected sequence must leave the
+     * same source cursor and the same replacement bytes on both paths. */
+    for (first_read = 1; first_read < sizeof(sample); first_read++) {
+        for (int structured = 0; structured <= 1; structured++) {
+            command(VAULT_CMD_TEXT, "0", structured);
+            assert(reads == 2 && !strcmp(reply.text, line));
+            assert(reply.feedback.page_found && !reply.feedback.page_next);
+            if (structured) {
+                const OperationFileText *page = &reply.page.data.file_text;
+                assert(reply.page.kind == OPERATION_PAGE_FILE_TEXT);
+                assert(!page->next && !page->offset && page->size == sizeof(expected) - 1);
+                assert(!memcmp(page->text, expected, page->size));
+            } else {
+                assert(reply.page.kind == OPERATION_PAGE_NONE);
+            }
+        }
+    }
+    first_read = 3;
     read_error = 2;
     command(VAULT_CMD_TEXT, "0", 1);
     failed("ERR vault busy\r\n");
