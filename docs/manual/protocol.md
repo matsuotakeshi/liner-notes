@@ -10,6 +10,13 @@ Allow server echo in your Telnet client. The connection closes if server echo is
 when password entry starts or while it is in progress. The BBS suppresses password echo.
 Use SSH when available because Telnet sends data in clear text.
 
+同じ通信待ちで既存回線と新規接続の両方に通知があれば、既存回線を処理してから
+新規接続を受け付けます。途中まで入力した行はその接続に属し、再接続時に引き継がれません。
+
+When existing sockets and listeners become ready in the same poll, the server
+services existing connections first. A partial input line belongs to its connection
+and cannot be continued after reconnecting.
+
 一般端末はTelnet交渉を扱うクライアントで `--telnet --menu` の待受へ接続します。RAWは行単位の機械向け応答です。各コネクタも通常のBBS会員認証・権限確認を通り、OS側のサービスユーザーとBBS会員を混同しません。
 
 Webは `CONNECTOR OPEN`、ランダム要求番号付き `CONNECTOR SYNC` で応答終端・画面状態を同期します。`CONNECTOR LITERAL` で本文の `.` や `/CANCEL` を命令として誤認させず、`CONNECTOR BLOCK/DATA` で大きいブロックを分割します。同期トークン自体は認証情報ではありません。
