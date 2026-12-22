@@ -37,7 +37,21 @@ with tempfile.TemporaryDirectory() as d:
     )
     assert (folder / 'index.dat').read_bytes() == index
 
-    names = [b''] * 512 + [b'Z', b'', b'Y', b'Z', b'X', b'W', b'V', b'U', b'T', b'S', b'S', b'z', b'Z']
+    names = [b''] * 512 + [
+        b'Z',
+        b'',
+        b'Y',
+        b'Z',
+        b'X',
+        b'W',
+        b'V',
+        b'U',
+        b'T',
+        b'S',
+        b'S',
+        b'z',
+        b'Z',
+    ]
     index = b'LNVLT001' + b''.join(category_entry(i, name) for i, name in enumerate(names, 1))
     (folder / 'index.dat').write_bytes(index)
     subprocess.run(

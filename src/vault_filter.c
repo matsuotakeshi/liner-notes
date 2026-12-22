@@ -108,8 +108,8 @@ void vault_category_collect(VaultCategoryWindow *window, const VaultEntry *entry
     }
 }
 
-size_t vault_category_select(const VaultCategoryWindow *window, VaultCategory out[VAULT_PAGE_ENTRIES],
-                             uint32_t *resume) {
+size_t vault_category_select(const VaultCategoryWindow *window,
+                             VaultCategory out[VAULT_PAGE_ENTRIES], uint32_t *resume) {
     size_t count = 0;
     for (size_t i = 0; i < window->used; i++) {
         if (!window->rows[i].count) {

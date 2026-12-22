@@ -33,7 +33,7 @@ VaultCategory *vault_category_match(VaultCategory *rows, size_t count, const cha
 /** Add one visible file from the window. No index pointers are retained. */
 void vault_category_collect(VaultCategoryWindow *window, const VaultEntry *entry);
 /** Copy up to eight new names. On a full page, resume after the eighth first ID. */
-size_t vault_category_select(const VaultCategoryWindow *window, VaultCategory out[VAULT_PAGE_ENTRIES],
-                             uint32_t *resume);
+size_t vault_category_select(const VaultCategoryWindow *window,
+                             VaultCategory out[VAULT_PAGE_ENTRIES], uint32_t *resume);
 
 #endif
