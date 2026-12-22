@@ -440,6 +440,28 @@ static void service_menu_routes(void) {
     puts("PASS: service menus retain file dialects and distinguish member and staff access");
 }
 
+/** An acknowledgement is not a new listing, even when it has no continuation. */
+static void topic_continuation(Session *s, ConferenceReply *page) {
+    MmmTopicCursor cursor = {0};
+    const DisplayScreen posted = DISPLAY_TOPIC_POST_NOTICE;
+    const DisplayScreen deleted = DISPLAY_TOPIC_DELETE_NOTICE;
+    page->action = TOPIC_HISTORY;
+    page->next = 77;
+    assert(mmm_topic_begin_page(s, &cursor, page, posted, deleted));
+    assert(cursor.action == TOPIC_HISTORY && cursor.next == 77);
+    const ConferenceAction notices[] = {TOPIC_SEEN, TOPIC_POST, TOPIC_DELETE};
+    page->next = 0;
+    for (size_t i = 0; i < sizeof(notices) / sizeof(notices[0]); i++) {
+        page->action = notices[i];
+        assert(!mmm_topic_begin_page(s, &cursor, page, posted, deleted));
+        assert(cursor.action == TOPIC_HISTORY && cursor.next == 77);
+    }
+    page->action = TOPIC_UNREAD;
+    page->count = 0;
+    assert(mmm_topic_begin_page(s, &cursor, page, posted, deleted));
+    assert(cursor.action == TOPIC_UNREAD && !cursor.next);
+}
+
 /* Busy requests expose a second submission without running the worker. */
 static void topic_pages(void) {
     static Session s;
@@ -469,6 +491,10 @@ static void topic_pages(void) {
         assert(s.ui_binding.state);
         mmm_state(&s)->language = LANGUAGE_EN;
         mmm_state(&s)->job = JOB_MAIL;
+        if (profiles[i].job == JOB_VS_TOPIC) {
+            s.core.closing = 0;
+            topic_continuation(&s, page);
+        }
         for (unsigned flags = 0; flags < 16; flags++) {
             page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
             page->count = flags & 2 ? 2 : 0;
