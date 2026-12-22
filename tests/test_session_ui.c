@@ -163,6 +163,54 @@ static void wwiv_output_receipt(Session *s, OperationResult *r, SessionUiConfig 
     session_dispose(s);
 }
 
+static int page_output(void *context, const char *text, size_t size) {
+    unsigned *pages = context;
+    if (size == 10 && !memcmp(text, "one\r\ntwo\r\n", size)) {
+        pages[0]++;
+    }
+    if (size == 14 && !memcmp(text, "three\r\nfour!\r\n", size)) {
+        pages[1]++;
+    }
+    return 1;
+}
+
+/* A queued article outlives its projection. Stopping or refreshing must
+ * discard the unread tail instead of displaying it on the next key. */
+static void check_article_pages(Session *s, OperationResult *r, const char *profile) {
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    OperationContent article = {.kind = 1, .state = ARTICLE_VISIBLE, .board = 3, .id = 22};
+    for (unsigned mode = 0; mode < 5; mode++) {
+        unsigned pages[2] = {0};
+        SessionIO io = {.context = pages, .write = page_output};
+        assert(session_init_ui(s, io, 506, 1, 1, 1, 1, LANGUAGE_EN, &config));
+        s->core.user = 1;
+        s->core.board = 3;
+        session_dimensions(s, 40, 5);
+        MmmUi *m = mmm_state(s);
+        m->input = INPUT_NONE;
+        m->pager = 1;
+        m->job = JOB_READ;
+        char body[] = "one\r\ntwo\r\nthree\r\nfour!\r\n";
+        SessionResultView view = {.status = SESSION_RESULT_OK, .content = &article, .body = body};
+        mmm_result(s, r, view, 10, 0);
+        assert(pages[0] == 1 && !pages[1] && !s->core.pending && session_keys(s));
+        memset(body, 'x', sizeof(body) - 1);
+        if (mode == 1) {
+            session_key(s, ktbbs_active(s) ? '0' : 'q', 11);
+        } else if (mode == 2) {
+            session_board_refresh(s);
+        } else if (mode == 3) {
+            session_access_refresh(s);
+        }
+        if (mode != 4) {
+            session_key(s, ' ', 12);
+        }
+        assert(pages[0] == 1 && pages[1] == (mode == 0));
+        session_dispose(s);
+    }
+}
+
 /* Continuous reading shares the same cursor but not the same control keys. */
 static void check_stream_keys(Session *s, const char *profile) {
     size_t written = 0;
@@ -484,6 +532,8 @@ void session_ui_adapter_test(void) {
                                 "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
     assert(wwiv.default_index == 8 && wwiv.allowed == 511 && wwiv.adapters[8] == session_ui_wwiv());
     wwiv_output_receipt(s, r, wwiv);
+    check_article_pages(s, r, "ktbbs");
+    check_article_pages(s, r, "big-model");
     check_stream_keys(s, "mmm");
     check_stream_keys(s, "mash");
     check_stream_keys(s, "ktbbs");
