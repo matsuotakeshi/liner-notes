@@ -152,9 +152,9 @@ The vault rejects an unexpected index header or an incomplete final record. A ma
 
 When an upload is cancelled, the server removes the pending data before recording the cancellation. After an error, check the ID, reservation status and received byte count before retrying. An active reservation can have zero bytes left.
 
-管理者は他の利用者の受信予約を照会・取消できます。管理者に登録権限があっても、他の利用者の予約にデータを追記したり、本人に代わって公開を確定したりすることはできません。確定済みの予約は取消できません。
+管理者は他の利用者の受信予約を照会・取消できます。管理者に登録権限があっても、他の利用者の予約にデータを追記したり、本人に代わって公開を確定したりすることはできません。確定済みの予約は取消できません。 管理権限のない会員が照会・取消できるのは、現在も登録権限のある保管庫で自分が作成した受信予約に限られます。
 
-An administrator may inspect or cancel another user's pending upload. Even with upload permission, the administrator cannot append data or finish that upload on the owner's behalf. A committed upload cannot be cancelled.
+An administrator may inspect or cancel another user's pending upload. Even with upload permission, the administrator cannot append data or finish that upload on the owner's behalf. A committed upload cannot be cancelled. Without management rights, users may inspect or cancel only their own pending uploads on boards where they still have upload permission.
 
 管理権限を持たない登録者が自分のファイルの説明文を変更するときは、閲覧・登録の両方の権限が必要です。対象の保管庫で両方が許可されていることも確認してください。
 
