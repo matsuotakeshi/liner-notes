@@ -89,8 +89,8 @@ static void stamp_text(ReplyText *out, uint64_t stamp) {
 }
 
 static void render_conference(ReplyText *out, const ConferenceReply *page) {
-    reply_append(out, "\"conference\":{\"room\":%u,\"next\":%u,\"through\":%u,", page->room, page->next,
-           page->position);
+    reply_append(out, "\"conference\":{\"room\":%u,\"next\":%u,\"through\":%u,", page->room,
+                 page->next, page->position);
     if (page->action == CONFERENCE_LIST) {
         reply_append(out, "\"rooms\":[");
         for (unsigned i = 0; i < page->count; i++) {
@@ -103,8 +103,8 @@ static void render_conference(ReplyText *out, const ConferenceReply *page) {
         reply_append(out, "\"lines\":[");
         for (unsigned i = 0; i < page->count; i++) {
             const ConferenceLine *line = &page->rows.lines[i];
-            reply_append(out, "%s{\"id\":%u,\"room\":%u,\"user\":%u,\"time\":", i ? "," : "", line->id,
-                   line->room, line->user);
+            reply_append(out, "%s{\"id\":%u,\"room\":%u,\"user\":%u,\"time\":", i ? "," : "",
+                         line->id, line->room, line->user);
             stamp_text(out, line->time);
             reply_append(out, ",\"name\":");
             string(out, line->name);
@@ -120,7 +120,7 @@ static void render_conference(ReplyText *out, const ConferenceReply *page) {
  * reports also carry a cursor outside that object. */
 static void table_header(ReplyText *out, const char *title, const char *columns) {
     reply_append(out, "\"report\":{\"kind\":\"table\",\"title\":\"%s\",\"columns\":[%s],\"rows\":[",
-           title, columns);
+                 title, columns);
 }
 
 static void begin_table(ReplyText *out, uint32_t next, const char *title, const char *columns) {
@@ -236,8 +236,10 @@ static void render_boards(ReplyText *out, const ArticleBoardsPage *page) {
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ArticleBoardRow *r = &page->rows[i];
-        reply_append(out, "\"id\":\"%u\",\"parent\":\"%u\",\"depth\":\"%u\",\"write\":\"%s\",\"unread\":",
-               r->id, r->parent, r->depth, r->writable ? "yes" : "no");
+        reply_append(
+            out,
+            "\"id\":\"%u\",\"parent\":\"%u\",\"depth\":\"%u\",\"write\":\"%s\",\"unread\":", r->id,
+            r->parent, r->depth, r->writable ? "yes" : "no");
         count_text(out, r->unread_known, r->unread);
         reply_append(out, ",\"title\":");
         string(out, r->title);
@@ -251,9 +253,8 @@ static void render_notes(ReplyText *out, const ArticleNotesPage *page) {
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ArticleNoteRow *r = &page->rows[i];
-        reply_append(out,
-               "\"id\":\"%u\",\"replies\":\"%u\",\"latest\":\"%u\",\"updated\":", r->summary.id,
-               r->replies, r->latest);
+        reply_append(out, "\"id\":\"%u\",\"replies\":\"%u\",\"latest\":\"%u\",\"updated\":",
+                     r->summary.id, r->replies, r->latest);
         stamp_text(out, r->updated);
         reply_append(out, ",\"unread\":");
         count_text(out, page->unread_known, r->unread);
@@ -265,8 +266,8 @@ static void render_notes(ReplyText *out, const ArticleNotesPage *page) {
 }
 
 static void render_article_summary(ReplyText *out, const ArticleSummary *r) {
-    reply_append(out, "\"id\":\"%u\",\"board\":\"%u\",\"parent\":\"%u\",\"title\":", r->id, r->board,
-           r->parent);
+    reply_append(out, "\"id\":\"%u\",\"board\":\"%u\",\"parent\":\"%u\",\"title\":", r->id,
+                 r->board, r->parent);
     string(out, r->title);
 }
 
@@ -295,8 +296,9 @@ static void render_tree(ReplyText *out, const ArticleTreePage *page) {
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ArticleTreeRow *r = &page->rows[i];
-        reply_append(out, "\"id\":\"%u\",\"parent\":\"%u\",\"depth\":\"%u\",\"title\":", r->summary.id,
-               r->summary.parent, r->depth);
+        reply_append(out,
+                     "\"id\":\"%u\",\"parent\":\"%u\",\"depth\":\"%u\",\"title\":", r->summary.id,
+                     r->summary.parent, r->depth);
         string(out, r->summary.title);
         reply_append(out, "}");
     }
@@ -384,9 +386,9 @@ static void render_files(ReplyText *out, const VaultQueryFiles *page) {
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const VaultEntry *r = &page->rows[i];
-        reply_append(out,
-               "\"id\":%u,\"size\":%u,\"attribute\":\"%s\",\"downloads\":%llu,\"name\":", r->id,
-               r->size, r->ascii ? "ASCII" : "BINARY", (unsigned long long)page->downloads[i]);
+        reply_append(
+            out, "\"id\":%u,\"size\":%u,\"attribute\":\"%s\",\"downloads\":%llu,\"name\":", r->id,
+            r->size, r->ascii ? "ASCII" : "BINARY", (unsigned long long)page->downloads[i]);
         string(out, r->name);
         reply_append(out, ",\"description\":");
         string(out, r->description);
@@ -402,9 +404,9 @@ static void render_usertable(ReplyText *out, const UserlogSessionPage *page_data
     for (unsigned i = 0; i < page_data->count; i++) {
         const UserlogSessionRow *row = &page_data->rows[i];
         reply_append(out, "%s[\"%u\",\"%u\",\"%llu\",\"%llu\",\"%llu\",\"%llu\",", i ? "," : "",
-               row->connection, row->user, (unsigned long long)row->login_at,
-               (unsigned long long)row->logout_at, (unsigned long long)row->seconds,
-               (unsigned long long)row->ordinal);
+                     row->connection, row->user, (unsigned long long)row->login_at,
+                     (unsigned long long)row->logout_at, (unsigned long long)row->seconds,
+                     (unsigned long long)row->ordinal);
         string(out, row->transport);
         reply_append(out, "]");
     }
@@ -414,7 +416,7 @@ static void render_usertable(ReplyText *out, const UserlogSessionPage *page_data
 static void render_userstats(ReplyText *out, const UserlogReport *r) {
     table_header(out, "USERSTATS", "\"user\",\"logins\",\"seconds\",\"timestamp\"");
     reply_append(out, "[\"%u\",\"%llu\",\"%llu\",\"%llu\"]", r->user, (unsigned long long)r->logins,
-           (unsigned long long)r->seconds, (unsigned long long)r->last);
+                 (unsigned long long)r->seconds, (unsigned long long)r->last);
     end_table(out, 0);
 }
 
@@ -423,9 +425,9 @@ static void render_userlog(ReplyText *out, const UserlogReport *r) {
                 "\"id\",\"connection\",\"user\",\"event\",\"timestamp\",\"seconds\"");
     for (unsigned i = 0; i < r->count; i++) {
         const UserlogRow *row = &r->rows[i];
-        reply_append(out, "%s[\"%u\",\"%u\",\"%u\",\"%c\",\"%llu\",\"%llu\"]", i ? "," : "", row->id,
-               row->connection, row->user, row->kind, (unsigned long long)row->at,
-               (unsigned long long)row->seconds);
+        reply_append(out, "%s[\"%u\",\"%u\",\"%u\",\"%c\",\"%llu\",\"%llu\"]", i ? "," : "",
+                     row->id, row->connection, row->user, row->kind, (unsigned long long)row->at,
+                     (unsigned long long)row->seconds);
     }
     end_table(out, r->next);
 }
@@ -436,12 +438,13 @@ static void render_upload(ReplyText *out, const VaultUpload *r) {
                                                              : "CANCELLED";
     char digest[65];
     vault_hex(r->sha256, digest);
-    reply_append(out,
-           "\"upload\":{\"id\":%u,\"state\":\"%s\",\"received\":%u,\"size\":%u,\"sha256\":\"%s\"},"
-           "\"report\":{\"kind\":\"fields\",\"title\":\"UPLOADSTATUS\",\"fields\":["
-           "[\"file\",\"%u\"],[\"status\",\"%s\"],[\"received\",\"%u\"],[\"bytes\",\"%u\"],"
-           "[\"sha256\",\"%s\"]]}",
-           r->id, state, r->received, r->size, digest, r->id, state, r->received, r->size, digest);
+    reply_append(
+        out,
+        "\"upload\":{\"id\":%u,\"state\":\"%s\",\"received\":%u,\"size\":%u,\"sha256\":\"%s\"},"
+        "\"report\":{\"kind\":\"fields\",\"title\":\"UPLOADSTATUS\",\"fields\":["
+        "[\"file\",\"%u\"],[\"status\",\"%s\"],[\"received\",\"%u\"],[\"bytes\",\"%u\"],"
+        "[\"sha256\",\"%s\"]]}",
+        r->id, state, r->received, r->size, digest, r->id, state, r->received, r->size, digest);
 }
 
 static void render_file_text(ReplyText *out, const OperationFileText *r) {
@@ -454,9 +457,9 @@ static void render_file_detail(ReplyText *out, const VaultQueryDetail *r) {
     char digest[65];
     vault_hex(r->entry.sha256, digest);
     reply_append(out,
-           "\"report\":{\"kind\":\"fields\",\"title\":\"FILE\",\"fields\":["
-           "[\"file\",\"%u\"],[\"bytes\",\"%u\"],[\"sha256\",",
-           r->entry.id, r->entry.size);
+                 "\"report\":{\"kind\":\"fields\",\"title\":\"FILE\",\"fields\":["
+                 "[\"file\",\"%u\"],[\"bytes\",\"%u\"],[\"sha256\",",
+                 r->entry.id, r->entry.size);
     string(out, digest);
     reply_append(out, "],[\"name\",");
     string(out, r->entry.name);
@@ -488,9 +491,9 @@ static void render_connections(ReplyText *out, const OperationPage *page) {
         reply_append(out, ",");
         string(out, *r->peer ? r->peer : "unknown");
         reply_append(out, ",\"%llu\",\"%llu\",\"%llu\",\"%llu\",\"%zu\",\"%u\",\"%u\"]",
-               (unsigned long long)r->elapsed, (unsigned long long)r->idle,
-               (unsigned long long)r->rx, (unsigned long long)r->tx, r->queued, r->columns,
-               r->rows);
+                     (unsigned long long)r->elapsed, (unsigned long long)r->idle,
+                     (unsigned long long)r->rx, (unsigned long long)r->tx, r->queued, r->columns,
+                     r->rows);
     }
     end_table(out, 0);
 }
@@ -499,10 +502,10 @@ static void render_preferences(ReplyText *out, const MemberPreferences *r) {
     reply_append(out, "\"report\":{\"kind\":\"fields\",\"title\":\"PREFS\",\"fields\":[");
     if (r->present) {
         reply_append(out,
-               "[\"language\",\"%s\"],[\"pager\",\"%s\"],[\"editor\",\"%s\"],"
-               "[\"columns\",\"%u\"],[\"rows\",\"%u\"]",
-               r->language ? "en" : "ja", r->pager ? "ON" : "OFF", r->editor ? "LINE" : "SOLID",
-               r->columns, r->rows);
+                     "[\"language\",\"%s\"],[\"pager\",\"%s\"],[\"editor\",\"%s\"],"
+                     "[\"columns\",\"%u\"],[\"rows\",\"%u\"]",
+                     r->language ? "en" : "ja", r->pager ? "ON" : "OFF",
+                     r->editor ? "LINE" : "SOLID", r->columns, r->rows);
     } else {
         reply_append(out, "[\"status\",\"NONE\"]");
     }
@@ -511,9 +514,9 @@ static void render_preferences(ReplyText *out, const MemberPreferences *r) {
 
 static void render_application(ReplyText *out, const MemberApplication *r) {
     reply_append(out,
-           "\"report\":{\"kind\":\"fields\",\"title\":\"APPLICATION\",\"fields\":["
-           "[\"user\",\"%u\"],[\"login\",",
-           r->profile.user);
+                 "\"report\":{\"kind\":\"fields\",\"title\":\"APPLICATION\",\"fields\":["
+                 "[\"user\",\"%u\"],[\"login\",",
+                 r->profile.user);
     string(out, r->profile.name);
     for (unsigned i = 0; i < PROFILE_FIELDS; i++) {
         reply_append(out, "],[");
@@ -674,7 +677,7 @@ static void render_content(ReplyText *out, const OperationContent *r, const char
         string(out, *r->author ? r->author : "guest");
     } else {
         reply_append(out, "\"message\":{\"id\":%u,\"parent\":%u,\"read\":%d,\"sender\":", r->id,
-               r->parent, r->state);
+                     r->parent, r->state);
         string(out, r->author);
         reply_append(out, ",\"recipient\":");
         string(out, r->recipient_name);
@@ -726,15 +729,14 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
     }
     if (check) {
         reply_append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}",
-               out.used != data_start ? "," : "", check->active ? "true" : "false",
-               check->finished ? "true" : "false");
+                     out.used != data_start ? "," : "", check->active ? "true" : "false",
+                     check->finished ? "true" : "false");
     }
     finish_frame(s, &out);
 }
 
 /** Session snapshots have no outer next field, unlike paginated reports. */
-static int report_start(ReplyText *out, const char *nonce, const char *title,
-                        const char *columns) {
+static int report_start(ReplyText *out, const char *nonce, const char *title, const char *columns) {
     if (!start_frame(out, VIEW_REPORT_BYTES, nonce, "")) {
         return 0;
     }
@@ -756,7 +758,7 @@ void session_web_batch_report(Session *s, const char *nonce) {
     }
     for (unsigned i = 0; i < batch->count; i++) {
         reply_append(&out, "%s[\"%u\",\"%s\",\"%s\"]", i ? "," : "", batch->ids[i],
-               batch->done[i] ? "DONE" : "PENDING", batch->copied[i] ? "DONE" : "PENDING");
+                     batch->done[i] ? "DONE" : "PENDING", batch->copied[i] ? "DONE" : "PENDING");
     }
     report_end(s, &out);
 }
