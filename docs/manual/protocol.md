@@ -17,6 +17,10 @@ When existing sockets and listeners become ready in the same poll, the server
 services existing connections first. A partial input line belongs to its connection
 and cannot be continued after reconnecting.
 
+RAWクライアントは終了要求を送った後も、先に送ったコマンドへの応答と終了応答を読み取ってから接続を閉じてください。クライアント側で先に切断すると、未受信の応答を確認できません。
+
+After sending a quit request, keep reading the RAW connection for outstanding replies and the final response. Closing the socket early can leave replies unread.
+
 一般端末はTelnet交渉を扱うクライアントで `--telnet --menu` の待受へ接続します。RAWは行単位の機械向け応答です。各コネクタも通常のBBS会員認証・権限確認を通り、OS側のサービスユーザーとBBS会員を混同しません。
 
 従来のコネクタモードでも、マーカーを設定したコネクタでも、端末向けのDoor開始案内や接続期限の警告は表示しません。コネクタは画面用の通知の有無で処理の成否を判断せず、対応する応答を確認してください。
