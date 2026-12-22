@@ -2,7 +2,6 @@
 #include "app_limits.h"
 #include "board_features.h"
 #include "list_navigation_protocol.h"
-#include "registration_policy.h"
 #include "session_internal.h"
 #include "session_display.h"
 #include "vault_commands.h"
@@ -531,111 +530,6 @@ static void next_page(const Ui *ui, char *mapped, size_t capacity) {
     snprintf(mapped, capacity, "%s %u", command, ui->next);
 }
 
-static void login_key(Session *s, char key) {
-    if (s->core.user) {
-        session_impl_emit(s, "ERR logout first\r\n");
-    } else if (!s->core.member_mode) {
-        session_impl_emit(s, "ERR members disabled\r\n");
-    } else if (key == 'G' && (members_auto_ids() || members_registration_mode() == 2)) {
-        session_rtbbs_command(s, "REGISTER");
-        return;
-    } else {
-        rtbbs(s)->presentation.ui.input = key == 'L' ? UI_LOGIN : UI_REGISTER;
-    }
-    session_impl_prompt(s);
-}
-
-static void compose_key(Session *s, char key) {
-    if (key == 'R' && !s->core.current) {
-        session_impl_emit(s, "ERR no current article\r\n");
-    } else if (s->core.member_mode && !s->core.user) {
-        BoardRequest q = {0};
-        q.op = 'e';
-        q.action = '?';
-        q.number = key == 'R' ? s->core.current : 0;
-        session_impl_submit(s, &q);
-    } else {
-        rtbbs(s)->presentation.ui.input = key == 'W' ? UI_POST : UI_REPLY;
-    }
-    session_impl_prompt(s);
-}
-
-static const char *shortcut(char key) {
-    static const struct {
-        char key;
-        const char *command;
-    } shortcuts[] = {
-        {'E', "FILES"}, {'K', "UNREAD"},  {'J', "NEXTBOARD"}, {'B', "BOARDS"},
-        {'N', "LIST"},  {'U', "UNREAD"},  {'F', "NEW"},       {'P', "PARENT"},
-        {'C', "CHILD"}, {'>', "NEXT"},    {'<', "PREV"},      {'T', "TREE"},
-        {'S', "SEEN"},  {'I', "ACCOUNT"}, {'O', "LOGOUT"},    {'Q', "QUIT"},
-    };
-    for (size_t i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++) {
-        if (shortcuts[i].key == key) {
-            return shortcuts[i].command;
-        }
-    }
-    return NULL;
-}
-
-/* Both prepare helpers return zero when the interaction is finished.
- * On success an empty buffer passes the original input to the command chain. */
-static int prepare_key_command(Session *s, char key, char *mapped, size_t capacity) {
-    Ui *ui = &rtbbs(s)->presentation.ui;
-    if (key >= 'a' && key <= 'z') {
-        key -= 'a' - 'A';
-    }
-    const char *command = shortcut(key);
-    if (command) {
-        snprintf(mapped, capacity, "%s", command);
-        return 1;
-    }
-    switch (key) {
-    case 'H':
-        session_impl_show_help(s, "");
-        session_impl_prompt(s);
-        return 0;
-    case 'V':
-        if (ui->view == UI_AUDIT) {
-            session_impl_audit_command(ui, 0, mapped, capacity);
-        } else {
-            snprintf(mapped, capacity, "AUDIT");
-        }
-        break;
-    case 'A':
-        ui->next_after_seen = 1;
-        snprintf(mapped, capacity, "SEEN");
-        break;
-    case 'X':
-        ui->input = UI_SEARCH_INPUT;
-        session_impl_prompt(s);
-        return 0;
-    case 'G':
-    case 'L':
-        if (key == 'G' && s->core.user && ui->view == UI_ARTICLE && s->core.current) {
-            snprintf(mapped, capacity, "GET %u", s->core.current);
-            break;
-        }
-        login_key(s, key);
-        return 0;
-    case 'W':
-    case 'R':
-        compose_key(s, key);
-        return 0;
-    case '+':
-        if (!ui->next) {
-            session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_NO_PAGE, MSG_NO_PAGE);
-            session_impl_prompt(s);
-            return 0;
-        }
-        next_page(ui, mapped, capacity);
-        break;
-    default:
-        break;
-    }
-    return 1;
-}
-
 static void file_number_hint(Session *s) {
     const int where = rtbbs(s)->presentation.ui.view;
     if (where == UI_FILEAUDIT) {
@@ -705,20 +599,23 @@ static void main_menu_input(Session *s, char *line) {
         session_impl_queue_text(s, "\r\nRAW\r\n");
         return;
     }
-    if (!strcmp(line, "?")) {
-        rtbbs(s)->presentation.ui.view = UI_HOME;
-        rtbbs(s)->presentation.ui.next = 0;
-        session_impl_show_menu(s, 1);
-        session_impl_prompt(s);
-        return;
-    }
+    /* Classic dispatch owns letter keys and help, including unknown shortcuts.
+     * Only page and article navigation pass through as single-key commands. */
     char mapped[MENU_COMMAND_CAPACITY];
     mapped[0] = 0;
-    if (*line && !line[1] && !prepare_key_command(s, *line, mapped, sizeof(mapped))) {
-        return;
-    }
-    if (!*mapped && *line >= '0' && *line <= '9' &&
-        !prepare_number_command(s, line, mapped, sizeof(mapped))) {
+    if (!strcmp(line, "+")) {
+        if (!ui->next) {
+            session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_NO_PAGE, MSG_NO_PAGE);
+            session_impl_prompt(s);
+            return;
+        }
+        next_page(ui, mapped, sizeof(mapped));
+    } else if (!strcmp(line, ">")) {
+        strcpy(mapped, "NEXT");
+    } else if (!strcmp(line, "<")) {
+        strcpy(mapped, "PREV");
+    } else if (*line >= '0' && *line <= '9' &&
+               !prepare_number_command(s, line, mapped, sizeof(mapped))) {
         return;
     }
     session_rtbbs_command(s, *mapped ? mapped : line);
