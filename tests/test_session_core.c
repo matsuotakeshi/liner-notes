@@ -190,6 +190,8 @@ int main(void) {
         .id = 91, .slot = 2, .active = 1, .user = 7, .user_epoch = 11, .board = 3, .now = 1000};
     s.board_grants[3] = 5;
     s.vault_grants[8] = 2;
+    s.vault_grants[1024] = 17;
+    s.board_grants[1024] = 12;
     Queue queue = {0, 1, copy};
     SessionOperationPort port = {&queue, enqueue};
     q->op = 'R';
@@ -205,7 +207,14 @@ int main(void) {
            copy->board == 8);
     assert(copy->board_grants[3] == 5 && !copy->board_grants[4] && copy->vault_grants[8] == 2 &&
            !copy->vault_grants[4]);
+    assert(copy->board_grants[1024] == 12 && copy->vault_grants[1024] == 17);
+    /* Rejection precedes binding. A queued request owns its previous snapshot. */
+    q->session = 777;
+    q->user_epoch = 123;
+    q->vault_grants[1024] = 18;
     assert(session_core_submit(&s, q, port) == SESSION_OPERATION_BUSY && queue.calls == 1);
+    assert(q->session == 777 && q->user_epoch == 123 && q->vault_grants[1024] == 18);
+    assert(copy->session == 91 && copy->user_epoch == 11 && copy->vault_grants[1024] == 17);
     r->session = 92;
     r->slot = 2;
     assert(!session_core_complete(&s, r, 2000) && s.pending && s.now == 1000);

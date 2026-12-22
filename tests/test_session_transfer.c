@@ -218,6 +218,10 @@ static void raw_commands(Session *s) {
     trace = run_command(s, "MFILE 0", ROUTE_TRANSFER);
     assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILE 0"));
     run_command(s, "FILE 7", ROUTE_UNHANDLED);
+    /* Metadata and administrative helper queries are not raw transfer verbs. */
+    assert(!session_transfer_line("ADMIN").op);
+    assert(!session_transfer_line("FILE 7").op);
+    assert(!session_transfer_line("FILEGETTING 1").op);
     trace = run_command(s, "MFILEGETTING 1", ROUTE_TRANSFER);
     assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGETTING 1"));
     run_command(s, "FILEGETTING 1", ROUTE_UNHANDLED);
