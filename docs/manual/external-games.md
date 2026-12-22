@@ -41,6 +41,12 @@ TelnetのNAWS通知によるサイズ変更は、Door実行中もPTYへ反映し
 
 Resizing the terminal to 29 columns or rows does not exit a Door. The size report is separate from the Ctrl-] keystroke.
 
+ゲームへの切り替え時と終了時には、BBSの入力バッファに残った先行入力を破棄します。
+次のコマンドは戻り先の画面を確認してから送ってください。後から回線に届く入力は別に処理されます。
+
+At game entry and exit, the BBS discards typeahead in its current input buffer.
+Wait for the return screen before sending a command. Bytes arriving later are processed separately.
+
 <a id="shared-door-isolation"></a>
 
 ## 一般Doorの共通UID隔離
