@@ -152,7 +152,32 @@ static void mail_notification_owner(void) {
     assert(!s.mail_notify_deny && !s.mail_notify_revision);
 }
 
+/** Closing sessions reject completions and new work before considering busy state. */
+static void session_lifetime(void) {
+    static OperationRequest request;
+    static OperationResult result;
+    result.session = 91;
+    result.slot = 2;
+    for (unsigned bits = 0; bits < 16; bits++) {
+        SessionCore s = {.id = 91, .slot = 2, .user = 7};
+        s.active = !!(bits & 1);
+        s.closing = !!(bits & 2);
+        s.pending = !!(bits & 4);
+        s.wake = (bits & 8) ? 10 : 0;
+        int live = s.active && !s.closing;
+        assert(session_core_matches(&s, &result) == live);
+        assert(session_core_password_epoch(&s, 91, 7, 1) == live);
+        assert(s.user_epoch == (uint32_t)live);
+        SessionOperationStatus expected = SESSION_OPERATION_INACTIVE;
+        if (live) {
+            expected = s.pending || s.wake ? SESSION_OPERATION_BUSY : SESSION_OPERATION_UNAVAILABLE;
+        }
+        assert(session_core_submit(&s, &request, (SessionOperationPort){0}) == expected);
+    }
+}
+
 int main(void) {
+    session_lifetime();
     password_owner();
     mail_notification_owner();
     BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
