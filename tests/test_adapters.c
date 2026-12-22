@@ -131,6 +131,30 @@ static void busy_chat_commands(void) {
     }
 }
 
+/** Reading another board during a scan must not change the selected board. */
+static void scoped_article_reads(void) {
+    static Session session;
+    static WwivUi ui;
+    static Memory output;
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.core.board = 7;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.ui_binding.state = &ui;
+    session.ui_binding.active = session_ui_wwiv();
+    ui.common.job = JOB_MAIL;
+    const uint32_t boards[] = {0, 7, 42, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
+        OperationRequest *q = mmm_scan_article_request(&session, boards[i]);
+        assert(q && q->op == 'Z' && q->action == EXTRA_DIRECT);
+        assert(q->scope == 1 && q->board == boards[i] && q->role_board == 7);
+        assert(!q->number && !q->cursor);
+        q->number = 18;
+        assert(!mmm_submit(&session, q, JOB_WWIV_BODY));
+        assert(!mmm_read_board_article(&session, 18, boards[i], JOB_READ));
+        assert(session.core.board == 7 && session.core.pending && ui.common.job == JOB_MAIL);
+    }
+}
+
 /** A busy session keeps the last accepted directory and page cursors. */
 static void busy_file_pages(void) {
     static Session session;
@@ -349,6 +373,7 @@ int main(int argc, char **argv) {
     assert(argc == 1);
     numeric_arguments();
     busy_file_pages();
+    scoped_article_reads();
     password_cancellation();
     adapter_switch_readiness();
     adapter_logout_reset();
