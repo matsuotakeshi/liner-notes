@@ -1203,14 +1203,17 @@ static VaultResult check_payload(Vault *v, PayloadOperation operation, int sourc
 }
 
 VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed_or_manager(p, CAP_VAULT_READ))
+    if (!allowed_or_manager(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX)
+    }
+    if (!id || id > VAULT_ID_MAX) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     const FileState *file = indexed_file(v, id);
     if (!file || file->deleted) {
         r = VAULT_NOT_FOUND;
@@ -1348,15 +1351,17 @@ static int manages_file_boards(const Vault *v, const Principal *p, const char *s
 }
 
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
-    if (!allowed_or_manager(p, CAP_VAULT_READ))
+    if (!allowed_or_manager(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
+    }
     if (!id || id > VAULT_ID_MAX || (category && !vault_category_valid(category))) {
         return VAULT_INVALID;
     }
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     FileDestination dest;
     if (!resolve_destination(v, category, &dest)) {
         CLOSE(fd);
