@@ -64,6 +64,10 @@ RTBBS端末の `L` / `LIST` は返信を含む記事番号順の一覧です。`
 
 ## 投稿と編集
 
+主画面の `W` は接続者一覧です。主画面から投稿を始めるには `POST`、選択中の記事に返信するには `REPLY` を使います。
+
+On the main menu, `W` lists connected users. Use `POST` for a new article or `REPLY` to reply to the current article.
+
 
 新規投稿はE、返信は記事読書中のRから、投稿先と題名を確認して本文へ進みます。返信先は元記事のボードです。ゲスト投稿は設置者が明示的に許可したボードに限られ、閲覧・投稿条件とパスワードも満たす必要があります。
 
