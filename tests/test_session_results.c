@@ -405,6 +405,32 @@ static void wani_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
+static void batch_disconnect_test(Session *s, BatchSelection *files, int *requested,
+                                  void (*finish)(Session *, int)) {
+    for (unsigned flags = 0; flags < 16; flags++) {
+        batch_reset(files);
+        assert(batch_add(files, 31, BATCH_CAPACITY));
+        assert(batch_add(files, 99, BATCH_CAPACITY));
+        if (flags & 1) {
+            batch_downloaded(files, 99);
+        }
+        if (flags & 2) {
+            batch_downloaded(files, 31);
+        }
+        *requested = (flags & 4) != 0;
+        s->core.closing = 0;
+        finish(s, (flags & 8) != 0);
+        assert(s->core.closing == (flags == 15));
+        assert(!*requested);
+        assert(files->count == 2 && files->done[0] == ((flags & 2) != 0));
+        assert(files->done[1] == (flags & 1));
+        s->core.closing = 0;
+        finish(s, 1);
+        assert(!s->core.closing);
+    }
+    batch_reset(files);
+}
+
 static void net_cock_input_test(Session *s, OperationResult *r) {
     memset(s, 0, sizeof(*s));
     memset(r, 0, sizeof(*r));
@@ -414,6 +440,7 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     assert(s->ui_binding.state);
     s->core.user = 3;
     NetCockUi *u = s->ui_binding.state;
+    batch_disconnect_test(s, &u->common.files, &u->close_after_batch, net_cock_transfer_finished);
     net_cock_line(s, (char[]){"4"});
     assert(u->menu == NC_CHAT_MENU);
     net_cock_line(s, (char[]){"0"});
@@ -548,6 +575,7 @@ static void wwiv_input_test(Session *s, OperationResult *r) {
     assert(s->ui_binding.state);
     s->core.user = 3;
     WwivUi *u = s->ui_binding.state;
+    batch_disconnect_test(s, &u->common.files, &u->disconnect_after, wwiv_transfer_finished);
     u->quiet = 1;
     wwiv_line(s, (char[]){"S"});
     assert(u->question == WWIV_SEARCH && u->common.screen == INDEX_SCREEN);
