@@ -210,8 +210,9 @@ static void mismatched_payload(const char *root, const char *source) {
  * exactly the named board and descendants separated by a literal slash. */
 static void delegated_categories(void) {
     static const char *const names[] = {"", "A", "A/B", "A/B/C", "A/BB", "AB", "a"};
-    static const char *const targets[] = {"", "A", "a", "A/B", "A/BB", "A/B/C", "A/BBB", "AB/C",
-                                          "A/B/C/deep/new", "A/B//d", "A/", "/A", "a/B", "Other"};
+    static const char *const targets[] = {
+        "",       "A",  "a",  "A/B", "A/BB", "A/B/C", "A/BBB", "AB/C", "A/B/C/deep/new",
+        "A/B//d", "A/", "/A", "a/B", "Other"};
     enum { COUNT = sizeof(names) / sizeof(*names) };
     Principal reader = {"test:scope", CAP_VAULT_READ, 0, 0, {0}, {0}};
     Vault *v = calloc(1, sizeof(*v));
