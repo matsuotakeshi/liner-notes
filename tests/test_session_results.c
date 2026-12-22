@@ -576,6 +576,26 @@ static void batch_disconnect_test(Session *s) {
         session_zmodem_finish(s, 1, 99, 123, 0);
         assert(!s->core.closing);
     }
+    /* A personal transfer cannot consume a vault batch's request to disconnect,
+     * even if all files in that batch already have receipts. */
+    const TransferMode personal[] = {ZHOST_RECEIVE_PERSONAL, ZHOST_RECEIVE_BINARY,
+                                     ZHOST_SEND_BINARY};
+    batch_reset(files);
+    assert(batch_add(files, 31, BATCH_CAPACITY));
+    batch_downloaded(files, 31);
+    for (size_t i = 0; i < sizeof(personal) / sizeof(personal[0]); i++) {
+        for (int ok = 0; ok <= 1; ok++) {
+            trace.text[0] = 0;
+            m->close_after_batch = 1;
+            s->connection.zmodem_start = s->connection.zmodem = 1;
+            s->connection.zmodem_receive = personal[i];
+            session_zmodem_finish(s, ok, 31, 0, 5);
+            assert(!s->connection.zmodem && !s->connection.zmodem_start);
+            assert(!s->core.closing && m->close_after_batch);
+            assert(files->count == 1 && files->ids[0] == 31 && files->done[0]);
+        }
+    }
+    m->close_after_batch = 0;
     batch_reset(files);
     s->connection.io.context = NULL;
     s->connection.io.write = NULL;
