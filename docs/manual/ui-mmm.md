@@ -76,6 +76,12 @@ UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バ�
 
 ## 関連する共通機能
 
+局が切り替えを許可している場合、主画面で `UI mash` を使うと、一覧の番号を覚えずに
+MASH風へ移れます。パスワードを尋ねられている間は、切替コマンドを入力しないでください。
+
+If the station allows switching, use `UI mash` at the main menu to select
+MASH by name. Never enter a UI command at a password prompt.
+
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)
 
 ## ログイン後の画面

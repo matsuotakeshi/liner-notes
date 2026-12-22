@@ -39,6 +39,12 @@ In a continuous article scan, press `c` to pause. Press `c` again to resume, or 
 
 ## 関連する共通機能
 
+局が切り替えを許可している場合、主画面で `UI mmm` を使うと、一覧の番号を覚えずに
+MMM風へ移れます。パスワードを尋ねられている間は、切替コマンドを入力しないでください。
+
+If the station allows switching, use `UI mmm` at the main menu to select
+MMM by name. Never enter a UI command at a password prompt.
+
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)
 
 ## ログイン後の画面
