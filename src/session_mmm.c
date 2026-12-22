@@ -1129,7 +1129,7 @@ static void extension_menu(Session *s, MmmExtensionArea area) {
         mmm_extensions_panel(s);
         return;
     }
-    DisplayScreen menu = area == MMM_LN_MAIL ? DISPLAY_LN_MAIL
+    DisplayScreen menu = area == MMM_LN_MAIL    ? DISPLAY_LN_MAIL
                          : area == MMM_LN_FILES ? DISPLAY_LN_VAULT
                                                 : DISPLAY_LN_GENERAL;
     session_display_menu_or_notice(s, menu, NULL);
@@ -1150,8 +1150,8 @@ static int extension_chat(Session *s, MmmExtension input) {
         OperationRequest *q = mmm_request(s, '&');
         if (q) {
             q->action = 'p';
-            q->number = input.action == MMM_LN_RECEIVE_ON ? CHAT_PREF_RECEIVE_ON
-                                                          : CHAT_PREF_RECEIVE_OFF;
+            q->number =
+                input.action == MMM_LN_RECEIVE_ON ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
             mmm_submit(s, q, JOB_CHAT);
         }
     } else {
