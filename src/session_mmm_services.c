@@ -88,18 +88,21 @@ int mmm_ui_transfer_protocol(Session *s, const char *name) {
     return mmm_ui_select_protocol(s, selected);
 }
 
+/* Try the transfer resource first. Keep the original dialog for each error. */
+static void transfer_hint(Session *s, DisplayScreen screen, DisplayScreen fallback) {
+    if (!session_display_emit_transfer(s, screen, NULL)) {
+        session_display_menu_or_notice(s, fallback, NULL);
+    }
+}
+
 void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text) {
     unsigned protocol = s->connection.transfer_protocol;
     switch (transfer_check_selection(mode, protocol)) {
     case TRANSFER_NEEDS_ZMODEM:
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_RESUME_PROTOCOL, NULL)) {
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_RESUME_PROTOCOL, NULL);
-        }
+        transfer_hint(s, DISPLAY_TRANSFER_RESUME_PROTOCOL, DISPLAY_DIALOG_RESUME_PROTOCOL);
         return;
     case TRANSFER_NEEDS_BATCH:
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL)) {
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
-        }
+        transfer_hint(s, DISPLAY_TRANSFER_SINGLE_ONLY, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL);
         return;
     case TRANSFER_SELECTION_OK:
         break;
@@ -132,9 +135,7 @@ void mmm_pfile_receive(Session *s, const char *bytes) {
             return;
         }
         if (result == MMM_PFILE_SIZE_REQUIRED) {
-            if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_PERSONAL_SIZE, NULL)) {
-                session_display_menu_or_notice(s, DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE, NULL);
-            }
+            transfer_hint(s, DISPLAY_TRANSFER_PERSONAL_SIZE, DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE);
             return;
         }
         char count[16];
@@ -143,8 +144,7 @@ void mmm_pfile_receive(Session *s, const char *bytes) {
         return;
     }
     if (mode == PERSONAL_TEXT_UNSUPPORTED) {
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_PERSONAL_PROTOCOL, NULL))
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_PERSONAL_PROTOCOL, NULL);
+        transfer_hint(s, DISPLAY_TRANSFER_PERSONAL_PROTOCOL, DISPLAY_DIALOG_PERSONAL_PROTOCOL);
         return;
     }
     if (*bytes) {
@@ -914,8 +914,7 @@ void mmm_mail_batch_result(Session *s, const OperationFeedback *feedback) {
             return;
         }
     }
-    if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_NO_ATTACHMENTS, NULL))
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS, NULL);
+    transfer_hint(s, DISPLAY_TRANSFER_NO_ATTACHMENTS, DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS);
 }
 
 int mmm_render_vault_files(Session *s, const VaultQueryFiles *files) {
