@@ -129,12 +129,11 @@ static void queued_receipt(const char *path, const char *last, int exit_code, in
     assert(zhost_progress(host, &bytes, &total));
     assert(bytes == UINT64_C(2147483648) && total == UINT64_C(4294967296));
     assert(zhost_pump(host, sink, NULL, now()) == expected);
-    unsigned id;
-    int reason;
-    zhost_receipt(host, &id, &bytes, &reason);
-    assert(reason == recovery);
-    if (expected == 1)
-        assert(id == 41 && bytes == UINT64_C(4294967296));
+    ZHostReceipt receipt = zhost_receipt(host);
+    assert(receipt.recovery == recovery);
+    if (expected == 1) {
+        assert(receipt.id == 41 && receipt.size == UINT64_C(4294967296));
+    }
     zhost_stop(host);
     assert(!zhost_pending());
 }
@@ -185,7 +184,8 @@ static void control_order(void) {
     uint64_t bytes, total;
     assert(h.progress && !h.done && !zhost_progress(&h, &bytes, &total));
     assert(!zhost_pump(&h, sink, NULL, 300));
-    assert(h.done == 1 && h.id == 7 && h.size == 1 && h.started == 200);
+    ZHostReceipt receipt = zhost_receipt(&h);
+    assert(h.done == 1 && receipt.id == 7 && receipt.size == 1 && h.started == 200);
     assert(zhost_progress(&h, &bytes, &total) && bytes == 1 && total == 1);
     assert(!zhost_progress(&h, &bytes, &total));
     assert(!close(wire[1]));
@@ -292,13 +292,14 @@ static void saved_receipts(void) {
         strcpy(host.command, cases[i].command);
         assert(accept_receipt(&host));
         assert(host.done == (i < 2 ? 1 : -1));
-        unsigned id;
-        uint64_t bytes;
-        int recovery;
-        zhost_receipt(&host, &id, &bytes, &recovery);
+        ZHostReceipt receipt = zhost_receipt(&host);
         memset(&host, 0, sizeof(host));
-        assert(id == cases[i].id && bytes == cases[i].bytes && recovery == cases[i].recovery);
+        assert(receipt.id == cases[i].id);
+        assert(receipt.size == cases[i].bytes);
+        assert(receipt.recovery == cases[i].recovery);
     }
+    ZHostReceipt missing = zhost_receipt(NULL);
+    assert(!missing.id && !missing.size && !missing.recovery);
 }
 
 static void large_receipt(const char *path) {
@@ -316,11 +317,8 @@ static void large_receipt(const char *path) {
         nanosleep(&pause, NULL);
     }
     assert(done == 1);
-    unsigned id = 0;
-    uint64_t bytes = 0;
-    int recovery = 1;
-    zhost_receipt(h, &id, &bytes, &recovery);
-    assert(id == 16 && bytes == UINT64_C(17179869184) && !recovery);
+    ZHostReceipt receipt = zhost_receipt(h);
+    assert(receipt.id == 16 && receipt.size == UINT64_C(17179869184) && !receipt.recovery);
     zhost_stop(h);
     puts("PASS: 16GiB receipt preserved across helper control channel");
 }
@@ -337,11 +335,7 @@ static void watchdog(const char *path) {
     assert(zhost_input(h, 'b'));
     assert(zhost_pump(h, sink, NULL, 1000000) == 0);
     assert(zhost_pump(h, sink, NULL, 1600001) == -1);
-    unsigned id;
-    uint64_t bytes;
-    int recovery;
-    zhost_receipt(h, &id, &bytes, &recovery);
-    assert(recovery == 5);
+    assert(zhost_receipt(h).recovery == 5);
     zhost_stop(h);
     wait_for_slots();
     puts(

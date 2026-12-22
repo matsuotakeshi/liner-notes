@@ -125,9 +125,9 @@ typedef struct {
     uint32_t zuser, zepoch;
     Door *door;
     ZHost *zhost;
-    int zgeneration, zresult, zrecovery;
-    unsigned zid;
-    uint64_t zsize;
+    int zgeneration;
+    int zresult;
+    ZHostReceipt zreceipt;
     ConnectionTransferDrain zdrain;
 } Connection;
 static int slot_capacity;
@@ -601,6 +601,14 @@ static int zbytes(void *context, const unsigned char *bytes, size_t size) {
     Connection *c = context;
     return terminal_write(&c->terminal, bytes, size);
 }
+/* Snapshot before helper teardown, even on failed startup. A successful
+ * personal receive still needs to be accepted once the terminal is quiet. */
+static void begin_transfer_drain(Connection *c, int done, uint64_t now) {
+    c->zreceipt = zhost_receipt(c->zhost);
+    c->zresult = done > 0;
+    connection_transfer_end(&c->zdrain, now);
+}
+
 /* Discard trailing wire bytes before returning control to the terminal. */
 static void zfinish_pending(Connection *c, uint64_t now) {
     int discarded = c->used != 0;
@@ -624,7 +632,7 @@ static void zfinish_pending(Connection *c, uint64_t now) {
                      session_personal_received(s, c->zsession, c->zuser, c->zepoch, payload, size);
         stop_transfer_helper(c);
     }
-    session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
+    session_zmodem_finish(s, c->zresult, c->zreceipt.id, c->zreceipt.size, c->zreceipt.recovery);
 }
 
 static int zstart_transfer(Connection *c, uint64_t now) {
@@ -655,10 +663,7 @@ static int zstart_transfer(Connection *c, uint64_t now) {
         }
     }
     if (!c->zhost) {
-        c->zresult = 0;
-        c->zid = c->zsize = 0;
-        c->zrecovery = 0;
-        connection_transfer_end(&c->zdrain, now);
+        begin_transfer_drain(c, -1, now);
         return 0;
     }
     return 1;
@@ -680,9 +685,7 @@ static int zpump_transfer(Connection *c, uint64_t now) {
         }
     }
     if (done) {
-        zhost_receipt(c->zhost, &c->zid, &c->zsize, &c->zrecovery);
-        c->zresult = done > 0;
-        connection_transfer_end(&c->zdrain, now);
+        begin_transfer_drain(c, done, now);
         if (done < 0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
             stop_transfer_helper(c);
         }

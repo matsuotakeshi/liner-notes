@@ -61,10 +61,9 @@ int zhost_answer(ZHost *h, const char *s) {
     (void)s;
     return 0;
 }
-void zhost_receipt(ZHost *h, unsigned *i, uint64_t *s, int *r) {
-    (void)h;
-    *i = *s = 0;
-    *r = 0;
+ZHostReceipt zhost_receipt(const ZHost *host) {
+    (void)host;
+    return (ZHostReceipt){0};
 }
 void zhost_stop(ZHost *h) {
     (void)h;
@@ -106,9 +105,9 @@ struct ZHost {
     int progress, wire_drained;
     uint64_t progress_bytes, progress_total, idle;
     pid_t pid;
-    int wire, control, waiting, done, eof, exited, status, recovery;
-    uint64_t started, size;
-    unsigned id;
+    int wire, control, waiting, done, eof, exited, status;
+    uint64_t started;
+    ZHostReceipt receipt;
     unsigned char input[8192];
     size_t input_size;
     char buffered[1100];
@@ -392,9 +391,9 @@ static int personal_chunk(ZHost *h) {
 
 static void failed_receipt(ZHost *h) {
     h->done = -1;
-    h->recovery = 0;
+    h->receipt.recovery = 0;
     if (!strncmp(h->command, "DONE RECOVER ", 13)) {
-        h->recovery = 1;
+        h->receipt.recovery = 1;
         fprintf(stderr, "ZMODEM recovery: %s\n", h->command + 13);
         return;
     }
@@ -405,7 +404,7 @@ static void failed_receipt(ZHost *h) {
     static const char *const reasons[] = {"NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"};
     for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); i++) {
         if (!strcmp(h->command + 10, reasons[i])) {
-            h->recovery = (int)i + 2;
+            h->receipt.recovery = (int)i + 2;
             fprintf(stderr, "ZMODEM failure: %s\n", reasons[i]);
             return;
         }
@@ -417,7 +416,7 @@ static int accept_receipt(ZHost *h) {
         if (h->personal == ZHOST_SEND_BINARY && (!h->source_end || h->answer_size)) {
             return 0;
         }
-        h->size = h->personal_size;
+        h->receipt.size = h->personal_size;
         char expected[64];
         snprintf(expected, sizeof(expected), "DONE OK 0 %zu", h->personal_size);
         if (strcmp(h->command, expected)) {
@@ -425,7 +424,7 @@ static int accept_receipt(ZHost *h) {
         }
         h->command_size = 0;
         h->done = 1;
-    } else if (sscanf(h->command, "DONE OK %u %" SCNu64, &h->id, &h->size) == 2) {
+    } else if (sscanf(h->command, "DONE OK %u %" SCNu64, &h->receipt.id, &h->receipt.size) == 2) {
         h->done = 1;
     } else {
         failed_receipt(h);
@@ -560,7 +559,7 @@ int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_
         return -1;
     }
     if (now - h->started > (h->idle > 600000 ? h->idle : 600000)) {
-        h->recovery = 5;
+        h->receipt.recovery = 5;
         return -1;
     }
     if (!h->exited || !h->eof)
@@ -580,10 +579,8 @@ const char *zhost_personal_payload(ZHost *h, size_t *size) {
     *size = h->personal_size;
     return h->personal_ok ? h->payload : NULL;
 }
-void zhost_receipt(ZHost *h, unsigned *id, uint64_t *size, int *recovery) {
-    *id = h->id;
-    *size = h->size;
-    *recovery = h->recovery;
+ZHostReceipt zhost_receipt(const ZHost *host) {
+    return host ? host->receipt : (ZHostReceipt){0};
 }
 int zhost_progress(ZHost *h, uint64_t *bytes, uint64_t *total) {
     if (!h || !h->progress || !h->wire_drained)

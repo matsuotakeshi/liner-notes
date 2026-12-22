@@ -18,7 +18,15 @@ int zhost_pump(ZHost *, int (*write)(void *, const unsigned char *, size_t), voi
 const char *zhost_request(ZHost *);
 void zhost_submitted(ZHost *);
 int zhost_answer(ZHost *, const char *);
-void zhost_receipt(ZHost *, unsigned *id, uint64_t *size, int *recovery);
+typedef struct {
+    uint64_t size;
+    unsigned id;
+    int recovery;
+} ZHostReceipt;
+
+/** Copy helper metadata before stopping the helper. A failed start (NULL) has
+ * an empty receipt. Only the pump result determines helper success. */
+ZHostReceipt zhost_receipt(const ZHost *host);
 int zhost_personal_source(ZHost *, const char *, size_t);
 const char *zhost_personal_payload(ZHost *, size_t *size);
 int zhost_progress(ZHost *, uint64_t *, uint64_t *);
