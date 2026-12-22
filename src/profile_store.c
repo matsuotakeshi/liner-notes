@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "utf8_scalar.h"
 #include "profile_store.h"
 #include "app_limits.h"
 #include "durable.h"
@@ -213,16 +214,7 @@ int profile_set(uint32_t u, unsigned f, const char *text) {
         return 0;
     for (size_t pos = 0; pos < n;) {
         char chunk[DJ_TEXT + 1];
-        size_t len = n - pos;
-        if (len > DJ_TEXT) {
-            len = DJ_TEXT;
-            while (len && ((unsigned char)text[pos + len] & 0xc0) == 0x80)
-                len--;
-            if (!len)
-                len = DJ_TEXT;
-        }
-        memcpy(chunk, text + pos, len);
-        chunk[len] = 0;
+        size_t len = utf8_copy_chunk(chunk, sizeof(chunk), text + pos, n - pos);
         if (!append(u, 'J', chunk))
             return 0;
         pos += len;

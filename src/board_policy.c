@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_policy.h"
+#include "utf8_scalar.h"
 #include "catalog.h"
 #include "members.h"
 #include "durable.h"
@@ -229,16 +230,7 @@ int policy_information(uint32_t b, uint32_t actor, const char *body) {
         return 0;
     for (size_t pos = 0; pos < n;) {
         char chunk[DJ_TEXT + 1];
-        size_t len = n - pos;
-        if (len > DJ_TEXT) {
-            len = DJ_TEXT;
-            while (len && ((unsigned char)body[pos + len] & 0xc0) == 0x80)
-                len--;
-            if (!len)
-                len = DJ_TEXT;
-        }
-        memcpy(chunk, body + pos, len);
-        chunk[len] = 0;
+        size_t len = utf8_copy_chunk(chunk, sizeof(chunk), body + pos, n - pos);
         if (!append(b, actor, 'J', chunk))
             return 0;
         pos += len;

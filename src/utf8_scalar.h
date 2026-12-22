@@ -5,6 +5,7 @@
 #ifndef LINER_UTF8_SCALAR_H
 #define LINER_UTF8_SCALAR_H
 #include <stddef.h>
+#include <string.h>
 
 /**
  * @brief Decode one scalar without imposing a control-character policy.
@@ -60,6 +61,30 @@ static inline size_t utf8_prefix_bytes(const char *text, size_t size, size_t lim
         limit--;
     }
     return limit;
+}
+
+/**
+ * @brief Copy one piece of a long record for a caller that must advance.
+ * @param out Destination separate from text, terminated when capacity is nonzero.
+ * @param capacity Buffer size including the terminator. Use at least five bytes
+ *                 to fit any UTF-8 character and the terminator.
+ * @param text Borrowed bytes with no embedded NUL.
+ * @param size Bytes remaining in the record, excluding any terminator.
+ * @return Number of bytes consumed. If no boundary fits, copy a full piece
+ *         to preserve forward progress on malformed data. Validation stays
+ *         with the caller. Do not use this fallback for a clipped label.
+ */
+static inline size_t utf8_copy_chunk(char *out, size_t capacity, const char *text, size_t size) {
+    if (!capacity) {
+        return 0;
+    }
+    size_t length = utf8_prefix_bytes(text, size, capacity - 1);
+    if (!length && size) {
+        length = capacity - 1;
+    }
+    memcpy(out, text, length);
+    out[length] = 0;
+    return length;
 }
 
 #endif

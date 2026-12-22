@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
+#include "utf8_scalar.h"
 #include "session_display.h"
 #include "terminal_limits.h"
 #include "session_big_model.h"
@@ -612,19 +613,6 @@ void mmm_off(Session *s, int skip) {
     }
 }
 
-/* Do not split a UTF-8 character across render calls. Even a malformed
- * run of continuation bytes must consume part of the report. */
-static size_t report_chunk(const char *text, size_t remaining, size_t limit) {
-    if (remaining <= limit) {
-        return remaining;
-    }
-    size_t boundary = limit;
-    while (boundary && ((unsigned char)text[boundary] & 0xc0) == 0x80) {
-        boundary--;
-    }
-    return boundary ? boundary : limit;
-}
-
 void mmm_manage_result(Session *s, const char *text) {
     /* Core supplies authorized report records, including multiline article text. */
     size_t budget = BOARD_REPLY + DISPLAY_OUTPUT_MAX;
@@ -635,9 +623,7 @@ void mmm_manage_result(Session *s, const char *text) {
         do {
             char piece[4097];
             char out[DISPLAY_OUTPUT_MAX];
-            size_t n = report_chunk(text, remaining, sizeof(piece) - 1);
-            memcpy(piece, text, n);
-            piece[n] = '\0';
+            size_t n = utf8_copy_chunk(piece, sizeof(piece), text, remaining);
             text += n;
             remaining -= n;
             const DisplayMenuView menu = {.management_line = piece,
