@@ -144,6 +144,13 @@ DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを�
 
 ## 登録後の管理
 
+管理取り込みには索引の空きが1件必要です。新しいアップロードは予約と完了・取消のために
+2件分を使います。予約を取り消しても、その番号は次のファイルに再利用されません。
+
+An administrative import needs one free index record. A new upload needs two,
+one for the reservation and one for completion or cancellation. A cancelled
+reservation does not release its file number for reuse.
+
 `FILEDESC 番号 説明`、`FILEDELETE 番号 CONFIRM` は登録者本人（閲覧・登録権限が必要）または管理権限を持つ担当者が使います。削除は物理回収を伴い、復元できません。
 
 説明を変更する際は、元と同じ内容を指定しても権限の確認を行います。変更がなければ説明の更新履歴は増えません。登録者本人でも、ファイル名や登録者の変更には管理権限が必要です。
