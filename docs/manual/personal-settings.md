@@ -191,6 +191,13 @@ KTBBS風の端末モードでは会員認証が必要です。利用できる機
 BIG-Modelでは電報を受け取れる相手にだけ宛先番号が付きます。絵理香K版の `CALL>` では回線番号または `#回線番号` を指定します。
 相手が再接続したら一覧を更新して選び直してください。入力中の電報が、同じ回線番号に接続した別の相手に届くことはありません。
 
+絵理香K版の `CALL>` で `S` を入力すると現在の受信設定を確認できます。
+`S OFF` で電報の受け取りを止め、`S ON` で再開します。余分な引数があると設定は変わりません。
+ベルだけを止めたいときは `A` を使います。`B` でベルを戻せます。
+
+At the Erika-K `CALL>` prompt, use `S` to check reception, `S OFF` to refuse telegrams and `S ON` to accept them again.
+Extra arguments leave the setting unchanged. Use `A` and `B` to silence and restore the bell independently.
+
 BIG-Model numbers only recipients who accept telegrams. At the ERIKA-K `CALL>` prompt, enter the line number with or without `#`. If the recipient reconnects, refresh the list and select the recipient again.
 
 新規記事と返信を同じ段に並べます。最低5桁の `NUM` が記事IDで、大きな番号もそのまま表示します。日時は局のタイムゾーンです。返信の親子関係と既読は他のUIと共有し、見出し表示だけでは既読にしません。日時仮設定は接続中の探索にだけ反映します。
