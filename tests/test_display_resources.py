@@ -1369,6 +1369,9 @@ def check_themes_and_submenus(root):
         menu = admin.cmd("MENU")
         assert b"\x1b[92mStyled main\x1b[0m" in menu and b"\x1b[31mLiteral red\x1b[0m" in menu, menu
         assert b"THEME LIST default contrast monochrome" in admin.cmd("THEME LIST")
+        assert b"THEME LIST default contrast monochrome" in admin.cmd("ThEmE   LIST")
+        assert b"UTF-8" in admin.cmd("ChArSeT   LIST")
+        assert b"THEME LIST default contrast monochrome" not in admin.cmd("THEMES LIST")
         for topic in ("members", "boards", "storage"):
             assert f"Operator help {topic}\r\n".encode() in admin.cmd("HELP ADMIN" + topic.upper())
         assert b"Operator help" not in reader.cmd("HELP ADMINMEMBERS")
