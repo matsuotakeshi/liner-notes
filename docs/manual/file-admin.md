@@ -111,6 +111,10 @@ compaction, use the pre-compaction backup to inspect the original audit trail.
 After compaction, check a renamed or reassigned upload under its current name and
 owner. The person who completed the upload may differ from its current owner.
 
+保管庫の索引を整理したら、ボードの階層、表示名、担当者、パスワードによる入室制限、案内文を確認してください。書き込みや同期に失敗した出力は、ファイルが残っていても復旧には使わず、原因を解消してから別の出力先に作り直します。
+
+After compacting the vault index, check the board hierarchy, labels, delegated operators, password restrictions and guides. If writing or syncing fails, keep the original index. Resolve the error and create a fresh copy at a different path before restoring.
+
 `FILEAUDIT [位置]` は全体管理者向けの変更履歴、`FILEHISTORY` は取得履歴、`FILESTATS` は完了確認済み取得回数です。履歴の転送方式は実際の登録・転送記録に基づき、古い未記録分を推測して補完しません。
 
 複数の受信が同時に進むと、予約した順と確定する順が異なることがあります。
