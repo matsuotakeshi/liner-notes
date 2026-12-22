@@ -1105,8 +1105,9 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
     if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX || (category && !vault_category_valid(category)))
+    if (!id || id > VAULT_ID_MAX || (category && !vault_category_valid(category))) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
@@ -2221,8 +2222,9 @@ done_copy:
 }
 
 VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, const char *protocol) {
-    if (!*protocol || strlen(protocol) > 11 || !vault_category_valid(protocol))
+    if (!*protocol || strlen(protocol) > 11 || !vault_category_valid(protocol)) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
