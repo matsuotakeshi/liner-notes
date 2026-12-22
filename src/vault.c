@@ -891,12 +891,17 @@ static const FileState *indexed_file(Vault *v, uint32_t id) {
 }
 
 /* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
-static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id) {
+static const FileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
     const FileState *file = indexed_file(v, id);
     if (!file || file->hidden || !board_allows(v, p, file->entry.category, 0)) {
         return NULL;
     }
-    return &file->entry;
+    return file;
+}
+
+static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id) {
+    const FileState *file = visible_file(v, p, id);
+    return file ? &file->entry : NULL;
 }
 
 enum { VAULT_PAGE_ENTRIES = 8, VAULT_SCAN_IDS = 256 };
@@ -1135,7 +1140,7 @@ VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char
 typedef struct {
     int index_fd;
     int blob_fd;
-    const VaultEntry *entry;
+    const FileState *file;
 } VaultReader;
 
 static void close_reader(VaultReader *reader) {
@@ -1145,7 +1150,7 @@ static void close_reader(VaultReader *reader) {
     CLOSE(reader->index_fd);
 }
 
-/* On success the caller owns both descriptors. The entry is borrowed under
+/* On success the caller owns both descriptors. The file is borrowed under
  * the index lock until close_reader; do not look up another file in between. */
 static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                                VaultReader *reader) {
@@ -1160,10 +1165,10 @@ static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32
         return r;
     }
     reader->blob_fd = -1;
-    reader->entry = visible_entry(v, p, id);
-    if (!reader->entry) {
+    reader->file = visible_file(v, p, id);
+    if (!reader->file) {
         r = VAULT_NOT_FOUND;
-    } else if (offset > reader->entry->size) {
+    } else if (offset > reader->file->entry.size) {
         r = VAULT_INVALID;
     } else {
         char file[4096];
@@ -1171,7 +1176,7 @@ static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32
         reader->blob_fd = regular_open(file, O_RDONLY);
         struct STAT st;
         if (reader->blob_fd < 0 || FSTAT(reader->blob_fd, &st) ||
-            st.st_size != reader->entry->size) {
+            st.st_size != reader->file->entry.size) {
             r = VAULT_STORAGE;
         }
     }
@@ -1185,7 +1190,7 @@ VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *ou
     VaultReader reader;
     VaultResult r = open_reader(v, p, id, 0, &reader);
     if (r == VAULT_OK) {
-        *out = *reader.entry;
+        *out = reader.file->entry;
         close_reader(&reader);
     }
     return r;
@@ -1206,7 +1211,7 @@ VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t
     if (r != VAULT_OK) {
         return r;
     }
-    size_t n = reader.entry->size - offset;
+    size_t n = reader.file->entry.size - offset;
     if (n > limit) {
         n = limit;
     }
@@ -2247,15 +2252,12 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
     return r;
 }
 VaultResult vault_protocol(Vault *v, const Principal *p, uint32_t id, char out[12]) {
-    VaultEntry entry;
-    VaultResult r = vault_info(v, p, id, &entry);
-    if (r != VAULT_OK)
-        return r;
-    int fd;
-    r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    snprintf(out, 12, "%s", *vault_file(v, id)->protocol ? vault_file(v, id)->protocol : "UNKNOWN");
-    CLOSE(fd);
+    VaultReader reader;
+    VaultResult r = open_reader(v, p, id, 0, &reader);
+    if (r == VAULT_OK) {
+        const char *protocol = reader.file->protocol;
+        snprintf(out, 12, "%s", *protocol ? protocol : "UNKNOWN");
+        close_reader(&reader);
+    }
     return r;
 }
