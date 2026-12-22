@@ -10,6 +10,7 @@
 #include "session_erika_k.h"
 #include "terminal.h"
 #include "transfer_mode.h"
+#include "vault_commands.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -461,6 +462,57 @@ static void article_search_limits(void) {
     }
     free(session.ui_binding.state);
     session.ui_binding.state = NULL;
+}
+
+/* A valid date selects a new filter even when the queue is busy. An invalid
+ * date must leave the previous filter and directory intact. */
+static void file_news_selection(void) {
+    static Session session;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *adapter;
+        const char *line;
+        int valid;
+    } cases[] = {
+        {session_ui_ktbbs(), "N 24/02/29", 1},
+        {session_ui_ktbbs(), "N 23/02/29", 0},
+        {session_ui_wani_bbs(), "down 2024-02-29", 1},
+        {session_ui_wani_bbs(), "summary 2024-02-29", 1},
+        {session_ui_wani_bbs(), "down 2024/02/29", 0},
+        {session_ui_vs(), "NF 2024/02/29", 1},
+        {session_ui_vs(), "NF 2024-02-30", 0},
+    };
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *adapter = cases[i].adapter;
+        int vs = adapter == session_ui_vs();
+        session.ui_binding.active = adapter;
+        session.ui_binding.state = calloc(1, adapter->state_size);
+        assert(session.ui_binding.state);
+        MmmUi *m = mmm_state(&session);
+        m->screen = vs ? MAIN_SCREEN : FILER_SCREEN;
+        m->job = JOB_MAIL;
+        m->file_action = VAULT_CMD_IN;
+        m->service_next = 7;
+        strcpy(m->file_path, "TOOLS");
+        strcpy(m->file_filter, "old");
+        char line[64];
+        strcpy(line, cases[i].line);
+        reset(&output);
+        adapter->line(&session, line, strlen(line));
+        assert(m->file_action == (cases[i].valid ? VAULT_CMD_NEWS : VAULT_CMD_IN));
+        assert(!strcmp(m->file_filter, cases[i].valid ? "2024-02-29" : "old"));
+        assert(!strcmp(m->file_path, vs && cases[i].valid ? "" : "TOOLS"));
+        assert(m->screen == (vs && !cases[i].valid ? MAIN_SCREEN : FILER_SCREEN));
+        if (adapter == session_ui_ktbbs()) {
+            const KtbbsUi *k = session.ui_binding.state;
+            assert(k->question == (cases[i].valid ? KT_READY : KT_FILE_NEWS));
+        }
+        assert(m->job == JOB_MAIL && session.core.pending && m->service_next == 7);
+        free(session.ui_binding.state);
+        session.ui_binding.state = NULL;
+    }
 }
 
 /** A busy session keeps the last accepted directory and page cursors. */
@@ -1269,6 +1321,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     numeric_arguments();
+    file_news_selection();
     busy_file_pages();
     scoped_article_reads();
     article_search_limits();
