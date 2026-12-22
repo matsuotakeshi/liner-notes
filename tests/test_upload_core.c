@@ -72,8 +72,10 @@ static void reservation_errors(Vault *v, const Principal *owner, const Principal
         uint32_t id;
         VaultResult error;
     } cases[] = {
-        {NULL, 0, VAULT_STORAGE}, {v, 0, VAULT_INVALID},
-        {v, UINT32_MAX, VAULT_INVALID}, {v, 1, VAULT_NOT_FOUND},
+        {NULL, 0, VAULT_STORAGE},
+        {v, 0, VAULT_INVALID},
+        {v, UINT32_MAX, VAULT_INVALID},
+        {v, 1, VAULT_NOT_FOUND},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         Vault *store = cases[i].store;
