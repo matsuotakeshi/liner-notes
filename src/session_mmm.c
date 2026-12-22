@@ -1813,11 +1813,12 @@ static const MmmProfileOps *profile_ops(const Session *s) {
         {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic,
          .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
         {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
-         .password = wwiv_password, .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter, .refresh = wwiv_refresh,
-         .tick = wwiv_tick},
+         .password = wwiv_password, .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter,
+         .refresh = wwiv_refresh, .tick = wwiv_tick},
         {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
-         .password = erika_password, .automatic = erika_automatic, .enter_member = erika_member_entry, .refresh = erika_stop,
-         .stop_scan = erika_cancel_scan, .tick = erika_tick},
+         .password = erika_password, .automatic = erika_automatic,
+         .enter_member = erika_member_entry, .refresh = erika_stop, .stop_scan = erika_cancel_scan,
+         .tick = erika_tick},
     };
     const SessionUiAdapter *active = s->ui_binding.active;
     if (active == session_ui_mmm() || active == session_ui_mash()) {
