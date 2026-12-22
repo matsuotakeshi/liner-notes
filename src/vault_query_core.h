@@ -37,7 +37,7 @@ typedef struct {
 } VaultQueryChildren;
 typedef struct {
     VaultEntry entry;
-    char protocol[12];
+    char protocol[VAULT_PROTOCOL_BYTES + 1];
 } VaultQueryDetail;
 typedef struct {
     size_t count;

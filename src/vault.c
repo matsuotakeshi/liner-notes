@@ -65,7 +65,7 @@ _Static_assert(sizeof(((VaultBoard *)0)->info) == VAULT_GUIDE_BYTES + 1, "board 
 typedef struct {
     VaultEntry entry, upload;
     unsigned char state, hidden, deleted;
-    char protocol[12];
+    char protocol[VAULT_PROTOCOL_BYTES + 1];
 } FileState;
 struct Vault {
     char root[3500];
@@ -571,6 +571,12 @@ static int apply_entry_change(FileState *file, VaultEvent *event) {
     }
 }
 
+/* Journal decoding already validates the category character set. Both live
+ * uploads and replay (including COPY records) require a nonempty label. */
+static int protocol_fits(const char *label) {
+    return *label && strlen(label) <= VAULT_PROTOCOL_BYTES;
+}
+
 static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
                             VaultEvent *event) {
     if (!vault_record_read_file_event(row, event, v->last)) {
@@ -579,8 +585,7 @@ static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES
     const char *value = event->after;
     FileState *file = vault_file(v, event->file);
     if (event->action == 'Q') {
-        if ((!file->entry.id && !file->upload.id) || !*value ||
-            strlen(value) >= sizeof(file->protocol)) {
+        if ((!file->entry.id && !file->upload.id) || !protocol_fits(value)) {
             return 0;
         }
         strcpy(event->before, file->protocol);
@@ -2468,37 +2473,47 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     return result;
 }
 
+/* Under the index lock, check the original uploader before comparing labels.
+ * A retry must succeed even when only the reserved outcome slot remains. */
+static VaultResult log_upload_protocol(Vault *v, int fd, const Principal *p, uint32_t id,
+                                       const char *protocol) {
+    if (!id || id > v->last) {
+        return VAULT_NOT_FOUND;
+    }
+    const FileState *file = vault_file(v, id);
+    if (!file->upload.id || strcmp(file->upload.publisher, p->subject)) {
+        return VAULT_DENIED;
+    }
+    if (!strcmp(file->protocol, protocol)) {
+        return VAULT_OK;
+    }
+    if (!event_room(v, 1)) {
+        return VAULT_LIMIT;
+    }
+    return write_event(v, fd, 'Q', id, live_origin(p), protocol);
+}
+
 VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, const char *protocol) {
-    if (!*protocol || strlen(protocol) > 11 || !vault_category_valid(protocol)) {
+    if (!protocol_fits(protocol) || !vault_category_valid(protocol)) {
         return VAULT_INVALID;
     }
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    if (!id || id > v->last)
-        r = VAULT_NOT_FOUND;
-    else {
-        FileState *f = vault_file(v, id);
-        if (!f->upload.id || strcmp(f->upload.publisher, p->subject))
-            r = VAULT_DENIED;
-        else if (strcmp(f->protocol, protocol)) {
-            if (!event_room(v, 1)) {
-                r = VAULT_LIMIT;
-            } else {
-                r = write_event(v, fd, 'Q', id, live_origin(p), protocol);
-            }
-        }
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
     }
+    result = log_upload_protocol(v, fd, p, id, protocol);
     CLOSE(fd);
-    return r;
+    return result;
 }
-VaultResult vault_protocol(Vault *v, const Principal *p, uint32_t id, char out[12]) {
+
+VaultResult vault_protocol(Vault *v, const Principal *p, uint32_t id,
+                           char out[VAULT_PROTOCOL_BYTES + 1]) {
     VaultReader reader;
     VaultResult r = open_reader(v, p, id, 0, &reader);
     if (r == VAULT_OK) {
         const char *protocol = reader.file->protocol;
-        snprintf(out, 12, "%s", *protocol ? protocol : "UNKNOWN");
+        snprintf(out, VAULT_PROTOCOL_BYTES + 1, "%s", *protocol ? protocol : "UNKNOWN");
         close_reader(&reader);
     }
     return r;

@@ -21,7 +21,7 @@ VaultResult vault_read_block(Vault *, const Principal *, uint32_t, uint32_t, uns
 VaultResult vault_import(Vault *, const Principal *, const char *source, const char *name,
                          const char *description, VaultEntry *out);
 VaultResult vault_upload_protocol(Vault *, const Principal *, uint32_t, const char *);
-VaultResult vault_protocol(Vault *, const Principal *, uint32_t, char[12]);
+VaultResult vault_protocol(Vault *, const Principal *, uint32_t, char[VAULT_PROTOCOL_BYTES + 1]);
 VaultResult vault_copy(Vault *, const Principal *, uint32_t, const char *, VaultEntry *);
 VaultResult vault_rename(Vault *, const Principal *, uint32_t, const char *);
 VaultResult vault_password(Vault *, const Principal *, const char *, const char *);
