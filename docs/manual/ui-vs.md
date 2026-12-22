@@ -16,6 +16,8 @@
 - `N` はニュースの逐次読み、`NA` は一気読みです。`U` → `B` → `N NUMBER` または `N RELATED` で、記事番号順と返信グループ順を選べます。ボードを読み終えるとVSの巡回ポインタが進みます。途中で中断すると、次回同じボードを一部読み直す場合があります。
 - `D;W;#1;題名;Y` はボード1への投稿入力に進みます。本文の次の行で `/POST` を入力して確定します。ジャンプレスの `J`／`DJ` は未対応です。
 - `M` はメール、`F` はファイル保管庫、`C` はチャット、`/T` は電報です。`GAMES`、`TALK`、`TOPIC` はLiner Notes拡張です。
+- 管理者とSIGOPは `MANAGE` で管理メニューを開き、`Q` で主画面へ戻れます。SIGOPが管理できる範囲は委任されたボードに限られます。
+  Administrators and SIGOPs can open the management menu with `MANAGE` and return to the main menu with `Q`. A SIGOP may manage only delegated boards.
 
 ニュースの巡回や入力、ファイル転送などで電報をすぐに表示できないときは、VS画面で最大4件まで保留します。操作に戻ると受け付けた順に表示します。ログインし直した場合、前の利用者や前回のログインに宛てた保留分は引き継ぎません。
 Doorの実行中とZMODEMの開始待ちも保留の対象です。SYSOP呼び出しはこの電報の待ち行列に入りません。
