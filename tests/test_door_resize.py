@@ -159,6 +159,11 @@ os.write(1, b"INPUT OK\\r\\n")
             assert b'PONG' in b.cmd('PING')
             a.send(b'\x00\x28\xff\xf0')
             size(a, (120, 40))
+            # Both axes contain the Door escape byte inside Telnet control data.
+            naws(a, 29, 29)
+            size(a, (29, 29))
+            naws(a, 120, 40)
+            size(a, (120, 40))
             # Short/long NAWS payloads are ignored; keep the same PTY size.
             a.send(b'\xff\xfa\x1f\x00\x64\x00\xff\xf0')
             size(a, (120, 40))

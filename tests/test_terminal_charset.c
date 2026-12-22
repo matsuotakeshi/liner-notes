@@ -41,6 +41,13 @@ static void binary_handoff(void) {
     }
     terminal_set_binary(&t, 1);
     unsigned char byte;
+    /* A size of 29 is control data, not the Door escape byte. */
+    const unsigned char resize[] = {255, 251, 31, 255, 250, 31, 0, 29, 0, 29, 255, 240};
+    for (size_t i = 0; i < sizeof(resize); i++) {
+        assert(!terminal_binary_receive(&t, resize[i], &byte));
+    }
+    assert(t.telnet.width == 29 && t.telnet.height == 29);
+    assert(terminal_binary_receive(&t, 29, &byte) == 1 && byte == 29);
     assert(!terminal_binary_receive(&t, 255, &byte));
     assert(!terminal_binary_receive(&t, 252, &byte));
     assert(terminal_binary_receive(&t, 0, &byte) < 0);
