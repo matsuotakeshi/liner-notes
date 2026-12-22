@@ -1928,8 +1928,9 @@ static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, c
     }
     if (options->check_display) {
         if (argc != 1 || (!standard && !local)) {
-            fprintf(stderr,
-                    "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
+            fprintf(
+                stderr,
+                "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
             return 0;
         }
         return ready;
@@ -1962,7 +1963,8 @@ static int configure_presentation(const RuntimeOptions *options, SessionUiConfig
     if (!prepare_catalog(options, ui, program, argc, &allow_fallback)) {
         return 2;
     }
-    int lang_ready = session_display_default_language(canonical_tag, &default_language, allow_fallback);
+    int lang_ready =
+        session_display_default_language(canonical_tag, &default_language, allow_fallback);
     if (!lang_ready) {
         fprintf(stderr,
                 "invalid option: invalid --lang (language is unsupported or not registered)\n");
