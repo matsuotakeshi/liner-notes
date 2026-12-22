@@ -3,6 +3,9 @@
 #include "display_resources.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
+#include "session_net_cock.h"
+#include "session_vs.h"
+#include "session_wani_bbs.h"
 #include "session_wwiv.h"
 #include "session_erika_k.h"
 #include "terminal.h"
@@ -435,6 +438,61 @@ static void service_menu_routes(void) {
         s.ui_binding.state = NULL;
     }
     puts("PASS: service menus retain file dialects and distinguish member and staff access");
+}
+
+/* Busy requests expose a second submission without running the worker. */
+static void topic_pages(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    const struct {
+        const SessionUiAdapter *ui;
+        MmmJob job;
+        void (*receive)(Session *, MmmJob, const OperationResult *, SessionResultView);
+    } profiles[] = {
+        {session_ui_net_cock(), JOB_NET_TOPIC, net_cock_result},
+        {session_ui_vs(), JOB_VS_TOPIC, vs_result},
+        {session_ui_wani_bbs(), JOB_WANI_TOPIC, wani_result},
+    };
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.pending = s.core.user = 1;
+    s.ui_binding.config = session_ui_default();
+    result.page.kind = OPERATION_PAGE_CONFERENCE;
+    ConferenceReply *page = &result.page.data.conference;
+    page->rows.lines[0] = (ConferenceLine){.id = 41, .name = "alice", .text = "first row"};
+    page->rows.lines[1] = (ConferenceLine){.id = 42, .name = "bob", .text = "second row"};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i].ui;
+        s.ui_binding.state = calloc(1, profiles[i].ui->state_size);
+        assert(s.ui_binding.state);
+        mmm_state(&s)->language = LANGUAGE_EN;
+        mmm_state(&s)->job = JOB_MAIL;
+        for (unsigned flags = 0; flags < 16; flags++) {
+            page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
+            page->count = flags & 2 ? 2 : 0;
+            page->position = flags & 4 ? 42 : 0;
+            s.core.closing = !!(flags & 8);
+            reset(&output);
+            profiles[i].receive(&s, profiles[i].job, &result, view);
+            const char *shown = (const char *)output.data;
+            const char *first = strstr(shown, "first row");
+            const char *second = strstr(shown, "second row");
+            if (page->count) {
+                assert(first && second && first < second);
+            } else {
+                assert(!first && !second);
+            }
+            int cursor = profiles[i].job == JOB_WANI_TOPIC ? !!page->position : !!page->count;
+            int mark = !s.core.closing && page->action == TOPIC_UNREAD && cursor;
+            assert((strstr(shown, "Request unavailable") != NULL) == mark);
+            assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
 int main(int argc, char **argv) {
@@ -1751,5 +1809,6 @@ int main(int argc, char **argv) {
     puts("PASS: UI routing cannot own identity/epoch/grants; unverified login remains separate");
 
     service_menu_routes();
+    topic_pages();
     return 0;
 }
