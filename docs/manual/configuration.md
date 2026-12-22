@@ -429,6 +429,8 @@ MMM・MASHの pfile が表示する使用量と上限は、共通の notices/per
 
 MASH の `v` と `version`、WWIV の BBS メニューの `I` でも、各UIの `notices/runtime-version.txt` に `${ITEM_TITLE}` を指定します。WWIV は版名の後に `menus/terminal-summary.txt` で端末設定を表示します。
 
+巡回対象のボードを表示する行は、BIG-Model、NET-COCK、WANI-BBS では `lists/subscription-row.txt`、VS では `lists/news-target.txt` で変更できます。UI・言語ごとのファイルに `${ITEM_ID}` と書くとボード番号、`${ITEM_TITLE}` と書くとボード名が表示されます。VS ではツリーで `*` を入力すると確認できます。
+
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
 
 ## FreeBSD rc.dの省略時既定値
