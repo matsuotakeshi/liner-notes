@@ -537,6 +537,22 @@ void mmm_games(Session *s, uint32_t id) {
     mmm_simple_operation(s, '}', 'J', id, JOB_GAME);
 }
 
+int mmm_start_new_scan(Session *s, int continuous) {
+    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    if (!q) {
+        return 0;
+    }
+    q->action = 'C';
+    q->scope = 1;
+    if (!mmm_submit(s, q, JOB_NEW_BEGIN)) {
+        return 0;
+    }
+    MmmUi *m = mmm_state(s);
+    m->continuous = continuous;
+    m->stream_paused = m->stream_is_board = 0;
+    return 1;
+}
+
 static void news_page(Session *s, uint32_t cursor, uint32_t board, int skip, MmmJob job) {
     const MmmUi *m = mmm_view(s);
     OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);

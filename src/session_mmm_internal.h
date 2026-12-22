@@ -344,6 +344,11 @@ void mmm_chat_control(Session *s, MmmChatControl control);
  * can still be busy or unavailable; submission already reports those failures. */
 int mmm_chat_message(Session *s, MmmChatMessage kind, const char *text);
 void mmm_games(Session *s, uint32_t id);
+/** Request the initial scan list for an authenticated session.
+ * Return 1 and switch the stream mode only after the worker accepts the request.
+ * The caller owns date parsing and any pending prompt.
+ */
+int mmm_start_new_scan(Session *s, int continuous);
 void mmm_new_page(Session *s, uint32_t cursor);
 void mmm_stream_pause(Session *s);
 void mmm_stream_step(Session *s);

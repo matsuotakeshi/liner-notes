@@ -931,17 +931,7 @@ static void begin_new_scan(Session *s, const char *arg) {
         mmm_bad_service_command(s);
         return;
     }
-    MmmUi *m = mmm_state(s);
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q) {
-        return;
-    }
-    q->action = 'C';
-    q->scope = 1;
-    if (mmm_submit(s, q, JOB_NEW_BEGIN)) {
-        m->continuous = *arg != 0;
-        m->stream_paused = m->stream_is_board = 0;
-    }
+    mmm_start_new_scan(s, *arg != 0);
 }
 
 static void sequencer_command(Session *s, const char *arg) {

@@ -422,18 +422,11 @@ static void news(Session *s, const char *text) {
         session_display_menu_or_notice(s, DISPLAY_KT_DATE_FORMAT, NULL);
         return;
     }
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
-        return;
-    q->action = 'C';
-    q->scope = 1;
-    if (mmm_submit(s, q, JOB_NEW_BEGIN)) {
+    if (mmm_start_new_scan(s, continuous)) {
         k->question = KT_READY;
         k->news_at = 0;
         m->sequence_override = *text != 0;
         m->session_since = stamp;
-        m->continuous = continuous;
-        m->stream_paused = m->stream_is_board = 0;
     }
 }
 
