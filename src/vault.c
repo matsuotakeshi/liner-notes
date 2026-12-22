@@ -50,6 +50,7 @@
 #define FILE_BOARDS 1024
 typedef struct {
     VaultPolicy policy;
+    int parent; /* Earlier catalog index, rebuilt on replay. Only the root has no parent. */
     char display[VAULT_BOARD_DISPLAY_BYTES + 1];
     char info[VAULT_GUIDE_BYTES + 1];
     char sigop[VAULT_BOARD_SIGOP_BYTES + 1];
@@ -188,22 +189,31 @@ static void board_parent(char *name) {
     }
 }
 
-/* Resolve a syntactically valid rule against the current catalog. A negative
- * index on success denotes insertion, including the first root definition. */
-static int policy_target(const Vault *v, const char *text, VaultPolicy *policy, int *index) {
-    if (!vault_policy_parse(text, policy)) {
+typedef struct {
+    VaultPolicy policy;
+    int index; /* Negative for insertion. */
+    int parent;
+} BoardPolicyTarget;
+
+/* Parents must be registered first. Catalog order is stable across updates
+ * and independent of menu order. Never cache an access decision here. */
+static int policy_target(const Vault *v, const char *text, BoardPolicyTarget *target) {
+    if (!vault_policy_parse(text, &target->policy)) {
         return 0;
     }
-    if (*policy->name) {
+    const char *name = target->policy.name;
+    target->parent = -1;
+    if (*name) {
         char parent[VAULT_CATEGORY_BYTES + 1];
-        strcpy(parent, policy->name);
+        strcpy(parent, name);
         board_parent(parent);
-        if (board_index(v, parent) < 0) {
+        target->parent = board_index(v, parent);
+        if (target->parent < 0) {
             return 0;
         }
     }
-    *index = board_index(v, policy->name);
-    return *index >= 0 || v->board_count < FILE_BOARDS;
+    target->index = board_index(v, name);
+    return target->index >= 0 || v->board_count < FILE_BOARDS;
 }
 
 /** Delegating a SIGOP requires authority on a strict ancestor. Other board
@@ -238,22 +248,18 @@ static int board_allows_at(Vault *v, const Principal *p, unsigned index, int upl
     if (upload && !vault_acl_allows(&board->policy.upload_acl, p)) {
         return 0;
     }
-    char parent[49];
-    strcpy(parent, board->policy.name);
     for (;;) {
         if (!vault_acl_allows(&board->policy.read_acl, p) ||
             (board->revision && p->vault_grants[index + 1] != board->revision)) {
             return 0;
         }
-        if (!*parent) {
+        if (!*board->policy.name) {
             return 1;
         }
-        board_parent(parent);
-        int ancestor = board_index(v, parent);
-        if (ancestor < 0) {
+        if (board->parent < 0 || (unsigned)board->parent >= index) {
             return 0;
         }
-        index = (unsigned)ancestor;
+        index = (unsigned)board->parent;
         board = &v->boards[index];
     }
 }
@@ -339,16 +345,17 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
 }
 
 static int apply_board_policy(Vault *v, const char *text) {
-    VaultPolicy policy;
-    int index;
-    if (!policy_target(v, text, &policy, &index)) {
+    BoardPolicyTarget target;
+    if (!policy_target(v, text, &target)) {
         return 0;
     }
-    if (index < 0) {
-        index = (int)v->board_count++;
+    if (target.index < 0) {
+        target.index = (int)v->board_count++;
     }
     /* B events change rules only. Metadata and password revisions have their own events. */
-    v->boards[index].policy = policy;
+    FileBoard *board = &v->boards[target.index];
+    board->policy = target.policy;
+    board->parent = target.parent;
     return 1;
 }
 
@@ -814,14 +821,13 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     uint64_t at = timestamp();
     char text[241];
     vault_policy_format(text, name, read, upload);
-    VaultPolicy policy;
-    int index;
+    BoardPolicyTarget target;
     if (!board_manage(v, p, name)) {
         r = VAULT_DENIED;
-    } else if (!policy_target(v, text, &policy, &index)) {
+    } else if (!policy_target(v, text, &target)) {
         r = VAULT_INVALID;
-    } else if (index < 0 || strcmp(v->boards[index].policy.read, read) ||
-               strcmp(v->boards[index].policy.upload, upload)) {
+    } else if (target.index < 0 || strcmp(v->boards[target.index].policy.read, read) ||
+               strcmp(v->boards[target.index].policy.upload, upload)) {
         r = write_event(v, fd, 'B', 0, p->subject, text, at);
     }
     CLOSE(fd);
