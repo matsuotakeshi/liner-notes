@@ -820,17 +820,31 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
     return VAULT_OK;
 }
 
+/* Keep the actor and timestamp together. The actor is borrowed only for
+ * this write or one group of guide fragments, never retained in the index. */
+typedef struct {
+    const char *actor;
+    uint64_t at;
+} EventOrigin;
+
+static EventOrigin live_origin(const Principal *p) {
+    return (EventOrigin){.actor = p->subject, .at = timestamp()};
+}
+
+/* Synthetic metadata in a compact index. Upload outcomes keep their uploader. */
+static const EventOrigin snapshot_origin = {.actor = "snapshot", .at = 0};
+
 /** Append one validated event under the caller's index lock.
  * Live and offline callers supply different actors and timestamps. Both paths
  * use write_record for authorization, space reservation, sync and replay.
  */
-static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, const char *actor,
-                               const char *text, uint64_t at) {
+static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, EventOrigin origin,
+                               const char *text) {
     VaultEvent e = {0};
     e.action = kind;
     e.file = id;
-    e.at = at;
-    snprintf(e.actor, sizeof(e.actor), "%s", actor);
+    e.at = origin.at;
+    snprintf(e.actor, sizeof(e.actor), "%s", origin.actor);
     snprintf(e.after, sizeof(e.after), "%s", text);
     unsigned char row[VAULT_RECORD_BYTES];
     vault_record_event(row, &e);
@@ -916,7 +930,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     }
     /* Check the same serialized policy that replay will consume. An unchanged
      * policy still requires management rights but no write authorization. */
-    uint64_t at = timestamp();
+    EventOrigin origin = live_origin(p);
     char text[241];
     vault_policy_format(text, name, read, upload);
     BoardPolicyTarget target;
@@ -926,7 +940,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
         r = VAULT_INVALID;
     } else if (target.index < 0 || strcmp(v->boards[target.index].policy.read, read) ||
                strcmp(v->boards[target.index].policy.upload, upload)) {
-        r = write_event(v, fd, 'B', 0, p->subject, text, at);
+        r = write_event(v, fd, 'B', 0, origin, text);
     }
     CLOSE(fd);
     return r;
@@ -1195,7 +1209,7 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
             CLOSE(blob);
         }
         if (r == VAULT_OK) {
-            r = write_event(v, fd, 'S', id, p->subject, "", timestamp());
+            r = write_event(v, fd, 'S', id, live_origin(p), "");
         }
     }
     CLOSE(fd);
@@ -1339,8 +1353,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     } else if (!manages_file_boards(v, p, file->entry.category, &dest)) {
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
-        r = write_event(v, fd, category ? 'C' : 'H', id, p->subject, category ? category : "",
-                        timestamp());
+        r = write_event(v, fd, category ? 'C' : 'H', id, live_origin(p), category ? category : "");
     }
     CLOSE(fd);
     return r;
@@ -1905,7 +1918,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
         return VAULT_DENIED;
     }
     if (!file->deleted) {
-        VaultResult result = write_event(v, fd, 'F', id, p->subject, "", timestamp());
+        VaultResult result = write_event(v, fd, 'F', id, live_origin(p), "");
         if (result != VAULT_OK) {
             return result;
         }
@@ -1936,7 +1949,7 @@ static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, ui
     if (result != VAULT_OK) {
         return result;
     }
-    return write_event(v, fd, 'X', id, p->subject, "", timestamp());
+    return write_event(v, fd, 'X', id, live_origin(p), "");
 }
 
 VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
@@ -2035,7 +2048,7 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
             VaultEntry upload = reservation->upload;
             r = stage_upload(v, id, &upload);
             if (r == VAULT_OK) {
-                r = write_event(v, fd, 'P', id, p->subject, "", timestamp());
+                r = write_event(v, fd, 'P', id, live_origin(p), "");
             }
         } else if (reservation->state != VAULT_UPLOAD_COMMITTED) {
             r = VAULT_INVALID;
@@ -2088,7 +2101,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     } else if (!can_edit_property(v, p, &file->entry, kind)) {
         result = VAULT_DENIED;
     } else if (kind != VAULT_EDIT_DESCRIPTION || strcmp(file->entry.description, value)) {
-        result = write_event(v, fd, (char)kind, id, p->subject, value, timestamp());
+        result = write_event(v, fd, (char)kind, id, live_origin(p), value);
     }
     CLOSE(fd);
     return result;
@@ -2130,12 +2143,12 @@ static int vault_board_has_files(Vault *v, const char *name) {
 /** Write the length, fragments and commit in order under one lock and timestamp.
  * The caller handles a failed partial write. No further events may follow it.
  */
-static VaultResult write_guide(Vault *v, int fd, uint32_t id, const char *actor, const char *value,
-                               uint64_t at, VaultGuideFormat format) {
+static VaultResult write_guide(Vault *v, int fd, uint32_t id, EventOrigin origin, const char *value,
+                               VaultGuideFormat format) {
     size_t length = strlen(value);
     char text[VAULT_GUIDE_LIVE_BYTES + 1];
     snprintf(text, sizeof(text), "%zu", length);
-    VaultResult r = write_event(v, fd, 'i', id, actor, text, at);
+    VaultResult r = write_event(v, fd, 'i', id, origin, text);
     for (size_t pos = 0; r == VAULT_OK && pos < length;) {
         size_t size = vault_guide_fragment(value + pos, length - pos, format);
         if (!size) {
@@ -2143,10 +2156,10 @@ static VaultResult write_guide(Vault *v, int fd, uint32_t id, const char *actor,
         }
         memcpy(text, value + pos, size);
         text[size] = 0;
-        r = write_event(v, fd, 'j', id, actor, text, at);
+        r = write_event(v, fd, 'j', id, origin, text);
         pos += size;
     }
-    return r == VAULT_OK ? write_event(v, fd, 'k', id, actor, "", at) : r;
+    return r == VAULT_OK ? write_event(v, fd, 'k', id, origin, "") : r;
 }
 
 /** Recheck delegation against the loaded index. A delegated SIGOP change
@@ -2164,7 +2177,7 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
     }
     uint32_t id = (uint32_t)index + 1;
     if (kind == 'o' && !allowed(p, CAP_VAULT_MANAGE)) {
-        return write_event(v, fd, kind, id, p->subject, value, timestamp());
+        return write_event(v, fd, kind, id, live_origin(p), value);
     }
     if (menu && vault_board_has_files(v, name)) {
         return VAULT_INVALID;
@@ -2180,9 +2193,9 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
         return VAULT_LIMIT;
     }
     if (kind != 'i') {
-        return write_event(v, fd, kind, id, p->subject, value, timestamp());
+        return write_event(v, fd, kind, id, live_origin(p), value);
     }
-    VaultResult r = write_guide(v, fd, id, p->subject, value, timestamp(), VAULT_GUIDE_LIVE);
+    VaultResult r = write_guide(v, fd, id, live_origin(p), value, VAULT_GUIDE_LIVE);
     if (r != VAULT_OK) {
         v->broken = 1;
     }
@@ -2213,24 +2226,24 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const FileB
     char text[241];
     const VaultPolicy *policy = &board->policy;
     vault_policy_format(text, policy->name, policy->read, policy->upload);
-    VaultResult r = write_event(copy, out, 'B', 0, "snapshot", text, 0);
+    VaultResult r = write_event(copy, out, 'B', 0, snapshot_origin, text);
     if (r == VAULT_OK && *board->display) {
-        r = write_event(copy, out, 'n', id, "snapshot", board->display, 0);
+        r = write_event(copy, out, 'n', id, snapshot_origin, board->display);
     }
     if (r == VAULT_OK && *board->sigop) {
-        r = write_event(copy, out, 'o', id, "snapshot", board->sigop, 0);
+        r = write_event(copy, out, 'o', id, snapshot_origin, board->sigop);
     }
     if (r == VAULT_OK && *board->password) {
-        r = write_event(copy, out, 'p', id, "snapshot", board->password, 0);
+        r = write_event(copy, out, 'p', id, snapshot_origin, board->password);
     }
     if (r == VAULT_OK) {
         if (!vault_layout_format(text, &board->layout)) {
             return VAULT_STORAGE;
         }
-        r = write_event(copy, out, 'v', id, "snapshot", text, 0);
+        r = write_event(copy, out, 'v', id, snapshot_origin, text);
     }
     if (r == VAULT_OK && *board->info) {
-        r = write_guide(copy, out, id, "snapshot", board->info, 0, VAULT_GUIDE_SNAPSHOT);
+        r = write_guide(copy, out, id, snapshot_origin, board->info, VAULT_GUIDE_SNAPSHOT);
     }
     return r;
 }
@@ -2255,25 +2268,27 @@ static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const FileSt
     }
     VaultResult r = append(copy, out, &entry, kind);
     if (r == VAULT_OK && *file->protocol) {
-        r = write_event(copy, out, 'Q', id, "snapshot", file->protocol, 0);
+        r = write_event(copy, out, 'Q', id, snapshot_origin, file->protocol);
     }
     if (r == VAULT_OK && file->state == VAULT_UPLOAD_COMMITTED) {
-        r = write_event(copy, out, 'P', id, file->upload.publisher, "", file->entry.created);
+        EventOrigin commit = {.actor = file->upload.publisher, .at = file->entry.created};
+        r = write_event(copy, out, 'P', id, commit, "");
     }
     if (r == VAULT_OK && file->state == VAULT_UPLOAD_CANCELLED) {
-        r = write_event(copy, out, 'X', id, file->upload.publisher, "", 0);
+        EventOrigin cancel = {.actor = file->upload.publisher, .at = 0};
+        r = write_event(copy, out, 'X', id, cancel, "");
     }
     if (r != VAULT_OK || !file->entry.id) {
         return r;
     }
     if (strcmp(entry.publisher, file->entry.publisher)) {
-        r = write_event(copy, out, 'O', id, "snapshot", file->entry.publisher, 0);
+        r = write_event(copy, out, 'O', id, snapshot_origin, file->entry.publisher);
     }
     if (r == VAULT_OK && file->entry.ascii) {
-        r = write_event(copy, out, 'T', id, "snapshot", "1", 0);
+        r = write_event(copy, out, 'T', id, snapshot_origin, "1");
     }
     if (r == VAULT_OK && (file->deleted || file->hidden)) {
-        r = write_event(copy, out, file->deleted ? 'F' : 'H', id, "snapshot", "", 0);
+        r = write_event(copy, out, file->deleted ? 'F' : 'H', id, snapshot_origin, "");
     }
     return r;
 }
@@ -2436,10 +2451,10 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     result = publish_payload(v, PAYLOAD_COPY, source, fd, &copy);
     /* Once published, a later metadata failure must never remove the payload. */
     if (result == VAULT_OK) {
-        result = write_event(v, fd, 'Q', copy.id, p->subject, "COPY", timestamp());
+        result = write_event(v, fd, 'Q', copy.id, live_origin(p), "COPY");
     }
     if (result == VAULT_OK && copy.ascii) {
-        result = write_event(v, fd, 'T', copy.id, p->subject, "1", timestamp());
+        result = write_event(v, fd, 'T', copy.id, live_origin(p), "1");
     }
     if (result == VAULT_OK) {
         *out = copy;
@@ -2467,7 +2482,7 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
             if (!event_room(v, 1)) {
                 r = VAULT_LIMIT;
             } else {
-                r = write_event(v, fd, 'Q', id, p->subject, protocol, timestamp());
+                r = write_event(v, fd, 'Q', id, live_origin(p), protocol);
             }
         }
     }
