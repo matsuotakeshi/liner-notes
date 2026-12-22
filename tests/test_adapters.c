@@ -519,6 +519,55 @@ static void article_search_limits(void) {
     session.ui_binding.state = NULL;
 }
 
+/* A download key may use the selected file only when the ID is omitted.
+ * Invalid explicit numbers must not change the selected protocol. */
+static void file_selection_protocol(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *ui;
+        const char *command;
+        uint32_t selected;
+        unsigned protocol;
+    } cases[] = {
+        {session_ui_vs(), "XD", 0, PROTOCOL_ZMODEM},
+        {session_ui_vs(), "XD", 7, PROTOCOL_XMODEM},
+        {session_ui_vs(), "XD 0", 7, PROTOCOL_ZMODEM},
+        {session_ui_vs(), "YD 4294967295", 0, PROTOCOL_YMODEM},
+        {session_ui_vs(), "YD 4294967296", 7, PROTOCOL_ZMODEM},
+        {session_ui_net_cock(), "X", 0, PROTOCOL_ZMODEM},
+        {session_ui_net_cock(), "Y", 7, PROTOCOL_YMODEM},
+        {session_ui_net_cock(), "X 0", 7, PROTOCOL_ZMODEM},
+        {session_ui_net_cock(), "X 4294967295", 0, PROTOCOL_XMODEM},
+        {session_ui_net_cock(), "X 4294967296", 7, PROTOCOL_ZMODEM},
+    };
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = s.core.pending = 1;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *ui = cases[i].ui;
+        s.ui_binding.active = ui;
+        void *state = calloc(1, ui->state_size);
+        assert(state);
+        s.ui_binding.state = state;
+        mmm_state(&s)->screen = FILER_SCREEN;
+        mmm_state(&s)->job = JOB_PREF;
+        if (ui == session_ui_vs()) {
+            ((VsUi *)state)->vault_id = cases[i].selected;
+        } else {
+            ((NetCockUi *)state)->transfer_file = cases[i].selected;
+        }
+        s.connection.transfer_protocol = PROTOCOL_ZMODEM;
+        char line[32];
+        strcpy(line, cases[i].command);
+        reset(&output);
+        ui->line(&s, line, strlen(line));
+        assert(s.connection.transfer_protocol == cases[i].protocol);
+        assert(s.core.pending && mmm_view(&s)->job == JOB_PREF);
+        free(state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /* A valid date selects a new filter even when the queue is busy. An invalid
  * date must leave the previous filter and directory intact. */
 static void file_news_selection(void) {
@@ -1645,6 +1694,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     numeric_arguments();
+    file_selection_protocol();
     file_news_selection();
     busy_file_pages();
     scoped_article_reads();
