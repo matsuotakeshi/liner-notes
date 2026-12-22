@@ -188,10 +188,8 @@ void big_model_menu(Session *s, int requested) {
         session_impl_queue_text(s, message_text(mmm_view(s)->language, MSG_MENU_UNAVAILABLE));
         break;
     case MANAGE_SCREEN:
-        mmm_manage_menu(s);
-        break;
     case TALK_SCREEN:
-        mmm_conference_menu(s);
+        mmm_service_menu(s);
         break;
     case BIG_MODEL_EXT_SCREEN:
         session_display_menu_or_notice(s, DISPLAY_EXTENSIONS_MENU, NULL);

@@ -289,6 +289,9 @@ void mmm_screen_prompt(Session *s);
 DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback);
 void mmm_area_prompt(Session *s, MmmScreen screen);
 int mmm_custom_submenu(Session *s, MmmScreen screen);
+/** Render a shared service after dialect-specific panels and overrides.
+ * Only callers with a standard file, chat or game menu may delegate it. */
+void mmm_service_menu(Session *s);
 int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view);
 /** Address selected before the telegram text is entered. Never retarget
  * a draft by looking up a new generation when submitting it.

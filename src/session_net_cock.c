@@ -172,19 +172,11 @@ void net_cock_menu(Session *s, int requested) {
         session_display_menu_or_notice(s, DISPLAY_MAIL_MENU, NULL);
         return;
     case FILER_SCREEN:
-        session_display_menu_or_notice(s, DISPLAY_FILES_MENU, NULL);
-        return;
     case CHAT_SCREEN:
-        session_display_menu_or_notice(s, DISPLAY_CHAT_MENU, NULL);
-        return;
     case GAMES_SCREEN:
-        session_display_menu_or_notice(s, DISPLAY_GAMES_MENU, NULL);
-        return;
     case MANAGE_SCREEN:
-        mmm_manage_menu(s);
-        return;
     case TALK_SCREEN:
-        mmm_conference_menu(s);
+        mmm_service_menu(s);
         return;
     default:
         return;

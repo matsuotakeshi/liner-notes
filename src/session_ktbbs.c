@@ -194,10 +194,8 @@ void ktbbs_menu(Session *s, int requested) {
         session_display_menu_or_notice(s, DISPLAY_NEWS_MENU, NULL);
         break;
     case MANAGE_SCREEN:
-        mmm_manage_menu(s);
-        break;
     case TALK_SCREEN:
-        mmm_conference_menu(s);
+        mmm_service_menu(s);
         break;
     case KTBBS_ENTER_SCREEN:
         session_display_menu_or_notice(s, DISPLAY_KT_ENTER_MENU, NULL);

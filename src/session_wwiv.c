@@ -158,16 +158,10 @@ void wwiv_menu(Session *s, int requested) {
         session_display_menu_or_notice(s, DISPLAY_SETTINGS_MENU, NULL);
         return;
     case GAMES_SCREEN:
-        session_display_menu_or_notice(s, DISPLAY_GAMES_MENU, NULL);
-        return;
     case MANAGE_SCREEN:
-        mmm_manage_menu(s);
-        return;
     case TALK_SCREEN:
-        mmm_conference_menu(s);
-        return;
     case CHAT_SCREEN:
-        session_display_menu_or_notice(s, DISPLAY_CHAT_MENU, NULL);
+        mmm_service_menu(s);
         return;
     default:
         break;

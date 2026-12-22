@@ -118,12 +118,11 @@ void mmm_menu(Session *s, int requested) {
         return;
     if (mmm_original_profile(s) && mmm_framed_menu(s))
         return;
-    if (mmm_view(s)->screen == MANAGE_SCREEN)
-        mmm_manage_menu(s);
-    else if (mmm_view(s)->screen == TALK_SCREEN)
-        mmm_conference_menu(s);
-    else
+    if (mmm_view(s)->screen == MANAGE_SCREEN || mmm_view(s)->screen == TALK_SCREEN) {
+        mmm_service_menu(s);
+    } else {
         session_impl_queue_text(s, message_text(mmm_view(s)->language, MSG_MENU_UNAVAILABLE));
+    }
 }
 
 static void help(Session *s, const char *topic) {

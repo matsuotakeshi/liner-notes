@@ -326,7 +326,7 @@ DISPLAY_CHARSET_LIST	menus/charset-list.txt	runtime.c	共通	共通	共通	共�
 DISPLAY_CHAT_PROMPT	menus/chat-prompt.txt	session_chat.c, session_mmm_menu.c	UI	―	―	UI	UI	―	UI	UI	―	UI
 DISPLAY_DIALOG_CHAT_ROOM	menus/chat-room-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_CHAT_ROOM_MENU	menus/chat-room.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
-DISPLAY_CHAT_MENU	menus/chat.txt	session_chat.c, session_erika_k.c, session_mmm_menu.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_CHAT_MENU	menus/chat.txt	session_chat.c, session_erika_k.c, session_mmm_menu.c, session_wani_bbs.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_NET_CHILD_BOARDS	menus/child-boards.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_MASH_COMMAND_LIST	menus/command-list.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_COMMAND_PROMPT	menus/command-prompt.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
@@ -370,11 +370,11 @@ DISPLAY_FILE_ID_PROMPT	menus/file-id-prompt.txt	session_wwiv.c	―	―	―	―	�
 DISPLAY_KT_FILE_NEWS	menus/file-news.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_KT_FILE_TEXT	menus/file-search.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_KT_FILE_UPLOAD	menus/file-upload.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_FILES_MENU	menus/files.txt	session_erika_k.c, session_mmm_menu.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv_pds.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_FILES_MENU	menus/files.txt	session_erika_k.c, session_mmm_menu.c, session_wani_bbs.c, session_wwiv_pds.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_GAME_EMPTY	menus/game-empty.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GAME_PROMPT	menus/game-prompt.txt	session_mmm_menu.c, session_output.c	UI	―	―	UI	UI	―	UI	UI	―	UI
 DISPLAY_GAME_ROW	menus/game-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GAMES_MENU	menus/games.txt	session_display.c, session_erika_k.c, session_mmm_menu.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_GAMES_MENU	menus/games.txt	session_display.c, session_erika_k.c, session_mmm_menu.c, session_wani_bbs.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_GATHER_MORE	menus/gather-more.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GATHER_PROMPT	menus/gather-prompt.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_HANDLE	menus/handle-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―

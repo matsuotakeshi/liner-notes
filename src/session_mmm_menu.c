@@ -372,6 +372,25 @@ int mmm_custom_submenu(Session *s, MmmScreen screen) {
     return screen == INDEX_SCREEN && mmm_display_submenu(s, DISPLAY_BOARD_MENU, &view);
 }
 
+void mmm_service_menu(Session *s) {
+    MmmScreen screen = mmm_view(s)->screen;
+    switch (screen) {
+    case MANAGE_SCREEN:
+        mmm_manage_menu(s);
+        break;
+    case TALK_SCREEN:
+        mmm_conference_menu(s);
+        break;
+    case FILER_SCREEN:
+    case CHAT_SCREEN:
+    case GAMES_SCREEN:
+        session_display_menu_or_notice(s, layouts[screen].submenu, NULL);
+        break;
+    default:
+        break;
+    }
+}
+
 int mmm_custom_main(Session *s) {
     if (session_display_prefer_panel(s, DISPLAY_MAIN_MENU, mmm_native_panel(s))) {
         return 0;
