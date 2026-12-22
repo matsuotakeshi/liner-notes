@@ -19,6 +19,8 @@ void session_display_wrapped_menu(Session *, DisplayScreen, const DisplayMenuVie
 void session_display_menu_or_notice(Session *, DisplayScreen, const DisplayMenuView *);
 /* Emit only the active UI's version notice. The caller owns any follow-up and prompt. */
 void session_display_version(Session *);
+/* Render authorized board IDs and titles only. The caller owns headings and continuation. */
+void session_display_scan_rows(Session *, DisplayScreen, const MmmScanList *);
 int session_display_emit_menu(Session *, DisplayScreen, const DisplayMenuView *);
 int session_display_emit_doors(Session *, const DoorListing *, int with_heading);
 /* Optional per-row destination numbers. Zero leaves a visible row unnumbered. */

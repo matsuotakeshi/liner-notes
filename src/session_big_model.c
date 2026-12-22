@@ -387,11 +387,7 @@ static void big_model_scanlist(Session *s, const MmmScanList *list) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_DEFAULT, NULL);
         return;
     }
-    for (unsigned i = 0; i < list->count; i++) {
-        const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
-        session_display_menu_or_notice(s, DISPLAY_SUBSCRIPTION_ROW,
-                                       &(DisplayMenuView){.row = &row});
-    }
+    session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
     if (!list->count)
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_EMPTY, NULL);
 }

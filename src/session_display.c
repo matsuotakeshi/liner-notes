@@ -799,6 +799,13 @@ void session_display_version(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_RUNTIME_VERSION, &(DisplayMenuView){.row = &version});
 }
 
+void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list) {
+    for (unsigned i = 0; i < list->count; i++) {
+        const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
+        session_display_menu_or_notice(s, screen, &(DisplayMenuView){.row = &row});
+    }
+}
+
 int session_display_render_list(Session *s, DisplayListKind kind, DisplayListView view,
                                 const DisplayListRow *rows, size_t count, int ansi, char *text,
                                 size_t capacity) {

@@ -1474,12 +1474,7 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
             scan_board(s);
         } else {
             session_display_menu_or_notice(s, DISPLAY_NET_SUBSCRIBE_HEADING, NULL);
-            for (unsigned i = 0; i < list->count; i++) {
-                const DisplayListRow row = {.id = list->rows[i].board,
-                                            .title = list->rows[i].title};
-                session_display_menu_or_notice(s, DISPLAY_SUBSCRIPTION_ROW,
-                                               &(DisplayMenuView){.row = &row});
-            }
+            session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
         }
     } else if (r->service_action == NET_SUBSCRIPTION_NEXT) {
         if (!r->service_number) {

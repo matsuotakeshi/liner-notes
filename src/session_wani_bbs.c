@@ -554,13 +554,9 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
             for (unsigned i = 0; i < list->count; i++)
                 u->scan[i] = list->rows[i].board;
             request(s, WANI_SEQUENCE_GET, 0, 0, JOB_WANI_WINDOW);
-        } else
-            for (unsigned i = 0; i < list->count; i++) {
-                const DisplayListRow row = {.id = list->rows[i].board,
-                                            .title = list->rows[i].title};
-                session_display_menu_or_notice(s, DISPLAY_SUBSCRIPTION_ROW,
-                                               &(DisplayMenuView){.row = &row});
-            }
+        } else {
+            session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
+        }
     } else if (job == JOB_WANI_CONFIG) {
         session_display_menu_or_notice(s, DISPLAY_WANI_SETTING_SAVED, NULL);
         if (r->service_action == WANI_VIEW_SET && m->screen == BOARD_SCREEN)
