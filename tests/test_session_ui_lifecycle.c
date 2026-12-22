@@ -699,25 +699,23 @@ static void chat_removal_targets(void) {
 /* The terminal drain can finish after the session changes. Neither direction
  * may use the new session's private buffer on behalf of the original sender. */
 static void stale_personal_transfer(Session *s) {
-    unsigned long session = s->core.id;
-    uint32_t user = s->core.user;
-    uint32_t epoch = s->core.user_epoch;
-    assert(session == 77 && user == 12 && epoch == 3);
+    SessionTransferOwner owner = session_transfer_owner(s);
+    assert(owner.session == 77 && owner.user == 12 && owner.epoch == 3);
     s->core.user_epoch++;
-    assert(!session_personal_received(s, session, user, epoch, "stale", 5));
+    assert(!session_personal_received(s, owner, "stale", 5));
     s->connection.zmodem_receive = ZHOST_SEND_BINARY;
     size_t length = 42;
-    assert(!session_personal_source(s, session, user, epoch, &length) && length == 0);
-    s->core.user_epoch = epoch;
+    assert(!session_personal_source(s, owner, &length) && length == 0);
+    s->core.user_epoch = owner.epoch;
     s->core.closing = 1;
     length = 42;
-    assert(!session_personal_source(s, session, user, epoch, &length) && length == 0);
+    assert(!session_personal_source(s, owner, &length) && length == 0);
     s->connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
-    assert(!session_personal_received(s, session, user, epoch, "closing", 7));
+    assert(!session_personal_received(s, owner, "closing", 7));
     s->core.closing = 0;
     s->core.user = 0;
-    assert(!session_personal_received(s, session, 0, epoch, "guest", 5));
-    s->core.user = user;
+    assert(!session_personal_received(s, session_transfer_owner(s), "guest", 5));
+    s->core.user = owner.user;
     assert(!strcmp(state(s)->draft, "private to second"));
 }
 
@@ -793,25 +791,32 @@ int main(int argc, char **argv) {
     s.connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
     assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
     stale_personal_transfer(&s);
-    assert(!session_personal_received(&s, 76, 12, 3, "old session", 11));
-    assert(!session_personal_received(&s, 77, 12, 2, "old epoch", 9));
-    assert(!session_personal_received(&s, 77, 11, 3, "other member", 12));
+    SessionTransferOwner owner = session_transfer_owner(&s);
+    SessionTransferOwner old_session = owner;
+    old_session.session = 76;
+    SessionTransferOwner old_epoch = owner;
+    old_epoch.epoch = 2;
+    SessionTransferOwner other_member = owner;
+    other_member.user = 11;
+    assert(!session_personal_received(&s, old_session, "old session", 11));
+    assert(!session_personal_received(&s, old_epoch, "old epoch", 9));
+    assert(!session_personal_received(&s, other_member, "other member", 12));
     assert(!strcmp(state(&s)->draft, "private to second"));
-    assert(session_personal_received(&s, 77, 12, 3, "new personal file", 17));
+    assert(session_personal_received(&s, owner, "new personal file", 17));
     session_zmodem_finish(&s, 1, 0, 0, 0);
-    assert(!session_personal_received(&s, 77, 12, 3, "late", 4));
+    assert(!session_personal_received(&s, owner, "late", 4));
     assert(!strcmp(state(&s)->draft, "new personal file"));
     s.connection.zmodem = 1;
     s.connection.zmodem_receive = ZHOST_SEND_BINARY;
     size_t length;
-    assert(!session_personal_received(&s, 77, 12, 3, "overwrite", 9));
-    assert(!session_personal_source(&s, 76, 12, 3, &length));
-    assert(!session_personal_source(&s, 77, 11, 3, &length));
-    assert(!session_personal_source(&s, 77, 12, 2, &length));
-    const char *source = session_personal_source(&s, 77, 12, 3, &length);
+    assert(!session_personal_received(&s, owner, "overwrite", 9));
+    assert(!session_personal_source(&s, old_session, &length));
+    assert(!session_personal_source(&s, other_member, &length));
+    assert(!session_personal_source(&s, old_epoch, &length));
+    const char *source = session_personal_source(&s, owner, &length);
     assert(source && length == 3 && !memcmp(source, "a\0b", 3));
     s.connection.zmodem = 0;
-    assert(!session_personal_source(&s, 77, 12, 3, &length));
+    assert(!session_personal_source(&s, owner, &length));
     char out[32];
     assert(session_notice(&s, SESSION_NOTICE_DOOR, 0, 0, 0, out, sizeof(out)) &&
            !strcmp(out, "test"));

@@ -121,8 +121,7 @@ typedef struct {
     unsigned char input[CAP], output[OUT_CAP];
     size_t used;
     ConnectionOutput pending;
-    unsigned long zsession;
-    uint32_t zuser, zepoch;
+    SessionTransferOwner zowner;
     Door *door;
     ZHost *zhost;
     int zgeneration;
@@ -628,8 +627,7 @@ static void zfinish_pending(Connection *c, uint64_t now) {
     if (c->zhost) {
         size_t size;
         const char *payload = zhost_personal_payload(c->zhost, &size);
-        c->zresult = payload &&
-                     session_personal_received(s, c->zsession, c->zuser, c->zepoch, payload, size);
+        c->zresult = payload && session_personal_received(s, c->zowner, payload, size);
         stop_transfer_helper(c);
     }
     session_zmodem_finish(s, c->zresult, c->zreceipt.id, c->zreceipt.size, c->zreceipt.recovery);
@@ -642,22 +640,20 @@ static int zstart_transfer(Connection *c, uint64_t now) {
         return 0;
     }
     c->zgeneration = next_zgeneration++;
-    c->zsession = s->core.id;
-    c->zuser = s->core.user;
-    c->zepoch = s->core.user_epoch;
+    c->zowner = session_transfer_owner(s);
     unsigned ident = s->connection.zmodem_id;
     const char *argument = s->connection.zmodem_text;
     char personal[64];
     if (zhost_personal_transfer(s->connection.zmodem_receive)) {
         ident = (unsigned)c->zgeneration;
-        snprintf(personal, sizeof(personal), "%lu:%.5s", c->zsession, argument);
+        snprintf(personal, sizeof(personal), "%lu:%.5s", c->zowner.session, argument);
         argument = personal;
     }
     c->zhost = zhost_start(zhelper, s->connection.zmodem_receive, ident, s->core.username, argument,
                            service_port, now, s->connection.zmodem_protocol);
     if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
         size_t size;
-        const char *data = session_personal_source(s, c->zsession, c->zuser, c->zepoch, &size);
+        const char *data = session_personal_source(s, c->zowner, &size);
         if (!zhost_personal_source(c->zhost, data, size)) {
             stop_transfer_helper(c);
         }

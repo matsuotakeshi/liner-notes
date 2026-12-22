@@ -126,9 +126,25 @@ void session_tick_deadlines(Session *, uint64_t now);
 void session_tick(Session *, uint64_t now);
 /* Runtime validates session/slot/transfer generation before delivering receipts. */
 void session_transfer_receipt(Session *, uint32_t);
-const char *session_personal_source(const Session *, unsigned long, uint32_t, uint32_t, size_t *);
-int session_personal_received(Session *, unsigned long session, uint32_t user, uint32_t epoch,
-                              const char *, size_t);
+
+/** Identity captured by value at helper start. This is not an authorization. */
+typedef struct {
+    unsigned long session;
+    uint32_t user;
+    uint32_t epoch;
+} SessionTransferOwner;
+
+/** Capture once, before passing the transfer to the helper. */
+SessionTransferOwner session_transfer_owner(const Session *s);
+
+/** Borrow the current adapter's binary buffer for immediate copying. Recheck the
+ * saved owner and direction first. Failure returns NULL and clears *size. */
+const char *session_personal_source(const Session *s, SessionTransferOwner owner, size_t *size);
+
+/** Offer the borrowed payload to the adapter after the terminal drain. Return
+ * zero if the saved owner no longer matches or the adapter rejects it. */
+int session_personal_received(Session *s, SessionTransferOwner owner, const char *text, size_t size);
+
 void session_zmodem_finish(Session *, int success, unsigned id, uint64_t size, int recovery);
 void session_mail_arrived(Session *, uint32_t recipient);
 /** Update the active adapter only after the session accepts the preference. */

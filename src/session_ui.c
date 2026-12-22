@@ -886,29 +886,35 @@ void session_transfer_receipt(Session *s, uint32_t file) {
         s->ui_binding.active->transfer_receipt(s, file);
     }
 }
-static int personal_owner(const Session *s, unsigned long session, uint32_t user, uint32_t epoch) {
-    return session_core_live(&s->core) && user && s->core.id == session && s->core.user == user &&
-           s->core.user_epoch == epoch && s->connection.zmodem && s->ui_binding.active &&
-           s->ui_binding.state;
+
+SessionTransferOwner session_transfer_owner(const Session *s) {
+    return (SessionTransferOwner){
+        .session = s->core.id, .user = s->core.user, .epoch = s->core.user_epoch};
 }
 
-const char *session_personal_source(const Session *s, unsigned long session, uint32_t user,
-                                    uint32_t epoch, size_t *size) {
+static int personal_owner(const Session *s, SessionTransferOwner owner) {
+    return session_core_live(&s->core) && owner.user && s->core.id == owner.session &&
+           s->core.user == owner.user && s->core.user_epoch == owner.epoch &&
+           s->connection.zmodem && s->ui_binding.active && s->ui_binding.state;
+}
+
+const char *session_personal_source(const Session *s, SessionTransferOwner owner, size_t *size) {
     *size = 0;
-    if (!personal_owner(s, session, user, epoch) ||
-        s->connection.zmodem_receive != ZHOST_SEND_BINARY || !s->ui_binding.active->personal_source)
+    if (!personal_owner(s, owner) || s->connection.zmodem_receive != ZHOST_SEND_BINARY ||
+        !s->ui_binding.active->personal_source) {
         return NULL;
+    }
     return s->ui_binding.active->personal_source(s, size);
 }
 
-int session_personal_received(Session *s, unsigned long session, uint32_t user, uint32_t epoch,
-                              const char *text, size_t size) {
-    if (!personal_owner(s, session, user, epoch) ||
-        !zhost_personal_receive(s->connection.zmodem_receive) ||
-        !s->ui_binding.active->personal_receive)
+int session_personal_received(Session *s, SessionTransferOwner owner, const char *text, size_t size) {
+    if (!personal_owner(s, owner) || !zhost_personal_receive(s->connection.zmodem_receive) ||
+        !s->ui_binding.active->personal_receive) {
         return 0;
+    }
     return s->ui_binding.active->personal_receive(s, text, size);
 }
+
 void session_zmodem_finish(Session *s, int ok, unsigned id, uint64_t size, int recovery) {
     s->connection.zmodem = 0;
     s->connection.zmodem_start = 0;
