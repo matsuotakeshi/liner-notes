@@ -255,6 +255,8 @@ transfers=24
 
 ## 保管庫・添付quota
 
+保管庫ごとの `limits.conf` では、コメントの `#` を行頭に置きます。空行は無視します。コメントを含め、改行を除く本文は LF の場合に1行158バイト以内に収めてください。長すぎる行や同じ項目の重複があると保管庫を開けません。
+
 ```text
 # Copy to PUBLIC_VAULT/limits.conf and/or MEMBERS_FILE.mailfiles/limits.conf.
 # Read at store open; restart the BBS after changes. Omitted keys use defaults.

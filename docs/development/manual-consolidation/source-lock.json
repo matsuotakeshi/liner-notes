@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "9fbb7833b28b1d41c5a49a65bd4cff2a3c04b49c3dbdf22ccf7f8b396b387e35",
+  "Makefile": "a20f4ae1a72697314fae4a485ca60106f324f2ff0e4a108bfe6761a3fb200a22",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -55,7 +55,7 @@
   "scripts/vault_zmodem.py": "64a33bf229b7bf8f84151cd7416c43df8cb848b3b0ec8b3c8a1cbc6237b87560",
   "src/board.c": "196bde526cb02770e4e61ce52ed2c65b7e9db39018b061d97c8324ab83b1eb62",
   "src/board_policy.c": "efc1607666bf69b845b998aee07b9de204402f359a4f0bb660b2ae09081c3b67",
-  "src/catalog.c": "f360647e82e9061dbffcbbc07c040249dc095e06345aaf8ddc78d601b32d22c8",
+  "src/catalog.c": "5bd11e3eaff9769d50cdf576075431f6c61416e7b6fe71e192a307f336dbc6ab",
   "src/doors.c": "74a200b2baead40f50a30947218cb67e69779f21f815752ddc891d70ad2e147a",
   "src/members.c": "c968a07d32d248ac5c12d03a6693963ead94339c4d46e41f5cb152f26fb8a86e",
   "src/profile_store.c": "78f57d11763fdcc56cd748209a98c65b640f21c9b68b9087670915106432b2a4",
@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "c95bd78cb73d3f46cdedfb4ca6b335fd0bb6efd908387fc2b25355c8473596f2",
-  "src/vault.c": "3f3123790bbdf1f3079ddcbc86501f415f45bdbd0fcc4d1b42b1ea6be22469a6",
+  "src/vault.c": "2576afa2d1960a60f846be763ca627858e7e312132ecd882559a611494dac025",
   "src/vault.h": "fcc08cfd56501d76125544f586b651bab8a8c81ec41338c3ca27c31374d4d66a",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -592,7 +592,7 @@
   "tests/test_member_journal.py": "c8c73bedcc56a4140d63a46926eb4456da1b14d47b33135ecc92576b129178bf",
   "tests/test_vault_journal.py": "a27a7c7f6330cd045fcdd7723d329cebe7b464e8396c89e9df2577cbec34c246",
   "tests/test_upload_core.c": "74dd8df86dd30d0b6e35c3fbd16ddfee35b1c496ce43d79eb3f655988b89d4f3",
-  "tests/test_vault_core.c": "756c1f17bf83527ef72d280a80bf9da4c27907f936d9d4b86444e17250ce2b09",
+  "tests/test_vault_core.c": "eb9778efe21ad279836a9fecc1dbcbee3ea34d9859e863b60e287bbdbfd05313",
   "tests/test_storage_normalized.c": "7e32ca62caf941fc83d1c4b2b01af093d89fc0b08ec351e9ab52204f2a19c2c5",
   "tests/test_storage_relations.c": "0d08fdcc6c783fbe86cff7c102f1d8b009cfd888e2b887b2ca183f1accd8c475",
   "src/session_wwiv.c": "dd688e4dfa13ec02ba87c1a07e2a509b94dcbcd382831bc0061d17acc51561e6",
@@ -605,7 +605,7 @@
   "tests/test_catalog_management.py": "07deda422260814ee71f6657c1db21d28192b76fb576e614fe70047830d036bc",
   "src/vault_filter.h": "3e6db55868c5dfa1dac1fc2bacdca9bb2c69cb29aa1aa30caa239c1a09f130c5",
   "src/vault_filter.c": "720cf9150d00c2f593717152420cf7faef8c4ce4edd04b0008b6455852664e51",
-  "tests/test_vault_core.py": "a38595ec2706a618e62acc35cafb46e43da8a8b89bafb7a12d49debfefc12d2e",
+  "tests/test_vault_core.py": "87b765a99d39c23df43429d25b7f0cb0b13d15305eef368f76b222b82c30a73e",
   "src/record_bytes.h": "5c36b1b869efc6bc739da31802a7609587d3b0c02d86fc649477dbac56708903",
   "tests/test_record_bytes.c": "8f82b6b3733cda48942d20bdc7595bf40b11148115666f5ea5c9ca27982ed247",
   "src/decimal_input.h": "44398e779705cd04326e49d304a209272f2067ae1d6b868182afdfa2b504679f",
@@ -651,5 +651,6 @@
   "src/vault_file_state.c": "d92dfffec5c2573021fce1285ac89d92d150cae666cb10fe61336294ea9f4952",
   "src/vault_file_state.h": "3aa6701ce40015b6909ee2969246abb03e35605e16c0de159a115b278b7b97c7",
   "src/session_mmm_chat.c": "7cb8778d74e17f55e065ba376e7f862c4d27e18706f8cb8b9a61f652736e6840",
-  "src/journal_lock.h": "8da0638b46267413f340e200a2dc1c26716832f0e476b96307dc119b0599a3bf"
+  "src/journal_lock.h": "8da0638b46267413f340e200a2dc1c26716832f0e476b96307dc119b0599a3bf",
+  "src/config_entry.h": "15ccd3fea912823547b780bdadf46e858fbaa5e327c38283a13080ea0011b7bc"
 }
