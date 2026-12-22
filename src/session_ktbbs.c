@@ -890,7 +890,7 @@ static void main_key(Session *s, KtbbsInput input) {
         ask(s, KT_FILE_BOARD, arg);
         break;
     case 'C':
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
         break;
     case 'I':
         mmm_ui_open_setup(s);
@@ -902,7 +902,7 @@ static void main_key(Session *s, KtbbsInput input) {
         profile_search(s, arg);
         break;
     case 'W':
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
         break;
     case 'L':
         mmm_simple_operation(s, '!', 'U', 0, JOB_MANAGE);
@@ -1078,18 +1078,16 @@ static void chat_command(Session *s, const char *line, KtbbsInput input) {
         chat_leave(s->core.id);
         main_menu(s);
     } else if (input.key == 'W' && !*arg) {
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
     } else if (input.key == 'T') {
         telegram(s, arg);
     } else if (input.key == 'S' && !*arg) {
-        mmm_chat_request(s, 'C', 0, "");
+        mmm_chat_control(s, MMM_CHAT_EMPTY_CALL);
     } else if (input.key == 'O' && *arg) {
         mmm_profile(s, arg);
     } else if (input.key == '?') {
         ktbbs_menu(s, 1);
-    } else if (chat_text_valid(line)) {
-        mmm_chat_request(s, 'S', 0, line);
-    } else {
+    } else if (!mmm_chat_message(s, MMM_CHAT_SAY, line)) {
         mmm_bad_service_command(s);
     }
 }

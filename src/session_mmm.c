@@ -690,7 +690,7 @@ static int mash_shortcut(Session *s, MashCommand shortcut) {
     case MASH_WHO:
     case MASH_CHAT:
         if (board_feature_enabled("chat")) {
-            mmm_chat_request(s, shortcut == MASH_WHO ? 'O' : 'J', 0, "");
+            mmm_chat_control(s, shortcut == MASH_WHO ? MMM_CHAT_ONLINE : MMM_CHAT_JOIN);
         } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_DISABLED, NULL);
         }
@@ -788,7 +788,7 @@ static int mash_command(Session *s, const char *text) {
         uint32_t id;
         const char *message = mmm_number_tail(arg, MMM_FIELD_MASH_WIRE, &id);
         if (message && chat_text_valid(message) && board_feature_enabled("chat")) {
-            mmm_chat_request(s, 'D', id, message);
+            mmm_telegram_send(s, mmm_telegram_select(s, id), message);
             return 1;
         }
         break;
@@ -810,7 +810,7 @@ static int active_service_line(Session *s, char *text) {
         switch (m->screen) {
         case CHAT_SCREEN:
             if (!strcmp(text, "/w")) {
-                mmm_chat_request(s, 'O', 0, "");
+                mmm_chat_control(s, MMM_CHAT_ONLINE);
                 return 1;
             }
             if ((*text == '!' || *text == '$') && mash_command(s, text)) {
@@ -970,7 +970,7 @@ static int open_service(Session *s, MmmInput input) {
         mmm_file_enter(s, *input.argument ? input.argument : m->file_path);
         break;
     case MMM_CHAT:
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
         break;
     case MMM_TERM:
         mmm_ui_open_setup(s);
@@ -1158,12 +1158,9 @@ static int extension_chat(Session *s, MmmExtension input) {
         return 0;
     }
     if (input.action == MMM_LN_ONLINE) {
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
     } else if (input.action == MMM_LN_CALL) {
-        if (!chat_text_valid(input.argument)) {
-            return 0;
-        }
-        mmm_chat_request(s, 'C', 0, input.argument);
+        return mmm_chat_message(s, MMM_CHAT_CALL, input.argument);
     } else if (input.action == MMM_LN_RECEIVE_ON || input.action == MMM_LN_RECEIVE_OFF) {
         mmm_set_telegram_reception(s, input.action == MMM_LN_RECEIVE_ON);
     } else {

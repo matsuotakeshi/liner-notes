@@ -796,10 +796,9 @@ static void telegram(Session *s, char *arg) {
 
 static void chat_line(Session *s, char *line) {
     if (*line != '/') {
-        if (chat_text_valid(line))
-            mmm_chat_request(s, 'S', 0, line);
-        else
+        if (!mmm_chat_message(s, MMM_CHAT_SAY, line)) {
             bad(s);
+        }
         return;
     }
     VsCommand c = vs_command(line);
@@ -814,12 +813,15 @@ static void chat_line(Session *s, char *line) {
     else if (key(c, "/M") && chat_text_valid(c.argument)) {
         if (!chat_memo(s->core.id, c.argument))
             bad(s);
-    } else if (key(c, "/S") && chat_text_valid(c.argument))
-        mmm_chat_request(s, 'C', 0, c.argument);
-    else if (key(c, "/?"))
+    } else if (key(c, "/S")) {
+        if (!mmm_chat_message(s, MMM_CHAT_CALL, c.argument)) {
+            bad(s);
+        }
+    } else if (key(c, "/?")) {
         vs_help(s, "");
-    else
+    } else {
         bad(s);
+    }
 }
 
 static void file_transfer(Session *s, VsCommand c) {
@@ -1336,7 +1338,7 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         u->mail_reading = 0;
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
     } else if (key(c, "C") && (!*c.argument || !strcmp(c.argument, "1"))) {
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
     } else if (key(c, "D")) {
         u->input = VS_DIRECT_MENU;
         vs_menu(s, 1);

@@ -862,9 +862,7 @@ static void leave_chat(Session *s) {
 
 static void chat_line(Session *s, char *line) {
     if (*line != '.') {
-        if (chat_text_valid(line)) {
-            mmm_chat_request(s, 'S', 0, line);
-        } else {
+        if (!mmm_chat_message(s, MMM_CHAT_SAY, line)) {
             invalid(s);
         }
         return;
@@ -887,10 +885,11 @@ static void chat_line(Session *s, char *line) {
         ChatPreferenceAction setting = same(c.word, ".O") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE;
         OperationRequest *request = mmm_request(s, '&');
         mmm_submit_chat_preference(s, request, setting, peer);
-    } else if (same(c.word, ".C") && chat_text_valid(c.argument)) {
-        mmm_chat_request(s, 'C', 0, c.argument);
-    } else if ((same(c.word, ".T") || same(c.word, ".B")) && chat_text_valid(c.argument)) {
-        mmm_chat_request(s, 'S', 0, c.argument);
+    } else if (same(c.word, ".C") || same(c.word, ".T") || same(c.word, ".B")) {
+        MmmChatMessage kind = same(c.word, ".C") ? MMM_CHAT_CALL : MMM_CHAT_SAY;
+        if (!mmm_chat_message(s, kind, c.argument)) {
+            invalid(s);
+        }
     } else if (!strcmp(c.word, ".?")) {
         net_cock_menu(s, 1);
     } else {
@@ -1087,7 +1086,7 @@ static int chat_command(Session *s, NetCommand cmd, char *arg) {
     switch (cmd) {
     case NC_CHAT:
     case NC_CON:
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
         break;
     case NC_COFF:
         leave_chat(s);

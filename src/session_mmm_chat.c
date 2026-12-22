@@ -67,14 +67,19 @@ void mmm_set_telegram_reception(Session *s, int enabled) {
     mmm_submit_chat_preference(s, request, setting, NULL);
 }
 
-static void submit_chat(Session *s, int action, unsigned long target, uint64_t generation,
-                        const char *text) {
+/** Only a telegram has a recipient. Copy the selected address as a unit before
+ * handing ownership of the request to the session. */
+static void submit_chat(Session *s, int action, const char *text, const MmmTelegramTarget *target) {
     OperationRequest *q = mmm_request(s, '&');
-    if (!q)
+    if (!q) {
         return;
+    }
     q->action = action;
-    q->chat_target = target;
-    q->chat_generation = generation;
+    if (target) {
+        q->chat_target = target->connection;
+        q->chat_generation = target->generation;
+    }
+    _Static_assert(sizeof(q->body) > CHAT_TEXT, "chat text must fit the operation body");
     strcpy(q->body, text);
     mmm_submit(s, q, JOB_CHAT);
 }
@@ -84,15 +89,41 @@ MmmTelegramTarget mmm_telegram_select(const Session *s, unsigned long connection
 }
 
 void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text) {
-    submit_chat(s, 'D', target.connection, target.generation, text);
+    submit_chat(s, 'D', text, &target);
 }
 
-void mmm_chat_request(Session *s, int action, unsigned long target, const char *text) {
-    if (action == 'D') {
-        mmm_telegram_send(s, mmm_telegram_select(s, target), text);
-        return;
+void mmm_chat_control(Session *s, MmmChatControl control) {
+    switch (control) {
+    case MMM_CHAT_JOIN:
+        mmm_simple_operation(s, '&', 'J', 0, JOB_CHAT);
+        break;
+    case MMM_CHAT_ONLINE:
+        mmm_simple_operation(s, '&', 'O', 0, JOB_CHAT);
+        break;
+    case MMM_CHAT_EMPTY_CALL:
+        mmm_simple_operation(s, '&', 'C', 0, JOB_CHAT);
+        break;
+    case MMM_CHAT_TALK_ON:
+    case MMM_CHAT_TALK_OFF:
+        /* BIG-Model uses the uppercase preference action with its original body. */
+        submit_chat(s, 'P', control == MMM_CHAT_TALK_ON ? "/TALK ON" : "/TALK OFF", NULL);
+        break;
     }
-    submit_chat(s, action, target, 0, text);
+}
+
+int mmm_chat_message(Session *s, MmmChatMessage kind, const char *text) {
+    if (!chat_text_valid(text)) {
+        return 0;
+    }
+    switch (kind) {
+    case MMM_CHAT_SAY:
+        submit_chat(s, 'S', text, NULL);
+        return 1;
+    case MMM_CHAT_CALL:
+        submit_chat(s, 'C', text, NULL);
+        return 1;
+    }
+    return 0;
 }
 
 void mmm_chat_line(Session *s, const char *text) {
@@ -108,21 +139,23 @@ void mmm_chat_line(Session *s, const char *text) {
         return;
     }
     if (!strcmp(text, "/who")) {
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
         return;
     }
     if (!strncmp(text, "/wire ", 6)) {
         uint32_t id;
         const char *body = mmm_number_tail(text + 6, MMM_FIELD_NUMBER, &id);
         if (body && chat_text_valid(body)) {
-            mmm_chat_request(s, 'D', id, body);
+            mmm_telegram_send(s, mmm_telegram_select(s, id), body);
         } else {
             mmm_bad_service_command(s);
         }
-    } else if (chat_text_valid(text) && (*text != '/' || !strncmp(text, "/say ", 5)))
-        mmm_chat_request(s, 'S', 0, *text == '/' ? text + 5 : text);
-    else
+    } else if (!strncmp(text, "/say ", 5) && chat_text_valid(text)) {
+        /* The MMM byte limit includes the prefix. Send the suffix literally. */
+        submit_chat(s, 'S', text + 5, NULL);
+    } else if (*text == '/' || !mmm_chat_message(s, MMM_CHAT_SAY, text)) {
         mmm_bad_service_command(s);
+    }
 }
 
 int mmm_chat_event(Session *s, const ChatEvent *e) {
@@ -161,16 +194,12 @@ void mmm_sysop_call(Session *s, const char *reason) {
     char local[CHAT_TEXT + 3];
     if (!*reason) {
         if (!session_display_label(s, DISPLAY_GUIDE_SYSOP_CALL_DEFAULT, local, sizeof(local)) ||
-            !chat_text_valid(local)) {
+            !mmm_chat_message(s, MMM_CHAT_CALL, local)) {
             session_display_unavailable(s);
-            return;
         }
-        reason = local;
-    }
-    if (chat_text_valid(reason))
-        mmm_chat_request(s, 'C', 0, reason);
-    else
+    } else if (!mmm_chat_message(s, MMM_CHAT_CALL, reason)) {
         mmm_bad_service_command(s);
+    }
 }
 
 static void show_telegram_reception(Session *s, const ChatPreferences *settings) {

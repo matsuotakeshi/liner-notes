@@ -503,7 +503,7 @@ static int prompt_input(Session *s, ErikaCommand c, char *line) {
             u->prompt = ERIKA_CALL_SCREEN;
         } else if (key(c, "0") && !*c.argument) {
             u->prompt = ERIKA_IDLE;
-            mmm_chat_request(s, 'J', 0, "");
+            mmm_chat_control(s, MMM_CHAT_JOIN);
         } else {
             mmm_bad_service_command(s);
         }

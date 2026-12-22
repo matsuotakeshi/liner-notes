@@ -1111,18 +1111,17 @@ static void chat_input(Session *s, char *line) {
     } else if (!strcmp(line, "?"))
         wani_menu(s, 1);
     else if (!strcmp(line, "/who"))
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
     else if (!strncmp(line, "/wire ", 6)) {
         WaniCommand target = wani_command(line + 6);
         uint32_t id;
         if (mmm_number(target.word, &id) && chat_text_valid(target.argument))
-            mmm_chat_request(s, 'D', id, target.argument);
+            mmm_telegram_send(s, mmm_telegram_select(s, id), target.argument);
         else
             mmm_bad_service_command(s);
-    } else if (*line != '/' && chat_text_valid(line))
-        mmm_chat_request(s, 'S', 0, line);
-    else
+    } else if (*line == '/' || !mmm_chat_message(s, MMM_CHAT_SAY, line)) {
         mmm_bad_service_command(s);
+    }
 }
 
 static int mail_service(Session *s, const WaniCommand *c) {
@@ -1362,15 +1361,14 @@ static int communication_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "chat") || wani_equal(word, "voice")) {
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
         return 1;
     }
-    if (wani_equal(word, "call") && chat_text_valid(arg)) {
-        mmm_chat_request(s, 'C', 0, arg);
+    if (wani_equal(word, "call") && mmm_chat_message(s, MMM_CHAT_CALL, arg)) {
         return 1;
     }
     if (wani_equal(word, "who")) {
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
         return 1;
     }
     return 0;

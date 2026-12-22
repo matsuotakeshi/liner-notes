@@ -727,7 +727,7 @@ static int settings_line(Session *s, char *line, int key, char *arg) {
         if (strcasecmp(mode, "ON") && strcasecmp(mode, "OFF")) {
             return 0;
         }
-        mmm_chat_request(s, 'P', 0, !strcasecmp(mode, "ON") ? "/TALK ON" : "/TALK OFF");
+        mmm_chat_control(s, !strcasecmp(mode, "ON") ? MMM_CHAT_TALK_ON : MMM_CHAT_TALK_OFF);
         return 1;
     }
     if (!strncmp(line, "10 ", 3)) {
@@ -806,10 +806,8 @@ static void chat_line(Session *s, char *line) {
         big(s)->shared.chatting = 0;
         main_menu(s);
     } else if (!strcmp(line, "/who")) {
-        mmm_chat_request(s, 'O', 0, "");
-    } else if (chat_text_valid(line)) {
-        mmm_chat_request(s, 'S', 0, line);
-    } else {
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
+    } else if (!mmm_chat_message(s, MMM_CHAT_SAY, line)) {
         mmm_bad_service_command(s);
     }
 }
@@ -855,7 +853,7 @@ static void main_line(Session *s, int key, char *arg) {
         mmm_ui_boards(s, 0);
         return;
     case 'C':
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
         return;
     case 'E':
         mmm_off(s, 1);
@@ -891,7 +889,7 @@ static void main_line(Session *s, int key, char *arg) {
         mmm_ui_open_setup(s);
         return;
     case 'W':
-        mmm_chat_request(s, 'O', 0, "");
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
         return;
     case '+':
         extension_menu(s);

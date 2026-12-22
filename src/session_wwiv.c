@@ -648,7 +648,7 @@ static void main_line(Session *s, WwivCommand c, char *line) {
             mmm_submit(s, q, JOB_WWIV_ACTIVITY);
         }
     } else if (wwiv_key(c, "CHAT") && !*c.argument && board_feature_enabled("chat")) {
-        mmm_chat_request(s, 'J', 0, "");
+        mmm_chat_control(s, MMM_CHAT_JOIN);
     } else if (wwiv_key(c, ".") && !*c.argument) {
         mmm_games(s, 0);
     } else if (wwiv_key(c, "O") && !*c.argument) {
