@@ -242,6 +242,39 @@ static void check_big_news_keys(Session *s, OperationResult *r) {
     assert(m->scan.at == 1 && !s->core.pending);
 }
 
+/* A refused request must not consume a paused stream or the pending date. */
+static void check_busy_scan_start(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 515, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    s->core.pending = 1;
+    const SessionUiAdapter *ui = s->ui_binding.active;
+    MmmUi *m = mmm_state(s);
+    m->screen = MAIN_SCREEN;
+    m->job = JOB_BOARDS;
+    m->stream_paused = m->stream_is_board = 1;
+    m->session_since = 1234;
+    size_t before = written;
+    if (ui == session_ui_ktbbs()) {
+        KtbbsUi *k = s->ui_binding.state;
+        k->news_at = 53;
+        ui->line(s, (char[]){"N"}, 1);
+        assert(k->question == KT_NEWS_DATE);
+        ui->line(s, (char[]){"@ 2026-12-22"}, 12);
+        assert(k->question == KT_NEWS_DATE && k->news_at == 53);
+    } else {
+        ui->line(s, (char[]){"new -n"}, 6);
+    }
+    assert(written > before && s->core.pending && m->job == JOB_BOARDS);
+    assert(!m->continuous && m->stream_paused && m->stream_is_board);
+    assert(!m->sequence_override && m->session_since == 1234);
+    s->core.pending = 0;
+    session_dispose(s);
+}
+
 static void check_scan_pages(Session *s, const char *profile) {
     size_t written = 0;
     SessionIO io = {.context = &written, .write = output};
@@ -713,6 +746,9 @@ void session_ui_adapter_test(void) {
     wwiv_output_receipt(s, r, wwiv);
     check_article_pages(s, r, "ktbbs");
     check_article_pages(s, r, "big-model");
+    check_busy_scan_start(s, "mmm");
+    check_busy_scan_start(s, "mash");
+    check_busy_scan_start(s, "ktbbs");
     check_scan_pages(s, "mmm");
     check_scan_pages(s, "mash");
     check_scan_pages(s, "big-model");
