@@ -12,6 +12,10 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 続きの番号は、その一覧でだけ使ってください。ボードの表示順とファイル番号は別々に管理されます。
 保管庫ではボードのパスの大文字と小文字を区別します。`Docs` と `docs` は別のボードです。
 複製先や登録先は一覧に表示されたパスと同じ表記で指定してください。
+
+たとえばファイル番号4を `Docs/Old` に複製する場合は `FILECOPY 4 Docs/Old` と入力します。本文表示の `FILETYPE 4` は先頭から読み始めます。続きは `+` で表示できます。
+
+To copy file 4 to the board named `Docs/Old`, enter `FILECOPY 4 Docs/Old`. Use `FILETYPE 4` to read text from the beginning and `+` to continue.
 SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` の担当者は `A/B/C` も担当しますが、
 `A/BB` はその範囲に含まれません。ボードを設定した保管庫では、複製先に既存のボードを指定します。
 

@@ -146,6 +146,7 @@ RTBBS 英語の版名と、メニュー無効・秘密入力・Door・ZMODEM・�
 
 - [FreeBSD 15 の試験](https://github.com/matsuotakeshi/liner-notes/actions/runs/51067453105/job/157679229718)
   で `236f1cd3` の TOPIC 単体試験は成功したが、MASHに切り替えた直後の版名の検査で停止した。
+  [Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/51067452874/job/157679278571) でも同じ検査で停止した。
 - `session_ui_select` がアダプターの `enter` を呼び、MASHはその時点でプロンプトを出す。
   希望UIの保存はその後に要求され、成功通知の後にもプロンプトが出る。先頭のプロンプトだけで
   切替を完了と判断すると、次のコマンドで保存完了側のプロンプトまでを読み取ってしまう。
