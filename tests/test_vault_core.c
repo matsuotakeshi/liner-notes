@@ -806,6 +806,13 @@ static void payload_publication(const char *root, const char *source, const Prin
 }
 
 static void quota_policy(void) {
+    assert(vault_quota_events(0, 0, 0, 0));
+    assert(!vault_quota_events(0, 0, 1, 0));
+    assert(vault_quota_events(VAULT_ID_MAX, VAULT_ID_MAX - 3, 1, 2));
+    assert(!vault_quota_events(VAULT_ID_MAX, VAULT_ID_MAX - 3, 2, 2));
+    assert(!vault_quota_events(UINT32_MAX, UINT32_MAX, 1, 0));
+    assert(!vault_quota_events(UINT32_MAX, 1, 0, SIZE_MAX));
+
     VaultQuota quota = {11, 12, 13};
     unsigned seen = 0;
     assert(!vault_quota_apply("max_events=2147483647", &quota, &seen));
