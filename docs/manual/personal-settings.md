@@ -84,6 +84,11 @@ MMMとMASHで本文を入力している間は、`w` だけの行も本文にな
 
 `pfile` は接続中だけの10KiBのパーソナルファイルです。記事読書中の `s`、メールメニューの `save 番号` で本文を追加します。`pfile -t` で表示、`pfile -e` で編集、`pfile -d confirm` で消去できます。記事やメールの編集中は `g` で本文に取り込めます。
 
+MMM・MASHで `pfile -e` を開くと、現在のテキストを編集できます。`q` で編集を取り消すと元の内容が残ります。
+`w` で保存すると編集結果が元の内容を置き換えます。メールの原文や掲示板の記事は変わりません。
+
+In MMM and MASH, `pfile -e` opens the current text for editing. Use `q` to discard changes or `w` to replace the personal copy. The original mail or article stays unchanged.
+
 `pfile -b` でPC上のテキストを取り込めます。端末でログインし、MMMの保管庫またはメール画面で `protocol zmodem` か `protocol ymodem` を選びます。主メニューへ戻って `pfile -b` を入力し、端末のファイル送信を開始します。既定はZMODEMです。XMODEM系を選んだ場合は、ファイルの正確なバイト数を調べて `pfile -b バイト数` を使います。
 
 UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バイトまで受け付けます。先頭のUTF-8 BOMを取り除き、改行をCRLFに揃えます。不正な文字コードや改行以外の制御文字を含むファイルは拒否します。成功すると現在の内容を置き換え、空ファイルなら消去します。中断や失敗時は元の内容を保持します。受信したファイルは保管庫・メール添付へ登録されず、ログアウト・切断で消去されます。
