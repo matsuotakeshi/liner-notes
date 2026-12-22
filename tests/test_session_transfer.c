@@ -333,7 +333,45 @@ static void mail_batch_start(Session *s) {
     free(completion);
 }
 
+/* Helper lines share the actor, but not the session's board grants or reply mode. */
+static void helper_requests(void) {
+    Session *s = calloc(1, sizeof(*s));
+    BoardRequest *q = malloc(sizeof(*q));
+    assert(s && q);
+    session_core_init(&s->core, 81, 7, 1, 1);
+    s->core.user = 21;
+    s->core.user_epoch = 6;
+    s->core.structured = 1;
+    s->core.board_grants[1] = 17;
+    s->core.vault_grants[1024] = 13;
+    s->connection.zmodem_protocol = 2;
+
+    memset(q, 0x55, sizeof(*q));
+    assert(session_transfer_helper_request(s, 42, "FILE  +007", q));
+    assert(q->op == 'Y' && q->action == VAULT_CMD_INFO && q->number == 7 && !*q->body);
+    assert(q->session == 81 && q->slot == 7 && q->user == 21 && q->user_epoch == 6);
+    assert(q->zcontrol == 42 && q->scope == 3 && !q->structured);
+    assert(!q->board_grants[1] && !q->vault_grants[1] && q->vault_grants[1024] == 13);
+
+    s->core.vault_grants[1024] = 0;
+    s->core.user_epoch++;
+    assert(session_transfer_helper_request(s, 43, "ADMIN", q));
+    assert(q->op == 'z' && !q->action && !q->number && q->user_epoch == 7);
+    assert(q->zcontrol == 43 && !q->vault_grants[1024]);
+    assert(session_transfer_helper_request(s, 43, "MFILEGET 9", q));
+    assert(q->op == BOARD_MAIL_TRANSFER && !strcmp(q->body, "FILEGET 9"));
+    assert(session_transfer_helper_request(s, 43, "FILEGET 2", q));
+    assert(q->op == '$' && !strcmp(q->body, "FILEGET 2"));
+    assert(!session_transfer_helper_request(s, 43, "ADMIN ", q));
+    assert(!session_transfer_helper_request(s, 43, "FILE 0", q));
+    assert(!session_transfer_helper_request(s, 43, "FILE 7x", q));
+    assert(!s->core.pending && s->core.board_grants[1] == 17);
+    free(q);
+    free(s);
+}
+
 void session_transfer_test(void) {
+    helper_requests();
     static const SessionUiAdapter observer = {.prepare_request = observe_request,
                                               .emit = emit_transfer};
     Session *s = calloc(1, sizeof(*s));
