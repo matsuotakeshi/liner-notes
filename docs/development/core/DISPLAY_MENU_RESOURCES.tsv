@@ -205,49 +205,49 @@ DISPLAY_RT_FILE_SELECT_TEXT	lists/actions-file-select.txt	session_display.c	UI	�
 DISPLAY_RT_MEMBER_SELECT_TEXT	lists/actions-member-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_READ_ARTICLE_TEXT	lists/actions-read-article.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_SELECT_BOARD_TEXT	lists/actions-select-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c, session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c, session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c, session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_APPLICATIONS_ROW	lists/application-row.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATIONS_FOOTER	lists/applications-footer.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATIONS_HEADING	lists/applications-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ARTICLE_LIST_ROW	lists/article-row.txt	session_display.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
-DISPLAY_ARTICLE_LIST_FOOTER	lists/articles-footer.txt	session_display.c	共通	共通	共通	共通	UI	UI	UI	UI	UI	共通
-DISPLAY_ARTICLE_LIST_HEADING	lists/articles-heading.txt	session_display.c, session_wani_bbs.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
-DISPLAY_MAIL_FILES_ROW	lists/attachment-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ARTICLE_LIST_ROW	lists/article-row.txt	session_display_lists.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_ARTICLE_LIST_FOOTER	lists/articles-footer.txt	session_display_lists.c	共通	共通	共通	共通	UI	UI	UI	UI	UI	共通
+DISPLAY_ARTICLE_LIST_HEADING	lists/articles-heading.txt	session_display_lists.c, session_wani_bbs.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_MAIL_FILES_ROW	lists/attachment-row.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_AUDIT_NAV_TEXT	lists/audit-navigation.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_NOTE_ROW_TEXT	lists/base-note-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
-DISPLAY_BOARD_LIST_ROW	lists/board-row.txt	session_display.c	UI	共通	共通	UI	UI	共通	UI	共通	UI	UI
-DISPLAY_BOARD_LIST_FOOTER	lists/boards-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
-DISPLAY_BOARD_LIST_HEADING	lists/boards-heading.txt	session_display.c	UI	共通	共通	共通	UI	共通	UI	UI	UI	UI
+DISPLAY_BOARD_LIST_ROW	lists/board-row.txt	session_display_lists.c	UI	共通	共通	UI	UI	共通	UI	共通	UI	UI
+DISPLAY_BOARD_LIST_FOOTER	lists/boards-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_BOARD_LIST_HEADING	lists/boards-heading.txt	session_display_lists.c	UI	共通	共通	共通	UI	共通	UI	UI	UI	UI
 DISPLAY_CONFERENCE_EMPTY	lists/conference-empty.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_CONFERENCE_LINE_ROW	lists/conference-line-row.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_CONFERENCE_LINES_MORE	lists/conference-lines-more.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_CONFERENCE_ROOM_ROW	lists/conference-room-row.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_CONFERENCE_ROOMS_MORE	lists/conference-rooms-more.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_DIRECTORIES_FOOTER	lists/directories-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
-DISPLAY_DIRECTORIES_HEADING	lists/directories-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
-DISPLAY_DIRECTORIES_ROW	lists/directory-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
-DISPLAY_VAULT_AUDIT_FOOTER	lists/file-audit-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_AUDIT_HEADING	lists/file-audit-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_AUDIT_ROW	lists/file-audit-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_BOARDS_FOOTER	lists/file-boards-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_BOARDS_HEADING	lists/file-boards-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_BOARDS_ROW	lists/file-boards-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_CATEGORIES_FOOTER	lists/file-categories-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_CATEGORIES_HEADING	lists/file-categories-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_CATEGORIES_ROW	lists/file-categories-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_FILES_ROW	lists/file-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
-DISPLAY_FILES_FOOTER	lists/files-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
-DISPLAY_FILES_HEADING	lists/files-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	UI	UI	共通
-DISPLAY_MAIL_LIST_FOOTER	lists/mail-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_MAIL_LIST_HEADING	lists/mail-heading.txt	session_display.c	UI	共通	共通	共通	共通	UI	共通	UI	共通	UI
-DISPLAY_MAIL_LIST_ROW	lists/mail-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIRECTORIES_FOOTER	lists/directories-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_DIRECTORIES_HEADING	lists/directories-heading.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_DIRECTORIES_ROW	lists/directory-row.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_VAULT_AUDIT_FOOTER	lists/file-audit-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_AUDIT_HEADING	lists/file-audit-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_AUDIT_ROW	lists/file-audit-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_BOARDS_FOOTER	lists/file-boards-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_BOARDS_HEADING	lists/file-boards-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_BOARDS_ROW	lists/file-boards-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_CATEGORIES_FOOTER	lists/file-categories-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_CATEGORIES_HEADING	lists/file-categories-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_CATEGORIES_ROW	lists/file-categories-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_FILES_ROW	lists/file-row.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_FILES_FOOTER	lists/files-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_FILES_HEADING	lists/files-heading.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	UI	UI	共通
+DISPLAY_MAIL_LIST_FOOTER	lists/mail-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_LIST_HEADING	lists/mail-heading.txt	session_display_lists.c	UI	共通	共通	共通	共通	UI	共通	UI	共通	UI
+DISPLAY_MAIL_LIST_ROW	lists/mail-row.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_PROFILE_MEMBER_ROW	lists/member-profile-row.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_PROFILE_MEMBER_FIELD	lists/member-profile-value.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_NEXT_PAGE_TEXT	lists/more-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -258,17 +258,17 @@ DISPLAY_ONLINE_HEADING	lists/online-heading.txt	session_chat.c, session_mmm_chat
 DISPLAY_ONLINE_ROW	lists/online-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WWIV_BATCH_ROW	lists/pds-batch-row.txt	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
 DISPLAY_WWIV_BATCH_TOTAL	lists/pds-batch-total.txt	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
-DISPLAY_PEER_ROW	lists/peer-row.txt	session_display.c	―	―	―	―	UI	―	UI	UI	―	UI
-DISPLAY_PEERS_FOOTER	lists/peers-footer.txt	session_display.c	―	―	―	―	UI	―	UI	UI	―	UI
-DISPLAY_PEERS_HEADING	lists/peers-heading.txt	session_display.c	―	―	―	―	UI	―	UI	UI	―	UI
+DISPLAY_PEER_ROW	lists/peer-row.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
+DISPLAY_PEERS_FOOTER	lists/peers-footer.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
+DISPLAY_PEERS_HEADING	lists/peers-heading.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
 DISPLAY_PROFILE_FIELD_ROW	lists/profile-field.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_PERSONAL_SCAN_ROW	lists/scan-board-entry.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIG_SCAN_DEFAULT	lists/scan-default.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_SCAN_EMPTY	lists/scan-empty.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
-DISPLAY_SCAN_FOOTER	lists/scan-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_SCAN_HEADING	lists/scan-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_FOOTER	lists/scan-footer.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_HEADING	lists/scan-heading.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ERIKA_SCAN_ROW	lists/scan-order-row.txt	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
-DISPLAY_SCAN_ROW	lists/scan-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_ROW	lists/scan-row.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SCAN_BOARD_TARGET	lists/scan-target.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
 DISPLAY_NET_SUBSCRIBE_CURRENT	lists/subscription-current.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_SUBSCRIPTION_ROW	lists/subscription-row.txt	session_big_model.c, session_net_cock.c, session_wani_bbs.c	―	―	―	―	UI	UI	UI	―	―	―
@@ -279,9 +279,9 @@ DISPLAY_WANI_TOPIC_HEADING	lists/topic-heading.txt	session_wani_bbs.c	―	―	�
 DISPLAY_WANI_TOPIC_MORE	lists/topic-more.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_NET_TOPIC_ROW	lists/topic-row.txt	session_net_cock.c	―	―	―	―	―	UI	UI	―	―	―
 DISPLAY_WANI_TOPIC_ROW	lists/topic-row.txt	session_wani_bbs.c	―	―	―	―	―	UI	UI	―	―	―
-DISPLAY_TREE_FOOTER	lists/tree-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_TREE_HEADING	lists/tree-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_TREE_ROW	lists/tree-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TREE_FOOTER	lists/tree-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TREE_HEADING	lists/tree-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TREE_ROW	lists/tree-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_UI_CHOICE_ROW	lists/ui-choice.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ADMIN_APPLICATION_DELETE	menus/admin-application-delete.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ADMIN_BOARD_CASCADE	menus/admin-board-cascade.txt	session_board.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -371,10 +371,10 @@ DISPLAY_KT_FILE_NEWS	menus/file-news.txt	session_ktbbs.c	―	―	―	UI	―	―	
 DISPLAY_KT_FILE_TEXT	menus/file-search.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_KT_FILE_UPLOAD	menus/file-upload.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_FILES_MENU	menus/files.txt	session_erika_k.c, session_mmm_menu.c, session_wani_bbs.c, session_wwiv_pds.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
-DISPLAY_GAME_EMPTY	menus/game-empty.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GAME_EMPTY	menus/game-empty.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GAME_PROMPT	menus/game-prompt.txt	session_mmm_menu.c, session_output.c	UI	―	―	UI	UI	―	UI	UI	―	UI
-DISPLAY_GAME_ROW	menus/game-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GAMES_MENU	menus/games.txt	session_display.c, session_erika_k.c, session_mmm_menu.c, session_wani_bbs.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_GAME_ROW	menus/game-row.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GAMES_MENU	menus/games.txt	session_display_lists.c, session_erika_k.c, session_mmm_menu.c, session_wani_bbs.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_GATHER_MORE	menus/gather-more.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GATHER_PROMPT	menus/gather-prompt.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_HANDLE	menus/handle-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
@@ -1194,32 +1194,32 @@ DISPLAY_RT_PREVIEW_TEXT	reader/preview-heading.txt	session_display.c	UI	―	―	
 DISPLAY_WANI_REPLY_TITLE	reader/reply-title.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SEQUENCE_POSITION	reader/sequence-position.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TRAVERSAL_END	reader/traversal-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_RT_AUDIT_FOOTER	reports/audit-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RT_AUDIT_HEADING	reports/audit-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RT_AUDIT_ROW	reports/audit-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RTBBS_BOARD_ACCESS_HEADING	reports/board-access-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RTBBS_BOARD_ACCESS_ROW	reports/board-access-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_BOARD_HISTORY_FOOTER	reports/board-history-footer.txt	session_display.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_BOARD_HISTORY_HEADING	reports/board-history-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_BOARD_HISTORY_ROW	reports/board-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_FOOTER	reports/connection-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_DOWNLOAD_FOOTER	reports/download-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_DOWNLOAD_HISTORY_HEADING	reports/download-history-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_DOWNLOAD_HISTORY_ROW	reports/download-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_DOWNLOAD_STATS_HEADING	reports/download-stats-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_DOWNLOAD_STATS_ROW	reports/download-stats-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_FOOTER	reports/audit-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_HEADING	reports/audit-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_ROW	reports/audit-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_ACCESS_HEADING	reports/board-access-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_ACCESS_ROW	reports/board-access-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_HISTORY_FOOTER	reports/board-history-footer.txt	session_display_lists.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_HISTORY_HEADING	reports/board-history-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_HISTORY_ROW	reports/board-history-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_FOOTER	reports/connection-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DOWNLOAD_FOOTER	reports/download-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_HISTORY_HEADING	reports/download-history-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_HISTORY_ROW	reports/download-history-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_STATS_HEADING	reports/download-stats-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_STATS_ROW	reports/download-stats-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MANAGE_RESULT	reports/management-line.txt	session_display.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_RT_MEMBER_ROW	reports/member-row.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RT_MEMBERS_FOOTER	reports/members-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RT_MEMBERS_HEADING	reports/members-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBER_ROW	reports/member-row.txt	session_display_lists.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBERS_FOOTER	reports/members-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBERS_HEADING	reports/members-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_ROLE_ADMIN	reports/role-admin.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_ROLE_GUEST	reports/role-guest.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_ROLE_MEMBER	reports/role-member.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_LOG_HEADING	reports/userlog-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_ACTIVITY_LOG_ROW	reports/userlog-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_LOG_HEADING	reports/userlog-heading.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_LOG_ROW	reports/userlog-row.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ACTIVITY_STATS	reports/userstats.txt	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_ACTIVITY_TABLE_HEADING	reports/usertable-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_TABLE_ROW	reports/usertable-row.txt	session_display.c, session_erika_k.c, session_wwiv.c	UI	―	―	―	―	―	―	―	UI	UI
+DISPLAY_ACTIVITY_TABLE_HEADING	reports/usertable-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_TABLE_ROW	reports/usertable-row.txt	session_display_lists.c, session_erika_k.c, session_wwiv.c	UI	―	―	―	―	―	―	―	UI	UI
 DISPLAY_SYSINFO	sysinfo.txt	session_classic.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SYSTEM_NEWS	systemnews.txt	session_auth.c, session_erika_k.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WELCOME	welcome.txt	session_mmm.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
