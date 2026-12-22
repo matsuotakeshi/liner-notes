@@ -50,6 +50,9 @@ MMM・MASH・KTBBS・BIG-Model・WANI-BBS・NET-COCK・VSの主画面では、`L
 | 保管庫 | `LN FIND Manual` | ファイルを検索する |
 
 電報の設定値は `ON`、`OFF`、`on`、`off` のいずれかを指定します。`LN MANAGE` は主画面で全体管理者またはSIGOPが使えます。
+管理報告の長い行は端末幅に応じて折り返します。空行はそのまま表示します。
+
+Long lines in management reports wrap to the terminal width. Blank lines are preserved.
 
 局のFIXED/MEMBERS/ALLと許可一覧が保存値より優先します。禁止・未導入UIの希望は保持したまま既定へ戻ります。ログイン前にその接続で明示選択したUIは、ログイン時の保存値で上書きしません。保存に失敗すると通知します。
 
