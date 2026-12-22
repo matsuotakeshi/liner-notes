@@ -104,28 +104,88 @@ const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *nu
     return end;
 }
 
-static char *split_word(char *text) {
-    while (*text && !space(*text))
-        text++;
-    if (*text)
-        *text++ = 0;
-    while (space(*text))
-        text++;
-    return text;
+static char *split_word(char *text, const char *separators) {
+    char *end = text + strcspn(text, separators);
+    if (*end) {
+        *end++ = 0;
+        end += strspn(end, separators);
+    }
+    return end;
 }
 
-char *mmm_split_verb(char *line) {
-    char *argument = split_word(line);
+static char *split_verb(char *line, const char *separators) {
+    char *argument = split_word(line, separators);
     for (char *p = line; *p; p++) {
         *p = fold(*p);
     }
     return argument;
 }
 
+char *mmm_split_verb(char *line) {
+    return split_verb(line, " \t");
+}
+
+/* Service names are deliberately narrower than the full mail and filer grammars. */
+static MmmExtensionAction extension_action(MmmExtensionArea area, const char *verb,
+                                           const char *argument) {
+    static const struct {
+        MmmExtensionArea area;
+        const char *verb;
+        MmmExtensionAction action;
+        int no_argument;
+    } extensions[] = {
+        {MMM_LN_MAIL, "files", MMM_LN_MAIL_COMMAND, 0},
+        {MMM_LN_MAIL, "upload", MMM_LN_MAIL_COMMAND, 0},
+        {MMM_LN_MAIL, "resume", MMM_LN_MAIL_COMMAND, 0},
+        {MMM_LN_MAIL, "get", MMM_LN_MAIL_COMMAND, 0},
+        {MMM_LN_MAIL, "getall", MMM_LN_MAIL_COMMAND, 0},
+        {MMM_LN_FILES, "find", MMM_LN_FILE_COMMAND, 0},
+        {MMM_LN_FILES, "add", MMM_LN_FILE_COMMAND, 0},
+        {MMM_LN_FILES, "batch", MMM_LN_FILE_COMMAND, 0},
+        {MMM_LN_FILES, "resume", MMM_LN_FILE_COMMAND, 0},
+        {MMM_LN_MAIN, "signature", MMM_LN_SIGNATURE, 0},
+        {MMM_LN_MAIN, "profile", MMM_LN_PROFILE, 0},
+        {MMM_LN_MAIN, "talk", MMM_LN_TALK, 1},
+        {MMM_LN_MAIN, "games", MMM_LN_GAMES, 1},
+        {MMM_LN_MAIN, "manage", MMM_LN_MANAGE, 1},
+        {MMM_LN_MAIN, "online", MMM_LN_ONLINE, 1},
+        {MMM_LN_MAIN, "call", MMM_LN_CALL, 0},
+    };
+    if (!*verb) {
+        return MMM_LN_MENU;
+    }
+    if (area == MMM_LN_MAIN && !strcmp(verb, "telegram")) {
+        if (!strcmp(argument, "ON") || !strcmp(argument, "on")) {
+            return MMM_LN_RECEIVE_ON;
+        }
+        if (!strcmp(argument, "OFF") || !strcmp(argument, "off")) {
+            return MMM_LN_RECEIVE_OFF;
+        }
+        return MMM_LN_INVALID;
+    }
+    for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i++) {
+        if (area == extensions[i].area && !strcmp(verb, extensions[i].verb)) {
+            return extensions[i].no_argument && *argument ? MMM_LN_INVALID : extensions[i].action;
+        }
+    }
+    return MMM_LN_INVALID;
+}
+
+MmmExtension mmm_extension_parse(char *line, MmmExtensionArea area) {
+    if (area == MMM_LN_NONE || fold(line[0]) != 'l' || fold(line[1]) != 'n' ||
+        (line[2] && line[2] != ' ')) {
+        return (MmmExtension){.action = MMM_LN_UNMATCHED};
+    }
+    /* Unlike ordinary MMM verbs, LN never treats a tab as a separator. */
+    char *verb = line + 2 + strspn(line + 2, " ");
+    char *arg = split_verb(verb, " ");
+    return (MmmExtension){extension_action(area, verb, arg), verb, arg};
+}
+
 int mmm_open_parse(char *arg, MmmOpen *out) {
     *out = (MmmOpen){.mode = MMM_OPEN_INDEX};
     while (*arg == '-') {
-        char *next = split_word(arg);
+        char *next = split_word(arg, " \t");
         if (!arg[1])
             return 0;
         switch (fold(arg[1])) {
@@ -170,7 +230,7 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
     while (*arg) {
         if (out->count == MMM_SCAN_MAX)
             return 0;
-        char *next = split_word(arg);
+        char *next = split_word(arg, " \t");
         MmmScanMode mode = MMM_SCAN_NEW;
         if (!strcmp(arg, "-i") || !strcmp(arg, "-s") || !strcmp(arg, "-x")) {
             mode = arg[1] == 'i'   ? MMM_SCAN_INDEX
@@ -179,7 +239,7 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
             if (!*next)
                 return 0;
             arg = next;
-            next = split_word(arg);
+            next = split_word(arg, " \t");
         }
         MmmBoardTarget *target = &out->targets[out->count++];
         target->mode = mode;

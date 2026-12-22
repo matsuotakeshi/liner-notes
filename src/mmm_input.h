@@ -78,6 +78,38 @@ typedef enum {
     MMM_INPUT_MAIN    /**< Member main screen using the MMM numbering. */
 } MmmInputMode;
 
+/** The shared LN prefix has a separate vocabulary in each service. */
+typedef enum { MMM_LN_NONE, MMM_LN_MAIN, MMM_LN_MAIL, MMM_LN_FILES } MmmExtensionArea;
+typedef enum {
+    MMM_LN_UNMATCHED,
+    MMM_LN_INVALID,
+    MMM_LN_MENU,
+    MMM_LN_MAIL_COMMAND,
+    MMM_LN_FILE_COMMAND,
+    MMM_LN_SIGNATURE,
+    MMM_LN_PROFILE,
+    MMM_LN_TALK,
+    MMM_LN_GAMES,
+    MMM_LN_MANAGE,
+    MMM_LN_ONLINE,
+    MMM_LN_CALL,
+    MMM_LN_RECEIVE_ON,
+    MMM_LN_RECEIVE_OFF
+} MmmExtensionAction;
+typedef struct {
+    MmmExtensionAction action;
+    char *verb, *argument;
+} MmmExtension;
+
+/**
+ * @brief Recognize LN syntax only. The session still enforces roles and feature switches.
+ * @param line Writable NUL-terminated input. Only ASCII spaces separate fields.
+ * @param area Active grammar, or MMM_LN_NONE to leave the line untouched.
+ * @return UNMATCHED preserves the input for the adapter. Other results consume the
+ *         line and borrow the lowercase verb and case-preserving argument from it.
+ */
+MmmExtension mmm_extension_parse(char *line, MmmExtensionArea area);
+
 /**
  * @brief Split at the first space or tab and lowercase only the verb in ASCII.
  * @param line Writable NUL-terminated line. Leading separators mean an empty verb.

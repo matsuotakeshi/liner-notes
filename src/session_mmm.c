@@ -1101,78 +1101,115 @@ static int adapter_input_ready(const Session *s) {
            (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
 }
 
-static int extensions_available(const Session *s) {
+static MmmExtensionArea extension_area(const Session *s) {
     const MmmUi *m = mmm_view(s);
-    return s->core.user && m->input == INPUT_NONE && !m->application.step &&
-           (m->screen == MAIN_SCREEN || m->screen == MAIL_SCREEN || m->screen == FILER_SCREEN) &&
-           adapter_input_ready(s);
+    if (!s->core.user || m->input != INPUT_NONE || m->application.step) {
+        return MMM_LN_NONE;
+    }
+    switch (m->screen) {
+    case MAIN_SCREEN:
+        return adapter_input_ready(s) ? MMM_LN_MAIN : MMM_LN_NONE;
+    case MAIL_SCREEN:
+        return adapter_input_ready(s) ? MMM_LN_MAIL : MMM_LN_NONE;
+    case FILER_SCREEN:
+        return adapter_input_ready(s) ? MMM_LN_FILES : MMM_LN_NONE;
+    default:
+        return MMM_LN_NONE;
+    }
 }
 
 void mmm_extensions_hint(Session *s) {
-    if (extensions_available(s))
+    if (extension_area(s) != MMM_LN_NONE) {
         session_display_menu_or_notice(s, DISPLAY_LN_HINT, NULL);
+    }
 }
 
-static int common_extensions(Session *s, char *line) {
-    MmmUi *m = mmm_state(s);
-    if (!extensions_available(s) || (line[0] != 'L' && line[0] != 'l') ||
-        (line[1] != 'N' && line[1] != 'n') || (line[2] && line[2] != ' '))
+static void extension_menu(Session *s, MmmExtensionArea area) {
+    if (mmm_original_profile(s)) {
+        mmm_extensions_panel(s);
+        return;
+    }
+    DisplayScreen menu = area == MMM_LN_MAIL ? DISPLAY_LN_MAIL
+                         : area == MMM_LN_FILES ? DISPLAY_LN_VAULT
+                                                : DISPLAY_LN_GENERAL;
+    session_display_menu_or_notice(s, menu, NULL);
+}
+
+static int extension_chat(Session *s, MmmExtension input) {
+    if (!board_feature_enabled("chat")) {
         return 0;
-    char *command = line + 2 + strspn(line + 2, " ");
-    char *arg = command + strcspn(command, " ");
-    if (*arg)
-        *arg++ = 0;
-    arg += strspn(arg, " ");
-    for (char *p = command; *p; p++)
-        if (*p >= 'A' && *p <= 'Z')
-            *p = (char)(*p - 'A' + 'a');
-    if (!*command) {
-        if (mmm_original_profile(s)) {
-            mmm_extensions_panel(s);
-            return 1;
-        }
-        DisplayScreen menu = m->screen == MAIL_SCREEN    ? DISPLAY_LN_MAIL
-                             : m->screen == FILER_SCREEN ? DISPLAY_LN_VAULT
-                                                         : DISPLAY_LN_GENERAL;
-        session_display_menu_or_notice(s, menu, NULL);
-    } else if (m->screen == MAIL_SCREEN) {
-        if (strcmp(command, "files") && strcmp(command, "upload") && strcmp(command, "resume") &&
-            strcmp(command, "get") && strcmp(command, "getall"))
-            mmm_bad_service_command(s);
-        else if (!mmm_ui_mail_command(s, command, arg))
-            mmm_bad_service_command(s);
-    } else if (m->screen == FILER_SCREEN) {
-        if (strcmp(command, "find") && strcmp(command, "add") && strcmp(command, "batch") &&
-            strcmp(command, "resume"))
-            mmm_bad_service_command(s);
-        else if (!mmm_ui_filer_command(s, command, arg))
-            mmm_bad_service_command(s);
-    } else if (!strcmp(command, "signature"))
-        signature_command(s, arg);
-    else if (!strcmp(command, "profile"))
-        mmm_profile(s, arg);
-    else if (!strcmp(command, "talk") && !*arg)
-        mmm_conference_enter(s, arg);
-    else if (!strcmp(command, "games") && !*arg)
-        mmm_games(s, 0);
-    else if (!strcmp(command, "manage") && !*arg && (s->core.admin || s->core.sigop)) {
-        m->screen = MANAGE_SCREEN;
-        mmm_manage_menu(s);
-    } else if (board_feature_enabled("chat") && !strcmp(command, "online") && !*arg)
+    }
+    if (input.action == MMM_LN_ONLINE) {
         mmm_chat_request(s, 'O', 0, "");
-    else if (board_feature_enabled("chat") && !strcmp(command, "call") && chat_text_valid(arg))
-        mmm_chat_request(s, 'C', 0, arg);
-    else if (board_feature_enabled("chat") && !strcmp(command, "telegram") &&
-             (!strcmp(arg, "ON") || !strcmp(arg, "OFF") || !strcmp(arg, "on") ||
-              !strcmp(arg, "off"))) {
+    } else if (input.action == MMM_LN_CALL) {
+        if (!chat_text_valid(input.argument)) {
+            return 0;
+        }
+        mmm_chat_request(s, 'C', 0, input.argument);
+    } else if (input.action == MMM_LN_RECEIVE_ON || input.action == MMM_LN_RECEIVE_OFF) {
         OperationRequest *q = mmm_request(s, '&');
         if (q) {
             q->action = 'p';
-            q->number = strlen(arg) == 2 ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
+            q->number = input.action == MMM_LN_RECEIVE_ON ? CHAT_PREF_RECEIVE_ON
+                                                          : CHAT_PREF_RECEIVE_OFF;
             mmm_submit(s, q, JOB_CHAT);
         }
-    } else
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Only unmatched input falls through to the selected adapter. */
+static int common_extensions(Session *s, char *line) {
+    MmmExtensionArea area = extension_area(s);
+    MmmExtension input = mmm_extension_parse(line, area);
+    int handled = 1;
+    switch (input.action) {
+    case MMM_LN_UNMATCHED:
+        return 0;
+    case MMM_LN_MENU:
+        extension_menu(s, area);
+        break;
+    case MMM_LN_MAIL_COMMAND:
+        handled = mmm_ui_mail_command(s, input.verb, input.argument);
+        break;
+    case MMM_LN_FILE_COMMAND:
+        handled = mmm_ui_filer_command(s, input.verb, input.argument);
+        break;
+    case MMM_LN_SIGNATURE:
+        signature_command(s, input.argument);
+        break;
+    case MMM_LN_PROFILE:
+        mmm_profile(s, input.argument);
+        break;
+    case MMM_LN_TALK:
+        mmm_conference_enter(s, input.argument);
+        break;
+    case MMM_LN_GAMES:
+        mmm_games(s, 0);
+        break;
+    case MMM_LN_MANAGE:
+        if (s->core.admin || s->core.sigop) {
+            mmm_state(s)->screen = MANAGE_SCREEN;
+            mmm_manage_menu(s);
+        } else {
+            handled = 0;
+        }
+        break;
+    case MMM_LN_ONLINE:
+    case MMM_LN_CALL:
+    case MMM_LN_RECEIVE_ON:
+    case MMM_LN_RECEIVE_OFF:
+        handled = extension_chat(s, input);
+        break;
+    case MMM_LN_INVALID:
+        handled = 0;
+        break;
+    }
+    if (!handled) {
         mmm_bad_service_command(s);
+    }
     return 1;
 }
 

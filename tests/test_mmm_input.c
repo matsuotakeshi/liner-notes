@@ -71,6 +71,50 @@ static void check_main_choices(void) {
     assert(parse("  0003  ", 1).number == 3);
 }
 
+/** @brief LN uses a space-only grammar and never opens another area's commands. */
+static void check_extensions(void) {
+    static const struct {
+        const char *line;
+        MmmExtensionArea area;
+        MmmExtensionAction action;
+    } cases[] = {
+        {"LN", MMM_LN_MAIN, MMM_LN_MENU},
+        {"ln  ", MMM_LN_MAIL, MMM_LN_MENU},
+        {"LN\tmanage", MMM_LN_MAIN, MMM_LN_UNMATCHED},
+        {"LN MANAGE", MMM_LN_NONE, MMM_LN_UNMATCHED},
+        {"lnx", MMM_LN_MAIN, MMM_LN_UNMATCHED},
+        {"ln  MaNaGe", MMM_LN_MAIN, MMM_LN_MANAGE},
+        {"ln manage x", MMM_LN_MAIN, MMM_LN_INVALID},
+        {"ln online\t", MMM_LN_MAIN, MMM_LN_INVALID},
+        {"ln telegram On", MMM_LN_MAIN, MMM_LN_INVALID},
+        {"ln telegram ON", MMM_LN_MAIN, MMM_LN_RECEIVE_ON},
+        {"ln telegram off", MMM_LN_MAIN, MMM_LN_RECEIVE_OFF},
+        {"ln telegram ON", MMM_LN_FILES, MMM_LN_INVALID},
+        {"ln getall 7", MMM_LN_MAIL, MMM_LN_MAIL_COMMAND},
+        {"ln getall 7", MMM_LN_FILES, MMM_LN_INVALID},
+        {"ln resume", MMM_LN_MAIL, MMM_LN_MAIL_COMMAND},
+        {"ln resume", MMM_LN_FILES, MMM_LN_FILE_COMMAND},
+        {"ln resume", MMM_LN_MAIN, MMM_LN_INVALID},
+        {"ln batch", MMM_LN_FILES, MMM_LN_FILE_COMMAND},
+        {"ln batch", MMM_LN_MAIL, MMM_LN_INVALID},
+        {"ln delete 7 confirm", MMM_LN_MAIL, MMM_LN_INVALID},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char line[64];
+        assert(strlen(cases[i].line) < sizeof(line));
+        strcpy(line, cases[i].line);
+        MmmExtension input = mmm_extension_parse(line, cases[i].area);
+        assert(input.action == cases[i].action);
+        if (input.action == MMM_LN_UNMATCHED) {
+            assert(!strcmp(line, cases[i].line));
+        }
+    }
+    char line[] = "lN  CaLl   Mixed\t Text  ";
+    MmmExtension call = mmm_extension_parse(line, MMM_LN_MAIN);
+    assert(call.action == MMM_LN_CALL && !strcmp(call.verb, "call"));
+    assert(!strcmp(call.argument, "Mixed\t Text  "));
+}
+
 static int sink(void *ctx, const unsigned char *data, size_t size) {
     (void)ctx;
     (void)data;
@@ -81,6 +125,7 @@ static int sink(void *ctx, const unsigned char *data, size_t size) {
 int main(void) {
     check_command_arguments();
     check_main_choices();
+    check_extensions();
     MashInput wire = mash_parse("  !\t12 Keep My Case");
     assert(wire.command == MASH_WIRE && !strcmp(wire.argument, "12 Keep My Case"));
     assert(mash_parse("!uname -a").command == MASH_UNKNOWN);
