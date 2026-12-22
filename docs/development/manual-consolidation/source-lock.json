@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "a20f4ae1a72697314fae4a485ca60106f324f2ff0e4a108bfe6761a3fb200a22",
+  "Makefile": "9c48783a781cf66a716cd26380422403fc6f8f660cce9b5b12047f27abcb0cb3",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -190,11 +190,11 @@
   "src/download_store.c": "81156a0bde27a7723adf167a8c688fff38e38d7f101d2d5c1ae0369f0eb1dd26",
   "help/en/adminfiles.txt": "15ec1a0cb3112a67e140f5e726639bcf8626868a9d1d102a54fcd23d5fc3122a",
   "src/vault_query_core.h": "d001487635887cb5d3f58676b1eaaff2781277a08ff4339600469dd92baa54fc",
-  "src/vault_query_core.c": "2c67b57b4b9a49ca94339c51853d820a1dd58c13d445313ed294a8c8671c1b41",
+  "src/vault_query_core.c": "6e55c8d27dfe643f451b270962153d540c65020b0c1527df3a21247b4ea7b5c6",
   "src/vault_bridge.c": "3f28ded6bd487ace813f4006c5d622a76c385072e3d53e91c309826dbcb129ca",
   "help/en/files.txt": "51a3c7d5fda16bf5ed2544d93321fa8f2c97772706c988afe9cb2249ebe53883",
   "src/vault_management_core.h": "b21a4e5d151c515082d1a925da92eba5e7b88867911dfd5afe7ac45254d844c2",
-  "src/vault_management_core.c": "b5cf29bf29a05e9bbf1d31ee089e9201253b23d7226ab11be155223906142afd",
+  "src/vault_management_core.c": "131079deffff9bea0352c5a217696487e808b232bfff067c61c9c07e4962dbb3",
   "src/authentication_core.c": "632d404d93f4b0eb1782df582496f460349e1da1e7353fc6a07032750f8238bf",
   "src/authentication_form.c": "bdfb73d8a2708b0f90cd3c0b5a8c1c47538fe7eb0815ca65e41c244c33beff37",
   "help/en/account.txt": "fc48c2bf79fa91a7c1c38b56f72dff8dc66c9c39220e4c9cb164f5f897ecc1a3",
@@ -652,5 +652,6 @@
   "src/vault_file_state.h": "3aa6701ce40015b6909ee2969246abb03e35605e16c0de159a115b278b7b97c7",
   "src/session_mmm_chat.c": "7cb8778d74e17f55e065ba376e7f862c4d27e18706f8cb8b9a61f652736e6840",
   "src/journal_lock.h": "8da0638b46267413f340e200a2dc1c26716832f0e476b96307dc119b0599a3bf",
-  "src/config_entry.h": "15ccd3fea912823547b780bdadf46e858fbaa5e327c38283a13080ea0011b7bc"
+  "src/config_entry.h": "15ccd3fea912823547b780bdadf46e858fbaa5e327c38283a13080ea0011b7bc",
+  "src/vault_core_result.h": "eb38e1f602b768fefb356284ca72f7be856f403431f85a942ed2ad883a9ed529"
 }

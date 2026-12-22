@@ -84,6 +84,7 @@ File names in the vault can contain up to 100 UTF-8 bytes and descriptions up to
 `FILECATEGORY` で分類を変える場合も、元と先の両方の管理権限が必要です。
 分類変更では同じ登録番号と実体を使います。`FILECOPY` で複製する場合は、振り分け専用の
 `MENU` を避けて、ファイルを登録できるボードを指定してください。
+コピーの結果を確認できないときは、再実行する前にコピー先の一覧と履歴を照合してください。元の登録番号はコピー先の番号としては使えません。
 
 Both `FILECATEGORY` and `FILECOPY` require management rights on the source and destination boards.
 Changing the category keeps the file and its ID. A copy needs a new ID and a destination that accepts files.
