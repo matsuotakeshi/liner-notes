@@ -135,6 +135,43 @@ static void busy_chat_commands(void) {
     }
 }
 
+/** MASH ! counts leading zeroes toward ten digits. /wire accepts longer padding. */
+static void busy_telegram_lines(void) {
+    static Session session;
+    static Memory output;
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    const struct {
+        const char *input;
+        int valid;
+    } cases[] = {
+        {"/wire 00000000004 Keep Case", 1},
+        {"/wire 4294967296 message", 0},
+        {"! 0000000004 Keep Case", 1},
+        {"! 00000000004 Keep Case", 0},
+        {"! 4", 0},
+        {"! 4 bad\033", 0},
+    };
+    session.ui_binding.active = session_ui_mash();
+    session.ui_binding.state = calloc(1, session.ui_binding.active->state_size);
+    assert(session.ui_binding.state);
+    MmmUi *ui = mmm_state(&session);
+    ui->language = LANGUAGE_EN;
+    ui->job = JOB_MAIL;
+    ui->screen = CHAT_SCREEN;
+    ui->chatting = 1;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char line[64];
+        strcpy(line, cases[i].input);
+        reset(&output);
+        mmm_ui_shared_command(&session, line);
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].valid);
+        assert((strstr((char *)output.data, "Invalid command") != NULL) == !cases[i].valid);
+        assert(session.core.pending && ui->job == JOB_MAIL && ui->screen == CHAT_SCREEN);
+    }
+    free(session.ui_binding.state);
+}
+
 /** Only a failed transfer clears the pending ZMODEM start flag. */
 static void failed_job_notices(void) {
     static Session s;
@@ -1243,6 +1280,7 @@ int main(int argc, char **argv) {
     hourly_templates();
     session_ui_adapter_test();
     busy_chat_commands();
+    busy_telegram_lines();
     busy_scanlist_updates();
     busy_profile_searches();
     failed_job_notices();
