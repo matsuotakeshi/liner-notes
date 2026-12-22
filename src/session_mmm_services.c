@@ -1117,8 +1117,9 @@ int mmm_chat_event(Session *s, const ChatEvent *e) {
         return erika_chat_notice(s, e);
     if (e->kind == 'I' || e->kind == 'C') {
         if (vs_active(s)) {
-            if (s->core.pending || m->screen == NEW_SCREEN || vs_chat_busy(s))
+            if (s->core.pending || m->screen == NEW_SCREEN || vs_chat_busy(s)) {
                 return e->kind == 'I' && vs_defer_telegram(s, e);
+            }
         } else if (session_secret(s) || m->input || m->application.step || s->core.pending) {
             return 0;
         }
