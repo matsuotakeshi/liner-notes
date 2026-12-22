@@ -722,18 +722,31 @@ static void restore_charset(void *context, TerminalEncoding saved) {
             c, restored ? DISPLAY_GUIDE_CHARSET_RESTORED : DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,
             encoding);
 }
-static int appearance_command(Connection *c) {
+/* Match an uppercase ASCII display command in menu mode only. An empty
+ * borrowed suffix asks for the current setting. Only spaces separate values. */
+static const char *display_argument(const Connection *c, const char *key) {
     const char *line = c->terminal.line;
-    static const char key[] = "THEME";
-    size_t len = sizeof(key) - 1;
-    if (c->terminal.size < len || (line[len] && line[len] != ' ') || !interactive_text(c))
-        return 0;
-    for (size_t i = 0; i < len; i++)
-        if (line[i] != key[i] && line[i] != key[i] - 'A' + 'a')
-            return 0;
+    size_t len = strlen(key);
+    if (c->terminal.size < len || (line[len] && line[len] != ' ') || !interactive_text(c)) {
+        return NULL;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (line[i] != key[i] && line[i] != key[i] - 'A' + 'a') {
+            return NULL;
+        }
+    }
     const char *value = line + len;
-    while (*value == ' ')
+    while (*value == ' ') {
         value++;
+    }
+    return value;
+}
+
+static int appearance_command(Connection *c) {
+    const char *value = display_argument(c, "THEME");
+    if (!value) {
+        return 0;
+    }
     if (!session_display_theme_command(&c->app, value))
         return 0;
     if (!c->app.core.pending)
@@ -742,21 +755,11 @@ static int appearance_command(Connection *c) {
 }
 
 static int encoding_command(Connection *c) {
-    const char *line = c->terminal.line;
-    static const char key[] = "CHARSET";
-    size_t len = sizeof(key) - 1;
-    if (c->terminal.size < len || (line[len] && line[len] != ' ') || !interactive_text(c))
-        return 0;
-    for (size_t i = 0; i < len; i++)
-        if (line[i] != key[i] && line[i] != key[i] - 'A' + 'a')
-            return 0;
-
+    const char *value = display_argument(c, "CHARSET");
     Session *s = &c->app;
-    if (!session_ui_command_ready(s))
+    if (!value || !session_ui_command_ready(s)) {
         return 0;
-    const char *value = line + len;
-    while (*value == ' ')
-        value++;
+    }
     char available[128] = "";
     DisplayMenuView menu = {.charset_name = terminal_encoding_name(c->terminal.charset.encoding)};
     DisplayScreen screen = DISPLAY_CHARSET_HELP;
