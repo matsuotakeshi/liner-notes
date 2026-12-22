@@ -22,6 +22,40 @@ static int budget(void *arg) {
     (*remaining)--;
     return 1;
 }
+/* A missing file distinguishes rejection before lookup from the later board
+ * and publisher checks. No capability, including management, fixes a bad subject. */
+static void entry_permissions(Vault *v, const Principal *p, int read, int upload, int manage) {
+    VaultResult view = read || manage ? VAULT_NOT_FOUND : VAULT_DENIED;
+    VaultResult reservation = upload || manage ? VAULT_NOT_FOUND : VAULT_DENIED;
+    VaultResult description = (read && upload) || manage ? VAULT_NOT_FOUND : VAULT_DENIED;
+    VaultUpload status = {.id = 77};
+    VaultEntry entry = {.id = 88};
+    assert(vault_hide(v, p, 1) == view);
+    assert(vault_restore(v, p, 1) == view);
+    assert(vault_category(v, p, 1, "Docs") == view);
+    assert(vault_description(v, p, 1, "desc") == description);
+    assert(vault_ascii(v, p, 1, 1) == (read ? VAULT_NOT_FOUND : VAULT_DENIED));
+    assert(vault_reclaim(v, p, 1) == reservation);
+    assert(vault_upload_status(v, p, 1, &status) == reservation && status.id == 77);
+    assert(vault_upload_cancel(v, p, 1) == reservation);
+    assert(vault_upload_finish(v, p, 1, &entry) == (upload ? VAULT_NOT_FOUND : VAULT_DENIED));
+    assert(entry.id == 88 && !vault_last_id(v));
+}
+
+static void check_entry_permissions(Vault *v) {
+    Principal p = {.subject = "local:7"};
+    for (unsigned caps = 0; caps < 8; ++caps) {
+        p.capabilities = caps;
+        entry_permissions(v, &p, caps & CAP_VAULT_READ, caps & CAP_VAULT_UPLOAD,
+                          caps & CAP_VAULT_MANAGE);
+    }
+    entry_permissions(v, NULL, 0, 0, 0);
+    strcpy(p.subject, "bad\nsubject");
+    entry_permissions(v, &p, 0, 0, 0);
+    p.subject[0] = 0;
+    entry_permissions(v, &p, 0, 0, 0);
+}
+
 static void check_protocol(Vault *v, const Principal *p, uint32_t id, VaultResult expected,
                            const char *label) {
     char protocol[12] = "unchanged";
@@ -1325,6 +1359,7 @@ int main(int argc, char **argv) {
     assert(vault_init(argv[1]) == VAULT_OK);
     Vault *v = NULL;
     assert(vault_open(argv[1], &v) == VAULT_OK);
+    check_entry_permissions(v);
     VaultEntry e, rows[8];
     size_t count;
     uint32_t next;
