@@ -282,6 +282,12 @@ In NET-COCK chat, use `.L` to check the recipient before sending with `.P line t
 
 `UI wwiv` で切り替えます。BBSの `T` はPDSへの移動、PDSの `Q` は最後に選択した掲示板への復帰です。画面ごとのキーは[WWIV風UIの使い方](ui-wwiv.md)を参照してください。
 
+WWIVでは記事本文の送信が終わるまで、次の操作の受付とプロンプトの表示を保留します。
+記事の送信中は次のプロンプトを待ってから操作してください。
+
+WWIV holds the next command and its prompt while the server is sending an article.
+Wait for the prompt before entering the next command.
+
 ## UIごとの操作案内
 
 各画面のキーやコマンドは[端末UI別の主な入口](ui-comparison.md)からそれぞれの利用者マニュアルを参照してください。
