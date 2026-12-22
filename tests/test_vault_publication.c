@@ -161,6 +161,51 @@ static void failed_removal(const char *root, const char *source, int cancel, int
     vault_close(v);
 }
 
+/* Equal lengths force all three operations to check the bytes. A mismatch
+ * must stop before the first regular file sync and before publication. */
+static void mismatched_payload(const char *root, const char *source) {
+    Principal owner = {
+        "test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    char dir[3500], file[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/mismatch", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry original, out = {.id = 99};
+    assert(vault_import(v, &owner, source, "a", "", &original) == VAULT_OK);
+    assert(path(v, file, original.id));
+    FILE *blob = fopen(file, "wb");
+    assert(blob && fputs("changed", blob) >= 0 && !fclose(blob));
+
+    syncs_left = 1;
+    assert(vault_copy(v, &owner, original.id, "", &out) == VAULT_STORAGE);
+    assert(syncs_left == 1 && out.id == 99);
+    syncs_left = 0;
+    assert(path(v, file, original.id + 1));
+    uint64_t size;
+    assert(file_size(file, &size) == 0);
+    assert(vault_hide(v, &owner, original.id) == VAULT_OK);
+    syncs_left = 1;
+    assert(vault_restore(v, &owner, original.id) == VAULT_STORAGE && syncs_left == 1);
+    syncs_left = 0;
+
+    uint32_t id, received;
+    assert(vault_upload_start(v, &owner, 7, original.sha256, "b", "", &id) == VAULT_OK);
+    assert(id == original.id + 1);
+    assert(vault_upload_write(v, &owner, id, 0, (const unsigned char *)"changed", 7, &received) ==
+           VAULT_OK);
+    assert(received == 7);
+    syncs_left = 1;
+    assert(vault_upload_finish(v, &owner, id, &out) == VAULT_INVALID);
+    assert(syncs_left == 1 && out.id == 99);
+    syncs_left = 0;
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_copy(v, &owner, original.id, "", &out) == VAULT_NOT_FOUND);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+    vault_close(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -168,6 +213,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    mismatched_payload(argv[1], source);
     for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
         for (int copy = 0; copy <= 1; copy++) {
             failed_publication(argv[1], source, copy, FAIL_PAYLOAD, sync_failure);
