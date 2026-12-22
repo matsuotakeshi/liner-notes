@@ -1390,6 +1390,41 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
     return 1;
 }
 
+/** Create and sync a new payload under the caller's lock, before publication.
+ * The source descriptor and path are borrowed. Import fills the new entry's
+ * digest. Copy checks the existing digest and removes its own failed target.
+ * Once this succeeds, the caller decides whether index failure allows removal.
+ */
+static VaultResult stage_payload(Vault *v, PayloadOperation operation, int source, const char *dest,
+                                 VaultEntry *entry) {
+    if (operation != PAYLOAD_IMPORT && operation != PAYLOAD_COPY) {
+        return VAULT_INVALID;
+    }
+    int target = regular_open(dest, O_WRONLY | O_CREAT | O_EXCL);
+    if (target < 0) {
+        return VAULT_STORAGE;
+    }
+    unsigned char sum[32];
+    int ok = payload_digest(v, operation, source, target, entry->size, sum);
+    if (ok && operation == PAYLOAD_COPY) {
+        ok = !memcmp(sum, entry->sha256, sizeof(sum));
+    }
+    if (ok) {
+        ok = !SYNC(target);
+    }
+    CLOSE(target);
+    if (!ok || !dir_sync(v)) {
+        if (operation == PAYLOAD_COPY) {
+            remove(dest);
+        }
+        return VAULT_STORAGE;
+    }
+    if (operation == PAYLOAD_IMPORT) {
+        memcpy(entry->sha256, sum, sizeof(sum));
+    }
+    return VAULT_OK;
+}
+
 VaultResult vault_import(Vault *v, const Principal *p, const char *source, const char *name,
                          const char *description, VaultEntry *out) {
     return vault_import_in(v, p, source, name, description, "", out);
@@ -1434,15 +1469,8 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
     e.size = (uint32_t)source_stat.st_size;
     e.created = timestamp();
     path(v, file, e.id);
-    int blob = regular_open(file, O_WRONLY | O_CREAT | O_EXCL);
-    if (blob < 0) {
-        r = VAULT_STORAGE;
-        goto done;
-    }
-    int ok = payload_digest(v, PAYLOAD_IMPORT, source_fd, blob, e.size, e.sha256) && !SYNC(blob);
-    CLOSE(blob);
-    if (!ok || !dir_sync(v)) {
-        r = VAULT_STORAGE;
+    r = stage_payload(v, PAYLOAD_IMPORT, source_fd, file, &e);
+    if (r != VAULT_OK) {
         goto done;
     }
     r = append(v, fd, &e, *category ? 'a' : 'A');
@@ -2224,7 +2252,7 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    int source = -1, target = -1;
+    int source = -1;
     char src[4096], dst[4096];
     VaultEntry e = {0};
     const FileState *file = indexed_file(v, id);
@@ -2253,19 +2281,8 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         r = VAULT_STORAGE;
         goto done_copy;
     }
-    target = regular_open(dst, O_WRONLY | O_CREAT | O_EXCL);
-    if (target < 0) {
-        r = VAULT_STORAGE;
-        goto done_copy;
-    }
-    unsigned char sum[32];
-    int ok = payload_digest(v, PAYLOAD_COPY, source, target, e.size, sum) &&
-             !memcmp(sum, e.sha256, sizeof(sum)) && !SYNC(target);
-    CLOSE(target);
-    target = -1;
-    if (!ok || !dir_sync(v)) {
-        remove(dst);
-        r = VAULT_STORAGE;
+    r = stage_payload(v, PAYLOAD_COPY, source, dst, &e);
+    if (r != VAULT_OK) {
         goto done_copy;
     }
     strcpy(e.category, category);
@@ -2287,8 +2304,6 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
 done_copy:
     if (source >= 0)
         CLOSE(source);
-    if (target >= 0)
-        CLOSE(target);
     CLOSE(fd);
     return r;
 }
