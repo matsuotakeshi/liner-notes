@@ -1915,8 +1915,38 @@ static int parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, ch
     return i - 1;
 }
 
-/* A successful display check exits before Door, storage or network setup.
- * Normal startup may fall back to the standard catalog if local overrides fail. */
+/* A strict check must validate the requested catalogs without loading stock
+ * menus or trying the standard directory on its own. Only startup can recover. */
+static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, const char *program,
+                           int argc, int *allow_fallback) {
+    const char *standard = options->display_standard;
+    const char *local = options->display_local;
+    int ready = 1;
+    *allow_fallback = 0;
+    if (options->check_display || standard || local) {
+        ready = session_display_configure(ui, standard, local);
+    }
+    if (options->check_display) {
+        if (argc != 1 || (!standard && !local)) {
+            fprintf(stderr,
+                    "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
+            return 0;
+        }
+        return ready;
+    }
+    if (!ready) {
+        *allow_fallback = 1;
+        if (standard && local && session_display_configure(ui, standard, NULL)) {
+            fprintf(stderr, "display resources: using standard display without local overrides\n");
+        } else {
+            fprintf(stderr, "display resources: using existing display and legacy text files\n");
+        }
+    }
+    session_display_configure_stock(program, options->display_ansi);
+    return 1;
+}
+
+/* Return an exit status. Checking stops before Door, storage or network setup. */
 static int configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
                                   const char *program, int argc) {
     if (!session_ui_configure(ui, options->ui_policy, options->ui_default, options->ui_allowed)) {
@@ -1928,50 +1958,19 @@ static int configure_presentation(const RuntimeOptions *options, SessionUiConfig
         fprintf(stderr, "invalid option: invalid --lang (malformed language tag)\n");
         return 2;
     }
-    int display_ready = 1, display_degraded = 0;
-    if (options->check_display || options->display_standard || options->display_local) {
-        display_ready =
-            session_display_configure(ui, options->display_standard, options->display_local);
-        if (options->check_display) {
-            if (argc != 1 || (!options->display_standard && !options->display_local)) {
-                fprintf(
-                    stderr,
-                    "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
-                return 2;
-            }
-            if (!display_ready) {
-                return 2;
-            }
-            if (!session_display_default_language(canonical_tag, &default_language, 0)) {
-                fprintf(
-                    stderr,
-                    "invalid option: invalid --lang (language is unsupported or not registered)\n");
-                return 2;
-            }
-            puts("display resources: OK");
-            return 0;
-        }
-        if (!display_ready && options->display_standard && options->display_local) {
-            display_ready = session_display_configure(ui, options->display_standard, NULL);
-            if (display_ready) {
-                display_degraded = 1;
-                fprintf(stderr,
-                        "display resources: using standard display without local overrides\n");
-            }
-        }
-        if (!display_ready) {
-            fprintf(stderr, "display resources: using existing display and legacy text files\n");
-        }
+    int allow_fallback;
+    if (!prepare_catalog(options, ui, program, argc, &allow_fallback)) {
+        return 2;
     }
-    session_display_configure_stock(program, options->display_ansi);
-    int lang_ready = session_display_default_language(canonical_tag, &default_language,
-                                                      !display_ready || display_degraded);
+    int lang_ready = session_display_default_language(canonical_tag, &default_language, allow_fallback);
     if (!lang_ready) {
         fprintf(stderr,
                 "invalid option: invalid --lang (language is unsupported or not registered)\n");
         return 2;
     }
-    if (lang_ready == 2) {
+    if (options->check_display) {
+        puts("display resources: OK");
+    } else if (lang_ready == 2) {
         fprintf(stderr,
                 "display resources: using an available language until the catalog is fixed\n");
     }
