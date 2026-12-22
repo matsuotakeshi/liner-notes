@@ -79,6 +79,13 @@ typedef enum {
 } MmmInputMode;
 
 /**
+ * @brief Split at the first space or tab and lowercase only the verb in ASCII.
+ * @param line Writable NUL-terminated line. Leading separators mean an empty verb.
+ * @return Borrowed remainder after the separators, possibly the final NUL.
+ */
+char *mmm_split_verb(char *line);
+
+/**
  * @brief Parse a shared MMM command without executing it.
  * @param line Writable NUL-terminated text, trimmed and split in place.
  * @param mode Current grammar. Only MMM_INPUT_MAIN maps numbers 1 through 7.

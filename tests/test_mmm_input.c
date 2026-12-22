@@ -16,6 +16,15 @@ static MmmInput parse(const char *text, int member) {
 
 /** @brief Only the command folds case. Nested input and scan labels keep their bytes. */
 static void check_command_arguments(void) {
+    char nested[] = "SeNd\t  Mixed.Name  Text \t";
+    char *rest = mmm_split_verb(nested);
+    assert(!strcmp(nested, "send") && rest == nested + 7);
+    assert(!strcmp(rest, "Mixed.Name  Text \t"));
+    char leading[] = "\t Next";
+    assert(mmm_split_verb(leading) == leading + 2 && !*leading);
+    assert(!strcmp(leading + 2, "Next"));
+    char single[] = "TaLk";
+    assert(mmm_split_verb(single) == single + 4 && !strcmp(single, "talk"));
     MmmInput mail = parse(" \tMaIL\t  Send\tMixed.Name  Text  ", 1);
     assert(mail.command == MMM_MAIL && !strcmp(mail.argument, "Send\tMixed.Name  Text"));
     MmmInput login = parse("LoGiN \t User.Name", 0);

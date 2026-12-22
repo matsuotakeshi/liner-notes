@@ -76,19 +76,6 @@ void mmm_conference_enter(Session *s, const char *arg) {
     }
 }
 
-static char *verb(char *line) {
-    while (*line && *line != ' ' && *line != '\t') {
-        if (*line >= 'A' && *line <= 'Z')
-            *line = (char)(*line + 'a' - 'A');
-        line++;
-    }
-    if (*line)
-        *line++ = 0;
-    while (*line == ' ' || *line == '\t')
-        line++;
-    return line;
-}
-
 static void leave_room(Session *s, int exit) {
     MmmUi *m = mmm_state(s);
     m->conference_room = m->conference_mark = m->conference_next = 0;
@@ -108,7 +95,7 @@ int mmm_conference_line(Session *s, char *line) {
     }
     if (*line == '/' || *line == '\\')
         line++;
-    char *arg = verb(line);
+    char *arg = mmm_split_verb(line);
     uint32_t room;
     if (!*arg && (!strcmp(line, "q") || !strcmp(line, "quit") || !strcmp(line, ".")))
         leave_room(s, 1);

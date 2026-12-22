@@ -18,21 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Submenu verbs are case-insensitive while login names, paths and text keep
- * their original bytes. */
-static char *verb(char *text) {
-    while (*text && *text != ' ' && *text != '\t') {
-        if (*text >= 'A' && *text <= 'Z')
-            *text = (char)(*text + 'a' - 'A');
-        text++;
-    }
-    if (*text)
-        *text++ = 0;
-    while (*text == ' ' || *text == '\t')
-        text++;
-    return text;
-}
-
 int mmm_ui_text_valid(const char *text, size_t limit) {
     if (strlen(text) > limit)
         return 0;
@@ -244,7 +229,7 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
              mmm_ui_text_valid(arg, 80))
         mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
     else if (!strcmp(name, "delete") || !strcmp(name, "killmail")) {
-        char *confirm = verb(arg);
+        char *confirm = mmm_split_verb(arg);
         if (!mmm_number(arg, &id) || strcmp(confirm, "confirm"))
             mmm_bad_service_command(s);
         else
@@ -389,7 +374,7 @@ static void save_preferences(Session *s) {
 
 static int profile_field_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
-    char *value = verb(arg);
+    char *value = mmm_split_verb(arg);
     for (char *p = arg; *p; p++) {
         if (*p >= 'a' && *p <= 'z') {
             *p = (char)(*p - 'a' + 'A');
@@ -449,7 +434,7 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
     } else if (!strcmp(name, "size")) {
         uint32_t cols;
         uint32_t rows;
-        char *height = verb(arg);
+        char *height = mmm_split_verb(arg);
         if (!mmm_number(arg, &cols) || !mmm_number(height, &rows) || cols < 20 || cols > 240 ||
             rows < 5 || rows > 100) {
             return 0;
@@ -518,7 +503,7 @@ static void chat_line(Session *s, char *text) {
     }
     if (!strncmp(text, "/wire ", 6)) {
         uint32_t id;
-        char *body = verb(text + 6);
+        char *body = mmm_split_verb(text + 6);
         if (mmm_number(text + 6, &id) && chat_text_valid(body))
             mmm_chat_request(s, 'D', id, body);
         else
@@ -684,7 +669,7 @@ int mmm_ui_manage_command(Session *s, const char *name, char *arg) {
             return 0;
         op = name[0];
     } else if (!strcmp(name, "group") || !strcmp(name, "ungroup")) {
-        char *group = verb(arg);
+        char *group = mmm_split_verb(arg);
         if (!mmm_number(arg, &id) || !mmm_number(group, &cursor))
             return 0;
         op = '%';
@@ -752,7 +737,7 @@ int mmm_service_line(Session *s, char *text) {
         mmm_menu(s, 1);
         return 1;
     }
-    char *arg = verb(text);
+    char *arg = mmm_split_verb(text);
     uint32_t id;
     int handled = 0;
     if ((m->screen == MAIL_SCREEN || m->screen == FILER_SCREEN) && !strcmp(text, "protocol")) {

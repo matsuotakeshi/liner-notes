@@ -98,6 +98,14 @@ static char *split_word(char *text) {
     return text;
 }
 
+char *mmm_split_verb(char *line) {
+    char *argument = split_word(line);
+    for (char *p = line; *p; p++) {
+        *p = fold(*p);
+    }
+    return argument;
+}
+
 int mmm_open_parse(char *arg, MmmOpen *out) {
     *out = (MmmOpen){.mode = MMM_OPEN_INDEX};
     while (*arg == '-') {
@@ -213,18 +221,8 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
         }
         return (MmmInput){.command = MMM_NUMBER, .number = selection};
     }
-    char *argument = line;
-    while (*argument && !space(*argument)) {
-        *argument = fold(*argument);
-        argument++;
-    }
-    size_t length = (size_t)(argument - line);
-    if (*argument) {
-        *argument++ = 0;
-    }
-    while (space(*argument)) {
-        argument++;
-    }
+    char *argument = mmm_split_verb(line);
+    size_t length = strlen(line);
     MmmCommand match = MMM_UNKNOWN;
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
         if (commands[i].auth && !authenticated) {
