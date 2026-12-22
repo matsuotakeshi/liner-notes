@@ -6,6 +6,7 @@
 #include "form_flow_core.h"
 #include "authentication_core.h"
 #include "batch_core.h"
+#include "mmm_input.h"
 #include "notification_core.h"
 
 typedef enum {
@@ -208,7 +209,9 @@ typedef struct {
     uint32_t profile_group, profile_next;
     NotificationState notifications;
     int file_action, chatting;
-    char file_path[49], requested_path[49], file_filter[81];
+    char file_path[MMM_FILE_PATH_MAX + 1];
+    char requested_path[MMM_FILE_PATH_MAX + 1];
+    char file_filter[MMM_FILE_FILTER_MAX + 1];
     BatchSelection files;
     int pager, editor;
     unsigned ui_aux;
@@ -265,7 +268,6 @@ void mmm_pfile_append(Session *s, const char *text, size_t size);
  * clears the input and temporary fields. Only the worker may change the account. */
 PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
                                  MmmPasswordStep step);
-int mmm_ui_text_valid(const char *text, size_t limit);
 void mmm_bad_service_command(Session *s);
 void mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
@@ -336,7 +338,7 @@ void mmm_ui_note_draft_command(Session *, const char *);
 void mmm_ui_open_setup(Session *);
 void mmm_ui_subboards(Session *, uint32_t);
 int mmm_ui_mail_command(Session *, const char *, char *);
-int mmm_ui_filer_command(Session *, const char *, char *);
+int mmm_ui_filer_command(Session *s, const char *name, char *arg);
 int mmm_ui_term_command(Session *, char *, char *);
 int mmm_ui_manage_command(Session *, const char *, char *);
 /* Select a known protocol index from a shortcut, or parse a full command name. */

@@ -175,6 +175,67 @@ MmmMailNumber mmm_mail_number(const char *verb, const char *argument) {
     return (MmmMailNumber){MMM_MAIL_UNMATCHED, 0};
 }
 
+int mmm_ui_text_valid(const char *text, size_t limit) {
+    if (strlen(text) > limit) {
+        return 0;
+    }
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (*p < 32 || *p == 127) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_file) {
+    static const struct {
+        const char *verb;
+        MmmFileAction action;
+    } verbs[] = {
+        {"", MMM_FILE_LIST}, {"list", MMM_FILE_LIST}, {"cd", MMM_FILE_CD},
+        {"dirs", MMM_FILE_DIRS}, {"more", MMM_FILE_MORE}, {"find", MMM_FILE_FIND},
+        {"text", MMM_FILE_TEXT}, {"info", MMM_FILE_INFO}, {"add", MMM_FILE_ADD},
+        {"get", MMM_FILE_GET}, {"unlock", MMM_FILE_UNLOCK}, {"put", MMM_FILE_PUT},
+        {"resume", MMM_FILE_RESUME}, {"putbatch", MMM_FILE_PUT_BATCH},
+        {"batch", MMM_FILE_BATCH}, {"clear", MMM_FILE_CLEAR},
+    };
+    MmmFileAction action = MMM_FILE_UNMATCHED;
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(*verbs); i++) {
+        if (!strcmp(verb, verbs[i].verb)) {
+            action = verbs[i].action;
+            break;
+        }
+    }
+    uint32_t id = 0;
+    int valid = 1;
+    switch (action) {
+    case MMM_FILE_TEXT:
+    case MMM_FILE_INFO:
+    case MMM_FILE_ADD:
+    case MMM_FILE_GET:
+        valid = mmm_number(argument, &id);
+        break;
+    case MMM_FILE_FIND:
+        valid = *argument && mmm_ui_text_valid(argument, MMM_FILE_FILTER_MAX) && !strchr(argument, '|');
+        break;
+    case MMM_FILE_UNLOCK:
+        valid = mmm_ui_text_valid(argument, MMM_FILE_PATH_MAX) && !strchr(argument, '|');
+        break;
+    case MMM_FILE_PUT:
+    case MMM_FILE_RESUME:
+    case MMM_FILE_PUT_BATCH:
+        valid = mmm_ui_text_valid(argument, MMM_FILE_UPLOAD_MAX) &&
+                (!strchr(argument, '|') || (action == MMM_FILE_PUT && single_file));
+        break;
+    default:
+        break;
+    }
+    if (!valid) {
+        return (MmmFileInput){MMM_FILE_UNMATCHED, 0};
+    }
+    return (MmmFileInput){action, id};
+}
+
 static char *split_word(char *text, const char *separators) {
     char *end = text + strcspn(text, separators);
     if (*end) {

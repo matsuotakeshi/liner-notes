@@ -1,5 +1,6 @@
 #ifndef LINER_MMM_INPUT_H
 #define LINER_MMM_INPUT_H
+#include <stddef.h>
 #include <stdint.h>
 #include "mmm_notes.h"
 
@@ -212,6 +213,45 @@ typedef struct {
  * @return A numbered action or an error disposition with no usable number.
  */
 MmmMailNumber mmm_mail_number(const char *verb, const char *argument);
+
+/** Check the byte limit and reject ASCII control characters in a borrowed string. */
+int mmm_ui_text_valid(const char *text, size_t limit);
+
+enum { MMM_FILE_PATH_MAX = 48, MMM_FILE_FILTER_MAX = 80, MMM_FILE_UPLOAD_MAX = 240 };
+
+typedef enum {
+    MMM_FILE_UNMATCHED,
+    MMM_FILE_CD,
+    MMM_FILE_LIST,
+    MMM_FILE_DIRS,
+    MMM_FILE_MORE,
+    MMM_FILE_FIND,
+    MMM_FILE_TEXT,
+    MMM_FILE_INFO,
+    MMM_FILE_ADD,
+    MMM_FILE_GET,
+    MMM_FILE_UNLOCK,
+    MMM_FILE_PUT,
+    MMM_FILE_RESUME,
+    MMM_FILE_PUT_BATCH,
+    MMM_FILE_BATCH,
+    MMM_FILE_CLEAR
+} MmmFileAction;
+
+typedef struct {
+    MmmFileAction action;
+    uint32_t id; /**< Positive for text, info, add and get. Zero otherwise. */
+} MmmFileInput;
+
+/**
+ * @brief Decode shared filer syntax without changing the selection or starting a transfer.
+ * @param verb Borrowed command token supplied by the active UI.
+ * @param argument Borrowed remainder with the original case.
+ * @param single_file Nonzero when put accepts name, byte count and description separated by '|'.
+ * @return An action or UNMATCHED for the calling UI. Directory entry checks its own path
+ *         so even an invalid cd is consumed there. The session checks for a next page.
+ */
+MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_file);
 
 /* range defaults to every line. An empty left/right endpoint also means
  * the beginning/end. The caller decides whether complement is permitted. */

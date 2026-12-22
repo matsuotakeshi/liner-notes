@@ -18,15 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 
-int mmm_ui_text_valid(const char *text, size_t limit) {
-    if (strlen(text) > limit)
-        return 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
-        if (*p < 32 || *p == 127)
-            return 0;
-    return 1;
-}
-
 PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
                                  MmmPasswordStep step) {
     size_t length = strlen(line);
@@ -274,7 +265,7 @@ void mmm_ui_file_page(Session *s, uint32_t cursor) {
 void mmm_file_enter(Session *s, const char *path) {
     MmmUi *m = mmm_state(s);
     const char *name = !strcmp(path, "-") ? "" : path;
-    if (!mmm_ui_text_valid(name, 48) || strchr(name, '|')) {
+    if (!mmm_ui_text_valid(name, MMM_FILE_PATH_MAX) || strchr(name, '|')) {
         mmm_bad_service_command(s);
         return;
     }
@@ -289,57 +280,86 @@ void mmm_file_enter(Session *s, const char *path) {
     }
 }
 
+static void filer_upload(Session *s, TransferMode mode, const char *argument) {
+    const MmmUi *m = mmm_view(s);
+    const char *path = *m->file_path ? m->file_path : "-";
+    char text[sizeof(m->file_path) + 1 + MMM_FILE_UPLOAD_MAX];
+    snprintf(text, sizeof(text), "%.*s%s%.*s", MMM_FILE_PATH_MAX, path, *argument ? "|" : "",
+             MMM_FILE_UPLOAD_MAX, argument);
+    mmm_ui_transfer(s, mode, 0, text);
+}
+
+static void filer_send_batch(Session *s) {
+    char text[180];
+    BatchIds ids = batch_ids(&mmm_view(s)->files, 1);
+    if (!ids.count || !batch_format_ids(&ids, text, sizeof(text))) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_BATCH_EMPTY, NULL);
+        return;
+    }
+    mmm_ui_transfer(s, VAULT_SEND_BATCH, 0, text);
+}
+
 int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
-    uint32_t id;
-    if (!strcmp(name, "cd"))
+    int single_file = transfer_single_file_only(s->connection.transfer_protocol);
+    MmmFileInput input = mmm_filer_parse(name, arg, single_file);
+    switch (input.action) {
+    case MMM_FILE_CD:
         mmm_file_enter(s, arg);
-    else if (!strcmp(name, "list") || !*name) {
+        break;
+    case MMM_FILE_LIST:
         m->file_action = VAULT_CMD_IN;
         mmm_ui_file_page(s, 0);
-    } else if (!strcmp(name, "dirs"))
+        break;
+    case MMM_FILE_DIRS:
         mmm_file_enter(s, m->file_path);
-    else if (!strcmp(name, "more") && m->service_next)
+        break;
+    case MMM_FILE_MORE:
+        if (!m->service_next) {
+            return 0;
+        }
         mmm_ui_file_page(s, m->service_next);
-    else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80) && !strchr(arg, '|')) {
+        break;
+    case MMM_FILE_FIND:
         strcpy(m->file_filter, arg);
         m->file_action = VAULT_CMD_SEARCH;
         mmm_ui_file_page(s, 0);
-    } else if (!strcmp(name, "text") && mmm_number(arg, &id)) {
+        break;
+    case MMM_FILE_TEXT:
         m->file_action = VAULT_CMD_TEXT;
-        m->file_text_id = id;
+        m->file_text_id = input.id;
         mmm_ui_file_page(s, 0);
-    } else if ((!strcmp(name, "info") || !strcmp(name, "add")) && mmm_number(arg, &id))
-        mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id,
-                             !strcmp(name, "add") ? JOB_FILE_ADD : JOB_FILES);
-    else if (!strcmp(name, "get") && mmm_number(arg, &id))
-        mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
-    else if (!strcmp(name, "unlock") && mmm_ui_text_valid(arg, 48) && !strchr(arg, '|')) {
+        break;
+    case MMM_FILE_INFO:
+    case MMM_FILE_ADD:
+        mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, input.id,
+                             input.action == MMM_FILE_ADD ? JOB_FILE_ADD : JOB_FILES);
+        break;
+    case MMM_FILE_GET:
+        mmm_ui_transfer(s, VAULT_DOWNLOAD, input.id, "");
+        break;
+    case MMM_FILE_UNLOCK:
         strcpy(m->requested_path, *arg ? arg : m->file_path);
         m->input = INPUT_FILE_PASSWORD;
-    } else if ((!strcmp(name, "put") || !strcmp(name, "resume") || !strcmp(name, "putbatch")) &&
-               mmm_ui_text_valid(arg, 240) &&
-               (!strchr(arg, '|') ||
-                (!strcmp(name, "put") &&
-                 transfer_single_file_only(s->connection.transfer_protocol)))) {
-        char text[291];
-        const char *path = *m->file_path ? m->file_path : "-";
-        TransferMode mode = !strcmp(name, "resume")     ? VAULT_RESUME
-                            : !strcmp(name, "putbatch") ? VAULT_UPLOAD_BATCH
-                                                        : VAULT_UPLOAD_IN;
-        snprintf(text, sizeof(text), "%s%s%s", path, *arg ? "|" : "", arg);
-        mmm_ui_transfer(s, mode, 0, text);
-    } else if (!strcmp(name, "batch")) {
-        char text[180];
-        BatchIds ids = batch_ids(&m->files, 1);
-        if (ids.count && batch_format_ids(&ids, text, sizeof(text)))
-            mmm_ui_transfer(s, VAULT_SEND_BATCH, 0, text);
-        else
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_BATCH_EMPTY, NULL);
-    } else if (!strcmp(name, "clear"))
+        break;
+    case MMM_FILE_PUT:
+        filer_upload(s, VAULT_UPLOAD_IN, arg);
+        break;
+    case MMM_FILE_RESUME:
+        filer_upload(s, VAULT_RESUME, arg);
+        break;
+    case MMM_FILE_PUT_BATCH:
+        filer_upload(s, VAULT_UPLOAD_BATCH, arg);
+        break;
+    case MMM_FILE_BATCH:
+        filer_send_batch(s);
+        break;
+    case MMM_FILE_CLEAR:
         batch_reset(&m->files);
-    else
+        break;
+    case MMM_FILE_UNMATCHED:
         return 0;
+    }
     return 1;
 }
 
