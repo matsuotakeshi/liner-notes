@@ -2,6 +2,14 @@
 
 ## 接続状態
 
+Telnetではサーバー側のエコーを受け入れる設定にしてください。
+パスワード入力に入るとき、または入力中にエコーの交渉が成立していないと接続が切れます。
+パスワードは画面へ送り返しません。Telnetの通信内容は暗号化されないため、利用できる局ではSSHを推奨します。
+
+Allow server echo in your Telnet client. The connection closes if server echo is refused
+when password entry starts or while it is in progress. The BBS suppresses password echo.
+Use SSH when available because Telnet sends data in clear text.
+
 一般端末はTelnet交渉を扱うクライアントで `--telnet --menu` の待受へ接続します。RAWは行単位の機械向け応答です。各コネクタも通常のBBS会員認証・権限確認を通り、OS側のサービスユーザーとBBS会員を混同しません。
 
 Webは `CONNECTOR OPEN`、ランダム要求番号付き `CONNECTOR SYNC` で応答終端・画面状態を同期します。`CONNECTOR LITERAL` で本文の `.` や `/CANCEL` を命令として誤認させず、`CONNECTOR BLOCK/DATA` で大きいブロックを分割します。同期トークン自体は認証情報ではありません。
