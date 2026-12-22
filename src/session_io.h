@@ -6,6 +6,19 @@
 #include "notification_core.h"
 #include "transfer_mode.h"
 
+/** Worker route and borrowed text for a line-mode transfer. */
+typedef struct {
+    char op;
+    const char *body;
+} SessionTransferLine;
+
+/** Recognize a vault verb or the legacy MFILE prefix. A zero op is unhandled.
+ * The connector must still validate the mail verb. No authorization is implied.
+ */
+SessionTransferLine session_transfer_line(const char *line);
+/** Copy a recognized line into a fresh request, preserving session and transport fields. */
+void session_transfer_assign(BoardRequest *request, SessionTransferLine line);
+
 /**
  * @brief Select the worker request for an already parsed helper operation.
  * @param mode Transfer mode selected by the adapter.

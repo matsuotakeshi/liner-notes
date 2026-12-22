@@ -30,7 +30,7 @@
 #include "terminal.h"
 #include "zmodem_host.h"
 #include "members.h"
-#include "transfer_line.h"
+#include "vault_commands.h"
 #include <limits.h>
 #include <openssl/crypto.h>
 #ifdef _WIN32
@@ -618,6 +618,36 @@ static int zpump_transfer(Connection *c, uint64_t now) {
     return 1;
 }
 
+/** Decode the helper's control line. Only the helper also accepts ADMIN
+ * and FILE queries. Caller supplies the session identity and transfer scope.
+ */
+static int helper_command(BoardRequest *q, const char *line) {
+    if (!strcmp(line, "ADMIN")) {
+        q->op = 'z';
+        return 1;
+    }
+    SessionTransferLine transfer = session_transfer_line(line);
+    if (transfer.op) {
+        if (transfer.op != BOARD_MAIL_TRANSFER && strlen(transfer.body) >= sizeof(q->body)) {
+            return 0;
+        }
+        session_transfer_assign(q, transfer);
+        return 1;
+    }
+    if (strncmp(line, "FILE ", 5)) {
+        return 0;
+    }
+    char *end;
+    unsigned long id = strtoul(line + 5, &end, 10);
+    if (end == line + 5 || *end || !id || id > VAULT_ID_MAX) {
+        return 0;
+    }
+    q->op = 'Y';
+    q->action = VAULT_CMD_INFO;
+    q->number = (uint32_t)id;
+    return 1;
+}
+
 static int zroute_request(Connection *c, const char *line) {
     const Session *s = &c->app;
     BoardRequest q = {0};
@@ -628,27 +658,7 @@ static int zroute_request(Connection *c, const char *line) {
     q.zcontrol = c->zgeneration;
     memcpy(q.vault_grants, s->core.vault_grants, sizeof(q.vault_grants));
     q.scope = (int)s->connection.zmodem_protocol + 1;
-    if (!strcmp(line, "ADMIN")) {
-        q.op = 'z';
-    } else if (!strncmp(line, "MFILE", 5)) {
-        q.op = BOARD_MAIL_TRANSFER;
-        snprintf(q.body, sizeof(q.body), "%s", line + 1);
-    } else if (transfer_line_command(line)) {
-        if (strlen(line) >= sizeof(q.body)) {
-            return 0;
-        }
-        q.op = '$';
-        snprintf(q.body, sizeof(q.body), "%s", line);
-    } else if (!strncmp(line, "FILE ", 5)) {
-        char *end;
-        unsigned long id = strtoul(line + 5, &end, 10);
-        if (end == line + 5 || *end || !id || id > VAULT_ID_MAX) {
-            return 0;
-        }
-        q.op = 'Y';
-        q.action = VAULT_CMD_INFO;
-        q.number = (uint32_t)id;
-    } else {
+    if (!helper_command(&q, line)) {
         return 0;
     }
     /* A busy worker leaves this request pending without blocking wire input. */

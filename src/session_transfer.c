@@ -24,6 +24,23 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
+/* Shared line-v1 routing. Neither the runtime nor a connector needs
+ * a terminal UI binding to prepare these requests. */
+SessionTransferLine session_transfer_line(const char *line) {
+    if (!strncmp(line, "MFILE", 5)) {
+        return (SessionTransferLine){BOARD_MAIL_TRANSFER, line + 1};
+    }
+    if (transfer_line_command(line)) {
+        return (SessionTransferLine){'$', line};
+    }
+    return (SessionTransferLine){0};
+}
+
+void session_transfer_assign(BoardRequest *request, SessionTransferLine line) {
+    request->op = line.op;
+    snprintf(request->body, sizeof(request->body), "%s", line.body);
+}
+
 int session_rtbbs_batch_display(Session *s, const char *ids, int detailed) {
     if (!session_rtbbs_display_available(s))
         return 0;
@@ -379,11 +396,11 @@ static void binary_command(Session *s) {
 }
 
 static int raw_command(Session *s, const char *line) {
-    int mail = !strncmp(line, "MFILE", 5);
-    if (!mail && !transfer_line_command(line)) {
+    SessionTransferLine transfer = session_transfer_line(line);
+    if (!transfer.op) {
         return 0;
     }
-    if (!mail && !s->core.board_enabled) {
+    if (transfer.op != BOARD_MAIL_TRANSFER && !s->core.board_enabled) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
@@ -392,8 +409,7 @@ static int raw_command(Session *s, const char *line) {
         return 1;
     }
     BoardRequest request = {0};
-    request.op = mail ? BOARD_MAIL_TRANSFER : '$';
-    snprintf(request.body, sizeof(request.body), "%s", mail ? line + 1 : line);
+    session_transfer_assign(&request, transfer);
     session_impl_submit(s, &request);
     return 1;
 }
