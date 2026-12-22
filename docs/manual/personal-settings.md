@@ -210,6 +210,11 @@ WANI-BBS風UIの対応版で局の許可がある場合は、主画面で `UI wa
 | チャット | `CHAT` で入室、`.L` は回線一覧、`.P 回線番号 本文` は個別送信、`.C 本文` はSYSOP呼び出し、`.Q` は退出です。 |
 | Liner Notes拡張 | `EXCOM` で `TOPIC`、`TALK`、`FIND`、`DRAFT`、`GAMES`、`ADMIN`、`UI` の案内を確認できます。 |
 
+NET-COCKのチャットでは、`.L` で送信先を確認してから `.P 回線番号 本文` で個別に送信します。
+相手が再接続したときは一覧を更新して宛先を確認し直してください。同じ番号の新しい接続には自動転送されません。
+
+In NET-COCK chat, use `.L` to check the recipient before sending with `.P line text`. If the recipient reconnects, refresh the list and check again. A new connection on the same line does not inherit the message.
+
 <a id="vs-ui"></a>
 
 ## VS風UI
