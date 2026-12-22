@@ -1440,6 +1440,11 @@ static void file_attributes(const char *root, const char *source, const Principa
     assert(vault_hide(v, manager, id) == VAULT_OK);
     assert(vault_category(v, manager, id, "Props") == VAULT_NOT_FOUND);
     assert(vault_copy(v, manager, id, "Props", &file) == VAULT_NOT_FOUND);
+    /* Resolve the source before checking the copy destination. A failed
+     * copy must leave the caller's previous result intact. */
+    VaultEntry prior = {.id = id, .name = "previous"};
+    assert(vault_copy(v, manager, id, "Missing", &prior) == VAULT_NOT_FOUND);
+    assert(prior.id == id && !strcmp(prior.name, "previous"));
     assert(vault_restore(v, reader, id) == VAULT_DENIED);
     unsigned revoked = 0;
     vault_set_guard(v, budget, &revoked);
@@ -1464,6 +1469,11 @@ static void file_attributes(const char *root, const char *source, const Principa
     assert(vault_rename(v, manager, 2, "deleted") == VAULT_NOT_FOUND);
     assert(vault_restore(v, manager, 2) == VAULT_NOT_FOUND);
     assert(vault_restore(v, manager, id + 1) == VAULT_NOT_FOUND);
+    /* A deleted entry still exists for cleanup, but is not a copy source.
+     * The restored entry proceeds to the destination check. */
+    assert(vault_copy(v, manager, 2, "Missing", &prior) == VAULT_NOT_FOUND);
+    assert(vault_copy(v, manager, id, "Missing", &prior) == VAULT_DENIED);
+    assert(prior.id == id && !strcmp(prior.name, "previous"));
     assert(vault_hide(v, manager, 2) == VAULT_OK);
     assert(vault_category(v, manager, 2, "Props") == VAULT_NOT_FOUND);
     assert(vault_category(v, manager, id + 1, "Missing") == VAULT_INVALID);
