@@ -752,6 +752,7 @@ void vault_close(Vault *v) {
 uint32_t vault_last_id(Vault *v) {
     return v ? v->last : 0;
 }
+
 /* A new upload needs its reservation and one terminal record. Copy
  * preflights the entry, its protocol and a possible ASCII flag. */
 enum { UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
@@ -1533,9 +1534,9 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     unsigned own = active_by_subject(v, p->subject);
     if (v->active_uploads >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT ||
-        !event_room(v, UPLOAD_EVENTS))
+        !event_room(v, UPLOAD_EVENTS)) {
         r = VAULT_LIMIT;
-    else if ((r = capacity(v, size, &e.id)) == VAULT_OK) {
+    } else if ((r = capacity(v, size, &e.id)) == VAULT_OK) {
         e.created = timestamp();
         r = append(v, fd, &e, *category ? 'r' : 'R');
         if (r == VAULT_OK)
@@ -2279,8 +2280,7 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         r = VAULT_DENIED;
         goto done_copy;
     }
-    if (e.size > ln_limit("FILE", VAULT_MAX_BYTES) ||
-        !event_room(v, COPY_EVENTS)) {
+    if (e.size > ln_limit("FILE", VAULT_MAX_BYTES) || !event_room(v, COPY_EVENTS)) {
         r = VAULT_LIMIT;
         goto done_copy;
     }
@@ -2322,10 +2322,11 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
         if (!f->upload.id || strcmp(f->upload.publisher, p->subject))
             r = VAULT_DENIED;
         else if (strcmp(f->protocol, protocol)) {
-            if (!event_room(v, 1))
+            if (!event_room(v, 1)) {
                 r = VAULT_LIMIT;
-            else
+            } else {
                 r = write_event(v, fd, 'Q', id, p->subject, protocol, timestamp());
+            }
         }
     }
     CLOSE(fd);
