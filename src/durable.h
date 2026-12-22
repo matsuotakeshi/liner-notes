@@ -64,43 +64,12 @@ static inline void dj_close(Durable *j) {
     }
     j->fd = -1;
 }
-#ifndef _WIN32
-static inline int dj_sync_parent(const char *path) {
-    char directory[4096];
-    if (strlen(path) >= sizeof(directory)) {
-        return 0;
-    }
-    strcpy(directory, path);
-    char *slash = strrchr(directory, '/');
-    if (!slash) {
-        strcpy(directory, ".");
-    } else if (slash == directory) {
-        slash[1] = 0;
-    } else {
-        *slash = 0;
-    }
-    int dir = open(directory, O_RDONLY);
-    if (dir < 0) {
-        return 0;
-    }
-    int error = storage_sync(dir);
-    storage_close(dir);
-    return !error;
-}
-#endif
 /* Caller owns the newly opened descriptor, including on failure. Preserve each
  * store's open policy. Successful preparation leaves the cursor at row one. */
 static inline int dj_prepare(int fd, const char *path, const char magic[8]) {
-    if (!journal_try_lock(fd)) {
+    if (!journal_lock_and_sync_parent(fd, path)) {
         return 0;
     }
-#ifdef _WIN32
-    (void)path;
-#else
-    if (!dj_sync_parent(path)) {
-        return 0;
-    }
-#endif
     unsigned char header[8];
     int n = dj_io(fd, header, sizeof(header), 0);
     if (n != 0) {

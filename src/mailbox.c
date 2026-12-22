@@ -406,37 +406,6 @@ static int apply(const unsigned char *r, size_t row_size) {
     }
     return apply_change(r, row_size, kind, id, actor);
 }
-static int lock_journal(const char *path) {
-    if (!journal_try_lock(fd)) {
-        return 0;
-    }
-#ifdef _WIN32
-    (void)path;
-#else
-    char dir[4096];
-    strcpy(dir, path);
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir) {
-            slash[1] = 0;
-        } else {
-            *slash = 0;
-        }
-    } else {
-        strcpy(dir, ".");
-    }
-    int d = open(dir, O_RDONLY);
-    if (d < 0) {
-        return 0;
-    }
-    int e = storage_sync(d);
-    storage_close(d);
-    if (e) {
-        return 0;
-    }
-#endif
-    return 1;
-}
 
 /* The three indexes share one journal position. Never mix checkpoints. */
 static int restore_indexes(const char *path) {
@@ -524,7 +493,7 @@ int mailbox_open(const char *base) {
     if (fd < 0) {
         return 0;
     }
-    if (lock_journal(path)) {
+    if (journal_lock_and_sync_parent(fd, path)) {
         if (restore_indexes(path)) {
             return 1;
         }

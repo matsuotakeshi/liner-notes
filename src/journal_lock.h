@@ -3,6 +3,7 @@
 
 #include "storage_sqlite.h"
 #include <stdio.h>
+#include <string.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -27,6 +28,50 @@ static inline int journal_try_lock(int fd) {
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
     return storage_lock(fd, &lock) == 0;
+#endif
+}
+
+#ifndef _WIN32
+/** Persist the directory entry before accepting writes or publishing a replacement. */
+static inline int journal_sync_parent(const char *path) {
+    char directory[4096];
+    if (strlen(path) >= sizeof(directory)) {
+        return 0;
+    }
+    strcpy(directory, path);
+    char *slash = strrchr(directory, '/');
+    if (!slash) {
+        strcpy(directory, ".");
+    } else if (slash == directory) {
+        slash[1] = 0;
+    } else {
+        *slash = 0;
+    }
+    int dir = open(directory, O_RDONLY);
+    if (dir < 0) {
+        return 0;
+    }
+    int error = storage_sync(dir);
+    storage_close(dir);
+    return !error;
+}
+#endif
+
+/**
+ * @brief Acquire exclusive access before syncing a newly created entry on POSIX.
+ * @param[in] fd Open journal. The caller must close it even if parent sync fails.
+ * @param[in] path Journal path in the store's 4096-byte buffer.
+ * @return Nonzero if replay or header initialization may begin.
+ */
+static inline int journal_lock_and_sync_parent(int fd, const char *path) {
+    if (!journal_try_lock(fd)) {
+        return 0;
+    }
+#ifdef _WIN32
+    (void)path;
+    return 1;
+#else
+    return journal_sync_parent(path);
 #endif
 }
 

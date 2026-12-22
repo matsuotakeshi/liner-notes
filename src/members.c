@@ -578,39 +578,6 @@ static int replay_fixed(const unsigned char *row) {
     }
 }
 
-/** Keep the journal locked through index recovery and subsequent writes. */
-static int lock_member_journal(const char *path) {
-#ifdef _WIN32
-    (void)path;
-    return journal_try_lock(fd);
-#else
-    if (!journal_try_lock(fd)) {
-        return 0;
-    }
-    /* Persist the newly created directory entry as well as journal contents. */
-    char dir[4096];
-    if (strlen(path) >= sizeof(dir)) {
-        return 0;
-    }
-    strcpy(dir, path);
-    char *slash = strrchr(dir, '/');
-    if (!slash) {
-        strcpy(dir, ".");
-    } else if (slash == dir) {
-        slash[1] = 0;
-    } else {
-        *slash = 0;
-    }
-    int parent = open(dir, O_RDONLY);
-    if (parent < 0) {
-        return 0;
-    }
-    int result = storage_sync(parent);
-    storage_close(parent);
-    return result == 0;
-#endif
-}
-
 /** Both checkpoints must describe this journal and agree on member metadata. */
 static int load_member_indexes(const char *path) {
     db_open_cached(&account_db, path, "accounts-index", sizeof(User));
@@ -658,7 +625,9 @@ int members_open(const char *path) {
     if (fd < 0) {
         return 0;
     }
-    if (lock_member_journal(path) && (load_member_indexes(path) || replay_member_journal())) {
+    /* Keep the journal locked through index recovery and subsequent writes. */
+    if (journal_lock_and_sync_parent(fd, path) &&
+        (load_member_indexes(path) || replay_member_journal())) {
         return 1;
     }
     CLOSE(fd);

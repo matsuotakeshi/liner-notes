@@ -176,7 +176,7 @@ static int publish_snapshot(Durable next, const char *temporary, const unsigned 
     }
     access_count = n;
     access_changed = 1;
-    return dj_sync_parent(access_path);
+    return journal_sync_parent(access_path);
 #endif
 }
 

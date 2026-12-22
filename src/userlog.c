@@ -4,6 +4,7 @@
 #include "reply_text.h"
 #include "app_limits.h"
 #include "durable.h"
+#include "journal_lock.h"
 #include <stdlib.h>
 #include <inttypes.h>
 #include <openssl/rand.h>
@@ -448,7 +449,7 @@ static int replace_journal(Durable *next, const char *temporary) {
     }
     dj_close(&journal);
     dj_close(next);
-    if (!dj_sync_parent(journal_path)) {
+    if (!journal_sync_parent(journal_path)) {
         journal.broken = 1;
         return 0;
     }

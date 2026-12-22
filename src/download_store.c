@@ -3,6 +3,7 @@
 #include "download_protocol.h"
 #include "download_repository.h"
 #include "durable.h"
+#include "journal_lock.h"
 #include "store_limits.h"
 #include <stdlib.h>
 #include <inttypes.h>
@@ -228,7 +229,7 @@ static int publish_retention(Durable next, const char *temp, const Retention *pl
         }
     }
     journal = next;
-    if (!dj_sync_parent(journal_path)) {
+    if (!journal_sync_parent(journal_path)) {
         journal.broken = 1;
         return 0;
     }
