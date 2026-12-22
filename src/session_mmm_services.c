@@ -1059,31 +1059,6 @@ void mmm_render_profile(Session *s, const OperationPage *page) {
     }
 }
 
-void mmm_door_result(Session *s, const OperationResult *r, const OperationPage *page) {
-    if (page && page->kind == OPERATION_PAGE_DOORS) {
-        const DoorListing *listing = &page->data.doors;
-        if (!session_display_emit_doors(s, listing, 0))
-            session_display_unavailable(s);
-        mmm_menu(s, 1);
-    } else if (s->connection.door)
-        session_impl_queue_text(s, r->text);
-    else
-        switch (r->feedback.door_error) {
-        case DOOR_REQUEST_UNKNOWN:
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_DOOR_UNKNOWN, NULL);
-            break;
-        case DOOR_REQUEST_DENIED:
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_DOOR_DENIED, NULL);
-            break;
-        case DOOR_REQUEST_FULL:
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_DOOR_FULL, NULL);
-            break;
-        default:
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_DOOR_FAILED, NULL);
-            break;
-        }
-}
-
 void mmm_render_news(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     if (ktbbs_active(s)) {

@@ -392,7 +392,6 @@ int mmm_chat_event(Session *s, const ChatEvent *e);
 void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now);
 void mmm_settings_summary(Session *s);
 void mmm_render_profile(Session *s, const OperationPage *page);
-void mmm_door_result(Session *s, const OperationResult *r, const OperationPage *page);
 /** Keep only the IDs of this page. Optional numbered rows borrow the page
  * until rendering finishes. Pass NULL for streaming or a custom layout. */
 void mmm_map_article_page(MmmUi *m, const ArticlePage *page, DisplayListRow *rows);

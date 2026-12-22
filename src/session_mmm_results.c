@@ -329,41 +329,51 @@ static void signed_in(Session *s, const OperationResult *r) {
     }
 }
 
-static void show_failure(Session *s, MmmJob job, const OperationResult *r) {
+static DisplayScreen failure_notice(const Session *s, MmmJob job) {
     switch (job) {
     case JOB_AUTH:
     case JOB_UNLOCK:
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_AUTH_DENIED, NULL);
-        break;
+        return DISPLAY_DIALOG_AUTH_DENIED;
     case JOB_OFF:
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SEQUENCER_SAVE_FAILED, NULL);
-        break;
+        return DISPLAY_GUIDE_SEQUENCER_SAVE_FAILED;
     case JOB_TRANSFER:
-        if (net_cock_active(s)) {
-            session_display_menu_or_notice(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_OPERATION_UNAVAILABLE, NULL);
-        }
-        break;
+        return net_cock_active(s) ? DISPLAY_TRANSFER_UNAVAILABLE
+                                  : DISPLAY_DIALOG_OPERATION_UNAVAILABLE;
     case JOB_WANI_PASSWORD:
-        session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGE_FAILED, NULL);
-        break;
+        return DISPLAY_AUTH_PASSWORD_CHANGE_FAILED;
     case JOB_WANI_SIGNATURE:
-        session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_INSERT_FAILED, NULL);
-        break;
+        return DISPLAY_WANI_SIGNATURE_INSERT_FAILED;
     case JOB_MANAGE:
-        if (wani_active(s)) {
-            session_display_menu_or_notice(s, DISPLAY_WANI_MANAGE_FAILED, NULL);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_OPERATION_UNAVAILABLE, NULL);
-        }
-        break;
-    case JOB_GAME:
-        mmm_door_result(s, r, NULL);
-        break;
+        return wani_active(s) ? DISPLAY_WANI_MANAGE_FAILED : DISPLAY_DIALOG_OPERATION_UNAVAILABLE;
     default:
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_OPERATION_UNAVAILABLE, NULL);
-        break;
+        return DISPLAY_DIALOG_OPERATION_UNAVAILABLE;
+    }
+}
+
+static DisplayScreen door_failure_notice(DoorRequestError error) {
+    switch (error) {
+    case DOOR_REQUEST_UNKNOWN:
+        return DISPLAY_GUIDE_DOOR_UNKNOWN;
+    case DOOR_REQUEST_DENIED:
+        return DISPLAY_GUIDE_DOOR_DENIED;
+    case DOOR_REQUEST_FULL:
+        return DISPLAY_GUIDE_DOOR_FULL;
+    default:
+        return DISPLAY_GUIDE_DOOR_FAILED;
+    }
+}
+
+/** A listing takes precedence. An active Door owns the terminal until it returns. */
+static void door_result(Session *s, const OperationResult *r, const OperationPage *page) {
+    if (page && page->kind == OPERATION_PAGE_DOORS) {
+        if (!session_display_emit_doors(s, &page->data.doors, 0)) {
+            session_display_unavailable(s);
+        }
+        mmm_menu(s, 1);
+    } else if (s->connection.door) {
+        session_impl_queue_text(s, r->text);
+    } else {
+        session_display_menu_or_notice(s, door_failure_notice(r->feedback.door_error), NULL);
     }
 }
 
@@ -401,7 +411,11 @@ static void failed_operation(Session *s, MmmJob job, const OperationResult *r,
         job == JOB_NEW_PAGE || job == JOB_OPEN_WINDOW) {
         m->continuous = m->stream_paused = m->stream_is_board = m->topics = 0;
     }
-    show_failure(s, job, r);
+    if (job == JOB_GAME) {
+        door_result(s, r, NULL);
+    } else {
+        session_display_menu_or_notice(s, failure_notice(s, job), NULL);
+    }
     mmm_prompt(s);
 }
 
@@ -797,7 +811,7 @@ static int handle_service_result(Session *s, MmmJob job, const OperationResult *
         mmm_render_profile(s, page);
         break;
     case JOB_GAME:
-        mmm_door_result(s, r, page);
+        door_result(s, r, page);
         break;
     case JOB_TRANSFER:
         transfer_result(s, r);
