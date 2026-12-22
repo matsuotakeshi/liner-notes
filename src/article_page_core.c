@@ -71,9 +71,7 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
         return ARTICLE_STORAGE;
     }
     uint32_t id = page_start(start, descending, 1, count);
-    for (unsigned scanned = 0;
-         id && id <= count && page_has_room(out, scanned);
-         scanned++) {
+    for (unsigned scanned = 0; id && id <= count && page_has_room(out, scanned); scanned++) {
         int visible = visible_summary(id, board, &entry);
         if (visible < 0) {
             return ARTICLE_STORAGE;
@@ -149,8 +147,7 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
         count = root;
     }
     uint32_t id = page_start(cursor, descending, root, count);
-    for (unsigned scanned = 0;
-         id && id >= root && id <= count && page_has_room(out, scanned);
+    for (unsigned scanned = 0; id && id >= root && id <= count && page_has_room(out, scanned);
          scanned++) {
         uint32_t candidate = id;
         id = descending ? id - 1 : id + 1;
@@ -250,9 +247,7 @@ static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count
     if (id > count + 1) {
         return ARTICLE_INVALID_CURSOR;
     }
-    for (unsigned scanned = 0;
-         id <= count && page_has_room(out, scanned);
-         id++, scanned++) {
+    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
         if (!seek_page_candidate(&id, count, query)) {
             return ARTICLE_STORAGE;
         }
@@ -340,8 +335,7 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
-    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned);
-         id++, scanned++) {
+    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
         ArticleMetadata article;
         if (!article_repository_find(id, &article)) {
             return ARTICLE_STORAGE;
@@ -475,8 +469,7 @@ static ArticleOutcome find_articles(const ArticleActor *actor, const ArticleFilt
     }
     uint32_t id = range.first;
     const uint32_t count = range.count;
-    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned);
-         id++, scanned++) {
+    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
         if (!seek_page_candidate(&id, count, filter->query)) {
             return ARTICLE_STORAGE;
         }
