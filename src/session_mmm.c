@@ -34,6 +34,35 @@ int mmm_is_mash(const Session *s) {
     return s->ui_binding.active == session_ui_mash();
 }
 
+/* These callbacks belong to the same UI state. Resolve them together, but
+ * never cache a selection across a command that could switch the active UI. */
+typedef struct {
+    int (*active)(const Session *);
+    int (*ready)(const Session *);
+    int (*prompt)(Session *);
+    void (*menu)(Session *, int);
+    void (*line)(Session *, char *);
+} MmmProfileOps;
+
+/** MMM and MASH use the shared commands, prompts and menus directly. */
+static const MmmProfileOps *profile_ops(const Session *s) {
+    static const MmmProfileOps profiles[] = {
+        {ktbbs_active, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line},
+        {big_model_active, big_model_ready, big_model_prompt, big_model_menu, big_model_line},
+        {wani_active, wani_ready, wani_prompt, wani_menu, wani_line},
+        {net_cock_active, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line},
+        {vs_active, vs_ready, vs_prompt, vs_menu, vs_line},
+        {wwiv_active, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line},
+        {erika_active, erika_ready, erika_prompt, erika_menu, erika_line},
+    };
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        if (profiles[i].active(s)) {
+            return &profiles[i];
+        }
+    }
+    return NULL;
+}
+
 void mmm_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
     if (s->core.pending || s->core.closing || !s->core.active || s->connection.door ||
@@ -51,20 +80,10 @@ void mmm_prompt(Session *s) {
         }
         return;
     }
-    if (ktbbs_active(s) && ktbbs_prompt(s))
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops && ops->prompt(s)) {
         return;
-    if (big_model_active(s) && big_model_prompt(s))
-        return;
-    if (wani_active(s) && wani_prompt(s))
-        return;
-    if (net_cock_active(s) && net_cock_prompt(s))
-        return;
-    if (vs_active(s) && vs_prompt(s))
-        return;
-    if (wwiv_active(s) && wwiv_prompt(s))
-        return;
-    if (erika_active(s) && erika_prompt(s))
-        return;
+    }
     static const DisplayScreen inputs[] = {[INPUT_LOGIN] = DISPLAY_SHARED_ID,
                                            [INPUT_PASSWORD] = DISPLAY_AUTH_PASSWORD_PROMPT,
                                            [INPUT_BOARD_PASSWORD] = DISPLAY_SHARED_BOARD_PASSWORD,
@@ -92,35 +111,11 @@ void mmm_prompt(Session *s) {
 }
 
 void mmm_menu(Session *s, int requested) {
-    if (ktbbs_active(s)) {
-        ktbbs_menu(s, requested);
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops) {
+        ops->menu(s, requested);
         return;
     }
-    if (big_model_active(s)) {
-        big_model_menu(s, requested);
-        return;
-    }
-    if (wani_active(s)) {
-        wani_menu(s, requested);
-        return;
-    }
-    if (net_cock_active(s)) {
-        net_cock_menu(s, requested);
-        return;
-    }
-    if (vs_active(s)) {
-        vs_menu(s, requested);
-        return;
-    }
-    if (wwiv_active(s)) {
-        wwiv_menu(s, requested);
-        return;
-    }
-    if (erika_active(s)) {
-        erika_menu(s, requested);
-        return;
-    }
-    (void)requested;
     if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_LOGIN_REQUIRED, NULL);
         return;
@@ -1092,10 +1087,8 @@ void mmm_ui_shared_logout(Session *s) {
 
 /* LN commands and UI switching share private input guards, not screen eligibility. */
 static int adapter_input_ready(const Session *s) {
-    return (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question == KT_READY) &&
-           (!big_model_active(s) || big_model_ready(s)) && (!wani_active(s) || wani_ready(s)) &&
-           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) &&
-           (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
+    const MmmProfileOps *ops = profile_ops(s);
+    return !ops || ops->ready(s);
 }
 
 static MmmExtensionArea extension_area(const Session *s) {
@@ -1267,20 +1260,9 @@ static void command_line(Session *s, char *text) {
         !wani_active(s) && !net_cock_active(s) && !vs_active(s) && session_topic_command(s, text)) {
         return;
     }
-    if (ktbbs_active(s)) {
-        ktbbs_line(s, text);
-    } else if (big_model_active(s)) {
-        big_model_line(s, text);
-    } else if (wani_active(s)) {
-        wani_line(s, text);
-    } else if (net_cock_active(s)) {
-        net_cock_line(s, text);
-    } else if (vs_active(s)) {
-        vs_line(s, text);
-    } else if (wwiv_active(s)) {
-        wwiv_line(s, text);
-    } else if (erika_active(s)) {
-        erika_line(s, text);
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops) {
+        ops->line(s, text);
     } else {
         command(s, text);
     }

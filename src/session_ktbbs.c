@@ -18,6 +18,10 @@ static const KtbbsUi *view(const Session *s) {
     return s->ui_binding.state;
 }
 
+int ktbbs_ready(const Session *s) {
+    return view(s)->question == KT_READY;
+}
+
 static void main_menu(Session *s) {
     KtbbsUi *k = kt(s);
     k->shared.screen = MAIN_SCREEN;

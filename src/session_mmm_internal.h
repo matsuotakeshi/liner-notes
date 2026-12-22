@@ -399,6 +399,8 @@ typedef struct {
 static inline int ktbbs_active(const Session *s) {
     return s->ui_binding.active == session_ui_ktbbs();
 }
+/** True when no KTBBS-specific question blocks shared input. */
+int ktbbs_ready(const Session *);
 void ktbbs_line(Session *, char *);
 int ktbbs_keys(const Session *);
 void ktbbs_key(Session *, unsigned char);
