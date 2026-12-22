@@ -551,7 +551,8 @@ static VaultResult begin(Vault *v, int *out) {
     unsigned char header[VAULT_HEADER_BYTES];
     unsigned char row[VAULT_RECORD_BYTES];
     if (FSTAT(fd, &st) || !vault_index_size_valid(st.st_size) || st.st_size < v->loaded ||
-        !io_all(fd, header, sizeof(header), 0) || memcmp(header, VAULT_INDEX_MAGIC, sizeof(header))) {
+        !io_all(fd, header, sizeof(header), 0) ||
+        memcmp(header, VAULT_INDEX_MAGIC, sizeof(header))) {
         goto fail;
     }
     if (!v->loaded) {
