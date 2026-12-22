@@ -440,6 +440,55 @@ static void service_menu_routes(void) {
     puts("PASS: service menus retain file dialects and distinguish member and staff access");
 }
 
+/** Exercise a whole directory page, including the last numbered choice. */
+static void directory_pages(void) {
+    static Session s;
+    static Memory output;
+    static BoardResult result;
+    result.page.kind = OPERATION_PAGE_FILE_CHILDREN;
+    result.feedback.file_children = 1;
+    VaultQueryChildren *page = &result.page.data.file_children;
+    page->count = sizeof(page->rows) / sizeof(page->rows[0]);
+    for (unsigned i = 0; i < page->count; i++) {
+        snprintf(page->rows[i].name, sizeof(page->rows[i].name), "group%u", i + 1);
+        strcpy(page->rows[i].display, "Guide");
+    }
+    const SessionUiAdapter *profiles[] = {session_ui_rtbbs(), session_ui_mmm(), session_ui_ktbbs()};
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    const char *shown = (const char *)output.data;
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        reset(&output);
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        if (profiles[i] == session_ui_rtbbs()) {
+            rtbbs(&s)->presentation.ui.enabled = 1;
+            assert(session_impl_vault_children_result(&s, &result, 1));
+            assert(strstr(shown, "CHILD 15 group15|Guide"));
+            assert(strstr(shown, "END CHILDREN NEXT 0"));
+        } else {
+            MmmUi *m = mmm_state(&s);
+            m->language = LANGUAGE_EN;
+            m->screen = FILER_SCREEN;
+            page->next = 93;
+            mmm_file_result(&s, &result, &result.page, 0);
+            assert(strstr(shown, "[/]") && m->service_next == 93);
+            if (ktbbs_active(&s)) {
+                const KtbbsUi *k = s.ui_binding.state;
+                assert(k->file_board_count == 15 && !strcmp(k->file_boards[14], "group15"));
+                assert(strstr(shown, "15  group15  Guide"));
+            } else {
+                assert(strstr(shown, "\r\ngroup15  Guide"));
+            }
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** An acknowledgement is not a new listing, even when it has no continuation. */
 static void topic_continuation(Session *s, ConferenceReply *page) {
     MmmTopicCursor cursor = {0};
@@ -2029,6 +2078,7 @@ int main(int argc, char **argv) {
     puts("PASS: UI routing cannot own identity/epoch/grants; unverified login remains separate");
 
     service_menu_routes();
+    directory_pages();
     topic_pages();
     board_parent_commands();
     board_pages();
