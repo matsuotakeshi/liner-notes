@@ -155,6 +155,36 @@ static void scoped_article_reads(void) {
     }
 }
 
+/** Reject oversized fields before dispatch, even when another request is pending. */
+static void article_search_limits(void) {
+    static Session session;
+    static Memory output;
+    const SessionUiAdapter *ui = session_ui_vs();
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.core.board = 7;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.ui_binding.active = ui;
+    session.ui_binding.state = calloc(1, ui->state_size);
+    assert(session.ui_binding.state);
+    mmm_state(&session)->job = JOB_MAIL;
+    const MmmFindField fields[] = {MMM_FIND_AUTHOR, MMM_FIND_TEXT};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        char term[82];
+        size_t limit = fields[i] == MMM_FIND_AUTHOR ? 32 : 80;
+        memset(term, 'a', limit + 1);
+        term[limit + 1] = 0;
+        reset(&output);
+        assert(!mmm_find_board_articles(&session, fields[i], term, 9, JOB_VS_PAGE));
+        assert(!output.size);
+        term[limit] = 0;
+        assert(!mmm_find_board_articles(&session, fields[i], term, 9, JOB_VS_PAGE));
+        assert(output.size && session.core.pending && session.core.board == 7);
+        assert(mmm_state(&session)->job == JOB_MAIL);
+    }
+    free(session.ui_binding.state);
+    session.ui_binding.state = NULL;
+}
+
 /** A busy session keeps the last accepted directory and page cursors. */
 static void busy_file_pages(void) {
     static Session session;
@@ -374,6 +404,7 @@ int main(int argc, char **argv) {
     numeric_arguments();
     busy_file_pages();
     scoped_article_reads();
+    article_search_limits();
     password_cancellation();
     adapter_switch_readiness();
     adapter_logout_reset();
