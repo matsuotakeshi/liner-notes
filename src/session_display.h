@@ -2,6 +2,7 @@
 #define LINER_SESSION_DISPLAY_H
 
 #include "session_ui.h"
+#include "terminal_encoding.h"
 #include "ui.h"
 #include "display_resources.h"
 
@@ -100,6 +101,18 @@ void session_display_init_language(Session *);
 void session_display_init_theme(Session *);
 void session_display_restore_theme(Session *, DisplayTheme);
 int session_display_default_theme(const char *);
+/* Only the upper and lower spellings of setting actions are reserved.
+ * Each setting decides which actions it supports. */
+typedef enum {
+    SETTING_VALUE,
+    SETTING_LIST,
+    SETTING_SAVE,
+    SETTING_RESET
+} DisplaySettingAction;
+DisplaySettingAction session_display_action(const char *value);
+/** Return 1 for a queued save. On immediate failure, emit the notice and
+ * return 0 so the caller can restore the prompt in the active encoding. */
+int session_display_charset_save(Session *, TerminalEncoding target, const DisplayMenuView *);
 int session_display_theme_command(Session *, const char *);
 int session_display_choose_language(Session *, const char *, Language *);
 const char *session_display_language(const Session *, Language);

@@ -481,7 +481,7 @@ DISPLAY_XMODEM_UPLOAD_HINT	menus/xmodem-upload-hint.txt	session_wwiv_pds.c	―	�
 DISPLAY_ERROR_ADMIN	messages.txt#ERROR_ADMIN	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ERROR_COMMAND	messages.txt#ERROR_COMMAND	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ERROR_FEATURE	messages.txt#ERROR_FEATURE	session_display.c, session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_ERROR_LOGIN	messages.txt#ERROR_LOGIN	session_display.c, session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERROR_LOGIN	messages.txt#ERROR_LOGIN	session_display_settings.c, session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_ACCOUNT_ID	messages.txt#GUIDE_ACCOUNT_ID	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_ADMIN_NOTICE	messages.txt#GUIDE_ADMIN_NOTICE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_ARTICLE_UPDATED	messages.txt#GUIDE_ARTICLE_UPDATED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -505,7 +505,7 @@ DISPLAY_GUIDE_BOARD_END	messages.txt#GUIDE_BOARD_END	session_mmm.c	共通	共通
 DISPLAY_GUIDE_BODY_LIMIT	messages.txt#GUIDE_BODY_LIMIT	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BODY_REQUIRED	messages.txt#GUIDE_BODY_REQUIRED	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_INVALID	messages.txt#GUIDE_CHARSET_INVALID	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHARSET_LOGIN	messages.txt#GUIDE_CHARSET_LOGIN	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_LOGIN	messages.txt#GUIDE_CHARSET_LOGIN	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_RESET	messages.txt#GUIDE_CHARSET_RESET	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_RESTORED	messages.txt#GUIDE_CHARSET_RESTORED	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_RESTORE_FAILED	messages.txt#GUIDE_CHARSET_RESTORE_FAILED	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -814,9 +814,9 @@ DISPLAY_GUIDE_SYSOP_MAIL_SENT	messages.txt#GUIDE_SYSOP_MAIL_SENT	session_erika_k
 DISPLAY_GUIDE_SYSOP_NOTIFIED	messages.txt#GUIDE_SYSOP_NOTIFIED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TELEGRAMS_OFF	messages.txt#GUIDE_TELEGRAMS_OFF	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TELEGRAMS_ON	messages.txt#GUIDE_TELEGRAMS_ON	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_THEME_ANSI_DEFAULT	messages.txt#GUIDE_THEME_ANSI_DEFAULT	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_THEME_ANSI_OFF	messages.txt#GUIDE_THEME_ANSI_OFF	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_THEME_LOGIN	messages.txt#GUIDE_THEME_LOGIN	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_ANSI_DEFAULT	messages.txt#GUIDE_THEME_ANSI_DEFAULT	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_ANSI_OFF	messages.txt#GUIDE_THEME_ANSI_OFF	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_LOGIN	messages.txt#GUIDE_THEME_LOGIN	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TITLE_END	messages.txt#GUIDE_TITLE_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TITLE_LIMIT	messages.txt#GUIDE_TITLE_LIMIT	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TOPIC_DENIED	messages.txt#GUIDE_TOPIC_DENIED	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -831,7 +831,7 @@ DISPLAY_GUIDE_UI_BUSY	messages.txt#GUIDE_UI_BUSY	session_menu.c	共通	共通	�
 DISPLAY_GUIDE_UI_DENIED	messages.txt#GUIDE_UI_DENIED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_SAVE_FAILED	messages.txt#GUIDE_UI_SAVE_FAILED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_SESSION_ONLY	messages.txt#GUIDE_UI_SESSION_ONLY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	runtime.c, session_conference.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	session_conference.c, session_display_settings.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_UNAVAILABLE	messages.txt#GUIDE_UI_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_USAGE_MASH_BBS	messages.txt#GUIDE_USAGE_MASH_BBS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MASH_BYE	messages.txt#GUIDE_USAGE_MASH_BYE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
@@ -905,15 +905,15 @@ DISPLAY_GUIDE_WWIV_TITLES_MORE	messages.txt#GUIDE_WWIV_TITLES_MORE		―	―	―	
 DISPLAY_LANGUAGE_CHANGED	messages.txt#LANGUAGE_CHANGED	session_menu.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_LANGUAGE_ERROR	messages.txt#LANGUAGE_ERROR	session_menu.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_LANGUAGE_LIST	messages.txt#LANGUAGE_LIST	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_LANGUAGE_LOGIN	messages.txt#LANGUAGE_LOGIN	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_LOGIN	messages.txt#LANGUAGE_LOGIN	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_LANGUAGE_SAVED	messages.txt#LANGUAGE_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_LANGUAGE_SAVE_ERROR	messages.txt#LANGUAGE_SAVE_ERROR	session_display.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_THEME_ERROR	messages.txt#THEME_ERROR	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_THEME_LIST	messages.txt#THEME_LIST	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_SAVE_ERROR	messages.txt#LANGUAGE_SAVE_ERROR	session_display_settings.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_ERROR	messages.txt#THEME_ERROR	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_LIST	messages.txt#THEME_LIST	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_THEME_RESET	messages.txt#THEME_RESET	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_THEME_SAVED	messages.txt#THEME_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_THEME_SAVE_ERROR	messages.txt#THEME_SAVE_ERROR	session_display.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_THEME_SELECTED	messages.txt#THEME_SELECTED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_SAVE_ERROR	messages.txt#THEME_SAVE_ERROR	session_display_settings.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_SELECTED	messages.txt#THEME_SELECTED	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_ADMIN_PROFILE_SAVED	notices/admin-profile-saved.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_ADMIN_REQUIRED	notices/admin-required.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_APPLICATION_RECEIVED	notices/application-received.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

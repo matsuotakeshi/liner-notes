@@ -79,52 +79,6 @@ void session_display_init_theme(Session *s) {
     session_display_restore_theme(s, DISPLAY_THEME_UNSET);
 }
 
-int session_display_theme_command(Session *s, const char *value) {
-    if (*s->connection.connector_token || !session_ui_command_ready(s) ||
-        !session_ui_snapshot(s).menu)
-        return 0;
-    int off = !strcmp(value, "ANSI OFF") || !strcmp(value, "ansi off");
-    int restore = !strcmp(value, "ANSI RESET") || !strcmp(value, "ansi reset");
-    if (off || restore || !strcmp(value, "ANSI") || !strcmp(value, "ansi")) {
-        if (off || restore)
-            s->connection.suppress_ansi = off;
-        session_display_menu_or_notice(s,
-                                       s->connection.suppress_ansi
-                                           ? DISPLAY_GUIDE_THEME_ANSI_OFF
-                                           : DISPLAY_GUIDE_THEME_ANSI_DEFAULT,
-                                       NULL);
-        return 1;
-    }
-    DisplayScreen screen = DISPLAY_THEME_SELECTED;
-    DisplayTheme theme;
-    int save = !strcmp(value, "SAVE") || !strcmp(value, "save");
-    int reset = !strcmp(value, "RESET") || !strcmp(value, "reset");
-    if (save || reset) {
-        if (!s->core.user) {
-            if (!session_display_emit(s, DISPLAY_ERROR_LOGIN))
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_THEME_LOGIN, NULL);
-            return 1;
-        }
-        BoardRequest request = {0};
-        request.op = BOARD_PREFERENCES;
-        request.number = BOARD_PREF_SAVE_THEME;
-        request.display_theme = reset ? DISPLAY_THEME_UNSET : s->connection.display_theme;
-        if (session_submit(s, &request) != SESSION_OPERATION_ACCEPTED)
-            session_display_menu_or_notice(s, DISPLAY_THEME_SAVE_ERROR, NULL);
-        return 1;
-    }
-    if (!strcmp(value, "LIST") || !strcmp(value, "list"))
-        screen = DISPLAY_THEME_LIST;
-    else if (*value) {
-        if (display_theme_parse(value, &theme))
-            s->connection.display_theme = theme;
-        else
-            screen = DISPLAY_THEME_ERROR;
-    }
-    session_display_menu_or_notice(s, screen, NULL);
-    return 1;
-}
-
 void session_display_init_language(Session *s) {
     strcpy(s->connection.display_language, default_language);
 }
@@ -146,7 +100,7 @@ const char *session_display_language(const Session *s, Language legacy) {
 }
 
 int session_display_language_list(Session *s, const char *arg) {
-    if (!session_ui_snapshot(s).menu || (strcmp(arg, "LIST") && strcmp(arg, "list")))
+    if (!session_ui_snapshot(s).menu || session_display_action(arg) != SETTING_LIST)
         return 0;
     const char *codes[DISPLAY_LANGUAGE_MAX];
     char list[DISPLAY_LANGUAGE_MAX * DISPLAY_LANGUAGE_SIZE] = "";
@@ -161,22 +115,6 @@ int session_display_language_list(Session *s, const char *arg) {
     list[used] = 0;
     session_display_menu_or_notice(s, DISPLAY_LANGUAGE_LIST,
                                    &(DisplayMenuView){.language_list = list});
-    return 1;
-}
-
-int session_display_language_save(Session *s, const char *arg, Language legacy) {
-    if (!session_ui_snapshot(s).menu || (strcmp(arg, "SAVE") && strcmp(arg, "save")))
-        return 0;
-    if (!s->core.user) {
-        session_display_menu_or_notice(s, DISPLAY_LANGUAGE_LOGIN, NULL);
-        return 1;
-    }
-    BoardRequest request = {0};
-    request.op = BOARD_PREFERENCES;
-    request.number = BOARD_PREF_LANGUAGE_SAVE;
-    snprintf(request.title, sizeof(request.title), "%s", session_display_language(s, legacy));
-    if (session_submit(s, &request) != SESSION_OPERATION_ACCEPTED)
-        session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
     return 1;
 }
 

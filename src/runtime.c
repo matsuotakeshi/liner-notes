@@ -914,37 +914,21 @@ static int encoding_command(Connection *c) {
     char available[128] = "";
     DisplayMenuView menu = {.charset_name = terminal_encoding_name(c->terminal.charset.encoding)};
     DisplayScreen screen = DISPLAY_CHARSET_HELP;
-    if (!strcmp(value, "LIST") || !strcmp(value, "list")) {
-        size_t used = 0;
-        TerminalCharset probe = {0};
-        for (unsigned i = 0; i < CHARSET_COUNT; i++) {
-            if (!terminal_charset_set(&probe, (TerminalEncoding)i))
-                continue;
-            int n = snprintf(available + used, sizeof(available) - used, "%s%s", used ? " " : "",
-                             terminal_encoding_name((TerminalEncoding)i));
-            if (n < 0 || (size_t)n >= sizeof(available) - used) {
-                terminal_charset_close(&probe);
-                session_display_unavailable(s);
-                session_impl_prompt(s);
-                return 1;
-            }
-            used += (size_t)n;
+    DisplaySettingAction action = session_display_action(value);
+    if (action == SETTING_LIST) {
+        if (!terminal_charset_list(available, sizeof(available))) {
+            session_display_unavailable(s);
+            session_impl_prompt(s);
+            return 1;
         }
-        terminal_charset_close(&probe);
         menu.charset_list = available;
         screen = DISPLAY_CHARSET_LIST;
-    } else if (!strcmp(value, "SAVE") || !strcmp(value, "save") || !strcmp(value, "RESET") ||
-               !strcmp(value, "reset")) {
-        screen = DISPLAY_GUIDE_CHARSET_LOGIN;
-        if (s->core.user) {
-            BoardRequest request = {0};
-            request.op = BOARD_SAVE_CHARSET;
-            request.charset =
-                value[0] == 'R' || value[0] == 'r' ? CHARSET_UNSET : c->terminal.charset.encoding;
-            if (session_submit(s, &request) == SESSION_OPERATION_ACCEPTED)
-                return 1;
-            screen = DISPLAY_GUIDE_UI_STORAGE;
+    } else if (action == SETTING_SAVE || action == SETTING_RESET) {
+        TerminalEncoding target = action == SETTING_RESET ? CHARSET_UNSET : c->terminal.charset.encoding;
+        if (!session_display_charset_save(s, target, &menu)) {
+            session_impl_prompt(s);
         }
+        return 1;
     } else if (*value) {
         TerminalEncoding encoding;
         screen = DISPLAY_GUIDE_CHARSET_INVALID;

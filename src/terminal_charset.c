@@ -100,6 +100,34 @@ int terminal_charset_set(TerminalCharset *charset, TerminalEncoding encoding) {
 #endif
 }
 
+int terminal_charset_list(char *out, size_t capacity) {
+    TerminalCharset probe = {0};
+    size_t used = 0;
+    if (!capacity) {
+        return 0;
+    }
+    for (unsigned i = 0; i < CHARSET_COUNT; i++) {
+        if (!terminal_charset_set(&probe, (TerminalEncoding)i)) {
+            continue;
+        }
+        size_t length = strlen(names[i]);
+        size_t separator = used != 0;
+        if (length + separator >= capacity - used) {
+            terminal_charset_close(&probe);
+            out[0] = 0;
+            return 0;
+        }
+        if (separator) {
+            out[used++] = ' ';
+        }
+        memcpy(out + used, names[i], length);
+        used += length;
+    }
+    terminal_charset_close(&probe);
+    out[used] = 0;
+    return 1;
+}
+
 static size_t convert(void *descriptor, const unsigned char *bytes, size_t size,
                       unsigned char out[8]) {
 #ifdef TERMINAL_HAS_ICONV
