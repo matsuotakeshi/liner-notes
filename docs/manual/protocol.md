@@ -108,6 +108,10 @@ TransferBackendのinfo/read/start/write/status/finish/cancelを、line/binaryの
 
 ## コネクタと認可の境界
 
+`CONNECTOR UPDATE` の名前・題名・本文には、各バイトを小文字の16進数2桁で指定します。途中に NUL（`00`）を含む文字列、大文字の16進数、奇数桁の入力は拒否されます。
+
+Encode each byte in the name, title and body of a `CONNECTOR UPDATE` request as two lowercase hexadecimal digits. Embedded NULs, uppercase digits and incomplete pairs are rejected.
+
 WebUIなどのコネクタは、RAW接続で `CONNECTOR OPEN` に64桁の小文字16進マーカーを渡して応答を区別します。この交渉は会員ログインや権限の代わりにはなりません。分割転送や共有ボードの要求にも、会員状態・機能の利用条件・対象の権限確認が適用されます。
 
 `CONNECTOR SYNC` は同じマーカーと32桁の小文字16進識別子で現在の接続状態を確認します。認証入力や編集中でも入力本文として扱わず、秘密入力の内容を返しません。`CONNECTOR LITERAL` は許可された編集状態で次の1行を本文として扱うための指定です。要求の受理と、その後の操作の認可は別に確認します。
