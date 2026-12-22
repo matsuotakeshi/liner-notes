@@ -275,12 +275,32 @@ ArticleOutcome mmm_note_scanlist(const ArticleActor *actor, MmmScanList *out) {
     return saved_scan_boards(actor, boards, count, SCAN_NOTES, out);
 }
 
-ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTargets *list) {
+static ArticleOutcome validate_scan_targets(const ArticleActor *actor, const MmmScanTargets *list) {
     ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    if (result != ARTICLE_OK) {
         return result;
-    if (!list || list->count > MMM_SCAN_MAX)
+    }
+    if (!list || list->count > MMM_SCAN_MAX) {
         return ARTICLE_INVALID_QUERY;
+    }
+    return ARTICLE_OK;
+}
+
+/* Notes checks after resolving every target. Flat profiles check before board entry. */
+static int scan_board_repeated(const uint32_t *boards, unsigned count, uint32_t board) {
+    for (unsigned i = 0; i < count; i++) {
+        if (boards[i] == board) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTargets *list) {
+    ArticleOutcome result = validate_scan_targets(actor, list);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
     uint32_t boards[MMM_SCAN_MAX];
     MmmScanTargets rules = *list;
     int enhanced = 0;
@@ -319,10 +339,11 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTa
                    ? ARTICLE_OK
                    : ARTICLE_SETTINGS_STORAGE;
     }
-    for (unsigned i = 0; i < list->count; i++)
-        for (unsigned j = 0; j < i; j++)
-            if (boards[j] == boards[i])
-                return ARTICLE_INVALID_QUERY;
+    for (unsigned i = 0; i < list->count; i++) {
+        if (scan_board_repeated(boards, i, boards[i])) {
+            return ARTICLE_INVALID_QUERY;
+        }
+    }
     return mmm_notes_scanlist_replace(actor->user, boards, list->count, NULL)
                ? ARTICLE_OK
                : ARTICLE_SETTINGS_STORAGE;
@@ -342,19 +363,18 @@ ArticleOutcome flat_scanlist(const ArticleActor *actor, FlatScanProfile profile,
 
 ArticleOutcome flat_scanlist_save(const ArticleActor *actor, FlatScanProfile profile,
                                   const MmmScanTargets *list) {
-    ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    ArticleOutcome result = validate_scan_targets(actor, list);
+    if (result != ARTICLE_OK) {
         return result;
-    if (!list || list->count > MMM_SCAN_MAX)
-        return ARTICLE_INVALID_QUERY;
+    }
     uint32_t boards[MMM_SCAN_MAX];
     for (unsigned i = 0; i < list->count; i++) {
         const MmmBoardTarget *target = &list->targets[i];
         if (!target->board || *target->label || target->exclude || target->mode != MMM_SCAN_NEW)
             return ARTICLE_INVALID_QUERY;
-        for (unsigned j = 0; j < i; j++)
-            if (boards[j] == target->board)
-                return ARTICLE_INVALID_QUERY;
+        if (scan_board_repeated(boards, i, target->board)) {
+            return ARTICLE_INVALID_QUERY;
+        }
         ArticleBoardEntry entry;
         result = enter_scan_board(actor, target->board, &entry);
         if (result != ARTICLE_OK) {
