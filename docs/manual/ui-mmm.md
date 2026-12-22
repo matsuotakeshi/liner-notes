@@ -16,7 +16,7 @@ In `filer`, use `list` to find a file number. Use `info 12` for details, `add 12
 
 In the index, press `1` through `8` to open a displayed row. While reading, a digit from `1` through `9` starts a reply number. Finish with Enter. Use `>` and `<` to move, `X` to redisplay and `i` to return to the index. Use `f` to find a title and `F` to repeat the search.
 
-記事番号と題名は空白またはタブで区切ります。例えば `retitle 12 New Plan` の題名は `New Plan` です。取り消しの確認語は `withdraw 12 confirm` のように小文字で入力します。
+記事番号と題名は空白またはタブで区切ります。例えば `retitle 12 New Plan` の題名は `New Plan` です。取り消しの確認語は `withdraw 12 confirm` のように小文字で入力します。番号だけの `withdraw 12` や、確認語の後に別の語を付けた入力では取り消しません。
 
 英字のコマンド名は大文字でも小文字でも入力できます。たとえば `OPEN -i Music.Synth` と `open -i Music.Synth` は同じ操作です。ボード名などの引数は入力した大文字と小文字を保って各操作に渡します。
 
