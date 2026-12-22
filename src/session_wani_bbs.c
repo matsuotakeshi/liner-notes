@@ -262,7 +262,7 @@ static void open_article(Session *s, uint32_t id, uint32_t root, WaniView back) 
     OperationRequest *q = mmm_request(s, 'Z');
     if (!q)
         return;
-    q->action = 5;
+    q->action = EXTRA_DIRECT;
     q->number = id;
     q->scope = root ? 2 : 1;
     q->cursor = root;
@@ -286,7 +286,7 @@ static void search_articles(Session *s, const char *term, uint32_t cursor) {
     OperationRequest *q = mmm_request(s, 'Z');
     if (!q)
         return;
-    q->action = 3;
+    q->action = EXTRA_FIND;
     q->scope = ARTICLE_HERE;
     q->cursor = cursor;
     if (*term == '@' && term[1] && strlen(term + 1) <= 32 && !strpbrk(term + 1, " \t")) {
@@ -501,7 +501,7 @@ static void save_personal(Session *s, uint32_t id, int mail) {
     }
     OperationRequest *q = mmm_request(s, mail ? 'm' : 'Z');
     if (q) {
-        q->action = mail ? 'R' : 5;
+        q->action = mail ? 'R' : EXTRA_DIRECT;
         q->number = id;
         q->scope = mail ? 0 : 1;
         mmm_submit(s, q, JOB_WANI_PERSONAL);

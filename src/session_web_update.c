@@ -171,8 +171,8 @@ enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5, WEB_PATH_MAX = 48 };
 static const WebAction actions[] = {
     {"board.seen", 's', 0, 0, 0, 0},
     {"board.unseen", 'u', 0, 0, 0, 0},
-    {"board.retitle", 'Z', 2, 0, 0, BOARD_TITLE},
-    {"board.withdraw", 'Z', 1, 1, 0, 0},
+    {"board.retitle", 'Z', EXTRA_RETITLE, 0, 0, BOARD_TITLE},
+    {"board.withdraw", 'Z', EXTRA_WITHDRAW, 1, 0, 0},
     {"board.draft_delete", 'X', 0, 1, 0, 0},
     {"board.get", '(', 'G', 0, 0, 0},
     {"admin.hide", 'h', 0, 1, 0, 0},
@@ -221,7 +221,7 @@ static const WebAction actions[] = {
     {"profile.set", ')', 'F', 0, 0, 320},
     {"profile.visibility", ')', 'V', 0, 0, 8},
     {"admin.profile", ')', 'A', 0, 0, 320},
-    {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
+    {"profile.handle", 'Z', EXTRA_HANDLE, 0, 0, BOARD_TITLE},
     {"admin.application_set", '}', 'a', 0, 0, 320},
     {"settings.buffer_clear", ')', 'C', 1, 0, 0},
     {"settings.save", BOARD_PREFERENCES, 1, 0, 0, 0},
@@ -278,7 +278,7 @@ static int profile_action(OperationRequest *q, uint32_t id) {
 /** Draft revisions use the full uint32_t range. Content IDs reserve the high bit. */
 static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t arg) {
     if (q->op == BOARD_PREFERENCES || (q->op == ')' && q->action == 'C') ||
-        (q->op == 'Z' && q->action == 8) || (q->op == 'm' && q->action == 'U')) {
+        (q->op == 'Z' && q->action == EXTRA_HANDLE) || (q->op == 'm' && q->action == 'U')) {
         return !id;
     }
     int revision = q->op == 'X' || (q->op == 'm' && q->action == 'C');
@@ -339,10 +339,10 @@ static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t s
         q->number = on ? 1 : 2;
     }
     if (q->op == 'Z') {
-        if (q->action == 1) {
+        if (q->action == EXTRA_WITHDRAW) {
             q->cursor = 1;
         } else {
-            if (q->action == 2 && !size) {
+            if (q->action == EXTRA_RETITLE && !size) {
                 return 0;
             }
             strcpy(q->title, q->body);

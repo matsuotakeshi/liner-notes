@@ -32,7 +32,7 @@ static SessionOperationStatus submit_check_page(Session *s, OperationRequest *q,
     q->board = check->board;
     if (check->active == 1) {
         q->op = 'Z';
-        q->action = 11;
+        q->action = EXTRA_NEWS;
         q->scope = check->scope;
         strcpy(q->title, "CHECK");
     } else if (check->active == 2) {

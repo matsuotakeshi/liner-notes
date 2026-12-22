@@ -373,7 +373,7 @@ void mmm_profile(Session *s, const char *arg) {
     }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 7;
+        q->action = EXTRA_PROFILE;
         strcpy(q->username, arg);
         mmm_submit(s, q, JOB_PROFILE);
     }
@@ -383,7 +383,7 @@ void mmm_ui_profile_search(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 10;
+        q->action = EXTRA_PROFILES;
         q->scope = m->profile_scope;
         q->number = m->profile_group;
         q->cursor = cursor;
@@ -878,7 +878,7 @@ int mmm_service_line(Session *s, char *text) {
             mmm_new_page(s, m->service_next);
             handled = 1;
         } else if (!*arg && mmm_number(text, &id) && id <= m->row_count) {
-            mmm_simple_operation(s, 'Z', 5, m->rows[id - 1], JOB_NEW_READ);
+            mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[id - 1], JOB_NEW_READ);
             handled = 1;
         }
         break;

@@ -162,7 +162,7 @@ static void next_body(Session *s) {
     }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 5;
+        q->action = EXTRA_DIRECT;
         q->scope = 1;
         q->board = u->thread_board;
         q->role_board = s->core.board;

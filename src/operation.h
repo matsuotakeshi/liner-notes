@@ -29,6 +29,27 @@ enum {
     BOARD_PREF_LANGUAGE_SAVE = 5,
     BOARD_PREF_SAVE_THEME = 6
 };
+/* OperationRequest.action for 'Z'. Profile field selectors from LOCATION through
+ * CONTACT are consecutive. Keep the request numbers independent of UI command order. */
+enum {
+    EXTRA_WITHDRAW = 1,
+    EXTRA_RETITLE = 2,
+    EXTRA_FIND = 3,
+    EXTRA_SCAN = 4,
+    EXTRA_DIRECT = 5,
+    EXTRA_BOARD_INFO = 6,
+    EXTRA_PROFILE = 7,
+    EXTRA_HANDLE = 8,
+    EXTRA_BIO = 9,
+    EXTRA_PROFILES = 10,
+    EXTRA_NEWS = 11,
+    EXTRA_LOCATION = 12,
+    EXTRA_OCCUPATION = 13,
+    EXTRA_INTERESTS = 14,
+    EXTRA_WEBSITE = 15,
+    EXTRA_CONTACT = 16,
+    EXTRA_AUTHOR_PROFILE = 17
+};
 #define BOARD_TITLE 80
 #include "content_limits.h"
 #include "mail_attachments.h"

@@ -291,7 +291,7 @@ static void read_article(Session *s, uint32_t id) {
     OperationRequest *q = mmm_request(s, 'Z');
     if (!q)
         return;
-    q->action = 5;
+    q->action = EXTRA_DIRECT;
     q->number = id;
     q->scope = ui->article_return == NEW_SCREEN ? 0 : 1;
     mmm_submit(s, q, JOB_READ);
@@ -360,7 +360,7 @@ static void list_page(Session *s, uint32_t cursor) {
         return;
     q->cursor = cursor;
     if (ui->list == BIG_MODEL_FIND) {
-        q->action = 3;
+        q->action = EXTRA_FIND;
         q->scope = ARTICLE_HERE;
         strcpy(q->username, "*");
         strcpy(q->title, ui->query);

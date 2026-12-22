@@ -266,7 +266,7 @@ static void begin_new(Session *s, const OperationResult *r, const MmmScanList *l
 static void open_news_result(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     if (page->count) {
-        mmm_simple_operation(s, 'Z', 5, page->rows[0].id, JOB_OPEN_READ);
+        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, page->rows[0].id, JOB_OPEN_READ);
     } else if (page->next) {
         mmm_open_page(s, page->next);
     } else if (m->action == OPEN_NEW_OR_INDEX) {

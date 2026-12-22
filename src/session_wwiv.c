@@ -305,7 +305,7 @@ static void title_page(Session *s, uint32_t cursor) {
 static void read_id(Session *s, uint32_t id) {
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 5;
+        q->action = EXTRA_DIRECT;
         q->scope = 1;
         q->board = read_board(s);
         q->role_board = s->core.board;
@@ -707,7 +707,7 @@ static void answer_question(Session *s, WwivCommand c, char *line) {
     if (question == WWIV_WITHDRAW) {
         OperationRequest *q = mmm_request(s, 'Z');
         if (q) {
-            q->action = 1;
+            q->action = EXTRA_WITHDRAW;
             q->number = u->target_id;
             q->cursor = 1;
             mmm_submit(s, q, JOB_NOTE_CHANGE);

@@ -296,7 +296,7 @@ static void open_post_board(Session *s) {
 static void read_body(Session *s, uint32_t id) {
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 5;
+        q->action = EXTRA_DIRECT;
         q->number = id;
         q->scope = 1;
         mmm_submit(s, q, JOB_VS_BODY);
@@ -766,7 +766,7 @@ static void titles(Session *s, char *arg) {
         mmm_ui_text_valid(filter.argument, key(filter, "BY") ? 32 : 80)) {
         OperationRequest *q = mmm_request(s, 'Z');
         if (q) {
-            q->action = 3;
+            q->action = EXTRA_FIND;
             q->scope = ARTICLE_HERE;
             strcpy(q->username, key(filter, "BY") ? filter.argument : "*");
             strcpy(q->title, key(filter, "TITLE") ? filter.argument : "*");
@@ -1115,7 +1115,7 @@ static void withdraw_answer(Session *s, VsCommand c) {
     }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 1;
+        q->action = EXTRA_WITHDRAW;
         q->number = u->current;
         q->cursor = 1;
         mmm_submit(s, q, JOB_NOTE_CHANGE);

@@ -486,7 +486,7 @@ void session_impl_check_page(Session *s) {
     q.cursor = rtbbs(s)->reading.check.cursor;
     if (rtbbs(s)->reading.check.active == 1) {
         q.op = 'Z';
-        q.action = 11;
+        q.action = EXTRA_NEWS;
         q.scope = rtbbs(s)->reading.check.scope;
         strcpy(q.title, "CHECK");
     } else if (rtbbs(s)->reading.check.active == 2) {
@@ -511,7 +511,7 @@ void session_impl_profile_continue(Session *s) {
     ProfileWalkQuery plan = profile_walk_next(&rtbbs(s)->reading.profile_walk);
     BoardRequest q = {0};
     q.op = 'Z';
-    q.action = 10;
+    q.action = EXTRA_PROFILES;
     q.notes_unread = 1;
     q.scope = plan.field;
     q.number = plan.group;

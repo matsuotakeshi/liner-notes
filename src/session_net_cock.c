@@ -261,7 +261,7 @@ static void body(Session *s) {
     }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 5;
+        q->action = EXTRA_DIRECT;
         q->scope = 1;
         q->number = u->selected;
         mmm_submit(s, q, JOB_NET_BODY);
@@ -930,7 +930,7 @@ static void find_article(Session *s, char *arg) {
     }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = 3;
+        q->action = EXTRA_FIND;
         q->scope = ARTICLE_HERE;
         strcpy(q->username, "*");
         strcpy(q->title, arg);

@@ -473,7 +473,7 @@ static void submit_deletion(Session *s, ErikaPrompt prompt, uint32_t target) {
     } else if (prompt == ERIKA_DELETE_ARTICLE) {
         OperationRequest *q = mmm_request(s, 'Z');
         if (q) {
-            q->action = 1;
+            q->action = EXTRA_WITHDRAW;
             q->number = target;
             q->cursor = 1;
             mmm_submit(s, q, JOB_NOTE_CHANGE);

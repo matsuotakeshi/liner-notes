@@ -60,7 +60,7 @@ static void classic_read(Session *s, int descending, uint32_t distance, int repe
     }
     BoardRequest q = {0};
     q.op = rtbbs(s)->mail_state.mail_mode ? 'm' : 'Z';
-    q.action = rtbbs(s)->mail_state.mail_mode ? 'f' : 4;
+    q.action = rtbbs(s)->mail_state.mail_mode ? 'f' : EXTRA_SCAN;
     q.descending = descending;
     if (rtbbs(s)->mail_state.mail_mode) {
         q.scope = (int)rtbbs(s)->presentation.ui.language + 1;
@@ -758,7 +758,7 @@ static int classic_article_key(Session *s, const char *line) {
     if (!strcmp(line, "S")) {
         BoardRequest q = {0};
         q.op = 'Z';
-        q.action = 17;
+        q.action = EXTRA_AUTHOR_PROFILE;
         q.number = s->core.current;
         session_impl_submit(s, &q);
         return 1;

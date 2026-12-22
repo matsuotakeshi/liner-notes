@@ -243,7 +243,7 @@ void mmm_ui_read_article(Session *s, uint32_t id) {
     if (!q)
         return;
     if (scoped) {
-        q->action = 5;
+        q->action = EXTRA_DIRECT;
         q->scope = 1;
     }
     q->number = id;
@@ -532,7 +532,7 @@ static void note_change(Session *s, const char *arg, int withdraw) {
     }
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = withdraw ? 1 : 2;
+        q->action = withdraw ? EXTRA_WITHDRAW : EXTRA_RETITLE;
         q->number = id;
         q->cursor = withdraw ? 1 : 0;
         if (!withdraw)
@@ -1406,7 +1406,7 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
     } else if (action == MMM_READ_SAVE && m->article) {
         OperationRequest *q = mmm_request(s, 'Z');
         if (q) {
-            q->action = 5;
+            q->action = EXTRA_DIRECT;
             q->number = m->article;
             mmm_submit(s, q, JOB_PFILE_APPEND);
         }
@@ -1674,7 +1674,7 @@ void mmm_stream_step(Session *s) {
     if (m->stream_at < m->row_count) {
         OperationRequest *q = mmm_request(s, 'Z');
         if (q) {
-            q->action = 5;
+            q->action = EXTRA_DIRECT;
             q->number = m->rows[m->stream_at];
             if (mmm_submit(s, q, JOB_STREAM_READ)) {
                 m->stream_at++;

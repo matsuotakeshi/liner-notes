@@ -9,18 +9,12 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Existing VIEW grammar limits and selectors in the worker's 'Z' operation. */
+/* VIEW grammar limits and group filter. */
 enum {
     VIEW_PATH_BYTES = 48,
     VIEW_LOGIN_BYTES = 32,
     VIEW_GROUP_MAX = 100,
-    PROFILE_GROUP_SCOPE = 100,
-    QUERY_FIND = 3,
-    QUERY_SCAN = 4,
-    QUERY_GLOBAL = 5,
-    QUERY_PROFILE = 7,
-    QUERY_PROFILES = 10,
-    QUERY_NEWS = 11
+    PROFILE_GROUP_SCOPE = 100
 };
 
 /** Both article scans and searches use the same scope, author and title grammar. */
@@ -54,14 +48,14 @@ static int scan_request(OperationRequest *q, const char *kind, uint32_t id, uint
         q->action = 'f';
         return 1;
     }
-    return space && article_query(q, id, space + 1, QUERY_SCAN);
+    return space && article_query(q, id, space + 1, EXTRA_SCAN);
 }
 
 static int article_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                            const char *arg) {
     if (!strcmp(kind, "find")) {
         q->cursor = cursor ? cursor : 1;
-        return article_query(q, id, arg, QUERY_FIND);
+        return article_query(q, id, arg, EXTRA_FIND);
     }
     if (!strcmp(kind, "board_news")) {
         uint64_t stamp;
@@ -69,7 +63,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
             return 0;
         }
         q->op = 'Z';
-        q->action = QUERY_NEWS;
+        q->action = EXTRA_NEWS;
         q->board = id;
         q->cursor = cursor ? cursor : 1;
         strcpy(q->title, arg);
@@ -104,7 +98,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
         q->number = id;
     } else if (!strcmp(kind, "readglobal") && id) {
         q->op = 'Z';
-        q->action = QUERY_GLOBAL;
+        q->action = EXTRA_DIRECT;
         q->number = id;
     } else if (!strcmp(kind, "tree") && id) {
         q->op = 'T';
@@ -229,7 +223,7 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
             return 0;
         }
         q->op = 'Z';
-        q->action = QUERY_PROFILE;
+        q->action = EXTRA_PROFILE;
         q->number = id;
         return 1;
     }
@@ -239,7 +233,7 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
             return 0;
         }
         q->op = 'Z';
-        q->action = QUERY_PROFILE;
+        q->action = EXTRA_PROFILE;
         strcpy(q->username, arg);
         return 1;
     }
@@ -276,7 +270,7 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
         return 0;
     }
     q->op = 'Z';
-    q->action = QUERY_PROFILES;
+    q->action = EXTRA_PROFILES;
     q->cursor = cursor ? cursor : 1;
     strcpy(q->title, query);
     return 1;
