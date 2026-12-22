@@ -134,6 +134,61 @@ static void busy_chat_commands(void) {
     }
 }
 
+/** Only a failed transfer clears the pending ZMODEM start flag. */
+static void failed_job_notices(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    const struct {
+        const SessionUiAdapter *profile;
+        MmmJob job;
+        const char *notice;
+    } cases[] = {
+        {session_ui_mmm(), JOB_AUTH, "Authentication or registration denied"},
+        {session_ui_mash(), JOB_UNLOCK, "Authentication or registration denied"},
+        {session_ui_mmm(), JOB_OFF, "Could not save the sequencer"},
+        {session_ui_mmm(), JOB_TRANSFER, "The operation is unavailable"},
+        {session_ui_net_cock(), JOB_TRANSFER, "ZMODEM is unavailable"},
+        {session_ui_wani_bbs(), JOB_WANI_PASSWORD, "Password not changed"},
+        {session_ui_wani_bbs(), JOB_WANI_SIGNATURE, "Cannot insert signature"},
+        {session_ui_mmm(), JOB_MANAGE, "The operation is unavailable"},
+        {session_ui_mmm(), JOB_GAME, "Unknown game number"},
+    };
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    result.feedback.door_error = DOOR_REQUEST_UNKNOWN;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *profile = cases[i].profile;
+        s.ui_binding.active = profile;
+        s.ui_binding.state = calloc(1, profile->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *ui = mmm_state(&s);
+        ui->language = LANGUAGE_EN;
+        ui->screen = MAIN_SCREEN;
+        ui->job = cases[i].job;
+        s.connection.zmodem_start = 1;
+        reset(&output);
+        mmm_result(&s, &result, (SessionResultView){.status = SESSION_RESULT_FAILED}, 50, 0);
+        assert(ui->job == JOB_NONE && strstr((char *)output.data, cases[i].notice));
+        assert(s.connection.zmodem_start == (cases[i].job != JOB_TRANSFER));
+        if (cases[i].job == JOB_GAME) {
+            reset(&output);
+            s.connection.door = 1;
+            ui->job = JOB_GAME;
+            strcpy(result.text, "active door");
+            mmm_result(&s, &result, (SessionResultView){.status = SESSION_RESULT_OK}, 50, 0);
+            assert(!strcmp((char *)output.data, result.text));
+            s.connection.door = 0;
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A rejected save keeps the pending job. Invalid syntax must not reach submission. */
 static void busy_scanlist_updates(void) {
     static Session session;
@@ -909,6 +964,7 @@ int main(int argc, char **argv) {
     session_ui_adapter_test();
     busy_chat_commands();
     busy_scanlist_updates();
+    failed_job_notices();
     web_view_test();
     web_request_test();
     web_update_test();
