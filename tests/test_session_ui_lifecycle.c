@@ -161,9 +161,8 @@ static void arrived(Session *s, uint32_t user) {
     simple(s);
 }
 static void mail_notify(Session *s, uint32_t user, int deny, uint32_t revision) {
-    (void)user;
-    (void)deny;
-    (void)revision;
+    assert(user && user == s->core.user);
+    assert(deny == s->core.mail_notify_deny && revision == s->core.mail_notify_revision);
     simple(s);
 }
 static void finish(Session *s, int ok, unsigned id, uint64_t size, int recovery) {
@@ -663,6 +662,23 @@ static void charset_preferences(SessionIO io) {
     }
 }
 
+/* Replaying an equal revision restores an adapter after its notification reset. */
+static void mail_preference_events(Session *s) {
+    unsigned before = state(s)->events;
+    session_mail_notify(s, 12, 1, 17);
+    assert(s->core.mail_notify_deny && s->core.mail_notify_revision == 17);
+    session_mail_notify(s, 0, 0, 18);
+    session_mail_notify(s, 13, 0, 18);
+    session_mail_notify(s, 12, 0, 16);
+    assert(state(s)->events == before + 1);
+    assert(s->core.mail_notify_deny && s->core.mail_notify_revision == 17);
+    session_mail_notify(s, 12, 1, 17);
+    assert(state(s)->events == before + 2);
+    session_mail_notify(s, 12, 0, 18);
+    assert(state(s)->events == before + 3);
+    assert(!s->core.mail_notify_deny && s->core.mail_notify_revision == 18);
+}
+
 int main(int argc, char **argv) {
     assert(argc > 0);
     session_display_configure_stock(argv[0], 0);
@@ -729,6 +745,7 @@ int main(int argc, char **argv) {
     s.connection.zmodem = s.connection.zmodem_start = 1;
     session_zmodem_finish(&s, 1, 4, 8, 0);
     assert(state(&s)->events == before + 13 && first->events == old);
+    mail_preference_events(&s);
     s.connection.zmodem = 1;
     s.connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
     assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
@@ -767,10 +784,15 @@ int main(int argc, char **argv) {
     r->auth = 9;
     r->user_epoch = 4;
     r->chat_admin = 1;
+    r->mail_notify_user = 9;
+    r->mail_notify_revision = 1;
+    r->mail_notify_deny = 1;
     session_result(&s, r, 52);
+    assert(!s.core.mail_notify_deny && s.core.mail_notify_revision == 18);
     assert(!delivered && s.core.user == 12 && s.ui_binding.states[0]);
     r->session = 77;
     session_result(&s, r, 53);
+    assert(s.core.mail_notify_deny && s.core.mail_notify_revision == 1);
     assert(delivered == 1 && s.core.user == 9 && !s.ui_binding.states[0] && discarded == 1);
     assert(registered_chat == 77 && registered_admin);
     assert(session_ui_select(&s, "first") == SESSION_UI_SELECTED && !state(&s)->draft[0]);
@@ -781,6 +803,7 @@ int main(int argc, char **argv) {
     s.connection.connector_check_user = s.core.user;
     s.connection.connector_check_epoch = s.core.user_epoch;
     assert(session_logout(&s) && !s.core.user && !s.ui_binding.states[1] && discarded == 2);
+    assert(!s.core.mail_notify_deny && !s.core.mail_notify_revision);
     assert(!*state(&s)->draft && !registered_chat && !registered_admin);
     assert(!s.connection.connector_check.active && !s.connection.connector_check.finished &&
            !s.connection.connector_check.until && !s.connection.connector_check_user &&
