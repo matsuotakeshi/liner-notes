@@ -232,6 +232,8 @@ static void matching(void) {
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_LIMIT);
     zero(&out, sizeof(out));
     limit("LINER_LIMIT_BATCH_BYTES", "100");
+    limit("LINER_LIMIT_BATCH_FILES", "10");
+    limit("LINER_LIMIT_FILE", "10");
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_OK);
     limit("LINER_LIMIT_FILE", "9");
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_LIMIT);

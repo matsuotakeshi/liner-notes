@@ -159,6 +159,45 @@ static void new_entry_order(const char *root, const char *source) {
     vault_close(v);
 }
 
+static void file_limit(const char *value) {
+#ifdef _WIN32
+    assert(!_putenv_s("LINER_LIMIT_FILE", value));
+#else
+    if (*value)
+        assert(!setenv("LINER_LIMIT_FILE", value, 1));
+    else
+        assert(!unsetenv("LINER_LIMIT_FILE"));
+#endif
+}
+
+/* A lower file limit gates new entries without hiding the original. */
+static void configured_file_limit(const char *root, const char *source) {
+    Principal admin = {
+        "test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    char dir[3500];
+    int n = snprintf(dir, sizeof(dir), "%s/file-limit", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    VaultEntry original, out = {.id = 99};
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    assert(vault_import(v, &admin, source, "a", "", &original) == VAULT_OK);
+    assert(original.id == 1 && original.size == 7);
+    file_limit("6");
+    uint32_t id = 99;
+    assert(vault_import(v, &admin, source, "b", "", &out) == VAULT_LIMIT && out.id == 99);
+    assert(vault_copy(v, &admin, 1, "", &out) == VAULT_LIMIT && out.id == 99);
+    assert(vault_upload_start(v, &admin, 7, original.sha256, "c", "", &id) == VAULT_LIMIT);
+    assert(id == 99 && vault_last_id(v) == 1);
+    assert(vault_info(v, &admin, 1, &out) == VAULT_OK && out.size == 7);
+    file_limit("7");
+    assert(vault_copy(v, &admin, 1, "", &out) == VAULT_OK && out.id == 2);
+    assert(vault_import(v, &admin, source, "b", "", &out) == VAULT_OK && out.id == 3);
+    assert(vault_upload_start(v, &admin, 7, original.sha256, "c", "", &id) == VAULT_OK && id == 4);
+    assert(vault_upload_cancel(v, &admin, id) == VAULT_OK);
+    vault_close(v);
+    file_limit("");
+}
+
 /* One block, the publication, the COPY tag and the ASCII flag each require
  * separate permission. After publication the stored bytes must survive. */
 static void interrupted_copy(const char *root, const char *source, unsigned permitted) {
@@ -682,6 +721,7 @@ int main(int argc, char **argv) {
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
     new_entry_order(argv[1], source);
+    configured_file_limit(argv[1], source);
     snapshot_failures(argv[1]);
     replay_legacy_hide();
     replay_entry_tags();
