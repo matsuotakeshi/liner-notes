@@ -294,9 +294,10 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
         return 0;
     }
     int reservation = vault_record_is_reservation(row);
-    if (reservation && (v->active.count >= VAULT_UPLOADS ||
-        !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
-        active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT)) {
+    if (reservation &&
+        (v->active.count >= VAULT_UPLOADS ||
+         !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
+         active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT)) {
         return 0;
     }
     event->action = hide ? 'D' : reservation ? 'R' : 'A';

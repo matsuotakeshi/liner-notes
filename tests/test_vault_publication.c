@@ -378,8 +378,8 @@ static void replay_reservation_ids(void) {
     assert(v);
     register_file(v, 3, "test:a", VAULT_RESERVATION);
     unsigned char row[VAULT_RECORD_BYTES];
-    VaultEntry entry = {.id = 7, .created = 23, .name = "part", .publisher = "test:a",
-                        .category = "Docs"};
+    VaultEntry entry = {
+        .id = 7, .created = 23, .name = "part", .publisher = "test:a", .category = "Docs"};
     vault_record_entry(row, &entry, VAULT_RESERVATION);
     assert(row[0] == 'r' && vault_record_seal(row) && apply_record(v, row));
     const VaultEvent *registered = vault_event(v, 1);
