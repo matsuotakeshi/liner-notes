@@ -13,11 +13,15 @@ typedef struct {
     int failed;
 } ReplyText;
 
+/* Match the formatter selected by the C library, including MinGW's C99 formats. */
 #if defined(__MINGW_PRINTF_FORMAT)
-__attribute__((__format__(__MINGW_PRINTF_FORMAT, 2, 3)))
+static inline void reply_append(ReplyText *out, const char *format, ...)
+    __attribute__((__format__(__MINGW_PRINTF_FORMAT, 2, 3)));
 #elif defined(__GNUC__) || defined(__clang__)
-__attribute__((__format__(__printf__, 2, 3)))
+static inline void reply_append(ReplyText *out, const char *format, ...)
+    __attribute__((__format__(__printf__, 2, 3)));
 #endif
+
 static inline void reply_append(ReplyText *out, const char *format, ...) {
     if (out->failed) {
         return;
