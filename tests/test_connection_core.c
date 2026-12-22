@@ -16,6 +16,27 @@ static void output_pressure(void) {
     }
 }
 
+/* SSH can resume input in the same turn as a short write. A blocked
+ * write must leave the exact suffix ready for the next transport call. */
+static void partial_output(void) {
+    const unsigned char data[] = {255, 0, 3, 4, 5, 6, 7, 8};
+    for (size_t written = 0; written <= sizeof(data); written++) {
+        unsigned char buffer[sizeof(data)];
+        ConnectionOutput queue = {0};
+        assert(connection_output_append(&queue, buffer, sizeof(buffer), data, sizeof(data)));
+        assert(connection_output_consume(&queue, written));
+        assert(connection_output_consume(&queue, 0));
+        assert(queue.queued == sizeof(data) - written);
+        assert(queue.highwater == sizeof(data));
+        assert(queue.head == (queue.queued ? written : 0));
+        int ready = written >= sizeof(data) / 2;
+        assert(connection_output_ready(queue.queued, sizeof(buffer)) == ready);
+        if (queue.queued) {
+            assert(!memcmp(buffer + queue.head, data + written, queue.queued));
+        }
+    }
+}
+
 static void output_queue(void) {
     ConnectionOutput queue = {0};
     unsigned char bytes[8];
@@ -414,6 +435,7 @@ static void control_replies(void) {
 int main(void) {
     output_pressure();
     output_queue();
+    partial_output();
     receive_pressure();
     poll_budget();
     time_limits();
