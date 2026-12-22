@@ -7,6 +7,7 @@
 #include "catalog.h"
 #include "members.h"
 #include "durable.h"
+#include "journal_lock.h"
 #include "db_index.h"
 #include <openssl/rand.h>
 #include <stdlib.h>
@@ -112,19 +113,6 @@ static int open_snapshot(char *temporary, size_t capacity) {
 #endif
 }
 
-static int lock_snapshot(int fd) {
-#ifdef _WIN32
-    OVERLAPPED ov = {0};
-    return LockFileEx((HANDLE)_get_osfhandle(fd),
-                      LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov) != 0;
-#else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    return storage_lock(fd, &lock) == 0;
-#endif
-}
-
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
 static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
     char board[20];
@@ -136,7 +124,7 @@ static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
 static int write_snapshot(Durable *next, const unsigned char *retain) {
     unsigned char header[8];
     memcpy(header, magic, sizeof(header));
-    if (!lock_snapshot(next->fd) || dj_io(next->fd, header, sizeof(header), 1) != 8) {
+    if (!journal_try_lock(next->fd) || dj_io(next->fd, header, sizeof(header), 1) != 8) {
         return 0;
     }
     for (size_t i = 0; i < access_count; i++) {

@@ -11,6 +11,7 @@
 #include <time.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include "journal_lock.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -406,20 +407,12 @@ static int apply(const unsigned char *r, size_t row_size) {
     return apply_change(r, row_size, kind, id, actor);
 }
 static int lock_journal(const char *path) {
+    if (!journal_try_lock(fd)) {
+        return 0;
+    }
 #ifdef _WIN32
     (void)path;
-    OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov)) {
-        return 0;
-    }
 #else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock)) {
-        return 0;
-    }
     char dir[4096];
     strcpy(dir, path);
     char *slash = strrchr(dir, '/');

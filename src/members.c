@@ -20,6 +20,7 @@ int members_rtbbs_policy;
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <openssl/crypto.h>
+#include "journal_lock.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -581,14 +582,9 @@ static int replay_fixed(const unsigned char *row) {
 static int lock_member_journal(const char *path) {
 #ifdef _WIN32
     (void)path;
-    OVERLAPPED ov = {0};
-    return LockFileEx((HANDLE)_get_osfhandle(fd),
-                      LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov) != 0;
+    return journal_try_lock(fd);
 #else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock)) {
+    if (!journal_try_lock(fd)) {
         return 0;
     }
     /* Persist the newly created directory entry as well as journal contents. */

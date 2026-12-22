@@ -349,6 +349,8 @@ test-stage66: runtime vaultctl
 	$(PYTHON) tests/test_stage66_commands.py ./runtime ./vaultctl
 check: test-stage66
 
+runtime test-adapters vaultctl memberctl test-vault-core test-upload-core: src/journal_lock.h
+test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-scale generate-members: src/storage_records.inc src/storage_sqlite.c src/storage_sqlite.h src/runtime_limits.h src/session_internal.h
 
 .PHONY: test-stage67

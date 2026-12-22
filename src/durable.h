@@ -9,6 +9,7 @@
 #include <time.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include "journal_lock.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -90,18 +91,13 @@ static inline int dj_sync_parent(const char *path) {
 /* Caller owns the newly opened descriptor, including on failure. Preserve each
  * store's open policy. Successful preparation leaves the cursor at row one. */
 static inline int dj_prepare(int fd, const char *path, const char magic[8]) {
-#ifdef _WIN32
-    (void)path;
-    OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov)) {
+    if (!journal_try_lock(fd)) {
         return 0;
     }
+#ifdef _WIN32
+    (void)path;
 #else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock) || !dj_sync_parent(path)) {
+    if (!dj_sync_parent(path)) {
         return 0;
     }
 #endif

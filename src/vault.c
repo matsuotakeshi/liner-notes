@@ -21,6 +21,7 @@
 #include "board_password.h"
 #include <openssl/evp.h>
 #include <openssl/crypto.h>
+#include "journal_lock.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -362,22 +363,10 @@ static VaultResult begin(Vault *v, int *out) {
     if (fd < 0) {
         return VAULT_STORAGE;
     }
-#ifdef _WIN32
-    OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov)) {
+    if (!journal_try_lock(fd)) {
         CLOSE(fd);
         return VAULT_BUSY;
     }
-#else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock)) {
-        CLOSE(fd);
-        return VAULT_BUSY;
-    }
-#endif
     struct STAT st;
     unsigned char header[VAULT_HEADER_BYTES];
     unsigned char row[VAULT_RECORD_BYTES];

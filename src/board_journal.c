@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "journal_lock.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -80,21 +81,10 @@ static int sync_store_parent(const char *path) {
 int board_journal_lock(BoardJournal *journal, const char *path) {
 #ifdef _WIN32
     journal->fd = _open(path, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE);
-    OVERLAPPED ov = {0};
-    if (journal->fd < 0) {
-        return 0;
-    }
-    if (!LockFileEx((HANDLE)_get_osfhandle(journal->fd),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
-        return 0;
-    }
-    return 1;
+    return journal->fd >= 0 && journal_try_lock(journal->fd);
 #else
     journal->fd = storage_open(path, O_RDWR | O_CREAT, 0600);
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (journal->fd < 0 || storage_lock(journal->fd, &lock)) {
+    if (journal->fd < 0 || !journal_try_lock(journal->fd)) {
         return 0;
     }
     return sync_store_parent(path);
