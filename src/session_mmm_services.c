@@ -113,7 +113,8 @@ void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *tex
             session_display_menu_or_notice(s, DISPLAY_DIALOG_RESUME_PROTOCOL, NULL);
         return;
     }
-    if ((mode == VAULT_SEND_BATCH || mode == VAULT_UPLOAD_BATCH || mode == MAIL_SEND_BATCH || mode == MAIL_UPLOAD_BATCH) &&
+    if ((mode == VAULT_SEND_BATCH || mode == VAULT_UPLOAD_BATCH || mode == MAIL_SEND_BATCH ||
+         mode == MAIL_UPLOAD_BATCH) &&
         transfer_single_file_only(protocol)) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL))
             session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
@@ -320,7 +321,9 @@ int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
                  transfer_single_file_only(s->connection.transfer_protocol)))) {
         char text[291];
         const char *path = *m->file_path ? m->file_path : "-";
-        TransferMode mode = !strcmp(name, "resume") ? VAULT_RESUME : !strcmp(name, "putbatch") ? VAULT_UPLOAD_BATCH : VAULT_UPLOAD_IN;
+        TransferMode mode = !strcmp(name, "resume")     ? VAULT_RESUME
+                            : !strcmp(name, "putbatch") ? VAULT_UPLOAD_BATCH
+                                                        : VAULT_UPLOAD_IN;
         snprintf(text, sizeof(text), "%s%s%s", path, *arg ? "|" : "", arg);
         mmm_ui_transfer(s, mode, 0, text);
     } else if (!strcmp(name, "batch")) {
