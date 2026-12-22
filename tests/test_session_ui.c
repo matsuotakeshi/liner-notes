@@ -284,7 +284,31 @@ static void check_profile_guard(Session *s) {
     assert(!adapter->can_leave(s));
 }
 
+/* Filter the displayed snapshot, retaining its generation for a later send. */
+static void check_displayed_peers(void) {
+    ChatPresence *list = calloc(1, sizeof(*list));
+    assert(list);
+    list->count = 4;
+    list->rows[0] = (ChatPresenceRow){.connection = 3, .login = "self"};
+    list->rows[1] = (ChatPresenceRow){.connection = 5, .generation = 123, .login = "alice"};
+    list->rows[2] = (ChatPresenceRow){.connection = 8, .accepts_telegram = 1};
+    list->rows[3] = (ChatPresenceRow){
+        .connection = 13, .generation = UINT64_C(4294967312), .login = "bob", .accepts_telegram = 1};
+    mmm_filter_peers(list, 3);
+    assert(list->count == 2);
+    assert(list->rows[0].connection == 5 && list->rows[1].connection == 13);
+    assert(!mmm_displayed_peer(list, 3, 0) && !mmm_displayed_peer(list, 8, 1));
+    assert(!mmm_displayed_peer(list, 5, 1));
+    assert(mmm_displayed_peer(list, 5, 0) == &list->rows[0]);
+    const ChatPresenceRow *peer = mmm_displayed_peer(list, 13, 1);
+    assert(peer && peer->generation == UINT64_C(4294967312) && !strcmp(peer->login, "bob"));
+    list->count = 0;
+    assert(!mmm_displayed_peer(list, 13, 1));
+    free(list);
+}
+
 void session_ui_adapter_test(void) {
+    check_displayed_peers();
     Session *s = calloc(1, sizeof(*s));
     OperationResult *r = calloc(1, sizeof(*r));
     assert(s && r);
