@@ -213,6 +213,11 @@ static void raw_commands(Session *s) {
     assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEPUTBLOCK 3 0 MixedCase"));
     /* The raw adapter delegates the entire MFILE family to the mail worker.
      * The connector has a separate syntax gate before submitting anything. */
+    trace = run_command(s, "MFILE  +007", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILE  +007"));
+    trace = run_command(s, "MFILE 0", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILE 0"));
+    run_command(s, "FILE 7", ROUTE_UNHANDLED);
     trace = run_command(s, "MFILEGETTING 1", ROUTE_TRANSFER);
     assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGETTING 1"));
     run_command(s, "FILEGETTING 1", ROUTE_UNHANDLED);
