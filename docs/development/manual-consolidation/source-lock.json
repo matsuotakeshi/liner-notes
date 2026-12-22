@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "5729828d193c3e6f099670c8d55092758148b01bdfc27bd083226f69110facb6",
+  "src/vault.c": "9750119e667c558605b87168e8ba6cd9c66635ca24bf21e8e9763962d417b894",
   "src/vault.h": "718ec36f8de1c1100260cff79b88a3169eaab959d35fc942d75728050c2edd6f",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -590,7 +590,7 @@
   "tests/test_runtime.py": "907b351a33f4e737f7aa809f55b3bcc741f0274db8e7e20987cbaae6111769db",
   "src/session_mmm_results.c": "a1d0e4a3696af38ea8025ce137655a396573445c4b413254aa5d7d56cdd2b741",
   "tests/test_member_journal.py": "b4227db7fd5af98f693303fe4fc4b6dc906721be5dabf3a72c14b30101eb6532",
-  "tests/test_vault_journal.py": "95a69638dd18a93b2706351d72b39d868925a4cc5d5a191713fa27bc0721979e",
+  "tests/test_vault_journal.py": "6dc188966b455190de5580d00306d34fc26db5b04ba89f51fc5200d4f319017e",
   "tests/test_upload_core.c": "c568ed4c42d46c0e6d08b547e05339144ad2247709deb72c0b6ea52cb3b1a53a",
   "tests/test_vault_core.c": "fcab1e27394d59bf1e010e124057a85ed416a12a7c2b642d3ccea7bbca5881a1",
   "tests/test_storage_normalized.c": "7e32ca62caf941fc83d1c4b2b01af093d89fc0b08ec351e9ab52204f2a19c2c5",
@@ -623,8 +623,8 @@
   "tests/test_wani_bbs_input.c": "e7e3a26441eb45cbe4d0677e9eaeb74b8de11271bbe63493b08461aab320d744",
   "tests/test_wwiv_input.c": "c21d49611621a87c70e97cb8c7f2d49371cbe56fd63c4957a122918725b3b41a",
   "src/group_bits.h": "575c9aa2e222efbceafb353cb2aede20c6563a91f4a25a1064ed876c84a9768f",
-  "src/vault_policy.h": "f2656930704e0390ba3417026c140102dbd41b708f5a065865594e68365c1591",
-  "src/vault_policy.c": "ea7498a14d622d866fd72f1f9e371bb763d4425b636ad29bf02afae017e65198",
+  "src/vault_policy.h": "67184d6494245684b050d4b6596dfeb661a6895927918f8a90f7ac87619a2e50",
+  "src/vault_policy.c": "cf19e3bd74996d02fbb08445d450c2d16b3a4013488398d937c97f67fc6f1ffd",
   "src/member_fields.h": "ba0bc939cb1942469a8f307b5704fe8370f18a1d731c322e22a999f0a8543a27",
   "src/member_fields.c": "ba8ef50d66f3a82397140943517e4e3bc94e0d6f536d7869dcf6e65150cf15be",
   "src/utf8_plain.h": "e9ea1e59b3a54984c8fc42f5226c7dfc55b4f0834767816be0b031553c80483c",
@@ -632,6 +632,6 @@
   "tests/test_profile_service.py": "b7d427fb381e0cf7a467233ac0215ec1d187f449e9875ef826106db1e1abce45",
   "src/display_stock.c": "4024cb6ec48852d5c3564b3547945693dc5f5656ac82438e089d3cffe3a3c6af",
   "src/display_stock.h": "bdc82e4faf9a22aa589025b5232e74c389cb66332cc8036b8c5ab0fe868739aa",
-  "src/vault_record.c": "ddd000ab288a3b1ce57d52a056a4c7369b94df1b2564e7a3d73be19b3601c23a",
-  "src/vault_record.h": "a62c18ca709a7665fda5723e8c42991bf313018fc5d2026566c888ea0887c6de"
+  "src/vault_record.c": "aaa072a36ad07763ce1433636cd29de405719fa5f4f3fd5d01ee05a59a7fd6ab",
+  "src/vault_record.h": "a9918c5a3fafec3527de7a58b694b5e8667dc12ab6a344d446b5f4bc5347f41b"
 }

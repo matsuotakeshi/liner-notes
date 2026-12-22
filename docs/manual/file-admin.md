@@ -45,6 +45,10 @@ On an existing board, `FILEBOARDSET` updates the read and upload rules together.
 | FILEDELETE 番号 CONFIRM | 削除・本体回収。復元不可 |
 | FILECOPY 番号 宛先 / BATCH COPY 宛先 | 担当範囲間コピー |
 
+保管庫に保存できる登録名はUTF-8で最大100バイト、説明は最大240バイトです。全角文字を含む場合は文字数とバイト数が異なります。登録名に `/`、`\`、`:` は使えず、`.` と `..` も指定できません。説明は空にできます。
+
+File names in the vault can contain up to 100 UTF-8 bytes and descriptions up to 240. Names cannot contain `/`, `\` or `:`, or consist of `.` or `..`. Descriptions may be empty.
+
 アップロードの予約番号だけでは、ファイルをコピーしたり分類を変更したりできません。
 公開を停止したファイルも、停止中はコピーや分類変更の対象になりません。
 再公開が必要な場合は、実体の内容と公開範囲を確認してから `FILERESTORE` を使ってください。
