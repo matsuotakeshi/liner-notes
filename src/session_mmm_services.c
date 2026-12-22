@@ -125,21 +125,20 @@ void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *tex
 void mmm_pfile_receive(Session *s, const char *bytes) {
     PersonalTextMode mode = transfer_personal_text_mode(s->connection.transfer_protocol);
     if (mode == PERSONAL_TEXT_EXACT_SIZE) {
-        unsigned length = 0;
-        for (const char *p = bytes; *p; p++) {
-            if (*p < '0' || *p > '9' || length > MMM_PFILE_MAX) {
-                mmm_bad_service_command(s);
-                return;
-            }
-            length = 10 * length + (unsigned)(*p - '0');
+        uint32_t length;
+        MmmPfileSize result = mmm_pfile_size(bytes, &length);
+        if (result == MMM_PFILE_SIZE_INVALID) {
+            mmm_bad_service_command(s);
+            return;
         }
-        if (!*bytes || length > MMM_PFILE_MAX) {
-            if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_PERSONAL_SIZE, NULL))
+        if (result == MMM_PFILE_SIZE_REQUIRED) {
+            if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_PERSONAL_SIZE, NULL)) {
                 session_display_menu_or_notice(s, DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE, NULL);
+            }
             return;
         }
         char count[16];
-        snprintf(count, sizeof(count), "%u", length);
+        snprintf(count, sizeof(count), "%u", (unsigned)length);
         mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, count);
         return;
     }

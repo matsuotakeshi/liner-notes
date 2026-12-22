@@ -173,6 +173,22 @@ MmmInput mmm_parse(char *line, MmmInputMode mode);
  */
 int mmm_number(const char *text, uint32_t *out);
 
+enum { MMM_PFILE_MAX = 10240 };
+
+typedef enum {
+    MMM_PFILE_SIZE_OK,
+    MMM_PFILE_SIZE_REQUIRED, /**< Missing size or a final digit beyond the limit. */
+    MMM_PFILE_SIZE_INVALID   /**< Bad syntax or more digits after an oversized value. */
+} MmmPfileSize;
+
+/**
+ * @brief Parse the exact byte count for a personal XMODEM transfer.
+ * @param text Borrowed NUL-terminated argument, empty if omitted.
+ * @param[out] out Receives the count only on success. Zero is valid.
+ * @return Parse result distinguishing the size hint from a command error.
+ */
+MmmPfileSize mmm_pfile_size(const char *text, uint32_t *out);
+
 typedef enum {
     MMM_FIELD_NUMBER,   /**< Plain positive decimal. */
     MMM_FIELD_BOARD,    /**< Board number with an optional leading #. */

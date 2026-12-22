@@ -125,6 +125,23 @@ int mmm_number(const char *text, uint32_t *out) {
     return end && !*end;
 }
 
+MmmPfileSize mmm_pfile_size(const char *text, uint32_t *out) {
+    if (!*text) {
+        return MMM_PFILE_SIZE_REQUIRED;
+    }
+    /* The size hint applies when only the last digit crosses the limit.
+     * Every accepted prefix before that digit must fit in the file. */
+    uint32_t value;
+    if (!decimal_bounded_field(text, 0, MMM_PFILE_MAX * 10u + 9u, &value)) {
+        return MMM_PFILE_SIZE_INVALID;
+    }
+    if (value > MMM_PFILE_MAX) {
+        return MMM_PFILE_SIZE_REQUIRED;
+    }
+    *out = value;
+    return MMM_PFILE_SIZE_OK;
+}
+
 const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *number) {
     if (field == MMM_FIELD_BOARD && *text == '#') {
         text++;

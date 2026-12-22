@@ -38,6 +38,24 @@ static void check_command_arguments(void) {
     assert(!strcmp(scan.targets[1].label, "Other"));
 }
 
+/** @brief Only a complete, in-range size may replace the caller's byte count. */
+static void check_personal_size(void) {
+    uint32_t size = UINT32_MAX;
+    assert(mmm_pfile_size("00", &size) == MMM_PFILE_SIZE_OK && size == 0);
+    assert(mmm_pfile_size("0000000000000010240", &size) == MMM_PFILE_SIZE_OK);
+    assert(size == MMM_PFILE_MAX);
+    const char *missing[] = {"", "10241", "000102409"};
+    for (size_t i = 0; i < sizeof(missing) / sizeof(missing[0]); i++) {
+        assert(mmm_pfile_size(missing[i], &size) == MMM_PFILE_SIZE_REQUIRED);
+        assert(size == MMM_PFILE_MAX);
+    }
+    const char *invalid[] = {"102410", "10241x", "4294967296", "-1", "+1", " 1", "1 "};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(mmm_pfile_size(invalid[i], &size) == MMM_PFILE_SIZE_INVALID);
+        assert(size == MMM_PFILE_MAX);
+    }
+}
+
 /** @brief Keep the seven main commands distinct from generic numeric selections. */
 static void check_main_choices(void) {
     static const struct {
@@ -390,6 +408,7 @@ int main(void) {
     check_number_fields();
     check_number_modes();
     check_command_arguments();
+    check_personal_size();
     check_main_choices();
     check_extensions();
     MashInput wire = mash_parse("  !\t12 Keep My Case");

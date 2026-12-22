@@ -175,7 +175,6 @@ typedef enum {
     BROWSE_FLAT_BODY
 } MmmBrowse;
 
-enum { MMM_PFILE_MAX = 10240 };
 typedef struct {
     Language language;
     MmmScreen screen;
