@@ -240,6 +240,44 @@ static void request_categories(void) {
     }
 }
 
+/* A connector token suppresses the external menu renderer for this fixture.
+ * Check the existing fallback and page state after the worker accepts a start. */
+static void transfer_ready_test(Session *s) {
+    static const struct {
+        TransferMode mode;
+        MessageId ready;
+    } cases[] = {
+        {VAULT_DOWNLOAD, MSG_ZMODEM_READY},
+        {VAULT_SEND_BATCH, MSG_ZMODEM_BATCH_READY},
+        {MAIL_SEND_BATCH, MSG_ZMODEM_BATCH_READY},
+        {VAULT_UPLOAD_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+        {VAULT_RESUME_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+        {MAIL_UPLOAD_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+        {MAIL_RESUME_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+    };
+    BoardResult *completion = calloc(1, sizeof(*completion));
+    assert(completion);
+    completion->binary_enter = 1;
+    s->connection.connector_token[0] = 'a';
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        TransferTrace trace = {0};
+        s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+        rtbbs(s)->reading.reader.active = 1;
+        rtbbs(s)->presentation.page_offset = 2;
+        s->connection.zmodem_protocol = 0;
+        s->connection.zmodem_receive = cases[i].mode;
+        s->connection.zmodem_start = 1;
+        assert(session_impl_transfer_result(s, completion, 0));
+        assert(s->connection.zmodem && !s->connection.zmodem_start);
+        assert(!rtbbs(s)->reading.reader.active && !rtbbs(s)->presentation.page_offset);
+        assert(!strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, cases[i].ready)));
+        assert(!session_impl_transfer_result(s, completion, 0));
+        s->connection.zmodem = 0;
+        s->connection.io = (SessionIO){0};
+    }
+    free(completion);
+}
+
 static void mail_batch_start(Session *s) {
     BoardResult *completion = calloc(1, sizeof(*completion));
     assert(completion);
@@ -282,6 +320,7 @@ void session_transfer_test(void) {
     batch_commands(s);
     raw_commands(s);
     request_categories();
+    transfer_ready_test(s);
     mail_batch_start(s);
     free(ui);
     free(s);
