@@ -175,12 +175,42 @@ static void board_layout(void) {
     assert(!layout.menu && !layout.order && !layout.keep);
 }
 
+/** @brief Only a changed board rule reaches the write guard or the audit log. */
+static void check_policy_events(Vault *v, const Principal *manager) {
+    unsigned remaining = 1;
+    vault_set_guard(v, budget, &remaining);
+    assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
+    assert(remaining == 1);
+    assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    assert(!remaining);
+    assert(vault_board_set(v, manager, "Docs/sub", "all", "none") == VAULT_DENIED);
+    assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    vault_set_guard(v, NULL, NULL);
+
+    uint32_t cursor = 0;
+    unsigned matches = 0;
+    do {
+        VaultEvent events[4];
+        size_t count;
+        assert(vault_audit(v, manager, cursor, events, &count, &cursor) == VAULT_OK);
+        for (size_t i = 0; i < count; i++) {
+            if (events[i].action == 'B' && !strncmp(events[i].after, "Docs/sub|", 9)) {
+                assert(!events[i].file && events[i].at);
+                assert(!strcmp(events[i].actor, manager->subject));
+                assert(!strcmp(events[i].after, "Docs/sub|member|none"));
+                matches++;
+            }
+        }
+    } while (cursor);
+    assert(matches == 1);
+}
+
 static void board_metadata(const char *root, const Principal *manager, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
     assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
     assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
-    assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    check_policy_events(v, manager);
     board_policy_inputs(v, manager, reader);
     board_group_access(v, manager, reader);
     assert(vault_board_metadata(v, reader, "Docs", 'n', "No") == VAULT_DENIED);
