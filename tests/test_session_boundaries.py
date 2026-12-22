@@ -244,10 +244,16 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('session_internal', (ROOT / 'src/session.h').read_text(encoding='utf-8'))
 
     def test_core_policy_has_no_adapter_or_io_dependencies(self):
-        for name in ('session_policy_core.c', 'session_policy_core.h'):
+        # The shared mode numbers are a leaf contract. Check the entire include
+        # set so neither they nor the policy can introduce adapter or I/O headers.
+        dependencies = {
+            'session_policy_core.c': {'session_policy_core.h', 'transfer_mode.h', 'string.h'},
+            'session_policy_core.h': {'stddef.h'},
+            'transfer_mode.h': set(),
+        }
+        for name, expected in dependencies.items():
             text = (ROOT / 'src' / name).read_text(encoding='utf-8')
-            quoted = included_headers(text, quoted_only=True)
-            self.assertTrue(set(quoted) <= {'session_policy_core.h'}, name)
+            self.assertEqual(set(included_headers(text)), expected, name)
             self.assertNotRegex(
                 code(text),
                 r'\b(?:Session|BoardRequest|Ui|socket|connect|fopen|sqlite3_open|board_submit)\b',
