@@ -141,11 +141,12 @@ DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを�
 Reading a file or checking its registration protocol requires read access, even for a vault manager.
 
 管理コピーでは、ファイルを登録した後に登録方式と必要なASCII属性を記録します。
-保存エラーが出てもコピー先にファイルが残る場合があります。再実行する前にコピー先の一覧を確認し、
+保存エラーのほか、登録後の記録中に操作権限を失った場合も、コピー先にファイルが残ることがあります。再実行する前にコピー先の一覧を確認し、
 新しい番号があれば登録方式と属性も確認してください。再実行すると別の番号で複製されることがあります。
 
 A managed copy registers the file before recording the COPY label and any ASCII flag.
-After a storage error, check the destination listing and the new file's protocol and attributes
+After a storage error or loss of authorization during the copy, check the destination listing
+and the new file's protocol and attributes
 before retrying. A retry may create another copy under a different number.
 
 管理コピーと復元では、元ファイルのサイズが合っていても、内容が登録時のSHA-256と一致しないと保存エラーになります。
