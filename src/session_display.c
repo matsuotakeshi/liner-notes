@@ -373,7 +373,7 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
         .mail = board_feature_enabled("mail"),
         .chat = board_feature_enabled("chat"),
         .vault = board_feature_enabled("vault"),
-        .binary_transfer = s->connection.binary_allowed && s->connection.zmodem_available,
+        .binary_transfer = session_helper_transfer_available(s),
         .menu = menu ? *menu : (DisplayMenuView){0},
         .theme = s->connection.display_theme,
         .local_only = sources == MENU_LOCAL_ONLY,

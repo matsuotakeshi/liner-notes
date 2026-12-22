@@ -119,7 +119,7 @@ void mmm_ui_transfer(Session *s, int mode, uint32_t id, const char *text, int ma
             session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
         return;
     }
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
+    if (!session_helper_transfer_available(s)) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL))
             session_display_unavailable(s);
         return;

@@ -4,10 +4,6 @@
 #include "vault_commands.h"
 #include <stdio.h>
 
-static int binary_available(const Session *s) {
-    return s->connection.binary_allowed && s->connection.zmodem_available;
-}
-
 void wwiv_pds_menu(Session *s) {
     if (wwiv_view(s)->pds_batch)
         session_display_menu_or_notice(s, DISPLAY_FILE_BATCH_MENU, NULL);
@@ -76,7 +72,7 @@ static void files_page(Session *s, uint32_t cursor) {
 
 static void protocol_menu(Session *s, int upload) {
     WwivUi *u = wwiv_state(s);
-    if (!binary_available(s)) {
+    if (!session_helper_transfer_available(s)) {
         mmm_bad_service_command(s);
         return;
     }
@@ -165,10 +161,10 @@ static void batch_command(Session *s, WwivCommand c) {
         batch_list(s);
     else if (wwiv_key(c, "?"))
         wwiv_pds_menu(s);
-    else if (wwiv_key(c, "PROTOCOL") && binary_available(s) &&
+    else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
              mmm_ui_transfer_protocol(s, c.argument))
         return;
-    else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument && binary_available(s)) {
+    else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument && session_helper_transfer_available(s)) {
         mmm_ui_filer_command(s, "batch", c.argument);
         u->disconnect_after = wwiv_key(c, "O") && s->connection.zmodem_start;
     } else
@@ -235,14 +231,14 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         files_page(s, 0);
     } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id))
         file_detail(s, id, 0);
-    else if (wwiv_key(c, "D") && binary_available(s)) {
+    else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
         if (mmm_number(c.argument, &id))
             file_detail(s, id, 1);
         else if (!*c.argument)
             u->question = WWIV_FILE_ID;
         else
             mmm_bad_service_command(s);
-    } else if (wwiv_key(c, "U") && binary_available(s) && mmm_ui_text_valid(c.argument, 240) &&
+    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) && mmm_ui_text_valid(c.argument, 240) &&
                !strchr(c.argument, '|')) {
         strcpy(u->upload_text, c.argument);
         protocol_menu(s, 1);
@@ -264,7 +260,7 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         u->pds_batch = 1;
         wwiv_pds_menu(s);
         batch_list(s);
-    } else if (wwiv_key(c, "RESUME") && binary_available(s) &&
+    } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s) &&
                mmm_ui_filer_command(s, "resume", c.argument))
         return;
     else if (wwiv_key(c, "UNLOCK") && !*c.argument && mmm_ui_filer_command(s, "unlock", c.argument))

@@ -42,6 +42,13 @@ int session_rtbbs_member_display(Session *, const OperationResult *, SessionResu
 void session_rtbbs_file_prompt(Session *, int input);
 int session_rtbbs_batch_display(Session *, const char *ids, int detailed);
 void session_rtbbs_transfer_unavailable(Session *);
+/**
+ * @brief Submit a prepared RTBBS transfer command and disarm it if rejected.
+ * @param s Session with mode, file ID, protocol and argument prepared.
+ * @param request Borrowed command request. Preserve the caller's worker fields.
+ * @note Only for command entry, not the second step of a mail batch result.
+ */
+void session_rtbbs_submit_transfer(Session *s, OperationRequest *request);
 void session_rtbbs_submit_display(Session *, BoardRequest *);
 void session_rtbbs_queue_display(Session *, const char *, int paginate);
 int session_rtbbs_vault_display(Session *, const OperationPage *);

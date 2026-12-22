@@ -6,6 +6,16 @@
 #include "notification_core.h"
 
 /**
+ * @brief Can this connection use a file transfer helper?
+ * @param s Live session with the current transport negotiation.
+ * @return Nonzero when both helper support and binary transport are available.
+ * @note Does not check permissions or apply to raw frames and Door sessions.
+ */
+static inline int session_helper_transfer_available(const Session *s) {
+    return s->connection.zmodem_available && s->connection.binary_allowed;
+}
+
+/**
  * @brief Check the local output queue before advancing an automatic display.
  * @param s Live session. A synchronous writer has no drain callback.
  * @return Nonzero when no bytes are queued. This is not a peer acknowledgement.

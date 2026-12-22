@@ -77,25 +77,28 @@ typedef enum {
 } TransferMode;
 
 static int transfer_available(Session *s) {
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
+    if (!session_helper_transfer_available(s)) {
         session_rtbbs_transfer_unavailable(s);
         return 0;
     }
     return 1;
 }
 
-/** Arm only the command path. A rejected request has no completion to disarm it. */
+void session_rtbbs_submit_transfer(Session *s, OperationRequest *request) {
+    s->connection.zmodem_start = 1;
+    session_impl_submit(s, request);
+    if (!s->core.pending) {
+        s->connection.zmodem_start = 0;
+    }
+}
+
 static void submit_start(Session *s, TransferMode mode, uint32_t id, int mail) {
     BoardRequest request = {0};
     request.op = '@';
     request.action = mail;
     s->connection.zmodem_receive = mode;
     s->connection.zmodem_id = id;
-    s->connection.zmodem_start = 1;
-    session_impl_submit(s, &request);
-    if (!s->core.pending) {
-        s->connection.zmodem_start = 0;
-    }
+    session_rtbbs_submit_transfer(s, &request);
 }
 
 static void batch_error(Session *s) {

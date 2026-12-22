@@ -236,7 +236,7 @@ static int mail_download_all(Session *s, const char *line) {
     q.op = '}';
     q.action = 'B';
     const char *tail;
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed ||
+    if (!session_helper_transfer_available(s) ||
         !session_impl_number_arg(line + 17, &q.number, &tail) || *tail) {
         session_impl_emit(s, "ERR command or transfer unavailable\r\n");
         return 1;
@@ -380,7 +380,7 @@ static int protocol_transfer(Session *s, const char *line) {
         session_impl_emit(s, "ERR feature disabled\r\n");
         return 1;
     }
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
+    if (!session_helper_transfer_available(s)) {
         session_rtbbs_transfer_unavailable(s);
         return 1;
     }
@@ -408,11 +408,7 @@ static int protocol_transfer(Session *s, const char *line) {
     s->connection.zmodem_id = q.number;
     s->connection.zmodem_receive = batch ? 6 : receive ? 3 : 0;
     s->connection.zmodem_protocol = s->connection.transfer_protocol;
-    s->connection.zmodem_start = 1;
-    session_impl_submit(s, &q);
-    if (!s->core.pending) {
-        s->connection.zmodem_start = 0;
-    }
+    session_rtbbs_submit_transfer(s, &q);
     return 1;
 }
 
