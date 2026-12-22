@@ -66,6 +66,10 @@ static inline int session_uses_connector(const Session *s) {
     return s->connection.legacy_connector || *s->connection.connector_token;
 }
 
+static inline int session_ui_terminal_menu(const Session *s) {
+    return session_ui_snapshot(s).menu && !session_uses_connector(s);
+}
+
 int session_init_ui(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
                     int menu, Language, const SessionUiConfig *);
 void session_init(Session *, SessionIO, unsigned long id, int slot, int boards, int members,

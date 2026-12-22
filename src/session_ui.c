@@ -220,10 +220,6 @@ static int restore_identity(Session *s, const BoardResult *completion, SessionRe
     return 1;
 }
 
-int session_ui_terminal_menu(const Session *s) {
-    return session_ui_snapshot(s).menu && !session_uses_connector(s);
-}
-
 /* Setting replies own their prompt. Connectors and raw sessions retain their wire responses. */
 static int setting_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
     if (completion->feedback.charset_reply) {
