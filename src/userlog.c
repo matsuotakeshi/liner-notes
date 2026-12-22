@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "userlog.h"
+#include "reply_text.h"
 #include "app_limits.h"
 #include "durable.h"
 #include <stdlib.h>
@@ -324,6 +325,15 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
     page->next = index ? (uint32_t)(index + 1) : 0;
     return NULL;
 }
+
+/* A partial page cannot be resumed safely without its complete cursor. */
+static void finish_log_page(ReplyText *out, uint32_t next) {
+    reply_append(out, "END NEXT %u\r\n", next);
+    if (out->failed && out->capacity) {
+        out->text[0] = '\0';
+    }
+}
+
 void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now, char *out,
                     size_t size) {
     UserlogReport page;
@@ -339,14 +349,15 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
                  page.user, page.logins, page.seconds, page.last);
         return;
     }
-    size_t used = (size_t)snprintf(out, size, "USERLOG\r\n");
+    ReplyText reply = {.text = out, .capacity = size};
+    reply_append(&reply, "USERLOG\r\n");
     for (unsigned i = 0; i < page.count; i++) {
         const UserlogRow *e = &page.rows[i];
-        used += (size_t)snprintf(out + used, size - used,
+        reply_append(&reply,
                                  "USERROW %u %u %u %c %" PRIu64 " %" PRIu64 "\r\n", e->id,
                                  e->connection, e->user, e->kind, e->at, e->seconds);
     }
-    snprintf(out + used, size - used, "END NEXT %u\r\n", page.next);
+    finish_log_page(&reply, page.next);
 }
 /* Retain complete connection graphs plus lifetime totals. No live session is
  * discarded. The separate ledger lock survives atomic snapshot replacement. */
@@ -624,14 +635,15 @@ void userlog_table(uint32_t user, uint32_t cursor, int all, uint64_t now, char *
         snprintf(out, size, "%s", error);
         return;
     }
-    size_t used = (size_t)snprintf(out, size, "USERTABLE LOGIN LOGOUT SECONDS COUNT TRANSPORT\r\n");
+    ReplyText reply = {.text = out, .capacity = size};
+    reply_append(&reply, "USERTABLE LOGIN LOGOUT SECONDS COUNT TRANSPORT\r\n");
     for (unsigned i = 0; i < page.count; i++) {
         const UserlogSessionRow *row = &page.rows[i];
-        used += (size_t)snprintf(out + used, size - used,
+        reply_append(&reply,
                                  "SESSIONROW %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
                                  " %s\r\n",
                                  row->connection, row->user, row->login_at, row->logout_at,
                                  row->seconds, row->ordinal, row->transport);
     }
-    snprintf(out + used, size - used, "END NEXT %u\r\n", page.next);
+    finish_log_page(&reply, page.next);
 }
