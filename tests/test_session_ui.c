@@ -211,6 +211,68 @@ static void check_article_pages(Session *s, OperationResult *r, const char *prof
     }
 }
 
+/* Deliver synthetic worker pages one at a time. With no worker running, a
+ * follow-up request cannot consume the cursor or supply an unsolicited reply. */
+static void scan_reply(Session *s, OperationResult *r, MmmJob job) {
+    mmm_state(s)->job = job;
+    mmm_result(s, r, (SessionResultView){.status = SESSION_RESULT_OK, .page = &r->page}, 45, 0);
+    assert(!s->core.pending);
+}
+
+static void check_scan_pages(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 507, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    OperationResult *r = calloc(1, sizeof(*r));
+    assert(r);
+    s->core.user = 12;
+    MmmUi *m = mmm_state(s);
+    int big = big_model_active(s);
+    if (big) {
+        BigModelUi *ui = s->ui_binding.state;
+        ui->list = BIG_MODEL_NEWS;
+    }
+    r->page.kind = OPERATION_PAGE_MMM_SCANLIST;
+    MmmScanList *list = &r->page.data.mmm_scanlist;
+    list->custom = 1;
+    list->count = 2;
+    list->rows[0].board = 19;
+    list->rows[0].mode = MMM_SCAN_FALLBACK;
+    list->rows[1].board = 7;
+    list->rows[1].mode = MMM_SCAN_FALLBACK;
+    scan_reply(s, r, big ? JOB_BIG_MODEL_WINDOW : JOB_NEW_BEGIN);
+    assert(m->scan_custom && m->scan_count == 2 && !m->scan_at);
+    memset(&r->page, 0, sizeof(r->page));
+    assert(m->scan_boards[0] == 19 && m->scan_boards[1] == 7);
+    r->page.kind = OPERATION_PAGE_ARTICLES;
+    ArticlePage *page = &r->page.data.articles;
+    MmmJob job = big ? JOB_BIG_MODEL_PAGE : JOB_NEW_PAGE;
+    page->next = 99;
+    scan_reply(s, r, job);
+    assert(!m->scan_at && !m->scan_index);
+    page->next = 0;
+    if (!big) {
+        scan_reply(s, r, job);
+        assert(!m->scan_at && m->scan_index);
+    }
+    scan_reply(s, r, job);
+    assert(m->scan_at == 1 && !m->scan_index);
+    if (!big) {
+        page->count = 1;
+        page->rows[0].id = 501;
+        page->next = 502;
+        scan_reply(s, r, job);
+        assert(m->scan_had_match && m->service_next == 502 && m->rows[0] == 501);
+        page->count = page->next = 0;
+        scan_reply(s, r, job);
+        assert(m->scan_at == 2 && !m->scan_index && !m->service_next);
+    }
+    free(r);
+    session_dispose(s);
+}
+
 /* Continuous reading shares the same cursor but not the same control keys. */
 static void check_stream_keys(Session *s, const char *profile) {
     size_t written = 0;
@@ -624,6 +686,9 @@ void session_ui_adapter_test(void) {
     wwiv_output_receipt(s, r, wwiv);
     check_article_pages(s, r, "ktbbs");
     check_article_pages(s, r, "big-model");
+    check_scan_pages(s, "mmm");
+    check_scan_pages(s, "mash");
+    check_scan_pages(s, "big-model");
     check_stream_keys(s, "mmm");
     check_stream_keys(s, "mash");
     check_stream_keys(s, "ktbbs");
