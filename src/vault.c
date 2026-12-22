@@ -1953,23 +1953,29 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
     const VaultPolicy *policy = &board->policy;
     vault_policy_format(text, policy->name, policy->read, policy->upload);
     VaultResult r = write_event(copy, out, 'B', 0, snapshot_origin, text);
-    if (r == VAULT_OK && *board->display) {
-        r = write_event(copy, out, 'n', id, snapshot_origin, board->display);
-    }
-    if (r == VAULT_OK && *board->sigop) {
-        r = write_event(copy, out, 'o', id, snapshot_origin, board->sigop);
-    }
-    if (r == VAULT_OK && *board->password) {
-        r = write_event(copy, out, 'p', id, snapshot_origin, board->password);
-    }
-    if (r == VAULT_OK) {
-        if (!vault_layout_format(text, &board->layout)) {
-            return VAULT_STORAGE;
+    /* Emit only current values, in journal order regardless of edit order. */
+    const struct {
+        char action;
+        const char *value;
+    } fields[] = {
+        {'n', board->display},
+        {'o', board->sigop},
+        {'p', board->password},
+    };
+    for (size_t i = 0; r == VAULT_OK && i < sizeof(fields) / sizeof(fields[0]); i++) {
+        if (*fields[i].value) {
+            r = write_event(copy, out, fields[i].action, id, snapshot_origin, fields[i].value);
         }
-        r = write_event(copy, out, 'v', id, snapshot_origin, text);
     }
+    if (r != VAULT_OK) {
+        return r;
+    }
+    if (!vault_layout_format(text, &board->layout)) {
+        return VAULT_STORAGE;
+    }
+    r = write_event(copy, out, 'v', id, snapshot_origin, text);
     if (r == VAULT_OK && *board->info) {
-        r = write_guide(copy, out, id, snapshot_origin, board->info, VAULT_GUIDE_SNAPSHOT);
+        return write_guide(copy, out, id, snapshot_origin, board->info, VAULT_GUIDE_SNAPSHOT);
     }
     return r;
 }
@@ -2023,6 +2029,36 @@ static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const VaultF
     return r;
 }
 
+/* Replay into an independent index. Verify the high-water mark and the
+ * ordered list of pending uploads before the final sync. Both handles and
+ * the output descriptor remain owned by the caller. */
+static VaultResult write_snapshot(Vault *source, Vault *copy, int out) {
+    copy->quota = (VaultQuota){VAULT_ID_MAX, VAULT_ID_MAX, UINT64_MAX};
+    if (!write_index_header(out)) {
+        return VAULT_STORAGE;
+    }
+    for (unsigned i = 0; i < source->catalog.board_count; i++) {
+        VaultResult r = snapshot_board(copy, out, i + 1, &source->catalog.boards[i]);
+        if (r != VAULT_OK) {
+            return r;
+        }
+    }
+    VaultFileRange files = file_range(source, 1, source->last + 1);
+    uint32_t id;
+    while (next_file_id(source, &files, &id)) {
+        VaultResult r = snapshot_file(copy, out, id, vault_file(source, id));
+        if (r != VAULT_OK) {
+            return r;
+        }
+    }
+    if (copy->last != source->last || copy->active.count != source->active.count ||
+        memcmp(copy->active.ids, source->active.ids,
+               source->active.count * sizeof(source->active.ids[0]))) {
+        return VAULT_STORAGE;
+    }
+    return SYNC(out) ? VAULT_STORAGE : VAULT_OK;
+}
+
 /* Copy-only offline snapshot. The caller keeps the complete backup as audit
  * history; file IDs, active reservations, ACLs and the latest state survive. */
 VaultResult vault_compact_index(Vault *v, const char *output) {
@@ -2037,29 +2073,7 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         return VAULT_STORAGE;
     }
     Vault *copy = calloc(1, sizeof(*copy));
-    if (!copy) {
-        CLOSE(out);
-        CLOSE(input);
-        return VAULT_STORAGE;
-    }
-    copy->quota = (VaultQuota){VAULT_ID_MAX, VAULT_ID_MAX, UINT64_MAX};
-    if (!write_index_header(out)) {
-        r = VAULT_STORAGE;
-    }
-    for (unsigned i = 0; r == VAULT_OK && i < v->catalog.board_count; i++) {
-        r = snapshot_board(copy, out, i + 1, &v->catalog.boards[i]);
-    }
-    VaultFileRange files = file_range(v, 1, v->last + 1);
-    uint32_t id;
-    while (r == VAULT_OK && next_file_id(v, &files, &id)) {
-        r = snapshot_file(copy, out, id, vault_file(v, id));
-    }
-    if (r == VAULT_OK &&
-        (copy->last != v->last || copy->active.count != v->active.count ||
-         memcmp(copy->active.ids, v->active.ids, v->active.count * sizeof(v->active.ids[0])) ||
-         SYNC(out))) {
-        r = VAULT_STORAGE;
-    }
+    r = copy ? write_snapshot(v, copy, out) : VAULT_STORAGE;
     vault_close(copy);
     CLOSE(out);
     CLOSE(input);
