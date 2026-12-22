@@ -53,6 +53,42 @@ static void entry_metadata(Vault *v, const Principal *owner, const Principal *ad
     assert(vault_hide(v, admin, id) == VAULT_OK);
 }
 
+/* Capabilities and the block shape precede opening the index. The reservation
+ * ID is checked only after locking it. A rejected lookup must release the lock. */
+static void reservation_errors(Vault *v, const Principal *owner, const Principal *revoked) {
+    const unsigned char byte = 'x';
+    VaultEntry entry = {.id = 77};
+    VaultUpload status = {.id = 88};
+    uint32_t next = 99;
+    assert(vault_upload_status(NULL, revoked, 0, &status) == VAULT_DENIED);
+    assert(vault_upload_cancel(NULL, revoked, 0) == VAULT_DENIED);
+    assert(vault_upload_finish(NULL, revoked, 0, &entry) == VAULT_DENIED);
+    assert(vault_upload_write_block(NULL, revoked, 0, 0, NULL, 0, &next) == VAULT_DENIED);
+    assert(!next);
+    assert(vault_upload_write_block(NULL, owner, 0, 0, NULL, 0, &next) == VAULT_INVALID);
+
+    const struct {
+        Vault *store;
+        uint32_t id;
+        VaultResult error;
+    } cases[] = {
+        {NULL, 0, VAULT_STORAGE}, {v, 0, VAULT_INVALID},
+        {v, UINT32_MAX, VAULT_INVALID}, {v, 1, VAULT_NOT_FOUND},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Vault *store = cases[i].store;
+        uint32_t id = cases[i].id;
+        VaultResult error = cases[i].error;
+        next = 99;
+        assert(vault_upload_status(store, owner, id, &status) == error);
+        assert(vault_upload_write_block(store, owner, id, 0, &byte, 1, &next) == error);
+        assert(vault_upload_finish(store, owner, id, &entry) == error);
+        assert(vault_upload_cancel(store, owner, id) == error);
+        assert(!next && entry.id == 77 && status.id == 88);
+    }
+    assert(!vault_last_id(v));
+}
+
 /* A manager may inspect and cancel another subject's reservation, but cannot
  * use upload permission to write or publish that subject's bytes. */
 static void reservation_access(Vault *v, const Principal *owner, const Principal *admin) {
@@ -271,6 +307,7 @@ int main(int argc, char **argv) {
     VaultEntry e, rows[8];
     size_t count;
     VaultUpload state;
+    reservation_errors(v, &owner, &revoked);
     entry_metadata(v, &owner, &admin);
     assert(vault_upload_start(v, &admin, 3, abc, "x", "", &id) == VAULT_DENIED);
     assert(vault_upload_start(v, &owner, 3, abc, "x", "description", &first) == VAULT_OK);
