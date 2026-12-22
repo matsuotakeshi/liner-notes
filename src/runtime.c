@@ -268,25 +268,39 @@ static int queue_bytes(void *context, const unsigned char *data, size_t size) {
     Connection *c = context;
     return connection_output_append(&c->pending, c->output, sizeof(c->output), data, size);
 }
-static int interactive_text(const Connection *c) {
+static int interactive_transport(const Connection *c) {
     const Session *s = &c->app;
     return c->terminal.mode != TERMINAL_RAW && !s->connection.legacy_connector &&
-           !*s->connection.connector_token && session_ui_snapshot(s).menu;
+           !*s->connection.connector_token;
 }
+
+static int interactive_text(const Connection *c) {
+    return interactive_transport(c) && session_ui_snapshot(&c->app).menu;
+}
+
 static int app_write(void *context, const char *data, size_t size) {
     Connection *c = context;
-    terminal_set_binary(&c->terminal, c->app.connection.binary || c->app.connection.zmodem ||
-                                          c->app.connection.door);
-    terminal_set_text_encoding(&c->terminal, interactive_text(c));
-    if (!terminal_write_text(&c->terminal, (const unsigned char *)data, size))
+    Terminal *t = &c->terminal;
+    terminal_set_binary(t, c->app.connection.binary || c->app.connection.zmodem ||
+                               c->app.connection.door);
+    /* The sink only queues bytes. One UI snapshot covers this write and
+     * any redraw, but must not survive a return to the session. */
+    int interactive = interactive_transport(c);
+    SessionUiSnapshot ui = {0};
+    if (interactive || (t->mode != TERMINAL_RAW && t->size)) {
+        ui = session_ui_snapshot(&c->app);
+    }
+    terminal_set_text_encoding(t, interactive && ui.menu);
+    if (!terminal_write_text(t, (const unsigned char *)data, size)) {
         return 0;
-    /* Reprint a partially typed chat line after an asynchronous prompt. The
-     * editor buffer is unchanged; never echo a password or binary payload. */
-    if (session_ui_snapshot(&c->app).redraw && c->terminal.size && c->terminal.mode != TERMINAL_RAW)
-        return terminal_write_text(&c->terminal, (const unsigned char *)c->terminal.line,
-                                   c->terminal.size);
+    }
+    /* Encoding changes can clear the line. Recheck its size after the write. */
+    if (ui.redraw && t->size && t->mode != TERMINAL_RAW) {
+        return terminal_write_text(t, (const unsigned char *)t->line, t->size);
+    }
     return 1;
 }
+
 static int ssh_authenticate(void *context, const char *name, const char *proof, int key) {
     Connection *c = context;
     BoardRequest *q = calloc(1, sizeof(*q));
@@ -1138,8 +1152,11 @@ static void kick_chat_sessions(BoardResult *r) {
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
         Session *s = &c->app;
-        if (s->core.active && !s->core.closing && s->core.user == r->chat_kick_user &&
-            (session_ui_snapshot(s).chatting || session_ui_snapshot(s).chat_pending)) {
+        if (!s->core.active || s->core.closing || s->core.user != r->chat_kick_user) {
+            continue;
+        }
+        SessionUiSnapshot ui = session_ui_snapshot(s);
+        if (ui.chatting || ui.chat_pending) {
             discard_pending_input(c);
             session_chat_kick(s);
             r->chat_kick_count++;
