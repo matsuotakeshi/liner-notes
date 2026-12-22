@@ -134,8 +134,27 @@ static void account_epochs(OperationResult *r) {
     puts("PASS: account epoch high water, delayed login and connection reuse");
 }
 
+/* Revisions are account-local, unsigned, and an equal revision may be replayed. */
+static void mail_notification_owner(void) {
+    SessionCore s = {.active = 1, .user = 7};
+    assert(session_core_mail_notify(&s, 7, 1, 0));
+    assert(s.mail_notify_deny && !s.mail_notify_revision);
+    assert(!session_core_mail_notify(&s, 8, 0, UINT32_MAX));
+    assert(s.mail_notify_deny && !s.mail_notify_revision);
+    assert(session_core_mail_notify(&s, 7, 0, UINT32_MAX));
+    assert(session_core_mail_notify(&s, 7, 0, UINT32_MAX));
+    assert(!session_core_mail_notify(&s, 7, 1, UINT32_MAX - 1));
+    assert(!session_core_mail_notify(&s, 7, 1, 0));
+    assert(!s.mail_notify_deny && s.mail_notify_revision == UINT32_MAX);
+    assert(session_core_logout(&s));
+    assert(!session_core_mail_notify(&s, 0, 1, 0));
+    assert(!session_core_mail_notify(&s, 7, 1, 1));
+    assert(!s.mail_notify_deny && !s.mail_notify_revision);
+}
+
 int main(void) {
     password_owner();
+    mail_notification_owner();
     BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
