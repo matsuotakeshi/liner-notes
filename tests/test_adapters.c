@@ -494,6 +494,46 @@ static void directory_pages(void) {
     }
 }
 
+/** Only the owner of a draft decides when to clear its contents and undo state. */
+static void editor_transitions(void) {
+    static Session s;
+    static SessionRtbbsState ui;
+    static Memory output;
+    static BoardResult result;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_rtbbs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = 1;
+    SessionEditor *editor = &ui.editor;
+    editor->editor_at = 7;
+    editor->editor_input = RT_EDITOR_REPLACE;
+    editor->editor_numbers = editor->editor_line = 1;
+    strcpy(result.draft_body, "guide");
+    result.feedback.file_guide = 1;
+    assert(session_impl_vault_edit_result(&s, &result, 0));
+    assert(editor->editing && editor->editor_at == 1 && editor->editor_input == RT_EDITOR_IDLE);
+    assert(editor->draft.op == 'Y' && !strcmp(editor->draft.body, "guide"));
+    editor->editor_confirm = editor->editor_upload = editor->editor_upload_question = 1;
+    editor->undo_available = 1;
+    result.feedback.file_guide = 0;
+    result.feedback.file_updated = 1;
+    assert(!session_impl_vault_edit_result(&s, &result, 0));
+    assert(!editor->editing && !editor->editor_upload && !editor->editor_confirm);
+    assert(!editor->editor_upload_question && !editor->draft.body[0] && editor->undo_available);
+    result.service_action = '8';
+    result.service_number = 1;
+    assert(!session_impl_buffer_result(&s, &result, 0));
+    assert(editor->editing && !editor->undo_available && editor->draft.op == ')');
+    assert(!session_impl_vault_edit_result(&s, &result, 0));
+    assert(editor->editing && !strcmp(editor->draft.body, "guide"));
+    editor->undo_available = 1;
+    result.service_action = '0';
+    assert(!session_impl_buffer_result(&s, &result, 0));
+    assert(!editor->editing && !editor->undo_available && !editor->draft.body[0]);
+    assert(editor->editor_numbers && editor->editor_line);
+}
+
 /** An acknowledgement is not a new listing, even when it has no continuation. */
 static void topic_continuation(Session *s, ConferenceReply *page) {
     MmmTopicCursor cursor = {0};
@@ -1649,7 +1689,11 @@ int main(int argc, char **argv) {
         rtbbs(&s)->mail_state.mail_pending = 1;
         result.mail_action = 'S';
         result.mail_id = 0;
+        rtbbs(&s)->editor.editor_at = 7;
+        rtbbs(&s)->editor.editor_input = RT_EDITOR_REPLACE;
         session_result(&s, &result, 609);
+        assert(rtbbs(&s)->editor.editor_at == 1);
+        assert(rtbbs(&s)->editor.editor_input == RT_EDITOR_IDLE);
         assert(rtbbs(&s)->editor.editing && rtbbs(&s)->mail_state.mail.current == 14 &&
                !strcmp(rtbbs(&s)->editor.draft.body, "Retained body"));
         rtbbs(&s)->mail_state.mail_pending = 1;
@@ -2084,6 +2128,7 @@ int main(int argc, char **argv) {
 
     service_menu_routes();
     directory_pages();
+    editor_transitions();
     topic_pages();
     board_parent_commands();
     board_pages();
