@@ -7,7 +7,10 @@
 #include "session_vs.h"
 #include "session_wwiv.h"
 #include "session_erika_k.h"
+#include "terminal_pager.h"
+#include <openssl/crypto.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -118,6 +121,89 @@ static void browse_result(Session *s, const ArticlePage *page) {
     session_display_menu_or_notice(s, DISPLAY_GUIDE_NOTE_NOT_FOUND, NULL);
 }
 
+static MmmArticlePage *article_page(Session *s) {
+    if (ktbbs_active(s)) {
+        return &((KtbbsUi *)s->ui_binding.state)->page;
+    }
+    if (big_model_active(s)) {
+        return &((BigModelUi *)s->ui_binding.state)->page;
+    }
+    return NULL;
+}
+
+static void discard_article_page(MmmArticlePage *page) {
+    if (page->body) {
+        OPENSSL_cleanse(page->body, strlen(page->body));
+        free(page->body);
+    }
+    *page = (MmmArticlePage){0};
+}
+
+void mmm_clear_article_page(Session *s) {
+    MmmArticlePage *page = article_page(s);
+    if (page) {
+        discard_article_page(page);
+    }
+}
+
+static void request_seen(Session *s, uint32_t board, uint32_t article) {
+    OperationRequest *q = mmm_request(s, 's');
+    if (q) {
+        q->board = board;
+        q->number = article;
+        mmm_submit(s, q, JOB_SEEN);
+    }
+}
+
+void mmm_next_article_page(Session *s) {
+    MmmArticlePage *page = article_page(s);
+    if (!page || !page->body) {
+        return;
+    }
+    char output[8192];
+    int more = terminal_pager_render(page->body, &page->offset, s->connection.columns,
+                                     s->connection.rows, output, sizeof(output));
+    if (more >= 0) {
+        session_impl_queue_text(s, output);
+    }
+    if (more > 0) {
+        return;
+    }
+    uint32_t board = page->board;
+    uint32_t article = page->article;
+    discard_article_page(page);
+    if (more == 0) {
+        request_seen(s, board, article);
+    }
+}
+
+/* Return false only for immediate output. A failed allocation must not
+ * fall through to the unpaged path and submit a seen request. */
+static int start_article_page(Session *s, const OperationContent *c, const char *body) {
+    const MmmUi *m = mmm_view(s);
+    if (!m->pager || (ktbbs_active(s) && m->screen != OPEN_SCREEN)) {
+        return 0;
+    }
+    MmmArticlePage *page = article_page(s);
+    if (!page) {
+        return 0;
+    }
+    discard_article_page(page);
+    size_t bytes = strlen(body) + 1;
+    page->body = malloc(bytes);
+    if (!page->body) {
+        DisplayScreen error =
+            ktbbs_active(s) ? DISPLAY_GUIDE_KT_PAGE_ERROR : DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE;
+        session_display_menu_or_notice(s, error, NULL);
+        return 1;
+    }
+    memcpy(page->body, body, bytes);
+    page->article = c->id;
+    page->board = c->board;
+    mmm_next_article_page(s);
+    return 1;
+}
+
 static void render_article(Session *s, const OperationContent *c, const char *body) {
     if (wani_active(s)) {
         wani_render_article(s, c);
@@ -132,18 +218,9 @@ static void render_article(Session *s, const OperationContent *c, const char *bo
             session_display_menu_or_notice(s, DISPLAY_NOTE_PARENT_HINT, &view);
         }
     }
-    if (ktbbs_active(s) && ktbbs_page_article(s, c, body)) {
-        return;
-    }
-    if (big_model_active(s) && big_model_article_body(s, c, body)) {
-        return;
-    }
-    session_impl_queue_text(s, body);
-    OperationRequest *q = mmm_request(s, 's');
-    if (q) {
-        q->board = c->board;
-        q->number = c->id;
-        mmm_submit(s, q, JOB_SEEN);
+    if (!start_article_page(s, c, body)) {
+        session_impl_queue_text(s, body);
+        request_seen(s, c->board, c->id);
     }
 }
 

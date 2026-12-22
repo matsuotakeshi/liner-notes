@@ -27,9 +27,7 @@ typedef struct {
     int override_date, unread, quiet, news_suspended;
     MmmPasswordChange change;
     char query[81];
-    char *page_body;
-    size_t page_offset;
-    uint32_t page_id, page_board;
+    MmmArticlePage page;
 } BigModelUi;
 
 static inline int big_model_active(const Session *s) {
@@ -49,8 +47,6 @@ void big_model_header(Session *s, uint32_t id, uint64_t timestamp, const char *a
 void big_model_set_menu_mode(Session *s, uint32_t mode);
 int big_model_catalog_result(Session *s, MmmJob job, const OperationResult *r,
                              const OperationPage *page);
-int big_model_article_body(Session *s, const OperationContent *article, const char *body);
-void big_model_clear_page(Session *s);
 /* Build menu numbers and the matching addresses from the same filtered snapshot. */
 void big_model_index_recipients(BigModelUi *ui, const ChatPresence *peers,
                                 unsigned numbers[CONNECTION_MAX]);

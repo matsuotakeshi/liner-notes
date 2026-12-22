@@ -408,6 +408,17 @@ typedef enum {
     KT_MAIL_DELETE_CONFIRM,
     KT_FILE_NEWS
 } KtbbsQuestion;
+
+/* Only KTBBS and BIG-Model own this copy of a projected article. */
+typedef struct {
+    char *body;
+    size_t offset;
+    uint32_t article, board;
+} MmmArticlePage;
+
+void mmm_clear_article_page(Session *s);
+void mmm_next_article_page(Session *s);
+
 typedef struct {
     MmmUi shared;
     KtbbsQuestion question;
@@ -421,9 +432,7 @@ typedef struct {
     char find_text[81];
     unsigned file_board_count;
     char file_boards[15][49];
-    char *page_body;
-    size_t page_offset;
-    uint32_t page_article, page_board;
+    MmmArticlePage page;
 } KtbbsUi;
 
 static inline int ktbbs_active(const Session *s) {
@@ -445,6 +454,4 @@ void ktbbs_mail_read(Session *, uint32_t);
 void ktbbs_remember_file_children(Session *, const VaultQueryChildren *);
 int mmm_render_vault_files(Session *, const VaultQueryFiles *);
 void ktbbs_help(Session *, const char *);
-int ktbbs_page_article(Session *, const OperationContent *, const char *);
-void ktbbs_clear_page(Session *);
 #endif

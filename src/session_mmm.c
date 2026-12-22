@@ -1522,10 +1522,7 @@ static int can_leave(const Session *s) {
 
 static void cleanup(Session *s, int reason, int notify_revocation) {
     Language language = mmm_view(s)->language;
-    if (ktbbs_active(s))
-        ktbbs_clear_page(s);
-    if (big_model_active(s))
-        big_model_clear_page(s);
+    mmm_clear_article_page(s);
     reset_adapter_state(s, language);
     if (reason == 1 && notify_revocation)
         session_display_menu_or_notice(s, DISPLAY_DIALOG_SESSION_REVOKED, NULL);
@@ -1544,10 +1541,7 @@ static void scan_stop(Session *s) {
 }
 static void refresh_board_list(Session *s) {
     MmmUi *m = mmm_state(s);
-    if (ktbbs_active(s))
-        ktbbs_clear_page(s);
-    if (big_model_active(s))
-        big_model_clear_page(s);
+    mmm_clear_article_page(s);
     if (wwiv_active(s))
         wwiv_refresh(s);
     if (erika_active(s))

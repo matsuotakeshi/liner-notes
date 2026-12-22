@@ -45,7 +45,7 @@ int big_model_prompt(Session *s) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CONFIRM, NULL);
     else if (ui->input == BIG_MODEL_TERM_DATE)
         session_display_menu_or_notice(s, DISPLAY_DIALOG_NEWS_DATE, NULL);
-    else if (ui->page_body)
+    else if (ui->page.body)
         session_display_menu_or_notice(s, DISPLAY_READER_MORE, NULL);
     else {
         if (ui->shared.screen == TALK_SCREEN)
@@ -430,63 +430,15 @@ static void news(Session *s, ArticleScope scope, int unread, int use_list) {
     }
 }
 
-void big_model_clear_page(Session *s) {
-    BigModelUi *ui = big(s);
-    if (ui->page_body) {
-        OPENSSL_cleanse(ui->page_body, strlen(ui->page_body));
-        free(ui->page_body);
-    }
-    ui->page_body = NULL;
-    ui->page_offset = 0;
-    ui->page_id = ui->page_board = 0;
-}
-
-static void body_page(Session *s) {
-    BigModelUi *ui = big(s);
-    char output[8192];
-    int more = terminal_pager_render(ui->page_body, &ui->page_offset, s->connection.columns,
-                                     s->connection.rows, output, sizeof(output));
-    if (more >= 0)
-        session_impl_queue_text(s, output);
-    if (more > 0)
-        return;
-    uint32_t id = ui->page_id, board = ui->page_board;
-    big_model_clear_page(s);
-    OperationRequest *q = more == 0 ? mmm_request(s, 's') : NULL;
-    if (q) {
-        q->board = board;
-        q->number = id;
-        mmm_submit(s, q, JOB_SEEN);
-    }
-}
-
-int big_model_article_body(Session *s, const OperationContent *article, const char *body) {
-    BigModelUi *ui = big(s);
-    if (!ui->shared.pager)
-        return 0;
-    big_model_clear_page(s);
-    size_t length = strlen(body);
-    ui->page_body = malloc(length + 1);
-    if (!ui->page_body) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE, NULL);
-        return 1;
-    }
-    memcpy(ui->page_body, body, length + 1);
-    ui->page_id = article->id;
-    ui->page_board = article->board;
-    body_page(s);
-    return 1;
-}
-
 int big_model_keys(const Session *s) {
-    return big_view(s)->page_body != NULL;
+    return big_view(s)->page.body != NULL;
 }
 
 void big_model_key(Session *s, unsigned char ch) {
     if (ch == ' ' || ch == '\r')
-        body_page(s);
+        mmm_next_article_page(s);
     else if (ch == 'Q' || ch == 'q' || ch == 3)
-        big_model_clear_page(s);
+        mmm_clear_article_page(s);
     mmm_prompt(s);
 }
 

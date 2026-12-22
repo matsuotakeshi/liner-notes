@@ -4,9 +4,6 @@
 #include "vault_commands.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "terminal_pager.h"
-#include <openssl/crypto.h>
-#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -49,7 +46,7 @@ int ktbbs_prompt(Session *s) {
     }
     if (m->input != INPUT_NONE)
         return 0;
-    if (k->page_body) {
+    if (k->page.body) {
         session_display_menu_or_notice(s, DISPLAY_READER_MORE, NULL);
         return 1;
     }
@@ -347,54 +344,6 @@ static void find_page(Session *s, uint32_t cursor) {
     mmm_submit(s, q, JOB_KTBBS_FIND);
 }
 
-void ktbbs_clear_page(Session *s) {
-    KtbbsUi *k = kt(s);
-    if (k->page_body) {
-        OPENSSL_cleanse(k->page_body, strlen(k->page_body));
-        free(k->page_body);
-    }
-    k->page_body = NULL;
-    k->page_offset = 0;
-    k->page_article = k->page_board = 0;
-}
-
-static void next_body_page(Session *s) {
-    KtbbsUi *k = kt(s);
-    char output[8192];
-    int more = terminal_pager_render(k->page_body, &k->page_offset, s->connection.columns,
-                                     s->connection.rows, output, sizeof(output));
-    if (more >= 0)
-        session_impl_queue_text(s, output);
-    if (more <= 0) {
-        uint32_t id = k->page_article, board = k->page_board;
-        ktbbs_clear_page(s);
-        OperationRequest *q = more == 0 ? mmm_request(s, 's') : NULL;
-        if (q) {
-            q->board = board;
-            q->number = id;
-            mmm_submit(s, q, JOB_SEEN);
-        }
-    }
-}
-
-int ktbbs_page_article(Session *s, const OperationContent *c, const char *body) {
-    KtbbsUi *k = kt(s);
-    if (k->shared.screen != OPEN_SCREEN || !k->shared.pager)
-        return 0;
-    ktbbs_clear_page(s);
-    size_t length = strlen(body);
-    k->page_body = malloc(length + 1);
-    if (!k->page_body) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_KT_PAGE_ERROR, NULL);
-        return 1;
-    }
-    memcpy(k->page_body, body, length + 1);
-    k->page_article = c->id;
-    k->page_board = c->board;
-    next_body_page(s);
-    return 1;
-}
-
 int ktbbs_keys(const Session *s) {
     const KtbbsUi *k = view(s);
     return s->core.user && k->question == KT_READY && k->shared.input == INPUT_NONE &&
@@ -406,11 +355,11 @@ void ktbbs_key(Session *s, unsigned char ch) {
     MmmUi *m = &k->shared;
     if (ch >= 'a' && ch <= 'z')
         ch -= 32;
-    if (k->page_body) {
+    if (k->page.body) {
         if (ch == '0' || ch == 4)
-            ktbbs_clear_page(s);
+            mmm_clear_article_page(s);
         else if (ch == ' ' || ch == '\r' || ch == '\n')
-            next_body_page(s);
+            mmm_next_article_page(s);
         mmm_prompt(s);
         return;
     }
