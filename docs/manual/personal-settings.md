@@ -137,6 +137,10 @@ YMODEM-G, MLINK and TEXT do not support this operation.
 
 UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バイトまで受け付けます。先頭のUTF-8 BOMを取り除き、改行をCRLFに揃えます。不正な文字コードや改行以外の制御文字を含むファイルは拒否します。成功すると現在の内容を置き換え、空ファイルなら消去します。中断や失敗時は元の内容を保持します。受信したファイルは保管庫・メール添付へ登録されず、ログアウト・切断で消去されます。
 
+テキストの取り込みでは途中にゼロバイト（NUL）があると、その手前までの内容も保存されません。転送に失敗したときは `pfile -t` で元の内容を確認できます。
+
+A NUL byte invalidates the entire text import. After a failed transfer, use `pfile -t` to check the previous contents.
+
 `regsign -e` で署名を編集し、エディタの `w` で保存します。`regsign -t` は確認、`regsign -d confirm` は消去です。`regsign -a` で有効にすると記事の返信とメールの送信時に自動で付けます。`regsign -n` で停止できます。自動署名は下書きに含まれません。送信時に本文と署名の合計が局の本文上限を超えたときは、本文か署名を短くしてから送信してください。
 
 <a id="mash風ui開発版"></a>

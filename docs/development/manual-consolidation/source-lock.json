@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "9484de68573dc811d8cd8656d3e3d9e7add40c153e772f049b318f8d9adf81cc",
+  "Makefile": "5c35309c52036c4b014a62d190e5c57098ca31cf42e6f31901b76d479fdbbcd9",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -397,7 +397,7 @@
   "tests/test_conference_core.c": "a36773fae50e0b5efcf59ae641224149a73685fcd42bf98d4f87d09dcddfd1fd",
   "scripts/zmodem_connector.py": "36a2beb6caba64426dbaa6fe03c65593f1a2fb01d2ba6daf5b2a1458e86c3605",
   "scripts/zmodem_host.py": "b73320918c84d459c9d7c850fb35f7ddad73f29274ac2b3ade828d9b667de0c1",
-  "src/zmodem_host.c": "9cd46a7612bee87f864105a62f446e84c04b8291a6d1ad6cb393001b4ed2a4db",
+  "src/zmodem_host.c": "34bafd55be663400b847bf6612f812cd30e6bccb23bc82305d3999514d504de5",
   "src/zmodem_host.h": "0659203592644d4ece1609dd8d2e45d10db38c994a11f27cf61dfc2929707ed0",
   "src/session_web_update.c": "b39ba37a3e2303ab4eb4c7c1941cca6ad5edf8e077949f67450ec7c065100330",
   "src/session_web_view.c": "4cc71c29230ff32c297b53faf31c130f52a4e41a2430db290687d36ee8712dae",
