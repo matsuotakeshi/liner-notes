@@ -194,7 +194,14 @@ static int root_ok(const char *p) {
 #endif
 }
 static int allowed(const Principal *p, unsigned cap) {
-    return p && vault_text_valid(p->subject, 79, 0) && (p->capabilities & cap) == cap;
+    return p && vault_text_valid(p->subject, VAULT_PUBLISHER_BYTES, 0) &&
+           (p->capabilities & cap) == cap;
+}
+
+/* Only operations with an explicit management alternative use this gate.
+ * Members need every requested bit. Board and publisher checks follow under lock. */
+static int allowed_or_manager(const Principal *p, unsigned required) {
+    return allowed(p, required) || allowed(p, CAP_VAULT_MANAGE);
 }
 
 /* Return the stable catalog index. Only an insertion needs the position of
@@ -1196,7 +1203,7 @@ static VaultResult check_payload(Vault *v, PayloadOperation operation, int sourc
 }
 
 VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
+    if (!allowed_or_manager(p, CAP_VAULT_READ))
         return VAULT_DENIED;
     if (!id || id > VAULT_ID_MAX)
         return VAULT_INVALID;
@@ -1341,7 +1348,7 @@ static int manages_file_boards(const Vault *v, const Principal *p, const char *s
 }
 
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
-    if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
+    if (!allowed_or_manager(p, CAP_VAULT_READ))
         return VAULT_DENIED;
     if (!id || id > VAULT_ID_MAX || (category && !vault_category_valid(category))) {
         return VAULT_INVALID;
@@ -1825,7 +1832,7 @@ static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *
 }
 
 VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, VaultUpload *out) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
+    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
     LockedUpload locked;
@@ -1976,7 +1983,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
 }
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
+    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
     if (!id || id > VAULT_ID_MAX) {
@@ -2002,7 +2009,7 @@ static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, ui
 }
 
 VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
+    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
     LockedUpload locked;
@@ -2121,7 +2128,7 @@ static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *ent
 static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
                                  const char *value) {
     if (kind == VAULT_EDIT_DESCRIPTION) {
-        if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
+        if (!allowed_or_manager(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
             return VAULT_DENIED;
         }
     } else if (!allowed(p, CAP_VAULT_READ)) {
