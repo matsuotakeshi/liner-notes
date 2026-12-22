@@ -88,8 +88,10 @@ static void help(Session *s, const char *topic) {
 }
 
 static int transport_empty;
+static unsigned drain_checks;
 static int drained(void *context) {
     (void)context;
+    drain_checks++;
     return transport_empty;
 }
 
@@ -113,11 +115,32 @@ static void wwiv_output_receipt(Session *s, OperationResult *r, SessionUiConfig 
     size_t before = written;
     assert(u->seen_article == 22 && u->seen_board == 3 && !session_ready(s));
     assert(!session_line(s, "Q", 1, 5));
+    drain_checks = 0;
+    s->core.pending = 1;
+    wwiv_tick(s);
+    assert(!drain_checks && u->seen_article == 22);
+    s->core.pending = 0;
     wwiv_tick(s);
     assert(written == before && u->seen_article == 22);
+    assert(drain_checks == 1);
     transport_empty = 1;
     wwiv_tick(s);
     assert(written > before && !u->seen_article && session_ready(s));
+    assert(drain_checks == 2);
+
+    /* Synchronous writers have no queue callback. A second tick must not resubmit. */
+    u->restore = 0;
+    s->connection.io.drained = NULL;
+    transport_empty = 0;
+    wwiv_result(s, JOB_WWIV_BODY, r, view);
+    assert(u->seen_article == 22);
+    before = written;
+    wwiv_tick(s);
+    assert(written > before && !u->seen_article && session_ready(s));
+    before = written;
+    wwiv_tick(s);
+    assert(written == before && drain_checks == 2);
+    s->connection.io.drained = drained;
 
     transport_empty = 0;
     u->common.pager = 1;
