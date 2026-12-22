@@ -554,42 +554,46 @@ static void control_result(BoardResult *r) {
     }
 }
 
+/* Account-wide changes spare the initiating connection, not every login
+ * of the same member. Access and board updates have no such exception. */
+static void revoke_other_sessions(unsigned long initiator) {
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        Session *s = &cursor.current->app;
+        if (s->core.id != initiator) {
+            session_revoke(s);
+        }
+    }
+}
+
+/* Finish one kind of refresh before starting the next. Callbacks may change
+ * the set of live slots, so each pass must start with a fresh cursor. */
+static void refresh_sessions(void (*refresh)(Session *)) {
+    ConnectionCursor cursor = {0};
+    while (advance_cursor(&cursor)) {
+        refresh(&cursor.current->app);
+    }
+}
+
 static void service_result(BoardResult *r) {
     if (r->service_action == 'J') {
         door_result(r);
         return;
     }
     if (r->all_accounts_changed) {
-        ConnectionCursor cursor = {0};
-        while (advance_cursor(&cursor)) {
-            if (cursor.current->app.core.id != r->session) {
-                session_revoke(&cursor.current->app);
-            }
-        }
+        revoke_other_sessions(r->session);
     }
     if (r->access_refresh) {
-        ConnectionCursor cursor = {0};
-        while (advance_cursor(&cursor)) {
-            session_access_refresh(&cursor.current->app);
-        }
+        refresh_sessions(session_access_refresh);
     }
-    if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh) {
-        return;
-    }
+    /* A history reply takes precedence over a simultaneous board refresh. */
     if (r->service_action == 'u' || r->service_action == 'U' || r->service_action == 'V') {
         userlog_result(r);
-        return;
-    }
-    if (r->service_action == 'b' || r->board_refresh) {
-        ConnectionCursor cursor = {0};
-        while (advance_cursor(&cursor)) {
-            session_board_refresh(&cursor.current->app);
-        }
-        return;
-    }
-    if (r->service_action == 'L') {
+    } else if (r->service_action == 'b' || r->board_refresh) {
+        refresh_sessions(session_board_refresh);
+    } else if (r->service_action == 'L') {
         connection_list_result(r);
-    } else {
+    } else if (r->service_action && !strchr("GgM", r->service_action)) {
         control_result(r);
     }
 }
