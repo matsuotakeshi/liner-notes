@@ -193,25 +193,19 @@ const SessionUiAdapter *session_ui_rtbbs(void) {
 }
 
 static NotificationAudience notification_audience(const Session *s) {
-    unsigned blocked =
-        (s->connection.door ? NOTICE_DOOR : 0) | (s->connection.binary ? NOTICE_BINARY : 0) |
-        (s->connection.zmodem ? NOTICE_TRANSFER : 0) |
-        (rtbbs_const(s)->auth.password_mode ? NOTICE_SECRET : 0) |
-        (s->core.pending ? NOTICE_PENDING : 0) |
-        (rtbbs_const(s)->presentation.page[0] ? NOTICE_PAGE : 0) |
-        (rtbbs_const(s)->editor.editing ? NOTICE_EDITOR : 0) | (s->core.wake ? NOTICE_TIMER : 0) |
-        ((rtbbs_const(s)->presentation.ui.input || rtbbs_const(s)->presentation.classic_input ||
-          rtbbs_const(s)->mail_state.mail_input || rtbbs_const(s)->mail_state.mail.delete_id)
-             ? NOTICE_INPUT
-             : 0) |
-        (rtbbs_const(s)->conversation.chatting ? NOTICE_CHAT : 0) |
-        (rtbbs_const(s)->reading.reader.active ? NOTICE_SCAN : 0);
-    return (NotificationAudience){s->core.user,
-                                  blocked,
-                                  s->core.active,
-                                  s->core.closing,
-                                  rtbbs_const(s)->presentation.ui.enabled,
-                                  s->connection.binary_menu};
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    NotificationAudience audience = session_notification_audience(s);
+    int awaiting_input = ui->presentation.ui.input || ui->presentation.classic_input ||
+                         ui->mail_state.mail_input || ui->mail_state.mail.delete_id;
+    audience.interactive = ui->presentation.ui.enabled;
+    audience.restore_interactive = s->connection.binary_menu;
+    audience.blocked |= (ui->auth.password_mode ? NOTICE_SECRET : 0) |
+                        (ui->presentation.page[0] ? NOTICE_PAGE : 0) |
+                        (ui->editor.editing ? NOTICE_EDITOR : 0) | (s->core.wake ? NOTICE_TIMER : 0) |
+                        (awaiting_input ? NOTICE_INPUT : 0) |
+                        (ui->conversation.chatting ? NOTICE_CHAT : 0) |
+                        (ui->reading.reader.active ? NOTICE_SCAN : 0);
+    return audience;
 }
 
 void session_rtbbs_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision) {

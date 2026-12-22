@@ -3,6 +3,7 @@
 #define LINER_VERSION_TEXT "Liner notes 0.78"
 #include "session.h"
 #include "board_features.h"
+#include "notification_core.h"
 
 /**
  * @brief Check the local output queue before advancing an automatic display.
@@ -13,6 +14,24 @@
 static inline int session_output_drained(const Session *s) {
     const SessionIO *io = &s->connection.io;
     return !io->drained || io->drained(io->context);
+}
+
+/**
+ * @brief Snapshot the session fields shared by mail and announcement delivery.
+ * @param s Live session managed by the event loop.
+ * @return Session state with both interactive flags clear. The adapter supplies
+ *         those flags and any additional reasons to defer display.
+ * @note Refresh after writing output because a failed write can close the session.
+ */
+static inline NotificationAudience session_notification_audience(const Session *s) {
+    unsigned blocked = (s->connection.door ? NOTICE_DOOR : 0) |
+                       (s->connection.binary ? NOTICE_BINARY : 0) |
+                       (s->connection.zmodem ? NOTICE_TRANSFER : 0) |
+                       (s->core.pending ? NOTICE_PENDING : 0);
+    return (NotificationAudience){.user = s->core.user,
+                                  .blocked = blocked,
+                                  .active = s->core.active,
+                                  .closing = s->core.closing};
 }
 
 /* Authorized adapter output. Queue/write failure invalidates the Session.

@@ -1580,13 +1580,13 @@ static void chat_kick(Session *s) {
 }
 static NotificationAudience mail_audience(const Session *s) {
     const MmmUi *m = mmm_view(s);
-    unsigned blocked = (s->connection.door ? NOTICE_DOOR : 0) |
-                       (s->connection.zmodem || s->connection.zmodem_start ? NOTICE_TRANSFER : 0) |
-                       (s->connection.binary ? NOTICE_BINARY : 0) |
-                       (m->input != INPUT_NONE ? NOTICE_INPUT : 0) |
-                       (s->core.pending ? NOTICE_PENDING : 0) | (m->chatting ? NOTICE_CHAT : 0) |
-                       (m->continuous ? NOTICE_SCAN : 0);
-    return (NotificationAudience){s->core.user, blocked, s->core.active, s->core.closing, 1, 0};
+    NotificationAudience audience = session_notification_audience(s);
+    audience.interactive = 1;
+    /* MMM also defers mail while a transfer is being started. */
+    audience.blocked |= (s->connection.zmodem_start ? NOTICE_TRANSFER : 0) |
+                        (m->input != INPUT_NONE ? NOTICE_INPUT : 0) |
+                        (m->chatting ? NOTICE_CHAT : 0) | (m->continuous ? NOTICE_SCAN : 0);
+    return audience;
 }
 
 static void mail_preference(Session *s, uint32_t id, int deny, uint32_t revision) {
