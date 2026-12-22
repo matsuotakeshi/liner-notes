@@ -112,6 +112,10 @@ DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを�
 
 `FILESTATS [番号|ALL] [位置]` は完了確認済みの取得回数です。旧記録・失敗・スキップ・確認のない転送を成功と数えません。登録方式はFILEのPROTOCOLで確認でき、以前に記録されていないものはUNKNOWN、管理コピーはCOPYです。管理者・SIGOPの名称変更・登録者変更・公開状態・コピーは[保管庫管理](file-admin.md)を参照してください。
 
+登録方式を確認するにはファイルの閲覧権限が必要です。管理権限だけでは内容や登録方式を読み出せません。
+
+Reading a file or checking its registration protocol requires read access, even for a vault manager.
+
 管理コピーでは、ファイルを登録した後に登録方式と必要なASCII属性を記録します。
 保存エラーが出てもコピー先にファイルが残る場合があります。再実行する前にコピー先の一覧を確認し、
 新しい番号があれば登録方式と属性も確認してください。再実行すると別の番号で複製されることがあります。
