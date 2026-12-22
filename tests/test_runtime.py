@@ -45,6 +45,25 @@ class Client:
         self.sock.close()
 
 
+def pipelined_echo(port):
+    """Keep every reply intact as CRLF crosses receive windows and a peer quits."""
+    client = Client(port)
+    try:
+        # Include CRLF in each wire length. TCP may split the stream anywhere.
+        sizes = (511, 512, 513, 1023, 1024, 1025)
+        payloads = [bytes([letter]) * (size - 7) for letter, size in enumerate(sizes, 65)]
+        commands = b''.join(b'ECHO ' + payload + b'\r\n' for payload in payloads)
+        client.send(commands + b'PING\r\nQUIT\r\n')
+        for payload in payloads:
+            client.expect(payload)
+        client.expect(b'PONG')
+        client.expect(b'BYE')
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: pipelined echo boundaries and reply ordering')
+
+
 def pipelined_reconnect(port):
     """A quit must drain prior replies before its slot can serve a new client."""
     previous = None
@@ -224,6 +243,7 @@ def run(binary):
         b.expect(b'BYE')
         assert b.sock.recv(1) == b''
         print('PASS: graceful quit drains output')
+        pipelined_echo(port)
         pipelined_reconnect(port)
     finally:
         for c in clients:
