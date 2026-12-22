@@ -219,6 +219,29 @@ static void scan_reply(Session *s, OperationResult *r, MmmJob job) {
     assert(!s->core.pending);
 }
 
+/* L follows the page cursor first. Enter reads each listed article before
+ * advancing to the next board. Refusing a request must not skip a board. */
+static void check_big_news_keys(Session *s, OperationResult *r) {
+    MmmUi *m = mmm_state(s);
+    ArticlePage *page = &r->page.data.articles;
+    page->count = 1;
+    page->rows[0].id = 503;
+    page->next = 504;
+    scan_reply(s, r, JOB_BIG_MODEL_PAGE);
+    assert(m->screen == NEW_SCREEN && m->next == 504 && m->row_count == 1);
+    char more[] = "L", enter[] = "";
+    big_model_line(s, more);
+    assert(!m->scan.at && !m->stream_at);
+    page->next = 0;
+    scan_reply(s, r, JOB_BIG_MODEL_PAGE);
+    big_model_line(s, enter);
+    assert(!m->scan.at && m->stream_at == 1);
+    big_model_line(s, enter);
+    assert(m->scan.at == 1);
+    big_model_line(s, more);
+    assert(m->scan.at == 1 && !s->core.pending);
+}
+
 static void check_scan_pages(Session *s, const char *profile) {
     size_t written = 0;
     SessionIO io = {.context = &written, .write = output};
@@ -259,7 +282,11 @@ static void check_scan_pages(Session *s, const char *profile) {
     }
     scan_reply(s, r, job);
     assert(m->scan.at == 1 && !m->scan.fallback);
-    if (!big) {
+    if (big) {
+        /* Replay the same two destinations with a nonempty first page. */
+        m->scan.at = 0;
+        check_big_news_keys(s, r);
+    } else {
         page->count = 1;
         page->rows[0].id = 501;
         page->next = 502;
