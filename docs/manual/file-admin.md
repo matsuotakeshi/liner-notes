@@ -35,6 +35,14 @@ On an existing board, `FILEBOARDSET` updates the read and upload rules together.
 
 `FILEBOARDINFO パス` は閲覧可能なボードの設定・案内表示です。`FILEINFOEDIT パス` による編集には管理権限が必要で、閲覧できるだけでは編集できません。担当解除やパスワード変更は後続の操作にも適用されます。
 
+たとえば `A/B` だけを担当するSIGOPは、`A/B/C` やその下の担当者を変更できます。
+`A/B` 自身の担当者を変更するには、さらに上のボードの担当権限か保管庫全体の管理権限が必要です。
+`A/BB` は `A/B` の担当範囲に含まれません。
+
+A SIGOP assigned only to `A/B` can appoint a SIGOP on `A/B/C` and its descendants.
+Changing the assignment on `A/B` itself requires authority on a higher board or global vault management rights.
+The assignment on `A/B` does not cover `A/BB`.
+
 案内文の保存後は `FILEBOARDINFO パス` で末尾まで確認してください。保管庫の索引には、長い案内文が複数の記録に分かれて保存されます。途中で切れた記録が残ると、保管庫を開けません。元の索引とファイルを保全し、別の場所で同一時点のバックアップから復元を確認してください。
 
 `FILEBOARDOPTIONS` の後に `ERR vault log storage` が出た場合、設定保存は成功し、その後の取得履歴整理に失敗しています。RTBBSでは設定済みと整理失敗を分けて案内します。`FILEBOARDINFO パス` で保存された種別・順序・保持件数を確認し、履歴の保存領域の空きと書き込み権限を点検してください。復旧後に現在値が意図した設定と一致していれば、同じ属性を明示的に再設定して整理をやり直せます。設定自体の保存エラーの場合は、先に保存状態を確認します。`FILEHISTORY` と `FILESTATS` で履歴の件数と累計を別々に照合してください。
