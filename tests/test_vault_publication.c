@@ -99,8 +99,8 @@ static void failed_publication(const char *root, const char *source, int copy, F
 /* Reclaim must record deletion before unlinking. Cancellation deliberately
  * removes uncommitted bytes first. Simulate failures on both sides of sync. */
 static void failed_removal(const char *root, const char *source, int cancel, int on_sync) {
-    Principal owner = {"test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE,
-                       0, 0, {0}, {0}};
+    Principal owner = {
+        "test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     char dir[3500];
     int n = snprintf(dir, sizeof(dir), "%s/remove-%d-%d", root, cancel, on_sync);
     assert(n > 0 && (size_t)n < sizeof(dir));
