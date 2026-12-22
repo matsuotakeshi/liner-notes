@@ -31,8 +31,9 @@ void wwiv_tick(Session *s) {
     if (!s->core.user || s->core.pending || !s->core.active || s->core.closing)
         return;
     if (u->seen_article) {
-        if (!session_output_drained(s))
+        if (!session_output_drained(s)) {
             return;
+        }
         OperationRequest *q = mmm_request(s, 's');
         if (q) {
             q->board = u->seen_board;

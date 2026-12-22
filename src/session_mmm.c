@@ -1705,11 +1705,13 @@ static void tick(Session *s, uint64_t now) {
     (void)now;
     const MmmUi *m = mmm_view(s);
     if (!s->core.pending && m->screen == NEW_SCREEN && (m->continuous || m->stream_seen) &&
-        session_output_drained(s))
+        session_output_drained(s)) {
         mmm_stream_step(s);
+    }
     if (!s->core.pending && m->screen == TALK_SCREEN && m->conference_automatic &&
-        session_output_drained(s))
+        session_output_drained(s)) {
         mmm_conference_tick(s);
+    }
     if (net_cock_active(s) && !s->core.pending)
         net_cock_tick(s);
     if (vs_active(s) && !s->core.pending)

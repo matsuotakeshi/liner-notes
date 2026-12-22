@@ -1706,9 +1706,9 @@ void net_cock_tick(Session *s) {
         u->restore_mode = 0;
         if (!operation(s, NET_MODE, 0, 0))
             mmm_prompt(s);
-    } else if (u->continuous && u->common.screen == OPEN_SCREEN &&
-               session_output_drained(s))
+    } else if (u->continuous && u->common.screen == OPEN_SCREEN && session_output_drained(s)) {
         next_article(s);
+    }
 }
 
 int net_cock_keys(const Session *s) {
