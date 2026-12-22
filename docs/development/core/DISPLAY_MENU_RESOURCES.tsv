@@ -519,11 +519,11 @@ DISPLAY_GUIDE_CHAT_UNAVAILABLE	messages.txt#GUIDE_CHAT_UNAVAILABLE	session_mmm_c
 DISPLAY_GUIDE_COMMAND_AMBIGUOUS	messages.txt#GUIDE_COMMAND_AMBIGUOUS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_COMMAND_UNKNOWN	messages.txt#GUIDE_COMMAND_UNKNOWN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CONFERENCE_UNAVAILABLE	messages.txt#GUIDE_CONFERENCE_UNAVAILABLE	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_DOOR_DENIED	messages.txt#GUIDE_DOOR_DENIED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_DENIED	messages.txt#GUIDE_DOOR_DENIED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_DOOR_EMPTY	messages.txt#GUIDE_DOOR_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_DOOR_FAILED	messages.txt#GUIDE_DOOR_FAILED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_DOOR_FULL	messages.txt#GUIDE_DOOR_FULL	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_DOOR_UNKNOWN	messages.txt#GUIDE_DOOR_UNKNOWN	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_FAILED	messages.txt#GUIDE_DOOR_FAILED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_FULL	messages.txt#GUIDE_DOOR_FULL	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_UNKNOWN	messages.txt#GUIDE_DOOR_UNKNOWN	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_DRAFT_EMPTY	messages.txt#GUIDE_DRAFT_EMPTY	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_DRAFT_MISSING	messages.txt#GUIDE_DRAFT_MISSING	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_DRAFT_REMOVED	messages.txt#GUIDE_DRAFT_REMOVED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
