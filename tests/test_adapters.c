@@ -80,6 +80,45 @@ void session_reading_test(void);
 void session_chat_test(void);
 void session_services_test(void);
 void session_vault_test(void);
+/** Validate the same complete input as the original adapter before stripping /say. */
+static void busy_chat_commands(void) {
+    static Session session;
+    static MmmUi ui;
+    static Memory output;
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.ui_binding.state = &ui;
+    session.ui_binding.active = session_ui_mmm();
+    ui.screen = CHAT_SCREEN;
+    ui.language = LANGUAGE_EN;
+    ui.job = JOB_MAIL;
+
+    char full[CHAT_TEXT + 1];
+    memset(full, 'x', CHAT_TEXT);
+    memcpy(full, "/say ", 5);
+    full[CHAT_TEXT] = 0;
+    char over[CHAT_TEXT + 2];
+    memcpy(over, full, CHAT_TEXT);
+    strcpy(over + CHAT_TEXT, "x");
+    const struct {
+        const char *input;
+        int valid;
+    } cases[] = {
+        {"hello", 1}, {"/who", 1}, {"/wire 4 Hello", 1}, {"/say /who", 1},
+        {full, 1}, {over, 0}, {"", 0}, {"/other", 0}, {"/wire 4", 0},
+        {"/wire 0 hi", 0}, {"bad\033", 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char line[sizeof(over)];
+        strcpy(line, cases[i].input);
+        reset(&output);
+        assert(mmm_service_line(&session, line));
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].valid);
+        assert((strstr((char *)output.data, "Invalid command") != NULL) == !cases[i].valid);
+        assert(session.core.pending && ui.job == JOB_MAIL && ui.screen == CHAT_SCREEN);
+    }
+}
+
 /** A busy session keeps the last accepted directory and page cursors. */
 static void busy_file_pages(void) {
     static Session session;
@@ -305,6 +344,7 @@ int main(int argc, char **argv) {
     native_menu_panels();
     hourly_templates();
     session_ui_adapter_test();
+    busy_chat_commands();
     web_view_test();
     web_request_test();
     web_update_test();
