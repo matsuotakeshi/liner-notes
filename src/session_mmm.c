@@ -283,13 +283,46 @@ void mmm_ui_prepare_post(Session *s, uint32_t parent) {
     }
 }
 
+_Static_assert((int)MMM_PFILE_MAX == (int)ZHOST_PERSONAL_MAX, "Personal file limits differ");
+
+/* Zero denotes text. The offset keeps an empty binary file available for -get. */
+static size_t personal_size(const MmmUi *m) {
+    return m->binary_size_plus_one ? m->binary_size_plus_one - 1 : strlen(m->pfile);
+}
+
+/* Only a completed replacement changes the transfer format. */
+static int replace_personal_file(MmmUi *m, const char *data, size_t size, int binary) {
+    if (!mmm_pfile_replace(m, data, size)) {
+        return 0;
+    }
+    m->binary_size_plus_one = binary ? size + 1 : 0;
+    return 1;
+}
+
+static const char *personal_source(const Session *s, size_t *size) {
+    const MmmUi *m = mmm_view(s);
+    if (!m->binary_size_plus_one) {
+        return NULL;
+    }
+    *size = personal_size(m);
+    return m->pfile;
+}
+
+static int personal_receive(Session *s, const char *text, size_t size) {
+    int binary = s->connection.zmodem_receive == ZHOST_RECEIVE_BINARY;
+    if (!text || size > MMM_PFILE_MAX || (!binary && memchr(text, 0, size))) {
+        return 0;
+    }
+    return replace_personal_file(mmm_state(s), text, size, binary);
+}
+
 void mmm_pfile_append(Session *s, const char *text, size_t size) {
     MmmUi *m = mmm_state(s);
     if (m->binary_size_plus_one) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
         return;
     }
-    size_t used = strlen(m->pfile);
+    size_t used = personal_size(m);
     if (size > MMM_PFILE_MAX - used) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_FULL, NULL);
         return;
@@ -299,39 +332,41 @@ void mmm_pfile_append(Session *s, const char *text, size_t size) {
     session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_SAVED, NULL);
 }
 
+static void personal_usage(Session *s, const MmmUi *m) {
+    const DisplayListRow row = {.size = (uint32_t)personal_size(m)};
+    const DisplayMenuView usage = {.row = &row, .list = {.size_limit = MMM_PFILE_MAX}};
+    session_display_menu_or_notice(s, DISPLAY_PERSONAL_FILE_USAGE, &usage);
+    session_display_menu_or_notice(s,
+                                   m->binary_size_plus_one ? DISPLAY_GUIDE_PERSONAL_BINARY
+                                                           : DISPLAY_GUIDE_PERSONAL_COMMANDS,
+                                   NULL);
+}
+
 static void personal_file(Session *s, const char *arg) {
     MmmUi *m = mmm_state(s);
     if (!*arg) {
-        const DisplayListRow row = {.size = (uint32_t)(m->binary_size_plus_one
-                                                           ? m->binary_size_plus_one - 1
-                                                           : strlen(m->pfile))};
-        const DisplayMenuView usage = {.row = &row, .list = {.size_limit = MMM_PFILE_MAX}};
-        session_display_menu_or_notice(s, DISPLAY_PERSONAL_FILE_USAGE, &usage);
-        session_display_menu_or_notice(s,
-                                       m->binary_size_plus_one ? DISPLAY_GUIDE_PERSONAL_BINARY
-                                                               : DISPLAY_GUIDE_PERSONAL_COMMANDS,
-                                       NULL);
-    } else if (!strcmp(arg, "-b") || !strncmp(arg, "-b ", 3))
+        personal_usage(s, m);
+    } else if (!strcmp(arg, "-b") || !strncmp(arg, "-b ", 3)) {
         mmm_pfile_receive(s, arg[2] ? arg + 3 : "");
-    else if (!strcmp(arg, "-bin") || !strcmp(arg, "-get")) {
+    } else if (!strcmp(arg, "-bin") || !strcmp(arg, "-get")) {
         int sending = !strcmp(arg, "-get");
         if (s->connection.transfer_protocol || (sending && !m->binary_size_plus_one)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY_USAGE, NULL);
             return;
         }
         mmm_ui_transfer(s, sending ? ZHOST_SEND_BINARY : ZHOST_RECEIVE_BINARY, 0, "");
-    } else if (m->binary_size_plus_one && strcmp(arg, "-d confirm"))
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
-    else if (!strcmp(arg, "-t"))
-        session_impl_queue_text(s, m->pfile);
-    else if (!strcmp(arg, "-e")) {
-        mmm_pfile_edit(m);
     } else if (!strcmp(arg, "-d confirm")) {
-        mmm_pfile_replace(m, NULL, 0);
-        m->binary_size_plus_one = 0;
+        replace_personal_file(m, NULL, 0, 0);
         session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_CLEARED, NULL);
-    } else
+    } else if (m->binary_size_plus_one) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
+    } else if (!strcmp(arg, "-t")) {
+        session_impl_queue_text(s, m->pfile);
+    } else if (!strcmp(arg, "-e")) {
+        mmm_pfile_edit(m);
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static void signature_command(Session *s, const char *arg) {
@@ -1579,26 +1614,6 @@ static void mail_preference(Session *s, uint32_t id, int deny, uint32_t revision
 static void mail_arrived(Session *s, uint32_t id) {
     NotificationAudience audience = mail_audience(s);
     notification_mail_arrived(&mmm_state(s)->notifications, &audience, id);
-}
-_Static_assert((int)MMM_PFILE_MAX == (int)ZHOST_PERSONAL_MAX, "Personal file limits differ");
-static const char *personal_source(const Session *s, size_t *size) {
-    const MmmUi *m = mmm_view(s);
-    if (!m->binary_size_plus_one)
-        return NULL;
-    *size = m->binary_size_plus_one - 1;
-    return m->pfile;
-}
-static int personal_receive(Session *s, const char *text, size_t size) {
-    MmmUi *m = mmm_state(s);
-    int binary = s->connection.zmodem_receive == ZHOST_RECEIVE_BINARY;
-    if (!text || size > MMM_PFILE_MAX || (!binary && memchr(text, 0, size))) {
-        return 0;
-    }
-    if (!mmm_pfile_replace(m, text, size)) {
-        return 0;
-    }
-    m->binary_size_plus_one = binary ? size + 1 : 0;
-    return 1;
 }
 static void transfer_finish(Session *s, int ok, unsigned id, uint64_t size, int recovery) {
     if (s->connection.zmodem_receive == ZHOST_RECEIVE_BINARY ||
