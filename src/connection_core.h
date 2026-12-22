@@ -37,6 +37,23 @@ ConnectionDecision connection_idle_check(const ConnectionPolicy *, ConnectionClo
                                          const ConnectionState *, uint64_t);
 uint64_t connection_elapsed(uint64_t, uint64_t);
 
+/* Time out trailing transfer bytes separately from the session idle clock. */
+typedef struct {
+    uint64_t finished; /* Zero outside the drain interval. */
+    uint64_t quiet_since;
+} ConnectionTransferDrain;
+typedef enum {
+    TRANSFER_DRAIN_WAIT,
+    TRANSFER_DRAIN_RESUME,
+    TRANSFER_DRAIN_DROP
+} TransferDrainDecision;
+
+/** Start waiting for quiet on either a completed transfer or a failed start. */
+void connection_transfer_end(ConnectionTransferDrain *drain, uint64_t now);
+/** After discarding trailing input, decide whether to resume terminal processing. */
+TransferDrainDecision connection_transfer_step(ConnectionTransferDrain *drain, uint64_t now,
+                                                int discarded);
+
 typedef enum {
     CONNECTION_BBS,
     CONNECTION_EDITOR,

@@ -5,6 +5,26 @@
 uint64_t connection_elapsed(uint64_t now, uint64_t since) {
     return now >= since ? now - since : 0;
 }
+
+void connection_transfer_end(ConnectionTransferDrain *drain, uint64_t now) {
+    drain->finished = now;
+    drain->quiet_since = now;
+}
+
+TransferDrainDecision connection_transfer_step(ConnectionTransferDrain *drain, uint64_t now,
+                                                int discarded) {
+    enum { QUIET_MS = 500, DRAIN_MS = 2000 };
+    if (discarded) {
+        drain->quiet_since = now;
+    }
+    /* A late poll can observe both deadlines. Completed silence takes priority. */
+    if (now - drain->quiet_since >= QUIET_MS) {
+        drain->finished = 0;
+        return TRANSFER_DRAIN_RESUME;
+    }
+    return now - drain->finished > DRAIN_MS ? TRANSFER_DRAIN_DROP : TRANSFER_DRAIN_WAIT;
+}
+
 void connection_input(ConnectionClock *clock, uint64_t now) {
     clock->last_input = now;
     clock->idle_warned = 0;

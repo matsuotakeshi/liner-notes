@@ -125,7 +125,8 @@ typedef struct {
     ZHost *zhost;
     int zgeneration, zresult, zrecovery;
     unsigned zid;
-    uint64_t zsize, zend, zquiet, zstarted;
+    uint64_t zsize;
+    ConnectionTransferDrain zdrain;
 } Connection;
 static int slot_capacity;
 static Connection *connections;
@@ -520,30 +521,35 @@ static void consume_input(Connection *c, size_t consumed) {
     c->used -= consumed;
 }
 
+static void clear_transfer_input(Connection *c) {
+    OPENSSL_cleanse(c->input, c->used);
+    c->used = 0;
+}
+
 /* Discard trailing wire bytes before returning control to the terminal. */
 static void zfinish_pending(Connection *c, uint64_t now) {
-    Session *s = &c->app;
-    if (c->used) {
-        OPENSSL_cleanse(c->input, c->used);
-        c->used = 0;
-        c->zquiet = now;
+    int discarded = c->used != 0;
+    if (discarded) {
+        clear_transfer_input(c);
     }
-    if (now - c->zend > 2000 && now - c->zquiet < 500) {
+    TransferDrainDecision decision = connection_transfer_step(&c->zdrain, now, discarded);
+    if (decision == TRANSFER_DRAIN_DROP) {
         drop(c);
         return;
     }
-    if (now - c->zquiet >= 500) {
-        c->zend = 0;
-        terminal_set_binary(&c->terminal, 0);
-        if (c->zhost) {
-            size_t size;
-            const char *payload = zhost_personal_payload(c->zhost, &size);
-            c->zresult = payload && session_personal_received(s, c->zsession, c->zuser, c->zepoch,
-                                                              payload, size);
-            stop_transfer_helper(c);
-        }
-        session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
+    if (decision == TRANSFER_DRAIN_WAIT) {
+        return;
     }
+    Session *s = &c->app;
+    terminal_set_binary(&c->terminal, 0);
+    if (c->zhost) {
+        size_t size;
+        const char *payload = zhost_personal_payload(c->zhost, &size);
+        c->zresult = payload && session_personal_received(s, c->zsession, c->zuser, c->zepoch,
+                                                          payload, size);
+        stop_transfer_helper(c);
+    }
+    session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
 }
 
 static int zstart_transfer(Connection *c, uint64_t now) {
@@ -553,7 +559,6 @@ static int zstart_transfer(Connection *c, uint64_t now) {
         return 0;
     }
     c->zgeneration = next_zgeneration++;
-    c->zstarted = now;
     c->zsession = s->core.id;
     c->zuser = s->core.user;
     c->zepoch = s->core.user_epoch;
@@ -578,7 +583,7 @@ static int zstart_transfer(Connection *c, uint64_t now) {
         c->zresult = 0;
         c->zid = c->zsize = 0;
         c->zrecovery = 0;
-        c->zend = c->zquiet = now;
+        connection_transfer_end(&c->zdrain, now);
         return 0;
     }
     return 1;
@@ -602,12 +607,11 @@ static int zpump_transfer(Connection *c, uint64_t now) {
     if (done) {
         zhost_receipt(c->zhost, &c->zid, &c->zsize, &c->zrecovery);
         c->zresult = done > 0;
-        c->zend = c->zquiet = now;
+        connection_transfer_end(&c->zdrain, now);
         if (done < 0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
             stop_transfer_helper(c);
         }
-        OPENSSL_cleanse(c->input, c->used);
-        c->used = 0;
+        clear_transfer_input(c);
         return 0;
     }
     return 1;
@@ -665,7 +669,7 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
         drop(c);
         return;
     }
-    if (c->zend) {
+    if (c->zdrain.finished) {
         zfinish_pending(c, now);
         return;
     }
