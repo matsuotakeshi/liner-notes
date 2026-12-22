@@ -929,8 +929,8 @@ int session_impl_web_update_result(Session *s, const OperationResult *r, Session
                             s->core.now);
     if (ok && s->connection.connector_finish_editor) {
         OPENSSL_cleanse(&ui->editor.draft, sizeof(ui->editor.draft));
-        ui->editor.editing = ui->editor.editor_input = ui->editor.editor_upload = 0;
-        ui->editor.editor_confirm = ui->editor.editor_upload_question = 0;
+        ui->editor.editor_input = RT_EDITOR_IDLE;
+        session_editor_deactivate(&ui->editor);
         ui->editor.draft_revision = ui->mail_state.mail_revision = 0;
         session_impl_undo_clear(s);
     }

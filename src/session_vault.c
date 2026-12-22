@@ -517,9 +517,7 @@ static void edit_board_guide(Session *s, const BoardResult *completion) {
                                        ? "ファイルボード案内文を編集します。/SAVE で保存。\r\n"
                                        : "Edit file-board guide. /SAVE to save.\r\n");
     }
-    editor->editing = 1;
-    editor->editor_input = 0;
-    editor->editor_at = 1;
+    session_editor_activate(editor);
     session_impl_undo_clear(s);
 }
 
@@ -527,10 +525,7 @@ static void finish_vault_edit(SessionEditor *editor) {
     if (!editor->editing || editor->draft.op != 'Y') {
         return;
     }
-    editor->editing = 0;
-    editor->editor_upload = 0;
-    editor->editor_confirm = 0;
-    editor->editor_upload_question = 0;
+    session_editor_deactivate(editor);
     memset(&editor->draft, 0, sizeof(editor->draft));
 }
 

@@ -63,9 +63,7 @@ static void sysop_mail_result(Session *s, const BoardResult *completion, uint64_
     SysopMailEffect effect = sysop_mail_complete(&rtbbs(s)->conversation.sysop_mail,
                                                  completion->service_action == 'M', now);
     if (effect == SYSOP_MAIL_SENT) {
-        rtbbs(s)->editor.editing = 0;
-        rtbbs(s)->editor.editor_upload = rtbbs(s)->editor.editor_confirm =
-            rtbbs(s)->editor.editor_upload_question = 0;
+        session_editor_deactivate(&rtbbs(s)->editor);
         memset(&rtbbs(s)->editor.draft, 0, sizeof(rtbbs(s)->editor.draft));
         session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_SYSOP_MAIL_SENT, MSG_SYSOP_MAIL_SENT);
     } else {

@@ -128,12 +128,21 @@ static void preview_attachments(Session *s) {
     }
 }
 
-static void finish_editing(Session *s) {
-    SessionEditor *editor = &rtbbs(s)->editor;
+void session_editor_activate(SessionEditor *editor) {
+    editor->editing = 1;
+    editor->editor_input = RT_EDITOR_IDLE;
+    editor->editor_at = 1;
+}
+
+void session_editor_deactivate(SessionEditor *editor) {
     editor->editing = 0;
     editor->editor_upload = 0;
     editor->editor_confirm = 0;
     editor->editor_upload_question = 0;
+}
+
+static void finish_editing(Session *s) {
+    session_editor_deactivate(&rtbbs(s)->editor);
     session_impl_undo_clear(s);
 }
 
@@ -176,9 +185,7 @@ int session_impl_buffer_result(Session *s, const BoardResult *completion, uint64
         rtbbs(s)->editor.draft.op = ')';
         rtbbs(s)->editor.draft.action = completion->service_number == 1 ? 'B' : 'C';
         strcpy(rtbbs(s)->editor.draft.body, completion->draft_body);
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        rtbbs(s)->editor.editor_at = 1;
+        session_editor_activate(&rtbbs(s)->editor);
     }
     if (completion->service_action == '9') {
         if (!rtbbs(s)->editor.editing ||
@@ -211,9 +218,7 @@ int session_impl_board_editor_result(Session *s, const BoardResult *completion, 
             completion->service_action == '4' ? completion->service_number : 0;
         strcpy(rtbbs(s)->editor.draft.body, completion->draft_body);
         strcpy(rtbbs(s)->editor.draft.title, completion->draft_title);
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        rtbbs(s)->editor.editor_at = 1;
+        session_editor_activate(&rtbbs(s)->editor);
     }
     if (completion->service_action == '5') {
         rtbbs(s)->editor.editing = !completion->service_number;

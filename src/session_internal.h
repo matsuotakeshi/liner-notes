@@ -145,6 +145,11 @@ int session_impl_editor_mode_command(Session *s, char *line);
 int session_impl_draft_command(Session *s, char *line);
 int session_impl_buffer_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_board_editor_result(Session *s, const BoardResult *completion, uint64_t now);
+/** Start or retry at line one. Preserve pending prompts, contents and undo. */
+void session_editor_activate(SessionEditor *editor);
+/** End editing and dismiss upload and confirmation prompts. The caller owns
+ * cursor resets, draft cleanup, revision handling and undo lifetime. */
+void session_editor_deactivate(SessionEditor *editor);
 void session_impl_undo_clear(Session *s);
 EditorOutcome session_impl_edit_apply(Session *s, EditorOperation op, uint32_t first, uint32_t last,
                                       const char *text);

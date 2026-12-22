@@ -377,9 +377,7 @@ void session_impl_load_article_draft(Session *s, const OperationResult *completi
     rtbbs(s)->presentation.ui.view = UI_HOME;
     rtbbs(s)->presentation.ui.board_title[0] = 0;
     rtbbs(s)->editor.draft_revision = completion->draft_revision;
-    rtbbs(s)->editor.editing = 1;
-    rtbbs(s)->editor.editor_input = 0;
-    rtbbs(s)->editor.editor_at = 1;
+    session_editor_activate(&rtbbs(s)->editor);
 }
 
 void session_rtbbs_submit_scan(Session *s, BoardRequest *request) {
@@ -408,9 +406,7 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
     if (completion->draft_revision)
         rtbbs(s)->editor.draft_revision = completion->draft_revision;
     if (completion->editing) {
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = 0;
-        rtbbs(s)->editor.editor_at = 1;
+        session_editor_activate(&rtbbs(s)->editor);
     }
     if (rtbbs(s)->files.file_selecting) {
         if (completion->feedback.file_detail) {

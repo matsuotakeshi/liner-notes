@@ -104,9 +104,7 @@ void session_impl_load_mail_draft(Session *s, const OperationResult *completion)
     strcpy(rtbbs(s)->editor.draft.title, completion->draft_title);
     strcpy(rtbbs(s)->editor.draft.body, completion->draft_body);
     rtbbs(s)->mail_state.mail_revision = completion->mail_revision;
-    rtbbs(s)->editor.editing = 1;
-    rtbbs(s)->editor.editor_input = 0;
-    rtbbs(s)->editor.editor_at = 1;
+    session_editor_activate(&rtbbs(s)->editor);
     session_impl_undo_clear(s);
 }
 
@@ -262,19 +260,14 @@ static void apply_mail_draft(Session *s, const BoardResult *completion, MailSess
     case MAIL_DRAFT_SAVED:
     case MAIL_DRAFT_SENT:
         OPENSSL_cleanse(&editor->draft, sizeof(editor->draft));
-        editor->editing = 0;
-        editor->editor_upload = 0;
-        editor->editor_confirm = 0;
-        editor->editor_upload_question = 0;
+        session_editor_deactivate(editor);
         if (effect == MAIL_DRAFT_SAVED) {
             rtbbs(s)->mail_state.mail_revision = 0;
             session_impl_undo_clear(s);
         }
         break;
     case MAIL_DRAFT_RETRY:
-        editor->editing = 1;
-        editor->editor_input = 0;
-        editor->editor_at = 1;
+        session_editor_activate(editor);
         break;
     }
 }
