@@ -685,6 +685,31 @@ static void destination_modes(Vault *v, const char *source, const Principal *man
     assert(entry.id == last + 2 && !strcmp(entry.category, "To/sub"));
 }
 
+/* A successful preflight is not a reservation. Changes from another handle
+ * must apply at upload start, and denial must leave both the ID and lock free. */
+static void destination_recheck(Vault *v, const char *dir, const Principal *manager) {
+    Vault *other = NULL;
+    assert(vault_open(dir, &other) == VAULT_OK);
+    Principal admin = *manager;
+    admin.capabilities |= CAP_VAULT_READ | CAP_VAULT_UPLOAD;
+    const char *target = "Too";
+    uint32_t last = vault_last_id(v);
+    uint32_t upload = 99;
+    unsigned char digest[32] = {0};
+    assert(vault_board_check(v, &admin, target) == VAULT_OK);
+    assert(vault_board_metadata(other, manager, target, 'v', "MENU 7 1") == VAULT_OK);
+    assert(vault_upload_start_in(v, &admin, 1, digest, "test", "", target, &upload) ==
+           VAULT_DENIED);
+    assert(!upload && vault_last_id(v) == last);
+    assert(vault_board_check(v, &admin, target) == VAULT_DENIED);
+    assert(vault_board_metadata(other, manager, target, 'v', "BOARD 0 0") == VAULT_OK);
+    assert(vault_board_check(v, &admin, target) == VAULT_OK);
+    assert(vault_upload_start_in(v, &admin, 1, digest, "test", "", target, &upload) == VAULT_OK);
+    assert(upload == last + 1);
+    assert(vault_upload_cancel(other, &admin, upload) == VAULT_OK);
+    vault_close(other);
+}
+
 /* Copy and recategorization require authority at both ends. A missing
  * destination has different precedence in the two public operations. */
 static void board_destinations(const char *root, const char *source, const Principal *manager,
@@ -725,6 +750,7 @@ static void board_destinations(const char *root, const char *source, const Princ
     assert(vault_open(dir, &v) == VAULT_OK);
     check_copy_actors(v, manager, reader, &file, file.id + 1);
     destination_modes(v, source, manager, file.id);
+    destination_recheck(v, dir, manager);
     vault_close(v);
 }
 
