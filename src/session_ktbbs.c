@@ -758,7 +758,7 @@ static void mail_next(Session *s) {
     }
 }
 
-static int named_command(Session *s, int area, char *name, char *argument) {
+static int named_command(Session *s, MmmScreen area, char *name, char *argument) {
     MmmUi *m = mmm_state(s);
     int handled = 1;
     if (!strcmp(name, "ui") && (area == MAIN_SCREEN || area == KTBBS_EXT_SCREEN || !s->core.user)) {
@@ -798,23 +798,13 @@ static int named_command(Session *s, int area, char *name, char *argument) {
         if (handled) {
             mmm_settings_summary(s);
         }
-    } else if (area == TERM_SCREEN) {
-        handled = mmm_ui_term_command(s, name, argument);
-    } else if (area == MANAGE_SCREEN) {
-        handled = mmm_ui_manage_command(s, name, argument);
-    } else if ((area == MAIL_SCREEN || area == FILER_SCREEN) && !strcmp(name, "protocol")) {
-        handled = mmm_ui_transfer_protocol(s, argument);
-    } else if (area == MAIL_SCREEN) {
-        handled = mmm_ui_mail_command(s, name, argument);
-    } else if (area == FILER_SCREEN) {
-        handled = mmm_ui_filer_command(s, name, argument);
     } else {
-        handled = 0;
+        handled = mmm_named_service(s, area, name, argument);
     }
     return handled;
 }
 
-static int extension(Session *s, char *line, int area) {
+static int extension(Session *s, char *line, MmmScreen area) {
     char name[32];
     size_t n = strcspn(line, " \t");
     char *end = line + n;

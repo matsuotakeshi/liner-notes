@@ -6,7 +6,6 @@
 #include "mmm_input.h"
 #include "session_policy_core.h"
 #include "terminal_pager.h"
-#include <ctype.h>
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -683,34 +682,8 @@ static int save_scanlist(Session *s, char *arg) {
 }
 
 static int named_service(Session *s, char *line) {
-    MmmUi *m = mmm_state(s);
-    char *end = line + strcspn(line, " \t");
-    int split = *end != 0;
-    if (split) {
-        *end = 0;
-    }
-    for (char *p = line; *p; p++) {
-        *p = (char)tolower((unsigned char)*p);
-    }
-    char *value = split ? end + 1 : end;
-    value += strspn(value, " \t");
-    int ok = 0;
-    if ((m->screen == MAIL_SCREEN || m->screen == FILER_SCREEN) && !strcmp(line, "protocol")) {
-        return mmm_ui_transfer_protocol(s, value);
-    }
-    if (m->screen == MAIL_SCREEN) {
-        ok = mmm_ui_mail_command(s, line, value);
-    }
-    if (m->screen == FILER_SCREEN) {
-        ok = mmm_ui_filer_command(s, line, value);
-    }
-    if (m->screen == TERM_SCREEN) {
-        ok = mmm_ui_term_command(s, line, value);
-    }
-    if (m->screen == MANAGE_SCREEN) {
-        ok = mmm_ui_manage_command(s, line, value);
-    }
-    return ok;
+    char *argument = mmm_split_verb(line);
+    return mmm_named_service(s, mmm_view(s)->screen, line, argument);
 }
 
 static int settings_line(Session *s, char *line, int key, char *arg) {

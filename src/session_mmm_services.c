@@ -789,6 +789,24 @@ int mmm_ui_manage_command(Session *s, const char *name, char *arg) {
     return 1;
 }
 
+int mmm_named_service(Session *s, MmmScreen area, char *name, char *argument) {
+    if ((area == MAIL_SCREEN || area == FILER_SCREEN) && !strcmp(name, "protocol")) {
+        return mmm_ui_transfer_protocol(s, argument);
+    }
+    switch (area) {
+    case MAIL_SCREEN:
+        return mmm_ui_mail_command(s, name, argument);
+    case FILER_SCREEN:
+        return mmm_ui_filer_command(s, name, argument);
+    case TERM_SCREEN:
+        return mmm_ui_term_command(s, name, argument);
+    case MANAGE_SCREEN:
+        return mmm_ui_manage_command(s, name, argument);
+    default:
+        return 0;
+    }
+}
+
 int mmm_service_line(Session *s, char *text) {
     MmmUi *m = mmm_state(s);
     if (m->screen == CHAT_SCREEN) {
@@ -812,24 +830,7 @@ int mmm_service_line(Session *s, char *text) {
     char *arg = mmm_split_verb(text);
     uint32_t id;
     int handled = 0;
-    if ((m->screen == MAIL_SCREEN || m->screen == FILER_SCREEN) && !strcmp(text, "protocol")) {
-        if (!mmm_ui_transfer_protocol(s, arg))
-            mmm_bad_service_command(s);
-        return 1;
-    }
     switch (m->screen) {
-    case MAIL_SCREEN:
-        handled = mmm_ui_mail_command(s, text, arg);
-        break;
-    case FILER_SCREEN:
-        handled = mmm_ui_filer_command(s, text, arg);
-        break;
-    case TERM_SCREEN:
-        handled = mmm_ui_term_command(s, text, arg);
-        break;
-    case MANAGE_SCREEN:
-        handled = mmm_ui_manage_command(s, text, arg);
-        break;
     case GAMES_SCREEN:
         if (!*text || !strcmp(text, "list")) {
             mmm_games(s, 0);
@@ -854,6 +855,7 @@ int mmm_service_line(Session *s, char *text) {
         }
         break;
     default:
+        handled = mmm_named_service(s, m->screen, text, arg);
         break;
     }
     if (!handled)

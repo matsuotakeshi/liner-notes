@@ -321,6 +321,10 @@ void mmm_stream_pause(Session *s);
 void mmm_stream_step(Session *s);
 void mmm_open_page(Session *s, uint32_t cursor);
 void mmm_off(Session *s, int skip);
+/** Route a lowercased service name after the adapter has handled its own shortcuts.
+ * The name and argument borrow the current input. The caller handles rejection.
+ */
+int mmm_named_service(Session *s, MmmScreen area, char *name, char *argument);
 int mmm_service_line(Session *s, char *text);
 void mmm_manage_result(Session *, const char *);
 void mmm_manage_menu(Session *s);
