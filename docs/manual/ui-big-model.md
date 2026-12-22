@@ -34,6 +34,10 @@ BIG-Model風UIはLiner Notesの独立実装です。実際に選択できるUI�
 
 新着一覧で `L` を入力すると、現在のボードの続きがあればそのページへ進みます。
 続きがなく、個人探索表に次のボードがあれば、そちらの先頭へ進みます。
+
+端末設定で `6 #2 #1` と入力して保存し、`7` で順序を確認できます。解除するときは `6 RESET` と入力します。MMM・MASH の `scanlist` の設定は変わりません。
+
+In terminal settings, enter `6 #2 #1` to save the board order and `7` to check it. Use `6 RESET` to clear the BIG-Model list. This leaves the MMM and MASH scan list unchanged.
 Enter は一覧の記事を順に開き、表示分を読み終えると `L` と同じように進みます。
 
 In the news list, `L` continues on the current board before moving to the next board
