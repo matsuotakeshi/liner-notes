@@ -6,6 +6,14 @@ MMM風UIの保管庫・メール画面でも `protocol 方式名` で方式を�
 
 F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能なファイルボード、`FILEBOARD パス` は現在位置の選択（ルートは `-`）、DIRは直下の子一覧です。DIR表示中は番号で子へ、`CD 子パス`、`CD ..` / 0で親へ戻ります。ルートの0はBBS主画面へ戻ります。移動先を閲覧できない場合は元の現在位置を維持します。
 
+`FILEBOARDS` は表示順の数値が小さい順に並び、同じ値なら登録順です。
+ページをめくる間にボードの追加や並び順の変更があった場合は、先頭から一覧を開き直してください。
+閲覧・登録できるかどうかは、各ページの表示時に確認します。
+
+`FILEBOARDS` lists lower order numbers first and breaks ties by registration order.
+If a board is added or reordered while you are paging, reopen the list from the start.
+The server checks read and upload permissions for each page.
+
 Lは一覧、Iは案内、Uは登録、D番号は取得、Bはバッチ、Sは検索、Nは日付新着です。現在位置を維持して操作します。親ボードの閲覧権限・共通パスワードも適用され、`FILEUNLOCK パス` で非表示入力します。パスワード解除は接続中だけで、変更・ログアウトで無効です。
 
 ## 一覧・検索・選択後の操作
