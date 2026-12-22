@@ -2,6 +2,45 @@
 #include "vault_policy.h"
 #include <string.h>
 
+/* Legacy hides carry a copy of the original entry without its category.
+ * Restore only that field before performing the original full comparison. */
+static int hide_legacy_entry(VaultFileState *file, VaultEntry *entry, VaultEvent *event) {
+    if (!file->entry.id || file->hidden) {
+        return 0;
+    }
+    strcpy(entry->category, file->entry.category);
+    if (memcmp(entry, &file->entry, sizeof(*entry))) {
+        return 0;
+    }
+    file->hidden = 1;
+    strcpy(event->actor, "unknown");
+    return 1;
+}
+
+int vault_file_apply_entry(VaultFileState *file, VaultActiveUploads *active, VaultEntry *entry,
+                           VaultEvent *event) {
+    switch (event->action) {
+    case 'D':
+        return hide_legacy_entry(file, entry, event);
+    case 'R':
+        if (active->count >= VAULT_UPLOADS) {
+            return 0;
+        }
+        file->upload = *entry;
+        file->state = VAULT_UPLOAD_ACTIVE;
+        active->ids[active->count++] = entry->id;
+        break;
+    case 'A':
+        file->entry = *entry;
+        break;
+    default:
+        return 0;
+    }
+    event->at = entry->created;
+    strcpy(event->actor, entry->publisher);
+    return 1;
+}
+
 static int apply_upload_event(VaultActiveUploads *active, VaultFileState *file,
                               const VaultEvent *event) {
     if (file->state != VAULT_UPLOAD_ACTIVE || *event->after) {

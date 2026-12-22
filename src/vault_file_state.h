@@ -20,6 +20,18 @@ typedef struct {
     unsigned count;
 } VaultActiveUploads;
 
+/**
+ * @brief Apply a publication, reservation or legacy hide to a single cache row.
+ * @param[in,out] file Borrowed row for entry->id, after all other lookups.
+ * @param[in,out] active Ordered reservations. Only a new reservation consumes a slot.
+ * @param[in,out] entry Decoded scratch value. A legacy hide restores its omitted category here.
+ * @param[in,out] event Normalized action A, R or D and file ID, with audit fields initially empty.
+ * @return One on success. Failure leaves the row and reservations unchanged.
+ * The caller checks increasing registration IDs, journal space and per-subject limits.
+ */
+int vault_file_apply_entry(VaultFileState *file, VaultActiveUploads *active, VaultEntry *entry,
+                           VaultEvent *event);
+
 /** Check the length of a NUL-terminated label. Callers validate the character set. */
 int vault_protocol_fits(const char *label);
 

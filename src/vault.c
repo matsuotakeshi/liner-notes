@@ -280,7 +280,8 @@ static unsigned active_by_subject(Vault *v, const char *subject) {
     return count;
 }
 
-/** Legacy D stores the original entry without its current category. */
+/* Resolve all index-wide constraints before borrowing a row. A legacy
+ * hide references an existing ID and must not advance the high-water mark. */
 static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
                               VaultEvent *event) {
     VaultEntry entry;
@@ -288,40 +289,23 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
         return 0;
     }
     event->file = entry.id;
-    if (row[0] == 'D') {
-        VaultFileState *file = vault_file(v, entry.id);
-        if (!file->entry.id || file->hidden) {
-            return 0;
-        }
-        strcpy(entry.category, file->entry.category);
-        if (memcmp(&entry, &file->entry, sizeof(entry))) {
-            return 0;
-        }
-        file->hidden = 1;
-        strcpy(event->actor, "unknown");
-        return 1;
-    }
-    if (entry.id <= v->last) {
+    int hide = row[0] == 'D';
+    if (!hide && entry.id <= v->last) {
         return 0;
     }
-    if (vault_record_is_reservation(row)) {
-        if (v->active.count >= VAULT_UPLOADS ||
-            !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
-            active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT) {
-            return 0;
-        }
-        VaultFileState *file = vault_file(v, entry.id);
-        file->upload = entry;
-        file->state = VAULT_UPLOAD_ACTIVE;
-        v->active.ids[v->active.count++] = entry.id;
-        event->action = 'R';
-    } else {
-        vault_file(v, entry.id)->entry = entry;
-        event->action = 'A';
+    int reservation = vault_record_is_reservation(row);
+    if (reservation && (v->active.count >= VAULT_UPLOADS ||
+        !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
+        active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT)) {
+        return 0;
     }
-    v->last = entry.id;
-    event->at = entry.created;
-    strcpy(event->actor, entry.publisher);
+    event->action = hide ? 'D' : reservation ? 'R' : 'A';
+    if (!vault_file_apply_entry(vault_file(v, entry.id), &v->active, &entry, event)) {
+        return 0;
+    }
+    if (!hide) {
+        v->last = entry.id;
+    }
     return 1;
 }
 
