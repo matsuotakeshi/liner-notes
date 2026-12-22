@@ -60,6 +60,10 @@ Long lines in management reports wrap to the terminal width. Blank lines are pre
 
 `new` はMMMで前回確認した時刻以降の閲覧可能な記事を巡回します。`scanlist` で現在の巡回先を確認し、`scanlist set #3 @synth #1` のように指定すると、会員ごとに最大64ボードを指定順に保存できます。`@syn*` や `@t?st` はアクセスラベルのパターン、`*` は閲覧可能な全ボード、`!#3` は除外です。`scanlist set -i #3 -x @syn* !#2` のように項目の前に `-i`（索引）または `-x`（新着がなければ索引）を指定できます。ワイルドカードは巡回開始時のボードと権限で評価します。`scanlist reset` または `scanlist -d` で閲覧可能な全ボードを対象に戻します。個人リストではアクセスを失ったボードを飛ばし、閲覧できる巡回先がなくなった場合は空の結果を表示します。
 
+番号とラベルだけで巡回先を並べる場合、同じボードは一度だけ指定してください。番号とラベルが同じボードを指す場合も重複となり、以前の設定が残ります。
+
+When listing individual boards by number or label, include each board only once. If a number and a label refer to the same board, the previous list remains in effect.
+
 通常の `new` で `-x` を指定したボードは、最後まで調べて新着が1件もなかった場合にだけ索引に切り替わります。`new -n` の連続表示では索引に切り替わりません。
 
 For a board marked `-x`, `new` shows the index only if the entire board has no new articles. Continuous reading with `new -n` skips the index.
