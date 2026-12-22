@@ -14,6 +14,21 @@ static MmmInput parse(const char *text, int member) {
     return parse_in(text, member ? MMM_INPUT_MEMBER : MMM_INPUT_GUEST);
 }
 
+/** @brief Only the command folds case. Nested input and scan labels keep their bytes. */
+static void check_command_arguments(void) {
+    MmmInput mail = parse(" \tMaIL\t  Send\tMixed.Name  Text  ", 1);
+    assert(mail.command == MMM_MAIL && !strcmp(mail.argument, "Send\tMixed.Name  Text"));
+    MmmInput login = parse("LoGiN \t User.Name", 0);
+    assert(login.command == MMM_LOGIN && !strcmp(login.argument, "User.Name"));
+    MmmInput talk = parse("TaLk\t ", 1);
+    assert(talk.command == MMM_TALK && talk.argument && !*talk.argument);
+    char targets[] = "-i\t @UpperCase  @Other";
+    MmmScanTargets scan;
+    assert(mmm_scanlist_parse(targets, &scan) && scan.count == 2);
+    assert(!strcmp(scan.targets[0].label, "UpperCase"));
+    assert(!strcmp(scan.targets[1].label, "Other"));
+}
+
 /** @brief Keep the seven main commands distinct from generic numeric selections. */
 static void check_main_choices(void) {
     static const struct {
@@ -55,6 +70,7 @@ static int sink(void *ctx, const unsigned char *data, size_t size) {
 }
 
 int main(void) {
+    check_command_arguments();
     check_main_choices();
     MashInput wire = mash_parse("  !\t12 Keep My Case");
     assert(wire.command == MASH_WIRE && !strcmp(wire.argument, "12 Keep My Case"));
