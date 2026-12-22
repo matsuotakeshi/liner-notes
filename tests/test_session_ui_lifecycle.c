@@ -104,6 +104,29 @@ static int upper(const Session *s, const char *text, size_t size) {
     (void)size;
     return 1;
 }
+static void input_key(Session *s, unsigned char byte) {
+    (void)byte;
+    state(s)->events++;
+}
+
+/* A password can start while the screen otherwise accepts immediate keys. */
+static void text_controls(Session *s, SessionUiAdapter *ui) {
+    assert(s->ui_binding.active == ui);
+    ui->keys = ready;
+    ui->key = input_key;
+    assert(session_keys(s) && session_uppercase(s, "x", 1));
+    unsigned before = state(s)->events;
+    state(s)->view.secret = 1;
+    assert(!session_keys(s) && !session_uppercase(s, "x", 1));
+    session_key(s, 'x', 10);
+    assert(state(s)->events == before);
+    state(s)->view.secret = 0;
+    assert(session_keys(s) && session_uppercase(s, "x", 1));
+    ui->key = NULL;
+    assert(!session_keys(s));
+    ui->keys = NULL;
+}
+
 static int keep(Session *s, const OperationResult *r) {
     (void)s;
     (void)r;
@@ -614,6 +637,7 @@ int main(int argc, char **argv) {
            !strcmp(first->draft, "private to first"));
     assert(session_ui_select(&s, "second") == SESSION_UI_SELECTED &&
            !strcmp(state(&s)->draft, "private to second"));
+    text_controls(&s, &other);
     s.core.user = 12;
     s.core.user_epoch = 3;
     ChatEvent event = {0};
