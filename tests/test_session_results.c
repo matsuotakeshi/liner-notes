@@ -380,7 +380,7 @@ static int receive_chat(void *context, const ChatEvent *event) {
     return 1;
 }
 
-static int accept_chat_output(void *context, const char *text, size_t length) {
+static int accept_output(void *context, const char *text, size_t length) {
     (void)context;
     (void)text;
     (void)length;
@@ -404,7 +404,7 @@ static void chat_delivery_test(Session *s, OperationResult *r, const SessionUiAd
     s->ui_binding.active = ui;
     s->ui_binding.state = calloc(1, ui->state_size);
     assert(s->ui_binding.state);
-    s->connection.io.write = accept_chat_output;
+    s->connection.io.write = accept_output;
     s->core.active = 1;
     s->core.id = 21;
     s->core.user = 3;
@@ -1059,6 +1059,56 @@ static void erika_input_test(Session *s) {
     free(s->ui_binding.state);
 }
 
+static void personal_file_test(Session *s, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->connection.io.write = accept_output;
+    s->core.active = 1;
+    MmmUi *m = mmm_state(s);
+    char full[MMM_PFILE_MAX + 1];
+    memset(full, 't', sizeof(full));
+    size_t size = 12;
+    const char binary[] = {'a', 0, 'b'};
+    s->connection.zmodem_receive = ZHOST_RECEIVE_BINARY;
+    assert(ui->personal_receive(s, binary, sizeof(binary)));
+    assert(ui->personal_source(s, &size) == m->pfile && size == sizeof(binary));
+    mmm_pfile_append(s, "more", 4);
+    s->connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
+    assert(!ui->personal_receive(s, binary, sizeof(binary)));
+    assert(!ui->personal_receive(s, full, sizeof(full)));
+    assert(!ui->personal_receive(s, NULL, 0));
+    assert(ui->personal_source(s, &size) == m->pfile && size == sizeof(binary));
+    assert(!memcmp(m->pfile, binary, sizeof(binary)));
+    assert(ui->personal_receive(s, "text", 4));
+    assert(!ui->personal_source(s, &size));
+    mmm_pfile_append(s, " more", 5);
+    assert(!strcmp(m->pfile, "text more"));
+    assert(ui->personal_receive(s, full, MMM_PFILE_MAX - 1));
+    mmm_pfile_append(s, "yz", 2);
+    assert(strlen(m->pfile) == MMM_PFILE_MAX - 1);
+    mmm_pfile_append(s, "t", 1);
+    assert(!memcmp(m->pfile, full, MMM_PFILE_MAX) && !m->pfile[MMM_PFILE_MAX]);
+    s->connection.zmodem_receive = ZHOST_RECEIVE_BINARY;
+    assert(ui->personal_receive(s, full, MMM_PFILE_MAX));
+    assert(ui->personal_source(s, &size) == m->pfile && size == MMM_PFILE_MAX);
+    assert(ui->personal_receive(s, "", 0));
+    assert(ui->personal_source(s, &size) == m->pfile && !size);
+    assert(!m->pfile[0] && !m->pfile[MMM_PFILE_MAX - 1]);
+    if (ui == session_ui_mmm() || ui == session_ui_mash()) {
+        m->screen = MAIN_SCREEN;
+        s->core.user = 3;
+        ui->line(s, (char[]){"pfile -e"}, 8);
+        assert(!m->pfile_editing);
+        ui->line(s, (char[]){"pfile -d"}, 8);
+        assert(ui->personal_source(s, &size) == m->pfile && !size);
+        ui->line(s, (char[]){"pfile -d confirm"}, 16);
+        assert(!ui->personal_source(s, &size));
+    }
+    free(s->ui_binding.state);
+}
+
 void session_results_test(void) {
     static const SessionUiAdapter observer = {.name = "rtbbs", .emit = emit, .prompt = prompt};
     Session *s = calloc(1, sizeof(*s));
@@ -1102,6 +1152,9 @@ void session_results_test(void) {
     wwiv_input_test(s, r);
     vs_route_test(s, r);
     erika_input_test(s);
+    personal_file_test(s, session_ui_mmm());
+    personal_file_test(s, session_ui_mash());
+    personal_file_test(s, session_ui_wani_bbs());
     chat_delivery_test(s, r, session_ui_rtbbs());
     chat_delivery_test(s, r, session_ui_mmm());
     chat_delivery_test(s, r, session_ui_mash());
