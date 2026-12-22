@@ -78,6 +78,46 @@ typedef enum {
     MMM_INPUT_MAIN    /**< Member main screen using the MMM numbering. */
 } MmmInputMode;
 
+/** The same key can select an index row or start a response number. */
+typedef enum {
+    MMM_READ_IGNORE,
+    MMM_READ_QUIT,
+    MMM_READ_HELP,
+    MMM_READ_POST,
+    MMM_READ_NOTE,
+    MMM_READ_UNREAD,
+    MMM_READ_UNREAD_ALL,
+    MMM_READ_REFRESH,
+    MMM_READ_BASE,
+    MMM_READ_NEXT,
+    MMM_READ_PREVIOUS,
+    MMM_READ_LAST,
+    MMM_READ_NUMBER,
+    MMM_READ_FIND,
+    MMM_READ_REPEAT,
+    MMM_READ_FIND_RESPONSE,
+    MMM_READ_REPEAT_RESPONSE,
+    MMM_READ_PARENT,
+    MMM_READ_SAVE,
+    MMM_READ_INDEX,
+    MMM_READ_NEXT_NOTE,
+    MMM_READ_PREVIOUS_NOTE,
+    MMM_READ_TITLES
+} MmmReadAction;
+
+typedef struct {
+    MmmReadAction action;
+    unsigned digit; /**< One-based digit for MMM_READ_NUMBER, otherwise zero. */
+} MmmReadKey;
+
+/**
+ * @brief Decode an index or article key without changing the reader state.
+ * @param ch One byte delivered by the terminal key handler.
+ * @param index Nonzero for an index, zero for an open article.
+ * @return The requested action. The adapter checks row availability and MASH-only actions.
+ */
+MmmReadKey mmm_read_key(unsigned char ch, int index);
+
 /** The shared LN prefix has a separate vocabulary in each service. */
 typedef enum { MMM_LN_NONE, MMM_LN_MAIN, MMM_LN_MAIL, MMM_LN_FILES } MmmExtensionArea;
 typedef enum {

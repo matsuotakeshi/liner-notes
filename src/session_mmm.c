@@ -1366,85 +1366,87 @@ static void stream_key(Session *s, unsigned char ch) {
     }
 }
 
-static void index_key(Session *s, unsigned char ch) {
+static void index_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
-    if (ch >= '1' && ch <= '8' && (unsigned)(ch - '0') <= m->row_count) {
-        mmm_ui_read_article(s, m->rows[ch - '1']);
-    } else if ((ch == ' ' || ch == 24 || ch == '\r') && m->next) {
+    if (input.action == MMM_READ_NUMBER && input.digit <= m->row_count) {
+        mmm_ui_read_article(s, m->rows[input.digit - 1]);
+    } else if (input.action == MMM_READ_NEXT && m->next) {
         mmm_index_page(s, m->next);
-    } else if (ch == 8 || ch == 127 || ch == 5 || ch == '*') {
-        mmm_ui_browse(s, BROWSE_INDEX, 0,
-                      ch == '*' ? 0 : (m->page_start > 1 ? m->page_start - 1 : 1), 1, 0);
+    } else if (input.action == MMM_READ_PREVIOUS) {
+        uint32_t start = m->page_start > 1 ? m->page_start - 1 : 1;
+        mmm_ui_browse(s, BROWSE_INDEX, 0, start, 1, 0);
+    } else if (input.action == MMM_READ_LAST) {
+        mmm_ui_browse(s, BROWSE_INDEX, 0, 0, 1, 0);
     }
 }
 
-static void article_key(Session *s, unsigned char ch) {
+static void article_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
-    if (ch == '+' || ch == 'j' || ch == '-') {
-        if (ch != '-' || m->root > 1) {
-            mmm_ui_browse(s, BROWSE_READ, 0, ch == '-' ? m->root - 1 : m->root + 1, ch == '-', 0);
-        }
-    } else if (ch == '*' || ch == 't') {
-        mmm_ui_browse(s, ch == 't' ? BROWSE_TITLES : BROWSE_READ, m->root,
-                      ch == 't' ? m->article + 1 : 0, ch == '*', 0);
-    } else if (ch == ' ' || ch == '>' || ch == 24 || ch == '\r') {
+    MmmReadAction action = input.action;
+    if (action == MMM_READ_NEXT_NOTE) {
+        mmm_ui_browse(s, BROWSE_READ, 0, m->root + 1, 0, 0);
+    } else if (action == MMM_READ_LAST) {
+        mmm_ui_browse(s, BROWSE_READ, m->root, 0, 1, 0);
+    } else if (action == MMM_READ_TITLES) {
+        mmm_ui_browse(s, BROWSE_TITLES, m->root, m->article + 1, 0, 0);
+    } else if (action == MMM_READ_NEXT) {
         mmm_ui_browse(s, BROWSE_READ, m->root, m->article + 1, 0, 0);
-    } else if (ch == 8 || ch == 127 || ch == '<' || ch == 5) {
-        if (m->article != m->root) {
-            mmm_ui_browse(s, BROWSE_READ, m->root, m->article - 1, 1, 0);
-        } else if (m->root > 1) {
-            mmm_ui_browse(s, BROWSE_READ, 0, m->root - 1, 1, 0);
-        }
-    } else if (ch >= '1' && ch <= '9') {
-        m->first_digit = (unsigned)(ch - '0');
+    } else if (action == MMM_READ_PREVIOUS && m->article != m->root) {
+        mmm_ui_browse(s, BROWSE_READ, m->root, m->article - 1, 1, 0);
+    } else if ((action == MMM_READ_PREVIOUS_NOTE || action == MMM_READ_PREVIOUS) && m->root > 1) {
+        mmm_ui_browse(s, BROWSE_READ, 0, m->root - 1, 1, 0);
+    } else if (action == MMM_READ_NUMBER) {
+        m->first_digit = input.digit;
         m->input = INPUT_RESPONSE;
         session_impl_queue_text(s, "\r\n");
     }
 }
 
-static void reader_key(Session *s, unsigned char ch, int index) {
+/** Non-search input ends the current search, even when the key is unrecognized. */
+static void reader_key(Session *s, MmmReadKey input, int index) {
     MmmUi *m = mmm_state(s);
+    MmmReadAction action = input.action;
     m->search_next = 0;
     m->search_responses = 0;
-    if (ch == 'q' || ch == 4) {
+    if (action == MMM_READ_QUIT) {
         m->screen = m->topics ? MAIN_SCREEN : BOARD_SCREEN;
         m->topics = 0;
         mmm_menu(s, 1);
-    } else if (ch == '?' || ch == '&') {
+    } else if (action == MMM_READ_HELP) {
         help(s, "");
-    } else if (ch == 'p' && !index && mmm_is_mash(s)) {
+    } else if (action == MMM_READ_PARENT && mmm_is_mash(s)) {
         if (m->note_parent) {
             mmm_ui_read_article(s, m->note_parent);
         } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_BASE_NOTE, NULL);
         }
-    } else if (ch == 'w') {
+    } else if (action == MMM_READ_POST) {
         uint32_t parent = mmm_is_mash(s) ? m->article : m->root;
         mmm_ui_prepare_post(s, index ? 0 : parent);
-    } else if (ch == 's' && !index && m->article) {
+    } else if (action == MMM_READ_SAVE && m->article) {
         OperationRequest *q = mmm_request(s, 'Z');
         if (q) {
             q->action = 5;
             q->number = m->article;
             mmm_submit(s, q, JOB_PFILE_APPEND);
         }
-    } else if (ch == 'b') {
+    } else if (action == MMM_READ_NOTE) {
         m->input = INPUT_NOTE;
-    } else if (ch == 'i' && !index) {
+    } else if (action == MMM_READ_INDEX) {
         mmm_index_page(s, m->page_start);
-    } else if (ch == 'l' || ch == 'L' || ch == '\t') {
-        mmm_ui_browse(s, BROWSE_READ, index || ch == 'L' ? 0 : m->root, index ? 0 : m->article + 1,
-                      0, 1);
-    } else if (ch == '=' || ch == 12 || ch == 'v' || ch == 'X') {
+    } else if (action == MMM_READ_UNREAD || action == MMM_READ_UNREAD_ALL) {
+        uint32_t root = index || action == MMM_READ_UNREAD_ALL ? 0 : m->root;
+        mmm_ui_browse(s, BROWSE_READ, root, index ? 0 : m->article + 1, 0, 1);
+    } else if (action == MMM_READ_BASE || action == MMM_READ_REFRESH) {
         if (index) {
-            mmm_index_page(s, ch == '=' ? 0 : m->page_start);
+            mmm_index_page(s, action == MMM_READ_BASE ? 0 : m->page_start);
         } else {
-            mmm_ui_read_article(s, ch == '=' ? m->root : m->article);
+            mmm_ui_read_article(s, action == MMM_READ_BASE ? m->root : m->article);
         }
     } else if (index) {
-        index_key(s, ch);
+        index_key(s, input);
     } else {
-        article_key(s, ch);
+        article_key(s, input);
     }
 }
 
@@ -1456,17 +1458,18 @@ static void key(Session *s, unsigned char ch) {
         return;
     }
     int index = m->screen == INDEX_SCREEN;
-    if (ch == 'f' || (!index && ch == '\'')) {
-        m->search_responses = ch == '\'';
+    MmmReadKey input = mmm_read_key(ch, index);
+    if (input.action == MMM_READ_FIND || input.action == MMM_READ_FIND_RESPONSE) {
+        m->search_responses = input.action == MMM_READ_FIND_RESPONSE;
         m->input = INPUT_FIND;
-    } else if (ch == 'F' || (!index && ch == '"')) {
-        if (m->search_next && m->search_responses == (ch == '"')) {
+    } else if (input.action == MMM_READ_REPEAT || input.action == MMM_READ_REPEAT_RESPONSE) {
+        if (m->search_next && m->search_responses == (input.action == MMM_READ_REPEAT_RESPONSE)) {
             read_search(s, m->search_responses, m->search_next);
         } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_TITLE_END, NULL);
         }
     } else {
-        reader_key(s, ch, index);
+        reader_key(s, input, index);
     }
     mmm_prompt(s);
 }

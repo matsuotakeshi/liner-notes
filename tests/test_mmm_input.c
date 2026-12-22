@@ -177,7 +177,46 @@ static void check_number_modes(void) {
     assert(text && !strcmp(text, "Send Me") && id == 2);
 }
 
+/** Check every byte in both contexts. Bytes outside the key sets must stay inert. */
+static void check_reader_keys(void) {
+    static const struct {
+        const char *keys;
+        MmmReadAction action;
+        int article_only;
+    } groups[] = {
+        {"q\004", MMM_READ_QUIT, 0}, {"?&", MMM_READ_HELP, 0},
+        {"w", MMM_READ_POST, 0}, {"b", MMM_READ_NOTE, 0},
+        {"l\t", MMM_READ_UNREAD, 0}, {"L", MMM_READ_UNREAD_ALL, 0},
+        {"=", MMM_READ_BASE, 0}, {"\fvX", MMM_READ_REFRESH, 0},
+        {" \r\030", MMM_READ_NEXT, 0}, {"\b\177\005", MMM_READ_PREVIOUS, 0},
+        {"*", MMM_READ_LAST, 0}, {"f", MMM_READ_FIND, 0}, {"F", MMM_READ_REPEAT, 0},
+        {"12345678", MMM_READ_NUMBER, 0}, {"9", MMM_READ_NUMBER, 1},
+        {">", MMM_READ_NEXT, 1}, {"<", MMM_READ_PREVIOUS, 1},
+        {"+j", MMM_READ_NEXT_NOTE, 1}, {"-", MMM_READ_PREVIOUS_NOTE, 1},
+        {"t", MMM_READ_TITLES, 1}, {"p", MMM_READ_PARENT, 1},
+        {"s", MMM_READ_SAVE, 1}, {"i", MMM_READ_INDEX, 1},
+        {"'", MMM_READ_FIND_RESPONSE, 1}, {"\"", MMM_READ_REPEAT_RESPONSE, 1},
+    };
+    for (int index = 0; index <= 1; index++) {
+        MmmReadAction expected[256] = {0};
+        for (size_t i = 0; i < sizeof(groups) / sizeof(groups[0]); i++) {
+            if (index && groups[i].article_only) {
+                continue;
+            }
+            for (const char *key = groups[i].keys; *key; key++) {
+                expected[(unsigned char)*key] = groups[i].action;
+            }
+        }
+        for (unsigned ch = 0; ch < 256; ch++) {
+            MmmReadKey input = mmm_read_key((unsigned char)ch, index);
+            assert(input.action == expected[ch]);
+            assert(input.digit == (expected[ch] == MMM_READ_NUMBER ? ch - '0' : 0));
+        }
+    }
+}
+
 int main(void) {
+    check_reader_keys();
     check_number_fields();
     check_number_modes();
     check_command_arguments();
