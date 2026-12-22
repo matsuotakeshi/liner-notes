@@ -49,6 +49,12 @@ For RAW clients, `ANNOUNCE SENT` confirms acceptance. Individual displays may be
 
 - DB・保管庫・添付・Web spool・転送spoolとバックアップ先の空き容量を確認する。
 - 起動・接続・権限・転送失敗のログを確認し、秘密入力や私信本文を診断ログへ追加しない。
+- 切断時に `disconnect preferences` のエラーが出た場合は、再接続後に個人設定が保存されたか確認する。
+  `userlog: disconnect write failed` は利用履歴の記録失敗で、サーバーは停止処理に入る。
+  再起動前に履歴の保存先の空き容量と書き込み権限を確認する。
+  If you see a `disconnect preferences` error, check the saved preferences after reconnecting.
+  A `userlog: disconnect write failed` error triggers shutdown. Check free space and write permissions
+  for the connection log before restarting.
 - 更新前に新しいパッケージを構築し、停止・バックアップ後に配置する。
 - 復元コピーでログイン、記事、メール、添付、保管庫、ゲーム、権限を定期確認する。
 - 共有リンクの待ち件数・容量・証明書期限と、相手との同期状態を確認する。
