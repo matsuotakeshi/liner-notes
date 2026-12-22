@@ -62,6 +62,10 @@ File names in the vault can contain up to 100 UTF-8 bytes and descriptions up to
 
 取得履歴の `LINE` は行単位の転送、`UNKNOWN` は方式の記録がない履歴です。転送方式を変更しても過去の記録は変わりません。保管庫での管理コピーを示す `COPY` はファイルの登録方式で、取得方式の名前には使いません。
 
+ファイル詳細の登録方式が `UNKNOWN` の場合、方式の記録がありません。コピー先の登録後に方式の記録だけが失敗した場合にも、この表示になります。ファイル詳細を取得できない場合は、閲覧権限、公開状態、実体の有無とサイズも確認してください。
+
+In file details, `UNKNOWN` means the registration method was not recorded. This can also happen if the copy was registered but its method could not be saved. If details are unavailable, check read access, visibility, and whether the stored file exists and matches its recorded size.
+
 `FILERESTORE` による再公開では、保管庫の実ファイルのサイズと内容を登録時の記録と照合します。公開停止のままエラーになった場合は、担当範囲を再確認し、復元用のコピーで実ファイルと索引の組み合わせを点検してください。サイズが同じでも内容が異なると再公開できません。
 
 ### コピーや削除が途中で止まった場合
