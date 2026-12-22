@@ -1025,9 +1025,7 @@ static int member_command(Session *s, NetCommand cmd, char *arg) {
         break;
     }
     case NC_IDLIST:
-        m->profile_filter[0] = 0;
-        m->profile_scope = 0;
-        mmm_ui_profile_search(s, 0);
+        mmm_profile_start(s, 0, "", m->profile_group);
         break;
     case NC_PASS:
         if (!*arg) {

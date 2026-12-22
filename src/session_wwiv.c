@@ -613,9 +613,7 @@ static void main_line(Session *s, WwivCommand c, char *line) {
         if (*c.argument) {
             mmm_profile(s, c.argument);
         } else {
-            m->profile_scope = 0;
-            m->profile_filter[0] = 0;
-            mmm_ui_profile_search(s, 0);
+            mmm_profile_start(s, 0, "", m->profile_group);
         }
     } else if (wwiv_key(c, "USERS") && !*c.argument && m->profile_next) {
         mmm_ui_profile_search(s, m->profile_next);

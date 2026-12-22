@@ -463,7 +463,12 @@ int mmm_ui_transfer_protocol(Session *s, const char *name);
 int mmm_submit_file_page(Session *s, uint32_t cursor, const char *filter);
 void mmm_ui_file_page(Session *, uint32_t);
 void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text);
-void mmm_ui_profile_search(Session *, uint32_t);
+/** Save a borrowed filter and request the first profile page. A filter over 80
+ * bytes returns zero without changing the search. A busy queue still leaves
+ * the new selection in place. Pass the adapter's existing group when retained. */
+int mmm_profile_start(Session *s, unsigned scope, const char *filter, uint32_t group);
+/** Continue the saved search at a cursor supplied by the member service. */
+void mmm_ui_profile_search(Session *s, uint32_t cursor);
 
 typedef enum {
     KT_READY,

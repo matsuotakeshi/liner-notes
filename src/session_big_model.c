@@ -666,7 +666,6 @@ static int named_service(Session *s, char *line) {
 }
 
 static int settings_line(Session *s, char *line, int key, char *arg) {
-    MmmUi *m = mmm_state(s);
     if (!strcmp(line, "1")) {
         mmm_simple_operation(s, '}', 'v', big(s)->quiet ? MEMBER_MENU_STANDARD : MEMBER_MENU_EXPERT,
                              JOB_BIG_MODEL_MENU);
@@ -681,10 +680,7 @@ static int settings_line(Session *s, char *line, int key, char *arg) {
         return 1;
     }
     if (!strcmp(line, "4")) {
-        m->profile_scope = m->profile_group = 0;
-        m->profile_filter[0] = 0;
-        mmm_ui_profile_search(s, 0);
-        return 1;
+        return mmm_profile_start(s, 0, "", 0);
     }
     if (!strcmp(line, "5")) {
         big(s)->input = BIG_MODEL_TERM_DATE;

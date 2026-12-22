@@ -638,9 +638,7 @@ static int direct_command(Session *s, ErikaCommand c, char *line) {
     } else if (key(c, "PROF")) {
         mmm_profile(s, c.argument);
     } else if (key(c, "MEMB") && noarg) {
-        m->profile_scope = 0;
-        m->profile_filter[0] = 0;
-        mmm_ui_profile_search(s, 0);
+        mmm_profile_start(s, 0, "", m->profile_group);
     } else if (key(c, "V") &&
                (noarg || (key(erika_k_command(c.argument), "+") && u->activity_next))) {
         OperationRequest *q = mmm_request(s, '!');

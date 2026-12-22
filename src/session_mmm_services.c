@@ -328,6 +328,19 @@ void mmm_profile(Session *s, const char *arg) {
     }
 }
 
+int mmm_profile_start(Session *s, unsigned scope, const char *filter, uint32_t group) {
+    MmmUi *m = mmm_state(s);
+    size_t length = strlen(filter);
+    if (length >= sizeof(m->profile_filter)) {
+        return 0;
+    }
+    memcpy(m->profile_filter, filter, length + 1);
+    m->profile_scope = scope;
+    m->profile_group = group;
+    mmm_ui_profile_search(s, 0);
+    return 1;
+}
+
 void mmm_ui_profile_search(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
     OperationRequest *q = mmm_request(s, 'Z');
@@ -370,13 +383,7 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
         return 0;
     }
     if (!strcmp(name, "findfield")) {
-        if (!*value || strlen(value) > 80) {
-            return 0;
-        }
-        m->profile_scope = (unsigned)field + 1;
-        strcpy(m->profile_filter, value);
-        mmm_ui_profile_search(s, 0);
-        return 1;
+        return *value && mmm_profile_start(s, (unsigned)field + 1, value, m->profile_group);
     }
     int privacy = !strcmp(name, "privacy");
     uint32_t visibility = 0;
@@ -426,18 +433,13 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
     } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
         mmm_ui_profile_search(s, m->profile_next);
     } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
-        strcpy(m->profile_filter, arg);
-        m->profile_scope = 0;
-        mmm_ui_profile_search(s, 0);
+        return mmm_profile_start(s, 0, arg, m->profile_group);
     } else if (!strcmp(name, "ingroup")) {
         uint32_t group;
         if (!mmm_number(arg, &group)) {
             return 0;
         }
-        m->profile_scope = 100;
-        m->profile_group = group;
-        m->profile_filter[0] = 0;
-        mmm_ui_profile_search(s, 0);
+        return mmm_profile_start(s, 100, "", group);
     } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
         return profile_field_command(s, name, arg);
     } else {

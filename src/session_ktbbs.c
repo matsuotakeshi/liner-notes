@@ -834,17 +834,6 @@ static void board_line(Session *s, KtbbsInput input) {
     }
 }
 
-static void profile_search(Session *s, const char *argument) {
-    MmmUi *m = mmm_state(s);
-    if (strlen(argument) > 80) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    strcpy(m->profile_filter, argument);
-    m->profile_scope = m->profile_group = 0;
-    mmm_ui_profile_search(s, 0);
-}
-
 static void main_key(Session *s, KtbbsInput input) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
@@ -887,7 +876,9 @@ static void main_key(Session *s, KtbbsInput input) {
         mmm_profile(s, arg);
         break;
     case 'U':
-        profile_search(s, arg);
+        if (!mmm_profile_start(s, 0, arg, 0)) {
+            mmm_bad_service_command(s);
+        }
         break;
     case 'W':
         mmm_chat_control(s, MMM_CHAT_ONLINE);
