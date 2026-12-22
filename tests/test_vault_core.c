@@ -1,5 +1,6 @@
 #include "vault.h"
 #include "vault_policy.h"
+#include "vault_record.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -158,6 +159,20 @@ static void board_policy_inputs(Vault *v, const Principal *manager, const Princi
     assert(vault_board_set(v, manager, "Docs", "none", "all|all") == VAULT_INVALID);
     assert(vault_board_get(v, reader, "Docs", &board) == VAULT_OK);
     assert(!strcmp(board.read, "member") && !strcmp(board.upload, "none"));
+}
+
+/** @brief A rejected layout must not partially replace the last accepted event. */
+static void board_layout(void) {
+    const char *max = "MENU 4294967295 1000000";
+    VaultBoardLayout layout = {0};
+    assert(vault_layout_parse(max, &layout));
+    assert(layout.menu && layout.order == UINT32_MAX && layout.keep == 1000000);
+    assert(!vault_layout_parse("BOARD 1 1000001", &layout));
+    assert(!vault_layout_parse("BOARD 0 00", &layout));
+    char text[VAULT_LAYOUT_SIZE];
+    assert(vault_layout_format(text, &layout) && !strcmp(text, max));
+    assert(vault_layout_parse("BOARD 0 0", &layout));
+    assert(!layout.menu && !layout.order && !layout.keep);
 }
 
 static void board_metadata(const char *root, const Principal *manager, const Principal *reader) {
@@ -752,6 +767,7 @@ static void scan_limit(const char *root, const Principal *reader) {
 
 int main(int argc, char **argv) {
     policy_value();
+    board_layout();
     quota_policy();
     assert(argc == 3);
     Principal foreign = {

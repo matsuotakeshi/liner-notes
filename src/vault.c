@@ -55,7 +55,7 @@ typedef struct {
     char sigop[80];
     char password[98];
     uint32_t revision;
-    unsigned menu, order, keep;
+    VaultBoardLayout layout;
 } FileBoard;
 _Static_assert(sizeof(((VaultBoard *)0)->info) == VAULT_GUIDE_BYTES + 1, "board guide size");
 typedef struct {
@@ -226,7 +226,7 @@ static int board_manage(Vault *v, const Principal *p, const char *name) {
 /* Use the catalog index, never the sorted page position, for password grants. */
 static int board_allows_at(Vault *v, const Principal *p, unsigned index, int upload) {
     const FileBoard *board = &v->boards[index];
-    if (upload && board->menu) {
+    if (upload && board->layout.menu) {
         return 0;
     }
     if (board_manage(v, p, board->policy.name)) {
@@ -337,27 +337,6 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
     return 1;
 }
 
-/** The same canonical layout is required on input and during journal replay. */
-static int parse_board_layout(const char *value, FileBoard *board) {
-    unsigned order, keep;
-    int used = 0;
-    char type[8], canonical[100];
-    if (sscanf(value, "%7s %u %u%n", type, &order, &keep, &used) != 3 || value[used] ||
-        (strcmp(type, "MENU") && strcmp(type, "BOARD")) || keep > 1000000) {
-        return 0;
-    }
-    snprintf(canonical, sizeof(canonical), "%s %u %u", type, order, keep);
-    if (strcmp(canonical, value)) {
-        return 0;
-    }
-    if (board) {
-        board->menu = !strcmp(type, "MENU");
-        board->order = order;
-        board->keep = keep;
-    }
-    return 1;
-}
-
 static int apply_board_policy(Vault *v, const char *text) {
     VaultPolicy policy;
     int index;
@@ -396,7 +375,7 @@ static int apply_board_event(Vault *v, const VaultEvent *event) {
         board->revision = *value ? event->sequence : 0;
         return 1;
     case 'v':
-        return parse_board_layout(value, board);
+        return vault_layout_parse(value, &board->layout);
     case 'i':
     case 'j':
     case 'k':
@@ -830,9 +809,9 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
         strcpy(out->info, v->boards[i].info);
         strcpy(out->sigop, v->boards[i].sigop);
         out->can_manage = board_manage(v, p, name);
-        out->menu = v->boards[i].menu;
-        out->order = v->boards[i].order;
-        out->keep = v->boards[i].keep;
+        out->menu = v->boards[i].layout.menu;
+        out->order = v->boards[i].layout.order;
+        out->keep = v->boards[i].layout.keep;
         out->locked = v->boards[i].revision != 0;
     }
     CLOSE(fd);
@@ -873,7 +852,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
 static void board_order(const Vault *v, unsigned order[FILE_BOARDS]) {
     for (unsigned i = 0; i < v->board_count; i++) {
         unsigned j = i;
-        while (j && v->boards[order[j - 1]].order > v->boards[i].order) {
+        while (j && v->boards[order[j - 1]].layout.order > v->boards[i].layout.order) {
             order[j] = order[j - 1];
             j--;
         }
@@ -1954,7 +1933,7 @@ static int vault_board_has_files(Vault *v, const char *name) {
 }
 
 /** Check request syntax before opening the index, including the canonical MENU/BOARD form. */
-static int metadata_valid(char kind, const char *value) {
+static int metadata_valid(char kind, const char *value, VaultBoardLayout *layout) {
     switch (kind) {
     case 'i':
         return vault_guide_valid(value);
@@ -1965,7 +1944,7 @@ static int metadata_valid(char kind, const char *value) {
     case 'p':
         return vault_text_valid(value, 97, 1);
     case 'v':
-        return parse_board_layout(value, NULL) && vault_text_valid(value, 100, 1);
+        return vault_layout_parse(value, layout) && vault_text_valid(value, 100, 1);
     default:
         return 0;
     }
@@ -1997,7 +1976,7 @@ static VaultResult write_guide(Vault *v, int fd, uint32_t id, const char *actor,
  * goes through the per-record quota and authorization checks directly.
  */
 static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, const char *name,
-                                       char kind, const char *value) {
+                                       char kind, const char *value, int menu) {
     int index = board_index(v, name);
     if (index < 0) {
         return VAULT_NOT_FOUND;
@@ -2012,7 +1991,7 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
         }
         return write_event(v, fd, kind, id, p->subject, value, timestamp());
     }
-    if (kind == 'v' && !strncmp(value, "MENU ", 5) && vault_board_has_files(v, name)) {
+    if (menu && vault_board_has_files(v, name)) {
         return VAULT_INVALID;
     }
     /* Legacy quota accounting uses 236 bytes per fragment, independent of
@@ -2040,13 +2019,15 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
     if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!vault_board_path_valid(name) || !metadata_valid(kind, value)) {
+    /* Other metadata events leave the layout untouched and never request MENU. */
+    VaultBoardLayout layout = {0};
+    if (!vault_board_path_valid(name) || !metadata_valid(kind, value, &layout)) {
         return VAULT_INVALID;
     }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r == VAULT_OK) {
-        r = set_metadata_locked(v, fd, p, name, kind, value);
+        r = set_metadata_locked(v, fd, p, name, kind, value, layout.menu);
         CLOSE(fd);
     }
     return r;
@@ -2068,8 +2049,9 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const FileB
         r = write_event(copy, out, 'p', id, "snapshot", board->password, 0);
     }
     if (r == VAULT_OK) {
-        snprintf(text, sizeof(text), "%s %u %u", board->menu ? "MENU" : "BOARD", board->order,
-                 board->keep);
+        if (!vault_layout_format(text, &board->layout)) {
+            return VAULT_STORAGE;
+        }
         r = write_event(copy, out, 'v', id, "snapshot", text, 0);
     }
     if (r == VAULT_OK && *board->info) {
@@ -2231,7 +2213,7 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
     const FileState *state = indexed_file(v, file);
     int i = state ? board_index(v, state->entry.category) : -1;
     *board = i >= 0 ? (unsigned)i + 1 : 0;
-    *keep = i >= 0 ? v->boards[i].keep : 0;
+    *keep = i >= 0 ? v->boards[i].layout.keep : 0;
     CLOSE(fd);
     return 1;
 }

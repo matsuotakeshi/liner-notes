@@ -3,9 +3,12 @@
  * @brief Canonical byte layout shared by live vault writes, replay and compaction.
  */
 #include "vault_record.h"
+#include "decimal_input.h"
 #include "record_bytes.h"
 #include "vault_policy.h"
+#include <inttypes.h>
 #include <openssl/evp.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -110,6 +113,40 @@ int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEv
     }
     vault_record_event(canonical, event);
     return !memcmp(canonical, row, PAYLOAD_BYTES);
+}
+
+int vault_layout_format(char text[VAULT_LAYOUT_SIZE], const VaultBoardLayout *layout) {
+    int n = snprintf(text, VAULT_LAYOUT_SIZE, "%s %" PRIu32 " %" PRIu32,
+             layout->menu ? "MENU" : "BOARD", layout->order, layout->keep);
+    return n >= 0 && n < VAULT_LAYOUT_SIZE;
+}
+
+int vault_layout_parse(const char *text, VaultBoardLayout *layout) {
+    enum { MAX_DOWNLOAD_HISTORY = 1000000 };
+    VaultBoardLayout parsed = {0};
+    const char *order;
+    if (!strncmp(text, "MENU ", 5)) {
+        parsed.menu = 1;
+        order = text + 5;
+    } else if (!strncmp(text, "BOARD ", 6)) {
+        order = text + 6;
+    } else {
+        return 0;
+    }
+    const char *end = decimal_prefix(order, 0, UINT32_MAX, &parsed.order);
+    if (!end || *end != ' ') {
+        return 0;
+    }
+    end = decimal_prefix(end + 1, 0, MAX_DOWNLOAD_HISTORY, &parsed.keep);
+    if (!end || *end) {
+        return 0;
+    }
+    char canonical[VAULT_LAYOUT_SIZE];
+    if (!vault_layout_format(canonical, &parsed) || strcmp(text, canonical)) {
+        return 0;
+    }
+    *layout = parsed;
+    return 1;
 }
 
 _Static_assert(VAULT_GUIDE_LIVE_BYTES + 1 <= sizeof(((VaultEvent *)0)->after), "guide payload");

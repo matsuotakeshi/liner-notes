@@ -33,6 +33,22 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
  */
 int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
                             uint32_t limit);
+
+/** Board layout carried by a v event. No principal or repository state. */
+typedef struct {
+    unsigned menu;
+    uint32_t order, keep;
+} VaultBoardLayout;
+enum { VAULT_LAYOUT_SIZE = sizeof("BOARD 4294967295 4294967295") };
+
+/** Decode a canonical layout. Leave the destination unchanged on failure. */
+int vault_layout_parse(const char *text, VaultBoardLayout *layout);
+
+/** Encode a validated layout for a snapshot or canonical comparison.
+ * Return 1 for complete output. Ignore the buffer on failure.
+ */
+int vault_layout_format(char text[VAULT_LAYOUT_SIZE], const VaultBoardLayout *layout);
+
 /** Multipart i/j/k records. Only the joined text must be valid UTF-8. */
 enum { VAULT_GUIDE_BYTES = 8192, VAULT_GUIDE_LIVE_BYTES = 240, VAULT_GUIDE_COPY_BYTES = 236 };
 typedef enum { VAULT_GUIDE_LIVE, VAULT_GUIDE_SNAPSHOT } VaultGuideFormat;
