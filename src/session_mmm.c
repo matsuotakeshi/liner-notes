@@ -1320,25 +1320,41 @@ static void line(Session *s, char *text, size_t size) {
     }
 }
 
+static int stream_keys(const MmmUi *m) {
+    return m->screen == NEW_SCREEN && (m->continuous || m->stream_paused);
+}
+
 static int keys(const Session *s) {
     const MmmUi *m = mmm_view(s);
     return s->core.user && m->input == INPUT_NONE &&
-           (m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN ||
-            (m->screen == NEW_SCREEN && (m->continuous || m->stream_paused)));
+           (m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN || stream_keys(m));
 }
 
-static void stream_key(Session *s, unsigned char ch) {
+/* KTBBS asks whether to continue. MMM and MASH use the reader's pause
+ * commands. Neither path may advance the cursor or acknowledge an article. */
+static void stream_key(Session *s, unsigned char ch, int ktbbs) {
+    enum { STREAM_CTRL_C = 3, STREAM_CTRL_D = 4, STREAM_XON = 17, STREAM_XOFF = 19 };
     MmmUi *m = mmm_state(s);
-    if (m->continuous && ch != ' ' && ch != 17 && ch != 19) {
+    int pause = ktbbs ? (ch == 'c' || ch == 'C' || ch == STREAM_CTRL_C)
+                      : (ch != ' ' && ch != STREAM_XON && ch != STREAM_XOFF);
+    int resume = ktbbs ? (ch == 'y' || ch == 'Y') : (ch == 'c' || ch == 'C');
+    int quit = ktbbs ? (ch == 'n' || ch == 'N' || ch == '0')
+                     : (ch == 'q' || ch == '/' || ch == STREAM_CTRL_D);
+    if (m->continuous && pause) {
         mmm_stream_pause(s);
-    } else if (m->stream_paused && (ch == 'c' || ch == 'C')) {
+    } else if (m->stream_paused && resume) {
         m->stream_paused = 0;
         m->continuous = 1;
-    } else if (m->stream_paused && (ch == 'q' || ch == '/' || ch == 4)) {
-        m->stream_paused = m->stream_is_board = m->topics = 0;
+    } else if (m->stream_paused && quit) {
+        m->stream_paused = 0;
+        if (!ktbbs) {
+            m->stream_is_board = 0;
+            m->topics = 0;
+        }
         m->screen = MAIN_SCREEN;
-        mmm_menu(s, 1);
+        mmm_menu(s, !ktbbs);
     }
+    mmm_prompt(s);
 }
 
 static void index_key(Session *s, MmmReadKey input) {
@@ -1427,9 +1443,8 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
 
 static void key(Session *s, unsigned char ch) {
     MmmUi *m = mmm_state(s);
-    if (m->screen == NEW_SCREEN && (m->continuous || m->stream_paused)) {
-        stream_key(s, ch);
-        mmm_prompt(s);
+    if (stream_keys(m)) {
+        stream_key(s, ch, 0);
         return;
     }
     int index = m->screen == INDEX_SCREEN;
@@ -1801,29 +1816,17 @@ const SessionUiAdapter *session_ui_mash(void) {
     return &adapter;
 }
 static int kt_key_mode(const Session *s) {
-    const MmmUi *m = mmm_view(s);
-    if (m->screen == NEW_SCREEN && (m->continuous || m->stream_paused))
-        return 1;
-    return ktbbs_keys(s);
+    return stream_keys(mmm_view(s)) || ktbbs_keys(s);
 }
+
 static void kt_key_input(Session *s, unsigned char ch) {
-    const MmmUi *m = mmm_view(s);
-    if (m->screen == NEW_SCREEN && (m->continuous || m->stream_paused)) {
-        MmmUi *edit = mmm_state(s);
-        if (m->continuous && (ch == 'c' || ch == 'C' || ch == 3))
-            mmm_stream_pause(s);
-        else if (m->stream_paused && (ch == 'y' || ch == 'Y')) {
-            edit->stream_paused = 0;
-            edit->continuous = 1;
-        } else if (m->stream_paused && (ch == 'n' || ch == 'N' || ch == '0')) {
-            edit->stream_paused = 0;
-            edit->screen = MAIN_SCREEN;
-            mmm_menu(s, 0);
-        }
-        mmm_prompt(s);
-    } else
+    if (stream_keys(mmm_view(s))) {
+        stream_key(s, ch, 1);
+    } else {
         ktbbs_key(s, ch);
+    }
 }
+
 const SessionUiAdapter *session_ui_ktbbs(void) {
     static const SessionUiAdapter adapter =
         NOTES_ADAPTER("ktbbs", sizeof(KtbbsUi), kt_key_mode, kt_key_input, ktbbs_help);
