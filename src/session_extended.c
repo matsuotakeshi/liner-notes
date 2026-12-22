@@ -415,12 +415,9 @@ static int vault_metadata_action(const char *line, const char **argument) {
         const char *name;
         int action;
     } commands[] = {
-        {"FILECOPY", VAULT_CMD_COPY},
-        {"FILEOWNER", VAULT_CMD_OWNER},
-        {"FILEASCII", VAULT_CMD_ASCII},
-        {"FILETYPE", VAULT_CMD_TEXT},
-        {"FILEBOARDNAME", VAULT_CMD_BOARDNAME},
-        {"FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP},
+        {"FILECOPY", VAULT_CMD_COPY},           {"FILEOWNER", VAULT_CMD_OWNER},
+        {"FILEASCII", VAULT_CMD_ASCII},         {"FILETYPE", VAULT_CMD_TEXT},
+        {"FILEBOARDNAME", VAULT_CMD_BOARDNAME}, {"FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP},
         {"FILEINFOEDIT", VAULT_CMD_BOARDEDIT},
     };
     if (strncmp(line, "FILE", 4)) {
@@ -517,7 +514,8 @@ static int vault_metadata_command(Session *s, const char *line) {
     }
     BoardRequest q = {.op = 'Y', .action = action};
     if (!parse_vault_metadata(&q, arg)) {
-        session_impl_emit(s, action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
+        session_impl_emit(s,
+                          action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
         return 1;
     }
     if (q.action == VAULT_CMD_TEXT) {
@@ -808,9 +806,8 @@ int session_impl_extended_command(Session *s, char *line) {
         mail_transfer_alias,    vault_navigation_command, check_command,
         board_group_command,    application_command,      mail_download_all,
         vault_password_command, vault_options_command,    member_profile_command,
-        protocol_command,       protocol_transfer,
-        vault_metadata_command, profile_edit_command,     profile_shortcut,
-        extended_board_command,
+        protocol_command,       protocol_transfer,        vault_metadata_command,
+        profile_edit_command,   profile_shortcut,         extended_board_command,
     };
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {
         if (handlers[i](s, line)) {
