@@ -636,6 +636,33 @@ static void check_copy_actors(Vault *v, const Principal *manager, const Principa
     assert(seen == 4);
 }
 
+/* Administrative import needs an existing destination, not upload permission.
+ * A menu is still ineligible for live uploads and copies, even for a manager. */
+static void destination_modes(Vault *v, const char *source, const Principal *manager, uint32_t id) {
+    Principal admin = *manager;
+    admin.capabilities |= CAP_VAULT_READ | CAP_VAULT_UPLOAD;
+    uint32_t last = vault_last_id(v);
+    unsigned char digest[32] = {0};
+    VaultEntry entry = {0};
+    const char *blocked[] = {"missing", "To/menu"};
+    for (size_t i = 0; i < sizeof(blocked) / sizeof(blocked[0]); i++) {
+        uint32_t upload = 99;
+        assert(vault_board_check(v, &admin, blocked[i]) == VAULT_DENIED);
+        assert(vault_upload_start_in(v, &admin, 1, digest, "test", "", blocked[i], &upload) ==
+               VAULT_DENIED);
+        assert(!upload);
+        assert(vault_copy(v, &admin, id, blocked[i], &entry) == VAULT_DENIED);
+        assert(!entry.id && vault_last_id(v) == last);
+    }
+    assert(vault_import_in(v, &admin, source, "test", "", "missing", &entry) == VAULT_INVALID);
+    assert(!entry.id && vault_last_id(v) == last);
+    assert(vault_import_in(v, &admin, source, "test", "", "To/menu", &entry) == VAULT_OK);
+    assert(entry.id == last + 1 && !strcmp(entry.category, "To/menu"));
+    assert(vault_board_check(v, &admin, "To/sub") == VAULT_OK);
+    assert(vault_copy(v, &admin, id, "To/sub", &entry) == VAULT_OK);
+    assert(entry.id == last + 2 && !strcmp(entry.category, "To/sub"));
+}
+
 /* Copy and recategorization require authority at both ends. A missing
  * destination has different precedence in the two public operations. */
 static void board_destinations(const char *root, const char *source, const Principal *manager,
@@ -675,6 +702,7 @@ static void board_destinations(const char *root, const char *source, const Princ
     vault_close(v);
     assert(vault_open(dir, &v) == VAULT_OK);
     check_copy_actors(v, manager, reader, &file, file.id + 1);
+    destination_modes(v, source, manager, file.id);
     vault_close(v);
 }
 
