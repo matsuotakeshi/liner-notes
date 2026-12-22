@@ -21,6 +21,14 @@
 
 `USERLOG` lists events and `USERTABLE` groups activity by connection. Their page boundaries can differ. `USERSTATS` returns a single summary for the selected scope.
 
+RAW接続で `USERLOG` と `USERTABLE` を読み取る場合は、成功したページの末尾にある
+`END NEXT 番号` まで受信してから続きを判断します。番号が 0 なら最終ページです。
+接続が途中で切れて末尾を受信できなかった場合は、最後に表示された行から続きの番号を推定しないでください。
+
+For RAW clients, wait for the complete `END NEXT` line on a successful
+`USERLOG` or `USERTABLE` page. Zero marks the last page. If the response is
+interrupted, do not infer the next position from the last row received.
+
 `FILEAUDIT [位置]` は全体管理者向けの保管庫変更履歴で、ファイルボードのSIGOP担当だけでは閲覧できません。
 
 `FILEHISTORY` は全体管理者向けの取得履歴です。`FILESTATS` は閲覧可能なファイルの回数を表示し、全体管理者には非公開・削除済みでも累計が残るファイルの回数を表示できます。ファイルボードの取得履歴保持件数を減らしても、累計取得回数は維持します。履歴の継続番号は保持中の記録に対する位置であり、整理をまたいで固定される識別子ではありません。
