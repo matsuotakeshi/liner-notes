@@ -21,6 +21,8 @@ WWIV・絵理香K版では、コマンド名の英小文字を大文字として
 
 MMM・MASH・NET-COCKで記事の下書きを再開すると、題名と本文に加えて投稿先と返信先も復元します。本文入力の終了はMMM・MASHが単独の `.`、KTBBSが単独の `//` です。
 
+WWIVや絵理香K版で本文をページ送りしている途中に、ボード構成や閲覧権限の更新で続きが消えた場合は、一覧を開き直して記事を選んでください。
+
 フラット画面は返信を記事番号順に表示します。MMM・MASHはHyperNotes型、WANIは通常またはマルチノーツ、VSは番号順または関連連続の巡回を使用します。保存された返信関係は共通で、見え方と巡回操作はUIごとに異なります。VSのジャンプレスとVS固有の一行ボードはv0.76では提供されません。
 
 <div lang="en" markdown="1">
@@ -28,6 +30,8 @@ MMM・MASH・NET-COCKで記事の下書きを再開すると、題名と本文�
 ## English quick guide
 
 WWIV and Erika-K accept lowercase ASCII command names and preserve the case of arguments. Follow the case shown on screen in WANI-BBS. In MMM, MASH and NET-COCK, resuming an article draft restores the board and reply target as well as the title and text. To finish entering the body, type `.` on a line by itself in MMM or MASH, or `//` in KTBBS.
+
+In WWIV and Erika-K, a board or access update can clear the remaining pages while you are reading. Reopen the list and select the article again.
 
 The terminal profiles are `rtbbs`, `mmm`, `mash`, `ktbbs`, `big-model`, `wani-bbs`, `net-cock`, `vs`, `wwiv` and `erika-k`. The browser WebUI connects to the same BBS through its separately configured service. Member records and article reply relationships are shared. RTBBS, KTBBS, BIG-Model, NET-COCK and WWIV list replies flat. MMM and MASH show a reply tree. WANI-BBS also has multi-notes, VS can follow related articles during news reading, and Erika-K displays the base and its appendices together.
 
