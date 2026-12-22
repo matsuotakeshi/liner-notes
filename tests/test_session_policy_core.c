@@ -62,8 +62,8 @@ int main(void) {
         TRANSFER_SENT,        TRANSFER_RECEIVED,    TRANSFER_BATCH_SENT,  TRANSFER_RECEIVED,
         TRANSFER_MAIL_UPLOAD, TRANSFER_SENT,        TRANSFER_VAULT_BATCH, TRANSFER_RECEIVED,
         TRANSFER_MAIL_UPLOAD, TRANSFER_VAULT_BATCH, TRANSFER_BATCH_SENT,  TRANSFER_MAIL_BATCH,
-        TRANSFER_MAIL_BATCH};
-    for (int mode = 0; mode < 13; mode++) {
+        TRANSFER_MAIL_BATCH,  TRANSFER_RECEIVED,    TRANSFER_RECEIVED,   TRANSFER_RECEIVED};
+    for (int mode = 0; mode < 16; mode++) {
         assert(transfer_notice(1, mode, 0, 0) == received[mode]);
         assert(transfer_notice(0, mode, 0, 0) == TRANSFER_FAILED);
         assert(transfer_notice(0, mode, 0, 1) == TRANSFER_RECOVERY);

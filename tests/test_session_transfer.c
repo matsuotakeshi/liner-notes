@@ -214,6 +214,24 @@ static void raw_commands(Session *s) {
     assert(!strcmp(run_command(s, "MFILEGET 4", ROUTE_TRANSFER).output, "ERR vault client\r\n"));
 }
 
+static void mail_batch_start(Session *s) {
+    BoardResult *completion = calloc(1, sizeof(*completion));
+    assert(completion);
+    TransferTrace trace = {0};
+    s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+    completion->feedback.mail_batch = 1;
+    completion->feedback.count = 2;
+    completion->feedback.ids[0] = 7;
+    completion->feedback.ids[1] = 3;
+    rtbbs(s)->mail_state.mail_batch_protocol = 3;
+    assert(session_impl_mail_batch_result(s, completion, 0));
+    assert(trace.op == '@' && trace.action == BOARD_BINARY_MAIL);
+    assert(s->connection.zmodem_receive == 10 && s->connection.zmodem_protocol == 3);
+    assert(!s->connection.zmodem_id && !strcmp(s->connection.zmodem_text, "7,3"));
+    s->connection.io = (SessionIO){0};
+    free(completion);
+}
+
 void session_transfer_test(void) {
     static const SessionUiAdapter observer = {.prepare_request = observe_request,
                                               .emit = emit_transfer};
@@ -237,6 +255,7 @@ void session_transfer_test(void) {
     transfer_capabilities(s);
     batch_commands(s);
     raw_commands(s);
+    mail_batch_start(s);
     free(ui);
     free(s);
 }
