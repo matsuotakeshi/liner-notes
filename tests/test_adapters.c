@@ -908,6 +908,43 @@ static void adapter_logout_reset(void) {
     }
 }
 
+/* Profile fields must be validated at the same step in each application.
+ * Cancel aliases and confirmation keys are still terminal conventions. */
+static void registration_answers(void) {
+    static Session s;
+    static Memory output;
+    SessionIO io = {&output, text, NULL, NULL};
+    const char *profiles[] = {"rtbbs", "mmm", "mash"};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        SessionUiConfig cfg = session_ui_default();
+        assert(session_ui_configure(&cfg, "FIXED", profiles[i], profiles[i]));
+        reset(&output);
+        assert(session_init_ui(&s, io, 55, 0, 1, 1, 1, LANGUAGE_EN, &cfg));
+        ApplicationForm *form = i ? &mmm_state(&s)->application : &rtbbs(&s)->auth.application;
+        application_form_begin(form);
+        assert(session_line(&s, "Y", 1, 10));
+        assert(session_line(&s, "E", 1, 11));
+        assert(session_line(&s, "", 0, 12));
+        assert(session_line(&s, "", 0, 13));
+        assert(!strcmp(application_form_field(form), "BIRTHDAY"));
+        assert(session_line(&s, "2001-02-29", 10, 14));
+        assert(form->step == 5 && !strstr(form->body, "2001"));
+        assert(session_line(&s, "2000-02-29", 10, 15));
+        assert(session_line(&s, "", 0, 16));
+        assert(!strcmp(application_form_field(form), "HANDLE"));
+        char handle[82];
+        memset(handle, 'a', sizeof(handle) - 1);
+        handle[81] = 0;
+        assert(session_line(&s, handle, 81, 17) && form->step == 7);
+        handle[80] = 0;
+        assert(session_line(&s, handle, 80, 18) && form->step == 8);
+        assert(strstr(form->body, "REALNAME|Y\nKANA|E\n") && strstr(form->body, "2000-02-29"));
+        assert(session_line(&s, "/CANCEL", 7, 19));
+        assert(!form->step && !*form->body && !s.core.pending);
+        session_dispose(&s);
+    }
+}
+
 /* A guest choice only affects this connection. Both command families
  * must respect policy, including when the requested UI is already active. */
 static void guest_ui_commands(void) {
@@ -1560,6 +1597,7 @@ int main(int argc, char **argv) {
     password_cancellation();
     adapter_switch_readiness();
     guest_ui_commands();
+    registration_answers();
     adapter_logout_reset();
     service_prompts();
     native_menu_panels();
