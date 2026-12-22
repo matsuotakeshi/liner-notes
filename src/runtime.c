@@ -189,6 +189,19 @@ static int finish_userlog(const Connection *c) {
     return userlog_update(slot, c->app.core.user, now_ms()) && userlog_disconnect(slot, now_ms());
 }
 
+/* Only the received prefix may contain data. Keep the next command intact
+ * and erase the vacated tail, including duplicate bytes after a move. */
+static void consume_input(Connection *c, size_t consumed) {
+    if (!consumed) {
+        return;
+    }
+    c->used -= consumed;
+    if (c->used) {
+        memmove(c->input, c->input + consumed, c->used);
+    }
+    OPENSSL_cleanse(c->input + c->used, consumed);
+}
+
 /* Include previously sent bytes and any stale tail left by compaction. */
 static void discard_output(Connection *c) {
     OPENSSL_cleanse(c->output, c->pending.highwater);
@@ -378,7 +391,7 @@ static void door_result(BoardResult *r) {
         return;
     }
     s->connection.door = 1;
-    c->used = 0;
+    consume_input(c, c->used);
     terminal_clear(&c->terminal);
     session_scan_pause(s);
     if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text))) {
@@ -568,22 +581,11 @@ static int zbytes(void *context, const unsigned char *bytes, size_t size) {
     Connection *c = context;
     return terminal_write(&c->terminal, bytes, size);
 }
-/* Retain bytes for the next dispatch. Each mode owns its cleanup policy. */
-static void consume_input(Connection *c, size_t consumed) {
-    memmove(c->input, c->input + consumed, c->used - consumed);
-    c->used -= consumed;
-}
-
-static void clear_transfer_input(Connection *c) {
-    OPENSSL_cleanse(c->input, c->used);
-    c->used = 0;
-}
-
 /* Discard trailing wire bytes before returning control to the terminal. */
 static void zfinish_pending(Connection *c, uint64_t now) {
     int discarded = c->used != 0;
     if (discarded) {
-        clear_transfer_input(c);
+        consume_input(c, c->used);
     }
     TransferDrainDecision decision = connection_transfer_step(&c->zdrain, now, discarded);
     if (decision == TRANSFER_DRAIN_DROP) {
@@ -664,7 +666,7 @@ static int zpump_transfer(Connection *c, uint64_t now) {
         if (done < 0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
             stop_transfer_helper(c);
         }
-        clear_transfer_input(c);
+        consume_input(c, c->used);
         return 0;
     }
     return 1;
@@ -814,7 +816,7 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
     if (done) {
         stop_door(c);
         s->connection.door = 0;
-        c->used = 0;
+        consume_input(c, c->used);
         terminal_clear(&c->terminal);
         terminal_set_binary(&c->terminal, 0);
         session_door_finish(s);
@@ -947,7 +949,7 @@ static int handle_scan_input(Connection *c, uint64_t now) {
     if (stop) {
         connection_input(&c->clock, now);
         terminal_clear(&c->terminal);
-        c->used = 0;
+        consume_input(c, c->used);
         session_scan_stop(s);
     }
     return 1;
@@ -1053,7 +1055,6 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         }
     }
     consume_input(c, consumed);
-    OPENSSL_cleanse(c->input + c->used, CAP - c->used);
     if (!s->core.active) {
         drop(c);
     }
