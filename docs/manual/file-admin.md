@@ -136,4 +136,8 @@ The vault rejects an unexpected index header or an incomplete final record. A ma
 
 When an upload is cancelled, the server removes the pending data before recording the cancellation. After an error, check the ID, reservation status and received byte count before retrying. An active reservation can have zero bytes left.
 
+管理者は他の利用者の受信予約を照会・取消できます。管理者に登録権限があっても、他の利用者の予約にデータを追記したり、本人に代わって公開を確定したりすることはできません。確定済みの予約は取消できません。
+
+An administrator may inspect or cancel another user's pending upload. Even with upload permission, the administrator cannot append data or finish that upload on the owner's behalf. A committed upload cannot be cancelled.
+
 If the server staged the data before recording publication, the reservation can still be active. The server reports the staged size and refuses more writes. Retrying completion verifies the staged data again. If verification fails, preserve both files and the index. The server does not fall back to the partial file.
