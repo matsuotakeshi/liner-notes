@@ -396,8 +396,9 @@ static int write_index_header(int fd) {
 }
 
 VaultResult vault_init(const char *directory) {
-    if (!directory || strlen(directory) >= VAULT_ROOT_CAPACITY)
+    if (!directory || strlen(directory) >= VAULT_ROOT_CAPACITY) {
         return VAULT_INVALID;
+    }
     if (MKDIR(directory) && errno != EEXIST)
         return VAULT_STORAGE;
     if (!root_ok(directory))
@@ -449,8 +450,9 @@ VaultResult vault_open(const char *directory, Vault **out) {
     *out = NULL;
     struct STAT st;
     if (!directory || strlen(directory) >= VAULT_ROOT_CAPACITY || STAT(directory, &st) ||
-        !DIRECTORY(st.st_mode) || !root_ok(directory))
+        !DIRECTORY(st.st_mode) || !root_ok(directory)) {
         return VAULT_INVALID;
+    }
     Vault *v = calloc(1, sizeof(*v));
     if (!v)
         return VAULT_STORAGE;
