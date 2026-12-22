@@ -19,6 +19,10 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 
 既存ボードの `FILEBOARDSET` で変わるのは閲覧と登録の条件です。表示名、案内文、担当者、パスワード、表示順、取得履歴の保持件数は維持されます。子ボードを新設する場合は、先に親ボードを作成してください。
 
+`FILEBOARDNAME` の表示名はUTF-8で80バイトまでの1行です。例えば漢字やかなを1文字3バイトで入力した場合、26文字で78バイトになります。複数行の説明には `FILEINFOEDIT` を使います。
+
+`FILEBOARDNAME` accepts a single line of up to 80 UTF-8 bytes for the display name. Use `FILEINFOEDIT` for a multiline introduction.
+
 閲覧条件と登録条件の両方に保存済みの文字列をそのまま指定すると、管理権限を確認したうえで成功を返します。この場合、索引に新しい設定記録は追加されません。
 
 On an existing board, `FILEBOARDSET` updates the read and upload rules together. It preserves the display name, guide, SIGOP, password, display order and download history limit. Create the parent before adding a child. If both rules match the stored text exactly, the command checks management rights and succeeds without adding another index record.

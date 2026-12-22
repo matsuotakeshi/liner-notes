@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "890f2434ac66b0adebcc3ba7a79e5a8110a11a19d5b1120f6a09e0e5bd039147",
+  "src/vault.c": "69e26132895002de0457b39dacbc826516b3c8d1aae8bcce865bfcf2da286d3c",
   "src/vault.h": "718ec36f8de1c1100260cff79b88a3169eaab959d35fc942d75728050c2edd6f",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -590,9 +590,9 @@
   "tests/test_runtime.py": "907b351a33f4e737f7aa809f55b3bcc741f0274db8e7e20987cbaae6111769db",
   "src/session_mmm_results.c": "a1d0e4a3696af38ea8025ce137655a396573445c4b413254aa5d7d56cdd2b741",
   "tests/test_member_journal.py": "b4227db7fd5af98f693303fe4fc4b6dc906721be5dabf3a72c14b30101eb6532",
-  "tests/test_vault_journal.py": "6dc188966b455190de5580d00306d34fc26db5b04ba89f51fc5200d4f319017e",
+  "tests/test_vault_journal.py": "37b991142c037ad14cf304d5133bdb9624bdba0512ede1d8f2bfa0151b617acc",
   "tests/test_upload_core.c": "c568ed4c42d46c0e6d08b547e05339144ad2247709deb72c0b6ea52cb3b1a53a",
-  "tests/test_vault_core.c": "3d5b8014cfc148e3da93bc1ee777f5219034cf71c6dea2e9881ac9f1f1b43a29",
+  "tests/test_vault_core.c": "aad37cf2715d179413ee77994a7459d66ff7bb6f1fd38d49d226ce8a042bbd64",
   "tests/test_storage_normalized.c": "7e32ca62caf941fc83d1c4b2b01af093d89fc0b08ec351e9ab52204f2a19c2c5",
   "tests/test_storage_relations.c": "0d08fdcc6c783fbe86cff7c102f1d8b009cfd888e2b887b2ca183f1accd8c475",
   "src/session_wwiv.c": "7b5169f133dfe58c52789f32ba96dc199e09b22c1d43080beb09cf28cfbffe65",
@@ -632,6 +632,6 @@
   "tests/test_profile_service.py": "b7d427fb381e0cf7a467233ac0215ec1d187f449e9875ef826106db1e1abce45",
   "src/display_stock.c": "4024cb6ec48852d5c3564b3547945693dc5f5656ac82438e089d3cffe3a3c6af",
   "src/display_stock.h": "bdc82e4faf9a22aa589025b5232e74c389cb66332cc8036b8c5ab0fe868739aa",
-  "src/vault_record.c": "aaa072a36ad07763ce1433636cd29de405719fa5f4f3fd5d01ee05a59a7fd6ab",
-  "src/vault_record.h": "a9918c5a3fafec3527de7a58b694b5e8667dc12ab6a344d446b5f4bc5347f41b"
+  "src/vault_record.c": "38240b7615d8b4591434ab6f3d624df378897372a6b994c78a58fefd1c3b9fdf",
+  "src/vault_record.h": "c8b1778dd3ea139e6fc721e669e4ae3ec1bab60fab99130d98f8966e0004cf1d"
 }
