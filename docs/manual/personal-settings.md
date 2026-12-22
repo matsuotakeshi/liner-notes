@@ -67,6 +67,11 @@ WWIV風のファイル番号入力中、絵理香K版風の設定復元中など
 
 MMM・MASH・KTBBS・BIG-Model・WANI-BBS・NET-COCK・VSの主画面では、`LN` で共通拡張を表示できます。署名は `LN SIGNATURE`、接続一覧は `LN ONLINE`、電報の受信可否は `LN TELEGRAM ON` / `LN TELEGRAM OFF` です。メール画面と保管庫でも `LN` で添付、検索、一括選択、転送再開の操作を確認できます。
 
+MMM・MASH・KTBBS・BIG-Modelでは、メール画面と保管庫で `protocol` を入力すると現在の転送方式が表示されます。
+変更するには `protocol zmodem` のように方式名を小文字で指定します。
+
+In MMM, MASH, KTBBS and BIG-Model, use `protocol` in mail or file storage to check the current transfer protocol. Enter the protocol name in lowercase to change it, for example `protocol zmodem`.
+
 局のFIXED/MEMBERS/ALLと許可一覧が保存値より優先します。禁止・未導入UIの希望は保持したまま既定へ戻ります。ログイン前にその接続で明示選択したUIは、ログイン時の保存値で上書きしません。保存に失敗すると通知します。
 
 局が許可した場合に `UI mmm` でMMM風インターフェースを試せます。会員ログイン後、主メニューからメール、ノート、保管庫、チャット、設定、ゲームに進みます。案内は `?`、主メニューのコマンドごとの書式は `コマンド -?` です。設定の `lang ja|en` と `size 列 行` は `save` で保存します。機能の提供条件は局の設定・利用権限に従います。
