@@ -16,6 +16,28 @@ static void output_pressure(void) {
     }
 }
 
+static void output_queue(void) {
+    ConnectionOutput queue = {0};
+    unsigned char bytes[8];
+    const unsigned char data[] = {0, 255, 2, 3, 4, 5, 6, 7};
+    assert(connection_output_append(&queue, bytes, sizeof(bytes), data, 6));
+    assert(connection_output_consume(&queue, 4));
+    assert(queue.head == 4 && queue.queued == 2 && queue.highwater == 6);
+    assert(connection_output_append(&queue, bytes, sizeof(bytes), data, 2));
+    assert(queue.head == 4 && queue.queued == 4 && queue.highwater == 8);
+    assert(!connection_output_append(&queue, bytes, sizeof(bytes), data, SIZE_MAX));
+    assert(!connection_output_consume(&queue, 5));
+    assert(connection_output_consume(&queue, 0));
+    assert(queue.head == 4 && queue.queued == 4);
+    /* Only the next append needs to compact the unsent suffix. */
+    assert(connection_output_append(&queue, bytes, sizeof(bytes), data + 2, 3));
+    const unsigned char expected[] = {4, 5, 0, 255, 2, 3, 4};
+    assert(!memcmp(bytes, expected, sizeof(expected)));
+    assert(queue.head == 0 && queue.queued == 7 && queue.highwater == 8);
+    assert(connection_output_consume(&queue, 7));
+    assert(!queue.head && !queue.queued && queue.highwater == 8);
+}
+
 static void poll_budget(void) {
     /* A poll covers every slot. Later slots must never lengthen the wait. */
     int wait = connection_poll_timeout(50, 0, 0, 117, 100);
@@ -347,6 +369,7 @@ static void control_replies(void) {
 
 int main(void) {
     output_pressure();
+    output_queue();
     poll_budget();
     time_limits();
     session_deadline();
