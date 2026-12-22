@@ -22,6 +22,10 @@ G / `MAIL GET 番号` による本文の取り込みだけでは既読になり�
 
 削除は送信者・受信者のいずれも実行でき、両者から削除されます。`MAIL DELETE 番号` の確認で、削除する場合は `Y` または `y`、取り消す場合は `N` を入力します。`MAIL NOTIFY ON` / `OFF` で新着通知を会員ごとに保存します。通知を切ってもメールは受信できます。設定は次回ログイン時にも引き継がれます。同じ設定を繰り返しても更新番号は進みません。
 
+同じ会員IDで複数の端末にログインしている場合、新着通知の設定はほかの接続にも反映されます。本文入力中など、通知を表示できるタイミングは端末ごとに異なります。
+
+When you are signed in on multiple terminals with the same account, a change to mail notifications applies to your other sessions too. Each terminal may display the notice at a different time, for example while you edit a message.
+
 ## 作成と下書き
 
 RTBBSでは `MAIL SEND` で宛先と題名を順に入力できます。宛先または題名を聞かれているときは `0` または `/CANCEL` で作成を中止できます。
