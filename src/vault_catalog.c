@@ -1,4 +1,5 @@
 #include "vault_catalog.h"
+#include "vault_board_path.h"
 #include <string.h>
 
 /* Return the stable catalog index. Only an insertion needs the position of
@@ -28,16 +29,6 @@ int vault_catalog_index(const VaultCatalog *v, const char *name) {
     return board_lookup(v, name, NULL);
 }
 
-/* Trim one validated component, including the transition to the root "". */
-static void board_parent(char *name) {
-    char *slash = strrchr(name, '/');
-    if (slash) {
-        *slash = 0;
-    } else {
-        *name = 0;
-    }
-}
-
 /* Parents must be registered first. Catalog order is stable across updates
  * and independent of menu order. Never cache an access decision here. */
 int vault_catalog_target(const VaultCatalog *v, const char *text, VaultPolicyTarget *target) {
@@ -49,7 +40,7 @@ int vault_catalog_target(const VaultCatalog *v, const char *text, VaultPolicyTar
     if (*name) {
         char parent[VAULT_CATEGORY_BYTES + 1];
         strcpy(parent, name);
-        board_parent(parent);
+        vault_trim_board_path(parent);
         target->parent = vault_catalog_index(v, parent);
         if (target->parent < 0) {
             return 0;
@@ -78,7 +69,7 @@ int vault_catalog_ancestor(const VaultCatalog *v, const char *name) {
     }
     memcpy(parent, name, size + 1);
     while (*parent) {
-        board_parent(parent);
+        vault_trim_board_path(parent);
         int index = vault_catalog_index(v, parent);
         if (index >= 0) {
             return index;

@@ -1146,22 +1146,13 @@ static int mail_service(Session *s, const WaniCommand *c) {
 }
 
 static int file_service(Session *s, const WaniCommand *c) {
-    MmmUi *m = &wani(s)->common;
     const char *word = c->word;
     char *arg = c->argument;
     if (wani_equal(word, "cd") && *arg == '/') {
         return navigate(s, arg);
     }
     if (wani_equal(word, "cd") && !strcmp(arg, "..")) {
-        char parent[sizeof(m->file_path)];
-        strcpy(parent, m->file_path);
-        char *slash = strrchr(parent, '/');
-        if (slash) {
-            *slash = 0;
-        } else {
-            *parent = 0;
-        }
-        mmm_file_enter(s, parent);
+        mmm_file_parent(s);
         return 1;
     }
     if (wani_equal(word, "down") || wani_equal(word, "summary")) {

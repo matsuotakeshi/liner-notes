@@ -872,14 +872,7 @@ static void files(Session *s, VsCommand c) {
         return;
     }
     if (key(c, ".")) {
-        char parent[49];
-        strcpy(parent, m->file_path);
-        char *slash = strrchr(parent, '/');
-        if (slash)
-            *slash = 0;
-        else
-            parent[0] = 0;
-        mmm_file_enter(s, parent);
+        mmm_file_parent(s);
         return;
     }
     if (key(c, "CD")) {

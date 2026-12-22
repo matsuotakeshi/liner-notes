@@ -1,4 +1,5 @@
 #include "list_navigation_core.h"
+#include "vault_board_path.h"
 #include <stddef.h>
 #include <string.h>
 void report_navigation_begin(ReportNavigation *r, ReportKind kind, uint32_t target, int all) {
@@ -87,11 +88,7 @@ int vault_navigation_parent(const VaultNavigation *v, char out[49]) {
         return 0;
     }
     strcpy(out, v->path);
-    char *slash = strrchr(out, '/');
-    if (slash)
-        *slash = 0;
-    else
-        *out = 0;
+    vault_trim_board_path(out);
     if (!*out)
         strcpy(out, "-");
     return 1;

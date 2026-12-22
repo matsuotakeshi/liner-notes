@@ -293,6 +293,8 @@ void mmm_bad_service_command(Session *s);
 int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
 void mmm_file_enter(Session *s, const char *path);
+/** Request the parent listing without changing the current directory. */
+void mmm_file_parent(Session *s);
 void mmm_profile(Session *s, const char *arg);
 void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *s);

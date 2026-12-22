@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
+#include "vault_board_path.h"
 #include "utf8_scalar.h"
 #include "session_display.h"
 #include "terminal_limits.h"
@@ -235,6 +236,14 @@ void mmm_file_enter(Session *s, const char *path) {
         memmove(m->requested_path, name, strlen(name) + 1);
         m->file_action = VAULT_CMD_CHILDREN;
     }
+}
+
+void mmm_file_parent(Session *s) {
+    const MmmUi *m = mmm_view(s);
+    char parent[sizeof(m->file_path)];
+    strcpy(parent, m->file_path);
+    vault_trim_board_path(parent);
+    mmm_file_enter(s, parent);
 }
 
 static void filer_upload(Session *s, TransferMode mode, const char *argument) {
