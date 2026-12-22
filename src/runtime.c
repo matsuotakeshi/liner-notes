@@ -1,6 +1,7 @@
 /* Liner notes: a native C BBS inspired by RTBBS. No legacy ASM/ABI emulation. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
+#include "decimal_input.h"
 #include "connection_core.h"
 #include "connection_protocol.h"
 #include "storage_sqlite.h"
@@ -1740,16 +1741,6 @@ static int invalid_option(void) {
     return 0;
 }
 
-static int parse_limit(const char *value, unsigned long maximum, unsigned *number) {
-    char *end;
-    unsigned long n = strtoul(value, &end, 10);
-    if (*value < '0' || *value > '9' || *end || n > maximum) {
-        return 0;
-    }
-    *number = (unsigned)n;
-    return 1;
-}
-
 /* These two historical options have distinct syntax. In particular, leading
  * whitespace is accepted for idle seconds, but an initial sign is rejected. */
 static int set_idle_seconds(ConnectionPolicy *target, const char *value) {
@@ -1787,7 +1778,7 @@ static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
     static const char count_error[] = "invalid count limit\n";
     const struct {
         const char *name;
-        unsigned long maximum;
+        uint32_t maximum;
         const char *error;
         uint32_t *fixed;
         unsigned *native;
@@ -1807,8 +1798,8 @@ static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
         if (strcmp(name, limits[i].name)) {
             continue;
         }
-        unsigned number;
-        if (!parse_limit(value, limits[i].maximum, &number)) {
+        uint32_t number;
+        if (!decimal_bounded_field(value, 0, limits[i].maximum, &number)) {
             if (limits[i].error) {
                 fputs(limits[i].error, stderr);
             }
