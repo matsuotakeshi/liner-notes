@@ -30,7 +30,7 @@ When you are signed in on multiple terminals with the same account, a change to 
 
 RTBBSでは `MAIL SEND` で宛先と題名を順に入力できます。宛先または題名を聞かれているときは `0` または `/CANCEL` で作成を中止できます。
 
-`MAIL SEND ログイン名 題名`、`MAIL REPLY 番号` も使用できます。本文編集と確定は[エディタ](editor.md)と共通です。`/SAVE` で下書きを保存します。`MAIL DRAFT` は版番号、宛先、題名などを確認する操作です。本文を読み込んで編集を続けるには `MAIL RESUME` を使います。
+`MAIL SEND ログイン名 題名`、`MAIL REPLY 番号` も使用できます。本文編集と確定は[エディタ](editor.md)と共通です。`/SAVE` で下書きを保存します。`MAIL DRAFT` は版番号、宛先、題名などを確認する操作です。本文を読み込んで編集を続けるには `MAIL RESUME` を使います。RTBBSでは、再開時の編集位置は先頭行です。
 
 下書きは本人専用です。`MAIL RESUME` で再開した下書きは、送信が完了すると下書きとしては残りません。同じ会員で複数接続から編集した場合、古い版による保存・送信・削除は拒否されます。最新の下書きを再開して内容を確認してください。`MAIL DRAFT DELETE 版番号` で削除できます。宛先が利用停止になった場合や返信先メールが削除された場合は再開できませんが、下書きの版確認・削除は可能です。
 
