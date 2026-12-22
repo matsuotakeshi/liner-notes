@@ -22,6 +22,8 @@ Lは一覧、Iは案内、Uは登録、D番号は取得、Bはバッチ、Sは�
 
 ## 登録・取得
 
+RTBBSのコマンドでは `PROTOCOL` で現在の方式を確認し、たとえば `PROTOCOL YMODEM` で変更します。一括転送に使える方式は `ZMODEM`、`YMODEM`、`YMODEM-G`、`MLINK` です。`XMODEM`、`TEXT`、`XMODEM-SUM`、`XMODEM-1K` は単体用です。結果表示の `M-LINK` はコマンドでは `MLINK` と入力してください。実際に転送できるかは局の設定と接続方法によります。
+
 U / UBは方式→説明→必要なら名前・サイズを尋ねます。`UPLOAD パス|説明` / `UPLOADBATCH パス|説明` と `DOWNLOAD 番号` はPROTOCOL選択方式です。XMODEM・TEXTの単体登録は `パス|名前|バイト数|説明`。TEXTのサイズ0はCtrl-Zまで受信します。
 
 `ZUPLOAD [説明]` の直接指定はルート登録です。別ボードなら `ZUPLOADIN パス|説明`。`ZDOWNLOAD 番号 [保存名]`、`ZUPLOADBATCH ボード|説明` はZMODEM固定です。**保管庫メニューのUは現在ボード、直接ZUPLOADはルート**という差に注意してください。
