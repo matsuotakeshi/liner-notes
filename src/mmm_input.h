@@ -101,9 +101,9 @@ MmmInput mmm_parse(char *line, MmmInputMode mode);
 int mmm_number(const char *text, uint32_t *out);
 
 typedef enum {
-    MMM_FIELD_NUMBER,    /**< Plain positive decimal. */
-    MMM_FIELD_BOARD,     /**< Board number with an optional leading #. */
-    MMM_FIELD_MASH_WIRE  /**< MASH destination, at most ten digits including leading zeroes. */
+    MMM_FIELD_NUMBER,   /**< Plain positive decimal. */
+    MMM_FIELD_BOARD,    /**< Board number with an optional leading #. */
+    MMM_FIELD_MASH_WIRE /**< MASH destination, at most ten digits including leading zeroes. */
 } MmmNumberField;
 
 /**

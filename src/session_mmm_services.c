@@ -435,8 +435,8 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         uint32_t cols;
         uint32_t rows;
         const char *height = mmm_number_tail(arg, MMM_FIELD_NUMBER, &cols);
-        if (!height || !mmm_number(height, &rows) || cols < 20 || cols > 240 ||
-            rows < 5 || rows > 100) {
+        if (!height || !mmm_number(height, &rows) || cols < 20 || cols > 240 || rows < 5 ||
+            rows > 100) {
             return 0;
         }
         session_dimensions(s, cols, rows);
