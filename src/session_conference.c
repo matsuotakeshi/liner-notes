@@ -107,13 +107,8 @@ static int topic_submit(Session *s, const ConferenceRequest *request) {
     return accepted;
 }
 
-static int topic_uses_display(const Session *s) {
-    return session_ui_snapshot(s).menu && !s->connection.legacy_connector &&
-           !*s->connection.connector_token;
-}
-
 static void topic_error(Session *s, DisplayScreen screen, MessageId id) {
-    if (topic_uses_display(s)) {
+    if (session_ui_terminal_menu(s)) {
         session_display_menu_or_notice(s, screen, NULL);
     } else {
         session_impl_queue_text(s, message_text(session_ui_snapshot(s).language, id));
@@ -182,7 +177,7 @@ int session_topic_command(Session *s, char *line) {
     }
     return 1;
 invalid:
-    if (topic_uses_display(s)) {
+    if (session_ui_terminal_menu(s)) {
         session_display_menu_or_notice(s, DISPLAY_TOPIC_ACTIONS, NULL);
     } else {
         session_impl_queue_text(s, "TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
@@ -252,7 +247,7 @@ int session_topic_result(Session *s, const OperationResult *r) {
     if (p->action < TOPIC_HISTORY || p->action > TOPIC_SEEN) {
         return 0;
     }
-    int display = topic_uses_display(s);
+    int display = session_ui_terminal_menu(s);
     int ja = session_ui_snapshot(s).language == LANGUAGE_JA;
     if (p->status != CONFERENCE_OK) {
         if (display) {

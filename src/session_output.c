@@ -68,8 +68,7 @@ static void queue_list_page(Session *s, const char *text) {
 }
 
 int session_rtbbs_display_available(const Session *s) {
-    return rtbbs_const(s)->presentation.ui.enabled && !s->connection.legacy_connector &&
-           !*s->connection.connector_token;
+    return rtbbs_const(s)->presentation.ui.enabled && !session_uses_connector(s);
 }
 
 void session_rtbbs_submit_display(Session *s, BoardRequest *request) {

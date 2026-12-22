@@ -123,6 +123,7 @@ int session_ui_config_valid(const SessionUiConfig *);
 SessionUiSelection session_ui_select(Session *, const char *name);
 const char *session_ui_name(const Session *);
 SessionUiSnapshot session_ui_snapshot(const Session *);
+int session_ui_terminal_menu(const Session *);
 /* Session lifecycle only; no UI command should call these ownership helpers. */
 int session_ui_allocate(Session *, unsigned index);
 void session_ui_discard_inactive(Session *);

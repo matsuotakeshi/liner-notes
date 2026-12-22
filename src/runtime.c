@@ -269,9 +269,7 @@ static int queue_bytes(void *context, const unsigned char *data, size_t size) {
     return connection_output_append(&c->pending, c->output, sizeof(c->output), data, size);
 }
 static int interactive_transport(const Connection *c) {
-    const Session *s = &c->app;
-    return c->terminal.mode != TERMINAL_RAW && !s->connection.legacy_connector &&
-           !*s->connection.connector_token;
+    return c->terminal.mode != TERMINAL_RAW && !session_uses_connector(&c->app);
 }
 
 static int interactive_text(const Connection *c) {
@@ -393,8 +391,8 @@ static void door_result(BoardResult *r) {
         strcpy(r->text, "ERR game unavailable\r\n");
         return;
     }
-    int terminal_select = c->terminal.mode == TERMINAL_TELNET && !c->ssh &&
-                          !s->connection.legacy_connector && !*s->connection.connector_token;
+    int terminal_select =
+        c->terminal.mode == TERMINAL_TELNET && !c->ssh && !session_uses_connector(s);
     c->door = door_start(r->service_number, r->service_next, s->core.user, s->core.username,
                          s->connection.columns, s->connection.rows, now_ms(), s->core.id,
                          s->core.user_epoch, terminal_select, &r->feedback.door_error);

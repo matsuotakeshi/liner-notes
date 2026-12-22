@@ -220,15 +220,14 @@ static int restore_identity(Session *s, const BoardResult *completion, SessionRe
     return 1;
 }
 
-static int show_setting_menu(const Session *s) {
-    return session_ui_snapshot(s).menu && !*s->connection.connector_token &&
-           !s->connection.legacy_connector;
+int session_ui_terminal_menu(const Session *s) {
+    return session_ui_snapshot(s).menu && !session_uses_connector(s);
 }
 
 /* Setting replies own their prompt. Connectors and raw sessions retain their wire responses. */
 static int setting_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
     if (completion->feedback.charset_reply) {
-        if (show_setting_menu(s)) {
+        if (session_ui_terminal_menu(s)) {
             DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
             if (status == SESSION_RESULT_OK) {
                 screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
@@ -252,13 +251,13 @@ static int setting_reply(Session *s, const BoardResult *completion, SessionResul
                 screen = DISPLAY_THEME_SAVED;
             }
         }
-        if (show_setting_menu(s)) {
+        if (session_ui_terminal_menu(s)) {
             session_display_menu_or_notice(s, screen, NULL);
         } else {
             session_impl_queue_text(s, completion->text);
         }
     } else if (completion->feedback.display_language_reply) {
-        int menu = show_setting_menu(s);
+        int menu = session_ui_terminal_menu(s);
         if (menu && status == SESSION_RESULT_OK) {
             session_display_menu_or_notice(
                 s, DISPLAY_LANGUAGE_SAVED,

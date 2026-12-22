@@ -59,6 +59,13 @@ struct Session {
     SessionCore core;
     SessionConnection connection;
 };
+
+/* Only for paths where both connector modes require wire output.
+ * A token alone does not switch the active UI or disable every menu. */
+static inline int session_uses_connector(const Session *s) {
+    return s->connection.legacy_connector || *s->connection.connector_token;
+}
+
 int session_init_ui(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
                     int menu, Language, const SessionUiConfig *);
 void session_init(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
