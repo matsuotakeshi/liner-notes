@@ -1163,6 +1163,25 @@ static void payload_names(const char *root, const char *source, const Principal 
     FILE *file = fopen(path, "wb");
     assert(file && !fclose(file));
     assert(vault_import(v, manager, source, "test", "", &entry) == VAULT_OK && entry.id == 16);
+    /* The default file quota stops allocation before the ninth digit. */
+    vault_close(v);
+    snprintf(path, sizeof(path), "%s/limits.conf", dir);
+    file = fopen(path, "wb");
+    assert(file && fputs("max_files=100000001\n", file) >= 0 && !fclose(file));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    /* Orphaned parts reserve IDs too, including IDs wider than the padding. */
+    snprintf(path, sizeof(path), "%s/100000000.part", dir);
+    file = fopen(path, "wb");
+    assert(file && !fclose(file));
+    assert(vault_import(v, manager, source, "wide", "", &entry) == VAULT_OK);
+    assert(entry.id == 100000001);
+    snprintf(path, sizeof(path), "%s/100000001.bin", dir);
+    file = fopen(path, "rb");
+    assert(file && !fclose(file));
+    vault_close(v);
+    assert(vault_init(dir) == VAULT_OK);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_last_id(v) == 100000001);
     vault_close(v);
 }
 
