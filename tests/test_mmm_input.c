@@ -178,6 +178,45 @@ static void check_number_modes(void) {
 }
 
 /** Check every byte in both contexts. Bytes outside the key sets must stay inert. */
+static void check_mail_numbers(void) {
+    static const struct {
+        const char *verb, *argument;
+        MmmMailAction action;
+        uint32_t number;
+    } cases[] = {
+        {"read", "002", MMM_MAIL_READ, 2},
+        {"00007", "", MMM_MAIL_READ, 7},
+        {"7", "1", MMM_MAIL_UNMATCHED, 0},
+        {"read", "1 ", MMM_MAIL_UNMATCHED, 0},
+        {"read", "0", MMM_MAIL_UNMATCHED, 0},
+        {"READ", "1", MMM_MAIL_UNMATCHED, 0},
+        {"reply", "4294967295", MMM_MAIL_REPLY, UINT32_MAX},
+        {"reply", "4294967296", MMM_MAIL_UNMATCHED, 0},
+        {"save", "3", MMM_MAIL_SAVE, 3},
+        {"get", "23", MMM_MAIL_GET, 23},
+        {"getall", "4", MMM_MAIL_GET_ALL, 4},
+        {"getall", "5x", MMM_MAIL_UNMATCHED, 0},
+        {"files", "", MMM_MAIL_FILES, 0},
+        {"files", "009", MMM_MAIL_FILES, 9},
+        {"files", "0", MMM_MAIL_INVALID, 0},
+        {"files", "2 extra", MMM_MAIL_INVALID, 0},
+        {"delete", "1 confirm", MMM_MAIL_DELETE, 1},
+        {"killmail", "002\t  confirm", MMM_MAIL_KILL, 2},
+        {"delete", "1", MMM_MAIL_INVALID, 0},
+        {"delete", "1confirm", MMM_MAIL_INVALID, 0},
+        {"delete", "1 CONFIRM", MMM_MAIL_INVALID, 0},
+        {"killmail", "1 confirm ", MMM_MAIL_INVALID, 0},
+        {"killmail", "0 confirm", MMM_MAIL_INVALID, 0},
+        {"killmail", "4294967296 confirm", MMM_MAIL_INVALID, 0},
+        {"kill", "1 confirm", MMM_MAIL_UNMATCHED, 0},
+        {"send", "2", MMM_MAIL_UNMATCHED, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        MmmMailNumber input = mmm_mail_number(cases[i].verb, cases[i].argument);
+        assert(input.action == cases[i].action && input.number == cases[i].number);
+    }
+}
+
 static void check_reader_keys(void) {
     static const struct {
         const char *keys;
@@ -229,6 +268,7 @@ static void check_reader_keys(void) {
 }
 
 int main(void) {
+    check_mail_numbers();
     check_reader_keys();
     check_number_fields();
     check_number_modes();
