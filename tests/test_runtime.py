@@ -6,6 +6,7 @@ import pathlib
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import threading
 
@@ -273,8 +274,38 @@ def startup_options(binary):
     print('PASS: startup option bounds, flag consumption and first rejection')
 
 
+def missing_member_file(binary):
+    """Reject member-only settings before opening the board or any listener."""
+    cases = [
+        (['--admins', 'admins'], b'admins: requires board and member files'),
+        (['--link-accounts', 'links'], b'link: invalid board/account allowlist'),
+        (
+            ['--ssh-port', '2222', '--ssh-host-key', 'host-key'],
+            b'SSH requires members, a host key and numeric IPv4 bind',
+        ),
+        (['--ssh-port', '2222', '--admins', 'admins'], b'admins: requires board and member files'),
+        (
+            ['--admins', 'admins', '--vault-dir', 'vault'],
+            b'vault: requires initialized directory and board/member files',
+        ),
+    ]
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory:
+        board = pathlib.Path(directory) / 'board'
+        for args, reason in cases:
+            for files in ([], [str(board)]):
+                result = subprocess.run(
+                    [executable, *args, '0', *files], capture_output=True, timeout=10
+                )
+                assert result.returncode == 2 and not result.stdout, (args, files, result)
+                assert result.stderr.splitlines()[-1:] == [reason], (args, files, result)
+                assert not board.exists()
+    print('PASS: member file requirement and service startup order with and without a board')
+
+
 def run(binary):
     startup_options(binary)
+    missing_member_file(binary)
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), '0'],
         stdout=subprocess.PIPE,
