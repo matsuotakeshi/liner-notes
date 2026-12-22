@@ -269,11 +269,6 @@ static int accepts_upload(Vault *v, const Principal *p, const FileDestination *d
            (dest->index >= 0 && board_allows_at(v, p, (unsigned)dest->index, 1));
 }
 
-static int upload_destination(Vault *v, const Principal *p, const char *name) {
-    FileDestination dest;
-    return resolve_destination(v, name, &dest) && accepts_upload(v, p, &dest);
-}
-
 static uint64_t timestamp(void) {
     time_t now = time(NULL);
     return now > 0 ? (uint64_t)now : 0;
@@ -570,22 +565,48 @@ static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, EventOr
     return write_record(v, fd, row);
 }
 
+typedef enum { RESOLVE_TARGET, REQUIRE_UPLOAD } DestinationRule;
+
+typedef struct {
+    int index_fd;
+    FileDestination target;
+} LockedDestination;
+
+/** Refresh and resolve the target under one index lock. Only a successful
+ * caller owns index_fd and must close it after using the target. Import and
+ * category changes check management separately. Copy checks its source first.
+ */
+static VaultResult lock_destination(Vault *v, const Principal *p, const char *name,
+                                    DestinationRule rule, LockedDestination *locked) {
+    VaultResult result = begin(v, &locked->index_fd);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    if (!resolve_destination(v, name, &locked->target)) {
+        result = rule == REQUIRE_UPLOAD ? VAULT_DENIED : VAULT_INVALID;
+    } else if (rule == REQUIRE_UPLOAD && !accepts_upload(v, p, &locked->target)) {
+        result = VAULT_DENIED;
+    }
+    if (result != VAULT_OK) {
+        CLOSE(locked->index_fd);
+    }
+    return result;
+}
+
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
     if (!allowed(p, CAP_VAULT_UPLOAD) || !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
     if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
     }
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    if (!upload_destination(v, p, category)) {
-        r = VAULT_DENIED;
+    LockedDestination locked;
+    VaultResult result = lock_destination(v, p, category, REQUIRE_UPLOAD, &locked);
+    if (result == VAULT_OK) {
+        CLOSE(locked.index_fd);
     }
-    CLOSE(fd);
-    return r;
+    return result;
 }
+
 /* The list and the detail view share only these fields. The unnamed board
  * exists before the first board policy is stored. Both callers clear out first. */
 static void board_summary(const VaultCatalogBoard *board, VaultBoard *out) {
@@ -1040,25 +1061,20 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     if (!valid_file_id(id) || (category && !vault_category_valid(category))) {
         return VAULT_INVALID;
     }
-    int fd;
-    VaultResult r = begin(v, &fd);
+    LockedDestination locked;
+    VaultResult r = lock_destination(v, p, category, RESOLVE_TARGET, &locked);
     if (r != VAULT_OK) {
         return r;
-    }
-    FileDestination dest;
-    if (!resolve_destination(v, category, &dest)) {
-        CLOSE(fd);
-        return VAULT_INVALID;
     }
     const VaultFileState *file = indexed_file(v, id);
     if (!file || (category && file->hidden)) {
         r = VAULT_NOT_FOUND;
-    } else if (!manages_file_boards(v, p, file->entry.category, &dest)) {
+    } else if (!manages_file_boards(v, p, file->entry.category, &locked.target)) {
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
-        r = write_event(v, fd, category ? 'C' : 'H', id, live_origin(p), category ? category : "");
+        r = write_event(v, locked.index_fd, category ? 'C' : 'H', id, live_origin(p), category ? category : "");
     }
-    CLOSE(fd);
+    CLOSE(locked.index_fd);
     return r;
 }
 VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char *category) {
@@ -1328,17 +1344,11 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         CLOSE(source_fd);
         return VAULT_LIMIT;
     }
-    int fd;
-    VaultResult r = begin(v, &fd);
+    LockedDestination locked;
+    VaultResult r = lock_destination(v, p, category, RESOLVE_TARGET, &locked);
     if (r != VAULT_OK) {
         CLOSE(source_fd);
         return r;
-    }
-    FileDestination dest;
-    if (!resolve_destination(v, category, &dest)) {
-        CLOSE(fd);
-        CLOSE(source_fd);
-        return VAULT_INVALID;
     }
     r = allocate_file_id(v, IMPORT_EVENTS, (uint32_t)source_stat.st_size, &e.id);
     if (r != VAULT_OK) {
@@ -1346,11 +1356,11 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
     }
     e.size = (uint32_t)source_stat.st_size;
     e.created = timestamp();
-    r = publish_payload(v, PAYLOAD_IMPORT, source_fd, fd, &e);
+    r = publish_payload(v, PAYLOAD_IMPORT, source_fd, locked.index_fd, &e);
     if (r == VAULT_OK)
         *out = e;
 done:
-    CLOSE(fd);
+    CLOSE(locked.index_fd);
     CLOSE(source_fd);
     return r;
 }
@@ -1377,13 +1387,10 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     e.size = size;
     memcpy(e.sha256, hash, sizeof(e.sha256));
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
+    LockedDestination locked;
+    VaultResult r = lock_destination(v, p, category, REQUIRE_UPLOAD, &locked);
+    if (r != VAULT_OK) {
         return r;
-    if (!upload_destination(v, p, category)) {
-        CLOSE(fd);
-        return VAULT_DENIED;
     }
     unsigned own = active_by_subject(v, p->subject);
     if (v->active.count >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT) {
@@ -1393,11 +1400,11 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     if (r == VAULT_OK) {
         e.created = timestamp();
-        r = append(v, fd, &e, VAULT_RESERVATION);
+        r = append(v, locked.index_fd, &e, VAULT_RESERVATION);
         if (r == VAULT_OK)
             *id = e.id;
     }
-    CLOSE(fd);
+    CLOSE(locked.index_fd);
     return r;
 }
 
