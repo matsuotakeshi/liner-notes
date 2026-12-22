@@ -33,6 +33,13 @@ ZMODEM転送中、サーバーは全回線の入出力を確認する際の待�
 During ZMODEM transfers the server limits the shared I/O poll timeout to one millisecond.
 Actual response time also depends on processing and scheduling.
 
+接続一覧にある送信待ちのバイト数は、まだ送信処理に渡し終えていない量です。
+一部だけ送信できたときは残りのバイト数を示します。相手の画面に表示されたかは判断できません。
+
+The queued byte count in the connection list tracks data still waiting to be sent.
+A partial write reduces it by the number of bytes accepted by the transport.
+The count cannot tell you whether the remote terminal has displayed the data.
+
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
 送信待ちが回線ごとの出力バッファの半分を超えると、その回線では新たな端末入力や次の記事の自動表示などを一時保留します。半分以下になると再び処理できます。
