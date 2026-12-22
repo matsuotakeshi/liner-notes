@@ -532,6 +532,8 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 全端末UIの接続中の案内は、局固有表示ディレクトリの `common/<言語>/notices/` に置けます。無入力の予告と切断は `idle-warning.txt` と `idle-closed.txt`、接続期限の予告と猶予は `time-warning.txt` と `time-grace.txt`、Doorの開始案内は `door-start.txt` です。RTBBS独自の戻り方の説明を変更する例は `ui/rtbbs/ja/notices/door-start.txt` です。これらの案内は色なしのテキストで表示します。MMM系エディタの番号付き追加入力は `common/<言語>/prompts/editor-next-line.txt` で編集できます。`${ROW_NUMBER}` は次の入力行番号です。UI選択結果は言語別の `messages.txt` の `GUIDE_UI_*` 項目で変更できます。
 
+端末のメニューで配色の候補は `THEME LIST`、通信文字コードの候補は `CHARSET LIST` で確認します。コマンド名の英字は大文字・小文字を区別しません。引数との間には半角空白を入れます。
+
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
 
 RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
