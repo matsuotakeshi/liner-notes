@@ -1106,8 +1106,7 @@ static void complete_transfer(const BoardResult *r) {
     if (!c) {
         return;
     }
-    if (!live_transport_matches(c, r) || !c->zhost ||
-        c->zgeneration != r->zcontrol) {
+    if (!live_transport_matches(c, r) || !c->zhost || c->zgeneration != r->zcontrol) {
         return;
     }
     if (!r->revoked && !r->feedback.failed) {
