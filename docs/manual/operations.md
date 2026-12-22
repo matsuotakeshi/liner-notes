@@ -21,6 +21,12 @@ rc.confの `liner_notes_program` が標準以外を指している場合、パ�
 When a member has several connections, use the connection ID shown for the intended session. If an earlier session disconnects, the others keep their IDs even when a new connection takes the vacant slot.
 A reconnect starts a new session, even for the same member. It does not inherit a pending Door launch or replies from a previous transfer.
 
+RAWの `CONNECTIONS` で `ERR connection report` が返った場合は、一覧の作成に失敗しています。
+途中までの一覧は返りません。接続の有無をこのエラーから判断しないでください。
+
+For RAW clients, `ERR connection report` means the server could not produce a complete list.
+It returns no partial rows. This error does not indicate whether anyone is connected.
+
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
 送信待ちが回線ごとの出力バッファの半分を超えると、その回線では新たな端末入力や次の記事の自動表示などを一時保留します。半分以下になると再び処理できます。
