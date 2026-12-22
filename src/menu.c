@@ -134,7 +134,8 @@ int menu_load(const char *directory, int required) {
             return 0;
         }
         unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), menus[language], sizeof(menus[language]), DOCUMENT_NONEMPTY)) {
+        if (!read_document(f, input, sizeof(input), menus[language], sizeof(menus[language]),
+                           DOCUMENT_NONEMPTY)) {
             fprintf(stderr,
                     "menus: invalid UTF-8, control character, empty or oversized file: %s\n", path);
             return 0;
