@@ -1,4 +1,5 @@
 #include "terminal.h"
+#include "terminal_cells.h"
 #include <string.h>
 #include <openssl/crypto.h>
 int terminal_init(Terminal *t, TerminalMode mode, ByteSink write, void *context) {
@@ -52,7 +53,7 @@ int terminal_write_text(Terminal *t, const unsigned char *data, size_t size) {
     }
     return !used || terminal_write(t, output, used);
 }
-static unsigned cells(const unsigned char *p, size_t n) {
+static unsigned erase_span_width(const unsigned char *p, size_t n) {
     unsigned cp = p[0];
     if (n >= 2 && (p[0] & 0xe0) == 0xc0)
         cp = ((p[0] & 31) << 6) | (p[1] & 63);
@@ -60,13 +61,7 @@ static unsigned cells(const unsigned char *p, size_t n) {
         cp = ((p[0] & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63);
     else if (n >= 4 && (p[0] & 0xf8) == 0xf0)
         cp = ((p[0] & 7) << 18) | ((p[1] & 63) << 12) | ((p[2] & 63) << 6) | (p[3] & 63);
-    /* Approximate terminal cell width; grapheme clusters are not edited here. */
-    return (cp >= 0x1100 &&
-            (cp <= 0x115f || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) ||
-             (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe10 && cp <= 0xfe6f) ||
-             (cp >= 0xff01 && cp <= 0xff60) || (cp >= 0x1f300 && cp <= 0x1faff) || cp >= 0x20000))
-               ? 2
-               : 1;
+    return terminal_erase_width(cp);
 }
 static int erase(Terminal *t, int echo) {
     if (t->charset.used) {
@@ -78,7 +73,7 @@ static int erase(Terminal *t, int echo) {
     size_t start = t->size - 1;
     while (start && ((unsigned char)t->line[start] & 0xc0) == 0x80)
         start--;
-    unsigned width = cells((unsigned char *)t->line + start, t->size - start);
+    unsigned width = erase_span_width((unsigned char *)t->line + start, t->size - start);
     OPENSSL_cleanse(t->line + start, t->size - start);
     t->size = start;
     const unsigned char rubout[] = "\b \b\b \b";

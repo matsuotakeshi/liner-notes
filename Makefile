@@ -1,5 +1,5 @@
 TERMINAL_SOURCES=src/terminal.c src/terminal_charset.c
-TERMINAL_HEADERS=src/terminal.h src/terminal_charset.h src/terminal_encoding.h
+TERMINAL_HEADERS=src/terminal.h src/terminal_cells.h src/terminal_charset.h src/terminal_encoding.h
 ICONV_LIBS?=
 BOARD_WORKER_SOURCES= src/board.c src/board_feature_store.c src/board_request.c src/board_mail.c src/board_mail_pages.c src/board_article.c src/board_article_pages.c src/board_traversal.c src/board_vs.c src/board_wani.c src/board_net_cock.c src/board_subscriptions.c src/board_member.c src/board_member_pages.c src/board_authentication.c src/board_chat.c src/board_vault.c src/board_conference.c src/board_worker.c src/board_completion.c src/board_dispatch.c src/storage_health.c src/member_display_name.c src/group_epoch.c src/board_record.c src/board_thread.c src/board_journal.c src/board_index.c src/board_store.c src/board_access.c src/board_moves.c src/board_management.c src/link_adapter.c src/board_link.c src/board_deletions.c src/catalog_group_store.c src/application_store.c src/member_settings_store.c src/mmm_notes_store.c src/board_job.c
 ARTICLE_CORE_SOURCES= src/article_core.c src/article_post_core.c src/article_board_core.c src/article_moderation_core.c src/article_page_core.c
@@ -727,7 +727,8 @@ check: test-connector-core
 # Terminal input/display policy is independent of Session and business Core.
 runtime test-adapters: src/classic_input.h src/terminal_pager.h
 runtime test-adapters memberctl test-terminal-policy test-session-ui-lifecycle: src/terminal_limits.h
-test-display-template test-display-catalog: src/terminal_limits.h
+test-display-template test-display-catalog: src/terminal_limits.h src/terminal_cells.h
+test-terminal-policy test-session-ui-lifecycle: src/terminal_cells.h
 .PHONY: test-terminal-policy
 test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/classic_input.h src/terminal_pager.c src/terminal_pager.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_terminal_policy.c src/classic_input.c src/terminal_pager.c -o test-terminal-policy
