@@ -275,6 +275,28 @@ def read_pages(binary, source):
     compact(binary, source, journal(expected), journal(expected))
 
 
+def removed_member_history(binary, source):
+    actor = account(2, b'actor')
+    level = row('L', 2, values=[(8, 2), (16, 2)])
+    marker = row('p', 2)
+    read = row('R', values=[(8, 4096), (12, 1)])
+    other = row('R', 2, values=[(8, 8191), (12, 1)])
+    for kind in range(1, 5):
+        owner = account(1, b'x' * 32, kind <= 2)
+        credentials = owner.copy()
+        credentials[40:88] = bytes(range(1, 49))
+        removal = row('X', values=[(8, kind), (12, 2), (16, 123), (20, 1)])
+        # Preserve the actor and both timestamp words, but not credentials or read flags.
+        events = [credentials, actor, marker, read, other, removal]
+        expected = journal([owner, actor, removal, level, other, row('p')])
+        compact(binary, source, journal(events), expected)
+        compact(binary, source, expected, expected)
+        compact(binary, source, journal(events + [removal]))
+        invalid = removal.copy()
+        invalid[8] = 3 if kind <= 2 else 1
+        compact(binary, source, journal([credentials, actor, invalid]))
+
+
 def rejected(binary, source):
     owner = account(1, b'owner')
     for bad in (
@@ -334,6 +356,7 @@ def run(binary):
         draft_lengths(binary, source)
         draft_replacement(binary, source)
         read_pages(binary, source)
+        removed_member_history(binary, source)
         rejected(binary, source)
     print('PASS: member journal replay, repeat compaction, legacy drafts and invalid events')
 
