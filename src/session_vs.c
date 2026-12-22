@@ -567,14 +567,20 @@ int vs_editor(Session *s, char *line) {
     return 1;
 }
 
-static int parse_date(char *text, uint64_t *stamp) {
-    char day[11];
-    if (strlen(text) != 10)
+static int normalize_date(const char *text, char day[11]) {
+    if (strlen(text) != 10) {
         return 0;
-    for (unsigned i = 0; i < 10; i++)
+    }
+    for (unsigned i = 0; i < 10; i++) {
         day[i] = text[i] == '/' ? '-' : text[i];
+    }
     day[10] = 0;
-    return date_filter(day, stamp);
+    return 1;
+}
+
+static int parse_date(const char *text, uint64_t *stamp) {
+    char day[11];
+    return normalize_date(text, day) && date_filter(day, stamp);
 }
 
 static void pointer(Session *s, VsCommand c) {
@@ -1299,18 +1305,13 @@ static void main_command(Session *s, VsCommand c, const char *line) {
             mmm_ui_boards(s, 0);
         }
     } else if (key(c, "NF")) {
-        uint64_t ignored;
-        if (!parse_date(c.argument, &ignored)) {
+        char day[11];
+        if (!normalize_date(c.argument, day) || !mmm_select_file_news(s, day)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_FILE_DATE, NULL);
             return;
         }
         m->screen = FILER_SCREEN;
         m->file_path[0] = 0;
-        m->file_action = VAULT_CMD_NEWS;
-        for (unsigned i = 0; i < 10; i++) {
-            m->file_filter[i] = c.argument[i] == '/' ? '-' : c.argument[i];
-        }
-        m->file_filter[10] = 0;
         mmm_ui_file_page(s, 0);
     } else if (key(c, "F")) {
         m->screen = FILER_SCREEN;

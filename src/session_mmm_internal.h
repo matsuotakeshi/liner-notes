@@ -463,6 +463,9 @@ int mmm_ui_transfer_protocol(Session *s, const char *name);
 /** Submit the current directory page. NULL selects an unfiltered listing.
  * An empty filter still encodes a query. Return true only after queue acceptance. */
 int mmm_submit_file_page(Session *s, uint32_t cursor, const char *filter);
+/** Select a valid YYYY-MM-DD filter without submitting it. Invalid dates
+ * leave the previous selection intact. The caller owns the directory and prompt. */
+int mmm_select_file_news(Session *s, const char *date);
 void mmm_ui_file_page(Session *, uint32_t);
 void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text);
 /** Save a borrowed filter and request the first profile page. A filter over 80

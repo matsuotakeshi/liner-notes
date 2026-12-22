@@ -185,6 +185,17 @@ int mmm_submit_file_page(Session *s, uint32_t cursor, const char *filter) {
     return submit_listing(s, m->file_action, cursor, m->file_path, filter);
 }
 
+int mmm_select_file_news(Session *s, const char *date) {
+    uint64_t stamp;
+    if (!date_filter(date, &stamp)) {
+        return 0;
+    }
+    MmmUi *m = mmm_state(s);
+    memmove(m->file_filter, date, strlen(date) + 1);
+    m->file_action = VAULT_CMD_NEWS;
+    return 1;
+}
+
 void mmm_ui_file_page(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
     switch (m->file_action) {

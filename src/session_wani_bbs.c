@@ -1165,13 +1165,10 @@ static int file_service(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "down") || wani_equal(word, "summary")) {
-        uint64_t stamp;
-        if (!date_filter(arg, &stamp)) {
+        if (!mmm_select_file_news(s, arg)) {
             mmm_bad_service_command(s);
             return 1;
         }
-        strcpy(m->file_filter, arg);
-        m->file_action = VAULT_CMD_NEWS;
         mmm_ui_file_page(s, 0);
         return 1;
     }

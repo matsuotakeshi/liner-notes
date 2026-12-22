@@ -570,19 +570,15 @@ static void mail_list_answer(Session *s, const char *line) {
 
 static void file_answer(Session *s, KtbbsQuestion question, char *line) {
     KtbbsUi *k = kt(s);
-    MmmUi *m = &k->shared;
     if (question == KT_FILE_NEWS) {
         char date[11];
-        uint64_t stamp;
         if (!*line) {
             session_display_menu_or_notice(s, DISPLAY_KT_FILE_DATE_REQUIRED, NULL);
             return;
         }
-        if (!ktbbs_date(line, date) || !date_filter(date, &stamp)) {
+        if (!ktbbs_date(line, date) || !mmm_select_file_news(s, date)) {
             return;
         }
-        strcpy(m->file_filter, date);
-        m->file_action = VAULT_CMD_NEWS;
         k->question = KT_READY;
         mmm_ui_file_page(s, 0);
     } else if (question == KT_FILE_ID) {
