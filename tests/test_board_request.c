@@ -7,6 +7,17 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Capture the existing Z action numbers independently of the adapter names. */
+static void extended_action_numbers(void) {
+    assert(EXTRA_WITHDRAW == 1 && EXTRA_RETITLE == 2);
+    assert(EXTRA_FIND == 3 && EXTRA_SCAN == 4 && EXTRA_DIRECT == 5);
+    assert(EXTRA_BOARD_INFO == 6 && EXTRA_PROFILE == 7);
+    assert(EXTRA_HANDLE == 8 && EXTRA_BIO == 9 && EXTRA_PROFILES == 10);
+    assert(EXTRA_NEWS == 11 && EXTRA_LOCATION == 12 && EXTRA_OCCUPATION == 13);
+    assert(EXTRA_INTERESTS == 14 && EXTRA_WEBSITE == 15 && EXTRA_CONTACT == 16);
+    assert(EXTRA_AUTHOR_PROFILE == 17);
+}
+
 static BoardRequest request;
 static BoardResult result;
 static unsigned lookups;
@@ -168,6 +179,7 @@ static void signature_boundary(void) {
 }
 
 int main(void) {
+    extended_action_numbers();
     post_rejections();
     target_rejections();
     rejected_member();

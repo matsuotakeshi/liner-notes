@@ -137,7 +137,14 @@ static void test_extended_members(Session *s) {
     expect_reply(s, "PROFILES ", "ERR extended syntax\r\n");
     q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
     assert(!q->scope && !q->number);
+    assert(!strcmp(expect_request(s, "PROFILE Reader", 'Z', 7)->username, "Reader"));
+    assert(!strcmp(expect_request(s, "HANDLE Name", 'Z', 8)->title, "Name"));
+    assert(!strcmp(expect_request(s, "BIO Hello", 'Z', 9)->body, "Hello"));
     expect_request(s, "LOCATION Home", 'Z', 12);
+    expect_request(s, "OCCUPATION Engineer", 'Z', 13);
+    expect_request(s, "INTERESTS Reading", 'Z', 14);
+    expect_request(s, "WEBSITE", 'Z', 15);
+    assert(!strcmp(expect_request(s, "CONTACT Mail", 'Z', 16)->body, "Mail"));
     expect_reply(s, "LOCATIONX", NULL);
 }
 
@@ -156,6 +163,14 @@ static void test_extended_reading(Session *s) {
     assert(q->descending && q->cursor == UINT32_MAX && !rtbbs(s)->reading.reader.active);
     q = expect_request(s, "NEWSFROM 2 ALL 2024-02-29", 'Z', 11);
     assert(q->scope == 1 && q->cursor == 2);
+    assert(expect_request(s, "INFO 4", 'Z', 6)->number == 4);
+    assert(expect_request(s, "READGLOBAL 7", 'Z', 5)->number == 7);
+    q = expect_request(s, "FIND HERE * needle", 'Z', 3);
+    assert(!strcmp(q->title, "needle") && q->cursor == 1);
+    q = expect_request(s, "RETITLE 3 New title", 'Z', 2);
+    assert(q->number == 3 && !q->cursor && !strcmp(q->title, "New title"));
+    expect_reply(s, "WITHDRAW 3 YES", "ERR extended syntax\r\n");
+    assert(!expect_request(s, "WITHDRAW 3", 'Z', 1)->cursor);
     assert(expect_request(s, "WITHDRAW 3 CONFIRM", 'Z', 1)->cursor == 1);
     s->core.board_enabled = 0;
     expect_reply(s, "NEWS 2023-02-29", "ERR extended syntax\r\n");
