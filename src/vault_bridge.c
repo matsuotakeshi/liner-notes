@@ -260,14 +260,13 @@ static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     }
     int extended = *board.display || *board.info || *board.sigop || board.menu || board.order ||
                    board.keep || board.locked;
-    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n",
-                 *board.name ? board.name : "-", board.read, board.upload);
+    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board.name ? board.name : "-", board.read,
+                 board.upload);
     if (extended) {
-        reply_append(&out,
-                 "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
-                 board.display, *board.sigop ? board.sigop : "-", board.info,
-                 board.menu ? "MENU" : "BOARD", board.order, board.keep,
-                 board.locked ? "ON" : "OFF");
+        reply_append(
+            &out, "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
+            board.display, *board.sigop ? board.sigop : "-", board.info,
+            board.menu ? "MENU" : "BOARD", board.order, board.keep, board.locked ? "ON" : "OFF");
     }
     if (!complete_reply(response, &out)) {
         return;
@@ -370,12 +369,12 @@ static void render_files(BoardResult *response, VaultQueryFiles *page, VaultList
         reply_append(&out, "%s %s\r\n", header, label);
     }
     for (size_t i = 0; i < page->count; i++) {
-        reply_append(&out, "FILEITEM %u %u %s\r\n", page->rows[i].id,
-                                page->rows[i].size, page->rows[i].name);
+        reply_append(&out, "FILEITEM %u %u %s\r\n", page->rows[i].id, page->rows[i].size,
+                     page->rows[i].name);
         page->downloads[i] = downloads_count(page->rows[i].id);
-        reply_append(&out, "FILEDETAIL %u %s %llu %s\r\n",
-                                page->rows[i].id, page->rows[i].ascii ? "ASCII" : "BINARY",
-                                (unsigned long long)page->downloads[i], page->rows[i].description);
+        reply_append(&out, "FILEDETAIL %u %s %llu %s\r\n", page->rows[i].id,
+                     page->rows[i].ascii ? "ASCII" : "BINARY",
+                     (unsigned long long)page->downloads[i], page->rows[i].description);
     }
 
     if (!finish_listing(response, &out, page->next)) {
@@ -437,8 +436,8 @@ static void list_children(const VaultCommand *cmd, BoardResult *response) {
     ReplyText out = command_text(response);
     reply_append(&out, "FILECHILDREN %s\r\n", cmd->argument);
     for (size_t i = 0; i < page.count; i++) {
-        reply_append(&out, "CHILD %u %s|%s\r\n", (unsigned)i + 1,
-                     page.rows[i].name, page.rows[i].display);
+        reply_append(&out, "CHILD %u %s|%s\r\n", (unsigned)i + 1, page.rows[i].name,
+                     page.rows[i].display);
     }
     reply_append(&out, "END CHILDREN NEXT %u\r\n", page.next);
     if (!complete_reply(response, &out)) {
@@ -468,7 +467,8 @@ static void file_detail(const VaultCommand *cmd, BoardResult *response) {
     char hash[65];
     const VaultEntry *entry = &detail.entry;
     vault_hex(entry->sha256, hash);
-    reply_append(&out,
+    reply_append(
+        &out,
         "FILE %u %u %s\r\nNAME %s\r\nDESCRIPTION %s\r\nPUBLISHER %s\r\nCATEGORY %s\r\nASCII %s\r\nPROTOCOL %s\r\nEND FILE\r\n",
         entry->id, entry->size, hash, entry->name, entry->description, entry->publisher,
         *entry->category ? entry->category : "-", entry->ascii ? "ON" : "OFF", detail.protocol);
@@ -489,8 +489,8 @@ static void list_boards(const VaultCommand *cmd, BoardResult *response) {
     reply_append(&out, "FILEBOARDS\r\n");
     for (size_t i = 0; i < page.count; i++) {
         reply_append(&out, "VBOARD %d %s%s%s\r\n", page.rows[i].can_upload,
-                             *page.rows[i].name ? page.rows[i].name : "-",
-                             *page.rows[i].display ? " | " : "", page.rows[i].display);
+                     *page.rows[i].name ? page.rows[i].name : "-",
+                     *page.rows[i].display ? " | " : "", page.rows[i].display);
     }
     if (finish_listing(response, &out, page.next)) {
         OPERATION_PAGE(response, FILE_BOARDS, file_boards, page);
@@ -507,7 +507,7 @@ static void list_categories(const VaultCommand *cmd, BoardResult *response) {
     reply_append(&out, "FILECATEGORIES\r\n");
     for (size_t i = 0; i < page.count; i++) {
         reply_append(&out, "VCATEGORY %u %s\r\n", page.rows[i].count,
-                                *page.rows[i].name ? page.rows[i].name : "-");
+                     *page.rows[i].name ? page.rows[i].name : "-");
     }
     if (finish_listing(response, &out, page.next)) {
         OPERATION_PAGE(response, FILE_CATEGORIES, file_categories, page);
@@ -527,9 +527,9 @@ static void list_audit(const VaultCommand *cmd, BoardResult *response) {
         const char *date =
             date_display_local(page.rows[i].at, stamp, sizeof(stamp)) ? stamp : "unknown";
         reply_append(&out, "VEVENT %u %u %s %c\t%s\t%s\t%s\r\n", page.rows[i].sequence,
-            page.rows[i].file, date, page.rows[i].action, page.rows[i].actor,
-            page.rows[i].action != 'E' && *page.rows[i].before ? page.rows[i].before : "-",
-            page.rows[i].action != 'E' && *page.rows[i].after ? page.rows[i].after : "-");
+                     page.rows[i].file, date, page.rows[i].action, page.rows[i].actor,
+                     page.rows[i].action != 'E' && *page.rows[i].before ? page.rows[i].before : "-",
+                     page.rows[i].action != 'E' && *page.rows[i].after ? page.rows[i].after : "-");
     }
     if (finish_listing(response, &out, page.next)) {
         OPERATION_PAGE(response, FILE_AUDIT, file_audit, page);
@@ -624,8 +624,7 @@ static int displayable(unsigned point, unsigned length) {
 
 /** Return consumed source bytes, not output bytes. Leave a split character
  * for the next read unless this is the final chunk. */
-static size_t append_text(ReplyText *out, const unsigned char *data, size_t count,
-                          int more) {
+static size_t append_text(ReplyText *out, const unsigned char *data, size_t count, int more) {
     size_t consumed = 0;
     enum { TEXT_TRAILER_RESERVE = 100 };
     while (consumed < count && out->used + TEXT_TRAILER_RESERVE < out->capacity) {
