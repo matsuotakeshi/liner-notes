@@ -398,6 +398,33 @@ static void expect_service_menu(Session *s, Memory *output, MmmScreen screen, co
     assert(mmm_view(s)->screen == screen && !s->core.pending);
 }
 
+/* The report renderer splits long lines into 4096-byte template inputs.
+ * A split preserves the character and adds no break of its own. */
+static void report_boundaries(Session *s, Memory *output) {
+    char report[4200];
+    for (size_t start = 4093; start <= 4096; start++) {
+        memset(report, 'a', start);
+        strcpy(report + start, "𠮷\r\n\r\nend");
+        reset(output);
+        s->connection.columns = 0;
+        mmm_manage_result(s, report);
+        assert(output->size == strlen(report));
+        assert(!memcmp(output->data, report, output->size));
+        s->connection.columns = 80;
+        reset(output);
+        mmm_manage_result(s, report);
+        /* The stock renderer inserts CRLF after 79 cells. */
+        size_t wraps = start / 79;
+        assert(output->size == strlen(report) + wraps * 2);
+        for (size_t i = 0; i < wraps; i++) {
+            assert(!memcmp(output->data + 81 * i, report, 79));
+            assert(!memcmp(output->data + 81 * i + 79, "\r\n", 2));
+        }
+        assert(!strcmp((char *)output->data + 81 * wraps, report + 79 * wraps));
+        assert(!s->core.pending && mmm_view(s)->screen == MANAGE_SCREEN);
+    }
+}
+
 /* Run last because this installs the stock catalog for the rest of the process. */
 static void service_menu_routes(void) {
     static Session s;
@@ -434,6 +461,7 @@ static void service_menu_routes(void) {
         s.core.sigop = 0;
         s.core.admin = 1;
         expect_service_menu(&s, &output, MANAGE_SCREEN, "info [BOARD]");
+        report_boundaries(&s, &output);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
