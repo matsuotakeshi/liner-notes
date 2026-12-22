@@ -490,26 +490,31 @@ void big_model_key(Session *s, unsigned char ch) {
     mmm_prompt(s);
 }
 
+void big_model_index_recipients(BigModelUi *ui, const ChatPresence *peers,
+                                unsigned numbers[CONNECTION_MAX]) {
+    ui->recipient_count = 0;
+    for (unsigned i = 0; i < peers->count; i++) {
+        const ChatPresenceRow *peer = &peers->rows[i];
+        if (peer->accepts_telegram) {
+            ui->recipients[ui->recipient_count++] = mmm_telegram_target(peer);
+            numbers[i] = ui->recipient_count;
+        } else {
+            numbers[i] = 0;
+        }
+    }
+}
+
 void big_model_destinations(Session *s) {
     BigModelUi *ui = big(s);
     ChatPresence peers;
-    ui->recipient_count = 0;
-    if (chat_presence(s->core.id, s->core.user, 0, &peers)) {
-        mmm_filter_peers(&peers, s->core.id);
-        /* Match only the numbered rows, in display order. */
-        for (unsigned i = 0; i < peers.count; i++) {
-            const ChatPresenceRow *peer = &peers.rows[i];
-            if (peer->accepts_telegram) {
-                ui->recipients[ui->recipient_count++] = mmm_telegram_target(peer);
-            }
-        }
-    } else {
-        peers.count = 0;
-    }
+    unsigned numbers[CONNECTION_MAX];
+    /* BIG-Model also shows the empty list when the query was rejected. */
+    mmm_collect_peers(s, &peers);
+    big_model_index_recipients(ui, &peers, numbers);
     if (ui->recipient_count) {
         ui->input = BIG_MODEL_DESTINATION;
     }
-    if (!session_display_emit_peers(s, peers.rows, peers.count, 1)) {
+    if (!session_display_emit_peers(s, peers.rows, peers.count, numbers)) {
         session_impl_queue_text(s, message_text(ui->shared.language, MSG_MENU_UNAVAILABLE));
     }
 }

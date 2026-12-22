@@ -900,7 +900,7 @@ void session_display_vault_rows(const VaultQueryFiles *page,
 }
 
 int session_display_emit_peers(Session *s, const ChatPresenceRow *peers, size_t count,
-                               int numbered) {
+                               const unsigned *numbers) {
     if (count > CONNECTION_MAX)
         return 0;
     /* A complete standard roster can include 320 names and memos. Keep the
@@ -912,7 +912,6 @@ int session_display_emit_peers(Session *s, const ChatPresenceRow *peers, size_t 
     if (!session_display_render_menu(s, DISPLAY_PEERS_HEADING, &menu, 1, text, sizeof(text)))
         return 0;
     size_t used = strlen(text);
-    unsigned number = 0;
     for (size_t i = 0; i < count; i++) {
         const ChatPresenceRow *peer = &peers[i];
         const DisplayPeerView display = {.connection = peer->connection,
@@ -921,8 +920,7 @@ int session_display_emit_peers(Session *s, const ChatPresenceRow *peers, size_t 
                                          .memo = peer->memo,
                                          .accepts_telegram = peer->accepts_telegram,
                                          .in_chat = peer->in_chat,
-                                         .number =
-                                             numbered && peer->accepts_telegram ? ++number : 0};
+                                         .number = numbers ? numbers[i] : 0};
         menu.peer = &display;
         if (!session_display_render_menu(s, DISPLAY_PEER_ROW, &menu, 1, text + used,
                                          sizeof(text) - used))

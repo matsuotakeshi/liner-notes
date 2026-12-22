@@ -519,12 +519,19 @@ const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, unsigned lon
     return NULL;
 }
 
-void mmm_list_peers(Session *s, ChatPresence *list) {
+int mmm_collect_peers(const Session *s, ChatPresence *list) {
     if (!chat_presence(s->core.id, s->core.user, 0, list)) {
-        return;
+        return 0;
     }
     mmm_filter_peers(list, s->core.id);
-    if (!session_display_emit_peers(s, list->rows, list->count, 0)) {
+    return 1;
+}
+
+void mmm_list_peers(Session *s, ChatPresence *list) {
+    if (!mmm_collect_peers(s, list)) {
+        return;
+    }
+    if (!session_display_emit_peers(s, list->rows, list->count, NULL)) {
         session_display_unavailable(s);
     }
 }

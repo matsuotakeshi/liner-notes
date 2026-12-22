@@ -304,6 +304,8 @@ static inline MmmTelegramTarget mmm_telegram_target(const ChatPresenceRow *peer)
 
 /** Keep named peers other than the local connection in display order. */
 void mmm_filter_peers(ChatPresence *list, unsigned long self);
+/** Collect the named, non-local rows. A rejected query returns zero with an empty list. */
+int mmm_collect_peers(const Session *s, ChatPresence *list);
 /** Borrow a row from the last display until the next refresh. Delivery rechecks the generation. */
 const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, unsigned long id, int telegram);
 /** Refresh the session-owned connection list without numbering the rows. */

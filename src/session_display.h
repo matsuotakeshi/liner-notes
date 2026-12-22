@@ -19,7 +19,9 @@ void session_display_wrapped_menu(Session *, DisplayScreen, const DisplayMenuVie
 void session_display_menu_or_notice(Session *, DisplayScreen, const DisplayMenuView *);
 int session_display_emit_menu(Session *, DisplayScreen, const DisplayMenuView *);
 int session_display_emit_doors(Session *, const DoorListing *, int with_heading);
-int session_display_emit_peers(Session *, const ChatPresenceRow *, size_t count, int numbered);
+/* Optional per-row destination numbers. Zero leaves a visible row unnumbered. */
+int session_display_emit_peers(Session *, const ChatPresenceRow *, size_t count,
+                               const unsigned *numbers);
 int session_display_emit_admin_connections(Session *, const ConnectionSummary *, size_t count);
 void session_rtbbs_simple_notice(Session *, DisplayScreen, MessageId);
 int session_display_announcement(const Session *, MessageId, uint32_t, const char *, char *,
