@@ -42,18 +42,26 @@ typedef struct {
     int (*prompt)(Session *);
     void (*menu)(Session *, int);
     void (*line)(Session *, char *);
+    /* Optional contributions to the transport snapshot, independent of ready. */
+    int (*secret)(const Session *);
+    int (*automatic)(const Session *);
+    int (*hold_input)(const Session *);
 } MmmProfileOps;
 
 /** MMM and MASH use the shared commands, prompts and menus directly. */
 static const MmmProfileOps *profile_ops(const Session *s) {
     static const MmmProfileOps profiles[] = {
-        {ktbbs_active, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line},
-        {big_model_active, big_model_ready, big_model_prompt, big_model_menu, big_model_line},
-        {wani_active, wani_ready, wani_prompt, wani_menu, wani_line},
-        {net_cock_active, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line},
-        {vs_active, vs_ready, vs_prompt, vs_menu, vs_line},
-        {wwiv_active, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line},
-        {erika_active, erika_ready, erika_prompt, erika_menu, erika_line},
+        {ktbbs_active, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .secret = NULL},
+        {big_model_active, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
+         .secret = big_model_secret},
+        {wani_active, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret},
+        {net_cock_active, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
+         .secret = net_cock_secret},
+        {vs_active, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic},
+        {wwiv_active, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
+         .hold_input = wwiv_receipt_pending},
+        {erika_active, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
+         .automatic = erika_automatic},
     };
     for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
         if (profiles[i].active(s)) {
@@ -1443,20 +1451,18 @@ static void key(Session *s, unsigned char ch) {
 
 static SessionUiSnapshot snapshot(const Session *s) {
     const MmmUi *m = mmm_view(s);
+    const MmmProfileOps *ops = profile_ops(s);
     return (SessionUiSnapshot){
         .language = m->language,
         .menu = 1,
-        .hold_input = wwiv_active(s) && wwiv_view(s)->seen_article != 0,
+        .hold_input = ops && ops->hold_input && ops->hold_input(s),
         .secret = m->input == INPUT_PASSWORD || m->input == INPUT_BOARD_PASSWORD ||
-                  m->input == INPUT_FILE_PASSWORD || (big_model_active(s) && big_model_secret(s)) ||
-                  (wani_active(s) && wani_secret(s)) ||
-                  (net_cock_active(s) && net_cock_secret(s)) ||
-                  (wwiv_active(s) && wwiv_secret(s)) || (erika_active(s) && erika_secret(s)),
+                  m->input == INPUT_FILE_PASSWORD || (ops && ops->secret && ops->secret(s)),
         .editing = (m->input >= INPUT_TITLE && m->input <= INPUT_EDITOR) ||
                    m->input == INPUT_KTBBS_CONFIRM,
         .chatting = m->chatting,
         .chat_pending = m->job == JOB_CHAT,
-        .automatic = (vs_active(s) && vs_automatic(s)) || (erika_active(s) && erika_automatic(s))};
+        .automatic = ops && ops->automatic && ops->automatic(s)};
 }
 
 static void enter(Session *s, int initial, int interactive, Language language) {

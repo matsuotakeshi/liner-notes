@@ -63,6 +63,7 @@ int wwiv_setting(Session *, WwivCoreAction, const char *, unsigned);
 void wwiv_enter(Session *s);
 void wwiv_tick(Session *s);
 int wwiv_secret(const Session *);
+int wwiv_receipt_pending(const Session *);
 void wwiv_password(Session *, char *);
 int wwiv_ready(const Session *s);
 int wwiv_prompt(Session *s);

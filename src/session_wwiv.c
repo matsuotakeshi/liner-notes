@@ -26,11 +26,15 @@ void wwiv_enter(Session *s) {
     wwiv_state(s)->restore = 1;
 }
 
+int wwiv_receipt_pending(const Session *s) {
+    return wwiv_view(s)->seen_article != 0;
+}
+
 void wwiv_tick(Session *s) {
     WwivUi *u = wwiv_state(s);
     if (!s->core.user || s->core.pending || !s->core.active || s->core.closing)
         return;
-    if (u->seen_article) {
+    if (wwiv_receipt_pending(s)) {
         if (!session_output_drained(s)) {
             return;
         }
@@ -227,7 +231,7 @@ static DisplayScreen question_prompt(const WwivUi *u) {
 int wwiv_prompt(Session *s) {
     const WwivUi *u = wwiv_view(s);
     const MmmUi *m = &u->common;
-    if (u->seen_article) {
+    if (wwiv_receipt_pending(s)) {
         return 1;
     }
     DisplayScreen prompt = DISPLAY_SCREEN_COUNT;
