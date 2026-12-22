@@ -15,9 +15,9 @@ rc.confの `liner_notes_program` が標準以外を指している場合、パ�
 `CONNECTIONS` はゲスト、通常操作、転送、Doorを含む現在接続を表示し、通信量・無入力時間・接続元・状態を確認できます。`DISCONNECT 接続番号 CONFIRM` は指定接続を切断します。対象を現在の一覧で確認してください。切断後は `CONNECTIONS` で対象の番号が消えたことを確認できます。RAWでは該当する接続がすでになければ `ERR no connection` が返ります。これらの操作と告知・停止は全体管理者に限定され、SIGOPの担当権限だけでは使えません。RTBBSでは一覧の応答を受け取った時点でも、ログイン中の全体管理者に限って接続情報を表示します。
 
 同じ会員の接続が複数ある場合も、切断の指定には一覧に表示された対象回線の接続番号を使います。
-途中に空きができても後続の接続番号は変わりません。一覧の行番号を入力しないでください。
+途中の回線が切断され、その枠を別の利用者が使い始めても、接続中のほかの回線の番号は変わりません。一覧の行番号を入力しないでください。
 
-When a member has several connections, use the connection ID shown for the intended session. Disconnecting an earlier session does not renumber the others.
+When a member has several connections, use the connection ID shown for the intended session. If an earlier session disconnects, the others keep their IDs even when a new connection takes the vacant slot.
 
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
