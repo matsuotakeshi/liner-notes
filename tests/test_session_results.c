@@ -8,6 +8,7 @@
 #include "session_vs.h"
 #include "session_wani_bbs.h"
 #include "session_wwiv.h"
+#include "transfer_mode.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -539,30 +540,45 @@ static void wani_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
-static void batch_disconnect_test(Session *s, BatchSelection *files, int *requested,
-                                  void (*finish)(Session *, int)) {
+static void batch_disconnect_test(Session *s, BatchSelection *files, int *requested) {
+    ResultTrace trace = {0};
+    s->connection.io.context = &trace;
+    s->connection.io.write = write_text;
+    s->core.active = 1;
     for (unsigned flags = 0; flags < 16; flags++) {
+        trace.text[0] = 0;
+        s->connection.zmodem_start = 1;
+        s->connection.zmodem = 1;
         batch_reset(files);
         assert(batch_add(files, 31, BATCH_CAPACITY));
         assert(batch_add(files, 99, BATCH_CAPACITY));
+        s->connection.zmodem_receive = MAIL_SEND_BATCH;
+        session_transfer_receipt(s, 31);
+        assert(!files->done[0]);
+        s->connection.zmodem_receive = VAULT_SEND_BATCH;
         if (flags & 1) {
-            batch_downloaded(files, 99);
+            session_transfer_receipt(s, 99);
         }
         if (flags & 2) {
-            batch_downloaded(files, 31);
+            session_transfer_receipt(s, 31);
         }
         *requested = (flags & 4) != 0;
         s->core.closing = 0;
-        finish(s, (flags & 8) != 0);
+        session_zmodem_finish(s, (flags & 8) != 0, 99, 123, 0);
+        assert(!s->connection.zmodem && !s->connection.zmodem_start);
         assert(s->core.closing == (flags == 15));
         assert(!*requested);
         assert(files->count == 2 && files->done[0] == ((flags & 2) != 0));
         assert(files->done[1] == (flags & 1));
         s->core.closing = 0;
-        finish(s, 1);
+        session_zmodem_finish(s, 1, 99, 123, 0);
         assert(!s->core.closing);
     }
     batch_reset(files);
+    s->connection.io.context = NULL;
+    s->connection.io.write = NULL;
+    s->connection.zmodem_receive = 0;
+    s->core.active = 0;
 }
 
 static void net_cock_input_test(Session *s, OperationResult *r) {
@@ -574,7 +590,7 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     assert(s->ui_binding.state);
     s->core.user = 3;
     NetCockUi *u = s->ui_binding.state;
-    batch_disconnect_test(s, &u->common.files, &u->close_after_batch, net_cock_transfer_finished);
+    batch_disconnect_test(s, &u->common.files, &u->close_after_batch);
     net_cock_line(s, (char[]){"4"});
     assert(u->menu == NC_CHAT_MENU);
     net_cock_line(s, (char[]){"0"});
@@ -821,7 +837,7 @@ static void wwiv_input_test(Session *s, OperationResult *r) {
     assert(s->ui_binding.state);
     s->core.user = 3;
     WwivUi *u = s->ui_binding.state;
-    batch_disconnect_test(s, &u->common.files, &u->disconnect_after, wwiv_transfer_finished);
+    batch_disconnect_test(s, &u->common.files, &u->disconnect_after);
     u->quiet = 1;
     wwiv_line(s, (char[]){"S"});
     assert(u->question == WWIV_SEARCH && u->common.screen == INDEX_SCREEN);
