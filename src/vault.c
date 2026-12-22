@@ -1245,6 +1245,17 @@ static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint
     return vault_quota_next(&v->quota, &usage, size, id) ? VAULT_OK : VAULT_LIMIT;
 }
 
+/* Under the index lock a fresh import needs one slot, a reservation also
+ * needs its eventual outcome. Copies keep the original creation time. */
+static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKind kind) {
+    size_t events = kind == VAULT_RESERVATION ? UPLOAD_EVENTS : IMPORT_EVENTS;
+    VaultResult result = allocate_file_id(v, events, entry->size, &entry->id);
+    if (result == VAULT_OK) {
+        entry->created = timestamp();
+    }
+    return result;
+}
+
 /* Both callers validate the category path before copying into a fresh entry.
  * Only allocate_file_id() assigns the ID, under the vault lock. */
 static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name,
@@ -1334,45 +1345,53 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
     return cleanup == VAULT_OK ? result : cleanup;
 }
 
+/* Borrow the source. Check its size before locking the index and resolving
+ * the destination. An unreadable size historically reports VAULT_LIMIT. */
+static VaultResult import_open_file(Vault *v, const Principal *p, int source_fd, VaultEntry *entry,
+                                    VaultEntry *out) {
+    uint64_t size;
+    if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_limit("FILE", VAULT_MAX_BYTES)) {
+        return VAULT_LIMIT;
+    }
+    LockedDestination locked;
+    VaultResult result = lock_destination(v, p, entry->category, RESOLVE_TARGET, &locked);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    entry->size = (uint32_t)size;
+    result = allocate_new_entry(v, entry, VAULT_PUBLICATION);
+    if (result == VAULT_OK) {
+        result = publish_payload(v, PAYLOAD_IMPORT, source_fd, locked.index_fd, entry);
+    }
+    if (result == VAULT_OK) {
+        *out = *entry;
+    }
+    CLOSE(locked.index_fd);
+    return result;
+}
+
 VaultResult vault_import(Vault *v, const Principal *p, const char *source, const char *name,
                          const char *description, VaultEntry *out) {
     return vault_import_in(v, p, source, name, description, "", out);
 }
+
 VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, const char *name,
                             const char *description, const char *category, VaultEntry *out) {
-    if (!allowed(p, CAP_VAULT_MANAGE))
+    if (!allowed(p, CAP_VAULT_MANAGE)) {
         return VAULT_DENIED;
-    VaultEntry e = {0};
-    if (!vault_board_path_valid(category) || !prepare_entry(&e, p, name, description, category)) {
+    }
+    VaultEntry entry = {0};
+    if (!vault_board_path_valid(category) ||
+        !prepare_entry(&entry, p, name, description, category)) {
         return VAULT_INVALID;
     }
     int source_fd = regular_open(source, O_RDONLY);
-    if (source_fd < 0)
+    if (source_fd < 0) {
         return VAULT_STORAGE;
-    uint64_t size;
-    if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_limit("FILE", VAULT_MAX_BYTES)) {
-        CLOSE(source_fd);
-        return VAULT_LIMIT;
     }
-    LockedDestination locked;
-    VaultResult r = lock_destination(v, p, category, RESOLVE_TARGET, &locked);
-    if (r != VAULT_OK) {
-        CLOSE(source_fd);
-        return r;
-    }
-    e.size = (uint32_t)size;
-    r = allocate_file_id(v, IMPORT_EVENTS, e.size, &e.id);
-    if (r != VAULT_OK) {
-        goto done;
-    }
-    e.created = timestamp();
-    r = publish_payload(v, PAYLOAD_IMPORT, source_fd, locked.index_fd, &e);
-    if (r == VAULT_OK)
-        *out = e;
-done:
-    CLOSE(locked.index_fd);
+    VaultResult result = import_open_file(v, p, source_fd, &entry, out);
     CLOSE(source_fd);
-    return r;
+    return result;
 }
 
 VaultResult vault_upload_start(Vault *v, const Principal *p, uint32_t size,
@@ -1406,10 +1425,9 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     if (v->active.count >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT) {
         r = VAULT_LIMIT;
     } else {
-        r = allocate_file_id(v, UPLOAD_EVENTS, size, &e.id);
+        r = allocate_new_entry(v, &e, VAULT_RESERVATION);
     }
     if (r == VAULT_OK) {
-        e.created = timestamp();
         r = append(v, locked.index_fd, &e, VAULT_RESERVATION);
         if (r == VAULT_OK)
             *id = e.id;
