@@ -420,6 +420,24 @@ static void check_profile_guard(Session *s) {
     assert(!adapter->can_leave(s));
 }
 
+/* Routing depends on the selected adapter, even with nonstandard registry slots. */
+static void check_reordered_profiles(Session *s, SessionIO io, SessionUiConfig profiles) {
+    for (unsigned i = 1, j = profiles.count - 1; i < j; i++, j--) {
+        const SessionUiAdapter *saved = profiles.adapters[i];
+        profiles.adapters[i] = profiles.adapters[j];
+        profiles.adapters[j] = saved;
+    }
+    assert(session_ui_config_valid(&profiles));
+    for (unsigned i = 1; i < profiles.count; i++) {
+        profiles.default_index = i;
+        assert(session_init_ui(s, io, 500, 1, 1, 1, 1, LANGUAGE_EN, &profiles));
+        assert(s->ui_binding.active == profiles.adapters[i]);
+        check_input_snapshot(s);
+        check_profile_guard(s);
+        session_dispose(s);
+    }
+}
+
 /* Filter the displayed snapshot, retaining its generation for a later send. */
 static void check_displayed_peers(void) {
     ChatPresence *list = calloc(1, sizeof(*list));
@@ -562,6 +580,7 @@ void session_ui_adapter_test(void) {
         check_profile_guard(s);
         session_dispose(s);
     }
+    check_reordered_profiles(s, io, profiles);
     /* Runtime routes a committed removal only to this member's chat connections.
      * Every renderer must observe the same session-close and stale-result policy. */
     for (unsigned i = 0; i < profiles.count; i++) {
