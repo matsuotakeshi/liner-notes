@@ -80,6 +80,34 @@ void session_reading_test(void);
 void session_chat_test(void);
 void session_services_test(void);
 void session_vault_test(void);
+/** A busy session keeps the last accepted directory and page cursors. */
+static void busy_file_pages(void) {
+    static Session session;
+    static WwivUi ui;
+    static Memory output;
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.ui_binding.state = &ui;
+    session.ui_binding.active = session_ui_wwiv();
+    ui.common.job = JOB_MAIL;
+    strcpy(ui.common.requested_path, "old");
+    ui.dir_count = 2;
+    ui.dir_next = 77;
+    ui.dir_base = 9;
+    ui.file_next = 33;
+    wwiv_pds_line(&session, (WwivCommand){"*", ""});
+    assert(ui.dir_count == 2 && ui.dir_next == 77 && ui.dir_base == 9 && !ui.file_next_is_dirs);
+    wwiv_pds_line(&session, (WwivCommand){"S", "Keep Case"});
+    assert(ui.file_next == 33 && !strcmp(ui.common.file_filter, "Keep Case"));
+    ui.file_next_is_dirs = 1;
+    wwiv_pds_line(&session, (WwivCommand){"L", ""});
+    assert(ui.file_next_is_dirs && ui.file_next == 33);
+    int previous = ui.common.file_action;
+    mmm_file_enter(&session, "new");
+    assert(!strcmp(ui.common.requested_path, "old") && ui.common.file_action == previous);
+    assert(ui.common.job == JOB_MAIL && session.core.pending);
+}
+
 /** @brief Distinguish a cursor prefix from a complete audit number, including failure outputs. */
 static void numeric_arguments(void) {
     const char input[] = "0002147483647 next";
@@ -269,6 +297,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     numeric_arguments();
+    busy_file_pages();
     password_cancellation();
     adapter_switch_readiness();
     adapter_logout_reset();

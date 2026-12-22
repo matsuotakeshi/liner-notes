@@ -191,6 +191,9 @@ def run(binary, vaultctl, output=None, door=True, loopback=False, capture_helper
             selected = b"(" + row[1] + b")-(UTILITY): "
             alice.cmd(row[1], selected)
             assert b"commands.txt" in alice.cmd("L", selected)
+            for query in ("S txt", "F reference", "N"):
+                matches = alice.cmd(query, selected)
+                assert b"commands.txt" in matches and b"readme.txt" not in matches, matches
             alice.cmd("Q", CHILD)
             alice.cmd("T", selected)
             alice.cmd("X", BATCH)
