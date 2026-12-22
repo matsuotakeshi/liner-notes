@@ -8,6 +8,12 @@ In the MMM mailbox, `12` is shorthand for `read 12`. Use `delete 12 confirm` to 
 
 ## 読む・返信する
 
+標準表示では、RTBBSのメール一覧と添付一覧は続き位置が `0` なら末尾です。
+MMMの添付一覧では、続きがあるときだけ `files` と続き位置が表示されます。
+
+With the default screens, a cursor of `0` marks the last RTBBS mail or attachment page.
+In MMM, the attachment list shows `files` and a cursor only when another page is available.
+
 `MAIL` でメール画面へ進み、Lで一覧、番号で読書、Eで宛先・題名から作成、R番号で返信、K番号で削除確認、0で戻ります。`MAIL INBOX` / `SENT` / `UNREAD` で絞り、`MAIL NEXT` は次の未読、`MAIL LATEST` は最新1通です。
 
 本文表示中はEnterで次、Pで前、Lで再表示、Fで無停止連続表示、+/-や+N/-Nで方向・相対移動。`MAIL LIST` で一覧に戻ります。メール番号の小さい順に読むには `MAIL SCAN ASC`、大きい順に読むには `MAIL SCAN DESC` を使います。既読のメールも対象です。G / `MAIL GET [番号]` は共通編集バッファへ取り込みます。
