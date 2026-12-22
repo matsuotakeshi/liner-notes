@@ -28,7 +28,8 @@ ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionC
     } else if (elapsed >= limit && !clock->time_grace) {
         clock->time_grace = 1;
         result.decision = CONNECTION_GRACE;
-    } else if (!clock->time_warning && elapsed + (uint64_t)policy->warning_seconds * 1000 >= limit) {
+    } else if (!clock->time_warning &&
+               elapsed + (uint64_t)policy->warning_seconds * 1000 >= limit) {
         clock->time_warning = 1;
         result.decision = CONNECTION_WARNING;
     }
