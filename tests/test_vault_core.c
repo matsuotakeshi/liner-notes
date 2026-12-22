@@ -438,6 +438,19 @@ static void board_order_changes(const char *root, const Principal *manager,
     assert(count == 3 && !strcmp(page[1].name, "first"));
     assert(vault_boards(v, manager, 0, page, &count, &next) == VAULT_OK);
     assert(count == 4 && !strcmp(page[1].name, "third"));
+    /* Insert out of display and catalog order through a second handle. */
+    assert(vault_board_set(other, manager, "First", "none", "none") == VAULT_OK);
+    assert(vault_board_set(other, manager, "first/sub", "all", "none") == VAULT_OK);
+    VaultBoard board;
+    assert(vault_board_get(v, reader, "First", &board) == VAULT_DENIED);
+    assert(vault_board_get(v, reader, "first/sub", &board) == VAULT_OK);
+    assert(vault_board_set(other, manager, "first", "none", "none") == VAULT_OK);
+    assert(vault_board_get(v, reader, "first/sub", &board) == VAULT_DENIED);
+    assert(vault_board_set(other, manager, "First", "all", "none") == VAULT_OK);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_get(v, reader, "First", &board) == VAULT_OK);
+    assert(vault_board_get(v, reader, "first/sub", &board) == VAULT_DENIED);
     vault_close(other);
     vault_close(v);
 }

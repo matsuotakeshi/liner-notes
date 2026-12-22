@@ -206,6 +206,32 @@ static void mismatched_payload(const char *root, const char *source) {
     vault_close(v);
 }
 
+/* Exercise every catalog slot without requiring one durable sync per board. */
+static void full_board_catalog(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v && board_index(v, "") == -1);
+    assert(apply_board_policy(v, "-|all|none"));
+    assert(!apply_board_policy(v, "missing/sub|all|none"));
+    char name[32], text[241];
+    for (unsigned i = 1; i < FILE_BOARDS; i++) {
+        snprintf(name, sizeof(name), "Board%04u", FILE_BOARDS - i);
+        assert(board_index(v, name) == -1);
+        vault_policy_format(text, name, "all", "none");
+        assert(apply_board_policy(v, text));
+    }
+    assert(v->board_count == FILE_BOARDS && board_index(v, "") == 0);
+    assert(!apply_board_policy(v, "extra|none|none"));
+    assert(apply_board_policy(v, "Board0001|none|none"));
+    assert(!strcmp(v->boards[FILE_BOARDS - 1].policy.read, "none"));
+    for (unsigned i = 1; i < FILE_BOARDS; i++) {
+        snprintf(name, sizeof(name), "Board%04u", i);
+        assert(board_index(v, name) == (int)(FILE_BOARDS - i));
+        name[0] = 'b';
+        assert(board_index(v, name) == -1);
+    }
+    free(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -213,6 +239,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    full_board_catalog();
     mismatched_payload(argv[1], source);
     for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
         for (int copy = 0; copy <= 1; copy++) {
