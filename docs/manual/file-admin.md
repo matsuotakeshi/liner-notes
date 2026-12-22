@@ -73,6 +73,11 @@ File names in the vault can contain up to 100 UTF-8 bytes and descriptions up to
 公開を停止したファイルも、停止中はコピーや分類変更の対象になりません。
 再公開が必要な場合は、実体の内容と公開範囲を確認してから `FILERESTORE` を使ってください。
 
+担当者は公開停止中でも登録名や説明を訂正できます。削除したファイルは訂正も再公開もできません。
+
+Managers can correct the name or description of a hidden file before restoring it.
+Only published files can be copied or moved. Deleted files cannot be edited or restored.
+
 容量と次の登録番号を調べるときは、索引にない番号付きの実体（`.bin`）や転送途中のファイル（`.part`）も数えます。
 受信予約がある場合、実体と転送途中のファイルを数えた後、予約量に足りない分だけ加算します。
 たとえば12バイトの予約のうち5バイトを受信済みなら、残り7バイトも確保されます。
