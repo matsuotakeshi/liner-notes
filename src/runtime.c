@@ -138,8 +138,6 @@ static int next_zgeneration = 1;
 static SessionAccountEpochs account_epochs;
 static int board_enabled, member_mode, menu_mode;
 static TerminalMode terminal_mode = TERMINAL_RAW;
-static const char *admins_path;
-static const char *link_accounts_path;
 static Language default_language = LANGUAGE_JA;
 static TerminalEncoding default_encoding = CHARSET_UTF8;
 static ConnectionShutdown shutdown_state;
@@ -1618,6 +1616,8 @@ typedef struct {
     const char *display_standard, *display_local, *language_tag;
     const char *id_prefix, *id_first, *banner_path, *menu_directory;
     const char *bind_address, *vault_directory;
+    const char *board_file, *members_file, *catalog_file;
+    const char *admins_path, *link_accounts_path;
     char chat_default[4096];
     unsigned id_digits;
     int help_required, menu_required, structured_database, display_ansi, check_display;
@@ -1666,8 +1666,8 @@ static int store_argument(RuntimeOptions *options, LnSshConfig *ssh, const char 
         {"--id-first", &options->id_first, NULL},
         {"--id-prefix", &options->id_prefix, NULL},
         {"--zmodem-helper", &zhelper, NULL},
-        {"--admins", &admins_path, NULL},
-        {"--link-accounts", &link_accounts_path, NULL},
+        {"--admins", &options->admins_path, NULL},
+        {"--link-accounts", &options->link_accounts_path, NULL},
         {"--vault-dir", &options->vault_directory, NULL},
         {"--bind", &options->bind_address, NULL},
         {"--login-text-dir", &options->login_directory, NULL},
@@ -2043,7 +2043,7 @@ static int configure_timezone(const char *zone) {
     return 0;
 }
 
-static int load_site_services(const RuntimeOptions *options, int argc) {
+static int load_site_services(const RuntimeOptions *options) {
     if (!site_load(options->site_info, options->site_bye)) {
         fprintf(stderr, "site messages: invalid UTF-8 or unreadable file\n");
         return 2;
@@ -2056,28 +2056,30 @@ static int load_site_services(const RuntimeOptions *options, int argc) {
         fprintf(stderr, "banner: invalid UTF-8 or unreadable file\n");
         return 2;
     }
-    if (options->vault_directory && (argc < 4 || !vault_bridge_open(options->vault_directory))) {
+    if (options->vault_directory &&
+        (!options->members_file || !vault_bridge_open(options->vault_directory))) {
         fprintf(stderr, "vault: requires initialized directory and board/member files\n");
         return 2;
     }
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
-    if (admins_path && argc < 4) {
+    if (options->admins_path && !options->members_file) {
         fprintf(stderr, "admins: requires board and member files\n");
         return 2;
     }
-    if (link_accounts_path && (argc < 4 || !board_link_config(link_accounts_path))) {
+    if (options->link_accounts_path &&
+        (!options->members_file || !board_link_config(options->link_accounts_path))) {
         fprintf(stderr, "link: invalid board/account allowlist\n");
         return 2;
     }
     return 0;
 }
 
-static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, int argc,
-                     LnSshServer **server) {
+static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServer **server) {
     if (ssh->port) {
         struct in_addr ssh_addr;
-        if (argc < 4 || !ssh->host_key || inet_pton(AF_INET, ssh->bind, &ssh_addr) != 1) {
+        if (!options->members_file || !ssh->host_key ||
+            inet_pton(AF_INET, ssh->bind, &ssh_addr) != 1) {
             fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
             return 2;
         }
@@ -2094,25 +2096,26 @@ static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, int argc,
     return 0;
 }
 
-static int start_board_services(RuntimeOptions *options, int argc, char **argv) {
-    if (argc >= 3) {
-        if (!board_start_config(argv[2], argc >= 4 ? argv[3] : NULL, argc == 5 ? argv[4] : NULL,
-                                admins_path)) {
+static int start_board_services(RuntimeOptions *options) {
+    const char *members = options->members_file;
+    if (options->board_file) {
+        if (!board_start_config(options->board_file, members, options->catalog_file,
+                                options->admins_path)) {
             return 1;
         }
         board_enabled = 1;
-        member_mode = argc >= 4;
+        member_mode = members != NULL;
     }
     if (board_enabled && (!options->user_log || strcmp(options->user_log, "-")) &&
         !(options->user_log ? userlog_open_file(options->user_log)
-                            : userlog_open(argc >= 4 ? argv[3] : argv[2]))) {
+                            : userlog_open(members ? members : options->board_file))) {
         fprintf(stderr, "userlog: cannot open/lock/validate\n");
         board_stop();
         return 1;
     }
-    if (!options->chat_log && argc >= 4) {
+    if (!options->chat_log && members) {
         int n =
-            snprintf(options->chat_default, sizeof(options->chat_default), "%s.chatlog", argv[3]);
+            snprintf(options->chat_default, sizeof(options->chat_default), "%s.chatlog", members);
         if (n < 0 || (size_t)n >= sizeof(options->chat_default)) {
             return 2;
         }
@@ -2234,6 +2237,11 @@ int main(int argc, char **argv) {
     if (result) {
         return result;
     }
+    /* prepare_endpoint validated the number of positional arguments. Keep
+     * an explicitly empty path distinct from an omitted file. */
+    options.board_file = argc >= 3 ? argv[2] : NULL;
+    options.members_file = argc >= 4 ? argv[3] : NULL;
+    options.catalog_file = argc == 5 ? argv[4] : NULL;
     result = prepare_services(&options);
     if (result) {
         return result;
@@ -2242,15 +2250,15 @@ int main(int argc, char **argv) {
     if (result) {
         return result;
     }
-    result = load_site_services(&options, argc);
+    result = load_site_services(&options);
     if (result) {
         return result;
     }
-    result = start_ssh(&options, &ssh_config, argc, &ssh_server);
+    result = start_ssh(&options, &ssh_config, &ssh_server);
     if (result) {
         return result;
     }
-    result = start_board_services(&options, argc, argv);
+    result = start_board_services(&options);
     if (result) {
         return result;
     }
