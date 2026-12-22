@@ -51,6 +51,32 @@ typedef struct {
 } VaultBoardLayout;
 enum { VAULT_LAYOUT_SIZE = sizeof("BOARD 4294967295 4294967295") };
 
+enum {
+    VAULT_BOARD_DISPLAY_BYTES = 80,
+    VAULT_BOARD_SIGOP_BYTES = 79,
+    VAULT_BOARD_PASSWORD_BYTES = 97
+};
+
+/**
+ * @brief Check a complete board metadata request before index lookup.
+ * @param kind Metadata selector. Guide fragments are not valid requests.
+ * @param value Complete NUL-terminated field, including the entire guide for i.
+ * @param layout Receives a parsed layout only for an accepted v field.
+ * @return One for valid syntax. The caller checks board state and authority.
+ */
+int vault_board_metadata_valid(char kind, const char *value, VaultBoardLayout *layout);
+
+/**
+ * @brief Decode a board event referencing a previously defined board.
+ * @param row Complete LNVLT001 record.
+ * @param event Zeroed except for action and sequence. Ignore output on failure.
+ * @param boards Number of boards already in the index.
+ * @param layout Receives a parsed layout only for a valid v record.
+ * @return One for a valid record. The caller must still assemble and validate guides.
+ */
+int vault_record_read_board_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                                  unsigned boards, VaultBoardLayout *layout);
+
 /** Decode a canonical layout. Leave the destination unchanged on failure. */
 int vault_layout_parse(const char *text, VaultBoardLayout *layout);
 

@@ -50,13 +50,16 @@
 #define FILE_BOARDS 1024
 typedef struct {
     VaultPolicy policy;
-    char display[81];
+    char display[VAULT_BOARD_DISPLAY_BYTES + 1];
     char info[VAULT_GUIDE_BYTES + 1];
-    char sigop[80];
-    char password[98];
+    char sigop[VAULT_BOARD_SIGOP_BYTES + 1];
+    char password[VAULT_BOARD_PASSWORD_BYTES + 1];
     uint32_t revision;
     VaultBoardLayout layout;
 } FileBoard;
+_Static_assert(sizeof(((VaultBoard *)0)->display) == VAULT_BOARD_DISPLAY_BYTES + 1,
+               "board display size");
+_Static_assert(sizeof(((VaultBoard *)0)->sigop) == VAULT_BOARD_SIGOP_BYTES + 1, "board SIGOP size");
 _Static_assert(sizeof(((VaultBoard *)0)->info) == VAULT_GUIDE_BYTES + 1, "board guide size");
 typedef struct {
     VaultEntry entry, upload;
@@ -349,31 +352,28 @@ static int apply_board_policy(Vault *v, const char *text) {
     return 1;
 }
 
-static int apply_board_event(Vault *v, const VaultEvent *event) {
+static int apply_board_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
+                             VaultEvent *event) {
+    VaultBoardLayout layout = {0};
+    if (!vault_record_read_board_event(row, event, v->board_count, &layout)) {
+        return 0;
+    }
     FileBoard *board = &v->boards[event->file - 1];
     const char *value = event->after;
     switch (event->action) {
     case 'n':
-        if (!vault_text_valid(value, 80, 1)) {
-            return 0;
-        }
         strcpy(board->display, value);
         return 1;
     case 'o':
-        if (!vault_text_valid(value, 79, 1)) {
-            return 0;
-        }
         strcpy(board->sigop, value);
         return 1;
     case 'p':
-        if (*value && (strlen(value) != 97 || value[32] != ' ')) {
-            return 0;
-        }
         strcpy(board->password, value);
         board->revision = *value ? event->sequence : 0;
         return 1;
     case 'v':
-        return vault_layout_parse(value, &board->layout);
+        board->layout = layout;
+        return 1;
     case 'i':
     case 'j':
     case 'k':
@@ -507,9 +507,7 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
         ok = !vault_record_id(row) && vault_record_read_event(row, &event, 240) &&
              apply_board_policy(v, event.after);
     } else if (strchr("noijkpv", tag)) {
-        uint32_t id = vault_record_id(row);
-        ok = id && id <= v->board_count && vault_record_read_event(row, &event, 240) &&
-             apply_board_event(v, &event);
+        ok = apply_board_event(v, row, &event);
     } else {
         ok = apply_file_event(v, row, &event);
     }
@@ -1889,24 +1887,6 @@ static int vault_board_has_files(Vault *v, const char *name) {
     return 0;
 }
 
-/** Check request syntax before opening the index, including the canonical MENU/BOARD form. */
-static int metadata_valid(char kind, const char *value, VaultBoardLayout *layout) {
-    switch (kind) {
-    case 'i':
-        return vault_guide_valid(value);
-    case 'n':
-        return vault_text_valid(value, 80, 1);
-    case 'o':
-        return vault_text_valid(value, 79, 1);
-    case 'p':
-        return vault_text_valid(value, 97, 1);
-    case 'v':
-        return vault_layout_parse(value, layout) && vault_text_valid(value, 100, 1);
-    default:
-        return 0;
-    }
-}
-
 /** Write the length, fragments and commit in order under one lock and timestamp.
  * The caller handles a failed partial write. No further events may follow it.
  */
@@ -1978,7 +1958,7 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
     }
     /* Other metadata events leave the layout untouched and never request MENU. */
     VaultBoardLayout layout = {0};
-    if (!vault_board_path_valid(name) || !metadata_valid(kind, value, &layout)) {
+    if (!vault_board_path_valid(name) || !vault_board_metadata_valid(kind, value, &layout)) {
         return VAULT_INVALID;
     }
     int fd;

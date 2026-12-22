@@ -188,6 +188,44 @@ int vault_layout_parse(const char *text, VaultBoardLayout *layout) {
     return 1;
 }
 
+int vault_board_metadata_valid(char kind, const char *value, VaultBoardLayout *layout) {
+    switch (kind) {
+    case 'n':
+        return vault_text_valid(value, VAULT_BOARD_DISPLAY_BYTES, 1);
+    case 'o':
+        return vault_text_valid(value, VAULT_BOARD_SIGOP_BYTES, 1);
+    case 'v':
+        return vault_layout_parse(value, layout) && vault_text_valid(value, 100, 1);
+    case 'p':
+        return vault_text_valid(value, VAULT_BOARD_PASSWORD_BYTES, 1);
+    case 'i':
+        return vault_guide_valid(value);
+    default:
+        return 0;
+    }
+}
+
+int vault_record_read_board_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                                  unsigned boards, VaultBoardLayout *layout) {
+    uint32_t id = vault_record_id(row);
+    if (!id || id > boards || !vault_record_read_event(row, event, 240)) {
+        return 0;
+    }
+    const char *value = event->after;
+    switch (event->action) {
+    case 'i':
+    case 'j':
+    case 'k':
+        /* An individual guide fragment need not be valid UTF-8. */
+        return 1;
+    case 'p':
+        /* Replay preserves the legacy fixed-width pair or an empty reset. */
+        return !*value || (strlen(value) == VAULT_BOARD_PASSWORD_BYTES && value[32] == ' ');
+    default:
+        return vault_board_metadata_valid(event->action, value, layout);
+    }
+}
+
 _Static_assert(VAULT_GUIDE_LIVE_BYTES + 1 <= sizeof(((VaultEvent *)0)->after), "guide payload");
 _Static_assert(VAULT_GUIDE_COPY_BYTES <= VAULT_GUIDE_LIVE_BYTES, "guide copy buffer");
 
