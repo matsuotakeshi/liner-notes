@@ -535,7 +535,16 @@ static void file_selection_protocol(void) {
         {session_ui_vs(), "XD 0", 7, PROTOCOL_ZMODEM},
         {session_ui_vs(), "YD 4294967295", 0, PROTOCOL_YMODEM},
         {session_ui_vs(), "YD 4294967296", 7, PROTOCOL_ZMODEM},
+        {session_ui_ktbbs(), "x", 0, PROTOCOL_XMODEM},
+        {session_ui_ktbbs(), "Y", 0, PROTOCOL_YMODEM},
+        {session_ui_ktbbs(), "Z", 0, PROTOCOL_ZMODEM},
+        {session_ui_ktbbs(), "M", 0, PROTOCOL_MLINK},
+        {session_ui_ktbbs(), "G", 0, PROTOCOL_ZMODEM},
         {session_ui_net_cock(), "X", 0, PROTOCOL_ZMODEM},
+        {session_ui_net_cock(), "x", 7, PROTOCOL_XMODEM},
+        {session_ui_net_cock(), "xx", 7, PROTOCOL_ZMODEM},
+        {session_ui_net_cock(), "M", 7, PROTOCOL_ZMODEM},
+        {session_ui_net_cock(), "G", 7, PROTOCOL_ZMODEM},
         {session_ui_net_cock(), "Y", 7, PROTOCOL_YMODEM},
         {session_ui_net_cock(), "X 0", 7, PROTOCOL_ZMODEM},
         {session_ui_net_cock(), "X 4294967295", 0, PROTOCOL_XMODEM},
@@ -553,7 +562,7 @@ static void file_selection_protocol(void) {
         mmm_state(&s)->job = JOB_PREF;
         if (ui == session_ui_vs()) {
             ((VsUi *)state)->vault_id = cases[i].selected;
-        } else {
+        } else if (ui == session_ui_net_cock()) {
             ((NetCockUi *)state)->transfer_file = cases[i].selected;
         }
         s.connection.transfer_protocol = PROTOCOL_ZMODEM;
@@ -562,6 +571,10 @@ static void file_selection_protocol(void) {
         reset(&output);
         ui->line(&s, line, strlen(line));
         assert(s.connection.transfer_protocol == cases[i].protocol);
+        if (ui == session_ui_ktbbs()) {
+            int direction = strcmp(cases[i].command, "G") != 0;
+            assert(((KtbbsUi *)state)->upload_protocol == direction);
+        }
         assert(s.core.pending && mmm_view(&s)->job == JOB_PREF);
         free(state);
         s.ui_binding.state = NULL;

@@ -63,6 +63,10 @@ static void shortcut_sets(void) {
         {TRANSFER_KEYS_CLASSIC, "SCXYGZM", {6, 1, 7, 2, 3, 0, 4}},
         {TRANSFER_KEYS_VS, "XYGZM", {1, 2, 3, 0, 4}},
         {TRANSFER_KEYS_WWIV, "XYZG", {1, 2, 0, 3}},
+        {TRANSFER_KEYS_KTBBS, "XYZM", {1, 2, 0, 4}},
+        {TRANSFER_KEYS_NET_COCK, "XYZ", {1, 2, 0}},
+        {(TransferKeySet)-1, "", {0}},
+        {TRANSFER_KEYS_COUNT, "", {0}},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         for (unsigned byte = 0; byte < 256; byte++) {
