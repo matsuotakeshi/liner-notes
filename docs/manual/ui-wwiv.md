@@ -50,6 +50,13 @@ v0.78 の80桁×24行のTelnet出力例です。PDSで転送が有効な場合�
 
 ## PDSとバッチ転送
 
+`*` でディレクトリを表示して番号で選ぶと、`L`、`S 語`、`F 語`、`N` はその場所を対象にします。
+続きがあるときは `MORE` で次のページへ進みます。たとえば `S txt` の後の `MORE` は同じ名前検索の続きです。
+
+In PDS, use `*` and a directory number to choose where to list files, search by
+name or description, or check for new files. When another page is available,
+`MORE` continues the listing or search with the same criteria.
+
 同じファイル番号を再度追加しても、件数や合計に二重計上されません。選択していない番号を除外しても、待ち行列は変わりません。表示サイズは追加時に取得した情報です。
 
 `B 番号` はファイル情報、`F 語` は説明文検索です。`P 2026-12-04` のように新着ファイルの基準日を設定します。以前の日付に戻してから `N` で探し直すこともできます。存在しない日付を指定しても前の基準日は変わりません。BBSの `X` で切り替えるメニュー表示とは別に会員ごとに保存されます。
