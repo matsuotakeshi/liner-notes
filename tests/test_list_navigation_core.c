@@ -113,7 +113,15 @@ static void vaults(void) {
     strcpy(v.path, "public");
     assert(vault_navigation_parent(&v, parent) && !strcmp(parent, "-"));
     strcpy(v.path, "-");
-    assert(!vault_navigation_parent(&v, parent));
+    assert(!vault_navigation_parent(&v, parent) && !strcmp(parent, "-"));
+    memset(v.path, 'a', 46);
+    strcpy(v.path + 46, "/b");
+    vault_navigation_begin(&v, "pending");
+    assert(vault_navigation_parent(&v, parent));
+    assert(strlen(parent) == 46 && !strncmp(parent, v.path, 46));
+    assert(!strcmp(v.path + 46, "/b") && v.selecting && !strcmp(v.selection, "pending"));
+    assert(!vault_navigation_complete(&v, 0) && !strcmp(v.path + 46, "/b"));
+    strcpy(v.path, "-");
     vault_children_response(
         &v,
         "FILECHILDREN -\r\nCHILD 1 public|Public\r\nCHILD 2 games|Games\r\nEND CHILDREN NEXT 17\r\n");

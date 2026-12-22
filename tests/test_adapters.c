@@ -515,6 +515,42 @@ static void file_news_selection(void) {
     }
 }
 
+/* A parent lookup must not replace a pending path or navigate on rejection. */
+static void busy_parent_lookup(void) {
+    static Session session;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_wani_bbs(), session_ui_vs()};
+    const char *paths[] = {"", "Tools", "Tools/Docs", "Tools/Docs/Help"};
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *profile = profiles[i];
+        session.ui_binding.active = profile;
+        session.ui_binding.state = calloc(1, profile->state_size);
+        assert(session.ui_binding.state);
+        MmmUi *m = mmm_state(&session);
+        m->screen = FILER_SCREEN;
+        m->language = LANGUAGE_EN;
+        m->job = JOB_MAIL;
+        m->file_action = VAULT_CMD_IN;
+        m->service_next = 9;
+        strcpy(m->requested_path, "previous");
+        for (size_t j = 0; j < sizeof(paths) / sizeof(paths[0]); j++) {
+            strcpy(m->file_path, paths[j]);
+            char line[16];
+            strcpy(line, profile == session_ui_vs() ? "." : "cd ..");
+            reset(&output);
+            profile->line(&session, line, strlen(line));
+            assert(strstr((char *)output.data, "Request unavailable"));
+            assert(!strcmp(m->file_path, paths[j]) && !strcmp(m->requested_path, "previous"));
+            assert(m->file_action == VAULT_CMD_IN && m->service_next == 9);
+            assert(m->screen == FILER_SCREEN && session.core.pending && m->job == JOB_MAIL);
+        }
+        free(session.ui_binding.state);
+        session.ui_binding.state = NULL;
+    }
+}
+
 /** A busy session keeps the last accepted directory and page cursors. */
 static void busy_file_pages(void) {
     static Session session;
@@ -1335,6 +1371,7 @@ int main(int argc, char **argv) {
     busy_chat_commands();
     busy_telegram_lines();
     busy_scanlist_updates();
+    busy_parent_lookup();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
