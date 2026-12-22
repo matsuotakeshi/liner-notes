@@ -202,49 +202,51 @@ static int numbered_mail(Session *s, MmmMailNumber input) {
 
 int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
-    if (!*name || !strcmp(name, "inbox"))
+    if (!*name || !strcmp(name, "inbox")) {
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
-    else if (!strcmp(name, "sent"))
+    } else if (!strcmp(name, "sent")) {
         mmm_mail_list(s, MAIL_LIST_SENT, 0);
-    else if (!strcmp(name, "unread"))
+    } else if (!strcmp(name, "unread")) {
         mmm_mail_list(s, MAIL_LIST_UNREAD, 0);
-    else if (!strcmp(name, "more") && m->service_next)
+    } else if (!strcmp(name, "more") && m->service_next) {
         mmm_mail_list(s, m->mail_mode, m->service_next);
-    else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
+    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
         strcpy(m->mail_filter, arg);
         mmm_mail_list(s, MAIL_LIST_SEARCH, 0);
     } else if (!strcmp(name, "news")) {
         uint64_t since;
-        if (!date_filter(arg, &since))
+        if (!date_filter(arg, &since)) {
             return 0;
+        }
         strcpy(m->mail_filter, arg);
         mmm_mail_list(s, MAIL_LIST_NEWS, 0);
     } else if (!strcmp(name, "notify")) {
         unsigned mode = 0;
-        if (!strcmp(arg, "on"))
+        if (!strcmp(arg, "on")) {
             mode = 1;
-        else if (!strcmp(arg, "off"))
+        } else if (!strcmp(arg, "off")) {
             mode = 2;
-        else if (*arg)
+        } else if (*arg) {
             return 0;
+        }
         mmm_simple_operation(s, 'm', 'U', mode, JOB_MAIL);
-    } else if (!strcmp(name, "resume"))
+    } else if (!strcmp(name, "resume")) {
         mmm_simple_operation(s, 'm', 'O', 0, JOB_MAIL);
-    else if (!strcmp(name, "next"))
+    } else if (!strcmp(name, "next")) {
         mmm_simple_operation(s, 'm', 'N', 0, JOB_MAIL);
-    else if (!strcmp(name, "send") && *arg && mmm_ui_text_valid(arg, 32)) {
+    } else if (!strcmp(name, "send") && *arg && mmm_ui_text_valid(arg, 32)) {
         OperationRequest *q = mmm_request(s, 'm');
         if (q) {
             q->action = 'B';
             strcpy(q->username, arg);
             mmm_submit(s, q, JOB_MAIL);
         }
-    } else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240))
+    } else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240)) {
         mmm_ui_transfer(s, MAIL_UPLOAD, 0, arg);
-    else if ((!strcmp(name, "uploadbatch") || !strcmp(name, "resumebatch")) &&
-             mmm_ui_text_valid(arg, 80))
+    } else if ((!strcmp(name, "uploadbatch") || !strcmp(name, "resumebatch")) &&
+               mmm_ui_text_valid(arg, 80)) {
         mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
-    else {
+    } else {
         return numbered_mail(s, mmm_mail_number(name, arg));
     }
     return 1;

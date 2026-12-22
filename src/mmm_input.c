@@ -146,11 +146,8 @@ MmmMailNumber mmm_mail_number(const char *verb, const char *argument) {
         const char *verb;
         MmmMailAction action;
     } commands[] = {
-        {"read", MMM_MAIL_READ},
-        {"reply", MMM_MAIL_REPLY},
-        {"save", MMM_MAIL_SAVE},
-        {"get", MMM_MAIL_GET},
-        {"getall", MMM_MAIL_GET_ALL},
+        {"read", MMM_MAIL_READ}, {"reply", MMM_MAIL_REPLY},    {"save", MMM_MAIL_SAVE},
+        {"get", MMM_MAIL_GET},   {"getall", MMM_MAIL_GET_ALL},
     };
     uint32_t number = 0;
     if (!strcmp(verb, "files")) {
