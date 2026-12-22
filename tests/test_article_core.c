@@ -1660,8 +1660,7 @@ static void find_current_board(void) {
         strcpy(page_bodies[i], "body needle");
     }
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    assert(page.count == 3 && page.rows[0].id == 1 && page.rows[1].id == 4 &&
-           page.rows[2].id == 5);
+    assert(page.count == 3 && page.rows[0].id == 1 && page.rows[1].id == 4 && page.rows[2].id == 5);
     assert(article_find(&actor, &filter, 4, &page) == ARTICLE_OK);
     assert(page.count == 2 && page.rows[0].id == 4 && page.rows[1].id == 5);
     unsigned probes = body_probes[6];
