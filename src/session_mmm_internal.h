@@ -407,6 +407,14 @@ void mmm_editor_line(Session *s, char *text);
 void mmm_ui_editor(Session *s, char *text);
 void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
 void mmm_ui_read_article(Session *s, uint32_t id);
+/**
+ * @brief Parse a scanlist update and submit it to the dialect's own store.
+ * @param[in,out] s Borrowed session. Only accepted requests replace its pending job.
+ * @param[in,out] arg Mutable arguments, tokenized in place and never retained.
+ * @param[in] job JOB_SCANLIST_SAVE for MMM/MASH or JOB_BIG_MODEL_LIST_SAVE.
+ * @return Zero for invalid syntax or job. One if handled, including a reported failure.
+ */
+int mmm_save_scanlist(Session *s, char *arg, MmmJob job);
 typedef enum { MMM_FIND_TEXT, MMM_FIND_AUTHOR } MmmFindField;
 /** Submit a current-board FIND with a borrowed search term and inclusive cursor.
  * The dialect validates its input and keeps its page state unless accepted. */

@@ -642,22 +642,33 @@ static void note_change(Session *s, const char *arg, int withdraw) {
     }
 }
 
+int mmm_save_scanlist(Session *s, char *arg, MmmJob job) {
+    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    if (!q) {
+        return 1;
+    }
+    int valid = 0;
+    if (job == JOB_SCANLIST_SAVE) {
+        q->action = 'W';
+        valid = mmm_scanlist_update(arg, &q->mmm_scanlist);
+    } else if (job == JOB_BIG_MODEL_LIST_SAVE) {
+        q->action = 'w';
+        valid = !strcasecmp(arg, "reset") || (*arg && mmm_scanlist_parse(arg, &q->mmm_scanlist));
+    }
+    if (!valid) {
+        free(q);
+        return 0;
+    }
+    mmm_submit(s, q, job);
+    return 1;
+}
+
 static void scanlist_command(Session *s, char *arg) {
     if (!*arg) {
         mmm_simple_operation(s, BOARD_NOTE_VIEW, 'D', 0, JOB_SCANLIST);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q) {
-        return;
-    }
-    if (!mmm_scanlist_update(arg, &q->mmm_scanlist)) {
-        free(q);
+    } else if (!mmm_save_scanlist(s, arg, JOB_SCANLIST_SAVE)) {
         mmm_bad_service_command(s);
-        return;
     }
-    q->action = 'W';
-    mmm_submit(s, q, JOB_SCANLIST_SAVE);
 }
 
 static void boardlabel_command(Session *s, const char *arg) {

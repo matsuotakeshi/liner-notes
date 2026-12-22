@@ -660,19 +660,6 @@ static void sig_line(Session *s, const char *line, int key) {
         mmm_bad_service_command(s);
 }
 
-static int save_scanlist(Session *s, char *arg) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
-        return 1;
-    q->action = 'w';
-    int valid = !strcasecmp(arg, "reset") || (*arg && mmm_scanlist_parse(arg, &q->mmm_scanlist));
-    if (valid)
-        mmm_submit(s, q, JOB_BIG_MODEL_LIST_SAVE);
-    else
-        free(q);
-    return valid;
-}
-
 static int named_service(Session *s, char *line) {
     char *argument = mmm_split_verb(line);
     return mmm_named_service(s, mmm_view(s)->screen, line, argument);
@@ -704,7 +691,7 @@ static int settings_line(Session *s, char *line, int key, char *arg) {
         return 1;
     }
     if (key == '6' && *arg) {
-        return save_scanlist(s, arg);
+        return mmm_save_scanlist(s, arg, JOB_BIG_MODEL_LIST_SAVE);
     }
     if (!strcmp(line, "7")) {
         mmm_simple_operation(s, BOARD_NOTE_VIEW, 'd', 0, JOB_BIG_MODEL_LIST);
