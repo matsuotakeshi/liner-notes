@@ -132,4 +132,8 @@ The vault rejects an unexpected index header or an incomplete final record. A ma
 
 受信予約の取消では、受信途中のデータを消してから取消を記録します。エラーの後に予約が残っていても、受信済みのデータが残っているとは限りません。再試行の前に対象番号、予約の状態、受信済みのバイト数を確認してください。
 
+受信が完了しても、公開の記録が終わるまでは予約中と表示される場合があります。この段階で確定用のファイルがあると、サーバーはそちらのサイズを表示し、追記を拒否します。確定を再試行すると長さと内容を再検査します。検査に失敗した場合、転送途中のファイルが残っていても自動では切り替わりません。両方のファイルと索引を保全してください。
+
 When an upload is cancelled, the server removes the pending data before recording the cancellation. After an error, check the ID, reservation status and received byte count before retrying. An active reservation can have zero bytes left.
+
+If the server staged the data before recording publication, the reservation can still be active. The server reports the staged size and refuses more writes. Retrying completion verifies the staged data again. If verification fails, preserve both files and the index. The server does not fall back to the partial file.
