@@ -951,13 +951,13 @@ static int extensions(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
     uint32_t id;
-    if (key(c, "UI"))
+    if (key(c, "UI")) {
         mmm_ui_choose_profile(s, c.argument);
-    else if (key(c, "GAMES") && mmm_number_or(c.argument, 0, &id)) {
+    } else if (key(c, "GAMES") && mmm_number_or(c.argument, 0, &id)) {
         mmm_games(s, id);
-    } else if (key(c, "TALK"))
+    } else if (key(c, "TALK")) {
         mmm_conference_enter(s, c.argument);
-    else if (key(c, "TOPIC")) {
+    } else if (key(c, "TOPIC")) {
         VsCommand sub = vs_command(c.argument);
         if (key(sub, "-W") && *sub.argument) {
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_POST, 0, sub.argument);
@@ -972,15 +972,16 @@ static int extensions(Session *s, VsCommand c) {
         } else {
             bad(s);
         }
-    } else if (key(c, "DRAFT"))
+    } else if (key(c, "DRAFT")) {
         mmm_ui_note_draft_command(s, c.argument);
-    else if (key(c, "MANAGE")) {
+    } else if (key(c, "MANAGE")) {
         m->screen = MANAGE_SCREEN;
         mmm_manage_menu(s);
     } else if (key(c, "LOGOUT") && m->screen == MAIN_SCREEN) {
         mmm_ui_shared_logout(s);
-    } else
+    } else {
         return 0;
+    }
     return 1;
 }
 
