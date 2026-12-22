@@ -90,6 +90,7 @@ int zhost_progress(ZHost *h, uint64_t *b, uint64_t *t) {
     return 0;
 }
 #else
+#include "hex_lower.h"
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -337,13 +338,6 @@ int zhost_answer(ZHost *h, const char *text) {
     h->command_size = 0;
     return 1;
 }
-static int hex_digit(char ch) {
-    if (ch >= '0' && ch <= '9')
-        return ch - '0';
-    if (ch >= 'a' && ch <= 'f')
-        return ch - 'a' + 10;
-    return -1;
-}
 /* The helper can only pull successive chunks of this session's snapshot.
  * No file name, offset or member identifier is accepted from it. */
 int zhost_personal_source(ZHost *h, const char *data, size_t size) {
@@ -357,7 +351,8 @@ int zhost_personal_source(ZHost *h, const char *data, size_t size) {
 }
 
 static int personal_next(ZHost *h) {
-    static const char hex[] = "0123456789abcdef";
+    enum { CHUNK_BYTES = 500 };
+    _Static_assert(5 + 2 * CHUNK_BYTES + 1 <= sizeof(h->answer), "personal DATA frame");
     if (h->personal != ZHOST_SEND_BINARY || !h->source_ready || h->source_end || h->answer_size)
         return 0;
     if (h->sent == h->personal_size) {
@@ -367,11 +362,14 @@ static int personal_next(ZHost *h) {
     } else {
         memcpy(h->answer, "DATA ", 5);
         h->answer_size = 5;
-        for (unsigned i = 0; i < 500 && h->sent < h->personal_size; i++) {
-            unsigned char byte = (unsigned char)h->payload[h->sent++];
-            h->answer[h->answer_size++] = hex[byte >> 4];
-            h->answer[h->answer_size++] = hex[byte & 15];
+        if (h->sent < h->personal_size) {
+            size_t remaining = h->personal_size - h->sent;
+            size_t count = remaining < CHUNK_BYTES ? remaining : CHUNK_BYTES;
+            const unsigned char *bytes = (const unsigned char *)h->payload + h->sent;
+            h->answer_size += hex_lower_encode(h->answer + h->answer_size, bytes, count);
+            h->sent += count;
         }
+        /* The framing newline replaces the encoder's trailing NUL. */
         h->answer[h->answer_size++] = '\n';
     }
     h->command_size = 0;
@@ -383,10 +381,11 @@ static int personal_chunk(ZHost *h) {
         length / 2 > ZHOST_PERSONAL_MAX - h->personal_size)
         return 0;
     for (size_t i = 6; i < h->command_size; i += 2) {
-        int hi = hex_digit(h->command[i]), lo = hex_digit(h->command[i + 1]);
-        if (hi < 0 || lo < 0 || (h->personal == ZHOST_RECEIVE_PERSONAL && !(hi || lo)))
+        int byte = hex_lower_decode_byte(h->command + i);
+        if (byte < 0 || (h->personal == ZHOST_RECEIVE_PERSONAL && byte == 0)) {
             return 0;
-        h->payload[h->personal_size++] = (char)((hi << 4) | lo);
+        }
+        h->payload[h->personal_size++] = (char)byte;
     }
     return 1;
 }
