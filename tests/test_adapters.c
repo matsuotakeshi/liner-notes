@@ -521,6 +521,63 @@ static void topic_pages(void) {
     puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
+/** Changing board pages updates selection slots but never selects a board. */
+static void board_pages(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.core.board = 14;
+    s.ui_binding.config = session_ui_default();
+    result.page.kind = OPERATION_PAGE_BOARDS;
+    ArticleBoardsPage *page = &result.page.data.boards;
+    page->rows[0] = (ArticleBoardRow){.id = 41, .title = "General"};
+    page->rows[1] = (ArticleBoardRow){.id = 97, .title = "Group", .has_children = 1};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    const SessionUiAdapter *profiles[] = {
+        session_ui_mmm(),       session_ui_mash(),     session_ui_ktbbs(),
+        session_ui_big_model(), session_ui_wani_bbs(), session_ui_net_cock(),
+        session_ui_vs(),        session_ui_wwiv(),     session_ui_erika_k(),
+    };
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->language = LANGUAGE_EN;
+        m->screen = NOTES_SCREEN;
+        m->parent = 4;
+        m->next = 89;
+        if (erika_active(&s)) {
+            erika_state(&s)->map = 1;
+        }
+        for (int count = 2; count >= 0; count--) {
+            reset(&output);
+            m->job = JOB_BOARDS;
+            page->count = (unsigned)count;
+            page->next = count ? 77 : 0;
+            mmm_result(&s, &result, view, 50, 0);
+            assert(m->job == JOB_NONE && m->parent == 4 && s.core.board == 14);
+            assert(!s.core.pending && !s.core.closing);
+            if (wwiv_active(&s)) {
+                assert(wwiv_state(&s)->board_next == page->next);
+                assert(m->next == 89 && !m->row_count && m->screen == MAIN_SCREEN);
+            } else {
+                assert(m->row_count == page->count && m->next == page->next);
+                for (unsigned row = 0; row < page->count; row++) {
+                    assert(m->rows[row] == page->rows[row].id);
+                }
+                assert(m->listed_groups == (net_cock_active(&s) && count == 2));
+            }
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: board page slots, NET-COCK groups and independent WWIV continuation");
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -1836,5 +1893,6 @@ int main(int argc, char **argv) {
 
     service_menu_routes();
     topic_pages();
+    board_pages();
     return 0;
 }
