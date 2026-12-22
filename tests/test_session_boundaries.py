@@ -44,10 +44,12 @@ PRIVATE_HEADERS = {
     'board_moves.h',
     'board_management.h',
     'members.h',
+    'member_record.h',
     'catalog.h',
     'vault.h',
     'vault_filter.h',
     'vault_policy.h',
+    'vault_catalog.h',
     'vault_record.h',
     'userlog.h',
     'activity.h',
@@ -463,6 +465,29 @@ class SessionBoundaries(unittest.TestCase):
         forbidden = PRIVATE_HEADERS - {'vault_record.h', 'vault_policy.h'}
         self.assertTrue(headers.isdisjoint(forbidden | {'session_internal.h'}))
         self.assertIn('vault_record.h', reachable(SRC / 'vault.c'))
+
+    def test_fixed_member_records_do_not_depend_on_the_live_store(self):
+        source = SRC / 'member_record.c'
+        if not source.exists():  # The baseline encodes these rows inside members.c.
+            self.assertIn('members_mark (', tokens((SRC / 'members.c').read_text(encoding='utf-8')))
+            return
+        for target in ('runtime', 'test-adapters', 'memberctl', 'test-record-bytes'):
+            self.assertEqual(compile_recipe(target).count('src/member_record.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertIn('record_bytes.h', headers)
+        self.assertTrue(headers.isdisjoint((PRIVATE_HEADERS - {'member_record.h'}) | {'session_internal.h'}))
+        self.assertIn('member_record.h', reachable(SRC / 'members.c'))
+
+    def test_vault_catalog_has_no_storage_or_session_dependency(self):
+        source = SRC / 'vault_catalog.c'
+        if not source.exists():  # The quality baseline keeps its index inside vault.c.
+            self.assertIn('board_index (', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
+            return
+        for target in ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core'):
+            self.assertEqual(compile_recipe(target).count('src/vault_catalog.c'), 1, target)
+        forbidden = PRIVATE_HEADERS - {'vault_catalog.h', 'vault_policy.h', 'vault_record.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h', 'db_index.h'}))
+        self.assertIn('vault_catalog.h', reachable(SRC / 'vault.c'))
 
     def test_vault_policy_only_reads_values(self):
         source = SRC / 'vault_policy.c'
