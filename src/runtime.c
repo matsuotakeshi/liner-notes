@@ -1115,27 +1115,42 @@ static int check_session_time(Connection *c, uint64_t now) {
     return 1;
 }
 
+/* Plain sockets request POLLIN in watch_session. SSH checks after writing,
+ * because a partial flush may already have relieved output backpressure. */
+static int can_buffer_input(const Connection *c) {
+    return c->used < CAP && c->queued <= OUT_CAP / 2;
+}
+
+static size_t receive_window(const Connection *c) {
+    size_t room = CAP - c->used;
+    return room < 512 ? room : 512;
+}
+
+static void record_received(Connection *c, size_t bytes) {
+    c->used += bytes;
+    c->rx_bytes += bytes;
+}
+
+static void consume_output(Connection *c, size_t bytes) {
+    c->tx_bytes += bytes;
+    c->queued -= bytes;
+    memmove(c->output, c->output + bytes, c->queued);
+}
+
 static int exchange_ssh_bytes(Connection *c) {
     if (c->queued) {
-        int n = ln_ssh_write(c->ssh, c->output, c->queued);
-        if (n < 0) {
+        int written = ln_ssh_write(c->ssh, c->output, c->queued);
+        if (written < 0) {
             return 0;
         }
-        c->tx_bytes += (unsigned)n;
-        c->queued -= (size_t)n;
-        memmove(c->output, c->output + n, c->queued);
+        consume_output(c, (size_t)written);
     }
-    if (!c->ssh_input_held && c->used < CAP && c->queued <= OUT_CAP / 2) {
-        size_t room = CAP - c->used;
-        if (room > 512) {
-            room = 512;
-        }
-        int n = ln_ssh_read(c->ssh, c->input + c->used, room);
-        if (n < 0) {
+    if (!c->ssh_input_held && can_buffer_input(c)) {
+        int received = ln_ssh_read(c->ssh, c->input + c->used, receive_window(c));
+        if (received < 0) {
             return 0;
         }
-        c->used += (size_t)n;
-        c->rx_bytes += (unsigned)n;
+        record_received(c, (size_t)received);
     }
     return 1;
 }
@@ -1343,7 +1358,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
             events |= POLLOUT;
         }
     } else {
-        if (!s->core.closing && c->used < CAP && c->queued <= OUT_CAP / 2) {
+        if (!s->core.closing && can_buffer_input(c)) {
             events = POLLIN;
         }
         if (c->queued) {
@@ -1404,26 +1419,19 @@ static void handle_socket(Connection *c, short events) {
         return;
     }
     if (events & POLLOUT) {
-        int n = (int)send(c->fd, (const char *)c->output, (int)c->queued, 0);
-        if (n > 0) {
-            c->tx_bytes += (uint64_t)n;
-            memmove(c->output, c->output + n, c->queued - (size_t)n);
-            c->queued -= (size_t)n;
-        } else if (n == 0 || !retryable()) {
+        int written = (int)send(c->fd, (const char *)c->output, (int)c->queued, 0);
+        if (written > 0) {
+            consume_output(c, (size_t)written);
+        } else if (written == 0 || !retryable()) {
             drop(c);
             return;
         }
     }
     if (events & POLLIN) {
-        size_t room = CAP - c->used;
-        if (room > 512) {
-            room = 512;
-        }
-        int n = (int)recv(c->fd, (char *)c->input + c->used, (int)room, 0);
-        if (n > 0) {
-            c->rx_bytes += (uint64_t)n;
-            c->used += (size_t)n;
-        } else if (n == 0 || !retryable()) {
+        int received = (int)recv(c->fd, (char *)c->input + c->used, (int)receive_window(c), 0);
+        if (received > 0) {
+            record_received(c, (size_t)received);
+        } else if (received == 0 || !retryable()) {
             drop(c);
             return;
         }
