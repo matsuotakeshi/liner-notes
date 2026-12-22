@@ -102,6 +102,35 @@ static void failure_and_revocation(void) {
     failed_board = 0;
 }
 
+static void save_validation_order(void) {
+    ArticleActor stale = member;
+    stale.epoch++;
+    MmmScanTargets list = {.count = MMM_SCAN_MAX + 1};
+    entrances = 0;
+    assert(mmm_note_scanlist_save(NULL, NULL) == ARTICLE_LOGIN_REQUIRED);
+    assert(flat_scanlist_save(NULL, FLAT_SCAN_ERIKA, NULL) == ARTICLE_LOGIN_REQUIRED);
+    assert(mmm_note_scanlist_save(&stale, &list) == ARTICLE_REVOKED);
+    assert(flat_scanlist_save(&stale, FLAT_SCAN_ERIKA, &list) == ARTICLE_REVOKED);
+    assert(mmm_note_scanlist_save(&member, &list) == ARTICLE_INVALID_QUERY);
+    assert(flat_scanlist_save(&member, FLAT_SCAN_ERIKA, &list) == ARTICLE_INVALID_QUERY);
+    assert(!entrances);
+
+    list.count = 3;
+    list.targets[0].board = list.targets[1].board = 5;
+    list.targets[2].board = failed_board = 6;
+    assert(mmm_note_scanlist_save(&member, &list) == ARTICLE_POLICY_STORAGE);
+    assert(entrances == 3);
+    entrances = 0;
+    assert(flat_scanlist_save(&member, FLAT_SCAN_ERIKA, &list) == ARTICLE_INVALID_QUERY);
+    assert(entrances == 1);
+    failed_board = 0;
+    list.targets[1].board = 0;
+    strcpy(list.targets[1].label, "MUSIC");
+    assert(mmm_note_scanlist_save(&member, &list) == ARTICLE_INVALID_QUERY);
+    assert(!list.targets[1].board && !strcmp(list.targets[1].label, "MUSIC"));
+    puts("PASS: scan save authorization, duplicate precedence and resolved label alias");
+}
+
 static void selection_and_rules(void) {
     MmmScanList out;
     MmmScanTargets list = {.count = 2, .targets = {{.board = 1}, {.board = 2}}};
@@ -148,6 +177,7 @@ int main(void) {
     assert(feature_exec(MMM_NOTES_SCHEMA));
     saved_targets();
     failure_and_revocation();
+    save_validation_order();
     selection_and_rules();
     labels_only_for_notes();
     assert(sqlite3_close(features_db) == SQLITE_OK);
