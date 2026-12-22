@@ -545,6 +545,39 @@ static void quota_policy(void) {
            quota.bytes == UINT64_MAX);
 }
 
+static void quota_usage(void) {
+    VaultQuota quota = {10, 12, 20};
+    VaultUsage usage = {.highest = 7};
+    uint32_t id = 42;
+    assert(vault_usage_payload(&usage, 3, 2));
+    assert(usage.highest == 7);
+    assert(vault_usage_payload(&usage, 9, 3));
+    assert(vault_usage_payload(&usage, 9, 5));
+    assert(usage.highest == 9 && usage.bytes == 10);
+    assert(vault_usage_reservation(&usage, 12, 3, 5));
+    assert(vault_usage_reservation(&usage, 7, 3, 5));
+    assert(vault_usage_reservation(&usage, 8, 3, 5));
+    assert(usage.bytes == 14);
+    assert(!vault_quota_next(&quota, &usage, 7, &id) && id == 42);
+    assert(vault_quota_next(&quota, &usage, 6, &id) && id == 10);
+    assert(vault_usage_payload(&usage, 10, 0));
+    id = 42;
+    assert(!vault_quota_next(&quota, &usage, 0, &id) && id == 42);
+    quota.files = VAULT_ID_MAX;
+    quota.bytes = 13;
+    assert(!vault_quota_next(&quota, &usage, 0, &id) && id == 42);
+
+    quota.bytes = UINT64_MAX;
+    assert(vault_usage_payload(&usage, 10, UINT64_MAX - 15));
+    assert(!vault_usage_payload(&usage, 11, 2));
+    assert(!vault_usage_reservation(&usage, 5, 0, 3));
+    assert(usage.highest == 10 && usage.bytes == UINT64_MAX - 1);
+    assert(vault_usage_reservation(&usage, 5, 1, 3));
+    assert(usage.bytes == UINT64_MAX);
+    assert(!vault_quota_next(&quota, &usage, 1, &id) && id == 42);
+    assert(vault_quota_next(&quota, &usage, 0, &id) && id == 11);
+}
+
 static void quota_settings(const char *root, const char *source, const Principal *manager) {
     char dir[3600], path[4096];
     snprintf(dir, sizeof(dir), "%s/quota-settings", root);
@@ -833,6 +866,7 @@ int main(int argc, char **argv) {
     policy_value();
     board_layout();
     quota_policy();
+    quota_usage();
     assert(argc == 3);
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
