@@ -16,6 +16,22 @@ static void output_pressure(void) {
     }
 }
 
+static void poll_budget(void) {
+    /* A poll covers every slot. Later slots must never lengthen the wait. */
+    int wait = connection_poll_timeout(50, 0, 0, 117, 100);
+    assert(wait == 17);
+    assert(connection_poll_timeout(wait, 0, 0, 119, 100) == wait);
+    assert(connection_poll_timeout(wait, 0, 0, 100, 100) == wait);
+    assert(connection_poll_timeout(wait, 0, 0, 99, 100) == wait);
+    assert(connection_poll_timeout(wait, 0, 0, UINT64_MAX, 100) == wait);
+    assert(connection_poll_timeout(wait, 0, 0, UINT64_MAX, UINT64_MAX - 3) == 3);
+    wait = connection_poll_timeout(wait, 1, 0, 0, 100);
+    assert(wait == 1);
+    assert(connection_poll_timeout(wait, 1, 1, 101, 100) == 0);
+    assert(connection_poll_timeout(50, 0, 1, 0, 100) == 0);
+    assert(connection_poll_timeout(0, 1, 0, 101, 100) == 0);
+}
+
 static void time_limits(void) {
     ConnectionPolicy p = {
         .level_seconds = {3, 0, 10, 0, 0, 0}, .warning_seconds = 2, .grace_seconds = 1};
@@ -331,6 +347,7 @@ static void control_replies(void) {
 
 int main(void) {
     output_pressure();
+    poll_budget();
     time_limits();
     session_deadline();
     idle_limits();
