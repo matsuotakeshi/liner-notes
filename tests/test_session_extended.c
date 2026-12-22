@@ -134,6 +134,9 @@ static void test_extended_members(Session *s) {
     assert(q->scope == 100 && q->number == 7);
     q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
     assert(q->scope == 100 && q->number == 7 && q->cursor == 2);
+    expect_reply(s, "PROFILESFROM 2*", "ERR extended syntax\r\n");
+    q = expect_request(s, "PROFILESFROM 003 Mixed", 'Z', 10);
+    assert(q->scope == 100 && q->number == 7 && q->cursor == 3 && !strcmp(q->title, "Mixed"));
     expect_reply(s, "PROFILES ", "ERR extended syntax\r\n");
     q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
     assert(!q->scope && !q->number);
@@ -167,6 +170,13 @@ static void test_extended_reading(Session *s) {
     assert(expect_request(s, "READGLOBAL 7", 'Z', 5)->number == 7);
     q = expect_request(s, "FIND HERE * needle", 'Z', 3);
     assert(!strcmp(q->title, "needle") && q->cursor == 1);
+    q = expect_request(s, "FINDFROM 19 SUBTREE alice Mixed Case", 'Z', 3);
+    assert(q->cursor == 19 && q->scope == 2 && !strcmp(q->username, "alice"));
+    assert(!strcmp(q->title, "Mixed Case"));
+    q = expect_request(s, "NEWS HERE 2024-02-29", 'Z', 11);
+    assert(q->cursor == 1 && !q->scope && !strcmp(q->title, "2024-02-29"));
+    q = expect_request(s, "SCAN ASC ALL * word", 'Z', 4);
+    assert(q->cursor == 1 && !q->descending && q->scope == 1);
     q = expect_request(s, "RETITLE 3 New title", 'Z', 2);
     assert(q->number == 3 && !q->cursor && !strcmp(q->title, "New title"));
     expect_reply(s, "WITHDRAW 3 YES", "ERR extended syntax\r\n");
@@ -174,6 +184,11 @@ static void test_extended_reading(Session *s) {
     assert(expect_request(s, "WITHDRAW 3 CONFIRM", 'Z', 1)->cursor == 1);
     s->core.board_enabled = 0;
     expect_reply(s, "NEWS 2023-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "FINDFROM 2HERE * word", "ERR extended syntax\r\n");
+    expect_reply(s, "NEWSFROM 2ALL 2024-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "FINDFROM 2", "ERR extended syntax\r\n");
+    expect_reply(s, "NEWSFROM ALL 2024-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "FINDFROM 19 ALL * word", "ERR no board\r\n");
     expect_reply(s, "INFO 4", "ERR no board\r\n");
     expect_reply(s, "INFOX", NULL);
 }

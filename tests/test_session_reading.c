@@ -107,6 +107,12 @@ static void requests(Session *s) {
     ReadingTrace trace = enter(s, "SEARCHFROM 9 MiXeD Text", 1);
     assert(trace.op == 'f' && trace.cursor == 9 && !strcmp(trace.title, "MiXeD Text"));
     assert(!enter(s, "SEARCHFROM 9", 1).op && !enter(s, "SEARCH a\tb", 1).op);
+    assert(!strcmp(enter(s, "SEARCHFROM", 1).output, "ERR search cursor\r\n"));
+    assert(!strcmp(enter(s, "SEARCHFROM 0 x", 1).output, "ERR search cursor\r\n"));
+    assert(!strcmp(enter(s, "SEARCHFROM 2 ", 1).output, "ERR search query\r\n"));
+    trace = enter(s, "SEARCHFROM 2147483647  leading", 1);
+    assert(trace.cursor == 2147483647u && !strcmp(trace.title, " leading"));
+    assert(!enter(s, "SEARCHFROM 2147483648 words", 1).op);
     assert(!enter(s, "SEARCHFROMX", 0).op);
     trace = enter(s, "AUDIT 10 ARTICLE 4", 1);
     assert(trace.op == 'A' && trace.number == 10 && trace.article == 4);
