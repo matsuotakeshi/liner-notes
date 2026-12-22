@@ -908,6 +908,35 @@ static void adapter_logout_reset(void) {
     }
 }
 
+/* A guest choice only affects this connection. Both command families
+ * must respect policy, including when the requested UI is already active. */
+static void guest_ui_commands(void) {
+    static Session s;
+    static Memory output;
+    SessionIO io = {&output, text, NULL, NULL};
+    const char *profiles[] = {"rtbbs", "mmm", "mash"};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        for (int members_only = 0; members_only <= 1; members_only++) {
+            SessionUiConfig cfg = session_ui_default();
+            const char *policy = members_only ? "MEMBERS" : "ALL";
+            assert(session_ui_configure(&cfg, policy, profiles[i], "rtbbs,mmm,mash"));
+            reset(&output);
+            assert(session_init_ui(&s, io, 55, 0, 1, 1, 1, LANGUAGE_EN, &cfg));
+            assert(session_line(&s, "UI CANCEL", 9, 10));
+            assert(!s.ui_binding.explicit_choice);
+            assert(session_line(&s, "UI RESET", 8, 11));
+            assert(!strcmp(session_ui_name(&s), profiles[i]));
+            assert(s.ui_binding.explicit_choice == !members_only);
+            assert(session_line(&s, "UI 2", 4, 12));
+            assert(!strcmp(session_ui_name(&s), members_only ? profiles[i] : "mmm"));
+            assert(session_line(&s, "UI RESET", 8, 13));
+            assert(!strcmp(session_ui_name(&s), profiles[i]));
+            assert(!s.core.user && !s.core.pending && !s.ui_binding.preferred[0]);
+            session_dispose(&s);
+        }
+    }
+}
+
 static void adapter_switch_readiness(void) {
     static Session s;
     WwivUi *w = calloc(1, sizeof(*w));
@@ -1530,6 +1559,7 @@ int main(int argc, char **argv) {
     article_search_limits();
     password_cancellation();
     adapter_switch_readiness();
+    guest_ui_commands();
     adapter_logout_reset();
     service_prompts();
     native_menu_panels();
