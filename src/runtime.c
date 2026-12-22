@@ -1231,34 +1231,49 @@ static int can_buffer_input(const Connection *c) {
     return receive_window(c) != 0 && output_ready(c);
 }
 
-static void record_received(Connection *c, size_t bytes) {
-    c->used += bytes;
-    c->rx_bytes += bytes;
+/* Match the SSH channel contract: zero means try later, negative means
+ * disconnect. A zero from the socket itself means EOF, never a retry. */
+static int plain_progress(int count) {
+    if (count > 0) {
+        return count;
+    }
+    return count < 0 && retryable() ? 0 : -1;
 }
 
-static int consume_output(Connection *c, size_t bytes) {
-    if (!connection_output_consume(&c->pending, bytes)) {
+static int write_pending(Connection *c) {
+    const unsigned char *data = c->output + c->pending.head;
+    size_t size = c->pending.queued;
+    int written = c->ssh ? ln_ssh_write(c->ssh, data, size)
+                         : plain_progress((int)send(c->fd, (const char *)data, (int)size, 0));
+    if (written <= 0) {
+        return written == 0;
+    }
+    if (!connection_output_consume(&c->pending, (size_t)written)) {
         return 0;
     }
-    c->tx_bytes += bytes;
+    c->tx_bytes += (size_t)written;
+    return 1;
+}
+
+static int read_available(Connection *c) {
+    unsigned char *data = c->input + c->used;
+    size_t size = receive_window(c);
+    int received = c->ssh ? ln_ssh_read(c->ssh, data, size)
+                          : plain_progress((int)recv(c->fd, (char *)data, (int)size, 0));
+    if (received < 0) {
+        return 0;
+    }
+    c->used += (size_t)received;
+    c->rx_bytes += (size_t)received;
     return 1;
 }
 
 static int exchange_ssh_bytes(Connection *c) {
-    if (c->pending.queued) {
-        int written = ln_ssh_write(c->ssh, c->output + c->pending.head, c->pending.queued);
-        if (written < 0 || !consume_output(c, (size_t)written)) {
-            return 0;
-        }
+    if (c->pending.queued && !write_pending(c)) {
+        return 0;
     }
-    if (!c->ssh_input_held && can_buffer_input(c)) {
-        int received = ln_ssh_read(c->ssh, c->input + c->used, receive_window(c));
-        if (received < 0) {
-            return 0;
-        }
-        record_received(c, (size_t)received);
-    }
-    return 1;
+    /* Recheck pressure after the write. Control messages may still hold input. */
+    return c->ssh_input_held || !can_buffer_input(c) || read_available(c);
 }
 
 /* Channel I/O can enqueue window changes. Apply them to both the session and
@@ -1498,26 +1513,10 @@ static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) 
 /* SSH channel I/O runs in advance_ssh. Plain sockets flush before reading,
  * including when the peer hangs up in the same poll cycle. */
 static int exchange_plain_bytes(Connection *c, short events) {
-    if (events & POLLOUT) {
-        const char *data = (const char *)c->output + c->pending.head;
-        int written = (int)send(c->fd, data, (int)c->pending.queued, 0);
-        if (written > 0) {
-            if (!consume_output(c, (size_t)written)) {
-                return 0;
-            }
-        } else if (written == 0 || !retryable()) {
-            return 0;
-        }
+    if ((events & POLLOUT) && !write_pending(c)) {
+        return 0;
     }
-    if (events & POLLIN) {
-        int received = (int)recv(c->fd, (char *)c->input + c->used, (int)receive_window(c), 0);
-        if (received > 0) {
-            record_received(c, (size_t)received);
-        } else if (received == 0 || !retryable()) {
-            return 0;
-        }
-    }
-    return 1;
+    return !(events & POLLIN) || read_available(c);
 }
 
 static void handle_socket(Connection *c, short events) {
