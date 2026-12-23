@@ -1116,12 +1116,9 @@ static void apply_account_epoch(uint32_t user, uint32_t epoch) {
  * initiating session, validated by Session Core before we revoke its peers. */
 static void apply_account_changes(const BoardResult *r) {
     apply_account_epoch(r->account_user2, r->account_epoch2);
-    if (r->password_changed && r->account_user && r->account_user <= MEMBER_MAX) {
-        Connection *owner = completion_slot(r);
-        if (owner) {
-            (void)session_core_password_epoch(&owner->app.core, r->session, r->account_user,
-                                              r->account_epoch);
-        }
+    Connection *owner = completion_slot(r);
+    if (owner) {
+        session_core_retain_password_owner(&owner->app.core, r);
     }
     apply_account_epoch(r->account_user, r->account_epoch);
 }

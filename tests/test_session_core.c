@@ -178,9 +178,7 @@ static void password_notices(OperationResult *r) {
         int live = !(mask & (1 | 64));
         int current = live && r->password_changed && r->account_epoch == 11;
         int explicit_change = current && r->account_user;
-        if (r->password_changed && r->account_user && r->account_user <= MEMBER_MAX) {
-            (void)session_core_password_epoch(&s, r->session, r->account_user, r->account_epoch);
-        }
+        session_core_retain_password_owner(&s, r);
         assert(s.user_epoch == (explicit_change ? 11u : 10u) && !s.auth_after && s.pending);
         int scan = session_core_observe_epoch(epochs, r->account_user, r->account_epoch);
         assert(scan == !!r->account_user);
@@ -199,6 +197,13 @@ static void password_notices(OperationResult *r) {
             assert(s.auth_after == expected);
         }
     }
+    SessionCore invalid = {.id = 81, .active = 1, .user = MEMBER_MAX + 1, .user_epoch = 10};
+    r->password_changed = 1;
+    r->account_user = invalid.user;
+    r->session = invalid.id;
+    r->account_epoch = 11;
+    session_core_retain_password_owner(&invalid, r);
+    assert(invalid.user_epoch == 10);
     free(epochs);
     memset(r, 0, sizeof(*r));
 }

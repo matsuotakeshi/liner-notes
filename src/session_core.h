@@ -40,6 +40,11 @@ typedef struct {
  * member, including duplicate or older notifications. Never lower an epoch. */
 int session_core_observe_epoch(SessionAccountEpochs *epochs, uint32_t user, uint32_t epoch);
 
+/** After looking up the result slot, apply an explicit password change to
+ * the live initiator before checking peers for revocation. No reply delivery
+ * or throttle changes here. The slot may have been reused. */
+void session_core_retain_password_owner(SessionCore *s, const OperationResult *r);
+
 /** Check only a peer of the affected account, including a closing session. */
 int session_core_account_stale(const SessionAccountEpochs *epochs, const SessionCore *s,
                                uint32_t user);
