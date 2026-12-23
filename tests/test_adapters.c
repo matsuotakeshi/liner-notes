@@ -225,6 +225,62 @@ static void busy_game_selection(void) {
     }
 }
 
+/** Reading commands are passed on intact. Only service exits stop a scan. */
+static void service_navigation(void) {
+    static Session s;
+    static MmmUi ui;
+    static Memory output;
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = &ui;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    ui.language = LANGUAGE_EN;
+    ui.job = JOB_MAIL;
+    ui.continuous = ui.stream_paused = ui.stream_is_board = 1;
+    const MmmScreen readers[] = {MAIN_SCREEN, NOTES_SCREEN, BOARD_SCREEN, INDEX_SCREEN,
+                                 OPEN_SCREEN};
+    for (size_t i = 0; i < sizeof(readers) / sizeof(readers[0]); i++) {
+        ui.screen = readers[i];
+        char line[] = "PlAy 7";
+        assert(!mmm_service_line(&s, line));
+        assert(!strcmp(line, "PlAy 7") && !output.size && ui.screen == readers[i]);
+        assert(!mmm_service_line(&s, (char[]){"/"}) && ui.screen == readers[i]);
+    }
+    ui.screen = GAMES_SCREEN;
+    const struct {
+        const char *input;
+        int valid;
+    } games[] = {
+        {"", 1},       {"LIST 7", 1}, {"PlAy\t007", 1}, {"4294967295", 1}, {"play", 0},
+        {"play 0", 0}, {"0", 0},      {"3 7", 0},       {"4294967296", 0}, {"3x", 0},
+    };
+    for (size_t i = 0; i < sizeof(games) / sizeof(games[0]); i++) {
+        char line[32];
+        strcpy(line, games[i].input);
+        reset(&output);
+        assert(mmm_service_line(&s, line));
+        const char *message = games[i].valid ? "Request unavailable" : "Invalid command";
+        assert(strstr((char *)output.data, message) && ui.screen == GAMES_SCREEN);
+    }
+    reset(&output);
+    assert(mmm_service_line(&s, (char[]){"?"}));
+    assert(strstr((char *)output.data, "MMM / Games") && ui.screen == GAMES_SCREEN);
+    assert(ui.continuous && ui.stream_paused && ui.stream_is_board);
+    for (int i = 0; i < 2; i++) {
+        char exit_key[] = {i ? '/' : '.', 0};
+        ui.screen = NEW_SCREEN;
+        ui.continuous = ui.stream_paused = ui.stream_is_board = 1;
+        reset(&output);
+        assert(mmm_service_line(&s, exit_key));
+        assert(output.size && ui.screen == MAIN_SCREEN);
+        assert(!ui.continuous && !ui.stream_paused && !ui.stream_is_board);
+        assert(s.core.pending && ui.job == JOB_MAIL);
+    }
+}
+
 static void management_navigation(void) {
     static Session s;
     static Memory output;
@@ -3006,6 +3062,7 @@ int main(int argc, char **argv) {
     busy_chat_commands();
     busy_telegram_lines();
     busy_game_selection();
+    service_navigation();
     management_navigation();
     profile_board_position();
     management_commands();
