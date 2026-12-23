@@ -15,7 +15,20 @@ static int number(const char **args, uint32_t *value, int zero) {
     return session_impl_number_arg(p, value, args);
 }
 
-static int parse(const char *args, ConferenceRequest *q) {
+static int optional_cursor(ConferenceRequest *q, const char *args) {
+    return !*args || (number(&args, &q->cursor, 1) && !*args);
+}
+
+static int conference_text(ConferenceRequest *q, const char *text) {
+    size_t size = strlen(text);
+    if (!size || size > CONFERENCE_TEXT) {
+        return 0;
+    }
+    memcpy(q->text, text, size + 1);
+    return 1;
+}
+
+static int parse_lineconf(const char *args, ConferenceRequest *q) {
     memset(q, 0, sizeof(*q));
     if (!*args) {
         return 1;
@@ -42,7 +55,7 @@ static int parse(const char *args, ConferenceRequest *q) {
         args++;
     }
     if (q->action == CONFERENCE_LIST) {
-        return !*args || (number(&args, &q->cursor, 1) && !*args);
+        return optional_cursor(q, args);
     }
     if (!*args) {
         return q->action == CONFERENCE_UNREAD;
@@ -54,12 +67,7 @@ static int parse(const char *args, ConferenceRequest *q) {
         args++;
     }
     if (q->action == CONFERENCE_POST || q->action == CONFERENCE_CREATE) {
-        size_t size = strlen(args);
-        if (!size || size > CONFERENCE_TEXT) {
-            return 0;
-        }
-        memcpy(q->text, args, size + 1);
-        return 1;
+        return conference_text(q, args);
     }
     if (q->action == CONFERENCE_POSITION) {
         return !*args;
@@ -68,6 +76,16 @@ static int parse(const char *args, ConferenceRequest *q) {
         return q->action != CONFERENCE_SEEN;
     }
     return number(&args, &q->cursor, q->action != CONFERENCE_SEEN) && !*args;
+}
+
+/* Callers keep their own submission and reply routes. */
+static OperationRequest *conference_operation(const ConferenceRequest *request) {
+    OperationRequest *q = calloc(1, sizeof(*q));
+    if (q) {
+        q->op = BOARD_CONFERENCE;
+        q->conference = *request;
+    }
+    return q;
 }
 
 int session_impl_conference_command(Session *s, char *line) {
@@ -79,29 +97,25 @@ int session_impl_conference_command(Session *s, char *line) {
     while (*args == ' ') {
         args++;
     }
-    if (!parse(args, &request)) {
+    if (!parse_lineconf(args, &request)) {
         session_impl_emit(s, "ERR LINECONF syntax; HELP LINECONF\r\n");
         return 1;
     }
-    OperationRequest *q = calloc(1, sizeof(*q));
+    OperationRequest *q = conference_operation(&request);
     if (!q) {
         session_impl_emit(s, "ERR conference unavailable\r\n");
         return 1;
     }
-    q->op = BOARD_CONFERENCE;
-    q->conference = request;
     session_impl_submit(s, q);
     free(q);
     return 1;
 }
 
 static int topic_submit(Session *s, const ConferenceRequest *request) {
-    OperationRequest *q = calloc(1, sizeof(*q));
+    OperationRequest *q = conference_operation(request);
     if (!q) {
         return 0;
     }
-    q->op = BOARD_CONFERENCE;
-    q->conference = *request;
     int accepted = session_submit(s, q) == SESSION_OPERATION_ACCEPTED;
     free(q);
     return accepted;
@@ -116,71 +130,60 @@ static void topic_error(Session *s, DisplayScreen screen, MessageId id) {
     }
 }
 
+/* Only command words fold ASCII case. A literal space separates the text,
+ * whose case and trailing bytes must survive unchanged. */
+static const char *topic_word(const char *line, const char *word) {
+    while (*word) {
+        char ch = *line;
+        if (ch >= 'a' && ch <= 'z') {
+            ch = (char)(ch - 'a' + 'A');
+        }
+        if (ch != *word) {
+            return NULL;
+        }
+        line++;
+        word++;
+    }
+    return !*line || *line == ' ' ? line + strspn(line, " ") : NULL;
+}
+
+static int parse_topic(const char *args, ConferenceRequest *q) {
+    if (!*args || (*args >= '0' && *args <= '9')) {
+        q->action = TOPIC_UNREAD;
+        return optional_cursor(q, args);
+    }
+    const char *tail = topic_word(args, "ALL");
+    if (tail) {
+        q->action = TOPIC_HISTORY;
+        return optional_cursor(q, tail);
+    }
+    tail = topic_word(args, "-W");
+    if (tail) {
+        q->action = TOPIC_POST;
+        return conference_text(q, tail);
+    }
+    tail = topic_word(args, "-D");
+    if (tail) {
+        q->action = TOPIC_DELETE;
+        return number(&tail, &q->cursor, 0) && !*tail;
+    }
+    return 0;
+}
+
 int session_topic_command(Session *s, char *line) {
-    char command[6];
-    size_t n = strcspn(line, " ");
-    if (n != 5) {
+    const char *args = topic_word(line, "TOPIC");
+    if (!args) {
         return 0;
     }
-    for (size_t i = 0; i < n; i++) {
-        command[i] = line[i] >= 'a' && line[i] <= 'z' ? (char)(line[i] - 'a' + 'A') : line[i];
-    }
-    command[n] = 0;
-    if (strcmp(command, "TOPIC")) {
-        return 0;
-    }
-    const char *args = line + n + strspn(line + n, " ");
-    ConferenceRequest q = {.action = TOPIC_UNREAD};
-    if (*args >= '0' && *args <= '9') {
-        if (!number(&args, &q.cursor, 1) || *args) {
-            goto invalid;
+    ConferenceRequest q = {0};
+    if (!parse_topic(args, &q)) {
+        if (session_ui_terminal_menu(s)) {
+            session_display_menu_or_notice(s, DISPLAY_TOPIC_ACTIONS, NULL);
+        } else {
+            session_impl_queue_text(s, "TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
         }
-        if (!topic_submit(s, &q)) {
-            topic_error(s, DISPLAY_GUIDE_TOPIC_UNAVAILABLE, MSG_ERR_CONFERENCE_UNAVAILABLE);
-        }
-        return 1;
-    }
-    char verb[4];
-    n = strcspn(args, " ");
-    if (n >= sizeof(verb)) {
-        goto invalid;
-    }
-    for (size_t i = 0; i < n; i++) {
-        verb[i] = args[i] >= 'a' && args[i] <= 'z' ? (char)(args[i] - 'a' + 'A') : args[i];
-    }
-    verb[n] = 0;
-    args += n;
-    args += strspn(args, " ");
-    if (!*verb || !strcmp(verb, "ALL")) {
-        if (*verb) {
-            q.action = TOPIC_HISTORY;
-        }
-        if (*args && (!number(&args, &q.cursor, 1) || *args)) {
-            goto invalid;
-        }
-    } else if (!strcmp(verb, "-W")) {
-        if (!*args || strlen(args) > CONFERENCE_TEXT) {
-            goto invalid;
-        }
-        q.action = TOPIC_POST;
-        strcpy(q.text, args);
-    } else if (!strcmp(verb, "-D")) {
-        if (!number(&args, &q.cursor, 0) || *args) {
-            goto invalid;
-        }
-        q.action = TOPIC_DELETE;
-    } else {
-        goto invalid;
-    }
-    if (!topic_submit(s, &q)) {
+    } else if (!topic_submit(s, &q)) {
         topic_error(s, DISPLAY_GUIDE_TOPIC_UNAVAILABLE, MSG_ERR_CONFERENCE_UNAVAILABLE);
-    }
-    return 1;
-invalid:
-    if (session_ui_terminal_menu(s)) {
-        session_display_menu_or_notice(s, DISPLAY_TOPIC_ACTIONS, NULL);
-    } else {
-        session_impl_queue_text(s, "TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
     }
     return 1;
 }
