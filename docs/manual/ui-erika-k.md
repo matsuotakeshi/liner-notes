@@ -31,6 +31,10 @@ Use `V` to open your connection history. Enter `V +` when the menu offers anothe
 
 ## フォーラムとアペンド
 
+全体の構成を見るには `MA` を使います。ボードマップは閲覧できる子ボードも一覧に含め、深さを字下げで示します。フォーラムを開くと、配下のボードを一覧できます。
+
+Use `MA` for a map that includes visible child boards. Indentation shows their depth. Open a forum to see its own boards.
+
 アペンドの本文を読み込んでも、掲示板で選択中の記事はそのアペンドに切り替わりません。
 
 Loading an append keeps the current board selection and does not select the reply as the current article.
