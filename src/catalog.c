@@ -282,8 +282,9 @@ static int acl_has_group(const Acl *acl, unsigned group) {
 }
 
 int catalog_group(uint32_t id, unsigned group) {
-    if (!catalog_exists(id) || !group_number_valid(group))
+    if (!catalog_exists(id) || !group_number_valid(group)) {
         return 0;
+    }
     return acl_has_group(&boards[id].read, group) || acl_has_group(&boards[id].write, group);
 }
 int catalog_manage(uint32_t id, uint32_t user) {
