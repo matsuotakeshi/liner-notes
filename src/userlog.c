@@ -287,6 +287,24 @@ static const char *page_error(uint32_t user, uint32_t cursor) {
     return NULL;
 }
 
+/* Both reports scan backwards from a validated, one-based cursor. Checkpoints
+ * and other members' events count toward the budget even on an empty page. */
+enum { USERLOG_SCAN_LIMIT = 256 };
+typedef struct {
+    size_t position;
+    size_t lower;
+} HistoryWindow;
+
+static HistoryWindow history_window(uint32_t cursor) {
+    size_t position = cursor ? cursor - 1 : count;
+    size_t lower = position > USERLOG_SCAN_LIMIT ? position - USERLOG_SCAN_LIMIT : 0;
+    return (HistoryWindow){position, lower};
+}
+
+static uint32_t history_continuation(HistoryWindow window) {
+    return window.position ? (uint32_t)(window.position + 1) : 0;
+}
+
 const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now,
                              UserlogReport *page) {
     memset(page, 0, sizeof(*page));
@@ -313,17 +331,17 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
         page->seconds = elapsed / 1000;
         return NULL;
     }
-    size_t index = cursor ? cursor - 1 : count;
-    unsigned scanned = 0;
-    while (index && page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned++ < 256) {
-        const Event *e = &events[--index];
+    HistoryWindow window = history_window(cursor);
+    while (window.position > window.lower &&
+           page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
+        const Event *e = &events[--window.position];
         if (e->kind == 'T' || (!all && e->user != user)) {
             continue;
         }
         page->rows[page->count++] =
             (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, e->elapsed / 1000};
     }
-    page->next = index ? (uint32_t)(index + 1) : 0;
+    page->next = history_continuation(window);
     return NULL;
 }
 
@@ -585,15 +603,15 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
     if (!newer) {
         return "ERR userlog allocation\r\n";
     }
-    size_t index = cursor ? cursor - 1 : count;
-    unsigned scanned = 0;
-    for (size_t i = count; i > index; i--) {
+    HistoryWindow window = history_window(cursor);
+    for (size_t i = count; i > window.position; i--) {
         if (events[i - 1].kind == 'L') {
             newer[events[i - 1].user]++;
         }
     }
-    while (index && page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned++ < 256) {
-        const Event *e = &events[--index];
+    while (window.position > window.lower &&
+           page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
+        const Event *e = &events[--window.position];
         if (e->kind != 'L') {
             continue;
         }
@@ -602,9 +620,9 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
         if (!all && e->user != user) {
             continue;
         }
-        session_row(index, number, now, &page->rows[page->count++]);
+        session_row(window.position, number, now, &page->rows[page->count++]);
     }
-    page->next = index ? (uint32_t)(index + 1) : 0;
+    page->next = history_continuation(window);
     free(newer);
     return NULL;
 }
