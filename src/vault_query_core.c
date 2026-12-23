@@ -51,34 +51,51 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     }
     return vault_core_finish(r, out, sizeof(*out));
 }
+typedef struct {
+    uint64_t files;
+    uint64_t file_bytes;
+    uint64_t batch_bytes;
+} MatchLimits;
+
+/** Filter one successful repository page before charging any of its entries. */
+static VaultResult match_page(VaultQueryMatch *out, const VaultEntry *rows, size_t count,
+                              const char *scope, const MatchLimits *limits) {
+    for (size_t i = 0; i < count; i++) {
+        const VaultEntry *entry = &rows[i];
+        if (scope && strcmp(entry->category, scope)) {
+            continue;
+        }
+        if (out->count >= limits->files || entry->size > limits->file_bytes ||
+            out->bytes + entry->size > limits->batch_bytes) {
+            return VAULT_LIMIT;
+        }
+        out->ids[out->count++] = entry->id;
+        out->bytes += entry->size;
+    }
+    return VAULT_OK;
+}
+
 VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern, const char *scope,
                               VaultQueryMatch *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!pattern)
+    }
+    if (!pattern) {
         return VAULT_INVALID;
+    }
+    const MatchLimits limits = {.files = ln_batch_file_limit(),
+                                .file_bytes = ln_file_byte_limit(),
+                                .batch_bytes = ln_batch_byte_limit()};
     uint32_t cursor = 0;
     do {
         VaultEntry rows[8];
-        size_t n;
-        r = vault_search(v, p, cursor, pattern, scope, rows, &n, &cursor);
-        if (r != VAULT_OK)
-            break;
-        for (size_t i = 0; i < n; i++) {
-            if (scope && strcmp(rows[i].category, scope))
-                continue;
-            if (out->count >= ln_batch_file_limit() || rows[i].size > ln_file_byte_limit() ||
-                out->bytes + rows[i].size > ln_batch_byte_limit()) {
-                r = VAULT_LIMIT;
-                break;
-            }
-            out->ids[out->count++] = rows[i].id;
-            out->bytes += rows[i].size;
+        size_t count;
+        r = vault_search(v, p, cursor, pattern, scope, rows, &count, &cursor);
+        if (r == VAULT_OK) {
+            r = match_page(out, rows, count, scope, &limits);
         }
-        if (r != VAULT_OK)
-            break;
-    } while (cursor);
+    } while (r == VAULT_OK && cursor);
     return vault_core_finish(r, out, sizeof(*out));
 }
 VaultResult vault_query_children(Vault *v, const Principal *p, const char *parent, uint32_t cursor,
