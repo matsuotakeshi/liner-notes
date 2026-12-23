@@ -2666,6 +2666,64 @@ static void topic_pages(void) {
     puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
+/** Reset the path even when busy. KTBBS also clears the previous choices. */
+static void busy_board_root(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *profile;
+        const char *command;
+    } cases[] = {
+        {session_ui_mmm(), "notes"},      {session_ui_mash(), "bbs"},
+        {session_ui_mash(), "map"},       {session_ui_ktbbs(), "R"},
+        {session_ui_wani_bbs(), "b"},     {session_ui_wani_bbs(), "cd /board"},
+        {session_ui_net_cock(), "BREAD"}, {session_ui_net_cock(), "BWRITE"},
+        {session_ui_vs(), "B"},           {session_ui_vs(), "B 5"},
+        {session_ui_erika_k(), "1"},      {session_ui_erika_k(), "BM"},
+        {session_ui_erika_k(), "MA"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *profile = cases[i].profile;
+        memset(&s, 0, sizeof(s));
+        reset(&output);
+        s.connection.io = (SessionIO){&output, text, NULL, NULL};
+        s.connection.columns = 80;
+        s.core.active = s.core.user = s.core.pending = 1;
+        s.core.board = 27;
+        s.ui_binding.config = session_ui_default();
+        s.ui_binding.active = profile;
+        s.ui_binding.state = calloc(1, profile->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->screen = MAIN_SCREEN;
+        m->job = JOB_MAIL;
+        m->depth = 2;
+        m->parent = 10;
+        m->row_count = 2;
+        m->next = 77;
+        if (erika_active(&s)) {
+            erika_state(&s)->thread_id = 82;
+            erika_state(&s)->map = 1;
+        }
+        char line[32];
+        strcpy(line, cases[i].command);
+        profile->line(&s, line, strlen(line));
+        assert(!m->depth && !m->parent && s.core.board == 27);
+        assert(s.core.pending && m->job == JOB_MAIL);
+        if (ktbbs_active(&s)) {
+            assert(m->screen == NOTES_SCREEN && !m->row_count && !m->next);
+        } else {
+            assert(m->screen == MAIN_SCREEN && m->row_count == 2 && m->next == 77);
+        }
+        if (erika_active(&s)) {
+            assert(erika_view(&s)->map == !strcmp(cases[i].command, "MA"));
+            assert(erika_view(&s)->thread_id == (!strcmp(cases[i].command, "1") ? 82u : 0u));
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A pending request does not reverse a completed parent navigation. */
 static void board_parent_commands(void) {
     static Session s;
@@ -4599,6 +4657,7 @@ int main(int argc, char **argv) {
     rtbbs_station_entry();
     profile_entry_and_notices();
     topic_pages();
+    busy_board_root();
     board_parent_commands();
     board_pages();
     erika_board_commands();
