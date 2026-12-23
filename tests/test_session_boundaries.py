@@ -620,8 +620,26 @@ class SessionBoundaries(unittest.TestCase):
             self.assertEqual(set(jobs), {job}, adapter)
             self.assertEqual(len(jobs), body.count('mmm_topic_request ('), adapter)
             self.assertNotIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
-            for action in ('TOPIC_POST', 'TOPIC_DELETE', 'TOPIC_UNREAD', 'TOPIC_SEEN'):
-                self.assertIn(f'mmm_topic_request ( s , {job} , {action} ,', body, adapter)
+            self.assertIn(f'mmm_topic_request ( s , {job} , TOPIC_SEEN ,', body, adapter)
+            actions = ('TOPIC_POST', 'TOPIC_DELETE', 'TOPIC_UNREAD', 'TOPIC_HISTORY')
+            if adapter == 'wani_bbs' or 'mmm_topic_command (' not in shared:
+                self.assertNotIn('mmm_topic_command (', body, adapter)
+                for action in actions:
+                    self.assertIn(f'mmm_topic_request ( s , {job} , {action} ,', body, adapter)
+                continue
+            self.assertEqual(jobs, [job], adapter)  # Only the seen receipt remains direct.
+            self.assertEqual(body.count('mmm_topic_command ('), 1, adapter)
+            self.assertIn(f'mmm_topic_command ( s , {job} ,', body, adapter)
+            route = shared.split('int mmm_topic_command (', 1)[1].split(
+                'int mmm_topic_begin_page (', 1
+            )[0]
+            self.assertEqual(route.count('mmm_topic_request ('), len(actions) + 1)
+            for action in (*actions, 'cursor -> action'):
+                self.assertIn(f'mmm_topic_request ( s , job , {action} ,', route)
+            request = shared.split('void mmm_topic_request (', 1)[1].split(
+                'int mmm_topic_command (', 1
+            )[0]
+            self.assertIn('mmm_submit ( s , q , job )', request)
 
     def test_preference_mapping_is_shared(self):
         if not (SRC / 'preference_protocol.h').exists():  # The baseline predates the split.
