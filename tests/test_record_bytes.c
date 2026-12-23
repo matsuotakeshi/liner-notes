@@ -103,6 +103,31 @@ static void member_event_bytes(void) {
     assert(!memcmp(row, pref, sizeof(row)));
 }
 
+/* Decoding must not partially overwrite a previous successful result. */
+static void preference_rows(void) {
+    unsigned char row[128];
+    PreferenceRecord out = {0};
+    const PreferenceRecord full = {1, 0, 1, 240, 100, 15};
+    member_record_preferences(row, 42, &full);
+    assert(member_record_read_preferences(row, &out));
+    assert(out.language == 1 && out.pager == 0 && out.editor == 1);
+    assert(out.columns == 240 && out.rows == 100 && out.aux == 15);
+
+    const PreferenceRecord legacy = {.pager = 1};
+    member_record_preferences(row, 42, &legacy);
+    row[0] = 'f';
+    assert(!member_record_read_preferences(row, &out));
+    row[0] = 'p';
+    assert(!member_record_read_preferences(row, &out));
+    assert(out.language == 1 && out.pager == 0 && out.editor == 1);
+    assert(out.columns == 240 && out.rows == 100 && out.aux == 15);
+
+    row[0] = 'F';
+    assert(member_record_read_preferences(row, &out));
+    assert(out.language == 0 && out.pager == 1 && out.editor == 0);
+    assert(!out.columns && !out.rows && !out.aux);
+}
+
 static void password_headers(void) {
     unsigned char row[128];
     unsigned char want[128] = {'Q', 0, 0, 0, 1, 0, 0, 0, 2};
@@ -157,6 +182,7 @@ int main(void) {
     primitive_bytes();
     account_bytes();
     member_event_bytes();
+    preference_rows();
     member_rights_bytes();
     password_headers();
     puts("PASS: member account, read, notification, removal and rights record bytes");
