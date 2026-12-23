@@ -377,6 +377,25 @@ def live_notifications(binary):
         print('PASS: mute targets, slot reuse, notification snapshots and reopen')
 
 
+def live_seen(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        reopened = Path(tmp) / 'reopened'
+        rows = [account(1, b'owner'), account(2, b'other')]
+        source.write_bytes(journal(rows))
+        subprocess.run([binary, source, 'mark'], check=True)
+        for article in (12287, 8192, 4097, 4096, 4095, 8, 7, 1):
+            rows.append(row('R', values=[(8, article), (12, 1)]))
+        rows.append(row('R', 2, values=[(8, 4096), (12, 1)]))
+        rows.append(row('R', values=[(8, 4096)]))
+        expected = journal(rows)
+        assert source.read_bytes() == expected
+        reopened.write_bytes(expected)
+        subprocess.run([binary, reopened, 'seen'], check=True)
+        assert reopened.read_bytes() == expected
+        print('PASS: read flags across member and page boundaries, exact journal and replay')
+
+
 def live_drafts(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -533,6 +552,7 @@ if __name__ == '__main__':
         live_notifications(Path(sys.argv[2]).resolve())
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
+        live_seen(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         replaced_draft(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())

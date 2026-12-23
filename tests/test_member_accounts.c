@@ -180,6 +180,28 @@ static void password_changes(int replay) {
     assert(!members_broken());
 }
 
+static void check_seen_pages(int replay) {
+    const uint32_t articles[] = {1, 7, 8, 4095, 4096, 4097, 8192, 12287};
+    size_t count = sizeof(articles) / sizeof(articles[0]);
+    assert(!members_seen(1, 0) && !members_mark(1, 0, 1));
+    assert(!members_seen(3, 8) && !members_mark(3, 8, 1));
+    if (!replay) {
+        for (size_t i = count; i > 0; i--) {
+            assert(!members_seen(1, articles[i - 1]));
+            assert(members_mark(1, articles[i - 1], 1));
+            assert(members_mark(1, articles[i - 1], 1));
+        }
+        assert(members_mark(2, 4096, 1));
+        assert(members_mark(1, 4096, 0));
+        assert(members_mark(1, 4096, 0));
+    }
+    for (size_t i = 0; i < count; i++) {
+        assert(members_seen(1, articles[i]) == (articles[i] != 4096));
+        assert(members_seen(2, articles[i]) == (articles[i] == 4096));
+    }
+    assert(!members_broken());
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
@@ -195,6 +217,8 @@ int main(int argc, char **argv) {
         password_changes(!strcmp(argv[2], "verify-change"));
     } else if (!strcmp(argv[2], "erase") || !strcmp(argv[2], "replace")) {
         replace_draft(!strcmp(argv[2], "replace"));
+    } else if (!strcmp(argv[2], "mark") || !strcmp(argv[2], "seen")) {
+        check_seen_pages(!strcmp(argv[2], "seen"));
     } else if (!strcmp(argv[2], "create")) {
         register_accounts();
         check_accounts();
