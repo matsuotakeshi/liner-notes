@@ -524,6 +524,15 @@ static void test_command_responses(void) {
         "PASS: actual legacy parser/formatter, base64 block/EOF, report markers and error precedence");
 }
 
+static void issued_token_format(void) {
+    reset();
+    /* The test RNG emits the counter low byte first, then pads with zeros. */
+    random_counter = 0xefcdab00u - 1;
+    DownloadOpened opened = open_file(&alice);
+    assert(!strcmp(opened.token, "00abcdef000000000000000000000000"));
+    assert(download_token_valid(opened.token));
+}
+
 static void receipt_token_format(void) {
     char token[34] = "0123456789abcdef0123456789abcdef";
     assert(!download_token_valid(NULL));
@@ -539,6 +548,7 @@ static void receipt_token_format(void) {
 
 int main(void) {
     receipt_token_format();
+    issued_token_format();
     test_live_retry_after_rotation();
     test_receipt_replay();
     puts("PASS: live retry after rotation, guard and file recheck, newest-first receipt replay");
