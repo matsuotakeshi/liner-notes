@@ -108,12 +108,14 @@ void mmm_stream_input(Session *s, unsigned char ch, int ktbbs) {
 
 void mmm_stream_pause(Session *s) {
     MmmUi *m = mmm_state(s);
-    if (!m->continuous)
+    if (!m->continuous) {
         return;
+    }
     m->continuous = 0;
     m->stream_paused = 1;
-    if (!ktbbs_active(s))
+    if (!ktbbs_active(s)) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_PAUSED, NULL);
+    }
 }
 
 void mmm_stream_step(Session *s) {
@@ -230,8 +232,7 @@ static void begin_scan_window(Session *s, MmmJob job, const OperationResult *r,
     mmm_new_page(s, 0);
 }
 
-int mmm_scan_result(Session *s, MmmJob job, const OperationResult *r,
-                              const OperationPage *page) {
+int mmm_scan_result(Session *s, MmmJob job, const OperationResult *r, const OperationPage *page) {
     MmmUi *m = mmm_state(s);
     switch (job) {
     case JOB_SEQUENCE: {
