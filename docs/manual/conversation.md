@@ -33,6 +33,10 @@ RTBBSのチャットで受信設定やミュートを変更するときは、コ
 Use the registered login name even when the member is offline. Muting the
 same name again does not consume another slot.
 
+チャットの受信設定とミュートの変更は、メールの通知設定には影響しません。
+
+Chat reception and mute settings leave mail notifications unchanged.
+
 同じ相手をもう一度ミュートしても、人数は増えません。32人に達したときは、別の相手を追加する前に不要なミュートを解除してください。メールの新着通知は別に設定できます。
 
 Muting the same member twice uses one slot. At the 32-member limit, unmute someone before adding another member. Mail notifications are a separate setting.
