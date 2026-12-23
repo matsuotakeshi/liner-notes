@@ -383,6 +383,17 @@ static DisplayScreen rtbbs_reply_screen(MessageId message, const UiReplyData *da
     }
 }
 
+/* The caller has already selected a supported reply. A partial fallback
+ * must not be queued as if the entire notice had fit. */
+static int render_or_unavailable(DisplayScreen screen, const DisplayContext *view,
+                                 Language language, char *text, size_t capacity) {
+    if (render_context(MENU_ALL_RESOURCES, screen, view, text, capacity)) {
+        return 1;
+    }
+    int n = snprintf(text, capacity, "%s", message_text(language, MSG_MENU_UNAVAILABLE));
+    return n >= 0 && (size_t)n < capacity;
+}
+
 /* These complete replies can arrive during an editor or login exchange. Give
  * templates only the formatted result fields and the selected locale. */
 int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyData *data,
@@ -406,11 +417,7 @@ int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyD
         .ui = "rtbbs",
         .language = session_display_language(s, ui.language),
         .menu = {.row = &row, .list = {.next = data->next, .query = data->query}}};
-    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity)) {
-        return 1;
-    }
-    int n = snprintf(text, capacity, "%s", message_text(ui.language, MSG_MENU_UNAVAILABLE));
-    return n >= 0 && (size_t)n < capacity;
+    return render_or_unavailable(screen, &view, ui.language, text, capacity);
 }
 
 /* A label may become a list value or chat payload. Render with no terminal
@@ -458,11 +465,7 @@ int session_display_announcement(const Session *s, MessageId id, uint32_t second
     const DisplayContext view = {.ui = session_ui_name(s),
                                  .language = session_display_language(s, ui.language),
                                  .menu = {.notice_text = body, .notice_seconds = seconds}};
-    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity)) {
-        return 1;
-    }
-    int n = snprintf(text, capacity, "%s", message_text(ui.language, MSG_MENU_UNAVAILABLE));
-    return n >= 0 && (size_t)n < capacity;
+    return render_or_unavailable(screen, &view, ui.language, text, capacity);
 }
 
 int session_display_render_charset_notice(const Session *s, DisplayScreen screen, const char *codec,
