@@ -146,6 +146,16 @@ static void state_checks(Session *s) {
     assert(!rtbbs(s)->presentation.menu_mode);
     send_update(s, "file.batch_add|0|3|0|0||||", 1, "BATCH UPDATED\r\n");
     assert(rtbbs(s)->files.batch.count == 1 && rtbbs(s)->files.batch.ids[0] == 3);
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    send_update(s, "file.batch_copy|0|0|0|0||||646f6373", 0, SYNTAX);
+    assert(!batch->copy_path[0]);
+    send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 0, BUSY);
+    assert(!strcmp(batch->copy_path, "docs") && !batch->copied[0]);
+    assert(!batch_copy_complete(batch));
+    send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 1, "BATCH COPY COMPLETE\r\n");
+    assert(batch->copied[0] && !batch->done[0]);
+    send_update(s, "file.batch_copy|0|0|0|1||||6e6577", 0, BUSY);
+    assert(!strcmp(batch->copy_path, "new") && !batch->copied[0]);
     send_update(s, "file.batch_clear|0|0|0|1||||", 0, SYNTAX);
     assert(rtbbs(s)->files.batch.count == 1);
     send_update(s, "file.batch_clear|0|0|0|0||||", 1, "BATCH UPDATED\r\n");
