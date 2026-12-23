@@ -503,7 +503,7 @@ static void file_transfer(Session *s, VsCommand c) {
     }
     int download = c.key[1] == 'D';
     uint32_t id = 0;
-    if (download && (!mmm_number_or(c.argument, vs(s)->vault_id, &id) || !id)) {
+    if (download && !mmm_file_target(mmm_view(s), c.argument, &id)) {
         bad(s);
         return;
     }
@@ -953,7 +953,7 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         mmm_ui_file_page(s, 0);
     } else if (key(c, "F")) {
         m->screen = FILER_SCREEN;
-        u->vault_id = 0;
+        m->selected_file = 0;
         mmm_file_enter(s, c.argument);
     } else if (key(c, "M")) {
         m->screen = MAIL_SCREEN;
@@ -1221,12 +1221,6 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
         }
         if (r->mail_action == 'D') {
             u->current = 0;
-        }
-        break;
-    case JOB_FILES:
-    case JOB_FILE_ADD:
-        if (p && p->kind == OPERATION_PAGE_FILE_DETAIL) {
-            u->vault_id = p->data.file_detail.entry.id;
         }
         break;
     case JOB_PREPARE:

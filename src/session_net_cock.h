@@ -40,7 +40,7 @@ typedef struct {
     int mode, write_board, scanning, continuous, in_batch, restore_mode;
     NetCockHistoryAction back_action;
     int direction;
-    uint32_t transfer_file, pending_history, subscription_board;
+    uint32_t pending_history, subscription_board;
     MmmTopicCursor topic;
     MmmPasswordChange change;
     char upload_description[241];

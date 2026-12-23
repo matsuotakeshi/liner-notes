@@ -1459,11 +1459,7 @@ static void file_selection_protocol(void) {
         s.ui_binding.state = state;
         mmm_state(&s)->screen = FILER_SCREEN;
         mmm_state(&s)->job = JOB_PREF;
-        if (ui == session_ui_vs()) {
-            ((VsUi *)state)->vault_id = cases[i].selected;
-        } else if (ui == session_ui_net_cock()) {
-            ((NetCockUi *)state)->transfer_file = cases[i].selected;
-        }
+        mmm_state(&s)->selected_file = cases[i].selected;
         s.connection.transfer_protocol = PROTOCOL_ZMODEM;
         char line[32];
         strcpy(line, cases[i].command);

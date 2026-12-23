@@ -187,6 +187,10 @@ void mmm_ui_batch_choice(Session *s, int close_after) {
     m->close_after_batch = close_after && s->connection.zmodem_start;
 }
 
+int mmm_file_target(const MmmUi *m, const char *argument, uint32_t *id) {
+    return mmm_number_or(argument, m->selected_file, id) && *id;
+}
+
 void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch) {
     mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id, add_to_batch ? JOB_FILE_ADD : JOB_FILES);
 }

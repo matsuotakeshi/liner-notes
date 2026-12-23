@@ -774,14 +774,12 @@ static void service_selection_test(Session *s, OperationResult *r, const Session
     r->content = (OperationContent){.kind = 2, .id = 13, .parent = 8};
     SessionResultView view = {.status = SESSION_RESULT_OK, .content = &r->content, .body = "mail"};
     mmm_result(s, r, view, 1, 0);
-    uint32_t *selected;
+    const uint32_t *selected = &m->selected_file;
     if (ui == session_ui_vs()) {
         VsUi *vs = s->ui_binding.state;
-        selected = &vs->vault_id;
         assert(vs->mail_reading && vs->current == 13);
     } else {
         NetCockUi *net = s->ui_binding.state;
-        selected = &net->transfer_file;
         assert(net->selected == 13 && net->last_read == 13 && net->parent == 8);
     }
     assert(bytes && m->job == JOB_NONE);

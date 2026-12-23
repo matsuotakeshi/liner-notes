@@ -228,6 +228,7 @@ typedef struct {
     char file_path[MMM_FILE_PATH_MAX + 1];
     char requested_path[MMM_FILE_PATH_MAX + 1];
     char file_filter[MMM_FILE_FILTER_MAX + 1];
+    uint32_t selected_file; /**< Last detail received by NET-COCK or VS. Zero means none. */
     BatchSelection files;
     int close_after_batch;
     int pager, editor;
@@ -604,6 +605,9 @@ void mmm_ui_root_boards(Session *s);
 int mmm_pop_board_parent(MmmUi *m);
 void mmm_ui_subboards(Session *, uint32_t);
 int mmm_ui_mail_command(Session *, const char *, char *);
+/** Resolve an optional NET-COCK or VS file number. Only an empty argument
+ * uses the remembered ID. Return zero for an invalid or missing target. */
+int mmm_file_target(const MmmUi *m, const char *argument, uint32_t *id);
 /** Request details for a validated file ID. A batch addition waits for the
  * authorized details before modifying the queue. */
 void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch);

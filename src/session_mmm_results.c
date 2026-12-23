@@ -707,28 +707,35 @@ static void transfer_result(Session *s, const OperationResult *r) {
     }
 }
 
-/* WWIV owns PDS rendering but still shares mail rendering. NET-COCK and VS
- * remember the selected item after the shared handler has consumed the page. */
-static void mail_or_file_result(Session *s, MmmJob job, const OperationResult *r,
-                                SessionResultView projection) {
-    if (job == JOB_MAIL) {
-        mmm_mail_result(s, r, projection);
-        if (wwiv_active(s)) {
-            wwiv_result(s, job, r, projection);
-        }
-        if (wani_active(s)) {
-            wani_result(s, job, r, projection);
-        }
-    } else if (wwiv_active(s)) {
-        wwiv_pds_result(s, job, r, projection);
-    } else {
-        mmm_file_result(s, r, projection.page, job == JOB_FILE_ADD);
+/** Render shared mail before the active profile remembers the selected message. */
+static void profile_mail_result(Session *s, const OperationResult *r, SessionResultView projection) {
+    mmm_mail_result(s, r, projection);
+    if (wwiv_active(s)) {
+        wwiv_result(s, JOB_MAIL, r, projection);
+    }
+    if (wani_active(s)) {
+        wani_result(s, JOB_MAIL, r, projection);
     }
     if (net_cock_active(s)) {
-        net_cock_result(s, job, r, projection);
+        net_cock_result(s, JOB_MAIL, r, projection);
     }
     if (vs_active(s)) {
-        vs_result(s, job, r, projection);
+        vs_result(s, JOB_MAIL, r, projection);
+    }
+}
+
+/** WWIV owns PDS selection. NET-COCK and VS retain the latest successful
+ * detail even if the file is already queued or the batch has no space. */
+static void profile_file_result(Session *s, MmmJob job, const OperationResult *r,
+                                SessionResultView projection) {
+    if (wwiv_active(s)) {
+        wwiv_pds_result(s, job, r, projection);
+        return;
+    }
+    const OperationPage *page = projection.page;
+    mmm_file_result(s, r, page, job == JOB_FILE_ADD);
+    if (page && page->kind == OPERATION_PAGE_FILE_DETAIL && (net_cock_active(s) || vs_active(s))) {
+        mmm_state(s)->selected_file = page->data.file_detail.entry.id;
     }
 }
 
@@ -743,9 +750,11 @@ static int handle_service_result(Session *s, MmmJob job, const OperationResult *
         }
         break;
     case JOB_MAIL:
+        profile_mail_result(s, r, projection);
+        break;
     case JOB_FILES:
     case JOB_FILE_ADD:
-        mail_or_file_result(s, job, r, projection);
+        profile_file_result(s, job, r, projection);
         break;
     case JOB_MAIL_BATCH:
         mmm_mail_batch_result(s, &r->feedback);

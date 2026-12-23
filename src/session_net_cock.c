@@ -561,7 +561,7 @@ static void vault_line(Session *s, NetInput c) {
     char key = (char)command_ascii_upper((unsigned char)c.word[0]);
     int download =
         key && !c.word[1] && session_transfer_key(TRANSFER_KEYS_NET_COCK, key, &protocol);
-    if ((info || add || download) && mmm_number_or(c.argument, u->transfer_file, &id) && id) {
+    if ((info || add || download) && mmm_file_target(&u->common, c.argument, &id)) {
         if (!download) {
             mmm_ui_file_info(s, id, add);
         } else if (mmm_ui_select_protocol(s, protocol)) {
@@ -713,7 +713,7 @@ static void find_article(Session *s, char *arg) {
 static void open_pds(Session *s, const char *path, int heading) {
     NetCockUi *u = nc(s);
     u->common.screen = FILER_SCREEN;
-    u->transfer_file = 0;
+    u->common.selected_file = 0;
     if (heading) {
         session_display_menu_or_notice(s, DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD, NULL);
     }
@@ -1386,12 +1386,6 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
             u->parent = content->parent;
         } else if (r->mail_action == 'D') {
             u->selected = 0;
-        }
-        break;
-    case JOB_FILES:
-    case JOB_FILE_ADD:
-        if (page && page->kind == OPERATION_PAGE_FILE_DETAIL) {
-            u->transfer_file = page->data.file_detail.entry.id;
         }
         break;
     default:
