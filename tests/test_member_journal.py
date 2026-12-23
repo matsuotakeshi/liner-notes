@@ -357,6 +357,21 @@ def live_notifications(binary):
         print('PASS: mute targets, slot reuse, notification snapshots and reopen')
 
 
+def live_accounts(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        subprocess.run([binary, source, 'create'], check=True)
+        # A distinct path forces a rebuild without either SQLite checkpoint.
+        copy = Path(tmp) / 'replay'
+        raw = source.read_bytes()
+        assert raw[:8] == HEADER and raw[8::128] == b'AAXJ'
+        copy.write_bytes(raw)
+        subprocess.run([binary, copy, 'replay'], check=True)
+        approved = copy.read_bytes()
+        assert approved.startswith(raw) and approved[8::128] == b'AAXJV'
+        print('PASS: live and replayed accounts, skipped retired ID and approval')
+
+
 def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -386,5 +401,7 @@ def run(binary):
 
 if __name__ == '__main__':
     run(Path(sys.argv[1]).resolve())
-    if len(sys.argv) == 3:
+    if len(sys.argv) >= 3:
         live_notifications(Path(sys.argv[2]).resolve())
+    if len(sys.argv) >= 4:
+        live_accounts(Path(sys.argv[3]).resolve())

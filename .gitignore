@@ -38,6 +38,8 @@
 /test-vault-bridge
 /test-vault-bridge.exe
 /test-member-core
+/test-member-accounts
+/test-member-accounts.exe
 /test-member-mutes
 /test-member-mutes.exe
 /test-member-fields

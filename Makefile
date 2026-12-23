@@ -224,12 +224,18 @@ test-posix-locks:
 	$(PYTHON) tests/test_posix_locks.py
 
 .PHONY: test-maintenance
-test-member-mutes: tests/test_member_mutes.c src/members.c src/members.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/member_record.c src/member_record.h src/storage_sqlite.c src/storage_sqlite.h
-	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c src/members.c src/member_record.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
+MEMBER_JOURNAL_SOURCES = src/members.c src/member_record.c src/storage_sqlite.c
+MEMBER_JOURNAL_HEADERS = src/members.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/member_record.h src/storage_sqlite.h src/member_login.h
 
-test-maintenance: runtime vaultctl memberctl test-member-mutes
+test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
+
+test-member-accounts: tests/test_member_accounts.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_accounts.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-accounts
+
+test-maintenance: runtime vaultctl memberctl test-member-mutes test-member-accounts
 	$(PYTHON) tests/test_maintenance.py ./runtime ./vaultctl ./memberctl
-	$(PYTHON) tests/test_member_journal.py ./memberctl ./test-member-mutes
+	$(PYTHON) tests/test_member_journal.py ./memberctl ./test-member-mutes ./test-member-accounts
 
 test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h src/durable.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_stage61_userlog.c src/userlog.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-stage61-userlog
@@ -246,7 +252,7 @@ test-legacy-transfers: runtime vaultctl
 
 clean:
 	rm -f test-vault-publication test-vault-publication.exe
-	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe
+	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
 	rm -f test-board-request test-board-request.exe
 	rm -f test-board-member-pages test-board-member-pages.exe
@@ -754,7 +760,7 @@ check: test-terminal-policy
 # Shared command words and decimal input for arguments, cursors and vault filenames.
 runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input test-net-cock-input test-board-wani: src/command_word.h
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
-runtime test-adapters test-connector-protocol test-member-mutes memberctl: src/member_login.h
+runtime test-adapters test-connector-protocol memberctl: src/member_login.h
 vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 
