@@ -112,6 +112,9 @@ def run(binary):
                 )
                 client = Client(server.port)
                 client.until()
+                # Listing and rejected choices must still allow login restoration.
+                assert b"Available: UTF-8" in client.cmd("CHARSET LIST")
+                assert b"Unsupported charset" in client.cmd("CHARSET UTF-16")
                 assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET")
                 client.cmd("LOGIN kana", b"> ")
                 client.send(password.encode() + b"\r\n")
@@ -125,6 +128,9 @@ def run(binary):
                 client = Client(server.port)
                 client.until()
                 assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET UTF-8")
+                # A failed switch must not undo a successful connection override.
+                assert b"Unsupported charset" in client.cmd("CHARSET UTF-16")
+                assert b"Available: UTF-8" in client.cmd("CHARSET LIST")
                 client.cmd("LOGIN kana", b"> ")
                 client.send(password.encode() + b"\r\n")
                 signed_in = client.until()
