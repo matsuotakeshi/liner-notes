@@ -1194,6 +1194,29 @@ static void text_cleanup_tests(void) {
     puts("PASS: article, board information and draft failures respect caller text capacity");
 }
 
+static void read_state_lookup_tests(void) {
+    ArticleActor actor = tree_reset(4);
+    ArticlePage titles;
+    ArticleUnreadPage unread;
+    read_flags[1][2] = 1;
+    page_hidden[3] = 1;
+    assert(article_board_titles(NULL, 2, 0, NULL, &titles) == ARTICLE_LOGIN_REQUIRED);
+    assert(!titles.count && !titles.unread_mask && !seen_calls);
+    assert(article_board_titles(NULL, 2, 0, "row", &titles) == ARTICLE_OK);
+    assert(titles.count == 3 && titles.unread_mask == 7 && !seen_calls);
+    assert(article_board_titles(&actor, 2, 0, NULL, &titles) == ARTICLE_OK);
+    assert(titles.count == 3 && titles.unread_mask == 5 && seen_calls == 3);
+    seen_error = 4;
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_READ_STATE_STORAGE);
+    discovery_cleared(&unread, sizeof(unread));
+    assert(seen_calls == 6);
+    member_error = seen_error = 0;
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_OK);
+    assert(unread.count == 2 && unread.rows[0].summary.id == 1 && unread.rows[1].summary.id == 4);
+    assert(seen_calls == 9 && !context && !mark_calls);
+    puts("PASS: guest title modes, hidden replies and late read state failure");
+}
+
 static void discovery_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardRow next;
@@ -3740,6 +3763,7 @@ int main(void) {
     find_scan_tests();
     navigation_tests();
     result_cleanup_tests();
+    read_state_lookup_tests();
     text_cleanup_tests();
     discovery_tests();
     catalog_link_tests();
