@@ -278,7 +278,17 @@ static void staged_retry(const char *root, const Principal *owner) {
     assert(vault_upload_write(v, owner, id, 0, bytes, 3, &next) == VAULT_OK && next == 3);
     vault_close(v);
 
+    /* An empty staged file exists. Do not resume the complete partial file. */
     FILE *file = fopen(staged, "wb");
+    assert(file && !fclose(file));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_status(v, owner, id, &state) == VAULT_OK);
+    assert(state.state == VAULT_UPLOAD_ACTIVE && !state.received);
+    assert(vault_upload_write(v, owner, id, 0, bytes, 3, &next) == VAULT_INVALID && !next);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_INVALID && entry.id == 99);
+    vault_close(v);
+
+    file = fopen(staged, "wb");
     assert(file && fputc('x', file) == 'x' && !fclose(file));
     assert(vault_open(dir, &v) == VAULT_OK);
     assert(vault_upload_status(v, owner, id, &state) == VAULT_OK);

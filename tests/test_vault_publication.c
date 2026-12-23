@@ -1018,6 +1018,20 @@ static void index_reload(const char *root, const char *source) {
     vault_close(reader);
 }
 
+/* Never mistake a failed probe for an absent file or for a valid empty one. */
+static void payload_measurement(const char *root) {
+    char file[VAULT_PATH_CAPACITY];
+    int n = snprintf(file, sizeof(file), "%s/empty-check", root);
+    assert(n > 0 && (size_t)n < sizeof(file));
+    uint64_t size = 19;
+    assert(file_size(root, &size) == -1 && size == 19);
+    assert(file_size(file, &size) == 0 && size == 19);
+    FILE *out = fopen(file, "wb");
+    assert(out && !fclose(out));
+    assert(file_size(file, &size) == 1 && !size);
+    assert(remove_staged(file) && remove_staged(file));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -1026,6 +1040,7 @@ int main(int argc, char **argv) {
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
     payload_before_index(argv[1], source);
+    payload_measurement(argv[1]);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
