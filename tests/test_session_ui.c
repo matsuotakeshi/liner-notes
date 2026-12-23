@@ -333,6 +333,73 @@ static void check_scan_pages(Session *s, const char *profile) {
     session_dispose(s);
 }
 
+/* A drained stream submits the displayed article before the next row. With
+ * no worker, the receipt remains queued in MMM, even when already paused. */
+static void check_stream_receipt(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output, .drained = drained};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 516, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    s->core.board = 3;
+    MmmUi *m = mmm_state(s);
+    m->screen = NEW_SCREEN;
+    m->continuous = 1;
+    m->row_count = 2;
+    m->rows[1] = 55;
+    m->stream_at = 1;
+    m->stream_seen = 22;
+    m->stream_seen_board = 9;
+    const SessionUiAdapter *ui = s->ui_binding.active;
+    size_t before = written;
+    transport_empty = 0;
+    ui->tick(s, 100);
+    assert(written == before && m->continuous && !m->stream_paused);
+    transport_empty = 1;
+    s->core.pending = 1;
+    ui->tick(s, 101);
+    assert(written == before && m->continuous && m->stream_seen == 22);
+    s->core.pending = 0;
+    ui->tick(s, 102);
+    assert(written > before && !m->continuous && m->stream_paused);
+    before = written;
+    ui->tick(s, 103);
+    assert(written > before && !s->core.pending && m->stream_at == 1);
+    assert(m->stream_seen == 22 && m->stream_seen_board == 9 && s->core.board == 3);
+    session_dispose(s);
+}
+
+/* ERIKA-K stops the current thread on refusal instead of advancing it. */
+static void check_append_receipt(Session *s, SessionUiConfig config) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output, .drained = drained};
+    assert(session_init_ui(s, io, 517, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    s->core.board = 3;
+    ErikaUi *u = erika_state(s);
+    u->restore_settings = 0;
+    u->reading = ERIKA_READING_ONE;
+    u->thread_board = 9;
+    u->thread_id = 11;
+    u->delivered_id = 22;
+    u->advance = ERIKA_ADVANCE_SEEN;
+    strcpy(u->body, "append");
+    transport_empty = 0;
+    size_t before = written;
+    erika_tick(s);
+    assert(written == before && u->delivered_id == 22 && u->advance == ERIKA_ADVANCE_SEEN);
+    transport_empty = 1;
+    erika_tick(s);
+    assert(written > before && !s->core.pending && s->core.board == 3);
+    assert(u->reading == ERIKA_READING_NONE && u->advance == ERIKA_ADVANCE_NONE);
+    assert(!u->delivered_id && !u->thread_id && !*u->body);
+    before = written;
+    erika_tick(s);
+    assert(written == before);
+    session_dispose(s);
+}
+
 /* Continuous reading shares the same cursor but not the same control keys. */
 static void check_stream_keys(Session *s, const char *profile) {
     size_t written = 0;
@@ -752,6 +819,9 @@ void session_ui_adapter_test(void) {
     check_scan_pages(s, "mmm");
     check_scan_pages(s, "mash");
     check_scan_pages(s, "big-model");
+    check_stream_receipt(s, "mmm");
+    check_stream_receipt(s, "mash");
+    check_stream_receipt(s, "ktbbs");
     check_stream_keys(s, "mmm");
     check_stream_keys(s, "mash");
     check_stream_keys(s, "ktbbs");
@@ -764,6 +834,7 @@ void session_ui_adapter_test(void) {
     assert(erika.default_index == 9 && erika.allowed == 1023 &&
            erika.adapters[9] == session_ui_erika_k());
     assert(session_ui_config_valid(&c));
+    check_append_receipt(s, erika);
     SessionUiConfig profiles = c;
     assert(
         session_ui_configure(&profiles, "ALL", "mmm",
