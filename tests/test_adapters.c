@@ -2174,6 +2174,28 @@ static void conference_pages(void) {
     puts("PASS: MMM and MASH conference paging, scan acknowledgement and room recovery");
 }
 
+/** Shared prompt flags also cover the separate KTBBS confirmation state. */
+static void check_prompt_flags(Session *s) {
+    static const struct {
+        MmmPrompt input;
+        int secret, editing;
+    } cases[] = {
+        {INPUT_NONE, 0, 0},           {INPUT_LOGIN, 0, 0},         {INPUT_PASSWORD, 1, 0},
+        {INPUT_BOARD_PASSWORD, 1, 0}, {INPUT_TITLE, 0, 1},         {INPUT_BODY, 0, 1},
+        {INPUT_EDITOR, 0, 1},         {INPUT_NOTE, 0, 0},          {INPUT_RESPONSE, 0, 0},
+        {INPUT_FIND, 0, 0},           {INPUT_FILE_PASSWORD, 1, 0}, {INPUT_KTBBS_CONFIRM, 0, 1},
+    };
+    MmmUi *m = mmm_state(s);
+    MmmPrompt saved = m->input;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        m->input = cases[i].input;
+        SessionUiSnapshot view = s->ui_binding.active->snapshot(s);
+        assert(view.secret == cases[i].secret && view.editing == cases[i].editing);
+        assert(m->input == cases[i].input);
+    }
+    m->input = saved;
+}
+
 /* A local TOPIC parser and a password-specific busy notice are independent.
  * Only an initial Erika connection includes the station greeting. */
 static void profile_entry_and_notices(void) {
@@ -2202,6 +2224,7 @@ static void profile_entry_and_notices(void) {
             assert(!!strstr((char *)output.data, "Bulletin Board System") == greet);
             assert(!!strstr((char *)output.data, "Welcome to ") == greet);
         }
+        check_prompt_flags(&s);
         s.core.user = s.core.pending = 1;
         MmmUi *m = mmm_state(&s);
         m->job = JOB_MAIL;
