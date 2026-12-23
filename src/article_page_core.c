@@ -11,13 +11,6 @@ static ArticleOutcome finish_page(ArticleOutcome result, ArticlePage *out) {
     return article_finish_output(result, out, sizeof(*out));
 }
 
-static uint32_t page_start(uint32_t cursor, int descending, uint32_t first, uint32_t last) {
-    if (descending && (!cursor || cursor > last)) {
-        return last;
-    }
-    return cursor ? cursor : first;
-}
-
 static int visible_summary(uint32_t id, uint32_t board, ArticleMetadata *article) {
     if (!article_repository_find(id, article)) {
         return -1;
@@ -42,6 +35,36 @@ static int page_has_room(const ArticlePage *page, unsigned scanned) {
     return page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned < ARTICLE_SCAN_LIMIT;
 }
 
+/* Only for contiguous ID ranges. SEARCH and FIND advance through an index. */
+typedef struct {
+    uint32_t next;
+    uint32_t end;
+    int descending;
+    unsigned scanned;
+} PageScan;
+
+static PageScan page_scan(uint32_t cursor, int descending, uint32_t first, uint32_t last) {
+    if (descending && (!cursor || cursor > last)) {
+        cursor = last;
+    } else if (!cursor) {
+        cursor = first;
+    }
+    return (PageScan){.next = cursor >= first && cursor <= last ? cursor : 0,
+                      .end = descending ? first : last,
+                      .descending = descending};
+}
+
+/* Leave the first unexamined ID in next, even if no rows matched. */
+static uint32_t page_candidate(PageScan *scan, const ArticlePage *page) {
+    uint32_t id = scan->next;
+    if (!id || !page_has_room(page, scan->scanned)) {
+        return 0;
+    }
+    scan->scanned++;
+    scan->next = id == scan->end ? 0 : (scan->descending ? id - 1 : id + 1);
+    return id;
+}
+
 static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, uint32_t root,
                                    uint32_t start, int descending, int unread, const char *query,
                                    int flat, ArticlePage *out) {
@@ -63,14 +86,13 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
-    uint32_t id = page_start(start, descending, 1, count);
-    for (unsigned scanned = 0; id && id <= count && page_has_room(out, scanned); scanned++) {
-        int visible = visible_summary(id, board, &entry);
+    PageScan scan = page_scan(start, descending, 1, count);
+    uint32_t current;
+    while ((current = page_candidate(&scan, out)) != 0) {
+        int visible = visible_summary(current, board, &entry);
         if (visible < 0) {
             return ARTICLE_STORAGE;
         }
-        uint32_t current = id;
-        id = descending ? id - 1 : id + 1;
         if (!visible ||
             (!flat && (root ? (entry.root != root || !entry.parent) : entry.parent != 0))) {
             continue;
@@ -90,7 +112,7 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
         }
         add_summary(out, current, &entry);
     }
-    out->next = id <= count ? id : 0;
+    out->next = scan.next;
     return ARTICLE_OK;
 }
 
@@ -140,11 +162,9 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
     if (!entry.child) {
         count = root;
     }
-    uint32_t id = page_start(cursor, descending, root, count);
-    for (unsigned scanned = 0; id && id >= root && id <= count && page_has_room(out, scanned);
-         scanned++) {
-        uint32_t candidate = id;
-        id = descending ? id - 1 : id + 1;
+    PageScan scan = page_scan(cursor, descending, root, count);
+    uint32_t candidate;
+    while ((candidate = page_candidate(&scan, out)) != 0) {
         ok = visible_summary(candidate, board, &entry);
         if (ok < 0) {
             return ARTICLE_STORAGE;
@@ -157,7 +177,7 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
         }
         add_summary(out, candidate, &entry);
     }
-    out->next = id && id >= root && id <= count ? id : 0;
+    out->next = scan.next;
     return ARTICLE_OK;
 }
 
@@ -348,11 +368,12 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
         return ARTICLE_BOARD_DENIED;
     }
     uint32_t count = article_repository_count();
-    uint32_t id = start ? start : 1;
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
-    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
+    PageScan scan = page_scan(start, 0, 1, count);
+    uint32_t id;
+    while ((id = page_candidate(&scan, out)) != 0) {
         ArticleMetadata article;
         int visible = scoped_summary(actor, board, scope, id, &article);
         if (visible < 0) {
@@ -374,7 +395,7 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
         }
         add_summary(out, id, &article);
     }
-    out->next = id <= count ? id : 0;
+    out->next = scan.next;
     return ARTICLE_OK;
 }
 
