@@ -238,6 +238,49 @@ static void configured_file_limit(const char *root, const char *source) {
     file_limit("");
 }
 
+/* Each copy inherits the source's current metadata. The operator, not the
+ * publisher, records the COPY tag and any following ASCII flag. */
+static void copy_lineage(const char *root, const char *source) {
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    char dir[3500];
+    int length = snprintf(dir, sizeof(dir), "%s/lineage", root);
+    assert(length > 0 && (size_t)length < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry file;
+    assert(vault_import(v, &manager, source, "a", "", &file) == VAULT_OK);
+    assert(vault_owner(v, &manager, 1, "test:first") == VAULT_OK);
+    assert(vault_ascii(v, &manager, 1, 1) == VAULT_OK);
+    assert(vault_copy(v, &manager, 1, "", &file) == VAULT_OK);
+    assert(file.id == 2 && file.ascii && !strcmp(file.publisher, "test:first"));
+    assert(vault_owner(v, &manager, 2, "test:second") == VAULT_OK);
+    assert(vault_ascii(v, &manager, 2, 0) == VAULT_OK);
+    unsigned remaining = 3;
+    vault_set_guard(v, allow_until, &remaining);
+    assert(vault_copy(v, &manager, 2, "", &file) == VAULT_OK && !remaining);
+    assert(file.id == 3 && !file.ascii && !strcmp(file.publisher, "test:second"));
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultEvent events[4];
+    size_t count;
+    uint32_t next;
+    assert(vault_audit(v, &manager, 4, events, &count, &next) == VAULT_OK);
+    assert(count == 4 && next == 8);
+    assert(events[0].action == 'A' && !strcmp(events[0].actor, "test:first"));
+    assert(events[1].action == 'Q' && !strcmp(events[1].after, "COPY"));
+    assert(events[2].action == 'T' && !strcmp(events[2].after, "1"));
+    assert(!strcmp(events[1].actor, manager.subject) && !strcmp(events[2].actor, manager.subject));
+    assert(vault_audit(v, &manager, next, events, &count, &next) == VAULT_OK);
+    assert(count == 3 && !next);
+    assert(events[1].action == 'A' && !strcmp(events[1].actor, "test:second"));
+    assert(events[2].file == 3 && events[2].action == 'Q' && !strcmp(events[2].after, "COPY"));
+    assert(!strcmp(events[2].actor, manager.subject));
+    assert(vault_info(v, &manager, 1, &file) == VAULT_OK && file.ascii);
+    assert(vault_info(v, &manager, 3, &file) == VAULT_OK && !file.ascii);
+    vault_close(v);
+}
+
 /* One block, the publication, the COPY tag and the ASCII flag each require
  * separate permission. After publication the stored bytes must survive. */
 static void interrupted_copy(const char *root, const char *source, unsigned permitted) {
@@ -873,6 +916,7 @@ int main(int argc, char **argv) {
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
     configured_file_limit(argv[1], source);
+    copy_lineage(argv[1], source);
     snapshot_failures(argv[1]);
     replay_legacy_hide();
     replay_entry_tags();
