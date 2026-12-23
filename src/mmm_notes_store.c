@@ -151,7 +151,7 @@ static int scanlist_load(uint32_t user, uint32_t out[MMM_SCAN_MAX], unsigned *co
     return 0;
 }
 
-#define SCAN_SQL(table)                                                                       \
+#define SCAN_SQL(table)                                                                            \
     {"SELECT position,board FROM " table " WHERE user=? ORDER BY position",                        \
      "DELETE FROM " table " WHERE user=?",                                                         \
      "INSERT INTO " table "(user,position,board) VALUES(?,?,?)"}
@@ -163,8 +163,8 @@ typedef struct {
 
 static const ScanSql mmm_scan_sql = SCAN_SQL("mmm_scanlist");
 static const ScanSql flat_scan_sql[] = {[FLAT_SCAN_BIG_MODEL] = SCAN_SQL("big_model_scanlist"),
-                     [FLAT_SCAN_WWIV] = SCAN_SQL("wwiv_scanlist"),
-                     [FLAT_SCAN_ERIKA] = SCAN_SQL("erika_scanlist")};
+                                        [FLAT_SCAN_WWIV] = SCAN_SQL("wwiv_scanlist"),
+                                        [FLAT_SCAN_ERIKA] = SCAN_SQL("erika_scanlist")};
 #undef SCAN_SQL
 
 int mmm_notes_scanlist_load(uint32_t user, uint32_t out[MMM_SCAN_MAX], unsigned *count) {
