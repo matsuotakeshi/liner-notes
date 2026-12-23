@@ -61,6 +61,10 @@ start a new search with `f`.
 
 取り消しは復元できませんが、記事番号・返信関係・操作履歴は残ります。本文の物理回収は外部管理ツールで別に行います。管理者の `HIDE`（非表示）と `RESTORE`（再表示）は取り消しとは別です。
 
+非表示の記事は既読・未読の変更や題名変更の対象にできません。表示状態を確認できない場合も変更は行いません。
+
+You cannot change the read status or title of a hidden article. If the server cannot check its visibility, it leaves the article and read status unchanged.
+
 `G` / `GET` は閲覧権限だけで本文を共通バッファへコピーし、新規投稿を開始しません。後で[エディタ](editor.md)の `/BUFFER` から利用します。共通バッファの保存先にも本文が残る点に注意してください。
 
 ## 取り消し・子孫記事の表示
