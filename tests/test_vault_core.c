@@ -643,6 +643,23 @@ static void delegated_listing(Vault *v, const Principal *reader) {
     assert(!detail.name[0] && !detail.can_manage && !detail.sigop[0]);
 }
 
+/* A delegate can distinguish a missing descendant from a hidden board.
+ * Neither that knowledge nor the closest registered parent is an upload target. */
+static void missing_descendants(Vault *v, const Principal *reader, VaultResult expected) {
+    Principal member = *reader;
+    member.capabilities |= CAP_VAULT_UPLOAD;
+    VaultBoard detail;
+    const char *paths[] = {"A/B/gap/child", "A/B/C/gap/child", "A/BB/gap/child", "AB/gap"};
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        memset(&detail, 0xff, sizeof(detail));
+        VaultResult result = i < 2 ? expected : VAULT_DENIED;
+        assert(vault_board_get(v, &member, paths[i], &detail) == result);
+        assert(!*detail.name && !*detail.info && !*detail.sigop && !*detail.display);
+        assert(!detail.can_manage && !detail.can_upload && !detail.locked);
+        assert(vault_board_check(v, &member, paths[i]) == VAULT_DENIED);
+    }
+}
+
 /* Only a grant above the target permits changing that board's own SIGOP. */
 static void board_delegation(const char *root, const Principal *manager, const Principal *reader) {
     char dir[4096];
@@ -659,6 +676,7 @@ static void board_delegation(const char *root, const Principal *manager, const P
     assert(vault_board_metadata(v, manager, "A/B", 'o', reader->subject) == VAULT_OK);
     assert(vault_board_get(v, reader, leaf, &board) == VAULT_OK && board.can_manage);
     delegated_listing(v, reader);
+    missing_descendants(v, reader, VAULT_NOT_FOUND);
     assert(vault_board_get(v, reader, "A/BB", &board) == VAULT_DENIED);
     assert(vault_board_get(v, reader, "A", &board) == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "A/B", 'o', "other") == VAULT_DENIED);
@@ -669,8 +687,10 @@ static void board_delegation(const char *root, const Principal *manager, const P
 
     assert(vault_open(dir, &v) == VAULT_OK);
     assert(vault_board_metadata(v, reader, leaf, 'o', "other") == VAULT_OK);
+    missing_descendants(v, reader, VAULT_NOT_FOUND);
     assert(vault_board_get(v, reader, leaf, &board) == VAULT_OK && board.can_manage);
     assert(vault_board_metadata(v, manager, "A/B", 'o', "") == VAULT_OK);
+    missing_descendants(v, reader, VAULT_DENIED);
     assert(vault_board_get(v, reader, leaf, &board) == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, leaf, 'o', "other") == VAULT_DENIED);
     assert(vault_board_metadata(v, manager, "", 'o', reader->subject) == VAULT_OK);
