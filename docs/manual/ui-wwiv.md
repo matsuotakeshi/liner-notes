@@ -32,6 +32,10 @@ From the BBS main screen, use `L` for today’s connections and `L +` when anoth
 
 ## 掲示板の読み書き
 
+巡回中の本文の読み込みや新規投稿が完了しても、通常の読書で選んでいたボードと記事は切り替わりません。
+
+Reading a message or completing a new post during a scan preserves the regular board and article selection.
+
 巡回中に記事番号を入力したときや `R` で再読するときは、その時点で巡回しているボードの記事を開きます。
 別のボードの記事を読むには、`Q` で読書を終了し、目当てのボードを選んでください。
 巡回中の題名一覧、投稿、返信も巡回先が対象です。全ボード巡回で B を押して次のボードへ進むと、前のボードの検索語や続きの位置は引き継ぎません。

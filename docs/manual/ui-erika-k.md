@@ -31,6 +31,10 @@ Use `V` to open your connection history. Enter `V +` when the menu offers anothe
 
 ## フォーラムとアペンド
 
+アペンドの本文を読み込んでも、掲示板で選択中の記事はそのアペンドに切り替わりません。
+
+Loading an append keeps the current board selection and does not select the reply as the current article.
+
 既読の記録はベース記事、各アペンドの本文ごとに行います。会員が本文を最後まで出力すると、
 BBS側の送信待ちが解消してから、その記事の既読を記録するよう要求します。
 続きが残ったまま表示を中断した場合、その先のアペンドまで既読にはなりません。
