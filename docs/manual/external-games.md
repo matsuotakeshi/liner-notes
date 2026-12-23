@@ -2,6 +2,10 @@
 
 <a id="doors-setup"></a>
 
+WANI-BBSの `g`、NET-COCKの `GAMES` は番号を省くと一覧を開きます。たとえば登録番号7を選ぶには `g 7` または `GAMES 7` を使います。BIG-Modelではゲーム一覧で番号を入力し、空行で一覧を再表示します。`0` で拡張メニューへ戻ります。
+
+Use `g` in WANI-BBS or `GAMES` in NET-COCK to list games. Add a number to select a game. In the BIG-Model game list, enter a game number, press Enter to refresh the list, or enter `0` to return to extensions.
+
 初回設定と既存StarRoute/Clansを保持した追加手順は [詳細導入マニュアルのゲーム設定](external-games.md#doors-setup)を参照してください。この文書は設定形式・動作・ゲーム別の補足です。
 
 `--doors /絶対パス/doors.conf`、rc.dでは `liner_notes_doors` で設定ファイルを指定します。省略時は登録ゲームなしです。変更は再起動で反映します。
