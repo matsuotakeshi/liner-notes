@@ -2691,6 +2691,8 @@ static void reader_ranges(void) {
         {OPEN_SCREEN, 'l', BROWSE_READ, 23, 0, 1},   {OPEN_SCREEN, 'L', BROWSE_READ, 0, 0, 1},
         {OPEN_SCREEN, 't', BROWSE_TITLES, 23, 0, 0}, {OPEN_SCREEN, '<', BROWSE_READ, 23, 1, 0},
         {OPEN_SCREEN, '-', BROWSE_READ, 0, 1, 0},    {OPEN_SCREEN, '+', BROWSE_READ, 0, 0, 0},
+        {OPEN_SCREEN, '>', BROWSE_READ, 23, 0, 0},   {OPEN_SCREEN, 'j', BROWSE_READ, 0, 0, 0},
+        {OPEN_SCREEN, '*', BROWSE_READ, 23, 1, 0},   {INDEX_SCREEN, '*', BROWSE_INDEX, 0, 1, 0},
     };
     static Session s;
     static Memory output;
@@ -2719,6 +2721,16 @@ static void reader_ranges(void) {
             assert(m->descending == cases[j].descending && m->unread == cases[j].unread);
             assert(!m->number_seen && m->job == JOB_READ && s.core.pending);
         }
+        /* Back from the base note crosses to the previous note. The
+         * first base has no predecessor and must not restart the browse. */
+        m->screen = OPEN_SCREEN;
+        m->article = m->root = 23;
+        ui->key(&s, '<');
+        assert(m->browse == BROWSE_READ && !m->browse_root && m->descending && !m->unread);
+        m->article = m->root = 1;
+        m->number_seen = 7;
+        ui->key(&s, '<');
+        assert(m->number_seen == 7 && m->job == JOB_READ && s.core.pending);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
