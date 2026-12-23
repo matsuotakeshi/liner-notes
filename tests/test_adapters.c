@@ -1415,6 +1415,56 @@ static void draft_list_output(void) {
     assert(!s.core.active && !m->undo && !strcmp(m->body, body));
 }
 
+static void shared_editor_commands(void) {
+    static Session s;
+    static Memory output;
+    static MmmUi ui;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    ui.language = LANGUAGE_EN;
+    const char body[] = "one\r\ntwo\r\none\r\n";
+    for (int mash = 0; mash <= 1; mash++) {
+        s.ui_binding.active = mash ? session_ui_mash() : session_ui_mmm();
+        ui.input = INPUT_EDITOR;
+        strcpy(ui.body, body);
+        ui.insert_at = 1;
+        ui.numbered = 1;
+        reset(&output);
+        mmm_ui_editor(&s, (char[]){"i 2x"});
+        assert(ui.input == INPUT_EDITOR && ui.insert_at == 2 && ui.numbered && output.size);
+        mmm_ui_editor(&s, (char[]){"i5"});
+        assert(ui.input == INPUT_EDITOR && ui.insert_at == 5);
+        mmm_ui_editor(&s, (char[]){"i4294967296"});
+        assert(ui.input == INPUT_EDITOR && ui.insert_at == 5);
+        mmm_ui_editor(&s, (char[]){"d1 extra"});
+        mmm_ui_editor(&s, (char[]){"r 1 one"});
+        mmm_ui_editor(&s, (char[]){"l!2"});
+        assert(!strcmp(ui.body, body) && !ui.undo && ui.input == INPUT_EDITOR);
+        reset(&output);
+        mmm_ui_editor(&s, (char[]){"p2,$"});
+        assert(!strcmp((char *)output.data, "two\r\none\r\n"));
+        mmm_ui_editor(&s, (char[]){"r!2 one  Two Words"});
+        assert(!strcmp(ui.body, " Two Words\r\ntwo\r\n Two Words\r\n"));
+        assert(ui.undo && !strcmp(ui.undo_body, body));
+        mmm_ui_editor(&s, (char[]){"d!2"});
+        assert(!strcmp(ui.body, "two\r\n"));
+        mmm_ui_editor(&s, (char[]){"i\t1"});
+        assert(ui.input == INPUT_BODY && !ui.numbered && ui.insert_at == 1);
+        ui.input = INPUT_EDITOR;
+        mmm_ui_editor(&s, (char[]){"a"});
+        assert(ui.input == INPUT_BODY && ui.numbered && ui.insert_at == 2);
+        ui.input = INPUT_EDITOR;
+        mmm_ui_editor(&s, (char[]){"u"});
+        assert(ui.input == INPUT_BODY && !ui.numbered && ui.insert_at == 2);
+        assert(s.core.active);
+        mmm_clear_composition(&ui);
+    }
+}
+
 static void shared_draft_buffers(void) {
     static Session s;
     static WwivUi ui;
@@ -3303,6 +3353,7 @@ int main(int argc, char **argv) {
     service_menu_routes();
     directory_pages();
     draft_list_output();
+    shared_editor_commands();
     shared_draft_buffers();
     editor_transitions();
     topic_pages();
