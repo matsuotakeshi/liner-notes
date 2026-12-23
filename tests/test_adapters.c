@@ -3386,6 +3386,42 @@ static void board_parent_commands(void) {
     }
 }
 
+static void erika_file_commands(void) {
+    static Session s;
+    static ErikaUi ui;
+    static Memory output;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.ui_binding.active = session_ui_erika_k();
+    s.ui_binding.state = &ui;
+    MmmUi *m = &ui.shared;
+    m->screen = MAIN_SCREEN;
+    m->language = LANGUAGE_EN;
+    m->job = JOB_MAIL;
+    m->service_next = 17;
+    strcpy(m->file_path, "TOOLS");
+    strcpy(m->requested_path, "old");
+    erika_line(&s, (char[]){"UNLOCK Other"});
+    assert(m->screen == MAIN_SCREEN && m->input != INPUT_FILE_PASSWORD);
+    erika_line(&s, (char[]){"FM Other"});
+    assert(m->screen == MAIN_SCREEN && m->service_next == 17);
+    erika_line(&s, (char[]){"2"});
+    assert(m->screen == FILER_SCREEN && !m->service_next && m->job == JOB_MAIL);
+    assert(!strcmp(m->file_path, "TOOLS") && !strcmp(m->requested_path, "old"));
+    erika_line(&s, (char[]){"unlock MiXeD"});
+    assert(m->input == INPUT_FILE_PASSWORD && !strcmp(m->requested_path, "MiXeD"));
+    m->input = INPUT_NONE;
+    m->screen = MAIN_SCREEN;
+    m->service_next = 23;
+    erika_line(&s, (char[]){"fx"});
+    assert(m->screen == FILER_SCREEN && m->service_next == 23);
+    erika_line(&s, (char[]){"FKILL 0"});
+    assert(ui.prompt == ERIKA_IDLE);
+    erika_line(&s, (char[]){"FKILL 31"});
+    assert(ui.prompt == ERIKA_DELETE_FILE && ui.target == 31 && m->job == JOB_MAIL);
+}
+
 /** A forum slot is local. In the index the same digits identify a thread. */
 static void erika_board_commands(void) {
     static Session s;
@@ -5289,6 +5325,7 @@ int main(int argc, char **argv) {
     busy_board_root();
     board_parent_commands();
     board_pages();
+    erika_file_commands();
     erika_board_commands();
     erika_board_modes();
     personal_size_notices();
