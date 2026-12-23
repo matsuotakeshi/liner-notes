@@ -59,6 +59,24 @@ static void output_queue(void) {
     assert(!queue.head && !queue.queued && queue.highwater == 8);
 }
 
+/* Output pressure pauses reads without exhausting the input buffer. */
+static void read_budget(void) {
+    const size_t used[] = {0, 511, 512, 513, 1023, 1024};
+    const size_t expected[] = {512, 512, 512, 511, 1, 0};
+    for (size_t i = 0; i < sizeof(used) / sizeof(used[0]); i++) {
+        size_t window = connection_receive_window(used[i], 1024);
+        ConnectionOutput queue = {.queued = 9, .highwater = 9};
+        for (size_t sent = 0; sent <= 9; sent++) {
+            size_t budget = connection_output_ready(queue.queued, 9) ? window : 0;
+            assert(budget == (sent >= 5 ? expected[i] : 0));
+            assert(connection_poll_drop(0, queue.queued, window, 0, 0) == (used[i] == 1024));
+            if (queue.queued) {
+                assert(connection_output_consume(&queue, 1));
+            }
+        }
+    }
+}
+
 static void receive_pressure(void) {
     assert(connection_receive_window(0, 0) == 0);
     assert(connection_receive_window(1, 0) == 0);
@@ -513,6 +531,7 @@ int main(void) {
     output_pressure();
     output_queue();
     partial_output();
+    read_budget();
     receive_pressure();
     poll_budget();
     configure_limits();
