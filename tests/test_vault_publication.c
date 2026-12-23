@@ -471,7 +471,7 @@ static void delegated_categories(void) {
     enum { COUNT = sizeof(names) / sizeof(*names) };
     Principal reader = {"test:scope", CAP_VAULT_READ, 0, 0, {0}, {0}};
     Vault *v = calloc(1, sizeof(*v));
-    assert(v && !board_manage(v, &reader, "A/B"));
+    assert(v && !vault_access_category(&v->catalog, &reader, "A/B"));
     for (unsigned i = 0; i < COUNT; i++) {
         char text[241];
         vault_policy_format(text, names[i], "none", "none");
@@ -486,13 +486,13 @@ static void delegated_categories(void) {
             for (unsigned i = 0; i < COUNT; i++) {
                 expected |= (mask & (1u << i)) && vault_category_under(targets[j], names[i]);
             }
-            assert(board_manage(v, &reader, targets[j]) == expected);
+            assert(vault_access_category(&v->catalog, &reader, targets[j]) == expected);
         }
     }
     reader.capabilities = 0;
-    assert(!board_manage(v, &reader, "A/B/C/deep/new"));
+    assert(!vault_access_category(&v->catalog, &reader, "A/B/C/deep/new"));
     reader.capabilities = CAP_VAULT_MANAGE;
-    assert(board_manage(v, &reader, "Other"));
+    assert(vault_access_category(&v->catalog, &reader, "Other"));
     free(v);
 }
 
@@ -503,9 +503,9 @@ static void file_board_pairs(void) {
     Vault *v = calloc(1, sizeof(*v));
     assert(v);
     Principal p = {"test:operator", CAP_VAULT_READ, 0, 0, {0}, {0}};
-    FileDestination dest;
-    assert(resolve_destination(v, "New", &dest));
-    assert(!manages_file_boards(v, &p, "Old", &dest));
+    VaultDestination dest;
+    assert(vault_resolve_destination(&v->catalog, "New", &dest));
+    assert(!vault_access_pair(&v->catalog, &p, "Old", &dest));
     assert(vault_catalog_apply_policy(&v->catalog, "-|none|none"));
     assert(vault_catalog_apply_policy(&v->catalog, "Old|none|none"));
     assert(vault_catalog_apply_policy(&v->catalog, "New|none|none"));
@@ -521,16 +521,17 @@ static void file_board_pairs(void) {
         strcpy(v->catalog.boards[1].sigop, mask & 1 ? p.subject : "other");
         strcpy(v->catalog.boards[2].sigop, mask & 2 ? p.subject : "other");
         v->catalog.boards[2].layout.menu = !!(mask & 16);
-        assert(resolve_destination(v, NULL, &dest));
-        assert(manages_file_boards(v, &p, "Old", &dest) == source);
-        assert(!resolve_destination(v, "New/Missing", &dest));
-        assert(resolve_destination(v, "New", &dest));
-        assert(manages_file_boards(v, &p, "New", &dest) == target);
-        assert(manages_file_boards(v, &p, "Old", &dest) == (source && target));
-        assert(manages_file_boards(v, &p, "Old/Missing", &dest) == (source && target));
-        if (source && target) {
-            assert(accepts_upload(v, &p, &dest, VAULT_ACCESS_MANAGER) == !(mask & 16));
-        }
+        assert(vault_resolve_destination(&v->catalog, NULL, &dest));
+        assert(vault_access_pair(&v->catalog, &p, "Old", &dest) == source);
+        assert(!vault_resolve_destination(&v->catalog, "New/Missing", &dest));
+        assert(vault_resolve_destination(&v->catalog, "New", &dest));
+        assert(vault_access_pair(&v->catalog, &p, "New", &dest) == target);
+        assert(vault_access_pair(&v->catalog, &p, "Old", &dest) == (source && target));
+        assert(vault_access_pair(&v->catalog, &p, "Old/Missing", &dest) == (source && target));
+        assert(!vault_access_copy(&v->catalog, &p, "Old", "New/Missing"));
+        int copy = source && target && !(mask & 16);
+        assert(vault_access_copy(&v->catalog, &p, "Old", "New") == copy);
+        assert(vault_access_copy(&v->catalog, &p, "Old/Missing", "New") == copy);
     }
     free(v);
 }
@@ -566,12 +567,12 @@ static void board_access_paths(void) {
         int manager = !!(mask & 24);
         int readable = manager || ((mask & 7) == 7 && !(mask & 32));
         int upload = readable && !(mask & 128) && (manager || !(mask & 64));
-        assert(board_manage(v, &reader, names[2]) == manager);
-        assert(existing_file_access(v, &reader, names[2], CHECK_READ) == readable);
-        assert(existing_file_access(v, &reader, names[2], CHECK_UPLOAD) == upload);
-        assert(existing_file_access(v, &reader, "Games/Missing", CHECK_READ) == manager);
-        FileDestination dest;
-        assert(!resolve_destination(v, "Games/Missing", &dest));
+        assert(vault_access_category(&v->catalog, &reader, names[2]) == manager);
+        assert(vault_access_existing(&v->catalog, &reader, names[2], VAULT_FILE_READ) == readable);
+        assert(vault_access_existing(&v->catalog, &reader, names[2], VAULT_FILE_UPLOAD) == upload);
+        assert(vault_access_existing(&v->catalog, &reader, "Games/Missing", VAULT_FILE_READ) == manager);
+        VaultDestination dest;
+        assert(!vault_resolve_destination(&v->catalog, "Games/Missing", &dest));
     }
     free(v);
 }
@@ -732,10 +733,10 @@ static void publisher_permissions(void) {
         strcpy(entry->category, mask & 64 ? "Docs/Missing" : "Docs/Sub");
         int manager = !!(mask & (2 | 4));
         int publish = manager || (!(mask & (1 | 32 | 64)) && (mask & 8) && (mask & 16));
-        assert(can_edit_property(v, &p, entry, VAULT_EDIT_NAME) == manager);
-        assert(can_edit_property(v, &p, entry, VAULT_EDIT_OWNER) == manager);
-        assert(can_edit_property(v, &p, entry, VAULT_EDIT_ASCII) == publish);
-        assert(can_edit_property(v, &p, entry, VAULT_EDIT_DESCRIPTION) == publish);
+        assert(vault_access_property(&v->catalog, &p, entry, VAULT_EDIT_NAME) == manager);
+        assert(vault_access_property(&v->catalog, &p, entry, VAULT_EDIT_OWNER) == manager);
+        assert(vault_access_property(&v->catalog, &p, entry, VAULT_EDIT_ASCII) == publish);
+        assert(vault_access_property(&v->catalog, &p, entry, VAULT_EDIT_DESCRIPTION) == publish);
         assert(reclaim_locked(v, -1, &p, 1) == (publish ? VAULT_LIMIT : VAULT_DENIED));
     }
     assert(v->event_count == 1 && !v->broken);

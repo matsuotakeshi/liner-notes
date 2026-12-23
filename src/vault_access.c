@@ -30,7 +30,7 @@ int vault_access_manage(const VaultCatalog *catalog, const Principal *p, int ind
 
 /* Check a non-manager's full read path. Grants use the stable catalog index,
  * never the sorted page position. */
-int vault_access_read_path(const VaultCatalog *catalog, const Principal *p, unsigned index) {
+static int vault_access_read_path(const VaultCatalog *catalog, const Principal *p, unsigned index) {
     const VaultCatalogBoard *board = &catalog->boards[index];
     for (;;) {
         if (!vault_acl_allows(&board->policy.read_acl, p) ||
@@ -72,4 +72,130 @@ int vault_access_upload(const VaultCatalog *catalog, const Principal *p, unsigne
     }
     return vault_acl_allows(&board->policy.upload_acl, p) &&
            (access == VAULT_ACCESS_READER || vault_access_read_path(catalog, p, index));
+}
+
+/* Only a failed exact lookup may fall back to an ancestor for delegation.
+ * This never resolves a destination for an upload or a copy. */
+int vault_access_missing(const VaultCatalog *catalog, const Principal *p, const char *name) {
+    int scope = catalog->board_count ? vault_catalog_ancestor(catalog, name) : -1;
+    return vault_access_manage(catalog, p, scope);
+}
+
+/* The exact index must refer to this name under the current lock. */
+static int manages_category(const VaultCatalog *catalog, const Principal *p, const char *name, int index) {
+    return index < 0 ? vault_access_missing(catalog, p, name)
+                     : vault_access_manage(catalog, p, index);
+}
+
+int vault_access_category(const VaultCatalog *catalog, const Principal *p, const char *name) {
+    return manages_category(catalog, p, name, vault_catalog_index(catalog, name));
+}
+
+/* Resolve once under the journal lock. Each caller determines when a missing
+ * destination takes precedence over a missing or hidden source file. */
+int vault_resolve_destination(const VaultCatalog *catalog, const char *name, VaultDestination *dest) {
+    dest->name = name;
+    dest->index = -1;
+    if (!name || !catalog->board_count) {
+        return 1;
+    }
+    dest->index = vault_catalog_index(catalog, name);
+    return dest->index >= 0;
+}
+
+/* Live uploads and copies require a writable, non-menu destination.
+ * Administrative import and recategorization only require resolution here. */
+static int accepts_upload(const VaultCatalog *catalog, const Principal *p, const VaultDestination *dest,
+                          VaultBoardAccess access) {
+    return !catalog->board_count ||
+           (dest->index >= 0 && vault_access_upload(catalog, p, (unsigned)dest->index, access));
+}
+
+int vault_access_destination(const VaultCatalog *catalog, const Principal *p,
+                             const VaultDestination *dest) {
+    return accepts_upload(catalog, p, dest, VAULT_ACCESS_UNCHECKED);
+}
+
+/* The caller resolved the destination under this lock. Identical names
+ * denote the same board. Without a catalog, only global management exists.
+ * Hiding a file has no destination, so only its source needs a check. */
+int vault_access_pair(const VaultCatalog *catalog, const Principal *p, const char *source,
+                               const VaultDestination *dest) {
+    if (!dest->name || !catalog->board_count) {
+        return vault_access_category(catalog, p, source);
+    }
+    if (strcmp(source, dest->name) && !vault_access_category(catalog, p, source)) {
+        return 0;
+    }
+    return dest->index >= 0 && vault_access_manage(catalog, p, dest->index);
+}
+
+/* Resolution alone is sufficient for administrative reclassification.
+ * A copy publishes a new payload, so even managers cannot target a menu. */
+int vault_access_copy(const VaultCatalog *catalog, const Principal *p, const char *source,
+                      const char *target) {
+    VaultDestination dest;
+    return vault_resolve_destination(catalog, target, &dest) &&
+           vault_access_pair(catalog, p, source, &dest) &&
+           accepts_upload(catalog, p, &dest, VAULT_ACCESS_MANAGER);
+}
+
+/* A file or reservation can predate its board catalog. For this existing
+ * record only, a missing name can fall under delegated management. Never
+ * apply that exception to a new upload or copy. The stored name is non-NULL. */
+int vault_access_existing(const VaultCatalog *catalog, const Principal *p, const char *name,
+                                VaultFileRequirement requirement) {
+    VaultDestination dest;
+    if (!vault_resolve_destination(catalog, name, &dest)) {
+        return vault_access_missing(catalog, p, name);
+    }
+    if (requirement == VAULT_FILE_UPLOAD) {
+        return vault_access_destination(catalog, p, &dest);
+    }
+    return dest.index < 0 ||
+           vault_access_read(catalog, p, (unsigned)dest.index) != VAULT_ACCESS_HIDDEN;
+}
+
+typedef enum { CHANGE_DESCRIPTION, CHANGE_ASCII, RECLAIM_FILE } PublisherChange;
+
+/* Check management once before considering the publisher exception. A
+ * missing category in a configured catalog has no publisher fallback.
+ * Reclaim checks read capability here because its outer gate checks upload. */
+static int manager_or_publisher(const VaultCatalog *catalog, const Principal *p, const VaultEntry *entry,
+                                PublisherChange change) {
+    int index = vault_catalog_index(catalog, entry->category);
+    if (manages_category(catalog, p, entry->category, index)) {
+        return 1;
+    }
+    if (change == RECLAIM_FILE && !vault_capable(p, CAP_VAULT_READ)) {
+        return 0;
+    }
+    if (strcmp(entry->publisher, p->subject)) {
+        return 0;
+    }
+    if (index < 0) {
+        return !catalog->board_count;
+    }
+    /* Only ASCII checks the upload ACL before the read path. */
+    unsigned board = (unsigned)index;
+    if (change == CHANGE_ASCII) {
+        return vault_access_upload(catalog, p, board, VAULT_ACCESS_NOT_MANAGER);
+    }
+    return vault_access_read_path(catalog, p, board) &&
+           vault_access_upload(catalog, p, board, VAULT_ACCESS_READER);
+}
+
+int vault_access_property(const VaultCatalog *catalog, const Principal *p, const VaultEntry *entry,
+                             VaultProperty kind) {
+    if (kind == VAULT_EDIT_DESCRIPTION) {
+        return manager_or_publisher(catalog, p, entry, CHANGE_DESCRIPTION);
+    }
+    if (kind == VAULT_EDIT_ASCII) {
+        return manager_or_publisher(catalog, p, entry, CHANGE_ASCII);
+    }
+    return vault_access_category(catalog, p, entry->category);
+}
+
+int vault_access_reclaim(const VaultCatalog *catalog, const Principal *p, const VaultEntry *entry) {
+    return manager_or_publisher(catalog, p, entry, RECLAIM_FILE);
 }

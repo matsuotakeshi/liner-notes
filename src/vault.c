@@ -192,66 +192,6 @@ static int allowed_or_manager(const Principal *p, unsigned required) {
     return vault_capable(p, required) || vault_capable(p, CAP_VAULT_MANAGE);
 }
 
-/* Only a failed exact lookup may fall back to an ancestor for delegation.
- * This never resolves a destination for an upload or a copy. */
-static int manages_missing_board(const Vault *v, const Principal *p, const char *name) {
-    int scope = v->catalog.board_count ? vault_catalog_ancestor(&v->catalog, name) : -1;
-    return vault_access_manage(&v->catalog, p, scope);
-}
-
-/* The exact index must refer to this name under the current lock. */
-static int manages_category(const Vault *v, const Principal *p, const char *name, int index) {
-    return index < 0 ? manages_missing_board(v, p, name)
-                     : vault_access_manage(&v->catalog, p, index);
-}
-
-static int board_manage(const Vault *v, const Principal *p, const char *name) {
-    return manages_category(v, p, name, vault_catalog_index(&v->catalog, name));
-}
-
-typedef struct {
-    const char *name; /* NULL when hiding, "" for the root. */
-    int index;        /* -1 when no catalog lookup is needed. */
-} FileDestination;
-
-/* Resolve once under the journal lock. Each caller determines when a missing
- * destination takes precedence over a missing or hidden source file. */
-static int resolve_destination(const Vault *v, const char *name, FileDestination *dest) {
-    dest->name = name;
-    dest->index = -1;
-    if (!name || !v->catalog.board_count) {
-        return 1;
-    }
-    dest->index = vault_catalog_index(&v->catalog, name);
-    return dest->index >= 0;
-}
-
-/* Live uploads and copies require a writable, non-menu destination.
- * Administrative import and recategorization only require resolution here. */
-static int accepts_upload(const Vault *v, const Principal *p, const FileDestination *dest,
-                          VaultBoardAccess access) {
-    return !v->catalog.board_count ||
-           (dest->index >= 0 && vault_access_upload(&v->catalog, p, (unsigned)dest->index, access));
-}
-
-typedef enum { CHECK_READ, CHECK_UPLOAD } BoardRequirement;
-
-/* A file or reservation can predate its board catalog. For this existing
- * record only, a missing name can fall under delegated management. Never
- * apply that exception to a new upload or copy. The stored name is non-NULL. */
-static int existing_file_access(const Vault *v, const Principal *p, const char *name,
-                                BoardRequirement requirement) {
-    FileDestination dest;
-    if (!resolve_destination(v, name, &dest)) {
-        return manages_missing_board(v, p, name);
-    }
-    if (requirement == CHECK_UPLOAD) {
-        return accepts_upload(v, p, &dest, VAULT_ACCESS_UNCHECKED);
-    }
-    return dest.index < 0 ||
-           vault_access_read(&v->catalog, p, (unsigned)dest.index) != VAULT_ACCESS_HIDDEN;
-}
-
 static uint64_t timestamp(void) {
     time_t now = time(NULL);
     return now > 0 ? (uint64_t)now : 0;
@@ -568,7 +508,7 @@ typedef enum { RESOLVE_TARGET, REQUIRE_UPLOAD } DestinationRule;
 
 typedef struct {
     int index_fd;
-    FileDestination target;
+    VaultDestination target;
 } LockedDestination;
 
 /** Refresh and resolve the target under one index lock. Only a successful
@@ -581,10 +521,10 @@ static VaultResult lock_destination(Vault *v, const Principal *p, const char *na
     if (result != VAULT_OK) {
         return result;
     }
-    if (!resolve_destination(v, name, &locked->target)) {
+    if (!vault_resolve_destination(&v->catalog, name, &locked->target)) {
         result = rule == REQUIRE_UPLOAD ? VAULT_DENIED : VAULT_INVALID;
     } else if (rule == REQUIRE_UPLOAD &&
-               !accepts_upload(v, p, &locked->target, VAULT_ACCESS_UNCHECKED)) {
+               !vault_access_destination(&v->catalog, p, &locked->target)) {
         result = VAULT_DENIED;
     }
     if (result != VAULT_OK) {
@@ -633,7 +573,7 @@ static VaultResult board_detail(const Vault *v, const Principal *p, const char *
             board_summary(NULL, out);
             return VAULT_OK;
         }
-        int visible = !v->catalog.board_count || manages_missing_board(v, p, name);
+        int visible = !v->catalog.board_count || vault_access_missing(&v->catalog, p, name);
         return visible ? VAULT_NOT_FOUND : VAULT_DENIED;
     }
     VaultBoardAccess access = vault_access_read(&v->catalog, p, (unsigned)index);
@@ -687,7 +627,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     char text[VAULT_EVENT_TEXT_BYTES + 1];
     vault_policy_format(text, name, read, upload);
     VaultPolicyTarget target;
-    if (!board_manage(v, p, name)) {
+    if (!vault_access_category(&v->catalog, p, name)) {
         r = VAULT_DENIED;
     } else if (!vault_catalog_target(&v->catalog, text, &target)) {
         r = VAULT_INVALID;
@@ -846,7 +786,7 @@ static const VaultFileState *published_file(Vault *v, uint32_t id) {
 /* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
 static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
     const VaultFileState *file = published_file(v, id);
-    if (!file || !existing_file_access(v, p, file->entry.category, CHECK_READ)) {
+    if (!file || !vault_access_existing(&v->catalog, p, file->entry.category, VAULT_FILE_READ)) {
         return NULL;
     }
     return file;
@@ -981,7 +921,7 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     const VaultFileState *file = retained_file(v, id);
     if (!file) {
         r = VAULT_NOT_FOUND;
-    } else if (!board_manage(v, p, file->entry.category)) {
+    } else if (!vault_access_category(&v->catalog, p, file->entry.category)) {
         r = VAULT_DENIED;
     } else if (file->hidden) {
         /* The payload guard can run between blocks. Do not borrow across it. */
@@ -1077,20 +1017,6 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
     return VAULT_OK;
 }
 
-/* The caller resolved the destination under this lock. Identical names
- * denote the same board. Without a catalog, only global management exists.
- * Hiding a file has no destination, so only its source needs a check. */
-static int manages_file_boards(const Vault *v, const Principal *p, const char *source,
-                               const FileDestination *dest) {
-    if (!dest->name || !v->catalog.board_count) {
-        return board_manage(v, p, source);
-    }
-    if (strcmp(source, dest->name) && !board_manage(v, p, source)) {
-        return 0;
-    }
-    return dest->index >= 0 && vault_access_manage(&v->catalog, p, dest->index);
-}
-
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
     if (!allowed_or_manager(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
@@ -1106,7 +1032,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     const VaultFileState *file = category ? published_file(v, id) : indexed_file(v, id);
     if (!file) {
         r = VAULT_NOT_FOUND;
-    } else if (!manages_file_boards(v, p, file->entry.category, &locked.target)) {
+    } else if (!vault_access_pair(&v->catalog, p, file->entry.category, &locked.target)) {
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
         r = write_event(v, locked.index_fd, category ? 'C' : 'H', id, live_origin(p),
@@ -1540,7 +1466,7 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
         }
         const char *category = committed ? file->entry.category : file->upload.category;
         if (!vault_capable(p, CAP_VAULT_UPLOAD) || strcmp(file->upload.publisher, p->subject) ||
-            !existing_file_access(v, p, category, CHECK_UPLOAD)) {
+            !vault_access_existing(&v->catalog, p, category, VAULT_FILE_UPLOAD)) {
             return VAULT_DENIED;
         }
     }
@@ -1754,35 +1680,6 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     return result;
 }
 
-typedef enum { CHANGE_DESCRIPTION, CHANGE_ASCII, RECLAIM_FILE } PublisherChange;
-
-/* Check management once before considering the publisher exception. A
- * missing category in a configured catalog has no publisher fallback.
- * Reclaim checks read capability here because its outer gate checks upload. */
-static int manager_or_publisher(const Vault *v, const Principal *p, const VaultEntry *entry,
-                                PublisherChange change) {
-    int index = vault_catalog_index(&v->catalog, entry->category);
-    if (manages_category(v, p, entry->category, index)) {
-        return 1;
-    }
-    if (change == RECLAIM_FILE && !vault_capable(p, CAP_VAULT_READ)) {
-        return 0;
-    }
-    if (strcmp(entry->publisher, p->subject)) {
-        return 0;
-    }
-    if (index < 0) {
-        return !v->catalog.board_count;
-    }
-    /* Only ASCII checks the upload ACL before the read path. */
-    unsigned board = (unsigned)index;
-    if (change == CHANGE_ASCII) {
-        return vault_access_upload(&v->catalog, p, board, VAULT_ACCESS_NOT_MANAGER);
-    }
-    return vault_access_read_path(&v->catalog, p, board) &&
-           vault_access_upload(&v->catalog, p, board, VAULT_ACCESS_READER);
-}
-
 /* Record deletion first. Recheck permissions even when retrying just the
  * cleanup. The borrowed file must not be used after writing the event. */
 static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t id) {
@@ -1791,7 +1688,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
         return VAULT_NOT_FOUND;
     }
     const VaultEntry *entry = &file->entry;
-    if (!manager_or_publisher(v, p, entry, RECLAIM_FILE)) {
+    if (!vault_access_reclaim(&v->catalog, p, entry)) {
         return VAULT_DENIED;
     }
     if (!file->deleted) {
@@ -1923,17 +1820,6 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
 /* File ownership never authorizes a rename or ownership transfer. The
  * description checks both board permissions; the ASCII flag checks upload.
  */
-static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *entry,
-                             VaultProperty kind) {
-    if (kind == VAULT_EDIT_DESCRIPTION) {
-        return manager_or_publisher(v, p, entry, CHANGE_DESCRIPTION);
-    }
-    if (kind == VAULT_EDIT_ASCII) {
-        return manager_or_publisher(v, p, entry, CHANGE_ASCII);
-    }
-    return board_manage(v, p, entry->category);
-}
-
 static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
                                  const char *value) {
     if (kind == VAULT_EDIT_DESCRIPTION) {
@@ -1957,7 +1843,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     const VaultFileState *file = retained_file(v, id);
     if (!file) {
         result = VAULT_NOT_FOUND;
-    } else if (!can_edit_property(v, p, &file->entry, kind)) {
+    } else if (!vault_access_property(&v->catalog, p, &file->entry, kind)) {
         result = VAULT_DENIED;
     } else if (kind != VAULT_EDIT_DESCRIPTION || strcmp(file->entry.description, value)) {
         result = write_event(v, fd, (char)kind, id, live_origin(p), value);
@@ -2328,13 +2214,7 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
         return VAULT_NOT_FOUND;
     }
     *copy = file->entry;
-    FileDestination dest;
-    if (!resolve_destination(v, category, &dest) ||
-        !manages_file_boards(v, p, copy->category, &dest)) {
-        return VAULT_DENIED;
-    }
-    /* Management is proven for this destination, but a menu still rejects copies. */
-    if (!accepts_upload(v, p, &dest, VAULT_ACCESS_MANAGER)) {
+    if (!vault_access_copy(&v->catalog, p, copy->category, category)) {
         return VAULT_DENIED;
     }
     if (copy->size > ln_file_byte_limit()) {
