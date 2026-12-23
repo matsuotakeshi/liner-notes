@@ -132,6 +132,11 @@ static void commands(Session *s) {
     ui.menu = 1;
     submission = SESSION_OPERATION_ACCEPTED;
     command(s, "TOPICS", 0, "");
+    command(s, " TOPIC", 0, "");
+    command(s, "Topi", 0, "");
+    command(s, "TOPIC aLL\t9", 1, "syntax");
+    command(s, "TOPIC -wX text", 1, "syntax");
+    command(s, "TOPIC -d\t7", 1, "syntax");
     command(s, "TOPIC\tALL", 0, "");
     command(s, "lineconf ROOMS", 0, "");
     ConferenceRequest q = command(s, "tOpIc   0", 1, "topic ");

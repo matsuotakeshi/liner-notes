@@ -34,9 +34,9 @@ def run(binary):
             assert "日本語の案内".encode() in client.until()
             choices = client.cmd("CHARSET LIST")
             assert b"Available: UTF-8" in choices, choices
-            for command in ("CHARSET list", "charset    LIST"):
+            for command in ("CHARSET list", "charset    LIST", "cHaRsEt   list"):
                 assert b"Available: UTF-8" in client.cmd(command)
-            for command in ("CHARSET LISTS", "CHARSET SAVED", "CHARSET RESET!"):
+            for command in ("CHARSET LISTS", "CHARSET SAVED", "CHARSET RESET!", "cHaRsEt LiSt"):
                 assert b"Unsupported charset" in client.cmd(command)
             for command in ("CHARSET SAVE", "CHARSET RESET", "CHARSET save", "CHARSET reset"):
                 assert b"Please log in" in client.cmd(command)
