@@ -560,6 +560,46 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
     }
 }
 
+/* Exercise the locked checks after the public capability gates. Exhaust the
+ * event budget so an authorized reclaim stops before touching the payload. */
+static void publisher_permissions(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    register_file(v, 1, "test:owner", VAULT_PUBLICATION);
+    v->quota.events = v->event_count;
+    assert(vault_catalog_apply_policy(&v->catalog, "-|all|all"));
+    assert(vault_catalog_apply_policy(&v->catalog, "Docs|all|all"));
+    assert(vault_catalog_apply_policy(&v->catalog, "Docs/Sub|all|all"));
+    VaultCatalogBoard *parent = &v->catalog.boards[1];
+    VaultCatalogBoard *child = &v->catalog.boards[2];
+    parent->revision = 8;
+    for (unsigned mask = 0; mask < 128; mask++) {
+        Principal p = {"test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+        if (mask & 1) {
+            strcpy(p.subject, "test:other");
+        }
+        if (mask & 2) {
+            p.capabilities |= CAP_VAULT_MANAGE;
+        }
+        strcpy(parent->sigop, mask & 4 ? p.subject : "test:other-sigop");
+        p.vault_grants[2] = mask & 8 ? 8 : 7;
+        assert(vault_catalog_apply_policy(&v->catalog,
+                                          mask & 16 ? "Docs/Sub|all|all" : "Docs/Sub|all|none"));
+        child->layout.menu = !!(mask & 32);
+        VaultEntry *entry = &vault_file(v, 1)->entry;
+        strcpy(entry->category, mask & 64 ? "Docs/Missing" : "Docs/Sub");
+        int manager = !!(mask & (2 | 4));
+        int publish = manager || (!(mask & (1 | 32 | 64)) && (mask & 8) && (mask & 16));
+        assert(can_edit_property(v, &p, entry, VAULT_EDIT_NAME) == manager);
+        assert(can_edit_property(v, &p, entry, VAULT_EDIT_OWNER) == manager);
+        assert(can_edit_property(v, &p, entry, VAULT_EDIT_ASCII) == publish);
+        assert(can_edit_property(v, &p, entry, VAULT_EDIT_DESCRIPTION) == publish);
+        assert(reclaim_locked(v, -1, &p, 1) == (publish ? VAULT_LIMIT : VAULT_DENIED));
+    }
+    assert(v->event_count == 1 && !v->broken);
+    vault_close(v);
+}
+
 /* File IDs can skip a number. A slot below the high-water mark does not
  * imply publication or upload ownership. No case below may append a record. */
 static void sparse_file_lookups(void) {
@@ -1000,6 +1040,7 @@ int main(int argc, char **argv) {
     replay_full_roster();
     refuse_invalid_registration();
     check_slot_removal();
+    publisher_permissions();
     sparse_file_lookups();
     replay_uploads();
     replay_copy();
