@@ -334,6 +334,27 @@ def rejected(binary, source):
     compact(binary, source, valid[:100])
 
 
+def live_notifications(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        # More accounts than index cells, including a pending and a retired target.
+        rows = [account(i, f'user{i}'.encode(), i == 2) for i in range(1, 161)]
+        rows.append(row('X', 3, values=[(8, 4), (12, 1), (16, 123)]))
+        source.write_bytes(journal(rows))
+        subprocess.run([binary, source], check=True)
+        rows.extend(row('M', flags=b'\1', values=[(12, i)]) for i in range(2, 34))
+        rows.extend(
+            [
+                row('M', values=[(12, 2)]),
+                row('M', flags=b'\1', values=[(12, 160)]),
+                row('C', flags=b'\1'),
+                row('N', flags=b'\1'),
+            ]
+        )
+        assert source.read_bytes() == journal(rows)
+        print('PASS: mute targets, slot reuse, notification snapshots and reopen')
+
+
 def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -363,3 +384,5 @@ def run(binary):
 
 if __name__ == '__main__':
     run(Path(sys.argv[1]).resolve())
+    if len(sys.argv) == 3:
+        live_notifications(Path(sys.argv[2]).resolve())
