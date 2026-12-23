@@ -1778,6 +1778,36 @@ static void sparse_files(const char *root, const Principal *manager, const Princ
     puts("PASS: sparse vault totals, board occupancy and snapshot");
 }
 
+/* Hidden files and reservations must not suppress a category's first
+ * visible occurrence or inflate its count across a page boundary. */
+static void visible_pages(const char *root, const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    VaultEntry files[VAULT_PAGE_ENTRIES];
+    VaultCategory categories[VAULT_PAGE_ENTRIES];
+    size_t count;
+    uint32_t next;
+    assert(vault_list(v, reader, 0, files, &count, &next) == VAULT_OK);
+    assert(!count && next == 257);
+    assert(vault_list(v, reader, next, files, &count, &next) == VAULT_OK);
+    assert(count == 2 && files[0].id == 258 && files[1].id == 512 && next == 513);
+    assert(vault_news(v, reader, next, 0, files, &count, &next) == VAULT_OK);
+    assert(count == 1 && files[0].id == 513 && next == 769);
+    assert(vault_search(v, reader, 257, "", "Private", files, &count, &next) == VAULT_OK);
+    assert(!count && next == 513);
+    assert(vault_categories(v, reader, 0, categories, &count, &next) == VAULT_OK);
+    assert(!count && next == 257);
+    assert(vault_categories(v, reader, next, categories, &count, &next) == VAULT_OK);
+    assert(count == 1 && !strcmp(categories[0].name, "Docs") && categories[0].count == 3);
+    assert(next == 513);
+    assert(vault_categories(v, reader, next, categories, &count, &next) == VAULT_OK);
+    assert(!count && next == 769);
+    assert(vault_categories(v, reader, next, categories, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    vault_close(v);
+    puts("PASS: vault visibility, category totals and numeric page boundaries");
+}
+
 /* Gaps consume numeric positions but never rows. A full page resumes at
  * the ID after its last row, even if the next assigned ID is far away. */
 static void sparse_pages(const char *root, const Principal *reader) {
@@ -1859,6 +1889,10 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "--category-windows")) {
         category_windows(argv[2], &reader);
+        return 0;
+    }
+    if (!strcmp(argv[1], "--visible-pages")) {
+        visible_pages(argv[2], &reader);
         return 0;
     }
     if (!strcmp(argv[1], "--sparse-pages")) {

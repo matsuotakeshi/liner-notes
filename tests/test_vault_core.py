@@ -104,6 +104,36 @@ with tempfile.TemporaryDirectory() as d:
     )
     assert (folder / 'index.dat').read_bytes() == index
 
+    # The same visible entries straddle the numeric page boundary whether
+    # the index chooses a sparse event walk or scans every slot.
+    for dense in (False, True):
+        records = [
+            event('B', name, number=0)
+            for name in (b'-|all|all', b'Docs|all|all', b'Private|none|none')
+        ]
+        records.extend([entry('a', 1), event('H'), entry('r', 2)])
+        if dense:
+            records.extend(category_entry(i, b'Private') for i in range(3, 256))
+        records.extend(
+            [
+                category_entry(257, b'Private'),
+                entry('a', 258),
+                entry('a', 512),
+                entry('a', 513),
+                entry('a', 514),
+                event('H', number=514),
+                category_entry(810, b'Private'),
+            ]
+        )
+        index = b'LNVLT001' + b''.join(records)
+        (folder / 'index.dat').write_bytes(index)
+        subprocess.run(
+            [str(pathlib.Path(sys.argv[1]).resolve()), '--visible-pages', str(folder)],
+            check=True,
+            timeout=30,
+        )
+        assert (folder / 'index.dat').read_bytes() == index
+
     # The same sparse range must survive a snapshot without renumbering files.
     boards = [b'-|all|all', b'Docs|all|all']
     records = [
