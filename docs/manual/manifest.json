@@ -50,6 +50,7 @@
       "chapter": 2,
       "sources": [
         "src/member_login.h",
+        "src/registration_policy.h",
         "INSTALL.md",
         "ports/comms/liner-notes/files/liner_notes.conf.in",
         "src/runtime.c"
@@ -130,6 +131,7 @@
       "chapter": 3,
       "sources": [
         "src/member_login.h",
+        "src/registration_policy.h",
         "help/ja/account.txt",
         "PASSWORD.md",
         "src/session.c",
@@ -793,6 +795,7 @@
       "chapter": 4,
       "sources": [
         "src/member_login.h",
+        "src/registration_policy.h",
         "tests/test_member_accounts.c",
         "MEMBERS_ADMIN.md",
         "help/ja/adminmembers.txt",
