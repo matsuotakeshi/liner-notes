@@ -1717,6 +1717,41 @@ static void scan_rows(void) {
     puts("PASS: WWIV and ERIKA-K preserve scan order and wrap long titles without starting a scan");
 }
 
+/* An exhausted personal scan must clear stale choices locally. It must
+ * never fall through to the default list, even if the worker is busy. */
+static void exhausted_scan_targets(void) {
+    static Session s;
+    static Memory output;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    const SessionUiAdapter *ui = session_ui_mmm();
+    s.ui_binding.active = ui;
+    s.ui_binding.state = calloc(1, ui->state_size);
+    assert(s.ui_binding.state);
+    MmmUi *m = mmm_state(&s);
+    m->screen = NEW_SCREEN;
+    m->job = JOB_READ;
+    m->open_board = 9;
+    m->scan = (MmmScanCursor){.custom = 1, .count = 1, .at = 1};
+    for (int board = 0; board <= 1; board++) {
+        reset(&output);
+        m->stream_is_board = board;
+        m->row_count = 1;
+        m->rows[0] = 73;
+        m->service_next = 42;
+        mmm_new_page(&s, 18);
+        assert(m->row_count == (board ? 1u : 0u));
+        assert(m->service_next == (board ? 42u : 0u));
+        assert(m->scan.at == 1 && m->job == JOB_READ && s.core.pending);
+        assert(s.core.board == 7 && !s.core.closing);
+    }
+    free(s.ui_binding.state);
+    s.ui_binding.state = NULL;
+}
+
 /* Reader keys change only playback. The outstanding read receipt belongs
  * to the stream step and must survive pause, resume and quit. */
 static void stream_controls(void) {
@@ -3175,6 +3210,7 @@ int main(int argc, char **argv) {
     personal_size_notices();
     busy_board_catalog();
     scan_rows();
+    exhausted_scan_targets();
     stream_controls();
     article_page_mapping();
     return 0;
