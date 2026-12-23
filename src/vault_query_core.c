@@ -16,6 +16,13 @@ static void apply_news_cutoff(VaultQueryFiles *out, uint64_t until) {
     memset(out->rows + kept, 0, sizeof(out->rows) - kept * sizeof(out->rows[0]));
     out->count = kept;
 }
+
+/** A failed scope lookup is indistinguishable from a board the reader cannot access. */
+static int scope_visible(Vault *v, const Principal *p, const char *name) {
+    VaultBoard board;
+    return vault_board_get(v, p, name, &board) == VAULT_OK;
+}
+
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
@@ -29,8 +36,7 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
         if (!q->scope) {
             return VAULT_INVALID;
         }
-        VaultBoard board;
-        if (vault_board_get(v, p, q->scope, &board) != VAULT_OK) {
+        if (!scope_visible(v, p, q->scope)) {
             return VAULT_DENIED;
         }
     }
@@ -98,40 +104,56 @@ VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern,
     } while (r == VAULT_OK && cursor);
     return vault_core_finish(r, out, sizeof(*out));
 }
+
+/** Keep the full path for navigation and use the leaf name only as a missing label. */
+static void append_direct_child(VaultQueryChildren *out, const VaultBoard *board,
+                                const char *parent, size_t length) {
+    const char *name = board->name;
+    if (!*name || (length && (strncmp(name, parent, length) || name[length] != '/'))) {
+        return;
+    }
+    const char *leaf = length ? name + length + 1 : name;
+    if (strchr(leaf, '/')) {
+        return;
+    }
+    VaultQueryChild *row = &out->rows[out->count++];
+    strcpy(row->name, name);
+    strcpy(row->display, *board->display ? board->display : leaf);
+}
+
 VaultResult vault_query_children(Vault *v, const Principal *p, const char *parent, uint32_t cursor,
                                  VaultQueryChildren *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!parent || strlen(parent) > 48)
+    }
+    if (!parent) {
         return VAULT_INVALID;
-    size_t plen = strlen(parent);
-    if (plen) {
-        VaultBoard board;
-        if (vault_board_get(v, p, parent, &board) != VAULT_OK)
-            return VAULT_DENIED;
+    }
+    size_t length = strlen(parent);
+    if (length > VAULT_CATEGORY_BYTES) {
+        return VAULT_INVALID;
+    }
+    /* Root navigation does not require a registered root board. */
+    if (length && !scope_visible(v, p, parent)) {
+        return VAULT_DENIED;
     }
     do {
         VaultBoard boards[VAULT_PAGE_ENTRIES];
-        size_t n;
-        r = vault_boards(v, p, cursor, boards, &n, &cursor);
-        if (r != VAULT_OK)
+        size_t count;
+        r = vault_boards(v, p, cursor, boards, &count, &cursor);
+        if (r != VAULT_OK) {
             break;
-        for (size_t i = 0; i < n; i++) {
-            const char *name = boards[i].name;
-            if (!*name || (plen && (strncmp(name, parent, plen) || name[plen] != '/')))
-                continue;
-            const char *child = name + (plen ? plen + 1 : 0);
-            if (strchr(child, '/'))
-                continue;
-            VaultQueryChild *row = &out->rows[out->count++];
-            strcpy(row->name, name);
-            strcpy(row->display, *boards[i].display ? boards[i].display : child);
+        }
+        /* The cursor points past the entire page, so never stop inside it. */
+        for (size_t i = 0; i < count; i++) {
+            append_direct_child(out, &boards[i], parent, length);
         }
     } while (cursor && out->count < VAULT_PAGE_ENTRIES);
     out->next = cursor;
     return vault_core_finish(r, out, sizeof(*out));
 }
+
 VaultResult vault_query_detail(Vault *v, const Principal *p, uint32_t id, VaultQueryDetail *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
     if (r != VAULT_OK)
