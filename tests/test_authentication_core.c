@@ -249,6 +249,31 @@ static void health_order(void) {
     assert(authentication_core(&request, &out) == AUTH_MODERATION_STORAGE);
     assert(!auth_calls && !save_calls);
 }
+/* Closed registration must still allow existing members to sign in. */
+static void registration_modes(void) {
+    for (int mode = 0; mode <= 2; mode++) {
+        reset();
+        registration = mode;
+        AuthenticationResult out;
+        assert(authentication_core(&request, &out) == AUTHENTICATED);
+        assert(auth_calls == 1 && !create_seen);
+        request.mode = AUTH_REGISTER;
+        pending = mode == 1;
+        if (mode == 2) {
+            assert(authentication_core(&request, &out) == AUTH_REGISTRATION_CLOSED);
+            assert(auth_calls == 1 && !create_seen && !save_calls);
+            zero(&out, sizeof(out));
+        } else {
+            assert(authentication_core(&request, &out) ==
+                   (mode == 1 ? AUTH_APPLICATION_PENDING : AUTHENTICATED));
+            assert(auth_calls == 2 && create_seen);
+            if (mode == 1) {
+                zero(&out.session, sizeof(out.session));
+            }
+        }
+    }
+}
+
 static void rejection_and_policy(void) {
     reset();
     AuthenticationResult out;
@@ -427,6 +452,7 @@ static void bootstrap_and_cleanup(void) {
 int main(void) {
     admission_order();
     health_order();
+    registration_modes();
     rejection_and_policy();
     decoding_and_validation();
     form_boundary();
