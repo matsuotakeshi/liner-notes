@@ -56,6 +56,12 @@ int member_settings_repository_menu_get(uint32_t user, unsigned *mode) {
     return ok;
 }
 
+/* Always release the statement, even if binding or stepping failed. */
+static int finish_settings_write(sqlite3_stmt *s, int bound) {
+    int done = bound && sqlite3_step(s) == SQLITE_DONE;
+    return sqlite3_finalize(s) == SQLITE_OK && done;
+}
+
 int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
     if (!user || mode > 2) {
         return 0;
@@ -66,11 +72,8 @@ int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
         return 0;
     }
     int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, (int)mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    return ok;
+             sqlite3_bind_int(s, 2, (int)mode) == SQLITE_OK;
+    return finish_settings_write(s, ok);
 }
 
 int member_settings_repository_ui_get(uint32_t user, char out[32]) {
@@ -121,13 +124,7 @@ int member_settings_repository_ui_save(uint32_t user, const char *name) {
     if (ok && *name) {
         ok = sqlite3_bind_text(s, 2, name, -1, SQLITE_TRANSIENT) == SQLITE_OK;
     }
-    if (ok) {
-        ok = sqlite3_step(s) == SQLITE_DONE;
-    }
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    return ok;
+    return finish_settings_write(s, ok);
 }
 
 int member_settings_repository_language_get(uint32_t user, char out[LOCALE_TAG_SIZE]) {
@@ -173,12 +170,8 @@ int member_settings_repository_language_save(uint32_t user, const char *tag) {
         return 0;
     }
     int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_text(s, 2, tag, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-             sqlite3_step(s) == SQLITE_DONE;
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    return ok;
+             sqlite3_bind_text(s, 2, tag, -1, SQLITE_TRANSIENT) == SQLITE_OK;
+    return finish_settings_write(s, ok);
 }
 
 /** The caller publishes the value only after successful finalization. A missing
@@ -213,10 +206,7 @@ static int write_choice(uint32_t user, int value, int unset, const char *remove_
     if (ok && value != unset) {
         ok = sqlite3_bind_int(s, 2, value) == SQLITE_OK;
     }
-    if (ok) {
-        ok = sqlite3_step(s) == SQLITE_DONE;
-    }
-    return sqlite3_finalize(s) == SQLITE_OK && ok;
+    return finish_settings_write(s, ok);
 }
 
 int member_settings_repository_theme_get(uint32_t user, DisplayTheme *out) {
@@ -319,13 +309,7 @@ int member_settings_repository_check_save(uint32_t user, unsigned kind, const ch
     if (ok && *scope) {
         ok = sqlite3_bind_text(s, 4, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK;
     }
-    if (ok) {
-        ok = sqlite3_step(s) == SQLITE_DONE;
-    }
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    return ok;
+    return finish_settings_write(s, ok);
 }
 
 int member_settings_repository_sequencer_set(uint32_t user, unsigned kind, uint64_t stamp) {
@@ -340,10 +324,6 @@ int member_settings_repository_sequencer_set(uint32_t user, unsigned kind, uint6
     }
     int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
              sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK &&
-             sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK &&
-             sqlite3_step(s) == SQLITE_DONE;
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    return ok;
+             sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK;
+    return finish_settings_write(s, ok);
 }
