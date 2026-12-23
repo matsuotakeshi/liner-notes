@@ -17,6 +17,13 @@ static inline int member_login_characters(const char *text) {
     return text[strspn(text, "abcdefghijklmnopqrstuvwxyz0123456789_-")] == 0;
 }
 
+/** Validate a complete, nonempty account name. Optional arguments and ID
+ * allocation are separate caller decisions. The input must be terminated. */
+static inline int member_login_valid(const char *name) {
+    size_t n = strlen(name);
+    return n && n <= 32 && member_login_characters(name);
+}
+
 /** Zero padding is a minimum width, not a cap on the assigned sequence. */
 static inline int member_id_digits_valid(unsigned digits) {
     return digits >= 1 && digits <= MEMBER_ID_MAX_DIGITS;

@@ -133,12 +133,8 @@ void members_registration(int mode) {
 static uint32_t crc(const unsigned char *p) {
     return record_fnv1a(p, 124);
 }
-static int valid_name(const char *s) {
-    size_t n = strlen(s);
-    return n && n <= 32 && member_login_characters(s);
-}
 int members_first_id(const char *name) {
-    if (*name && !valid_name(name))
+    if (*name && !member_login_valid(name))
         return 0;
     strcpy(first_id, name);
     return 1;
@@ -321,7 +317,7 @@ static int replay_account(const unsigned char *row, uint32_t id) {
     }
     char name[33] = {0};
     memcpy(name, row + 8, 32);
-    if (!valid_name(name) || members_find(name)) {
+    if (!member_login_valid(name) || members_find(name)) {
         return 0;
     }
     remember_name(name, id);
@@ -784,7 +780,7 @@ int members_auth(const char *name, const char *password, int create) {
     if (create && automatic_ids) {
         name = automatic_name(generated, sizeof(generated));
     }
-    if (fd < 0 || broken || !valid_name(name)) {
+    if (fd < 0 || broken || !member_login_valid(name)) {
         return 0;
     }
     size_t length = member_password_bytes(password);

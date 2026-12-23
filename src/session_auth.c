@@ -14,6 +14,7 @@
 #include "session_policy_core.h"
 #include "registration_policy.h"
 #include "application_input.h"
+#include "member_login.h"
 #include "menu.h"
 #include "session_display.h"
 #include "chat.h"
@@ -294,17 +295,11 @@ int session_impl_account_command(Session *s, char *line) {
             return 1;
         }
         const char *name = bare ? "" : line + (line[0] == 'L' ? 6 : 9);
-        size_t n = strlen(name);
-        if ((!n && !automatic) || n > 32) {
+        /* Automatic assignment may omit a name. Still check a supplied legacy argument. */
+        if (name[0] ? !member_login_valid(name) : !automatic) {
             session_impl_emit(s, "ERR username\r\n");
             return 1;
         }
-        for (size_t i = 0; i < n; i++)
-            if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') ||
-                  name[i] == '_' || name[i] == '-')) {
-                session_impl_emit(s, "ERR username\r\n");
-                return 1;
-            }
         if (automatic && session_rtbbs_display_available(s))
             session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_AUTO, NULL);
         strcpy(rtbbs(s)->auth.login, automatic ? "" : name);
