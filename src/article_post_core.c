@@ -128,6 +128,14 @@ ArticleOutcome article_post(const ArticleActor *actor, uint32_t board, uint32_t 
 
 typedef enum { DRAFT_STATUS, DRAFT_RESUME, DRAFT_SAVE, DRAFT_REMOVE } DraftAction;
 
+/* The worker borrows title and body only for DRAFT_SAVE. The revision is
+ * checked by the member store on both save and removal. */
+typedef struct {
+    DraftAction action;
+    uint32_t board, parent, expected;
+    const char *title, *body;
+} DraftRequest;
+
 static ArticleOutcome draft_store_result(int status) {
     if (status == 1) {
         return ARTICLE_OK;
@@ -135,10 +143,22 @@ static ArticleOutcome draft_store_result(int status) {
     return status == 0 ? ARTICLE_DRAFT_CONFLICT : ARTICLE_MEMBER_STORAGE;
 }
 
-static ArticleOutcome saved_draft(const ArticleActor *actor, DraftAction action, uint32_t board,
-                                  uint32_t parent, const char *title, const char *body,
-                                  uint32_t expected, ArticleDraftView *out, char *text,
-                                  size_t capacity) {
+static ArticleOutcome save_draft_text(uint32_t user, const DraftRequest *request,
+                                      MemberDraft *draft, uint32_t *revision) {
+    size_t title_bytes = article_text_length(request->title, ARTICLE_TITLE_BYTES);
+    size_t body_bytes = article_text_length(request->body, CONTENT_BODY);
+    if (!title_bytes || title_bytes > ARTICLE_TITLE_BYTES || !request->body ||
+        body_bytes > CONTENT_BODY) {
+        return ARTICLE_INVALID_DRAFT;
+    }
+    memcpy(draft->title, request->title, title_bytes + 1);
+    memcpy(draft->body, request->body, body_bytes + 1);
+    int ok = members_store_draft(user, draft, request->expected, 0, revision);
+    return draft_store_result(ok);
+}
+
+static ArticleOutcome saved_draft(const ArticleActor *actor, const DraftRequest *request,
+                                  ArticleDraftView *out, char *text, size_t capacity) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
     if (result != ARTICLE_OK) {
         return result;
@@ -149,19 +169,21 @@ static ArticleOutcome saved_draft(const ArticleActor *actor, DraftAction action,
     if (members_broken()) {
         return ARTICLE_MEMBER_STORAGE;
     }
-    if (action == DRAFT_STATUS) {
+    /* Status and removal remain available after losing access to the old board. */
+    if (request->action == DRAFT_STATUS) {
         if (exists) {
             out->revision = draft.revision;
         }
         return ARTICLE_OK;
     }
-    if (action == DRAFT_REMOVE) {
-        int ok = members_store_draft(actor->user, &draft, expected, 1, &out->revision);
+    if (request->action == DRAFT_REMOVE) {
+        int ok = members_store_draft(actor->user, &draft, request->expected, 1, &out->revision);
         return draft_store_result(ok);
     }
-    if (action == DRAFT_SAVE) {
-        draft.board = board;
-        draft.parent = parent;
+    /* Resume checks the stored target. Replacement checks only the new target. */
+    if (request->action == DRAFT_SAVE) {
+        draft.board = request->board;
+        draft.parent = request->parent;
     } else if (!exists) {
         return ARTICLE_OK;
     }
@@ -172,17 +194,8 @@ static ArticleOutcome saved_draft(const ArticleActor *actor, DraftAction action,
     if (result != ARTICLE_OK) {
         return result;
     }
-    if (action == DRAFT_SAVE) {
-        size_t title_bytes = article_text_length(title, ARTICLE_TITLE_BYTES);
-        size_t body_bytes = article_text_length(body, CONTENT_BODY);
-        if (!title_bytes || title_bytes > ARTICLE_TITLE_BYTES || !body ||
-            body_bytes > CONTENT_BODY) {
-            return ARTICLE_INVALID_DRAFT;
-        }
-        memcpy(draft.title, title, title_bytes + 1);
-        memcpy(draft.body, body, body_bytes + 1);
-        int ok = members_store_draft(actor->user, &draft, expected, 0, &out->revision);
-        return draft_store_result(ok);
+    if (request->action == DRAFT_SAVE) {
+        return save_draft_text(actor->user, request, &draft, &out->revision);
     }
     size_t length = article_text_length(draft.body, CONTENT_BODY);
     if (length > CONTENT_BODY) {
@@ -199,10 +212,8 @@ static ArticleOutcome saved_draft(const ArticleActor *actor, DraftAction action,
     return ARTICLE_OK;
 }
 
-static ArticleOutcome draft_call(const ArticleActor *actor, DraftAction action, uint32_t board,
-                                 uint32_t parent, const char *title, const char *body,
-                                 uint32_t expected, ArticleDraftView *out, char *text,
-                                 size_t capacity) {
+static ArticleOutcome draft_call(const ArticleActor *actor, const DraftRequest *request,
+                                 ArticleDraftView *out, char *text, size_t capacity) {
     if (text && capacity) {
         memset(text, 0, capacity);
     }
@@ -211,47 +222,46 @@ static ArticleOutcome draft_call(const ArticleActor *actor, DraftAction action, 
     }
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result =
-        saved_draft(actor, action, board, parent, title, body, expected, out, text, capacity);
+    ArticleOutcome result = saved_draft(actor, request, out, text, capacity);
     return article_finish_text(result, out, sizeof(*out), text, capacity);
 }
 
-ArticleOutcome article_draft_status(const ArticleActor *actor, uint32_t *revision) {
+static ArticleOutcome draft_revision(const ArticleActor *actor, const DraftRequest *request,
+                                     uint32_t *revision) {
     if (!revision) {
         return ARTICLE_INVALID_DRAFT;
     }
     ArticleDraftView view;
-    ArticleOutcome result = draft_call(actor, DRAFT_STATUS, 0, 0, NULL, NULL, 0, &view, NULL, 0);
+    ArticleOutcome result = draft_call(actor, request, &view, NULL, 0);
     *revision = view.revision;
     return result;
 }
 
+ArticleOutcome article_draft_status(const ArticleActor *actor, uint32_t *revision) {
+    const DraftRequest request = {.action = DRAFT_STATUS};
+    return draft_revision(actor, &request, revision);
+}
+
 ArticleOutcome article_draft_resume(const ArticleActor *actor, ArticleDraftView *out, char *body,
                                     size_t capacity) {
-    return draft_call(actor, DRAFT_RESUME, 0, 0, NULL, NULL, 0, out, body, capacity);
+    const DraftRequest request = {.action = DRAFT_RESUME};
+    return draft_call(actor, &request, out, body, capacity);
 }
 
 ArticleOutcome article_draft_save(const ArticleActor *actor, uint32_t board, uint32_t parent,
                                   const char *title, const char *body, uint32_t expected,
                                   uint32_t *revision) {
-    if (!revision) {
-        return ARTICLE_INVALID_DRAFT;
-    }
-    ArticleDraftView view;
-    ArticleOutcome result =
-        draft_call(actor, DRAFT_SAVE, board, parent, title, body, expected, &view, NULL, 0);
-    *revision = view.revision;
-    return result;
+    const DraftRequest request = {.action = DRAFT_SAVE,
+                                  .board = board,
+                                  .parent = parent,
+                                  .expected = expected,
+                                  .title = title,
+                                  .body = body};
+    return draft_revision(actor, &request, revision);
 }
 
 ArticleOutcome article_draft_remove(const ArticleActor *actor, uint32_t expected,
                                     uint32_t *revision) {
-    if (!revision) {
-        return ARTICLE_INVALID_DRAFT;
-    }
-    ArticleDraftView view;
-    ArticleOutcome result =
-        draft_call(actor, DRAFT_REMOVE, 0, 0, NULL, NULL, expected, &view, NULL, 0);
-    *revision = view.revision;
-    return result;
+    const DraftRequest request = {.action = DRAFT_REMOVE, .expected = expected};
+    return draft_revision(actor, &request, revision);
 }
