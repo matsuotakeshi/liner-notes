@@ -217,12 +217,16 @@ static int board_manage_at(const Vault *v, const Principal *p, int index) {
     return 0;
 }
 
+/* Only a failed exact lookup may fall back to an ancestor for delegation.
+ * This never resolves a destination for an upload or a copy. */
+static int manages_missing_board(const Vault *v, const Principal *p, const char *name) {
+    int scope = v->catalog.board_count ? vault_catalog_ancestor(&v->catalog, name) : -1;
+    return board_manage_at(v, p, scope);
+}
+
 static int board_manage(const Vault *v, const Principal *p, const char *name) {
     int index = vault_catalog_index(&v->catalog, name);
-    if (index < 0 && v->catalog.board_count) {
-        index = vault_catalog_ancestor(&v->catalog, name);
-    }
-    return board_manage_at(v, p, index);
+    return index < 0 ? manages_missing_board(v, p, name) : board_manage_at(v, p, index);
 }
 
 /* Check a non-manager's full read path. Grants use the stable catalog index,
@@ -284,7 +288,7 @@ static int board_allows(const Vault *v, const Principal *p, const char *name,
     }
     int index = vault_catalog_index(&v->catalog, name);
     if (index < 0) {
-        return board_manage_at(v, p, vault_catalog_ancestor(&v->catalog, name));
+        return manages_missing_board(v, p, name);
     }
     if (requirement == CHECK_UPLOAD) {
         return board_upload_at(v, p, (unsigned)index, NULL);
@@ -687,43 +691,52 @@ static void board_summary(const VaultCatalogBoard *board, VaultBoard *out) {
     strcpy(out->display, board->display);
 }
 
-VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
-    if (!allowed(p, CAP_VAULT_READ))
+/* Under the journal lock, reveal a missing name in a configured catalog
+ * only to its managers. Never return an ancestor's details for that name. */
+static VaultResult board_detail(const Vault *v, const Principal *p, const char *name,
+                                VaultBoard *out) {
+    int index = vault_catalog_index(&v->catalog, name);
+    memset(out, 0, sizeof(*out));
+    if (index < 0) {
+        if (!v->catalog.board_count && !*name) {
+            board_summary(NULL, out);
+            return VAULT_OK;
+        }
+        int visible = !v->catalog.board_count || manages_missing_board(v, p, name);
+        return visible ? VAULT_NOT_FOUND : VAULT_DENIED;
+    }
+    BoardAccess access = board_read_access(v, p, (unsigned)index);
+    if (access == BOARD_HIDDEN) {
         return VAULT_DENIED;
+    }
+    const VaultCatalogBoard *board = &v->catalog.boards[index];
+    board_summary(board, out);
+    strcpy(out->info, board->info);
+    strcpy(out->sigop, board->sigop);
+    out->can_manage = access == BOARD_MANAGER;
+    out->menu = board->layout.menu;
+    out->order = board->layout.order;
+    out->keep = board->layout.keep;
+    out->locked = board->revision != 0;
+    return VAULT_OK;
+}
+
+VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
+    if (!allowed(p, CAP_VAULT_READ)) {
+        return VAULT_DENIED;
+    }
     if (!vault_board_path_valid(name)) {
         return VAULT_INVALID;
     }
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    int i = vault_catalog_index(&v->catalog, name);
-    memset(out, 0, sizeof(*out));
-    BoardAccess access = i < 0 ? BOARD_HIDDEN : board_read_access(v, p, (unsigned)i);
-    if (i < 0) {
-        if (!v->catalog.board_count && !*name) {
-            board_summary(NULL, out);
-        } else {
-            int visible = !v->catalog.board_count ||
-                          board_manage_at(v, p, vault_catalog_ancestor(&v->catalog, name));
-            r = visible ? VAULT_NOT_FOUND : VAULT_DENIED;
-        }
-    } else if (access == BOARD_HIDDEN) {
-        r = VAULT_DENIED;
-    } else {
-        const VaultCatalogBoard *board = &v->catalog.boards[i];
-        board_summary(board, out);
-        strcpy(out->info, board->info);
-        strcpy(out->sigop, board->sigop);
-        out->can_manage = access == BOARD_MANAGER;
-        out->menu = board->layout.menu;
-        out->order = board->layout.order;
-        out->keep = board->layout.keep;
-        out->locked = board->revision != 0;
+    if (r == VAULT_OK) {
+        r = board_detail(v, p, name, out);
+        CLOSE(fd);
     }
-    CLOSE(fd);
     return r;
 }
+
 VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, const char *read,
                             const char *upload) {
     if (!allowed(p, CAP_VAULT_READ)) {
