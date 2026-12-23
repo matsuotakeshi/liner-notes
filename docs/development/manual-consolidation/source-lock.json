@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "1bdd242957949d4e974c3de7e3433b75c4c3b9640181d54294428a9295644e38",
+  "Makefile": "cc582ad942038493d0ca73c92bbd08b3be266d0060297fb93be04926291f829a",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "541774891f284de8813e547fcd700da3be5ac3d94dd383a5c5a70106c19bc909",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "fb538156282c23ba29301ebb6dfb078d0750272021e2f9c315ac145a2c9bddd8",
+  "tests/test_adapters.c": "c2ffe85183c6706880df8251d47c7295ecefef706ffc40ff5dd873b284ee0dd4",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -413,8 +413,8 @@
   "src/big_model_input.h": "9af61ae60ee6ba9c9b8d8b9bb77deab418077e6ac90adea0e711b9dfc8d8fe70",
   "tests/test_big_model_ui.py": "d62329db4b71f8e760b25f6beb7344b47c085106afd77f4de3f9fa05ef7915d0",
   "tests/test_big_model_input.c": "2f9d550764988254d78a383fb4667b202566804aedf9c69eb2caba2468c8bb0a",
-  "src/session_wani_bbs.c": "0af036f589df783e80801dbe6f4bd4db319476e8db0e27897033fd1be69b0cc5",
-  "src/session_wani_bbs.h": "0d95c2e8c2fb05ab4320c45f217daeb1b7abf51fef0591149e0937889f33bd4a",
+  "src/session_wani_bbs.c": "b58c7dd903acc9446c4b04c901f59519eb0aec40c1c1f1fbf6dba91b6534098c",
+  "src/session_wani_bbs.h": "cb112bcbddc39bb447d96bc099957ef1c37de6c75eba61f0b28b9260557f0133",
   "src/wani_bbs_input.c": "70c50bd2ac6d36cd473385dda032cb5945c522e226dc7616fe1fe58e12e51d37",
   "src/wani_bbs_input.h": "685755eadebd3c973438b39b624ad4dcf82c2c1b973b273f07edfb0f50017d7b",
   "src/wani_core.h": "145768377ee440fbb4910f8a58f675de1dbef6ed788723c1f8a75a6a768ddda2",
@@ -613,7 +613,7 @@
   "tests/test_worker_lifecycle.c": "9b68b9f37695b242ef1e1f0037e2ecd8c92c4eacd7550175f020084fa2aff4bc",
   "src/worker_thread.h": "b8a74493b3f9b712de4e77ee6f93f856649f6e7104c97b99079beb8a2c20e43a",
   "src/command_word.h": "222129d2bbd0057390348d16ce7ecf8a7a12d4353326fcf0d5a44c02de4dc18b",
-  "src/session_mmm_editor.c": "60540cc15cfc7781895dd26055200f6402d22c572a9a6a52b32e80afe92477e0",
+  "src/session_mmm_editor.c": "8c9734b788b3ed33276051a06ce4186ebc87e4fb9884089f7c84e8cddde4641f",
   "src/erika_k_input.c": "f2561e6f38c91322afe28db19047505164cf65173546a1815612c80d6eefe70c",
   "src/session_erika_k.h": "94666f17092fd8e09a6629d8aa4e513a8675d7d87c6b28438cdb117d66caf645",
   "src/session_wwiv.h": "5d499b7289a4fe3d36b6193d0aa994e07e51cf665937dcb5ad245bd1394f0471",
@@ -676,5 +676,6 @@
   "src/application_input.h": "8efc19a4bdd62cdbd57b45c4b941d98ff0300ad94e7107e9baaf009a998eddae",
   "src/registration_policy.h": "0db42b3ab54713c34dae7d9e0e906ee1de9777d5001ae6545e043e8c33472d90",
   "src/display_line.h": "f0667784c632d2ef23934380122fe5000ff4fd42528f320731b7e6876c2583c3",
-  "src/session_mmm_reader.c": "140f606f048641c6c093416eb79e2d1890fd379829125d97ecb845570fc7e471"
+  "src/session_mmm_reader.c": "140f606f048641c6c093416eb79e2d1890fd379829125d97ecb845570fc7e471",
+  "src/session_wani_bbs_editor.c": "d488cf676549f23400d8aa7876ca7ea5ff3effdc113e3c259e2972875c724309"
 }
