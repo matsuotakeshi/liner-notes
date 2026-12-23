@@ -2832,6 +2832,55 @@ static void wani_screen_priority(void) {
     assert(ui.view == WANI_ARTICLE && ui.topic.next == 1 && s.core.board == 27);
 }
 
+/** Only MASH menus claim the station slot. Chat keeps ordinary commands as text. */
+static void mash_service_priority(void) {
+    static Session s;
+    static MmmUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_mash();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    ui.language = LANGUAGE_EN;
+    ui.job = JOB_MAIL;
+    const struct {
+        MmmScreen start;
+        const char *line;
+        MmmScreen end;
+        const char *notice;
+    } cases[] = {
+        {MAIN_SCREEN, "11", MAIN_SCREEN, "site-local download"},
+        {MAIN_SCREEN, "4", TERM_SCREEN, "Profiles: profile"},
+        {MAIN_SCREEN, "6", MASH_OTHERS_SCREEN, NULL},
+        {MASH_OTHERS_SCREEN, "11", MASH_OTHERS_SCREEN, "Invalid command"},
+        {MASH_OTHERS_SCREEN, "/", MAIN_SCREEN, NULL},
+        {NOTES_SCREEN, "pPrOf -?", NOTES_SCREEN, "pprof [ID]"},
+        {BOARD_SCREEN, "readnews -?", BOARD_SCREEN, "readnews [-n]"},
+        {BOARD_SCREEN, "readnews -bad", BOARD_SCREEN, "Invalid command"},
+        {BOARD_SCREEN, "sets -?", BOARD_SCREEN, "sets [YYYY-MM-DD|reset]"},
+        {BOARD_SCREEN, "sets -? ", BOARD_SCREEN, "setsequencer [YYYY-MM-DD|reset]"},
+        {CHAT_SCREEN, "! -?", CHAT_SCREEN, "! CONNECTION TEXT"},
+        {CHAT_SCREEN, "$ -?", CHAT_SCREEN, "$ [TEXT]"},
+        {CHAT_SCREEN, "others", CHAT_SCREEN, "Request unavailable"},
+        {CHAT_SCREEN, "/w", CHAT_SCREEN, "Request unavailable"},
+        {TERM_SCREEN, "others", TERM_SCREEN, "Invalid command"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char line[64];
+        strcpy(line, cases[i].line);
+        reset(&output);
+        ui.screen = cases[i].start;
+        ui.chatting = ui.screen == CHAT_SCREEN;
+        mmm_ui_shared_command(&s, line);
+        assert(ui.screen == cases[i].end);
+        assert(!cases[i].notice || strstr((char *)output.data, cases[i].notice));
+        assert(s.core.pending && ui.job == JOB_MAIL && !ui.topics && !ui.sequence_override);
+    }
+}
+
 /** MMM uses its compact guide. MASH adds service commands and role-dependent help. */
 static void shared_screen_priority(void) {
     static Session s;
@@ -5553,6 +5602,7 @@ int main(int argc, char **argv) {
     draft_list_output();
     shared_editor_commands();
     shared_screen_priority();
+    mash_service_priority();
     wani_screen_priority();
     net_cock_screen_priority();
     vs_screen_priority();
