@@ -5,6 +5,7 @@
 #include "utf8_scalar.h"
 #include "chat.h"
 #include "member_fields.h"
+#include "member_login.h"
 #include "runtime_limits.h"
 #include "terminal_limits.h"
 #include "content_limits.h"
@@ -418,7 +419,7 @@ static int compose(Session *s, OperationRequest *q, const char *kind, uint32_t b
         if (board || id > CONTENT_ID_MAX || (*q->username != 0) == (id != 0) || !*q->body ||
             (!strcmp(kind, "reply_mail")) != !!id)
             return 0;
-        if (strspn(q->username, "abcdefghijklmnopqrstuvwxyz0123456789_-") != strlen(q->username))
+        if (!member_login_characters(q->username))
             return 0;
         q->op = 'm';
         q->action = draft ? 'w' : 's';

@@ -754,6 +754,7 @@ check: test-terminal-policy
 # Shared command words and decimal input for arguments, cursors and vault filenames.
 runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input test-net-cock-input test-board-wani: src/command_word.h
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
+runtime test-adapters test-connector-protocol test-member-mutes memberctl: src/member_login.h
 vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 

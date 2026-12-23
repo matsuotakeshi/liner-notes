@@ -32,6 +32,7 @@
 #include "terminal.h"
 #include "zmodem_host.h"
 #include "members.h"
+#include "member_login.h"
 #include <limits.h>
 #include <openssl/crypto.h>
 #ifdef _WIN32
@@ -1878,10 +1879,11 @@ static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *na
         return set_member_choice(value, forms, members_registration_form,
                                  "registration-form: simple|detailed required\n");
     } else if (!strcmp(name, "--id-digits")) {
-        if (value[0] < '1' || value[0] > '8' || value[1]) {
+        unsigned digits = (unsigned)(value[0] - '0');
+        if (!*value || value[1] || !member_id_digits_valid(digits)) {
             return 0;
         }
-        options->id_digits = (unsigned)(value[0] - '0');
+        options->id_digits = digits;
     } else if (!strcmp(name, "--id-mode")) {
         static const char *const ids[] = {"free", "auto", NULL};
         return set_member_choice(value, ids, members_id_mode, "id-mode: free|auto required\n");
@@ -2323,9 +2325,9 @@ int main(int argc, char **argv) {
         .ui_allowed = "rtbbs",
         .login_directory = ".",
         .language_tag = "ja",
-        .id_prefix = "u",
+        .id_prefix = MEMBER_ID_DEFAULT_PREFIX,
         .id_first = "",
-        .id_digits = 6,
+        .id_digits = MEMBER_ID_DEFAULT_DIGITS,
         .banner_path = "banner.txt",
         .menu_directory = "menus",
         .bind_address = "127.0.0.1",

@@ -5,6 +5,7 @@
 #include "runtime_limits.h"
 #include "terminal_limits.h"
 #include "member_record.h"
+#include "member_login.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
 #include "members.h"
@@ -72,12 +73,13 @@ static unsigned char *seen_page(uint32_t u, uint32_t article) {
 static char first_id[33];
 static uint32_t count;
 static int automatic_ids, detailed_form;
-static char id_prefix[25] = "u";
-static unsigned id_digits = 6;
+static char id_prefix[MEMBER_ID_PREFIX_MAX + 1] = MEMBER_ID_DEFAULT_PREFIX;
+static unsigned id_digits = MEMBER_ID_DEFAULT_DIGITS;
 int members_id_format(const char *prefix, unsigned digits) {
-    if (strlen(prefix) > 24 || digits < 1 || digits > 8 ||
-        strspn(prefix, "abcdefghijklmnopqrstuvwxyz0123456789_-") != strlen(prefix))
+    if (strlen(prefix) > MEMBER_ID_PREFIX_MAX || !member_id_digits_valid(digits) ||
+        !member_login_characters(prefix)) {
         return 0;
+    }
     strcpy(id_prefix, prefix);
     id_digits = digits;
     return 1;
@@ -132,13 +134,7 @@ static uint32_t crc(const unsigned char *p) {
 }
 static int valid_name(const char *s) {
     size_t n = strlen(s);
-    if (!n || n > 32)
-        return 0;
-    for (size_t i = 0; i < n; i++)
-        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_' ||
-              s[i] == '-'))
-            return 0;
-    return 1;
+    return n && n <= 32 && member_login_characters(s);
 }
 int members_first_id(const char *name) {
     if (*name && !valid_name(name))

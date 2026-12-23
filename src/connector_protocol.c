@@ -1,6 +1,7 @@
 #include "connector_protocol.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
+#include "member_login.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -167,7 +168,7 @@ static int registration_json(const ConnectorState *q, char *out, size_t capacity
     }
     if ((unsigned)receipt->status >= sizeof(names) / sizeof(*names) ||
         !memchr(receipt->login, 0, sizeof(receipt->login)) ||
-        receipt->login[strspn(receipt->login, "abcdefghijklmnopqrstuvwxyz0123456789_-")])
+        !member_login_characters(receipt->login))
         return 0;
     int n = snprintf(out, capacity,
                      ",\"auto_id\":%d,\"registration_closed\":%d,\"registration_detailed\":%d"
