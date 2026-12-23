@@ -355,16 +355,14 @@ static void move_group(const CatalogActor *actor, const BoardRequest *q, BoardRe
 }
 
 static int article_change_failed(ArticleOutcome result, BoardResult *r) {
+    if (board_article_common_failure(result, r)) {
+        return 1;
+    }
     switch (result) {
     case ARTICLE_OK:
         return 0;
-    case ARTICLE_REVOKED:
     case ARTICLE_LOGIN_REQUIRED:
     case ARTICLE_ADMIN_REQUIRED:
-    case ARTICLE_MEMBER_STORAGE:
-    case ARTICLE_MODERATION_STORAGE:
-    case ARTICLE_POLICY_STORAGE:
-    case ARTICLE_EXTRAS_STORAGE:
     case ARTICLE_SETTINGS_STORAGE:
         board_post_result(result, r);
         break;

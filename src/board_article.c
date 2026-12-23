@@ -19,18 +19,13 @@ static const char article_storage_error[] = "ERR article storage\r\n";
 /* A read must not turn a missing article into the posting error "no parent".
  * Share only the outcomes that carry the same text and revocation effect. */
 static void listing_error(ArticleOutcome result, BoardResult *r, const char *fallback) {
-    switch (result) {
-    case ARTICLE_REVOKED:
-    case ARTICLE_BOARD_DENIED:
-    case ARTICLE_MEMBER_STORAGE:
-    case ARTICLE_MODERATION_STORAGE:
-    case ARTICLE_POLICY_STORAGE:
-    case ARTICLE_EXTRAS_STORAGE:
+    if (board_article_common_failure(result, r)) {
+        return;
+    }
+    if (result == ARTICLE_BOARD_DENIED) {
         board_post_result(result, r);
-        break;
-    default:
+    } else {
         board_fail(r, fallback);
-        break;
     }
 }
 

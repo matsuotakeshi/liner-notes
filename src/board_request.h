@@ -17,6 +17,9 @@ void board_fail(BoardResult *result, const char *message);
 /** Pair the legacy revocation error with the typed session effect.
  * Use only for requests that return both, after the caller checks the epoch. */
 void board_fail_revoked(BoardResult *result);
+/** Report revocation or a shared article store failure. Return one when handled.
+ * All other outcomes leave the result untouched for the operation-specific reply. */
+int board_article_common_failure(ArticleOutcome outcome, BoardResult *result);
 /** Map rejected operations, including revocations, to legacy replies. */
 void board_post_result(ArticleOutcome outcome, BoardResult *result);
 /** Return zero without touching the result on success. On failure, set the

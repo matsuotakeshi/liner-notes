@@ -21,11 +21,31 @@ void board_end_listing(BoardResult *r, size_t used, uint32_t next) {
     snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
 }
 
-void board_post_result(ArticleOutcome result, BoardResult *r) {
+int board_article_common_failure(ArticleOutcome result, BoardResult *r) {
     switch (result) {
     case ARTICLE_REVOKED:
         board_fail_revoked(r);
         break;
+    case ARTICLE_MEMBER_STORAGE:
+        board_fail(r, "ERR member storage unavailable\r\n");
+        break;
+    case ARTICLE_MODERATION_STORAGE:
+        board_fail(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case ARTICLE_POLICY_STORAGE:
+        board_fail(r, "ERR board policy storage\r\n");
+        break;
+    case ARTICLE_EXTRAS_STORAGE:
+        board_fail(r, "ERR extras storage\r\n");
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+void board_post_result(ArticleOutcome result, BoardResult *r) {
+    switch (result) {
     case ARTICLE_LOGIN_REQUIRED:
         board_fail(r, "ERR login required\r\n");
         break;
@@ -49,18 +69,6 @@ void board_post_result(ArticleOutcome result, BoardResult *r) {
         break;
     case ARTICLE_HIDDEN:
         board_fail(r, "ERR article hidden\r\n");
-        break;
-    case ARTICLE_MEMBER_STORAGE:
-        board_fail(r, "ERR member storage unavailable\r\n");
-        break;
-    case ARTICLE_MODERATION_STORAGE:
-        board_fail(r, "ERR moderation storage unavailable\r\n");
-        break;
-    case ARTICLE_POLICY_STORAGE:
-        board_fail(r, "ERR board policy storage\r\n");
-        break;
-    case ARTICLE_EXTRAS_STORAGE:
-        board_fail(r, "ERR extras storage\r\n");
         break;
     case ARTICLE_LEGACY_BOARDS:
         board_fail(r, "ERR multiple boards need RTBOARD4\r\n");
@@ -90,7 +98,9 @@ void board_post_result(ArticleOutcome result, BoardResult *r) {
         board_fail(r, "ERR storage uncertain; restart inspection required\r\n");
         break;
     default:
-        board_fail(r, "ERR article storage\r\n");
+        if (!board_article_common_failure(result, r)) {
+            board_fail(r, "ERR article storage\r\n");
+        }
         break;
     }
 }
@@ -141,20 +151,16 @@ static void article_edit_failure(BoardResult *result, ArticleOutcome status) {
 }
 
 void board_article_failure(BoardResult *result, BoardArticleTarget target, ArticleOutcome status) {
-    switch (status) {
-    case ARTICLE_NOT_FOUND:
+    if (board_article_common_failure(status, result)) {
+        return;
+    }
+    if (status == ARTICLE_NOT_FOUND) {
         board_fail(result, "ERR no article\r\n");
         return;
-    case ARTICLE_REVOKED:
-    case ARTICLE_ADMIN_REQUIRED:
-    case ARTICLE_MEMBER_STORAGE:
-    case ARTICLE_MODERATION_STORAGE:
-    case ARTICLE_POLICY_STORAGE:
-    case ARTICLE_EXTRAS_STORAGE:
+    }
+    if (status == ARTICLE_ADMIN_REQUIRED) {
         board_post_result(status, result);
         return;
-    default:
-        break;
     }
 
     /* Reads can return withdrawn placeholders. Only changes reject a
