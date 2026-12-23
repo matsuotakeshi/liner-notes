@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "198077c05978c2d354a7437efbc117dd9f76c2aeb1ac24f380bd205dfb95f5a1",
+  "Makefile": "57c824ebcdfa9adcf9717412efea787b27e0e99fc09e9e46d54a65a5dfde39bc",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "a2a24621f8cbfc3fe4c03d6cfaf8d26acfe94eaf5d4e0fdbb17e1d94920d71e0",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "5e7d9325beeb773f6c973b3ad1e2bc0d6018cbe0f1aa3bac408e54e82c6a489b",
+  "tests/test_adapters.c": "df12a8eaacfc9600b98f93b52aa9ecbfe91cef635a53c2af46c56ed91aa4814b",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -418,8 +418,8 @@
   "src/wani_bbs_input.c": "be4b6592309e9f88638e6a0dd4fd2c3f138f9bf28a360c33bd438c073b02cd31",
   "src/wani_bbs_input.h": "a9991fb309daf307dbb04ee195f3e924d7c8b6c1334a754c33be6d0eb052f899",
   "src/wani_core.h": "145768377ee440fbb4910f8a58f675de1dbef6ed788723c1f8a75a6a768ddda2",
-  "src/session_net_cock.c": "fd092d33cd1d46ffc70e4dec4f00c18ac65f62b38bc35fbb63a7e4ed0b512e7b",
-  "src/session_net_cock.h": "b0b3dcfba39ded8715abac0183bd115b0e3deb9998ba6e73a9638dd6e71afaea",
+  "src/session_net_cock.c": "1b4c55035337f0ee156d9c6af62d4d740897c05abb7c968f5fa259b937707c4b",
+  "src/session_net_cock.h": "0bac5264c6d9644fb6dd99786a190b578ee2b17d1732ff91bfe1c3a2e282c5e4",
   "src/net_cock_input.c": "380f47c64f85d9282560dede425ec9bedb01af57616077bd9b7b54b177ea63c0",
   "src/net_cock_input.h": "586ed699f01d8c2c82a64369d4442271586ec4c749682d2862f437176deb3eb5",
   "src/net_cock_core.h": "86321abb9fe4f0ebf1b49326f55bca4569757fe7dd611ff314b100dca75b2478",
@@ -670,5 +670,6 @@
   "tests/test_member_accounts.c": "699066a62574777869b5174b007d011648fa3d825fa40e827cbca81b7251d9f7",
   "src/session_wwiv_display.c": "893e1a9c98bf060875a2380c53d7d4a295a94ef0102ad733df8cf906911c5a51",
   "src/session_ktbbs_display.c": "7f17683d9b0ccd93b4d0be6360acb362ec4f384eb6af932478ea8523aad20135",
-  "src/session_vs_display.c": "1f51e5d0f41cad362a942d66325973fe72d1ecdae02709b44030eaeb924d7905"
+  "src/session_vs_display.c": "1f51e5d0f41cad362a942d66325973fe72d1ecdae02709b44030eaeb924d7905",
+  "src/session_net_cock_display.c": "05e235f795642482a96011d325df0bbb56d947c28d1cb1be3b23db206e2d252e"
 }
