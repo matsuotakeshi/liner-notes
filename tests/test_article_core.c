@@ -1160,6 +1160,40 @@ static void result_cleanup_tests(void) {
     puts("PASS: failed lists, unread and tree queries clear all rows and release board grants");
 }
 
+static void check_text_bounds(const char *buffer, size_t capacity, size_t size) {
+    for (size_t i = 0; i < size; i++) {
+        assert(buffer[i] == (i < capacity ? 0 : 'x'));
+    }
+}
+
+static void text_cleanup_tests(void) {
+    ArticleActor actor = reset();
+    member_error = 1;
+    char text[9];
+    ArticleView article;
+    ArticleBoardInfo info;
+    ArticleDraftView draft;
+    for (size_t n = 0; n < sizeof(text); n++) {
+        memset(text, 'x', sizeof(text));
+        memset(&article, 'x', sizeof(article));
+        assert(article_read(&actor, 7, 0, &article, text, n) == ARTICLE_MEMBER_STORAGE);
+        check_text_bounds(text, n, sizeof(text));
+        discovery_cleared(&article, sizeof(article));
+        memset(text, 'x', sizeof(text));
+        memset(&info, 'x', sizeof(info));
+        assert(article_board_info(&actor, 2, &info, text, n) == ARTICLE_MEMBER_STORAGE);
+        check_text_bounds(text, n, sizeof(text));
+        discovery_cleared(&info, sizeof(info));
+        memset(text, 'x', sizeof(text));
+        memset(&draft, 'x', sizeof(draft));
+        assert(article_draft_resume(&actor, &draft, text, n) == ARTICLE_MEMBER_STORAGE);
+        check_text_bounds(text, n, sizeof(text));
+        discovery_cleared(&draft, sizeof(draft));
+    }
+    member_error = 0;
+    puts("PASS: article, board information and draft failures respect caller text capacity");
+}
+
 static void discovery_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardRow next;
@@ -3706,6 +3740,7 @@ int main(void) {
     find_scan_tests();
     navigation_tests();
     result_cleanup_tests();
+    text_cleanup_tests();
     discovery_tests();
     catalog_link_tests();
     catalog_page_boundary_tests();
