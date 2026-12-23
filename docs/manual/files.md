@@ -163,6 +163,10 @@ U / UBは方式→説明→必要なら名前・サイズを尋ねます。`UPLO
 
 転送終了後もBBSが登録を続ける場合があります。100%は書き込み量で、公開成功は最後の登録完了表示で確認します。方式・上限・中断再開は[転送](transfers.md)にまとめています。
 
+登録の確定が中断し、公開用の番号付きファイルがすでにある場合、その番号への追記はできません。確定時はその内容を再検査します。検査に失敗した場合は同じ番号の作業ファイルを代わりに公開せず、ファイルを残します。
+
+If a numbered file already exists after an interrupted upload, the server refuses further writes and verifies that file again at finalization. If verification fails, the server keeps both files and does not publish the partial file in its place.
+
 保管庫がアップロードの予約を受け付けると、まだ届いていない分も容量に含めます。例えば10 MiBの予約で4 MiBを受信済みなら、受信した4 MiBに残りの6 MiBを加えて計算します。回線を切ったりBBSを再起動したりしても、保管庫の予約が残っている間はこの容量を使います。
 
 A vault upload reservation counts toward the storage limit even before all bytes arrive. For a 10 MiB reservation with 4 MiB received, the vault counts the 4 MiB on disk plus 6 MiB still expected. An active reservation continues to count after a disconnect or restart.
