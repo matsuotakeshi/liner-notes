@@ -307,25 +307,21 @@ static void copy_credentials(User *user, const unsigned char *row) {
 /** Populate the next unused index cell from a validated or just-committed account row.
  * The caller publishes the name mapping and advances count in journal-specific order.
  */
-static void apply_account(User *user, const char *name, const unsigned char *row) {
+static void apply_account(User *user, const char *name, int pending, const unsigned char *row) {
     user->level = 2;
-    user->pending = row[1];
+    user->pending = pending;
     strcpy(user->name, name);
     copy_credentials(user, row);
 }
 
 static int replay_account(const unsigned char *row, uint32_t id) {
-    if (id != count + 1 || count == USERS || row[1] != (row[0] == 'J') ||
-        record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS) {
+    MemberAccountRecord account;
+    if (id != count + 1 || count == USERS || !member_record_read_account(row, &account) ||
+        !member_login_valid(account.name) || members_find(account.name)) {
         return 0;
     }
-    char name[33] = {0};
-    memcpy(name, row + 8, 32);
-    if (!member_login_valid(name) || members_find(name)) {
-        return 0;
-    }
-    remember_name(name, id);
-    apply_account(user_at(count), name, row);
+    remember_name(account.name, id);
+    apply_account(user_at(count), account.name, account.pending, row);
     count++;
     return 1;
 }
@@ -417,21 +413,8 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
 }
 
 static int replay_password(const unsigned char *row, uint32_t id) {
-    if (record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS ||
-        !record_zero_range(row, 1, 4)) {
-        return 0;
-    }
-    /* A reset records its actor and a nonzero time. A self-change has no such fields. */
-    if (row[0] == 'Q') {
-        uint64_t when = record_get64(row + 12);
-        if (!allocated_id(record_get32(row + 8)) || !when || when > MEMBER_TIME_MAX ||
-            !record_zero_range(row, 20, 40)) {
-            return 0;
-        }
-    } else if (!record_zero_range(row, 8, 40)) {
-        return 0;
-    }
-    if (!record_zero_range(row, 92, 124)) {
+    uint32_t actor;
+    if (!member_record_read_password_actor(row, &actor) || (actor && !allocated_id(actor))) {
         return 0;
     }
     copy_credentials(user_at(id - 1), row);
@@ -740,11 +723,11 @@ static const char *automatic_name(char *generated, size_t capacity) {
 static int store_new_account(const char *name, const unsigned char salt[MEMBER_SALT_BYTES],
                              const unsigned char hash[MEMBER_HASH_BYTES]) {
     unsigned char row[128];
-    member_record_account(row, count + 1, registration == MEMBER_REGISTRATION_APPROVAL, name, salt,
-                          hash);
+    int pending = registration == MEMBER_REGISTRATION_APPROVAL;
+    member_record_account(row, count + 1, pending, name, salt, hash);
     int stored = append(row);
     if (stored) {
-        apply_account(user_at(count), name, row);
+        apply_account(user_at(count), name, pending, row);
         remember_name(name, count + 1);
         count++;
     }

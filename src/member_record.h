@@ -21,6 +21,24 @@ enum {
     MEMBER_PASSWORD_ITERATIONS = 600000
 };
 
+/** Account metadata only. Credential bytes stay in the caller's journal row. */
+typedef struct {
+    char name[33];
+    int pending;
+} MemberAccountRecord;
+
+/** Read an A/J header from a checked 128-byte row. On success the caller must
+ * validate the terminated login, its uniqueness and the next member ID.
+ * Return zero without modifying out for malformed headers.
+ */
+int member_record_read_account(const unsigned char *row, MemberAccountRecord *out);
+
+/** Read a checked 128-byte P/Q row. Return a zero actor for a self-change or
+ * a nonzero reset actor whose allocation the caller must verify.
+ * Return zero without modifying actor on format errors.
+ */
+int member_record_read_password_actor(const unsigned char *row, uint32_t *actor);
+
 /** Initialize a P or Q header. A zero actor omits the timestamp. The caller fills the
  * salt and hash in place before sealing and clears the row on every exit.
  */

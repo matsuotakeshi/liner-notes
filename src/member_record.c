@@ -16,6 +16,39 @@ static void credential_event(unsigned char *row, unsigned char tag, uint32_t id)
     record_put32(row + MEMBER_ITERATIONS_OFFSET, MEMBER_PASSWORD_ITERATIONS);
 }
 
+static int valid_iterations(const unsigned char *row) {
+    return record_get32(row + MEMBER_ITERATIONS_OFFSET) == MEMBER_PASSWORD_ITERATIONS;
+}
+
+int member_record_read_account(const unsigned char *row, MemberAccountRecord *out) {
+    if ((row[0] != 'A' && row[0] != 'J') || row[1] != (row[0] == 'J') || !valid_iterations(row)) {
+        return 0;
+    }
+    /* Legacy account rows may contain nonzero padding, unlike password changes. */
+    memcpy(out->name, row + 8, sizeof(out->name) - 1);
+    out->name[sizeof(out->name) - 1] = '\0';
+    out->pending = row[1];
+    return 1;
+}
+
+int member_record_read_password_actor(const unsigned char *row, uint32_t *actor) {
+    if (!valid_iterations(row) || !record_zero_range(row, 1, 4) || !record_zero_range(row, 92, 124)) {
+        return 0;
+    }
+    uint32_t reset_actor = 0;
+    if (row[0] == 'Q') {
+        reset_actor = record_get32(row + 8);
+        uint64_t when = record_get64(row + 12);
+        if (!reset_actor || !when || when > MEMBER_TIME_MAX || !record_zero_range(row, 20, 40)) {
+            return 0;
+        }
+    } else if (row[0] != 'P' || !record_zero_range(row, 8, 40)) {
+        return 0;
+    }
+    *actor = reset_actor;
+    return 1;
+}
+
 void member_record_password_init(unsigned char *row, uint32_t id, uint32_t actor, uint64_t when) {
     credential_event(row, actor ? 'Q' : 'P', id);
     if (actor) {
