@@ -7,6 +7,15 @@ BatchIds batch_response_ids(const char *);
 /* Empty ID list produces empty text; no partial text on capacity failure. */
 int batch_format_ids(const BatchIds *, char *, size_t);
 /**
+ * @brief Build a download request list from pending IDs in selection order.
+ * @param batch Read-only vault selection with separate copy and download receipts.
+ * @param out Caller-owned buffer for the comma-separated IDs.
+ * @param size Capacity including the terminator.
+ * @param count Number of pending IDs on success, zero on failure.
+ * @return 1 for a complete list, including an empty one, or 0 on formatting failure.
+ */
+int batch_format_pending(const BatchSelection *batch, char *out, size_t size, unsigned *count);
+/**
  * @brief Format borrowed mail attachment IDs in transfer order without copying the array.
  * @param ids Worker feedback with at most BATCH_CAPACITY readable IDs.
  * @param count Reported number of attachments. Excess counts are rejected before reading IDs.

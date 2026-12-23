@@ -153,8 +153,8 @@ static void filer_upload(Session *s, TransferMode mode, const char *argument) {
 
 static void filer_send_batch(Session *s) {
     char text[180];
-    BatchIds ids = batch_ids(&mmm_view(s)->files, 1);
-    if (!ids.count || !batch_format_ids(&ids, text, sizeof(text))) {
+    unsigned count;
+    if (!batch_format_pending(&mmm_view(s)->files, text, sizeof(text), &count) || !count) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_BATCH_EMPTY, NULL);
         return;
     }

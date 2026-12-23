@@ -203,13 +203,14 @@ static void batch_send(Session *s) {
     if (!transfer_available(s)) {
         return;
     }
-    BatchIds remaining = batch_ids(batch, 1);
+    unsigned count;
     SessionConnection *connection = &s->connection;
-    if (!batch_format_ids(&remaining, connection->zmodem_text, sizeof(connection->zmodem_text))) {
+    if (!batch_format_pending(batch, connection->zmodem_text, sizeof(connection->zmodem_text),
+                              &count)) {
         batch_error(s);
         return;
     }
-    if (!remaining.count) {
+    if (!count) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_BATCH_COMPLETE, NULL)) {
             session_impl_emit(s, "BATCH COMPLETE\r\n");
         }
@@ -221,7 +222,7 @@ static void batch_send(Session *s) {
         batch_error(s);
         return;
     }
-    submit_start(s, VAULT_SEND_BATCH, remaining.count);
+    submit_start(s, VAULT_SEND_BATCH, count);
 }
 
 static int batch_select(BatchSelection *batch, const char *line) {

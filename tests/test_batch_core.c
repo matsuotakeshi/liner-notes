@@ -189,6 +189,21 @@ static void protocol(void) {
     assert(!batch_download_receipt("ERR transfer failed", &id) && !id);
     assert(!batch_download_receipt("UPLOADED 42", &id) && !id);
 }
+static void pending_text(void) {
+    BatchSelection b = {0};
+    char text[5] = "prev";
+    unsigned count = 42;
+    assert(batch_format_pending(&b, text, sizeof(text), &count) && !count && !*text);
+    batch_replace(&b, &(BatchIds){{12, 8, 5}, 3});
+    batch_downloaded(&b, 8);
+    b.copied[0] = 1;
+    assert(batch_format_pending(&b, text, sizeof(text), &count));
+    assert(count == 2 && !strcmp(text, "12,5"));
+    assert(!batch_format_pending(&b, text, sizeof(text) - 1, &count));
+    assert(!count && !*text);
+    assert(b.copied[0] && b.done[1] && b.count == 3);
+}
+
 static void completion_orders(void) {
     /* All 16-file subsets: pending list must contain only the unacknowledged
      * IDs in original order, regardless of reverse/repeated completion. */
@@ -220,6 +235,7 @@ int main(void) {
     remove_during_copy();
     transfer_and_copy();
     protocol();
+    pending_text();
     completion_orders();
     puts(
         "PASS: batch selection/capacity, per-ID receipts, copy resume/destination changes, protocol bounds and 65536 completion subsets");

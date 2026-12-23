@@ -39,6 +39,13 @@ int batch_format_ids(const BatchIds *ids, char *out, size_t size) {
     return format_ids(ids->ids, ids->count, out, size);
 }
 
+int batch_format_pending(const BatchSelection *batch, char *out, size_t size, unsigned *count) {
+    BatchIds pending = batch_ids(batch, 1);
+    int ok = batch_format_ids(&pending, out, size);
+    *count = ok ? pending.count : 0;
+    return ok;
+}
+
 int batch_format_attachments(const uint32_t *ids, unsigned count, char *out, size_t size) {
     return count && format_ids(ids, count, out, size);
 }
