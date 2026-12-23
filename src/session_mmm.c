@@ -395,14 +395,17 @@ static void signature_command(Session *s, const char *arg) {
 
 static void send_password(Session *s, const char *text) {
     MmmUi *m = mmm_state(s);
-    char op = m->input == INPUT_BOARD_PASSWORD ? '(' : m->auth_op;
+    int board = m->input == INPUT_BOARD_PASSWORD;
+    char op = board ? '(' : m->auth_op;
     m->input = INPUT_NONE;
-    if (!strcmp(text, "/CANCEL")) {
+    /* The board request uses '(', but the password flow uses 'b'. */
+    PasswordAction action =
+        password_flow_action(board ? 'b' : op, 1, !strcmp(text, "/CANCEL"), strlen(text), 0, 0);
+    if (action == PASSWORD_CANCEL) {
         application_form_clear(&m->application);
         return;
     }
-    size_t n = strlen(text);
-    if (n < 8 || n > 128) {
+    if (action != (board ? PASSWORD_BOARD_UNLOCK : PASSWORD_ACCOUNT)) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_LENGTH, NULL);
         return;
     }
@@ -410,7 +413,7 @@ static void send_password(Session *s, const char *text) {
     if (!q)
         return;
     strcpy(q->password, text);
-    if (op == '(') {
+    if (board) {
         q->action = 'U';
         q->number = m->board_target;
         q->cursor = m->lock;
@@ -420,7 +423,7 @@ static void send_password(Session *s, const char *text) {
             strcpy(q->body, m->application.body);
         application_form_clear(&m->application);
     }
-    mmm_submit(s, q, op == '(' ? JOB_UNLOCK : JOB_AUTH);
+    mmm_submit(s, q, board ? JOB_UNLOCK : JOB_AUTH);
 }
 
 void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode) {
