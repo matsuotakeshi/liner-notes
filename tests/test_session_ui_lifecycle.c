@@ -511,6 +511,25 @@ static void connector_notices(Session *s) {
     }
 }
 
+/* A pending ZMODEM start alone still allows text. Once the Door takes
+ * over, only its own handoff notice has an exception here. */
+static void transport_notices(Session *s) {
+    char text[512];
+    for (int mode = 15; mode >= 0; mode--) {
+        s->connection.binary = mode & 1;
+        s->connection.zmodem = !!(mode & 2);
+        s->connection.door = !!(mode & 4);
+        s->connection.zmodem_start = !!(mode & 8);
+        int ordinary = !(mode & 7);
+        assert(session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_EMPTY, text, sizeof(text)) ==
+               ordinary);
+        assert(session_display_render_charset_notice(s, DISPLAY_GUIDE_CHARSET_RETRY, "UTF-8", text,
+                                                     sizeof(text)) == ordinary);
+        assert(session_display_runtime_notice(s, SESSION_NOTICE_DOOR, text, sizeof(text)) ==
+               !(mode & 3));
+    }
+}
+
 /** A complete fallback needs room for the terminator, even for queued announcements. */
 static void display_fallback(Session *s) {
     char body[256], text[512];
@@ -548,6 +567,7 @@ static void display_permissions(SessionIO io) {
     assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
     state(&s)->view.menu = 1;
     connector_notices(&s);
+    transport_notices(&s);
     display_fallback(&s);
     for (unsigned mask = 0; mask < 8; mask++) {
         s.core.user = mask & 1;
