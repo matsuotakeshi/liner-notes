@@ -4761,6 +4761,65 @@ static void stream_controls(void) {
 }
 
 /** The KTBBS title view prints one title but retains all IDs on the page. */
+/* Lists do not advance the news cursor. An empty traversal page can still
+ * carry a continuation, including when the next request cannot be queued. */
+static void vs_page_progress(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    static VsUi ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_vs();
+    s.ui_binding.state = &ui;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.job = JOB_MAIL;
+    result.page.kind = OPERATION_PAGE_ARTICLES;
+    ArticlePage *page = &result.page.data.articles;
+    page->rows[0] = (ArticleSummary){.id = 91, .title = "FirstTitle", .author = "Alice"};
+    page->next = 38;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    ui.page = VS_LIST;
+    for (int filtered = 0; filtered < 2; filtered++) {
+        ui.filtered_list = filtered;
+        for (unsigned count = 0; count < 2; count++) {
+            page->count = count;
+            reset(&output);
+            vs_result(&s, JOB_VS_PAGE, &result, view);
+            const char *notice = (const char *)output.data;
+            assert(strstr(notice, "Message titles") && !strstr(notice, "No matching"));
+            assert(!!strstr(notice, "#91 Alice  FirstTitle") == !!count);
+            assert(!!strstr(notice, "MORE") == !filtered);
+            assert(ui.common.next == (filtered ? 0u : 38u) && !ui.continuation);
+        }
+    }
+    ui.page = VS_GROUP;
+    ui.scan = ui.related = 1;
+    ui.news_current = 44;
+    page->count = 0;
+    vs_result(&s, JOB_VS_PAGE, &result, view);
+    assert(ui.root_cursor == 38 && !ui.group_root && !ui.continuation);
+    page->count = 1;
+    vs_result(&s, JOB_VS_PAGE, &result, view);
+    assert(ui.group_root == 91 && !ui.continuation && ui.news_current == 44);
+    ui.page = VS_SELECT;
+    page->count = 0;
+    page->next = 95;
+    vs_result(&s, JOB_VS_PAGE, &result, view);
+    assert(ui.root_cursor == 38 && ui.continuation == 95);
+    page->count = 1;
+    page->rows[0].id = 99;
+    vs_result(&s, JOB_VS_PAGE, &result, view);
+    assert(ui.continuation == 100 && ui.news_previous == 44 && ui.news_current == 99);
+    page->count = page->next = 0;
+    vs_result(&s, JOB_VS_PAGE, &result, view);
+    assert(ui.scan && ui.root_cursor == 92 && !ui.group_root && !ui.continuation);
+    assert(s.core.pending && s.core.board == 7 && ui.common.job == JOB_MAIL);
+}
+
 static void article_page_mapping(void) {
     static Session s;
     static Memory output;
@@ -6234,6 +6293,7 @@ int main(int argc, char **argv) {
     reader_ranges();
     busy_news_reads();
     stream_controls();
+    vs_page_progress();
     article_page_mapping();
     return 0;
 }
