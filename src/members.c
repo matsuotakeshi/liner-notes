@@ -317,6 +317,14 @@ static int replay_account(const unsigned char *row, uint32_t id) {
     return 1;
 }
 
+/** A legacy level change replaces only the low word. Memberships 33..100
+ * survive both a live update and its replay.
+ */
+static void apply_level(User *user, const unsigned char *row) {
+    user->level = row[8];
+    user->groups = record_get32(row + 12);
+}
+
 static int replay_rights(const unsigned char *row, uint32_t id) {
     if (!allocated_id(record_get32(row + 16)) || row[8] > 5 || !zero_range(row, 1, 4) ||
         !zero_range(row, 9, 12) || !zero_range(row, 28, 124) ||
@@ -329,9 +337,7 @@ static int replay_rights(const unsigned char *row, uint32_t id) {
         }
         user_at(id - 1)->pending = 0;
     } else {
-        User *user = user_at(id - 1);
-        user->level = row[8];
-        user->groups = record_get32(row + 12);
+        apply_level(user_at(id - 1), row);
     }
     return 1;
 }
@@ -1049,7 +1055,7 @@ int members_level(uint32_t user) {
     return members_name(user) ? (*user_at(user - 1)).level : 0;
 }
 uint32_t members_groups(uint32_t user) {
-    return members_name(user) ? (*user_at(user - 1)).groups : 0;
+    return members_group_word(user, 0);
 }
 int members_pending(uint32_t user) {
     return members_active(user) && (*user_at(user - 1)).pending;
@@ -1061,18 +1067,22 @@ static uint64_t rights_time(void) {
 }
 
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
-    if (!members_name(user) || !members_name(actor) || level < 0 || level > 5)
+    if (!members_name(user) || !members_name(actor) || level < 0 || level > 5) {
         return 0;
-    if ((*user_at(user - 1)).level == level && (*user_at(user - 1)).groups == groups)
+    }
+    User *member = user_at(user - 1);
+    if (member->level == level && member->groups == groups) {
         return 2;
+    }
     unsigned char row[128];
     member_record_level(row, user, actor, level, groups, rights_time());
-    if (!append(row))
+    if (!append(row)) {
         return -1;
-    (*user_at(user - 1)).level = level;
-    (*user_at(user - 1)).groups = groups;
+    }
+    apply_level(member, row);
     return 1;
 }
+
 int members_approve(uint32_t user, uint32_t actor) {
     if (!members_pending(user) || !members_name(actor))
         return 0;
@@ -1085,10 +1095,16 @@ int members_approve(uint32_t user, uint32_t actor) {
 }
 
 uint32_t members_group_word(uint32_t user, unsigned word) {
-    return !members_name(user) || word > 3 ? 0
-           : word                          ? (*user_at(user - 1)).group_high[word - 1]
-                                           : (*user_at(user - 1)).groups;
+    if (!allocated_id(user)) {
+        return 0;
+    }
+    const User *member = user_at(user - 1);
+    if (word > 3) {
+        return 0;
+    }
+    return word ? member->group_high[word - 1] : member->groups;
 }
+
 int members_in_group(uint32_t user, unsigned group) {
     if (!group || group > 100) {
         return 0;
@@ -1097,29 +1113,35 @@ int members_in_group(uint32_t user, unsigned group) {
     return (members_group_word(user, bit.word) & bit.mask) != 0;
 }
 
-static void group_words(uint32_t user, uint32_t words[4]) {
-    for (unsigned i = 0; i < 4; i++) {
-        words[i] = members_group_word(user, i);
-    }
+static void group_words(const User *member, uint32_t words[4]) {
+    words[0] = member->groups;
+    memcpy(words + 1, member->group_high, sizeof(member->group_high));
 }
 
 int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add) {
-    if (!members_name(user) || !members_name(actor) || !group || group > 100)
+    if (!members_name(user) || !members_name(actor) || !group || group > 100) {
         return 0;
-    if (members_in_group(user, group) == !!add)
-        return 2;
+    }
+    /* Resolve the member after actor lookup. No index lookup occurs during append. */
+    User *member = user_at(user - 1);
     uint32_t words[4];
-    group_words(user, words);
+    group_words(member, words);
     GroupBit bit = group_bit(group);
     uint32_t word = words[bit.word];
+    int present = (word & bit.mask) != 0;
+    if (present == !!add) {
+        return 2;
+    }
     words[bit.word] = add ? word | bit.mask : word & ~bit.mask;
     unsigned char row[128];
     member_record_groups(row, user, actor, words, (uint64_t)time(NULL));
-    if (!append(row))
+    if (!append(row)) {
         return -1;
-    apply_groups(user_at(user - 1), row);
+    }
+    apply_groups(member, row);
     return 1;
 }
+
 int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     if (!members_name(actor) || !from || from > 100 || !to || to > 100 || from == to)
         return 0;
@@ -1197,7 +1219,7 @@ static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User 
         return 1;
     }
     uint32_t words[4];
-    group_words(id, words);
+    group_words(user, words);
     member_record_groups(row, id, id, words, 0);
     return write_member_row(out, row, 128);
 }
