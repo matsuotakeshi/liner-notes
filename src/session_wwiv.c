@@ -282,18 +282,28 @@ static uint32_t read_board(const Session *s) {
     return u->scan ? u->reading_board : s->core.board;
 }
 
+/** A scan changes the target board, but not the board where the role was acquired. */
+static OperationRequest *reader_request(Session *s, char op) {
+    OperationRequest *q = mmm_request(s, op);
+    if (q) {
+        q->board = read_board(s);
+        q->role_board = s->core.board;
+    }
+    return q;
+}
+
 static void title_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
-    OperationRequest *q = mmm_request(s, BOARD_WWIV);
-    if (!q)
+    OperationRequest *q = reader_request(s, BOARD_WWIV);
+    if (!q) {
         return;
+    }
     q->action = WWIV_TITLES;
-    q->board = read_board(s);
-    q->role_board = s->core.board;
     q->cursor = cursor;
     strcpy(q->title, u->filter);
-    if (mmm_submit(s, q, JOB_WWIV_TITLES))
+    if (mmm_submit(s, q, JOB_WWIV_TITLES)) {
         u->title_list = 1;
+    }
 }
 
 static void read_id(Session *s, uint32_t id) {
@@ -306,24 +316,29 @@ static void read_id(Session *s, uint32_t id) {
 
 static void next_message(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
+    OperationRequest *q = reader_request(s, BOARD_NOTE_VIEW);
+    if (!q) {
         return;
+    }
     q->action = u->scan ? 'n' : 'F';
-    q->board = read_board(s);
-    q->role_board = s->core.board;
     q->cursor = cursor;
     q->notes_unread = u->scan != WWIV_IDLE;
-    if (!mmm_submit(s, q, JOB_WWIV_NEXT) && u->scan)
+    if (!mmm_submit(s, q, JOB_WWIV_NEXT) && u->scan) {
         wwiv_home(s);
+    }
+}
+
+/** Discard the article and search position before starting a new scan or changing boards. */
+static void reset_scan_position(WwivUi *u) {
+    u->common.article = 0;
+    u->filter[0] = 0;
+    u->cursor = 0;
+    u->title_next = 0;
 }
 
 static void scan_next_board(Session *s) {
     WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    m->article = 0;
-    u->filter[0] = 0;
-    u->cursor = u->title_next = 0;
+    reset_scan_position(u);
     if (u->scan_index < u->scan_count) {
         u->reading_board = u->scan_boards[u->scan_index++];
         next_message(s, 0);
@@ -341,9 +356,7 @@ static void scan(Session *s, WwivScan scope) {
     WwivUi *u = wwiv_state(s);
     u->scan = scope;
     u->common.screen = NEW_SCREEN;
-    u->common.article = 0;
-    u->cursor = u->title_next = 0;
-    u->filter[0] = 0;
+    reset_scan_position(u);
     if (scope == WWIV_SCAN_BOARD) {
         u->reading_board = s->core.board;
         next_message(s, 0);
@@ -352,20 +365,20 @@ static void scan(Session *s, WwivScan scope) {
     u->scan_count = u->scan_index = 0;
     u->scan_page_next = UINT32_MAX;
     u->scan_custom = 0;
-    if (wwiv_setting(s, WWIV_SCANLIST_GET, NULL, 0))
+    if (wwiv_setting(s, WWIV_SCANLIST_GET, NULL, 0)) {
         u->scan_selected = 1;
-    else
+    } else {
         wwiv_home(s);
+    }
 }
 
 static void post(Session *s, uint32_t parent) {
     MmmUi *m = mmm_state(s);
-    OperationRequest *q = mmm_request(s, 'e');
-    if (!q)
+    OperationRequest *q = reader_request(s, 'e');
+    if (!q) {
         return;
+    }
     q->number = parent;
-    q->board = read_board(s);
-    q->role_board = s->core.board;
     uint32_t board = q->board;
     if (mmm_submit(s, q, JOB_PREPARE)) {
         m->post_parent = parent;
