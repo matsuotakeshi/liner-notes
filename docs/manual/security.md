@@ -12,6 +12,10 @@ Telnetは平文です。インターネットからの利用にはHTTPS WebUIま
 
 A delayed login result from before a password change cannot restore access. If another terminal was disconnected, sign in again with the new password.
 
+内蔵SSHでは、ログイン処理中に接続が終了した場合や、応答が元の接続に対応しない場合、その応答で新しい接続にログインすることはできません。接続をやり直して認証してください。
+
+If the original SSH connection closes during sign-in, its pending login reply cannot sign you in on a new connection. Reconnect and authenticate again.
+
 BIG-Model・WANI-BBS・NET-COCK・WWIV・絵理香K版風UIでパスワードを変更するときは、
 現在のパスワード、新しいパスワード、確認用の再入力の順に進みます。
 途中で中止するには、パスワードの入力欄で `/CANCEL` を大文字で入力してください。
