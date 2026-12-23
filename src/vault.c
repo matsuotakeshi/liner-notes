@@ -312,6 +312,24 @@ static unsigned active_by_subject(Vault *v, const char *subject) {
     return count;
 }
 
+typedef enum { NEW_RESERVATION, REPLAY_RESERVATION } ReservationCheck;
+
+/** Check the shared slot limits before borrowing a destination row.
+ * Replay rejects an impossible roster or journal size before any publisher
+ * lookup. Live allocation counts the publisher first, then checks the local
+ * event and byte quotas in allocate_file_id().
+ */
+static int reservation_available(Vault *v, const char *publisher, ReservationCheck check) {
+    int has_slot = v->active.count < VAULT_UPLOADS;
+    if (check == REPLAY_RESERVATION &&
+        (!has_slot ||
+         !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS))) {
+        return 0;
+    }
+    unsigned owned = active_by_subject(v, publisher);
+    return has_slot && owned < VAULT_UPLOADS_PER_SUBJECT;
+}
+
 /* The caller supplies the normalized entry action. Resolve index-wide
  * constraints before borrowing a row. A legacy hide references an existing
  * ID and must not advance the high-water mark. */
@@ -326,10 +344,7 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
     if (!hide && entry.id <= v->last) {
         return 0;
     }
-    if (event->action == 'R' &&
-        (v->active.count >= VAULT_UPLOADS ||
-         !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
-         active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT)) {
+    if (event->action == 'R' && !reservation_available(v, entry.publisher, REPLAY_RESERVATION)) {
         return 0;
     }
     if (!vault_file_apply_entry(vault_file(v, entry.id), &v->active, &entry, event)) {
@@ -1269,6 +1284,9 @@ static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint
 /* Under the index lock a fresh import needs one slot, a reservation also
  * needs its eventual outcome. Copies keep the original creation time. */
 static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKind kind) {
+    if (kind == VAULT_RESERVATION && !reservation_available(v, entry->publisher, NEW_RESERVATION)) {
+        return VAULT_LIMIT;
+    }
     size_t events = kind == VAULT_RESERVATION ? UPLOAD_EVENTS : IMPORT_EVENTS;
     VaultResult result = allocate_file_id(v, events, entry->size, &entry->id);
     if (result == VAULT_OK) {
@@ -1431,31 +1449,27 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
         return VAULT_DENIED;
     if (size > VAULT_MAX_BYTES)
         return VAULT_LIMIT;
-    VaultEntry e = {0};
+    VaultEntry entry = {0};
     if (!vault_board_path_valid(category) || !hash ||
-        !prepare_entry(&e, p, name, description, category)) {
+        !prepare_entry(&entry, p, name, description, category)) {
         return VAULT_INVALID;
     }
-    e.size = size;
-    memcpy(e.sha256, hash, sizeof(e.sha256));
+    entry.size = size;
+    memcpy(entry.sha256, hash, sizeof(entry.sha256));
     LockedDestination locked;
-    VaultResult r = lock_destination(v, p, category, REQUIRE_UPLOAD, &locked);
-    if (r != VAULT_OK) {
-        return r;
+    VaultResult result = lock_destination(v, p, category, REQUIRE_UPLOAD, &locked);
+    if (result != VAULT_OK) {
+        return result;
     }
-    unsigned own = active_by_subject(v, p->subject);
-    if (v->active.count >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT) {
-        r = VAULT_LIMIT;
-    } else {
-        r = allocate_new_entry(v, &e, VAULT_RESERVATION);
+    result = allocate_new_entry(v, &entry, VAULT_RESERVATION);
+    if (result == VAULT_OK) {
+        result = append(v, locked.index_fd, &entry, VAULT_RESERVATION);
     }
-    if (r == VAULT_OK) {
-        r = append(v, locked.index_fd, &e, VAULT_RESERVATION);
-        if (r == VAULT_OK)
-            *id = e.id;
+    if (result == VAULT_OK) {
+        *id = entry.id;
     }
     CLOSE(locked.index_fd);
-    return r;
+    return result;
 }
 
 typedef enum { UPLOAD_OWNER, UPLOAD_OWNER_OR_MANAGER } UploadScope;
