@@ -1029,6 +1029,33 @@ static void assert_telegrams_empty(const VsUi *u) {
     }
 }
 
+static void vs_telegram_replay(Session *s, VsUi *u) {
+    ResultTrace expected = {0}, trace = {0};
+    s->connection.io = (SessionIO){.context = &expected, .write = write_text};
+    mmm_prompt(s);
+    assert(expected.text[0]);
+    s->connection.io.context = &trace;
+    ChatEvent event = {.kind = 'I', .connection = 17, .login = "peer", .text = "wire-one"};
+    s->core.pending = 1;
+    assert(mmm_chat_event(s, &event));
+    strcpy(event.text, "wire-two");
+    assert(mmm_chat_event(s, &event));
+    vs_tick(s);
+    assert(!trace.text[0]);
+    s->core.pending = 0;
+    vs_tick(s);
+    assert_telegrams_empty(u);
+    const char *first = strstr(trace.text, "wire-one");
+    const char *second = strstr(trace.text, "wire-two");
+    const char *last = strstr(trace.text, expected.text);
+    assert(first && second && last && first < second && second < last);
+    assert(!strcmp(last, expected.text));
+    size_t written = strlen(trace.text);
+    vs_tick(s);
+    assert(strlen(trace.text) == written);
+    s->connection.io = (SessionIO){0};
+}
+
 static void vs_telegram_test(Session *s, VsUi *u) {
     ResultTrace trace = {0};
     s->connection.io.context = &trace;
@@ -1096,6 +1123,7 @@ static void vs_route_test(Session *s, OperationResult *r) {
     VsUi *u = s->ui_binding.state;
     u->common.screen = BOARD_SCREEN;
     vs_telegram_test(s, u);
+    vs_telegram_replay(s, u);
     u->input = VS_DIRECT_MENU;
     vs_line(s, (char[]){"r"});
     assert(u->input == VS_POST_BOARD && u->direct.kind == VS_DIRECT_REPLY);
