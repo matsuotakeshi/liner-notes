@@ -182,6 +182,35 @@ static void time_limits(void) {
     assert(connection_time_check(&p, &c, &s, 500).decision ==
            CONNECTION_NONE); /* clock rollback clamps elapsed */
 }
+/* Transfer modes defer idle expiry and hide time warnings. A worker only
+ * defers idle expiry. A Door or secret prompt only hides time warnings. */
+static void overlap_deadlines(void) {
+    ConnectionPolicy policy = {
+        .idle_seconds = 5, .level_seconds = {0, 10}, .warning_seconds = 2, .grace_seconds = 1};
+    for (unsigned mask = 0; mask < 32; mask++) {
+        ConnectionState state = {.user = 1,
+                                 .level = 1,
+                                 .menu = 1,
+                                 .binary = mask & 1,
+                                 .zmodem = mask & 2,
+                                 .pending = mask & 4,
+                                 .door = mask & 8,
+                                 .secret = mask & 16};
+        ConnectionClock clock = {.started = 1000, .last_input = 1000};
+        int active = state.binary || state.zmodem || state.pending;
+        int quiet = state.binary || state.zmodem || state.door || state.secret;
+        ConnectionTime check = connection_time_check(&policy, &clock, &state, 9000);
+        assert(check.limit_at == 11000);
+        assert(check.decision == (quiet ? CONNECTION_NONE : CONNECTION_WARNING));
+        assert(clock.time_warning == !quiet);
+        connection_busy_activity(&clock, &state, 9000);
+        assert(clock.last_input == (active ? 9000u : 1000u));
+        assert(connection_idle_check(&policy, &clock, &state, 9000) ==
+               (active ? CONNECTION_NONE : CONNECTION_CLOSE));
+        assert(connection_time_check(&policy, &clock, &state, 12000).decision == CONNECTION_DROP);
+    }
+}
+
 static void session_deadline(void) {
     ConnectionPolicy p = {.level_seconds = {5, 0, 10}, .warning_seconds = 1, .grace_seconds = 2};
     ConnectionClock c = {.started = UINT64_C(4294967200)};
@@ -489,6 +518,7 @@ int main(void) {
     configure_limits();
     level_deadlines();
     time_limits();
+    overlap_deadlines();
     session_deadline();
     idle_limits();
     idle_transitions();
