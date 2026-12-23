@@ -2792,6 +2792,38 @@ static void draft_error(ArticleOutcome actual, ArticleOutcome expected,
     for (size_t i = 0; i < size; i++)
         assert(!body[i]);
 }
+static void draft_destination_tests(void) {
+    ArticleActor actor = draft_reset();
+    ArticleDraftView view;
+    uint32_t revision = 0;
+    char body[32];
+    assert(article_draft_save(&actor, 2, 7, "old", "original", 0, &revision) == ARTICLE_OK);
+    assert(revision == 1 && draft_reads == 1 && draft_writes == 1);
+
+    /* Check the requested destination before validating text or comparing revisions. */
+    other_readable = 0;
+    assert(article_draft_save(&actor, 3, 0, NULL, NULL, 0, &revision) == ARTICLE_BOARD_DENIED);
+    assert(!revision && draft_reads == 2 && draft_writes == 1);
+    assert(article_draft_resume(&actor, &view, body, sizeof(body)) == ARTICLE_OK);
+    assert(view.board == 2 && view.parent == 7 && !strcmp(body, "original"));
+
+    /* Loss of access to the old parent does not block replacing the draft elsewhere. */
+    readable = 0;
+    other_readable = 1;
+    assert(article_draft_save(&actor, 3, 7, NULL, NULL, 1, &revision) == ARTICLE_NOT_FOUND);
+    assert(!revision && draft_reads == 4 && draft_writes == 1);
+    assert(article_draft_save(&actor, 3, 0, "new", "", 1, &revision) == ARTICLE_OK);
+    assert(revision == 2 && draft_reads == 5 && draft_writes == 2);
+    assert(article_draft_resume(&actor, &view, body, sizeof(body)) == ARTICLE_OK);
+    assert(view.board == 3 && !view.parent && !strcmp(view.title, "new") && !*body);
+    other_readable = 0;
+    assert(article_draft_status(&actor, &revision) == ARTICLE_OK && revision == 2);
+    assert(article_draft_remove(&actor, revision, &revision) == ARTICLE_OK && revision == 3);
+    assert(draft_reads == 8 && draft_writes == 3 && !context);
+    assert(!commits && !publications && !mark_calls && !seen_calls);
+    puts("PASS: draft replacement checks the destination and preserves revision-only operations");
+}
+
 static void draft_tests(void) {
     ArticleActor actor = draft_reset(), other = actor;
     other.user = 2;
@@ -3849,6 +3881,7 @@ int main(void) {
     terminal_catalog_tests();
     posting_tests();
     draft_tests();
+    draft_destination_tests();
     entry_tests();
     audit_tests();
     management_tests();
