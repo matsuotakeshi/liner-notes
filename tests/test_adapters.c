@@ -301,6 +301,17 @@ static void transfer_preflight_notices(void) {
         reset(&output);
         mmm_ui_transfer(&s, VAULT_SEND_BATCH, 1, "1");
         assert(strstr((char *)output.data, "one file at a time"));
+        batch_reset(&ui.files);
+        assert(batch_add(&ui.files, 7, 2) && batch_add(&ui.files, 3, 2));
+        batch_downloaded(&ui.files, 7);
+        reset(&output);
+        mmm_ui_batch_choice(&s, 1);
+        assert(strstr((char *)output.data, "one file at a time") && !ui.close_after_batch);
+        batch_downloaded(&ui.files, 3);
+        reset(&output);
+        mmm_ui_batch_choice(&s, 1);
+        assert(strstr((char *)output.data, "No pending files.") && !ui.close_after_batch);
+        assert(!s.connection.zmodem_start && !s.core.pending && ui.job == JOB_NONE);
         reset(&output);
         mmm_pfile_receive(&s, "");
         assert(strstr((char *)output.data, "Use pfile -b bytes"));

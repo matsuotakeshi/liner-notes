@@ -220,6 +220,7 @@ static void batch_commands(Session *s) {
     assert(s->connection.zmodem_id == 1 && !strcmp(s->connection.zmodem_text, "3"));
     batch_downloaded(batch, 3);
     assert(!strcmp(run_command(s, "BATCH SEND", ROUTE_TRANSFER).output, "BATCH COMPLETE\r\n"));
+    assert(!*s->connection.zmodem_text);
     run_command(s, "BATCH REMOVE 7", ROUTE_TRANSFER);
     assert(batch->count == 1 && batch->ids[0] == 3 && batch->done[0]);
     assert(!strcmp(run_command(s, "BATCH CLEAR", ROUTE_TRANSFER).output, "BATCH 0 -\r\n"));
