@@ -3,6 +3,7 @@
 #include "display_resources.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
+#include "session_big_model.h"
 #include "session_net_cock.h"
 #include "session_vs.h"
 #include "session_wani_bbs.h"
@@ -1114,6 +1115,44 @@ static void password_via_adapter(Session *s, char *line) {
            !strstr((char *)output->data, "bbbbbbbb"));
 }
 
+/* Exercise the private prompts routed through each adapter's line callback. */
+static void password_private_prompts(void) {
+    static Session s;
+    static Memory output;
+    s.core.active = s.core.user = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+
+    BigModelUi *big = calloc(1, sizeof(*big));
+    assert(big);
+    s.ui_binding.active = session_ui_big_model();
+    s.ui_binding.state = big;
+    big->input = BIG_MODEL_OLD_PASSWORD;
+    password_cancel(&s, password_via_adapter, big->change.old_password, big->change.new_password);
+    assert(big->input == BIG_MODEL_READY && !s.ui_binding.active->snapshot(&s).secret);
+    s.ui_binding.state = NULL;
+    free(big);
+
+    WaniUi *wani = calloc(1, sizeof(*wani));
+    assert(wani);
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = wani;
+    wani->password_step = 1;
+    password_cancel(&s, password_via_adapter, wani->change.old_password, wani->change.new_password);
+    assert(!wani->password_step && !s.ui_binding.active->snapshot(&s).secret);
+    s.ui_binding.state = NULL;
+    free(wani);
+
+    NetCockUi *net = calloc(1, sizeof(*net));
+    assert(net);
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = net;
+    net->input = NC_PASSWORD_OLD;
+    password_cancel(&s, password_via_adapter, net->change.old_password, net->change.new_password);
+    assert(net->input == NC_IDLE && !s.ui_binding.active->snapshot(&s).secret);
+    s.ui_binding.state = NULL;
+    free(net);
+}
+
 static void password_cancellation(void) {
     static Session s;
     WwivUi *w = calloc(1, sizeof(*w));
@@ -2222,6 +2261,7 @@ int main(int argc, char **argv) {
     scoped_article_reads();
     article_search_limits();
     password_cancellation();
+    password_private_prompts();
     adapter_switch_readiness();
     guest_ui_commands();
     registration_answers();
