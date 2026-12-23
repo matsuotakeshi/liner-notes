@@ -20,6 +20,10 @@ typedef struct {
     MmmPasswordChange change;
 } WaniUi;
 
+static inline const WaniUi *wani_view(const Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline int wani_active(const Session *s) {
     return s->ui_binding.active == session_ui_wani_bbs();
 }
@@ -27,6 +31,8 @@ void wani_refresh(Session *);
 int wani_prompt(Session *);
 void wani_menu(Session *, int);
 void wani_manage_menu(Session *);
+/** Show TOPIC usage with the current continuation state. */
+void wani_topic_help(Session *s);
 void wani_help(Session *, const char *);
 void wani_line(Session *, char *);
 int wani_board_enter(Session *);
