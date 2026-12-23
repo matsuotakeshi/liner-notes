@@ -583,49 +583,61 @@ int mmm_named_service(Session *s, MmmScreen area, char *name, char *argument) {
     }
 }
 
+/* In the games menu, "list" ignores its tail but "play" requires a number. */
+static int game_command(Session *s, const char *name, const char *argument) {
+    uint32_t id;
+    if (!*name || !strcmp(name, "list")) {
+        id = 0;
+    } else if (!strcmp(name, "play")) {
+        if (!mmm_number(argument, &id)) {
+            return 0;
+        }
+    } else if (*argument || !mmm_number(name, &id)) {
+        return 0;
+    }
+    mmm_games(s, id);
+    return 1;
+}
+
+static int service_command(Session *s, MmmScreen screen, char *line) {
+    char *argument = mmm_split_verb(line);
+    switch (screen) {
+    case GAMES_SCREEN:
+        return game_command(s, line, argument);
+    case NEW_SCREEN:
+        return mmm_scan_command(s, line, argument);
+    default:
+        return mmm_named_service(s, screen, line, argument);
+    }
+}
+
 int mmm_service_line(Session *s, char *text) {
     MmmUi *m = mmm_state(s);
-    if (m->screen == CHAT_SCREEN) {
+    switch (m->screen) {
+    case CHAT_SCREEN:
         mmm_chat_line(s, text);
         return 1;
-    }
-    if (m->screen == TALK_SCREEN)
+    case TALK_SCREEN:
         return mmm_conference_line(s, text);
-    if (m->screen < MAIL_SCREEN)
+    case MAIN_SCREEN:
+    case NOTES_SCREEN:
+    case BOARD_SCREEN:
+    case INDEX_SCREEN:
+    case OPEN_SCREEN:
+        /* The reader needs the original line, including case and separators. */
         return 0;
+    default:
+        break;
+    }
     if (!strcmp(text, ".") || !strcmp(text, "/")) {
         m->continuous = m->stream_paused = m->stream_is_board = 0;
         m->screen = MAIN_SCREEN;
         mmm_menu(s, 1);
-        return 1;
-    }
-    if (!strcmp(text, "?")) {
+    } else if (!strcmp(text, "?")) {
         mmm_menu(s, 1);
-        return 1;
-    }
-    char *arg = mmm_split_verb(text);
-    uint32_t id;
-    int handled = 0;
-    switch (m->screen) {
-    case GAMES_SCREEN:
-        if (!*text || !strcmp(text, "list")) {
-            mmm_games(s, 0);
-            handled = 1;
-        } else if ((!*arg && mmm_number(text, &id)) ||
-                   (!strcmp(text, "play") && mmm_number(arg, &id))) {
-            mmm_games(s, id);
-            handled = 1;
-        }
-        break;
-    case NEW_SCREEN:
-        handled = mmm_scan_command(s, text, arg);
-        break;
-    default:
-        handled = mmm_named_service(s, m->screen, text, arg);
-        break;
-    }
-    if (!handled)
+    } else if (!service_command(s, m->screen, text)) {
         mmm_bad_service_command(s);
+    }
     return 1;
 }
 
