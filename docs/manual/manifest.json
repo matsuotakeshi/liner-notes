@@ -49,6 +49,7 @@
       "title": "初期設定と公開前の確認",
       "chapter": 2,
       "sources": [
+        "src/member_login.h",
         "INSTALL.md",
         "ports/comms/liner-notes/files/liner_notes.conf.in",
         "src/runtime.c"
@@ -128,6 +129,7 @@
       "title": "接続・ログイン・会員登録",
       "chapter": 3,
       "sources": [
+        "src/member_login.h",
         "help/ja/account.txt",
         "PASSWORD.md",
         "src/session.c",
@@ -788,6 +790,8 @@
       "title": "会員・申請の管理",
       "chapter": 4,
       "sources": [
+        "src/member_login.h",
+        "tests/test_member_accounts.c",
         "MEMBERS_ADMIN.md",
         "help/ja/adminmembers.txt",
         "STAGE69.md",
