@@ -357,6 +357,24 @@ def live_notifications(binary):
         print('PASS: mute targets, slot reuse, notification snapshots and reopen')
 
 
+def live_drafts(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        target = Path(tmp) / 'snapshot'
+        owner = account(1, b'owner')
+        source.write_bytes(journal([owner]))
+        subprocess.run([binary, source, 'drafts', target], check=True)
+        rows = [owner]
+        for revision, size in enumerate((1024, 1025, 262144), 1):
+            body = b'b' * (size - 2) + b'\r\n'
+            rows.append(draft('D' if size <= 1024 else 'd', revision, body))
+        rows.append(row('R', values=[(8, 4096), (12, 1)]))
+        assert source.read_bytes() == journal(rows)
+        level = row('L', values=[(8, 2), (16, 1)])
+        assert target.read_bytes() == journal([owner, level, draft('d', 1, body)])
+        print('PASS: live fixed and extended drafts, snapshot and subsequent append')
+
+
 def live_accounts(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -405,3 +423,4 @@ if __name__ == '__main__':
         live_notifications(Path(sys.argv[2]).resolve())
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
+        live_drafts(Path(sys.argv[3]).resolve())

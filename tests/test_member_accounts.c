@@ -38,9 +38,28 @@ static void check_accounts(void) {
     assert(!members_auth("ln00004", "third-account", 0));
 }
 
+static void write_drafts(const char *target) {
+    static MemberDraft draft = {.board = 7, .title = "T"};
+    uint32_t revision = 0;
+    const size_t lengths[] = {1024, 1025, CONTENT_BODY};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        memset(draft.body, 'b', lengths[i] - 2);
+        strcpy(draft.body + lengths[i] - 2, "\r\n");
+        assert(members_store_draft(1, &draft, revision, 0, &revision) == 1);
+        assert(revision == i + 1);
+    }
+    assert(members_compact(target));
+    assert(!members_compact(target));
+    assert(!members_broken());
+    assert(members_mark(1, 4096, 1));
+}
+
 int main(int argc, char **argv) {
-    assert(argc == 3 && members_open(argv[1]));
-    if (!strcmp(argv[2], "create")) {
+    assert((argc == 3 || argc == 4) && members_open(argv[1]));
+    if (argc == 4) {
+        assert(!strcmp(argv[2], "drafts"));
+        write_drafts(argv[3]);
+    } else if (!strcmp(argv[2], "create")) {
         register_accounts();
         check_accounts();
     } else {
