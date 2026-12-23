@@ -421,6 +421,47 @@ static void interrupted_copy(const char *root, const char *source, unsigned perm
     vault_close(v);
 }
 
+/* A failed part removal must leave the numbered file untouched. A failed
+ * numbered removal is later, but must still keep the reservation active. */
+static void cancel_two_names(const char *root, VaultPayloadKind blocked) {
+    Principal owner = {
+        "test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    char dir[VAULT_ROOT_CAPACITY], file[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/cancel-blocked-%d", root, (int)blocked);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    unsigned char hash[32] = {0};
+    uint32_t id;
+    assert(vault_upload_start(v, &owner, 3, hash, "a", "", &id) == VAULT_OK);
+    VaultPayloadKind other = blocked == VAULT_PART ? VAULT_BIN : VAULT_PART;
+    quota_file(dir, id, other, "abc");
+    assert(vault_payload_path(dir, id, blocked, file) && !MKDIR(file));
+
+    writes_left = 1;
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_STORAGE && writes_left == 1);
+    writes_left = 0;
+    vault_close(v);
+    uint64_t size;
+    assert(vault_payload_size(dir, id, blocked, file, &size) == PAYLOAD_ERROR);
+    VaultPayloadStatus status = vault_payload_size(dir, id, other, file, &size);
+    if (blocked == VAULT_PART) {
+        assert(status == PAYLOAD_PRESENT && size == 3);
+    } else {
+        assert(status == PAYLOAD_ABSENT);
+    }
+
+    assert(vault_payload_path(dir, id, blocked, file) && !rmdir(file));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultUpload upload;
+    assert(vault_upload_status(v, &owner, id, &upload) == VAULT_OK);
+    assert(upload.state == VAULT_UPLOAD_ACTIVE);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+    assert(vault_payload_size(dir, id, VAULT_PART, file, &size) == PAYLOAD_ABSENT);
+    assert(vault_payload_size(dir, id, VAULT_BIN, file, &size) == PAYLOAD_ABSENT);
+    vault_close(v);
+}
+
 /* Reclaim must record deletion before unlinking. Cancellation deliberately
  * removes uncommitted bytes first. Simulate failures on both sides of sync. */
 static void failed_removal(const char *root, const char *source, int cancel, int on_sync) {
@@ -1339,6 +1380,8 @@ int main(int argc, char **argv) {
     payload_before_index(argv[1], source);
     payload_measurement(argv[1]);
     upload_file_selection(argv[1]);
+    cancel_two_names(argv[1], VAULT_PART);
+    cancel_two_names(argv[1], VAULT_BIN);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
