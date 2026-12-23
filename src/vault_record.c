@@ -59,7 +59,7 @@ size_t vault_record_slots(const unsigned char row[VAULT_RECORD_BYTES], unsigned 
     if (active && (action == 'P' || action == 'X')) {
         return 0;
     }
-    return action == 'R' ? VAULT_UPLOAD_EVENTS : 1;
+    return action == 'R' ? VAULT_UPLOAD_EVENTS : VAULT_SINGLE_EVENT;
 }
 
 size_t vault_metadata_slots(char kind, const char *value) {

@@ -29,8 +29,14 @@ void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry 
  * A/R. The stored tag is unchanged and the decoder must still validate the row. */
 unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]);
 
-/** A new upload needs a reservation and one terminal record. */
-enum { VAULT_UPLOAD_EVENTS = 2 };
+/** Preflight costs, not on-disk tags. Uploads reserve their outcome.
+ * A copy allows for the publication, COPY tag and optional ASCII flag.
+ * Each actual write still checks only the slots needed by that record. */
+typedef enum {
+    VAULT_SINGLE_EVENT = 1,
+    VAULT_UPLOAD_EVENTS = 2,
+    VAULT_COPY_EVENTS = 3
+} VaultEventBudget;
 
 /** Additional journal slots beyond the outcomes already budgeted for active uploads.
  * This only accounts for the record. Replay verifies the matching reservation.

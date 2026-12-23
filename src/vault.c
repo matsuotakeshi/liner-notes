@@ -334,9 +334,6 @@ static uint64_t timestamp(void) {
     return now > 0 ? (uint64_t)now : 0;
 }
 
-/* Copy preflights the entry, its protocol and a possible ASCII flag. */
-enum { IMPORT_EVENTS = 1, COPY_EVENTS = 3 };
-
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
     unsigned count = 0;
@@ -1363,9 +1360,10 @@ static VaultResult count_stored_bytes(const Vault *v, VaultUsage *usage) {
 
 /** Under the index lock, check journal space before examining payloads.
  * The caller has checked destination access and operation-specific limits.
- * Assign an ID only after counting stored and reserved bytes.
+ * The caller owns the candidate entry, not a borrowed index row. Quota
+ * accounting may evict rows. Replace only the ID, and only on success.
  */
-static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint32_t *id) {
+static VaultResult allocate_file_id(Vault *v, VaultEntry *entry, VaultEventBudget events) {
     if (!event_room(v, events)) {
         return VAULT_LIMIT;
     }
@@ -1377,7 +1375,10 @@ static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint
     if (result != VAULT_OK) {
         return result;
     }
-    return vault_quota_next(&v->quota, &usage, size, id) ? VAULT_OK : VAULT_LIMIT;
+    if (!vault_quota_next(&v->quota, &usage, entry->size, &entry->id)) {
+        return VAULT_LIMIT;
+    }
+    return VAULT_OK;
 }
 
 /* Under the index lock a fresh import needs one slot, a reservation also
@@ -1386,8 +1387,8 @@ static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKin
     if (kind == VAULT_RESERVATION && !reservation_available(v, entry->publisher, NEW_RESERVATION)) {
         return VAULT_LIMIT;
     }
-    size_t events = kind == VAULT_RESERVATION ? VAULT_UPLOAD_EVENTS : IMPORT_EVENTS;
-    VaultResult result = allocate_file_id(v, events, entry->size, &entry->id);
+    VaultEventBudget events = kind == VAULT_RESERVATION ? VAULT_UPLOAD_EVENTS : VAULT_SINGLE_EVENT;
+    VaultResult result = allocate_file_id(v, entry, events);
     if (result == VAULT_OK) {
         entry->created = timestamp();
     }
@@ -2414,7 +2415,7 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
     if (copy->size > ln_file_byte_limit()) {
         return VAULT_LIMIT;
     }
-    return allocate_file_id(v, COPY_EVENTS, copy->size, &copy->id);
+    return allocate_file_id(v, copy, VAULT_COPY_EVENTS);
 }
 
 /* The publication keeps the source publisher. Each subsequent event records
