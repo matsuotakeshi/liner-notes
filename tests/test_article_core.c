@@ -3526,6 +3526,39 @@ static void thread_access_tests(void) {
     puts("PASS: guest append, member-only thread and per-call board grants");
 }
 
+static void ordered_page_limits(void) {
+    ArticleActor actor = notes_reset(260);
+    ArticlePage page;
+    page_items[4].child = 260;
+    page_items[260].parent = page_items[260].root = 4;
+    assert(article_vs_thread(&actor, 2, 4, 0, 1, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 260 && page.next == 4);
+    assert(article_vs_thread(&actor, 2, 4, page.next, 1, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 4 && !page.next);
+    assert(article_vs_thread(&actor, 2, 4, 3, 1, 0, 0, &page) == ARTICLE_OK);
+    page_cleared(&page);
+    assert(article_append_page(&actor, 2, 4, 3, &page) == ARTICLE_INVALID_CURSOR);
+    page_cleared(&page);
+
+    /* The note index scans from ID 1 even when requesting replies to a later root. */
+    assert(article_browse_notes(&actor, 2, 4, 0, 0, 0, NULL, &page) == ARTICLE_OK);
+    assert(!page.count && page.next == 257);
+    assert(article_browse_notes(&actor, 2, 4, page.next, 0, 0, NULL, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 260 && !page.next);
+
+    page_hidden[259] = 1;
+    assert(article_browse_board(&actor, 2, UINT32_MAX, 1, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.rows[0].id == 260 && page.rows[7].id == 252 && page.next == 251);
+    assert(article_browse_board(&actor, 2, UINT32_MAX, 0, &page) == ARTICLE_OK);
+    page_cleared(&page);
+    assert(article_news(&actor, 2, ARTICLE_HERE, 0, 1260, 0, &page) == ARTICLE_OK);
+    assert(!page.count && page.next == 257);
+    assert(article_news(&actor, 2, ARTICLE_HERE, page.next, 1260, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 260 && !page.next);
+    assert(!mark_calls && !seen_calls && !body_reads && !context);
+    puts("PASS: page scan bounds, descending thread floor, sparse replies and news continuation");
+}
+
 static void sparse_thread_tests(void) {
     ArticleActor actor = notes_reset(260);
     ArticlePage page;
@@ -3639,6 +3672,7 @@ int main(void) {
     profile_author_tests();
     thread_access_tests();
     sparse_thread_tests();
+    ordered_page_limits();
     indexed_page_limits();
     page_cursor_tests();
     audit_filter_order_tests();
