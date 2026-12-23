@@ -67,7 +67,7 @@ static void read_budget(void) {
         size_t window = connection_receive_window(used[i], 1024);
         ConnectionOutput queue = {.queued = 9, .highwater = 9};
         for (size_t sent = 0; sent <= 9; sent++) {
-            size_t budget = connection_output_ready(queue.queued, 9) ? window : 0;
+            size_t budget = connection_read_budget(window, queue.queued, 9);
             assert(budget == (sent >= 5 ? expected[i] : 0));
             assert(connection_poll_drop(0, queue.queued, window, 0, 0) == (used[i] == 1024));
             if (queue.queued) {

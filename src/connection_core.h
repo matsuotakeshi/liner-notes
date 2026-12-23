@@ -65,6 +65,12 @@ static inline int connection_output_ready(size_t queued, size_t capacity) {
 
 /* Bytes per read, independent of transport and the configured line limit. */
 size_t connection_receive_window(size_t used, size_t capacity);
+/* Limit the next application read by output pressure. Poll teardown must
+ * still use the original window: a paused read does not mean input is full. */
+static inline size_t connection_read_budget(size_t window, size_t queued, size_t output_capacity) {
+    return connection_output_ready(queued, output_capacity) ? window : 0;
+}
+
 /* Decide before polling. A paused input consumer can resume with a full buffer. */
 int connection_poll_drop(int closing, size_t queued, size_t window, int ssh_input_held, int zmodem);
 

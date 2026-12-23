@@ -1266,8 +1266,8 @@ static size_t receive_window(const Connection *c) {
 
 /* Plain sockets request POLLIN in watch_session. SSH checks after writing,
  * because a partial flush may already have relieved output backpressure. */
-static int can_buffer_input(const Connection *c) {
-    return receive_window(c) != 0 && output_ready(c);
+static size_t read_budget(const Connection *c, size_t window) {
+    return connection_read_budget(window, c->pending.queued, sizeof(c->output));
 }
 
 /* Match the SSH channel contract: zero means try later, negative means
@@ -1294,9 +1294,8 @@ static int write_pending(Connection *c) {
     return 1;
 }
 
-static int read_available(Connection *c) {
+static int read_available(Connection *c, size_t size) {
     unsigned char *data = c->input + c->used;
-    size_t size = receive_window(c);
     int received = c->ssh ? ln_ssh_read(c->ssh, data, size)
                           : plain_progress((int)recv(c->fd, (char *)data, (int)size, 0));
     if (received < 0) {
@@ -1312,7 +1311,11 @@ static int exchange_ssh_bytes(Connection *c) {
         return 0;
     }
     /* Recheck pressure after the write. Control messages may still hold input. */
-    return c->ssh_input_held || !can_buffer_input(c) || read_available(c);
+    if (c->ssh_input_held) {
+        return 1;
+    }
+    size_t size = read_budget(c, receive_window(c));
+    return !size || read_available(c, size);
 }
 
 /* Channel I/O can enqueue window changes. Apply them to both the session and
@@ -1491,12 +1494,12 @@ static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot)
 
 /* SSH still needs transport control messages while application input is paused.
  * The channel's output queue is drained separately in advance_ssh. */
-static short socket_interests(const Connection *c) {
+static short socket_interests(const Connection *c, size_t window) {
     if (c->ssh) {
         return ln_ssh_wants_write(c->ssh) ? POLLIN | POLLOUT : POLLIN;
     }
     short events = c->pending.queued ? POLLOUT : 0;
-    if (!c->app.core.closing && can_buffer_input(c)) {
+    if (!c->app.core.closing && read_budget(c, window)) {
         events |= POLLIN;
     }
     return events;
@@ -1505,8 +1508,9 @@ static short socket_interests(const Connection *c) {
 static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &connections[slot];
     Session *s = &c->app;
-    if (connection_poll_drop(s->core.closing, c->pending.queued, receive_window(c),
-                             c->ssh_input_held, s->connection.zmodem)) {
+    size_t window = receive_window(c);
+    if (connection_poll_drop(s->core.closing, c->pending.queued, window, c->ssh_input_held,
+                             s->connection.zmodem)) {
         drop(c);
         return;
     }
@@ -1520,7 +1524,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     int input_ready = c->used && can_process_input(c);
     poll->timeout = connection_poll_timeout(poll->timeout, s->connection.zmodem, input_ready,
                                             s->core.wake, now);
-    watch_socket(poll, c->fd, socket_interests(c), slot);
+    watch_socket(poll, c->fd, socket_interests(c, window), slot);
 }
 
 static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) {
@@ -1564,7 +1568,7 @@ static int exchange_plain_bytes(Connection *c, short events) {
     if ((events & POLLOUT) && !write_pending(c)) {
         return 0;
     }
-    return !(events & POLLIN) || read_available(c);
+    return !(events & POLLIN) || read_available(c, receive_window(c));
 }
 
 static void handle_socket(Connection *c, short events) {
