@@ -115,16 +115,8 @@ static void file_detail(Session *s, uint32_t id, int download) {
 }
 
 static void batch_list(Session *s) {
-    const WwivUi *u = wwiv_view(s);
-    const BatchSelection *b = &u->common.files;
-    uint64_t bytes = 0;
-    for (unsigned i = 0; i < b->count; i++) {
-        const DisplayListRow row = {
-            .id = b->ids[i], .size = b->sizes[i], .transfer_done = b->done[i]};
-        session_display_menu_or_notice(s, DISPLAY_WWIV_BATCH_ROW, &(DisplayMenuView){.row = &row});
-        bytes += b->sizes[i];
-    }
-    const DisplayTransferView summary = {.number = b->count, .bytes = bytes};
+    DisplayTransferView summary;
+    mmm_batch_rows(s, DISPLAY_WWIV_BATCH_ROW, 0, &summary);
     session_display_menu_or_notice(s, DISPLAY_WWIV_BATCH_TOTAL,
                                    &(DisplayMenuView){.transfer = &summary});
 }

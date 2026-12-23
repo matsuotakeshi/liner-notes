@@ -50,6 +50,8 @@ void net_cock_enter(Session *);
 int net_cock_prompt(Session *);
 void net_cock_help(Session *, const char *);
 void net_cock_menu(Session *, int);
+/** Display the current selection followed by the requested batch menu. */
+void net_cock_batch_list(Session *);
 void net_cock_line(Session *, char *);
 int net_cock_secret(const Session *);
 int net_cock_ready(const Session *);

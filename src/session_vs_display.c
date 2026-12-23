@@ -11,10 +11,7 @@ void vs_batch_list(Session *s) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_BATCH_EMPTY, NULL);
         return;
     }
-    for (unsigned i = 0; i < files->count; i++) {
-        const DisplayListRow row = {.id = files->ids[i], .transfer_done = files->done[i]};
-        session_display_menu_or_notice(s, DISPLAY_VS_BATCH_FILE, &(DisplayMenuView){.row = &row});
-    }
+    mmm_batch_rows(s, DISPLAY_VS_BATCH_FILE, 0, NULL);
 }
 
 static void news_menu(Session *s) {

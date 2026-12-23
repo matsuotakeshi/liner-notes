@@ -363,6 +363,25 @@ DisplayScreen mmm_native_panel(const Session *s) {
     return layout->panel;
 }
 
+void mmm_batch_rows(Session *s, DisplayScreen screen, size_t row_count,
+                    DisplayTransferView *summary) {
+    const BatchSelection *files = &mmm_view(s)->files;
+    DisplayMenuView view = {.row_count = row_count};
+    uint64_t bytes = 0;
+    for (unsigned i = 0; i < files->count; i++) {
+        DisplayListRow row = {.id = files->ids[i], .transfer_done = files->done[i]};
+        if (summary) {
+            row.size = files->sizes[i];
+            bytes += files->sizes[i];
+        }
+        view.row = &row;
+        session_display_menu_or_notice(s, screen, &view);
+    }
+    if (summary) {
+        *summary = (DisplayTransferView){.number = files->count, .bytes = bytes};
+    }
+}
+
 int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view) {
     if (!session_display_emit_menu(s, screen, view)) {
         return 0;

@@ -529,15 +529,7 @@ static void batch_line(Session *s, NetInput c) {
     } else if (same(c.word, "Y") || same(c.word, "O")) {
         mmm_ui_batch_choice(s, same(c.word, "O"));
     } else if (!*c.word || same(c.word, "L") || !strcmp(c.word, "?")) {
-        DisplayMenuView view = {.row_count = selection->count};
-        session_display_menu_or_notice(s, DISPLAY_BATCH_STATUS, &view);
-        for (unsigned i = 0; i < selection->count; i++) {
-            const DisplayListRow row = {.id = selection->ids[i],
-                                        .transfer_done = selection->done[i]};
-            view.row = &row;
-            session_display_menu_or_notice(s, DISPLAY_BATCH_STATUS_ROW, &view);
-        }
-        net_cock_menu(s, 1);
+        net_cock_batch_list(s);
     } else {
         invalid(s);
     }

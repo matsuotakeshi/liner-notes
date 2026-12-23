@@ -140,6 +140,13 @@ void net_cock_write_menu(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_EDITOR_CONFIRM, NULL);
 }
 
+void net_cock_batch_list(Session *s) {
+    const DisplayMenuView view = {.row_count = nc_view(s)->common.files.count};
+    session_display_menu_or_notice(s, DISPLAY_BATCH_STATUS, &view);
+    mmm_batch_rows(s, DISPLAY_BATCH_STATUS_ROW, view.row_count, NULL);
+    net_cock_menu(s, 1);
+}
+
 void net_cock_help(Session *s, const char *topic) {
     (void)topic;
     net_cock_menu(s, 1);

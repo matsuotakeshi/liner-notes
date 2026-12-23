@@ -220,8 +220,8 @@ DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display_lists.c
 DISPLAY_RT_AUDIT_NAV_TEXT	lists/audit-navigation.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_NOTE_ROW_TEXT	lists/base-note-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
-DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
+DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock_display.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
+DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock_display.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_BOARD_LIST_ROW	lists/board-row.txt	session_display_lists.c	UI	共通	共通	UI	UI	共通	UI	共通	UI	UI
 DISPLAY_BOARD_LIST_FOOTER	lists/boards-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
 DISPLAY_BOARD_LIST_HEADING	lists/boards-heading.txt	session_display_lists.c	UI	共通	共通	共通	UI	共通	UI	UI	UI	UI

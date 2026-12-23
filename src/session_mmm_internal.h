@@ -379,6 +379,11 @@ int mmm_custom_submenu(Session *s, MmmScreen screen);
  * Only callers with a standard file, chat or game menu may delegate it. */
 void mmm_service_menu(Session *s);
 int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view);
+/** Emit selection receipts in queue order. Supply the heading's row count
+ * or zero for unframed lists. A non-null summary requests sized rows and
+ * receives totals for the selection, including completed downloads. */
+void mmm_batch_rows(Session *s, DisplayScreen screen, size_t row_count,
+                    DisplayTransferView *summary);
 /** Address selected before the telegram text is entered. Never retarget
  * a draft by looking up a new generation when submitting it.
  */
