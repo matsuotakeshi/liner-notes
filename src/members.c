@@ -276,7 +276,7 @@ static int replay_draft(unsigned char *row) {
 /* Journal timestamps are stored as low and high little-endian words, even on i386. */
 #define MEMBER_TIME_MAX UINT64_C(253402300799)
 
-/** Replay refers to previously allocated IDs, including retired accounts. */
+/** Allocated IDs include pending and retired accounts. */
 static int allocated_id(uint32_t id) {
     return id && id <= count;
 }
@@ -675,7 +675,7 @@ int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     return 1;
 }
 const char *members_name(uint32_t id) {
-    return id && id <= count ? (*user_at(id - 1)).name : NULL;
+    return allocated_id(id) ? user_at(id - 1)->name : NULL;
 }
 int members_auth(const char *name, const char *password, int create) {
     char generated[33];
@@ -925,28 +925,25 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
 
 void members_chat_preferences(uint32_t user, ChatPreferences *out) {
     memset(out, 0, sizeof(*out));
-    if (!members_name(user))
+    if (!allocated_id(user)) {
         return;
-    out->revision = (*user_at(user - 1)).chat_revision;
-    out->deny = (*user_at(user - 1)).chat_deny;
-    for (int i = 0; i < 32; i++)
-        if ((*user_at(user - 1)).muted[i])
-            strcpy(out->muted[i], members_name((*user_at(user - 1)).muted[i]));
-}
+    }
+    const User *owner = user_at(user - 1);
+    out->revision = owner->chat_revision;
+    out->deny = owner->chat_deny;
 
-/* Resolve the name before borrowing the owner's cell. A long scan can evict it. */
-static uint32_t mute_target(const char *name) {
-    uint32_t target = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        if (!strcmp(name, user_at(i)->name)) {
-            target = i + 1;
+    /* Looking up a target's name can evict the owner's borrowed index cell. */
+    uint32_t targets[32];
+    memcpy(targets, owner->muted, sizeof(targets));
+    for (int i = 0; i < 32; i++) {
+        if (targets[i]) {
+            strcpy(out->muted[i], members_name(targets[i]));
         }
     }
-    return target;
 }
 
 int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *name) {
-    if (fd < 0 || broken || !members_name(user))
+    if (fd < 0 || broken || !allocated_id(user))
         return -1;
     if (action < CHAT_PREF_QUERY || action > CHAT_PREF_UNMUTE)
         return 0;
@@ -955,8 +952,9 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
         return 0;
     if (action == CHAT_PREF_QUERY)
         return 1;
-    uint32_t target = target_action ? mute_target(name) : 0;
-    if (target_action && (!target || target == user)) {
+    /* The unique login index also retains pending and retired names. */
+    uint32_t target = target_action ? members_find(name) : 0;
+    if (target_action && (!allocated_id(target) || target == user)) {
         return 0;
     }
     User *owner = user_at(user - 1);
@@ -991,13 +989,16 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
 void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
     *deny = 0;
     *revision = 0;
-    if (!members_name(user))
+    if (!allocated_id(user)) {
         return;
-    *deny = (*user_at(user - 1)).mail_notify_deny;
-    *revision = (*user_at(user - 1)).mail_notify_revision;
+    }
+    const User *owner = user_at(user - 1);
+    *deny = owner->mail_notify_deny;
+    *revision = owner->mail_notify_revision;
 }
+
 int members_set_mail_notify(uint32_t user, int deny) {
-    if (fd < 0 || broken || !members_name(user) || (deny != 0 && deny != 1))
+    if (fd < 0 || broken || !allocated_id(user) || (deny != 0 && deny != 1))
         return 0;
     User *owner = user_at(user - 1);
     if (owner->mail_notify_deny == deny) {
