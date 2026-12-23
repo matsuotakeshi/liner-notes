@@ -44,6 +44,15 @@ def validate(options):
 
 def check_validation_mode(options):
     """Strict checking never starts a listener or recovers from a missing locale."""
+    # Invalid policy is reported before language syntax, both before usage.
+    for args, expected, absent in (
+        (["--ui-policy", "invalid", "--lang", "../en"], b"invalid UI policy", b"invalid --lang"),
+        (["--lang", "../en"], b"malformed", b"usage: runtime"),
+        ([*options, "--lang", "fr-CA", "0"], b"usage: runtime", b"not registered"),
+    ):
+        result = validate(args)
+        assert result.returncode == 2 and expected in result.stderr, result
+        assert absent not in result.stderr and b"LISTEN" not in result.stdout, result
     for args in ([], [*options, "0"]):
         result = validate(args)
         assert result.returncode == 2 and b"usage: runtime" in result.stderr, result
