@@ -175,6 +175,9 @@ static void login_routing(OperationResult *r) {
         int live = !(mask & (1 | 4 | 8));
         int stale = !(mask & 4) && (mask & 16) && (mask & 32);
         assert(session_core_auth_stale(epochs, &s, r) == stale);
+        SessionLoginCheck login = session_core_check_login(epochs, &s, r);
+        assert(login.revoke == stale);
+        assert(login.history_user == (!stale && live && (mask & 16) ? 7u : 0u));
         assert(session_core_matches_ssh_auth(&s, r) == (live && s.pending && r->ssh_auth_request));
         if (stale) {
             session_core_revoke(&s);
@@ -487,8 +490,14 @@ int main(void) {
         assert(session_core_complete(&s, r, 6002));
         assert(!s.pending && !session_core_matches_ssh_auth(&s, r));
         assert(s.closing == (outcome == REVOKED));
+        assert(session_core_ssh_auth_accepted(&s, r) == (outcome == ACCEPTED));
         if (outcome == ACCEPTED) {
             assert(s.user == 73 && s.user_epoch == 13 && s.previous_login == 512);
+            s.closing = 1;
+            assert(!session_core_ssh_auth_accepted(&s, r));
+            s.closing = 0;
+            s.user = 74;
+            assert(!session_core_ssh_auth_accepted(&s, r));
         } else {
             assert(!s.user && !s.user_epoch && !s.previous_login);
         }

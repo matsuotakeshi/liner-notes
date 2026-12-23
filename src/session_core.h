@@ -83,6 +83,21 @@ void session_core_init(SessionCore *, unsigned long id, int slot, int boards, in
 int session_core_mail_notify(SessionCore *s, uint32_t user, int deny, uint32_t revision);
 int session_core_matches(const SessionCore *, const OperationResult *);
 int session_core_matches_ssh_auth(const SessionCore *, const OperationResult *);
+
+/* After slot lookup and before completion. A stale login takes precedence.
+ * A nonzero history_user requests a lookup, never authorization. */
+typedef struct {
+    int revoke;
+    uint32_t history_user;
+} SessionLoginCheck;
+
+SessionLoginCheck session_core_check_login(const SessionAccountEpochs *epochs, const SessionCore *s,
+                                           const OperationResult *r);
+
+/** Only for an SSH reply claimed by session_core_matches_ssh_auth before dispatch.
+ * After dispatch the pending flag has been cleared. Check the resulting identity. */
+int session_core_ssh_auth_accepted(const SessionCore *s, const OperationResult *r);
+
 /* Complete atomically validates routing and applies identity, grants, password
  * epoch and position. keep_position is for cancelling a queued read; it cannot
  * suppress revocation or identity changes. No presentation text is inspected. */

@@ -140,6 +140,22 @@ int session_core_matches(const SessionCore *s, const OperationResult *r) {
 int session_core_matches_ssh_auth(const SessionCore *s, const OperationResult *r) {
     return r->ssh_auth_request && s->pending && session_core_matches(s, r);
 }
+
+SessionLoginCheck session_core_check_login(const SessionAccountEpochs *epochs, const SessionCore *s,
+                                           const OperationResult *r) {
+    if (session_core_auth_stale(epochs, s, r)) {
+        return (SessionLoginCheck){.revoke = 1};
+    }
+    if (r->auth > 0 && session_core_matches(s, r)) {
+        return (SessionLoginCheck){.history_user = (uint32_t)r->auth};
+    }
+    return (SessionLoginCheck){0};
+}
+
+int session_core_ssh_auth_accepted(const SessionCore *s, const OperationResult *r) {
+    return r->auth > 0 && s->user == (uint32_t)r->auth && !s->closing;
+}
+
 int session_core_complete_mode(SessionCore *s, const OperationResult *r, uint64_t now,
                                int keep_position) {
     if (!session_core_matches(s, r))
