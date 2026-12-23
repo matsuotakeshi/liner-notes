@@ -49,6 +49,10 @@ Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` 
 
 承認待ち・退会済みの番号も数え、使用済みの名前を飛ばします。欠番は生じ得ます。会員数の上限は999999件で局の制限が優先します。受付方式（`--registration open|approval|closed`）と詳細申請（`--registration-form detailed`）は採番と独立しています。自由IDに戻すときは `free` に戻し、既存の会員データを維持します。
 
+本体の起動引数で自動採番を選び、接頭辞と桁数を省略すると、接頭辞は `u`、桁数は6です。`--id-digits` には `1` から `8` までの数字を1文字で指定します。`05` のような指定はできません。
+
+When automatic IDs are enabled without explicit format options, the runtime uses the prefix `u` and a minimum width of six digits. Supply a single digit from `1` through `8` for `--id-digits`. Use `5` instead of `05`.
+
 起動引数の例では `--registration approval --registration-form detailed --id-mode auto` で詳細申請・承認制・自動採番を組み合わせます。値は小文字で正確に指定します。指定順に検査するため、誤った値の後に正しい値を追加しても起動できません。誤った指定を修正してください。
 
 For detailed applications with approval and automatic IDs, use `--registration approval --registration-form detailed --id-mode auto`. Values are case-sensitive. Startup stops at the first invalid value. Correct the original option instead of appending a second one.
