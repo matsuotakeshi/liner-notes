@@ -470,8 +470,7 @@ static int replay_notification(const unsigned char *row, uint32_t id) {
     if (!member_record_read_notification(row, &event)) {
         return 0;
     }
-    return change_notification(id, event, NOTIFICATION_REPLAY) ==
-           1;
+    return change_notification(id, event, NOTIFICATION_REPLAY) == 1;
 }
 
 static unsigned char seen_mask(uint32_t article) {

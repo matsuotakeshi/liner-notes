@@ -132,7 +132,8 @@ static void preference_rows(void) {
 static void notification_rows(void) {
     unsigned char row[128];
     NotificationRecord event = {0};
-    member_record_notification(row, 9, (NotificationRecord){.tag = 'M', .enabled = 1, .target = UINT32_C(0x12345678)});
+    member_record_notification(
+        row, 9, (NotificationRecord){.tag = 'M', .enabled = 1, .target = UINT32_C(0x12345678)});
     assert(member_record_read_notification(row, &event));
     assert(event.tag == 'M' && event.enabled == 1 && event.target == UINT32_C(0x12345678));
 
