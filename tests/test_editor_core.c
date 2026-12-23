@@ -148,6 +148,29 @@ static void spans_and_search(void) {
            hit.offset == strlen("日本語 "));
     assert(editor_next_line(d.body, info.bytes, &at, &span) == 0 && !span.text);
 }
+static void inspect_and_restore(void) {
+    reset();
+    strcpy(d.body, "one\r\ntwo\r\n");
+    EditorInfo info;
+    assert(editor_inspect(&d, &info) == EDITOR_OK && info.lines == 2);
+    EditorDocument incomplete = d;
+    incomplete.undo_body = NULL;
+    assert(editor_inspect(&incomplete, &info) == EDITOR_INVALID && !info.bytes && !info.lines);
+
+    assert(editor_apply(&d, EDITOR_REPLACE, 2, 2, "changed") == EDITOR_OK);
+    memset(d.undo_title, 'X', EDITOR_TITLE + 1);
+    assert(editor_inspect(&d, &info) == EDITOR_OK && info.lines == 2);
+    reject(EDITOR_UNDO, 0, 0, NULL, EDITOR_INVALID);
+    strcpy(d.undo_title, "original");
+    strcpy(d.undo_body, "broken\n");
+    reject(EDITOR_UNDO, 0, 0, NULL, EDITOR_INVALID);
+    strcpy(d.undo_body, "one\r\ntwo\r\n");
+    memset(d.title, 'X', EDITOR_TITLE + 1);
+    strcpy(d.body, "bad\n");
+    assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK);
+    assert(!strcmp(d.title, "original") && !strcmp(d.body, "one\r\ntwo\r\n") && !fixture.undo);
+}
+
 static void malformed_and_isolation(void) {
     reset();
     strcpy(d.body, "missing terminator");
@@ -255,6 +278,7 @@ int main(void) {
     quote_and_import();
     bounds_and_capacity();
     spans_and_search();
+    inspect_and_restore();
     malformed_and_isolation();
     puts("PASS: editor Core (edits, ranges, undo, capacity, search, isolation, rollback)");
     return 0;

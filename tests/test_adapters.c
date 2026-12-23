@@ -1355,6 +1355,14 @@ static void draft_list_output(void) {
     editor->editing = editor->editor_numbers = editor->editor_line = 1;
     editor->editor_input = RT_EDITOR_IDLE;
     strcpy(editor->draft.body, body);
+    editor->undo_available = 1;
+    strcpy(editor->undo_body, "saved\r\n");
+    assert(session_impl_editor_count(&s) == 2 && editor->undo_available);
+    assert(!strcmp(editor->undo_body, "saved\r\n"));
+    memset(editor->draft.title, 'X', sizeof(editor->draft.title));
+    assert(!session_impl_editor_count(&s));
+    editor->draft.title[0] = 0;
+    session_impl_undo_clear(&s);
     char list[] = "L";
     assert(session_impl_editor_input(&s, list));
     assert(!strcmp((char *)output.data, numbered));
