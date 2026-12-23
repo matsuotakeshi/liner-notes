@@ -188,6 +188,15 @@ static ArticleOutcome board_summary(const ArticleActor *actor, uint32_t id,
     return ARTICLE_OK;
 }
 
+/* Only a matching row may become the continuation of a full page. */
+static int board_page_full(ArticleBoardsPage *page, uint32_t id) {
+    if (page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
+        return 0;
+    }
+    page->next = id;
+    return 1;
+}
+
 static ArticleOutcome list_boards(const ArticleActor *actor, uint32_t start, int children_only,
                                   ArticleBoardsPage *out) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_ALLOW_GUEST);
@@ -212,8 +221,7 @@ static ArticleOutcome list_boards(const ArticleActor *actor, uint32_t start, int
         if (!catalog_visible(id, user) || (children_only && catalog_parent(id) != first)) {
             continue;
         }
-        if (out->count == sizeof(out->rows) / sizeof(out->rows[0])) {
-            out->next = id;
+        if (board_page_full(out, id)) {
             return ARTICLE_OK;
         }
         result = board_summary(actor, id, &counts, &out->rows[out->count]);
@@ -240,6 +248,47 @@ ArticleOutcome article_boards(const ArticleActor *actor, uint32_t start, int chi
     return result;
 }
 
+typedef struct {
+    unsigned char visible[CATALOG_MAX + 1];
+    unsigned char children[CATALOG_MAX + 1];
+} BoardVisibility;
+
+/* A visible board below a hidden parent appears at the root. */
+static ArticleOutcome visible_parent(const BoardVisibility *view, uint32_t id, uint32_t *parent) {
+    uint32_t actual = catalog_parent(id);
+    if (actual > CATALOG_MAX) {
+        return ARTICLE_STORAGE;
+    }
+    *parent = view->visible[actual] ? actual : 0;
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome board_visibility(uint32_t user, ArticleBoardList mode,
+                                       BoardVisibility *view) {
+    memset(view, 0, sizeof(*view));
+    for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
+        view->visible[id] = !!catalog_visible(id, user);
+    }
+    if (mode != ARTICLE_BOARD_TREE) {
+        return ARTICLE_OK;
+    }
+    /* Child markers include boards beyond the current page. */
+    for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
+        if (!view->visible[id]) {
+            continue;
+        }
+        uint32_t parent;
+        ArticleOutcome result = visible_parent(view, id, &parent);
+        if (result != ARTICLE_OK) {
+            return result;
+        }
+        if (parent) {
+            view->children[parent] = 1;
+        }
+    }
+    return ARTICLE_OK;
+}
+
 static ArticleOutcome board_catalog(const ArticleActor *actor, ArticleBoardList mode,
                                     uint32_t parent, uint32_t start, ArticleBoardsPage *out) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
@@ -252,42 +301,28 @@ static ArticleOutcome board_catalog(const ArticleActor *actor, ArticleBoardList 
     if (start && (start > CATALOG_MAX || !catalog_exists(start))) {
         return ARTICLE_BOARD_DENIED;
     }
-    unsigned char visible[CATALOG_MAX + 1] = {0};
-    unsigned char children[CATALOG_MAX + 1] = {0};
+    BoardVisibility view;
+    result = board_visibility(actor->user, mode, &view);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
     unsigned char visited[CATALOG_MAX + 1] = {0};
-    for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
-        visible[id] = !!catalog_visible(id, actor->user);
-    }
-    if (mode == ARTICLE_BOARD_TREE) {
-        for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
-            if (!visible[id]) {
-                continue;
-            }
-            uint32_t actual = catalog_parent(id);
-            if (actual > CATALOG_MAX) {
-                return ARTICLE_STORAGE;
-            }
-            if (visible[actual]) {
-                children[actual] = 1;
-            }
-        }
-    }
     for (uint32_t id = start ? start : 1; id; id = catalog_next(id)) {
         if (!visit_board(id, visited)) {
             return ARTICLE_STORAGE;
         }
-        if (!visible[id]) {
+        if (!view.visible[id]) {
             continue;
         }
-        uint32_t actual = catalog_parent(id);
-        if (actual > CATALOG_MAX) {
-            return ARTICLE_STORAGE;
+        uint32_t effective_parent;
+        result = visible_parent(&view, id, &effective_parent);
+        if (result != ARTICLE_OK) {
+            return result;
         }
-        if (mode == ARTICLE_BOARD_TREE && (visible[actual] ? actual : 0) != parent) {
+        if (mode == ARTICLE_BOARD_TREE && effective_parent != parent) {
             continue;
         }
-        if (out->count == sizeof(out->rows) / sizeof(out->rows[0])) {
-            out->next = id;
+        if (board_page_full(out, id)) {
             break;
         }
         ArticleBoardRow *row = &out->rows[out->count];
@@ -295,7 +330,7 @@ static ArticleOutcome board_catalog(const ArticleActor *actor, ArticleBoardList 
         if (result != ARTICLE_OK) {
             return result;
         }
-        row->has_children = children[id];
+        row->has_children = view.children[id];
         row->parent = mode == ARTICLE_BOARD_TREE ? parent : 0;
         row->depth = row->parent != 0;
         out->count++;
