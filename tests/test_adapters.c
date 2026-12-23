@@ -1861,6 +1861,34 @@ static void registration_answers(void) {
         assert(strstr(form->body, "REALNAME|Y\nKANA|E\n") && strstr(form->body, "2000-02-29"));
         assert(session_line(&s, "/CANCEL", 7, 19));
         assert(!form->step && !*form->body && !s.core.pending);
+        /* RTBBS folds command case. MMM and MASH keep mixed and lower case as field data. */
+        application_form_begin(form);
+        assert(session_line(&s, "/Cancel", 7, 20));
+        if (!i) {
+            assert(!form->step && !*form->body);
+            application_form_begin(form);
+        } else {
+            assert(form->step == 2 && !strcmp(form->body, "REALNAME|/Cancel\n"));
+        }
+        assert(session_line(&s, "/cancel", 7, 21));
+        if (!i) {
+            assert(!form->step && !*form->body);
+            application_form_begin(form);
+        } else {
+            assert(form->step == 3 && strstr(form->body, "KANA|/cancel\n"));
+        }
+        for (int j = form->step; j <= (int)APPLICATION_FORM_FIELDS; j++) {
+            assert(session_line(&s, "", 0, 22));
+        }
+        assert(session_line(&s, "yes", 3, 23));
+        assert(form->step == (int)APPLICATION_FORM_FIELDS + 1 && !session_secret(&s));
+        assert(session_line(&s, "e", 1, 24));
+        assert(form->step == 1 && !*form->body);
+        for (unsigned j = 0; j < APPLICATION_FORM_FIELDS; j++) {
+            assert(session_line(&s, "", 0, 25));
+        }
+        assert(session_line(&s, "y", 1, 26));
+        assert(!form->step && session_secret(&s) && !s.core.pending);
         session_dispose(&s);
     }
 }
