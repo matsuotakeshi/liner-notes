@@ -58,7 +58,7 @@ static uint32_t probe_user;
 static int lookup_error;
 static ArticlePostingPolicy posting_rules;
 static int posting_rules_ok, posting_capacity, append_ok, append_bad_id;
-static unsigned append_calls;
+static unsigned append_calls, capacity_checks;
 static uint32_t appended_board, appended_parent, appended_user;
 static char appended_author[33], appended_title[81];
 static size_t appended_size;
@@ -71,6 +71,7 @@ int article_repository_posting_policy(uint32_t board, uint32_t user, ArticlePost
 int article_repository_post_capacity(uint32_t board, size_t size) {
     (void)board;
     (void)size;
+    capacity_checks++;
     return posting_capacity;
 }
 int article_repository_append(uint32_t board, uint32_t parent, uint32_t user, const char *author,
@@ -1471,6 +1472,7 @@ static ArticleActor posting_reset(void) {
     posting_rules_ok = posting_capacity = append_ok = 1;
     append_bad_id = 0;
     append_calls = 0;
+    capacity_checks = 0;
     appended_board = appended_parent = appended_user = 0;
     appended_author[0] = appended_title[0] = 0;
     appended_size = 0;
@@ -1483,6 +1485,38 @@ static void post_rejected(ArticleOutcome wanted, const ArticleActor *actor, uint
     assert(article_post(actor, board, parent, guest, title, body, &id) == wanted);
     assert(!id && append_calls == before && !context && !body_reads && !mark_calls);
 }
+static void posting_limit_order(void) {
+    ArticleActor actor = posting_reset();
+    posting_rules.body_limit = 3;
+    posting_rules.total_limit = page_count;
+    posting_rules.user_limit = posting_rules.user_posts = 1;
+    posting_capacity = -1;
+
+    /* Preparation neither reserves capacity nor validates the eventual text. */
+    assert(article_prepare_post(&actor, 2, 2) == ARTICLE_OK);
+    post_rejected(ARTICLE_BODY_LIMIT, &actor, 2, 2, NULL, NULL, "four");
+    post_rejected(ARTICLE_FULL, &actor, 2, 2, NULL, NULL, "abc");
+    posting_rules.total_limit = 0;
+    post_rejected(ARTICLE_FULL, &actor, 2, 2, NULL, NULL, "abc");
+    assert(!capacity_checks);
+
+    /* Guests do not consume the member quota. Probe storage before title validation. */
+    posting_rules.guest_allowed = 1;
+    post_rejected(ARTICLE_STORAGE, NULL, 2, 0, "visitor", NULL, "abc");
+    assert(capacity_checks == 1);
+    posting_rules.user_limit = 0;
+    posting_capacity = 0;
+    post_rejected(ARTICLE_FULL, &actor, 2, 2, NULL, NULL, NULL);
+    posting_capacity = 1;
+    post_rejected(ARTICLE_INVALID_DRAFT, &actor, 2, 2, NULL, NULL, "abc");
+    assert(capacity_checks == 3);
+
+    posting_rules.storage_failed = 1;
+    post_rejected(ARTICLE_POST_UNAVAILABLE, &actor, 2, 2, NULL, NULL, "four");
+    assert(capacity_checks == 3 && !append_calls);
+    puts("PASS: post admission, body and count limits precede storage capacity and text checks");
+}
+
 static void posting_tests(void) {
     ArticleActor actor = posting_reset();
     uint32_t id;
@@ -3880,6 +3914,7 @@ int main(void) {
     catalog_page_boundary_tests();
     terminal_catalog_tests();
     posting_tests();
+    posting_limit_order();
     draft_tests();
     draft_destination_tests();
     entry_tests();
