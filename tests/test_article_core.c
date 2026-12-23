@@ -2588,6 +2588,49 @@ static void notes_cleared(const ArticleNotesPage *page) {
     for (unsigned i = 0; i <= 300; i++)
         assert(!body_probes[i]);
 }
+static void thread_walk_tests(void) {
+    ArticleTreePage tree;
+    ArticleNotesPage notes;
+    ArticleActor actor = notes_reset(5);
+    page_items[2].parent = page_items[2].root = 1;
+    page_items[4].parent = page_items[4].root = 3;
+    page_items[5].parent = 4;
+    page_items[5].root = 3;
+    tree_next_ids[1] = 2;
+    tree_next_ids[3] = 4;
+    tree_next_ids[4] = 5;
+    page_hidden[4] = 1;
+
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_OK);
+    assert(tree_steps == 5 && notes.total == 2 && notes.rows[1].replies == 1);
+    assert(notes.rows[1].latest == 5 && notes.rows[1].unread == 2);
+
+    /* The index shares its visit limit across roots, including hidden links. */
+    tree_steps = 0;
+    tree_next_ids[5] = 4;
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_STORAGE);
+    assert(tree_steps == 5);
+    notes_cleared(&notes);
+    tree_next_ids[5] = 0;
+
+    /* Only the index requires a parent on every non-root before checking visibility. */
+    page_items[4].parent = 0;
+    tree_steps = 0;
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_STORAGE);
+    assert(tree_steps == 3);
+    notes_cleared(&notes);
+    assert(article_tree(&actor, 2, 5, 4, &tree) == ARTICLE_OK);
+    assert(tree.root == 3 && tree.count == 1 && tree.rows[0].summary.id == 5);
+
+    page_items[4].parent = 3;
+    visibility_error = 4;
+    assert(article_tree(&actor, 2, 5, 0, &tree) == ARTICLE_STORAGE);
+    tree_cleared(&tree);
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_STORAGE);
+    notes_cleared(&notes);
+    puts("PASS: thread visit budget, hidden links and distinct index parent checks");
+}
+
 static void notes_tests(void) {
     ArticleNotesPage page;
     ArticleActor actor = notes_reset(10);
@@ -3732,6 +3775,7 @@ int main(void) {
     tree_tests();
     unread_tests();
     notes_tests();
+    thread_walk_tests();
     ArticlePage vs_page;
     ArticleActor vs_reader = notes_reset(7);
     page_items[1].child = 3;
