@@ -1158,30 +1158,39 @@ static void complete_transfer(const BoardResult *r) {
     }
 }
 
+static void apply_session_reply(Connection *c, BoardResult *r) {
+    if (session_core_auth_stale(&account_epochs, &c->app.core, r)) {
+        revoke_connection(c);
+        return;
+    }
+    if (r->auth > 0 && session_core_matches(&c->app.core, r)) {
+        r->previous_login = userlog_last_login((uint32_t)r->auth);
+    }
+    session_result(&c->app, r, now_ms());
+}
+
+static void finish_ssh_auth(Connection *c, const BoardResult *r) {
+    int accepted = r->auth > 0 && c->app.core.user == (uint32_t)r->auth && !c->app.core.closing;
+    fprintf(stderr, "SSH auth %s slot=%d\n", accepted ? "accepted" : "rejected", r->slot);
+    if (!ln_ssh_auth_result(c->ssh, accepted)) {
+        drop(c);
+    }
+}
+
 static void complete_session(BoardResult *r) {
     Connection *c = completion_slot(r);
     if (!c) {
         return;
     }
+    /* Completion clears pending. Capture ownership first, then check the final identity. */
     int ssh_reply =
         c->ssh && ln_ssh_auth_pending(c->ssh) && session_core_matches_ssh_auth(&c->app.core, r);
     if (ssh_reply) {
         discard_output(c);
     }
-    if (session_core_auth_stale(&account_epochs, &c->app.core, r)) {
-        revoke_connection(c);
-    } else {
-        if (r->auth > 0 && session_core_matches(&c->app.core, r)) {
-            r->previous_login = userlog_last_login((uint32_t)r->auth);
-        }
-        session_result(&c->app, r, now_ms());
-    }
+    apply_session_reply(c, r);
     if (ssh_reply) {
-        int accepted = r->auth > 0 && c->app.core.user == (uint32_t)r->auth && !c->app.core.closing;
-        fprintf(stderr, "SSH auth %s slot=%d\n", accepted ? "accepted" : "rejected", r->slot);
-        if (!ln_ssh_auth_result(c->ssh, accepted)) {
-            drop(c);
-        }
+        finish_ssh_auth(c, r);
     }
 }
 
