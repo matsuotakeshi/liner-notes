@@ -154,49 +154,96 @@ static int editing_notice(DisplayScreen screen) {
             screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE);
 }
 
+/* Editor resources are identified by name, independent of declaration order. */
+static int editor_resource(DisplayScreen screen) {
+    switch (screen) {
+    case DISPLAY_PANEL_EDITOR:
+    case DISPLAY_SHARED_TITLE:
+    case DISPLAY_SHARED_BODY:
+    case DISPLAY_SHARED_EDITOR:
+    case DISPLAY_HELP_EDITOR:
+    case DISPLAY_EDITOR_HELP:
+    case DISPLAY_EDITOR_CONFIRM:
+    case DISPLAY_EDITOR_TITLE_PROMPT:
+    case DISPLAY_EDITOR_PROMPT:
+    case DISPLAY_EDITOR_CONFIRM_PROMPT:
+    case DISPLAY_EDITOR_CANCEL_PROMPT:
+    case DISPLAY_EDITOR_BODY_PROMPT:
+    case DISPLAY_EDITOR_TITLE_CONFIRM:
+    case DISPLAY_MMM_MAIL_SUGGESTED_TITLE:
+    case DISPLAY_KT_TITLE_CHOICE:
+    case DISPLAY_EDITOR_CLEAR_BUFFER:
+    case DISPLAY_EDITOR_RECEIVE_QUIET:
+    case DISPLAY_EDITOR_RECEIVE_EDIT:
+    case DISPLAY_EDITOR_SEARCH_PROMPT:
+    case DISPLAY_EDITOR_SEARCH_MATCHES:
+    case DISPLAY_EDITOR_RECEIVE_COMPLETE:
+    case DISPLAY_EDITOR_CLEAR_CHOICE:
+    case DISPLAY_EDITOR_MODE_LINE:
+    case DISPLAY_EDITOR_MODE_BETA:
+    case DISPLAY_NET_PREVIEW_HEADING:
+    case DISPLAY_EDITOR_NEXT_LINE:
+    case DISPLAY_EDITOR_NUMBERING:
+    case DISPLAY_EDITOR_MEMO_PROMPT:
+    case DISPLAY_RT_EDITOR_EXISTING_LINE:
+    case DISPLAY_EDITOR_RETRY_CONFIRM:
+    case DISPLAY_WANI_SIGNATURE_INSERT_FAILED:
+    case DISPLAY_WANI_SIGNATURE_INSERTED:
+    case DISPLAY_WANI_SIGNATURE_LIMIT:
+    case DISPLAY_WANI_PERSONAL_SIZE:
+    case DISPLAY_WANI_PERSONAL_REPLACED:
+    case DISPLAY_WANI_PERSONAL_LIMIT:
+    case DISPLAY_WANI_PERSONAL_INSERT_ERROR:
+    case DISPLAY_RTBBS_MAIL_COMPOSE:
+    case DISPLAY_RTBBS_MAIL_UNAVAILABLE:
+    case DISPLAY_RTBBS_MAIL_STORAGE:
+    case DISPLAY_RTBBS_MAIL_DRAFT_DETAIL:
+    case DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT:
+    case DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING:
+    case DISPLAY_RTBBS_MAIL_ATTACHED:
+    case DISPLAY_RTBBS_MAIL_DETACHED:
+    case DISPLAY_TALK_SELECT:
+    case DISPLAY_TALK_BLOCKED:
+    case DISPLAY_TALK_PROMPT:
+    case DISPLAY_TALK_OPEN:
+    case DISPLAY_TALK_OUTSIDE_END:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* RTBBS also uses the reader pager outside the editor. Online and chat rows
+ * are editor output only while the corresponding interaction is active. */
+static int rtbbs_editor_resource(SessionUiSnapshot ui, DisplayScreen screen) {
+    switch (screen) {
+    case DISPLAY_READER_MORE:
+        return 1;
+    case DISPLAY_ONLINE_ROW:
+    case DISPLAY_ONLINE_END:
+    case DISPLAY_RT_CALL_RESULT:
+        return ui.editing;
+    case DISPLAY_WIRE_IN:
+    case DISPLAY_WIRE_OUT:
+    case DISPLAY_SYSOP_CALL:
+    case DISPLAY_CHAT_SPEECH:
+    case DISPLAY_CHAT_JOINED:
+    case DISPLAY_CHAT_LEFT:
+    case DISPLAY_RT_CHAT_RECEIVE:
+    case DISPLAY_RT_CHAT_MUTED:
+    case DISPLAY_RT_CHAT_SETTINGS_END:
+        return ui.editing && ui.chatting;
+    default:
+        return 0;
+    }
+}
+
 static int editor_allows_menu(const Session *s, SessionUiSnapshot ui, DisplayScreen screen) {
-    const int editor_screen =
-        screen == DISPLAY_PANEL_EDITOR || screen == DISPLAY_SHARED_TITLE ||
-        screen == DISPLAY_SHARED_BODY || screen == DISPLAY_SHARED_EDITOR ||
-        screen == DISPLAY_HELP_EDITOR || screen == DISPLAY_EDITOR_HELP ||
-        screen == DISPLAY_EDITOR_CONFIRM || screen == DISPLAY_EDITOR_TITLE_PROMPT ||
-        screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_EDITOR_CONFIRM_PROMPT ||
-        screen == DISPLAY_EDITOR_CANCEL_PROMPT || screen == DISPLAY_EDITOR_BODY_PROMPT ||
-        screen == DISPLAY_EDITOR_TITLE_CONFIRM || screen == DISPLAY_MMM_MAIL_SUGGESTED_TITLE ||
-        screen == DISPLAY_KT_TITLE_CHOICE || screen == DISPLAY_EDITOR_CLEAR_BUFFER ||
-        screen == DISPLAY_EDITOR_RECEIVE_QUIET || screen == DISPLAY_EDITOR_RECEIVE_EDIT ||
-        screen == DISPLAY_EDITOR_SEARCH_PROMPT || screen == DISPLAY_EDITOR_SEARCH_MATCHES ||
-        screen == DISPLAY_EDITOR_RECEIVE_COMPLETE || screen == DISPLAY_EDITOR_CLEAR_CHOICE ||
-        screen == DISPLAY_EDITOR_MODE_LINE || screen == DISPLAY_EDITOR_MODE_BETA ||
-        screen == DISPLAY_NET_PREVIEW_HEADING || screen == DISPLAY_EDITOR_NEXT_LINE ||
-        screen == DISPLAY_EDITOR_NUMBERING || screen == DISPLAY_EDITOR_MEMO_PROMPT ||
-        screen == DISPLAY_RT_EDITOR_EXISTING_LINE || screen == DISPLAY_EDITOR_RETRY_CONFIRM ||
-        (screen == DISPLAY_READER_MORE && s->ui_binding.active == session_ui_rtbbs()) ||
-        (screen >= DISPLAY_WANI_SIGNATURE_INSERT_FAILED &&
-         screen <= DISPLAY_WANI_SIGNATURE_LIMIT) ||
-        (screen >= DISPLAY_WANI_PERSONAL_SIZE && screen <= DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
-        screen == DISPLAY_RTBBS_MAIL_COMPOSE || screen == DISPLAY_RTBBS_MAIL_UNAVAILABLE ||
-        screen == DISPLAY_RTBBS_MAIL_STORAGE || screen == DISPLAY_RTBBS_MAIL_DRAFT_DETAIL ||
-        screen == DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT ||
-        screen == DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING || screen == DISPLAY_RTBBS_MAIL_ATTACHED ||
-        screen == DISPLAY_RTBBS_MAIL_DETACHED;
-    const int editor_talk =
-        screen == DISPLAY_TALK_SELECT || screen == DISPLAY_TALK_BLOCKED ||
-        screen == DISPLAY_TALK_PROMPT || screen == DISPLAY_TALK_OPEN ||
-        screen == DISPLAY_TALK_OUTSIDE_END ||
-        (ui.editing && s->ui_binding.active == session_ui_rtbbs() &&
-         (screen == DISPLAY_ONLINE_ROW || screen == DISPLAY_ONLINE_END ||
-          screen == DISPLAY_RT_CALL_RESULT ||
-          (ui.chatting &&
-           ((screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
-            (screen >= DISPLAY_RT_CHAT_RECEIVE && screen <= DISPLAY_RT_CHAT_SETTINGS_END)))));
-    if (ui.editing && !editor_screen && !editor_talk) {
-        return 0;
+    if (editor_resource(screen) ||
+        (s->ui_binding.active == session_ui_rtbbs() && rtbbs_editor_resource(ui, screen))) {
+        return !*s->connection.connector_token;
     }
-    if ((editor_screen || editor_talk) && *s->connection.connector_token) {
-        return 0;
-    }
-    return 1;
+    return !ui.editing;
 }
 
 /* Visibility only. The operation handler still authorizes the request. */
