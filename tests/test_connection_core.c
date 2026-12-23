@@ -309,6 +309,17 @@ static void transfer_drain(void) {
     assert(connection_transfer_step(&drain, 8501, 1) == TRANSFER_DRAIN_WAIT);
     assert(connection_transfer_step(&drain, 9001, 0) == TRANSFER_DRAIN_RESUME);
     assert(!drain.finished);
+
+    /* Restarting after a failed helper must start both clocks afresh.
+     * A final byte past the hard deadline must not resume command input. */
+    connection_transfer_end(&drain, 10000);
+    assert(drain.finished == 10000 && drain.quiet_since == 10000);
+    assert(connection_transfer_step(&drain, 10499, 0) == TRANSFER_DRAIN_WAIT);
+    assert(connection_transfer_step(&drain, 12001, 1) == TRANSFER_DRAIN_DROP);
+    assert(drain.finished == 10000 && drain.quiet_since == 12001);
+    connection_transfer_end(&drain, 13000);
+    assert(connection_transfer_step(&drain, 13500, 0) == TRANSFER_DRAIN_RESUME);
+    assert(!drain.finished);
 }
 
 static void transfer_to_menu(void) {
