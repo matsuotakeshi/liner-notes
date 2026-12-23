@@ -7,7 +7,6 @@
 #include "session_policy_core.h"
 #include "session_transfer_keys.h"
 #include "chat.h"
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -622,7 +621,6 @@ int net_cock_editor(Session *s, char *text) {
 static void password(Session *s, char *line) {
     NetCockUi *u = nc(s);
     char mode = u->input == NC_PASSWORD_OLD ? 'o' : u->input == NC_PASSWORD_NEW ? 'p' : 'c';
-    size_t length = strlen(line);
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = same(line, "/CANCEL"),
                                   .job = JOB_NET_OPERATION,
@@ -634,9 +632,7 @@ static void password(Session *s, char *line) {
         u->input = NC_PASSWORD_CONFIRM;
     } else {
         u->input = NC_IDLE;
-        OPENSSL_cleanse(&u->change, sizeof(u->change));
     }
-    OPENSSL_cleanse(line, length);
 }
 
 static void move_pointer(Session *s, char *arg) {

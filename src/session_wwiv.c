@@ -513,7 +513,6 @@ int wwiv_secret(const Session *s) {
 
 void wwiv_password(Session *s, char *line) {
     WwivUi *u = wwiv_state(s);
-    size_t length = strlen(line);
     const MmmPasswordStep step = {.mode = u->password,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_WWIV_ACTIVITY,
@@ -525,9 +524,7 @@ void wwiv_password(Session *s, char *line) {
         u->password = 'c';
     } else {
         u->password = 0;
-        OPENSSL_cleanse(&u->change, sizeof(u->change));
     }
-    OPENSSL_cleanse(line, length);
 }
 
 static int board_command(Session *s, WwivCommand c) {

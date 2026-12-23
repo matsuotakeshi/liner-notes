@@ -16,10 +16,11 @@
 #include "runtime_limits.h"
 #include "zmodem_host.h"
 #include "date_filter.h"
+#include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
 
-PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
+PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
                                  MmmPasswordStep step) {
     size_t length = strlen(line);
     PasswordAction action =
@@ -39,6 +40,10 @@ PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const ch
     } else if (action != PASSWORD_CANCEL) {
         session_display_menu_or_notice(s, step.failure, NULL);
     }
+    if (action != PASSWORD_STORE_OLD && action != PASSWORD_STORE_NEW) {
+        OPENSSL_cleanse(change, sizeof(*change));
+    }
+    OPENSSL_cleanse(line, length);
     return action;
 }
 

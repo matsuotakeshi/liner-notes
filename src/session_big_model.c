@@ -6,7 +6,6 @@
 #include "mmm_input.h"
 #include "session_policy_core.h"
 #include "terminal_pager.h"
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -519,7 +518,6 @@ static void password_line(Session *s, char *line) {
     int mode = ui->input == BIG_MODEL_OLD_PASSWORD   ? 'o'
                : ui->input == BIG_MODEL_NEW_PASSWORD ? 'p'
                                                      : 'c';
-    size_t length = strlen(line);
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_BIG_MODEL_PASSWORD,
@@ -531,9 +529,7 @@ static void password_line(Session *s, char *line) {
         ui->input = BIG_MODEL_CONFIRM_PASSWORD;
     } else {
         ui->input = BIG_MODEL_READY;
-        OPENSSL_cleanse(&ui->change, sizeof(ui->change));
     }
-    OPENSSL_cleanse(line, length);
 }
 
 static int input_line(Session *s, char *line) {

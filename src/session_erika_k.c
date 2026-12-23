@@ -5,7 +5,6 @@
 #include "session_policy_core.h"
 #include "vault_commands.h"
 #include <errno.h>
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -523,7 +522,6 @@ static int prompt_input(Session *s, ErikaCommand c, char *line) {
 void erika_password(Session *s, char *line) {
     ErikaUi *u = erika_state(s);
     int mode = u->prompt == ERIKA_PASS_OLD ? 'o' : u->prompt == ERIKA_PASS_NEW ? 'p' : 'c';
-    size_t length = strlen(line);
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_ERIKA_ACTIVITY,
@@ -534,10 +532,8 @@ void erika_password(Session *s, char *line) {
     } else if (action == PASSWORD_STORE_NEW) {
         u->prompt = ERIKA_PASS_REPEAT;
     } else {
-        OPENSSL_cleanse(&u->change, sizeof(u->change));
         u->prompt = ERIKA_IDLE;
     }
-    OPENSSL_cleanse(line, length);
 }
 
 static void sign_in_input(Session *s, ErikaCommand c, char *line) {

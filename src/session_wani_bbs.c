@@ -574,7 +574,6 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
 static void password_input(Session *s, char *line) {
     WaniUi *u = wani(s);
     const int mode = u->password_step == 1 ? 'o' : u->password_step == 2 ? 'p' : 'c';
-    size_t length = strlen(line);
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_WANI_PASSWORD,
@@ -585,10 +584,8 @@ static void password_input(Session *s, char *line) {
     } else if (action == PASSWORD_STORE_NEW) {
         u->password_step = 3;
     } else {
-        OPENSSL_cleanse(&u->change, sizeof(u->change));
         u->password_step = 0;
     }
-    OPENSSL_cleanse(line, length);
 }
 
 static int insert_personal(EditorDocument *d, const char *personal, int quote) {

@@ -305,9 +305,10 @@ void mmm_pfile_receive(Session *s, const char *bytes);
  */
 int mmm_pfile_require_text(Session *s);
 void mmm_pfile_append(Session *s, const char *text, size_t size);
-/** Process one password-change line. The adapter owns prompt transitions and
- * clears the input and temporary fields. Only the worker may change the account. */
-PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
+/** Consume and wipe a mutable password-change line. Only a request for the
+ * next field retains the temporary values. The adapter owns prompt transitions,
+ * and only the worker may change the account. */
+PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
                                  MmmPasswordStep step);
 void mmm_bad_service_command(Session *s);
 /** Only an accepted request can advance the selection or consume a stream row. */
