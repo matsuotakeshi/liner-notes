@@ -16,6 +16,16 @@ static MmmInput parse(const char *text, int member) {
 
 /** @brief Only the command folds case. Nested input and scan labels keep their bytes. */
 static void check_command_arguments(void) {
+    for (unsigned i = 1; i <= 255; i++) {
+        if (i == ' ' || i == '\t') {
+            continue;
+        }
+        char token[] = {'A', (char)i, 'Z', ' ', 'A', (char)i, 'Z', 0};
+        unsigned expected = i >= 'A' && i <= 'Z' ? i + 'a' - 'A' : i;
+        assert(mmm_split_verb(token) == token + 4);
+        assert(token[0] == 'a' && (unsigned char)token[1] == expected && token[2] == 'z');
+        assert(!token[3] && token[4] == 'A' && (unsigned char)token[5] == i && token[6] == 'Z');
+    }
     char nested[] = "SeNd\t  Mixed.Name  Text \t";
     char *rest = mmm_split_verb(nested);
     assert(!strcmp(nested, "send") && rest == nested + 7);

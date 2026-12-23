@@ -40,6 +40,21 @@ static void editor_commands(void) {
 
 int main(void) {
     editor_commands();
+    for (unsigned i = 1; i <= 255; i++) {
+        if (i == ' ' || i == '\t') {
+            continue;
+        }
+        char token[] = {'a', (char)i, 'z', '\t', 'a', (char)i, 'z', 0};
+        VsCommand parsed = vs_command(token);
+        if (i >= 128) {
+            assert(!*parsed.key && parsed.argument == token);
+        } else {
+            unsigned expected = i >= 'a' && i <= 'z' ? i - 'a' + 'A' : i;
+            assert(parsed.key[0] == 'A' && (unsigned char)parsed.key[1] == expected);
+            assert(parsed.key[2] == 'Z' && !parsed.key[3] && parsed.argument == token + 4);
+        }
+        assert(token[4] == 'a' && (unsigned char)token[5] == i && token[6] == 'z');
+    }
     char line[] = "  \xef\xbd\x8e\xef\xbc\xa1 MiXeD";
     VsCommand command = vs_command(line);
     assert(!strcmp(command.key, "NA") && !strcmp(command.argument, "MiXeD"));
