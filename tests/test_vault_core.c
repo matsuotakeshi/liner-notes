@@ -1285,6 +1285,49 @@ static void guide_fragments(void) {
     }
 }
 
+/* Preflight counts legacy 236-byte chunks even when live rows hold more.
+ * A refusal must leave a writable journal and the previous value intact. */
+static void guide_limits(const char *root, const Principal *manager) {
+    static const struct {
+        unsigned bytes, reserve, written;
+    } cases[] = {{0, 2, 2},   {236, 3, 3}, {237, 4, 3}, {240, 4, 3},
+                 {241, 4, 4}, {472, 4, 4}, {473, 5, 4}, {8192, 37, 37}};
+    char dir[3600], guide[VAULT_GUIDE_BYTES + 1];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        snprintf(dir, sizeof(dir), "%s/guide-%u", root, cases[i].bytes);
+        assert(vault_init(dir) == VAULT_OK);
+        memset(guide, 'g', cases[i].bytes);
+        guide[cases[i].bytes] = 0;
+        Vault *v = NULL;
+        VaultBoard board;
+        assert(vault_open(dir, &v) == VAULT_OK);
+        assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
+        assert(vault_board_set(v, manager, "Docs", "all", "none") == VAULT_OK);
+        assert(vault_board_metadata(v, manager, "Docs", 'i', "old") == VAULT_OK);
+        vault_close(v);
+
+        limit_events(dir, 5 + cases[i].reserve - 1);
+        assert(vault_open(dir, &v) == VAULT_OK);
+        assert(vault_board_metadata(v, manager, "Docs", 'i', guide) == VAULT_LIMIT);
+        assert(vault_board_get(v, manager, "Docs", &board) == VAULT_OK &&
+               !strcmp(board.info, "old"));
+        vault_close(v);
+
+        limit_events(dir, 5 + cases[i].reserve);
+        assert(vault_open(dir, &v) == VAULT_OK);
+        assert(vault_board_metadata(v, manager, "Docs", 'i', guide) == VAULT_OK);
+        if (cases[i].reserve > cases[i].written) {
+            assert(vault_board_metadata(v, manager, "Docs", 'n', "Label") == VAULT_OK);
+        }
+        assert(vault_board_metadata(v, manager, "Docs", 'n', "Full") == VAULT_LIMIT);
+        vault_close(v);
+        assert(vault_open(dir, &v) == VAULT_OK);
+        assert(vault_board_get(v, manager, "Docs", &board) == VAULT_OK &&
+               !strcmp(board.info, guide));
+        vault_close(v);
+    }
+}
+
 static void guide_budget(const char *root, const Principal *manager) {
     char dir[3600], guide[238];
     snprintf(dir, sizeof(dir), "%s/guide-budget", root);
@@ -1778,6 +1821,7 @@ int main(int argc, char **argv) {
     reserved_events(argv[1], argv[2], &foreign);
     guide_fragments();
     guide_budget(argv[1], &foreign);
+    guide_limits(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
     staged_upload_retry(argv[1], &foreign);
