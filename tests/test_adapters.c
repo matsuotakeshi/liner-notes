@@ -917,6 +917,63 @@ static void net_management_commands(void) {
     }
 }
 
+/* U follows a parent, I retraces the path. Neither a busy queue nor a
+ * failed header lookup is allowed to consume a history entry. */
+static void net_reader_history(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    static OperationResult r;
+    s.core.active = s.core.user = 1;
+    s.core.board = 7;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = OPEN_SCREEN;
+    ui.selected = 31;
+    ui.parent = 17;
+    for (unsigned depth = 0; depth <= 10; depth++) {
+        assert(ui.history_count == depth);
+        s.core.pending = 1;
+        ui.common.job = JOB_PREF;
+        for (int up = 0; up < 2; up++) {
+            reset(&output);
+            net_cock_line(&s, up ? (char[]){"U"} : (char[]){"i"});
+            int valid = up ? depth < 10 : depth > 0;
+            assert((strstr((char *)output.data, "Request unavailable") != NULL) == valid);
+            assert((strstr((char *)output.data, "Invalid command") != NULL) == !valid);
+            assert(ui.history_count == depth && !ui.back_action && ui.common.job == JOB_PREF);
+        }
+        s.core.pending = 0;
+        ui.back_action = 1;
+        ui.pending_history = ui.selected;
+        r.content =
+            (OperationContent){.id = ui.parent, .parent = ui.parent - 1, .state = ARTICLE_VISIBLE};
+        SessionResultView view = {.status = SESSION_RESULT_OK, .content = &r.content};
+        net_cock_result(&s, JOB_NET_HEADER, &r, view);
+        assert(!ui.back_action && ui.selected == r.content.id && ui.parent == r.content.parent);
+        if (depth < 10) {
+            assert(ui.history[depth] == ui.pending_history);
+        }
+    }
+    assert(ui.history_count == 10);
+    ui.back_action = -1;
+    net_cock_result(&s, JOB_NET_HEADER, &r, (SessionResultView){.status = SESSION_RESULT_FAILED});
+    assert(!ui.back_action && ui.history_count == 10);
+    while (ui.history_count) {
+        unsigned depth = ui.history_count;
+        ui.back_action = -1;
+        r.content.id = ui.history[depth - 1];
+        net_cock_result(&s, JOB_NET_HEADER, &r,
+                        (SessionResultView){.status = SESSION_RESULT_OK, .content = &r.content});
+        assert(!ui.back_action && ui.history_count == depth - 1 && ui.selected == r.content.id);
+    }
+    assert(ui.selected == 31);
+    puts("PASS: NET-COCK parent navigation and return history across ten levels");
+}
+
 /* A busy worker makes a valid reply distinguishable from a missing target.
  * Neither P nor F may substitute the other cursor, even with a numeric suffix. */
 static void net_reader_keys(void) {
@@ -4365,6 +4422,7 @@ int main(int argc, char **argv) {
     list_delivery();
     net_management_commands();
     net_reader_keys();
+    net_reader_history();
     busy_mail_selection();
     activity_navigation();
     busy_mail_recipient();
