@@ -575,6 +575,14 @@ the path, permissions and whether another process holds the file.
 
 While a server request is pending or a binary or ZMODEM transfer is active, the idle timeout is suspended. The session time limit for the member’s level still applies.
 
+無入力とレベル別の時間には、それぞれ0〜86400秒を指定できます。例えば
+`--idle-seconds 600 --level-seconds 5:86400` は無入力10分、レベル5の接続時間24時間です。
+どちらかを0にしても、もう一方の制限は変わりません。
+
+Both limits accept 0 to 86400 seconds. For example, `--idle-seconds 600 --level-seconds 5:86400`
+sets a ten-minute idle timeout and a 24-hour session limit for level 5.
+Setting either value to zero disables only that limit.
+
 本体を直接起動する場合、記事・メール・会員別投稿の件数上限は0〜2147483646、
 時間警告・猶予とUSERLOG保持は0〜1000000の半角数字で指定します。
 符号や空白は付けません。引数の読み取りは最初の不正な指定で止まります。
