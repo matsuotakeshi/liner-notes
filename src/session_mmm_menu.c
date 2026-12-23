@@ -300,8 +300,7 @@ void mmm_application_prompt(Session *s, const ApplicationForm *form) {
         session_display_menu_or_notice(s, DISPLAY_REGISTER_REVIEW, NULL);
         return;
     }
-    const DisplayListRow row = {.title = field};
-    session_display_menu_or_notice(s, DISPLAY_REGISTER_FIELD, &(DisplayMenuView){.row = &row});
+    session_display_application_field(s, field);
 }
 
 void mmm_shared_prompt(Session *s, DisplayScreen prompt) {

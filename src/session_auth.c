@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "session_policy_core.h"
 #include "registration_policy.h"
+#include "application_input.h"
 #include "menu.h"
 #include "session_display.h"
 #include "chat.h"
@@ -29,11 +30,9 @@ static void application_prompt(Session *s);
 int session_impl_application_input(Session *s, char *line) {
 
     if (rtbbs(s)->auth.application.step) {
-        ApplicationInput input = (!strcmp(line, "/CANCEL") || !strcmp(line, "/cancel"))
-                                     ? APPLICATION_CANCEL
-                                 : (!strcmp(line, "Y") || !strcmp(line, "y")) ? APPLICATION_CONFIRM
-                                 : (!strcmp(line, "E") || !strcmp(line, "e")) ? APPLICATION_RESTART
-                                                                              : APPLICATION_VALUE;
+        /* Only this adapter also accepts the literal lower-case cancellation alias. */
+        ApplicationInput input =
+            !strcmp(line, "/cancel") ? APPLICATION_CANCEL : application_input_key(line);
         ApplicationEffect effect =
             application_form_answer(&rtbbs(s)->auth.application, input, line);
         switch (effect) {
@@ -422,8 +421,7 @@ int session_impl_account_flags_result(Session *s, const BoardResult *completion,
 static void application_prompt(Session *s) {
     const char *field = application_form_field(&rtbbs(s)->auth.application);
     if (session_rtbbs_display_available(s)) {
-        const DisplayListRow row = {.title = field};
-        session_display_menu_or_notice(s, DISPLAY_REGISTER_FIELD, &(DisplayMenuView){.row = &row});
+        session_display_application_field(s, field);
     } else {
         /* The line protocol keeps its registration dialog for existing clients. */
         char text[180];

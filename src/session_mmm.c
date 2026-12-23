@@ -7,7 +7,7 @@
 #include "session_erika_k.h"
 #include "menu.h"
 #include "mmm_input.h"
-#include "form_flow_core.h"
+#include "application_input.h"
 #include "registration_policy.h"
 #include "vault_commands.h"
 #include "chat.h"
@@ -450,11 +450,8 @@ void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode) {
 
 static void application_value(Session *s, const char *line) {
     MmmUi *m = mmm_state(s);
-    ApplicationInput kind = !strcmp(line, "/CANCEL")                     ? APPLICATION_CANCEL
-                            : (!strcmp(line, "y") || !strcmp(line, "Y")) ? APPLICATION_CONFIRM
-                            : (!strcmp(line, "e") || !strcmp(line, "E")) ? APPLICATION_RESTART
-                                                                         : APPLICATION_VALUE;
-    ApplicationEffect result = application_form_answer(&m->application, kind, line);
+    ApplicationEffect result =
+        application_form_answer(&m->application, application_input_key(line), line);
     if (result == APPLICATION_PASSWORD)
         m->input = INPUT_PASSWORD;
     if (result == APPLICATION_REVIEW)

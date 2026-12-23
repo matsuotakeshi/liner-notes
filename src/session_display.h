@@ -17,6 +17,8 @@ void session_display_station(Session *, DisplayScreen, const char *legacy);
 void session_display_welcome(Session *s, const char *banner, const char *welcome);
 int session_display_rtbbs_reply(void *, MessageId, const UiReplyData *, char *, size_t);
 void session_display_unavailable(Session *);
+/** Render one borrowed field name. Review and line protocol prompts stay with the adapter. */
+void session_display_application_field(Session *s, const char *field);
 void session_display_registration(Session *, const RegistrationReceipt *);
 void session_display_wrapped_menu(Session *, DisplayScreen, const DisplayMenuView *);
 void session_display_menu_or_notice(Session *, DisplayScreen, const DisplayMenuView *);

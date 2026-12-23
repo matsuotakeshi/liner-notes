@@ -716,6 +716,11 @@ int session_display_emit(Session *s, DisplayScreen screen) {
     return session_display_emit_menu(s, screen, NULL);
 }
 
+void session_display_application_field(Session *s, const char *field) {
+    const DisplayListRow row = {.title = field};
+    session_display_menu_or_notice(s, DISPLAY_REGISTER_FIELD, &(DisplayMenuView){.row = &row});
+}
+
 void session_display_registration(Session *s, const RegistrationReceipt *receipt) {
     DisplayScreen screen;
     switch (receipt->status) {

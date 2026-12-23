@@ -1152,7 +1152,7 @@ DISPLAY_SHARED_MANAGE	prompts/manage.txt	session_mmm_menu.c	共通	共通	共通
 DISPLAY_SHARED_NEWS	prompts/news.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_NOTE	prompts/note.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_READ	prompts/read.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_REGISTER_FIELD	prompts/registration-field.txt	session_auth.c, session_mmm_menu.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_REGISTER_FIELD	prompts/registration-field.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_REGISTER_REVIEW	prompts/registration-review.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_RESPONSE	prompts/response.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_INPUT_LOCATION	prompts/rt-location.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
