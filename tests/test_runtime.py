@@ -276,6 +276,22 @@ def startup_options(binary):
     print('PASS: startup option bounds, flag consumption and first rejection')
 
 
+def endpoint_before_storage(binary):
+    """Validate the argument count and bind address before creating any site files."""
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        args = [executable, '--bind', 'invalid', '--database', str(root / 'site.db')]
+        files = [str(root / name) for name in ('board', 'members', 'catalog', 'extra')]
+        for count in range(5):
+            result = subprocess.run([*args, '0', *files[:count]], capture_output=True, timeout=10)
+            reason = b'invalid --bind address:' if count <= 3 else b'usage: runtime '
+            assert result.returncode == 2 and not result.stdout, (count, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (count, result)
+            assert not list(root.iterdir()), (count, list(root.iterdir()))
+    print('PASS: endpoint validation precedes database and positional file setup')
+
+
 def missing_member_file(binary):
     """Reject member-only settings before opening the board or any listener."""
     cases = [
@@ -340,6 +356,7 @@ def startup_log_failures(binary):
 
 def run(binary):
     startup_options(binary)
+    endpoint_before_storage(binary)
     missing_member_file(binary)
     startup_log_failures(binary)
     process = subprocess.Popen(
