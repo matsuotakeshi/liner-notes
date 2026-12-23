@@ -3,7 +3,43 @@
 #include <stdio.h>
 #include <string.h>
 
+static void editor_commands(void) {
+    const struct {
+        const char *line;
+        int confirming;
+        VsEditAction action;
+        const char *parameter;
+    } cases[] = {
+        {" /CAN", 0, VS_EDIT_TEXT, NULL},
+        {"/title xx: MiXeD:A", 0, VS_EDIT_TITLE, " MiXeD:A"},
+        {"/TITLE\t  Case", 0, VS_EDIT_TITLE, "Case"},
+        {"/\xef\xbd\x8c\xef\xbc\xae", 0, VS_EDIT_NUMBERED, ""},
+        {"/d:", 0, VS_EDIT_DELETE, ""},
+        {"/?", 0, VS_EDIT_HELP, ""},
+        {"/post", 0, VS_EDIT_SAVE, ""},
+        {"/NEW", 0, VS_EDIT_CLEAR, ""},
+        {"/CAN", 1, VS_EDIT_INVALID, NULL},
+        {"", 1, VS_EDIT_SAVE, NULL},
+        {" ", 1, VS_EDIT_INVALID, NULL},
+        {"Y:", 1, VS_EDIT_INVALID, NULL},
+        {"y", 1, VS_EDIT_SAVE, NULL},
+        {"Q", 1, VS_EDIT_CANCEL, NULL},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char input[64];
+        strcpy(input, cases[i].line);
+        VsEditInput edit = vs_edit_parse(input, cases[i].confirming);
+        assert(edit.action == cases[i].action);
+        if (cases[i].parameter) {
+            assert(edit.parameter && !strcmp(edit.parameter, cases[i].parameter));
+        } else {
+            assert(!edit.parameter && !strcmp(input, cases[i].line));
+        }
+    }
+}
+
 int main(void) {
+    editor_commands();
     char line[] = "  \xef\xbd\x8e\xef\xbc\xa1 MiXeD";
     VsCommand command = vs_command(line);
     assert(!strcmp(command.key, "NA") && !strcmp(command.argument, "MiXeD"));

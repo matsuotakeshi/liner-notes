@@ -451,43 +451,84 @@ static void edit_list(Session *s, int numbered) {
     (void)editor_view_write_lines(&d, 1, info.lines, numbered, session_queue_text_callback, s);
 }
 
-static void editor_answer(Session *s, const char *line, VsCommand c) {
-    VsUi *u = vs(s);
-    if (key(c, "L")) {
-        edit_list(s, 0);
-    } else if (key(c, "A")) {
-        u->input = VS_IDLE;
-        mmm_ui_editor(s, "u");
-    } else if (key(c, "Y") || !*line) {
-        u->input = VS_IDLE;
-        mmm_ui_editor(s, "w");
-    } else if (key(c, "N") || key(c, "Q")) {
-        u->input = VS_IDLE;
-        u->posting = 0;
-        mmm_ui_editor(s, "q");
-    } else {
-        bad(s);
-    }
-}
-
-static void edit_row(Session *s, EditorDocument *document, VsCommand c, const char *parameter) {
+static void edit_row(Session *s, EditorDocument *document, VsEditInput edit) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
     EditorInfo bounds;
     uint32_t row = m->insert_at ? m->insert_at : 1;
     if (editor_inspect(document, &bounds) != EDITOR_OK ||
-        (*parameter && !mmm_number(parameter, &row))) {
+        (*edit.parameter && !mmm_number(edit.parameter, &row))) {
         bad(s);
-    } else if (key(c, "/I") && row <= bounds.lines + 1) {
+    } else if (edit.action == VS_EDIT_INSERT && row <= bounds.lines + 1) {
         m->insert_at = row;
         m->input = INPUT_BODY;
-    } else if (key(c, "/O") && row <= bounds.lines) {
+    } else if (edit.action == VS_EDIT_REPLACE && row <= bounds.lines) {
         u->edit_line = (int)row;
         u->input = VS_EDITOR_REPLACE;
-    } else if (key(c, "/D") && editor_apply(document, EDITOR_DELETE, row, row, NULL) == EDITOR_OK) {
+    } else if (edit.action == VS_EDIT_DELETE &&
+               editor_apply(document, EDITOR_DELETE, row, row, NULL) == EDITOR_OK) {
         m->insert_at = row;
     } else {
         bad(s);
+    }
+}
+
+static void apply_edit(Session *s, EditorDocument *document, VsEditInput edit) {
+    VsUi *u = vs(s);
+    MmmUi *m = &u->common;
+    int confirming = u->input == VS_EDITOR_MENU;
+    MmmPrompt previous = m->input;
+    if (!confirming) {
+        m->input = INPUT_EDITOR;
+    }
+    switch (edit.action) {
+    case VS_EDIT_MENU:
+        u->input = VS_EDITOR_MENU;
+        editor_menu(s, 1);
+        break;
+    case VS_EDIT_HELP:
+        m->input = previous;
+        editor_menu(s, 0);
+        break;
+    case VS_EDIT_SAVE:
+    case VS_EDIT_CANCEL:
+    case VS_EDIT_APPEND:
+        if (confirming) {
+            u->input = VS_IDLE;
+        }
+        if (edit.action == VS_EDIT_CANCEL) {
+            u->posting = 0;
+            mmm_ui_editor(s, "q");
+        } else {
+            mmm_ui_editor(s, edit.action == VS_EDIT_SAVE ? "w" : "u");
+        }
+        break;
+    case VS_EDIT_TITLE:
+        if (editor_apply(document, EDITOR_SET_TITLE, 0, 0, edit.parameter) != EDITOR_OK) {
+            bad(s);
+        }
+        break;
+    case VS_EDIT_CLEAR:
+        if (editor_apply(document, EDITOR_CLEAR, 0, 0, NULL) == EDITOR_OK) {
+            m->insert_at = 1;
+        } else {
+            bad(s);
+        }
+        break;
+    case VS_EDIT_LIST:
+    case VS_EDIT_NUMBERED:
+        edit_list(s, edit.action == VS_EDIT_NUMBERED);
+        m->input = previous;
+        break;
+    case VS_EDIT_INSERT:
+    case VS_EDIT_REPLACE:
+    case VS_EDIT_DELETE:
+        edit_row(s, document, edit);
+        break;
+    default:
+        editor_menu(s, 0);
+        m->input = previous;
+        break;
     }
 }
 
@@ -509,55 +550,15 @@ int vs_editor(Session *s, char *line) {
         u->input = VS_IDLE;
         return 1;
     }
-    if (u->input == VS_EDITOR_MENU) {
-        editor_answer(s, line, vs_command(line));
-        return 1;
-    }
-    if (*line != '/') {
+    VsEditInput edit = vs_edit_parse(line, u->input == VS_EDITOR_MENU);
+    if (edit.action == VS_EDIT_TEXT) {
         return 0;
     }
-    char *parameter = strchr(line, ':');
-    if (parameter) {
-        *parameter++ = 0;
+    if (u->input == VS_EDITOR_MENU && edit.action == VS_EDIT_INVALID) {
+        bad(s);
+        return 1;
     }
-    VsCommand c = vs_command(line);
-    if (!parameter) {
-        parameter = c.argument;
-    }
-    MmmPrompt previous = m->input;
-    m->input = INPUT_EDITOR;
-    if (key(c, "//")) {
-        u->input = VS_EDITOR_MENU;
-        editor_menu(s, 1);
-    } else if (key(c, "/H") || key(c, "/?")) {
-        m->input = previous;
-        editor_menu(s, 0);
-    } else if (key(c, "/ES") || key(c, "/POST")) {
-        mmm_ui_editor(s, "w");
-    } else if (key(c, "/ABT") || key(c, "/CAN")) {
-        u->posting = 0;
-        mmm_ui_editor(s, "q");
-    } else if (key(c, "/A")) {
-        mmm_ui_editor(s, "u");
-    } else if (key(c, "/TITLE")) {
-        if (editor_apply(&d, EDITOR_SET_TITLE, 0, 0, parameter) != EDITOR_OK) {
-            bad(s);
-        }
-    } else if (key(c, "/CLR") || key(c, "/NEW")) {
-        if (editor_apply(&d, EDITOR_CLEAR, 0, 0, NULL) == EDITOR_OK) {
-            m->insert_at = 1;
-        } else {
-            bad(s);
-        }
-    } else if (key(c, "/L") || key(c, "/LN")) {
-        edit_list(s, key(c, "/LN"));
-        m->input = previous;
-    } else if (key(c, "/I") || key(c, "/O") || key(c, "/D")) {
-        edit_row(s, &d, c, parameter);
-    } else {
-        editor_menu(s, 0);
-        m->input = previous;
-    }
+    apply_edit(s, &d, edit);
     return 1;
 }
 
