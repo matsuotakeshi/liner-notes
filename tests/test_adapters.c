@@ -2126,6 +2126,58 @@ static void conference_pages(void) {
     puts("PASS: MMM and MASH conference paging, scan acknowledgement and room recovery");
 }
 
+/* A local TOPIC parser and a password-specific busy notice are independent.
+ * Only an initial Erika connection includes the station greeting. */
+static void profile_entry_and_notices(void) {
+    static Session s;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {
+        session_ui_mmm(),       session_ui_mash(),     session_ui_ktbbs(),
+        session_ui_big_model(), session_ui_wani_bbs(), session_ui_net_cock(),
+        session_ui_vs(),        session_ui_wwiv(),     session_ui_erika_k(),
+    };
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        memset(&s, 0, sizeof(s));
+        s.ui_binding.config = session_ui_default();
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        s.connection.io = (SessionIO){&output, text, NULL, NULL};
+        s.connection.columns = 80;
+        s.core.active = 1;
+        for (int initial = 1; initial >= 0; initial--) {
+            reset(&output);
+            ui->enter(&s, initial, 1, LANGUAGE_EN);
+            assert(!!strstr((char *)output.data, "RTBBS-PROBE") == initial);
+            int greet = initial && ui == session_ui_erika_k();
+            assert(!!strstr((char *)output.data, "Bulletin Board System") == greet);
+            assert(!!strstr((char *)output.data, "Welcome to ") == greet);
+        }
+        s.core.user = s.core.pending = 1;
+        MmmUi *m = mmm_state(&s);
+        m->job = JOB_MAIL;
+        int special = ui == session_ui_wani_bbs() || ui == session_ui_net_cock();
+        for (int password = 0; password <= 1; password++) {
+            reset(&output);
+            OperationRequest *q = mmm_request(&s, password ? 'k' : '!');
+            assert(q && !mmm_submit(&s, q, JOB_PASSWORD_CHANGE));
+            const char *notice =
+                special && password ? "Password not changed." : "Request unavailable.";
+            assert(strstr((char *)output.data, notice));
+        }
+        reset(&output);
+        char line[] = "TOPIC";
+        ui->line(&s, line, strlen(line));
+        int local = special || ui == session_ui_vs();
+        assert(strstr((char *)output.data,
+                      local ? "Request unavailable" : "TOPIC is currently unavailable"));
+        assert(m->job == JOB_MAIL && s.core.pending);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /* NET-COCK and VS accept the same TOPIC actions after dialect-specific
  * tokenization. A refused request must leave the continuation intact. */
 static void busy_topic_commands(void) {
@@ -4091,6 +4143,7 @@ int main(int argc, char **argv) {
     editor_transitions();
     conference_pages();
     busy_topic_commands();
+    profile_entry_and_notices();
     topic_pages();
     board_parent_commands();
     board_pages();
