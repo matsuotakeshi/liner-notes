@@ -2245,10 +2245,53 @@ static void stop_services(socket_t listener, LnSshServer *ssh_server) {
 #endif
 }
 
+/** Initialize site data and policy only after validating the listening endpoint. */
+static int initialize_site(RuntimeOptions *options, int argc, char **argv) {
+    /* prepare_endpoint validated the number of positional arguments. Keep
+     * an explicitly empty path distinct from an omitted file. */
+    options->board_file = argc >= 3 ? argv[2] : NULL;
+    options->members_file = argc >= 4 ? argv[3] : NULL;
+    options->catalog_file = argc == 5 ? argv[4] : NULL;
+    int result = prepare_services(options);
+    if (result) {
+        return result;
+    }
+    result = configure_timezone(options->zone);
+    if (result) {
+        return result;
+    }
+    return load_site_services(options);
+}
+
+/** Own both listener handles from startup through event-loop shutdown. */
+static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
+                 struct sockaddr_in addr) {
+    LnSshServer *ssh_server = NULL;
+    socket_t listener = INVALID;
+    int result = start_ssh(options, ssh_config, &ssh_server);
+    if (result) {
+        return result;
+    }
+    result = start_board_services(options);
+    if (result) {
+        return result;
+    }
+    result = open_listener(addr, options->bind_address, &listener);
+    if (result) {
+        return result;
+    }
+    if (ssh_server) {
+        printf("SSH LISTEN %s %u\n", ssh_config->bind, ssh_config->port);
+        fflush(stdout);
+    }
+    result = run_event_loop(listener, ssh_server, ui_config);
+    stop_services(listener, ssh_server);
+    return result || log_failed;
+}
+
 int main(int argc, char **argv) {
     const char *program = argv[0];
     LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
-    LnSshServer *ssh_server = NULL;
     SessionUiConfig ui_config = session_ui_default();
     RuntimeOptions options = {
         .help_directory = "help",
@@ -2278,45 +2321,13 @@ int main(int argc, char **argv) {
         return result;
     }
     struct sockaddr_in addr;
-    socket_t listener = INVALID;
     result = prepare_endpoint(&options, program, argc, argv, &addr);
     if (result) {
         return result;
     }
-    /* prepare_endpoint validated the number of positional arguments. Keep
-     * an explicitly empty path distinct from an omitted file. */
-    options.board_file = argc >= 3 ? argv[2] : NULL;
-    options.members_file = argc >= 4 ? argv[3] : NULL;
-    options.catalog_file = argc == 5 ? argv[4] : NULL;
-    result = prepare_services(&options);
+    result = initialize_site(&options, argc, argv);
     if (result) {
         return result;
     }
-    result = configure_timezone(options.zone);
-    if (result) {
-        return result;
-    }
-    result = load_site_services(&options);
-    if (result) {
-        return result;
-    }
-    result = start_ssh(&options, &ssh_config, &ssh_server);
-    if (result) {
-        return result;
-    }
-    result = start_board_services(&options);
-    if (result) {
-        return result;
-    }
-    result = open_listener(addr, options.bind_address, &listener);
-    if (result) {
-        return result;
-    }
-    if (ssh_server) {
-        printf("SSH LISTEN %s %u\n", ssh_config.bind, ssh_config.port);
-        fflush(stdout);
-    }
-    result = run_event_loop(listener, ssh_server, &ui_config);
-    stop_services(listener, ssh_server);
-    return result || log_failed;
+    return serve(&options, &ssh_config, &ui_config, addr);
 }
