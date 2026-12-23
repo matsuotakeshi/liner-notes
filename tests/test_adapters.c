@@ -281,6 +281,60 @@ static void service_navigation(void) {
     }
 }
 
+static int menu_rendered(Session *s, DisplayScreen screen) {
+    static char rendered[DISPLAY_OUTPUT_MAX];
+    return !!session_display_render(s, screen, 0, rendered, sizeof(rendered));
+}
+
+/** A chat notification during editing is specific to RTBBS. */
+static void editor_visibility(void) {
+    static Session s;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_rtbbs(), session_ui_mmm(),
+                                          session_ui_wani_bbs()};
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *profile = profiles[i];
+        s.ui_binding.active = profile;
+        s.ui_binding.state = calloc(1, profile->state_size);
+        assert(s.ui_binding.state);
+        for (unsigned flags = 0; flags < 8; flags++) {
+            int editing = flags & 1;
+            int chatting = !!(flags & 2);
+            int connector = !!(flags & 4);
+            s.connection.connector_token[0] = connector ? 'X' : 0;
+            if (profile == session_ui_rtbbs()) {
+                rtbbs(&s)->presentation.ui.enabled = 1;
+                rtbbs(&s)->editor.editing = editing;
+                rtbbs(&s)->conversation.chatting = chatting;
+                assert(menu_rendered(&s, DISPLAY_READER_MORE) == !connector);
+                assert(menu_rendered(&s, DISPLAY_TALK_SELECT) == !connector);
+                assert(menu_rendered(&s, DISPLAY_ONLINE_END) == (!editing || !connector));
+            } else {
+                MmmUi *m = mmm_state(&s);
+                m->language = LANGUAGE_EN;
+                m->input = editing ? INPUT_BODY : INPUT_NONE;
+                m->chatting = chatting;
+                if (profile == session_ui_wani_bbs()) {
+                    assert(menu_rendered(&s, DISPLAY_WANI_SIGNATURE_INSERTED) == !connector);
+                    assert(menu_rendered(&s, DISPLAY_WANI_SIGNATURE_SAVED) == !editing);
+                }
+            }
+            assert(menu_rendered(&s, DISPLAY_MAIN_MENU) == !editing);
+            assert(menu_rendered(&s, DISPLAY_SHARED_BODY) == !connector);
+            int overlay = profile == session_ui_rtbbs() && chatting && !connector;
+            assert(menu_rendered(&s, DISPLAY_CHAT_LEFT) == (!editing || overlay));
+            assert(menu_rendered(&s, DISPLAY_WIRE_IN) == (!editing || overlay));
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** Role-specific resources also require a logged-in member. */
 static void management_visibility(void) {
     static Session s;
@@ -3221,6 +3275,7 @@ int main(int argc, char **argv) {
     busy_telegram_lines();
     busy_game_selection();
     service_navigation();
+    editor_visibility();
     management_visibility();
     management_navigation();
     profile_board_position();
