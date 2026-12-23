@@ -149,6 +149,10 @@ Use the total file size in bytes, even when resuming a transfer.
 The BBS refuses further writes if the partial file already exceeds its reservation.
 Both size and content must match before publication.
 
+受信データの登録進捗が100%と表示されても、登録結果の通知までお待ちください。転送終了時に残った通信データを処理してから、通常の入力に戻ります。
+
+Wait for the registration result even if progress reaches 100%. The BBS discards trailing transfer bytes before it resumes normal input.
+
 KTBBSのファイル画面では `X`（XMODEM）、`Y`（YMODEM）、`Z`（ZMODEM）、
 `M`（MLINK）で方式を選び、取得は `D`、登録は `U` に進みます。
 NET-COCKの取得キーは `X`、`Y`、`Z` です。どちらの画面でも `X` は通常のXMODEMです。
