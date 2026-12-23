@@ -76,6 +76,12 @@ When listing individual boards by number or label, include each board only once.
 
 For a board marked `-x`, `new` shows the index only if the entire board has no new articles. Continuous reading with `new -n` skips the index.
 
+巡回開始日時を一時変更しても、指定ボードの連続表示にはその日時を使いません。
+例えば、基準日時より前の未読も読むには `open -n #3` のようにボードを指定します。
+
+A temporary scan date does not restrict continuous reading on a single board.
+For example, `open -n #3` includes unread posts on board 3 from before that date.
+
 巡回先を番号で登録するときは、メニュー専用のボードやパスワードの入力が必要なボードを指定できません。登録後にこれらの条件に変わった場合、そのボードは巡回時に飛ばします。BIG-Model・WWIV・絵理香K版の巡回先は別々に保存されます。
 
 `open -s @synth` と `open -x @synth` は、指定したボードの最初の新着記事を開きます。新着がなければ `-s` は元の画面へ戻り、`-x` は索引を表示します。 `@synth` は[全体管理者が割り当てるアクセスラベル](board-admin.md#mmm-access-label)です。従来の `#番号` と表示名も使えます。
