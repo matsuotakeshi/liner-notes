@@ -12,6 +12,10 @@ Telnetは平文です。インターネットからの利用にはHTTPS WebUIま
 
 A delayed login result from before a password change cannot restore access. If another terminal was disconnected, sign in again with the new password.
 
+自分でパスワードを変更すると、変更した端末ではそのまま利用を続けられます。同じ会員IDで変更前から接続している他の端末は、ログインし直す必要があります。
+
+When you change your password, you can continue on the same connection. Sign in again on other terminals that used the previous password.
+
 内蔵SSHでは、ログイン処理中に接続が終了した場合や、応答が元の接続に対応しない場合、その応答で新しい接続にログインすることはできません。接続をやり直して認証してください。
 
 If the original SSH connection closes during sign-in, its pending login reply cannot sign you in on a new connection. Reconnect and authenticate again.
