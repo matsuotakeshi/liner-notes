@@ -100,6 +100,10 @@ Compacting the vault index into a separate file preserves the original IDs.
 
 Lは一覧、Iは案内、Uは登録、D番号は取得、Bはバッチ、Sは検索、Nは日付新着です。現在位置を維持して操作します。親ボードの閲覧権限・共通パスワードも適用され、`FILEUNLOCK パス` で非表示入力します。パスワード解除は接続中だけで、変更・ログアウトで無効です。
 
+管理者がパスワードを変更した場合は、接続中でも新しいパスワードで解錠し直してください。入力を間違えても以前の解錠状態が復活することはありません。
+
+If the password changes during your session, unlock the file board again with the new password. A failed attempt does not restore the old grant.
+
 ## 一覧・検索・選択後の操作
 
 NET-COCKとVSではファイルの詳細を表示すると、その番号が操作対象になります。詳細を見るだけで一括転送の対象に追加されることはありません。
