@@ -288,6 +288,18 @@ static int allocated_id(uint32_t id) {
     return id && id <= count;
 }
 
+/** Borrow one allocated account, including pending and retired names.
+ * Do not keep this pointer across another account lookup (index eviction).
+ */
+static const User *allocated_user(uint32_t id) {
+    return allocated_id(id) ? user_at(id - 1) : NULL;
+}
+
+static const User *active_user(uint32_t id) {
+    const User *user = allocated_user(id);
+    return user && !user->deleted ? user : NULL;
+}
+
 static void copy_credentials(User *user, const unsigned char *row) {
     memcpy(user->salt, row + MEMBER_SALT_OFFSET, sizeof(user->salt));
     memcpy(user->hash, row + MEMBER_HASH_OFFSET, sizeof(user->hash));
@@ -692,10 +704,11 @@ void members_close(void) {
     profile_required = 0;
 }
 int members_active(uint32_t id) {
-    return id && id <= count && !(*user_at(id - 1)).deleted;
+    return active_user(id) != NULL;
 }
 int members_deleted(uint32_t id) {
-    return id && id <= count ? (*user_at(id - 1)).deleted : 0;
+    const User *user = allocated_user(id);
+    return user ? user->deleted : 0;
 }
 int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     if (!members_active(id) || !members_active(actor) || kind < 1 || kind > 4 ||
@@ -710,7 +723,8 @@ int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     return 1;
 }
 const char *members_name(uint32_t id) {
-    return allocated_id(id) ? user_at(id - 1)->name : NULL;
+    const User *user = allocated_user(id);
+    return user ? user->name : NULL;
 }
 
 /** Return the configured first ID or a candidate in the caller's buffer.
@@ -900,11 +914,8 @@ static int store_preferences(uint32_t id, const PreferenceRecord *value, int ful
 }
 
 int members_preferences(uint32_t user, int *language, int *pager) {
-    if (!members_name(user)) {
-        return 0;
-    }
-    const User *stored = user_at(user - 1);
-    if (!stored->preferences) {
+    const User *stored = allocated_user(user);
+    if (!stored || !stored->preferences) {
         return 0;
     }
     *language = stored->language;
@@ -993,10 +1004,10 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
 
 void members_chat_preferences(uint32_t user, ChatPreferences *out) {
     memset(out, 0, sizeof(*out));
-    if (!allocated_id(user)) {
+    const User *owner = allocated_user(user);
+    if (!owner) {
         return;
     }
-    const User *owner = user_at(user - 1);
     out->revision = owner->chat_revision;
     out->deny = owner->chat_deny;
 
@@ -1033,10 +1044,10 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
 void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
     *deny = 0;
     *revision = 0;
-    if (!allocated_id(user)) {
+    const User *owner = allocated_user(user);
+    if (!owner) {
         return;
     }
-    const User *owner = user_at(user - 1);
     *deny = owner->mail_notify_deny;
     *revision = owner->mail_notify_revision;
 }
@@ -1049,13 +1060,15 @@ int members_set_mail_notify(uint32_t user, int deny) {
 }
 
 int members_level(uint32_t user) {
-    return members_name(user) ? (*user_at(user - 1)).level : 0;
+    const User *member = allocated_user(user);
+    return member ? member->level : 0;
 }
 uint32_t members_groups(uint32_t user) {
     return members_group_word(user, 0);
 }
 int members_pending(uint32_t user) {
-    return members_active(user) && (*user_at(user - 1)).pending;
+    const User *member = active_user(user);
+    return member && member->pending;
 }
 /* A missing clock value is represented by zero for approvals and level changes. */
 static uint64_t rights_time(void) {
@@ -1092,11 +1105,8 @@ int members_approve(uint32_t user, uint32_t actor) {
 }
 
 uint32_t members_group_word(uint32_t user, unsigned word) {
-    if (!allocated_id(user)) {
-        return 0;
-    }
-    const User *member = user_at(user - 1);
-    if (word > 3) {
+    const User *member = allocated_user(user);
+    if (!member || word > 3) {
         return 0;
     }
     return word ? member->group_high[word - 1] : member->groups;
@@ -1157,10 +1167,10 @@ void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsig
     *columns = 0;
     *rows = 0;
     *aux = 0;
-    if (!members_name(user)) {
+    const User *stored = allocated_user(user);
+    if (!stored) {
         return;
     }
-    const User *stored = user_at(user - 1);
     *aux = stored->aux;
     *editor = stored->editor;
     if (stored->columns) {
