@@ -69,6 +69,7 @@ int erika_secret(const Session *);
 int erika_ready(const Session *);
 void erika_password(Session *, char *);
 int erika_automatic(const Session *);
+int erika_keep_board(const Session *);
 void erika_stop(Session *);
 void erika_tick(Session *);
 void erika_result(Session *, MmmJob, const OperationResult *, SessionResultView);
