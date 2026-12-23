@@ -29,6 +29,10 @@
 
 In the new article list, select a row by number. Enter starts with the first article on each new page. Use `L` to advance when another page is available.
 
+新着一覧の番号を直接指定しても、Enter で順に読む位置は進みません。通常の記事一覧で `#` 付きの記事IDを指定したときは、そのボードの記事だけを開けます。
+
+Selecting a row by number in the new article list leaves the Enter cursor in place. In the regular index, a `#` article ID must belong to the selected board.
+
 `N@` の中断中は、`Y` で再開、`N` または `0` で主メニューへ戻ります。
 
 日付を指定して連続表示するには、主メニューで `N @ 2026-12-22` のように入力します。`N` の後で日付を聞かれた場合は `@ 2026-12-22` と入力できます。
