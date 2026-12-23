@@ -506,11 +506,10 @@ int session_impl_mail_batch_command(Session *s, char *line) {
 
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (completion->feedback.mail_batch) {
-        BatchIds ids = {.count = completion->feedback.count};
-        memcpy(ids.ids, completion->feedback.ids, sizeof(ids.ids));
-        if (ids.count &&
-            batch_format_ids(&ids, s->connection.zmodem_text, sizeof(s->connection.zmodem_text))) {
+    const OperationFeedback *feedback = &completion->feedback;
+    if (feedback->mail_batch) {
+        if (batch_format_attachments(feedback->ids, feedback->count, s->connection.zmodem_text,
+                                     sizeof(s->connection.zmodem_text))) {
             s->connection.zmodem_receive = MAIL_SEND_BATCH;
             s->connection.zmodem_protocol = rtbbs(s)->mail_state.mail_batch_protocol;
             s->connection.zmodem_id = 0;

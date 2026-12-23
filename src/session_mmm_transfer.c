@@ -4,7 +4,6 @@
 #include "transfer_mode.h"
 #include "zmodem_host.h"
 #include <stdio.h>
-#include <string.h>
 
 int mmm_ui_select_protocol(Session *s, unsigned protocol) {
     const DisplayTransferView selection = {.protocol =
@@ -96,14 +95,11 @@ void mmm_pfile_receive(Session *s, const char *bytes) {
 }
 
 void mmm_mail_batch_result(Session *s, const OperationFeedback *feedback) {
-    if (feedback->mail_batch && feedback->count && feedback->count <= BATCH_CAPACITY) {
-        BatchIds files = {.count = feedback->count};
-        char text[180];
-        memcpy(files.ids, feedback->ids, files.count * sizeof(files.ids[0]));
-        if (batch_format_ids(&files, text, sizeof(text))) {
-            mmm_ui_transfer(s, MAIL_SEND_BATCH, 0, text);
-            return;
-        }
+    char text[180];
+    if (feedback->mail_batch &&
+        batch_format_attachments(feedback->ids, feedback->count, text, sizeof(text))) {
+        mmm_ui_transfer(s, MAIL_SEND_BATCH, 0, text);
+        return;
     }
     transfer_hint(s, DISPLAY_TRANSFER_NO_ATTACHMENTS, DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS);
 }

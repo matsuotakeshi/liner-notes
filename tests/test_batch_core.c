@@ -172,6 +172,14 @@ static void protocol(void) {
     for (unsigned i = 0; i < 16; i++)
         ids.ids[i] = UINT32_MAX;
     assert(batch_format_ids(&ids, out, sizeof(out)) && strlen(out) == 175);
+    char attachments[176] = "previous";
+    assert(!batch_format_attachments(ids.ids, 0, attachments, sizeof(attachments)));
+    assert(!strcmp(attachments, "previous"));
+    assert(batch_format_attachments(ids.ids, 16, attachments, sizeof(attachments)));
+    assert(!strcmp(attachments, out));
+    assert(!batch_format_attachments(ids.ids, 16, attachments, 175) && !*attachments);
+    assert(!batch_format_attachments(ids.ids, 17, attachments, sizeof(attachments)));
+    assert(!*attachments);
     ids.count = 17;
     assert(!batch_format_ids(&ids, out, sizeof(out)) && !*out);
     uint32_t id;
