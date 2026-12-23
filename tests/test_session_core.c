@@ -157,6 +157,52 @@ static void account_epochs(OperationResult *r) {
     puts("PASS: account epoch high water, delayed login and connection reuse");
 }
 
+/* The origin advances before a scan of the affected account. Completion
+ * separately throttles successful changes, including actor-only GROUPMOVE. */
+static void password_notices(OperationResult *r) {
+    SessionAccountEpochs *epochs = calloc(1, sizeof(*epochs));
+    assert(epochs);
+    for (unsigned mask = 0; mask < 128; mask++) {
+        SessionCore s = {
+            .active = 1, .pending = 1, .slot = 4, .id = 81, .user = MEMBER_MAX, .user_epoch = 10};
+        SessionCore peer = {.user = MEMBER_MAX, .user_epoch = 10};
+        epochs->latest[MEMBER_MAX] = 0;
+        r->slot = s.slot;
+        r->session = mask & 1 ? 82 : 81;
+        r->password_changed = !!(mask & 2);
+        r->account_user = mask & 4 ? 0 : MEMBER_MAX;
+        r->account_epoch = mask & 8 ? 9 : 11;
+        r->feedback.failed = !!(mask & 16);
+        r->service_action = mask & 32 ? '2' : 0;
+        s.closing = !!(mask & 64);
+        int live = !(mask & (1 | 64));
+        int current = live && r->password_changed && r->account_epoch == 11;
+        int explicit_change = current && r->account_user;
+        if (r->password_changed && r->account_user && r->account_user <= MEMBER_MAX) {
+            (void)session_core_password_epoch(&s, r->session, r->account_user, r->account_epoch);
+        }
+        assert(s.user_epoch == (explicit_change ? 11u : 10u) && !s.auth_after && s.pending);
+        int scan = session_core_observe_epoch(epochs, r->account_user, r->account_epoch);
+        assert(scan == !!r->account_user);
+        int stale = scan && r->account_epoch == 11;
+        assert(session_core_account_stale(epochs, &peer, MEMBER_MAX) == stale);
+        assert(session_core_account_stale(epochs, &s, MEMBER_MAX) == (stale && !explicit_change));
+        if (!stale || explicit_change) {
+            assert(session_core_complete(&s, r, 500) == live);
+            int success = live && !r->feedback.failed;
+            int advanced = explicit_change || (success && current);
+            assert(s.user_epoch == (advanced ? 11u : 10u));
+            uint64_t expected = success && current ? 1500 : 0;
+            if (success && r->service_action == '2') {
+                expected = 500;
+            }
+            assert(s.auth_after == expected);
+        }
+    }
+    free(epochs);
+    memset(r, 0, sizeof(*r));
+}
+
 /* Capture SSH ownership before completion clears pending. A stale identity
  * must be revoked before any history lookup, even when the epoch arrives late. */
 static void login_routing(OperationResult *r) {
@@ -242,6 +288,7 @@ int main(void) {
     assert(q && copy && r);
     submission_format();
     account_epochs(r);
+    password_notices(r);
     login_routing(r);
     preference_fields(q);
     preference_payload_bounds(q);
