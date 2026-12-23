@@ -58,6 +58,20 @@ static inline ArticleOutcome article_check_board(const ArticleActor *actor, Arti
     return catalog_read(board, actor ? actor->user : 0) ? ARTICLE_OK : ARTICLE_BOARD_DENIED;
 }
 
+/**
+ * @brief Check visibility for a mutation after identity and scope checks.
+ * @param[in] id Existing article in the selected board.
+ * @return ARTICLE_STORAGE on lookup failure, ARTICLE_HIDDEN if unavailable, else ARTICLE_OK.
+ * @note The legacy mark selector intentionally coalesces these errors before login.
+ */
+static inline ArticleOutcome article_require_visible(uint32_t id) {
+    int hidden = article_repository_unavailable(id);
+    if (hidden < 0) {
+        return ARTICLE_STORAGE;
+    }
+    return hidden ? ARTICLE_HIDDEN : ARTICLE_OK;
+}
+
 /** Return zero for NULL and limit + 1 for overlong text. Limits are bounded byte counts. */
 static inline size_t article_text_length(const char *text, size_t limit) {
     if (!text) {

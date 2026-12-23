@@ -360,12 +360,9 @@ static ArticleOutcome mark_seen(const ArticleActor *actor, uint32_t board, uint3
     if (!article_repository_find(id, &article) || article.board != board) {
         return ARTICLE_NOT_FOUND;
     }
-    int hidden = article_repository_unavailable(id);
-    if (hidden < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (hidden) {
-        return ARTICLE_HIDDEN;
+    result = article_require_visible(id);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     return members_mark(actor->user, id, !!seen) ? ARTICLE_OK : ARTICLE_READ_STATE_STORAGE;
 }

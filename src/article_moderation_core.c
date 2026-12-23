@@ -204,12 +204,9 @@ static ArticleOutcome retitle(const ArticleActor *actor, uint32_t board, uint32_
     if (result != ARTICLE_OK) {
         return result;
     }
-    int hidden = article_repository_unavailable(id);
-    if (hidden < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (hidden) {
-        return ARTICLE_HIDDEN;
+    result = article_require_visible(id);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     if (!catalog_write(board, actor->user)) {
         return ARTICLE_POSTING_DENIED;
@@ -270,12 +267,9 @@ static ArticleOutcome wani_change(const ArticleActor *actor, uint32_t board, uin
     if (result != ARTICLE_OK) {
         return result;
     }
-    int unavailable = article_repository_unavailable(id);
-    if (unavailable < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (unavailable) {
-        return ARTICLE_HIDDEN;
+    result = article_require_visible(id);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     if (!catalog_manage(board, actor->user)) {
         ArticleMetadata latest;
