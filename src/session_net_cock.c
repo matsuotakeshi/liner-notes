@@ -270,8 +270,7 @@ static void choose_board(Session *s, char *arg, int write) {
     u->write_board = write;
     if (!*arg || !strcmp(arg, ".") || !strcmp(arg, "?")) {
         u->input = NC_BOARD_SELECT;
-        u->common.parent = u->common.depth = 0;
-        mmm_ui_boards(s, 0);
+        mmm_ui_root_boards(s);
         return;
     }
     uint32_t id;

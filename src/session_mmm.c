@@ -530,6 +530,17 @@ static void return_to_parent(Session *s) {
         m->screen = MAIN_SCREEN;
 }
 
+void mmm_reset_board_path(MmmUi *m) {
+    m->parent = 0;
+    m->depth = 0;
+}
+
+/* Reset the path even if the first page request cannot be submitted. */
+void mmm_ui_root_boards(Session *s) {
+    mmm_reset_board_path(mmm_state(s));
+    mmm_ui_boards(s, 0);
+}
+
 int mmm_pop_board_parent(MmmUi *m) {
     if (!m->depth) {
         return 0;
@@ -697,13 +708,6 @@ void mmm_ui_open_setup(Session *s) {
     mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
 }
 
-static void open_root_boards(Session *s) {
-    MmmUi *m = mmm_state(s);
-    m->parent = 0;
-    m->depth = 0;
-    mmm_ui_boards(s, 0);
-}
-
 static void number_menu(Session *s, uint32_t n) {
     MmmUi *m = mmm_state(s);
     if (!s->core.user) {
@@ -741,7 +745,7 @@ static int mash_shortcut(Session *s, MashCommand shortcut) {
     switch (shortcut) {
     case MASH_BBS:
     case MASH_MAP:
-        open_root_boards(s);
+        mmm_ui_root_boards(s);
         break;
     case MASH_SETUP:
         mmm_ui_open_setup(s);
@@ -954,7 +958,7 @@ static int notes_command(Session *s, MmmInput input) {
     MmmUi *m = mmm_state(s);
     switch (input.command) {
     case MMM_NOTES:
-        open_root_boards(s);
+        mmm_ui_root_boards(s);
         break;
     case MMM_GO:
         if (*input.argument) {

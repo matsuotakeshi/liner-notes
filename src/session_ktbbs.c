@@ -271,7 +271,7 @@ static void choose_board(Session *s, MmmBoardAction action, const char *argument
     k->board_action = action;
     k->question = KT_ARTICLE_BOARD;
     m->screen = NOTES_SCREEN;
-    m->parent = m->depth = 0;
+    mmm_reset_board_path(m);
     m->row_count = m->next = 0;
     if (*argument)
         ktbbs_line(s, (char *)argument);

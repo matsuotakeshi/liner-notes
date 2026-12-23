@@ -718,8 +718,7 @@ static int navigate(Session *s, const char *path) {
     if (*path == '/')
         path++;
     if (wani_equal(path, "board")) {
-        m->parent = m->depth = 0;
-        mmm_ui_boards(s, 0);
+        mmm_ui_root_boards(s);
         return 1;
     }
     if (!strncmp(path, "board/", 6) && !strchr(path + 6, '/')) {
@@ -1462,8 +1461,7 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         if (*arg) {
             board_name(s, arg, 0);
         } else {
-            m->parent = m->depth = 0;
-            mmm_ui_boards(s, 0);
+            mmm_ui_root_boards(s);
         }
         return 1;
     }

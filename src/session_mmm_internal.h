@@ -526,6 +526,10 @@ void mmm_ui_auth_start(Session *, const char *, AuthenticationMode);
 void mmm_ui_choose_profile(Session *, char *);
 void mmm_ui_note_draft_command(Session *, const char *);
 void mmm_ui_open_setup(Session *);
+/** Forget the listing path without changing the selected board or page. */
+void mmm_reset_board_path(MmmUi *m);
+/** Reset the path and request the first page using the current UI's listing mode. */
+void mmm_ui_root_boards(Session *s);
 /** Restore the previous listing parent (including root) without selecting a board.
  * Return zero with no changes for empty history. The caller decides what to show next. */
 int mmm_pop_board_parent(MmmUi *m);

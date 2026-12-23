@@ -36,15 +36,11 @@ int erika_automatic(const Session *s) {
              u->shared.job == JOB_ERIKA_SEEN));
 }
 
-static void location(Session *s, uint32_t parent, int map) {
+static void forum_root(Session *s, int map) {
     ErikaUi *u = erika_state(s);
     erika_stop(s);
     u->map = map;
-    if (!parent) {
-        u->shared.depth = 0;
-    }
-    u->shared.parent = parent;
-    mmm_ui_boards(s, 0);
+    mmm_ui_root_boards(s);
 }
 
 void erika_board_ready(Session *s) {
@@ -315,7 +311,7 @@ static void forum_parent(Session *s) {
     if (mmm_pop_board_parent(m)) {
         mmm_ui_boards(s, 0);
     } else if (m->parent) {
-        location(s, 0, u->map);
+        forum_root(s, u->map);
     } else {
         m->screen = MAIN_SCREEN;
         erika_menu(s, 1);
@@ -332,7 +328,7 @@ static int forum_command(Session *s, ErikaCommand c) {
         }
         mmm_ui_enter_board(s, c.argument, OPEN_BOARD_MENU);
     } else if (key(c, "BM") || key(c, "MA")) {
-        location(s, 0, key(c, "MA"));
+        forum_root(s, key(c, "MA"));
     } else if (key(c, "SUB") && m->board_has_children && m->screen != NOTES_SCREEN) {
         mmm_ui_subboards(s, s->core.board);
     } else if (m->screen == NOTES_SCREEN && key(c, "MORE") && m->next) {

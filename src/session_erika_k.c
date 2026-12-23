@@ -613,10 +613,8 @@ static int direct_command(Session *s, ErikaCommand c, char *line) {
     } else if (key(c, "LOGOUT") || key(c, "TALK")) {
         mmm_ui_shared_command(s, line);
     } else if (main_menu && noarg && key(c, "1")) {
-        m->parent = 0;
-        m->depth = 0;
         u->map = 0;
-        mmm_ui_boards(s, 0);
+        mmm_ui_root_boards(s);
     } else if (board_feature_enabled("chat") && noarg &&
                (key(c, "CALL") || key(c, "C") || key(c, "WHO") || (main_menu && key(c, "4")))) {
         call_open(s);

@@ -1286,11 +1286,11 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         return;
     }
     if (key(c, "B")) {
-        m->parent = m->depth = 0;
         if (*c.argument) {
+            mmm_reset_board_path(m);
             select_board(s, c.argument);
         } else {
-            mmm_ui_boards(s, 0);
+            mmm_ui_root_boards(s);
         }
     } else if (key(c, "NF")) {
         char day[11];
