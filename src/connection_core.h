@@ -71,8 +71,27 @@ static inline size_t connection_read_budget(size_t window, size_t queued, size_t
     return connection_output_ready(queued, output_capacity) ? window : 0;
 }
 
-/* Decide before polling. A paused input consumer can resume with a full buffer. */
-int connection_poll_drop(int closing, size_t queued, size_t window, int ssh_input_held, int zmodem);
+/** Snapshot before polling. window excludes output pressure. Sizes are in bytes. */
+typedef struct {
+    size_t window;
+    size_t queued;
+    size_t output_capacity;
+    int closing;
+    int ssh_input_held;
+    int zmodem;
+} ConnectionPollInput;
+
+/** The drop decision applies to all transports. SSH owns its socket interests. */
+typedef struct {
+    int drop;
+    int plain_read;
+    int plain_write;
+} ConnectionPollPlan;
+
+/** Decide teardown and plain socket interests from the same queue snapshot.
+ * A held consumer can resume even with a full input buffer. A dropped slot
+ * requests neither direction. Does not consume input or advance the queue. */
+ConnectionPollPlan connection_poll_plan(ConnectionPollInput input);
 
 /* Reduce a nonnegative poll budget in milliseconds across all active slots. */
 int connection_poll_timeout(int budget, int zmodem, int input_ready, uint64_t wake, uint64_t now);

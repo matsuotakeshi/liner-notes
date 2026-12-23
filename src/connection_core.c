@@ -40,11 +40,15 @@ size_t connection_receive_window(size_t used, size_t capacity) {
     return room < 512 ? room : 512;
 }
 
-int connection_poll_drop(int closing, size_t queued, size_t window, int ssh_input_held,
-                         int zmodem) {
-    int drained = closing && !queued;
-    int input_stalled = !window && !ssh_input_held && !zmodem;
-    return drained || input_stalled;
+ConnectionPollPlan connection_poll_plan(ConnectionPollInput input) {
+    int drained = input.closing && !input.queued;
+    int input_stalled = !input.window && !input.ssh_input_held && !input.zmodem;
+    if (drained || input_stalled) {
+        return (ConnectionPollPlan){.drop = 1};
+    }
+    size_t budget = connection_read_budget(input.window, input.queued, input.output_capacity);
+    return (ConnectionPollPlan){.plain_read = !input.closing && budget,
+                                .plain_write = input.queued != 0};
 }
 
 int connection_poll_timeout(int budget, int zmodem, int input_ready, uint64_t wake, uint64_t now) {

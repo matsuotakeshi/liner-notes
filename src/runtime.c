@@ -1246,12 +1246,6 @@ static size_t receive_window(const Connection *c) {
     return connection_receive_window(c->used, CAP);
 }
 
-/* Plain sockets request POLLIN in watch_session. SSH checks after writing,
- * because a partial flush may already have relieved output backpressure. */
-static size_t read_budget(const Connection *c, size_t window) {
-    return connection_read_budget(window, c->pending.queued, sizeof(c->output));
-}
-
 /* Match the SSH channel contract: zero means try later, negative means
  * disconnect. A zero from the socket itself means EOF, never a retry. */
 static int plain_progress(int count) {
@@ -1296,7 +1290,7 @@ static int exchange_ssh_bytes(Connection *c) {
     if (c->ssh_input_held) {
         return 1;
     }
-    size_t size = read_budget(c, receive_window(c));
+    size_t size = connection_read_budget(receive_window(c), c->pending.queued, sizeof(c->output));
     return !size || read_available(c, size);
 }
 
@@ -1476,27 +1470,28 @@ static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot)
 
 /* SSH still needs transport control messages while application input is paused.
  * The channel's output queue is drained separately in advance_ssh. */
-static short socket_interests(const Connection *c, size_t window) {
+static short socket_interests(const Connection *c, ConnectionPollPlan plan) {
     if (c->ssh) {
         return ln_ssh_wants_write(c->ssh) ? POLLIN | POLLOUT : POLLIN;
     }
-    short events = c->pending.queued ? POLLOUT : 0;
-    if (!c->app.core.closing && read_budget(c, window)) {
-        events |= POLLIN;
-    }
-    return events;
+    return (plan.plain_read ? POLLIN : 0) | (plan.plain_write ? POLLOUT : 0);
 }
 
 static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &connections[slot];
     Session *s = &c->app;
-    size_t window = receive_window(c);
-    if (connection_poll_drop(s->core.closing, c->pending.queued, window, c->ssh_input_held,
-                             s->connection.zmodem)) {
+    ConnectionPollInput input = {.window = receive_window(c),
+                                 .queued = c->pending.queued,
+                                 .output_capacity = sizeof(c->output),
+                                 .closing = s->core.closing,
+                                 .ssh_input_held = c->ssh_input_held,
+                                 .zmodem = s->connection.zmodem};
+    ConnectionPollPlan plan = connection_poll_plan(input);
+    if (plan.drop) {
         drop(c);
         return;
     }
-    if (s->connection.zmodem) {
+    if (input.zmodem) {
         /* Only the next transfer pump may consume a request between chunks. */
         int control = zhost_control_fd(c->zhost);
         if (control >= 0) {
@@ -1504,9 +1499,9 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
         }
     }
     int input_ready = c->used && can_process_input(c);
-    poll->timeout = connection_poll_timeout(poll->timeout, s->connection.zmodem, input_ready,
-                                            s->core.wake, now);
-    watch_socket(poll, c->fd, socket_interests(c, window), slot);
+    poll->timeout =
+        connection_poll_timeout(poll->timeout, input.zmodem, input_ready, s->core.wake, now);
+    watch_socket(poll, c->fd, socket_interests(c, plan), slot);
 }
 
 static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) {

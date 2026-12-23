@@ -69,7 +69,9 @@ static void read_budget(void) {
         for (size_t sent = 0; sent <= 9; sent++) {
             size_t budget = connection_read_budget(window, queue.queued, 9);
             assert(budget == (sent >= 5 ? expected[i] : 0));
-            assert(connection_poll_drop(0, queue.queued, window, 0, 0) == (used[i] == 1024));
+            ConnectionPollInput input = {
+                .window = window, .queued = queue.queued, .output_capacity = 9};
+            assert(connection_poll_plan(input).drop == (used[i] == 1024));
             if (queue.queued) {
                 assert(connection_output_consume(&queue, 1));
             }
@@ -92,9 +94,15 @@ static void receive_pressure(void) {
         int closing = flags & 1, held = flags & 2, transfer = flags & 4;
         size_t queued = flags & 8;
         int drained = closing && !queued;
-        assert(connection_poll_drop(closing, queued, 1, held, transfer) == drained);
-        assert(connection_poll_drop(closing, queued, 0, held, transfer) ==
-               (drained || (!held && !transfer)));
+        ConnectionPollInput input = {.window = 1,
+                                     .queued = queued,
+                                     .output_capacity = 8,
+                                     .closing = closing,
+                                     .ssh_input_held = held,
+                                     .zmodem = transfer};
+        assert(connection_poll_plan(input).drop == drained);
+        input.window = 0;
+        assert(connection_poll_plan(input).drop == (drained || (!held && !transfer)));
     }
 }
 
@@ -108,11 +116,16 @@ static void poll_transitions(void) {
         size_t window = mask & 8;
         for (size_t queued = 0; queued <= 9; queued++) {
             int drop = (closing && !queued) || (!window && !held && !transfer);
-            assert(connection_poll_drop(closing, queued, window, held, transfer) == drop);
-            if (!drop) {
-                size_t budget = connection_read_budget(window, queued, 9);
-                assert((!closing && budget) == (!closing && window && queued <= 4));
-            }
+            ConnectionPollInput input = {.window = window,
+                                         .queued = queued,
+                                         .output_capacity = 9,
+                                         .closing = closing,
+                                         .ssh_input_held = held,
+                                         .zmodem = transfer};
+            ConnectionPollPlan plan = connection_poll_plan(input);
+            assert(plan.drop == drop);
+            assert(plan.plain_read == (!drop && !closing && window && queued <= 4));
+            assert(plan.plain_write == (!drop && queued));
         }
     }
 }
