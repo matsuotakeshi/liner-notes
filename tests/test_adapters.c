@@ -482,6 +482,59 @@ static void busy_scanlist_updates(void) {
     }
 }
 
+/* Full management names work from both the main and management screens.
+ * A pending request keeps these input checks away from the worker. */
+static void net_management_commands(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    const MmmScreen screens[] = {MAIN_SCREEN, MANAGE_SCREEN};
+    static const struct {
+        const char *line;
+        int valid;
+    } cases[] = {
+        {"BCHANGE Mixed", 1}, {"BCHANGE", 0},  {"makeid 7", 1},       {"MAKEID 0", 0},
+        {"UDLIST", 1},        {"udlist 9", 1}, {"UDLIST invalid", 0},
+    };
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.job = JOB_PREF;
+    for (size_t i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
+        ui.common.screen = screens[i];
+        for (unsigned role = 0; role < 4; role++) {
+            s.core.admin = !!(role & 1);
+            s.core.sigop = !!(role & 2);
+            for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+                int valid = s.core.admin && cases[j].valid;
+                char line[32];
+                strcpy(line, cases[j].line);
+                reset(&output);
+                net_cock_line(&s, line);
+                assert((strstr((char *)output.data, "Request unavailable") != NULL) == valid);
+                assert((strstr((char *)output.data, "Invalid command") != NULL) == !valid);
+                assert(ui.common.screen == screens[i] && ui.input == NC_IDLE);
+                assert(ui.common.job == JOB_PREF && s.core.pending);
+            }
+        }
+    }
+    s.core.admin = 1;
+    s.core.sigop = 0;
+    const MmmScreen origins[] = {MAIN_SCREEN, OPEN_SCREEN, INDEX_SCREEN};
+    for (size_t i = 0; i < sizeof(origins) / sizeof(origins[0]); i++) {
+        ui.common.screen = origins[i];
+        reset(&output);
+        net_cock_line(&s, i ? (char[]){"!"} : (char[]){"ADMIN"});
+        assert(ui.common.screen == MANAGE_SCREEN && output.size);
+        net_cock_line(&s, (char[]){"Q"});
+        assert(ui.common.screen == MAIN_SCREEN && ui.menu == NC_MAIN_MENU);
+        assert(ui.common.job == JOB_PREF && s.core.pending);
+    }
+}
+
 /* A busy worker makes a valid reply distinguishable from a missing target.
  * Neither P nor F may substitute the other cursor, even with a numeric suffix. */
 static void net_reader_keys(void) {
@@ -2425,6 +2478,7 @@ int main(int argc, char **argv) {
     mail_page_output();
     vault_page_output();
     list_delivery();
+    net_management_commands();
     net_reader_keys();
     busy_mail_selection();
     busy_mail_recipient();
