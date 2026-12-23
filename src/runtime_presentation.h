@@ -16,6 +16,6 @@
  * @return Exit status. Stop on error or after a validation-only invocation.
  */
 int runtime_configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
-                                    Language *legacy, const char *program, int argc);
+                                   Language *legacy, const char *program, int argc);
 
 #endif

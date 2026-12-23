@@ -1998,7 +1998,8 @@ int main(int argc, char **argv) {
     defaults = options.session;
     argc -= consumed;
     argv += consumed;
-    int result = runtime_configure_presentation(&options, &ui_config, &defaults.language, program, argc);
+    int result =
+        runtime_configure_presentation(&options, &ui_config, &defaults.language, program, argc);
     if (result || options.check_display) {
         return result;
     }
