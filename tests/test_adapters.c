@@ -790,6 +790,55 @@ static void scoped_article_reads(void) {
     }
 }
 
+/* History continuation needs the cursor returned for that UI. A busy
+ * submission must leave both the cursor and the outstanding job intact. */
+static void activity_navigation(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    const SessionUiAdapter *profiles[] = {session_ui_wwiv(), session_ui_erika_k()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        int wwiv = ui == session_ui_wwiv();
+        MmmUi *m = mmm_state(&s);
+        m->screen = MAIN_SCREEN;
+        m->language = LANGUAGE_EN;
+        uint32_t *cursor = wwiv ? &wwiv_state(&s)->log_next : &erika_state(&s)->activity_next;
+        result.page.kind = OPERATION_PAGE_USERTABLE;
+        SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+        for (unsigned page = 0; page < 2; page++) {
+            reset(&output);
+            s.core.pending = 0;
+            m->job = wwiv ? JOB_WWIV_ACTIVITY : JOB_ERIKA_ACTIVITY;
+            result.page.data.usertable.next = page ? 0 : 57;
+            mmm_result(&s, &result, view, 10, 0);
+            assert(*cursor == result.page.data.usertable.next);
+            assert(strstr((char *)output.data, wwiv ? "Today's connections" : "Access log"));
+            m->job = JOB_PREF;
+            s.core.pending = 1;
+            for (int more = 0; more <= 1; more++) {
+                reset(&output);
+                char line[8];
+                snprintf(line, sizeof(line), "%c%s", wwiv ? 'L' : 'V', more ? " +" : "");
+                ui->line(&s, line, strlen(line));
+                int submitted = strstr((char *)output.data, "Request unavailable") != NULL;
+                assert(submitted == (!more || !page));
+                assert(s.core.pending && m->job == JOB_PREF);
+                assert(*cursor == result.page.data.usertable.next);
+            }
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A busy worker must not commit a post or replace the selected board during a scan. */
 static void busy_wwiv_reader(void) {
     static Session s;
@@ -2527,6 +2576,7 @@ int main(int argc, char **argv) {
     net_management_commands();
     net_reader_keys();
     busy_mail_selection();
+    activity_navigation();
     busy_mail_recipient();
     busy_mail_continuation();
     busy_profile_searches();
