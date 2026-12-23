@@ -54,9 +54,36 @@ static void write_drafts(const char *target) {
     assert(members_mark(1, 4096, 1));
 }
 
+static void write_groups(const char *target) {
+    const unsigned groups[] = {1, 32, 33, 64, 65, 96, 97, 100};
+    assert(!members_group_change(1, 2, 0, 1));
+    assert(!members_group_change(1, 2, 101, 1));
+    assert(!members_group_change(3, 2, 1, 1));
+    assert(!members_group_change(1, 3, 1, 1));
+    for (size_t i = 0; i < sizeof(groups) / sizeof(groups[0]); i++) {
+        assert(members_group_change(1, 2, groups[i], 1) == 1);
+        assert(members_group_change(1, 2, groups[i], 1) == 2);
+        assert(members_in_group(1, groups[i]));
+    }
+    assert(members_group_change(1, 2, 64, 0) == 1);
+    assert(members_group_change(1, 2, 64, 0) == 2);
+    assert(!members_in_group(1, 64));
+    assert(members_rights(1, 2, 3, 2) == 1);
+    assert(members_rights(1, 2, 3, 2) == 2);
+    assert(members_group_word(1, 0) == 2);
+    assert(members_group_word(1, 1) == 1);
+    assert(members_group_word(1, 2) == UINT32_C(0x80000001));
+    assert(members_group_word(1, 3) == 9);
+    assert(members_group_word(1, 4) == 0);
+    assert(members_group_word(3, 0) == 0);
+    assert(members_compact(target));
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
-    if (argc == 4) {
+    if (argc == 4 && !strcmp(argv[2], "groups")) {
+        write_groups(argv[3]);
+    } else if (argc == 4) {
         assert(!strcmp(argv[2], "drafts"));
         write_drafts(argv[3]);
     } else if (!strcmp(argv[2], "create")) {

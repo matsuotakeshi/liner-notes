@@ -375,6 +375,21 @@ def live_drafts(binary):
         print('PASS: live fixed and extended drafts, snapshot and subsequent append')
 
 
+def live_groups(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        target = Path(tmp) / 'snapshot'
+        accounts = [account(1, b'owner'), account(2, b'actor')]
+        source.write_bytes(journal(accounts))
+        subprocess.run([binary, source, 'groups', target], check=True)
+        assert source.read_bytes()[8::128] == b'AA' + b'G' * 9 + b'L'
+        level = row('L', values=[(8, 3), (12, 2), (16, 1)])
+        groups = row('G', values=[(8, 2), (12, 1), (16, 0x80000001), (20, 9), (24, 1)])
+        actor = row('L', 2, values=[(8, 2), (16, 2)])
+        assert target.read_bytes() == journal(accounts + [level, groups, actor])
+        print('PASS: live group word boundaries, duplicate changes and snapshot')
+
+
 def live_accounts(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -424,3 +439,4 @@ if __name__ == '__main__':
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
+        live_groups(Path(sys.argv[3]).resolve())
