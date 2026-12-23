@@ -61,6 +61,41 @@ typedef struct {
 
 static const MmmProfileOps *profile_ops(const Session *s);
 
+typedef enum {
+    ROUTE_COMMAND,
+    ROUTE_LOGIN,
+    ROUTE_PASSWORD,
+    ROUTE_FILE_PASSWORD,
+    ROUTE_EDITOR,
+    ROUTE_NUMBER,
+    ROUTE_FIND
+} MmmInputRoute;
+
+typedef struct {
+    MmmInputRoute route;
+    DisplayScreen prompt;
+} MmmInputSpec;
+
+/* Dispatch and the transport snapshot share the same classification.
+ * KTBBS supplies its own confirmation prompt. */
+static const MmmInputSpec *input_spec(MmmPrompt input) {
+    static const MmmInputSpec specs[] = {
+        [INPUT_NONE] = {ROUTE_COMMAND, DISPLAY_SCREEN_COUNT},
+        [INPUT_LOGIN] = {ROUTE_LOGIN, DISPLAY_SHARED_ID},
+        [INPUT_PASSWORD] = {ROUTE_PASSWORD, DISPLAY_AUTH_PASSWORD_PROMPT},
+        [INPUT_BOARD_PASSWORD] = {ROUTE_PASSWORD, DISPLAY_SHARED_BOARD_PASSWORD},
+        [INPUT_TITLE] = {ROUTE_EDITOR, DISPLAY_SHARED_TITLE},
+        [INPUT_BODY] = {ROUTE_EDITOR, DISPLAY_SHARED_BODY},
+        [INPUT_EDITOR] = {ROUTE_EDITOR, DISPLAY_SHARED_EDITOR},
+        [INPUT_NOTE] = {ROUTE_NUMBER, DISPLAY_SHARED_NOTE},
+        [INPUT_RESPONSE] = {ROUTE_NUMBER, DISPLAY_SHARED_RESPONSE},
+        [INPUT_FIND] = {ROUTE_FIND, DISPLAY_SHARED_FIND},
+        [INPUT_FILE_PASSWORD] = {ROUTE_FILE_PASSWORD, DISPLAY_SHARED_FILE_PASSWORD},
+        [INPUT_KTBBS_CONFIRM] = {ROUTE_EDITOR, DISPLAY_SCREEN_COUNT},
+    };
+    return (unsigned)input < sizeof(specs) / sizeof(*specs) ? &specs[input] : &specs[INPUT_NONE];
+}
+
 void mmm_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
     if (s->core.pending || s->core.closing || !s->core.active || s->connection.door ||
@@ -82,23 +117,14 @@ void mmm_prompt(Session *s) {
     if (ops && ops->prompt(s)) {
         return;
     }
-    static const DisplayScreen inputs[] = {[INPUT_LOGIN] = DISPLAY_SHARED_ID,
-                                           [INPUT_PASSWORD] = DISPLAY_AUTH_PASSWORD_PROMPT,
-                                           [INPUT_BOARD_PASSWORD] = DISPLAY_SHARED_BOARD_PASSWORD,
-                                           [INPUT_TITLE] = DISPLAY_SHARED_TITLE,
-                                           [INPUT_BODY] = DISPLAY_SHARED_BODY,
-                                           [INPUT_EDITOR] = DISPLAY_SHARED_EDITOR,
-                                           [INPUT_NOTE] = DISPLAY_SHARED_NOTE,
-                                           [INPUT_FIND] = DISPLAY_SHARED_FIND,
-                                           [INPUT_FILE_PASSWORD] = DISPLAY_SHARED_FILE_PASSWORD};
-    if (m->input == INPUT_RESPONSE) {
-        const DisplayListRow row = {.number = m->first_digit};
-        session_display_menu_or_notice(s, DISPLAY_SHARED_RESPONSE, &(DisplayMenuView){.row = &row});
-        return;
-    }
     if (m->input != INPUT_NONE) {
-        if ((unsigned)m->input < sizeof(inputs) / sizeof(*inputs))
-            session_display_menu_or_notice(s, inputs[m->input], NULL);
+        const MmmInputSpec *spec = input_spec(m->input);
+        if (m->input == INPUT_RESPONSE) {
+            const DisplayListRow row = {.number = m->first_digit};
+            session_display_menu_or_notice(s, spec->prompt, &(DisplayMenuView){.row = &row});
+        } else if (spec->prompt != DISPLAY_SCREEN_COUNT) {
+            session_display_menu_or_notice(s, spec->prompt, NULL);
+        }
         return;
     }
     if (!s->core.user) {
@@ -1332,32 +1358,27 @@ static void line(Session *s, char *text, size_t size) {
         mmm_prompt(s);
         return;
     }
-    switch (m->input) {
-    case INPUT_PASSWORD:
-    case INPUT_BOARD_PASSWORD:
+    switch (input_spec(m->input)->route) {
+    case ROUTE_PASSWORD:
         send_password(s, text);
         break;
-    case INPUT_FILE_PASSWORD:
+    case ROUTE_FILE_PASSWORD:
         unlock_file(s, text);
         break;
-    case INPUT_LOGIN:
+    case ROUTE_LOGIN:
         m->input = INPUT_NONE;
         mmm_ui_auth_start(s, text, AUTH_LOGIN);
         break;
-    case INPUT_TITLE:
-    case INPUT_BODY:
-    case INPUT_EDITOR:
-    case INPUT_KTBBS_CONFIRM:
+    case ROUTE_EDITOR:
         mmm_editor_line(s, text);
         break;
-    case INPUT_NOTE:
-    case INPUT_RESPONSE:
+    case ROUTE_NUMBER:
         read_number(s, text);
         break;
-    case INPUT_FIND:
+    case ROUTE_FIND:
         search_text(s, text);
         break;
-    default:
+    case ROUTE_COMMAND:
         command_line(s, text);
         break;
     }
@@ -1483,14 +1504,14 @@ static void key(Session *s, unsigned char ch) {
 static SessionUiSnapshot snapshot(const Session *s) {
     const MmmUi *m = mmm_view(s);
     const MmmProfileOps *ops = profile_ops(s);
+    MmmInputRoute route = input_spec(m->input)->route;
     return (SessionUiSnapshot){
         .language = m->language,
         .menu = 1,
         .hold_input = ops && ops->hold_input && ops->hold_input(s),
-        .secret = m->input == INPUT_PASSWORD || m->input == INPUT_BOARD_PASSWORD ||
-                  m->input == INPUT_FILE_PASSWORD || (ops && ops->secret && ops->secret(s)),
-        .editing = (m->input >= INPUT_TITLE && m->input <= INPUT_EDITOR) ||
-                   m->input == INPUT_KTBBS_CONFIRM,
+        .secret = route == ROUTE_PASSWORD || route == ROUTE_FILE_PASSWORD ||
+                  (ops && ops->secret && ops->secret(s)),
+        .editing = route == ROUTE_EDITOR,
         .chatting = m->chatting,
         .chat_pending = m->job == JOB_CHAT,
         .automatic = ops && ops->automatic && ops->automatic(s)};
