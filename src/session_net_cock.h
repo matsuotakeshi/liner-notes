@@ -47,6 +47,10 @@ typedef struct {
     ChatPresence peers;
 } NetCockUi;
 
+static inline NetCockUi *nc(Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline const NetCockUi *nc_view(const Session *s) {
     return s->ui_binding.state;
 }
@@ -65,6 +69,12 @@ void net_cock_help(Session *, const char *);
 void net_cock_menu(Session *, int);
 /** Display the current selection followed by the requested batch menu. */
 void net_cock_batch_list(Session *);
+/** Dispatch mailbox entry and notification commands from the top-level menu. */
+int net_cock_mail_command(Session *s, NetCommand cmd, char *arg);
+/** Handle a mailbox line after the shared back and reply keys. */
+void net_cock_mail_line(Session *s, NetInput command);
+/** Close the address prompt before trying the supplied recipient. */
+void net_cock_mail_recipient(Session *s, const char *line);
 void net_cock_line(Session *, char *);
 int net_cock_secret(const Session *);
 int net_cock_ready(const Session *);

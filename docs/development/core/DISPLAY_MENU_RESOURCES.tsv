@@ -167,9 +167,9 @@ DISPLAY_TOPIC_NEXT_ALL	guides/topic-next-history.txt	session_conference.c	共通
 DISPLAY_TOPIC_NEXT	guides/topic-next.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_HEADING_ERIKA_K_ACCESS_LOG	headings/erika-k-access-log.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_PROFILE_MEMBER_HEADING	headings/member-profile.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_HEADING_NET_COCK_INBOX	headings/net-cock-inbox.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_HEADING_NET_COCK_INBOX	headings/net-cock-inbox.txt	session_net_cock_mail.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD	headings/net-cock-net-cock-program-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_HEADING_NET_COCK_SENT_MAIL	headings/net-cock-sent-mail.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_HEADING_NET_COCK_SENT_MAIL	headings/net-cock-sent-mail.txt	session_net_cock_mail.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS	headings/wwiv-wwiv-today-s-connections.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
 DISPLAY_HELP_ACCOUNT	help/account.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_ADMIN_BOARDS	help/admin-boards.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
@@ -1002,7 +1002,7 @@ DISPLAY_NET_JOIN_HINT	notices/net-join-hint.txt	session_net_cock.c	―	―	―	�
 DISPLAY_NET_LINE_HELP	notices/net-line-help.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_MODE_SAVED	notices/net-mode-saved.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_MODE_USAGE	notices/net-mode-usage.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_NET_NOTIFY_USAGE	notices/net-notify-usage.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_NOTIFY_USAGE	notices/net-notify-usage.txt	session_net_cock_mail.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_SETTING_SAVED	notices/net-setting-saved.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_TOPIC_DELETED	notices/net-topic-deleted.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_TOPIC_EMPTY	notices/net-topic-empty.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
