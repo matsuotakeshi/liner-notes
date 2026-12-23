@@ -174,6 +174,57 @@ static void busy_telegram_lines(void) {
     free(session.ui_binding.state);
 }
 
+/** An omitted game number lists games. Explicit zero must not reach the worker. */
+static void busy_game_selection(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *adapter;
+        const char *command;
+    } profiles[] = {
+        {session_ui_big_model(), ""},
+        {session_ui_wani_bbs(), "g"},
+        {session_ui_net_cock(), "GAMES"},
+    };
+    const struct {
+        const char *number;
+        int submitted;
+    } cases[] = {{"", 1}, {"007", 1}, {"4294967295", 1}, {"0", 0}, {"4294967296", 0}, {"7x", 0}};
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i].adapter;
+        const char *command = profiles[i].command;
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            s.ui_binding.active = ui;
+            s.ui_binding.state = calloc(1, ui->state_size);
+            assert(s.ui_binding.state);
+            MmmUi *m = mmm_state(&s);
+            m->language = LANGUAGE_EN;
+            m->screen = *command ? MAIN_SCREEN : GAMES_SCREEN;
+            m->job = JOB_MAIL;
+            char line[64];
+            const char *number = cases[j].number;
+            snprintf(line, sizeof(line), "%s%s%s", command, *command && *number ? " " : "", number);
+            reset(&output);
+            ui->line(&s, line, strlen(line));
+            assert((strstr((char *)output.data, "Request unavailable") != NULL) ==
+                   cases[j].submitted);
+            assert(output.size && s.core.pending && m->job == JOB_MAIL);
+            if (ui == session_ui_big_model() && !strcmp(number, "0")) {
+                assert(m->screen == BIG_MODEL_EXT_SCREEN);
+            } else if (!cases[j].submitted) {
+                assert(strstr((char *)output.data, "Invalid command"));
+                assert(m->screen == (*command ? MAIN_SCREEN : GAMES_SCREEN));
+            } else {
+                assert(m->screen == GAMES_SCREEN);
+            }
+            free(s.ui_binding.state);
+            s.ui_binding.state = NULL;
+        }
+    }
+}
+
 /** Only a failed transfer clears the pending ZMODEM start flag. */
 static void failed_job_notices(void) {
     static Session s;
@@ -2579,6 +2630,7 @@ int main(int argc, char **argv) {
     session_ui_adapter_test();
     busy_chat_commands();
     busy_telegram_lines();
+    busy_game_selection();
     management_commands();
     shared_member_commands();
     busy_scanlist_updates();
