@@ -594,8 +594,9 @@ static VaultResult lock_destination(Vault *v, const Principal *p, const char *na
 }
 
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
-    if (!vault_capable(p, CAP_VAULT_UPLOAD) || !vault_capable(p, CAP_VAULT_READ))
+    if (!vault_capable(p, CAP_VAULT_UPLOAD) || !vault_capable(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
+    }
     if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
     }
@@ -1493,8 +1494,9 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
         return VAULT_LIMIT;
     }
     *id = 0;
-    if (!vault_capable(p, CAP_VAULT_UPLOAD))
+    if (!vault_capable(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
+    }
     if (size > VAULT_MAX_BYTES)
         return VAULT_LIMIT;
     VaultEntry entry = {0};
