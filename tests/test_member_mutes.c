@@ -9,7 +9,7 @@ static void check_snapshot(void) {
     int deny;
     uint32_t revision;
     members_chat_preferences(1, &prefs);
-    assert(prefs.revision == 35 && prefs.deny);
+    assert(prefs.revision == 38 && prefs.deny);
     assert(!strcmp(prefs.muted[31], "user160"));
     for (int id = 3; id <= 33; id++) {
         char name[33];
@@ -17,7 +17,7 @@ static void check_snapshot(void) {
         assert(!strcmp(prefs.muted[33 - id], name));
     }
     members_mail_notify(1, &deny, &revision);
-    assert(deny && revision == 1);
+    assert(deny && revision == 3);
     members_chat_preferences(161, &prefs);
     assert(!prefs.revision && !prefs.deny && !prefs.muted[31][0]);
     members_mail_notify(0, &deny, &revision);
@@ -26,6 +26,16 @@ static void check_snapshot(void) {
 
 int main(int argc, char **argv) {
     assert(argc == 2 && members_open(argv[1]));
+    ChatPreferences prefs;
+    int deny;
+    uint32_t revision;
+    members_chat_preferences(1, &prefs);
+    assert(prefs.revision == 3 && !prefs.deny);
+    members_mail_notify(1, &deny, &revision);
+    assert(!deny && revision == 2);
+    assert(members_chat_update(1, CHAT_PREF_RECEIVE_ON, NULL) == 1);
+    assert(members_set_mail_notify(1, 0));
+    assert(!members_set_mail_notify(1, 2));
     assert(!members_chat_update(1, CHAT_PREF_MUTE, "user1"));
     assert(!members_chat_update(1, CHAT_PREF_MUTE, "User2"));
     assert(!members_chat_update(1, CHAT_PREF_MUTE, "user161"));
@@ -41,6 +51,8 @@ int main(int argc, char **argv) {
     assert(members_chat_update(1, CHAT_PREF_MUTE, "user160") == 1);
     assert(members_chat_update(1, CHAT_PREF_RECEIVE_OFF, NULL) == 1);
     assert(members_set_mail_notify(1, 1));
+    assert(members_set_mail_notify(1, 1));
+    assert(members_chat_update(1, CHAT_PREF_RECEIVE_OFF, NULL) == 1);
     check_snapshot();
     members_close();
     assert(members_open(argv[1]));

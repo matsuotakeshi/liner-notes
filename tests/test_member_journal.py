@@ -340,6 +340,8 @@ def live_notifications(binary):
         # More accounts than index cells, including a pending and a retired target.
         rows = [account(i, f'user{i}'.encode(), i == 2) for i in range(1, 161)]
         rows.append(row('X', 3, values=[(8, 4), (12, 1), (16, 123)]))
+        # Existing journals can contain duplicate receive flags and absent unmute events.
+        rows.extend([row('N'), row('N'), row('C'), row('C'), row('M', values=[(12, 160)])])
         source.write_bytes(journal(rows))
         subprocess.run([binary, source], check=True)
         rows.extend(row('M', flags=b'\1', values=[(12, i)]) for i in range(2, 34))
