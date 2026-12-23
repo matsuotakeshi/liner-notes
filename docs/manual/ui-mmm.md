@@ -33,6 +33,10 @@ In the index, press `1` through `8` to open a displayed row. While reading, a di
 
 While reading, lowercase `l` starts looking for unread replies in the current note. Uppercase `L` starts after the current article across notes. From the index, both keys start at the beginning of the board.
 
+本文で `+` または `j` を押すと、未読に限定せず次のノートを探します。`<` は返信からは同じノート内を戻り、親記事からは前のノートを探します。
+
+While reading, press `+` or `j` to find the next note regardless of read status. Use `<` to move back within the current note from a reply or to look for the previous note from the base article.
+
 記事番号と題名は空白またはタブで区切ります。例えば `retitle 12 New Plan` の題名は `New Plan` です。取り消しの確認語は `withdraw 12 confirm` のように小文字で入力します。番号だけの `withdraw 12` や、確認語の後に別の語を付けた入力では取り消しません。
 
 英字のコマンド名は大文字でも小文字でも入力できます。たとえば `OPEN -i Music.Synth` と `open -i Music.Synth` は同じ操作です。ボード名などの引数は入力した大文字と小文字を保って各操作に渡します。
