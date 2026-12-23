@@ -1695,10 +1695,28 @@ static void scan_rows(void) {
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
+    /* Only the personal list exposes its ordinal, alias and scan mode.
+     * The result renderer must not move the selected board or start a scan. */
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = calloc(1, s.ui_binding.active->state_size);
+    assert(s.ui_binding.state);
+    list->rows[0] =
+        (MmmScanBoard){.board = 91, .title = "First", .label = "alpha", .mode = MMM_SCAN_INDEX};
+    list->rows[1] = (MmmScanBoard){.board = 4, .title = "Second", .mode = MMM_SCAN_FALLBACK};
+    for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
+        mmm_state(&s)->language = lang;
+        reset(&output);
+        assert(mmm_scan_result(&s, JOB_SCANLIST, &result, view.page));
+        const char *first = strstr((char *)output.data, "1  #91 @alpha  First -i");
+        const char *second = strstr((char *)output.data, "2  #4  Second -x");
+        assert(first && second && first < second);
+        assert(!s.core.pending && !s.core.closing && s.core.board == 7);
+    }
+    free(s.ui_binding.state);
+    s.ui_binding.state = NULL;
     puts("PASS: WWIV and ERIKA-K preserve scan order and wrap long titles without starting a scan");
 }
 
-/** The KTBBS title view prints one title but retains all IDs on the page. */
 /* Reader keys change only playback. The outstanding read receipt belongs
  * to the stream step and must survive pause, resume and quit. */
 static void stream_controls(void) {
@@ -1741,6 +1759,7 @@ static void stream_controls(void) {
     }
 }
 
+/** The KTBBS title view prints one title but retains all IDs on the page. */
 static void article_page_mapping(void) {
     static Session s;
     static Memory output;
