@@ -54,7 +54,9 @@ typedef struct {
     uint32_t groups, group_high[3];
     unsigned columns, rows, aux;
     int editor;
-    uint32_t mail_notify_revision, chat_revision, muted[32];
+    uint32_t mail_notify_revision;
+    uint32_t chat_revision;
+    uint32_t muted[CHAT_MUTE_CAPACITY];
     int mail_notify_deny, chat_deny;
     int preferences, language, pager;
     char name[33];
@@ -465,7 +467,7 @@ static int replay_preferences(const unsigned char *row, uint32_t id) {
 static int mute_slot(const User *user, uint32_t target, int enable) {
     int slot = -1;
     int empty = -1;
-    for (int i = 0; i < 32; i++) {
+    for (int i = 0; i < CHAT_MUTE_CAPACITY; i++) {
         if (user->muted[i] == target) {
             slot = i;
         }
@@ -1012,9 +1014,9 @@ void members_chat_preferences(uint32_t user, ChatPreferences *out) {
     out->deny = owner->chat_deny;
 
     /* Looking up a target's name can evict the owner's borrowed index cell. */
-    uint32_t targets[32];
+    uint32_t targets[CHAT_MUTE_CAPACITY];
     memcpy(targets, owner->muted, sizeof(targets));
-    for (int i = 0; i < 32; i++) {
+    for (int i = 0; i < CHAT_MUTE_CAPACITY; i++) {
         if (targets[i]) {
             strcpy(out->muted[i], members_name(targets[i]));
         }
@@ -1252,7 +1254,7 @@ static int snapshot_notifications(int out, unsigned char *row, uint32_t id, cons
     if (user->chat_deny && !snapshot_notification(out, row, id, 'C', 0)) {
         return 0;
     }
-    for (unsigned i = 0; i < 32; i++) {
+    for (unsigned i = 0; i < CHAT_MUTE_CAPACITY; i++) {
         if (user->muted[i] && !snapshot_notification(out, row, id, 'M', user->muted[i])) {
             return 0;
         }
