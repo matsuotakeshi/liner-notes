@@ -31,6 +31,10 @@ Use `V` to open your connection history. Enter `V +` when the menu offers anothe
 
 ## フォーラムとアペンド
 
+絵理香K版で接続を開始すると、局のバナーと歓迎文が表示されます。接続中に別のUIから切り替えた場合、これらは再表示されません。
+
+The station banner and welcome message appear when you connect with ERIKA-K. Switching to ERIKA-K during a session skips this greeting.
+
 全体の構成を見るには `MA` を使います。ボードマップは閲覧できる子ボードも一覧に含め、深さを字下げで示します。フォーラムを開くと、配下のボードを一覧できます。
 
 Use `MA` for a map that includes visible child boards. Indentation shows their depth. Open a forum to see its own boards.
