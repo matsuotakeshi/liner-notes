@@ -184,8 +184,9 @@ const char *mailbox_body(const MailMessage *message) {
     body_reads++;
     if (body_override)
         return body_override;
-    if (body_failure == 2)
+    if (body_failure == 2) {
         return NULL;
+    }
     if (body_failure || (body_fail_id && message->id == body_fail_id))
         mail_error = 1;
     for (unsigned i = 0; i < 32; i++)
