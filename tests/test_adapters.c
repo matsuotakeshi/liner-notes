@@ -2760,6 +2760,57 @@ static void vs_screen_priority(void) {
     assert(ui.await_start && ui.quiet && ui.common.screen == NEW_SCREEN && s.core.board == 27);
 }
 
+/** Q leaves the body editor first. Only the confirmation menu attempts a save. */
+static void net_cock_busy_draft(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 27;
+    MmmUi *m = &ui.common;
+    m->language = LANGUAGE_EN;
+    m->input = INPUT_EDITOR;
+    m->job = JOB_PREF;
+    m->note_board = 13;
+    m->post_parent = 21;
+    m->note_draft_revision = 6;
+    m->mail_parent = 83;
+    m->mail_revision = 4;
+    m->attachments = (MailAttachments){.count = 1, .ids = {7}};
+    strcpy(m->body, "MiXeD\r\n");
+    for (int mail = 0; mail <= 1; mail++) {
+        m->screen = mail ? MAIL_SCREEN : BOARD_SCREEN;
+        m->mail_to = mail ? 42 : 0;
+        m->title[0] = 0;
+        reset(&output);
+        mmm_editor_line(&s, (char[]){"Q"});
+        assert(strstr((char *)output.data, "Invalid command"));
+        assert(!strstr((char *)output.data, "Request unavailable"));
+        strcpy(m->title, "Title");
+        ui.input = NC_BODY_EDIT;
+        reset(&output);
+        mmm_editor_line(&s, (char[]){"q"});
+        assert(ui.input == NC_IDLE && output.size);
+        assert(!strstr((char *)output.data, "Request unavailable"));
+        reset(&output);
+        mmm_editor_line(&s, (char[]){"Q"});
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(s.core.pending && m->job == JOB_PREF && m->input == INPUT_EDITOR);
+        assert(m->note_board == 13 && m->post_parent == 21 && m->note_draft_revision == 6);
+        assert(m->mail_parent == 83 && m->mail_revision == 4 && s.core.board == 27);
+        assert(m->attachments.count == 1 && m->attachments.ids[0] == 7);
+        assert(!strcmp(m->title, "Title") && !strcmp(m->body, "MiXeD\r\n"));
+    }
+    assert(!net_cock_editor(&s, (char[]){"attach 8"}));
+    assert(!net_cock_editor(&s, (char[]){"detach 7"}));
+}
+
 /** Numbering follows user privileges. The editor takes precedence over batch input. */
 static void net_cock_screen_priority(void) {
     static Session s;
@@ -5622,6 +5673,7 @@ int main(int argc, char **argv) {
     mash_service_priority();
     wani_screen_priority();
     net_cock_screen_priority();
+    net_cock_busy_draft();
     vs_screen_priority();
     vs_file_submenus();
     batch_list_presentations();
