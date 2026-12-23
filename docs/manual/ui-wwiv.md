@@ -30,6 +30,9 @@ Enter `$` on the main BBS screen to change your password. Enter the current pass
 
 巡回中に記事番号を入力したときや `R` で再読するときは、その時点で巡回しているボードの記事を開きます。
 別のボードの記事を読むには、`Q` で読書を終了し、目当てのボードを選んでください。
+巡回中の題名一覧、投稿、返信も巡回先が対象です。全ボード巡回で B を押して次のボードへ進むと、前のボードの検索語や続きの位置は引き継ぎません。
+
+During a scan, titles, posts and replies refer to the board being read. In an all-board scan, B advances to the next board and clears the previous search and reading position.
 
 During a scan, entering an article number or pressing `R` to reread a message
 uses the board currently being scanned. To read an article on another board,
