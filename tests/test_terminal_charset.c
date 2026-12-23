@@ -27,13 +27,15 @@ static void prompt_negotiation(void) {
     const unsigned char disable[] = {255, 254, 1, 255, 252, 31};
     for (size_t i = 0; i < sizeof(enable); i++) {
         assert(!terminal_receive(&t, enable[i], 0));
-        assert(!!telnet_echo(&t.telnet) == (i >= 2));
+        assert(terminal_secret_ready(&t) == (i >= 2));
     }
     for (size_t i = 0; i < sizeof(size); i++) {
-        assert(!t.telnet.width && !t.telnet.height);
+        TerminalWindow initial = terminal_window(&t);
+        assert(!initial.columns && !initial.rows);
         assert(!terminal_receive(&t, size[i], 0));
     }
-    assert(t.telnet.width == 88 && t.telnet.height == 28);
+    TerminalWindow report = terminal_window(&t);
+    assert(report.columns == 88 && report.rows == 28);
     size_t start = out.size;
     assert(!terminal_receive(&t, 'a', 0));
     assert(!terminal_receive(&t, 'b', 1));
@@ -42,15 +44,25 @@ static void prompt_negotiation(void) {
     terminal_clear(&t);
     for (size_t i = 0; i < sizeof(disable); i++) {
         assert(!terminal_receive(&t, disable[i], 0));
-        assert(!!telnet_echo(&t.telnet) == (i < 2));
-        assert(t.telnet.width == (i < 5 ? 88u : 0u));
-        assert(t.telnet.height == (i < 5 ? 28u : 0u));
+        assert(terminal_secret_ready(&t) == (i < 2));
+        TerminalWindow current = terminal_window(&t);
+        assert(current.columns == (i < 5 ? report.columns : 0u));
+        assert(current.rows == (i < 5 ? report.rows : 0u));
     }
     start = out.size;
     assert(!terminal_receive(&t, 'c', 0));
     assert(terminal_receive(&t, '\r', 0) == TERMINAL_LINE);
     assert(out.size == start);
     terminal_dispose(&t);
+
+    const TerminalMode modes[] = {TERMINAL_RAW, TERMINAL_PLAIN};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        assert(terminal_init(&t, modes[i], capture, &out));
+        assert(terminal_secret_ready(&t));
+        TerminalWindow window = terminal_window(&t);
+        assert(!window.columns && !window.rows);
+        terminal_dispose(&t);
+    }
 }
 
 /* A command, its line ending and the first frame may share one input buffer. */
@@ -91,7 +103,8 @@ static void binary_handoff(void) {
     for (size_t i = 0; i < sizeof(resize); i++) {
         assert(!terminal_binary_receive(&t, resize[i], &byte));
     }
-    assert(t.telnet.width == 29 && t.telnet.height == 29);
+    TerminalWindow window = terminal_window(&t);
+    assert(window.columns == 29 && window.rows == 29);
     assert(terminal_binary_receive(&t, 29, &byte) == 1 && byte == 29);
     assert(!terminal_binary_receive(&t, 255, &byte));
     assert(!terminal_binary_receive(&t, 252, &byte));

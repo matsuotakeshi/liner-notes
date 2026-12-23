@@ -22,6 +22,22 @@ int terminal_init(Terminal *, TerminalMode, ByteSink, void *);
 int terminal_write(Terminal *, const unsigned char *, size_t);
 int terminal_write_text(Terminal *, const unsigned char *, size_t);
 void terminal_set_text_encoding(Terminal *, int);
+/* Raw NAWS values. Compare snapshots across a decoder step before
+ * normalizing either dimension. SSH sizes arrive through the PTY channel. */
+typedef struct {
+    unsigned columns, rows;
+} TerminalWindow;
+
+static inline TerminalWindow terminal_window(const Terminal *t) {
+    if (t->mode != TERMINAL_TELNET) {
+        return (TerminalWindow){0};
+    }
+    return (TerminalWindow){t->telnet.width, t->telnet.height};
+}
+
+/* Only Telnet requires an affirmative ECHO negotiation before secret
+ * input. Check after decoding and again when entering a new prompt. */
+int terminal_secret_ready(const Terminal *t);
 int terminal_binary_ready(const Terminal *);
 void terminal_set_binary(Terminal *, int);
 /* Decoded binary byte; no echo, CR translation, ANSI editing or EC/EL. */

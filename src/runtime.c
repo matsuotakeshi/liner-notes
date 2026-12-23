@@ -799,11 +799,10 @@ static void apply_dimensions(Session *s, Door *door, unsigned columns, unsigned 
 }
 
 /* Compare the raw reports first: no NAWS means keep the member's settings. */
-static void apply_naws(Connection *c, Door *door, unsigned old_width, unsigned old_height) {
-    const Terminal *t = &c->terminal;
-    if (t->mode == TERMINAL_TELNET &&
-        (old_width != t->telnet.width || old_height != t->telnet.height)) {
-        apply_dimensions(&c->app, door, t->telnet.width, t->telnet.height);
+static void apply_naws(Connection *c, Door *door, TerminalWindow before) {
+    TerminalWindow after = terminal_window(&c->terminal);
+    if (before.columns != after.columns || before.rows != after.rows) {
+        apply_dimensions(&c->app, door, after.columns, after.rows);
     }
 }
 
@@ -812,13 +811,13 @@ static int door_advance(Connection *c, uint64_t now, int allow_input) {
     if (!prepare_stream(c)) {
         return 0;
     }
-    unsigned old_width = c->terminal.telnet.width, old_height = c->terminal.telnet.height;
+    TerminalWindow before = terminal_window(&c->terminal);
     StreamResult result = forward_stream_input(c, STREAM_DOOR, now, allow_input);
     if (result == STREAM_DISCONNECT) {
         return 0;
     }
     int done = result == STREAM_RETURN_TO_BBS;
-    apply_naws(c, done ? NULL : c->door, old_width, old_height);
+    apply_naws(c, done ? NULL : c->door, before);
     if (!done && output_ready(c)) {
         done = door_pump(c->door, zbytes, c, now);
     }
@@ -964,10 +963,6 @@ static InputStep receive_frame_byte(Connection *c, unsigned char input, uint64_t
     return complete ? INPUT_COMPLETE : INPUT_CONTINUE;
 }
 
-static int secret_echo_refused(const Terminal *t, int secret) {
-    return secret && t->mode == TERMINAL_TELNET && !telnet_echo(&t->telnet);
-}
-
 /* Apply a completed terminal event under the current prompt, then check the
  * next prompt's echo policy before decoding any remaining bytes. */
 static void dispatch_terminal_event(Connection *c, int result, uint64_t now) {
@@ -986,7 +981,7 @@ static void dispatch_terminal_event(Connection *c, int result, uint64_t now) {
     }
     terminal_clear(t);
     /* A completed command may have just switched to secret input. */
-    if (secret_echo_refused(t, session_secret(s))) {
+    if (session_secret(s) && !terminal_secret_ready(t)) {
         session_abort(s);
     }
 }
@@ -994,7 +989,7 @@ static void dispatch_terminal_event(Connection *c, int result, uint64_t now) {
 static InputStep receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     Session *s = &c->app;
     Terminal *t = &c->terminal;
-    unsigned old_width = t->telnet.width, old_height = t->telnet.height;
+    TerminalWindow before = terminal_window(t);
     size_t old_size = t->size;
     /* The decoder can change Telnet echo and dimensions, but only dispatch
      * below can switch prompts. Use one UI decision for this byte. */
@@ -1005,8 +1000,8 @@ static InputStep receive_text_byte(Connection *c, unsigned char input, uint64_t 
     if (result > 0 || t->size != old_size) {
         connection_input(&c->clock, now);
     }
-    apply_naws(c, NULL, old_width, old_height);
-    if (result < 0 || secret_echo_refused(t, mode.secret)) {
+    apply_naws(c, NULL, before);
+    if (result < 0 || (mode.secret && !terminal_secret_ready(t))) {
         return INPUT_DISCONNECT;
     }
     if (!result) {

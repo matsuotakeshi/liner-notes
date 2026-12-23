@@ -122,11 +122,18 @@ static int receive_escape(Terminal *t, unsigned char byte) {
     return 0;
 }
 
+static int server_echo(const Terminal *t) {
+    return t->mode == TERMINAL_PLAIN || telnet_echo(&t->telnet);
+}
+
+int terminal_secret_ready(const Terminal *t) {
+    return t->mode != TERMINAL_TELNET || server_echo(t);
+}
+
 static int finish_line(Terminal *t, unsigned char byte) {
     t->after_cr = byte == '\r';
     /* A newline is not secret data; keep the next prompt on a new line. */
-    if ((t->mode == TERMINAL_PLAIN || telnet_echo(&t->telnet)) &&
-        !terminal_write(t, (const unsigned char *)"\r\n", 2)) {
+    if (server_echo(t) && !terminal_write(t, (const unsigned char *)"\r\n", 2)) {
         return -1;
     }
     if (legacy_text(t) && (t->charset.used || t->charset.rejected)) {
@@ -205,7 +212,7 @@ int terminal_receive(Terminal *t, unsigned char byte, int secret) {
     if (t->mode == TERMINAL_RAW && !t->keys) {
         return receive_raw(t, byte);
     }
-    int echo = !secret && (t->mode == TERMINAL_PLAIN || telnet_echo(&t->telnet));
+    int echo = !secret && server_echo(t);
     if (cr_suffix(t, byte)) {
         return 0;
     }
