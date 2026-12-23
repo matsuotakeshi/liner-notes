@@ -524,7 +524,7 @@ void erika_password(Session *s, char *line) {
     int mode = u->prompt == ERIKA_PASS_OLD ? 'o' : u->prompt == ERIKA_PASS_NEW ? 'p' : 'c';
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
-                                  .job = JOB_ERIKA_ACTIVITY,
+                                  .job = JOB_PASSWORD_CHANGE,
                                   .failure = DISPLAY_DIALOG_PASSWORD_NOT_CHANGED};
     PasswordAction action = mmm_password_step(s, &u->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
@@ -639,12 +639,7 @@ static int direct_command(Session *s, ErikaCommand c, char *line) {
         mmm_profile_start(s, 0, "", m->profile_group);
     } else if (key(c, "V") &&
                (noarg || (key(erika_k_command(c.argument), "+") && u->activity_next))) {
-        OperationRequest *q = mmm_request(s, '!');
-        if (q) {
-            q->action = 'u';
-            q->cursor = noarg ? 0 : u->activity_next;
-            mmm_submit(s, q, JOB_ERIKA_ACTIVITY);
-        }
+        mmm_activity_page(s, noarg ? 0 : u->activity_next, 0, JOB_ERIKA_ACTIVITY);
     } else {
         return 0;
     }
@@ -726,8 +721,6 @@ void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResul
         u->shared.input = INPUT_NONE;
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_MAIL_SENT, NULL);
     } else if (job == JOB_ERIKA_ACTIVITY) {
-        if (r->password_changed)
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_CHANGED, NULL);
         if (view.page && view.page->kind == OPERATION_PAGE_USERTABLE) {
             const UserlogSessionPage *page = &view.page->data.usertable;
             session_display_menu_or_notice(s, DISPLAY_HEADING_ERIKA_K_ACCESS_LOG, NULL);

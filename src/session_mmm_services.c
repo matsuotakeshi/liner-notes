@@ -51,6 +51,16 @@ void mmm_bad_service_command(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_DIALOG_INVALID_ARGUMENT, NULL);
 }
 
+void mmm_activity_page(Session *s, uint32_t cursor, int all, MmmJob job) {
+    OperationRequest *q = mmm_request(s, '!');
+    if (q) {
+        q->action = 'u';
+        q->notes_unread = all;
+        q->cursor = cursor;
+        mmm_submit(s, q, job);
+    }
+}
+
 int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job) {
     OperationRequest *q = mmm_request(s, op);
     if (!q) {

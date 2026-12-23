@@ -666,6 +666,11 @@ static int handle_personal_result(Session *s, MmmJob job, const OperationResult 
             session_display_menu_or_notice(s, DISPLAY_GUIDE_SIGNATURE_SAVED, NULL);
         }
         break;
+    case JOB_PASSWORD_CHANGE:
+        if (r->password_changed) {
+            session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_CHANGED, NULL);
+        }
+        break;
     case JOB_SIGNATURE:
         if (wani_active(s)) {
             session_display_menu_or_notice(

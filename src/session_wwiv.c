@@ -528,7 +528,7 @@ void wwiv_password(Session *s, char *line) {
     WwivUi *u = wwiv_state(s);
     const MmmPasswordStep step = {.mode = u->password,
                                   .cancel = !strcmp(line, "/CANCEL"),
-                                  .job = JOB_WWIV_ACTIVITY,
+                                  .job = JOB_PASSWORD_CHANGE,
                                   .failure = DISPLAY_DIALOG_INVALID_ARGUMENT};
     PasswordAction action = mmm_password_step(s, &u->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
@@ -630,13 +630,7 @@ static void main_line(Session *s, WwivCommand c, char *line) {
     } else if (wwiv_key(c, "C") && board_feature_enabled("chat")) {
         mmm_sysop_call(s, c.argument);
     } else if (wwiv_key(c, "L") && (!*c.argument || (!strcmp(c.argument, "+") && u->log_next))) {
-        OperationRequest *q = mmm_request(s, '!');
-        if (q) {
-            q->action = 'u';
-            q->notes_unread = s->core.admin;
-            q->cursor = *c.argument ? u->log_next : 0;
-            mmm_submit(s, q, JOB_WWIV_ACTIVITY);
-        }
+        mmm_activity_page(s, *c.argument ? u->log_next : 0, s->core.admin, JOB_WWIV_ACTIVITY);
     } else if (wwiv_key(c, "CHAT") && !*c.argument && board_feature_enabled("chat")) {
         mmm_chat_control(s, MMM_CHAT_JOIN);
     } else if (wwiv_key(c, ".") && !*c.argument) {
@@ -1117,9 +1111,6 @@ void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_MAIL_SENT, NULL);
         break;
     case JOB_WWIV_ACTIVITY:
-        if (r->password_changed) {
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_CHANGED, NULL);
-        }
         if (p && p->kind == OPERATION_PAGE_USERTABLE) {
             today_history(s, &p->data.usertable);
         }

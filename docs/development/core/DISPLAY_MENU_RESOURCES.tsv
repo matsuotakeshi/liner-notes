@@ -1051,7 +1051,7 @@ DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	�
 DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_SERVICE_COMMANDS	notices/service-commands.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_MAIL_UNAVAILABLE	notices/service-mail-unavailable.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_DIALOG_PASSWORD_CHANGED	notices/service-password-changed.txt	session_big_model.c, session_display.c, session_erika_k.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_PASSWORD_CHANGED	notices/service-password-changed.txt	session_big_model.c, session_display.c, session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PASSWORD_LENGTH	notices/service-password-length.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_SESSION_REVOKED	notices/session-revoked.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WANI_SETTING_SAVED	notices/setting-saved.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―

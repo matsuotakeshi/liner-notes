@@ -144,7 +144,8 @@ typedef enum {
     JOB_ERIKA_BODY,
     JOB_ERIKA_SEEN,
     JOB_ERIKA_ACTIVITY,
-    JOB_ERIKA_SYSOP_MAIL
+    JOB_ERIKA_SYSOP_MAIL,
+    JOB_PASSWORD_CHANGE
 } MmmJob;
 
 /** Only the active adapter owns these fields. Wipe both on every terminal step. */
@@ -317,6 +318,8 @@ void mmm_pfile_append(Session *s, const char *text, size_t size);
 PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
                                  MmmPasswordStep step);
 void mmm_bad_service_command(Session *s);
+/** Request a session table page. Activity Core authorizes the requested scope. */
+void mmm_activity_page(Session *s, uint32_t cursor, int all, MmmJob job);
 /** Only an accepted request can advance the selection or consume a stream row. */
 int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
 /**

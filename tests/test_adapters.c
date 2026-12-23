@@ -834,6 +834,19 @@ static void activity_navigation(void) {
                 assert(*cursor == result.page.data.usertable.next);
             }
         }
+        /* A password result must never advance a history cursor, even if the
+         * result view still points to a session table. */
+        s.core.pending = 0;
+        *cursor = 31;
+        for (int changed = 0; changed <= 1; changed++) {
+            reset(&output);
+            result.password_changed = changed;
+            m->job = JOB_PASSWORD_CHANGE;
+            mmm_result(&s, &result, view, 11, 0);
+            assert(*cursor == 31 && m->job == JOB_NONE);
+            assert((strstr((char *)output.data, "Password changed.") != NULL) == changed);
+        }
+        result.password_changed = 0;
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
