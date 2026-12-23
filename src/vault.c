@@ -2097,6 +2097,30 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
     return r;
 }
 
+typedef struct {
+    char action;
+    const char *value;
+    int present;
+} SnapshotField;
+
+/* Only synthetic attributes use the snapshot origin. Visibility events have
+ * an empty payload, so presence is independent of the value. Stop on the
+ * first error, leaving the written prefix for the caller to discard. */
+static VaultResult snapshot_fields(Vault *copy, int out, uint32_t id, const SnapshotField *fields,
+                                   size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!fields[i].present) {
+            continue;
+        }
+        VaultResult r =
+            write_event(copy, out, fields[i].action, id, snapshot_origin, fields[i].value);
+        if (r != VAULT_OK) {
+            return r;
+        }
+    }
+    return VAULT_OK;
+}
+
 /** Emit a board before any child so replay can resolve its parent. */
 static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
                                   const VaultCatalogBoard *board) {
@@ -2104,20 +2128,15 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
     const VaultPolicy *policy = &board->policy;
     vault_policy_format(text, policy->name, policy->read, policy->upload);
     VaultResult r = write_event(copy, out, 'B', 0, snapshot_origin, text);
-    /* Emit only current values, in journal order regardless of edit order. */
-    const struct {
-        char action;
-        const char *value;
-    } fields[] = {
-        {'n', board->display},
-        {'o', board->sigop},
-        {'p', board->password},
-    };
-    for (size_t i = 0; r == VAULT_OK && i < sizeof(fields) / sizeof(fields[0]); i++) {
-        if (*fields[i].value) {
-            r = write_event(copy, out, fields[i].action, id, snapshot_origin, fields[i].value);
-        }
+    if (r != VAULT_OK) {
+        return r;
     }
+    const SnapshotField fields[] = {
+        {'n', board->display, *board->display},
+        {'o', board->sigop, *board->sigop},
+        {'p', board->password, *board->password},
+    };
+    r = snapshot_fields(copy, out, id, fields, sizeof(fields) / sizeof(fields[0]));
     if (r != VAULT_OK) {
         return r;
     }
@@ -2181,16 +2200,13 @@ static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const VaultF
     if (r != VAULT_OK || !file->entry.id) {
         return r;
     }
-    if (file->upload.id && strcmp(file->upload.publisher, file->entry.publisher)) {
-        r = write_event(copy, out, 'O', id, snapshot_origin, file->entry.publisher);
-    }
-    if (r == VAULT_OK && file->entry.ascii) {
-        r = write_event(copy, out, 'T', id, snapshot_origin, "1");
-    }
-    if (r == VAULT_OK && (file->deleted || file->hidden)) {
-        r = write_event(copy, out, file->deleted ? 'F' : 'H', id, snapshot_origin, "");
-    }
-    return r;
+    const SnapshotField fields[] = {
+        {'O', file->entry.publisher,
+         file->upload.id && strcmp(file->upload.publisher, file->entry.publisher)},
+        {'T', "1", file->entry.ascii},
+        {file->deleted ? 'F' : 'H', "", file->deleted || file->hidden},
+    };
+    return snapshot_fields(copy, out, id, fields, sizeof(fields) / sizeof(fields[0]));
 }
 
 /* Replay into an independent index. Verify the high-water mark and the
