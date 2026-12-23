@@ -791,7 +791,8 @@ static int payload_digest(Vault *v, PayloadOperation operation, int source, int 
     while (ok && remaining) {
         size_t n = remaining > sizeof(bytes) ? sizeof(bytes) : remaining;
         ok = (!guarded || authorized(v)) && journal_read_exact(source, bytes, n) &&
-             (!writing || journal_write_exact(target, bytes, n)) && EVP_DigestUpdate(hash, bytes, n) == 1;
+             (!writing || journal_write_exact(target, bytes, n)) &&
+             EVP_DigestUpdate(hash, bytes, n) == 1;
         remaining -= (uint32_t)n;
     }
     if (ok && operation != PAYLOAD_UPLOAD) {
