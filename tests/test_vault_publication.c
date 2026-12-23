@@ -589,6 +589,39 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
     }
 }
 
+/* A policy names its board in the text and always carries ID zero. Metadata
+ * addresses an existing one-based ID, even while inserting a new policy. */
+static void replay_catalog_targets(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    replay_change(v, 1, 'B', "test:a", "-|all|none", NULL);
+    replay_change(v, 0, 'B', "test:a", "child|all|none", NULL);
+    replay_change(v, 1, 'n', "test:a", "missing", NULL);
+    assert(!v->catalog.board_count);
+    replay_change(v, 0, 'B', "test:a", "-|all|none", "");
+    replay_change(v, 1, 'B', "test:a", "child|all|none", NULL);
+    replay_change(v, UINT32_MAX, 'B', "test:a", "child|all|none", NULL);
+    replay_change(v, 0, 'B', "test:a", "child|invalid|none", NULL);
+    replay_change(v, 0, 'n', "test:a", "bad", NULL);
+    replay_change(v, 2, 'n', "test:a", "bad", NULL);
+    assert(v->catalog.board_count == 1 && !v->catalog.boards[0].display[0]);
+
+    replay_change(v, 0, 'B', "test:a", "child|all|none", "");
+    replay_change(v, 2, 'n', "test:a", "display", "");
+    replay_change(v, 2, 'i', "test:a", "3", "");
+    replay_change(v, 0, 'B', "test:a", "child|none|none", NULL);
+    assert(!strcmp(v->catalog.boards[1].policy.read, "all"));
+    replay_change(v, 2, 'j', "test:a", "abc", "");
+    replay_change(v, 2, 'k', "test:a", "", "");
+    replay_change(v, 0, 'B', "test:a", "child|none|none", "");
+    const VaultCatalogBoard *child = &v->catalog.boards[1];
+    assert(v->catalog.board_count == 2 && child->parent == 0);
+    assert(!strcmp(child->policy.read, "none") && !strcmp(child->display, "display"));
+    assert(!strcmp(child->info, "abc") && !v->catalog.guide.board);
+    assert(!v->last && !v->active.count && v->event_count == 7);
+    vault_close(v);
+}
+
 /* Exercise the locked checks after the public capability gates. Exhaust the
  * event budget so an authorized reclaim stops before touching the payload. */
 static void publisher_permissions(void) {
@@ -1080,6 +1113,7 @@ int main(int argc, char **argv) {
     snapshot_file_failures(argv[1], source);
     replay_legacy_hide();
     replay_entry_tags();
+    replay_catalog_targets();
     replay_reservation_ids();
     reservation_budget();
     replay_full_roster();
