@@ -26,13 +26,39 @@ static void register_accounts(void) {
     assert(members_auth("ignored", "third-account", 1) == 3);
 }
 
+static void check_missing_account(uint32_t id) {
+    assert(!members_name(id) && !members_active(id) && !members_deleted(id));
+    assert(!members_pending(id) && !members_level(id) && !members_groups(id));
+    int language = -1, pager = -1;
+    assert(!members_preferences(id, &language, &pager));
+    assert(language == -1 && pager == -1);
+    int editor = 1;
+    unsigned columns = 1, rows = 1, aux = 1;
+    members_ui_preferences(id, &editor, &columns, &rows, &aux);
+    assert(!editor && !columns && !rows && !aux);
+    int deny = 1;
+    uint32_t revision = 1;
+    members_mail_notify(id, &deny, &revision);
+    assert(!deny && !revision);
+    ChatPreferences chat;
+    memset(&chat, 0xaa, sizeof(chat));
+    members_chat_preferences(id, &chat);
+    assert(!chat.deny && !chat.revision && !*chat.muted[0]);
+}
+
 static void check_accounts(void) {
+    check_missing_account(0);
+    check_missing_account(4);
+    check_missing_account(UINT32_MAX);
     assert(members_count() == 3 && members_find("ignored") == 0);
     assert(strlen(owner) == 32 && members_find(owner) == 1);
     assert(!strcmp(members_name(1), owner));
     assert(members_level(1) == 2 && !members_pending(1));
     assert(members_auth(owner, "first-account", 0) == 1);
     assert(members_find("ln00003") == 2 && members_deleted(2));
+    assert(members_deleted(2) == 3 && !members_active(2) && !members_pending(2));
+    assert(!strcmp(members_name(2), "ln00003") && members_level(2) == 2);
+    assert(members_active(3) && !members_deleted(3));
     assert(members_find("ln00004") == 3 && members_pending(3));
     assert(members_level(3) == 2 && members_groups(3) == 0);
     assert(!members_auth("ln00004", "third-account", 0));
