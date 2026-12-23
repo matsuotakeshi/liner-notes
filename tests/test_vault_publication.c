@@ -186,6 +186,14 @@ static void new_entry_order(const char *root, const char *source) {
 
     assert(vault_open(dir, &v) == VAULT_OK);
     assert(vault_last_id(v) == 2 && vault_info(v, &admin, 1, &entry) == VAULT_OK);
+    v->quota.events = 4;
+    assert(vault_board_set(v, &admin, "", "all", "none") == VAULT_OK);
+    /* Resolve an unknown target before checking the exhausted journal. */
+    assert(vault_import_in(v, &admin, source, "c", "", "unknown", &entry) == VAULT_INVALID);
+    assert(vault_upload_start_in(v, &admin, 7, hash, "c", "", "unknown", &id) == VAULT_DENIED);
+    assert(entry.id == 1 && !id && vault_last_id(v) == 2);
+    assert(vault_import(v, &admin, source, "c", "", &entry) == VAULT_LIMIT);
+    v->quota.events = 5;
     assert(vault_import(v, &admin, source, "c", "", &entry) == VAULT_OK && entry.id == 3);
     vault_close(v);
 }
