@@ -173,12 +173,15 @@ int main(void) {
     for (int k = ACTIVITY_HISTORY; k <= ACTIVITY_TABLE; k++) {
         assert(activity_userlog(&member, (ActivityLogKind)k, 0, 7, 0, &log) == ACTIVITY_OK &&
                log.target == 2 && log.cursor == 7 && !log.all);
+        assert(log.kind == (ActivityLogKind)k);
         assert(activity_userlog(&member, (ActivityLogKind)k, 1, 0, 0, &log) == ACTIVITY_DENIED &&
                zero(&log, sizeof(log)));
         assert(activity_userlog(&member, (ActivityLogKind)k, 0, 0, 1, &log) == ACTIVITY_DENIED);
+        assert(zero(&log, sizeof(log)));
         assert(activity_userlog(&owner, (ActivityLogKind)k, 99, 0, 0, &log) == ACTIVITY_NO_MEMBER);
         assert(activity_userlog(&owner, (ActivityLogKind)k, 99, 0, 1, &log) == ACTIVITY_OK &&
                log.all);
+        assert(log.kind == (ActivityLogKind)k && log.target == 99 && !log.cursor);
         userlog_public = 1;
         assert(activity_userlog(&member, (ActivityLogKind)k, 1, 0, 0, &log) == ACTIVITY_OK);
         userlog_public = 0;

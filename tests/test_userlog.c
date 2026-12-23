@@ -75,6 +75,27 @@ static void check_reports(uint64_t now) {
     assert(strstr(text, "END USERSTATS\r\n") && !strstr(text, "END NEXT"));
 }
 
+/* After reusing a slot, all three reports must still use the requested scope. */
+static void check_report_scope(uint64_t now) {
+    UserlogReport report;
+    UserlogSessionPage sessions;
+    assert(!userlog_snapshot(5, 0, 0, 1, now, &report));
+    assert(report.user == 5 && report.logins == 1 && report.seconds == 11);
+    assert(!userlog_snapshot(5, 0, 1, 1, now, &report));
+    assert(!report.user && report.logins == 15 && report.seconds == 115);
+    assert(!userlog_snapshot(5, 0, 0, 0, now, &report));
+    assert(report.count && !report.next);
+    for (unsigned i = 0; i < report.count; i++) {
+        assert(report.rows[i].user == 5);
+    }
+    assert(!userlog_session_page(5, 0, 1, now, &sessions));
+    assert(sessions.count == 8 && sessions.next);
+    assert(sessions.rows[0].user == 6 && sessions.rows[1].user == 6);
+    assert(sessions.rows[2].user == 5 && sessions.rows[3].user == 2);
+    assert(!userlog_session_page(5, sessions.next, 0, now, &sessions));
+    assert(!sessions.count && !sessions.next);
+}
+
 /* A final account update can coincide with transport shutdown. */
 static void check_slot_reuse(const char *path) {
     assert(userlog_connect(3, "RAW", 4000000));
@@ -146,6 +167,7 @@ int main(int argc, char **argv) {
     assert(userlog_session_page(2, UINT32_MAX, 0, 3002000, &page));
     assert(!page.count && !page.next);
     check_slot_reuse(argv[1]);
+    check_report_scope(4030000);
     userlog_close();
     puts(
         "PASS: monotonic duration, checkpointed crash recovery, concurrent sessions and logout exclusion");
