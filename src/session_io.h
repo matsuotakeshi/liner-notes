@@ -96,6 +96,8 @@ int session_chat_send(const Session *s, const OperationResult *result, uint64_t 
  * No RTBBS state, interpretation of text, or permission grant occurs here. */
 void session_impl_binary_frame(Session *, unsigned char, const void *, size_t);
 void session_impl_queue_text(Session *, const char *);
+/** Send the initial connection ID line once, even when terminal menus are disabled. */
+void session_send_probe(Session *s);
 /** Synchronous writer for borrowed text. Context is a Session; return 0 on disconnect. */
 int session_queue_text_callback(void *context, const char *text);
 void session_impl_prompt(Session *);

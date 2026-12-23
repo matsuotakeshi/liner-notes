@@ -1,5 +1,5 @@
 表示ID	相対パスまたはカタログ項目	Cの直接参照（定義表を除く）	rtbbs	mmm	mash	ktbbs	big-model	wani-bbs	net-cock	vs	wwiv	erika-k
-DISPLAY_BANNER	banner.txt	session_classic.c, session_mmm.c, session_mmm_menu.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BANNER	banner.txt	session_classic.c, session_display.c, session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIRTHDAY	birthday.txt	session_auth.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_CALL_RESULT	chat/call-result.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_CHAT_JOINED	chat/joined.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1222,4 +1222,4 @@ DISPLAY_ACTIVITY_TABLE_HEADING	reports/usertable-heading.txt	session_display_lis
 DISPLAY_ACTIVITY_TABLE_ROW	reports/usertable-row.txt	session_display_lists.c, session_erika_k.c, session_wwiv.c	UI	―	―	―	―	―	―	―	UI	UI
 DISPLAY_SYSINFO	sysinfo.txt	session_classic.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SYSTEM_NEWS	systemnews.txt	session_auth.c, session_erika_k.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_WELCOME	welcome.txt	session_mmm.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WELCOME	welcome.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

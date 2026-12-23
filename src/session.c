@@ -6,6 +6,7 @@
 #include "session_io.h"
 #include "terminal_pager.h"
 #include "runtime_limits.h"
+#include <stdio.h>
 #include <string.h>
 #include <openssl/crypto.h>
 
@@ -153,6 +154,12 @@ void session_impl_binary_frame(Session *s, unsigned char kind, const void *data,
 void session_impl_queue_text(Session *s, const char *text) {
     if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text)))
         session_abort(s);
+}
+
+void session_send_probe(Session *s) {
+    char greeting[64];
+    snprintf(greeting, sizeof(greeting), "RTBBS-PROBE %lu\r\n", s->core.id);
+    session_impl_queue_text(s, greeting);
 }
 
 int session_queue_text_callback(void *context, const char *text) {

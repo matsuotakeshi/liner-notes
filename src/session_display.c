@@ -691,6 +691,11 @@ void session_display_registration(Session *s, const RegistrationReceipt *receipt
     }
 }
 
+void session_display_welcome(Session *s, const char *banner, const char *welcome) {
+    session_display_station(s, DISPLAY_BANNER, banner);
+    session_display_station(s, DISPLAY_WELCOME, welcome);
+}
+
 void session_display_station(Session *s, DisplayScreen screen, const char *legacy) {
     SessionUiSnapshot ui = session_ui_snapshot(s);
     if (!ui.menu || ui.secret || ui.editing || s->connection.door || s->connection.zmodem ||

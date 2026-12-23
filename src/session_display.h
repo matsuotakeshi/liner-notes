@@ -13,6 +13,8 @@ int session_display_prefer_panel(const Session *, DisplayScreen menu, DisplayScr
 int session_display_activity_page(Session *, const OperationPage *);
 int session_display_emit(Session *, DisplayScreen);
 void session_display_station(Session *, DisplayScreen, const char *legacy);
+/** Show banner then welcome using optional site overrides. The adapter controls news. */
+void session_display_welcome(Session *s, const char *banner, const char *welcome);
 int session_display_rtbbs_reply(void *, MessageId, const UiReplyData *, char *, size_t);
 void session_display_unavailable(Session *);
 void session_display_registration(Session *, const RegistrationReceipt *);

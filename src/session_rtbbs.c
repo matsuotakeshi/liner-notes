@@ -14,13 +14,10 @@ static void enter(Session *s, int initial, int menu, Language language) {
         rtbbs(s)->presentation.menu_mode = 1;
         rtbbs(s)->reading.check.automatic = menu;
         rtbbs(s)->presentation.ui.language = language;
-        char greeting[128];
-        snprintf(greeting, sizeof(greeting), "RTBBS-PROBE %lu\r\n", s->core.id);
-        session_impl_queue_text(s, greeting);
+        session_send_probe(s);
         rtbbs(s)->presentation.ui.enabled = menu != 0;
         if (menu) {
-            session_display_station(s, DISPLAY_BANNER, banner_text());
-            session_display_station(s, DISPLAY_WELCOME, login_text(0));
+            session_display_welcome(s, banner_text(), login_text(0));
             session_display_station(s, DISPLAY_SYSTEM_NEWS, login_text(1));
         }
     } else {

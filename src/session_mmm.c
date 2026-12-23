@@ -1529,12 +1529,9 @@ static void enter(Session *s, int initial, int interactive, Language language) {
     }
     const MmmProfileOps *ops = profile_ops(s);
     if (initial) {
-        char greeting[64];
-        snprintf(greeting, sizeof(greeting), "RTBBS-PROBE %lu\r\n", s->core.id);
-        session_impl_queue_text(s, greeting);
+        session_send_probe(s);
         if (ops && ops->initial_station) {
-            session_display_station(s, DISPLAY_BANNER, banner_text());
-            session_display_station(s, DISPLAY_WELCOME, login_text(0));
+            session_display_welcome(s, banner_text(), login_text(0));
         }
     }
     if (s->core.user && ops && ops->enter_member) {
