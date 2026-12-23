@@ -654,8 +654,8 @@ static ZStep zstart_transfer(Connection *c, uint64_t now) {
         snprintf(personal, sizeof(personal), "%lu:%.5s", c->zowner.session, argument);
         argument = personal;
     }
-    c->zhost = zhost_start(defaults.zhelper, s->connection.zmodem_receive, ident, s->core.username, argument,
-                           service_port, now, s->connection.zmodem_protocol);
+    c->zhost = zhost_start(defaults.zhelper, s->connection.zmodem_receive, ident, s->core.username,
+                           argument, service_port, now, s->connection.zmodem_protocol);
     if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
         size_t size;
         const char *data = session_personal_source(s, c->zowner, &size);
@@ -838,7 +838,8 @@ static void restore_charset(void *context, TerminalEncoding saved) {
     if (c->charset_explicit || c->terminal.mode == TERMINAL_RAW)
         return;
     int interactive = interactive_text(c);
-    TerminalEncoding encoding = interactive && saved != CHARSET_UNSET ? saved : defaults.default_encoding;
+    TerminalEncoding encoding =
+        interactive && saved != CHARSET_UNSET ? saved : defaults.default_encoding;
     if (encoding == c->terminal.charset.encoding)
         return;
     int restored = terminal_charset_set(&c->terminal.charset, encoding);
@@ -1371,7 +1372,8 @@ static int start_terminal(Connection *c, LnSshServer *ssh) {
             return 0;
         }
     }
-    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode, queue_bytes, c)) {
+    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode, queue_bytes,
+                       c)) {
         return 0;
     }
     if (c->terminal.mode != TERMINAL_RAW &&
@@ -1392,8 +1394,8 @@ static ConnectionStart start_connection(int slot, LnSshServer *ssh, const Sessio
     }
 
     SessionIO io = {c, app_write, online, app_drained};
-    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode, defaults.menu_mode,
-                          default_language, ui);
+    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode,
+                          defaults.menu_mode, default_language, ui);
     if (!c->app.core.active) {
         return START_REJECTED;
     }
@@ -2030,11 +2032,12 @@ int main(int argc, char **argv) {
     LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
     SessionUiConfig ui_config = session_ui_default();
     RuntimeOptions options = {
-        .session = {
-            .terminal_mode = TERMINAL_RAW,
-            .default_encoding = CHARSET_UTF8,
-            .policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30},
-        },
+        .session =
+            {
+                .terminal_mode = TERMINAL_RAW,
+                .default_encoding = CHARSET_UTF8,
+                .policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30},
+            },
         .help_directory = "help",
         .zone = "UTC",
         .site_info = "sysinfo.txt",

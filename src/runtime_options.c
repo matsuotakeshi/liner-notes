@@ -114,7 +114,8 @@ static int set_level_seconds(ConnectionPolicy *target, const char *value) {
     return connection_set_level_limit(target, level, seconds);
 }
 
-static int apply_limit(ConnectionPolicy *policy, LnSshConfig *ssh, const char *name, const char *value) {
+static int apply_limit(ConnectionPolicy *policy, LnSshConfig *ssh, const char *name,
+                       const char *value) {
     if (!strcmp(name, "--level-seconds")) {
         return set_level_seconds(policy, value);
     }
@@ -182,7 +183,8 @@ static int set_startup_charset(RuntimeOptions *options, const char *value) {
     TerminalCharset probe = {0};
     if (!terminal_encoding_parse(value, &options->session.default_encoding) ||
         !terminal_charset_set(&probe, options->session.default_encoding)) {
-        fputs("invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n", stderr);
+        fputs("invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n",
+              stderr);
         return 0;
     }
     terminal_charset_close(&probe);
