@@ -146,69 +146,91 @@ int mmm_conference_line(Session *s, char *line) {
     return 1;
 }
 
+static DisplayScreen conference_error(ConferenceStatus status) {
+    switch (status) {
+    case CONFERENCE_LOGIN:
+    case CONFERENCE_EXPIRED:
+    case CONFERENCE_DENIED:
+        return DISPLAY_CONFERENCE_ACCESS_DENIED;
+    case CONFERENCE_MISSING:
+        return DISPLAY_CONFERENCE_NOT_FOUND;
+    case CONFERENCE_INVALID:
+        return DISPLAY_CONFERENCE_INVALID_INPUT;
+    default:
+        return DISPLAY_CONFERENCE_STORAGE_ERROR;
+    }
+}
+
+static void conference_hint(Session *s, DisplayScreen screen, DisplayScreen fallback) {
+    if (!session_display_emit(s, screen)) {
+        session_display_menu_or_notice(s, fallback, NULL);
+    }
+}
+
+static void show_rooms(Session *s, const ConferenceReply *page) {
+    for (unsigned i = 0; i < page->count; i++) {
+        const ConferenceRoom *row = &page->rows.rooms[i];
+        const DisplayListRow view = {.id = row->id, .title = row->title};
+        session_display_menu_or_notice(s, DISPLAY_CONFERENCE_ROOM_ROW,
+                                       &(DisplayMenuView){.row = &view});
+    }
+    if (page->next) {
+        conference_hint(s, DISPLAY_CONFERENCE_ROOMS_MORE, DISPLAY_DIALOG_MORE_ROOMS);
+    }
+}
+
+static void show_lines(Session *s, const ConferenceReply *page) {
+    for (unsigned i = 0; i < page->count; i++) {
+        const ConferenceLine *row = &page->rows.lines[i];
+        char stamp[32];
+        snprintf(stamp, sizeof(stamp), "%llu", (unsigned long long)row->time);
+        const DisplayListRow view = {
+            .id = row->id, .date = stamp, .author = row->name, .title = row->text};
+        session_display_menu_or_notice(
+            s, DISPLAY_CONFERENCE_LINE_ROW,
+            &(DisplayMenuView){.row = &view, .conference_room = row->room});
+    }
+}
+
 void mmm_conference_result(Session *s, const ConferenceReply *page) {
     MmmUi *m = mmm_state(s);
     if (page->status != CONFERENCE_OK) {
         m->conference_automatic = 0;
         if (page->action == CONFERENCE_HISTORY &&
-            (page->status == CONFERENCE_MISSING || page->status == CONFERENCE_INVALID))
+            (page->status == CONFERENCE_MISSING || page->status == CONFERENCE_INVALID)) {
             m->conference_room = 0;
-        if (page->status == CONFERENCE_LOGIN || page->status == CONFERENCE_EXPIRED ||
-            page->status == CONFERENCE_DENIED)
-            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_ACCESS_DENIED, NULL);
-        else if (page->status == CONFERENCE_MISSING)
-            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_NOT_FOUND, NULL);
-        else if (page->status == CONFERENCE_INVALID)
-            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_INVALID_INPUT, NULL);
-        else
-            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_STORAGE_ERROR, NULL);
+        }
+        session_display_menu_or_notice(s, conference_error(page->status), NULL);
         return;
     }
-    switch (page->action) {
-    case CONFERENCE_POST:
-    case CONFERENCE_SEEN:
-    case CONFERENCE_POSITION: {
+    if (page->action == CONFERENCE_POST || page->action == CONFERENCE_SEEN ||
+        page->action == CONFERENCE_POSITION) {
         const int posted = page->action == CONFERENCE_POST;
         const DisplayListRow row = {.id = page->position};
         session_display_menu_or_notice(
             s, posted ? DISPLAY_CONFERENCE_POSTED : DISPLAY_CONFERENCE_SEEN,
             &(DisplayMenuView){.row = &row, .conference_room = m->conference_room});
-        if (page->action == CONFERENCE_SEEN)
+        if (page->action == CONFERENCE_SEEN) {
             m->conference_mark = 0;
-        break;
+        }
+        return;
     }
-    case CONFERENCE_LIST:
-        m->conference_next = page->next;
-        for (unsigned i = 0; i < page->count; i++) {
-            const ConferenceRoom *row = &page->rows.rooms[i];
-            const DisplayListRow view = {.id = row->id, .title = row->title};
-            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_ROOM_ROW,
-                                           &(DisplayMenuView){.row = &view});
-        }
-        if (page->next && !session_display_emit(s, DISPLAY_CONFERENCE_ROOMS_MORE))
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_MORE_ROOMS, NULL);
-        break;
-    default:
-        m->conference_next = page->next;
-        for (unsigned i = 0; i < page->count; i++) {
-            const ConferenceLine *row = &page->rows.lines[i];
-            char stamp[32];
-            snprintf(stamp, sizeof(stamp), "%llu", (unsigned long long)row->time);
-            const DisplayListRow view = {
-                .id = row->id, .date = stamp, .author = row->name, .title = row->text};
-            session_display_menu_or_notice(
-                s, DISPLAY_CONFERENCE_LINE_ROW,
-                &(DisplayMenuView){.row = &view, .conference_room = row->room});
-        }
-        if (page->action == CONFERENCE_UNREAD && page->count)
-            m->conference_mark = page->position;
-        if (!m->conference_automatic && page->next &&
-            !session_display_emit(s, DISPLAY_CONFERENCE_LINES_MORE))
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_MORE_CONFERENCE_LINES, NULL);
-        if (!page->count && !m->conference_mark &&
-            !session_display_emit(s, DISPLAY_CONFERENCE_EMPTY))
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_EMPTY_CONFERENCE, NULL);
-        break;
+    m->conference_next = page->next;
+    if (page->action == CONFERENCE_LIST) {
+        show_rooms(s, page);
+        return;
+    }
+
+    /* An empty tail does not cancel the acknowledgement of an earlier page. */
+    show_lines(s, page);
+    if (page->action == CONFERENCE_UNREAD && page->count) {
+        m->conference_mark = page->position;
+    }
+    if (!m->conference_automatic && page->next) {
+        conference_hint(s, DISPLAY_CONFERENCE_LINES_MORE, DISPLAY_DIALOG_MORE_CONFERENCE_LINES);
+    }
+    if (!page->count && !m->conference_mark) {
+        conference_hint(s, DISPLAY_CONFERENCE_EMPTY, DISPLAY_DIALOG_EMPTY_CONFERENCE);
     }
 }
 
@@ -218,7 +240,8 @@ void mmm_conference_tick(Session *s) {
         submit(s, CONFERENCE_UNREAD, m->conference_scope, m->conference_next, NULL))
         return;
     m->conference_automatic = 0;
-    if (m->conference_mark && !session_display_emit(s, DISPLAY_CONFERENCE_MARK_HINT))
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_CONFERENCE_ACK, NULL);
+    if (m->conference_mark) {
+        conference_hint(s, DISPLAY_CONFERENCE_MARK_HINT, DISPLAY_DIALOG_CONFERENCE_ACK);
+    }
     mmm_prompt(s);
 }
