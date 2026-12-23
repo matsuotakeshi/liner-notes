@@ -438,6 +438,29 @@ int main(void) {
     assert(session_core_matches_ssh_auth(&s, r));
     s.pending = 0;
     assert(!session_core_matches_ssh_auth(&s, r));
+    /* Claim the SSH response before completion, then inspect the resulting identity. */
+    enum { DENIED, ACCEPTED, REVOKED };
+    for (int outcome = DENIED; outcome <= REVOKED; outcome++) {
+        session_core_init(&s, 104 + outcome, 4, 1, 1);
+        s.pending = 1;
+        memset(r, 0, sizeof(*r));
+        r->session = s.id;
+        r->slot = s.slot;
+        r->ssh_auth_request = 1;
+        r->auth = outcome == DENIED ? -1 : 73;
+        r->user_epoch = 13;
+        r->previous_login = 512;
+        r->revoked = outcome == REVOKED;
+        assert(session_core_matches_ssh_auth(&s, r));
+        assert(session_core_complete(&s, r, 6002));
+        assert(!s.pending && !session_core_matches_ssh_auth(&s, r));
+        assert(s.closing == (outcome == REVOKED));
+        if (outcome == ACCEPTED) {
+            assert(s.user == 73 && s.user_epoch == 13 && s.previous_login == 512);
+        } else {
+            assert(!s.user && !s.user_epoch && !s.previous_login);
+        }
+    }
     free(q);
     free(copy);
     free(r);
