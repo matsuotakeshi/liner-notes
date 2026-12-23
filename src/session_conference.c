@@ -1,5 +1,6 @@
 /* RTBBS presentation and wire syntax for the shared line conference. */
 #include "session_internal.h"
+#include "command_word.h"
 #include "session_display.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,39 +131,22 @@ static void topic_error(Session *s, DisplayScreen screen, MessageId id) {
     }
 }
 
-/* Only command words fold ASCII case. A literal space separates the text,
- * whose case and trailing bytes must survive unchanged. */
-static const char *topic_word(const char *line, const char *word) {
-    while (*word) {
-        char ch = *line;
-        if (ch >= 'a' && ch <= 'z') {
-            ch = (char)(ch - 'a' + 'A');
-        }
-        if (ch != *word) {
-            return NULL;
-        }
-        line++;
-        word++;
-    }
-    return !*line || *line == ' ' ? line + strspn(line, " ") : NULL;
-}
-
 static int parse_topic(const char *args, ConferenceRequest *q) {
     if (!*args || (*args >= '0' && *args <= '9')) {
         q->action = TOPIC_UNREAD;
         return optional_cursor(q, args);
     }
-    const char *tail = topic_word(args, "ALL");
+    const char *tail = command_space_argument(args, "ALL");
     if (tail) {
         q->action = TOPIC_HISTORY;
         return optional_cursor(q, tail);
     }
-    tail = topic_word(args, "-W");
+    tail = command_space_argument(args, "-W");
     if (tail) {
         q->action = TOPIC_POST;
         return conference_text(q, tail);
     }
-    tail = topic_word(args, "-D");
+    tail = command_space_argument(args, "-D");
     if (tail) {
         q->action = TOPIC_DELETE;
         return number(&tail, &q->cursor, 0) && !*tail;
@@ -171,7 +155,7 @@ static int parse_topic(const char *args, ConferenceRequest *q) {
 }
 
 int session_topic_command(Session *s, char *line) {
-    const char *args = topic_word(line, "TOPIC");
+    const char *args = command_space_argument(line, "TOPIC");
     if (!args) {
         return 0;
     }

@@ -1,6 +1,7 @@
 /* Liner notes: a native C BBS inspired by RTBBS. No legacy ASM/ABI emulation. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
+#include "command_word.h"
 #include "decimal_input.h"
 #include "connection_core.h"
 #include "connection_protocol.h"
@@ -851,24 +852,15 @@ static void restore_charset(void *context, TerminalEncoding saved) {
             c, restored ? DISPLAY_GUIDE_CHARSET_RESTORED : DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,
             encoding);
 }
-/* Match an uppercase ASCII display command in menu mode only. An empty
- * borrowed suffix asks for the current setting. Only spaces separate values. */
+/* Reject the wrong length or delimiter before taking a UI snapshot.
+ * Only menu sessions interpret display settings. */
 static const char *display_argument(const Connection *c, const char *key) {
     const char *line = c->terminal.line;
     size_t len = strlen(key);
     if (c->terminal.size < len || (line[len] && line[len] != ' ') || !interactive_text(c)) {
         return NULL;
     }
-    for (size_t i = 0; i < len; i++) {
-        if (line[i] != key[i] && line[i] != key[i] - 'A' + 'a') {
-            return NULL;
-        }
-    }
-    const char *value = line + len;
-    while (*value == ' ') {
-        value++;
-    }
-    return value;
+    return command_space_argument(line, key);
 }
 
 static int appearance_command(Connection *c) {

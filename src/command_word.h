@@ -15,6 +15,21 @@ static inline unsigned char command_ascii_lower(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
 }
 
+/** Match an uppercase ASCII key at byte zero. Only literal spaces separate
+ * the borrowed argument. A bare key returns the terminator, a mismatch NULL.
+ * Unlike command_word_scan, this syntax accepts neither leading space nor tabs
+ * as separators. Do not fold the argument or trim trailing text. */
+static inline const char *command_space_argument(const char *line, const char *key) {
+    while (*key) {
+        if (command_ascii_upper((unsigned char)*line) != (unsigned char)*key) {
+            return NULL;
+        }
+        line++;
+        key++;
+    }
+    return !*line || *line == ' ' ? line + strspn(line, " ") : NULL;
+}
+
 /** The caller selects a writable NUL-terminated field, not the whole input line. */
 static inline void command_lowercase(char *field) {
     for (unsigned char *p = (unsigned char *)field; *p; p++) {

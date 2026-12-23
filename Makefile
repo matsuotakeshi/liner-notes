@@ -944,7 +944,7 @@ check: test-storage-normalized
 check: test-stage70-scale
 
 .PHONY: test-conference-core test-conference test-session-conference
-test-session-conference: tests/test_session_conference.c src/session_conference.c src/decimal_input.h src/content_limits.h src/session.h src/session_ui.h src/session_internal.h src/session_display.h src/conference_core.h
+test-session-conference: tests/test_session_conference.c src/session_conference.c src/command_word.h src/decimal_input.h src/content_limits.h src/session.h src/session_ui.h src/session_internal.h src/session_display.h src/conference_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_session_conference.c src/session_conference.c $(LDLIBS) -o test-session-conference
 	./test-session-conference
 
