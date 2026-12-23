@@ -756,7 +756,7 @@ static const char *automatic_name(char *generated, size_t capacity) {
 static int store_new_account(const char *name, const unsigned char salt[MEMBER_SALT_BYTES],
                              const unsigned char hash[MEMBER_HASH_BYTES]) {
     unsigned char row[128];
-    member_record_account(row, count + 1, registration == 1, name, salt, hash);
+    member_record_account(row, count + 1, registration == MEMBER_REGISTRATION_APPROVAL, name, salt, hash);
     int stored = append(row);
     if (stored) {
         apply_account(user_at(count), name, row);
@@ -793,7 +793,7 @@ int members_auth(const char *name, const char *password, int create) {
     unsigned char salt[MEMBER_SALT_BYTES] = {0};
     unsigned char hash[MEMBER_HASH_BYTES];
     if (create) {
-        if (registration == 2 || id || count >= ln_limit("MEMBERS", USERS) ||
+        if (members_registration_closed() || id || count >= ln_limit("MEMBERS", USERS) ||
             RAND_bytes(salt, sizeof(salt)) != 1) {
             return 0;
         }

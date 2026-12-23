@@ -96,7 +96,7 @@ void erika_menu(Session *s, int requested) {
     const MmmUi *m = &u->shared;
     if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_SIGN_IN_MENU, NULL);
-        if (members_registration_mode() != 2)
+        if (!members_registration_closed())
             session_display_menu_or_notice(s, DISPLAY_REGISTRATION_HINT, NULL);
         return;
     }
@@ -545,7 +545,7 @@ static void sign_in_input(Session *s, ErikaCommand c, char *line) {
             mmm_ui_auth_start(s, line, AUTH_REGISTER);
         }
     } else if (key(c, "0")) {
-        if (noarg && !members_auto_ids() && members_registration_mode() != 2) {
+        if (noarg && !members_auto_ids() && !members_registration_closed()) {
             u->prompt = ERIKA_REGISTER_ID;
         } else {
             mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);

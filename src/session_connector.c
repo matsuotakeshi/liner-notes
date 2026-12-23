@@ -231,7 +231,7 @@ static void sync_state(Session *s, const char *nonce) {
     char out[2048];
     ConnectorState state = {.registration = &s->connection.connector_registration,
                             .automatic_id = members_auto_ids(),
-                            .registration_closed = members_registration_mode() == 2,
+                            .registration_closed = members_registration_closed(),
                             .detailed = members_detailed_form(),
                             .connection = s->core.id,
                             .user = s->core.user,

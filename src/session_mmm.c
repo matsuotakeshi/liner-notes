@@ -430,7 +430,7 @@ void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode) {
         return;
     }
     int automatic = mode == AUTH_REGISTER && members_auto_ids();
-    if (mode == AUTH_REGISTER && members_registration_mode() == 2) {
+    if (mode == AUTH_REGISTER && members_registration_closed()) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_CLOSED, NULL);
         return;
     }

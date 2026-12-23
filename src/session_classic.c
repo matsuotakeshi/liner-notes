@@ -525,7 +525,7 @@ static int classic_direct(Session *s, const char *line) {
             session_impl_emit(s, "ERR logout first\r\n");
         } else if (!s->core.member_mode) {
             session_impl_emit(s, "ERR members disabled\r\n");
-        } else if (*line == 'R' && (members_auto_ids() || members_registration_mode() == 2)) {
+        } else if (*line == 'R' && (members_auto_ids() || members_registration_closed())) {
             session_rtbbs_command(s, "REGISTER");
         } else {
             rtbbs(s)->presentation.ui.input = *line == 'R' ? UI_REGISTER : UI_LOGIN;

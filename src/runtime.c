@@ -1888,7 +1888,12 @@ static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *na
         static const char *const ids[] = {"free", "auto", NULL};
         return set_member_choice(value, ids, members_id_mode, "id-mode: free|auto required\n");
     } else if (!strcmp(name, "--registration")) {
-        static const char *const modes[] = {"open", "approval", "closed", NULL};
+        static const char *const modes[] = {
+            [MEMBER_REGISTRATION_OPEN] = "open",
+            [MEMBER_REGISTRATION_APPROVAL] = "approval",
+            [MEMBER_REGISTRATION_CLOSED] = "closed",
+            NULL,
+        };
         return set_member_choice(value, modes, members_registration,
                                  "registration: open|approval|closed required\n");
     } else {

@@ -359,7 +359,7 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
         .language = session_display_language(s, ui.language),
         .user = s->core.user ? s->core.username : "",
         .automatic_id = members_auto_ids(),
-        .registration_closed = members_registration_mode() == 2,
+        .registration_closed = members_registration_closed(),
         .connection = s->core.id,
         .member = s->core.user != 0,
         .admin = s->core.user && s->core.admin,

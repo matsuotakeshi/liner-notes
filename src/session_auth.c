@@ -274,7 +274,7 @@ int session_impl_account_command(Session *s, char *line) {
     char out[128];
     int bare = !strcmp(line, "REGISTER") &&
                (members_auto_ids() ||
-                (rtbbs(s)->presentation.ui.enabled && members_registration_mode() == 2));
+                (rtbbs(s)->presentation.ui.enabled && members_registration_closed()));
     if (bare || !strncmp(line, "LOGIN ", 6) || !strncmp(line, "REGISTER ", 9)) {
         if (!s->core.member_mode) {
             session_impl_emit(s, "ERR members disabled\r\n");
@@ -290,7 +290,7 @@ int session_impl_account_command(Session *s, char *line) {
         }
         int automatic = line[0] == 'R' && members_auto_ids();
         if (line[0] == 'R' && session_rtbbs_display_available(s) &&
-            members_registration_mode() == 2) {
+            members_registration_closed()) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_CLOSED, NULL);
             return 1;
         }
