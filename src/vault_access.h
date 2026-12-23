@@ -68,8 +68,8 @@ int vault_access_existing(const VaultCatalog *catalog, const Principal *p, const
                           VaultFileRequirement requirement);
 
 /** After the operation gate, check a validated property change on a borrowed entry. */
-int vault_access_property(const VaultCatalog *catalog, const Principal *p,
-                          const VaultEntry *entry, VaultProperty kind);
+int vault_access_property(const VaultCatalog *catalog, const Principal *p, const VaultEntry *entry,
+                          VaultProperty kind);
 
 /** Check reclaim rights on a borrowed entry, including on a cleanup retry. */
 int vault_access_reclaim(const VaultCatalog *catalog, const Principal *p, const VaultEntry *entry);

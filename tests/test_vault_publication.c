@@ -570,7 +570,8 @@ static void board_access_paths(void) {
         assert(vault_access_category(&v->catalog, &reader, names[2]) == manager);
         assert(vault_access_existing(&v->catalog, &reader, names[2], VAULT_FILE_READ) == readable);
         assert(vault_access_existing(&v->catalog, &reader, names[2], VAULT_FILE_UPLOAD) == upload);
-        assert(vault_access_existing(&v->catalog, &reader, "Games/Missing", VAULT_FILE_READ) == manager);
+        assert(vault_access_existing(&v->catalog, &reader, "Games/Missing", VAULT_FILE_READ) ==
+               manager);
         VaultDestination dest;
         assert(!vault_resolve_destination(&v->catalog, "Games/Missing", &dest));
     }
