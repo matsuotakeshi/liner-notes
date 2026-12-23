@@ -69,7 +69,7 @@ static void payload_before_index(const char *root, const char *source) {
     memset(original, 0xa5, sizeof(original));
     memcpy(entry.sha256, original, sizeof(original));
     for (int copy = 0; copy <= 1; copy++) {
-        int input = regular_open(source, O_RDONLY);
+        int input = vault_open_regular(source, O_RDONLY);
         assert(input >= 0);
         PayloadOperation op = copy ? PAYLOAD_COPY : PAYLOAD_IMPORT;
         syncs_left = 1;
@@ -79,7 +79,7 @@ static void payload_before_index(const char *root, const char *source) {
         assert(!CLOSE(input));
         assert(!memcmp(entry.sha256, original, sizeof(original)));
         assert(!v->last && !v->event_count);
-        assert(open_payload(v, entry.id, NULL) < 0 && errno == ENOENT);
+        assert(vault_open_payload(v->root, entry.id, NULL) < 0 && errno == ENOENT);
     }
     assert(!CLOSE(index_fd));
     vault_close(v);
@@ -377,14 +377,14 @@ static void failed_removal(const char *root, const char *source, int cancel, int
         assert(vault_payload_path(dir, id, VAULT_BIN, file));
     }
     uint64_t size;
-    assert(file_size(file, &size) == 1 && size == (cancel ? 1u : 7u));
+    assert(vault_file_size(file, &size) == 1 && size == (cancel ? 1u : 7u));
     unsigned *counter = on_sync ? &syncs_left : &writes_left;
     *counter = 1;
     VaultResult result = cancel ? vault_upload_cancel(v, &owner, id) : vault_reclaim(v, &owner, id);
     assert(!*counter && result == VAULT_STORAGE);
     vault_close(v);
 
-    assert(file_size(file, &size) == (cancel ? 0 : 1));
+    assert(vault_file_size(file, &size) == (cancel ? 0 : 1));
     assert(vault_open(dir, &v) == VAULT_OK);
     if (cancel) {
         VaultUpload upload;
@@ -400,7 +400,7 @@ static void failed_removal(const char *root, const char *source, int cancel, int
         assert(vault_reclaim(v, &owner, id) == VAULT_OK);
         assert(vault_info(v, &owner, id, &entry) == VAULT_NOT_FOUND);
     }
-    assert(file_size(file, &size) == 0);
+    assert(vault_file_size(file, &size) == 0);
     vault_close(v);
 }
 
@@ -426,7 +426,7 @@ static void mismatched_payload(const char *root, const char *source, const char 
     syncs_left = 0;
     assert(vault_payload_path(dir, original.id + 1, VAULT_BIN, file));
     uint64_t size;
-    assert(file_size(file, &size) == 0);
+    assert(vault_file_size(file, &size) == 0);
     assert(vault_hide(v, &owner, original.id) == VAULT_OK);
     syncs_left = 1;
     assert(vault_restore(v, &owner, original.id) == VAULT_STORAGE && syncs_left == 1);
@@ -448,7 +448,7 @@ static void mismatched_payload(const char *root, const char *source, const char 
         assert(vault_upload_status(v, &owner, id, &state) == VAULT_STORAGE);
         assert(state.size == 7 && !state.received);
         assert(vault_upload_write(v, &owner, id, 6, bytes + 6, 1, &received) == VAULT_STORAGE);
-        assert(!received && file_size(file, &size) == 1 && size == 8);
+        assert(!received && vault_file_size(file, &size) == 1 && size == 8);
     }
     syncs_left = 1;
     assert(vault_upload_finish(v, &owner, id, &out) == VAULT_INVALID);
@@ -1168,11 +1168,11 @@ static void payload_measurement(const char *root) {
     int n = snprintf(file, sizeof(file), "%s/empty-check", root);
     assert(n > 0 && (size_t)n < sizeof(file));
     uint64_t size = 19;
-    assert(file_size(root, &size) == -1 && size == 19);
-    assert(file_size(file, &size) == 0 && size == 19);
+    assert(vault_file_size(root, &size) == -1 && size == 19);
+    assert(vault_file_size(file, &size) == 0 && size == 19);
     FILE *out = fopen(file, "wb");
     assert(out && !fclose(out));
-    assert(file_size(file, &size) == 1 && !size);
+    assert(vault_file_size(file, &size) == 1 && !size);
     assert(remove_staged(file) && remove_staged(file));
 }
 
@@ -1187,34 +1187,34 @@ static void upload_file_selection(const char *root) {
     char bin[VAULT_PATH_CAPACITY], part[VAULT_PATH_CAPACITY];
     assert(vault_payload_path(dir, 1, VAULT_BIN, bin));
     assert(vault_payload_path(dir, 1, VAULT_PART, part));
-    UploadSource source;
-    UploadPart resume;
+    VaultUploadSource source;
+    VaultUploadPart resume;
     int fd = -1;
     uint32_t offset = 9;
-    assert(received(v, 1, 8, &offset) == VAULT_OK && offset == 0);
-    assert(open_upload_source(v, 1, 8, UPLOAD_FINALIZE, &source, &fd) == VAULT_STORAGE);
+    assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 0);
+    assert(vault_open_upload_finish(v->root, 1, 8, &source, &fd) == VAULT_STORAGE);
     assert(fd == -1 && errno == ENOENT);
-    assert(open_upload_source(v, 1, 0, UPLOAD_FINALIZE, &source, &fd) == VAULT_OK);
+    assert(vault_open_upload_finish(v->root, 1, 0, &source, &fd) == VAULT_OK);
     assert(!source.staged && !strcmp(source.name, part) && !CLOSE(fd));
     FILE *out = fopen(part, "wb");
     assert(out && fputs("abc", out) >= 0 && !fclose(out));
-    assert(open_upload_part(v, 1, 2, &resume) == VAULT_STORAGE);
-    assert(open_upload_part(v, 1, 3, &resume) == VAULT_OK);
+    assert(vault_open_upload_part(v->root, 1, 2, &resume) == VAULT_STORAGE);
+    assert(vault_open_upload_part(v->root, 1, 3, &resume) == VAULT_OK);
     assert(resume.size == 3 && !CLOSE(resume.fd));
-    assert(received(v, 1, 8, &offset) == VAULT_OK && offset == 3);
+    assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 3);
 
     out = fopen(bin, "wb");
     assert(out && fputs("ok", out) >= 0 && !fclose(out));
-    assert(received(v, 1, 8, &offset) == VAULT_OK && offset == 2);
-    assert(open_upload_part(v, 1, 8, &resume) == VAULT_INVALID);
-    assert(open_upload_source(v, 1, 8, UPLOAD_FINALIZE, &source, &fd) == VAULT_OK);
+    assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 2);
+    assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_INVALID);
+    assert(vault_open_upload_finish(v->root, 1, 8, &source, &fd) == VAULT_OK);
     assert(source.staged && !strcmp(source.name, bin));
-    assert(check_payload_length(fd, 8) == VAULT_INVALID);
-    assert(check_payload_length(fd, 2) == VAULT_OK && !CLOSE(fd));
+    assert(vault_check_payload_length(fd, 8) == VAULT_INVALID);
+    assert(vault_check_payload_length(fd, 2) == VAULT_OK && !CLOSE(fd));
     assert(!remove(bin) && !MKDIR(bin));
-    assert(received(v, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
-    assert(open_upload_part(v, 1, 8, &resume) == VAULT_STORAGE);
-    assert(open_upload_source(v, 1, 8, UPLOAD_FINALIZE, &source, &fd) == VAULT_STORAGE);
+    assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
+    assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);
+    assert(vault_open_upload_finish(v->root, 1, 8, &source, &fd) == VAULT_STORAGE);
     vault_close(v);
 }
 

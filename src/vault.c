@@ -5,6 +5,7 @@
 #include "vault_record.h"
 #include "vault_catalog.h"
 #include "vault_access.h"
+#include "vault_files.h"
 #include "vault_file_state.h"
 #include "runtime_limits.h"
 #include "vault.h"
@@ -37,7 +38,6 @@
 #define STAT _stat64
 #define FSTAT _fstat64
 #define MKDIR(p) _mkdir(p)
-#define REGULAR(m) (((m) & _S_IFMT) == _S_IFREG)
 #define DIRECTORY(m) (((m) & _S_IFMT) == _S_IFDIR)
 #else
 #include <unistd.h>
@@ -49,7 +49,6 @@
 #define STAT stat
 #define FSTAT storage_fstat
 #define MKDIR(p) mkdir(p, 0700)
-#define REGULAR(m) S_ISREG(m)
 #define DIRECTORY(m) S_ISDIR(m)
 #endif
 _Static_assert(sizeof(((VaultBoard *)0)->display) == VAULT_BOARD_DISPLAY_BYTES + 1,
@@ -88,71 +87,6 @@ const char *vault_result_name(VaultResult r) {
                                   "BUSY", "STORAGE", "LIMIT"};
     return r <= VAULT_LIMIT ? names[r] : "STORAGE";
 }
-static int regular_open(const char *p, int flags) {
-#ifdef _WIN32
-    DWORD attr = GetFileAttributesA(p);
-    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
-        errno = EINVAL;
-        return -1;
-    }
-    int fd = _open(p, flags | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-    size_t plen = strlen(p);
-    size_t len = sizeof(VAULT_INDEX_NAME) - 1;
-    int fd = plen >= len && !strcmp(p + plen - len, VAULT_INDEX_NAME)
-                 ? storage_open(p, flags | O_NOFOLLOW | O_NONBLOCK, 0600)
-                 : open(p, flags | O_NOFOLLOW | O_NONBLOCK, 0600);
-#endif
-    struct STAT st;
-    if (fd >= 0 && (FSTAT(fd, &st) || !REGULAR(st.st_mode))) {
-        CLOSE(fd);
-        errno = EINVAL;
-        return -1;
-    }
-    return fd;
-}
-
-/* Borrow an open payload descriptor. Keep the full size until the caller
- * has checked its own limit. Finalization distinguishes bad data from I/O. */
-static VaultResult measure_payload(int fd, uint64_t *size) {
-    struct STAT st;
-    if (FSTAT(fd, &st)) {
-        return VAULT_STORAGE;
-    }
-    if (st.st_size < 0) {
-        return VAULT_INVALID;
-    }
-    *size = (uint64_t)st.st_size;
-    return VAULT_OK;
-}
-
-/* Keep a bad length distinct from a failed measurement for upload finish.
- * Readers of already published files treat both as storage failures. */
-static VaultResult check_payload_length(int fd, uint32_t expected) {
-    uint64_t size;
-    VaultResult result = measure_payload(fd, &size);
-    if (result != VAULT_OK) {
-        return result;
-    }
-    return size == expected ? VAULT_OK : VAULT_INVALID;
-}
-
-/* Open only an authorized numbered payload. The caller owns the descriptor.
- * Reads and restores check the indexed length immediately. Copies must instead
- * detect a length mismatch during their guarded stream into the new file. */
-static int open_payload(Vault *v, uint32_t id, const uint32_t *expected_size) {
-    char name[VAULT_PATH_CAPACITY];
-    if (!vault_payload_path(v->root, id, VAULT_BIN, name)) {
-        return -1;
-    }
-    int fd = regular_open(name, O_RDONLY);
-    if (fd >= 0 && expected_size && check_payload_length(fd, *expected_size) != VAULT_OK) {
-        CLOSE(fd);
-        return -1;
-    }
-    return fd;
-}
-
 static int io_all(int fd, unsigned char *buf, size_t n, int write_mode) {
     while (n) {
         int k = write_mode ? (int)WRITE(fd, buf, (unsigned)n) : (int)READ(fd, buf, (unsigned)n);
@@ -324,7 +258,7 @@ static VaultResult begin(Vault *v, int *out) {
     if (!vault_index_path(v->root, p)) {
         return VAULT_STORAGE;
     }
-    int fd = regular_open(p, O_RDWR);
+    int fd = vault_open_regular(p, O_RDWR);
     if (fd < 0) {
         return VAULT_STORAGE;
     }
@@ -358,7 +292,7 @@ VaultResult vault_init(const char *directory) {
     if (!vault_index_path(directory, p)) {
         return VAULT_STORAGE;
     }
-    int fd = regular_open(p, O_RDWR | O_CREAT | O_EXCL);
+    int fd = vault_open_regular(p, O_RDWR | O_CREAT | O_EXCL);
     int created = fd >= 0;
     if (created) {
         int ok = write_index_header(fd) && !SYNC(fd);
@@ -385,7 +319,7 @@ static int load_limits(Vault *v) {
     v->quota = (VaultQuota){VAULT_MAX_FILES, VAULT_MAX_EVENTS, VAULT_TOTAL_BYTES};
     char path[VAULT_PATH_CAPACITY];
     snprintf(path, sizeof(path), "%s/limits.conf", v->root);
-    int fd = regular_open(path, O_RDONLY);
+    int fd = vault_open_regular(path, O_RDONLY);
     if (fd < 0) {
         return errno == ENOENT;
     }
@@ -928,7 +862,7 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
         uint32_t size = file->entry.size;
         unsigned char expected[32];
         memcpy(expected, file->entry.sha256, sizeof(expected));
-        int blob = open_payload(v, id, &size);
+        int blob = vault_open_payload(v->root, id, &size);
         r = VAULT_STORAGE;
         if (blob >= 0) {
             r = check_payload(v, PAYLOAD_RESTORE, blob, -1, size, expected);
@@ -1072,7 +1006,7 @@ static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32
     } else if (offset > reader->file->entry.size) {
         r = VAULT_INVALID;
     } else {
-        reader->blob_fd = open_payload(v, id, &reader->file->entry.size);
+        reader->blob_fd = vault_open_payload(v->root, id, &reader->file->entry.size);
         if (reader->blob_fd < 0) {
             r = VAULT_STORAGE;
         }
@@ -1136,29 +1070,6 @@ VaultResult vault_hide(Vault *v, const Principal *p, uint32_t id) {
     return change(v, p, id, NULL);
 }
 
-typedef enum { PAYLOAD_ERROR = -1, PAYLOAD_ABSENT = 0, PAYLOAD_PRESENT = 1 } PayloadStatus;
-
-/** A zero-length file is present. Only ENOENT permits trying another name.
- * Leave size untouched unless measurement succeeds. */
-static PayloadStatus file_size(const char *name, uint64_t *size) {
-    int fd = regular_open(name, O_RDONLY);
-    if (fd < 0) {
-        return errno == ENOENT ? PAYLOAD_ABSENT : PAYLOAD_ERROR;
-    }
-    VaultResult result = measure_payload(fd, size);
-    CLOSE(fd);
-    return result == VAULT_OK ? PAYLOAD_PRESENT : PAYLOAD_ERROR;
-}
-
-/** Keep the resolved name for callers that will open the selected payload. */
-static PayloadStatus payload_size(const Vault *v, uint32_t id, VaultPayloadKind kind,
-                                  char file[VAULT_PATH_CAPACITY], uint64_t *size) {
-    if (!vault_payload_path(v->root, id, kind, file)) {
-        return PAYLOAD_ERROR;
-    }
-    return file_size(file, size);
-}
-
 /* The directory scan already includes every numbered file, even orphaned
  * parts. Only add the unreceived portion of each live reservation. */
 static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
@@ -1168,8 +1079,8 @@ static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
         uint32_t reserved = vault_file(v, id)->upload.size;
         uint64_t bin = 0;
         uint64_t part = 0;
-        PayloadStatus stored = payload_size(v, id, VAULT_BIN, file, &bin);
-        PayloadStatus partial = payload_size(v, id, VAULT_PART, file, &part);
+        VaultPayloadStatus stored = vault_payload_size(v->root, id, VAULT_BIN, file, &bin);
+        VaultPayloadStatus partial = vault_payload_size(v->root, id, VAULT_PART, file, &part);
         if (stored == PAYLOAD_ERROR || partial == PAYLOAD_ERROR ||
             !vault_usage_reservation(usage, reserved, bin, part)) {
             return VAULT_STORAGE;
@@ -1197,7 +1108,7 @@ static VaultResult count_stored_bytes(const Vault *v, VaultUsage *usage) {
         uint64_t bytes = 0;
         char file[VAULT_PATH_CAPACITY];
         if (!valid_file_id(number) ||
-            payload_size(v, number, kind, file, &bytes) != PAYLOAD_PRESENT ||
+            vault_payload_size(v->root, number, kind, file, &bytes) != PAYLOAD_PRESENT ||
             !vault_usage_payload(usage, number, bytes)) {
             result = VAULT_STORAGE;
             break;
@@ -1280,7 +1191,7 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
 /* Unlink only internally numbered, regular unpublished files under the lock. */
 static int remove_staged(const char *file) {
     uint64_t size;
-    PayloadStatus status = file_size(file, &size);
+    VaultPayloadStatus status = vault_file_size(file, &size);
     return status == PAYLOAD_ABSENT || (status == PAYLOAD_PRESENT && !remove(file));
 }
 
@@ -1345,7 +1256,7 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
     if (!vault_payload_path(v->root, entry->id, VAULT_BIN, dest)) {
         return VAULT_STORAGE;
     }
-    int target = regular_open(dest, O_WRONLY | O_CREAT | O_EXCL);
+    int target = vault_open_regular(dest, O_WRONLY | O_CREAT | O_EXCL);
     if (target < 0) {
         return VAULT_STORAGE;
     }
@@ -1367,7 +1278,7 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
 static VaultResult import_open_file(Vault *v, const Principal *p, int source_fd, VaultEntry *entry,
                                     VaultEntry *out) {
     uint64_t size;
-    if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_file_byte_limit()) {
+    if (vault_measure_payload(source_fd, &size) != VAULT_OK || size > ln_file_byte_limit()) {
         return VAULT_LIMIT;
     }
     entry->size = (uint32_t)size;
@@ -1399,7 +1310,7 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         !prepare_entry(&entry, p, name, description, category)) {
         return VAULT_INVALID;
     }
-    int source_fd = regular_open(source, O_RDONLY);
+    int source_fd = vault_open_regular(source, O_RDONLY);
     if (source_fd < 0) {
         return VAULT_STORAGE;
     }
@@ -1508,70 +1419,6 @@ static VaultResult lock_reviewable_upload(Vault *v, const Principal *p, uint32_t
     return lock_upload(v, p, id, UPLOAD_OWNER_OR_MANAGER, locked);
 }
 
-typedef struct {
-    char name[VAULT_PATH_CAPACITY];
-    uint64_t size;
-    int staged;
-} UploadSource;
-
-/* Under the index lock, prefer the numbered payload even if the partial
- * file still exists. Only absence permits falling back to the partial file. */
-static int locate_upload(Vault *v, uint32_t id, UploadSource *source) {
-    source->size = 0;
-    PayloadStatus status = payload_size(v, id, VAULT_BIN, source->name, &source->size);
-    if (status == PAYLOAD_ERROR) {
-        return 0;
-    }
-    source->staged = status == PAYLOAD_PRESENT;
-    return source->staged || vault_payload_path(v->root, id, VAULT_PART, source->name);
-}
-
-typedef enum { UPLOAD_RESUME, UPLOAD_FINALIZE } UploadIntent;
-
-/* Resolve and open under the index lock. Resume may create a missing part,
- * finalization may do so only for an empty reservation. Never recreate a
- * staged payload or open it for resume. Only success transfers the descriptor. */
-static VaultResult open_upload_source(Vault *v, uint32_t id, uint32_t reserved, UploadIntent intent,
-                                      UploadSource *source, int *fd) {
-    if (!locate_upload(v, id, source)) {
-        return VAULT_STORAGE;
-    }
-    if (source->staged && intent == UPLOAD_RESUME) {
-        return VAULT_INVALID;
-    }
-    int create_part = !source->staged && (intent == UPLOAD_RESUME || !reserved);
-    int blob = regular_open(source->name, O_RDWR);
-    if (blob < 0 && errno == ENOENT && create_part) {
-        blob = regular_open(source->name, O_RDWR | O_CREAT | O_EXCL);
-    }
-    if (blob < 0) {
-        return VAULT_STORAGE;
-    }
-    *fd = blob;
-    return VAULT_OK;
-}
-
-/* Status and resume must agree on the next offset. Check the full on-disk
- * length before narrowing it to the reservation's 32-bit byte count. */
-static VaultResult upload_progress(uint64_t size, uint32_t reserved, uint32_t *offset) {
-    if (size > reserved) {
-        return VAULT_STORAGE;
-    }
-    *offset = (uint32_t)size;
-    return VAULT_OK;
-}
-
-static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *size) {
-    UploadSource source;
-    if (!locate_upload(v, id, &source)) {
-        return VAULT_STORAGE;
-    }
-    if (!source.staged && file_size(source.name, &source.size) == PAYLOAD_ERROR) {
-        return VAULT_STORAGE;
-    }
-    return upload_progress(source.size, reserved, size);
-}
-
 VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, VaultUpload *out) {
     LockedUpload locked;
     VaultResult result = lock_reviewable_upload(v, p, id, &locked);
@@ -1585,7 +1432,7 @@ VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, Vault
     out->state = reservation->state;
     memcpy(out->sha256, reservation->upload.sha256, sizeof(out->sha256));
     if (out->state == VAULT_UPLOAD_ACTIVE) {
-        result = received(v, id, out->size, &out->received);
+        result = vault_upload_received(v->root, id, out->size, &out->received);
     } else if (out->state == VAULT_UPLOAD_COMMITTED) {
         out->received = out->size;
     }
@@ -1601,33 +1448,9 @@ VaultResult vault_upload_write(Vault *v, const Principal *p, uint32_t id, uint32
     return vault_upload_write_block(v, p, id, offset, bytes, count, out);
 }
 
-typedef struct {
-    int fd;
-    uint32_t size;
-} UploadPart;
-
-/* Once staged for publication, a payload may only be verified again or
- * cancelled. Only success transfers an open descriptor to the caller. */
-static VaultResult open_upload_part(Vault *v, uint32_t id, uint32_t reserved, UploadPart *part) {
-    UploadSource source;
-    int blob;
-    VaultResult result = open_upload_source(v, id, reserved, UPLOAD_RESUME, &source, &blob);
-    if (result != VAULT_OK) {
-        return result;
-    }
-    uint64_t size;
-    if (measure_payload(blob, &size) != VAULT_OK ||
-        upload_progress(size, reserved, &part->size) != VAULT_OK) {
-        CLOSE(blob);
-        return VAULT_STORAGE;
-    }
-    part->fd = blob;
-    return VAULT_OK;
-}
-
 /* The requested range fits the reservation. Compare overlap in place before
  * rechecking the guard, even on a complete retry with no new bytes to write. */
-static VaultResult write_upload_suffix(Vault *v, UploadPart part, uint32_t offset,
+static VaultResult write_upload_suffix(Vault *v, VaultUploadPart part, uint32_t offset,
                                        const unsigned char *bytes, size_t count, uint32_t *out) {
     unsigned char previous[VAULT_BLOCK];
     size_t prefix;
@@ -1669,8 +1492,8 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
         count > reserved - offset) {
         result = VAULT_INVALID;
     } else {
-        UploadPart part;
-        result = open_upload_part(v, id, reserved, &part);
+        VaultUploadPart part;
+        result = vault_open_upload_part(v->root, id, reserved, &part);
         if (result == VAULT_OK) {
             result = write_upload_suffix(v, part, offset, bytes, count, out);
             CLOSE(part.fd);
@@ -1739,7 +1562,7 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
  * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
  */
 static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
-    VaultResult r = check_payload_length(blob, upload->size);
+    VaultResult r = vault_check_payload_length(blob, upload->size);
     if (r != VAULT_OK) {
         return r;
     }
@@ -1767,9 +1590,9 @@ static int link_upload(Vault *v, uint32_t id, const char *part) {
  * replace it. Keep the two directory syncs on either side of part removal.
  */
 static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload) {
-    UploadSource source;
+    VaultUploadSource source;
     int blob;
-    VaultResult r = open_upload_source(v, id, upload->size, UPLOAD_FINALIZE, &source, &blob);
+    VaultResult r = vault_open_upload_finish(v->root, id, upload->size, &source, &blob);
     if (r != VAULT_OK) {
         return r;
     }
@@ -2109,7 +1932,7 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
     if (r != VAULT_OK) {
         return r;
     }
-    int out = regular_open(output, O_RDWR | O_CREAT | O_EXCL);
+    int out = vault_open_regular(output, O_RDWR | O_CREAT | O_EXCL);
     if (out < 0) {
         CLOSE(input);
         return VAULT_STORAGE;
@@ -2244,7 +2067,7 @@ static VaultResult copy_locked(Vault *v, int index_fd, const Principal *p, uint3
     if (result != VAULT_OK) {
         return result;
     }
-    int source = open_payload(v, original, NULL);
+    int source = vault_open_payload(v->root, original, NULL);
     if (source < 0) {
         return VAULT_STORAGE;
     }
