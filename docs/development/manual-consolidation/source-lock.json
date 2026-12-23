@@ -57,7 +57,7 @@
   "src/board_policy.c": "2f11dbdaf4cbcc7d470a15b6412d3cbd5c759c658650bf7f60197cddfc8c68ae",
   "src/catalog.c": "5bd11e3eaff9769d50cdf576075431f6c61416e7b6fe71e192a307f336dbc6ab",
   "src/doors.c": "8c17ce872c316dbe85e16df00bd7410550c76b618334d2d6e60750b41764090d",
-  "src/members.c": "aa1d80519539b1a5f43c4231a6eb4ea3e252e9f4507664e5e12dba8b152bb991",
+  "src/members.c": "5464d708c5bb10f9a967bc5aa1641d0c6034d7ca40210b824fb340d5e21be0d9",
   "src/profile_store.c": "ec5faad90693de98144ee3db8a3b1361af541251be9591a6f42129e0499eab23",
   "src/runtime.c": "5be8d12846f06ae11bd6aed2742072ee1e6e5ad386c263aca8f9a3916c7dfd98",
   "src/runtime_limits.h": "571b86e4337e7c76abc4e2368ad8b832e3bc0c2a561d86414dbe58f4ba748518",
@@ -589,7 +589,7 @@
   "tests/test_board_wani.c": "3826b522f4e8714379f369accd1f75975ffc5673f45623bccbe719c4ab953b84",
   "tests/test_runtime.py": "966444d786976119cd419757f02b19bb20df436afc0086a937c161832a33b7bc",
   "src/session_mmm_results.c": "5316f151f693332b8e9218a7a33bc94bf4097be2d7422e5f7bc40cf5e045437a",
-  "tests/test_member_journal.py": "810bbdfe4c1d0ff705f197fe65da89972e10edf2dbaa72bedb794a0e1fed288a",
+  "tests/test_member_journal.py": "bd4a53d0fdf0bedf9bf68b13c63533d367d67f9808d98c394b0f0d7b174b1150",
   "tests/test_vault_journal.py": "a27a7c7f6330cd045fcdd7723d329cebe7b464e8396c89e9df2577cbec34c246",
   "tests/test_upload_core.c": "c3721733ed463f649affd30a937078daa28aa36dcce07a4d0e3efd67093969ba",
   "tests/test_vault_core.c": "cf980c70c9c42bdec7bfad52398ff857d5edbe0927237d71c93f15c4ce37e265",
@@ -667,5 +667,5 @@
   "tests/test_member_mutes.c": "9359d03fbef49135b43fef0e4aa70ccba304d53bd568fe8b65f40e149fe99d85",
   "src/binary_v1.h": "767a3ed14e1e1ae945bf0a34de4716fe313d54b2f36ffee23a6effee96f2f234",
   "src/member_login.h": "3c30680782c8fefd73ce8475db1d8cdae19c7e90bc299153dc2dcdfc96ee2582",
-  "tests/test_member_accounts.c": "1f47e46832ddcff7b35f382c81fc4213f17f596d45beacec5a3318bc028b3270"
+  "tests/test_member_accounts.c": "699066a62574777869b5174b007d011648fa3d825fa40e827cbca81b7251d9f7"
 }
