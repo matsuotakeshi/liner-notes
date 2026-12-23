@@ -15,6 +15,29 @@ static int enqueue(void *context, const BoardRequest *q) {
     *v->copy = *q;
     return v->accept;
 }
+/** Never inherit the format left in a recycled request. Busy requests are not bound. */
+static void submission_format(void) {
+    static OperationRequest request, copy;
+    Queue queue = {0, 1, &copy};
+    SessionOperationPort port = {&queue, enqueue};
+    for (int format = 0; format < 2; format++) {
+        SessionCore s = {.active = 1, .structured = format, .id = 61, .user = 7};
+        request.op = 'R';
+        request.structured = !format;
+        assert(session_core_submit(&s, &request, port) == SESSION_OPERATION_ACCEPTED);
+        assert(s.pending && request.structured == format && copy.structured == format);
+        request.structured = !format;
+        assert(session_core_submit(&s, &request, port) == SESSION_OPERATION_BUSY);
+        assert(request.structured == !format && s.structured == format);
+        s.pending = 0;
+        queue.accept = 0;
+        assert(session_core_submit(&s, &request, port) == SESSION_OPERATION_UNAVAILABLE);
+        assert(!s.pending && copy.structured == format && s.structured == format);
+        queue.accept = 1;
+    }
+    assert(queue.calls == 4);
+}
+
 /* These are the legacy request fields, independent of the worker decoder. */
 static void preference_fields(BoardRequest *q) {
     for (int language = 0; language <= 1; language++) {
@@ -183,6 +206,7 @@ int main(void) {
     BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
+    submission_format();
     account_epochs(r);
     preference_fields(q);
     preference_payload_bounds(q);
