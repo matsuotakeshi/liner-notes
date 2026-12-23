@@ -12,13 +12,16 @@ typedef struct {
     uint32_t number;
     char title[BOARD_TITLE + 1];
     char body[1024];
+    char output[2048];
     unsigned prompts;
 } VaultTrace;
 
 static int write_text(void *context, const char *text, size_t length) {
-    (void)context;
-    (void)text;
-    (void)length;
+    VaultTrace *trace = context;
+    size_t used = strlen(trace->output);
+    assert(length < sizeof(trace->output) - used);
+    memcpy(trace->output + used, text, length);
+    trace->output[used + length] = 0;
     return 1;
 }
 
@@ -125,6 +128,7 @@ static void receipts(Session *s) {
     result->feedback.ids[0] = 7;
     result->feedback.ids[1] = 9;
     assert(session_impl_vault_edit_result(s, result, 0));
+    assert(trace.prompts == 1 && !strcmp(trace.output, "BATCH 2 7,9\r\n"));
     assert(batch->count == 2 && batch->ids[0] == 7 && batch->ids[1] == 9);
     assert(!batch->sizes[0] && !batch->done[0] && !batch->copied[0]);
     assert(!batch->copy_at && !strcmp(batch->copy_path, "dest"));
