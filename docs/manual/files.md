@@ -78,6 +78,10 @@ SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` �
 When copying a file, the vault counts both the .bin and .part files for the same number if their names match the vault format, even when the index has no entry for that number.
 索引を整理して別ファイルに複製しても、ファイル番号は振り直されません。
 
+保管庫の初期化を繰り返しても、既存の索引は上書きされません。破損した索引の修復には使えません。復旧作業の前に保管庫への書き込みを止め、索引とファイルを一緒に退避してください。
+
+Initializing the vault again leaves the existing index intact. It cannot repair a damaged index. Stop writes and back up the index and files together before recovery.
+
 `FILEBOARDS` lists lower order numbers first and breaks ties by registration order.
 If a board is added or reordered while you are paging, reopen the list from the start.
 The server checks read and upload permissions for each page.
