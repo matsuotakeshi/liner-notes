@@ -36,6 +36,10 @@ from the main screen resets the directory to the root.
 
 F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能なファイルボード、`FILEBOARD パス` は現在位置の選択（ルートは `-`）、DIRは直下の子一覧です。番号はその一覧内の位置です。一覧が変わったら、移動先の番号を再確認してください。DIR表示中は番号で子へ、`CD 子パス`、`CD ..` / 0で親へ戻ります。ルートの0はBBS主画面へ戻ります。移動先を閲覧できない場合は元の現在位置を維持します。
 
+DIR は直下の項目が8件に達したときも、読み込んだ区切りの最後まで表示するため、最大15件が並びます。
+
+DIR keeps the whole last group of results even when it reaches eight direct children partway through the group. A page can therefore show up to 15 items.
+
 `FILEBOARDS` は表示順の数値が小さい順に並び、同じ値なら登録順です。
 ページをめくる間にボードの追加や並び順の変更があった場合は、先頭から一覧を開き直してください。
 閲覧・登録できるかどうかは、各ページの表示時に確認します。
