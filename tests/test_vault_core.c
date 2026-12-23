@@ -1434,6 +1434,25 @@ static void unpublished_entry(Vault *v, const Principal *manager) {
     assert(vault_info(v, manager, id, &out) == VAULT_NOT_FOUND);
 }
 
+/* Ownership does not replace the current board grant. Even a no-op edit
+ * must recheck it, and a denied cleanup must leave the file in place. */
+static void publisher_grants(Vault *v, const Principal *manager, const Principal *owner,
+                             uint32_t id) {
+    Principal current = *owner;
+    uint32_t board, revision;
+    assert(vault_password(v, manager, "Props", "fixture key") == VAULT_OK);
+    assert(vault_description(v, &current, id, "changed") == VAULT_DENIED);
+    assert(vault_unlock(v, &current, "Props", "fixture key", &board, &revision) == VAULT_OK);
+    current.vault_grants[board] = revision;
+    assert(vault_description(v, &current, id, "changed") == VAULT_OK);
+    assert(vault_password(v, manager, "Props", "new fixture key") == VAULT_OK);
+    assert(vault_description(v, &current, id, "changed") == VAULT_DENIED);
+    assert(vault_ascii(v, &current, id, 0) == VAULT_DENIED);
+    assert(vault_reclaim(v, &current, id) == VAULT_DENIED);
+    assert(vault_password(v, manager, "Props", "") == VAULT_OK);
+    assert(vault_description(v, &current, id, "changed") == VAULT_OK);
+}
+
 static void file_attributes(const char *root, const char *source, const Principal *manager,
                             const Principal *reader) {
     Vault *v = NULL;
@@ -1455,6 +1474,7 @@ static void file_attributes(const char *root, const char *source, const Principa
     assert(vault_description(v, reader, id, "start") == VAULT_DENIED);
     assert(vault_description(v, &owner, id, "changed") == VAULT_OK);
     assert(vault_ascii(v, reader, id, 1) == VAULT_OK);
+    publisher_grants(v, manager, &owner, id);
     assert(vault_board_set(v, manager, "Props", "all", "none") == VAULT_OK);
     assert(vault_description(v, &owner, id, "changed") == VAULT_DENIED);
     assert(vault_ascii(v, reader, id, 0) == VAULT_DENIED);
