@@ -39,9 +39,15 @@ typedef struct {
     ChatPresence peers;
     MmmTopicCursor topic;
 } VsUi;
+static inline const VsUi *vs_view(const Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline int vs_active(const Session *s) {
     return s->ui_binding.active == session_ui_vs();
 }
+/** Show the current news order without advancing the scan. */
+void vs_news_order(Session *s);
 void vs_enter(Session *);
 int vs_prompt(Session *);
 void vs_menu(Session *, int);
