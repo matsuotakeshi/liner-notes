@@ -370,6 +370,17 @@ static void busy_mail_selection(void) {
         const char *answer;
         int submitted;
     } cases[] = {
+        {session_ui_mmm(), "send MiX", NULL, 1},
+        {session_ui_mash(), "send MiX", NULL, 1},
+        {session_ui_big_model(), "W MiX", NULL, 1},
+        {session_ui_wani_bbs(), "m MiX", NULL, 1},
+        {session_ui_net_cock(), "W", "MiX", 1},
+        {session_ui_net_cock(), "W", "/CANCEL", 0},
+        {session_ui_vs(), "W MiX", NULL, 1},
+        {session_ui_wwiv(), "E", "MiX", 1},
+        {session_ui_erika_k(), "MW", "MiX", 1},
+        {session_ui_erika_k(), "MW 12345678901234567890123456789012", NULL, 1},
+        {session_ui_erika_k(), "MW 123456789012345678901234567890123", NULL, 0},
         {session_ui_net_cock(), "R 4294967295", NULL, 1},
         {session_ui_net_cock(), "R 4294967296", NULL, 0},
         {session_ui_net_cock(), "B", NULL, 1},
@@ -398,7 +409,7 @@ static void busy_mail_selection(void) {
         if (ui == session_ui_wwiv()) {
             wwiv_state(&s)->mail_id = 7;
         }
-        char line[32];
+        char line[64];
         reset(&output);
         strcpy(line, cases[i].input);
         ui->line(&s, line, strlen(line));
@@ -412,6 +423,28 @@ static void busy_mail_selection(void) {
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
+}
+
+/** KTBBS closes its prompt after a valid recipient even when the worker is busy. */
+static void busy_mail_recipient(void) {
+    static Session session;
+    static Memory output;
+    static KtbbsUi ui;
+    session.ui_binding.active = session_ui_ktbbs();
+    session.ui_binding.state = &ui;
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    ui.shared.screen = MAIL_SCREEN;
+    ui.shared.language = LANGUAGE_EN;
+    ui.shared.job = JOB_PREF;
+    ui.question = KT_MAIL_TO;
+    char too_long[] = "123456789012345678901234567890123";
+    char accepted[] = "MiX";
+    session.ui_binding.active->line(&session, too_long, strlen(too_long));
+    assert(ui.question == KT_MAIL_TO && !strstr((char *)output.data, "Request unavailable"));
+    session.ui_binding.active->line(&session, accepted, strlen(accepted));
+    assert(ui.question == KT_READY && strstr((char *)output.data, "Request unavailable"));
+    assert(session.core.pending && ui.shared.job == JOB_PREF);
 }
 
 /** A new profile request updates its filter even when another job owns the queue.
@@ -1729,6 +1762,7 @@ int main(int argc, char **argv) {
     vault_page_output();
     list_delivery();
     busy_mail_selection();
+    busy_mail_recipient();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
