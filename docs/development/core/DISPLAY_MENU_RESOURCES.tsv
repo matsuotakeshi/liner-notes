@@ -884,7 +884,7 @@ DISPLAY_GUIDE_VS_JUMP_UNAVAILABLE	messages.txt#GUIDE_VS_JUMP_UNAVAILABLE	session
 DISPLAY_GUIDE_VS_NEXT	messages.txt#GUIDE_VS_NEXT		―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_NO_MORE	messages.txt#GUIDE_VS_NO_MORE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_RELATED	messages.txt#GUIDE_VS_RELATED	session_vs.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_GUIDE_VS_SELECT_CONNECTION	messages.txt#GUIDE_VS_SELECT_CONNECTION	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_SELECT_CONNECTION	messages.txt#GUIDE_VS_SELECT_CONNECTION	session_vs_telegram.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_SETTING_SAVED	messages.txt#GUIDE_VS_SETTING_SAVED	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_START	messages.txt#GUIDE_VS_START	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_WANI_LAYOUT	messages.txt#GUIDE_WANI_LAYOUT	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―

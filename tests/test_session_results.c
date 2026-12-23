@@ -1022,9 +1022,9 @@ static void vs_edit_test(Session *s) {
 }
 
 static void assert_telegrams_empty(const VsUi *u) {
-    const unsigned char *bytes = (const unsigned char *)u->telegrams;
-    assert(!u->telegram_count);
-    for (size_t i = 0; i < sizeof(u->telegrams); i++) {
+    const unsigned char *bytes = (const unsigned char *)u->telegrams.events;
+    assert(!u->telegrams.count);
+    for (size_t i = 0; i < sizeof(u->telegrams.events); i++) {
         assert(!bytes[i]);
     }
 }
@@ -1069,7 +1069,7 @@ static void vs_telegram_test(Session *s, VsUi *u) {
         assert(!mmm_chat_event(s, &call));
         assert(mmm_chat_event(s, &event));
         vs_tick(s);
-        assert(u->telegram_count == 1 && !strcmp(u->telegrams[0].text, "first"));
+        assert(u->telegrams.count == 1 && !strcmp(u->telegrams.events[0].text, "first"));
         *blocked[i] = 0;
         s->core.user_epoch++;
         vs_tick(s);
@@ -1085,11 +1085,11 @@ static void vs_telegram_test(Session *s, VsUi *u) {
     }
     assert(!mmm_chat_event(s, &event));
     vs_tick(s);
-    assert(u->telegram_count == 4 && u->telegrams[0].connection == 17);
+    assert(u->telegrams.count == 4 && u->telegrams.events[0].connection == 17);
     u->scan = 0;
     u->common.input = INPUT_LOGIN;
     vs_tick(s);
-    assert(u->telegram_count == 4 && u->telegrams[3].connection == 20);
+    assert(u->telegrams.count == 4 && u->telegrams.events[3].connection == 20);
     u->common.input = INPUT_NONE;
     s->core.user_epoch++;
     vs_tick(s);
@@ -1101,8 +1101,8 @@ static void vs_telegram_test(Session *s, VsUi *u) {
     s->core.user++;
     strcpy(event.text, "next");
     assert(vs_defer_telegram(s, &event));
-    assert(u->telegram_count == 1 && !strcmp(u->telegrams[0].text, "next"));
-    assert(!u->telegrams[1].text[0]);
+    assert(u->telegrams.count == 1 && !strcmp(u->telegrams.events[0].text, "next"));
+    assert(!u->telegrams.events[1].text[0]);
     s->core.user--;
     vs_tick(s);
     assert_telegrams_empty(u);

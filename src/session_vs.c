@@ -7,7 +7,6 @@
 #include "vault_commands.h"
 #include "chat.h"
 #include "session_transfer_keys.h"
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -439,23 +438,6 @@ static void titles(Session *s, char *arg) {
     }
 }
 
-static void telegram(Session *s, char *arg) {
-    if (!*arg) {
-        mmm_list_peers(s, &vs(s)->peers);
-        return;
-    }
-    VsCommand target = vs_command(arg);
-    uint32_t id;
-    if (mmm_number(target.key, &id) && chat_text_valid(target.argument)) {
-        const ChatPresenceRow *peer = mmm_displayed_peer(&vs(s)->peers, id, 1);
-        if (peer) {
-            mmm_telegram_send(s, mmm_telegram_target(peer), target.argument);
-            return;
-        }
-    }
-    session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_SELECT_CONNECTION, NULL);
-}
-
 static void chat_line(Session *s, char *line) {
     if (*line != '/') {
         if (!mmm_chat_message(s, MMM_CHAT_SAY, line)) {
@@ -467,10 +449,8 @@ static void chat_line(Session *s, char *line) {
     if (key(c, "//")) {
         mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
         home(s);
-    } else if (key(c, "/W")) {
-        mmm_list_peers(s, &vs(s)->peers);
-    } else if (key(c, "/T")) {
-        telegram(s, c.argument);
+    } else if (vs_telegram_command(s, c)) {
+        return;
     } else if (key(c, "/M") && chat_text_valid(c.argument)) {
         if (!chat_memo(s->core.id, c.argument)) {
             bad(s);
@@ -1061,12 +1041,7 @@ void vs_line(Session *s, char *line) {
     if (pending_input(s, c, line)) {
         return;
     }
-    if (key(c, "/W")) {
-        mmm_list_peers(s, &vs(s)->peers);
-        return;
-    }
-    if (key(c, "/T")) {
-        telegram(s, c.argument);
+    if (vs_telegram_command(s, c)) {
         return;
     }
     if (!u->scan && (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && extensions(s, c)) {
@@ -1238,51 +1213,6 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
     }
 }
 
-/* Arrival and replay must both respect VS input and the current transport owner. */
-int vs_chat_busy(const Session *s) {
-    const MmmUi *m = &vs_view(s)->common;
-    return !vs_ready(s) || m->input != INPUT_NONE || m->application.step || session_secret(s) ||
-           s->connection.door || s->connection.zmodem || s->connection.zmodem_start ||
-           s->connection.binary;
-}
-
-static int telegram_owner(const Session *s, const VsUi *u) {
-    return u->telegram_user == s->core.user && u->telegram_epoch == s->core.user_epoch;
-}
-
-int vs_defer_telegram(Session *s, const ChatEvent *event) {
-    VsUi *u = vs(s);
-    if (!telegram_owner(s, u)) {
-        OPENSSL_cleanse(u->telegrams, sizeof(u->telegrams));
-        u->telegram_count = 0;
-        u->telegram_user = s->core.user;
-        u->telegram_epoch = s->core.user_epoch;
-    }
-    if (u->telegram_count == sizeof(u->telegrams) / sizeof(u->telegrams[0]))
-        return 0;
-    u->telegrams[u->telegram_count++] = *event;
-    return 1;
-}
-
-static void flush_telegrams(Session *s, VsUi *u) {
-    if (!u->telegram_count || vs_chat_busy(s)) {
-        return;
-    }
-
-    /* Detach the count before replay. Stale recipients get neither output nor a prompt. */
-    unsigned count = u->telegram_count;
-    u->telegram_count = 0;
-    if (telegram_owner(s, u)) {
-        for (unsigned i = 0; i < count; i++) {
-            ChatEvent *event = &u->telegrams[i];
-            event->replay = 1;
-            mmm_chat_event(s, event);
-        }
-        mmm_prompt(s);
-    }
-    OPENSSL_cleanse(u->telegrams, sizeof(u->telegrams));
-}
-
 void vs_tick(Session *s) {
     if (s->core.pending) {
         return;
@@ -1296,7 +1226,7 @@ void vs_tick(Session *s) {
         u->next_display = 0;
         news_next(s);
     } else {
-        flush_telegrams(s, u);
+        vs_flush_telegrams(s);
     }
 }
 

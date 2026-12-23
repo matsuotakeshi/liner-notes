@@ -21,6 +21,12 @@ typedef enum {
 } VsInput;
 typedef enum { VS_SELECT, VS_LIST, VS_GROUP } VsPageMode;
 typedef struct {
+    ChatEvent events[4];
+    unsigned count;
+    uint32_t user, epoch;
+} VsTelegramQueue;
+
+typedef struct {
     MmmUi common;
     VsInput input;
     VsPageMode page;
@@ -33,9 +39,7 @@ typedef struct {
     int restore_mode, quiet, manual_list, posting, next_display, edit_line, filtered_list,
         scan_cancelled, mail_reading;
     char author[33];
-    ChatEvent telegrams[4];
-    unsigned telegram_count;
-    uint32_t telegram_user, telegram_epoch;
+    VsTelegramQueue telegrams;
     ChatPresence peers;
     MmmTopicCursor topic;
 } VsUi;
@@ -59,10 +63,15 @@ void vs_line(Session *, char *);
  * The replacement prompt treats even slash commands as literal text. */
 int vs_editor(Session *s, char *line);
 int vs_ready(const Session *);
+/** Handle /W and /T in chat and at ordinary prompts. The argument is mutable. */
+int vs_telegram_command(Session *s, VsCommand command);
 int vs_chat_busy(const Session *);
 void vs_board(Session *);
 void vs_result(Session *, MmmJob, const OperationResult *, SessionResultView);
-int vs_defer_telegram(Session *, const ChatEvent *);
+/** Copy an incoming telegram for the current recipient, or refuse a full queue. */
+int vs_defer_telegram(Session *s, const ChatEvent *event);
+/** Called from the idle tick after pending work and scan continuation. */
+void vs_flush_telegrams(Session *s);
 void vs_tick(Session *);
 int vs_automatic(const Session *);
 int vs_scan_cancelled(Session *);
