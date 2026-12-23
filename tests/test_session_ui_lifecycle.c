@@ -505,6 +505,33 @@ static void connector_notices(Session *s) {
     }
 }
 
+/** A complete fallback needs room for the terminator, even for queued announcements. */
+static void display_fallback(Session *s) {
+    char body[256], text[512];
+    memset(body, 'x', sizeof(body) - 1);
+    body[sizeof(body) - 1] = 0;
+    const UiReplyData data = {.title = body, .author = "author", .item = 7};
+    Language saved = state(s)->view.language;
+    for (int i = 0; i < 2; i++) {
+        Language lang = i ? LANGUAGE_JA : LANGUAGE_EN;
+        state(s)->view.language = lang;
+        const char *missing = message_text(lang, MSG_MENU_UNAVAILABLE);
+        size_t size = strlen(missing) + 1;
+        assert(size > 1 && size < sizeof(body));
+        assert(session_display_rtbbs_reply(s, MSG_ARTICLE, &data, text, sizeof(text)));
+        assert(strstr(text, body));
+        assert(session_display_rtbbs_reply(s, MSG_ARTICLE, &data, text, size));
+        assert(!strcmp(text, missing));
+        assert(!session_display_rtbbs_reply(s, MSG_ARTICLE, &data, text, size - 1));
+        assert(session_display_announcement(s, MSG_ADMIN_NOTICE, 0, body, text, sizeof(text)));
+        assert(strstr(text, body));
+        assert(session_display_announcement(s, MSG_ADMIN_NOTICE, 0, body, text, size));
+        assert(!strcmp(text, missing));
+        assert(!session_display_announcement(s, MSG_ADMIN_NOTICE, 0, body, text, size - 1));
+    }
+    state(s)->view.language = saved;
+}
+
 static void display_permissions(SessionIO io) {
     SessionUiAdapter terminal = adapter;
     terminal.name = "rtbbs";
@@ -515,6 +542,7 @@ static void display_permissions(SessionIO io) {
     assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
     state(&s)->view.menu = 1;
     connector_notices(&s);
+    display_fallback(&s);
     for (unsigned mask = 0; mask < 8; mask++) {
         s.core.user = mask & 1;
         s.core.admin = !!(mask & 2);
