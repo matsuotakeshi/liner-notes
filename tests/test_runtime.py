@@ -212,6 +212,8 @@ def startup_options(binary):
         (['--time-grace', '9' * 80, '--registration', 'bad'], b''),
         (['--level-seconds', '1:20x'], b''),
         (['--idle-seconds', '86401'], b'idle-seconds:'),
+        (['--idle-seconds', '4294967296', '--id-mode', 'bad'], b'idle-seconds:'),
+        (['--idle-seconds', '0', '--level-seconds', '0:0', '--id-mode', 'bad'], b'id-mode:'),
         (['--ssh-attempts', '65536', '--gather-count', 'bad'], b''),
         (['--userlog-keep', '1000001'], b''),
         (['--time-warning', '+1'], b''),

@@ -96,6 +96,26 @@ static void poll_budget(void) {
     assert(connection_poll_timeout(0, 1, 0, 101, 100) == 0);
 }
 
+static void level_deadlines(void) {
+    ConnectionPolicy policy = {.level_seconds = {1, 2, 3, 4, 5, 86400}};
+    ConnectionClock clock = {.started = 300};
+    ConnectionState state = {.user = 1};
+    for (unsigned level = 0; level < 6; level++) {
+        state.level = level;
+        uint64_t seconds = level == 5 ? 86400 : level + 1;
+        uint64_t deadline = clock.started + seconds * 1000;
+        ConnectionTime result = connection_time_check(&policy, &clock, &state, deadline - 1);
+        assert(result.limit_at == deadline && result.decision == CONNECTION_NONE);
+        result = connection_time_check(&policy, &clock, &state, deadline);
+        assert(result.limit_at == deadline && result.decision == CONNECTION_DROP);
+    }
+    state.level = 6;
+    assert(connection_time_check(&policy, &clock, &state, 300).limit_at == 1300);
+    state.level = 5;
+    state.user = 0;
+    assert(connection_time_check(&policy, &clock, &state, 300).limit_at == 1300);
+}
+
 static void time_limits(void) {
     ConnectionPolicy p = {
         .level_seconds = {3, 0, 10, 0, 0, 0}, .warning_seconds = 2, .grace_seconds = 1};
@@ -438,6 +458,7 @@ int main(void) {
     partial_output();
     receive_pressure();
     poll_budget();
+    level_deadlines();
     time_limits();
     session_deadline();
     idle_limits();
