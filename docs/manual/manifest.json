@@ -693,6 +693,7 @@
       "chapter": 3,
       "sources": [
         "src/session_vs.c",
+        "src/session_vs_display.c",
         "src/board_vs.c",
         "src/board_traversal.h",
         "src/member_settings_store.c",

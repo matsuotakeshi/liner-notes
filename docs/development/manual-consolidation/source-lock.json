@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "15eba25e1891a7731e37b0f9753c84ccf592cd5ca41bbea8950870d146bf9f89",
+  "Makefile": "198077c05978c2d354a7437efbc117dd9f76c2aeb1ac24f380bd205dfb95f5a1",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "a2a24621f8cbfc3fe4c03d6cfaf8d26acfe94eaf5d4e0fdbb17e1d94920d71e0",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "86e0a50a1f9bda1d8f9ce9e2c9a419c259a3a466d3bcf4ccb5a48cf148e9f95f",
+  "tests/test_adapters.c": "5e7d9325beeb773f6c973b3ad1e2bc0d6018cbe0f1aa3bac408e54e82c6a489b",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -423,7 +423,7 @@
   "src/net_cock_input.c": "380f47c64f85d9282560dede425ec9bedb01af57616077bd9b7b54b177ea63c0",
   "src/net_cock_input.h": "586ed699f01d8c2c82a64369d4442271586ec4c749682d2862f437176deb3eb5",
   "src/net_cock_core.h": "86321abb9fe4f0ebf1b49326f55bca4569757fe7dd611ff314b100dca75b2478",
-  "src/session_vs.c": "e9fa5d3239b04cca42f969c7ee39ee1416fa2af0615e1bd10074cf7b3479dd16",
+  "src/session_vs.c": "ebede083332d64fe171493fac359aefc4c98fa7992ae6beb905c76dcfc41da69",
   "src/vs_input.c": "035c584ec27e38852d255231ce2f9958a70e754f61b6f01872dfe3eff5c49af2",
   ".github/workflows/shared-visibility.yml": "a36ecc7057bacd5bb6364c5bf02deadc167bdba67cb2ac665a9452281156da38",
   "linux/liner-notes-link.service": "39ce3234b01d6fd1827924168ede69474a11b4201e5373dd920650cf4f0551f6",
@@ -669,5 +669,6 @@
   "src/member_login.h": "3c30680782c8fefd73ce8475db1d8cdae19c7e90bc299153dc2dcdfc96ee2582",
   "tests/test_member_accounts.c": "699066a62574777869b5174b007d011648fa3d825fa40e827cbca81b7251d9f7",
   "src/session_wwiv_display.c": "893e1a9c98bf060875a2380c53d7d4a295a94ef0102ad733df8cf906911c5a51",
-  "src/session_ktbbs_display.c": "7f17683d9b0ccd93b4d0be6360acb362ec4f384eb6af932478ea8523aad20135"
+  "src/session_ktbbs_display.c": "7f17683d9b0ccd93b4d0be6360acb362ec4f384eb6af932478ea8523aad20135",
+  "src/session_vs_display.c": "1f51e5d0f41cad362a942d66325973fe72d1ecdae02709b44030eaeb924d7905"
 }
