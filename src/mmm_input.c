@@ -93,6 +93,14 @@ MmmReadKey mmm_read_key(unsigned char ch, int index) {
 static int space(char ch) {
     return ch == ' ' || ch == '\t';
 }
+
+static const char *skip_space(const char *text) {
+    while (space(*text)) {
+        text++;
+    }
+    return text;
+}
+
 static char fold(char ch) {
     return ch >= 'A' && ch <= 'Z' ? (char)(ch + 'a' - 'A') : ch;
 }
@@ -107,14 +115,11 @@ MashInput mash_parse(const char *line) {
                     {"others", MASH_OTHERS},     {"readnews", MASH_NEWS}, {"sets", MASH_SEQUENCER},
                     {"bye", MASH_BYE},           {"!", MASH_WIRE},        {"$", MASH_SYSOP},
                     {"version", MASH_VERSION},   {"v", MASH_VERSION},     {"c", MASH_CHAT}};
-    while (space(*line))
-        line++;
+    line = skip_space(line);
     const char *end = line;
     while (*end && !space(*end))
         end++;
-    const char *arg = end;
-    while (space(*arg))
-        arg++;
+    const char *arg = skip_space(end);
     for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
         const char *name = commands[i].name;
         if ((size_t)(end - line) != strlen(name))
@@ -198,10 +203,7 @@ const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *nu
         return NULL;
     }
     *number = value;
-    while (space(*end)) {
-        end++;
-    }
-    return end;
+    return skip_space(end);
 }
 
 MmmMailNumber mmm_mail_number(const char *verb, const char *argument) {
@@ -548,45 +550,32 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
     return (MmmInput){.command = match, .argument = argument, .usage = !strcmp(argument, "-?")};
 }
 
+/* Leave an omitted endpoint at its default. Unconsumed text belongs to
+ * the editor command, which may use it as a search and replacement pair. */
 static const char *endpoint(const char *p, uint32_t lines, uint32_t *value) {
     if (*p == '$') {
         *value = lines;
-        return p + 1;
+        return skip_space(p + 1);
     }
-    return decimal_prefix(p, 1, UINT32_MAX, value);
+    const char *end = decimal_prefix(p, 1, UINT32_MAX, value);
+    return end ? skip_space(end) : p;
 }
 
 int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last, int *complement,
               const char **tail) {
-    const char *p = text;
-    while (space(*p))
-        p++;
+    const char *p = skip_space(text);
     *complement = *p == '!';
     if (*complement) {
-        p++;
-        while (space(*p))
-            p++;
+        p = skip_space(p + 1);
     }
     *first = 1;
     *last = lines;
     const char *end = endpoint(p, lines, first);
-    if (end) {
-        p = end;
-        while (space(*p))
-            p++;
+    if (*end == ',') {
+        end = endpoint(skip_space(end + 1), lines, last);
+    } else if (end != p) {
         *last = *first;
     }
-    if (*p == ',') {
-        p++;
-        while (space(*p))
-            p++;
-        *last = lines;
-        end = endpoint(p, lines, last);
-        if (end)
-            p = end;
-    }
-    while (space(*p))
-        p++;
-    *tail = p;
+    *tail = end;
     return lines && *first && *first <= *last && *last <= lines;
 }
