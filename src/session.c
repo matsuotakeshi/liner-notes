@@ -140,7 +140,7 @@ int session_logout(Session *s) {
 }
 
 void session_impl_binary_frame(Session *s, unsigned char kind, const void *data, size_t size) {
-    unsigned char frame[BOARD_REPLY + 6];
+    unsigned char frame[BOARD_REPLY + BINARY_V1_PREFIX_BYTES + 1];
     size_t written;
     if (!connector_frame_encode(kind, data, size, BOARD_REPLY, frame, sizeof(frame), &written)) {
         session_abort(s);

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "vault_bridge.h"
+#include "binary_v1.h"
 #include "utf8_plain.h"
 #include "vault.h"
 #include "vault_query_core.h"
@@ -785,13 +786,6 @@ void vault_bridge_guard(int (*guard)(void *), void *context) {
     downloads_guard(guard, context);
 }
 
-static void put_be32(unsigned char *bytes, uint32_t value) {
-    for (int i = 3; i >= 0; i--) {
-        bytes[i] = (unsigned char)value;
-        value >>= 8;
-    }
-}
-
 static TransferOperation binary_operation(int action) {
     switch (action) {
     case 'S':
@@ -836,10 +830,10 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     } else if (request.operation == TRANSFER_READ) {
         unsigned char *data = (unsigned char *)response->text;
         data[0] = 'D';
-        put_be32(data + 1, input->number);
-        put_be32(data + 5, input->cursor);
-        memcpy(data + 9, reply.bytes, reply.count);
-        response->binary_size = (unsigned)(9 + reply.count);
+        binary_v1_write_u32(data + BINARY_V1_ID_AT, input->number);
+        binary_v1_write_u32(data + BINARY_V1_OFFSET_AT, input->cursor);
+        memcpy(data + BINARY_V1_FILE_HEADER, reply.bytes, reply.count);
+        response->binary_size = (unsigned)(BINARY_V1_FILE_HEADER + reply.count);
     } else {
         snprintf(response->text, sizeof(response->text), "RECEIVED %u %u\r\n", input->number,
                  reply.received);

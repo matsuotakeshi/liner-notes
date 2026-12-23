@@ -733,6 +733,7 @@ check: test-notification-core
 
 # Connector framing and bounded assembly have no UI, storage or socket dependency.
 runtime test-adapters: src/connector_core.h
+runtime test-adapters test-session-ui-lifecycle test-connector-core test-vault-bridge: src/binary_v1.h
 .PHONY: test-connector-core
 test-connector-core: tests/test_connector_core.c src/connector_core.c src/connector_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_core.c src/connector_core.c -o test-connector-core
