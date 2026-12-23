@@ -309,63 +309,108 @@ int erika_bookmark_line(Session *s, ErikaCommand c) {
     return 1;
 }
 
-int erika_board_line(Session *s, ErikaCommand c) {
+static void forum_parent(Session *s) {
     ErikaUi *u = erika_state(s);
     MmmUi *m = &u->shared;
-    uint32_t id = 0;
-    int noarg = !*c.argument, number = erika_k_number(c.key, &id);
-    if (key(c, "BM") && noarg) {
-        location(s, 0, 0);
-    } else if (key(c, "MA") && noarg) {
-        location(s, 0, 1);
-    } else if (key(c, "BJ") && !noarg) {
-        mmm_ui_enter_board(s, c.argument, OPEN_BOARD_MENU);
-    } else if (key(c, "SUB") && noarg && m->board_has_children && m->screen != NOTES_SCREEN) {
-        mmm_ui_subboards(s, s->core.board);
-    } else if (m->screen == NOTES_SCREEN && key(c, "MORE") && noarg && m->next) {
-        mmm_ui_boards(s, m->next);
-    } else if (m->screen == NOTES_SCREEN && !*c.key) {
-        if (mmm_pop_board_parent(m)) {
-            mmm_ui_boards(s, 0);
-        } else if (m->parent) {
-            location(s, 0, u->map);
-        } else {
-            m->screen = MAIN_SCREEN;
-            erika_menu(s, 1);
+    if (mmm_pop_board_parent(m)) {
+        mmm_ui_boards(s, 0);
+    } else if (m->parent) {
+        location(s, 0, u->map);
+    } else {
+        m->screen = MAIN_SCREEN;
+        erika_menu(s, 1);
+    }
+}
+
+static int forum_command(Session *s, ErikaCommand c) {
+    const MmmUi *m = mmm_view(s);
+    if (m->screen == NOTES_SCREEN && !*c.key) {
+        forum_parent(s);
+    } else if (*c.argument) {
+        if (!key(c, "BJ")) {
+            return 0;
         }
-    } else if (m->screen == NOTES_SCREEN && number && id && id <= m->row_count && noarg) {
+        mmm_ui_enter_board(s, c.argument, OPEN_BOARD_MENU);
+    } else if (key(c, "BM") || key(c, "MA")) {
+        location(s, 0, key(c, "MA"));
+    } else if (key(c, "SUB") && m->board_has_children && m->screen != NOTES_SCREEN) {
+        mmm_ui_subboards(s, s->core.board);
+    } else if (m->screen == NOTES_SCREEN && key(c, "MORE") && m->next) {
+        mmm_ui_boards(s, m->next);
+    } else if (key(c, "UP") && m->screen != MAIN_SCREEN) {
+        erika_stop(s);
+        mmm_ui_boards(s, 0);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void unread_index(Session *s) {
+    if (!s->core.user) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    show_index(s, 1, 0);
+}
+
+static void read_selected_thread(Session *s, uint32_t id, uint32_t cursor) {
+    erika_stop(s);
+    read_thread(s, s->core.board, id, cursor, ERIKA_READING_ONE);
+}
+
+/* The index uses persistent IDs. Only the forum uses a displayed row number. */
+static int board_number(Session *s, uint32_t id) {
+    const MmmUi *m = mmm_view(s);
+    if (!id && (m->screen == NOTES_SCREEN || m->screen == BOARD_SCREEN)) {
+        unread_index(s);
+    } else if (m->screen == NOTES_SCREEN && id && id <= m->row_count) {
         char board[16];
         snprintf(board, sizeof(board), "%u", m->rows[id - 1]);
         mmm_ui_enter_board(s, board, OPEN_BOARD_MENU);
-    } else if (key(c, "UP") && noarg && m->screen != MAIN_SCREEN) {
-        erika_stop(s);
-        mmm_ui_boards(s, 0);
-    } else if ((key(c, "T") ||
-                ((m->screen == NOTES_SCREEN || m->screen == BOARD_SCREEN) && number && !id)) &&
-               noarg) {
-        if (!s->core.user) {
-            mmm_bad_service_command(s);
-        } else {
-            show_index(s, 1, 0);
-        }
+    } else if (m->screen == INDEX_SCREEN && id) {
+        read_selected_thread(s, id, 0);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Validate both fields before discarding a paused read. */
+static void read_command(Session *s, char *argument) {
+    if (!*argument) {
+        show_index(s, 0, 0);
+        return;
+    }
+    ErikaCommand part = erika_k_command(argument);
+    uint32_t id, cursor = 0;
+    if (!erika_k_number(part.key, &id) || !id ||
+        (*part.argument && !erika_k_number(part.argument, &cursor))) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    read_selected_thread(s, id, cursor);
+}
+
+int erika_board_line(Session *s, ErikaCommand c) {
+    ErikaUi *u = erika_state(s);
+    const MmmUi *m = &u->shared;
+    uint32_t id = 0;
+    int noarg = !*c.argument;
+    if (noarg && erika_k_number(c.key, &id)) {
+        return board_number(s, id);
+    }
+    if (forum_command(s, c)) {
+        return 1;
+    }
+    if (key(c, "T") && noarg) {
+        unread_index(s);
     } else if (key(c, "BX") && (noarg || erika_k_number(c.argument, &id))) {
         show_index(s, 0, id);
     } else if (key(c, "MORE") && noarg && m->screen == INDEX_SCREEN && u->index_next) {
         show_index(s, u->unread, u->index_next);
-    } else if ((key(c, "BR") && !noarg) || (number && id && noarg && m->screen == INDEX_SCREEN)) {
-        uint32_t cursor = 0;
-        if (key(c, "BR")) {
-            ErikaCommand part = erika_k_command(c.argument);
-            if (!erika_k_number(part.key, &id) || !id ||
-                (*part.argument && !erika_k_number(part.argument, &cursor))) {
-                mmm_bad_service_command(s);
-                return 1;
-            }
-        }
-        erika_stop(s);
-        read_thread(s, s->core.board, id, cursor, ERIKA_READING_ONE);
-    } else if (key(c, "BR") && noarg) {
-        show_index(s, 0, 0);
+    } else if (key(c, "BR")) {
+        read_command(s, c.argument);
     } else if (key(c, "BW") && noarg) {
         mmm_ui_prepare_post(s, 0);
     } else if ((key(c, "APPEND") || key(c, "REPLY")) && noarg && m->screen == OPEN_SCREEN &&
