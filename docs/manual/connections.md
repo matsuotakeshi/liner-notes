@@ -119,6 +119,10 @@ If the connection closes at a password prompt, check that your Telnet client ans
 0.75の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
 BBS会員のパスワード・公開鍵で認証します。既存のOS sshdは独立して運用できます。
 
+会員公開鍵一覧には、会員の内部番号と公開鍵のSHA-256指紋を空白で区切って1行ずつ書きます。指紋は小文字の16進数64桁です。行末のコメントは空白の後に `#` で始めます。一致した行より後に書式の誤りがあっても、一覧全体で認証を拒否します。
+
+Each member key entry contains the numeric member ID and the public key’s SHA-256 fingerprint, separated by whitespace. Use 64 lowercase hexadecimal digits. Start an optional trailing comment with whitespace and `#`. A malformed entry invalidates the entire list, even after a matching entry.
+
 認証を待つ間に会員資格が失効した場合、内蔵SSHはログインを許可しません。再接続して同じ回線番号が割り当てられても、前の接続の認証結果は引き継ぎません。
 
 The built-in SSH service rejects a login if the account is revoked during authentication. Reusing a connection slot does not transfer the previous session’s authentication result.
