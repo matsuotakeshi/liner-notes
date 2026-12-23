@@ -79,12 +79,12 @@ static int edit_draft(Session *s, const char *line) {
 }
 
 unsigned session_impl_editor_count(const Session *s) {
-    EditorDocument d = {
-        (char *)rtbbs_const(s)->editor.draft.title, (char *)rtbbs_const(s)->editor.draft.body,
-        (char *)rtbbs_const(s)->editor.undo_title, (char *)rtbbs_const(s)->editor.undo_body,
-        (int *)&rtbbs_const(s)->editor.undo_available};
+    const SessionEditor *editor = &rtbbs_const(s)->editor;
     EditorInfo info;
-    return editor_inspect(&d, &info) == EDITOR_OK ? info.lines : 0;
+    if (editor_inspect_text(editor->draft.title, editor->draft.body, &info) != EDITOR_OK) {
+        return 0;
+    }
+    return info.lines;
 }
 
 static void editor_notice(Session *s, DisplayScreen screen, const char *en, const char *ja) {

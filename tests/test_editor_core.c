@@ -153,6 +153,12 @@ static void inspect_and_restore(void) {
     strcpy(d.body, "one\r\ntwo\r\n");
     EditorInfo info;
     assert(editor_inspect(&d, &info) == EDITOR_OK && info.lines == 2);
+    assert(editor_inspect_text(d.title, d.body, &info) == EDITOR_OK && info.lines == 2);
+    assert(editor_inspect_text(NULL, d.body, &info) == EDITOR_INVALID && !info.lines &&
+           !info.bytes);
+    assert(editor_inspect_text(d.title, NULL, &info) == EDITOR_INVALID);
+    assert(editor_inspect_text(d.title, d.body, NULL) == EDITOR_INVALID);
+    assert(editor_inspect(&d, &info) == EDITOR_OK && info.bytes == 10);
     EditorDocument incomplete = d;
     incomplete.undo_body = NULL;
     assert(editor_inspect(&incomplete, &info) == EDITOR_INVALID && !info.bytes && !info.lines);
