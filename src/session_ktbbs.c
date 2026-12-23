@@ -44,8 +44,7 @@ int ktbbs_editor_line(Session *s, char **text) {
     if (*input.argument)
         return 0;
     if (input.key == '0') {
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
+        mmm_finish_composition(m);
         return 1;
     }
     if (m->input == INPUT_KTBBS_CONFIRM) {

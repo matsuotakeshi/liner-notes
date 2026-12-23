@@ -308,7 +308,10 @@ int mmm_submit(Session *s, OperationRequest *q, MmmJob job);
  * @return A view into m. Do not retain it across a composition or UI change.
  */
 EditorDocument mmm_editor_document(MmmUi *m);
+/** Clear a borrowed working draft and undo data without changing the input prompt. */
 void mmm_clear_composition(MmmUi *m);
+/** End editing after cancellation or completion. Callers retain their own screen state. */
+void mmm_finish_composition(MmmUi *m);
 /** Copy a borrowed successful article draft result into the editor.
  * Return 1 after replacing the composition, or 0 with no changes if no draft exists.
  */

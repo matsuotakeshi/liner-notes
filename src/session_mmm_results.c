@@ -625,8 +625,7 @@ static int handle_composition_result(Session *s, MmmJob job, const OperationResu
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ARTICLE_UPDATED, NULL);
         break;
     case JOB_POST: {
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
+        mmm_finish_composition(m);
         const DisplayListRow saved = {.id = s->core.current};
         session_display_menu_or_notice(s, DISPLAY_MMM_POST_SAVED,
                                        &(DisplayMenuView){.row = &saved});
@@ -656,8 +655,7 @@ static int handle_personal_result(Session *s, MmmJob job, const OperationResult 
         m->input = INPUT_EDITOR;
         break;
     case JOB_SIGNATURE_SAVE:
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
+        mmm_finish_composition(m);
         if (wani_active(s)) {
             session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_SAVED, NULL);
         } else {

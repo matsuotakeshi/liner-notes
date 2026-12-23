@@ -704,8 +704,7 @@ void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResul
         }
     } else if (job == JOB_ERIKA_SYSOP_MAIL) {
         u->sysop_mail = 0;
-        mmm_clear_composition(&u->shared);
-        u->shared.input = INPUT_NONE;
+        mmm_finish_composition(&u->shared);
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_MAIL_SENT, NULL);
     } else if (job == JOB_ERIKA_ACTIVITY) {
         if (view.page && view.page->kind == OPERATION_PAGE_USERTABLE) {

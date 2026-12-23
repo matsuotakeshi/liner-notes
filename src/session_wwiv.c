@@ -947,8 +947,7 @@ void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         break;
     case JOB_WWIV_SYSOP_MAIL:
         u->sysop_mail = 0;
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
+        mmm_finish_composition(m);
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_MAIL_SENT, NULL);
         break;
     case JOB_WWIV_ACTIVITY:

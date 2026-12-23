@@ -36,6 +36,11 @@ void mmm_clear_composition(MmmUi *m) {
     memset(&m->attachments, 0, sizeof(m->attachments));
 }
 
+void mmm_finish_composition(MmmUi *m) {
+    mmm_clear_composition(m);
+    m->input = INPUT_NONE;
+}
+
 int mmm_restore_note_draft(MmmUi *m, const OperationResult *r) {
     if (!r->draft_loaded) {
         return 0;
@@ -126,8 +131,7 @@ static void write_personal(Session *s) {
     }
     mmm_pfile_replace(m, NULL, 0);
     mmm_pfile_append(s, m->body, size);
-    mmm_clear_composition(m);
-    m->input = INPUT_NONE;
+    mmm_finish_composition(m);
 }
 
 /* Only text-bearing requests copy the composition. Submission consumes
@@ -288,8 +292,7 @@ void mmm_ui_editor(Session *s, char *text) {
     } else if (!strcmp(text, "w")) {
         write_composition(s);
     } else if (!strcmp(text, "q")) {
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
+        mmm_finish_composition(m);
     } else if (!strcmp(text, "g") && !m->pfile_editing) {
         import_personal(s, &d);
     } else if ((m->mail_to || (!m->pfile_editing && !m->signature_editing)) && !strcmp(text, "s")) {

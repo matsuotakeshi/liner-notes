@@ -1377,8 +1377,7 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
         }
         break;
     case JOB_NET_DRAFT_SAVE:
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
+        mmm_finish_composition(m);
         session_display_menu_or_notice(s, DISPLAY_NET_DRAFT_SAVED, NULL);
         break;
     case JOB_MAIL:
