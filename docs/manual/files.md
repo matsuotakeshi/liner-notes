@@ -173,6 +173,10 @@ In NET-COCK’s `BATCH` and WWIV’s PDS `X` menu, choose `Y` to stay connected 
 
 DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを再送し、成功分の取得回数を重複計上しません。失敗前に完了したファイルの履歴は残ります。もう一度取得する場合はREMOVE→ADDなどで選び直します。選択状態は接続中だけで、バッチコピーの完了状態とは別管理です。同じコピー先で再開するとコピー済みを除外し、コピー先を変更するとその選択のコピー完了状態をリセットします。コピー成功だけではダウンロードのDONEにはなりません。
 
+MATCH でボードを指定すると、子ボードのファイルは選択件数や合計サイズに含まれません。上限を超えた場合は途中までの検索結果を新しい選択として採用しません。
+
+When MATCH targets a board, files in child boards do not count towards the selection or its byte limit. If a limit is exceeded, a partial result does not replace your selection.
+
 RTBBSの `BATCH MATCH` は選択件数とIDを表示します。ファイルごとの取得とコピーの状況は `BATCH LIST` で確認できます。
 
 - 選択からファイルを外しても、残りのファイルの順序と進捗は変わりません。
