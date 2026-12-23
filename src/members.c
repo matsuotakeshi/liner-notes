@@ -142,25 +142,34 @@ int members_first_id(const char *name) {
     strcpy(first_id, name);
     return 1;
 }
-static int append_size(unsigned char *row, size_t size) {
-    if (broken || SEEK(fd, 0, SEEK_END) < 0)
-        return 0;
+
+/** Seal one complete member record, including the four reserved checksum bytes.
+ * The caller handles positioning, synchronization and any failed-store state.
+ */
+static int write_member_row(int out, unsigned char *row, size_t size) {
     record_put32(row + size - 4, record_fnv1a(row, size - 4));
     size_t offset = 0;
     while (offset < size) {
-        int n = (int)WRITE(fd, row + offset, (unsigned)(size - offset));
-        if (n <= 0) {
-            broken = 1;
+        int written = (int)WRITE(out, row + offset, (unsigned)(size - offset));
+        if (written <= 0) {
             return 0;
         }
-        offset += (size_t)n;
+        offset += (size_t)written;
     }
-    if (SYNC(fd)) {
+    return 1;
+}
+
+static int append_size(unsigned char *row, size_t size) {
+    if (broken || SEEK(fd, 0, SEEK_END) < 0) {
+        return 0;
+    }
+    if (!write_member_row(fd, row, size) || SYNC(fd)) {
         broken = 1;
         return 0;
     }
     return 1;
 }
+
 static int append(unsigned char *row) {
     return append_size(row, 128);
 }
@@ -1174,26 +1183,14 @@ int members_profile_marker(uint32_t user) {
 
 /* Offline snapshot; source stays locked and untouched. Internal setting/draft
  * revisions restart because no live sessions may retain them across this copy. */
-static int snapshot_row(int out, unsigned char *row, size_t size) {
-    record_put32(row + size - 4, record_fnv1a(row, size - 4));
-    size_t done = 0;
-    while (done < size) {
-        int n = (int)WRITE(out, row + done, (unsigned)(size - done));
-        if (n <= 0)
-            return 0;
-        done += (size_t)n;
-    }
-    return 1;
-}
-
 static int snapshot_account(int out, unsigned char *row, uint32_t id, const User *user) {
     member_record_account(row, id, user->pending, user->name, user->salt, user->hash);
-    return snapshot_row(out, row, 128);
+    return write_member_row(out, row, 128);
 }
 
 static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
     member_record_level(row, id, id, user->level, user->groups, 0);
-    if (!snapshot_row(out, row, 128)) {
+    if (!write_member_row(out, row, 128)) {
         return 0;
     }
     if (!user->group_high[0] && !user->group_high[1] && !user->group_high[2]) {
@@ -1202,7 +1199,7 @@ static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User 
     uint32_t words[4];
     group_words(id, words);
     member_record_groups(row, id, id, words, 0);
-    return snapshot_row(out, row, 128);
+    return write_member_row(out, row, 128);
 }
 
 static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const User *user) {
@@ -1216,13 +1213,13 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
                                     .rows = user->rows,
                                     .aux = user->aux};
     member_record_preferences(row, id, &value);
-    return snapshot_row(out, row, 128);
+    return write_member_row(out, row, 128);
 }
 
 static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
                                  uint32_t target) {
     member_record_notification(row, tag, id, 1, target);
-    return snapshot_row(out, row, 128);
+    return write_member_row(out, row, 128);
 }
 
 static int snapshot_notifications(int out, unsigned char *row, uint32_t id, const User *user) {
@@ -1242,7 +1239,7 @@ static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t
     for (unsigned bit = 0; bit < 8; bit++) {
         if (bits & (1u << bit)) {
             member_record_seen(row, id, start + bit, 1);
-            if (!snapshot_row(out, row, 128)) {
+            if (!write_member_row(out, row, 128)) {
                 return 0;
             }
         }
@@ -1273,7 +1270,7 @@ static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
     if (ok) {
         /* Snapshots always restart at revision one, even for short drafts. */
         size_t size = draft_event(row, 'd', id, 1, &draft, strlen(draft.body));
-        ok = snapshot_row(out, row, size);
+        ok = write_member_row(out, row, size);
     }
     OPENSSL_cleanse(&draft, sizeof(draft));
     return ok;
@@ -1283,7 +1280,7 @@ static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
     const User *user = user_at(id - 1);
     if (user->deleted) {
         member_record_removal(row, id, user->deleted, user->removed_actor, user->removed_time);
-        return snapshot_row(out, row, 128);
+        return write_member_row(out, row, 128);
     }
     return snapshot_rights(out, row, id, user) && snapshot_preferences(out, row, id, user) &&
            snapshot_notifications(out, row, id, user) &&
@@ -1314,7 +1311,7 @@ int members_compact(const char *output) {
     }
     if (ok && profile_required) {
         member_record_profile(row, 1);
-        ok = snapshot_row(out, row, 128);
+        ok = write_member_row(out, row, 128);
     }
     if (ok) {
         ok = SYNC(out) == 0;
