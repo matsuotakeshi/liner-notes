@@ -20,8 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
-int mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
-                                 MmmPasswordStep step) {
+int mmm_password_step(Session *s, MmmPasswordChange *change, char *line, MmmPasswordStep step) {
     size_t length = strlen(line);
     PasswordAction action =
         password_flow_action(step.mode, 1, step.cancel, length, !strcmp(line, change->old_password),
