@@ -261,6 +261,16 @@ def legacy_preferences(binary, source):
     ):
         compact(binary, source, journal([owner, first, bad]))
 
+    # Re-seal malformed preferences so replay checks the fields and padding.
+    for event, offsets in ((last, (1, 3, 8, 9, 10, 123)), (full, (1, 3, 8, 9, 20, 123))):
+        for offset in offsets:
+            bad = event.copy()
+            bad[offset] = 2
+            compact(binary, source, journal([owner, first, bad]))
+    for columns, rows in ((19, 5), (241, 5), (20, 4), (20, 101)):
+        bad = row('f', values=[(12, columns), (16, rows)])
+        compact(binary, source, journal([owner, first, bad]))
+
 
 def read_pages(binary, source):
     accounts = [account(1, b'owner'), account(2, b'applicant', True)]
