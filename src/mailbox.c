@@ -12,20 +12,17 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include "journal_lock.h"
+#include "journal_io.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
 #define OPEN(p) _open(p, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE)
-#define READ _read
-#define WRITE _write
 #define CLOSE _close
 #define SYNC _commit
 #define SEEK _lseeki64
 #else
 #include <unistd.h>
 #define OPEN(p) storage_open(p, O_RDWR | O_CREAT, 0600)
-#define READ storage_read
-#define WRITE storage_write
 #define CLOSE storage_close
 #define SYNC storage_sync
 #define SEEK storage_seek
@@ -79,31 +76,6 @@ static int text_ok(const char *s, int body) {
         }
     }
     return !body || (n >= 2 && s[n - 2] == '\r' && s[n - 1] == '\n');
-}
-static int read_all(unsigned char *p, size_t n) {
-    size_t done = 0;
-    while (done < n) {
-        int k = (int)READ(fd, p + done, (unsigned)(n - done));
-        if (k < 0) {
-            return -1;
-        }
-        if (!k) {
-            break;
-        }
-        done += (size_t)k;
-    }
-    return (int)done;
-}
-static int write_all(const unsigned char *p, size_t n) {
-    while (n) {
-        int k = (int)WRITE(fd, p, (unsigned)n);
-        if (k <= 0) {
-            return 0;
-        }
-        p += k;
-        n -= (size_t)k;
-    }
-    return 1;
 }
 void mailbox_close(void) {
     if (fd >= 0 && !broken) {
@@ -450,15 +422,15 @@ static size_t journal_row_size(const unsigned char *row) {
 
 static int replay_journal(void) {
     unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX];
-    int n = read_all(row, 8);
+    int n = journal_read_bytes(fd, row, 8);
     if (!n) {
-        if (!write_all((const unsigned char *)"LNMAIL01", 8) || SYNC(fd)) {
+        if (!journal_write_exact(fd, "LNMAIL01", 8) || SYNC(fd)) {
             return 0;
         }
     } else if (n != 8 || memcmp(row, "LNMAIL01", 8)) {
         return 0;
     }
-    while ((n = read_all(row, 128)) != 0) {
+    while ((n = journal_read_bytes(fd, row, 128)) != 0) {
         if (n != 128) {
             return 0;
         }
@@ -467,7 +439,7 @@ static int replay_journal(void) {
             return 0;
         }
         record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - 128;
-        if (read_all(row + 128, row_size - 128) != (int)(row_size - 128) ||
+        if (!journal_read_exact(fd, row + 128, row_size - 128) ||
             record_fnv1a(row, row_size - 4) != record_get32(row + row_size - 4) ||
             sequence == UINT32_MAX || record_get32(row + 4) != sequence + 1 ||
             !apply(row, row_size)) {
@@ -521,7 +493,7 @@ static int append(unsigned char *row) {
     record_put32(row + row_size - 4, record_fnv1a(row, row_size - 4));
     int64_t start = SEEK(fd, 0, SEEK_END);
     record_offset = (uint64_t)start;
-    if (start < 0 || !write_all(row, row_size) || SYNC(fd)) {
+    if (start < 0 || !journal_write_exact(fd, row, row_size) || SYNC(fd)) {
         broken = 1;
         return 0;
     }

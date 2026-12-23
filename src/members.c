@@ -22,6 +22,7 @@ int members_rtbbs_policy;
 #include <openssl/rand.h>
 #include <openssl/crypto.h>
 #include "journal_lock.h"
+#include "journal_io.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -150,15 +151,7 @@ int members_first_id(const char *name) {
  */
 static int write_member_row(int out, unsigned char *row, size_t size) {
     record_put32(row + size - 4, record_fnv1a(row, size - 4));
-    size_t offset = 0;
-    while (offset < size) {
-        int written = (int)WRITE(out, row + offset, (unsigned)(size - offset));
-        if (written <= 0) {
-            return 0;
-        }
-        offset += (size_t)written;
-    }
-    return 1;
+    return journal_write_exact(out, row, size);
 }
 
 static int append_size(unsigned char *row, size_t size) {
@@ -201,13 +194,8 @@ static int replay_draft(unsigned char *row) {
     if (!size) {
         return 0;
     }
-    size_t have = 128;
-    while (have < size) {
-        int received = (int)READ(fd, row + have, (unsigned)(size - have));
-        if (received <= 0) {
-            return 0;
-        }
-        have += (size_t)received;
+    if (!journal_read_exact(fd, row + 128, size - 128)) {
+        return 0;
     }
     uint32_t id = record_get32(row + 4);
     uint32_t revision;
@@ -578,6 +566,8 @@ static int replay_member_journal(void) {
         &account_db,
         "DROP TABLE IF EXISTS names;CREATE TABLE names(name TEXT PRIMARY KEY,id INTEGER UNIQUE);");
     unsigned char row[CONTENT_BODY + 128];
+    /* Unlike draft continuations, headers and 128-byte prefixes require
+     * a single complete transfer. Do not complete a short read here. */
     int n = (int)READ(fd, row, 8);
     if (n == 0) {
         if (WRITE(fd, "RTMEMB01", 8) != 8 || SYNC(fd)) {

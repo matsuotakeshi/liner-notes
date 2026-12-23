@@ -26,12 +26,12 @@
 #include <openssl/evp.h>
 #include <openssl/crypto.h>
 #include "journal_lock.h"
+#include "journal_io.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
 #define READ _read
-#define WRITE _write
 #define CLOSE _close
 #define SYNC _commit
 #define SEEK _lseeki64
@@ -42,7 +42,6 @@
 #else
 #include <unistd.h>
 #define READ storage_read
-#define WRITE storage_write
 #define CLOSE storage_close
 #define SYNC storage_sync
 #define SEEK storage_seek
@@ -86,16 +85,6 @@ const char *vault_result_name(VaultResult r) {
     static const char *names[] = {"OK",   "DENIED",  "NOT_FOUND", "INVALID",
                                   "BUSY", "STORAGE", "LIMIT"};
     return r <= VAULT_LIMIT ? names[r] : "STORAGE";
-}
-static int io_all(int fd, unsigned char *buf, size_t n, int write_mode) {
-    while (n) {
-        int k = write_mode ? (int)WRITE(fd, buf, (unsigned)n) : (int)READ(fd, buf, (unsigned)n);
-        if (k <= 0)
-            return 0;
-        buf += k;
-        n -= (size_t)k;
-    }
-    return 1;
 }
 static int dir_sync(Vault *v) {
 #ifdef _WIN32
@@ -229,7 +218,7 @@ static int reload_locked_index(Vault *v, int fd) {
     unsigned char header[VAULT_HEADER_BYTES];
     unsigned char row[VAULT_RECORD_BYTES];
     if (FSTAT(fd, &st) || !vault_index_size_valid(st.st_size) || st.st_size < v->loaded ||
-        !io_all(fd, header, sizeof(header), 0) ||
+        !journal_read_exact(fd, header, sizeof(header)) ||
         memcmp(header, VAULT_INDEX_MAGIC, sizeof(header))) {
         return 0;
     }
@@ -240,7 +229,7 @@ static int reload_locked_index(Vault *v, int fd) {
         return 0;
     }
     while (v->loaded < st.st_size) {
-        if (!io_all(fd, row, VAULT_RECORD_BYTES, 0) || !apply_record(v, row)) {
+        if (!journal_read_exact(fd, row, VAULT_RECORD_BYTES) || !apply_record(v, row)) {
             return 0;
         }
         v->loaded += VAULT_RECORD_BYTES;
@@ -276,8 +265,8 @@ static VaultResult begin(Vault *v, int *out) {
 }
 
 static int write_index_header(int fd) {
-    unsigned char header[] = VAULT_INDEX_MAGIC;
-    return io_all(fd, header, VAULT_HEADER_BYTES, 1);
+    const unsigned char header[] = VAULT_INDEX_MAGIC;
+    return journal_write_exact(fd, header, VAULT_HEADER_BYTES);
 }
 
 VaultResult vault_init(const char *directory) {
@@ -399,7 +388,7 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
         return VAULT_LIMIT;
     }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
-        !io_all(fd, row, VAULT_RECORD_BYTES, 1) || SYNC(fd) || !apply_record(v, row)) {
+        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || SYNC(fd) || !apply_record(v, row)) {
         v->broken = 1;
         return VAULT_STORAGE;
     }
@@ -801,8 +790,8 @@ static int payload_digest(Vault *v, PayloadOperation operation, int source, int 
     unsigned char bytes[8192];
     while (ok && remaining) {
         size_t n = remaining > sizeof(bytes) ? sizeof(bytes) : remaining;
-        ok = (!guarded || authorized(v)) && io_all(source, bytes, n, 0) &&
-             (!writing || io_all(target, bytes, n, 1)) && EVP_DigestUpdate(hash, bytes, n) == 1;
+        ok = (!guarded || authorized(v)) && journal_read_exact(source, bytes, n) &&
+             (!writing || journal_write_exact(target, bytes, n)) && EVP_DigestUpdate(hash, bytes, n) == 1;
         remaining -= (uint32_t)n;
     }
     if (ok && operation != PAYLOAD_UPLOAD) {
@@ -1035,7 +1024,7 @@ static VaultResult read_payload_range(int fd, uint32_t size, uint32_t offset, un
     if (n > limit) {
         n = limit;
     }
-    if (SEEK(fd, offset, SEEK_SET) < 0 || !io_all(fd, out, n, 0)) {
+    if (SEEK(fd, offset, SEEK_SET) < 0 || !journal_read_exact(fd, out, n)) {
         return VAULT_STORAGE;
     }
     *count = n;
@@ -1395,7 +1384,7 @@ static VaultResult write_upload_suffix(Vault *v, VaultUploadPart part, uint32_t 
     if (!authorized(v)) {
         return VAULT_DENIED;
     }
-    if (!io_all(part.fd, (unsigned char *)bytes + prefix, count - prefix, 1) || SYNC(part.fd) ||
+    if (!journal_write_exact(part.fd, bytes + prefix, count - prefix) || SYNC(part.fd) ||
         !dir_sync(v)) {
         return VAULT_STORAGE;
     }

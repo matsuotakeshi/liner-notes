@@ -59,6 +59,7 @@ PRIVATE_HEADERS = {
     'activity.h',
     'db_index.h',
     'storage_sqlite.h',
+    'journal_io.h',
     'sqlite3.h',
     'vault_bridge.h',
     'vault_reply.h',

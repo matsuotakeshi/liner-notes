@@ -7,20 +7,17 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "journal_lock.h"
+#include "journal_io.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
 #define SYNC(fd) _commit(fd)
 #define CLOSE(fd) _close(fd)
-#define READ(fd, b, n) _read(fd, b, (unsigned)(n))
-#define WRITE(fd, b, n) _write(fd, b, (unsigned)(n))
 #define SEEK(fd, n, w) _lseeki64(fd, n, w)
 #else
 #include <unistd.h>
 #define SYNC(fd) storage_sync(fd)
 #define CLOSE(fd) storage_close(fd)
-#define READ(fd, b, n) storage_read(fd, b, n)
-#define WRITE(fd, b, n) storage_write(fd, b, n)
 #define SEEK(fd, n, w) storage_seek(fd, n, w)
 #endif
 
@@ -98,41 +95,15 @@ void board_journal_close(BoardJournal *journal) {
     }
 }
 
-/* Preserve partial reads so that only EOF at a record boundary ends replay. */
-static int read_record(int fd, void *data, size_t length) {
-    char *p = data;
-    size_t done = 0;
-    while (done < length) {
-        int got = (int)READ(fd, p + done, length - done);
-        if (got < 0) {
-            return -1;
-        }
-        if (!got) {
-            break;
-        }
-        done += (size_t)got;
-    }
-    return (int)done;
-}
-
 static int write_synced(int fd, const void *data, size_t length) {
-    const char *p = data;
-    while (length) {
-        int written = (int)WRITE(fd, p, length);
-        if (written <= 0) {
-            return 0;
-        }
-        p += written;
-        length -= (size_t)written;
-    }
-    return SYNC(fd) == 0;
+    return journal_write_exact(fd, data, length) && SYNC(fd) == 0;
 }
 
 int board_journal_header(BoardJournal *journal) {
     char marker[HEADER_BYTES];
     journal->version = 4;
     journal->format5 = 0;
-    int bytes = read_record(journal->fd, marker, sizeof(marker));
+    int bytes = journal_read_bytes(journal->fd, marker, sizeof(marker));
     if (bytes == 0) {
         return write_synced(journal->fd, "RTBOARD4", HEADER_BYTES);
     }
@@ -170,7 +141,7 @@ int board_journal_require_v5(BoardJournal *journal) {
 BoardJournalRead board_journal_next(BoardJournal *journal, uint32_t expected_id,
                                     BoardRecordBuffer *buffer, BoardRecord *record,
                                     uint64_t *offset) {
-    int prefix = read_record(journal->fd, buffer->bytes, BOARD_RECORD_PREFIX);
+    int prefix = journal_read_bytes(journal->fd, buffer->bytes, BOARD_RECORD_PREFIX);
     if (!prefix) {
         return BOARD_JOURNAL_END;
     }
@@ -182,8 +153,7 @@ BoardJournalRead board_journal_next(BoardJournal *journal, uint32_t expected_id,
         return BOARD_JOURNAL_ERROR;
     }
     size_t remaining = size - BOARD_RECORD_PREFIX;
-    if (read_record(journal->fd, buffer->bytes + BOARD_RECORD_PREFIX, remaining) !=
-            (int)remaining ||
+    if (!journal_read_exact(journal->fd, buffer->bytes + BOARD_RECORD_PREFIX, remaining) ||
         !board_record_decode(journal->version, buffer, size, expected_id, record)) {
         return BOARD_JOURNAL_ERROR;
     }

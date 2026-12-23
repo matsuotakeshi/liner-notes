@@ -10,11 +10,11 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include "journal_lock.h"
+#include "journal_io.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
 #define DJ_OPEN(p) _open(p, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE)
-#define DJ_READ _read
 #define DJ_WRITE _write
 #define DJ_CLOSE _close
 #define DJ_SYNC _commit
@@ -22,7 +22,6 @@
 #else
 #include <unistd.h>
 #define DJ_OPEN(p) storage_open(p, O_RDWR | O_CREAT | O_NOFOLLOW, 0600)
-#define DJ_READ storage_read
 #define DJ_WRITE storage_write
 #define DJ_CLOSE storage_close
 #define DJ_SYNC storage_sync
@@ -44,19 +43,7 @@ static inline uint32_t dj_sum(const unsigned char *p) {
     return record_fnv1a(p, DJ_ROW - 4);
 }
 static inline int dj_io(int fd, unsigned char *p, size_t n, int writing) {
-    size_t done = 0;
-    while (done < n) {
-        int k = writing ? (int)DJ_WRITE(fd, p + done, (unsigned)(n - done))
-                        : (int)DJ_READ(fd, p + done, (unsigned)(n - done));
-        if (k < 0) {
-            return -1;
-        }
-        if (!k) {
-            break;
-        }
-        done += (size_t)k;
-    }
-    return (int)done;
+    return writing ? journal_write_bytes(fd, p, n) : journal_read_bytes(fd, p, n);
 }
 static inline void dj_close(Durable *j) {
     if (j->fd >= 0) {
