@@ -681,5 +681,10 @@
   "src/session_mash.c": "d27d74eab07ffc4daa27c587f4adcca331928476d516b207f511145ba0f749f2",
   "src/session_vs_editor.c": "f0bca5d7de97be229b46ea846f105d7a387907646a46cb31e08e1b06aa6eaa61",
   "src/vault_access.c": "8359846b679ea23524d7de6120c073e5094650ddad87d16ab8fa838c475e3749",
-  "src/vault_access.h": "bca10935286ef415d033c8e4fdc1f5cab6c894c6a7b1d9dc6ffcf906d2e61533"
+  "src/vault_access.h": "bca10935286ef415d033c8e4fdc1f5cab6c894c6a7b1d9dc6ffcf906d2e61533",
+  "src/session_vs.h": "cec329c465eb44ccacab8cd3dcc78b11910dbc6c6083423172a9607f760c0cb1",
+  "src/session_wwiv_pds.c": "b9edd8a76b308863325bf2ca8f1bfd635ca1c7800fa9590b4c14ef468b754db9",
+  "src/vault_types.h": "32a272d4ab3baa20249140626b6d7178ce0bc96d493ad239ef2f11a9f02bd2ba",
+  "tests/test_chat.c": "f0e6aa37e863e0434d150ad997668adf9875a41a2f8233f94c3d334b1b01cea1",
+  "tests/test_vault_publication.c": "6ae8f8070f874d88f2a5fac1111357fa40d68c50e2571bc448ad04c48b3ec5da"
 }
