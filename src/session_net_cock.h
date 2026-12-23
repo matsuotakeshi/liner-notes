@@ -20,18 +20,26 @@ typedef enum {
 } NetCockInput;
 typedef enum { NC_HEADERS, NC_LIST_NAMES, NC_LIST_IDS, NC_HEADER_BODY } NetCockPage;
 
+enum { NC_HISTORY_LIMIT = 10 };
+typedef enum {
+    NC_HISTORY_RETURN = -1,
+    NC_HISTORY_NONE = 0,
+    NC_HISTORY_PARENT = 1
+} NetCockHistoryAction;
+
 typedef struct {
     MmmUi common;
     NetMenu menu;
     NetCockInput input;
     NetCockPage page;
-    uint32_t selected, parent, last_read, history[10], list_cursor;
+    uint32_t selected, parent, last_read, history[NC_HISTORY_LIMIT], list_cursor;
     unsigned history_count;
     uint32_t scan_boards[MMM_SCAN_MAX], scan_cursor;
     unsigned scan_count, scan_index;
     uint64_t since, until;
     int mode, write_board, scanning, continuous, in_batch, restore_mode;
-    int back_action, direction;
+    NetCockHistoryAction back_action;
+    int direction;
     uint32_t transfer_file, pending_history, subscription_board;
     MmmTopicCursor topic;
     MmmPasswordChange change;

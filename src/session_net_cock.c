@@ -267,30 +267,45 @@ static int navigate_list(Session *s, const char *word) {
     return 0;
 }
 
+/* U and I request a header first. Keep the stack intact until the worker
+ * returns a visible header, even when the request cannot be queued. */
 static int navigate_history(Session *s, const char *word) {
     NetCockUi *u = nc(s);
+    NetCockHistoryAction action;
+    uint32_t target;
     if (same(word, "U")) {
-        if (!u->parent || u->history_count == 10) {
+        if (!u->parent || u->history_count >= NC_HISTORY_LIMIT) {
             invalid(s);
             return 1;
         }
-        if (operation(s, NET_HEADER, u->parent, 0)) {
-            u->back_action = 1;
-            u->pending_history = u->selected;
-        }
-        return 1;
-    }
-    if (same(word, "I")) {
+        action = NC_HISTORY_PARENT;
+        target = u->parent;
+    } else if (same(word, "I")) {
         if (!u->history_count) {
             invalid(s);
             return 1;
         }
-        if (operation(s, NET_HEADER, u->history[u->history_count - 1], 0)) {
-            u->back_action = -1;
-        }
-        return 1;
+        action = NC_HISTORY_RETURN;
+        target = u->history[u->history_count - 1];
+    } else {
+        return 0;
     }
-    return 0;
+    if (operation(s, NET_HEADER, target, 0)) {
+        u->back_action = action;
+        if (action == NC_HISTORY_PARENT) {
+            u->pending_history = u->selected;
+        }
+    }
+    return 1;
+}
+
+static void commit_history(NetCockUi *u) {
+    if (u->back_action == NC_HISTORY_PARENT && u->history_count < NC_HISTORY_LIMIT) {
+        u->history[u->history_count++] = u->pending_history;
+    } else if (u->back_action == NC_HISTORY_RETURN && u->history_count) {
+        u->history_count--;
+    }
+    u->back_action = NC_HISTORY_NONE;
 }
 
 /* P follows the selection, F the last body displayed. A missing target
@@ -1266,13 +1281,7 @@ static void header_result(Session *s, const OperationContent *content) {
     if (!content || content->state != ARTICLE_VISIBLE) {
         return;
     }
-    if (u->back_action == 1 && u->history_count < 10) {
-        u->history[u->history_count++] = u->pending_history;
-    }
-    if (u->back_action == -1 && u->history_count) {
-        u->history_count--;
-    }
-    u->back_action = 0;
+    commit_history(u);
     u->selected = content->id;
     u->parent = content->parent;
     read_header(s, content);
@@ -1310,7 +1319,7 @@ static void failed_job(NetCockUi *u, MmmJob job) {
     case JOB_BOARD:
     case JOB_NET_OPERATION:
         u->continuous = u->scanning = 0;
-        u->back_action = 0;
+        u->back_action = NC_HISTORY_NONE;
         u->restore_mode = 0;
         break;
     case JOB_TRANSFER:

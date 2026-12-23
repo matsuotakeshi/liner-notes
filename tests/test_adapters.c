@@ -947,7 +947,7 @@ static void net_reader_history(void) {
             assert(ui.history_count == depth && !ui.back_action && ui.common.job == JOB_PREF);
         }
         s.core.pending = 0;
-        ui.back_action = 1;
+        ui.back_action = NC_HISTORY_PARENT;
         ui.pending_history = ui.selected;
         r.content =
             (OperationContent){.id = ui.parent, .parent = ui.parent - 1, .state = ARTICLE_VISIBLE};
@@ -959,12 +959,12 @@ static void net_reader_history(void) {
         }
     }
     assert(ui.history_count == 10);
-    ui.back_action = -1;
+    ui.back_action = NC_HISTORY_RETURN;
     net_cock_result(&s, JOB_NET_HEADER, &r, (SessionResultView){.status = SESSION_RESULT_FAILED});
     assert(!ui.back_action && ui.history_count == 10);
     while (ui.history_count) {
         unsigned depth = ui.history_count;
-        ui.back_action = -1;
+        ui.back_action = NC_HISTORY_RETURN;
         r.content.id = ui.history[depth - 1];
         net_cock_result(&s, JOB_NET_HEADER, &r,
                         (SessionResultView){.status = SESSION_RESULT_OK, .content = &r.content});

@@ -697,7 +697,7 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     assert(u->input == NC_IDLE && u->common.screen == OPEN_SCREEN && u->selected == 9);
 
     u->continuous = u->scanning = u->restore_mode = u->common.close_after_batch = 1;
-    u->back_action = 1;
+    u->back_action = NC_HISTORY_PARENT;
     u->pending_history = 9;
     SessionResultView failed = {.status = SESSION_RESULT_FAILED};
     net_cock_result(s, JOB_NET_HEADER, r, failed);
