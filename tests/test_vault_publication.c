@@ -227,6 +227,55 @@ static void copy_budget(const char *root, const char *source) {
     vault_close(v);
 }
 
+static void quota_file(const char *dir, uint32_t id, VaultPayloadKind kind, const char *text) {
+    char file[VAULT_PATH_CAPACITY];
+    assert(vault_payload_path(dir, id, kind, file));
+    FILE *fp = fopen(file, "wb");
+    assert(fp && fputs(text, fp) >= 0 && !fclose(fp));
+}
+
+/* Each disk name counts, but a reservation contributes only its missing bytes.
+ * The orphan also advances the next ID beyond the journal's highest ID. */
+static void copy_disk_usage(const char *root, const char *source) {
+    Principal admin = {
+        "test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    char dir[3500];
+    int n = snprintf(dir, sizeof(dir), "%s/copy-usage", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry original, copy = {.id = 99};
+    assert(vault_import(v, &admin, source, "first", "", &original) == VAULT_OK);
+    assert(original.size == 7);
+    uint32_t id;
+    assert(vault_upload_start(v, &admin, 7, original.sha256, "both", "", &id) == VAULT_OK);
+    assert(id == 2);
+    assert(vault_upload_start(v, &admin, 5, original.sha256, "empty", "", &id) == VAULT_OK);
+    assert(id == 3);
+    quota_file(dir, 2, VAULT_BIN, "abc");
+    quota_file(dir, 2, VAULT_PART, "de");
+    quota_file(dir, 8, VAULT_PART, "lost");
+
+    /* Original 7 + max(7, 3 + 2) + 5 + orphan 4 + copy 7. */
+    v->quota.bytes = 29;
+    assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_LIMIT);
+    assert(copy.id == 99 && vault_last_id(v) == 3);
+    v->quota.bytes = 30;
+    assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_OK && copy.id == 9);
+
+    /* A staged file can already cover the entire reservation. Its leftover
+     * part still costs two bytes, even after reopening the index. */
+    vault_close(v);
+    quota_file(dir, 2, VAULT_BIN, "payload");
+    assert(vault_open(dir, &v) == VAULT_OK);
+    v->quota.bytes = 38;
+    assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_LIMIT);
+    assert(copy.id == 9 && vault_last_id(v) == 9);
+    v->quota.bytes = 39;
+    assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_OK && copy.id == 10);
+    vault_close(v);
+}
+
 static void file_limit(const char *value) {
 #ifdef _WIN32
     assert(!_putenv_s("LINER_LIMIT_FILE", value));
@@ -1272,6 +1321,7 @@ int main(int argc, char **argv) {
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
+    copy_disk_usage(argv[1], source);
     configured_file_limit(argv[1], source);
     copy_lineage(argv[1], source);
     snapshot_failures(argv[1]);
