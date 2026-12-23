@@ -5,8 +5,6 @@
 #include "mmm_input.h"
 #include "command_word.h"
 #include "date_filter.h"
-#include "editor_core.h"
-#include "editor_view.h"
 #include "vault_commands.h"
 #include "chat.h"
 #include "session_transfer_keys.h"
@@ -44,10 +42,6 @@ void vs_enter(Session *s) {
 int vs_ready(const Session *s) {
     const VsUi *u = vs_view(s);
     return u->input == VS_IDLE && !u->scan && !u->posting && u->direct.kind == VS_DIRECT_INVALID;
-}
-
-static void editor_menu(Session *s, int submit) {
-    session_display_menu_or_notice(s, submit ? DISPLAY_EDITOR_CONFIRM : DISPLAY_EDITOR_HELP, NULL);
 }
 
 static void stop_scan(VsUi *u) {
@@ -246,127 +240,6 @@ static void start_post(Session *s, uint32_t parent) {
     mmm_ui_prepare_post(s, parent);
     if (!s->core.pending)
         u->posting = 0;
-}
-
-static void edit_list(Session *s, int numbered) {
-    MmmUi *m = &vs(s)->common;
-    EditorDocument d = mmm_editor_document(m);
-    EditorInfo info;
-    if (editor_inspect(&d, &info) != EDITOR_OK || !info.lines) {
-        return;
-    }
-    (void)editor_view_write_lines(&d, 1, info.lines, numbered, session_queue_text_callback, s);
-}
-
-static void edit_row(Session *s, EditorDocument *document, VsEditInput edit) {
-    VsUi *u = vs(s);
-    MmmUi *m = &u->common;
-    EditorInfo bounds;
-    uint32_t row = m->insert_at ? m->insert_at : 1;
-    if (editor_inspect(document, &bounds) != EDITOR_OK ||
-        (*edit.parameter && !mmm_number(edit.parameter, &row))) {
-        bad(s);
-    } else if (edit.action == VS_EDIT_INSERT && row <= bounds.lines + 1) {
-        m->insert_at = row;
-        m->input = INPUT_BODY;
-    } else if (edit.action == VS_EDIT_REPLACE && row <= bounds.lines) {
-        u->edit_line = (int)row;
-        u->input = VS_EDITOR_REPLACE;
-    } else if (edit.action == VS_EDIT_DELETE &&
-               editor_apply(document, EDITOR_DELETE, row, row, NULL) == EDITOR_OK) {
-        m->insert_at = row;
-    } else {
-        bad(s);
-    }
-}
-
-static void apply_edit(Session *s, EditorDocument *document, VsEditInput edit) {
-    VsUi *u = vs(s);
-    MmmUi *m = &u->common;
-    int confirming = u->input == VS_EDITOR_MENU;
-    MmmPrompt previous = m->input;
-    if (!confirming) {
-        m->input = INPUT_EDITOR;
-    }
-    switch (edit.action) {
-    case VS_EDIT_MENU:
-        u->input = VS_EDITOR_MENU;
-        editor_menu(s, 1);
-        break;
-    case VS_EDIT_HELP:
-        m->input = previous;
-        editor_menu(s, 0);
-        break;
-    case VS_EDIT_SAVE:
-    case VS_EDIT_CANCEL:
-    case VS_EDIT_APPEND:
-        if (confirming) {
-            u->input = VS_IDLE;
-        }
-        if (edit.action == VS_EDIT_CANCEL) {
-            u->posting = 0;
-            mmm_ui_editor(s, "q");
-        } else {
-            mmm_ui_editor(s, edit.action == VS_EDIT_SAVE ? "w" : "u");
-        }
-        break;
-    case VS_EDIT_TITLE:
-        if (editor_apply(document, EDITOR_SET_TITLE, 0, 0, edit.parameter) != EDITOR_OK) {
-            bad(s);
-        }
-        break;
-    case VS_EDIT_CLEAR:
-        if (editor_apply(document, EDITOR_CLEAR, 0, 0, NULL) == EDITOR_OK) {
-            m->insert_at = 1;
-        } else {
-            bad(s);
-        }
-        break;
-    case VS_EDIT_LIST:
-    case VS_EDIT_NUMBERED:
-        edit_list(s, edit.action == VS_EDIT_NUMBERED);
-        m->input = previous;
-        break;
-    case VS_EDIT_INSERT:
-    case VS_EDIT_REPLACE:
-    case VS_EDIT_DELETE:
-        edit_row(s, document, edit);
-        break;
-    default:
-        editor_menu(s, 0);
-        m->input = previous;
-        break;
-    }
-}
-
-int vs_editor(Session *s, char *line) {
-    VsUi *u = vs(s);
-    MmmUi *m = &u->common;
-    EditorDocument d = mmm_editor_document(m);
-    if (m->input == INPUT_TITLE) {
-        return 0;
-    }
-    if (m->input == INPUT_EDITOR && u->input == VS_IDLE && !strcmp(line, "q")) {
-        u->posting = 0;
-        return 0;
-    }
-    if (u->input == VS_EDITOR_REPLACE) {
-        if (editor_apply(&d, EDITOR_REPLACE, (uint32_t)u->edit_line, 0, line) != EDITOR_OK) {
-            bad(s);
-        }
-        u->input = VS_IDLE;
-        return 1;
-    }
-    VsEditInput edit = vs_edit_parse(line, u->input == VS_EDITOR_MENU);
-    if (edit.action == VS_EDIT_TEXT) {
-        return 0;
-    }
-    if (u->input == VS_EDITOR_MENU && edit.action == VS_EDIT_INVALID) {
-        bad(s);
-        return 1;
-    }
-    apply_edit(s, &d, edit);
-    return 1;
 }
 
 static int normalize_date(const char *text, char day[11]) {

@@ -55,7 +55,9 @@ int vs_prompt(Session *);
 void vs_menu(Session *, int);
 void vs_help(Session *, const char *);
 void vs_line(Session *, char *);
-int vs_editor(Session *, char *);
+/** Consume one mutable VS editor line. Zero delegates it to shared input.
+ * The replacement prompt treats even slash commands as literal text. */
+int vs_editor(Session *s, char *line);
 int vs_ready(const Session *);
 int vs_chat_busy(const Session *);
 void vs_board(Session *);
