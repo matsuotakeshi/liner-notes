@@ -1699,6 +1699,48 @@ static void scan_rows(void) {
 }
 
 /** The KTBBS title view prints one title but retains all IDs on the page. */
+/* Reader keys change only playback. The outstanding read receipt belongs
+ * to the stream step and must survive pause, resume and quit. */
+static void stream_controls(void) {
+    static Session s;
+    static Memory output;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = 1;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash(), session_ui_ktbbs()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        int kt = ktbbs_active(&s);
+        m->language = LANGUAGE_EN;
+        m->screen = NEW_SCREEN;
+        m->continuous = m->topics = m->stream_is_board = 1;
+        m->stream_seen = 71;
+        m->stream_seen_board = 19;
+        reset(&output);
+        ui->key(&s, kt ? 'n' : ' ');
+        assert(m->continuous && !m->stream_paused);
+        ui->key(&s, kt ? 3 : 'q');
+        assert(!m->continuous && m->stream_paused && m->screen == NEW_SCREEN);
+        ui->key(&s, kt ? 'c' : 'Q');
+        assert(!m->continuous && m->stream_paused);
+        ui->key(&s, kt ? 'Y' : 'C');
+        assert(m->continuous && !m->stream_paused);
+        ui->key(&s, 'c');
+        assert(!m->continuous && m->stream_paused);
+        ui->key(&s, kt ? '0' : 4);
+        assert(!m->continuous && !m->stream_paused && m->screen == MAIN_SCREEN);
+        assert(m->stream_is_board == kt && m->topics == kt);
+        assert(m->stream_seen == 71 && m->stream_seen_board == 19 && !s.core.pending);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 static void article_page_mapping(void) {
     static Session s;
     static Memory output;
@@ -3114,6 +3156,7 @@ int main(int argc, char **argv) {
     personal_size_notices();
     busy_board_catalog();
     scan_rows();
+    stream_controls();
     article_page_mapping();
     return 0;
 }
