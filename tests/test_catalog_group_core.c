@@ -81,7 +81,35 @@ static void zero(const void *data, size_t size) {
     for (size_t i = 0; i < size; i++)
         assert(!p[i]);
 }
+/* Only valid, distinct numbers may reach the board's ACL. Groups 10 and 100
+ * belong to board 2 and a destination of 99 exceeds its line limit. */
+static void group_move_boundaries(void) {
+    const unsigned numbers[] = {0, 1, 10, 32, 33, 64, 65, 96, 97, 99, 100, 101, UINT32_MAX};
+    const size_t count = sizeof(numbers) / sizeof(numbers[0]);
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = 0; j < count; j++) {
+            unsigned from = numbers[i], to = numbers[j];
+            int pair = from && from <= 100 && to && to <= 100 && from != to;
+            int ok = pair && (from == 10 || from == 100) && to != 99;
+            CatalogActor actor = reset();
+            CatalogGroupChange out;
+            memset(&out, 0xff, sizeof(out));
+            CatalogGroupOutcome result = catalog_group_move(&actor, 2, from, to, &out);
+            assert(result == (ok ? GROUP_CORE_OK : GROUP_CORE_INVALID));
+            assert(authority_calls == 1 && scope_reads == (pair ? 2u : 1u));
+            if (ok) {
+                assert(writes_move == 1 && saved_from == from && saved_to == to);
+                assert(changes == total && out.scope == GROUP_EPOCH_ALL);
+            } else {
+                assert(!writes_move && !changes);
+                zero(&out, sizeof(out));
+            }
+        }
+    }
+}
+
 int main(void) {
+    group_move_boundaries();
     CatalogActor actor = reset();
     CatalogGroupChange out;
     assert(catalog_group_delegate(&actor, 2, 10) == GROUP_CORE_OK && saved_group == 10);

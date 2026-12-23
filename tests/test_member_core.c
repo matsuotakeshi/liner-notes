@@ -2426,7 +2426,9 @@ static void group_move_denials(void) {
         assert(!move_calls && !count_calls && !credential_changes);
     }
     actor = reset();
-    const unsigned invalid[][2] = {{0, 1}, {1, 0}, {101, 1}, {1, 101}, {100, 100}, {UINT32_MAX, 1}};
+    const unsigned invalid[][2] = {
+        {0, 1}, {1, 0}, {101, 1}, {1, 101}, {100, 100}, {UINT32_MAX, 1}, {1, UINT32_MAX},
+    };
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
         assert(member_core_group_move(&actor, invalid[i][0], invalid[i][1], &out) ==
                MEMBER_CORE_RIGHTS_INVALID);
