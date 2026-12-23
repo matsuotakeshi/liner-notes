@@ -100,7 +100,8 @@ int vault_board_path_valid(const char *name);
 int vault_policy_parse(const char *text, VaultPolicy *out);
 
 /** Encode bounded fields (48/64/64 bytes) into a caller-owned event payload. */
-void vault_policy_format(char text[241], const char *name, const char *read, const char *upload);
+void vault_policy_format(char text[VAULT_EVENT_TEXT_BYTES + 1], const char *name, const char *read,
+                         const char *upload);
 
 /** Match a single rule against provider claims. The caller checks ancestor rules and grants. */
 int vault_acl_allows(const VaultAcl *acl, const Principal *principal);

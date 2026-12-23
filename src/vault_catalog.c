@@ -103,8 +103,11 @@ int vault_catalog_apply_policy(VaultCatalog *v, const char *text) {
 int vault_catalog_apply_event(VaultCatalog *v, const unsigned char row[VAULT_RECORD_BYTES],
                               VaultEvent *event) {
     VaultBoardLayout layout = {0};
-    if (!vault_record_read_board_event(row, event, v->board_count, &layout)) {
+    if (!vault_record_read_catalog_event(row, event, v->board_count, &layout)) {
         return 0;
+    }
+    if (event->action == 'B') {
+        return vault_catalog_apply_policy(v, event->after);
     }
     VaultCatalogBoard *board = &v->boards[event->file - 1];
     const char *value = event->after;

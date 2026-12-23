@@ -206,7 +206,7 @@ static int parse_acl(const char *text, VaultAcl *acl) {
 }
 
 int vault_policy_parse(const char *text, VaultPolicy *out) {
-    char copy[241];
+    char copy[VAULT_EVENT_TEXT_BYTES + 1];
     if (strlen(text) >= sizeof(copy)) {
         return 0;
     }
@@ -235,8 +235,9 @@ int vault_policy_parse(const char *text, VaultPolicy *out) {
     return 1;
 }
 
-void vault_policy_format(char text[241], const char *name, const char *read, const char *upload) {
-    snprintf(text, 241, "%s|%s|%s", *name ? name : "-", read, upload);
+void vault_policy_format(char text[VAULT_EVENT_TEXT_BYTES + 1], const char *name, const char *read,
+                         const char *upload) {
+    snprintf(text, VAULT_EVENT_TEXT_BYTES + 1, "%s|%s|%s", *name ? name : "-", read, upload);
 }
 
 int vault_acl_allows(const VaultAcl *acl, const Principal *principal) {

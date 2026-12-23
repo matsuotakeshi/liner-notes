@@ -50,7 +50,9 @@ int vault_catalog_ancestor(const VaultCatalog *v, const char *name);
 /** Check the serialized policy before accepting a request or replaying an event. */
 int vault_catalog_target(const VaultCatalog *v, const char *text, VaultPolicyTarget *target);
 int vault_catalog_apply_policy(VaultCatalog *v, const char *text);
-/** Decode a board change. The caller enforces sequencing and stops on failure. */
+/** Apply a named policy (B, ID zero) or metadata on an existing board (ID 1..count).
+ * Caller supplies a zeroed event with its action and sequence, enforces guide
+ * sequencing and stops replay on failure. Ignore event on failure. */
 int vault_catalog_apply_event(VaultCatalog *v, const unsigned char row[VAULT_RECORD_BYTES],
                               VaultEvent *event);
 /** Borrow the ordered indices until the next catalog change. */

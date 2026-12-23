@@ -31,10 +31,15 @@ typedef struct {
     unsigned char sha256[32];
     char name[128], description[256], publisher[80], category[VAULT_CATEGORY_BYTES + 1];
 } VaultEntry;
+/** Maximum text bytes in a vault event, excluding its NUL terminator. */
+enum { VAULT_EVENT_TEXT_BYTES = 240 };
 typedef struct {
     uint32_t sequence, file;
     uint64_t at;
-    char action, actor[80], before[241], after[241];
+    char action;
+    char actor[80];
+    char before[VAULT_EVENT_TEXT_BYTES + 1];
+    char after[VAULT_EVENT_TEXT_BYTES + 1];
 } VaultEvent;
 typedef struct {
     char name[VAULT_CATEGORY_BYTES + 1];

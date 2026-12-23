@@ -25,7 +25,8 @@ int vault_index_size_valid(int64_t bytes) {
            payload % VAULT_RECORD_BYTES == 0;
 }
 
-uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]) {
+/** Peek at the ID before decoding. Only a validated record may change the index. */
+static uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]) {
     return record_get32(row + 4);
 }
 
@@ -153,8 +154,8 @@ void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent 
 }
 
 /** Decode into a zero-initialized event. Re-encoding rejects embedded NULs and stray padding. */
-int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
-                            uint32_t limit) {
+static int read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                      uint32_t limit) {
     unsigned char canonical[VAULT_RECORD_BYTES];
     uint32_t actor = record_get32(row + 16), value = record_get32(row + 20);
     if (actor > 79 || value > limit || value >= sizeof(event->after) || !valid_checksum(row)) {
@@ -200,7 +201,7 @@ int vault_record_read_file_event(const unsigned char row[VAULT_RECORD_BYTES], Va
     default:
         return 0;
     }
-    if (!vault_record_read_event(row, event, limit) || !event->file || event->file > last) {
+    if (!read_event(row, event, limit) || !event->file || event->file > last) {
         return 0;
     }
     if (property) {
@@ -260,14 +261,18 @@ int vault_board_metadata_valid(char kind, const char *value, VaultBoardLayout *l
     }
 }
 
-int vault_record_read_board_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
-                                  unsigned boards, VaultBoardLayout *layout) {
+int vault_record_read_catalog_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                                    unsigned boards, VaultBoardLayout *layout) {
     uint32_t id = vault_record_id(row);
-    if (!id || id > boards || !vault_record_read_event(row, event, 240)) {
+    int valid_target = event->action == 'B' ? id == 0 : id && id <= boards;
+    if (!valid_target || !read_event(row, event, VAULT_EVENT_TEXT_BYTES)) {
         return 0;
     }
     const char *value = event->after;
     switch (event->action) {
+    case 'B':
+        /* The catalog must resolve the policy name and its parent before insertion. */
+        return 1;
     case 'i':
     case 'j':
     case 'k':

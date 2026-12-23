@@ -16,9 +16,6 @@ enum { VAULT_HEADER_BYTES = sizeof(VAULT_INDEX_MAGIC) - 1, VAULT_RECORD_BYTES = 
  */
 int vault_index_size_valid(int64_t bytes);
 
-/** Peek at the stored ID for routing only. This does not validate the row. */
-uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]);
-
 typedef enum { VAULT_PUBLICATION, VAULT_RESERVATION } VaultEntryKind;
 
 /** Encode a new entry. Only nonempty board paths select the lowercase variant. */
@@ -56,16 +53,6 @@ int vault_record_seal(unsigned char row[VAULT_RECORD_BYTES]);
 int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEntry *entry);
 
 /**
- * @brief Validate and decode an event for replay. Ignore output on failure.
- * @param row A complete LNVLT001 record.
- * @param event Zeroed by the caller except for the action and sequence.
- * @param limit Maximum payload bytes allowed by this event type.
- * @return One for a canonical record with a valid actor. The caller validates the payload.
- */
-int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
-                            uint32_t limit);
-
-/**
  * @brief Decode a file event, rejecting unknown tags before any entry lookup.
  * @param row Complete LNVLT001 record.
  * @param event Zeroed except for action and sequence. Ignore output on failure.
@@ -98,15 +85,15 @@ enum {
 int vault_board_metadata_valid(char kind, const char *value, VaultBoardLayout *layout);
 
 /**
- * @brief Decode a board event referencing a previously defined board.
+ * @brief Decode a catalog event. Policies use ID zero and metadata uses an existing board ID.
  * @param row Complete LNVLT001 record.
  * @param event Zeroed except for action and sequence. Ignore output on failure.
  * @param boards Number of boards already in the index.
  * @param layout Receives a parsed layout only for a valid v record.
- * @return One for a valid record. The caller must still assemble and validate guides.
+ * @return One for valid framing and ID. The catalog resolves policy text and assembles guides.
  */
-int vault_record_read_board_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
-                                  unsigned boards, VaultBoardLayout *layout);
+int vault_record_read_catalog_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                                    unsigned boards, VaultBoardLayout *layout);
 
 /** Decode a canonical layout. Leave the destination unchanged on failure. */
 int vault_layout_parse(const char *text, VaultBoardLayout *layout);

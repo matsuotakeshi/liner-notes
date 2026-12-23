@@ -414,10 +414,7 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     int ok;
     if (strchr("ADR", tag)) {
         ok = apply_entry_record(v, row, &event);
-    } else if (tag == 'B') {
-        ok = !vault_record_id(row) && vault_record_read_event(row, &event, 240) &&
-             vault_catalog_apply_policy(&v->catalog, event.after);
-    } else if (strchr("noijkpv", tag)) {
+    } else if (strchr("Bnoijkpv", tag)) {
         ok = vault_catalog_apply_event(&v->catalog, row, &event);
     } else {
         ok = apply_file_event(v, row, &event);
@@ -762,7 +759,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     /* Check the same serialized policy that replay will consume. An unchanged
      * policy still requires management rights but no write authorization. */
     EventOrigin origin = live_origin(p);
-    char text[241];
+    char text[VAULT_EVENT_TEXT_BYTES + 1];
     vault_policy_format(text, name, read, upload);
     VaultPolicyTarget target;
     if (!board_manage(v, p, name)) {
@@ -2175,7 +2172,7 @@ static VaultResult snapshot_fields(Vault *copy, int out, uint32_t id, const Snap
 /** Emit a board before any child so replay can resolve its parent. */
 static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
                                   const VaultCatalogBoard *board) {
-    char text[241];
+    char text[VAULT_EVENT_TEXT_BYTES + 1];
     const VaultPolicy *policy = &board->policy;
     vault_policy_format(text, policy->name, policy->read, policy->upload);
     VaultResult r = write_event(copy, out, 'B', 0, snapshot_origin, text);
