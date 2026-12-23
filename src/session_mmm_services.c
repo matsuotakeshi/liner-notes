@@ -137,6 +137,13 @@ void mmm_ui_file_page(Session *s, uint32_t cursor) {
     }
 }
 
+void mmm_ui_open_filer(Session *s, const char *path) {
+    MmmUi *m = mmm_state(s);
+    m->screen = FILER_SCREEN;
+    m->service_next = 0;
+    mmm_file_enter(s, *path ? path : m->file_path);
+}
+
 void mmm_file_enter(Session *s, const char *path) {
     MmmUi *m = mmm_state(s);
     const char *name = !strcmp(path, "-") ? "" : path;

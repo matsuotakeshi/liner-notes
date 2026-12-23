@@ -413,21 +413,13 @@ static int file_line(Session *s, ErikaCommand c) {
     if (key(c, "FM") || (key(c, "2") && m->screen == MAIN_SCREEN)) {
         if (*c.argument)
             return 0;
-        m->screen = FILER_SCREEN;
-        m->service_next = 0;
-        mmm_file_enter(s, m->file_path);
+        mmm_ui_open_filer(s, c.argument);
         return 1;
     }
-    static const struct {
-        const char *key, *action;
-    } commands[] = {{"FJ", "cd"},     {"FX", "list"},   {"FR", "info"},      {"FW", "put"},
-                    {"BAT", "batch"}, {"FIND", "find"}, {"MORE", "more"},    {"ADD", "add"},
-                    {"GET", "get"},   {"TEXT", "text"}, {"UNLOCK", "unlock"}};
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (!key(c, commands[i].key) || (i >= 5 && m->screen != FILER_SCREEN))
-            continue;
+    const char *action = erika_k_file_alias(c.key, m->screen == FILER_SCREEN);
+    if (action) {
         m->screen = FILER_SCREEN;
-        return mmm_ui_filer_command(s, commands[i].action, c.argument);
+        return mmm_ui_filer_command(s, action, c.argument);
     }
     if (key(c, "FKILL") && erika_k_number(c.argument, &id) && id) {
         m->screen = FILER_SCREEN;

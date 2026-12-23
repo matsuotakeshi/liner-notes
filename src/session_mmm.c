@@ -962,9 +962,7 @@ static int open_service(Session *s, MmmInput input) {
         open_mail(s);
         break;
     case MMM_FILER:
-        m->screen = FILER_SCREEN;
-        m->service_next = 0;
-        mmm_file_enter(s, *input.argument ? input.argument : m->file_path);
+        mmm_ui_open_filer(s, input.argument);
         break;
     case MMM_CHAT:
         mmm_chat_control(s, MMM_CHAT_JOIN);

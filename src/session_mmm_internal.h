@@ -351,6 +351,8 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
  * @return Zero only when there is no next page. A busy worker leaves the cursor intact.
  */
 int mmm_mail_more(Session *s);
+/** Start a fresh listing at the requested path, or the current path when empty. */
+void mmm_ui_open_filer(Session *s, const char *path);
 void mmm_file_enter(Session *s, const char *path);
 /** Request the parent listing without changing the current directory. */
 void mmm_file_parent(Session *s);
