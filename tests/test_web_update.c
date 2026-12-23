@@ -190,6 +190,45 @@ static void menu_completion(Session *s) {
     free(result);
 }
 
+/** Only a successful MATCH receipt can replace the caller's current selection. */
+static void match_completion(Session *s) {
+    OperationResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    assert(batch_add_sized(batch, 31, BATCH_CAPACITY, 256));
+    batch_downloaded(batch, 31);
+    uint32_t next = 0;
+    assert(batch_copy_begin(batch, "dest", &next) == 1 && next == 31);
+    assert(batch_copy_complete(batch) == 0 && batch->copied[0]);
+    result->feedback.count = 2;
+    result->feedback.ids[0] = 9;
+    result->feedback.ids[1] = 7;
+    for (int step = 0; step < 3; step++) {
+        Reply reply = {0};
+        s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
+        strcpy(s->connection.connector_update_nonce, NONCE);
+        s->connection.connector_batch_update = 1; /* WEB_BATCH_MATCH */
+        result->feedback.batch_match = step != 1;
+        SessionResultView view = {.status = step ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+        assert(session_impl_web_update_result(s, result, view));
+        assert(!s->connection.connector_batch_update && !s->connection.connector_update_nonce[0]);
+        assert(!strcmp(batch->copy_path, "dest"));
+        if (step == 2) {
+            check_reply(&reply, 1, "BATCH UPDATED\r\n");
+            assert(batch->count == 2 && batch->ids[0] == 9 && batch->ids[1] == 7);
+            assert(!batch->sizes[0] && !batch->done[0] && !batch->copied[0] && !batch->copy_at);
+        } else {
+            check_reply(&reply, step, "");
+            assert(batch->count == 1 && batch->ids[0] == 31 && batch->sizes[0] == 256);
+            assert(batch->done[0] && batch->copied[0] && batch->copy_at == 1);
+        }
+        s->connection.io = (SessionIO){0};
+    }
+    free(result);
+}
+
 static void accepted_frames(Session *s) {
     static const char *const fields[] = {
         "admin.move|0|1|2|1||||",
@@ -238,6 +277,7 @@ void web_update_test(void) {
     confirmation(s);
     state_checks(s);
     menu_completion(s);
+    match_completion(s);
     char malformed[] = "wrong|board.seen|0|1|0|0||||";
     session_impl_web_update(s, malformed);
     assert(!s->core.active && s->core.closing);
