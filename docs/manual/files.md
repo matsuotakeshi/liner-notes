@@ -109,6 +109,14 @@ To resume a text preview, use the byte offset returned by the server. It counts 
 
 ## 登録・取得
 
+登録時に指定するのはファイル全体のバイト数です。再開する場合も残りのバイト数には変更しません。
+受信途中のファイルが予約した容量を超えている場合、BBSはそこからの追記を受け付けません。
+登録を確定するには全体の長さと内容の両方が一致している必要があります。
+
+Use the total file size in bytes, even when resuming a transfer.
+The BBS refuses further writes if the partial file already exceeds its reservation.
+Both size and content must match before publication.
+
 KTBBSのファイル画面では `X`（XMODEM）、`Y`（YMODEM）、`Z`（ZMODEM）、
 `M`（MLINK）で方式を選び、取得は `D`、登録は `U` に進みます。
 NET-COCKの取得キーは `X`、`Y`、`Z` です。どちらの画面でも `X` は通常のXMODEMです。
