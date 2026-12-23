@@ -28,6 +28,11 @@ RTBBSのチャットで受信設定やミュートを変更するときは、コ
 
 `/MUTE ログイン名`、`/UNMUTE ログイン名`、`/MUTES` で最大32人を管理します。ミュートは私信と共通発言を非表示にしますが、入退室は表示します。`/REPLY` は直近の私信相手へ返信します。個別トークの本文を共通チャットログへ記録しません。保存して後で読む連絡には会員間メールを使います。
 
+相手が接続していなくても、登録されたログイン名を指定できます。同じ相手をもう一度指定しても、使用枠は増えません。
+
+Use the registered login name even when the member is offline. Muting the
+same name again does not consume another slot.
+
 同じ相手をもう一度ミュートしても、人数は増えません。32人に達したときは、別の相手を追加する前に不要なミュートを解除してください。メールの新着通知は別に設定できます。
 
 Muting the same member twice uses one slot. At the 32-member limit, unmute someone before adding another member. Mail notifications are a separate setting.
