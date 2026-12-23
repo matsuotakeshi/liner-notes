@@ -1,4 +1,6 @@
+#define _POSIX_C_SOURCE 200809L
 #include "session_erika_k.h"
+#include "date_display.h"
 #include "chat.h"
 #include "menu.h"
 #include "registration_policy.h"
@@ -15,11 +17,9 @@ static int key(ErikaCommand c, const char *word) {
 }
 
 const char *erika_date(uint64_t stamp, char out[32]) {
-    time_t at = (time_t)stamp;
-    if (stamp && at > 0 && (uint64_t)at == stamp) {
-        const struct tm *local = localtime(&at);
-        if (local && strftime(out, 32, "%Y/%m/%d %H:%M", local))
-            return out;
+    struct tm local;
+    if (date_display_known(stamp, &local) && strftime(out, 32, "%Y/%m/%d %H:%M", &local)) {
+        return out;
     }
     return "-";
 }

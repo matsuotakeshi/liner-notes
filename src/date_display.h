@@ -3,21 +3,28 @@
 
 #include "date_filter.h"
 
-/* A zero timestamp denotes an unknown date in legacy records. Workers may
- * format dates concurrently, so the civil time lives in caller-local memory. */
-static inline int date_display_local(uint64_t timestamp, char *text, size_t capacity) {
-    if (!timestamp)
-        return 0;
-    time_t at = (time_t)timestamp;
-    struct tm value;
+/* The caller owns the result. Some screens accept the epoch or a
+ * pre-epoch time, while others use zero as the unknown-date sentinel. */
+static inline int date_display_civil(time_t at, struct tm *value) {
 #ifdef _WIN32
-    if (localtime_s(&value, &at))
-        return 0;
+    return localtime_s(value, &at) == 0;
 #else
-    if (!localtime_r(&at, &value))
-        return 0;
+    return localtime_r(&at, value) != NULL;
 #endif
-    return strftime(text, capacity, date_pattern(), &value) != 0;
+}
+
+/* For dialects which require a known timestamp representable by time_t.
+ * Reject truncation on systems with a 32-bit clock before formatting. */
+static inline int date_display_known(uint64_t timestamp, struct tm *value) {
+    time_t at = (time_t)timestamp;
+    return timestamp && at > 0 && (uint64_t)at == timestamp && date_display_civil(at, value);
+}
+
+/* Preserve the legacy conversion and configured date pattern. */
+static inline int date_display_local(uint64_t timestamp, char *text, size_t capacity) {
+    struct tm value;
+    return timestamp && date_display_civil((time_t)timestamp, &value) &&
+           strftime(text, capacity, date_pattern(), &value) != 0;
 }
 
 #endif

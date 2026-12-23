@@ -2,6 +2,7 @@
 #include "session_web_response.h"
 #include "session_internal.h"
 #include "app_limits.h"
+#include "date_display.h"
 #include "date_filter.h"
 #include "member_fields.h"
 #include "content_limits.h"
@@ -77,12 +78,7 @@ static void stamp_text(ReplyText *out, uint64_t stamp) {
     char formatted[32] = "unknown";
     time_t time = (time_t)stamp;
     struct tm civil;
-#ifdef _WIN32
-    int valid = time && localtime_s(&civil, &time) == 0;
-#else
-    int valid = time && localtime_r(&time, &civil) != NULL;
-#endif
-    if (valid) {
+    if (time && date_display_civil(time, &civil)) {
         strftime(formatted, sizeof(formatted), date_pattern(), &civil);
     }
     string(out, formatted);

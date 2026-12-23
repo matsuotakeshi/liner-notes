@@ -1,4 +1,61 @@
+#define _POSIX_C_SOURCE 200809L
 #include "session_net_cock.h"
+#include "date_display.h"
+#include <string.h>
+
+static void date_text(uint64_t stamp, char out[32]) {
+    struct tm civil;
+    if (!date_display_known(stamp, &civil) ||
+        !strftime(out, 32, "%y/%m/%d %H:%M", &civil))
+        strcpy(out, "--/--/-- --:--");
+}
+
+void net_cock_login_detail(Session *s, const OperationResult *r) {
+    char before[32], now[32];
+    date_text(s->core.previous_login, before);
+    date_text(nc_view(s)->common.login_at, now);
+    const MemberRights rights = {.level = r->member_level};
+    const DisplayMenuView login = {.previous_login = before,
+                                   .current_login = now,
+                                   .rights = &rights,
+                                   .unread_mail = r->mail_notice != 0};
+    session_display_menu_or_notice(s, DISPLAY_NET_LOGIN_DETAIL, &login);
+}
+
+void net_cock_article_header(Session *s, const OperationContent *c) {
+    char date[32];
+    date_text(c->at, date);
+    const DisplayListRow row = {.id = c->id,
+                                .parent = c->parent,
+                                .title = c->title,
+                                .author = c->author,
+                                .date = date,
+                                .size = (uint32_t)c->size};
+    const DisplayMenuView heading = {
+        .row = &row,
+        .reading = {.title = nc_view(s)->common.board_title, .parent = c->parent != 0}};
+    session_display_wrapped_menu(s, DISPLAY_READER_HEADING, &heading);
+}
+
+void net_cock_article_list(Session *s, const ArticlePage *page) {
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][32];
+    int names = nc_view(s)->page == NC_LIST_NAMES;
+    for (unsigned i = 0; i < page->count; i++) {
+        const ArticleSummary *article = &page->rows[i];
+        date_text(article->created, dates[i]);
+        rows[i] = (DisplayListRow){.article = article,
+                                   .date = dates[i],
+                                   .author = names ? article->author : NULL};
+    }
+    char text[DISPLAY_OUTPUT_MAX];
+    if (session_display_render_list(s, DISPLAY_ARTICLE_ROWS, (DisplayListView){.next = page->next},
+                                    rows, page->count, 1, text, sizeof(text))) {
+        session_menu_wrap(s, text);
+    } else {
+        session_display_unavailable(s);
+    }
+}
 
 static DisplayScreen question_prompt(const Session *s, const NetCockUi *u) {
     switch (u->input) {

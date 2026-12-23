@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_wwiv.h"
+#include "date_display.h"
 #include "wwiv_core.h"
 #include "editor_core.h"
 #include "mmm_input.h"
@@ -707,19 +708,11 @@ static void titles_result(Session *s, const ArticlePage *p) {
         session_display_unavailable(s);
 }
 
-static int calendar_time(time_t at, struct tm *out) {
-#ifdef _WIN32
-    return localtime_s(out, &at) == 0;
-#else
-    return localtime_r(&at, out) != NULL;
-#endif
-}
-
 static void today_history(Session *s, const UserlogSessionPage *p) {
     WwivUi *u = wwiv_state(s);
     time_t now = time(NULL);
     struct tm today;
-    if (!calendar_time(now, &today))
+    if (!date_display_civil(now, &today))
         return;
     session_display_menu_or_notice(s, DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS, NULL);
     u->log_next = p->next;
@@ -727,7 +720,7 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
         const UserlogSessionRow *item = &p->rows[i];
         time_t stamp = (time_t)item->login_at;
         struct tm login;
-        if (!calendar_time(stamp, &login))
+        if (!date_display_civil(stamp, &login))
             continue;
         if (login.tm_year != today.tm_year || login.tm_yday != today.tm_yday) {
             u->log_next = 0;

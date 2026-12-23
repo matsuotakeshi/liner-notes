@@ -54,6 +54,11 @@ static inline const NetCockUi *nc_view(const Session *s) {
 static inline int net_cock_active(const Session *s) {
     return s->ui_binding.active == session_ui_net_cock();
 }
+/** Render borrowed data synchronously. The caller owns navigation, history
+ * and the decision whether to request the body after displaying a header. */
+void net_cock_login_detail(Session *, const OperationResult *);
+void net_cock_article_header(Session *, const OperationContent *);
+void net_cock_article_list(Session *, const ArticlePage *);
 void net_cock_enter(Session *);
 int net_cock_prompt(Session *);
 void net_cock_help(Session *, const char *);

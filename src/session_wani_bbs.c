@@ -2,6 +2,7 @@
 #include "session_wani_bbs.h"
 #include "utf8_scalar.h"
 #include "mmm_input.h"
+#include "date_display.h"
 #include "date_filter.h"
 #include "editor_core.h"
 #include "content_limits.h"
@@ -198,8 +199,7 @@ static void finish_read(Session *s, int update, int interrupt) {
 static void wani_date(uint64_t timestamp, char date[21]) {
     strcpy(date, "--");
     struct tm civil;
-    time_t value = (time_t)timestamp;
-    if (timestamp && value >= 0 && (uint64_t)value == timestamp && localtime_r(&value, &civil))
+    if (date_display_known(timestamp, &civil))
         strftime(date, 21, "%Y-%m-%d %H:%M", &civil);
 }
 

@@ -41,29 +41,12 @@ int net_cock_ready(const Session *s) {
     return u->input == NC_IDLE && !u->scanning && !u->in_batch;
 }
 
-static void date_text(uint64_t stamp, char out[32]) {
-    time_t t = (time_t)stamp;
-    struct tm civil;
-    if (!stamp || t < 0 || (uint64_t)t != stamp || !localtime_r(&t, &civil) ||
-        !strftime(out, 32, "%y/%m/%d %H:%M", &civil))
-        strcpy(out, "--/--/-- --:--");
-}
-
 void net_cock_enter(Session *s) {
     nc(s)->restore_mode = 1;
 }
 
 void net_cock_login(Session *s, const OperationResult *r) {
-    NetCockUi *u = nc(s);
-    char before[32], now[32];
-    date_text(s->core.previous_login, before);
-    date_text(u->common.login_at, now);
-    const MemberRights rights = {.level = r->member_level};
-    const DisplayMenuView login = {.previous_login = before,
-                                   .current_login = now,
-                                   .rights = &rights,
-                                   .unread_mail = r->mail_notice != 0};
-    session_display_menu_or_notice(s, DISPLAY_NET_LOGIN_DETAIL, &login);
+    net_cock_login_detail(s, r);
     net_cock_enter(s);
 }
 
@@ -184,21 +167,6 @@ void net_cock_board(Session *s) {
     }
 }
 
-static void read_header(Session *s, const OperationContent *c) {
-    char date[32];
-    date_text(c->at, date);
-    const DisplayListRow row = {.id = c->id,
-                                .parent = c->parent,
-                                .title = c->title,
-                                .author = c->author,
-                                .date = date,
-                                .size = (uint32_t)c->size};
-    const DisplayMenuView heading = {
-        .row = &row,
-        .reading = {.title = nc_view(s)->common.board_title, .parent = c->parent != 0}};
-    session_display_wrapped_menu(s, DISPLAY_READER_HEADING, &heading);
-}
-
 static void show_page(Session *s, const ArticlePage *page) {
     NetCockUi *u = nc(s);
     u->common.screen = OPEN_SCREEN;
@@ -218,22 +186,7 @@ static void show_page(Session *s, const ArticlePage *page) {
         return;
     }
     u->list_cursor = page->next;
-    DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][32];
-    for (unsigned i = 0; i < page->count; i++) {
-        const ArticleSummary *article = &page->rows[i];
-        date_text(article->created, dates[i]);
-        rows[i] = (DisplayListRow){.article = article,
-                                   .date = dates[i],
-                                   .author = u->page == NC_LIST_NAMES ? article->author : NULL};
-    }
-    char text[DISPLAY_OUTPUT_MAX];
-    if (session_display_render_list(s, DISPLAY_ARTICLE_ROWS, (DisplayListView){.next = page->next},
-                                    rows, page->count, 1, text, sizeof(text))) {
-        session_menu_wrap(s, text);
-    } else {
-        session_display_unavailable(s);
-    }
+    net_cock_article_list(s, page);
 }
 
 static void next_article(Session *s) {
@@ -1273,7 +1226,7 @@ static void header_result(Session *s, const OperationContent *content) {
     commit_history(u);
     u->selected = content->id;
     u->parent = content->parent;
-    read_header(s, content);
+    net_cock_article_header(s, content);
     if (u->page == NC_HEADER_BODY) {
         body(s);
     }
