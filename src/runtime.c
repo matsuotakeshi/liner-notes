@@ -1709,7 +1709,8 @@ static int valid_timezone(const char *zone) {
     if (!strcmp(zone, "UTC")) {
         return 1;
     }
-    static const char allowed[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-";
+    static const char allowed[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-";
     char path[512];
     if (!*zone || *zone == '/' || strstr(zone, "..") || strspn(zone, allowed) != strlen(zone) ||
         snprintf(path, sizeof(path), "/usr/share/zoneinfo/%s", zone) >= (int)sizeof(path)) {
