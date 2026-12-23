@@ -18,6 +18,16 @@ In the MMM and MASH editors, use `l` to list numbered lines. Use `l 2` for line 
 `l 2,$` from line 2 through the end, or `l ,3` for the first three lines.
 Omit the range to list the whole message.
 
+MMM・MASHで行番号なしで表示するには `p`、2行目の前に挿入するには `i 2` を使います。
+末尾への追加は `a` で行番号を表示し、`u` で番号を省きます。
+`r 2 old new text` は2行目で `old` を `new text` に置き換えます。
+検索語と置換文の区切りには半角スペースを1個使い、それ以降の空白は置換文に含めます。
+
+In MMM and MASH, `p` lists lines without numbers and `i 2` inserts before line 2.
+Append with `a` for numbered prompts or `u` for plain prompts.
+Use `r 2 old new text` to replace `old` with `new text` on line 2.
+Separate the search word and replacement with one space. Further spaces are part of the replacement.
+
 | ベタ入力・共通命令 | 内容 |
 |---|---|
 | /PREVIEW | 保存前の確認 |
