@@ -367,11 +367,15 @@ static void move_groups(unsigned from, unsigned to) {
     }
 }
 
+static int valid_group_move(unsigned from, unsigned to) {
+    return from && from <= 100 && to && to <= 100 && from != to;
+}
+
 static int replay_group_move(const unsigned char *row, unsigned from) {
     unsigned to = record_get32(row + 8);
-    if (!from || from > 100 || !to || to > 100 || from == to ||
-        !allocated_id(record_get32(row + 12)) || !zero_range(row, 1, 4) ||
-        !zero_range(row, 24, 124) || record_get64(row + 16) > MEMBER_TIME_MAX) {
+    if (!valid_group_move(from, to) || !allocated_id(record_get32(row + 12)) ||
+        !zero_range(row, 1, 4) || !zero_range(row, 24, 124) ||
+        record_get64(row + 16) > MEMBER_TIME_MAX) {
         return 0;
     }
     move_groups(from, to);
@@ -1144,17 +1148,14 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
 }
 
 int members_group_move(uint32_t actor, unsigned from, unsigned to) {
-    if (!members_name(actor) || !from || from > 100 || !to || to > 100 || from == to)
+    if (!members_name(actor) || !valid_group_move(from, to)) {
         return 0;
-    unsigned char row[128] = {0};
-    row[0] = 'g';
-    record_put32(row + 4, from);
-    record_put32(row + 8, to);
-    record_put32(row + 12, actor);
-    uint64_t now = (uint64_t)time(NULL);
-    record_put64(row + 16, now);
-    if (!append(row))
+    }
+    unsigned char row[128];
+    member_record_group_move(row, from, to, actor, (uint64_t)time(NULL));
+    if (!append(row)) {
         return -1;
+    }
     move_groups(from, to);
     return 1;
 }

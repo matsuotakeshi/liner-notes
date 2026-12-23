@@ -128,6 +128,14 @@ static void member_rights_bytes(void) {
     memset(want + 8, 0, 8);
     member_record_approval(row, 3, 2, when);
     assert(!memcmp(row, want, sizeof(row)));
+    memset(want, 0, sizeof(want));
+    want[0] = 'g';
+    want[4] = 100;
+    want[8] = 32;
+    want[12] = 2;
+    memcpy(want + 16, "\x89\x67\x45\x23\x01", 5);
+    member_record_group_move(row, 100, 32, 2, when);
+    assert(!memcmp(row, want, sizeof(row)));
 }
 
 int main(void) {

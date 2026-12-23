@@ -2,7 +2,7 @@
 #include "record_bytes.h"
 #include <string.h>
 
-/** Fixed journal rows use zero padding and an allocated account ID. */
+/** The key is an account ID except for a group move, which uses the source group. */
 static void fixed_event(unsigned char *row, unsigned char tag, uint32_t id) {
     memset(row, 0, 128);
     row[0] = tag;
@@ -55,6 +55,14 @@ void member_record_notification(unsigned char *row, unsigned char tag, uint32_t 
     fixed_event(row, tag, id);
     row[8] = (unsigned char)enabled;
     record_put32(row + 12, target);
+}
+
+void member_record_group_move(unsigned char *row, unsigned from, unsigned to, uint32_t actor,
+                              uint64_t when) {
+    fixed_event(row, 'g', from);
+    record_put32(row + 8, to);
+    record_put32(row + 12, actor);
+    record_put64(row + 16, when);
 }
 
 static void rights_event(unsigned char *row, unsigned char tag, uint32_t id, uint32_t actor,

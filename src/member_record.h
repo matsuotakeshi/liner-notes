@@ -24,6 +24,9 @@ void member_record_preferences(unsigned char *row, uint32_t id, const Preference
 /** C and N store the deny flag with target zero. M stores a mute flag and its target ID. */
 void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
                                 uint32_t target);
+/** Lowercase g moves membership between two distinct group numbers in 1..100. */
+void member_record_group_move(unsigned char *row, unsigned from, unsigned to, uint32_t actor,
+                              uint64_t when);
 void member_record_approval(unsigned char *row, uint32_t id, uint32_t actor, uint64_t when);
 /** L replaces only the low word. G records all four words. */
 void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int level,
