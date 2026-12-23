@@ -176,6 +176,14 @@ An administrative import needs one free index record. A new upload needs two,
 one for the reservation and one for completion or cancellation. A cancelled
 reservation does not release its file number for reuse.
 
+受信中の予約は保管庫全体で24件、登録者ごとに2件までです。
+同じ登録者の予約は、別のボードで開始した分も合計します。
+再起動しても予約は残り、完了または取消で枠が空きます。
+
+The vault allows up to 24 active reservations in total and two per uploader
+across boards. Reservations survive restarts. Completing or cancelling an
+upload releases its slot.
+
 `FILEDESC 番号 説明`、`FILEDELETE 番号 CONFIRM` は登録者本人（閲覧・登録権限が必要）または管理権限を持つ担当者が使います。削除は物理回収を伴い、復元できません。
 
 説明を変更する際は、元と同じ内容を指定しても権限の確認を行います。変更がなければ説明の更新履歴は増えません。登録者本人でも、ファイル名や登録者の変更には管理権限が必要です。
