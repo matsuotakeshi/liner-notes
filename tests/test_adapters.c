@@ -859,6 +859,54 @@ static void busy_profile_searches(void) {
     }
 }
 
+/* A rejected stream read pauses without consuming a row. KTBBS Enter
+ * advances its independent manual cursor on selection, even when busy. */
+static void busy_news_reads(void) {
+    static Session s;
+    static Memory output;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash(), session_ui_ktbbs()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->language = LANGUAGE_EN;
+        m->screen = NEW_SCREEN;
+        m->job = JOB_MAIL;
+        m->row_count = 2;
+        m->rows[0] = 36;
+        m->rows[1] = 48;
+        char selection[] = "2";
+        reset(&output);
+        ui->line(&s, selection, 1);
+        assert(strstr((char *)output.data, "Request unavailable"));
+        if (ktbbs_active(&s)) {
+            KtbbsUi *k = s.ui_binding.state;
+            assert(!k->news_at);
+            char enter[] = "";
+            reset(&output);
+            ui->line(&s, enter, 0);
+            assert(k->news_at == 1 && strstr((char *)output.data, "Request unavailable"));
+        }
+        m->continuous = 1;
+        m->stream_at = 1;
+        reset(&output);
+        mmm_stream_step(&s);
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(!m->continuous && m->stream_paused && m->stream_at == 1);
+        assert(s.core.board == 7 && s.core.pending && m->job == JOB_MAIL);
+        assert(m->screen == NEW_SCREEN && m->rows[1] == 48 && !m->stream_seen);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** Reading another board during a scan must not change the selected board. */
 static void scoped_article_reads(void) {
     static Session session;
@@ -4153,6 +4201,7 @@ int main(int argc, char **argv) {
     scan_rows();
     exhausted_scan_targets();
     reader_ranges();
+    busy_news_reads();
     stream_controls();
     article_page_mapping();
     return 0;
