@@ -104,12 +104,40 @@ static void mmm_names_and_order(void) {
     puts("PASS: unique MMM aliases, isolated MMM/BIG-Model scan order, atomic rollback and reset");
 }
 
+static void malformed_display_settings(void) {
+    char profile[32] = "mmm";
+    char tag[LOCALE_TAG_SIZE] = "ja";
+    unsigned mode = 2;
+    assert(!member_settings_repository_menu_get(0, &mode) && !mode);
+    assert(!member_settings_repository_ui_get(0, profile) && !*profile);
+    assert(!member_settings_repository_language_get(0, tag) && !*tag);
+    sql("BEGIN");
+    sql("INSERT INTO menu_preferences VALUES(2,3)");
+    assert(!member_settings_repository_menu_get(2, &mode) && !mode);
+    sql("INSERT INTO ui_preferences VALUES(2,'de-AT')");
+    sql("INSERT INTO display_languages VALUES(2,'rtbbs1')");
+    assert(!member_settings_repository_ui_get(2, profile) && !*profile);
+    assert(!member_settings_repository_language_get(2, tag) && !*tag);
+    sql("UPDATE ui_preferences SET profile='mmm'||char(0)||'x' WHERE user=2");
+    sql("UPDATE display_languages SET tag='ja'||char(0)||'x' WHERE user=2");
+    strcpy(profile, "rtbbs");
+    strcpy(tag, "en");
+    assert(!member_settings_repository_ui_get(2, profile) && !*profile);
+    assert(!member_settings_repository_language_get(2, tag) && !*tag);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    assert(member_settings_repository_menu_get(2, &mode) && mode == 1);
+    assert(member_settings_repository_ui_get(2, profile) && !*profile);
+    assert(member_settings_repository_language_get(2, tag) && !*tag);
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
     sql(MEMBER_LOCALE_SCHEMA);
+    malformed_display_settings();
     char tag[LOCALE_TAG_SIZE];
     assert(member_settings_repository_language_get(1, tag) && !*tag);
     assert(member_settings_repository_language_save(1, "de-AT"));
