@@ -278,8 +278,8 @@ int member_record_draft_valid(const MemberDraftRecord *value) {
     const unsigned char *body = value->body;
     size_t title_len = value->title_len;
     size_t body_len = value->body_len;
-    if (!value->board || value->board > 10000 || value->parent > CONTENT_ID_MAX || !title_len || title_len > 80 ||
-        body_len > CONTENT_BODY) {
+    if (!value->board || value->board > 10000 || value->parent > CONTENT_ID_MAX || !title_len ||
+        title_len > 80 || body_len > CONTENT_BODY) {
         return 0;
     }
     for (size_t i = 0; i < title_len; i++) {
@@ -300,11 +300,7 @@ int member_record_draft_valid(const MemberDraftRecord *value) {
     return !body_len || (body_len >= 2 && body[body_len - 2] == '\r' && body[body_len - 1] == '\n');
 }
 
-enum {
-    DRAFT_FIXED_LIMIT = 1024,
-    DRAFT_FIXED_SIZE = 1152,
-    DRAFT_TITLE_OFFSET = 32
-};
+enum { DRAFT_FIXED_LIMIT = 1024, DRAFT_FIXED_SIZE = 1152, DRAFT_TITLE_OFFSET = 32 };
 
 /** The checksum follows the payload, with zero padding up to the minimum record size. */
 static size_t draft_row_size(unsigned char tag, size_t body_len) {

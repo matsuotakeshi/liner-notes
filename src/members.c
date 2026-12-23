@@ -897,8 +897,8 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
         }
     }
     unsigned char row[CONTENT_BODY + 128];
-    size_t row_size = member_record_draft(row, user, current->revision + 1,
-                                          remove ? NULL : &value, MEMBER_DRAFT_LIVE);
+    size_t row_size = member_record_draft(row, user, current->revision + 1, remove ? NULL : &value,
+                                          MEMBER_DRAFT_LIVE);
     if (!append_size(row, row_size)) {
         OPENSSL_cleanse(row, sizeof(row));
         return -1;
