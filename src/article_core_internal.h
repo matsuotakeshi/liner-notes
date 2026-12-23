@@ -25,6 +25,15 @@ ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size
                                    size_t capacity);
 
 /**
+ * @brief Check read state after scope and visibility checks, without marking the article.
+ * @param[in] user User ID as selected by the caller's browsing policy.
+ * @param[in] id Visible article ID.
+ * @param[out] seen Set only on success. A storage failure must not count as unread.
+ * @return ARTICLE_OK or ARTICLE_READ_STATE_STORAGE.
+ */
+ArticleOutcome article_lookup_seen(uint32_t user, uint32_t id, int *seen);
+
+/**
  * @brief Copy the common fields of a visible article without adding list-only details.
  * @param[out] out Caller-owned, zero-initialized row. Author and date remain untouched.
  * @param[in] id Validated article ID.

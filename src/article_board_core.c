@@ -1,6 +1,5 @@
 #include "article_core_internal.h"
 #include "article_repository.h"
-#include "members.h"
 #include "catalog.h"
 #include "moderation.h"
 #include "board_policy.h"
@@ -147,9 +146,10 @@ static ArticleOutcome board_unread_counts(const ArticleActor *actor, BoardUnread
         if (hidden) {
             continue;
         }
-        int seen = members_seen(user, id);
-        if (members_broken()) {
-            return ARTICLE_READ_STATE_STORAGE;
+        int seen;
+        ArticleOutcome state = article_lookup_seen(user, id, &seen);
+        if (state != ARTICLE_OK) {
+            return state;
         }
         if (!seen) {
             counts->unread[article.board]++;

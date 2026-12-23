@@ -26,6 +26,15 @@ ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size
     return result;
 }
 
+ArticleOutcome article_lookup_seen(uint32_t user, uint32_t id, int *seen) {
+    int value = members_seen(user, id);
+    if (members_broken()) {
+        return ARTICLE_READ_STATE_STORAGE;
+    }
+    *seen = value;
+    return ARTICLE_OK;
+}
+
 ArticleOutcome article_identity_status(const ArticleActor *actor) {
     if (members_broken()) {
         return ARTICLE_MEMBER_STORAGE;
@@ -405,9 +414,10 @@ static ArticleOutcome note_summary(uint32_t user, uint32_t board, uint32_t root,
             row->updated = article.created;
         }
         if (user && article.created >= since && (!until || article.created <= until)) {
-            int seen = members_seen(user, id);
-            if (members_broken()) {
-                return ARTICLE_READ_STATE_STORAGE;
+            int seen;
+            ArticleOutcome state = article_lookup_seen(user, id, &seen);
+            if (state != ARTICLE_OK) {
+                return state;
             }
             if (!seen) {
                 row->unread++;

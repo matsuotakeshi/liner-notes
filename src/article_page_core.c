@@ -79,9 +79,10 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
             continue;
         }
         if (unread) {
-            int seen = members_seen(actor->user, current);
-            if (members_broken()) {
-                return ARTICLE_READ_STATE_STORAGE;
+            int seen;
+            ArticleOutcome state = article_lookup_seen(actor->user, current, &seen);
+            if (state != ARTICLE_OK) {
+                return state;
             }
             if (seen) {
                 continue;
@@ -362,9 +363,10 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
             continue;
         }
         if (unread) {
-            int seen = members_seen(user, id);
-            if (members_broken()) {
-                return ARTICLE_READ_STATE_STORAGE;
+            int seen;
+            ArticleOutcome state = article_lookup_seen(user, id, &seen);
+            if (state != ARTICLE_OK) {
+                return state;
             }
             if (seen) {
                 continue;
@@ -509,6 +511,7 @@ ArticleOutcome article_board_titles(const ArticleActor *actor, uint32_t board, u
         return status;
     }
     for (unsigned i = 0; i < out->count; i++) {
+        /* Guest title searches skip the lookup but still check store health. */
         int seen = actor && actor->user && members_seen(actor->user, out->rows[i].id);
         if (members_broken()) {
             memset(out, 0, sizeof(*out));
@@ -624,9 +627,10 @@ static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board,
         if (!visible || (root && article.root != root)) {
             continue;
         }
-        int seen = members_seen(actor->user, id);
-        if (members_broken()) {
-            return ARTICLE_READ_STATE_STORAGE;
+        int seen;
+        ArticleOutcome state = article_lookup_seen(actor->user, id, &seen);
+        if (state != ARTICLE_OK) {
+            return state;
         }
         if (seen) {
             continue;
