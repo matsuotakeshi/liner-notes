@@ -68,6 +68,8 @@ void wwiv_password(Session *, char *);
 int wwiv_ready(const Session *s);
 int wwiv_prompt(Session *s);
 void wwiv_menu(Session *s, int requested);
+/** Render editor help using the current attachment state. */
+void wwiv_editor_menu(Session *s);
 void wwiv_help(Session *s, const char *topic);
 void wwiv_line(Session *s, char *text);
 int wwiv_editor(Session *s, char *text);
