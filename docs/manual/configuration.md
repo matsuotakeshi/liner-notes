@@ -546,6 +546,10 @@ MASH の `v` と `version`、WWIV の BBS メニューの `I` でも、各UIの 
 
 `runtime [オプション] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]]` の順です。`liner-notes` はインストール時の実行名です。全オプションはポートより前へ置きます。
 
+ポートの後に指定できるファイルは最大3つです。ファイル数が多すぎる場合や待受先のIPv4アドレスに誤りがある場合は、局のデータベースを開く前に起動を中止します。
+
+Up to three file arguments may follow the port. The server rejects excess arguments or an invalid IPv4 bind address before opening the site database.
+
 `--admins`、`--link-accounts`、`--vault-dir` または内蔵SSHの待ち受けを使う局では、ポートに続けて掲示板ファイルと会員ファイルの両方を指定してください。カタログファイルを指定する場合はその後に置きます。
 
 When using `--admins`, `--link-accounts`, `--vault-dir` or the built-in SSH listener, supply both the board file and the member file after the port. The optional catalog file comes last.
