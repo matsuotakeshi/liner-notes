@@ -116,6 +116,10 @@ Both `FILECATEGORY` and `FILECOPY` require management rights on the source and d
 Changing the category keeps the file and its ID. A copy needs a new ID and a destination that accepts files.
 You cannot copy a file to a `MENU` board.
 
+同じボード内で複製する場合も管理権限が必要です。親ボードでの担当変更は次の操作から反映されます。
+
+Copying within the same board also requires management rights. Changes to a parent board’s delegation apply to the next operation.
+
 管理コピーの実行者を調べるときは、コピー先の登録番号に対応する `COPY` の履歴を確認します。
 ファイルの登録者と登録日はコピー元から引き継がれます。索引を整理した後に元の操作履歴を
 調べるには、整理前に保存した索引のバックアップを使ってください。
