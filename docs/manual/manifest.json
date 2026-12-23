@@ -982,6 +982,8 @@
         "DATABASE_STRUCTURED.md",
         "scripts/maintenance.py",
         "src/members.c",
+        "src/member_record.c",
+        "src/member_record.h",
         "tests/test_member_journal.py"
       ]
     },
