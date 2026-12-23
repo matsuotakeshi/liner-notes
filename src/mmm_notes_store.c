@@ -151,22 +151,25 @@ static int scanlist_load(uint32_t user, uint32_t out[MMM_SCAN_MAX], unsigned *co
     return 0;
 }
 
-int mmm_notes_scanlist_load(uint32_t user, uint32_t out[MMM_SCAN_MAX], unsigned *count) {
-    return scanlist_load(user, out, count,
-                         "SELECT position,board FROM mmm_scanlist WHERE user=? ORDER BY position");
-}
-#define FLAT_SCAN_SQL(table)                                                                       \
+#define SCAN_SQL(table)                                                                       \
     {"SELECT position,board FROM " table " WHERE user=? ORDER BY position",                        \
      "DELETE FROM " table " WHERE user=?",                                                         \
      "INSERT INTO " table "(user,position,board) VALUES(?,?,?)"}
-static const struct {
+typedef struct {
     const char *select;
     const char *remove;
     const char *insert;
-} flat_scan_sql[] = {[FLAT_SCAN_BIG_MODEL] = FLAT_SCAN_SQL("big_model_scanlist"),
-                     [FLAT_SCAN_WWIV] = FLAT_SCAN_SQL("wwiv_scanlist"),
-                     [FLAT_SCAN_ERIKA] = FLAT_SCAN_SQL("erika_scanlist")};
-#undef FLAT_SCAN_SQL
+} ScanSql;
+
+static const ScanSql mmm_scan_sql = SCAN_SQL("mmm_scanlist");
+static const ScanSql flat_scan_sql[] = {[FLAT_SCAN_BIG_MODEL] = SCAN_SQL("big_model_scanlist"),
+                     [FLAT_SCAN_WWIV] = SCAN_SQL("wwiv_scanlist"),
+                     [FLAT_SCAN_ERIKA] = SCAN_SQL("erika_scanlist")};
+#undef SCAN_SQL
+
+int mmm_notes_scanlist_load(uint32_t user, uint32_t out[MMM_SCAN_MAX], unsigned *count) {
+    return scanlist_load(user, out, count, mmm_scan_sql.select);
+}
 
 int flat_scanlist_load(FlatScanProfile profile, uint32_t user, uint32_t out[MMM_SCAN_MAX],
                        unsigned *count) {
@@ -176,28 +179,35 @@ int flat_scanlist_load(FlatScanProfile profile, uint32_t user, uint32_t out[MMM_
     return scanlist_load(user, out, count, flat_scan_sql[profile].select);
 }
 
-/** Called inside the profile's savepoint. Preserve the one-based order. */
-static int replace_boards(uint32_t user, const uint32_t *boards, unsigned count,
-                          const char *remove_sql, const char *insert_sql) {
-    sqlite3_stmt *s = feature_ready_stmt(remove_sql);
+/* Delete only the current user's rows inside the caller's savepoint. */
+static int clear_scan_rows(uint32_t user, const char *sql) {
+    sqlite3_stmt *s = feature_ready_stmt(sql);
     int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
+}
+
+/* Both lists and rules store one-based positions. A rule may use board zero for a pattern. */
+static int bind_scan_position(sqlite3_stmt *s, uint32_t user, unsigned index, uint32_t board) {
+    return sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
+           sqlite3_bind_int(s, 2, (int)index + 1) == SQLITE_OK &&
+           sqlite3_bind_int64(s, 3, board) == SQLITE_OK;
+}
+
+static int replace_boards(uint32_t user, const uint32_t *boards, unsigned count,
+                          const ScanSql *sql) {
+    if (!clear_scan_rows(user, sql->remove)) {
+        return 0;
     }
-    if (ok && count) {
-        s = feature_ready_stmt(insert_sql);
-        ok = s != NULL;
-        for (unsigned i = 0; ok && i < count; i++) {
-            ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-                 sqlite3_bind_int(s, 2, (int)i + 1) == SQLITE_OK &&
-                 sqlite3_bind_int64(s, 3, boards[i]) == SQLITE_OK &&
-                 sqlite3_step(s) == SQLITE_DONE && sqlite3_reset(s) == SQLITE_OK;
-        }
-        if (sqlite3_finalize(s) != SQLITE_OK) {
-            ok = 0;
-        }
+    if (!count) {
+        return 1;
     }
-    return ok;
+    sqlite3_stmt *s = feature_ready_stmt(sql->insert);
+    int ok = s != NULL;
+    for (unsigned i = 0; ok && i < count; i++) {
+        ok = bind_scan_position(s, user, i, boards[i]) && sqlite3_step(s) == SQLITE_DONE &&
+             sqlite3_reset(s) == SQLITE_OK;
+    }
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
 int flat_scanlist_replace(FlatScanProfile profile, uint32_t user, const uint32_t *boards,
@@ -207,8 +217,7 @@ int flat_scanlist_replace(FlatScanProfile profile, uint32_t user, const uint32_t
         !feature_exec("SAVEPOINT flat_scanlist_replace")) {
         return 0;
     }
-    int ok = replace_boards(user, boards, count, flat_scan_sql[profile].remove,
-                            flat_scan_sql[profile].insert);
+    int ok = replace_boards(user, boards, count, &flat_scan_sql[profile]);
     if (ok && feature_exec("RELEASE flat_scanlist_replace")) {
         return 1;
     }
@@ -256,30 +265,24 @@ int mmm_notes_scan_rules_load(uint32_t user, MmmScanTargets *rules) {
 }
 
 static int replace_rules(uint32_t user, const MmmScanTargets *rules) {
-    sqlite3_stmt *s = feature_ready_stmt("DELETE FROM mmm_scan_rules WHERE user=?");
-    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
-    if (sqlite3_finalize(s) != SQLITE_OK) {
+    if (!clear_scan_rows(user, "DELETE FROM mmm_scan_rules WHERE user=?")) {
         return 0;
     }
-    if (ok && rules && rules->count) {
-        s = feature_ready_stmt(
-            "INSERT INTO mmm_scan_rules(user,position,board,pattern,excluded,mode) VALUES(?,?,?,?,?,?)");
-        ok = s != NULL;
-        for (unsigned i = 0; ok && i < rules->count; i++) {
-            const MmmBoardTarget *row = &rules->targets[i];
-            ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-                 sqlite3_bind_int(s, 2, (int)i + 1) == SQLITE_OK &&
-                 sqlite3_bind_int64(s, 3, row->board) == SQLITE_OK &&
-                 sqlite3_bind_text(s, 4, row->label, -1, SQLITE_STATIC) == SQLITE_OK &&
-                 sqlite3_bind_int(s, 5, row->exclude) == SQLITE_OK &&
-                 sqlite3_bind_int(s, 6, row->mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE &&
-                 sqlite3_reset(s) == SQLITE_OK;
-        }
-        if (sqlite3_finalize(s) != SQLITE_OK) {
-            ok = 0;
-        }
+    if (!rules || !rules->count) {
+        return 1;
     }
-    return ok;
+    sqlite3_stmt *s = feature_ready_stmt(
+        "INSERT INTO mmm_scan_rules(user,position,board,pattern,excluded,mode) VALUES(?,?,?,?,?,?)");
+    int ok = s != NULL;
+    for (unsigned i = 0; ok && i < rules->count; i++) {
+        const MmmBoardTarget *row = &rules->targets[i];
+        ok = bind_scan_position(s, user, i, row->board) &&
+             sqlite3_bind_text(s, 4, row->label, -1, SQLITE_STATIC) == SQLITE_OK &&
+             sqlite3_bind_int(s, 5, row->exclude) == SQLITE_OK &&
+             sqlite3_bind_int(s, 6, row->mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE &&
+             sqlite3_reset(s) == SQLITE_OK;
+    }
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
 int mmm_notes_scanlist_replace(uint32_t user, const uint32_t *boards, unsigned count,
@@ -288,9 +291,7 @@ int mmm_notes_scanlist_replace(uint32_t user, const uint32_t *boards, unsigned c
         !feature_exec("SAVEPOINT mmm_scanlist_replace")) {
         return 0;
     }
-    int ok = replace_boards(user, boards, count, "DELETE FROM mmm_scanlist WHERE user=?",
-                            "INSERT INTO mmm_scanlist(user,position,board) VALUES(?,?,?)") &&
-             replace_rules(user, rules);
+    int ok = replace_boards(user, boards, count, &mmm_scan_sql) && replace_rules(user, rules);
     if (ok && feature_exec("RELEASE mmm_scanlist_replace")) {
         return 1;
     }
