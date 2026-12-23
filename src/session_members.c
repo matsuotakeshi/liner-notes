@@ -269,11 +269,7 @@ static void rights_command(Session *s, int action, const char *arg) {
         }
         return;
     }
-    if (q.action == 'P') {
-        session_rtbbs_submit_display(s, &q);
-    } else {
-        session_impl_submit(s, &q);
-    }
+    session_rtbbs_submit_reply(s, &q, q.action == 'P' ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
 }
 
 int session_impl_member_rights_command(Session *s, char *line) {
@@ -325,10 +321,8 @@ int session_impl_member_directory_command(Session *s, char *line) {
                 return 1;
             }
         }
-        if (q.op == 'l' || q.op == 't')
-            session_rtbbs_submit_display(s, &q);
-        else
-            session_impl_submit(s, &q);
+        session_rtbbs_submit_reply(
+            s, &q, q.op == 'l' || q.op == 't' ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
         return 1;
     }
     if (!strcmp(line, "ADMIN") || !strcmp(line, "HIDE") || !strncmp(line, "HIDE ", 5) ||

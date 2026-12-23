@@ -399,10 +399,9 @@ int session_impl_vault_command(Session *s, char *line) {
     BoardRequest q = {.op = 'Y', .action = command->action};
     if (!parse_vault_arguments(&q, command->arguments, argument)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
-    } else if (command->display) {
-        session_rtbbs_submit_display(s, &q);
     } else {
-        session_impl_submit(s, &q);
+        session_rtbbs_submit_reply(s, &q,
+                                   command->display ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
     }
     return 1;
 }

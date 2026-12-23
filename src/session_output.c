@@ -71,12 +71,24 @@ int session_rtbbs_display_available(const Session *s) {
     return rtbbs_const(s)->presentation.ui.enabled && !session_uses_connector(s);
 }
 
-void session_rtbbs_submit_display(Session *s, BoardRequest *request) {
-    int structured = s->core.structured;
-    if (session_rtbbs_display_available(s))
+/** Keep the chosen format visible through adapter preparation and synchronous submission.
+ * The queue copies accepted requests before return, including the GAME list. */
+void session_rtbbs_submit_reply(Session *s, BoardRequest *request, RtbbsReplyMode mode) {
+    if (mode == RTBBS_DEFAULT_REPLY) {
+        session_impl_submit(s, request);
+        return;
+    }
+    const int saved = s->core.structured;
+    if ((mode == RTBBS_DISPLAY_REPLY && session_rtbbs_display_available(s)) ||
+        (mode == RTBBS_GAME_REPLY && !request->number && rtbbs(s)->presentation.game_menu)) {
         s->core.structured = 1;
+    }
     session_impl_submit(s, request);
-    s->core.structured = structured;
+    s->core.structured = saved;
+}
+
+void session_rtbbs_submit_display(Session *s, BoardRequest *request) {
+    session_rtbbs_submit_reply(s, request, RTBBS_DISPLAY_REPLY);
 }
 
 void session_rtbbs_queue_display(Session *s, const char *text, int paginate) {

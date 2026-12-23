@@ -22,12 +22,7 @@ int session_impl_door_command(Session *s, char *line) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        int structured = s->core.structured;
-        if (!q.number && rtbbs(s)->presentation.game_menu) {
-            s->core.structured = 1;
-        }
-        session_impl_submit(s, &q);
-        s->core.structured = structured;
+        session_rtbbs_submit_reply(s, &q, RTBBS_GAME_REPLY);
         return 1;
     }
 

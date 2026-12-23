@@ -384,11 +384,10 @@ int session_impl_service_command(Session *s, char *line) {
         session_impl_submit(s, &q);
         break;
     case SERVICE_DISPLAY:
-        if (q.op == 'Y' || !strcmp(session_ui_name(s), "rtbbs")) {
-            session_rtbbs_submit_display(s, &q);
-        } else {
-            session_impl_submit(s, &q);
-        }
+        session_rtbbs_submit_reply(s, &q,
+                                   q.op == 'Y' || !strcmp(session_ui_name(s), "rtbbs")
+                                       ? RTBBS_DISPLAY_REPLY
+                                       : RTBBS_DEFAULT_REPLY);
         if (s->core.pending) {
             begin_service_report(s, &q);
         }

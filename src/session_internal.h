@@ -56,6 +56,9 @@ void session_rtbbs_transfer_unavailable(Session *);
  * @note Only for command entry, not the second step of a mail batch result.
  */
 void session_rtbbs_submit_transfer(Session *s, OperationRequest *request);
+/** The default preserves the adapter setting. GAME uses its own list selection rule. */
+typedef enum { RTBBS_DEFAULT_REPLY, RTBBS_DISPLAY_REPLY, RTBBS_GAME_REPLY } RtbbsReplyMode;
+void session_rtbbs_submit_reply(Session *, BoardRequest *, RtbbsReplyMode);
 void session_rtbbs_submit_display(Session *, BoardRequest *);
 void session_rtbbs_queue_display(Session *, const char *, int paginate);
 int session_rtbbs_vault_display(Session *, const OperationPage *);
