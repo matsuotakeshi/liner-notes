@@ -278,7 +278,7 @@ DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback) {
     }
 }
 
-void mmm_screen_prompt(Session *s) {
+static void screen_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
     const MmmLayout *layout = layout_for(m->screen);
     if (!layout || layout->shared_prompt == DISPLAY_SCREEN_COUNT) {
@@ -291,6 +291,32 @@ void mmm_screen_prompt(Session *s) {
         session_display_menu_or_notice(s, layout->shared_prompt, &view);
     } else {
         session_display_menu_or_notice(s, layout->shared_prompt, NULL);
+    }
+}
+
+void mmm_application_prompt(Session *s, const ApplicationForm *form) {
+    const char *field = application_form_field(form);
+    if (!field) {
+        session_display_menu_or_notice(s, DISPLAY_REGISTER_REVIEW, NULL);
+        return;
+    }
+    const DisplayListRow row = {.title = field};
+    session_display_menu_or_notice(s, DISPLAY_REGISTER_FIELD, &(DisplayMenuView){.row = &row});
+}
+
+void mmm_shared_prompt(Session *s, DisplayScreen prompt) {
+    const MmmUi *m = mmm_view(s);
+    if (m->input == INPUT_RESPONSE) {
+        const DisplayListRow row = {.number = m->first_digit};
+        session_display_menu_or_notice(s, prompt, &(DisplayMenuView){.row = &row});
+    } else if (m->input != INPUT_NONE) {
+        if (prompt != DISPLAY_SCREEN_COUNT) {
+            session_display_menu_or_notice(s, prompt, NULL);
+        }
+    } else if (!s->core.user) {
+        session_display_menu_or_notice(s, DISPLAY_SHARED_LOGIN_PROMPT, NULL);
+    } else {
+        screen_prompt(s);
     }
 }
 
@@ -403,7 +429,7 @@ int mmm_custom_main(Session *s) {
     return 1;
 }
 
-int mmm_framed_menu(Session *s) {
+static int framed_menu(Session *s) {
     const MmmUi *m = mmm_view(s);
     DisplayScreen screen = mmm_native_panel(s);
     if (screen == DISPLAY_SCREEN_COUNT)
@@ -416,6 +442,47 @@ int mmm_framed_menu(Session *s) {
     if (screen == DISPLAY_PANEL_CHAT)
         session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_INPUT, NULL);
     return 1;
+}
+
+void mmm_default_menu(Session *s) {
+    if (!s->core.user) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_LOGIN_REQUIRED, NULL);
+        return;
+    }
+    const MmmUi *m = mmm_view(s);
+    if ((m->screen == MAIN_SCREEN && mmm_custom_main(s)) || mmm_custom_submenu(s, m->screen)) {
+        return;
+    }
+    if (mmm_original_profile(s) && framed_menu(s)) {
+        return;
+    }
+    if (m->screen == MANAGE_SCREEN || m->screen == TALK_SCREEN) {
+        mmm_service_menu(s);
+    } else {
+        session_impl_queue_text(s, message_text(m->language, MSG_MENU_UNAVAILABLE));
+    }
+}
+
+void mmm_shared_help(Session *s, const char *topic) {
+    (void)topic;
+    mmm_menu(s, 1);
+    if (s->core.user && mmm_original_profile(s)) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_MMM_HELPNAV, NULL);
+        return;
+    }
+    if (s->core.user && mmm_is_mash(s) && mmm_view(s)->screen == MAIN_SCREEN) {
+        session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_MANUAL, NULL);
+    }
+    if (s->core.user &&
+        (mmm_view(s)->screen == MAIN_SCREEN || mmm_view(s)->screen == NOTES_SCREEN)) {
+        session_display_menu_or_notice(s, DISPLAY_DIALOG_SERVICE_COMMANDS, NULL);
+    }
+    if (s->core.user) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_HELP, NULL);
+    }
+    if (s->core.admin || s->core.sigop) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_MANAGE_HELP, NULL);
+    }
 }
 
 void mmm_map_article_page(MmmUi *m, const ArticlePage *page, DisplayListRow *rows) {

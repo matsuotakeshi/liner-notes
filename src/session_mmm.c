@@ -100,79 +100,26 @@ void mmm_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
     if (s->core.pending || s->core.closing || !s->core.active || s->connection.door ||
         s->connection.zmodem || s->connection.zmodem_start || m->conference_automatic ||
-        (m->continuous && m->screen == NEW_SCREEN))
+        (m->continuous && m->screen == NEW_SCREEN)) {
         return;
+    }
     if (m->application.step && m->input != INPUT_PASSWORD) {
-        const char *field = application_form_field(&m->application);
-        if (!field)
-            session_display_menu_or_notice(s, DISPLAY_REGISTER_REVIEW, NULL);
-        else {
-            const DisplayListRow row = {.title = field};
-            session_display_menu_or_notice(s, DISPLAY_REGISTER_FIELD,
-                                           &(DisplayMenuView){.row = &row});
-        }
+        mmm_application_prompt(s, &m->application);
         return;
     }
     const MmmProfileOps *ops = profile_ops(s);
-    if (ops && ops->prompt(s)) {
-        return;
+    if (!ops || !ops->prompt(s)) {
+        mmm_shared_prompt(s, input_spec(m->input)->prompt);
     }
-    if (m->input != INPUT_NONE) {
-        const MmmInputSpec *spec = input_spec(m->input);
-        if (m->input == INPUT_RESPONSE) {
-            const DisplayListRow row = {.number = m->first_digit};
-            session_display_menu_or_notice(s, spec->prompt, &(DisplayMenuView){.row = &row});
-        } else if (spec->prompt != DISPLAY_SCREEN_COUNT) {
-            session_display_menu_or_notice(s, spec->prompt, NULL);
-        }
-        return;
-    }
-    if (!s->core.user) {
-        session_display_menu_or_notice(s, DISPLAY_SHARED_LOGIN_PROMPT, NULL);
-        return;
-    }
-    mmm_screen_prompt(s);
 }
 
 void mmm_menu(Session *s, int requested) {
     const MmmProfileOps *ops = profile_ops(s);
     if (ops) {
         ops->menu(s, requested);
-        return;
-    }
-    if (!s->core.user) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_LOGIN_REQUIRED, NULL);
-        return;
-    }
-    if (mmm_view(s)->screen == MAIN_SCREEN && mmm_custom_main(s))
-        return;
-    if (mmm_custom_submenu(s, mmm_view(s)->screen))
-        return;
-    if (mmm_original_profile(s) && mmm_framed_menu(s))
-        return;
-    if (mmm_view(s)->screen == MANAGE_SCREEN || mmm_view(s)->screen == TALK_SCREEN) {
-        mmm_service_menu(s);
     } else {
-        session_impl_queue_text(s, message_text(mmm_view(s)->language, MSG_MENU_UNAVAILABLE));
+        mmm_default_menu(s);
     }
-}
-
-static void help(Session *s, const char *topic) {
-    (void)topic;
-    mmm_menu(s, 1);
-    if (s->core.user && mmm_original_profile(s)) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_MMM_HELPNAV, NULL);
-        return;
-    }
-    if (s->core.user && mmm_is_mash(s) && mmm_view(s)->screen == MAIN_SCREEN) {
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_MANUAL, NULL);
-    }
-    if (s->core.user && (mmm_view(s)->screen == MAIN_SCREEN || mmm_view(s)->screen == NOTES_SCREEN))
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_SERVICE_COMMANDS, NULL);
-    if (s->core.user)
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_HELP, NULL);
-    if (s->core.admin || s->core.sigop)
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_MANAGE_HELP, NULL);
 }
 
 OperationRequest *mmm_request(Session *s, char op) {
@@ -964,7 +911,7 @@ static int notes_command(Session *s, MmmInput input) {
         if (*input.argument) {
             mmm_ui_enter_board(s, input.argument, OPEN_BOARD_MENU);
         } else {
-            help(s, "go");
+            mmm_shared_help(s, "go");
         }
         break;
     case MMM_OPEN: {
@@ -1076,7 +1023,7 @@ static int navigation_command(Session *s, MmmInput input) {
         }
         break;
     case MMM_HELP:
-        help(s, "");
+        mmm_shared_help(s, "");
         break;
     case MMM_HOME:
         m->screen = MAIN_SCREEN;
@@ -1447,7 +1394,7 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
         m->topics = 0;
         mmm_menu(s, 1);
     } else if (action == MMM_READ_HELP) {
-        help(s, "");
+        mmm_shared_help(s, "");
     } else if (action == MMM_READ_PARENT && mmm_is_mash(s)) {
         if (m->note_parent) {
             mmm_ui_read_article(s, m->note_parent);
@@ -1728,12 +1675,14 @@ static void notify(Session *s, MessageId id, uint32_t number, const char *body) 
     }
 
 const SessionUiAdapter *session_ui_mmm(void) {
-    static const SessionUiAdapter adapter = NOTES_ADAPTER("mmm", sizeof(MmmUi), keys, key, help);
+    static const SessionUiAdapter adapter =
+        NOTES_ADAPTER("mmm", sizeof(MmmUi), keys, key, mmm_shared_help);
     return &adapter;
 }
 
 const SessionUiAdapter *session_ui_mash(void) {
-    static const SessionUiAdapter adapter = NOTES_ADAPTER("mash", sizeof(MmmUi), keys, key, help);
+    static const SessionUiAdapter adapter =
+        NOTES_ADAPTER("mash", sizeof(MmmUi), keys, key, mmm_shared_help);
     return &adapter;
 }
 static int kt_key_mode(const Session *s) {

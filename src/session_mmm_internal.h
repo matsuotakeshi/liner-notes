@@ -354,8 +354,14 @@ void mmm_file_parent(Session *s);
 void mmm_profile(Session *s, const char *arg);
 void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *s);
-/** Emit the shared signed-in prompt after input and UI-specific prompts decline. */
-void mmm_screen_prompt(Session *s);
+/** Show the next field or review request without advancing the form. */
+void mmm_application_prompt(Session *s, const ApplicationForm *form);
+/** Use the input specification only when the active dialect declined its own prompt. */
+void mmm_shared_prompt(Session *s, DisplayScreen prompt);
+/** Menu fallback for MMM and MASH, after dialect dispatch. */
+void mmm_default_menu(Session *s);
+/** Request the active menu before rendering the shared help hints. */
+void mmm_shared_help(Session *s, const char *topic);
 /** Resolve only the services with matching area prompts in VS and NET-COCK. */
 DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback);
 void mmm_area_prompt(Session *s, MmmScreen screen);
@@ -441,7 +447,6 @@ void mmm_ui_open_management(Session *s);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
 DisplayScreen mmm_native_panel(const Session *s);
-int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
 void mmm_ui_choice_panel(Session *, const char *const *, unsigned);
