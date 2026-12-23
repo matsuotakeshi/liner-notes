@@ -534,7 +534,17 @@ int mmm_read_board_article(Session *s, uint32_t id, uint32_t root, MmmJob job);
 /** Allocate a board-scoped read while preserving the selected board for role checks.
  * On success set number and transfer ownership to mmm_submit. NULL reports allocation failure. */
 OperationRequest *mmm_scan_article_request(Session *s, uint32_t board);
-void mmm_ui_browse(Session *, MmmBrowse purpose, MmmBrowseRange range);
+/** Dispatch an index or article key. The adapter prompts after dispatch. */
+void mmm_reader_key(Session *s, unsigned char ch);
+/** Consume a note number or response suffix. Invalid input ends the prompt
+ * without starting a new browse. The input line is borrowed. */
+void mmm_reader_number(Session *s, const char *text);
+/** Finish the search prompt with a borrowed title or response query. */
+void mmm_reader_search(Session *s, const char *text);
+/** Reset the local range before requesting its first page. A busy worker
+ * retains its existing job even though the range has changed. */
+void mmm_ui_browse(Session *s, MmmBrowse purpose, MmmBrowseRange range);
+/** Continue at the next note, optionally retaining the unread filter. */
 void mmm_next_note(Session *s, int unread);
 void mmm_ui_prepare_post(Session *, uint32_t);
 /** Submit an article withdrawal after the calling UI has checked its confirmation. */
