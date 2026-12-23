@@ -273,12 +273,12 @@ DISPLAY_SCAN_BOARD_TARGET	lists/scan-target.txt	session_wwiv.c	―	―	―	―	�
 DISPLAY_NET_SUBSCRIBE_CURRENT	lists/subscription-current.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_SUBSCRIPTION_ROW	lists/subscription-row.txt	session_big_model.c, session_net_cock.c, session_wani_bbs.c	―	―	―	―	UI	UI	UI	―	―	―
 DISPLAY_NET_SUBSCRIBE_HEADING	lists/subscriptions-heading.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_WANI_TOPIC_EMPTY	lists/topic-empty.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_EMPTY	lists/topic-empty.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_TOPIC_ENTRY	lists/topic-entry.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	UI	共通	共通
-DISPLAY_WANI_TOPIC_HEADING	lists/topic-heading.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_TOPIC_MORE	lists/topic-more.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_HEADING	lists/topic-heading.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_MORE	lists/topic-more.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_NET_TOPIC_ROW	lists/topic-row.txt	session_net_cock.c	―	―	―	―	―	UI	UI	―	―	―
-DISPLAY_WANI_TOPIC_ROW	lists/topic-row.txt	session_wani_bbs.c	―	―	―	―	―	UI	UI	―	―	―
+DISPLAY_WANI_TOPIC_ROW	lists/topic-row.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	UI	―	―	―
 DISPLAY_TREE_FOOTER	lists/tree-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_TREE_HEADING	lists/tree-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_TREE_ROW	lists/tree-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
@@ -1072,8 +1072,8 @@ DISPLAY_SESSION_TIME_GRACE	notices/time-grace.txt	session_display.c	UI	共通	�
 DISPLAY_WWIV_TIME_LEFT	notices/time-left.txt	session_wwiv_display.c	―	―	―	―	―	―	―	―	UI	―
 DISPLAY_SESSION_TIME_WARNING	notices/time-warning.txt	session_display.c	共通/UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_KT_TITLE_CHOICE	notices/title-choice.txt	session_display.c, session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_WANI_TOPIC_DELETED	notices/topic-deleted.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_TOPIC_POSTED	notices/topic-posted.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_DELETED	notices/topic-deleted.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_POSTED	notices/topic-posted.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_TOPIC_DELETE_NOTICE	notices/topic-removed.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TOPIC_POST_NOTICE	notices/topic-saved.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_BATCH_COMPLETE	notices/transfer-batch-complete.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

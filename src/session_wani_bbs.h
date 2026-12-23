@@ -5,6 +5,7 @@
 #include "wani_core.h"
 #include "wani_bbs_input.h"
 
+enum { WANI_TOPIC_POST_TEXT = 1, WANI_TOPIC_DELETE_ID = 2 };
 typedef enum { WANI_HOME_BOARD, WANI_INDEX, WANI_PAGES, WANI_ARTICLE } WaniView;
 typedef struct {
     MmmUi common;
@@ -36,6 +37,14 @@ void wani_refresh(Session *);
 int wani_prompt(Session *);
 void wani_menu(Session *, int);
 void wani_manage_menu(Session *);
+/** Format local article and TOPIC times, using "--" for unknown dates. */
+void wani_date(uint64_t timestamp, char date[21]);
+/** Parse the mutable argument after TOPIC, including the latest-only selector. */
+void wani_topic_command(Session *s, char *arg);
+/** Consume the raw line for a pending post or deletion before command parsing. */
+void wani_topic_input(Session *s, const char *line);
+/** Render the page before requesting any read receipt. */
+void wani_topic_result(Session *s, const ConferenceReply *reply);
 /** Show TOPIC usage with the current continuation state. */
 void wani_topic_help(Session *s);
 void wani_help(Session *, const char *);

@@ -2,7 +2,6 @@
 #include "session_wani_bbs.h"
 #include "utf8_scalar.h"
 #include "mmm_input.h"
-#include "date_display.h"
 #include "date_filter.h"
 #include "editor_core.h"
 #include "content_limits.h"
@@ -12,7 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 int wani_secret(const Session *s) {
     return wani_view(s)->password_step != 0;
@@ -196,14 +194,6 @@ static void finish_read(Session *s, int update, int interrupt) {
         mmm_ui_boards(s, 0);
 }
 
-static void wani_date(uint64_t timestamp, char date[21]) {
-    strcpy(date, "--");
-    struct tm civil;
-    if (date_display_known(timestamp, &civil)) {
-        strftime(date, 21, "%Y-%m-%d %H:%M", &civil);
-    }
-}
-
 static void render_list(Session *s, const ArticlePage *page) {
     WaniUi *u = wani(s);
     MmmUi *m = &u->common;
@@ -299,8 +289,6 @@ static void save_personal(Session *s, uint32_t id, int mail) {
     }
 }
 
-static void topic_result(Session *, const ConferenceReply *);
-
 void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     WaniUi *u = wani(s);
     MmmUi *m = &u->common;
@@ -367,7 +355,7 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         else
             session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_INSERTED, NULL);
     } else if (job == JOB_WANI_TOPIC && page && page->kind == OPERATION_PAGE_CONFERENCE)
-        topic_result(s, &page->data.conference);
+        wani_topic_result(s, &page->data.conference);
     else if (job == JOB_MAIL && result.content && result.content->kind == 2) {
         u->article = result.content->id;
         u->parent = result.content->parent;
@@ -686,80 +674,6 @@ static void board_key(Session *s, const char *word, char *arg) {
     mmm_bad_service_command(s);
 }
 
-static void topic_result(Session *s, const ConferenceReply *reply) {
-    WaniUi *u = wani(s);
-    if (!mmm_topic_begin_page(s, &u->topic, reply, DISPLAY_WANI_TOPIC_POSTED,
-                              DISPLAY_WANI_TOPIC_DELETED)) {
-        return;
-    }
-    session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_HEADING, NULL);
-    if (!reply->count)
-        session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_EMPTY, NULL);
-    for (unsigned i = 0; i < reply->count; i++) {
-        const ConferenceLine *line = &reply->rows.lines[i];
-        char date[21];
-        wani_date(line->time, date);
-        const DisplayListRow row = {.id = line->id, .author = line->name, .date = date};
-        session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_ROW, &(DisplayMenuView){.row = &row});
-        session_menu_wrap(s, line->text);
-        if (u->topic_latest)
-            break;
-    }
-    if (u->topic.next && !u->topic_latest) {
-        session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_MORE, NULL);
-    }
-    if (!session_core_live(&s->core)) {
-        u->topic_latest = 0;
-        return;
-    }
-    if (u->topic_latest) {
-        u->topic_latest = 0;
-        u->topic.next = 0;
-        if (reply->count)
-            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_SEEN, reply->rows.lines[0].id, NULL);
-    } else if (reply->action == TOPIC_UNREAD && reply->position)
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_SEEN, reply->position, NULL);
-}
-
-static void topic_command(Session *s, char *arg) {
-    WaniUi *u = wani(s);
-    WaniCommand c = wani_command(arg);
-    uint32_t id;
-    u->topic_latest = 0;
-    if (!*c.word) {
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
-    } else if (wani_equal(c.word, "all") && !*c.argument) {
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_HISTORY, 0, NULL);
-    } else if (wani_equal(c.word, "more") && !*c.argument && u->topic.next) {
-        mmm_topic_request(s, JOB_WANI_TOPIC, u->topic.action, u->topic.next, NULL);
-    } else if ((!strcmp(c.word, "-n") || !strcmp(c.word, "-m")) && !*c.argument) {
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
-    } else if (!strcmp(c.word, "-w")) {
-        if (*c.argument)
-            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_POST, 0, c.argument);
-        else
-            u->topic_step = 1;
-    } else if (!strcmp(c.word, "-d")) {
-        if (mmm_number(c.argument, &id))
-            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_DELETE, id, NULL);
-        else if (!*c.argument)
-            u->topic_step = 2;
-        else
-            mmm_bad_service_command(s);
-    } else if (!strcmp(c.word, "$") && !*c.argument) {
-        u->topic_latest = 1;
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_REVERSE, 0, NULL);
-    } else if (!strcmp(c.word, "$,1") && !*c.argument)
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_REVERSE, 0, NULL);
-    else if (!*c.argument && strlen(c.word) > 1 &&
-             strchr(c.word, ',') == c.word + strlen(c.word) - 1 &&
-             wani_range(c.word, 0, CONFERENCE_LAST_ID, &id, &(uint32_t){0}) &&
-             id <= CONFERENCE_LAST_ID)
-        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_HISTORY, id - 1, NULL);
-    else
-        wani_topic_help(s);
-}
-
 static void layout(Session *s, char *arg) {
     WaniCommand c = wani_command(arg);
     uint32_t id = s->core.board;
@@ -917,16 +831,7 @@ static int raw_input(Session *s, char *line) {
         return 1;
     }
     if (u->topic_step) {
-        int step = u->topic_step;
-        uint32_t id;
-        u->topic_step = 0;
-        if (step == 1) {
-            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_POST, 0, line);
-        } else if (mmm_number(line, &id)) {
-            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_DELETE, id, NULL);
-        } else {
-            mmm_bad_service_command(s);
-        }
+        wani_topic_input(s, line);
         return 1;
     }
     if (m->screen == CHAT_SCREEN) {
@@ -974,12 +879,12 @@ static int session_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "topic")) {
-        topic_command(s, arg);
+        wani_topic_command(s, arg);
         return 1;
     }
     if (wani_equal(word, "rtopic") || wani_equal(word, "rhello")) {
         char reverse[] = "$,1";
-        topic_command(s, reverse);
+        wani_topic_command(s, reverse);
         return 1;
     }
     if (wani_equal(word, "layout")) {

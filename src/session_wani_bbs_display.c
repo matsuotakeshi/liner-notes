@@ -1,6 +1,18 @@
+#define _POSIX_C_SOURCE 200809L
 #include "session_wani_bbs.h"
 #include "wani_bbs_input.h"
+#include "date_display.h"
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+void wani_date(uint64_t timestamp, char date[21]) {
+    strcpy(date, "--");
+    struct tm civil;
+    if (date_display_known(timestamp, &civil)) {
+        strftime(date, 21, "%Y-%m-%d %H:%M", &civil);
+    }
+}
 
 static void directory_prompt(Session *s, const WaniUi *u) {
     const MmmUi *m = &u->common;
@@ -45,7 +57,8 @@ int wani_prompt(Session *s) {
                                                 DISPLAY_AUTH_PASSWORD_CONFIRM};
         prompt = prompts[u->password_step - 1];
     } else if (u->topic_step) {
-        prompt = u->topic_step == 1 ? DISPLAY_WANI_TOPIC_TEXT : DISPLAY_WANI_TOPIC_NUMBER;
+        prompt = u->topic_step == WANI_TOPIC_POST_TEXT ? DISPLAY_WANI_TOPIC_TEXT
+                                                       : DISPLAY_WANI_TOPIC_NUMBER;
     } else {
         directory_prompt(s, u);
         return 1;
