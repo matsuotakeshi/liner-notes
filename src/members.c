@@ -10,6 +10,7 @@
 /* Single board-worker ownership. Append-only account/read-state journal. */
 #include "members.h"
 #include "member_keys.h"
+#include "hex_lower.h"
 int members_rtbbs_policy;
 #include "store_limits.h"
 #include <stdio.h>
@@ -1351,11 +1352,12 @@ void members_keys_path(const char *path) {
     ssh_keys_path = path;
 }
 int members_key_auth(const char *name, const char *fingerprint) {
-    if (fd < 0 || broken || !ssh_keys_path || !name || !fingerprint || strlen(fingerprint) != 64 ||
-        strspn(fingerprint, "0123456789abcdef") != 64)
+    if (fd < 0 || broken || !ssh_keys_path || !name || !hex_lower_valid_field(fingerprint, 64)) {
         return 0;
+    }
     uint32_t id = members_find(name);
-    if (!id || !members_active(id) || members_pending(id))
+    if (!id || !members_active(id) || members_pending(id)) {
         return 0;
+    }
     return member_key_allowed(ssh_keys_path, id, fingerprint) ? (int)id : 0;
 }

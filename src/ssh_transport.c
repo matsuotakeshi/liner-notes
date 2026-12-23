@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ssh_transport.h"
+#include "hex_lower.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -145,9 +146,9 @@ static int key_proof(ssh_message m, char out[65]) {
     if (ssh_get_publickey_hash(ssh_message_auth_pubkey(m), SSH_PUBLICKEY_HASH_SHA256, &hash,
                                &len) != SSH_OK)
         return 0;
-    if (len == 32)
-        for (size_t i = 0; i < len; i++)
-            snprintf(out + i * 2, 3, "%02x", hash[i]);
+    if (len == 32) {
+        hex_lower_encode(out, hash, len);
+    }
     ssh_clean_pubkey_hash(&hash);
     return len == 32;
 }
