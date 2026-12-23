@@ -2273,6 +2273,44 @@ static void shared_editor_commands(void) {
     }
 }
 
+/** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
+static void wwiv_slash_commands(void) {
+    static Session s;
+    static WwivUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_wwiv();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = 1;
+    MmmUi *m = &ui.common;
+    m->input = INPUT_TITLE;
+    assert(!wwiv_editor(&s, (char[]){"/ABT"}));
+    m->input = INPUT_BODY;
+    strcpy(m->body, "first\r\nlast\r\n");
+    char invalid[] = "/SU/last/new/extra";
+    assert(wwiv_editor(&s, invalid));
+    assert(!strcmp(invalid, "/SU/last/new/extra") && !m->undo);
+    assert(!wwiv_editor(&s, (char[]){" /SU/last/new/"}));
+    assert(!wwiv_editor(&s, (char[]){"/CLR extra"}));
+    assert(!wwiv_editor(&s, (char[]){"?"}));
+    assert(wwiv_editor(&s, (char[]){"/sU/last/New Text/"}));
+    assert(!strcmp(m->body, "first\r\nNew Text\r\n"));
+    assert(!strcmp(m->undo_body, "first\r\nlast\r\n"));
+    assert(wwiv_editor(&s, (char[]){"/SU/New //"}));
+    assert(!strcmp(m->body, "first\r\nText\r\n"));
+    assert(wwiv_editor(&s, (char[]){"/li"}) && m->input == INPUT_BODY);
+    assert(wwiv_editor(&s, (char[]){"/ex"}) && m->input == INPUT_EDITOR);
+    assert(wwiv_editor(&s, (char[]){"?"}));
+    ui.sysop_mail = 1;
+    assert(!wwiv_editor(&s, (char[]){"/DRAFT"}) && ui.sysop_mail);
+    assert(!wwiv_editor(&s, (char[]){"Q"}) && ui.sysop_mail);
+    assert(!wwiv_editor(&s, (char[]){"q"}) && !ui.sysop_mail);
+    ui.sysop_mail = 1;
+    assert(wwiv_editor(&s, (char[]){"/ABT"}));
+    assert(!ui.sysop_mail && m->input == INPUT_NONE && !*m->body && !m->undo);
+}
+
 static void shared_draft_buffers(void) {
     static Session s;
     static WwivUi ui;
@@ -4701,6 +4739,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    wwiv_slash_commands();
     shared_draft_buffers();
     editor_transitions();
     conference_pages();
