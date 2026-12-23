@@ -143,8 +143,23 @@ class SshSources(unittest.TestCase):
             .split('static int ssh_authenticate (', 1)[1]
             .split('static unsigned online', 1)[0]
         )
-        self.assertIn('session_submit (', body)
-        self.assertIn(tokens('OPENSSL_cleanse(q,sizeof(*q))'), body)
+        mmm = tokens((ROOT / 'src/session_mmm.c').read_text(encoding='utf-8'))
+        submit = mmm.split('int mmm_submit (', 1)[1].split('if ( result ==', 1)[0]
+        cleanup = 'OPENSSL_cleanse(q, sizeof(*q)); free(q);'
+        session = tokens((ROOT / 'src/session.c').read_text(encoding='utf-8'))
+        if 'session_submit_owned (' in session:
+            accepted = 'session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED'
+            self.assertIn(tokens(accepted), body)
+            self.assertIn(tokens('session_submit_owned(s, q);'), submit)
+            owned = session.split('session_submit_owned (', 1)[1].split('}', 1)[0]
+            self.assertIn(tokens('session_submit(s, q); ' + cleanup + ' return status;'), owned)
+        else:
+            # The archived quality baseline submits and erases in each caller.
+            self.assertIn(
+                tokens('session_submit(&c->app, q) == SESSION_OPERATION_ACCEPTED; ' + cleanup),
+                body,
+            )
+            self.assertIn(tokens('session_submit(s, q); ' + cleanup), submit)
         self.assertNotIn('members_auth', body)
         self.assertNotIn('session_line', body)
         transport = tokens((ROOT / 'src/ssh_transport.c').read_text(encoding='utf-8'))
