@@ -147,3 +147,40 @@ int vault_file_apply_event(VaultFileState *file, VaultActiveUploads *active, Vau
     }
     return apply_entry_change(file, event);
 }
+
+/* Reverse the upload transition. Commit replaces the original timestamp,
+ * and an owner change must follow commit so the uploader still matches.
+ * Active reservations keep their outcome slot without emitting an outcome.
+ */
+int vault_file_snapshot(const VaultFileState *file, VaultFileSnapshot *out) {
+    if (!file->entry.id && !file->upload.id) {
+        return 0;
+    }
+    *out = (VaultFileSnapshot){0};
+    out->protocol = *file->protocol ? file->protocol : NULL;
+    out->reservation = file->upload.id != 0;
+    if (!out->reservation) {
+        out->registration = file->entry;
+    } else if (file->state == VAULT_UPLOAD_COMMITTED) {
+        out->registration = file->entry;
+        strcpy(out->registration.publisher, file->upload.publisher);
+        out->registration.created = file->upload.created;
+        out->outcome = 'P';
+        out->outcome_time = file->entry.created;
+    } else {
+        out->registration = file->upload;
+        if (file->state == VAULT_UPLOAD_CANCELLED) {
+            out->outcome = 'X';
+        }
+    }
+    if (file->entry.id) {
+        if (out->reservation && strcmp(file->upload.publisher, file->entry.publisher)) {
+            out->owner = file->entry.publisher;
+        }
+        out->ascii = file->entry.ascii;
+        if (file->deleted || file->hidden) {
+            out->visibility = file->deleted ? 'F' : 'H';
+        }
+    }
+    return 1;
+}

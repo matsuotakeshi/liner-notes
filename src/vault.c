@@ -1835,61 +1835,31 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
     return r;
 }
 
-/** Append the initial record from a separate, locked source index. Direct
- * publications and unfinished reservations already have the required fields.
- * Only a committed upload combines current metadata with the reservation's
- * original publisher and time. Replay applies the commit and owner change later. */
-static VaultResult snapshot_registration(Vault *copy, int out, const VaultFileState *file) {
-    if (!file->upload.id) {
-        return append(copy, out, &file->entry, VAULT_PUBLICATION);
-    }
-    if (file->state != VAULT_UPLOAD_COMMITTED) {
-        return append(copy, out, &file->upload, VAULT_RESERVATION);
-    }
-    VaultEntry reservation = file->entry;
-    strcpy(reservation.publisher, file->upload.publisher);
-    reservation.created = file->upload.created;
-    return append(copy, out, &reservation, VAULT_RESERVATION);
-}
-
-/* Persist the last protocol before replaying the upload outcome. Active
- * reservations have no outcome yet and retain their reserved journal slot. */
-static VaultResult snapshot_transfer(Vault *copy, int out, uint32_t id,
-                                     const VaultFileState *file) {
-    if (*file->protocol) {
-        VaultResult result = write_event(copy, out, 'Q', id, snapshot_origin, file->protocol);
-        if (result != VAULT_OK) {
-            return result;
-        }
-    }
-    if (file->state == VAULT_UPLOAD_COMMITTED) {
-        EventOrigin commit = {.actor = file->upload.publisher, .at = file->entry.created};
-        return write_event(copy, out, 'P', id, commit, "");
-    }
-    if (file->state == VAULT_UPLOAD_CANCELLED) {
-        EventOrigin cancel = {.actor = file->upload.publisher, .at = 0};
-        return write_event(copy, out, 'X', id, cancel, "");
-    }
-    return VAULT_OK;
-}
-
-/* Only the destination index may be updated while file is borrowed. */
+/** Write a projected file in replay order. The last protocol must precede
+ * the outcome, whose origin is the original uploader, not the snapshot.
+ * On failure leave only the attempted prefix in the destination.
+ */
 static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const VaultFileState *file) {
-    if (!file->entry.id && !file->upload.id) {
+    VaultFileSnapshot plan;
+    if (!vault_file_snapshot(file, &plan)) {
         return VAULT_OK;
     }
-    VaultResult r = snapshot_registration(copy, out, file);
-    if (r == VAULT_OK) {
-        r = snapshot_transfer(copy, out, id, file);
+    VaultEntryKind kind = plan.reservation ? VAULT_RESERVATION : VAULT_PUBLICATION;
+    VaultResult r = append(copy, out, &plan.registration, kind);
+    if (r == VAULT_OK && plan.protocol) {
+        r = write_event(copy, out, 'Q', id, snapshot_origin, plan.protocol);
     }
-    if (r != VAULT_OK || !file->entry.id) {
+    if (r == VAULT_OK && plan.outcome) {
+        EventOrigin origin = {.actor = plan.registration.publisher, .at = plan.outcome_time};
+        r = write_event(copy, out, plan.outcome, id, origin, "");
+    }
+    if (r != VAULT_OK) {
         return r;
     }
     const SnapshotField fields[] = {
-        {'O', file->entry.publisher,
-         file->upload.id && strcmp(file->upload.publisher, file->entry.publisher)},
-        {'T', "1", file->entry.ascii},
-        {file->deleted ? 'F' : 'H', "", file->deleted || file->hidden},
+        {'O', plan.owner, plan.owner != NULL},
+        {'T', "1", plan.ascii},
+        {plan.visibility, "", plan.visibility != 0},
     };
     return snapshot_fields(copy, out, id, fields, sizeof(fields) / sizeof(fields[0]));
 }

@@ -1050,6 +1050,35 @@ static void snapshot_interruptions(Vault *v, const char *root, const char *actio
     assert(vault_compact_index(v, output) == VAULT_STORAGE);
 }
 
+static void snapshot_file_fields(void) {
+    VaultFileState file = {0};
+    VaultFileSnapshot plan = {.outcome = '?'};
+    assert(!vault_file_snapshot(&file, &plan) && plan.outcome == '?');
+
+    file.upload = (VaultEntry){.id = 7, .created = 42, .publisher = "source", .name = "old"};
+    file.entry = (VaultEntry){.id = 7, .created = UINT64_C(5000000000), .publisher = "owner",
+                              .name = "current", .ascii = 1};
+    file.state = VAULT_UPLOAD_COMMITTED;
+    file.hidden = file.deleted = 1;
+    strcpy(file.protocol, "LINE");
+    assert(vault_file_snapshot(&file, &plan) && plan.reservation);
+    assert(!strcmp(plan.registration.name, "current"));
+    assert(!strcmp(plan.registration.publisher, "source") && plan.registration.created == 42);
+    assert(plan.outcome == 'P' && plan.outcome_time == UINT64_C(5000000000));
+    assert(plan.owner == file.entry.publisher && plan.protocol == file.protocol);
+    assert(plan.ascii && plan.visibility == 'F');
+
+    file.entry = (VaultEntry){0};
+    file.hidden = file.deleted = 0;
+    file.protocol[0] = 0;
+    file.state = VAULT_UPLOAD_CANCELLED;
+    assert(vault_file_snapshot(&file, &plan) && plan.reservation);
+    assert(plan.outcome == 'X' && !plan.outcome_time && !strcmp(plan.registration.name, "old"));
+    assert(!plan.owner && !plan.protocol && !plan.ascii && !plan.visibility);
+    file.state = VAULT_UPLOAD_ACTIVE;
+    assert(vault_file_snapshot(&file, &plan) && plan.reservation && !plan.outcome);
+}
+
 static void snapshot_file_failures(const char *root, const char *source) {
     Principal manager = {
         "test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
@@ -1243,6 +1272,7 @@ int main(int argc, char **argv) {
     configured_file_limit(argv[1], source);
     copy_lineage(argv[1], source);
     snapshot_failures(argv[1]);
+    snapshot_file_fields();
     snapshot_file_failures(argv[1], source);
     replay_legacy_hide();
     replay_entry_tags();

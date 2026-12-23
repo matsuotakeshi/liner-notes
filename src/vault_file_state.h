@@ -43,4 +43,26 @@ int vault_protocol_fits(const char *label);
  * @return One on success. A rejected transition leaves the file and slots unchanged.
  */
 int vault_file_apply_event(VaultFileState *file, VaultActiveUploads *active, VaultEvent *event);
+
+/** File state to reproduce during offline compaction. A zero action omits
+ * the corresponding event. The protocol and changed owner borrow strings
+ * from the locked source row and are NULL when no event is needed.
+ */
+typedef struct {
+    VaultEntry registration;
+    int reservation;
+    const char *protocol;
+    char outcome;
+    uint64_t outcome_time;
+    const char *owner;
+    int ascii;
+    char visibility;
+} VaultFileSnapshot;
+
+/** Project a valid file row into a registration and its subsequent changes.
+ * Return zero for a gap without modifying out. Consume the snapshot before
+ * another source lookup or unlock. Only the destination index may change.
+ */
+int vault_file_snapshot(const VaultFileState *file, VaultFileSnapshot *out);
+
 #endif
