@@ -175,6 +175,10 @@ MmmExtension mmm_extension_parse(char *line, MmmExtensionArea area);
  */
 char *mmm_split_verb(char *line);
 
+/** Same split and borrowing rules as mmm_split_verb. Uppercase the profile
+ * key in place, preserving the case and whitespace of the value. */
+char *mmm_split_profile_field(char *line);
+
 /**
  * @brief Parse a shared MMM command without executing it.
  * @param line Writable NUL-terminated text, trimmed and split in place.

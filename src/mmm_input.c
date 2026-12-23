@@ -318,6 +318,12 @@ char *mmm_split_verb(char *line) {
     return split_verb(line, " \t");
 }
 
+char *mmm_split_profile_field(char *line) {
+    char *value = split_word(line, " \t");
+    command_upper_bytes(line, line, strlen(line));
+    return value;
+}
+
 /* Service names are deliberately narrower than the full mail and filer grammars. */
 static MmmExtensionAction extension_action(MmmExtensionArea area, const char *verb,
                                            const char *argument) {

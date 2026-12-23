@@ -6,6 +6,7 @@
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
+#include "command_word.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
 #include "runtime_limits.h"
@@ -765,9 +766,7 @@ static const char *help_key(const char *topic, char *key, size_t capacity) {
     if (!n) {
         return "INDEX";
     }
-    for (size_t i = 0; i <= n; i++) {
-        key[i] = topic[i] >= 'a' && topic[i] <= 'z' ? topic[i] - 'a' + 'A' : topic[i];
-    }
+    command_upper_bytes(key, topic, n + 1);
     return !strcmp(key, "TALK") ? "CHAT" : key;
 }
 

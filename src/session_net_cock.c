@@ -561,10 +561,7 @@ static void vault_line(Session *s, NetInput c) {
     int info = same(c.word, "R") || !*c.word;
     int add = same(c.word, "S");
     unsigned protocol;
-    char key = c.word[0];
-    if (key >= 'a' && key <= 'z') {
-        key = (char)(key - 'a' + 'A');
-    }
+    char key = (char)command_ascii_upper((unsigned char)c.word[0]);
     int download =
         key && !c.word[1] && session_transfer_key(TRANSFER_KEYS_NET_COCK, key, &protocol);
     if ((info || add || download) && mmm_number_or(c.argument, u->transfer_file, &id) && id) {

@@ -15,6 +15,14 @@ static inline unsigned char command_ascii_lower(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
 }
 
+/** Fold exactly count bytes. The spans must be identical or disjoint.
+ * The caller decides whether the span includes the terminating NUL. */
+static inline void command_upper_bytes(char *dst, const char *src, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        dst[i] = (char)command_ascii_upper((unsigned char)src[i]);
+    }
+}
+
 /** Match an uppercase ASCII key at byte zero. Only literal spaces separate
  * the borrowed argument. A bare key returns the terminator, a mismatch NULL.
  * Unlike command_word_scan, this syntax accepts neither leading space nor tabs
@@ -74,9 +82,7 @@ static inline char *command_word_upper(char *line, char *key, size_t capacity) {
         key[0] = '\x01';
         return token.argument;
     }
-    for (size_t i = 0; i < token.length; i++) {
-        key[i] = (char)command_ascii_upper((unsigned char)token.word[i]);
-    }
+    command_upper_bytes(key, token.word, token.length);
     return token.argument;
 }
 

@@ -311,12 +311,7 @@ static void save_preferences(Session *s) {
 
 static int profile_field_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
-    char *value = mmm_split_verb(arg);
-    for (char *p = arg; *p; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p = (char)(*p - 'a' + 'A');
-        }
-    }
+    char *value = mmm_split_profile_field(arg);
     int field = profile_field(arg);
     if (field < 0 || !mmm_ui_text_valid(value, 320)) {
         return 0;
