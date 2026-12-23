@@ -2,13 +2,14 @@
 #define LINER_MEMBER_RECORD_H
 
 /** @file
- * @brief Fixed RTMEMB01 rows shared by the live journal and offline compaction.
+ * @brief RTMEMB01 rows shared by the live journal and offline compaction.
  *
- * Callers validate the fields and provide 128 writable bytes. Each encoder clears
+ * Fixed rows require 128 writable bytes. Drafts have their own capacity contract. Each encoder clears
  * reserved bytes and leaves the last four bytes for the writer's checksum.
  * No account lookup, clock access, authorization or index updates occur here.
  */
 #include "preference_record.h"
+#include <stddef.h>
 #include <stdint.h>
 
 /** Credential fields shared by account, pending, self-change and reset records. */
@@ -127,5 +128,32 @@ void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int le
                          uint32_t groups, uint64_t when);
 void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],
                           uint64_t when);
+
+/** Borrowed byte spans, without terminators. Keep the source alive until the
+ * index has copied the title. A decoded removal has all lengths and IDs zero.
+ */
+typedef struct {
+    uint32_t board, parent;
+    const unsigned char *title, *body;
+    size_t title_len, body_len;
+} MemberDraftRecord;
+
+enum { MEMBER_DRAFT_BODY_OFFSET = 112 };
+typedef enum { MEMBER_DRAFT_LIVE, MEMBER_DRAFT_SNAPSHOT } MemberDraftFormat;
+
+/** Read the first 128 bytes. Zero rejects the tag or length before any continuation. */
+size_t member_record_draft_size(const unsigned char *row);
+/** After checksum and owner verification, reject malformed flags before index lookup. */
+int member_record_draft_header(const unsigned char *row, uint32_t *revision);
+/** Decode the complete row after member_record_draft_header and the caller's revision check.
+ * Errors leave out unchanged. */
+int member_record_read_draft(const unsigned char *row, size_t size, MemberDraftRecord *out);
+/** Validate a non-removal before appending it. */
+int member_record_draft_valid(const MemberDraftRecord *value);
+/** Encode validated fields in CONTENT_BODY + 128 writable bytes. A NULL value
+ * removes a draft. Snapshots always use the compact encoding. Return bytes to seal.
+ */
+size_t member_record_draft(unsigned char *row, uint32_t id, uint32_t revision,
+                           const MemberDraftRecord *value, MemberDraftFormat format);
 
 #endif

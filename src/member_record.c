@@ -269,3 +269,116 @@ void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const
     record_put32(row + 24, actor);
     record_put64(row + 28, when);
 }
+
+/** Both the writer and journal replay require a nonempty title and complete CRLF lines.
+ * Lengths exclude terminators. Replay supplies byte spans without any terminator.
+ */
+int member_record_draft_valid(const MemberDraftRecord *value) {
+    const unsigned char *title = value->title;
+    const unsigned char *body = value->body;
+    size_t title_len = value->title_len;
+    size_t body_len = value->body_len;
+    if (!value->board || value->board > 10000 || value->parent > CONTENT_ID_MAX || !title_len || title_len > 80 ||
+        body_len > CONTENT_BODY) {
+        return 0;
+    }
+    for (size_t i = 0; i < title_len; i++) {
+        if (title[i] < 32 || title[i] == 127) {
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < body_len; i++) {
+        if (body[i] == '\r') {
+            if (i + 1 >= body_len || body[i + 1] != '\n') {
+                return 0;
+            }
+            i++;
+        } else if (body[i] < 32 || body[i] == 127) {
+            return 0;
+        }
+    }
+    return !body_len || (body_len >= 2 && body[body_len - 2] == '\r' && body[body_len - 1] == '\n');
+}
+
+enum {
+    DRAFT_FIXED_LIMIT = 1024,
+    DRAFT_FIXED_SIZE = 1152,
+    DRAFT_TITLE_OFFSET = 32
+};
+
+/** The checksum follows the payload, with zero padding up to the minimum record size. */
+static size_t draft_row_size(unsigned char tag, size_t body_len) {
+    if (tag == 'D') {
+        return DRAFT_FIXED_SIZE;
+    }
+    size_t size = MEMBER_DRAFT_BODY_OFFSET + body_len + 4;
+    return size < 128 ? 128 : size;
+}
+
+size_t member_record_draft_size(const unsigned char *row) {
+    uint32_t length = record_get32(row + 24);
+    if ((row[0] != 'D' && row[0] != 'd') ||
+        length > (row[0] == 'D' ? DRAFT_FIXED_LIMIT : CONTENT_BODY)) {
+        return 0;
+    }
+    return draft_row_size(row[0], length);
+}
+
+int member_record_draft_header(const unsigned char *row, uint32_t *revision) {
+    if (row[1] > 1 || row[2] || row[3]) {
+        return 0;
+    }
+    *revision = record_get32(row + 16);
+    return 1;
+}
+
+int member_record_read_draft(const unsigned char *row, size_t size, MemberDraftRecord *out) {
+    if (size < 128 || size != member_record_draft_size(row)) {
+        return 0;
+    }
+    size_t title_len = record_get32(row + 20);
+    size_t body_len = record_get32(row + 24);
+    if (title_len > 80 || !record_zero_range(row, 28, DRAFT_TITLE_OFFSET) ||
+        !record_zero_range(row, DRAFT_TITLE_OFFSET + title_len, MEMBER_DRAFT_BODY_OFFSET) ||
+        !record_zero_range(row, MEMBER_DRAFT_BODY_OFFSET + body_len, size - 4)) {
+        return 0;
+    }
+    MemberDraftRecord value = {
+        .board = record_get32(row + 8),
+        .parent = record_get32(row + 12),
+        .title = row + DRAFT_TITLE_OFFSET,
+        .body = row + MEMBER_DRAFT_BODY_OFFSET,
+        .title_len = title_len,
+        .body_len = body_len,
+    };
+    if (row[1]) {
+        if (!member_record_draft_valid(&value)) {
+            return 0;
+        }
+    } else if (value.board || value.parent || title_len || body_len) {
+        return 0;
+    }
+    *out = value;
+    return 1;
+}
+
+size_t member_record_draft(unsigned char *row, uint32_t id, uint32_t revision,
+                           const MemberDraftRecord *value, MemberDraftFormat format) {
+    size_t body_len = value ? value->body_len : 0;
+    unsigned char tag = format == MEMBER_DRAFT_SNAPSHOT || body_len > DRAFT_FIXED_LIMIT ? 'd' : 'D';
+    size_t size = draft_row_size(tag, body_len);
+    memset(row, 0, size);
+    row[0] = tag;
+    record_put32(row + 4, id);
+    record_put32(row + 16, revision);
+    if (value) {
+        row[1] = 1;
+        record_put32(row + 8, value->board);
+        record_put32(row + 12, value->parent);
+        record_put32(row + 20, (uint32_t)value->title_len);
+        record_put32(row + 24, (uint32_t)body_len);
+        memcpy(row + DRAFT_TITLE_OFFSET, value->title, value->title_len);
+        memcpy(row + MEMBER_DRAFT_BODY_OFFSET, value->body, body_len);
+    }
+    return size;
+}

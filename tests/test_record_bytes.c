@@ -1,5 +1,6 @@
 /* Golden bytes are independent of the production encoder and its checksums. */
 #include "board_record.h"
+#include "content_limits.h"
 #include "member_record.h"
 #include "record_bytes.h"
 #include <assert.h>
@@ -245,6 +246,48 @@ static void member_rights_bytes(void) {
     assert(!memcmp(row, want, sizeof(row)));
 }
 
+static void member_draft_bytes(void) {
+    static unsigned char row[CONTENT_BODY + 128];
+    const MemberDraftRecord value = {
+        .board = 2,
+        .parent = 1,
+        .title = (const unsigned char *)"T",
+        .body = (const unsigned char *)"A\r\n",
+        .title_len = 1,
+        .body_len = 3,
+    };
+    unsigned char want[1152] = {'D', 1, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 1};
+    want[16] = 5;
+    want[20] = 1;
+    want[24] = 3;
+    want[32] = 'T';
+    memcpy(want + 112, "A\r\n", 3);
+    assert(member_record_draft_valid(&value));
+    memset(row, 0x5a, sizeof(row));
+    assert(member_record_draft(row, 7, 5, &value, MEMBER_DRAFT_LIVE) == sizeof(want));
+    assert(!memcmp(row, want, sizeof(want)) && row[1152] == 0x5a);
+    want[0] = 'd';
+    want[16] = 1;
+    row[128] = 0x5a;
+    assert(member_record_draft(row, 7, 1, &value, MEMBER_DRAFT_SNAPSHOT) == 128);
+    assert(!memcmp(row, want, 128) && row[128] == 0x5a);
+    uint32_t revision = 0;
+    assert(member_record_draft_size(row) == 128);
+    assert(member_record_draft_header(row, &revision) && revision == 1);
+    MemberDraftRecord decoded = {0};
+    assert(member_record_read_draft(row, 128, &decoded));
+    assert(decoded.title == row + 32 && decoded.body == row + 112);
+    assert(decoded.title_len == 1 && decoded.body_len == 3);
+    decoded.board = 99;
+    assert(!member_record_read_draft(row, 127, &decoded));
+    assert(!member_record_read_draft(row, 129, &decoded));
+    row[115] = 1;
+    assert(!member_record_read_draft(row, 128, &decoded) && decoded.board == 99);
+    row[1] = 2;
+    revision = 7;
+    assert(!member_record_draft_header(row, &revision) && revision == 7);
+}
+
 int main(void) {
     primitive_bytes();
     account_bytes();
@@ -254,6 +297,7 @@ int main(void) {
     member_rights_readers();
     member_rights_bytes();
     password_headers();
+    member_draft_bytes();
     puts("PASS: member account, read, notification, removal and rights record bytes");
     board_bytes(1, 1, 1124, (const unsigned char[]){0x69, 0x80, 0xf1, 0x24});
     board_bytes(2, 1, 1132, (const unsigned char[]){0xca, 0xe7, 0xff, 0x59});
