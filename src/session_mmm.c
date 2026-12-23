@@ -1505,16 +1505,15 @@ static SessionUiSnapshot snapshot(const Session *s) {
     const MmmUi *m = mmm_view(s);
     const MmmProfileOps *ops = profile_ops(s);
     MmmInputRoute route = input_spec(m->input)->route;
-    return (SessionUiSnapshot){
-        .language = m->language,
-        .menu = 1,
-        .hold_input = ops && ops->hold_input && ops->hold_input(s),
-        .secret = route == ROUTE_PASSWORD || route == ROUTE_FILE_PASSWORD ||
-                  (ops && ops->secret && ops->secret(s)),
-        .editing = route == ROUTE_EDITOR,
-        .chatting = m->chatting,
-        .chat_pending = m->job == JOB_CHAT,
-        .automatic = ops && ops->automatic && ops->automatic(s)};
+    return (SessionUiSnapshot){.language = m->language,
+                               .menu = 1,
+                               .hold_input = ops && ops->hold_input && ops->hold_input(s),
+                               .secret = route == ROUTE_PASSWORD || route == ROUTE_FILE_PASSWORD ||
+                                         (ops && ops->secret && ops->secret(s)),
+                               .editing = route == ROUTE_EDITOR,
+                               .chatting = m->chatting,
+                               .chat_pending = m->job == JOB_CHAT,
+                               .automatic = ops && ops->automatic && ops->automatic(s)};
 }
 
 static void enter(Session *s, int initial, int interactive, Language language) {
