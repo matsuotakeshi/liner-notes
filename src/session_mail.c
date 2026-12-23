@@ -355,11 +355,7 @@ static void mail_scan(Session *s, int descending) {
     q.descending = start.descending;
     q.cursor = start.cursor;
     q.scope = mail_scope(s);
-    session_rtbbs_submit_scan(s, &q);
-    if (s->core.pending) {
-        rtbbs(s)->reading.scan = q;
-        rtbbs(s)->reading.reader.active = 1;
-    }
+    session_rtbbs_start_scan(s, &q);
 }
 
 static void mail_confirm_delete(Session *s, const char *line) {

@@ -387,6 +387,17 @@ void session_rtbbs_submit_scan(Session *s, BoardRequest *request) {
         session_impl_submit(s, request);
 }
 
+/* Preparation binds the current board only for a fresh request. Copy it after
+ * submission so subsequent pages retain the original board and filters. */
+void session_rtbbs_start_scan(Session *s, BoardRequest *request) {
+    session_rtbbs_submit_scan(s, request);
+    if (s->core.pending) {
+        SessionReading *reading = &rtbbs(s)->reading;
+        reading->scan = *request;
+        reading->reader.active = 1;
+    }
+}
+
 void session_rtbbs_scan_end(Session *s) {
     const int mail = rtbbs(s)->reading.scan.op == 'm';
     if (mail && session_rtbbs_display_available(s)) {

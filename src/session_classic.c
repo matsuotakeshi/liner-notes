@@ -79,11 +79,7 @@ static void classic_read(Session *s, int descending, uint32_t distance, int repe
         return;
     }
     rtbbs(s)->presentation.classic_direction = descending;
-    session_rtbbs_submit_scan(s, &q);
-    if (s->core.pending) {
-        rtbbs(s)->reading.scan = q;
-        rtbbs(s)->reading.reader.active = 1;
-    }
+    session_rtbbs_start_scan(s, &q);
 }
 
 static void profile_fields(Session *s, int search) {

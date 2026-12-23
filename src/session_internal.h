@@ -224,6 +224,9 @@ int session_impl_profile_walk_result(Session *s, const BoardResult *completion, 
 int session_impl_report_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_article_result(Session *, const BoardResult *, SessionResultView);
 int session_rtbbs_mail_scan_display(Session *, SessionResultView);
+/** Submit a fresh scan and retain the prepared request while pending. */
+void session_rtbbs_start_scan(Session *s, BoardRequest *request);
+/** Submit a scan without changing reader state, including a continuation in place. */
 void session_rtbbs_submit_scan(Session *, BoardRequest *);
 void session_rtbbs_scan_end(Session *);
 void session_impl_check_page(Session *s);

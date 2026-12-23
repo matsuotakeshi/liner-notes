@@ -793,10 +793,10 @@ static int extended_board_command(Session *s, const char *line) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
-    session_impl_submit(s, &q);
-    if (q.action == EXTRA_SCAN && s->core.pending) {
-        rtbbs(s)->reading.scan = q;
-        rtbbs(s)->reading.reader.active = 1;
+    if (q.action == EXTRA_SCAN) {
+        session_rtbbs_start_scan(s, &q);
+    } else {
+        session_impl_submit(s, &q);
     }
     return 1;
 }
