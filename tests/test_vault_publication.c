@@ -6,6 +6,12 @@
 #include <stdio.h>
 #ifdef _WIN32
 #include <io.h>
+#include <direct.h>
+#define TEST_MKDIR(path) _mkdir(path)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define TEST_MKDIR(path) mkdir(path, 0700)
 #endif
 
 typedef enum { FAIL_PAYLOAD = 1, FAIL_ENTRY, FAIL_COPY_EVENT, FAIL_ASCII } FailureStage;
@@ -489,7 +495,7 @@ static void cancel_two_names(const char *root, VaultPayloadKind blocked) {
     assert(vault_upload_start(v, &owner, 3, hash, "a", "", &id) == VAULT_OK);
     VaultPayloadKind other = blocked == VAULT_PART ? VAULT_BIN : VAULT_PART;
     quota_file(dir, id, other, "abc");
-    assert(vault_payload_path(dir, id, blocked, file) && !MKDIR(file));
+    assert(vault_payload_path(dir, id, blocked, file) && !TEST_MKDIR(file));
 
     writes_left = 1;
     assert(vault_upload_cancel(v, &owner, id) == VAULT_STORAGE && writes_left == 1);
@@ -1296,12 +1302,42 @@ static void snapshot_failures(const char *root) {
     vault_close(v);
 }
 
+/* Opening an absent vault must not initialize it. Reject an existing regular
+ * file and a link to a real vault before touching the index. */
+static void vault_directory_contract(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY], long_name[VAULT_ROOT_CAPACITY + 1];
+    memset(long_name, 'x', sizeof(long_name) - 1);
+    long_name[sizeof(long_name) - 1] = 0;
+    Vault *v = NULL;
+    assert(vault_init(NULL) == VAULT_INVALID && vault_open(NULL, &v) == VAULT_INVALID && !v);
+    assert(vault_init(long_name) == VAULT_INVALID);
+    assert(vault_open(long_name, &v) == VAULT_INVALID && !v);
+    assert(vault_open(source, &v) == VAULT_INVALID && !v);
+
+    int n = snprintf(dir, sizeof(dir), "%s/root-check", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    assert(vault_open(dir, &v) == VAULT_INVALID && !v);
+    assert(!TEST_MKDIR(dir));
+    assert(vault_open(dir, &v) == VAULT_STORAGE && !v);
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    vault_close(v);
+#ifndef _WIN32
+    char link_path[VAULT_ROOT_CAPACITY];
+    n = snprintf(link_path, sizeof(link_path), "%s/root-alias", root);
+    assert(n > 0 && (size_t)n < sizeof(link_path));
+    assert(!symlink("root-check", link_path));
+    assert(vault_init(link_path) == VAULT_INVALID);
+    assert(vault_open(link_path, &v) == VAULT_INVALID && !v);
+    assert(!unlink(link_path));
+#endif
+}
+
 /* Creation reports a bad limits file directly. Reusing an existing index
  * preserves the older initialization error contract, without rewriting it. */
 static void index_initialization(const char *root) {
     char dir[VAULT_ROOT_CAPACITY], limits[VAULT_PATH_CAPACITY];
     int n = snprintf(dir, sizeof(dir), "%s/init", root);
-    assert(n > 0 && (size_t)n < sizeof(dir) && !MKDIR(dir));
+    assert(n > 0 && (size_t)n < sizeof(dir) && !TEST_MKDIR(dir));
     n = snprintf(limits, sizeof(limits), "%s/limits.conf", dir);
     assert(n > 0 && (size_t)n < sizeof(limits));
     FILE *file = fopen(limits, "wb");
@@ -1421,7 +1457,7 @@ static void upload_file_selection(const char *root) {
     assert(source.staged && vault_file_size(bin, &size) == PAYLOAD_PRESENT && size == 2);
     assert(vault_check_payload_length(source.fd, 8) == VAULT_INVALID);
     assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !CLOSE(source.fd));
-    assert(!remove(bin) && !MKDIR(bin));
+    assert(!remove(bin) && !TEST_MKDIR(bin));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
@@ -1441,6 +1477,7 @@ int main(int argc, char **argv) {
     upload_file_selection(argv[1]);
     cancel_two_names(argv[1], VAULT_PART);
     cancel_two_names(argv[1], VAULT_BIN);
+    vault_directory_contract(argv[1], source);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
