@@ -708,7 +708,8 @@ static void transfer_result(Session *s, const OperationResult *r) {
 }
 
 /** Render shared mail before the active profile remembers the selected message. */
-static void profile_mail_result(Session *s, const OperationResult *r, SessionResultView projection) {
+static void profile_mail_result(Session *s, const OperationResult *r,
+                                SessionResultView projection) {
     mmm_mail_result(s, r, projection);
     if (wwiv_active(s)) {
         wwiv_result(s, JOB_MAIL, r, projection);
