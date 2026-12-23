@@ -519,7 +519,9 @@ class SessionBoundaries(unittest.TestCase):
     def test_vault_file_selection_has_no_session_or_catalog_dependency(self):
         source = SRC / 'vault_files.c'
         if not source.exists():  # The baseline selects files inside the journal.
-            self.assertIn('static int regular_open (', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
+            self.assertIn(
+                'static int regular_open (', tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            )
             return
         for target in (
             'runtime',

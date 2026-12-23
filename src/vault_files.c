@@ -89,7 +89,7 @@ VaultPayloadStatus vault_file_size(const char *name, uint64_t *size) {
 }
 
 VaultPayloadStatus vault_payload_size(const char *root, uint32_t id, VaultPayloadKind kind,
-                                  char file[VAULT_PATH_CAPACITY], uint64_t *size) {
+                                      char file[VAULT_PATH_CAPACITY], uint64_t *size) {
     if (!vault_payload_path(root, id, kind, file)) {
         return PAYLOAD_ERROR;
     }
@@ -100,7 +100,8 @@ VaultPayloadStatus vault_payload_size(const char *root, uint32_t id, VaultPayloa
  * file still exists. Only absence permits falling back to the partial file. */
 static int locate_upload(const char *root, uint32_t id, VaultUploadSource *source) {
     source->size = 0;
-    VaultPayloadStatus status = vault_payload_size(root, id, VAULT_BIN, source->name, &source->size);
+    VaultPayloadStatus status =
+        vault_payload_size(root, id, VAULT_BIN, source->name, &source->size);
     if (status == PAYLOAD_ERROR) {
         return 0;
     }
@@ -113,8 +114,8 @@ typedef enum { UPLOAD_RESUME, UPLOAD_FINALIZE } UploadIntent;
 /* Resolve and open under the index lock. Resume may create a missing part,
  * finalization may do so only for an empty reservation. Never recreate a
  * staged payload or open it for resume. Only success transfers the descriptor. */
-static VaultResult open_upload_source(const char *root, uint32_t id, uint32_t reserved, UploadIntent intent,
-                                      VaultUploadSource *source, int *fd) {
+static VaultResult open_upload_source(const char *root, uint32_t id, uint32_t reserved,
+                                      UploadIntent intent, VaultUploadSource *source, int *fd) {
     if (!locate_upload(root, id, source)) {
         return VAULT_STORAGE;
     }
@@ -143,7 +144,8 @@ static VaultResult upload_progress(uint64_t size, uint32_t reserved, uint32_t *o
     return VAULT_OK;
 }
 
-VaultResult vault_upload_received(const char *root, uint32_t id, uint32_t reserved, uint32_t *size) {
+VaultResult vault_upload_received(const char *root, uint32_t id, uint32_t reserved,
+                                  uint32_t *size) {
     VaultUploadSource source;
     if (!locate_upload(root, id, &source)) {
         return VAULT_STORAGE;
@@ -156,7 +158,8 @@ VaultResult vault_upload_received(const char *root, uint32_t id, uint32_t reserv
 
 /* Once staged for publication, a payload may only be verified again or
  * cancelled. Only success transfers an open descriptor to the caller. */
-VaultResult vault_open_upload_part(const char *root, uint32_t id, uint32_t reserved, VaultUploadPart *part) {
+VaultResult vault_open_upload_part(const char *root, uint32_t id, uint32_t reserved,
+                                   VaultUploadPart *part) {
     VaultUploadSource source;
     int blob;
     VaultResult result = open_upload_source(root, id, reserved, UPLOAD_RESUME, &source, &blob);
@@ -172,7 +175,6 @@ VaultResult vault_open_upload_part(const char *root, uint32_t id, uint32_t reser
     part->fd = blob;
     return VAULT_OK;
 }
-
 
 VaultResult vault_open_upload_finish(const char *root, uint32_t id, uint32_t reserved,
                                      VaultUploadSource *source, int *fd) {
