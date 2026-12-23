@@ -143,11 +143,22 @@ void mmm_mash_wire(Session *s, const char *argument) {
     send_wire(s, argument, MMM_FIELD_MASH_WIRE);
 }
 
+/* Other sessions can receive a leave event synchronously. Keep each
+ * dialect's local room flag at its original value during that callback. */
+void mmm_chat_leave(Session *s, MmmChatLeaveOrder order) {
+    if (order == MMM_CHAT_CLEAR_FIRST) {
+        mmm_state(s)->chatting = 0;
+    }
+    chat_leave(s->core.id);
+    if (order == MMM_CHAT_NOTIFY_FIRST) {
+        mmm_state(s)->chatting = 0;
+    }
+}
+
 void mmm_chat_line(Session *s, const char *text) {
     if (!strcmp(text, "/leave") || !strcmp(text, ".") || !strcmp(text, "/")) {
-        mmm_state(s)->chatting = 0;
         mmm_state(s)->screen = MAIN_SCREEN;
-        chat_leave(s->core.id);
+        mmm_chat_leave(s, MMM_CHAT_CLEAR_FIRST);
         mmm_menu(s, 1);
         return;
     }

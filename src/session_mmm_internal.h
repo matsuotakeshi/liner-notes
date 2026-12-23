@@ -404,6 +404,9 @@ void mmm_submit_chat_preference(Session *s, OperationRequest *request, ChatPrefe
 void mmm_set_telegram_reception(Session *s, int enabled);
 /** Parse one borrowed line in the shared MMM chat screen. */
 void mmm_chat_line(Session *s, const char *text);
+typedef enum { MMM_CHAT_CLEAR_FIRST, MMM_CHAT_NOTIFY_FIRST } MmmChatLeaveOrder;
+/** Leave once. The caller owns the destination and its prompt. */
+void mmm_chat_leave(Session *s, MmmChatLeaveOrder order);
 typedef enum {
     MMM_CHAT_JOIN,
     MMM_CHAT_ONLINE,

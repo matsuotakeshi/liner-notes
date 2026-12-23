@@ -776,8 +776,7 @@ static void sign_in_line(Session *s, char *line) {
 
 static void chat_line(Session *s, char *line) {
     if (!strcmp(line, "/leave")) {
-        chat_leave(s->core.id);
-        big(s)->shared.chatting = 0;
+        mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
         main_menu(s);
     } else if (!strcmp(line, "/who")) {
         mmm_chat_control(s, MMM_CHAT_ONLINE);

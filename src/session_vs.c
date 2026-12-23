@@ -597,8 +597,7 @@ static void chat_line(Session *s, char *line) {
     }
     VsCommand c = vs_command(line);
     if (key(c, "//")) {
-        chat_leave(s->core.id);
-        vs(s)->common.chatting = 0;
+        mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
         home(s);
     } else if (key(c, "/W")) {
         mmm_list_peers(s, &vs(s)->peers);

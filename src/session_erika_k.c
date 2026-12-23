@@ -570,8 +570,7 @@ static int shared_input(Session *s, ErikaCommand c, char *line) {
     switch (m->screen) {
     case CHAT_SCREEN:
         if (key(c, "..") || key(c, ".") || key(c, "/") || key(c, "/LEAVE")) {
-            m->chatting = 0;
-            chat_leave(s->core.id);
+            mmm_chat_leave(s, MMM_CHAT_CLEAR_FIRST);
             call_open(s);
             return 1;
         }

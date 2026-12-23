@@ -668,8 +668,7 @@ static void private_line(Session *s, char *arg) {
 }
 
 static void leave_chat(Session *s) {
-    chat_leave(s->core.id);
-    nc(s)->common.chatting = 0;
+    mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
     home(s);
 }
 

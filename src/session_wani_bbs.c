@@ -936,8 +936,7 @@ static void sequencer(Session *s, char *arg) {
 
 static void chat_input(Session *s, char *line) {
     if (!strcmp(line, "/leave") || !strcmp(line, ".")) {
-        chat_leave(s->core.id);
-        wani(s)->common.chatting = 0;
+        mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
         home(s);
         wani_menu(s, 1);
     } else if (!strcmp(line, "?")) {

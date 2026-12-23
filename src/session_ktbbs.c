@@ -853,8 +853,7 @@ static int file_command(Session *s, KtbbsInput input) {
 static void chat_command(Session *s, const char *line, KtbbsInput input) {
     const char *arg = input.argument;
     if (!strcmp(line, "//")) {
-        kt(s)->shared.chatting = 0;
-        chat_leave(s->core.id);
+        mmm_chat_leave(s, MMM_CHAT_CLEAR_FIRST);
         main_menu(s);
     } else if (input.key == 'W' && !*arg) {
         mmm_chat_control(s, MMM_CHAT_ONLINE);
