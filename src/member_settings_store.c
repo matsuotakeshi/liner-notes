@@ -23,37 +23,39 @@ int member_settings_repository_now(uint64_t *stamp) {
     return 1;
 }
 
+/** The caller publishes the value only after successful finalization. A missing
+ * row retains the setting-specific default (menu 1, theme 0, charset -1). */
+static int read_choice(uint32_t user, const char *sql, int first, int limit, int *value) {
+    if (!user) {
+        return 0;
+    }
+    sqlite3_stmt *s = feature_ready_stmt(sql);
+    if (!s) {
+        return 0;
+    }
+    int status = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int ok = status == SQLITE_DONE;
+    if (status == SQLITE_ROW) {
+        sqlite3_int64 n = sqlite3_column_int64(s, 0);
+        ok = sqlite3_column_type(s, 0) == SQLITE_INTEGER && n >= first && n < limit;
+        if (ok) {
+            *value = (int)n;
+        }
+    }
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
+}
+
 int member_settings_repository_menu_get(uint32_t user, unsigned *mode) {
     if (!mode) {
         return 0;
     }
     *mode = 0;
-    if (!user) {
+    int choice = 1;
+    if (!read_choice(user, "SELECT value FROM menu_preferences WHERE id=?", 0, 3, &choice)) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt("SELECT value FROM menu_preferences WHERE id=?");
-    if (!s) {
-        return 0;
-    }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    unsigned value = 1;
-    int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;
-    if (rc == SQLITE_ROW) {
-        sqlite3_int64 n = sqlite3_column_int64(s, 0);
-        ok = sqlite3_column_type(s, 0) == SQLITE_INTEGER && n >= 0 && n <= 2;
-        if (ok) {
-            value = (unsigned)n;
-        }
-    } else {
-        ok = rc == SQLITE_DONE;
-    }
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    if (ok) {
-        *mode = value;
-    }
-    return ok;
+    *mode = (unsigned)choice;
+    return 1;
 }
 
 /* Always release the statement, even if binding or stepping failed. */
@@ -76,7 +78,9 @@ int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
     return finish_settings_write(s, ok);
 }
 
-int member_settings_repository_ui_get(uint32_t user, char out[32]) {
+/* Missing rows have an empty value. Reject malformed text, including embedded NUL. */
+static int read_text_setting(uint32_t user, const char *sql, int (*valid)(const char *),
+                             char *out, size_t capacity) {
     if (!out) {
         return 0;
     }
@@ -84,21 +88,20 @@ int member_settings_repository_ui_get(uint32_t user, char out[32]) {
     if (!user) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt("SELECT profile FROM ui_preferences WHERE user=?");
+    sqlite3_stmt *s = feature_ready_stmt(sql);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;
-    if (rc == SQLITE_ROW) {
-        const char *name = (const char *)sqlite3_column_text(s, 0);
-        ok = sqlite3_column_type(s, 0) == SQLITE_TEXT && ui_profile_valid(name) &&
-             (int)strlen(name) == sqlite3_column_bytes(s, 0);
+    int status = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int ok = status == SQLITE_DONE;
+    if (status == SQLITE_ROW) {
+        const char *text = (const char *)sqlite3_column_text(s, 0);
+        ok = sqlite3_column_type(s, 0) == SQLITE_TEXT && text && valid(text);
+        size_t length = ok ? strlen(text) : 0;
+        ok = ok && length < capacity && length == (size_t)sqlite3_column_bytes(s, 0);
         if (ok) {
-            strcpy(out, name);
+            memcpy(out, text, length + 1);
         }
-    } else {
-        ok = rc == SQLITE_DONE;
     }
     if (sqlite3_finalize(s) != SQLITE_OK) {
         ok = 0;
@@ -107,6 +110,11 @@ int member_settings_repository_ui_get(uint32_t user, char out[32]) {
         *out = 0;
     }
     return ok;
+}
+
+int member_settings_repository_ui_get(uint32_t user, char out[32]) {
+    return read_text_setting(user, "SELECT profile FROM ui_preferences WHERE user=?",
+                             ui_profile_valid, out, 32);
 }
 
 int member_settings_repository_ui_save(uint32_t user, const char *name) {
@@ -128,36 +136,8 @@ int member_settings_repository_ui_save(uint32_t user, const char *name) {
 }
 
 int member_settings_repository_language_get(uint32_t user, char out[LOCALE_TAG_SIZE]) {
-    if (!out) {
-        return 0;
-    }
-    *out = 0;
-    if (!user) {
-        return 0;
-    }
-    sqlite3_stmt *s = feature_ready_stmt("SELECT tag FROM display_languages WHERE user=?");
-    if (!s) {
-        return 0;
-    }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    int status = ok ? sqlite3_step(s) : SQLITE_ERROR;
-    if (status == SQLITE_ROW) {
-        const char *tag = (const char *)sqlite3_column_text(s, 0);
-        ok = sqlite3_column_type(s, 0) == SQLITE_TEXT && locale_tag_valid(tag) &&
-             (int)strlen(tag) == sqlite3_column_bytes(s, 0);
-        if (ok) {
-            strcpy(out, tag);
-        }
-    } else {
-        ok = status == SQLITE_DONE;
-    }
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    if (!ok) {
-        *out = 0;
-    }
-    return ok;
+    return read_text_setting(user, "SELECT tag FROM display_languages WHERE user=?",
+                             locale_tag_valid, out, LOCALE_TAG_SIZE);
 }
 
 int member_settings_repository_language_save(uint32_t user, const char *tag) {
@@ -172,28 +152,6 @@ int member_settings_repository_language_save(uint32_t user, const char *tag) {
     int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
              sqlite3_bind_text(s, 2, tag, -1, SQLITE_TRANSIENT) == SQLITE_OK;
     return finish_settings_write(s, ok);
-}
-
-/** The caller publishes the value only after successful finalization. A missing
- * row retains the setting-specific sentinel (zero for theme, -1 for charset). */
-static int read_choice(uint32_t user, const char *sql, int first, int limit, int *value) {
-    if (!user) {
-        return 0;
-    }
-    sqlite3_stmt *s = feature_ready_stmt(sql);
-    if (!s) {
-        return 0;
-    }
-    int status = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
-    int ok = status == SQLITE_DONE;
-    if (status == SQLITE_ROW) {
-        sqlite3_int64 n = sqlite3_column_int64(s, 0);
-        ok = sqlite3_column_type(s, 0) == SQLITE_INTEGER && n >= first && n < limit;
-        if (ok) {
-            *value = (int)n;
-        }
-    }
-    return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
 static int write_choice(uint32_t user, int value, int unset, const char *remove_sql,
