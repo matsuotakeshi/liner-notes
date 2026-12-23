@@ -266,6 +266,12 @@ connections=128
 transfers=24
 ```
 
+同時接続数が「connections」に達すると、新しい接続だけを閉じます。
+既存の利用者はそのまま操作できます。空きができたら、もう一度接続してください。
+
+At the `connections` limit the server closes new connections.
+Current users can continue working. Reconnect when a slot becomes available.
+
 「file_bytes」は保管庫への取り込み、複製、アップロード開始時の1ファイルの上限です。
 値を下げても既存ファイルの情報は参照できます。一括選択の件数は「batch_files」で制限します。
 ワイルドカードでまとめて選ぶときは、1ファイルの上限と合計容量「batch_bytes」も確認します。
