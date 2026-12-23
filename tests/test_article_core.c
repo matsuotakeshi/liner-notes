@@ -774,11 +774,17 @@ static void selection_tests(void) {
     page_hidden[1] = 1;
     assert(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_REQUIRED) == ARTICLE_OK);
     denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_HIDDEN);
     locked = 0;
     denied(article_check_selection(NULL, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
     page_hidden[1] = 0;
     visibility_error = 1;
     denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    /* A queued mark must report a failed visibility read as storage failure.
+     * Only the legacy selector above maps that failure to a hidden target. */
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_STORAGE);
+    denied(article_mark_seen(&actor, 2, 1, 0), ARTICLE_STORAGE);
+    denied(article_mark_seen(&actor, 2, 2, 1), ARTICLE_NOT_FOUND);
     visibility_error = 0;
     assert(article_check_selection(NULL, 2, 1, ARTICLE_SELECT_MARK) == ARTICLE_OK);
     denied(article_mark_seen(NULL, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
@@ -3577,6 +3583,13 @@ int main(void) {
     actor = reset();
     hidden = 1;
     denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_HIDDEN);
+    denied(article_wani_change(&actor, 2, 7, 0, NULL), ARTICLE_HIDDEN);
+    denied(article_wani_change(&actor, 2, 7, 1, "new"), ARTICLE_HIDDEN);
+    hidden = -1;
+    denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_STORAGE);
+    denied(article_wani_change(&actor, 2, 7, 1, NULL), ARTICLE_STORAGE);
+    denied(article_wani_change(&actor, 2, 7, 1, "new"), ARTICLE_STORAGE);
+    hidden = 1;
     /* Withdrawal of an already hidden/withdrawn local article remains allowed;
      * durable idempotence and ancestor visibility belong to existing stores. */
     assert(article_withdraw(&actor, 2, 7, 1) == ARTICLE_OK);
