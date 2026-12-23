@@ -459,8 +459,9 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
             if (!n || n > MMM_LABEL_MAX)
                 return 0;
             memcpy(target->label, arg + 1, n + 1);
-        } else if (!mmm_board_number(arg, &target->board))
+        } else if (!mmm_board_number(arg, &target->board)) {
             return 0;
+        }
         arg = next;
     }
     return out->count != 0;
