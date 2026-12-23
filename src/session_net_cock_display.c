@@ -5,8 +5,9 @@
 
 static void date_text(uint64_t stamp, char out[32]) {
     struct tm civil;
-    if (!date_display_known(stamp, &civil) || !strftime(out, 32, "%y/%m/%d %H:%M", &civil))
+    if (!date_display_known(stamp, &civil) || !strftime(out, 32, "%y/%m/%d %H:%M", &civil)) {
         strcpy(out, "--/--/-- --:--");
+    }
 }
 
 void net_cock_login_detail(Session *s, const OperationResult *r) {

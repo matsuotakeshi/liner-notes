@@ -199,8 +199,9 @@ static void finish_read(Session *s, int update, int interrupt) {
 static void wani_date(uint64_t timestamp, char date[21]) {
     strcpy(date, "--");
     struct tm civil;
-    if (date_display_known(timestamp, &civil))
+    if (date_display_known(timestamp, &civil)) {
         strftime(date, 21, "%Y-%m-%d %H:%M", &civil);
+    }
 }
 
 static void render_list(Session *s, const ArticlePage *page) {

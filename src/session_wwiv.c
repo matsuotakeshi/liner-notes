@@ -712,16 +712,18 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
     WwivUi *u = wwiv_state(s);
     time_t now = time(NULL);
     struct tm today;
-    if (!date_display_civil(now, &today))
+    if (!date_display_civil(now, &today)) {
         return;
+    }
     session_display_menu_or_notice(s, DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS, NULL);
     u->log_next = p->next;
     for (unsigned i = 0; i < p->count; i++) {
         const UserlogSessionRow *item = &p->rows[i];
         time_t stamp = (time_t)item->login_at;
         struct tm login;
-        if (!date_display_civil(stamp, &login))
+        if (!date_display_civil(stamp, &login)) {
             continue;
+        }
         if (login.tm_year != today.tm_year || login.tm_yday != today.tm_yday) {
             u->log_next = 0;
             break;
