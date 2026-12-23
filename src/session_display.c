@@ -545,39 +545,46 @@ int session_display_render_charset_notice(const Session *s, DisplayScreen screen
     return render_plain_notice(s, ui.language, screen, codec, text, capacity);
 }
 
-/* The Door start notice is written at handoff, after admission. Only the UI
- * and language are needed. Keep terminal controls and session data out of
- * these runtime notices, including when an operator overrides their text. */
-int session_display_runtime_notice(const Session *s, SessionNotice kind, char *text,
-                                   size_t capacity) {
-    if (s->connection.binary || s->connection.zmodem || session_uses_connector(s) ||
-        (s->connection.door && kind != SESSION_NOTICE_DOOR)) {
+/* Only the Door handoff and drained ZMODEM progress notice may use
+ * their respective streams. Neither exception applies to a connector. */
+static int notice_stream_available(const Session *s, SessionNotice kind) {
+    if (session_uses_connector(s) || (s->connection.door && kind != SESSION_NOTICE_DOOR)) {
         return 0;
     }
-    SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || ui.secret)
-        return 0;
-    DisplayScreen screen;
+    if (kind == SESSION_NOTICE_PROGRESS) {
+        return s->connection.zmodem && !s->connection.binary;
+    }
+    return !session_transfer_active(s);
+}
+
+static DisplayScreen runtime_notice_screen(SessionNotice kind) {
     switch (kind) {
     case SESSION_NOTICE_DOOR:
-        screen = DISPLAY_SESSION_DOOR;
-        break;
+        return DISPLAY_SESSION_DOOR;
     case SESSION_NOTICE_TIME_WARNING:
-        screen = DISPLAY_SESSION_TIME_WARNING;
-        break;
+        return DISPLAY_SESSION_TIME_WARNING;
     case SESSION_NOTICE_TIME_GRACE:
-        screen = DISPLAY_SESSION_TIME_GRACE;
-        break;
+        return DISPLAY_SESSION_TIME_GRACE;
     case SESSION_NOTICE_IDLE_WARNING:
-        screen = DISPLAY_SESSION_IDLE_WARNING;
-        break;
+        return DISPLAY_SESSION_IDLE_WARNING;
     case SESSION_NOTICE_IDLE_CLOSED:
-        screen = DISPLAY_SESSION_IDLE_CLOSED;
-        break;
+        return DISPLAY_SESSION_IDLE_CLOSED;
     default:
+        return DISPLAY_SCREEN_COUNT;
+    }
+}
+
+/* The direct renderer reports suppression or a missing template as failure.
+ * The terminal callback below distinguishes silence from a fallback. */
+int session_display_runtime_notice(const Session *s, SessionNotice kind, char *text,
+                                   size_t capacity) {
+    DisplayScreen screen = runtime_notice_screen(kind);
+    if (screen == DISPLAY_SCREEN_COUNT || !notice_stream_available(s, kind)) {
         return 0;
     }
-    return render_plain_notice(s, ui.language, screen, NULL, text, capacity);
+    const SessionUiSnapshot ui = session_ui_snapshot(s);
+    return ui.menu && !ui.secret &&
+           render_plain_notice(s, ui.language, screen, NULL, text, capacity);
 }
 
 static int render_transfer(const Session *s, DisplayScreen screen,
@@ -614,29 +621,22 @@ int session_display_terminal_notice(const Session *s, SessionNotice kind, unsign
     if (!size)
         return 0;
     out[0] = 0;
-    SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (s->connection.binary || session_uses_connector(s) || ui.secret ||
-        (s->connection.door && kind != SESSION_NOTICE_DOOR) ||
-        (s->connection.zmodem && kind != SESSION_NOTICE_PROGRESS)) {
+    const SessionUiSnapshot ui = session_ui_snapshot(s);
+    if (ui.secret || !notice_stream_available(s, kind)) {
         return 1;
     }
-    switch (kind) {
-    case SESSION_NOTICE_PROGRESS:
-        if (!s->connection.zmodem)
+    if (kind == SESSION_NOTICE_PROGRESS) {
+        if (session_display_transfer_progress(s, percent, bytes, total, out, size)) {
             return 1;
-        if (session_display_transfer_progress(s, percent, bytes, total, out, size))
+        }
+    } else {
+        DisplayScreen screen = runtime_notice_screen(kind);
+        if (screen == DISPLAY_SCREEN_COUNT) {
+            return 0;
+        }
+        if (ui.menu && render_plain_notice(s, ui.language, screen, NULL, out, size)) {
             return 1;
-        break;
-    case SESSION_NOTICE_DOOR:
-    case SESSION_NOTICE_TIME_WARNING:
-    case SESSION_NOTICE_TIME_GRACE:
-    case SESSION_NOTICE_IDLE_WARNING:
-    case SESSION_NOTICE_IDLE_CLOSED:
-        if (session_display_runtime_notice(s, kind, out, size))
-            return 1;
-        break;
-    default:
-        return 0;
+        }
     }
     int n = snprintf(out, size, "%s", message_text(ui.language, MSG_NOTICE_UNAVAILABLE));
     return n >= 0 && (size_t)n < size;

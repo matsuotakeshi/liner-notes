@@ -1563,7 +1563,7 @@ static void drain_sessions(uint64_t clock) {
     ConnectionCursor cursor = {0};
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
-        if (c->app.connection.zmodem || c->app.connection.binary) {
+        if (session_transfer_active(&c->app)) {
             drop(c);
         } else {
             session_tick(&c->app, clock);

@@ -60,10 +60,14 @@ struct Session {
     SessionConnection connection;
 };
 
-/* Active byte streams own terminal output. Pending ZMODEM startup,
- * progress messages and Door handoff notices have separate rules. */
+/* A pending ZMODEM start still accepts text. A Door owns terminal output
+ * but does not use file transfer shutdown or input handling. */
+static inline int session_transfer_active(const Session *s) {
+    return s->connection.binary || s->connection.zmodem;
+}
+
 static inline int session_binary_output(const Session *s) {
-    return s->connection.binary || s->connection.zmodem || s->connection.door;
+    return session_transfer_active(s) || s->connection.door;
 }
 
 /* Only for paths where both connector modes require wire output.

@@ -738,7 +738,7 @@ void session_impl_show_help(Session *s, const char *topic) {
 }
 
 static int text_uppercase(const Session *s, const char *line, size_t size) {
-    if (s->connection.binary || s->connection.zmodem) {
+    if (session_transfer_active(s)) {
         return 0;
     }
     return s->ui_binding.active->uppercase(s, line, size);

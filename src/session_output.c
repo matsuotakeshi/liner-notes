@@ -623,14 +623,13 @@ static void legacy_input_prompt(Session *s) {
 }
 
 static int prompt_ready(const Session *s, const SessionRtbbsState *state) {
-    if (state->reading.reader.automatic || s->connection.door || state->conversation.memo_input ||
-        state->auth.application.step ||
+    if (state->reading.reader.automatic || session_binary_output(s) ||
+        state->conversation.memo_input || state->auth.application.step ||
         (state->editor.editing && state->editor.editor_input == RT_EDITOR_QUERY)) {
         return 0;
     }
-    return !s->connection.zmodem && !state->conversation.chatting && !s->connection.binary &&
-           state->presentation.ui.enabled && s->core.active && !s->core.pending &&
-           !s->core.closing && !s->core.wake && !state->presentation.page[0];
+    return !state->conversation.chatting && state->presentation.ui.enabled && s->core.active &&
+           !s->core.pending && !s->core.closing && !s->core.wake && !state->presentation.page[0];
 }
 
 /* These screens can redraw an outstanding selection even while classic input is active. */
