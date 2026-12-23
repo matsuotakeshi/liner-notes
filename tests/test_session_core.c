@@ -157,6 +157,37 @@ static void account_epochs(OperationResult *r) {
     puts("PASS: account epoch high water, delayed login and connection reuse");
 }
 
+/* Capture SSH ownership before completion clears pending. A stale identity
+ * must be revoked before any history lookup, even when the epoch arrives late. */
+static void login_routing(OperationResult *r) {
+    SessionAccountEpochs *epochs = calloc(1, sizeof(*epochs));
+    assert(epochs && session_core_observe_epoch(epochs, 7, 12));
+    for (unsigned mask = 0; mask < 128; mask++) {
+        SessionCore s;
+        session_core_init(&s, 91, 2, 1, 1);
+        s.closing = !!(mask & 1);
+        s.pending = !!(mask & 2);
+        r->session = mask & 4 ? 92 : 91;
+        r->slot = mask & 8 ? 3 : 2;
+        r->auth = mask & 16 ? 7 : -1;
+        r->user_epoch = mask & 32 ? 11 : 12;
+        r->ssh_auth_request = !!(mask & 64);
+        int live = !(mask & (1 | 4 | 8));
+        int stale = !(mask & 4) && (mask & 16) && (mask & 32);
+        assert(session_core_auth_stale(epochs, &s, r) == stale);
+        assert(session_core_matches_ssh_auth(&s, r) == (live && s.pending && r->ssh_auth_request));
+        if (stale) {
+            session_core_revoke(&s);
+            assert(s.closing && !s.user);
+        } else {
+            assert(session_core_complete(&s, r, 500) == live);
+            assert(s.user == (live && (mask & 16) ? 7u : 0u));
+        }
+    }
+    free(epochs);
+    memset(r, 0, sizeof(*r));
+}
+
 /* Revisions are account-local, unsigned, and an equal revision may be replayed. */
 static void mail_notification_owner(void) {
     SessionCore s = {.active = 1, .user = 7};
@@ -208,6 +239,7 @@ int main(void) {
     assert(q && copy && r);
     submission_format();
     account_epochs(r);
+    login_routing(r);
     preference_fields(q);
     preference_payload_bounds(q);
     SessionCore s = {
