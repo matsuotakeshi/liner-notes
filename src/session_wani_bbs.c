@@ -30,12 +30,7 @@ void wani_refresh(Session *s) {
 }
 
 static int request(Session *s, int action, uint32_t number, int scope, MmmJob job) {
-    OperationRequest *q = mmm_request(s, BOARD_WANI);
-    if (!q)
-        return 0;
-    q->action = action;
-    q->number = number;
-    q->scope = scope;
+    OperationRequest *q = mmm_scoped_request(s, BOARD_WANI, action, number, scope);
     return mmm_submit(s, q, job);
 }
 
@@ -75,14 +70,13 @@ static void home(Session *s) {
 
 static void list_articles(Session *s, WaniView target, uint32_t cursor, int descending, int first) {
     WaniUi *u = wani(s);
-    OperationRequest *q = mmm_request(s, BOARD_WANI);
-    if (!q)
+    int scope = target == WANI_PAGES ? 2 : u->mode == WANI_VIEW_MNOTES ? 1 : u->unread ? 3 : 0;
+    OperationRequest *q = mmm_scoped_request(s, BOARD_WANI, WANI_BROWSE, u->root, scope);
+    if (!q) {
         return;
-    q->action = WANI_BROWSE;
+    }
     q->cursor = cursor;
     q->descending = descending;
-    q->scope = target == WANI_PAGES ? 2 : u->mode == WANI_VIEW_MNOTES ? 1 : u->unread ? 3 : 0;
-    q->number = u->root;
     q->notes_unread = u->unread && !descending;
     q->since = u->since;
     q->until = u->unread ? u->until : 0;

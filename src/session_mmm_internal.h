@@ -281,6 +281,10 @@ const char *mmm_local(const Session *s, const char *en, const char *ja);
 void mmm_prompt(Session *s);
 void mmm_menu(Session *s, int requested);
 OperationRequest *mmm_request(Session *s, char op);
+/** Prepare a numbered operation for the selected board. The caller chooses
+ * the operation-specific scope, fills any page fields and passes ownership
+ * to mmm_submit. A NULL result already reported the allocation failure. */
+OperationRequest *mmm_scoped_request(Session *s, char op, int action, uint32_t number, int scope);
 typedef struct {
     uint32_t board;
     uint32_t article;

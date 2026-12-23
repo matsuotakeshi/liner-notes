@@ -28,12 +28,7 @@ static void invalid(Session *s) {
 }
 
 static int operation(Session *s, NetCockOperation action, uint32_t id, int scope) {
-    OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
-    if (!q)
-        return 0;
-    q->action = action;
-    q->number = id;
-    q->scope = scope;
+    OperationRequest *q = mmm_scoped_request(s, BOARD_NET_COCK, action, id, scope);
     return mmm_submit(s, q, action == NET_HEADER ? JOB_NET_HEADER : JOB_NET_OPERATION);
 }
 

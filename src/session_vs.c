@@ -26,12 +26,10 @@ static void bad(Session *s) {
 
 static int setting(Session *s, VsCoreAction action, uint32_t id, int scope, uint32_t cursor,
                    uint64_t stamp) {
-    OperationRequest *q = mmm_request(s, BOARD_VS);
-    if (!q)
+    OperationRequest *q = mmm_scoped_request(s, BOARD_VS, action, id, scope);
+    if (!q) {
         return 0;
-    q->action = action;
-    q->number = id;
-    q->scope = scope;
+    }
     q->cursor = cursor;
     q->until = stamp;
     return mmm_submit(s, q, JOB_VS_SETTING);
@@ -102,12 +100,10 @@ static void read_body(Session *s, uint32_t id) {
 static void page(Session *s, VsPageMode mode, uint32_t root, uint32_t cursor, int backwards,
                  int filter) {
     VsUi *u = vs(s);
-    OperationRequest *q = mmm_request(s, BOARD_VS);
-    if (!q)
+    OperationRequest *q = mmm_scoped_request(s, BOARD_VS, VS_PAGE, root, mode == VS_GROUP);
+    if (!q) {
         return;
-    q->action = VS_PAGE;
-    q->scope = mode == VS_GROUP;
-    q->number = root;
+    }
     q->cursor = cursor;
     q->descending = backwards;
     if (filter) {

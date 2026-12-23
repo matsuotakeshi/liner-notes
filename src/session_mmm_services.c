@@ -65,12 +65,7 @@ void mmm_activity_page(Session *s, uint32_t cursor, int all, MmmJob job) {
 }
 
 int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job) {
-    OperationRequest *q = mmm_request(s, op);
-    if (!q) {
-        return 0;
-    }
-    q->action = action;
-    q->number = number;
+    OperationRequest *q = mmm_scoped_request(s, op, action, number, 0);
     return mmm_submit(s, q, job);
 }
 

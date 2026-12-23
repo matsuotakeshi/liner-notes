@@ -134,6 +134,16 @@ OperationRequest *mmm_request(Session *s, char op) {
     return q;
 }
 
+OperationRequest *mmm_scoped_request(Session *s, char op, int action, uint32_t number, int scope) {
+    OperationRequest *q = mmm_request(s, op);
+    if (q) {
+        q->action = action;
+        q->number = number;
+        q->scope = scope;
+    }
+    return q;
+}
+
 OperationRequest *mmm_seen_request(Session *s, MmmReadReceipt receipt) {
     OperationRequest *q = mmm_request(s, 's');
     if (q) {
@@ -168,14 +178,11 @@ int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
 }
 
 int mmm_submit_board_page(Session *s, uint32_t parent, uint32_t cursor, int flat, MmmJob job) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    OperationRequest *q = mmm_scoped_request(s, BOARD_NOTE_VIEW, 'B', parent, flat);
     if (!q) {
         return 0;
     }
-    q->action = 'B';
-    q->number = parent;
     q->cursor = cursor;
-    q->scope = flat;
     return mmm_submit(s, q, job);
 }
 
