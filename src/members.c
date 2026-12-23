@@ -462,45 +462,71 @@ static int mute_slot(const User *user, uint32_t target, int enable) {
     return enable && slot < 0 ? empty : slot;
 }
 
-static int replay_mute(User *user, uint32_t id, const unsigned char *row) {
-    if (!zero_range(row, 9, 12) || !zero_range(row, 16, 124)) {
-        return 0;
-    }
-    uint32_t target = record_get32(row + 12);
-    if (!allocated_id(target) || target == id) {
-        return 0;
-    }
-    int slot = mute_slot(user, target, row[8]);
-    if (slot < 0) {
-        return !row[8];
-    }
-    user->muted[slot] = row[8] ? target : 0;
-    return 1;
-}
+typedef enum { NOTIFICATION_REPLAY, NOTIFICATION_LIVE } NotificationSource;
 
-/** Accepted notification records advance their revision even for repeated settings. */
-static int replay_notification(const unsigned char *row, uint32_t id) {
-    if (row[8] > 1) {
-        return 0;
-    }
-    User *user = user_at(id - 1);
-    uint32_t *revision = row[0] == 'N' ? &user->mail_notify_revision : &user->chat_revision;
-    if (*revision == UINT32_MAX || !zero_range(row, 1, 4)) {
-        return 0;
-    }
-    if (row[0] == 'M') {
-        if (!replay_mute(user, id, row)) {
+/**
+ * A repeated request needs no write, but a repeated journal row counts as a revision.
+ * Return 1 for acceptance, 0 for invalid targets or capacity, -1 for storage or overflow.
+ */
+static int change_notification(uint32_t id, unsigned char tag, int enabled, uint32_t target,
+                               NotificationSource source) {
+    User *owner = user_at(id - 1);
+    uint32_t *revision = tag == 'N' ? &owner->mail_notify_revision : &owner->chat_revision;
+    int slot = -1;
+    int changed;
+    if (tag == 'M') {
+        if (!allocated_id(target) || target == id) {
             return 0;
         }
-    } else if (!zero_range(row, 9, 124)) {
-        return 0;
-    } else if (row[0] == 'C') {
-        user->chat_deny = row[8];
+        slot = mute_slot(owner, target, enabled);
+        if (slot < 0 && enabled) {
+            return 0;
+        }
+        changed = slot >= 0 && (!enabled || owner->muted[slot] != target);
     } else {
-        user->mail_notify_deny = row[8];
+        changed = (tag == 'C' ? owner->chat_deny : owner->mail_notify_deny) != enabled;
+    }
+
+    if (source == NOTIFICATION_LIVE && !changed) {
+        return 1;
+    }
+    if (*revision == UINT32_MAX) {
+        return -1;
+    }
+    if (source == NOTIFICATION_LIVE) {
+        unsigned char row[128];
+        member_record_notification(row, tag, id, enabled, target);
+        if (!append(row)) {
+            return -1;
+        }
+    }
+    if (tag == 'M') {
+        if (slot >= 0) {
+            owner->muted[slot] = enabled ? target : 0;
+        }
+    } else if (tag == 'C') {
+        owner->chat_deny = enabled;
+    } else {
+        owner->mail_notify_deny = enabled;
     }
     (*revision)++;
     return 1;
+}
+
+static int replay_notification(const unsigned char *row, uint32_t id) {
+    if (row[8] > 1 || !zero_range(row, 1, 4)) {
+        return 0;
+    }
+    uint32_t target = 0;
+    if (row[0] == 'M') {
+        if (!zero_range(row, 9, 12) || !zero_range(row, 16, 124)) {
+            return 0;
+        }
+        target = record_get32(row + 12);
+    } else if (!zero_range(row, 9, 124)) {
+        return 0;
+    }
+    return change_notification(id, row[0], row[8], target, NOTIFICATION_REPLAY) == 1;
 }
 
 static void apply_seen(unsigned char *page, uint32_t article, int seen) {
@@ -954,36 +980,8 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
         return 1;
     /* The unique login index also retains pending and retired names. */
     uint32_t target = target_action ? members_find(name) : 0;
-    if (target_action && (!allocated_id(target) || target == user)) {
-        return 0;
-    }
-    User *owner = user_at(user - 1);
     int enabled = action == CHAT_PREF_RECEIVE_OFF || action == CHAT_PREF_MUTE;
-    int slot = -1;
-    if (target_action) {
-        slot = mute_slot(owner, target, enabled);
-        if (slot < 0) {
-            return !enabled;
-        }
-        if (enabled && owner->muted[slot] == target) {
-            return 1;
-        }
-    } else if (owner->chat_deny == enabled) {
-        return 1;
-    }
-
-    unsigned char row[128];
-    member_record_notification(row, target_action ? 'M' : 'C', user, enabled, target);
-    if (owner->chat_revision == UINT32_MAX || !append(row)) {
-        return -1;
-    }
-    if (target_action) {
-        owner->muted[slot] = enabled ? target : 0;
-    } else {
-        owner->chat_deny = enabled;
-    }
-    owner->chat_revision++;
-    return 1;
+    return change_notification(user, target_action ? 'M' : 'C', enabled, target, NOTIFICATION_LIVE);
 }
 
 void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
@@ -1000,18 +998,7 @@ void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
 int members_set_mail_notify(uint32_t user, int deny) {
     if (fd < 0 || broken || !allocated_id(user) || (deny != 0 && deny != 1))
         return 0;
-    User *owner = user_at(user - 1);
-    if (owner->mail_notify_deny == deny) {
-        return 1;
-    }
-    unsigned char row[128];
-    member_record_notification(row, 'N', user, deny, 0);
-    if (owner->mail_notify_revision == UINT32_MAX || !append(row)) {
-        return 0;
-    }
-    owner->mail_notify_deny = deny;
-    owner->mail_notify_revision++;
-    return 1;
+    return change_notification(user, 'N', deny, 0, NOTIFICATION_LIVE) == 1;
 }
 
 int members_level(uint32_t user) {
