@@ -315,10 +315,7 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
     snprintf(q->username, sizeof(q->username), "%s", name);
     snprintf(q->password, sizeof(q->password), "%s", proof);
     c->app.core.now = now_ms();
-    int accepted = session_submit(&c->app, q) == SESSION_OPERATION_ACCEPTED;
-    OPENSSL_cleanse(q, sizeof(*q));
-    free(q);
-    return accepted;
+    return session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED;
 }
 typedef struct {
     int next;

@@ -148,9 +148,7 @@ int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
         return 0;
     const MmmProfileOps *ops = q->op == 'k' ? profile_ops(s) : NULL;
     const int password_change = ops && ops->password_notices;
-    SessionOperationStatus result = session_submit(s, q);
-    OPENSSL_cleanse(q, sizeof(*q));
-    free(q);
+    SessionOperationStatus result = session_submit_owned(s, q);
     if (result == SESSION_OPERATION_ACCEPTED) {
         mmm_state(s)->job = job;
         return 1;

@@ -77,7 +77,10 @@ void session_init(Session *, SessionIO, unsigned long id, int slot, int boards, 
 void session_dimensions(Session *, unsigned columns, unsigned rows);
 void session_abort(Session *);
 int session_logout(Session *);
+/** Borrow the request. The worker copies it on acceptance. */
 SessionOperationStatus session_submit(Session *, OperationRequest *);
+/** Consume a non-null heap request. Wipe and free it even when submission fails. */
+SessionOperationStatus session_submit_owned(Session *, OperationRequest *);
 void session_notify(Session *, MessageId, uint32_t, const char *);
 int session_topic_command(Session *, char *);
 int session_topic_result(Session *, const OperationResult *);

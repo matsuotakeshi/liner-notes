@@ -7,6 +7,7 @@
 #include "terminal_pager.h"
 #include "runtime_limits.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <openssl/crypto.h>
 
@@ -26,6 +27,13 @@ static int enqueue_operation(void *context, const BoardRequest *q) {
 }
 SessionOperationStatus session_submit(Session *s, OperationRequest *q) {
     return session_core_submit(&s->core, q, (SessionOperationPort){NULL, enqueue_operation});
+}
+
+SessionOperationStatus session_submit_owned(Session *s, OperationRequest *q) {
+    SessionOperationStatus status = session_submit(s, q);
+    OPENSSL_cleanse(q, sizeof(*q));
+    free(q);
+    return status;
 }
 
 int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int boards, int members,
