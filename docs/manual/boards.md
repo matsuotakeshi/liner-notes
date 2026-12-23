@@ -18,6 +18,10 @@ RTBBSの通常一覧 `BOARDS` とKTBBSの `R` → `?` には、階層の深さ�
 
 階層型端末UIの `[+]` は、表示権限のある直下の子ボードがある印です。BBS間連結ボードも同じ条件で表示します。SIGOPの担当範囲により親が非公開でも入れるボードは、親名を表示せず最上位の一覧から選べます。
 
+次ページは、現在の一覧に表示できる次のボードから始まります。階層表示では、別の階層にあるボードを飛ばします。子ボードが今のページに並んでいなくても、表示できる子があれば親に印が付きます。
+
+The next page starts at the next visible board in the current list. In a tree, a parent can have a child marker even when the child is outside the current page.
+
 RTBBS端末の `L` / `LIST` は返信を含む記事番号順の一覧です。`NOTES` はスレッドごとに親記事と返信数、最新の記事番号を表示します。返信のつながりを調べるには `TREE 記事番号` を使います。返信の番号を指定しても、そのスレッドの先頭からたどれます。番号指定で本文を読みます。非表示・取り消し・権限のない記事は通常の本文表示の対象になりません。
 
 ## 読書中の操作
