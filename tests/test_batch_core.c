@@ -204,6 +204,38 @@ static void pending_text(void) {
     assert(b.copied[0] && b.done[1] && b.count == 3);
 }
 
+/** Use the mask itself to predict transfer text, independently of the pending-ID list. */
+static void check_retry(const BatchSelection *selection, unsigned mask) {
+    BatchSelection b = *selection;
+    char expected[64] = {0}, actual[64];
+    unsigned count = 0;
+    unsigned first_copy = 0;
+    strcpy(b.copy_path, "same");
+    for (unsigned i = 0; i < 16; i++) {
+        /* The opposite receipts force download and copy to consult different state. */
+        b.copied[i] = !(mask & (1u << i));
+        if (b.copied[i]) {
+            size_t used = strlen(expected);
+            int n =
+                snprintf(expected + used, sizeof(expected) - used, "%s%u", count ? "," : "", i + 1);
+            assert(n > 0 && (size_t)n < sizeof(expected) - used);
+            count++;
+        } else if (!first_copy) {
+            first_copy = i + 1;
+        }
+    }
+    unsigned pending;
+    assert(batch_format_pending(&b, actual, strlen(expected) + 1, &pending));
+    assert(count == pending && !strcmp(expected, actual));
+    assert(batch_download_complete(&b, 1) == !pending);
+    assert(!batch_format_pending(&b, actual, strlen(expected), &pending) && !pending);
+    assert(!*actual);
+    uint32_t next;
+    assert(batch_copy_begin(&b, "same", &next) == (first_copy != 0));
+    assert(next == first_copy);
+    assert(batch_download_complete(&b, 1) == !count);
+}
+
 static void completion_orders(void) {
     /* All 16-file subsets: pending list must contain only the unacknowledged
      * IDs in original order, regardless of reverse/repeated completion. */
@@ -222,6 +254,7 @@ static void completion_orders(void) {
             if (!(mask & (1u << (n - 1))))
                 assert(pending.ids[at++] == n);
         assert(at == pending.count);
+        check_retry(&b, mask);
         assert(!batch_download_complete(&b, 0));
         assert(batch_download_complete(&b, 1) == (mask == 65535));
     }
