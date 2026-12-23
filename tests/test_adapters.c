@@ -2322,6 +2322,52 @@ static void exhausted_scan_targets(void) {
     s.ui_binding.state = NULL;
 }
 
+/* A busy worker preserves the pending job while the reader resets its range. */
+static void reader_ranges(void) {
+    static const struct {
+        MmmScreen screen;
+        unsigned char key;
+        MmmBrowse purpose;
+        uint32_t root;
+        int descending, unread;
+    } cases[] = {
+        {INDEX_SCREEN, 8, BROWSE_INDEX, 0, 1, 0},    {INDEX_SCREEN, 'l', BROWSE_READ, 0, 0, 1},
+        {OPEN_SCREEN, 'l', BROWSE_READ, 23, 0, 1},   {OPEN_SCREEN, 'L', BROWSE_READ, 0, 0, 1},
+        {OPEN_SCREEN, 't', BROWSE_TITLES, 23, 0, 0}, {OPEN_SCREEN, '<', BROWSE_READ, 23, 1, 0},
+        {OPEN_SCREEN, '-', BROWSE_READ, 0, 1, 0},    {OPEN_SCREEN, '+', BROWSE_READ, 0, 0, 0},
+    };
+    static Session s;
+    static Memory output;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = s.core.pending = 1;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->job = JOB_READ;
+        m->root = 23;
+        m->article = 47;
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            reset(&output);
+            m->screen = cases[j].screen;
+            m->number_seen = 9;
+            m->browse_root = 77;
+            m->descending = !cases[j].descending;
+            m->unread = !cases[j].unread;
+            ui->key(&s, cases[j].key);
+            assert(m->browse == cases[j].purpose && m->browse_root == cases[j].root);
+            assert(m->descending == cases[j].descending && m->unread == cases[j].unread);
+            assert(!m->number_seen && m->job == JOB_READ && s.core.pending);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /* Reader keys change only playback. The outstanding read receipt belongs
  * to the stream step and must survive pause, resume and quit. */
 static void stream_controls(void) {
@@ -3792,6 +3838,7 @@ int main(int argc, char **argv) {
     busy_board_catalog();
     scan_rows();
     exhausted_scan_targets();
+    reader_ranges();
     stream_controls();
     article_page_mapping();
     return 0;
