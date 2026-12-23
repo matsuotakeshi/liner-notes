@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "d369c0ffe690d8a9555f9d955a5481f6485f9da2605fd59d29514c0d87555cc5",
+  "Makefile": "bc124e3dc6497f88e2173c1d29a0b71c4ad66419bd6d7a51d0bba2cdf5901d37",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "541774891f284de8813e547fcd700da3be5ac3d94dd383a5c5a70106c19bc909",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "9777f9a9ffc64c04396de71447d4b58ddda081d23e14565989356d76f16c6888",
+  "tests/test_adapters.c": "afd898ab369965649d17761ecc22516864ab8018777628879ff34a4ec4ea6a18",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -284,7 +284,7 @@
   "src/form_flow_core.h": "0944e444492ff5fc5ba0d88951087c0887eb99830a0cc45341f5df5b65492849",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "ccded47482028e40fd8ee01abca185b878de68ba399c8529cbc7c68570306e3a",
-  "tests/test_session_boundaries.py": "dc390bc605d9d16fc8d79ab40058732f9a0e709f7fd8fd7cbc170c92c60ca95a",
+  "tests/test_session_boundaries.py": "712c4fd92c73a9753cc0d5f0fd25a46a39e518eb57482aac96745ab107dd829b",
   "src/session_auth.c": "534291ccc9b464d7ed948e97d7c58fe7b46f5277fda6ac6fe97824e37c9a6895",
   "src/session_board.c": "2f5136f7a141c95e56404812dc574923249a96ed72452b0b57ff6e71de02c274",
   "src/session_chat.c": "3046893b8eb2c0e41958d1757680ef17f2706592226bf4c89ded49850cc587ab",
@@ -413,8 +413,8 @@
   "src/big_model_input.h": "9af61ae60ee6ba9c9b8d8b9bb77deab418077e6ac90adea0e711b9dfc8d8fe70",
   "tests/test_big_model_ui.py": "d62329db4b71f8e760b25f6beb7344b47c085106afd77f4de3f9fa05ef7915d0",
   "tests/test_big_model_input.c": "2f9d550764988254d78a383fb4667b202566804aedf9c69eb2caba2468c8bb0a",
-  "src/session_wani_bbs.c": "13bf7479880f8452c25ec5c47d261c58cf0bd04435f130f10d14b268f25ab966",
-  "src/session_wani_bbs.h": "cb112bcbddc39bb447d96bc099957ef1c37de6c75eba61f0b28b9260557f0133",
+  "src/session_wani_bbs.c": "342b484147a75ecadf3f5e4357bfaba130999ee7f5955e05fb3d4a1911caca47",
+  "src/session_wani_bbs.h": "10cfa7c9c0d9fd0591d62805e6ba1549a6c9770e244325adfdb0ce7ce4ec49dc",
   "src/wani_bbs_input.c": "70c50bd2ac6d36cd473385dda032cb5945c522e226dc7616fe1fe58e12e51d37",
   "src/wani_bbs_input.h": "685755eadebd3c973438b39b624ad4dcf82c2c1b973b273f07edfb0f50017d7b",
   "src/wani_core.h": "145768377ee440fbb4910f8a58f675de1dbef6ed788723c1f8a75a6a768ddda2",
@@ -672,7 +672,7 @@
   "src/session_ktbbs_display.c": "7f17683d9b0ccd93b4d0be6360acb362ec4f384eb6af932478ea8523aad20135",
   "src/session_vs_display.c": "fc4efcb478bc62bb0f90b29529a7511f9c6b30e8ef96661248e0effcb3e007b4",
   "src/session_net_cock_display.c": "41c3e293edbaf8792faa3dc41b92d54dcd66147e06d6ac5a2abb67c99fc333fe",
-  "src/session_wani_bbs_display.c": "07bc275b111c3dd7b595ab60b56148d23f03d5c1ff064225832d9fe3485381b0",
+  "src/session_wani_bbs_display.c": "4b288ee861e5e2483b34a0b364bdb857ac089d256ddedd1bd98158fa83e9716a",
   "src/application_input.h": "8efc19a4bdd62cdbd57b45c4b941d98ff0300ad94e7107e9baaf009a998eddae",
   "src/registration_policy.h": "0db42b3ab54713c34dae7d9e0e906ee1de9777d5001ae6545e043e8c33472d90",
   "src/display_line.h": "f0667784c632d2ef23934380122fe5000ff4fd42528f320731b7e6876c2583c3",
@@ -699,5 +699,6 @@
   "src/session_vs_telegram.c": "c47cde419125689dc7cbd655728eb79563e714c0073756eed2eac8490d66ca6b",
   "src/runtime_display.c": "0eb77ed6a74013d726a9848a40f23852a86b66f41eb0152be06e669a96b7c047",
   "src/runtime_display.h": "f4f4052494d818106a09723da191f3c7132ceff6ff37ff9af0cebe7978651863",
-  "src/session_mmm_extensions.c": "1cff95297c01b0baddc28d73b5b0e36c012979d1157a9f6cb7df15a5f64f9483"
+  "src/session_mmm_extensions.c": "1cff95297c01b0baddc28d73b5b0e36c012979d1157a9f6cb7df15a5f64f9483",
+  "src/session_wani_bbs_topic.c": "348c60dbab9e4c7bf84f07ad8371c8aa6ddf986892bae16d93981b2fc7c1ad6c"
 }
