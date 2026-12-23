@@ -172,6 +172,8 @@ typedef struct {
     uint64_t chat_generation;
     int zcontrol;
     int service_action;
+    /* Only an authorized history action publishes this request to the runtime. */
+    ActivityLogRequest userlog_request;
     uint32_t service_number, service_next;
     char service_text[513];
     int mail_notify_deny;

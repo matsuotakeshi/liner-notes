@@ -221,23 +221,16 @@ static void gather_post(const ActivityActor *actor, const char *body, int lang, 
                   : "GATHER SAVED\r\n");
 }
 
-static void userlog_request(const ActivityActor *actor, const BoardRequest *q, BoardResult *r) {
-    ActivityLogRequest request;
-    ActivityOutcome outcome = activity_userlog(actor,
-                                               q->action == 'U'   ? ACTIVITY_HISTORY
-                                               : q->action == 'V' ? ACTIVITY_STATS
-                                                                  : ACTIVITY_TABLE,
-                                               q->number, q->cursor, q->notes_unread, &request);
+/* Carry the authorized scope through the queue without encoding it in service_text. */
+static void userlog_request(const ActivityActor *actor, const BoardRequest *q, ActivityLogKind kind,
+                            BoardResult *r) {
+    ActivityOutcome outcome =
+        activity_userlog(actor, kind, q->number, q->cursor, q->notes_unread, &r->userlog_request);
     if (outcome != ACTIVITY_OK) {
         activity_result(outcome, 0, r);
         return;
     }
     r->service_action = q->action;
-    r->service_number = request.target;
-    r->service_next = request.cursor;
-    if (request.all) {
-        strcpy(r->service_text, "ALL");
-    }
 }
 
 /* Keep the legacy SIGOP error and revocation fields distinct from post failures. */
@@ -332,9 +325,13 @@ void activity_execute(const BoardRequest *q, BoardResult *r) {
         gather_post(&actor, q->body, q->scope, r);
         break;
     case 'U':
+        userlog_request(&actor, q, ACTIVITY_HISTORY, r);
+        break;
     case 'V':
+        userlog_request(&actor, q, ACTIVITY_STATS, r);
+        break;
     case 'u':
-        userlog_request(&actor, q, r);
+        userlog_request(&actor, q, ACTIVITY_TABLE, r);
         break;
     case 'i':
     case 'j':

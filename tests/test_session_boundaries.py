@@ -361,6 +361,9 @@ class SessionBoundaries(unittest.TestCase):
             self.assertEqual(compile_recipe('runtime').count('src/runtime_options.c'), 1)
         if (SRC / 'runtime_presentation.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_presentation.c'), 1)
+        if (SRC / 'runtime_userlog.c').exists():
+            for target in ('runtime', 'test-userlog'):
+                self.assertEqual(compile_recipe(target).count('src/runtime_userlog.c'), 1)
         if (SRC / 'runtime_display.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_display.c'), 1)
         for name in runtime + ['session.c', 'session_ui.c']:

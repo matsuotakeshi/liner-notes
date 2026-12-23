@@ -4,6 +4,7 @@
 #include "runtime_display.h"
 #include "runtime_options.h"
 #include "runtime_presentation.h"
+#include "runtime_userlog.h"
 #include "connection_core.h"
 #include "connection_protocol.h"
 #include "storage_sqlite.h"
@@ -406,56 +407,6 @@ static void door_result(BoardResult *r) {
     }
 }
 
-/** Publish an authorized snapshot only on success. Statistics never carry a cursor. */
-static const char *userlog_page(BoardResult *r, int all, uint64_t now) {
-    uint32_t next;
-    if (r->service_action == 'u') {
-        UserlogSessionPage page;
-        const char *error =
-            userlog_session_page(r->service_number, r->service_next, all, now, &page);
-        if (error) {
-            return error;
-        }
-        OPERATION_PAGE(r, USERTABLE, usertable, page);
-        next = page.next;
-    } else {
-        int stats = r->service_action == 'V';
-        UserlogReport page;
-        const char *error =
-            userlog_snapshot(r->service_number, r->service_next, all, stats, now, &page);
-        if (error) {
-            return error;
-        }
-        if (stats) {
-            OPERATION_PAGE(r, USERSTATS, userlog, page);
-            return NULL;
-        }
-        OPERATION_PAGE(r, USERLOG, userlog, page);
-        next = page.next;
-    }
-    r->feedback.page_found = 1;
-    r->feedback.page_next = next;
-    return NULL;
-}
-
-/** Keep the RAW report and error text separate from structured page feedback. */
-static void userlog_result(BoardResult *r) {
-    int all = !strcmp(r->service_text, "ALL");
-    uint64_t now = now_ms();
-    if (r->structured) {
-        const char *error = userlog_page(r, all, now);
-        if (error) {
-            r->feedback.failed = 1;
-            snprintf(r->text, sizeof(r->text), "%s", error);
-        }
-    } else if (r->service_action == 'u') {
-        userlog_table(r->service_number, r->service_next, all, now, r->text, sizeof(r->text));
-    } else {
-        userlog_report(r->service_number, r->service_next, all, r->service_action == 'V', now,
-                       r->text, sizeof(r->text));
-    }
-}
-
 static void summarize_connection(Connection *c, ConnectionSummary *row) {
     ConnectionState state = connection_state(c);
     memset(row, 0, sizeof(*row));
@@ -578,7 +529,7 @@ static void service_result(BoardResult *r) {
     }
     /* A history reply takes precedence over a simultaneous board refresh. */
     if (r->service_action == 'u' || r->service_action == 'U' || r->service_action == 'V') {
-        userlog_result(r);
+        runtime_userlog_result(r, now_ms());
     } else if (r->service_action == 'b' || r->board_refresh) {
         refresh_sessions(session_board_refresh);
     } else if (r->service_action == 'L') {

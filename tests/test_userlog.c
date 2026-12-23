@@ -1,4 +1,5 @@
 #include "userlog.h"
+#include "runtime_userlog.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -96,6 +97,49 @@ static void check_report_scope(uint64_t now) {
     assert(!sessions.count && !sessions.next);
 }
 
+/* An unrelated service label or cursor cannot broaden the authorized scope. */
+static void check_runtime_reports(uint64_t now) {
+    static BoardResult result;
+    result.structured = 1;
+    result.service_number = 6;
+    result.service_next = UINT32_MAX;
+    strcpy(result.service_text, "ALL");
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_TABLE, .target = 5};
+    runtime_userlog_result(&result, now);
+    assert(!result.feedback.failed && result.page.kind == OPERATION_PAGE_USERTABLE);
+    assert(result.feedback.page_found && !result.feedback.page_next);
+    assert(result.page.data.usertable.count == 1 && result.page.data.usertable.rows[0].user == 5);
+
+    memset(&result, 0, sizeof(result));
+    result.structured = 1;
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_STATS, .target = 6};
+    runtime_userlog_result(&result, now);
+    assert(result.page.kind == OPERATION_PAGE_USERSTATS && !result.feedback.page_found);
+    assert(result.page.data.userlog.user == 6 && result.page.data.userlog.logins == 2);
+
+    memset(&result, 0, sizeof(result));
+    result.structured = 1;
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_HISTORY, .all = 1};
+    runtime_userlog_result(&result, now);
+    assert(result.page.kind == OPERATION_PAGE_USERLOG && result.feedback.page_found);
+    assert(result.feedback.page_next && result.feedback.page_next == result.page.data.userlog.next);
+
+    result.userlog_request.cursor = UINT32_MAX;
+    uint32_t previous = result.feedback.page_next;
+    runtime_userlog_result(&result, now);
+    assert(result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
+    assert(result.page.kind == OPERATION_PAGE_USERLOG && result.feedback.page_next == previous);
+
+    memset(&result, 0, sizeof(result));
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_STATS, .target = 5};
+    runtime_userlog_result(&result, now);
+    assert(!result.page.kind && !result.feedback.page_found && !result.feedback.failed);
+    assert(strstr(result.text, "USERSTATS 5 LOGINS 1 SECONDS 11 "));
+    result.userlog_request.cursor = UINT32_MAX;
+    runtime_userlog_result(&result, now);
+    assert(!result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
+}
+
 /* A final account update can coincide with transport shutdown. */
 static void check_slot_reuse(const char *path) {
     assert(userlog_connect(3, "RAW", 4000000));
@@ -168,6 +212,7 @@ int main(int argc, char **argv) {
     assert(!page.count && !page.next);
     check_slot_reuse(argv[1]);
     check_report_scope(4030000);
+    check_runtime_reports(4030000);
     userlog_close();
     puts(
         "PASS: monotonic duration, checkpointed crash recovery, concurrent sessions and logout exclusion");
