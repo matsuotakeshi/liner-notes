@@ -220,6 +220,15 @@ int main(void) {
     assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
     puts("PASS: monotonic/idempotent commits, SQLite integer bounds and rollback preservation");
     sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_language_save(1, "ja"));
+    assert(!member_settings_repository_ui_save(1, "mmm"));
+    assert(!member_settings_repository_sequencer_set(1, 3, 30));
+    assert(!member_settings_repository_check_save(1, 3, "", 700));
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    assert(member_settings_repository_language_get(1, tag) && !strcmp(tag, "de-AT"));
+    char saved_ui[32];
+    assert(member_settings_repository_ui_get(1, saved_ui) && !*saved_ui);
+    assert(member_settings_repository_check_get(1, 3, "", &stamp) && stamp == 50);
     assert(!member_settings_repository_menu_save(1, 0));
     assert(!member_settings_repository_check_save(1, 0, "2:0", 600));
     assert(member_settings_repository_menu_get(1, &mode) && mode == 2);
