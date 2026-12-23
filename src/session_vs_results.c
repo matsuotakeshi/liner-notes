@@ -75,24 +75,27 @@ void vs_next_board(Session *s) {
     VsUi *u = vs(s);
     if (u->board_at < u->board_count) {
         vs_select_board_id(s, u->boards[u->board_at++]);
-    } else if (u->targets_next)
+    } else if (u->targets_next) {
         vs_request_setting(s, VS_TARGETS, u->scope, 0, u->targets_next, 0);
-    else {
+    } else {
         vs_home(s);
-        if (!session_display_emit(s, DISPLAY_NEWS_COMPLETE))
+        if (!session_display_emit(s, DISPLAY_NEWS_COMPLETE)) {
             session_display_menu_or_notice(s, DISPLAY_DIALOG_VS_NEWS_COMPLETE, NULL);
+        }
     }
 }
 
 void vs_next_article(Session *s) {
     VsUi *u = vs(s);
     if (u->related) {
-        if (u->group_root)
+        if (u->group_root) {
             vs_request_page(s, VS_SELECT, u->group_root, u->continuation, 0, 1);
-        else
+        } else {
             vs_request_page(s, VS_GROUP, 0, u->root_cursor, 0, 0);
-    } else
+        }
+    } else {
         vs_request_page(s, VS_SELECT, 0, u->continuation, 0, 1);
+    }
 }
 
 void vs_board(Session *s) {
@@ -121,8 +124,9 @@ void vs_board(Session *s) {
 static void exhausted(Session *s) {
     VsUi *u = vs(s);
     if (!u->scan) {
-        if (!session_display_emit(s, DISPLAY_READER_END))
+        if (!session_display_emit(s, DISPLAY_READER_END)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_NO_MORE, NULL);
+        }
         return;
     }
     if (u->related && u->group_root) {
@@ -131,8 +135,9 @@ static void exhausted(Session *s) {
         vs_next_article(s);
         return;
     }
-    if (!vs_request_setting(s, VS_COMMIT, s->core.board, 0, 0, u->until))
+    if (!vs_request_setting(s, VS_COMMIT, s->core.board, 0, 0, u->until)) {
         vs_home(s);
+    }
 }
 
 /* A sparse page can advance the root search or the current thread. Never
@@ -147,14 +152,16 @@ static void page_result(Session *s, const ArticlePage *p) {
     }
     if (!p->count) {
         if (p->next) {
-            if (u->page == VS_GROUP)
+            if (u->page == VS_GROUP) {
                 u->root_cursor = p->next;
-            else if (u->scan)
+            } else if (u->scan) {
                 u->continuation = p->next;
+            }
             vs_request_page(s, u->page, u->scan ? u->group_root : u->selector_root, p->next,
                             u->page_backwards, u->scan && u->page != VS_GROUP);
-        } else
+        } else {
             exhausted(s);
+        }
         return;
     }
     if (u->page == VS_GROUP) {
@@ -177,11 +184,12 @@ static void settings_result(Session *s, const OperationResult *r, const Operatio
     if (r->service_action == VS_MODE_GET || r->service_action == VS_MODE_SET) {
         u->restore_mode = 0;
         u->related = r->service_number != 0;
-        if (r->service_action == VS_MODE_SET)
+        if (r->service_action == VS_MODE_SET) {
             session_display_menu_or_notice(s, DISPLAY_VS_ORDER_SAVED,
                                            &(DisplayMenuView){.reading = {.related = u->related}});
-        else
+        } else {
             vs_menu(s, 0);
+        }
     } else if (r->service_action == VS_TARGETS && p && p->kind == OPERATION_PAGE_MMM_SCANLIST) {
         const MmmScanList *list = &p->data.mmm_scanlist;
         u->targets_next = r->service_next;
@@ -208,9 +216,9 @@ static void settings_result(Session *s, const OperationResult *r, const Operatio
                 .reading = {.title = u->common.board_title, .automatic = u->automatic}};
             session_display_wrapped_menu(s, DISPLAY_VS_SCAN_START, &view);
             vs_news_order(s);
-            if (u->automatic)
+            if (u->automatic) {
                 vs_next_article(s);
-            else {
+            } else {
                 u->await_start = 1;
                 vs_menu(s, 0);
             }
@@ -219,10 +227,11 @@ static void settings_result(Session *s, const OperationResult *r, const Operatio
                 s, DISPLAY_VS_POINTER_VALUE,
                 &(DisplayMenuView){.reading = {.sequence_at = r->since}});
         }
-    } else if (r->service_action == VS_COMMIT && u->scan)
+    } else if (r->service_action == VS_COMMIT && u->scan) {
         vs_next_board(s);
-    else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_SETTING_SAVED, NULL);
+    }
 }
 
 static void failed_result(VsUi *u, MmmJob job) {
@@ -342,8 +351,9 @@ void vs_tick(Session *s) {
     VsUi *u = vs(s);
     if (u->restore_mode) {
         u->restore_mode = 0;
-        if (!vs_request_setting(s, VS_MODE_GET, 0, 0, 0, 0))
+        if (!vs_request_setting(s, VS_MODE_GET, 0, 0, 0, 0)) {
             mmm_prompt(s);
+        }
     } else if (u->automatic && u->next_display && session_output_drained(s)) {
         u->next_display = 0;
         vs_next_article(s);
@@ -365,8 +375,9 @@ int vs_scan_cancelled(Session *s) {
 
 void vs_scan_stop(Session *s) {
     VsUi *u = vs(s);
-    if (!u->scan)
+    if (!u->scan) {
         return;
+    }
     vs_home(s);
     u->scan_cancelled = s->core.pending != 0;
     mmm_prompt(s);
