@@ -257,7 +257,7 @@ static BoardAccess board_read_access(const Vault *v, const Principal *p, unsigne
     return board_path_readable(v, p, index) ? BOARD_READER : BOARD_HIDDEN;
 }
 
-/* A listing has already checked the read path and delegation. A direct
+/* A visible board has already passed the read and delegation checks. A direct
  * upload must first reject menus, then check delegation and the upload ACL
  * before walking the read path. Both require a separate capability check. */
 static int board_upload_at(const Vault *v, const Principal *p, unsigned index,
@@ -273,9 +273,12 @@ static int board_upload_at(const Vault *v, const Principal *p, unsigned index,
            (visible ? *visible == BOARD_READER : board_path_readable(v, p, index));
 }
 
+typedef enum { CHECK_READ, CHECK_UPLOAD, CHECK_READ_THEN_UPLOAD } BoardRequirement;
+
 /* A manager may inspect a missing name. Upload destinations in a configured
  * catalog must exist even for managers. Unconfigured vaults allow flat names. */
-static int board_allows(Vault *v, const Principal *p, const char *name, int upload) {
+static int board_allows(const Vault *v, const Principal *p, const char *name,
+                        BoardRequirement requirement) {
     if (!v->catalog.board_count) {
         return 1;
     }
@@ -283,8 +286,14 @@ static int board_allows(Vault *v, const Principal *p, const char *name, int uplo
     if (index < 0) {
         return board_manage_at(v, p, vault_catalog_ancestor(&v->catalog, name));
     }
-    return upload ? board_upload_at(v, p, (unsigned)index, NULL)
-                  : board_read_access(v, p, (unsigned)index) != BOARD_HIDDEN;
+    if (requirement == CHECK_UPLOAD) {
+        return board_upload_at(v, p, (unsigned)index, NULL);
+    }
+    BoardAccess access = board_read_access(v, p, (unsigned)index);
+    if (access == BOARD_HIDDEN) {
+        return 0;
+    }
+    return requirement == CHECK_READ || board_upload_at(v, p, (unsigned)index, &access);
 }
 
 typedef struct {
@@ -882,7 +891,7 @@ static const VaultFileState *published_file(Vault *v, uint32_t id) {
 /* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
 static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
     const VaultFileState *file = published_file(v, id);
-    if (!file || !board_allows(v, p, file->entry.category, 0)) {
+    if (!file || !board_allows(v, p, file->entry.category, CHECK_READ)) {
         return NULL;
     }
     return file;
@@ -1515,7 +1524,7 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
         }
         const char *category = committed ? file->entry.category : file->upload.category;
         if (!allowed(p, CAP_VAULT_UPLOAD) || strcmp(file->upload.publisher, p->subject) ||
-            !board_allows(v, p, category, 1)) {
+            !board_allows(v, p, category, CHECK_UPLOAD)) {
             return VAULT_DENIED;
         }
     }
@@ -1727,11 +1736,10 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
 
 /* Only the current publisher can use the non-manager path. The calling
  * operation checks its own capabilities before applying board permissions. */
-static int publisher_access(Vault *v, const Principal *p, const VaultEntry *entry,
-                            int require_read) {
+static int publisher_access(const Vault *v, const Principal *p, const VaultEntry *entry,
+                            BoardRequirement requirement) {
     return !strcmp(entry->publisher, p->subject) &&
-           (!require_read || board_allows(v, p, entry->category, 0)) &&
-           board_allows(v, p, entry->category, 1);
+           board_allows(v, p, entry->category, requirement);
 }
 
 /* Record deletion first. Recheck permissions even when retrying just the
@@ -1743,7 +1751,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
     }
     const VaultEntry *entry = &file->entry;
     if (!board_manage(v, p, entry->category) &&
-        (!allowed(p, CAP_VAULT_READ) || !publisher_access(v, p, entry, 1))) {
+        (!allowed(p, CAP_VAULT_READ) || !publisher_access(v, p, entry, CHECK_READ_THEN_UPLOAD))) {
         return VAULT_DENIED;
     }
     if (!file->deleted) {
@@ -1885,7 +1893,9 @@ static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *ent
     if (kind != VAULT_EDIT_DESCRIPTION && kind != VAULT_EDIT_ASCII) {
         return 0;
     }
-    return publisher_access(v, p, entry, kind == VAULT_EDIT_DESCRIPTION);
+    BoardRequirement requirement =
+        kind == VAULT_EDIT_DESCRIPTION ? CHECK_READ_THEN_UPLOAD : CHECK_UPLOAD;
+    return publisher_access(v, p, entry, requirement);
 }
 
 static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
