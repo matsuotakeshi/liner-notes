@@ -585,6 +585,10 @@ the path, permissions and whether another process holds the file.
 
 While a server request is pending or a binary or ZMODEM transfer is active, the idle timeout is suspended. The session time limit for the member’s level still applies.
 
+Doorの利用中、転送中、パスワードなどの秘密入力中は接続時間の警告と猶予の案内が表示されません。案内が出なくても、猶予が終わると切断されます。
+
+Session warnings and grace notices are suppressed during a Door session, a transfer or a secret prompt. The connection still closes when the grace period ends.
+
 無入力とレベル別の時間には、それぞれ0〜86400秒を指定できます。例えば
 `--idle-seconds 600 --level-seconds 5:86400` は無入力10分、レベル5の接続時間24時間です。
 どちらかを0にしても、もう一方の制限は変わりません。
