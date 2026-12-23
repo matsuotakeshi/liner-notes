@@ -310,6 +310,38 @@ static void children(void) {
     assert(vault_query_children(v, &member, "123456789012345678901234567890123456789012345678901",
                                 0, &out) == VAULT_INVALID);
 }
+/** Keep every direct child from the last page, including the fifteenth row. */
+static void child_page_boundaries(void) {
+    for (unsigned first = 0; first < 8; first++) {
+        for (unsigned second = 0; second <= 8; second++) {
+            reset();
+            board_count = 17;
+            for (unsigned i = 0; i < 16; i++) {
+                int child = i < first || (i >= 8 && i - 8 < second);
+                const char *prefix = child ? "pub/" : "pub/sub/";
+                snprintf(boards[i].name, sizeof(boards[i].name), "%sf%u", prefix, i);
+            }
+            strcpy(boards[16].name, "pub/last");
+            VaultQueryChildren out;
+            assert(vault_query_children(v, &member, "pub", 0, &out) == VAULT_OK);
+            unsigned collected = first + second;
+            assert(out.count == collected + (collected < 8));
+            assert(selected == 1 && calls == (collected < 8 ? 3u : 2u));
+            assert(out.next == (collected < 8 ? 0u : 17u));
+            for (unsigned i = 0; i < collected; i++) {
+                unsigned index = i < first ? i : 8 + i - first;
+                assert(!strcmp(out.rows[i].name, boards[index].name));
+                assert(!strcmp(out.rows[i].display, boards[index].name + 4));
+            }
+            if (out.next) {
+                assert(vault_query_children(v, &member, "pub", out.next, &out) == VAULT_OK);
+                assert(out.count == 1 && !out.next && selected == 2);
+            }
+            assert(!strcmp(out.rows[out.count - 1].display, "last"));
+        }
+    }
+}
+
 static void detail(void) {
     reset();
     fill(1);
@@ -364,6 +396,7 @@ int main(void) {
     matching();
     scoped_match_limits();
     children();
+    child_page_boundaries();
     detail();
     reports();
     puts(
