@@ -228,6 +228,24 @@ static size_t draft_row_size(unsigned char tag, size_t body_len) {
     return size < 128 ? 128 : size;
 }
 
+static void reset_draft_index(DraftIndex *draft, uint32_t revision) {
+    memset(draft, 0, sizeof(*draft));
+    draft->revision = revision;
+}
+
+/** Index only a validated or successfully appended row. The descriptor must still
+ * point just past the record. A replayed removal retains its offset, whereas a
+ * live removal only needs reset_draft_index and does not seek.
+ */
+static void index_draft(DraftIndex *draft, const unsigned char *row, size_t size) {
+    reset_draft_index(draft, record_get32(row + 16));
+    draft->board = record_get32(row + 8);
+    draft->parent = record_get32(row + 12);
+    memcpy(draft->title, row + DRAFT_TITLE_OFFSET, record_get32(row + 20));
+    draft->length = record_get32(row + 24);
+    draft->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - size + DRAFT_BODY_OFFSET;
+}
+
 /** The first 128 bytes are already in row. Bound the continuation before reading it.
  * D is fixed-width. A compacted d may also contain a short body.
  */
@@ -269,13 +287,7 @@ static int replay_draft(unsigned char *row) {
     } else if (board || parent || title_len || length) {
         return 0;
     }
-    memset(draft, 0, sizeof(*draft));
-    draft->revision = revision;
-    draft->board = board;
-    draft->parent = parent;
-    memcpy(draft->title, row + DRAFT_TITLE_OFFSET, title_len);
-    draft->length = length;
-    draft->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - size + DRAFT_BODY_OFFSET;
+    index_draft(draft, row, size);
     return 1;
 }
 
@@ -990,15 +1002,11 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
         return -1;
     }
     *revision = current->revision + 1;
-    memset(current, 0, sizeof(*current));
-    if (!remove) {
-        current->board = draft->board;
-        current->parent = draft->parent;
-        strcpy(current->title, draft->title);
-        current->length = (uint32_t)bl;
-        current->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - row_size + DRAFT_BODY_OFFSET;
+    if (remove) {
+        reset_draft_index(current, *revision);
+    } else {
+        index_draft(current, row, row_size);
     }
-    current->revision = *revision;
     OPENSSL_cleanse(row, sizeof(row));
     return 1;
 }
