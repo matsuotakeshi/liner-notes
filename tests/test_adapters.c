@@ -3741,6 +3741,48 @@ static void wani_service_shortcuts(void) {
     free(u);
 }
 
+/** A manual change must not consume the pending scan or replace an outstanding job. */
+static void busy_sequence_updates(void) {
+    static Session s;
+    static Memory output;
+    static NetCockUi net;
+    static WaniUi wani;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.previous_login = UINT64_C(4294967297);
+    s.core.board = 27;
+    const struct {
+        int is_net;
+        const char *command;
+        int valid;
+    } cases[] = {{1, "PMOVE T", 1},
+                 {1, "PMOVE L", 1},
+                 {1, "PMOVE D 2024-02-29", 1},
+                 {1, "PMOVE D 2023-02-29", 0},
+                 {0, "seqset reset", 1},
+                 {0, "seqset 2024-02-29", 1},
+                 {0, "seqset 2023-02-29", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reset(&output);
+        s.ui_binding.active = cases[i].is_net ? session_ui_net_cock() : session_ui_wani_bbs();
+        s.ui_binding.state = cases[i].is_net ? (void *)&net : (void *)&wani;
+        MmmUi *m = mmm_state(&s);
+        m->job = JOB_MAIL;
+        m->language = LANGUAGE_EN;
+        m->screen = MAIN_SCREEN;
+        net.until = wani.until = 91;
+        char line[32];
+        strcpy(line, cases[i].command);
+        s.ui_binding.active->line(&s, line, strlen(line));
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].valid);
+        assert(net.until == 91 && wani.until == 91);
+        assert(s.core.board == 27 && s.core.pending && m->job == JOB_MAIL);
+    }
+}
+
 /** A pending operation must not collapse the four case-sensitive scan exits. */
 static void wani_scan_exits(void) {
     static Session s;
@@ -6048,6 +6090,7 @@ int main(int argc, char **argv) {
     topic_pages();
     wani_personal_editor();
     wani_service_shortcuts();
+    busy_sequence_updates();
     wani_scan_exits();
     busy_board_root();
     board_parent_commands();
