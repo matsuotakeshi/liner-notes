@@ -124,6 +124,10 @@ compaction, use the pre-compaction backup to inspect the original audit trail.
 After compaction, check a renamed or reassigned upload under its current name and
 owner. The person who completed the upload may differ from its current owner.
 
+転送方式を複数回記録した場合、整理後の索引には最後の方式が残ります。受信中の予約には確定や取消の記録を追加しません。
+
+Compaction retains the last recorded transfer protocol. A pending reservation stays pending.
+
 保管庫の索引を整理したら、ボードの階層、表示名、担当者、パスワードによる入室制限、案内文を確認してください。書き込みや同期に失敗した出力は、ファイルが残っていても復旧には使わず、原因を解消してから別の出力先に作り直します。
 
 After compacting the vault index, check the board hierarchy, labels, delegated operators, password restrictions and guides. If writing or syncing fails, keep the original index. Resolve the error and create a fresh copy at a different path before restoring.
