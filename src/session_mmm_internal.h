@@ -259,6 +259,14 @@ const char *mmm_local(const Session *s, const char *en, const char *ja);
 void mmm_prompt(Session *s);
 void mmm_menu(Session *s, int requested);
 OperationRequest *mmm_request(Session *s, char op);
+typedef struct {
+    uint32_t board;
+    uint32_t article;
+    uint32_t role_board; /* Selected board during temporary traversal, or zero for normal lookup. */
+} MmmReadReceipt;
+/** Build a mark for the displayed article. Pass the result (including NULL) to
+ * mmm_submit. The caller controls when output is complete and whether to retry. */
+OperationRequest *mmm_seen_request(Session *s, MmmReadReceipt receipt);
 int mmm_submit(Session *s, OperationRequest *q, MmmJob job);
 void mmm_clear_composition(MmmUi *m);
 /** Copy a borrowed successful article draft result into the editor.

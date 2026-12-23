@@ -208,14 +208,10 @@ void erika_tick(Session *s) {
     ErikaAdvance advance = u->advance;
     u->advance = ERIKA_ADVANCE_NONE;
     if (advance == ERIKA_ADVANCE_SEEN && s->core.user) {
-        OperationRequest *q = mmm_request(s, 's');
-        if (q) {
-            q->board = u->thread_board;
-            q->role_board = s->core.board;
-            q->number = u->delivered_id;
-            if (mmm_submit(s, q, JOB_ERIKA_SEEN)) {
-                return;
-            }
+        const MmmReadReceipt receipt = {
+            .board = u->thread_board, .article = u->delivered_id, .role_board = s->core.board};
+        if (mmm_submit(s, mmm_seen_request(s, receipt), JOB_ERIKA_SEEN)) {
+            return;
         }
         erika_stop(s);
     } else {

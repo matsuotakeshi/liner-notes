@@ -155,6 +155,16 @@ OperationRequest *mmm_request(Session *s, char op) {
     return q;
 }
 
+OperationRequest *mmm_seen_request(Session *s, MmmReadReceipt receipt) {
+    OperationRequest *q = mmm_request(s, 's');
+    if (q) {
+        q->board = receipt.board;
+        q->number = receipt.article;
+        q->role_board = receipt.role_board;
+    }
+    return q;
+}
+
 int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
     if (!q)
         return 0;
@@ -1595,18 +1605,15 @@ void mmm_stream_pause(Session *s) {
 void mmm_stream_step(Session *s) {
     MmmUi *m = mmm_state(s);
     if (m->stream_seen) {
-        OperationRequest *q = mmm_request(s, 's');
-        if (q) {
-            q->board = m->stream_seen_board;
-            q->number = m->stream_seen;
-            if (mmm_submit(s, q, JOB_STREAM_SEEN))
-                return;
+        const MmmReadReceipt receipt = {.board = m->stream_seen_board, .article = m->stream_seen};
+        if (!mmm_submit(s, mmm_seen_request(s, receipt), JOB_STREAM_SEEN)) {
+            mmm_stream_pause(s);
         }
-        mmm_stream_pause(s);
         return;
     }
-    if (!m->continuous)
+    if (!m->continuous) {
         return;
+    }
     if (m->stream_at < m->row_count) {
         if (mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[m->stream_at], JOB_STREAM_READ)) {
             m->stream_at++;

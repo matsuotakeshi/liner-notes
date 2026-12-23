@@ -1479,14 +1479,10 @@ static void body_result(Session *s, SessionResultView result) {
     if (!session_core_live(&s->core)) {
         return;
     }
-    OperationRequest *q = mmm_request(s, 's');
-    if (q) {
-        q->number = content->id;
-        if (mmm_submit(s, q, JOB_NET_SEEN)) {
-            return;
-        }
+    const MmmReadReceipt receipt = {.board = s->core.board, .article = content->id};
+    if (!mmm_submit(s, mmm_seen_request(s, receipt), JOB_NET_SEEN)) {
+        u->continuous = u->scanning = 0;
     }
-    u->continuous = u->scanning = 0;
 }
 
 static void failed_job(NetCockUi *u, MmmJob job) {

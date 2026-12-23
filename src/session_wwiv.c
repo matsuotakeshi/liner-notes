@@ -39,15 +39,14 @@ void wwiv_tick(Session *s) {
         if (!session_output_drained(s)) {
             return;
         }
-        OperationRequest *q = mmm_request(s, 's');
-        if (q) {
-            q->board = u->seen_board;
-            q->role_board = s->core.board;
-            q->number = u->seen_article;
-        }
-        u->seen_article = u->seen_board = 0;
-        if (!q || !mmm_submit(s, q, JOB_WWIV_SEEN))
+        const MmmReadReceipt receipt = {
+            .board = u->seen_board, .article = u->seen_article, .role_board = s->core.board};
+        OperationRequest *q = mmm_seen_request(s, receipt);
+        u->seen_article = 0;
+        u->seen_board = 0;
+        if (!mmm_submit(s, q, JOB_WWIV_SEEN)) {
             mmm_prompt(s);
+        }
         return;
     }
     if (!u->restore)

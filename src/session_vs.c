@@ -1512,13 +1512,8 @@ static void article_result(Session *s, const OperationContent *content, const ch
     if (!session_core_live(&s->core)) {
         return;
     }
-    OperationRequest *q = mmm_request(s, 's');
-    if (!q) {
-        stop_scan(u);
-        return;
-    }
-    q->number = content->id;
-    if (!mmm_submit(s, q, JOB_VS_MARK)) {
+    const MmmReadReceipt receipt = {.board = s->core.board, .article = content->id};
+    if (!mmm_submit(s, mmm_seen_request(s, receipt), JOB_VS_MARK)) {
         stop_scan(u);
     }
 }

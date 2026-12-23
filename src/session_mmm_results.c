@@ -157,12 +157,8 @@ void mmm_clear_article_page(Session *s) {
 }
 
 static void request_seen(Session *s, uint32_t board, uint32_t article) {
-    OperationRequest *q = mmm_request(s, 's');
-    if (q) {
-        q->board = board;
-        q->number = article;
-        mmm_submit(s, q, JOB_SEEN);
-    }
+    const MmmReadReceipt receipt = {.board = board, .article = article};
+    mmm_submit(s, mmm_seen_request(s, receipt), JOB_SEEN);
 }
 
 void mmm_next_article_page(Session *s) {
