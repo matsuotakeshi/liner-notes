@@ -496,6 +496,47 @@ static void delegated_categories(void) {
     free(v);
 }
 
+/* Each request must check the current ancestor grants and policy. Only
+ * existing records can use delegated access to a missing destination. */
+static void board_access_paths(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    const char *names[] = {"", "Games", "Games/New"};
+    Principal reader = {"user", CAP_VAULT_READ | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    for (unsigned i = 0; i < 3; i++) {
+        char text[241];
+        vault_policy_format(text, names[i], "all", "all");
+        assert(vault_catalog_apply_policy(&v->catalog, text));
+        v->catalog.boards[i].revision = 11 + i;
+    }
+    for (unsigned mask = 0; mask < 256; mask++) {
+        for (unsigned i = 0; i < 3; i++) {
+            reader.vault_grants[i + 1] = mask & (1u << i) ? 11 + i : 10 + i;
+        }
+        strcpy(v->catalog.boards[1].sigop, mask & 8 ? reader.subject : "other");
+        reader.capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD;
+        if (mask & 16) {
+            reader.capabilities |= CAP_VAULT_MANAGE;
+        }
+        char text[241];
+        vault_policy_format(text, names[0], mask & 32 ? "none" : "all", "all");
+        assert(vault_catalog_apply_policy(&v->catalog, text));
+        vault_policy_format(text, names[2], "all", mask & 64 ? "none" : "all");
+        assert(vault_catalog_apply_policy(&v->catalog, text));
+        v->catalog.boards[2].layout.menu = !!(mask & 128);
+        int manager = !!(mask & 24);
+        int readable = manager || ((mask & 7) == 7 && !(mask & 32));
+        int upload = readable && !(mask & 128) && (manager || !(mask & 64));
+        assert(board_manage(v, &reader, names[2]) == manager);
+        assert(existing_file_access(v, &reader, names[2], CHECK_READ) == readable);
+        assert(existing_file_access(v, &reader, names[2], CHECK_UPLOAD) == upload);
+        assert(existing_file_access(v, &reader, "Games/Missing", CHECK_READ) == manager);
+        FileDestination dest;
+        assert(!resolve_destination(v, "Games/Missing", &dest));
+    }
+    free(v);
+}
+
 /* Exercise every catalog slot without requiring one durable sync per board. */
 static void full_board_catalog(void) {
     Vault *v = calloc(1, sizeof(*v));
@@ -1124,6 +1165,7 @@ int main(int argc, char **argv) {
     replay_uploads();
     replay_copy();
     delegated_categories();
+    board_access_paths();
     full_board_catalog();
     stable_catalog_indices();
     mismatched_payload(argv[1], source, "payloa");
