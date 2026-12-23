@@ -311,6 +311,18 @@ static void transfer_preflight_notices(void) {
         reset(&output);
         mmm_mail_batch_result(&s, &(OperationFeedback){0});
         assert(strstr((char *)output.data, "No attachments available"));
+        OperationFeedback attachments = {.mail_batch = 1, .count = BATCH_CAPACITY};
+        for (unsigned i = 0; i < attachments.count; i++) {
+            attachments.ids[i] = UINT32_MAX;
+        }
+        reset(&output);
+        s.connection.transfer_protocol = PROTOCOL_XMODEM;
+        mmm_mail_batch_result(&s, &attachments);
+        assert(strstr((char *)output.data, "one file at a time"));
+        reset(&output);
+        attachments.count++;
+        mmm_mail_batch_result(&s, &attachments);
+        assert(strstr((char *)output.data, "No attachments available"));
         assert(!s.connection.zmodem_start && !s.core.pending && ui.job == JOB_NONE);
     }
 }

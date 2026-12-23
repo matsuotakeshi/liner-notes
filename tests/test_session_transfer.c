@@ -343,6 +343,12 @@ static void mail_batch_start(Session *s) {
     TransferTrace trace = {0};
     s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
     completion->feedback.mail_batch = 1;
+    strcpy(s->connection.zmodem_text, "previous");
+    assert(session_impl_mail_batch_result(s, completion, 0));
+    assert(!trace.op && !strcmp(s->connection.zmodem_text, "previous"));
+    completion->feedback.count = BATCH_CAPACITY + 1;
+    assert(session_impl_mail_batch_result(s, completion, 0));
+    assert(!trace.op && !*s->connection.zmodem_text);
     completion->feedback.count = 2;
     completion->feedback.ids[0] = 7;
     completion->feedback.ids[1] = 3;
