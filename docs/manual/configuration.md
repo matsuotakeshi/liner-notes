@@ -49,6 +49,10 @@ Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` 
 
 承認待ち・退会済みの番号も数え、使用済みの名前を飛ばします。欠番は生じ得ます。会員数の上限は999999件で局の制限が優先します。受付方式（`--registration open|approval|closed`）と詳細申請（`--registration-form detailed`）は採番と独立しています。自由IDに戻すときは `free` に戻し、既存の会員データを維持します。
 
+例えば登録履歴が2件あり、以前の自由ID `ln00003` が退会済みなら、接頭辞 `ln`、最小幅5桁の次の候補は `ln00004` です。申請中の会員は、再起動後も承認されるまでログインできません。
+
+With two accounts on record, a retired login named `ln00003` still reserves that name. Automatic numbering with the prefix `ln` and five digits will try `ln00004` next. Pending applications still require approval after a restart.
+
 本体の起動引数で自動採番を選び、接頭辞と桁数を省略すると、接頭辞は `u`、桁数は6です。`--id-digits` には `1` から `8` までの数字を1文字で指定します。`05` のような指定はできません。
 
 When automatic IDs are enabled without explicit format options, the runtime uses the prefix `u` and a minimum width of six digits. Supply a single digit from `1` through `8` for `--id-digits`. Use `5` instead of `05`.
