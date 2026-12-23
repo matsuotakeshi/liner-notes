@@ -100,10 +100,28 @@ static void check_key_list(const char *path, int valid) {
     assert(!members_key_auth("owner", changed));
 }
 
+static void move_groups(const char *target) {
+    assert(!members_group_move(3, 32, 33));
+    assert(!members_group_move(2, 0, 33));
+    assert(!members_group_move(2, 32, 101));
+    assert(!members_group_move(2, 32, 32));
+    const unsigned path[] = {32, 33, 64, 100, 1};
+    for (size_t i = 1; i < sizeof(path) / sizeof(path[0]); i++) {
+        assert(members_group_move(2, path[i - 1], path[i]) == 1);
+        for (uint32_t user = 1; user <= 2; user++) {
+            assert(!members_in_group(user, path[i - 1]));
+            assert(members_in_group(user, path[i]));
+        }
+    }
+    assert(members_compact(target));
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
         check_key_list(argv[3], !strcmp(argv[2], "keys"));
+    } else if (argc == 4 && !strcmp(argv[2], "move")) {
+        move_groups(argv[3]);
     } else if (argc == 4 && !strcmp(argv[2], "groups")) {
         write_groups(argv[3]);
     } else if (argc == 4) {

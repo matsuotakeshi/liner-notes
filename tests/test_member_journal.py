@@ -390,6 +390,26 @@ def live_groups(binary):
         print('PASS: live group word boundaries, duplicate changes and snapshot')
 
 
+def live_moves(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        target = Path(tmp) / 'snapshot'
+        accounts = [account(1, b'owner'), account(2, b'actor')]
+        initial = journal(accounts + [row('G', i, values=[(8, 1 << 31), (24, 1)]) for i in (1, 2)])
+        source.write_bytes(initial)
+        subprocess.run([binary, source, 'move', target], check=True)
+        raw = source.read_bytes()
+        assert raw.startswith(initial) and len(raw) == len(initial) + 4 * 128
+        for i, (old, new) in enumerate(((32, 33), (33, 64), (64, 100), (100, 1))):
+            start = len(initial) + i * 128
+            expected = row('g', old, values=[(8, new), (12, 2)])
+            expected[16:24] = raw[start + 16 : start + 24]
+            assert raw[start : start + 128] == sealed(expected)
+        levels = [row('L', i, values=[(8, 2), (12, 1), (16, i)]) for i in (1, 2)]
+        assert target.read_bytes() == journal(accounts + levels)
+        print('PASS: live group moves across words, reserved bytes and snapshot')
+
+
 def member_keys(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -459,4 +479,5 @@ if __name__ == '__main__':
         live_accounts(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())
+        live_moves(Path(sys.argv[3]).resolve())
         member_keys(Path(sys.argv[3]).resolve())
