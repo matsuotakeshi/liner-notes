@@ -248,6 +248,14 @@ typedef struct {
 
 /** Return whether the MASH adapter owns this session. */
 int mmm_is_mash(const Session *s);
+/** Consume a main or others number, including an invalid selection. */
+int mash_menu_number(Session *s, uint32_t n);
+/** Try an authenticated MASH shortcut. Zero leaves the line for shared dispatch. */
+int mash_service_line(Session *s, const char *text);
+/** Resolve an open or readnews selection through the shared board request. */
+void mmm_open_board(Session *s, MmmOpen command);
+/** Apply a trimmed sequencer argument or request the current value. */
+void mmm_sequencer_command(Session *s, const char *arg);
 /** Test whether the board action first requests a new-article window. */
 int mmm_open_new_only(const MmmUi *m);
 /** Request a note index and remember the cursor only if accepted. */

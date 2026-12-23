@@ -328,7 +328,7 @@ DISPLAY_DIALOG_CHAT_ROOM	menus/chat-room-prompt.txt	session_erika_k.c	―	―	�
 DISPLAY_CHAT_ROOM_MENU	menus/chat-room.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_CHAT_MENU	menus/chat.txt	session_chat.c, session_erika_k.c, session_mmm_menu.c, session_wani_bbs_display.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_NET_CHILD_BOARDS	menus/child-boards.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_MASH_COMMAND_LIST	menus/command-list.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_MASH_COMMAND_LIST	menus/command-list.txt	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_COMMAND_PROMPT	menus/command-prompt.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_DELETE_CONFIRM	menus/delete-confirm.txt	session_erika_k.c, session_net_cock_display.c, session_vs_display.c, session_wwiv_display.c	―	―	―	―	―	―	UI	UI	UI	UI
 DISPLAY_VS_POST_BOARD_PROMPT	menus/direct-board-prompt.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
@@ -512,7 +512,7 @@ DISPLAY_GUIDE_CHARSET_RESTORE_FAILED	messages.txt#GUIDE_CHARSET_RESTORE_FAILED	r
 DISPLAY_GUIDE_CHARSET_RETRY	messages.txt#GUIDE_CHARSET_RETRY	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_SAVED	messages.txt#GUIDE_CHARSET_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_SELECTED	messages.txt#GUIDE_CHARSET_SELECTED	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHAT_DISABLED	messages.txt#GUIDE_CHAT_DISABLED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHAT_DISABLED	messages.txt#GUIDE_CHAT_DISABLED	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_INPUT	messages.txt#GUIDE_CHAT_INPUT	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_PREF_SAVED	messages.txt#GUIDE_CHAT_PREF_SAVED	session_mmm_chat.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_UNAVAILABLE	messages.txt#GUIDE_CHAT_UNAVAILABLE	session_mmm_chat.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -587,8 +587,8 @@ DISPLAY_GUIDE_MAIL_SENT	messages.txt#GUIDE_MAIL_SENT	session_mmm_mail.c	共通	�
 DISPLAY_GUIDE_MANAGE_DENIED	messages.txt#GUIDE_MANAGE_DENIED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MANAGE_HELP	messages.txt#GUIDE_MANAGE_HELP	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MASH_NUMBER	messages.txt#GUIDE_MASH_NUMBER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MASH_PROFILE	messages.txt#GUIDE_MASH_PROFILE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MASH_SITE_MENU	messages.txt#GUIDE_MASH_SITE_MENU	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MASH_PROFILE	messages.txt#GUIDE_MASH_PROFILE	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MASH_SITE_MENU	messages.txt#GUIDE_MASH_SITE_MENU	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MENU_MODE_SAVED	messages.txt#GUIDE_MENU_MODE_SAVED	session_big_model.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MESSAGE_UNAVAILABLE	messages.txt#GUIDE_MESSAGE_UNAVAILABLE	session_vs.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	UI	共通
 DISPLAY_GUIDE_MMM_HELPNAV	messages.txt#GUIDE_MMM_HELPNAV	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
@@ -833,22 +833,22 @@ DISPLAY_GUIDE_UI_SAVE_FAILED	messages.txt#GUIDE_UI_SAVE_FAILED	session_menu.c	�
 DISPLAY_GUIDE_UI_SESSION_ONLY	messages.txt#GUIDE_UI_SESSION_ONLY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	session_conference.c, session_display_settings.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_UNAVAILABLE	messages.txt#GUIDE_UI_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MASH_BBS	messages.txt#GUIDE_USAGE_MASH_BBS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_BYE	messages.txt#GUIDE_USAGE_MASH_BYE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_CHAT	messages.txt#GUIDE_USAGE_MASH_CHAT	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_COMMANDS	messages.txt#GUIDE_USAGE_MASH_COMMANDS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_MANUAL	messages.txt#GUIDE_USAGE_MASH_MANUAL	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_MAP	messages.txt#GUIDE_USAGE_MASH_MAP	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE	messages.txt#GUIDE_USAGE_MASH_MY_PROFILE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_NEWS	messages.txt#GUIDE_USAGE_MASH_NEWS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_OTHERS	messages.txt#GUIDE_USAGE_MASH_OTHERS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_PROFILES	messages.txt#GUIDE_USAGE_MASH_PROFILES	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_SEQUENCER	messages.txt#GUIDE_USAGE_MASH_SEQUENCER	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_SETUP	messages.txt#GUIDE_USAGE_MASH_SETUP	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_SYSOP	messages.txt#GUIDE_USAGE_MASH_SYSOP	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_VERSION	messages.txt#GUIDE_USAGE_MASH_VERSION	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_WHO	messages.txt#GUIDE_USAGE_MASH_WHO	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MASH_WIRE	messages.txt#GUIDE_USAGE_MASH_WIRE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_BBS	messages.txt#GUIDE_USAGE_MASH_BBS	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_BYE	messages.txt#GUIDE_USAGE_MASH_BYE	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_CHAT	messages.txt#GUIDE_USAGE_MASH_CHAT	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_COMMANDS	messages.txt#GUIDE_USAGE_MASH_COMMANDS	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_MANUAL	messages.txt#GUIDE_USAGE_MASH_MANUAL	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_MAP	messages.txt#GUIDE_USAGE_MASH_MAP	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE	messages.txt#GUIDE_USAGE_MASH_MY_PROFILE	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_NEWS	messages.txt#GUIDE_USAGE_MASH_NEWS	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_OTHERS	messages.txt#GUIDE_USAGE_MASH_OTHERS	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_PROFILES	messages.txt#GUIDE_USAGE_MASH_PROFILES	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_SEQUENCER	messages.txt#GUIDE_USAGE_MASH_SEQUENCER	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_SETUP	messages.txt#GUIDE_USAGE_MASH_SETUP	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_SYSOP	messages.txt#GUIDE_USAGE_MASH_SYSOP	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_VERSION	messages.txt#GUIDE_USAGE_MASH_VERSION	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_WHO	messages.txt#GUIDE_USAGE_MASH_WHO	session_mash.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_WIRE	messages.txt#GUIDE_USAGE_MASH_WIRE	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL	messages.txt#GUIDE_USAGE_MMM_BOARDLABEL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_USAGE_MMM_CHAT	messages.txt#GUIDE_USAGE_MMM_CHAT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_USAGE_MMM_DRAFT	messages.txt#GUIDE_USAGE_MMM_DRAFT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -987,7 +987,7 @@ DISPLAY_RTBBS_MAIL_UNAVAILABLE	notices/mail-unavailable.txt	session_display.c, s
 DISPLAY_WANI_MANAGE_DENIED	notices/management-denied.txt	session_wani_bbs.c, session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_MANAGE_FAILED	notices/management-failed.txt	session_mmm_results.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_DIALOG_MASH_MANUAL	notices/mash-manual.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_DIALOG_MASH_NAVIGATION	notices/mash-navigation.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_MASH_NAVIGATION	notices/mash-navigation.txt	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_MEMBER_REMOVED	notices/member-removed.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MEMBER_RESUMED	notices/member-resumed.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_RIGHTS_SYNTAX	notices/member-rights-syntax.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―

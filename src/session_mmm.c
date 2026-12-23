@@ -410,7 +410,7 @@ void mmm_ui_choose_profile(Session *s, char *arg) {
 }
 
 /* Both open and readnews resolve the board through the same authorized request. */
-static void open_board(Session *s, MmmOpen command) {
+void mmm_open_board(Session *s, MmmOpen command) {
     static const MmmBoardAction actions[] = {OPEN_INDEX, OPEN_BASE, OPEN_NEW, OPEN_NEW_OR_INDEX};
     MmmUi *m = mmm_state(s);
     m->continuous = command.continuous;
@@ -541,17 +541,7 @@ static void number_menu(Session *s, uint32_t n) {
     if (!s->core.user) {
         return;
     }
-    if (mmm_is_mash(s) && (m->screen == MAIN_SCREEN || m->screen == MASH_OTHERS_SCREEN)) {
-        const char *entry = mash_menu_command(m->screen == MASH_OTHERS_SCREEN, n);
-        if (entry) {
-            char line[24];
-            snprintf(line, sizeof(line), "%s", entry);
-            mmm_ui_shared_command(s, line);
-        } else if (n == 11 && m->screen == MAIN_SCREEN) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_MASH_SITE_MENU, NULL);
-        } else {
-            mmm_bad_service_command(s);
-        }
+    if (mmm_is_mash(s) && mash_menu_number(s, n)) {
         return;
     }
     if (m->screen == NOTES_SCREEN && n <= m->row_count) {
@@ -568,156 +558,12 @@ static void number_menu(Session *s, uint32_t n) {
     }
 }
 
-static int mash_shortcut(Session *s, MashCommand shortcut) {
-    MmmUi *m = mmm_state(s);
-    switch (shortcut) {
-    case MASH_BBS:
-    case MASH_MAP:
-        mmm_ui_root_boards(s);
-        break;
-    case MASH_SETUP:
-        mmm_ui_open_setup(s);
-        break;
-    case MASH_MY_PROFILE:
-        mmm_profile(s, "");
-        break;
-    case MASH_WHO:
-    case MASH_CHAT:
-        if (board_feature_enabled("chat")) {
-            mmm_chat_control(s, shortcut == MASH_WHO ? MMM_CHAT_ONLINE : MMM_CHAT_JOIN);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_DISABLED, NULL);
-        }
-        break;
-    case MASH_OTHERS:
-        m->screen = MASH_OTHERS_SCREEN;
-        mmm_menu(s, 1);
-        break;
-    case MASH_BYE:
-        mmm_off(s, 0);
-        break;
-    case MASH_VERSION:
-        session_display_version(s);
-        break;
-    case MASH_MANUAL:
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_NAVIGATION, NULL);
-        break;
-    case MASH_COMMANDS:
-        session_display_menu_or_notice(s, DISPLAY_MASH_COMMAND_LIST, NULL);
-        break;
-    default:
-        return 0;
-    }
-    return 1;
-}
-
-static void mash_usage(Session *s, MashCommand cmd) {
-    static const DisplayScreen usage[] = {
-        [MASH_BBS] = DISPLAY_GUIDE_USAGE_MASH_BBS,
-        [MASH_SETUP] = DISPLAY_GUIDE_USAGE_MASH_SETUP,
-        [MASH_PROFILES] = DISPLAY_GUIDE_USAGE_MASH_PROFILES,
-        [MASH_MY_PROFILE] = DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE,
-        [MASH_WHO] = DISPLAY_GUIDE_USAGE_MASH_WHO,
-        [MASH_MAP] = DISPLAY_GUIDE_USAGE_MASH_MAP,
-        [MASH_MANUAL] = DISPLAY_GUIDE_USAGE_MASH_MANUAL,
-        [MASH_COMMANDS] = DISPLAY_GUIDE_USAGE_MASH_COMMANDS,
-        [MASH_OTHERS] = DISPLAY_GUIDE_USAGE_MASH_OTHERS,
-        [MASH_NEWS] = DISPLAY_GUIDE_USAGE_MASH_NEWS,
-        [MASH_SEQUENCER] = DISPLAY_GUIDE_USAGE_MASH_SEQUENCER,
-        [MASH_BYE] = DISPLAY_GUIDE_USAGE_MASH_BYE,
-        [MASH_WIRE] = DISPLAY_GUIDE_USAGE_MASH_WIRE,
-        [MASH_SYSOP] = DISPLAY_GUIDE_USAGE_MASH_SYSOP,
-        [MASH_VERSION] = DISPLAY_GUIDE_USAGE_MASH_VERSION,
-        [MASH_CHAT] = DISPLAY_GUIDE_USAGE_MASH_CHAT,
-    };
-    session_display_menu_or_notice(s, usage[cmd], NULL);
-}
-
-static void sequencer_command(Session *s, const char *arg);
-
-static int mash_command(Session *s, const char *text) {
-    MashInput input = mash_parse(text);
-    if (input.command == MASH_UNKNOWN) {
-        return 0;
-    }
-    const char *arg = input.argument;
-    if (!strcmp(arg, "-?")) {
-        mash_usage(s, input.command);
-        return 1;
-    }
-    MmmUi *m = mmm_state(s);
-    switch (input.command) {
-    case MASH_PROFILES:
-        if (*arg) {
-            mmm_profile(s, arg);
-        } else {
-            m->screen = TERM_SCREEN;
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_MASH_PROFILE, NULL);
-        }
-        return 1;
-    case MASH_NEWS: {
-        MmmOpen news;
-        if (mash_news_open(arg, &news)) {
-            m->topics = 1;
-            open_board(s, news);
-            return 1;
-        }
-        break;
-    }
-    case MASH_SEQUENCER: {
-        char sequence[MASH_SEQUENCE_BYTES + 1];
-        if (mash_sequence_argument(arg, sequence)) {
-            sequencer_command(s, sequence);
-            return 1;
-        }
-        break;
-    }
-    case MASH_SYSOP:
-        if (board_feature_enabled("chat")) {
-            mmm_sysop_call(s, arg);
-            return 1;
-        }
-        break;
-    case MASH_WIRE:
-        mmm_mash_wire(s, arg);
-        return 1;
-    default:
-        if (!*arg) {
-            return mash_shortcut(s, input.command);
-        }
-        break;
-    }
-    mmm_bad_service_command(s);
-    return 1;
-}
-
-/* MASH shortcuts in chat and services take precedence over the shared grammar. */
+/* Try the active dialect before shared services, then the general menu grammar. */
 static int active_service_line(Session *s, char *text) {
-    MmmUi *m = mmm_state(s);
-    if (mmm_is_mash(s)) {
-        switch (m->screen) {
-        case CHAT_SCREEN:
-            if (!strcmp(text, "/w")) {
-                mmm_chat_control(s, MMM_CHAT_ONLINE);
-                return 1;
-            }
-            if ((*text == '!' || *text == '$') && mash_command(s, text)) {
-                return 1;
-            }
-            break;
-        case MAIN_SCREEN:
-        case MASH_OTHERS_SCREEN:
-        case NOTES_SCREEN:
-        case BOARD_SCREEN:
-            if (mash_command(s, text)) {
-                return 1;
-            }
-            break;
-        default:
-            break;
-        }
+    if (mmm_is_mash(s) && mash_service_line(s, text)) {
+        return 1;
     }
-    return m->screen != MASH_OTHERS_SCREEN && mmm_service_line(s, text);
+    return mmm_view(s)->screen != MASH_OTHERS_SCREEN && mmm_service_line(s, text);
 }
 
 static void command_usage(Session *s, MmmCommand cmd) {
@@ -760,7 +606,7 @@ static void begin_new_scan(Session *s, const char *arg) {
     mmm_start_new_scan(s, *arg != 0);
 }
 
-static void sequencer_command(Session *s, const char *arg) {
+void mmm_sequencer_command(Session *s, const char *arg) {
     /* Exact MASH -? already displayed its own help before trimming. */
     if (!strcmp(arg, "-?")) {
         command_usage(s, MMM_SEQUENCER);
@@ -799,7 +645,7 @@ static int notes_command(Session *s, MmmInput input) {
         MmmOpen board;
         m->topics = 0;
         if (mmm_open_parse(input.argument, &board)) {
-            open_board(s, board);
+            mmm_open_board(s, board);
         } else {
             mmm_bad_service_command(s);
         }
@@ -825,7 +671,7 @@ static int notes_command(Session *s, MmmInput input) {
         begin_new_scan(s, input.argument);
         break;
     case MMM_SEQUENCER:
-        sequencer_command(s, input.argument);
+        mmm_sequencer_command(s, input.argument);
         break;
     default:
         return 0;
