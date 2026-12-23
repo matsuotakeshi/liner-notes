@@ -83,6 +83,10 @@ RAW表示で使用します。RAWでもTelnet制御は維持します。
 | T応答 | 通常の転送応答文字列 |
 | D応答 | ファイルID+オフセット+0〜768バイト |
 
+終了要求 `Q` の後は、まず `E` をフレームとして受け取り、その後の `BINARY CLOSED` を通常の行として確認してから次の命令を送ります。TCPの受信単位と応答の区切りは一致するとは限りません。
+
+After sending the `Q` frame, read the `E` frame and then the `BINARY CLOSED` text line before sending the next command. Both replies can arrive in one TCP read.
+
 1要求ずつ応答を待ちます。不正フレーム・未対応種別・通常BBS命令混入は切断。途中フレームは15秒、モード待機は60秒で切断します。これは外部lrzsz helperの無通信120秒とは別です。会員停止・認証失効時も通常画面の文字を混ぜず切断します。
 
 ## Python送受信クライアント
