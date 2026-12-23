@@ -1,6 +1,7 @@
 /* Exercise presentation and the return path to the worker without opening a DB. */
 #include "session_internal.h"
 #include "session_display.h"
+#include "decimal_input.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@ static SessionUiSnapshot ui;
 static SessionOperationStatus submission;
 static unsigned fail_row, row_count;
 static char trace[1024];
+static ConferenceRequest *capture;
 
 static void record(const char *text) {
     assert(strlen(trace) + strlen(text) < sizeof(trace));
@@ -55,7 +57,11 @@ int session_display_emit_menu(Session *s, DisplayScreen screen, const DisplayMen
 
 void session_display_menu_or_notice(Session *s, DisplayScreen screen, const DisplayMenuView *menu) {
     (void)s;
-    if (screen == DISPLAY_GUIDE_UI_STORAGE) {
+    if (capture) {
+        assert(!menu &&
+               (screen == DISPLAY_TOPIC_ACTIONS || screen == DISPLAY_GUIDE_TOPIC_UNAVAILABLE));
+        record(screen == DISPLAY_TOPIC_ACTIONS ? "syntax" : "unavailable");
+    } else if (screen == DISPLAY_GUIDE_UI_STORAGE) {
         assert(!menu);
         record("busy");
     } else if (screen == DISPLAY_GUIDE_TOPIC_DENIED) {
@@ -70,6 +76,12 @@ void session_display_menu_or_notice(Session *s, DisplayScreen screen, const Disp
 
 SessionOperationStatus session_submit(Session *s, OperationRequest *q) {
     assert(s->core.active && !s->core.closing);
+    if (capture) {
+        assert(q->op == BOARD_CONFERENCE);
+        *capture = q->conference;
+        record("topic ");
+        return submission;
+    }
     assert(q->op == BOARD_CONFERENCE && q->conference.action == TOPIC_SEEN);
     assert(q->conference.cursor == 42 && !q->conference.room);
     record("seen ");
@@ -78,22 +90,79 @@ SessionOperationStatus session_submit(Session *s, OperationRequest *q) {
 
 /* Command parsing must not be entered while handling a completed request. */
 int session_impl_number_arg(const char *p, uint32_t *number, const char **rest) {
-    (void)p;
-    (void)number;
-    (void)rest;
-    abort();
+    if (!capture) {
+        abort();
+    }
+    return decimal_content_prefix(p, number, rest);
 }
 
 void session_impl_submit(Session *s, BoardRequest *q) {
-    (void)s;
-    (void)q;
-    abort();
+    assert(s->core.active && q->op == BOARD_CONFERENCE);
+    if (!capture) {
+        abort();
+    }
+    *capture = q->conference;
+    record("line ");
 }
 
 const char *message_text(Language language, MessageId id) {
     (void)language;
+    if (capture) {
+        assert(id == MSG_ERR_CONFERENCE_UNAVAILABLE);
+        return "unavailable";
+    }
     assert(id == MSG_ERR_SETTINGS_STORAGE);
     return "retry";
+}
+
+static ConferenceRequest command(Session *s, const char *input, int handled, const char *expected) {
+    char line[CONFERENCE_TEXT + 64];
+    assert(strlen(input) < sizeof(line));
+    strcpy(line, input);
+    ConferenceRequest q = {0};
+    capture = &q;
+    trace[0] = 0;
+    int result = session_topic_command(s, line) || session_impl_conference_command(s, line);
+    capture = NULL;
+    assert(result == handled && !strcmp(line, input) && !strcmp(trace, expected));
+    return q;
+}
+
+static void commands(Session *s) {
+    ui.menu = 1;
+    submission = SESSION_OPERATION_ACCEPTED;
+    command(s, "TOPICS", 0, "");
+    command(s, "TOPIC\tALL", 0, "");
+    command(s, "lineconf ROOMS", 0, "");
+    ConferenceRequest q = command(s, "tOpIc   0", 1, "topic ");
+    assert(q.action == TOPIC_UNREAD && !q.cursor && !q.room);
+    q = command(s, "TOPIC 123", 1, "topic ");
+    assert(q.action == TOPIC_UNREAD && q.cursor == 123);
+    q = command(s, "TOPIC  aLL   18", 1, "topic ");
+    assert(q.action == TOPIC_HISTORY && q.cursor == 18);
+    q = command(s, "topic -d 7", 1, "topic ");
+    assert(q.action == TOPIC_DELETE && q.cursor == 7);
+    q = command(s, "topic -w   MiXeD  text ", 1, "topic ");
+    assert(q.action == TOPIC_POST && !strcmp(q.text, "MiXeD  text "));
+    q = command(s, "LINECONF POST 3   MiXeD  text ", 1, "line ");
+    assert(q.action == CONFERENCE_POST && q.room == 3 && !strcmp(q.text, "MiXeD  text "));
+    command(s, "TOPIC ALL 4 extra", 1, "syntax");
+    command(s, "TOPIC -D 0", 1, "syntax");
+    command(s, "TOPIC -W   ", 1, "syntax");
+    command(s, "TOPIC 4294967296", 1, "syntax");
+    char post[CONFERENCE_TEXT + 11] = "TOPIC -W ";
+    memset(post + 9, 'a', CONFERENCE_TEXT + 1);
+    command(s, post, 1, "syntax");
+    post[9 + CONFERENCE_TEXT] = 0;
+    q = command(s, post, 1, "topic ");
+    assert(q.action == TOPIC_POST && !strcmp(q.text, post + 9));
+    submission = SESSION_OPERATION_BUSY;
+    command(s, "TOPIC 0", 1, "topic unavailable");
+    command(s, "TOPIC ALL", 1, "topic unavailable");
+    s->connection.legacy_connector = 1;
+    command(s, "TOPIC", 1, "topic queue:unavailablequeue:\r\n");
+    command(s, "TOPIC ?", 1, "queue:TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
+    s->connection.legacy_connector = 0;
 }
 
 static void expect(Session *s, OperationResult *r, const char *expected) {
@@ -174,6 +243,7 @@ int main(void) {
     s.core.active = 1;
     assert(!session_impl_conference_result(&s, &r));
     r.page.kind = OPERATION_PAGE_CONFERENCE;
+    commands(&s);
     topic_pages(&s, &r);
     conference_wire(&s, &r);
     puts("PASS: TOPIC page failure, seen handoff and conference wire framing");
