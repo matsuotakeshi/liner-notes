@@ -1550,6 +1550,90 @@ static void topic_continuation(Session *s, ConferenceReply *page) {
     assert(cursor.action == TOPIC_UNREAD && !cursor.next);
 }
 
+/* TALK keeps the unread acknowledgement separate from its page cursor. */
+static void conference_pages(void) {
+    static Session s;
+    static Memory output;
+    static ConferenceReply page;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash()};
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.ui_binding.config = session_ui_default();
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->language = LANGUAGE_EN;
+        m->screen = TALK_SCREEN;
+        const char *shown = (const char *)output.data;
+        reset(&output);
+        page.action = CONFERENCE_LIST;
+        page.status = CONFERENCE_OK;
+        page.next = 8;
+        page.count = 1;
+        page.rows.rooms[0] = (ConferenceRoom){.id = 7, .title = "sample room"};
+        mmm_conference_result(&s, &page);
+        assert(strstr(shown, "sample room") && strstr(shown, "more: next rooms"));
+        assert(m->conference_next == 8 && !m->conference_mark);
+
+        m->conference_room = 7;
+        page.action = CONFERENCE_UNREAD;
+        page.position = 22;
+        page.next = 23;
+        page.rows.lines[0] =
+            (ConferenceLine){.room = 7, .id = 22, .time = 123, .name = "tester", .text = "line"};
+        for (int automatic = 0; automatic <= 1; automatic++) {
+            reset(&output);
+            m->conference_automatic = automatic;
+            mmm_conference_result(&s, &page);
+            assert(strstr(shown, "[7 #22 123 tester] line"));
+            assert((strstr(shown, "more: next lines") != NULL) == !automatic);
+            assert(m->conference_mark == 22 && m->conference_next == 23);
+        }
+        reset(&output);
+        page.count = page.next = 0;
+        mmm_conference_result(&s, &page);
+        assert(!strstr(shown, "No conference lines") && m->conference_mark == 22);
+        assert(!m->conference_next && m->conference_automatic);
+        mmm_conference_tick(&s);
+        assert(!m->conference_automatic && strstr(shown, "Use A"));
+        page.action = CONFERENCE_POSITION;
+        mmm_conference_result(&s, &page);
+        assert(m->conference_mark == 22);
+        page.action = CONFERENCE_SEEN;
+        mmm_conference_result(&s, &page);
+        assert(!m->conference_mark && strstr(shown, "Read through #22"));
+        page.action = CONFERENCE_HISTORY;
+        mmm_conference_result(&s, &page);
+        assert(strstr(shown, "No conference lines"));
+
+        const struct {
+            ConferenceStatus status;
+            const char *message;
+            unsigned room;
+        } errors[] = {
+            {CONFERENCE_DENIED, "Conference access denied", 7},
+            {CONFERENCE_STORAGE, "storage operation failed", 7},
+            {CONFERENCE_MISSING, "not found", 0},
+            {CONFERENCE_INVALID, "Invalid conference input", 0},
+        };
+        for (size_t j = 0; j < sizeof(errors) / sizeof(errors[0]); j++) {
+            reset(&output);
+            m->conference_room = 7;
+            m->conference_automatic = 1;
+            page.status = errors[j].status;
+            mmm_conference_result(&s, &page);
+            assert(!m->conference_automatic && m->conference_room == errors[j].room);
+            assert(strstr(shown, errors[j].message));
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: MMM and MASH conference paging, scan acknowledgement and room recovery");
+}
+
 /* Busy requests expose a second submission without running the worker. */
 static void topic_pages(void) {
     static Session s;
@@ -3356,6 +3440,7 @@ int main(int argc, char **argv) {
     shared_editor_commands();
     shared_draft_buffers();
     editor_transitions();
+    conference_pages();
     topic_pages();
     board_parent_commands();
     board_pages();
