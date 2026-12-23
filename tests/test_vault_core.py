@@ -175,3 +175,37 @@ with tempfile.TemporaryDirectory() as d:
     ]
     assert (folder / 'index.dat').read_bytes() == changed
     assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(expected)
+
+    # A late protocol must precede the outcome on replay. Preserve only the
+    # last label, including for cancelled and still active reservations.
+    folder = p / 'late-protocol'
+    folder.mkdir(mode=0o700)
+    source = (
+        changed
+        + event('Q', b'RETRY', number=4097)
+        + event('Q', b'ZMODEM', number=4097)
+        + event('Q', b'XMODEM', number=4099)
+        + event('Q', b'YMODEM', number=4100)
+        + event('T', b'1', number=4097, actor=b'admin')
+    )
+    (folder / 'index.dat').write_bytes(source)
+    subprocess.run(
+        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(folder)],
+        check=True,
+        timeout=30,
+    )
+    expected = [
+        *saved,
+        *records[:4],
+        seal(reservation),
+        event('Q', b'ZMODEM', number=4097, actor=b'snapshot', at=0),
+        event('P', number=4097),
+        event('O', b'new-owner', number=4097, actor=b'snapshot', at=0),
+        event('T', b'1', number=4097, actor=b'snapshot', at=0),
+        *records[6:9],
+        event('Q', b'XMODEM', number=4099, actor=b'snapshot', at=0),
+        *records[9:],
+        event('Q', b'YMODEM', number=4100, actor=b'snapshot', at=0),
+    ]
+    assert (folder / 'index.dat').read_bytes() == source
+    assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(expected)
