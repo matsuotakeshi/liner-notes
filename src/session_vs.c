@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_vs.h"
 #include "vs_core.h"
-#include "net_cock_core.h"
 #include "mmm_input.h"
 #include "command_word.h"
 #include "date_filter.h"
@@ -57,24 +56,25 @@ static void home(Session *s) {
     u->direct = (VsDirect){0};
 }
 
+static int lookup_board(Session *s, const char *name) {
+    OperationRequest *q = mmm_board_lookup_request(s, name, MMM_NET_DIRECTORY, 0);
+    return mmm_submit(s, q, JOB_VS_LOOKUP);
+}
+
+static int select_board_id(Session *s, uint32_t id) {
+    if (!id) {
+        return lookup_board(s, "#0");
+    }
+    mmm_ui_board_menu(s, id);
+    return s->core.pending != 0;
+}
+
 static int select_board(Session *s, const char *target) {
     uint32_t id;
-    if (mmm_number(*target == '#' ? target + 1 : target, &id)) {
-        char board[16];
-        snprintf(board, sizeof(board), "#%u", id);
-        mmm_ui_enter_board(s, board, OPEN_BOARD_MENU);
-        return s->core.pending != 0;
+    if (mmm_board_number(target, &id)) {
+        return select_board_id(s, id);
     }
-    if (!*target || !mmm_ui_text_valid(target, 80)) {
-        bad(s);
-        return 0;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
-    if (!q)
-        return 0;
-    q->action = NET_LOOKUP;
-    strcpy(q->title, target);
-    return mmm_submit(s, q, JOB_VS_LOOKUP);
+    return lookup_board(s, target);
 }
 
 static void open_post_board(Session *s) {
@@ -124,9 +124,7 @@ static void start_targets(Session *s, uint32_t scope, int automatic, int list_on
 static void next_board(Session *s) {
     VsUi *u = vs(s);
     if (u->board_at < u->board_count) {
-        char id[16];
-        snprintf(id, sizeof(id), "#%u", u->boards[u->board_at++]);
-        select_board(s, id);
+        select_board_id(s, u->boards[u->board_at++]);
     } else if (u->targets_next)
         setting(s, VS_TARGETS, u->scope, 0, u->targets_next, 0);
     else {
@@ -884,9 +882,7 @@ static void directory_command(Session *s, VsCommand c, char *line) {
     } else if (key(c, "A")) {
         set_mask(s, c.argument, 0);
     } else if (mmm_number(c.key, &id) && id <= m->row_count && !*c.argument) {
-        char target[16];
-        snprintf(target, sizeof(target), "#%u", m->rows[id - 1]);
-        select_board(s, target);
+        select_board_id(s, m->rows[id - 1]);
     } else {
         select_board(s, line);
     }
@@ -1197,9 +1193,7 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
     switch (job) {
     case JOB_VS_LOOKUP:
         if (r->service_number) {
-            char board[16];
-            snprintf(board, sizeof(board), "#%u", r->service_number);
-            select_board(s, board);
+            select_board_id(s, r->service_number);
         }
         break;
     case JOB_VS_SETTING:

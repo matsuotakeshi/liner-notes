@@ -29,29 +29,14 @@ static int request(Session *s, int action, uint32_t number, int scope, MmmJob jo
     return mmm_submit(s, q, job);
 }
 
-static void board_id(Session *s, uint32_t id) {
-    char target[16];
-    snprintf(target, sizeof(target), "#%u", id);
-    mmm_ui_enter_board(s, target, OPEN_BOARD_MENU);
-}
-
 static void board_name(Session *s, const char *target, uint32_t parent) {
     uint32_t id;
-    if (mmm_number(*target == '#' ? target + 1 : target, &id)) {
-        board_id(s, id);
+    if (mmm_board_number(target, &id)) {
+        mmm_ui_board_menu(s, id);
         return;
     }
-    if (!*target || !mmm_ui_text_valid(target, 80)) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_WANI);
-    if (q) {
-        q->action = WANI_RESOLVE;
-        q->number = parent;
-        strcpy(q->title, target);
-        mmm_submit(s, q, JOB_WANI_RESOLVE);
-    }
+    OperationRequest *q = mmm_board_lookup_request(s, target, MMM_WANI_DIRECTORY, parent);
+    mmm_submit(s, q, JOB_WANI_RESOLVE);
 }
 
 static void home(Session *s) {
@@ -152,7 +137,7 @@ static void next_target(Session *s) {
         return;
     }
     u->opening = 1;
-    board_id(s, u->scan[u->scan_at++]);
+    mmm_ui_board_menu(s, u->scan[u->scan_at++]);
 }
 
 int wani_board_enter(Session *s) {
@@ -341,7 +326,7 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
     } else if (job == JOB_WANI_PAGE && page && page->kind == OPERATION_PAGE_ARTICLES)
         render_list(s, &page->data.articles);
     else if (job == JOB_WANI_RESOLVE && r->service_number)
-        board_id(s, r->service_number);
+        mmm_ui_board_menu(s, r->service_number);
     else if (job == JOB_WANI_WINDOW) {
         u->since = r->since;
         u->until = r->until;
@@ -1179,7 +1164,7 @@ static void directory_command(Session *s, const WaniCommand *c) {
         } else if (!*arg) {
             uint32_t row;
             if (mmm_number(word, &row) && row <= m->row_count) {
-                board_id(s, m->rows[row - 1]);
+                mmm_ui_board_menu(s, m->rows[row - 1]);
             } else {
                 board_name(s, word, m->parent);
             }

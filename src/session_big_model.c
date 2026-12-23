@@ -640,9 +640,7 @@ static void sig_line(Session *s, const char *line, int key) {
     } else if (key == 'L' && m->next)
         mmm_ui_boards(s, m->next);
     else if (mmm_number(line, &index) && index <= m->row_count) {
-        char id[16];
-        snprintf(id, sizeof(id), "#%u", m->rows[index - 1]);
-        mmm_ui_enter_board(s, id, OPEN_BOARD_MENU);
+        mmm_ui_board_menu(s, m->rows[index - 1]);
     } else
         mmm_bad_service_command(s);
 }
@@ -794,9 +792,7 @@ static int return_command(Session *s, const char *line) {
         return 1;
     }
     if (m->screen == NEW_SCREEN && !strcmp(line, "0") && ui->news_return == BOARD_SCREEN) {
-        char name[16];
-        snprintf(name, sizeof(name), "#%u", ui->news_board);
-        mmm_ui_enter_board(s, name, OPEN_BOARD_MENU);
+        mmm_ui_board_menu(s, ui->news_board);
         return 1;
     }
     if (!strcmp(line, "/") ||

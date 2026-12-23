@@ -6,6 +6,7 @@
 #include "session_mmm_internal.h"
 #include "session_big_model.h"
 #include "session_net_cock.h"
+#include "net_cock_core.h"
 #include "session_vs.h"
 #include "session_wani_bbs.h"
 #include "session_wwiv.h"
@@ -4010,6 +4011,34 @@ static void personal_size_notices(void) {
     }
 }
 
+/** Directory lookups keep the selected board separate from the search parent. */
+static void board_lookup_fields(void) {
+    static Session s;
+    static Memory output;
+    static WaniUi ui;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.board = 37;
+    char name[82];
+    memset(name, 'A', sizeof(name));
+    name[80] = 0;
+    OperationRequest *q = mmm_board_lookup_request(&s, name, MMM_WANI_DIRECTORY, 81);
+    assert(q && q->op == BOARD_WANI && q->action == WANI_RESOLVE && q->number == 81);
+    assert(q->board == 37 && !strcmp(q->title, name));
+    free(q);
+    name[80] = 'Z';
+    name[81] = 0;
+    assert(!mmm_board_lookup_request(&s, name, MMM_WANI_DIRECTORY, 81));
+    assert(!mmm_board_lookup_request(&s, "", MMM_NET_DIRECTORY, 0));
+    assert(!mmm_board_lookup_request(&s, "A\tB", MMM_NET_DIRECTORY, 0));
+    q = mmm_board_lookup_request(&s, "Mixed", MMM_NET_DIRECTORY, 81);
+    assert(q && q->op == BOARD_NET_COCK && q->action == NET_LOOKUP);
+    assert(q->board == 37 && !q->number && !strcmp(q->title, "Mixed"));
+    free(q);
+}
+
 /** Numbered rows choose a persistent ID. Busy submissions preserve the
  * previous target and job. A zero row follows each profile's #0 name path. */
 static void busy_board_choice(void) {
@@ -5898,6 +5927,7 @@ int main(int argc, char **argv) {
     personal_size_notices();
     busy_board_catalog();
     busy_board_choice();
+    board_lookup_fields();
     scan_rows();
     exhausted_scan_targets();
     news_page_fields();

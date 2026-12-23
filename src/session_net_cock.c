@@ -112,7 +112,24 @@ static void body(Session *s) {
     mmm_read_board_article(s, u->selected, 0, JOB_NET_BODY);
 }
 
-static void choose_board(Session *s, char *arg, int write) {
+static void lookup_board(Session *s, const char *name) {
+    OperationRequest *q = mmm_board_lookup_request(s, name, MMM_NET_DIRECTORY, 0);
+    if (q) {
+        nc(s)->input = NC_IDLE;
+        mmm_submit(s, q, JOB_NET_OPERATION);
+    }
+}
+
+static void choose_board_id(Session *s, uint32_t id) {
+    if (!id) {
+        lookup_board(s, "#0");
+        return;
+    }
+    nc(s)->input = NC_IDLE;
+    mmm_ui_board_menu(s, id);
+}
+
+static void choose_board(Session *s, const char *arg, int write) {
     NetCockUi *u = nc(s);
     u->write_board = write;
     if (!*arg || !strcmp(arg, ".") || !strcmp(arg, "?")) {
@@ -121,23 +138,10 @@ static void choose_board(Session *s, char *arg, int write) {
         return;
     }
     uint32_t id;
-    if (mmm_number(*arg == '#' ? arg + 1 : arg, &id)) {
-        char number[16];
-        snprintf(number, sizeof(number), "#%u", id);
-        u->input = NC_IDLE;
-        mmm_ui_enter_board(s, number, OPEN_BOARD_MENU);
-        return;
-    }
-    if (!mmm_ui_text_valid(arg, 80)) {
-        invalid(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
-    if (q) {
-        q->action = NET_LOOKUP;
-        strcpy(q->title, arg);
-        u->input = NC_IDLE;
-        mmm_submit(s, q, JOB_NET_OPERATION);
+    if (mmm_board_number(arg, &id)) {
+        choose_board_id(s, id);
+    } else {
+        lookup_board(s, arg);
     }
 }
 
@@ -161,9 +165,8 @@ static void scan_board(Session *s) {
     const DisplayMenuView scan = {
         .row = &row, .list = {.scan_position = u->scan_index, .scan_total = u->scan_count}};
     session_display_menu_or_notice(s, DISPLAY_NET_SCAN_BOARD, &scan);
-    char id[16];
-    snprintf(id, sizeof(id), "#%u", row.id);
-    choose_board(s, id, 0);
+    u->write_board = 0;
+    choose_board_id(s, row.id);
 }
 
 void net_cock_board(Session *s) {
@@ -413,9 +416,7 @@ static void select_line(Session *s, NetInput c) {
         else
             invalid(s);
     } else if (mmm_number(c.word, &id) && !*c.argument && id <= m->row_count) {
-        char target[16];
-        snprintf(target, sizeof(target), "#%u", m->rows[id - 1]);
-        choose_board(s, target, u->write_board);
+        choose_board_id(s, m->rows[id - 1]);
     } else if (!*c.argument)
         choose_board(s, c.word, u->write_board);
     else
@@ -1226,9 +1227,7 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
             session_display_menu_or_notice(s, DISPLAY_NET_MODE_SAVED, NULL);
         net_cock_menu(s, 0);
     } else if (r->service_action == NET_LOOKUP && r->service_number) {
-        char id[16];
-        snprintf(id, sizeof(id), "#%u", r->service_number);
-        choose_board(s, id, u->write_board);
+        choose_board_id(s, r->service_number);
     } else if ((r->service_action == NET_SCANLIST || r->service_action == NET_SCAN_WINDOW) &&
                page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
         const MmmScanList *list = &page->data.mmm_scanlist;

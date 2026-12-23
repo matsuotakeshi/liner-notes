@@ -538,6 +538,14 @@ typedef enum { MMM_DRAFT_STANDARD, MMM_DRAFT_NET_COCK } MmmDraftMode;
 void mmm_save_draft(Session *s, MmmDraftMode mode);
 /** Handle a borrowed writable editor command after any dialect translation. */
 void mmm_ui_editor(Session *s, char *text);
+/** Open a row or scan target. Zero retains the shared "#0" name lookup. */
+void mmm_ui_board_menu(Session *s, uint32_t id);
+typedef enum { MMM_NET_DIRECTORY, MMM_WANI_DIRECTORY } MmmBoardDirectory;
+/** Build a service lookup from a borrowed name. Only WANI scopes it to parent.
+ * On success transfer the returned request to mmm_submit. On error the
+ * diagnostic has already been sent and no request is outstanding here. */
+OperationRequest *mmm_board_lookup_request(Session *s, const char *name,
+                                           MmmBoardDirectory directory, uint32_t parent);
 void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
 void mmm_ui_read_article(Session *s, uint32_t id);
 /**

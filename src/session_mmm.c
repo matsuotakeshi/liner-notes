@@ -5,6 +5,7 @@
 #include "session_vs.h"
 #include "session_wwiv.h"
 #include "session_erika_k.h"
+#include "net_cock_core.h"
 #include "menu.h"
 #include "mmm_input.h"
 #include "command_word.h"
@@ -213,6 +214,39 @@ void mmm_ui_board(Session *s, uint32_t id) {
     }
 }
 
+void mmm_ui_board_menu(Session *s, uint32_t id) {
+    if (!id) {
+        /* A formatted zero used to be a name, never the current board. */
+        mmm_ui_enter_board(s, "#0", OPEN_BOARD_MENU);
+        return;
+    }
+    mmm_state(s)->action = OPEN_BOARD_MENU;
+    mmm_ui_board(s, id);
+}
+
+OperationRequest *mmm_board_lookup_request(Session *s, const char *name,
+                                           MmmBoardDirectory directory, uint32_t parent) {
+    if (!*name || !mmm_ui_text_valid(name, 80)) {
+        mmm_bad_service_command(s);
+        return NULL;
+    }
+    OperationRequest *q;
+    switch (directory) {
+    case MMM_NET_DIRECTORY:
+        q = mmm_scoped_request(s, BOARD_NET_COCK, NET_LOOKUP, 0, 0);
+        break;
+    case MMM_WANI_DIRECTORY:
+        q = mmm_scoped_request(s, BOARD_WANI, WANI_RESOLVE, parent, 0);
+        break;
+    default:
+        return NULL;
+    }
+    if (q) {
+        strcpy(q->title, name);
+    }
+    return q;
+}
+
 void mmm_ui_enter_board(Session *s, const char *name, MmmBoardAction action) {
     MmmUi *m = mmm_state(s);
     m->action = action;
@@ -221,7 +255,7 @@ void mmm_ui_enter_board(Session *s, const char *name, MmmBoardAction action) {
         mmm_ui_board(s, s->core.board);
         return;
     }
-    if (mmm_number(*name == '#' ? name + 1 : name, &id)) {
+    if (mmm_board_number(name, &id)) {
         mmm_ui_board(s, id);
         return;
     }
