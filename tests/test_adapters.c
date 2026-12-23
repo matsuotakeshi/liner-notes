@@ -918,6 +918,55 @@ static void net_management_commands(void) {
     }
 }
 
+/* Unknown timestamps keep each dialect's placeholders. A NET-COCK
+ * search shows names, while an ID list must not reveal the author field. */
+static void dated_article_lists(void) {
+    static Session s;
+    static NetCockUi net;
+    static WaniUi wani;
+    static Memory output;
+    static OperationResult r;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.core.board = 7;
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &net;
+    net.common.language = LANGUAGE_EN;
+    net.page = NC_LIST_IDS;
+    net.selected = 4;
+    r.page.kind = OPERATION_PAGE_ARTICLES;
+    ArticlePage *page = &r.page.data.articles;
+    page->count = 2;
+    page->next = 35;
+    page->rows[0] = (ArticleSummary){.id = 11, .title = "First", .author = "writer"};
+    page->rows[1] =
+        (ArticleSummary){.id = 34, .title = "Last", .author = "second", .created = UINT64_MAX};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &r.page};
+    const char *shown = (const char *)output.data;
+    net_cock_result(&s, JOB_NET_PAGE, &r, view);
+    assert(strstr(shown, "#11  --/--/-- --:--  First"));
+    assert(strstr(shown, "#34  --/--/-- --:--  Last"));
+    assert(!strstr(shown, "writer") && !strstr(shown, "second"));
+    assert(net.list_cursor == 35 && net.selected == 4 && net.common.screen == OPEN_SCREEN);
+    reset(&output);
+    net_cock_result(&s, JOB_NET_FIND, &r, view);
+    assert(net.page == NC_LIST_NAMES && net.list_cursor == 35 && net.selected == 4);
+    assert(strstr(shown, "First  writer") && strstr(shown, "Last  second"));
+
+    reset(&output);
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = &wani;
+    wani.common.language = LANGUAGE_EN;
+    wani.view = WANI_INDEX;
+    wani_result(&s, JOB_WANI_PAGE, &r, view);
+    assert(strstr(shown, "--  writer") && strstr(shown, "--  second"));
+    assert(!strstr(shown, "--/--/--") && wani.row_count == 2);
+    puts("PASS: NET-COCK and WANI-BBS article list dates, names and continuation");
+}
+
 /* U follows a parent, I retraces the path. Neither a busy queue nor a
  * failed header lookup is allowed to consume a history entry. */
 static void net_reader_history(void) {
@@ -4671,6 +4720,7 @@ int main(int argc, char **argv) {
     list_delivery();
     net_management_commands();
     net_reader_keys();
+    dated_article_lists();
     net_reader_history();
     busy_mail_selection();
     activity_navigation();
