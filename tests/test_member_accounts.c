@@ -116,6 +116,25 @@ static void move_groups(const char *target) {
     assert(members_compact(target));
 }
 
+static void password_changes(int replay) {
+    char replacement[129];
+    memset(replacement, 'm', sizeof(replacement) - 1);
+    replacement[sizeof(replacement) - 1] = 0;
+    if (!replay) {
+        assert(!members_password(1, "first-account", "first-account"));
+        assert(!members_password(1, "first-account", "short"));
+        assert(!members_password(1, "different", "changed1"));
+        assert(members_password(1, "first-account", "changed1") == 1);
+        assert(members_auth(owner, "changed1", 0) == 1);
+        assert(members_reset_password(1, 2, replacement) == -1);
+        assert(members_reset_password(1, 3, "short") == 0);
+        assert(members_reset_password(1, 3, replacement) == 1);
+    }
+    assert(!members_auth(owner, "changed1", 0));
+    assert(members_auth(owner, replacement, 0) == 1);
+    assert(!members_broken());
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
@@ -127,6 +146,8 @@ int main(int argc, char **argv) {
     } else if (argc == 4) {
         assert(!strcmp(argv[2], "drafts"));
         write_drafts(argv[3]);
+    } else if (!strcmp(argv[2], "change") || !strcmp(argv[2], "verify-change")) {
+        password_changes(!strcmp(argv[2], "verify-change"));
     } else if (!strcmp(argv[2], "create")) {
         register_accounts();
         check_accounts();

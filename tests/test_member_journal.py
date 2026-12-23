@@ -443,6 +443,23 @@ def live_accounts(binary):
         assert approved.startswith(raw) and approved[8::128] == b'AAXJV'
         print('PASS: live and replayed accounts, skipped retired ID and approval')
 
+        subprocess.run([binary, copy, 'change'], check=True)
+        changed = copy.read_bytes()
+        assert changed.startswith(approved) and len(changed) == len(approved) + 256
+        for kind, data in [('P', changed[-256:-128]), ('Q', changed[-128:])]:
+            expected = row(kind, values=[(88, 600000)])
+            if kind == 'Q':
+                put(expected, 8, 3)
+                expected[12:20] = data[12:20]
+                assert int.from_bytes(data[12:20], 'little') > 0
+            expected[40:88] = data[40:88]
+            assert sealed(expected) == data
+        reopened = Path(tmp) / 'after-change'
+        reopened.write_bytes(changed)
+        subprocess.run([binary, reopened, 'verify-change'], check=True)
+        assert reopened.read_bytes() == changed
+        print('PASS: self-change and operator reset, journal layout and independent reopen')
+
 
 def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
