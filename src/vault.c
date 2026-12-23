@@ -1410,6 +1410,30 @@ static VaultResult remove_numbered_payload(Vault *v, uint32_t id, PayloadRemoval
     return remove_and_sync(v, file);
 }
 
+/* Consume the exclusive target descriptor, borrowing the source. Only a
+ * successful import supplies a new digest. A copy must match the original. */
+static int write_new_payload(Vault *v, PayloadOperation operation, int source, int target,
+                             VaultEntry *entry) {
+    unsigned char sum[32];
+    int ok;
+    if (operation == PAYLOAD_COPY) {
+        ok = check_payload(v, operation, source, target, entry->size, entry->sha256) == VAULT_OK;
+    } else {
+        ok = payload_digest(v, operation, source, target, entry->size, sum);
+    }
+    if (ok) {
+        ok = !SYNC(target);
+    }
+    CLOSE(target);
+    if (!ok || !dir_sync(v)) {
+        return 0;
+    }
+    if (operation == PAYLOAD_IMPORT) {
+        memcpy(entry->sha256, sum, sizeof(sum));
+    }
+    return 1;
+}
+
 /** Import and copy own their exclusive target until the index write.
  * Borrow both descriptors under the index lock. Only import fills the digest.
  * Discard the target only when we know no index record could reference it.
@@ -1427,22 +1451,8 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
     if (target < 0) {
         return VAULT_STORAGE;
     }
-    unsigned char sum[32];
-    int ok;
-    if (operation == PAYLOAD_COPY) {
-        ok = check_payload(v, operation, source, target, entry->size, entry->sha256) == VAULT_OK;
-    } else {
-        ok = payload_digest(v, operation, source, target, entry->size, sum);
-    }
-    if (ok) {
-        ok = !SYNC(target);
-    }
-    CLOSE(target);
     VaultResult result = VAULT_STORAGE;
-    if (ok && dir_sync(v)) {
-        if (operation == PAYLOAD_IMPORT) {
-            memcpy(entry->sha256, sum, sizeof(sum));
-        }
+    if (write_new_payload(v, operation, source, target, entry)) {
         result = append(v, index_fd, entry, VAULT_PUBLICATION);
         /* Denial and capacity errors precede the first write. A storage error
          * may mean the record was written but could not be synced. */
