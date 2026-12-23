@@ -154,7 +154,16 @@ static void password_changes(int replay) {
     char replacement[129];
     memset(replacement, 'm', sizeof(replacement) - 1);
     replacement[sizeof(replacement) - 1] = 0;
+    /* One byte beyond the valid replacement must never be treated as its prefix. */
+    char longer[130];
+    memset(longer, 'm', sizeof(longer) - 1);
+    longer[sizeof(longer) - 1] = 0;
     if (!replay) {
+        assert(!members_auth("too-long", longer, 1));
+        assert(!members_auth("too-short", "1234567", 1));
+        assert(members_count() == 3);
+        assert(!members_password(1, "first-account", longer));
+        assert(!members_reset_password(1, 3, longer));
         assert(!members_password(1, "first-account", "first-account"));
         assert(!members_password(1, "first-account", "short"));
         assert(!members_password(1, "different", "changed1"));
@@ -165,6 +174,8 @@ static void password_changes(int replay) {
         assert(members_reset_password(1, 3, replacement) == 1);
     }
     assert(!members_auth(owner, "changed1", 0));
+    assert(!members_auth(owner, longer, 0));
+    assert(!members_password(1, longer, "changed1"));
     assert(members_auth(owner, replacement, 0) == 1);
     assert(!members_broken());
 }
