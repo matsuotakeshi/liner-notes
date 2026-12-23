@@ -461,6 +461,53 @@ static void management_visibility(void) {
     }
 }
 
+/* A dialect may be busy even when the shared menu has no active prompt. */
+static void extension_routes(void) {
+    static Session s;
+    static VsUi state;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_vs();
+    s.ui_binding.state = &state;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.sigop = 1;
+    MmmUi *m = &state.common;
+    m->language = LANGUAGE_EN;
+    m->job = JOB_MAIL;
+    const MmmScreen screens[] = {MAIN_SCREEN, MAIL_SCREEN, FILER_SCREEN};
+    const char *markers[] = {"LN SIGNATURE", "LN GETALL", "LN BATCH"};
+    for (unsigned i = 0; i < 3; i++) {
+        m->screen = screens[i];
+        reset(&output);
+        mmm_extensions_hint(&s);
+        assert(strstr((char *)output.data, "Liner Notes extensions"));
+        reset(&output);
+        s.ui_binding.active->line(&s, (char[]){"lN"}, 2);
+        for (unsigned j = 0; j < 3; j++) {
+            assert((strstr((char *)output.data, markers[j]) != NULL) == (i == j));
+        }
+        assert((strstr((char *)output.data, "LN MANAGE") != NULL) == (i == 0));
+        reset(&output);
+        char command[] = "LN manage extra";
+        s.ui_binding.active->line(&s, command, strlen(command));
+        assert(strstr((char *)output.data, "Invalid command"));
+        assert(m->screen == screens[i] && s.core.pending && m->job == JOB_MAIL);
+    }
+    for (unsigned i = 0; i < 5; i++) {
+        reset(&output);
+        s.core.user = i != 0;
+        m->screen = i == 1 ? BOARD_SCREEN : MAIN_SCREEN;
+        m->input = i == 2 ? INPUT_LOGIN : INPUT_NONE;
+        m->application.step = i == 3;
+        state.scan = i == 4;
+        mmm_extensions_hint(&s);
+        assert(!output.size);
+    }
+}
+
 static void management_navigation(void) {
     static Session s;
     static Memory output;
@@ -4752,6 +4799,7 @@ int main(int argc, char **argv) {
     editor_visibility();
     management_visibility();
     management_navigation();
+    extension_routes();
     profile_board_position();
     management_commands();
     shared_member_commands();
