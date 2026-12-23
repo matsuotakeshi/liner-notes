@@ -1704,24 +1704,23 @@ static int invalid_option(void) {
  * whitespace is accepted for idle seconds, but an initial sign is rejected. */
 static int set_idle_seconds(ConnectionPolicy *target, const char *value) {
     char *tail;
-    unsigned long n = strtoul(value, &tail, 10);
-    if (!*value || *tail || *value == '-' || *value == '+' || n > 86400) {
-        fprintf(stderr, "idle-seconds: use 0..86400\n");
+    unsigned long seconds = strtoul(value, &tail, 10);
+    int valid = *value && !*tail && *value != '-' && *value != '+';
+    if (!valid || !connection_set_idle_limit(target, seconds)) {
+        fprintf(stderr, "idle-seconds: use 0..%d\n", CONNECTION_MAX_SECONDS);
         return 0;
     }
-    target->idle_seconds = (uint32_t)n;
     return 1;
 }
 
 static int set_level_seconds(ConnectionPolicy *target, const char *value) {
-    unsigned level, seconds;
-    int n = 0;
-    if (sscanf(value, "%u:%u%n", &level, &seconds, &n) != 2 || value[n] || level > 5 ||
-        seconds > 86400) {
+    unsigned level;
+    unsigned seconds;
+    int consumed = 0;
+    if (sscanf(value, "%u:%u%n", &level, &seconds, &consumed) != 2 || value[consumed]) {
         return 0;
     }
-    target->level_seconds[level] = seconds;
-    return 1;
+    return connection_set_level_limit(target, level, seconds);
 }
 
 static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {

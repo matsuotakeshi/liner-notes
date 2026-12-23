@@ -78,13 +78,30 @@ TransferDrainDecision connection_transfer_step(ConnectionTransferDrain *drain, u
     return now - drain->finished > DRAIN_MS ? TRANSFER_DRAIN_DROP : TRANSFER_DRAIN_WAIT;
 }
 
+int connection_set_idle_limit(ConnectionPolicy *policy, uint64_t seconds) {
+    if (seconds > CONNECTION_MAX_SECONDS) {
+        return 0;
+    }
+    policy->idle_seconds = (uint32_t)seconds;
+    return 1;
+}
+
+int connection_set_level_limit(ConnectionPolicy *policy, unsigned level, uint64_t seconds) {
+    if (level >= CONNECTION_LEVEL_COUNT || seconds > CONNECTION_MAX_SECONDS) {
+        return 0;
+    }
+    policy->level_seconds[level] = (uint32_t)seconds;
+    return 1;
+}
+
 void connection_input(ConnectionClock *clock, uint64_t now) {
     clock->last_input = now;
     clock->idle_warned = 0;
 }
+
 ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionClock *clock,
                                      const ConnectionState *state, uint64_t now) {
-    unsigned level = state->user && state->level < 6 ? state->level : 0;
+    unsigned level = state->user && state->level < CONNECTION_LEVEL_COUNT ? state->level : 0;
     uint64_t limit = state->admin ? 0 : (uint64_t)policy->level_seconds[level] * 1000;
     ConnectionTime result = {.limit_at = limit ? clock->started + limit : 0,
                              .decision = CONNECTION_NONE};

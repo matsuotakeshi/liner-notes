@@ -4,9 +4,26 @@
 #include <stddef.h>
 /* Event-loop owned. Clock values are monotonic milliseconds. This module makes
  * decisions only; adapters retain authentication, IO, cleanup and translation. */
+enum { CONNECTION_LEVEL_COUNT = 6, CONNECTION_MAX_SECONDS = 86400 };
 typedef struct {
-    uint32_t idle_seconds, level_seconds[6], warning_seconds, grace_seconds;
+    uint32_t idle_seconds;
+    uint32_t level_seconds[CONNECTION_LEVEL_COUNT];
+    uint32_t warning_seconds;
+    uint32_t grace_seconds;
 } ConnectionPolicy;
+
+/**
+ * Set the idle timeout in seconds. Zero disables the timeout.
+ * @return 1 on success, 0 for an out-of-range duration with policy unchanged.
+ */
+int connection_set_idle_limit(ConnectionPolicy *policy, uint64_t seconds);
+
+/**
+ * Set the session limit for one level in seconds. Zero disables that limit.
+ * @return 1 on success, 0 for an invalid level or duration with policy unchanged.
+ */
+int connection_set_level_limit(ConnectionPolicy *policy, unsigned level, uint64_t seconds);
+
 typedef struct {
     uint64_t started, last_input, idle_close;
     int idle_warned, time_warning, time_grace;

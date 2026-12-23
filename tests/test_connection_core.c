@@ -96,6 +96,23 @@ static void poll_budget(void) {
     assert(connection_poll_timeout(0, 1, 0, 101, 100) == 0);
 }
 
+static void configure_limits(void) {
+    ConnectionPolicy policy = {0};
+    assert(connection_set_idle_limit(&policy, 86400));
+    assert(connection_set_level_limit(&policy, 0, 45));
+    assert(connection_set_level_limit(&policy, 5, 86400));
+    assert(!connection_set_idle_limit(&policy, 86401));
+    assert(!connection_set_idle_limit(&policy, UINT64_MAX));
+    assert(!connection_set_level_limit(&policy, 5, 86401));
+    assert(!connection_set_level_limit(&policy, 0, UINT64_MAX));
+    assert(!connection_set_level_limit(&policy, 6, 0));
+    assert(policy.idle_seconds == 86400);
+    assert(policy.level_seconds[0] == 45 && policy.level_seconds[5] == 86400);
+    assert(connection_set_idle_limit(&policy, 0));
+    assert(connection_set_level_limit(&policy, 5, 0));
+    assert(!policy.idle_seconds && !policy.level_seconds[5] && policy.level_seconds[0] == 45);
+}
+
 static void level_deadlines(void) {
     ConnectionPolicy policy = {.level_seconds = {1, 2, 3, 4, 5, 86400}};
     ConnectionClock clock = {.started = 300};
@@ -458,6 +475,7 @@ int main(void) {
     partial_output();
     receive_pressure();
     poll_budget();
+    configure_limits();
     level_deadlines();
     time_limits();
     session_deadline();
