@@ -427,6 +427,32 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     *vault_event(v, v->event_count++) = event;
     return 1;
 }
+/* Borrow a newly opened, locked index. A failed replay can leave the cache
+ * partially updated, so the owner must retire the handle on any failure. */
+static int reload_locked_index(Vault *v, int fd) {
+    struct STAT st;
+    unsigned char header[VAULT_HEADER_BYTES];
+    unsigned char row[VAULT_RECORD_BYTES];
+    if (FSTAT(fd, &st) || !vault_index_size_valid(st.st_size) || st.st_size < v->loaded ||
+        !io_all(fd, header, sizeof(header), 0) ||
+        memcmp(header, VAULT_INDEX_MAGIC, sizeof(header))) {
+        return 0;
+    }
+    if (!v->loaded) {
+        v->loaded = VAULT_HEADER_BYTES;
+    }
+    if (SEEK(fd, v->loaded, SEEK_SET) < 0) {
+        return 0;
+    }
+    while (v->loaded < st.st_size) {
+        if (!io_all(fd, row, VAULT_RECORD_BYTES, 0) || !apply_record(v, row)) {
+            return 0;
+        }
+        v->loaded += VAULT_RECORD_BYTES;
+    }
+    return !v->catalog.guide.board;
+}
+
 /* Reload only committed additions under the same cross-process lock used by
  * local administration. No account-store lock is held inside this library. */
 static VaultResult begin(Vault *v, int *out) {
@@ -445,35 +471,13 @@ static VaultResult begin(Vault *v, int *out) {
         CLOSE(fd);
         return VAULT_BUSY;
     }
-    struct STAT st;
-    unsigned char header[VAULT_HEADER_BYTES];
-    unsigned char row[VAULT_RECORD_BYTES];
-    if (FSTAT(fd, &st) || !vault_index_size_valid(st.st_size) || st.st_size < v->loaded ||
-        !io_all(fd, header, sizeof(header), 0) ||
-        memcmp(header, VAULT_INDEX_MAGIC, sizeof(header))) {
-        goto fail;
-    }
-    if (!v->loaded) {
-        v->loaded = VAULT_HEADER_BYTES;
-    }
-    if (SEEK(fd, v->loaded, SEEK_SET) < 0) {
-        goto fail;
-    }
-    while (v->loaded < st.st_size) {
-        if (!io_all(fd, row, VAULT_RECORD_BYTES, 0) || !apply_record(v, row)) {
-            goto fail;
-        }
-        v->loaded += VAULT_RECORD_BYTES;
-    }
-    if (v->catalog.guide.board) {
-        goto fail;
+    if (!reload_locked_index(v, fd)) {
+        v->broken = 1;
+        CLOSE(fd);
+        return VAULT_STORAGE;
     }
     *out = fd;
     return VAULT_OK;
-fail:
-    v->broken = 1;
-    CLOSE(fd);
-    return VAULT_STORAGE;
 }
 
 static int write_index_header(int fd) {
@@ -489,24 +493,33 @@ VaultResult vault_init(const char *directory) {
         return VAULT_STORAGE;
     if (!root_ok(directory))
         return VAULT_INVALID;
-    Vault *v = NULL;
     char p[VAULT_PATH_CAPACITY];
     if (!vault_index_path(directory, p)) {
         return VAULT_STORAGE;
     }
     int fd = regular_open(p, O_RDWR | O_CREAT | O_EXCL);
-    if (fd < 0)
-        return vault_open(directory, &v) == VAULT_OK ? (vault_close(v), VAULT_OK) : VAULT_STORAGE;
-    int ok = write_index_header(fd) && !SYNC(fd);
-    CLOSE(fd);
-    if (!ok)
-        return VAULT_STORAGE;
+    int created = fd >= 0;
+    if (created) {
+        int ok = write_index_header(fd) && !SYNC(fd);
+        CLOSE(fd);
+        if (!ok) {
+            return VAULT_STORAGE;
+        }
+    }
+
+    Vault *v = NULL;
     VaultResult r = vault_open(directory, &v);
-    if (r == VAULT_OK && !dir_sync(v))
+    if (r != VAULT_OK) {
+        /* The existing-index path has always reported a generic storage error. */
+        return created ? r : VAULT_STORAGE;
+    }
+    if (created && !dir_sync(v)) {
         r = VAULT_STORAGE;
+    }
     vault_close(v);
     return r;
 }
+
 static int load_limits(Vault *v) {
     v->quota = (VaultQuota){VAULT_MAX_FILES, VAULT_MAX_EVENTS, VAULT_TOTAL_BYTES};
     char path[VAULT_PATH_CAPACITY];
