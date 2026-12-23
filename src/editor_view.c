@@ -1,4 +1,5 @@
 #include "editor_view.h"
+#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,27 @@ EditorViewResult editor_view_lines(const EditorDocument *d, uint32_t first, uint
                                    int numbers, char *out, size_t capacity) {
     return listing(d, first, last, numbers, 0, out, capacity);
 }
+
+EditorViewResult editor_view_write_lines(const EditorDocument *document, uint32_t first,
+                                         uint32_t last, int numbers, EditorViewWrite write,
+                                         void *context) {
+    if (!write) {
+        return EDITOR_VIEW_INVALID;
+    }
+    char *out = malloc(CONTENT_DISPLAY);
+    if (!out) {
+        return EDITOR_VIEW_MEMORY;
+    }
+    EditorViewResult result =
+        editor_view_lines(document, first, last, numbers, out, CONTENT_DISPLAY);
+    if (result == EDITOR_VIEW_OK && !write(context, out)) {
+        result = EDITOR_VIEW_OUTPUT;
+    }
+    OPENSSL_cleanse(out, CONTENT_DISPLAY);
+    free(out);
+    return result;
+}
+
 EditorViewResult editor_view_search(const EditorDocument *d, uint32_t first, uint32_t last,
                                     const char *query, int numbers, int ansi, EditorViewWrite write,
                                     void *context, unsigned *matches) {

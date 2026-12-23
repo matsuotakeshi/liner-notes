@@ -154,3 +154,9 @@ void session_impl_queue_text(Session *s, const char *text) {
     if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text)))
         session_abort(s);
 }
+
+int session_queue_text_callback(void *context, const char *text) {
+    Session *s = context;
+    session_impl_queue_text(s, text);
+    return s->core.active;
+}

@@ -40,12 +40,6 @@ static void editor_error(Session *s, EditorOutcome result) {
                              : "ERR draft line\r\n");
 }
 
-static int editor_view_write(void *context, const char *text) {
-    Session *s = context;
-    session_impl_queue_text(s, text);
-    return s->core.active;
-}
-
 static int edit_draft(Session *s, const char *line) {
     DraftCommand command = editor_draft_command(line);
     if (command.kind == DRAFT_UNHANDLED) {
@@ -622,6 +616,16 @@ static void invalid_line(Session *s) {
     session_impl_emit(s, "ERR draft line\r\n");
 }
 
+/* A rejected write has already stopped the session. Do not send a second error. */
+static int editor_output_ok(Session *s, EditorViewResult result) {
+    if (result == EDITOR_VIEW_MEMORY) {
+        session_impl_emit(s, "ERR board busy\r\n");
+    } else if (result != EDITOR_VIEW_OK && result != EDITOR_VIEW_OUTPUT) {
+        invalid_line(s);
+    }
+    return result == EDITOR_VIEW_OK;
+}
+
 static void editor_search(Session *s, LineCommand request) {
     if (request.kind != LINE_SEARCH) {
         invalid_line(s);
@@ -643,18 +647,10 @@ static void editor_search(Session *s, LineCommand request) {
     }
     unsigned matches = 0;
     EditorDocument document = editor_document(s);
-    EditorViewResult result =
-        editor_view_search(&document, first, last, query, rtbbs(s)->editor.editor_numbers,
-                           rtbbs(s)->presentation.ui.enabled, editor_view_write, s, &matches);
-    if (result == EDITOR_VIEW_MEMORY) {
-        session_impl_emit(s, "ERR board busy\r\n");
-        return;
-    }
-    if (result == EDITOR_VIEW_OUTPUT) {
-        return;
-    }
-    if (result != EDITOR_VIEW_OK) {
-        invalid_line(s);
+    EditorViewResult result = editor_view_search(
+        &document, first, last, query, rtbbs(s)->editor.editor_numbers,
+        rtbbs(s)->presentation.ui.enabled, session_queue_text_callback, s, &matches);
+    if (!editor_output_ok(s, result)) {
         return;
     }
     const DisplayMenuView view = {.row_count = matches};
@@ -699,21 +695,10 @@ static void editor_list_lines(Session *s, LineCommand request, unsigned count) {
         return;
     }
     EditorDocument document = editor_document(s);
-    char *out = malloc(CONTENT_DISPLAY);
-    if (!out) {
-        session_impl_emit(s, "ERR board busy\r\n");
-        return;
-    }
     EditorViewResult result =
-        editor_view_lines(&document, request.first, request.last, rtbbs(s)->editor.editor_numbers,
-                          out, CONTENT_DISPLAY);
-    if (result == EDITOR_VIEW_OK) {
-        session_impl_queue_text(s, out);
-    }
-    free(out);
-    if (result != EDITOR_VIEW_OK) {
-        invalid_line(s);
-    }
+        editor_view_write_lines(&document, request.first, request.last,
+                                rtbbs(s)->editor.editor_numbers, session_queue_text_callback, s);
+    (void)editor_output_ok(s, result);
 }
 
 static void editor_add_lines(Session *s, LineCommandKind kind, unsigned count) {

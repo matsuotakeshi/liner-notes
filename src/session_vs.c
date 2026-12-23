@@ -11,7 +11,6 @@
 #include "session_transfer_keys.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static VsUi *vs(Session *s) {
@@ -446,15 +445,10 @@ static void edit_list(Session *s, int numbered) {
     MmmUi *m = &vs(s)->common;
     EditorDocument d = mmm_editor_document(m);
     EditorInfo info;
-    if (editor_inspect(&d, &info) != EDITOR_OK || !info.lines)
+    if (editor_inspect(&d, &info) != EDITOR_OK || !info.lines) {
         return;
-    char *out = malloc(CONTENT_DISPLAY);
-    if (out) {
-        if (editor_view_lines(&d, 1, info.lines, numbered, out, CONTENT_DISPLAY) == EDITOR_VIEW_OK)
-            session_impl_queue_text(s, out);
-        OPENSSL_cleanse(out, CONTENT_DISPLAY);
-        free(out);
     }
+    (void)editor_view_write_lines(&d, 1, info.lines, numbered, session_queue_text_callback, s);
 }
 
 static void editor_answer(Session *s, const char *line, VsCommand c) {

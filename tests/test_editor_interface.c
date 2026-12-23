@@ -165,6 +165,15 @@ static void views(void) {
     assert(editor_view_lines(&d, 1, 1, 0, out, sizeof(out)) == EDITOR_VIEW_OK &&
            !strcmp(out, "alpha alpha\r\n"));
     assert(editor_view_lines(&d, 2, 1, 1, out, sizeof(out)) == EDITOR_VIEW_INVALID && !*out);
+    Sink list = {0};
+    assert(editor_view_write_lines(&d, 2, 3, 1, write_line, &list) == EDITOR_VIEW_OK);
+    assert(list.calls == 1 && !strcmp(list.bytes, "2 Beta\r\n3 alpha\r\n"));
+    assert(editor_view_write_lines(&d, 2, 1, 1, write_line, &list) == EDITOR_VIEW_INVALID);
+    assert(editor_view_write_lines(&d, 1, 1, 0, NULL, &list) == EDITOR_VIEW_INVALID);
+    assert(list.calls == 1);
+    list.fail = 1;
+    assert(editor_view_write_lines(&d, 1, 1, 0, write_line, &list) == EDITOR_VIEW_OUTPUT);
+    assert(list.calls == 2);
     unsigned matches;
     Sink sink = {0};
     assert(editor_view_search(&d, 1, 2, "alpha", 1, 1, write_line, &sink, &matches) ==

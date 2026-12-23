@@ -250,15 +250,7 @@ static void edit_range(Session *s, EditorDocument *d, char *text, uint32_t lines
         editing_help(s);
         return;
     }
-    char *out = malloc(CONTENT_DISPLAY);
-    if (!out) {
-        return;
-    }
-    if (editor_view_lines(d, first, last, text[0] == 'l', out, CONTENT_DISPLAY) == EDITOR_VIEW_OK) {
-        session_impl_queue_text(s, out);
-    }
-    OPENSSL_cleanse(out, CONTENT_DISPLAY);
-    free(out);
+    (void)editor_view_write_lines(d, first, last, text[0] == 'l', session_queue_text_callback, s);
 }
 
 static void edit_lines(Session *s, EditorDocument *d, char *text) {
