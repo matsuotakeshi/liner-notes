@@ -380,10 +380,10 @@ DISPLAY_GATHER_PROMPT	menus/gather-prompt.txt	session_output.c	UI	―	―	―	�
 DISPLAY_DIALOG_HANDLE	menus/handle-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ID_PROMPT	menus/id-prompt.txt	session_big_model.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_vs_display.c, session_wani_bbs_display.c, session_wwiv_display.c	―	―	―	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_KT_LIST_START	menus/list-start.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_LN_VAULT	menus/ln-files.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_LN_HINT	menus/ln-hint.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_LN_MAIL	menus/ln-mail.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_LN_GENERAL	menus/ln-services.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_VAULT	menus/ln-files.txt	session_mmm_extensions.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_HINT	menus/ln-hint.txt	session_mmm_extensions.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_MAIL	menus/ln-mail.txt	session_mmm_extensions.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_GENERAL	menus/ln-services.txt	session_mmm_extensions.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_LOGIN_ADMIN	menus/login-admin.txt	session_auth.c, session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_DATE	menus/mail-date.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_KT_MAIL_DELETE_CONFIRM	menus/mail-delete-confirm.txt	session_ktbbs_display.c	UI	―	―	UI	―	―	―	―	―	―

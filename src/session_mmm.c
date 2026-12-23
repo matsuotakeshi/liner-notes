@@ -286,28 +286,6 @@ void mmm_ui_prepare_post(Session *s, uint32_t parent) {
     }
 }
 
-static void signature_command(Session *s, const char *arg) {
-    if (!*arg || !strcmp(arg, "-t") || !strcmp(arg, "-e")) {
-        mmm_simple_operation(s, BOARD_NOTE_VIEW, 'g', 0,
-                             !strcmp(arg, "-e") ? JOB_SIGNATURE_EDIT : JOB_SIGNATURE);
-        return;
-    }
-    int mode = !strcmp(arg, "-a")           ? 'a'
-               : !strcmp(arg, "-n")         ? 'n'
-               : !strcmp(arg, "-d confirm") ? 'g'
-                                            : 0;
-    if (!mode) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (q) {
-        q->action = 'G';
-        q->scope = mode;
-        mmm_submit(s, q, JOB_SIGNATURE);
-    }
-}
-
 static void send_password(Session *s, const char *text) {
     MmmUi *m = mmm_state(s);
     int board = m->input == INPUT_BOARD_PASSWORD;
@@ -752,7 +730,7 @@ static int open_service(Session *s, MmmInput input) {
         mmm_pfile_command(s, input.argument);
         break;
     case MMM_SIGNATURE:
-        signature_command(s, input.argument);
+        mmm_signature_command(s, input.argument);
         break;
     default:
         return 0;
@@ -884,111 +862,13 @@ void mmm_ui_shared_logout(Session *s) {
 }
 
 /* LN commands and UI switching share private input guards, not screen eligibility. */
-static int adapter_input_ready(const Session *s) {
+int mmm_service_ready(const Session *s) {
+    const MmmUi *m = mmm_view(s);
+    if (m->input != INPUT_NONE || m->application.step) {
+        return 0;
+    }
     const MmmProfileOps *ops = profile_ops(s);
     return !ops || ops->ready(s);
-}
-
-static MmmExtensionArea extension_area(const Session *s) {
-    const MmmUi *m = mmm_view(s);
-    if (!s->core.user || m->input != INPUT_NONE || m->application.step) {
-        return MMM_LN_NONE;
-    }
-    switch (m->screen) {
-    case MAIN_SCREEN:
-        return adapter_input_ready(s) ? MMM_LN_MAIN : MMM_LN_NONE;
-    case MAIL_SCREEN:
-        return adapter_input_ready(s) ? MMM_LN_MAIL : MMM_LN_NONE;
-    case FILER_SCREEN:
-        return adapter_input_ready(s) ? MMM_LN_FILES : MMM_LN_NONE;
-    default:
-        return MMM_LN_NONE;
-    }
-}
-
-void mmm_extensions_hint(Session *s) {
-    if (extension_area(s) != MMM_LN_NONE) {
-        session_display_menu_or_notice(s, DISPLAY_LN_HINT, NULL);
-    }
-}
-
-static void extension_menu(Session *s, MmmExtensionArea area) {
-    if (mmm_original_profile(s)) {
-        mmm_extensions_panel(s);
-        return;
-    }
-    DisplayScreen menu = area == MMM_LN_MAIL    ? DISPLAY_LN_MAIL
-                         : area == MMM_LN_FILES ? DISPLAY_LN_VAULT
-                                                : DISPLAY_LN_GENERAL;
-    session_display_menu_or_notice(s, menu, NULL);
-}
-
-static int extension_chat(Session *s, MmmExtension input) {
-    if (!board_feature_enabled("chat")) {
-        return 0;
-    }
-    if (input.action == MMM_LN_ONLINE) {
-        mmm_chat_control(s, MMM_CHAT_ONLINE);
-    } else if (input.action == MMM_LN_CALL) {
-        return mmm_chat_message(s, MMM_CHAT_CALL, input.argument);
-    } else if (input.action == MMM_LN_RECEIVE_ON || input.action == MMM_LN_RECEIVE_OFF) {
-        mmm_set_telegram_reception(s, input.action == MMM_LN_RECEIVE_ON);
-    } else {
-        return 0;
-    }
-    return 1;
-}
-
-/* Only unmatched input falls through to the selected adapter. */
-static int common_extensions(Session *s, char *line) {
-    MmmExtensionArea area = extension_area(s);
-    MmmExtension input = mmm_extension_parse(line, area);
-    int handled = 1;
-    switch (input.action) {
-    case MMM_LN_UNMATCHED:
-        return 0;
-    case MMM_LN_MENU:
-        extension_menu(s, area);
-        break;
-    case MMM_LN_MAIL_COMMAND:
-        handled = mmm_ui_mail_command(s, input.verb, input.argument);
-        break;
-    case MMM_LN_FILE_COMMAND:
-        handled = mmm_ui_filer_command(s, input.verb, input.argument);
-        break;
-    case MMM_LN_SIGNATURE:
-        signature_command(s, input.argument);
-        break;
-    case MMM_LN_PROFILE:
-        mmm_profile(s, input.argument);
-        break;
-    case MMM_LN_TALK:
-        mmm_conference_enter(s, input.argument);
-        break;
-    case MMM_LN_GAMES:
-        mmm_games(s, 0);
-        break;
-    case MMM_LN_MANAGE:
-        if (s->core.admin || s->core.sigop) {
-            mmm_ui_open_management(s);
-        } else {
-            handled = 0;
-        }
-        break;
-    case MMM_LN_ONLINE:
-    case MMM_LN_CALL:
-    case MMM_LN_RECEIVE_ON:
-    case MMM_LN_RECEIVE_OFF:
-        handled = extension_chat(s, input);
-        break;
-    case MMM_LN_INVALID:
-        handled = 0;
-        break;
-    }
-    if (!handled) {
-        mmm_bad_service_command(s);
-    }
-    return 1;
 }
 
 static void unlock_file(Session *s, const char *text) {
@@ -1016,7 +896,7 @@ static void command_line(Session *s, char *text) {
         application_value(s, text);
         return;
     }
-    if (common_extensions(s, text)) {
+    if (mmm_extension_command(s, text)) {
         return;
     }
     const MmmProfileOps *ops = profile_ops(s);
@@ -1133,9 +1013,7 @@ static void enter(Session *s, int initial, int interactive, Language language) {
 }
 
 static int can_leave(const Session *s) {
-    const MmmUi *m = mmm_view(s);
-    return m->screen == MAIN_SCREEN && m->input == INPUT_NONE && !m->application.step &&
-           adapter_input_ready(s);
+    return mmm_view(s)->screen == MAIN_SCREEN && mmm_service_ready(s);
 }
 
 static void cleanup(Session *s, int reason, int notify_revocation) {

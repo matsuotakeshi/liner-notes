@@ -373,6 +373,12 @@ void mmm_file_enter(Session *s, const char *path);
 /** Request the parent listing without changing the current directory. */
 void mmm_file_parent(Session *s);
 void mmm_profile(Session *s, const char *arg);
+/** Check shared and profile-specific input state, independent of login and screen. */
+int mmm_service_ready(const Session *s);
+/** Consume an LN command, including invalid arguments. Zero leaves line untouched. */
+int mmm_extension_command(Session *s, char *line);
+/** Direct and LN signature commands use the same argument grammar. */
+void mmm_signature_command(Session *s, const char *arg);
 void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *s);
 /** Show the next field or review request without advancing the form. */
