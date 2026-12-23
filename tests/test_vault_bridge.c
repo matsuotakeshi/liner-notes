@@ -657,7 +657,29 @@ static void text_and_reports(void) {
     outcome = VAULT_OK;
     puts("PASS: split UTF-8, controls, read failure, chunk limit and structured vs legacy history");
 }
+static void upload_log_order(void) {
+    reset(1);
+    vault_bridge_transfer(identity, 11, 8, "start", 1, &reply);
+    assert(!strcmp(events, "DTL") && logged == 1 && resolutions == 1);
+    assert(!reply.feedback.failed && !strcmp(reply.text, "line"));
+
+    /* A failed finish still records the attempt, never a new reservation. */
+    outcome = VAULT_LIMIT;
+    reset(1);
+    vault_bridge_transfer(identity, 11, 8, "FILEFINISH 7", 1, &reply);
+    assert(!strcmp(events, "DLT") && logged == 1 && resolutions == 1);
+    failed("line");
+
+    /* The entire line must match before logging a finish. */
+    reset(0);
+    vault_bridge_transfer(identity, 11, 8, "FILEFINISH 7x", 1, &reply);
+    assert(!strcmp(events, "DT") && !logged && resolutions == 1);
+    failed("line");
+    outcome = VAULT_OK;
+}
+
 static void transfer_tests(void) {
+    upload_log_order();
     reset(1);
     vault_bridge_transfer(identity, 11, 8, "GET", 99, &reply);
     assert(!strcmp(events, "D") && reply.feedback.downloaded_file == 7);
