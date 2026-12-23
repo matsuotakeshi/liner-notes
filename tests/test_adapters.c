@@ -1339,6 +1339,29 @@ static void directory_pages(void) {
     }
 }
 
+static void shared_draft_buffers(void) {
+    static Session s;
+    static WwivUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_wwiv();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = 1;
+    MmmUi *m = mmm_state(&s);
+    m->input = INPUT_EDITOR;
+    strcpy(m->title, "Title");
+    strcpy(m->body, "first\r\nsecond\r\n");
+    char replace[] = "/RL final";
+    assert(wwiv_editor(&s, replace));
+    assert(!strcmp(m->title, "Title") && !strcmp(m->body, "first\r\nfinal\r\n"));
+    assert(m->undo && !strcmp(m->undo_title, "Title") &&
+           !strcmp(m->undo_body, "first\r\nsecond\r\n"));
+    mmm_clear_composition(m);
+    assert(!m->title[0] && !m->body[0] && !m->undo);
+    assert(!m->undo_title[0] && !m->undo_body[0]);
+}
+
 /** Only the owner of a draft decides when to clear its contents and undo state. */
 static void editor_transitions(void) {
     static Session s;
@@ -3203,6 +3226,7 @@ int main(int argc, char **argv) {
 
     service_menu_routes();
     directory_pages();
+    shared_draft_buffers();
     editor_transitions();
     topic_pages();
     board_parent_commands();
