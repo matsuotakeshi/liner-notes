@@ -381,6 +381,14 @@ static void busy_mail_selection(void) {
         {session_ui_erika_k(), "MW", "MiX", 1},
         {session_ui_erika_k(), "MW 12345678901234567890123456789012", NULL, 1},
         {session_ui_erika_k(), "MW 123456789012345678901234567890123", NULL, 0},
+        {session_ui_erika_k(), "MX", NULL, 1},
+        {session_ui_erika_k(), "UNREAD", NULL, 1},
+        {session_ui_erika_k(), "SENT", NULL, 1},
+        {session_ui_big_model(), "N", NULL, 1},
+        {session_ui_big_model(), "R", NULL, 1},
+        {session_ui_net_cock(), "L", NULL, 1},
+        {session_ui_net_cock(), "A", NULL, 1},
+        {session_ui_vs(), "SENT", NULL, 1},
         {session_ui_net_cock(), "R 4294967295", NULL, 1},
         {session_ui_net_cock(), "R 4294967296", NULL, 0},
         {session_ui_net_cock(), "B", NULL, 1},
@@ -422,6 +430,45 @@ static void busy_mail_selection(void) {
         assert(s.core.pending && m->job == JOB_PREF);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
+    }
+}
+
+/** A continuation requires a cursor and must keep its filter after refusal. */
+static void busy_mail_continuation(void) {
+    static Session session;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(),     session_ui_mash(),
+                                          session_ui_erika_k(), session_ui_wwiv(),
+                                          session_ui_vs(),      session_ui_big_model()};
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(*profiles); i++) {
+        const SessionUiAdapter *profile = profiles[i];
+        session.ui_binding.active = profile;
+        session.ui_binding.state = calloc(1, profile->state_size);
+        assert(session.ui_binding.state);
+        MmmUi *ui = mmm_state(&session);
+        ui->language = LANGUAGE_EN;
+        ui->screen = MAIL_SCREEN;
+        ui->job = JOB_PREF;
+        ui->mail_mode = MAIL_LIST_SEARCH;
+        strcpy(ui->mail_filter, "MiX");
+        const uint32_t cursors[] = {0, 42, UINT32_MAX};
+        for (size_t j = 0; j < sizeof(cursors) / sizeof(*cursors); j++) {
+            ui->service_next = cursors[j];
+            char line[8] = "more";
+            if (profile == session_ui_big_model()) {
+                strcpy(line, "L");
+            }
+            reset(&output);
+            profile->line(&session, line, strlen(line));
+            int submitted = strstr((char *)output.data, "Request unavailable") != NULL;
+            assert(submitted == (cursors[j] != 0));
+            assert(ui->service_next == cursors[j] && ui->mail_mode == MAIL_LIST_SEARCH);
+            assert(!strcmp(ui->mail_filter, "MiX") && ui->job == JOB_PREF);
+        }
+        free(session.ui_binding.state);
+        session.ui_binding.state = NULL;
     }
 }
 
@@ -1763,6 +1810,7 @@ int main(int argc, char **argv) {
     list_delivery();
     busy_mail_selection();
     busy_mail_recipient();
+    busy_mail_continuation();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
