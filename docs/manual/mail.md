@@ -13,6 +13,12 @@ MMMのメール画面では `read 12` と番号だけの `12` は同じメール
 
 In the MMM mailbox, `12` is shorthand for `read 12`. Use `delete 12 confirm` to delete received mail or `killmail 12 confirm` to retract an unread message you sent. Check the message number first and enter `confirm` in lowercase.
 
+MMMで受信・送信・未読の一覧や検索結果に続きがあるときは、`more` で次のページを表示します。
+同じ一覧の続きを見るために、検索語や日付を入力し直す必要はありません。
+
+In MMM, enter `more` when another page is available. The next page keeps
+the mailbox selection and any search term or date used for the listing.
+
 ## 読む・返信する
 
 メール画面の `R` はUIによって異なります。NET-COCKの `R 7` は7番のメールを開き、
