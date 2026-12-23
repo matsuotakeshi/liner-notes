@@ -630,6 +630,10 @@ Use `CHARSET LIST` to check which Japanese encodings are available. An unreprese
 
 Use `CHARSET LIST` even before login to see available encodings without switching. After login, `CHARSET SAVE` stores the current encoding for future sessions and `CHARSET RESET` clears that saved choice.
 
+ログイン前に `CHARSET UTF-8` と明示すると、現在の方式がすでにUTF-8でも、その接続では保存済みの設定より優先されます。候補の一覧を表示したり、利用できない方式を入力したりしても、この優先順位は変わりません。
+
+Selecting `CHARSET UTF-8` before login overrides your saved choice for that connection even when UTF-8 is already active. Listing codecs or entering an unsupported one leaves this preference unchanged.
+
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
 
 RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
