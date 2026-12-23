@@ -305,6 +305,11 @@ int mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJo
  * @return Zero only when the adapter should try another command.
  */
 int mmm_mail_numbered(Session *s, MmmMailAction action, uint32_t number);
+/**
+ * Ask the worker to resolve a new mail recipient. The name is borrowed for this call.
+ * @return Zero for malformed input. A handled name does not imply acceptance or delivery.
+ */
+int mmm_mail_begin(Session *s, const char *recipient);
 /** Request a mailbox position using the active dialect's cursor convention. */
 void mmm_mail_sequence(Session *s, uint32_t cursor, int descending);
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);

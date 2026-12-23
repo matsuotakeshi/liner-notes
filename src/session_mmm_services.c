@@ -117,6 +117,20 @@ int mmm_mail_numbered(Session *s, MmmMailAction action, uint32_t number) {
     return 1;
 }
 
+int mmm_mail_begin(Session *s, const char *recipient) {
+    OperationRequest *request;
+    if (!*recipient || !mmm_ui_text_valid(recipient, sizeof(request->username) - 1)) {
+        return 0;
+    }
+    request = mmm_request(s, 'm');
+    if (request) {
+        request->action = 'B';
+        strcpy(request->username, recipient);
+        mmm_submit(s, request, JOB_MAIL);
+    }
+    return 1;
+}
+
 int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     if (!*name || !strcmp(name, "inbox")) {
@@ -151,13 +165,8 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         mmm_simple_operation(s, 'm', 'O', 0, JOB_MAIL);
     } else if (!strcmp(name, "next")) {
         mmm_simple_operation(s, 'm', 'N', 0, JOB_MAIL);
-    } else if (!strcmp(name, "send") && *arg && mmm_ui_text_valid(arg, 32)) {
-        OperationRequest *q = mmm_request(s, 'm');
-        if (q) {
-            q->action = 'B';
-            strcpy(q->username, arg);
-            mmm_submit(s, q, JOB_MAIL);
-        }
+    } else if (!strcmp(name, "send")) {
+        return mmm_mail_begin(s, arg);
     } else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240)) {
         mmm_ui_transfer(s, MAIL_UPLOAD, 0, arg);
     } else if ((!strcmp(name, "uploadbatch") || !strcmp(name, "resumebatch")) &&

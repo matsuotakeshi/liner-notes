@@ -396,7 +396,7 @@ static void reading_line(Session *s, WwivCommand c) {
         read_id(s, m->article);
     else if (wwiv_key(c, "A") && m->article && !*c.argument && board_feature_enabled("mail") &&
              *u->author)
-        mmm_ui_mail_command(s, "send", u->author);
+        mmm_mail_begin(s, u->author);
     else if (wwiv_key(c, "P") && !*c.argument)
         post(s, 0);
     else if (wwiv_key(c, "REPLY") && m->article && !*c.argument)
@@ -437,8 +437,9 @@ static void mail_send(Session *s, char *name) {
     WwivUi *u = wwiv_state(s);
     if (!*name)
         u->question = WWIV_RECIPIENT;
-    else if (!mmm_ui_mail_command(s, "send", name))
+    else if (!mmm_mail_begin(s, name)) {
         mmm_bad_service_command(s);
+    }
 }
 
 static void mail_line(Session *s, WwivCommand c) {

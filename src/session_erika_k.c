@@ -365,7 +365,7 @@ static int send_mail(Session *s, char *name) {
         erika_state(s)->prompt = ERIKA_MAIL_TO;
         return 1;
     }
-    return mmm_ui_mail_command(s, "send", name);
+    return mmm_mail_begin(s, name);
 }
 
 static int mail_line(Session *s, ErikaCommand c) {

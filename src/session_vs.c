@@ -1010,7 +1010,7 @@ static void direct_menu(Session *s, VsCommand c) {
     } else if (key(c, "M") && *c.argument) {
         u->input = VS_IDLE;
         u->common.screen = MAIL_SCREEN;
-        if (!mmm_ui_mail_command(s, "send", c.argument)) {
+        if (!mmm_mail_begin(s, c.argument)) {
             bad(s);
         }
     } else if (key(c, "P") && *c.argument && mmm_ui_term_command(s, "set", c.argument)) {

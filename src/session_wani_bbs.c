@@ -690,8 +690,11 @@ static void open_mail(Session *s, char *recipient) {
     WaniUi *u = wani(s);
     u->common.screen = MAIL_SCREEN;
     u->article = u->parent = 0;
-    if (!mmm_ui_mail_command(s, *recipient ? "send" : "inbox", recipient))
+    if (!*recipient) {
+        mmm_mail_list(s, MAIL_LIST_INBOX, 0);
+    } else if (!mmm_mail_begin(s, recipient)) {
         mmm_bad_service_command(s);
+    }
 }
 
 static int navigate(Session *s, const char *path) {

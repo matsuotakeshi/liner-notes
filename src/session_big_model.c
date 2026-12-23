@@ -719,7 +719,7 @@ static int service(Session *s, char *line, int key, char *arg) {
             return mmm_ui_mail_command(s, *arg ? "read" : "inbox", arg);
         }
         if (key == 'W') {
-            return mmm_ui_mail_command(s, "send", arg);
+            return mmm_mail_begin(s, arg);
         }
         if (key == 'N') {
             return mmm_ui_mail_command(s, "unread", arg);

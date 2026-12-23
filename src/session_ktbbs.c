@@ -667,7 +667,7 @@ static int question_line(Session *s, char *line) {
         mail_list_answer(s, line);
         break;
     case KT_MAIL_TO:
-        if (*line && mmm_ui_mail_command(s, "send", line)) {
+        if (mmm_mail_begin(s, line)) {
             k->question = KT_READY;
         }
         break;

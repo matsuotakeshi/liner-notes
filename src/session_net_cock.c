@@ -776,8 +776,9 @@ static void mail_line(Session *s, NetInput c) {
     if (same(c.word, "W")) {
         if (!*c.argument)
             u->input = NC_MAIL_TO;
-        else if (!mmm_ui_mail_command(s, "send", c.argument))
+        else if (!mmm_mail_begin(s, c.argument)) {
             invalid(s);
+        }
         return;
     }
     if (mmm_number(c.word, &id) || (same(c.word, "R") && mmm_number(c.argument, &id))) {
@@ -950,7 +951,7 @@ static int mail_command(Session *s, NetCommand cmd, char *arg) {
         m->screen = MAIL_SCREEN;
         if (!*arg) {
             u->input = NC_MAIL_TO;
-        } else if (!mmm_ui_mail_command(s, "send", arg)) {
+        } else if (!mmm_mail_begin(s, arg)) {
             invalid(s);
         }
         break;
@@ -1185,7 +1186,7 @@ static int finish_input(Session *s, char *line) {
     }
     if (u->input == NC_MAIL_TO) {
         u->input = NC_IDLE;
-        if (!same(line, "/CANCEL") && !mmm_ui_mail_command(s, "send", line)) {
+        if (!same(line, "/CANCEL") && !mmm_mail_begin(s, line)) {
             invalid(s);
         }
         return 1;
