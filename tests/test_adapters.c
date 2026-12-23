@@ -2599,6 +2599,57 @@ static void ktbbs_screen_priority(void) {
     ui.page.body = NULL;
 }
 
+/* VS keeps file search and batch selection inside the vault. Only the
+ * outer Q returns home. A busy worker must retain its original job. */
+static void vs_file_submenus(void) {
+    static Session s;
+    static VsUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_vs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = FILER_SCREEN;
+    ui.common.job = JOB_PREF;
+    vs_line(&s, (char[]){"f"});
+    assert(ui.input == VS_FINDER && strstr((char *)output.data, "File finder"));
+    vs_line(&s, (char[]){"s MixCase.Zip"});
+    assert(!strcmp(ui.common.file_filter, "MixCase.Zip"));
+    vs_line(&s, (char[]){"q"});
+    assert(ui.input == VS_IDLE && ui.common.screen == FILER_SCREEN);
+    reset(&output);
+    vs_line(&s, (char[]){"more"});
+    assert(strstr((char *)output.data, "Invalid command or argument"));
+    reset(&output);
+    vs_line(&s, (char[]){"r 0"});
+    assert(strstr((char *)output.data, "Invalid command or argument"));
+
+    vs_line(&s, (char[]){"B"});
+    assert(ui.input == VS_BATCH && strstr((char *)output.data, "File batch"));
+    reset(&output);
+    vs_line(&s, (char[]){""});
+    assert(strstr((char *)output.data, "Batch list is empty"));
+    BatchSelection *files = &ui.common.files;
+    assert(batch_add(files, 42, 2) && batch_add(files, 17, 2));
+    batch_downloaded(files, 17);
+    reset(&output);
+    vs_line(&s, (char[]){"l"});
+    const char *first = strstr((char *)output.data, "#42 pending");
+    assert(first && strstr(first, "#17 done"));
+    vs_line(&s, (char[]){"D 42"});
+    assert(files->count == 1 && files->ids[0] == 17 && files->done[0]);
+    vs_line(&s, (char[]){"C"});
+    assert(!files->count && ui.input == VS_BATCH);
+    vs_line(&s, (char[]){"Q"});
+    assert(ui.input == VS_IDLE && ui.common.screen == FILER_SCREEN);
+    vs_line(&s, (char[]){"Q"});
+    assert(ui.common.screen == MAIN_SCREEN && ui.common.job == JOB_PREF && s.core.pending);
+}
+
 /** Quiet mode permits requested help. Automatic reading and password input suppress it. */
 static void vs_screen_priority(void) {
     static Session s;
@@ -5400,6 +5451,7 @@ int main(int argc, char **argv) {
     wani_screen_priority();
     net_cock_screen_priority();
     vs_screen_priority();
+    vs_file_submenus();
     ktbbs_screen_priority();
     wwiv_screen_priority();
     wwiv_slash_commands();
