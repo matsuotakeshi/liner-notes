@@ -1588,13 +1588,29 @@ static int locate_upload(Vault *v, uint32_t id, UploadSource *source) {
     return source->staged >= 0;
 }
 
-/* Never recreate a staged payload. The caller owns a successful descriptor. */
-static int open_upload_source(const UploadSource *source, int create_part) {
-    int fd = regular_open(source->name, O_RDWR);
-    if (fd < 0 && errno == ENOENT && !source->staged && create_part) {
-        fd = regular_open(source->name, O_RDWR | O_CREAT | O_EXCL);
+typedef enum { UPLOAD_RESUME, UPLOAD_FINALIZE } UploadIntent;
+
+/* Resolve and open under the index lock. Resume may create a missing part,
+ * finalization may do so only for an empty reservation. Never recreate a
+ * staged payload or open it for resume. Only success transfers the descriptor. */
+static VaultResult open_upload_source(Vault *v, uint32_t id, uint32_t reserved, UploadIntent intent,
+                                      UploadSource *source, int *fd) {
+    if (!locate_upload(v, id, source)) {
+        return VAULT_STORAGE;
     }
-    return fd;
+    if (source->staged && intent == UPLOAD_RESUME) {
+        return VAULT_INVALID;
+    }
+    int create_part = !source->staged && (intent == UPLOAD_RESUME || !reserved);
+    int blob = regular_open(source->name, O_RDWR);
+    if (blob < 0 && errno == ENOENT && create_part) {
+        blob = regular_open(source->name, O_RDWR | O_CREAT | O_EXCL);
+    }
+    if (blob < 0) {
+        return VAULT_STORAGE;
+    }
+    *fd = blob;
+    return VAULT_OK;
 }
 
 /* Status and resume must agree on the next offset. Check the full on-disk
@@ -1656,15 +1672,10 @@ typedef struct {
  * cancelled. Only success transfers an open descriptor to the caller. */
 static VaultResult open_upload_part(Vault *v, uint32_t id, uint32_t reserved, UploadPart *part) {
     UploadSource source;
-    if (!locate_upload(v, id, &source)) {
-        return VAULT_STORAGE;
-    }
-    if (source.staged) {
-        return VAULT_INVALID;
-    }
-    int blob = open_upload_source(&source, 1);
-    if (blob < 0) {
-        return VAULT_STORAGE;
+    int blob;
+    VaultResult result = open_upload_source(v, id, reserved, UPLOAD_RESUME, &source, &blob);
+    if (result != VAULT_OK) {
+        return result;
     }
     uint64_t size;
     if (measure_payload(blob, &size) != VAULT_OK ||
@@ -1833,14 +1844,12 @@ static int link_upload(Vault *v, uint32_t id, const char *part) {
  */
 static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload) {
     UploadSource source;
-    if (!locate_upload(v, id, &source)) {
-        return VAULT_STORAGE;
+    int blob;
+    VaultResult r = open_upload_source(v, id, upload->size, UPLOAD_FINALIZE, &source, &blob);
+    if (r != VAULT_OK) {
+        return r;
     }
-    int blob = open_upload_source(&source, !upload->size);
-    if (blob < 0) {
-        return VAULT_STORAGE;
-    }
-    VaultResult r = verify_upload(v, blob, upload);
+    r = verify_upload(v, blob, upload);
     CLOSE(blob);
     if (r != VAULT_OK) {
         return r;
