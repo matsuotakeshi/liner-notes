@@ -410,8 +410,9 @@ static void send_password(Session *s, const char *text) {
         return;
     }
     OperationRequest *q = mmm_request(s, op);
-    if (!q)
+    if (!q) {
         return;
+    }
     strcpy(q->password, text);
     if (board) {
         q->action = 'U';
@@ -419,8 +420,9 @@ static void send_password(Session *s, const char *text) {
         q->cursor = m->lock;
     } else {
         strcpy(q->username, m->login);
-        if (op == 'g')
+        if (op == 'g') {
             strcpy(q->body, m->application.body);
+        }
         application_form_clear(&m->application);
     }
     mmm_submit(s, q, board ? JOB_UNLOCK : JOB_AUTH);
