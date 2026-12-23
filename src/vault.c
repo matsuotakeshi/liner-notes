@@ -125,6 +125,17 @@ static VaultResult measure_payload(int fd, uint64_t *size) {
     return VAULT_OK;
 }
 
+/* Keep a bad length distinct from a failed measurement for upload finish.
+ * Readers of already published files treat both as storage failures. */
+static VaultResult check_payload_length(int fd, uint32_t expected) {
+    uint64_t size;
+    VaultResult result = measure_payload(fd, &size);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    return size == expected ? VAULT_OK : VAULT_INVALID;
+}
+
 /* Open only an authorized numbered payload. The caller owns the descriptor.
  * Reads and restores check the indexed length immediately. Copies must instead
  * detect a length mismatch during their guarded stream into the new file. */
@@ -134,12 +145,9 @@ static int open_payload(Vault *v, uint32_t id, const uint32_t *expected_size) {
         return -1;
     }
     int fd = regular_open(name, O_RDONLY);
-    if (fd >= 0 && expected_size) {
-        uint64_t size;
-        if (measure_payload(fd, &size) != VAULT_OK || size != *expected_size) {
-            CLOSE(fd);
-            return -1;
-        }
+    if (fd >= 0 && expected_size && check_payload_length(fd, *expected_size) != VAULT_OK) {
+        CLOSE(fd);
+        return -1;
     }
     return fd;
 }
@@ -1542,6 +1550,16 @@ static int open_upload_source(const UploadSource *source, int create_part) {
     return fd;
 }
 
+/* Status and resume must agree on the next offset. Check the full on-disk
+ * length before narrowing it to the reservation's 32-bit byte count. */
+static VaultResult upload_progress(uint64_t size, uint32_t reserved, uint32_t *offset) {
+    if (size > reserved) {
+        return VAULT_STORAGE;
+    }
+    *offset = (uint32_t)size;
+    return VAULT_OK;
+}
+
 static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *size) {
     UploadSource source;
     if (!locate_upload(v, id, &source)) {
@@ -1550,11 +1568,7 @@ static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *
     if (!source.staged && file_size(source.name, &source.size) < 0) {
         return VAULT_STORAGE;
     }
-    if (source.size > reserved) {
-        return VAULT_STORAGE;
-    }
-    *size = (uint32_t)source.size;
-    return VAULT_OK;
+    return upload_progress(source.size, reserved, size);
 }
 
 VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, VaultUpload *out) {
@@ -1606,12 +1620,12 @@ static VaultResult open_upload_part(Vault *v, uint32_t id, uint32_t reserved, Up
         return VAULT_STORAGE;
     }
     uint64_t size;
-    if (measure_payload(blob, &size) != VAULT_OK || size > reserved) {
+    if (measure_payload(blob, &size) != VAULT_OK ||
+        upload_progress(size, reserved, &part->size) != VAULT_OK) {
         CLOSE(blob);
         return VAULT_STORAGE;
     }
     part->fd = blob;
-    part->size = (uint32_t)size;
     return VAULT_OK;
 }
 
@@ -1744,13 +1758,9 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
  * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
  */
 static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
-    uint64_t size;
-    VaultResult r = measure_payload(blob, &size);
+    VaultResult r = check_payload_length(blob, upload->size);
     if (r != VAULT_OK) {
         return r;
-    }
-    if (size != upload->size) {
-        return VAULT_INVALID;
     }
     r = check_payload(v, PAYLOAD_UPLOAD, blob, -1, upload->size, upload->sha256);
     if (r != VAULT_OK) {
