@@ -1828,6 +1828,49 @@ static void adapter_logout_reset(void) {
     }
 }
 
+/** RTBBS checks the login spelling before requesting a password. */
+static void account_name_prompts(void) {
+    static Session s;
+    static Memory output;
+    SessionIO io = {&output, text, NULL, NULL};
+    const struct {
+        const char *name;
+        int accepted;
+    } cases[] = {
+        {"a", 1},
+        {"0123456789abcdefghij_klmnopqr-st", 1},
+        {"0123456789abcdefghij_klmnopqr-st0", 0},
+        {"Upper", 0},
+        {"a.b", 0},
+        {"a b", 0},
+        {"a/b", 0},
+        {"a:", 0},
+        {"a@", 0},
+        {"a[", 0},
+    };
+    const char *verbs[] = {"LOGIN", "REGISTER"};
+    for (unsigned v = 0; v < 2; v++) {
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            char line[64];
+            snprintf(line, sizeof(line), "%s %s", verbs[v], cases[i].name);
+            reset(&output);
+            session_init(&s, io, 55, 0, 1, 1, 0, LANGUAGE_EN);
+            reset(&output);
+            assert(session_impl_account_command(&s, line));
+            if (cases[i].accepted) {
+                assert(rtbbs(&s)->auth.password_mode == (v ? 'g' : 'a'));
+                assert(!strcmp(rtbbs(&s)->auth.login, cases[i].name));
+                assert(!strcmp((char *)output.data, "PASSWORD\r\n"));
+            } else {
+                assert(!rtbbs(&s)->auth.password_mode && !rtbbs(&s)->auth.login[0]);
+                assert(!strcmp((char *)output.data, "ERR username\r\n"));
+            }
+            assert(!s.core.user && !s.core.pending);
+            session_dispose(&s);
+        }
+    }
+}
+
 /* Profile fields must be validated at the same step in each application.
  * Cancel aliases and confirmation keys are still terminal conventions. */
 static void registration_answers(void) {
@@ -3697,6 +3740,7 @@ int main(int argc, char **argv) {
     password_private_prompts();
     adapter_switch_readiness();
     guest_ui_commands();
+    account_name_prompts();
     registration_answers();
     adapter_logout_reset();
     service_prompts();
