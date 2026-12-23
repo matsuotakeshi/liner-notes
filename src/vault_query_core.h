@@ -17,8 +17,8 @@ typedef struct {
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultEntry rows[8];
-    uint64_t downloads[8];
+    VaultEntry rows[VAULT_PAGE_ENTRIES];
+    uint64_t downloads[VAULT_PAGE_ENTRIES];
 } VaultQueryFiles;
 typedef struct {
     size_t count;
@@ -33,7 +33,7 @@ typedef struct {
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultQueryChild rows[15];
+    VaultQueryChild rows[2 * VAULT_PAGE_ENTRIES - 1];
 } VaultQueryChildren;
 typedef struct {
     VaultEntry entry;
@@ -42,12 +42,12 @@ typedef struct {
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultBoard rows[8];
+    VaultBoard rows[VAULT_PAGE_ENTRIES];
 } VaultQueryBoards;
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultCategory rows[8];
+    VaultCategory rows[VAULT_PAGE_ENTRIES];
 } VaultQueryCategories;
 typedef struct {
     size_t count;

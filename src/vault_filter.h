@@ -17,7 +17,7 @@ typedef struct {
 int vault_category_under(const char *name, const char *parent);
 int vault_filter_matches(const VaultFilter *filter, const VaultEntry *entry, int has_boards);
 
-enum { VAULT_PAGE_ENTRIES = 8, VAULT_SCAN_IDS = 256 };
+enum { VAULT_SCAN_IDS = 256 };
 
 /** Distinct visible names in one scan window, in file ID order.
  * A zero count means the name was also visible before this window.

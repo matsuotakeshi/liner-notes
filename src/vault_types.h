@@ -10,6 +10,8 @@
 #define VAULT_CHUNK 768
 #define VAULT_BLOCK 65536
 #define VAULT_MAX_EVENTS 10000
+/* One storage page of files, categories or boards. Audit pages have a separate limit. */
+enum { VAULT_PAGE_ENTRIES = 8 };
 #define VAULT_CATEGORY_BYTES 48
 #define VAULT_PROTOCOL_BYTES 11
 #define VAULT_UPLOADS 24

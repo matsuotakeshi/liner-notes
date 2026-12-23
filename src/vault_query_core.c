@@ -89,7 +89,7 @@ VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern,
                                 .batch_bytes = ln_batch_byte_limit()};
     uint32_t cursor = 0;
     do {
-        VaultEntry rows[8];
+        VaultEntry rows[VAULT_PAGE_ENTRIES];
         size_t count;
         r = vault_search(v, p, cursor, pattern, scope, rows, &count, &cursor);
         if (r == VAULT_OK) {
@@ -112,7 +112,7 @@ VaultResult vault_query_children(Vault *v, const Principal *p, const char *paren
             return VAULT_DENIED;
     }
     do {
-        VaultBoard boards[8];
+        VaultBoard boards[VAULT_PAGE_ENTRIES];
         size_t n;
         r = vault_boards(v, p, cursor, boards, &n, &cursor);
         if (r != VAULT_OK)
@@ -128,7 +128,7 @@ VaultResult vault_query_children(Vault *v, const Principal *p, const char *paren
             strcpy(row->name, name);
             strcpy(row->display, *boards[i].display ? boards[i].display : child);
         }
-    } while (cursor && out->count < 8);
+    } while (cursor && out->count < VAULT_PAGE_ENTRIES);
     out->next = cursor;
     return vault_core_finish(r, out, sizeof(*out));
 }
