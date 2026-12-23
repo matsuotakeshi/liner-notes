@@ -831,6 +831,36 @@ static void choice_confirmation(Session *s, OperationResult *reply) {
     assert(!s->core.pending && !*s->ui_binding.preferred);
 }
 
+static OperationRequest *owned_request(void) {
+    OperationRequest *q = calloc(1, sizeof(*q));
+    assert(q);
+    q->op = BOARD_SAVE_CHARSET;
+    q->charset = CHARSET_SHIFT_JIS;
+    q->user = q->user_epoch = 999;
+    return q;
+}
+
+static void owned_submissions(void) {
+    Session s = {0};
+    unsigned before = requests;
+    assert(session_submit_owned(&s, owned_request()) == SESSION_OPERATION_INACTIVE);
+    assert(requests == before && !s.core.pending);
+    s.core.active = 1;
+    s.core.user = 12;
+    s.core.user_epoch = 3;
+    s.core.id = 77;
+    s.core.slot = 2;
+    refuse_charset = 1;
+    assert(session_submit_owned(&s, owned_request()) == SESSION_OPERATION_UNAVAILABLE);
+    assert(requests == before + 1 && !s.core.pending);
+    refuse_charset = 0;
+    requested_encoding = CHARSET_COUNT;
+    assert(session_submit_owned(&s, owned_request()) == SESSION_OPERATION_ACCEPTED);
+    assert(requests == before + 2 && requested_encoding == CHARSET_SHIFT_JIS);
+    assert(session_submit_owned(&s, owned_request()) == SESSION_OPERATION_BUSY);
+    assert(requests == before + 2 && s.core.pending);
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -1031,6 +1061,7 @@ int main(int argc, char **argv) {
     display_permissions(io);
     charset_preferences(io);
     startup_languages();
+    owned_submissions();
     free(q);
     free(r);
     puts(
