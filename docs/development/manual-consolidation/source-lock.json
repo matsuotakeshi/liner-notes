@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "6f97ed79d576bde899c51504f45221eb32479f59aa9c07b4c84b2586a69e52e9",
+  "Makefile": "6414ff6e13a48df9494d173d7f876532a07a7d08b47979a8ce8b2a2c48b48660",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -373,11 +373,11 @@
   "src/mmm_input.c": "e5e01efe990c7eb20f0ebbf522bebb26238f4aaf80404504379f5b3f7a02ff03",
   "src/mmm_input.h": "4ce97234460d5263cbadbf869afacce01cad3ad55b8a057abbe4ea448741a028",
   "src/session_mmm_menu.c": "9681f01d1786d050fd45eb9591210c4bd2681636cab10bf15d0eb4ae1a477eb3",
-  "src/session_mmm.c": "91b395e0c78928523cd367e526f2889f29622d6e178944cee11743b9a80ecc2e",
+  "src/session_mmm.c": "1470b572e529dc613213581fe3d3b0ca24a6e85f686f8f2bb3f56abb713ca800",
   "tests/test_mmm_input.c": "63c331af83011b24287a7367fb4a7fa4423ba369bb5c8de6fbf7421a7885e2b8",
   "tests/test_mmm_ui.py": "52812c44a56349a946b89fa4f87abcc5617c07daa2608d47d650ce4d0e04da42",
-  "src/session_mmm_internal.h": "cb35f82533586f2295efd648a4d6c9164210ea86dd316d3e4321657d4b5c119e",
-  "src/session_mmm_services.c": "bf3d36287727913d76100babd946650facfb445a7cfa1c0156042ad4283752b8",
+  "src/session_mmm_internal.h": "ff6aba61989170532db594897a2357bc3afe5afbef7a6b70727c260e4dd660f6",
+  "src/session_mmm_services.c": "7e128b9af1ef4aca0a4d541619245ff23840259d74a81adeb93707365e599bbb",
   "tests/test_mmm_services.py": "dee20ee4a2f1d00d7d8b64be72724d9a885594e989eb8753a668f3e86cebd080",
   "src/mmm_notes.h": "d557ff4309b73c91be609512bedb174a398b137e6bfa2be0dfe8fc28265062da",
   "src/mmm_notes_core.c": "5cc596ab1ab0b9e356ffd01f3c4122660775cb70afbdae210340bb83914a350d",
@@ -475,7 +475,7 @@
   "tests/test_session_chat.c": "2feb6f9e7f0d961e764ea43ba258b468832b8348775246bf6e4386f79e1b7fa7",
   "tests/test_session_services.c": "e35159f28f1c5c09ebfa07aaf1c81d1d5d96a3fbaf0e47be511d0072b32a50d2",
   "tests/test_session_vault.c": "f7ed05b99760596d9c4ccc32a5cbdfb329c35726068c45adf4aebcbd60937e08",
-  "tests/test_session_results.c": "845de990b9d79198dbc4a41e40034988ad37c70e4b636fa184d86ec1dea47e9c",
+  "tests/test_session_results.c": "7c1d2a10ce75dc7352f65408090021b502d22a8e7426aac60238cb23b1c41a82",
   "src/board_request.c": "deec8ed5cc8fb264c97eb65ea499a63d67bc871c59bea8b1bf7746d92c84ffce",
   "src/board_request.h": "72bc77b9be5b77879696567b65215d433a3d622ed63c0d19bfe882fd161082ab",
   "src/board_mail.c": "07dd679e548ff782e7d43ef6f677cee6f4bae8cb8e0d4089cb5caf16d31c64c6",
@@ -588,7 +588,7 @@
   "tests/test_vault_bridge.c": "397c6b7121ba8ee947be70c59d845097cbaf8e6252a644cda441c6ca38072e0d",
   "tests/test_board_wani.c": "3826b522f4e8714379f369accd1f75975ffc5673f45623bccbe719c4ab953b84",
   "tests/test_runtime.py": "a31e1ca408a8ffe0a1d124de49342abd7ecb7e6844528e3b5f122512fb654a38",
-  "src/session_mmm_results.c": "6eaedfe3146e5771f3d5d8b804503eac71eaa8a19506d141d1880739e7f2e3a2",
+  "src/session_mmm_results.c": "9366256848543567546c3b2984dc7791bb670b0b1b590c5e9819dde8f95e9ee9",
   "tests/test_member_journal.py": "c8c73bedcc56a4140d63a46926eb4456da1b14d47b33135ecc92576b129178bf",
   "tests/test_vault_journal.py": "a27a7c7f6330cd045fcdd7723d329cebe7b464e8396c89e9df2577cbec34c246",
   "tests/test_upload_core.c": "321e2058f4b30552b0b72c308e102cbb7b6184d107f615c3997d8e3a025dd9e1",
@@ -662,5 +662,6 @@
   "src/session_mmm_personal.c": "dc80bb5f51058e5a25738eebe5db4d49f25518efdb17a5bbf2be2d4d48d597d4",
   "src/vault_board_path.h": "3e72382ff224d11bf056fa747d1ce45de2f43848866d0857b4cf2b33ec4cb835",
   "src/session_display_lists.c": "185dae4e16004d1ac3244cad19b1965d3673e8854c20a59312494c84221a959e",
-  "src/session_mmm_mail.c": "18807b834cc36d6895d4198600aab3b6dcc55586157bd1990e54cbc9aa624023"
+  "src/session_mmm_mail.c": "18807b834cc36d6895d4198600aab3b6dcc55586157bd1990e54cbc9aa624023",
+  "src/session_mmm_scan.c": "cfb5a96a3873c689234adc46f859d0c021aca757da52b348134e434512259661"
 }

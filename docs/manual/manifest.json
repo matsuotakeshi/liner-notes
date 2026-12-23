@@ -581,6 +581,8 @@
         "src/session_mmm.c",
         "src/session_mmm_results.c",
         "src/session_mmm_services.c",
+        "src/session_mmm_scan.c",
+        "src/mmm_input.c",
         "src/session_mmm_mail.c",
         "src/session_mmm_chat.c",
         "src/session_core.c",
@@ -607,6 +609,8 @@
         "src/session_mmm.c",
         "src/session_mmm_results.c",
         "src/session_mmm_services.c",
+        "src/session_mmm_scan.c",
+        "src/mmm_input.c",
         "src/session_mmm_mail.c",
         "src/session_mmm_chat.c",
         "src/session_core.c",
@@ -631,6 +635,8 @@
       "chapter": 3,
       "sources": [
         "src/session_ktbbs.c",
+        "src/session_mmm_scan.c",
+        "src/mmm_input.c",
         "tests/test_ui_selection.py"
       ]
     },
