@@ -573,17 +573,17 @@ DISPLAY_GUIDE_KT_REGISTRATION	messages.txt#GUIDE_KT_REGISTRATION	session_ktbbs.c
 DISPLAY_GUIDE_KT_SETTINGS	messages.txt#GUIDE_KT_SETTINGS	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_TITLE	messages.txt#GUIDE_KT_TITLE		―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_LOGIN_REQUIRED	messages.txt#GUIDE_LOGIN_REQUIRED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_ATTACHMENTS_UPDATED	messages.txt#GUIDE_MAIL_ATTACHMENTS_UPDATED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_DELETED	messages.txt#GUIDE_MAIL_DELETED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_DRAFT_MISSING	messages.txt#GUIDE_MAIL_DRAFT_MISSING	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_DRAFT_SAVED	messages.txt#GUIDE_MAIL_DRAFT_SAVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_ATTACHMENTS_UPDATED	messages.txt#GUIDE_MAIL_ATTACHMENTS_UPDATED	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_DELETED	messages.txt#GUIDE_MAIL_DELETED	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_DRAFT_MISSING	messages.txt#GUIDE_MAIL_DRAFT_MISSING	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_DRAFT_SAVED	messages.txt#GUIDE_MAIL_DRAFT_SAVED	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MAIL_EMPTY	messages.txt#GUIDE_MAIL_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_NOTIFY_OFF	messages.txt#GUIDE_MAIL_NOTIFY_OFF	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_NOTIFY_ON	messages.txt#GUIDE_MAIL_NOTIFY_ON	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NOTIFY_OFF	messages.txt#GUIDE_MAIL_NOTIFY_OFF	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NOTIFY_ON	messages.txt#GUIDE_MAIL_NOTIFY_ON	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS	messages.txt#GUIDE_MAIL_NO_ATTACHMENTS	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_NO_UNREAD	messages.txt#GUIDE_MAIL_NO_UNREAD	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_RETRACTED	messages.txt#GUIDE_MAIL_RETRACTED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MAIL_SENT	messages.txt#GUIDE_MAIL_SENT	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NO_UNREAD	messages.txt#GUIDE_MAIL_NO_UNREAD	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_RETRACTED	messages.txt#GUIDE_MAIL_RETRACTED	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_SENT	messages.txt#GUIDE_MAIL_SENT	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MANAGE_DENIED	messages.txt#GUIDE_MANAGE_DENIED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MANAGE_HELP	messages.txt#GUIDE_MANAGE_HELP	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MASH_NUMBER	messages.txt#GUIDE_MASH_NUMBER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -982,7 +982,7 @@ DISPLAY_RTBBS_MAIL_NOTIFY	notices/mail-notify.txt	session_mail.c	UI	―	―	―	
 DISPLAY_KT_MAIL_SCOPE_HELP	notices/mail-scope.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_SENT	notices/mail-sent.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_STORAGE	notices/mail-storage.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_MMM_MAIL_SUGGESTED_TITLE	notices/mail-suggested-title.txt	session_display.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MMM_MAIL_SUGGESTED_TITLE	notices/mail-suggested-title.txt	session_display.c, session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_MAIL_UNAVAILABLE	notices/mail-unavailable.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_MANAGE_DENIED	notices/management-denied.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_MANAGE_FAILED	notices/management-failed.txt	session_mmm_results.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
@@ -1180,11 +1180,11 @@ DISPLAY_WANI_CHANGE_USAGE	reader/change-usage.txt	session_wani_bbs.c	―	―	―
 DISPLAY_RT_WITHDRAW_CONFIRM_TEXT	reader/confirm-withdrawal.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_INDEX_END	reader/index-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING	reader/mail-attachment-missing.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_MAIL_MESSAGE_ATTACHMENT	reader/mail-attachment.txt	session_mail.c, session_mmm_services.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_MESSAGE_ATTACHMENT	reader/mail-attachment.txt	session_mail.c, session_mmm_mail.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT	reader/mail-draft-attachment.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_DRAFT_DETAIL	reader/mail-draft-detail.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MAIL_MESSAGE_END	reader/mail-end.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_MAIL_MESSAGE_HEADING	reader/mail-heading.txt	session_mail.c, session_mmm_services.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
+DISPLAY_MAIL_MESSAGE_HEADING	reader/mail-heading.txt	session_mail.c, session_mmm_mail.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
 DISPLAY_MAIL_SCAN_END	reader/mail-scan-end.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_NET_SCAN_BOARD	reader/news-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NOTE_CONTENT_HEADING	reader/note-header.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
