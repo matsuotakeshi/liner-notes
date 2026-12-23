@@ -869,7 +869,7 @@ static void shared_member_commands(void) {
 }
 
 /** A rejected save keeps the pending job. Invalid syntax must not reach submission. */
-static void busy_scanlist_updates(void) {
+static void busy_note_commands(void) {
     static Session session;
     static Memory output;
     const struct {
@@ -877,6 +877,23 @@ static void busy_scanlist_updates(void) {
         const char *command;
         int valid;
     } cases[] = {
+        {session_ui_mmm(), "draft", 1},
+        {session_ui_mmm(), "draft resume", 1},
+        {session_ui_mmm(), "draft drop", 0},
+        {session_ui_mmm(), "draft drop confirm", 1},
+        {session_ui_mmm(), "withdraw 8", 0},
+        {session_ui_mmm(), "withdraw 8 Confirm", 0},
+        {session_ui_mmm(), "withdraw 8 confirm", 1},
+        {session_ui_mmm(), "retitle 8", 0},
+        {session_ui_mmm(), "retitle 8 Mixed title", 1},
+        {session_ui_mmm(), "retitle 4294967296 no", 0},
+        {session_ui_mmm(), "boardlabel #4", 1},
+        {session_ui_mmm(), "boardlabel #4 Mixed label", 1},
+        {session_ui_mmm(), "boardlabel #0 label", 0},
+        {session_ui_mmm(), "setsequencer", 1},
+        {session_ui_mmm(), "setsequencer invalid", 0},
+        {session_ui_mmm(), "new -n", 1},
+        {session_ui_mmm(), "new -N", 0},
         {session_ui_mmm(), "scanlist set -x @Case* !#2", 1},
         {session_ui_mmm(), "scanlist reset #2", 0},
         {session_ui_mmm(), "scanlist #3", 0},
@@ -901,6 +918,7 @@ static void busy_scanlist_updates(void) {
         ui->screen = profile == session_ui_big_model() ? TERM_SCREEN : NOTES_SCREEN;
         ui->job = JOB_MAIL;
         char line[64];
+        session.core.admin = !strncmp(cases[i].command, "boardlabel ", 11);
         strcpy(line, cases[i].command);
         reset(&output);
         profile->line(&session, line, strlen(line));
@@ -4861,7 +4879,7 @@ int main(int argc, char **argv) {
     profile_board_position();
     management_commands();
     shared_member_commands();
-    busy_scanlist_updates();
+    busy_note_commands();
     busy_parent_lookup();
     mail_page_output();
     vault_page_output();
