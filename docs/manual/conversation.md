@@ -61,6 +61,10 @@ Muting the same member twice uses one slot. At the 32-member limit, unmute someo
 
 MMM風UIとMASH風UIは `talk` で部屋を一覧し、番号で入室します。部屋で通常の1行を入力すると投稿します。`/r` は履歴、`/n` は部屋の未読巡回、`/l` は部屋一覧へ戻る、`/q` は終了です。主メニューの `talk -n` は部屋一覧を挟まず全室の未読を連続表示します。表示を終えた後、`a`（入室中は `/a`）で表示分までを既読にします。確認せず退出・切断した場合は、次回の巡回にも表示されます。
 
+一覧の続きは部屋一覧で `more`、入室後の履歴では `/more` で表示します。未読巡回では自動で次のページへ進みます。最後のページに発言がなくても、直前までに表示した未読分は既読確認の対象に残ります。
+
+In MMM and MASH, use `more` for the next page of rooms and `/more` for the next page of history in the current room. An unread scan advances automatically. An empty final page still lets you acknowledge the unread lines already shown.
+
 RTBBS風UIは `LINECONF` で部屋一覧、`LINECONF HISTORY 部屋` で履歴、`LINECONF POST 部屋 本文` で発言します。`LINECONF NEW [部屋]` で未読、`LINECONF POSITION 部屋` で本人の既読位置、`LINECONF SEEN 部屋 発言番号` で指定番号までを既読にします。NEWとSEENは部屋0で全室を対象にできます。履歴や未読の結果に `NEXT` があれば、その値をコマンドの末尾に渡すと続きを取得できます。
 
 会員は部屋1から利用できます。管理者は `LINECONF CREATE 部屋番号 題名` で追加できます。発言はUTF-8の1行で最大512バイトです。
