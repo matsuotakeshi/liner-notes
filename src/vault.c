@@ -884,15 +884,17 @@ static int next_file_id(Vault *v, VaultFileRange *range, uint32_t *id) {
     return 0;
 }
 
-/* Under the index lock, a reserved ID need not have a published entry.
- * Keep hidden and reclaimed entries for callers that need them. The borrowed
- * cell expires on another file lookup, guard callback, write or unlock. */
+/* Only for lookups under the index lock. A slot can represent a gap, an
+ * upload or a published entry. Check the required state before using it.
+ * The borrow expires on another file lookup, guard callback, write or unlock. */
+static const VaultFileState *file_slot(Vault *v, uint32_t id) {
+    return id && id <= v->last ? vault_file(v, id) : NULL;
+}
+
+/* Keep hidden and reclaimed entries for callers that need them. */
 static const VaultFileState *indexed_file(Vault *v, uint32_t id) {
-    if (!id || id > v->last) {
-        return NULL;
-    }
-    const VaultFileState *file = vault_file(v, id);
-    return file->entry.id ? file : NULL;
+    const VaultFileState *file = file_slot(v, id);
+    return file && file->entry.id ? file : NULL;
 }
 
 /* Select by index state only. Callers still check board or owner rights.
@@ -1569,7 +1571,7 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
     if (!valid_file_id(id)) {
         return VAULT_INVALID;
     }
-    const VaultFileState *file = id <= v->last ? vault_file(v, id) : NULL;
+    const VaultFileState *file = file_slot(v, id);
     if (!file || !file->state) {
         return VAULT_NOT_FOUND;
     }
@@ -2419,10 +2421,10 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
  * A retry must succeed even when only the reserved outcome slot remains. */
 static VaultResult log_upload_protocol(Vault *v, int fd, const Principal *p, uint32_t id,
                                        const char *protocol) {
-    if (!id || id > v->last) {
+    const VaultFileState *file = file_slot(v, id);
+    if (!file) {
         return VAULT_NOT_FOUND;
     }
-    const VaultFileState *file = vault_file(v, id);
     if (!file->upload.id || strcmp(file->upload.publisher, p->subject)) {
         return VAULT_DENIED;
     }
