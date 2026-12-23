@@ -66,8 +66,11 @@ static DbIndex account_db, seen_db;
 static User *user_at(uint64_t i) {
     return db_at(&account_db, i);
 }
+/* The read index stores 4096 article flags in each 512-byte cache entry. */
+enum { SEEN_PAGE_BYTES = 512, SEEN_PAGE_ARTICLES = SEEN_PAGE_BYTES * 8 };
+
 static unsigned char *seen_page(uint32_t u, uint32_t article) {
-    return db_at(&seen_db, ((uint64_t)u << 32) | (article / 4096));
+    return db_at(&seen_db, ((uint64_t)u << 32) | (article / SEEN_PAGE_ARTICLES));
 }
 
 static char first_id[33];
@@ -521,12 +524,29 @@ static int replay_notification(const unsigned char *row, uint32_t id) {
            1;
 }
 
-static void apply_seen(unsigned char *page, uint32_t article, int seen) {
-    unsigned char mask = (unsigned char)(1u << (article % 8));
+static unsigned char seen_mask(uint32_t article) {
+    return (unsigned char)(1u << (article % 8));
+}
+
+/** Borrowed until the next read-index lookup. */
+static unsigned char *seen_byte(uint32_t id, uint32_t article) {
+    return seen_page(id, article) + (article % SEEN_PAGE_ARTICLES) / 8;
+}
+
+/** Both live marking and replay track the highest article even when clearing a bit. */
+static void note_seen_article(uint32_t id, uint32_t article) {
+    User *user = user_at(id - 1);
+    if (article > user->last_seen) {
+        user->last_seen = article;
+    }
+}
+
+static void apply_seen(unsigned char *byte, uint32_t article, int seen) {
+    unsigned char mask = seen_mask(article);
     if (seen) {
-        page[(article % 4096) / 8] |= mask;
+        *byte |= mask;
     } else {
-        page[(article % 4096) / 8] &= (unsigned char)~mask;
+        *byte &= (unsigned char)~mask;
     }
 }
 
@@ -535,12 +555,9 @@ static int replay_seen(const unsigned char *row, uint32_t id) {
     if (!article || article > CONTENT_ID_MAX || row[12] > 1) {
         return 0;
     }
-    unsigned char *page = seen_page(id, article);
-    User *user = user_at(id - 1);
-    if (article > user->last_seen) {
-        user->last_seen = article;
-    }
-    apply_seen(page, article, row[12]);
+    unsigned char *byte = seen_byte(id, article);
+    note_seen_article(id, article);
+    apply_seen(byte, article, row[12]);
     return 1;
 }
 
@@ -599,7 +616,7 @@ static int replay_fixed(const unsigned char *row) {
 /** Both checkpoints must describe this journal and agree on member metadata. */
 static int load_member_indexes(const char *path) {
     db_open_cached(&account_db, path, "accounts-index", sizeof(User));
-    db_open_cached(&seen_db, path, "read-index", 512);
+    db_open_cached(&seen_db, path, "read-index", SEEN_PAGE_BYTES);
     uint32_t meta[2], other[2];
     if (db_cache_load(&account_db, &fd, 1, meta, sizeof(meta)) &&
         db_cache_load(&seen_db, &fd, 1, other, sizeof(other)) &&
@@ -780,21 +797,26 @@ int members_auth(const char *name, const char *password, int create) {
 
 int members_seen(uint32_t user, uint32_t article) {
     return members_name(user) && article && article <= CONTENT_ID_MAX &&
-           (seen_page(user, article)[(article % 4096) / 8] & (1u << (article % 8)));
+           (*seen_byte(user, article) & seen_mask(article));
 }
+
 int members_mark(uint32_t user, uint32_t article, int seen) {
-    if (fd < 0 || !members_name(user) || !article || article > CONTENT_ID_MAX || broken)
+    if (fd < 0 || !members_name(user) || !article || article > CONTENT_ID_MAX || broken) {
         return 0;
-    if (!!members_seen(user, article) == !!seen)
+    }
+    unsigned char *byte = seen_byte(user, article);
+    int already_seen = (*byte & seen_mask(article)) != 0;
+    if (already_seen == (seen != 0)) {
         return 1;
-    unsigned char *page = seen_page(user, article);
-    if (article > (*user_at(user - 1)).last_seen)
-        (*user_at(user - 1)).last_seen = article;
+    }
+    /* Preserve the high-water mark on write failure, but only publish a persisted bit. */
+    note_seen_article(user, article);
     unsigned char row[128];
     member_record_seen(row, user, article, seen);
-    if (!append(row))
+    if (!append(row)) {
         return 0;
-    apply_seen(page, article, seen);
+    }
+    apply_seen(byte, article, seen);
     return 1;
 }
 
@@ -1246,9 +1268,9 @@ static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t
  */
 static int snapshot_seen(int out, unsigned char *row, uint32_t id, uint32_t last_seen) {
     size_t bytes = (size_t)last_seen / 8 + 1;
-    for (size_t offset = 0; offset < bytes; offset += 512) {
+    for (size_t offset = 0; offset < bytes; offset += SEEN_PAGE_BYTES) {
         const unsigned char *page = seen_page(id, (uint32_t)(offset * 8));
-        for (size_t i = 0; i < 512 && offset + i < bytes; i++) {
+        for (size_t i = 0; i < SEEN_PAGE_BYTES && offset + i < bytes; i++) {
             if (page[i] &&
                 !snapshot_seen_byte(out, row, id, (uint32_t)((offset + i) * 8), page[i])) {
                 return 0;
