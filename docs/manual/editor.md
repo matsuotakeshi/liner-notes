@@ -10,6 +10,14 @@
 
 ## 行の編集
 
+MMM・MASHの編集画面で行番号付きの本文を見るには `l` を使います。
+`l 2` は2行目、`l 2,$` は2行目から最終行まで、`l ,3` は先頭から3行目までです。
+範囲を省略すると全文を表示します。
+
+In the MMM and MASH editors, use `l` to list numbered lines. Use `l 2` for line 2,
+`l 2,$` from line 2 through the end, or `l ,3` for the first three lines.
+Omit the range to list the whole message.
+
 | ベタ入力・共通命令 | 内容 |
 |---|---|
 | /PREVIEW | 保存前の確認 |
