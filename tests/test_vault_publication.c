@@ -560,6 +560,42 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
     }
 }
 
+/* File IDs can skip a number. A slot below the high-water mark does not
+ * imply publication or upload ownership. No case below may append a record. */
+static void sparse_file_lookups(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    Principal owner = {"test:a", CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    register_file(v, 2, owner.subject, VAULT_PUBLICATION);
+    register_file(v, 4, owner.subject, VAULT_RESERVATION);
+    static const struct {
+        uint32_t id;
+        VaultResult upload;
+        VaultResult protocol;
+    } cases[] = {
+        {0, VAULT_INVALID, VAULT_NOT_FOUND},
+        {1, VAULT_NOT_FOUND, VAULT_DENIED},
+        {2, VAULT_NOT_FOUND, VAULT_DENIED},
+        {3, VAULT_NOT_FOUND, VAULT_DENIED},
+        {4, VAULT_OK, VAULT_OK},
+        {5, VAULT_NOT_FOUND, VAULT_NOT_FOUND},
+        {VAULT_ID_MAX, VAULT_NOT_FOUND, VAULT_NOT_FOUND},
+        {UINT32_MAX, VAULT_INVALID, VAULT_NOT_FOUND},
+    };
+    replay_change(v, 4, 'Q', owner.subject, "LINE", "");
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        uint32_t id = cases[i].id;
+        const VaultFileState *entry = indexed_file(v, id);
+        assert((entry != NULL) == (id == 2));
+        const VaultFileState *upload = NULL;
+        assert(upload_access(v, &owner, id, UPLOAD_OWNER, &upload) == cases[i].upload);
+        assert((upload != NULL) == (id == 4));
+        assert(log_upload_protocol(v, -1, &owner, id, "LINE") == cases[i].protocol);
+    }
+    assert(v->last == 4 && v->event_count == 3 && v->active.count == 1);
+    vault_close(v);
+}
+
 /* Old D records omit the category and contain the entry itself. They hide
  * a matching entry without deleting it or changing its current board. */
 static void replay_legacy_hide(void) {
@@ -964,6 +1000,7 @@ int main(int argc, char **argv) {
     replay_full_roster();
     refuse_invalid_registration();
     check_slot_removal();
+    sparse_file_lookups();
     replay_uploads();
     replay_copy();
     delegated_categories();
