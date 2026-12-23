@@ -806,6 +806,37 @@ static void same_board_copy(Vault *v, const Principal *manager, const Principal 
     assert(copy.id == last + 1 && vault_last_id(v) == copy.id);
 }
 
+/* A flat vault can acquire a catalog after a file and a reservation exist.
+ * An inherited grant can recover both but cannot create the missing board. */
+static void legacy_destination(const char *root, const char *source, const Principal *manager,
+                               const Principal *reader) {
+    char dir[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/legacy-target", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    Principal owner = *reader;
+    owner.capabilities |= CAP_VAULT_UPLOAD;
+    const char *path = "Old/sub";
+    VaultEntry file, out;
+    unsigned char digest[32] = {0}, byte = 7;
+    uint32_t id, end;
+    assert(vault_import_in(v, manager, source, "old", "", path, &file) == VAULT_OK);
+    assert(vault_upload_start_in(v, &owner, 2, digest, "part", "", path, &id) == VAULT_OK);
+    assert(vault_info(v, &owner, file.id, &out) == VAULT_OK);
+    assert(vault_upload_write(v, &owner, id, 0, &byte, 1, &end) == VAULT_OK && end == 1);
+    assert(vault_board_set(v, manager, "", "none", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "Old", "none", "none") == VAULT_OK);
+    assert(vault_info(v, &owner, file.id, &out) == VAULT_NOT_FOUND);
+    assert(vault_upload_write(v, &owner, id, 1, &byte, 1, &end) == VAULT_DENIED && !end);
+    assert(vault_board_metadata(v, manager, "Old", 'o', owner.subject) == VAULT_OK);
+    assert(vault_info(v, &owner, file.id, &out) == VAULT_OK);
+    assert(vault_board_check(v, &owner, path) == VAULT_DENIED);
+    assert(vault_upload_write(v, &owner, id, 1, &byte, 1, &end) == VAULT_OK && end == 2);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+    vault_close(v);
+}
+
 /* Copy and recategorization require authority at both ends. A missing
  * destination has different precedence in the two public operations. */
 static void board_destinations(const char *root, const char *source, const Principal *manager,
@@ -1853,6 +1884,7 @@ int main(int argc, char **argv) {
     board_order_changes(argv[1], &foreign, &reader);
     board_ancestry(argv[1], &foreign, &reader);
     board_delegation(argv[1], &foreign, &reader);
+    legacy_destination(argv[1], argv[2], &foreign, &reader);
     board_destinations(argv[1], argv[2], &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
