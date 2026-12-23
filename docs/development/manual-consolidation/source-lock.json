@@ -67,7 +67,7 @@
   "src/transfer_line.c": "95be7d4a75ed9c5744ff6afaf19364c4401542d818aa69b02229edf991192398",
   "src/ui.c": "9788b6d375a5ddfae64dd57cd7af56abd30d73f359725639372654460648ec2e",
   "src/userlog.c": "2306d111acc3beda95e8cee60f172e7962473455cc69bba5be04b849c47c9900",
-  "src/vault.c": "0d9768c853fd4ddbcd15b5350a1b34be312dd6c143104ed84d7809ee4ff855da",
+  "src/vault.c": "da5232c2d2f160f4a5704c90b581ac6f25718458117883435ffd2fa4672d2d7d",
   "src/vault.h": "21a5c51690a3216e101cc3528e892e0b289da819fa60104978590dda9fb1628e",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -680,6 +680,6 @@
   "src/session_wani_bbs_editor.c": "d488cf676549f23400d8aa7876ca7ea5ff3effdc113e3c259e2972875c724309",
   "src/session_mash.c": "d27d74eab07ffc4daa27c587f4adcca331928476d516b207f511145ba0f749f2",
   "src/session_vs_editor.c": "f0bca5d7de97be229b46ea846f105d7a387907646a46cb31e08e1b06aa6eaa61",
-  "src/vault_access.c": "8efbc6afa9432c1f8a76857b87e6a3cc16b544963912c452f3d6ca3b9d94fa5b",
-  "src/vault_access.h": "8fce201f9dfcb7862cdd7417d1db0dea73a79581f7114a57af34f84c6718d564"
+  "src/vault_access.c": "8359846b679ea23524d7de6120c073e5094650ddad87d16ab8fa838c475e3749",
+  "src/vault_access.h": "bca10935286ef415d033c8e4fdc1f5cab6c894c6a7b1d9dc6ffcf906d2e61533"
 }
