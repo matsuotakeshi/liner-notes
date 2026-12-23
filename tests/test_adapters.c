@@ -225,6 +225,60 @@ static void busy_game_selection(void) {
     }
 }
 
+static void management_navigation(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *adapter;
+        MmmScreen start;
+        const char *command;
+        MmmScreen denied;
+    } cases[] = {
+        {session_ui_mmm(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_mash(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_ktbbs(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_big_model(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_wani_bbs(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_net_cock(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_vs(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_wwiv(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_erika_k(), MAIN_SCREEN, "LN manage", MAIN_SCREEN},
+        {session_ui_ktbbs(), KTBBS_EXT_SCREEN, "manage", KTBBS_EXT_SCREEN},
+        {session_ui_big_model(), BIG_MODEL_EXT_SCREEN, "manage", MANAGE_SCREEN},
+        {session_ui_net_cock(), MAIN_SCREEN, "ADMIN", MANAGE_SCREEN},
+        {session_ui_vs(), MAIN_SCREEN, "MANAGE", MANAGE_SCREEN},
+    };
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *ui = cases[i].adapter;
+        for (unsigned role = 0; role < 4; role++) {
+            s.core.admin = role & 1;
+            s.core.sigop = !!(role & 2);
+            s.ui_binding.active = ui;
+            s.ui_binding.state = calloc(1, ui->state_size);
+            assert(s.ui_binding.state);
+            MmmUi *m = mmm_state(&s);
+            m->language = LANGUAGE_EN;
+            m->screen = cases[i].start;
+            m->job = JOB_MAIL;
+            char line[32];
+            snprintf(line, sizeof(line), "%s", cases[i].command);
+            reset(&output);
+            ui->line(&s, line, strlen(line));
+            assert(m->screen == (role ? MANAGE_SCREEN : cases[i].denied));
+            assert(output.size && s.core.pending && m->job == JOB_MAIL);
+            assert((strstr((char *)output.data, "Invalid command") != NULL) == !role);
+            assert((strstr((char *)output.data, "info [BOARD]") != NULL) == !!role);
+            free(s.ui_binding.state);
+            s.ui_binding.state = NULL;
+        }
+    }
+}
+
 /* Identical completion tags must not borrow another dialect's cursor rules. */
 static void profile_board_position(void) {
     static Session s;
@@ -2952,6 +3006,7 @@ int main(int argc, char **argv) {
     busy_chat_commands();
     busy_telegram_lines();
     busy_game_selection();
+    management_navigation();
     profile_board_position();
     management_commands();
     shared_member_commands();
