@@ -92,6 +92,12 @@ For example, `open -n #3` includes unread posts on board 3 from before that date
 
 During continuous reading, the first `q` pauses the scan. Press `q` again to exit or `c` to resume.
 
+MMM・MASHで停止中に大文字の `Q` を押しても終了しません。終了には小文字の `q` を使います。
+KTBBSの `N@` では、停止中の `Y` が再開、`N` または `0` が終了です。
+
+In MMM and MASH, uppercase `Q` does not exit a paused scan. Use lowercase `q`.
+At the KTBBS `N@` pause prompt, use `Y` to continue or `N` or `0` to exit.
+
 ノートメニューの `retitle 番号 題名` と `withdraw 番号 confirm` は、選択中のボードの記事を対象とします。権限と共有ボードの扱いはRTBBS風UIと共通です。編集中の `s` で記事を下書きに保存し、`draft resume` で再開、`draft drop confirm` で削除します。投稿後も保存済みの下書きは残ります。
 
 設定メニューの `find 語句`、`findfield 項目 語句`、`ingroup グループ番号` は、会員のプロフィールを検索します。`privacy 項目 private|members|monthday` は公開範囲の設定です。`monthday` は誕生日の月日だけを公開します。
