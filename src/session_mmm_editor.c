@@ -130,34 +130,49 @@ static void write_personal(Session *s) {
     m->input = INPUT_NONE;
 }
 
-/* Apply attachment changes to the selected mail draft without resending its text. */
-static void mail_edit(Session *s, char action, uint32_t attachment, int detach) {
-    MmmUi *m = mmm_state(s);
-    OperationRequest *q = mmm_request(s, 'm');
+/* Only text-bearing requests copy the composition. Submission consumes
+ * the request even on refusal, leaving the session's working draft intact. */
+static void submit_text(Session *s, OperationRequest *q, MmmJob job) {
     if (!q) {
         return;
     }
-    q->action = action;
-    q->mail_attachments = m->attachments;
-    if (action == 'A') {
-        q->number = attachment;
-        q->cursor = detach;
-    } else {
-        q->number = m->mail_to;
-        q->cursor = m->mail_parent;
-        q->mail_revision = m->mail_revision;
-        q->append_signature = action == 'S';
-        strcpy(q->title, m->title);
-        strcpy(q->body, m->body);
-    }
-    mmm_submit(s, q, JOB_MAIL);
+    const MmmUi *m = mmm_view(s);
+    strcpy(q->title, m->title);
+    strcpy(q->body, m->body);
+    mmm_submit(s, q, job);
 }
 
-static void write_note(Session *s, int draft) {
-    MmmUi *m = mmm_state(s);
+static void edit_attachment(Session *s, uint32_t attachment, int detach) {
+    OperationRequest *q = mmm_request(s, 'm');
+    if (q) {
+        q->action = 'A';
+        q->mail_attachments = mmm_view(s)->attachments;
+        q->number = attachment;
+        q->cursor = detach;
+        mmm_submit(s, q, JOB_MAIL);
+    }
+}
+
+static OperationRequest *mail_request(Session *s, char action) {
+    const MmmUi *m = mmm_view(s);
+    OperationRequest *q = mmm_request(s, 'm');
+    if (!q) {
+        return NULL;
+    }
+    q->action = action;
+    q->number = m->mail_to;
+    q->cursor = m->mail_parent;
+    q->mail_revision = m->mail_revision;
+    q->mail_attachments = m->attachments;
+    q->append_signature = action == 'S';
+    return q;
+}
+
+static OperationRequest *note_request(Session *s, int draft) {
+    const MmmUi *m = mmm_view(s);
     OperationRequest *q = mmm_request(s, draft ? 'w' : 'P');
     if (!q) {
-        return;
+        return NULL;
     }
     q->board = m->note_board;
     q->number = m->post_parent;
@@ -169,9 +184,27 @@ static void write_note(Session *s, int draft) {
             q->role_board = s->core.board;
         }
     }
-    strcpy(q->title, m->title);
-    strcpy(q->body, m->body);
-    mmm_submit(s, q, draft ? JOB_NOTE_DRAFT_SAVE : JOB_POST);
+    return q;
+}
+
+void mmm_save_draft(Session *s, MmmDraftMode mode) {
+    const MmmUi *m = mmm_view(s);
+    int mail = m->mail_to != 0;
+    OperationRequest *q = mail ? mail_request(s, 'W') : note_request(s, 1);
+    if (!q) {
+        return;
+    }
+    MmmJob job = mail ? JOB_MAIL : JOB_NOTE_DRAFT_SAVE;
+    if (mode == MMM_DRAFT_NET_COCK) {
+        job = JOB_NET_DRAFT_SAVE;
+        /* NET-COCK historically carries these fields even for article drafts. */
+        if (!mail) {
+            q->action = 'W';
+            q->mail_revision = m->mail_revision;
+            q->mail_attachments = m->attachments;
+        }
+    }
+    submit_text(s, q, job);
 }
 
 static void write_sysop_mail(Session *s, MmmJob job) {
@@ -183,9 +216,7 @@ static void write_sysop_mail(Session *s, MmmJob job) {
     OperationRequest *q = mmm_request(s, '?');
     if (q) {
         q->action = 'M';
-        strcpy(q->title, m->title);
-        strcpy(q->body, m->body);
-        mmm_submit(s, q, job);
+        submit_text(s, q, job);
     }
 }
 
@@ -202,9 +233,9 @@ static void write_composition(Session *s) {
     } else if (!*m->body) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_BODY_REQUIRED, NULL);
     } else if (m->mail_to) {
-        mail_edit(s, 'S', 0, 0);
+        submit_text(s, mail_request(s, 'S'), JOB_MAIL);
     } else {
-        write_note(s, 0);
+        submit_text(s, note_request(s, 0), JOB_POST);
     }
 }
 
@@ -261,17 +292,15 @@ void mmm_ui_editor(Session *s, char *text) {
         m->input = INPUT_NONE;
     } else if (!strcmp(text, "g") && !m->pfile_editing) {
         import_personal(s, &d);
-    } else if (!m->pfile_editing && !m->signature_editing && !m->mail_to && !strcmp(text, "s")) {
-        write_note(s, 1);
-    } else if (m->mail_to && !strcmp(text, "s")) {
-        mail_edit(s, 'W', 0, 0);
+    } else if ((m->mail_to || (!m->pfile_editing && !m->signature_editing)) && !strcmp(text, "s")) {
+        mmm_save_draft(s, MMM_DRAFT_STANDARD);
     } else if (m->mail_to && (!strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7))) {
         uint32_t id;
         if (!mmm_number(text + 7, &id)) {
             editing_help(s);
             return;
         }
-        mail_edit(s, 'A', id, text[0] == 'd');
+        edit_attachment(s, id, text[0] == 'd');
     } else {
         edit_lines(s, &d, text);
     }

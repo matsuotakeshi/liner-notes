@@ -403,27 +403,6 @@ static void select_line(Session *s, NetInput c) {
         invalid(s);
 }
 
-static void save_draft(Session *s) {
-    MmmUi *m = &nc(s)->common;
-    if (!*m->title) {
-        invalid(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, m->mail_to ? 'm' : 'w');
-    if (!q)
-        return;
-    q->action = 'W';
-    q->number = m->mail_to ? m->mail_to : m->post_parent;
-    q->cursor = m->mail_to ? m->mail_parent : m->note_draft_revision;
-    q->mail_revision = m->mail_revision;
-    q->mail_attachments = m->attachments;
-    if (!m->mail_to)
-        q->board = m->note_board;
-    strcpy(q->title, m->title);
-    strcpy(q->body, m->body);
-    mmm_submit(s, q, JOB_NET_DRAFT_SAVE);
-}
-
 int net_cock_editor(Session *s, char *text) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
@@ -451,9 +430,13 @@ int net_cock_editor(Session *s, char *text) {
         session_display_menu_or_notice(s, DISPLAY_NET_PREVIEW_HEADING,
                                        &(DisplayMenuView){.row = &row});
         session_impl_queue_text(s, m->body);
-    } else if (same(text, "Q"))
-        save_draft(s);
-    else if (!strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7))
+    } else if (same(text, "Q")) {
+        if (*m->title) {
+            mmm_save_draft(s, MMM_DRAFT_NET_COCK);
+        } else {
+            invalid(s);
+        }
+    } else if (!strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7))
         return 0;
     else
         invalid(s);

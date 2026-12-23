@@ -520,6 +520,10 @@ void mmm_ui_shared_command(Session *, char *);
 void mmm_ui_shared_logout(Session *);
 /** Let the active dialect handle or translate a borrowed writable input line first. */
 void mmm_editor_line(Session *s, char *text);
+typedef enum { MMM_DRAFT_STANDARD, MMM_DRAFT_NET_COCK } MmmDraftMode;
+/** Save the current mail or article after dialect validation. The invoking
+ * command selects the completion route, including within the NET-COCK editor. */
+void mmm_save_draft(Session *s, MmmDraftMode mode);
 /** Handle a borrowed writable editor command after any dialect translation. */
 void mmm_ui_editor(Session *s, char *text);
 void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
