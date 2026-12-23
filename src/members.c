@@ -969,15 +969,19 @@ void members_chat_preferences(uint32_t user, ChatPreferences *out) {
 }
 
 int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *name) {
-    if (fd < 0 || broken || !allocated_id(user))
+    if (fd < 0 || broken || !allocated_id(user)) {
         return -1;
-    if (action < CHAT_PREF_QUERY || action > CHAT_PREF_UNMUTE)
+    }
+    if (action < CHAT_PREF_QUERY || action > CHAT_PREF_UNMUTE) {
         return 0;
+    }
     int target_action = action == CHAT_PREF_MUTE || action == CHAT_PREF_UNMUTE;
-    if (target_action ? !name : name != NULL)
+    if (target_action ? !name : name != NULL) {
         return 0;
-    if (action == CHAT_PREF_QUERY)
+    }
+    if (action == CHAT_PREF_QUERY) {
         return 1;
+    }
     /* The unique login index also retains pending and retired names. */
     uint32_t target = target_action ? members_find(name) : 0;
     int enabled = action == CHAT_PREF_RECEIVE_OFF || action == CHAT_PREF_MUTE;
@@ -996,8 +1000,9 @@ void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
 }
 
 int members_set_mail_notify(uint32_t user, int deny) {
-    if (fd < 0 || broken || !allocated_id(user) || (deny != 0 && deny != 1))
+    if (fd < 0 || broken || !allocated_id(user) || (deny != 0 && deny != 1)) {
         return 0;
+    }
     return change_notification(user, 'N', deny, 0, NOTIFICATION_LIVE) == 1;
 }
 
