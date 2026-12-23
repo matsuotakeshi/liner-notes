@@ -55,6 +55,7 @@ typedef struct {
     int (*keep_board)(const Session *);
     int (*board_map)(const Session *);
     int flat_root, track_groups;
+    int own_topic, password_notices, initial_station;
 } MmmProfileOps;
 
 static const MmmProfileOps *profile_ops(const Session *s);
@@ -171,7 +172,8 @@ OperationRequest *mmm_seen_request(Session *s, MmmReadReceipt receipt) {
 int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
     if (!q)
         return 0;
-    const int password_change = q->op == 'k' && (wani_active(s) || net_cock_active(s));
+    const MmmProfileOps *ops = q->op == 'k' ? profile_ops(s) : NULL;
+    const int password_change = ops && ops->password_notices;
     SessionOperationStatus result = session_submit(s, q);
     OPENSSL_cleanse(q, sizeof(*q));
     free(q);
@@ -1294,13 +1296,13 @@ static void command_line(Session *s, char *text) {
     if (common_extensions(s, text)) {
         return;
     }
+    const MmmProfileOps *ops = profile_ops(s);
     if (s->core.user &&
         (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN || m->screen == KTBBS_EXT_SCREEN ||
          m->screen == BIG_MODEL_EXT_SCREEN) &&
-        !wani_active(s) && !net_cock_active(s) && !vs_active(s) && session_topic_command(s, text)) {
+        (!ops || !ops->own_topic) && session_topic_command(s, text)) {
         return;
     }
-    const MmmProfileOps *ops = profile_ops(s);
     if (ops) {
         ops->line(s, text);
     } else {
@@ -1493,16 +1495,16 @@ static void enter(Session *s, int initial, int interactive, Language language) {
         time_t started = time(NULL);
         m->login_at = started > 0 ? (uint64_t)started : 0;
     }
+    const MmmProfileOps *ops = profile_ops(s);
     if (initial) {
         char greeting[64];
         snprintf(greeting, sizeof(greeting), "RTBBS-PROBE %lu\r\n", s->core.id);
         session_impl_queue_text(s, greeting);
-        if (erika_active(s)) {
+        if (ops && ops->initial_station) {
             session_display_station(s, DISPLAY_BANNER, banner_text());
             session_display_station(s, DISPLAY_WELCOME, login_text(0));
         }
     }
-    const MmmProfileOps *ops = profile_ops(s);
     if (s->core.user && ops && ops->enter_member) {
         ops->enter_member(s);
     } else {
@@ -1774,19 +1776,20 @@ static const MmmProfileOps *profile_ops(const Session *s) {
         {&big_model_adapter, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
          .secret = big_model_secret},
         {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret,
-         .refresh = wani_refresh},
+         .refresh = wani_refresh, .own_topic = 1, .password_notices = 1},
         {&net_cock_adapter, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
          .secret = net_cock_secret, .enter_member = net_cock_enter, .tick = net_cock_tick,
-         .track_groups = 1},
+         .track_groups = 1, .own_topic = 1, .password_notices = 1},
         {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic,
-         .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
+         .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick, .own_topic = 1},
         {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
          .password = wwiv_password, .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter,
          .refresh = wwiv_refresh, .tick = wwiv_tick, .keep_board = wwiv_keep_board, .flat_root = 1},
         {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
          .password = erika_password, .automatic = erika_automatic,
          .enter_member = erika_member_entry, .refresh = erika_stop, .stop_scan = erika_cancel_scan,
-         .tick = erika_tick, .keep_board = erika_keep_board, .board_map = erika_board_map},
+         .tick = erika_tick, .keep_board = erika_keep_board, .board_map = erika_board_map,
+         .initial_station = 1},
     };
     const SessionUiAdapter *active = s->ui_binding.active;
     if (active == session_ui_mmm() || active == session_ui_mash()) {
