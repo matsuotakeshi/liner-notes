@@ -2084,6 +2084,53 @@ static void conference_pages(void) {
     puts("PASS: MMM and MASH conference paging, scan acknowledgement and room recovery");
 }
 
+/* NET-COCK and VS accept the same TOPIC actions after dialect-specific
+ * tokenization. A refused request must leave the continuation intact. */
+static void busy_topic_commands(void) {
+    static Session s;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_net_cock(), session_ui_vs()};
+    const struct {
+        const char *line;
+        unsigned next;
+        int submit;
+    } cases[] = {
+        {"TOPIC", 0, 1},         {"TOPIC aLl", 0, 1},           {"TOPIC mOrE", 0, 0},
+        {"TOPIC more", 42, 1},   {"TOPIC MOREX", 42, 0},        {"TOPIC -W", 0, 0},
+        {"TOPIC -w MiX", 42, 1}, {"TOPIC -d 7", 42, 1},         {"TOPIC -d 0", 42, 0},
+        {"TOPIC -D 7x", 42, 0},  {"TOPIC -D 4294967296", 0, 0},
+    };
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->screen = MAIN_SCREEN;
+        m->language = LANGUAGE_EN;
+        m->job = JOB_MAIL;
+        int net = ui == session_ui_net_cock();
+        MmmTopicCursor *cursor =
+            net ? &((NetCockUi *)s.ui_binding.state)->topic : &((VsUi *)s.ui_binding.state)->topic;
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            char line[64];
+            strcpy(line, cases[j].line);
+            cursor->next = cases[j].next;
+            cursor->action = TOPIC_HISTORY;
+            reset(&output);
+            ui->line(&s, line, strlen(line));
+            const char *usage = net ? "TOPIC [ALL" : "Invalid command";
+            assert(strstr((char *)output.data, cases[j].submit ? "Request unavailable" : usage));
+            assert(cursor->next == cases[j].next && cursor->action == TOPIC_HISTORY);
+            assert(s.core.pending && m->job == JOB_MAIL && m->screen == MAIN_SCREEN);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /* Busy requests expose a second submission without running the worker. */
 static void topic_pages(void) {
     static Session s;
@@ -3946,6 +3993,7 @@ int main(int argc, char **argv) {
     shared_draft_buffers();
     editor_transitions();
     conference_pages();
+    busy_topic_commands();
     topic_pages();
     board_parent_commands();
     board_pages();
