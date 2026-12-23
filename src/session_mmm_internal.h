@@ -499,6 +499,10 @@ typedef enum { MMM_FIND_TEXT, MMM_FIND_AUTHOR } MmmFindField;
  * The dialect validates its input and keeps its page state unless accepted. */
 int mmm_find_board_articles(Session *s, MmmFindField field, const char *term, uint32_t cursor,
                             MmmJob job);
+/** Resolve an article ID across boards through the worker's access checks.
+ * Only for global reads. Never retry a refused board or thread read here.
+ * Return one when the worker accepts the request. */
+int mmm_read_global_article(Session *s, uint32_t id, MmmJob job);
 /** Submit a current-board read, constrained to a thread when root is nonzero.
  * Only a nonzero return permits the caller to change the accepted read context. */
 int mmm_read_board_article(Session *s, uint32_t id, uint32_t root, MmmJob job);

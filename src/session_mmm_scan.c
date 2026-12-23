@@ -77,7 +77,7 @@ int mmm_scan_command(Session *s, const char *name, const char *arg) {
     } else if (!strcmp(name, "more") && m->service_next) {
         mmm_new_page(s, m->service_next);
     } else if (!*arg && mmm_number(name, &id) && id <= m->row_count) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[id - 1], JOB_NEW_READ);
+        mmm_read_global_article(s, m->rows[id - 1], JOB_NEW_READ);
     } else {
         return 0;
     }
@@ -130,7 +130,7 @@ void mmm_stream_step(Session *s) {
         return;
     }
     if (m->stream_at < m->row_count) {
-        if (mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[m->stream_at], JOB_STREAM_READ)) {
+        if (mmm_read_global_article(s, m->rows[m->stream_at], JOB_STREAM_READ)) {
             m->stream_at++;
             return;
         }
@@ -162,7 +162,7 @@ static void render_scanlist(Session *s, const MmmScanList *list) {
 static void open_news_result(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     if (page->count) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, page->rows[0].id, JOB_OPEN_READ);
+        mmm_read_global_article(s, page->rows[0].id, JOB_OPEN_READ);
     } else if (page->next) {
         mmm_open_page(s, page->next);
     } else if (m->action == OPEN_NEW_OR_INDEX) {

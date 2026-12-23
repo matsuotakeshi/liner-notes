@@ -56,6 +56,7 @@ typedef struct {
     int (*board_map)(const Session *);
     int flat_root, track_groups;
     int own_topic, password_notices, initial_station;
+    int board_scoped_index;
 } MmmProfileOps;
 
 static const MmmProfileOps *profile_ops(const Session *s);
@@ -317,8 +318,13 @@ OperationRequest *mmm_scan_article_request(Session *s, uint32_t board) {
     return q;
 }
 
+int mmm_read_global_article(Session *s, uint32_t id, MmmJob job) {
+    return mmm_simple_operation(s, 'Z', EXTRA_DIRECT, id, job);
+}
+
 void mmm_ui_read_article(Session *s, uint32_t id) {
-    if (ktbbs_active(s)) {
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops && ops->board_scoped_index) {
         mmm_read_board_article(s, id, 0, JOB_READ);
     } else {
         mmm_simple_operation(s, 'R', 0, id, JOB_READ);
@@ -1422,7 +1428,7 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
         uint32_t parent = mmm_is_mash(s) ? m->article : m->root;
         mmm_ui_prepare_post(s, index ? 0 : parent);
     } else if (action == MMM_READ_SAVE && m->article) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->article, JOB_PFILE_APPEND);
+        mmm_read_global_article(s, m->article, JOB_PFILE_APPEND);
     } else if (action == MMM_READ_NOTE) {
         m->input = INPUT_NOTE;
     } else if (action == MMM_READ_INDEX) {
@@ -1772,7 +1778,8 @@ static void erika_cancel_scan(Session *s) {
 /** MMM and MASH use the shared commands, prompts and menus directly. */
 static const MmmProfileOps *profile_ops(const Session *s) {
     static const MmmProfileOps profiles[] = {
-        {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .flat_root = 1},
+        {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .flat_root = 1,
+         .board_scoped_index = 1},
         {&big_model_adapter, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
          .secret = big_model_secret},
         {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret,

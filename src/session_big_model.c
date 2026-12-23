@@ -287,7 +287,7 @@ static void read_article(Session *s, uint32_t id) {
         ui->article_return = ui->shared.screen;
     }
     if (ui->article_return == NEW_SCREEN) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, id, JOB_READ);
+        mmm_read_global_article(s, id, JOB_READ);
     } else {
         mmm_read_board_article(s, id, 0, JOB_READ);
     }

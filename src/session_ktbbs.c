@@ -943,9 +943,9 @@ static void new_command(Session *s, const char *line, int key) {
     if (key == '0') {
         main_menu(s);
     } else if (ktbbs_id(line, &id) && id <= m->row_count) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[id - 1], JOB_NEW_READ);
+        mmm_read_global_article(s, m->rows[id - 1], JOB_NEW_READ);
     } else if (key == '\r' && k->news_at < m->row_count) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[k->news_at++], JOB_NEW_READ);
+        mmm_read_global_article(s, m->rows[k->news_at++], JOB_NEW_READ);
     } else if ((key == 'L' || key == '\r') && m->service_next) {
         mmm_new_page(s, m->service_next);
     } else {
