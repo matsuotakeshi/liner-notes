@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_wani_bbs.h"
 #include "utf8_scalar.h"
-#include "wani_bbs_input.h"
 #include "mmm_input.h"
 #include "date_filter.h"
 #include "editor_core.h"
@@ -9,15 +8,11 @@
 #include "session_policy_core.h"
 #include "chat.h"
 #include "vault_commands.h"
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-static WaniUi *wani(Session *s) {
-    return s->ui_binding.state;
-}
 int wani_secret(const Session *s) {
     return wani_view(s)->password_step != 0;
 }
@@ -306,16 +301,6 @@ void wani_render_article(Session *s, const OperationContent *entry) {
     session_display_menu_or_notice(s, DISPLAY_READER_HEADING, &view);
 }
 
-int wani_store_personal(Session *s, const char *body, size_t size) {
-    MmmUi *m = &wani(s)->common;
-    if (!mmm_pfile_replace(m, body, size)) {
-        session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_LIMIT, NULL);
-        return 0;
-    }
-    session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_REPLACED, NULL);
-    return 1;
-}
-
 static void save_personal(Session *s, uint32_t id, int mail) {
     if (!id) {
         mmm_bad_service_command(s);
@@ -415,106 +400,6 @@ static void password_input(Session *s, char *line) {
                                   .confirm_prompt = 3,
                                   .done_prompt = 0};
     u->password_step = mmm_password_step(s, &u->change, line, step);
-}
-
-static int insert_personal(EditorDocument *d, const char *personal, int quote) {
-    if (!*personal)
-        return 0;
-    if (!quote)
-        return editor_apply(d, EDITOR_APPEND_BLOCK, 0, 0, personal) == EDITOR_OK;
-    char quoted[2 * MMM_PFILE_MAX + 1];
-    size_t size = strlen(personal), cursor = 0, used = 0;
-    EditorSpan line;
-    int next;
-    while ((next = editor_next_line(personal, size, &cursor, &line)) > 0) {
-        if (line.size + 4 > sizeof(quoted) - used - 1)
-            return 0;
-        memcpy(quoted + used, "> ", 2);
-        used += 2;
-        memcpy(quoted + used, line.text, line.size);
-        used += line.size;
-        memcpy(quoted + used, "\r\n", 2);
-        used += 2;
-    }
-    quoted[used] = 0;
-    int ok = next == 0 && editor_apply(d, EDITOR_APPEND_BLOCK, 0, 0, quoted) == EDITOR_OK;
-    OPENSSL_cleanse(quoted, sizeof(quoted));
-    return ok;
-}
-
-static int editor_command(Session *s, char *text) {
-    MmmUi *m = &wani(s)->common;
-    EditorDocument d = mmm_editor_document(m);
-    if (wani(s)->editor_cancel) {
-        wani(s)->editor_cancel = 0;
-        if (wani_equal(text, "y")) {
-            mmm_ui_editor(s, "q");
-        }
-        return 1;
-    }
-    if (!strcmp(text, "?")) {
-        const DisplayMenuView view = {.editor_draft = !m->pfile_editing && !m->signature_editing};
-        session_display_menu_or_notice(s, DISPLAY_EDITOR_HELP, &view);
-        return 1;
-    }
-    if (wani_equal(text, "Q")) {
-        wani(s)->editor_cancel = 1;
-        return 1;
-    }
-    if (!strcmp(text, "N")) {
-        if (editor_remove_blank_lines(&d) != EDITOR_OK) {
-            mmm_bad_service_command(s);
-        }
-        return 1;
-    }
-    if (!strcmp(text, "X")) {
-        mmm_simple_operation(s, BOARD_NOTE_VIEW, 'g', 0, JOB_WANI_SIGNATURE);
-        return 1;
-    }
-    if (!strcmp(text, "S")) {
-        wani_store_personal(s, m->body, strlen(m->body));
-        return 1;
-    }
-    if (!strcmp(text, "K")) {
-        wani_store_personal(s, "", 0);
-        return 1;
-    }
-    if (!strcmp(text, "F")) {
-        const DisplayListRow row = {.size = (uint32_t)strlen(m->pfile)};
-        session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_SIZE,
-                                       &(DisplayMenuView){.row = &row});
-        return 1;
-    }
-    if (!strcmp(text, "R") || !strcmp(text, "Y")) {
-        if (!insert_personal(&d, m->pfile, *text == 'Y')) {
-            session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_INSERT_ERROR, NULL);
-        }
-        return 1;
-    }
-    if (*text == 'E' || (*text && strchr("AUIDLPWQ", *text))) {
-        *text = *text == 'E' ? 'r' : (char)(*text - 'A' + 'a');
-    }
-    return 0;
-}
-
-int wani_editor_line(Session *s, char **line) {
-    WaniUi *u = wani(s);
-    MmmUi *m = &u->common;
-    if (m->input == INPUT_TITLE && u->returning) {
-        u->returning = 0;
-        if (!**line) {
-            mmm_ui_editor(s, u->reply_title);
-            return 1;
-        }
-    }
-    if (m->input == INPUT_BODY && !strcmp(*line, "\004")) {
-        m->input = INPUT_EDITOR;
-        return 1;
-    }
-    if (m->input == INPUT_EDITOR) {
-        return editor_command(s, *line);
-    }
-    return 0;
 }
 
 static void open_mail(Session *s, char *recipient) {
@@ -1226,42 +1111,6 @@ static int profile_command(Session *s, const WaniCommand *c) {
     return 0;
 }
 
-static int personal_command(Session *s, const WaniCommand *c) {
-    MmmUi *m = &wani(s)->common;
-    const char *word = c->word;
-    char *arg = c->argument;
-    if (wani_equal(word, "draft")) {
-        mmm_ui_note_draft_command(s, arg);
-        return 1;
-    }
-    if (wani_equal(word, "type") && !*arg) {
-        session_impl_queue_text(s, m->pfile);
-        session_impl_queue_text(s, "\r\n");
-        return 1;
-    }
-    if (wani_equal(word, "files") && !*arg) {
-        const DisplayListRow row = {.size = (uint32_t)strlen(m->pfile)};
-        const DisplayMenuView size = {.row = &row,
-                                      .list = {.details = 1, .size_limit = MMM_PFILE_MAX}};
-        session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_SIZE, &size);
-        return 1;
-    }
-    if (wani_equal(word, "edit") && !*arg) {
-        mmm_pfile_edit(m);
-        return 1;
-    }
-    if (wani_equal(word, "pfile")) {
-        WaniCommand option = wani_command(arg);
-        if (!strcmp(option.word, "-b")) {
-            mmm_pfile_receive(s, option.argument);
-        } else {
-            mmm_bad_service_command(s);
-        }
-        return 1;
-    }
-    return 0;
-}
-
 static int navigation_command(Session *s, const WaniCommand *c) {
     MmmUi *m = &wani(s)->common;
     const char *word = c->word;
@@ -1361,7 +1210,7 @@ void wani_line(Session *s, char *line) {
     }
     /* Only unclaimed words fall through to the current virtual directory. */
     if (session_command(s, &c) || communication_command(s, &c) || profile_command(s, &c) ||
-        personal_command(s, &c) || navigation_command(s, &c)) {
+        wani_personal_command(s, &c) || navigation_command(s, &c)) {
         return;
     }
     directory_command(s, &c);

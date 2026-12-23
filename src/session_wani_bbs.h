@@ -3,6 +3,7 @@
 
 #include "session_mmm_internal.h"
 #include "wani_core.h"
+#include "wani_bbs_input.h"
 
 typedef enum { WANI_HOME_BOARD, WANI_INDEX, WANI_PAGES, WANI_ARTICLE } WaniView;
 typedef struct {
@@ -19,6 +20,10 @@ typedef struct {
     char author[33], reply_title[81], query[81];
     MmmPasswordChange change;
 } WaniUi;
+
+static inline WaniUi *wani(Session *s) {
+    return s->ui_binding.state;
+}
 
 static inline const WaniUi *wani_view(const Session *s) {
     return s->ui_binding.state;
@@ -38,7 +43,10 @@ void wani_line(Session *, char *);
 int wani_board_enter(Session *);
 void wani_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void wani_render_article(Session *, const OperationContent *);
-int wani_editor_line(Session *, char **);
+/** Consume the line or translate its command byte in place for the common editor. */
+int wani_editor_line(Session *s, char *line);
+/** Handle personal file commands before directory-specific shortcuts. */
+int wani_personal_command(Session *s, const WaniCommand *c);
 int wani_secret(const Session *);
 int wani_ready(const Session *);
 int wani_store_personal(Session *, const char *, size_t);

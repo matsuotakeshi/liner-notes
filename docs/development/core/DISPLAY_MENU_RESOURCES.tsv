@@ -349,7 +349,7 @@ DISPLAY_EDITOR_RETRY_CONFIRM	menus/editor-retry-confirm.txt	session_display.c, s
 DISPLAY_EDITOR_SEARCH_PROMPT	menus/editor-search-prompt.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_EDITOR_TITLE_CONFIRM	menus/editor-title-confirm.txt	session_display.c, session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_EDITOR_TITLE_PROMPT	menus/editor-title-prompt.txt	session_display.c, session_erika_k.c, session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	UI
-DISPLAY_EDITOR_HELP	menus/editor.txt	session_display.c, session_erika_k.c, session_ktbbs.c, session_mmm_menu.c, session_vs.c, session_wani_bbs.c, session_wwiv_display.c	―	UI	―	UI	―	UI	―	UI	UI	UI
+DISPLAY_EDITOR_HELP	menus/editor.txt	session_display.c, session_erika_k.c, session_ktbbs.c, session_mmm_menu.c, session_vs.c, session_wani_bbs_editor.c, session_wwiv_display.c	―	UI	―	UI	―	UI	―	UI	UI	UI
 DISPLAY_KT_ENTER_PROMPT	menus/enter-prompt.txt	session_mmm_menu.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_KT_ENTER_MENU	menus/enter.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_EXIT_CONFIRM	menus/exit-confirm.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
@@ -1028,10 +1028,10 @@ DISPLAY_AUTH_PASSWORD_NEW	notices/password-new.txt	session_big_model.c, session_
 DISPLAY_DIALOG_PASSWORD_NOT_CHANGED	notices/password-not-changed.txt	session_display.c, session_erika_k.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_PASSWORD_RETRY	notices/password-retry.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_PASSWORD_UNCHANGED	notices/password-unchanged.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_WANI_PERSONAL_INSERT_ERROR	notices/personal-file-insert-error.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_PERSONAL_LIMIT	notices/personal-file-limit.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_PERSONAL_REPLACED	notices/personal-file-replaced.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_PERSONAL_SIZE	notices/personal-file-size.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_INSERT_ERROR	notices/personal-file-insert-error.txt	session_display.c, session_wani_bbs_editor.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_LIMIT	notices/personal-file-limit.txt	session_display.c, session_wani_bbs_editor.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_REPLACED	notices/personal-file-replaced.txt	session_display.c, session_wani_bbs_editor.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_SIZE	notices/personal-file-size.txt	session_display.c, session_wani_bbs_editor.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_PERSONAL_FILE_USAGE	notices/personal-file-usage.txt	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PERSONAL_PROTOCOL	notices/personal-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE	notices/personal-xmodem-size.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

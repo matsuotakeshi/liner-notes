@@ -280,7 +280,7 @@ void mmm_ui_editor(Session *s, char *text) {
 /* Each adapter can consume or translate a line before the shared editor. */
 void mmm_editor_line(Session *s, char *text) {
     MmmUi *m = mmm_state(s);
-    if (wani_active(s) && wani_editor_line(s, &text)) {
+    if (wani_active(s) && wani_editor_line(s, text)) {
         return;
     }
     if (net_cock_active(s) && net_cock_editor(s, text)) {
