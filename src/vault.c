@@ -2161,22 +2161,35 @@ static VaultResult snapshot_registration(Vault *copy, int out, const VaultFileSt
     return append(copy, out, &reservation, VAULT_RESERVATION);
 }
 
+/* Persist the last protocol before replaying the upload outcome. Active
+ * reservations have no outcome yet and retain their reserved journal slot. */
+static VaultResult snapshot_transfer(Vault *copy, int out, uint32_t id,
+                                     const VaultFileState *file) {
+    if (*file->protocol) {
+        VaultResult result = write_event(copy, out, 'Q', id, snapshot_origin, file->protocol);
+        if (result != VAULT_OK) {
+            return result;
+        }
+    }
+    if (file->state == VAULT_UPLOAD_COMMITTED) {
+        EventOrigin commit = {.actor = file->upload.publisher, .at = file->entry.created};
+        return write_event(copy, out, 'P', id, commit, "");
+    }
+    if (file->state == VAULT_UPLOAD_CANCELLED) {
+        EventOrigin cancel = {.actor = file->upload.publisher, .at = 0};
+        return write_event(copy, out, 'X', id, cancel, "");
+    }
+    return VAULT_OK;
+}
+
 /* Only the destination index may be updated while file is borrowed. */
 static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const VaultFileState *file) {
     if (!file->entry.id && !file->upload.id) {
         return VAULT_OK;
     }
     VaultResult r = snapshot_registration(copy, out, file);
-    if (r == VAULT_OK && *file->protocol) {
-        r = write_event(copy, out, 'Q', id, snapshot_origin, file->protocol);
-    }
-    if (r == VAULT_OK && file->state == VAULT_UPLOAD_COMMITTED) {
-        EventOrigin commit = {.actor = file->upload.publisher, .at = file->entry.created};
-        r = write_event(copy, out, 'P', id, commit, "");
-    }
-    if (r == VAULT_OK && file->state == VAULT_UPLOAD_CANCELLED) {
-        EventOrigin cancel = {.actor = file->upload.publisher, .at = 0};
-        r = write_event(copy, out, 'X', id, cancel, "");
+    if (r == VAULT_OK) {
+        r = snapshot_transfer(copy, out, id, file);
     }
     if (r != VAULT_OK || !file->entry.id) {
         return r;
