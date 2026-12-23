@@ -84,6 +84,10 @@ WANI-BBS・NET-COCK・VS風UIでも、`TOPIC` は未読、`TOPIC ALL` は履歴�
 WANI-BBS風UIでは投稿に `topic -w 本文`、自分の伝言の削除に `topic -d 番号` と小文字のオプションを使います。
 NET-COCK・VS風UIでは `TOPIC -W 本文`、`TOPIC -D 番号` です。
 
+NET-COCKとVSでは、半角英字の大文字と小文字を区別せずに `TOPIC more` などを入力できます。投稿本文の大文字と小文字はそのまま残ります。続きがない場合は、NET-COCKでは使い方、VSでは入力エラーを表示します。
+
+In NET-COCK and VS, TOPIC accepts uppercase and lowercase ASCII commands and preserves the case of posted text. If no page follows, `TOPIC MORE` shows usage in NET-COCK and an input error in VS.
+
 一行会議とTOPIC伝言板の既読位置は別々に保存されます。同じ発言番号でも、一行会議で既読にしただけではTOPICの未読は消えません。再ログイン後もこの区別は維持されます。
 
 ## 管理とログ
