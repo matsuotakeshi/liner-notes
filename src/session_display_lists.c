@@ -282,6 +282,23 @@ int session_display_emit_admin_connections(Session *s, const ConnectionSummary *
     return 1;
 }
 
+void session_display_article_page(Session *s, const ArticlePage *page, DisplayListView view) {
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    if (page->count > DISPLAY_LIST_MAX ||
+        page->count > sizeof(page->rows) / sizeof(page->rows[0])) {
+        session_display_unavailable(s);
+        return;
+    }
+    for (unsigned i = 0; i < page->count; i++) {
+        const ArticleSummary *article = &page->rows[i];
+        rows[i] = (DisplayListRow){.article = article,
+                                   .author = view.titles_only ? NULL : article->author};
+    }
+    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, view, rows, page->count)) {
+        session_display_unavailable(s);
+    }
+}
+
 int session_display_emit_boards(Session *s, const ArticleBoardsPage *page, uint32_t parent,
                                 int map) {
     if (page->count > DISPLAY_LIST_MAX) {

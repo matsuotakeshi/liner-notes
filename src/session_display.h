@@ -111,6 +111,9 @@ int session_display_render_list(Session *, DisplayListKind, DisplayListView, con
                                 size_t, int ansi, char *, size_t);
 int session_display_emit_list(Session *, DisplayListKind, DisplayListView, const DisplayListRow *,
                               size_t);
+/** Render plain summaries without numbering or selecting them. The caller
+ * supplies paging hints. Title-only views omit the separate author field. */
+void session_display_article_page(Session *, const ArticlePage *, DisplayListView);
 int session_display_emit_boards(Session *, const ArticleBoardsPage *, uint32_t parent, int map);
 int session_display_render_menu(Session *, DisplayScreen, const DisplayMenuView *, int ansi, char *,
                                 size_t);

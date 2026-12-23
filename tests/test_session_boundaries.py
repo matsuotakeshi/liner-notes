@@ -707,6 +707,16 @@ class SessionBoundaries(unittest.TestCase):
             ('vs', 'JOB_VS_TOPIC'),
         ):
             body = tokens((SRC / f'session_{adapter}.c').read_text(encoding='utf-8'))
+            results = SRC / 'session_vs_results.c'
+            if adapter == 'vs' and results.exists():
+                self.assertEqual(list(session_units()).count(results), 1)
+                self.assertTrue(set(reachable(results)).isdisjoint(PRIVATE_HEADERS))
+                self.assertNotIn('void vs_result (', body)
+                completion = tokens(results.read_text(encoding='utf-8'))
+                self.assertIn('void vs_result (', completion)
+                self.assertIn('case JOB_VS_TOPIC :', completion)
+                self.assertNotIn('mmm_topic_request (', body)
+                body += ' ' + completion
             self.assertRegex(body, rf'\b(?:case {job} :|job == {job}\b)', adapter)
             topic = SRC / 'session_wani_bbs_topic.c'
             if adapter == 'wani_bbs' and topic.exists():

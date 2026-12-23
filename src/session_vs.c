@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_vs.h"
-#include "vs_core.h"
 #include "mmm_input.h"
 #include "command_word.h"
 #include "date_filter.h"
@@ -10,25 +9,11 @@
 #include <stdio.h>
 #include <string.h>
 
-static VsUi *vs(Session *s) {
-    return s->ui_binding.state;
-}
 static int key(VsCommand c, const char *text) {
     return !strcmp(c.key, text);
 }
 static void bad(Session *s) {
     mmm_bad_service_command(s);
-}
-
-static int setting(Session *s, VsCoreAction action, uint32_t id, int scope, uint32_t cursor,
-                   uint64_t stamp) {
-    OperationRequest *q = mmm_scoped_request(s, BOARD_VS, action, id, scope);
-    if (!q) {
-        return 0;
-    }
-    q->cursor = cursor;
-    q->until = stamp;
-    return mmm_submit(s, q, JOB_VS_SETTING);
 }
 
 void vs_enter(Session *s) {
@@ -42,184 +27,24 @@ int vs_ready(const Session *s) {
     return u->input == VS_IDLE && !u->scan && !u->posting && u->direct.kind == VS_DIRECT_INVALID;
 }
 
-static void stop_scan(VsUi *u) {
-    u->scan = u->automatic = u->await_start = u->next_display = 0;
-}
-
-static void home(Session *s) {
-    VsUi *u = vs(s);
-    stop_scan(u);
-    u->common.screen = MAIN_SCREEN;
-    u->input = VS_IDLE;
-    u->posting = 0;
-    u->direct = (VsDirect){0};
-}
-
-static int lookup_board(Session *s, const char *name) {
-    OperationRequest *q = mmm_board_lookup_request(s, name, MMM_NET_DIRECTORY, 0);
-    return mmm_submit(s, q, JOB_VS_LOOKUP);
-}
-
-static int select_board_id(Session *s, uint32_t id) {
-    if (!id) {
-        return lookup_board(s, "#0");
-    }
-    mmm_ui_board_menu(s, id);
-    return s->core.pending != 0;
-}
-
-static int select_board(Session *s, const char *target) {
-    uint32_t id;
-    if (mmm_board_number(target, &id)) {
-        return select_board_id(s, id);
-    }
-    return lookup_board(s, target);
-}
-
 static void open_post_board(Session *s) {
     VsUi *u = vs(s);
     u->posting = 1;
     u->input = VS_IDLE;
-    if (!select_board(s, u->direct.board)) {
+    if (!vs_select_board(s, u->direct.board)) {
         u->posting = 0;
         u->direct = (VsDirect){0};
     }
 }
 
-static void read_body(Session *s, uint32_t id) {
-    mmm_read_board_article(s, id, 0, JOB_VS_BODY);
-}
-
-static void page(Session *s, VsPageMode mode, uint32_t root, uint32_t cursor, int backwards,
-                 int filter) {
-    VsUi *u = vs(s);
-    OperationRequest *q = mmm_scoped_request(s, BOARD_VS, VS_PAGE, root, mode == VS_GROUP);
-    if (!q) {
-        return;
-    }
-    q->cursor = cursor;
-    q->descending = backwards;
-    if (filter) {
-        q->since = u->since;
-        q->until = u->scan && u->until ? u->until - 1 : u->until;
-    }
-    if (mmm_submit(s, q, JOB_VS_PAGE)) {
-        u->page = mode;
-        u->page_backwards = backwards;
-    }
-}
-
 static void start_targets(Session *s, uint32_t scope, int automatic, int list_only) {
     VsUi *u = vs(s);
-    if (setting(s, VS_TARGETS, scope, list_only, 0, 0)) {
+    if (vs_request_setting(s, VS_TARGETS, scope, list_only, 0, 0)) {
         u->scope = scope;
         u->scan = !list_only;
         u->automatic = automatic;
         u->manual_list = list_only;
         u->board_at = u->board_count = u->targets_next = 0;
-    }
-}
-
-static void next_board(Session *s) {
-    VsUi *u = vs(s);
-    if (u->board_at < u->board_count) {
-        select_board_id(s, u->boards[u->board_at++]);
-    } else if (u->targets_next)
-        setting(s, VS_TARGETS, u->scope, 0, u->targets_next, 0);
-    else {
-        home(s);
-        if (!session_display_emit(s, DISPLAY_NEWS_COMPLETE))
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_VS_NEWS_COMPLETE, NULL);
-    }
-}
-
-static void news_next(Session *s) {
-    VsUi *u = vs(s);
-    if (u->related) {
-        if (u->group_root)
-            page(s, VS_SELECT, u->group_root, u->continuation, 0, 1);
-        else
-            page(s, VS_GROUP, 0, u->root_cursor, 0, 0);
-    } else
-        page(s, VS_SELECT, 0, u->continuation, 0, 1);
-}
-
-void vs_board(Session *s) {
-    VsUi *u = vs(s);
-    u->current = u->root = u->selector_root = u->group_root = u->root_cursor = u->continuation = 0;
-    u->read_related = u->descending = 0;
-    u->input = VS_IDLE;
-    u->news_current = u->news_previous = 0;
-    if (u->posting) {
-        u->common.screen = BOARD_SCREEN;
-        mmm_ui_prepare_post(s, u->direct.parent);
-        if (!s->core.pending) {
-            u->posting = 0;
-            u->direct = (VsDirect){0};
-        }
-    } else if (u->scan) {
-        u->common.screen = NEW_SCREEN;
-        setting(s, VS_WINDOW, s->core.board, 0, 0, 0);
-    } else {
-        u->common.screen = BOARD_SCREEN;
-        session_menu_wrap(s, u->common.board_title);
-        vs_menu(s, 0);
-    }
-}
-
-static void exhausted(Session *s) {
-    VsUi *u = vs(s);
-    if (!u->scan) {
-        if (!session_display_emit(s, DISPLAY_READER_END))
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_NO_MORE, NULL);
-        return;
-    }
-    if (u->related && u->group_root) {
-        u->root_cursor = u->group_root + 1;
-        u->group_root = u->continuation = 0;
-        news_next(s);
-        return;
-    }
-    if (!setting(s, VS_COMMIT, s->core.board, 0, 0, u->until))
-        home(s);
-}
-
-static void page_result(Session *s, const ArticlePage *p) {
-    VsUi *u = vs(s);
-    if (u->page == VS_LIST) {
-        u->common.next = u->filtered_list ? 0 : p->next;
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        for (unsigned i = 0; i < p->count; i++)
-            rows[i] = (DisplayListRow){.article = &p->rows[i], .author = p->rows[i].author};
-        DisplayListView view = {.next = u->common.next, .continuation = p->next != 0};
-        if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, view, rows, p->count))
-            session_display_unavailable(s);
-        return;
-    }
-    if (!p->count) {
-        if (p->next) {
-            if (u->page == VS_GROUP)
-                u->root_cursor = p->next;
-            else if (u->scan)
-                u->continuation = p->next;
-            page(s, u->page, u->scan ? u->group_root : u->selector_root, p->next, u->page_backwards,
-                 u->scan && u->page != VS_GROUP);
-        } else
-            exhausted(s);
-        return;
-    }
-    if (u->page == VS_GROUP) {
-        u->group_root = p->rows[0].id;
-        u->continuation = 0;
-        news_next(s);
-    } else {
-        uint32_t id = p->rows[0].id;
-        if (u->scan) {
-            u->continuation = id + 1;
-            u->news_previous = u->news_current;
-            u->news_current = id;
-        }
-        read_body(s, id);
     }
 }
 
@@ -282,7 +107,7 @@ static void pointer(Session *s, VsCommand c) {
             return;
         }
     } else if (key(c, "#")) {
-        setting(s, VS_WINDOW, u->position_board, 0, 0, 0);
+        vs_request_setting(s, VS_WINDOW, u->position_board, 0, 0, 0);
         return;
     } else if (key(c, "Q")) {
         u->input = VS_IDLE;
@@ -292,7 +117,8 @@ static void pointer(Session *s, VsCommand c) {
         return;
     }
     u->input = VS_POINTER_MENU;
-    setting(s, VS_POINTER, u->position_board, u->common.screen == NOTES_SCREEN, 0, stamp);
+    vs_request_setting(s, VS_POINTER, u->position_board, u->common.screen == NOTES_SCREEN, 0,
+                       stamp);
 }
 
 /* At the initial scan prompt only A, Enter and S advance the traversal. */
@@ -301,7 +127,7 @@ static void advance_scan(Session *s, VsCommand c) {
     if (key(c, "S")) {
         u->await_start = 0;
         u->next_display = 0;
-        next_board(s);
+        vs_next_board(s);
         return;
     }
     if (key(c, "A")) {
@@ -311,7 +137,7 @@ static void advance_scan(Session *s, VsCommand c) {
         return;
     }
     u->await_start = 0;
-    news_next(s);
+    vs_next_article(s);
 }
 
 static void read_position(Session *s, VsCommand c) {
@@ -320,11 +146,11 @@ static void read_position(Session *s, VsCommand c) {
     if (key(c, "S") && u->root) {
         u->read_related = 1;
         u->selector_root = u->root;
-        page(s, VS_SELECT, u->selector_root, 0, 0, 0);
+        vs_request_page(s, VS_SELECT, u->selector_root, 0, 0, 0);
         return;
     }
     if (key(c, "T") && u->read_related) {
-        page(s, VS_SELECT, u->selector_root, 0, 0, 0);
+        vs_request_page(s, VS_SELECT, u->selector_root, 0, 0, 0);
         return;
     }
     if (key(c, "+") || key(c, "-")) {
@@ -338,11 +164,11 @@ static void read_position(Session *s, VsCommand c) {
             return;
         }
         uint32_t cursor = u->current ? (backwards ? u->current - 1 : u->current + 1) : 0;
-        page(s, VS_SELECT, u->selector_root, cursor, backwards, 0);
+        vs_request_page(s, VS_SELECT, u->selector_root, cursor, backwards, 0);
         return;
     }
     if (!*c.argument && mmm_number(c.key, &id) && !u->read_related) {
-        read_body(s, id);
+        vs_read_body(s, id);
         return;
     }
     bad(s);
@@ -352,7 +178,7 @@ static void read_command(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     if (key(c, "Q")) {
         if (u->scan) {
-            home(s);
+            vs_home(s);
         } else if (u->read_related) {
             u->read_related = 0;
             u->selector_root = 0;
@@ -383,9 +209,9 @@ static void read_command(Session *s, VsCommand c) {
     }
     if (u->scan) {
         if (key(c, "T") && u->related && u->root) {
-            read_body(s, u->root);
+            vs_read_body(s, u->root);
         } else if (key(c, "B") && u->news_previous) {
-            read_body(s, u->news_previous);
+            vs_read_body(s, u->news_previous);
         } else {
             bad(s);
         }
@@ -401,16 +227,13 @@ static void titles(Session *s, char *arg) {
     u->filtered_list = 1;
     if (mmm_number_or(arg, 0, &id)) {
         u->filtered_list = 0;
-        page(s, VS_LIST, 0, id, !*arg, 0);
+        vs_request_page(s, VS_LIST, 0, id, !*arg, 0);
         return;
     }
     if (key(filter, "BASE") && !*filter.argument) {
-        OperationRequest *q = mmm_request(s, BOARD_VS);
-        if (q) {
-            q->action = VS_PAGE;
-            q->scope = 1;
-            if (mmm_submit(s, q, JOB_VS_PAGE))
-                u->page = VS_LIST;
+        OperationRequest *q = mmm_scoped_request(s, BOARD_VS, VS_PAGE, 0, 1);
+        if (q && mmm_submit(s, q, JOB_VS_PAGE)) {
+            u->page = VS_LIST;
         }
         return;
     }
@@ -423,7 +246,7 @@ static void titles(Session *s, char *arg) {
         }
         u->since = stamp;
         u->until = (uint64_t)now;
-        page(s, VS_LIST, 0, 0, 0, 1);
+        vs_request_page(s, VS_LIST, 0, 0, 0, 1);
         return;
     }
     int author = key(filter, "BY");
@@ -448,7 +271,7 @@ static void chat_line(Session *s, char *line) {
     VsCommand c = vs_command(line);
     if (key(c, "//")) {
         mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
-        home(s);
+        vs_home(s);
     } else if (vs_telegram_command(s, c)) {
         return;
     } else if (key(c, "/M") && chat_text_valid(c.argument)) {
@@ -498,7 +321,7 @@ static void file_transfer(Session *s, VsCommand c) {
 static void files(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     if (key(c, "Q")) {
-        home(s);
+        vs_home(s);
     } else if (key(c, "F") || key(c, "B")) {
         u->input = key(c, "F") ? VS_FINDER : VS_BATCH;
         vs_menu(s, 1);
@@ -574,7 +397,7 @@ static int mailbox_command(Session *s, VsCommand c) {
 static void mailbox(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     if (key(c, "Q")) {
-        home(s);
+        vs_home(s);
         return;
     }
     if (key(c, "K") && u->current) {
@@ -618,7 +441,7 @@ static void set_mask(Session *s, char *argument, uint32_t board) {
     if (!board && mmm_number(c.key, &board))
         c = vs_command(c.argument);
     if (board && (key(c, "ON") || key(c, "OFF")))
-        setting(s, VS_MASK_SET, board, key(c, "OFF"), 0, 0);
+        vs_request_setting(s, VS_MASK_SET, board, key(c, "OFF"), 0, 0);
     else
         bad(s);
 }
@@ -702,11 +525,11 @@ static void mode_input(Session *s, VsCommand c) {
     } else if (key(c, "N") && u->input == VS_MODE_NEWS) {
         VsCommand order = vs_command(c.argument);
         if (key(order, "NUMBER")) {
-            setting(s, VS_MODE_SET, 0, 0, 0, 0);
+            vs_request_setting(s, VS_MODE_SET, 0, 0, 0, 0);
         } else if (key(order, "RELATED")) {
-            setting(s, VS_MODE_SET, 1, 0, 0, 0);
+            vs_request_setting(s, VS_MODE_SET, 1, 0, 0, 0);
         } else if (!*order.key) {
-            setting(s, VS_MODE_SET, !u->related, 0, 0, 0);
+            vs_request_setting(s, VS_MODE_SET, !u->related, 0, 0, 0);
         } else {
             bad(s);
         }
@@ -747,10 +570,10 @@ static int pending_input(Session *s, VsCommand c, char *line) {
         u->input = VS_IDLE;
         if (!*line) {
             u->descending = 1;
-            page(s, VS_SELECT, 0, 0, 1, 0);
+            vs_request_page(s, VS_SELECT, 0, 0, 1, 0);
         } else if (mmm_number(line, &id)) {
             u->descending = 0;
-            read_body(s, id);
+            vs_read_body(s, id);
         } else if (!key(c, "Q")) {
             bad(s);
         }
@@ -818,7 +641,7 @@ static void login_command(Session *s, VsCommand c, char *line) {
 
 static void manage_command(Session *s, VsCommand c) {
     if (key(c, "Q")) {
-        home(s);
+        vs_home(s);
         return;
     }
     command_lowercase(c.key);
@@ -847,7 +670,7 @@ static void directory_command(Session *s, VsCommand c, char *line) {
         return;
     }
     if (key(c, "Q")) {
-        home(s);
+        vs_home(s);
     } else if (key(c, ".")) {
         if (!mmm_pop_board_parent(m)) {
             m->parent = 0;
@@ -862,9 +685,9 @@ static void directory_command(Session *s, VsCommand c, char *line) {
     } else if (key(c, "A")) {
         set_mask(s, c.argument, 0);
     } else if (mmm_number(c.key, &id) && id <= m->row_count && !*c.argument) {
-        select_board_id(s, m->rows[id - 1]);
+        vs_select_board_id(s, m->rows[id - 1]);
     } else {
-        select_board(s, line);
+        vs_select_board(s, line);
     }
 }
 
@@ -876,7 +699,7 @@ static void board_command(Session *s, VsCommand c) {
         return;
     }
     if (key(c, "Q")) {
-        home(s);
+        vs_home(s);
     } else if (key(c, ".")) {
         mmm_ui_boards(s, 0);
     } else if (key(c, "*") && !*c.argument) {
@@ -888,14 +711,14 @@ static void board_command(Session *s, VsCommand c) {
             u->input = VS_READ_START;
         } else if (mmm_number(c.argument, &id)) {
             u->descending = 0;
-            read_body(s, id);
+            vs_read_body(s, id);
         } else {
             bad(s);
         }
     } else if (key(c, "L")) {
         titles(s, c.argument);
     } else if (key(c, "MORE") && m->next) {
-        page(s, VS_LIST, 0, m->next, u->page_backwards, 0);
+        vs_request_page(s, VS_LIST, 0, m->next, u->page_backwards, 0);
     } else if (key(c, "W")) {
         start_post(s, 0);
     } else if (key(c, "A")) {
@@ -918,7 +741,7 @@ static void main_command(Session *s, VsCommand c, const char *line) {
     if (key(c, "B")) {
         if (*c.argument) {
             mmm_reset_board_path(m);
-            select_board(s, c.argument);
+            vs_select_board(s, c.argument);
         } else {
             mmm_ui_root_boards(s);
         }
@@ -986,7 +809,7 @@ static void screen_command(Session *s, VsCommand c, char *line) {
         break;
     case GAMES_SCREEN:
         if (key(c, "Q") || key(c, "0")) {
-            home(s);
+            vs_home(s);
         } else if (mmm_number(c.key, &id)) {
             mmm_games(s, id);
         } else {
@@ -1014,7 +837,7 @@ void vs_line(Session *s, char *line) {
     }
     if (m->screen == TALK_SCREEN) {
         if (!strcmp(line, "Q") || !strcmp(line, "q")) {
-            home(s);
+            vs_home(s);
         } else {
             mmm_conference_line(s, line);
         }
@@ -1048,204 +871,4 @@ void vs_line(Session *s, char *line) {
         return;
     }
     screen_command(s, c, line);
-}
-
-static void settings_result(Session *s, const OperationResult *r, const OperationPage *p) {
-    VsUi *u = vs(s);
-    if (r->service_action == VS_MODE_GET || r->service_action == VS_MODE_SET) {
-        u->restore_mode = 0;
-        u->related = r->service_number != 0;
-        if (r->service_action == VS_MODE_SET)
-            session_display_menu_or_notice(s, DISPLAY_VS_ORDER_SAVED,
-                                           &(DisplayMenuView){.reading = {.related = u->related}});
-        else
-            vs_menu(s, 0);
-    } else if (r->service_action == VS_TARGETS && p && p->kind == OPERATION_PAGE_MMM_SCANLIST) {
-        const MmmScanList *list = &p->data.mmm_scanlist;
-        u->targets_next = r->service_next;
-        if (u->manual_list) {
-            session_display_scan_rows(s, DISPLAY_VS_SCAN_TARGET_ROW, list, SCAN_ROWS_MENU);
-            if (u->targets_next) {
-                setting(s, VS_TARGETS, u->scope, 1, u->targets_next, 0);
-            } else {
-                u->manual_list = 0;
-            }
-        } else {
-            u->board_count = list->count;
-            u->board_at = 0;
-            for (unsigned i = 0; i < list->count; i++) {
-                u->boards[i] = list->rows[i].board;
-            }
-            next_board(s);
-        }
-    } else if (r->service_action == VS_WINDOW) {
-        u->since = r->since;
-        u->until = r->until;
-        if (u->scan) {
-            const DisplayMenuView view = {
-                .reading = {.title = u->common.board_title, .automatic = u->automatic}};
-            session_display_wrapped_menu(s, DISPLAY_VS_SCAN_START, &view);
-            vs_news_order(s);
-            if (u->automatic)
-                news_next(s);
-            else {
-                u->await_start = 1;
-                vs_menu(s, 0);
-            }
-        } else {
-            session_display_menu_or_notice(
-                s, DISPLAY_VS_POINTER_VALUE,
-                &(DisplayMenuView){.reading = {.sequence_at = r->since}});
-        }
-    } else if (r->service_action == VS_COMMIT && u->scan)
-        next_board(s);
-    else
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_SETTING_SAVED, NULL);
-}
-
-static void failed_result(VsUi *u, MmmJob job) {
-    if (job == JOB_BOARD || job == JOB_VS_LOOKUP || job == JOB_PREPARE) {
-        u->direct = (VsDirect){0};
-        u->posting = 0;
-    }
-    if (job == JOB_BOARD || job == JOB_VS_BODY || job == JOB_VS_PAGE || job == JOB_VS_SETTING ||
-        job == JOB_VS_MARK) {
-        stop_scan(u);
-        u->restore_mode = 0;
-    }
-}
-
-/* Display the visible body before requesting the read mark on a live session. */
-static void article_result(Session *s, const OperationContent *content, const char *body) {
-    VsUi *u = vs(s);
-    if (!content || content->state != ARTICLE_VISIBLE || !body) {
-        stop_scan(u);
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_MESSAGE_UNAVAILABLE, NULL);
-        return;
-    }
-    const DisplayListRow row = {
-        .id = content->id, .author = content->author, .title = content->title};
-    if (!u->scan && u->read_related) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_RELATED, NULL);
-    }
-    session_display_wrapped_menu(s, DISPLAY_ARTICLE_BODY_HEADER, &(DisplayMenuView){.row = &row});
-    session_impl_queue_text(s, body);
-    session_impl_queue_text(s, "\r\n");
-    u->current = content->id;
-    u->root = content->root;
-    strcpy(u->author, content->author);
-    u->common.screen = u->scan ? NEW_SCREEN : OPEN_SCREEN;
-    if (!session_core_live(&s->core)) {
-        return;
-    }
-    const MmmReadReceipt receipt = {.board = s->core.board, .article = content->id};
-    if (!mmm_submit(s, mmm_seen_request(s, receipt), JOB_VS_MARK)) {
-        stop_scan(u);
-    }
-}
-
-void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
-    VsUi *u = vs(s);
-    const OperationPage *p = result.page;
-    const OperationContent *c = result.content;
-    if (result.status != SESSION_RESULT_OK) {
-        failed_result(u, job);
-        return;
-    }
-    switch (job) {
-    case JOB_VS_LOOKUP:
-        if (r->service_number) {
-            select_board_id(s, r->service_number);
-        }
-        break;
-    case JOB_VS_SETTING:
-        settings_result(s, r, p);
-        break;
-    case JOB_VS_PAGE:
-        if (p && p->kind == OPERATION_PAGE_ARTICLES) {
-            page_result(s, &p->data.articles);
-        }
-        break;
-    case JOB_VS_BODY:
-        article_result(s, c, result.body);
-        break;
-    case JOB_VS_MARK:
-        if (u->automatic) {
-            u->next_display = 1;
-        }
-        break;
-    case JOB_MAIL:
-        if (c && c->kind == 2) {
-            u->current = c->id;
-            u->mail_reading = 1;
-        } else if (r->mail_action == 'D' || (p && p->kind == OPERATION_PAGE_MAIL)) {
-            u->mail_reading = 0;
-        }
-        if (r->mail_action == 'D') {
-            u->current = 0;
-        }
-        break;
-    case JOB_PREPARE:
-        if (*u->direct.title) {
-            mmm_ui_editor(s, u->direct.title);
-        }
-        u->direct = (VsDirect){0};
-        break;
-    case JOB_POST:
-        u->posting = 0;
-        break;
-    case JOB_VS_TOPIC: {
-        static const MmmTopicDisplay display = {
-            .posted = DISPLAY_TOPIC_POST_NOTICE,
-            .deleted = DISPLAY_TOPIC_DELETE_NOTICE,
-            .row = DISPLAY_TOPIC_ENTRY,
-            .empty = DISPLAY_SCREEN_COUNT,
-            .policy = TOPIC_REQUIRE_ROWS,
-        };
-        const ConferenceReply *receipt = mmm_topic_display(s, &u->topic, p, &display);
-        if (receipt) {
-            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, receipt->position, NULL);
-        }
-        break;
-    }
-    default:
-        break;
-    }
-}
-
-void vs_tick(Session *s) {
-    if (s->core.pending) {
-        return;
-    }
-    VsUi *u = vs(s);
-    if (u->restore_mode) {
-        u->restore_mode = 0;
-        if (!setting(s, VS_MODE_GET, 0, 0, 0, 0))
-            mmm_prompt(s);
-    } else if (u->automatic && u->next_display && session_output_drained(s)) {
-        u->next_display = 0;
-        news_next(s);
-    } else {
-        vs_flush_telegrams(s);
-    }
-}
-
-int vs_automatic(const Session *s) {
-    return vs_view(s)->automatic;
-}
-
-int vs_scan_cancelled(Session *s) {
-    VsUi *u = vs(s);
-    int cancelled = u->scan_cancelled;
-    u->scan_cancelled = 0;
-    return cancelled;
-}
-
-void vs_scan_stop(Session *s) {
-    VsUi *u = vs(s);
-    if (!u->scan)
-        return;
-    home(s);
-    u->scan_cancelled = s->core.pending != 0;
-    mmm_prompt(s);
 }

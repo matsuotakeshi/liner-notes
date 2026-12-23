@@ -252,7 +252,7 @@ DISPLAY_PROFILE_MEMBER_ROW	lists/member-profile-row.txt	session_mmm_services.c	�
 DISPLAY_PROFILE_MEMBER_FIELD	lists/member-profile-value.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_NEXT_PAGE_TEXT	lists/more-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_REPORT_NEXT_TEXT	lists/more-results.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VS_SCAN_TARGET_ROW	lists/news-target.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_SCAN_TARGET_ROW	lists/news-target.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_ONLINE_END	lists/online-end.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ONLINE_HEADING	lists/online-heading.txt	session_chat.c, session_mmm_chat.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_ONLINE_ROW	lists/online-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -274,7 +274,7 @@ DISPLAY_NET_SUBSCRIBE_CURRENT	lists/subscription-current.txt	session_net_cock.c	
 DISPLAY_SUBSCRIPTION_ROW	lists/subscription-row.txt	session_big_model.c, session_net_cock.c, session_wani_bbs.c	―	―	―	―	UI	UI	UI	―	―	―
 DISPLAY_NET_SUBSCRIBE_HEADING	lists/subscriptions-heading.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_WANI_TOPIC_EMPTY	lists/topic-empty.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_TOPIC_ENTRY	lists/topic-entry.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	UI	共通	共通
+DISPLAY_TOPIC_ENTRY	lists/topic-entry.txt	session_conference.c, session_vs_results.c	共通	共通	共通	共通	共通	共通	共通	UI	共通	共通
 DISPLAY_WANI_TOPIC_HEADING	lists/topic-heading.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TOPIC_MORE	lists/topic-more.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_NET_TOPIC_ROW	lists/topic-row.txt	session_net_cock.c	―	―	―	―	―	UI	UI	―	―	―
@@ -590,7 +590,7 @@ DISPLAY_GUIDE_MASH_NUMBER	messages.txt#GUIDE_MASH_NUMBER	session_mmm.c	共通	�
 DISPLAY_GUIDE_MASH_PROFILE	messages.txt#GUIDE_MASH_PROFILE	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MASH_SITE_MENU	messages.txt#GUIDE_MASH_SITE_MENU	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MENU_MODE_SAVED	messages.txt#GUIDE_MENU_MODE_SAVED	session_big_model.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MESSAGE_UNAVAILABLE	messages.txt#GUIDE_MESSAGE_UNAVAILABLE	session_vs.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_GUIDE_MESSAGE_UNAVAILABLE	messages.txt#GUIDE_MESSAGE_UNAVAILABLE	session_vs_results.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	UI	共通
 DISPLAY_GUIDE_MMM_HELPNAV	messages.txt#GUIDE_MMM_HELPNAV	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_NOTE_NOT_FOUND	messages.txt#GUIDE_NOTE_NOT_FOUND	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_NOTE_PAGE_EMPTY	messages.txt#GUIDE_NOTE_PAGE_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -882,10 +882,10 @@ DISPLAY_GUIDE_VS_FILE_DATE	messages.txt#GUIDE_VS_FILE_DATE	session_vs.c	―	―	
 DISPLAY_GUIDE_VS_JUMP_HELP	messages.txt#GUIDE_VS_JUMP_HELP	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_JUMP_UNAVAILABLE	messages.txt#GUIDE_VS_JUMP_UNAVAILABLE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_NEXT	messages.txt#GUIDE_VS_NEXT		―	―	―	―	―	―	―	UI	―	―
-DISPLAY_GUIDE_VS_NO_MORE	messages.txt#GUIDE_VS_NO_MORE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_GUIDE_VS_RELATED	messages.txt#GUIDE_VS_RELATED	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_NO_MORE	messages.txt#GUIDE_VS_NO_MORE	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_RELATED	messages.txt#GUIDE_VS_RELATED	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_SELECT_CONNECTION	messages.txt#GUIDE_VS_SELECT_CONNECTION	session_vs_telegram.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_GUIDE_VS_SETTING_SAVED	messages.txt#GUIDE_VS_SETTING_SAVED	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_SETTING_SAVED	messages.txt#GUIDE_VS_SETTING_SAVED	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_START	messages.txt#GUIDE_VS_START	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_WANI_LAYOUT	messages.txt#GUIDE_WANI_LAYOUT	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_GUIDE_WWIV_ANSI_OFF	messages.txt#GUIDE_WWIV_ANSI_OFF	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
@@ -1010,11 +1010,11 @@ DISPLAY_NET_TOPIC_POSTED	notices/net-topic-posted.txt	session_net_cock.c	―	―
 DISPLAY_NET_TOPIC_USAGE	notices/net-topic-usage.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_UNAVAILABLE	notices/net-unavailable.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_WITHDRAWN	notices/net-withdrawn.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_NEWS_COMPLETE	notices/news-complete.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
+DISPLAY_NEWS_COMPLETE	notices/news-complete.txt	session_vs_results.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
 DISPLAY_KT_DATE_FORMAT	notices/news-date-format.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_NET_SCAN_END	notices/news-end.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_VS_ORDER_SAVED	notices/news-order-saved.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_VS_POINTER_VALUE	notices/news-pointer.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_ORDER_SAVED	notices/news-order-saved.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POINTER_VALUE	notices/news-pointer.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_DIALOG_OPERATION_UNAVAILABLE	notices/operation-unavailable.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_BOARD_PASSWORD	notices/password-board.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_AUTH_PASSWORD_CHANGE_FAILED	notices/password-change-failed.txt	session_big_model.c, session_mmm.c, session_mmm_results.c, session_net_cock.c, session_output.c, session_wani_bbs.c	UI	―	―	―	UI	UI	UI	―	―	―
@@ -1047,7 +1047,7 @@ DISPLAY_DIALOG_REQUEST_UNAVAILABLE	notices/request-unavailable.txt	session_mmm.c
 DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_display.c	UI	―	UI	UI	―	―	UI	UI	UI	―
 DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm_notes.c, session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_SERVICE_COMMANDS	notices/service-commands.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_MAIL_UNAVAILABLE	notices/service-mail-unavailable.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1074,8 +1074,8 @@ DISPLAY_SESSION_TIME_WARNING	notices/time-warning.txt	session_display.c	共通/U
 DISPLAY_KT_TITLE_CHOICE	notices/title-choice.txt	session_display.c, session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_WANI_TOPIC_DELETED	notices/topic-deleted.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TOPIC_POSTED	notices/topic-posted.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_TOPIC_DELETE_NOTICE	notices/topic-removed.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TOPIC_POST_NOTICE	notices/topic-saved.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TOPIC_DELETE_NOTICE	notices/topic-removed.txt	session_conference.c, session_vs_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TOPIC_POST_NOTICE	notices/topic-saved.txt	session_conference.c, session_vs_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_BATCH_COMPLETE	notices/transfer-batch-complete.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_BATCH_ERROR	notices/transfer-batch-error.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_BATCH_SENT	notices/transfer-batch-sent.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1106,7 +1106,7 @@ DISPLAY_TRANSFER_UNAVAILABLE	notices/transfer-unavailable.txt	session_mmm_result
 DISPLAY_DIALOG_TRY_AGAIN	notices/try-again.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_UI_SAVED	notices/ui-saved.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_KT_ARTICLE_COUNT	notices/visible-articles.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_DIALOG_VS_NEWS_COMPLETE	notices/vs-news-complete.txt	session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_VS_NEWS_COMPLETE	notices/vs-news-complete.txt	session_vs_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_VS_SIGN_IN	notices/vs-sign-in.txt	session_vs_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_WANI_MAIL_HEADING	notices/wani-mail-heading.txt		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_WWIV_NEWS_COMPLETE	notices/wwiv-news-complete.txt	session_display.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1170,8 +1170,8 @@ DISPLAY_RTBBS_APPLICATION_END	reader/application-end.txt	session_display.c, sess
 DISPLAY_RTBBS_APPLICATION_FIELD	reader/application-field.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATION_DETAIL	reader/application-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_ARTICLE_END_TEXT	reader/article-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_READER_END	reader/article-end.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
+DISPLAY_READER_END	reader/article-end.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs_results.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
 DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock_display.c, session_wani_bbs.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RT_ARTICLE_TEXT	reader/article-heading.txt	session_display.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―

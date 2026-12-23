@@ -2,6 +2,7 @@
 #define LINER_SESSION_VS_H
 #include "session_mmm_internal.h"
 #include "vs_input.h"
+#include "vs_core.h"
 
 typedef enum {
     VS_IDLE,
@@ -43,6 +44,10 @@ typedef struct {
     ChatPresence peers;
     MmmTopicCursor topic;
 } VsUi;
+static inline VsUi *vs(Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline const VsUi *vs_view(const Session *s) {
     return s->ui_binding.state;
 }
@@ -54,6 +59,21 @@ static inline int vs_active(const Session *s) {
 void vs_news_order(Session *s);
 /** Show the current batch in selection order without changing transfer receipts. */
 void vs_batch_list(Session *s);
+/** Return to the main screen, discarding in-flight navigation choices. */
+void vs_home(Session *s);
+/** Choose a board by ID using the same lookup for manual selection and scans. */
+int vs_select_board_id(Session *s, uint32_t id);
+int vs_select_board(Session *s, const char *target);
+/** Submit a scoped VS setting. Only the worker can update the saved position. */
+int vs_request_setting(Session *s, VsCoreAction action, uint32_t id, int scope, uint32_t cursor,
+                       uint64_t stamp);
+/** Read one visible article or request a page, preserving state on submission failure. */
+void vs_read_body(Session *s, uint32_t id);
+void vs_request_page(Session *s, VsPageMode mode, uint32_t root, uint32_t cursor, int backwards,
+                     int filter);
+/** Continue a scan within the current window or move to its next board. */
+void vs_next_article(Session *s);
+void vs_next_board(Session *s);
 void vs_enter(Session *);
 int vs_prompt(Session *);
 void vs_menu(Session *, int);

@@ -98,15 +98,7 @@ static void browse_result(Session *s, const ArticlePage *page) {
             return;
         }
         if (m->browse == BROWSE_TITLES) {
-            DisplayListRow rows[DISPLAY_LIST_MAX];
-            for (unsigned i = 0; i < page->count; i++) {
-                rows[i] = (DisplayListRow){.article = &page->rows[i]};
-            }
-            if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS,
-                                           (DisplayListView){.titles_only = 1}, rows,
-                                           page->count)) {
-                session_display_unavailable(s);
-            }
+            session_display_article_page(s, page, (DisplayListView){.titles_only = 1});
             return;
         }
         if (m->browse != BROWSE_EXACT || id == m->target) {
