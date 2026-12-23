@@ -98,6 +98,25 @@ static void receive_pressure(void) {
     }
 }
 
+/* Only a drained close or a full, unheld input buffer can force a drop.
+ * Closing stops plain reads even while there is still output to flush. */
+static void poll_transitions(void) {
+    for (unsigned mask = 0; mask < 16; mask++) {
+        int closing = mask & 1;
+        int held = mask & 2;
+        int transfer = mask & 4;
+        size_t window = mask & 8;
+        for (size_t queued = 0; queued <= 9; queued++) {
+            int drop = (closing && !queued) || (!window && !held && !transfer);
+            assert(connection_poll_drop(closing, queued, window, held, transfer) == drop);
+            if (!drop) {
+                size_t budget = connection_read_budget(window, queued, 9);
+                assert((!closing && budget) == (!closing && window && queued <= 4));
+            }
+        }
+    }
+}
+
 static void poll_budget(void) {
     /* A poll covers every slot. Later slots must never lengthen the wait. */
     int wait = connection_poll_timeout(50, 0, 0, 117, 100);
@@ -533,6 +552,7 @@ int main(void) {
     partial_output();
     read_budget();
     receive_pressure();
+    poll_transitions();
     poll_budget();
     configure_limits();
     level_deadlines();
