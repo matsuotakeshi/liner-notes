@@ -82,6 +82,40 @@ static void import_and_replace(const char *path) {
     assert(storage_probe(target, copy, 5) && !memcmp(copy, "retry", 5));
 }
 
+/* Exercise version gates on a current schema without creating legacy databases. */
+static void structured_headers(const char *database_path) {
+    static const struct {
+        const char *magic;
+        int version;
+        int kind;
+    } cases[] = {
+        {"RTBOARD4", 2, 1},  {"RTBOARD5", 2, 1},  {"LNMAIL01", 2, 2},  {"RTMEMB01", 2, 3},
+        {"LNPROF01", 3, 4},  {"LNBACC01", 3, 5},  {"LNDOWN01", 3, 6},  {"LNUSER01", 3, 7},
+        {"LNCHAT01", 3, 8},  {"LNACTV01", 3, 9},  {"LNBDP001", 3, 10}, {"LNCAT001", 3, 11},
+        {"LNSIG001", 3, 12}, {"LNBMOV01", 3, 13}, {"LNULOCK1", 3, 14}, {"RTMOD001", 3, 15},
+        {"RTEXTRA1", 3, 16}, {"LNVLT001", 5, 17}, {"LNVLT002", 5, 0},
+    };
+    int current = storage_version;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (int v = cases[i].version - 1; v <= cases[i].version; v++) {
+            char path[PATH_MAX];
+            int n = snprintf(path, sizeof(path), "%s-header-%zu-%d", database_path, i, v);
+            assert(n > 0 && n < (int)sizeof(path));
+            int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+            assert(fd >= 0 && storage_write(fd, cases[i].magic, 8) == 8);
+            assert(storage_seek(fd, 3, SEEK_SET) == 3);
+            storage_version = v;
+            assert(!storage_sync(fd));
+            storage_version = current;
+            assert(lookup(fd)->kind == (v == cases[i].version ? cases[i].kind : 0));
+            assert(storage_seek(fd, 0, SEEK_CUR) == 3);
+            assert(!storage_close(fd));
+            char header[8];
+            assert(storage_probe(path, header, 8) && !memcmp(header, cases[i].magic, 8));
+        }
+    }
+}
+
 static void structured_import(const char *database_path) {
     assert(!storage_init_structured(database_path));
     assert(!storage_database());
@@ -89,6 +123,7 @@ static void structured_import(const char *database_path) {
     int n = snprintf(path, sizeof(path), "%s-structured", database_path);
     assert(n > 0 && n < (int)sizeof(path));
     assert(storage_init_structured(path));
+    structured_headers(database_path);
     const char *slash = strrchr(database_path, '/');
     assert(slash);
     n = snprintf(path, sizeof(path), "%.*s/index.dat", (int)(slash - database_path), database_path);
