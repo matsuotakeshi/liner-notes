@@ -47,6 +47,10 @@ The assignment on `A/B` does not cover `A/BB`.
 
 案内文の保存後は `FILEBOARDINFO パス` で末尾まで確認してください。保管庫の索引には、長い案内文が複数の記録に分かれて保存されます。途中で切れた記録が残ると、保管庫を開けません。元の索引とファイルを保全し、別の場所で同一時点のバックアップから復元を確認してください。
 
+案内文を更新するには、索引に開始と確定の2枠に加え、UTF-8の本文236バイトごとに1枠（端数切り上げ）の空きが必要です。たとえば237バイトなら4枠を確認します。実際に使う枠が少なければ、差分は次の操作で使えます。空き不足で事前に拒否された場合、元の案内文は残ります。
+
+A guide update needs two journal slots plus one per 236 bytes of UTF-8 text, rounded up. A 237-byte guide requires four free slots. Any unused slots remain available. If this capacity check fails, the previous guide remains intact.
+
 `FILEBOARDOPTIONS` の後に `ERR vault log storage` が出た場合、設定保存は成功し、その後の取得履歴整理に失敗しています。RTBBSでは設定済みと整理失敗を分けて案内します。`FILEBOARDINFO パス` で保存された種別・順序・保持件数を確認し、履歴の保存領域の空きと書き込み権限を点検してください。復旧後に現在値が意図した設定と一致していれば、同じ属性を明示的に再設定して整理をやり直せます。設定自体の保存エラーの場合は、先に保存状態を確認します。`FILEHISTORY` と `FILESTATS` で履歴の件数と累計を別々に照合してください。
 
 ## ファイル管理
