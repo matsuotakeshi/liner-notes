@@ -2238,43 +2238,57 @@ VaultResult vault_password(Vault *v, const Principal *p, const char *name, const
     return result;
 }
 
+/* Keep the historical vault scanner, including its handling of uppercase hex.
+ * The catalog has already checked the record length and separator. */
+static int read_password_field(const char *text, unsigned char *out, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        unsigned value;
+        if (sscanf(text + 2 * i, "%2x", &value) != 1) {
+            return 0;
+        }
+        out[i] = (unsigned char)value;
+    }
+    return 1;
+}
+
+/* The caller holds the index lock until it has copied the matching revision. */
+static VaultResult check_board_password(const VaultCatalogBoard *board, const char *password) {
+    unsigned char salt[BOARD_PASSWORD_SALT], expected[BOARD_PASSWORD_HASH];
+    const char *hash = board->password + 2 * sizeof(salt) + 1;
+    if (!read_password_field(board->password, salt, sizeof(salt)) ||
+        !read_password_field(hash, expected, sizeof(expected))) {
+        return VAULT_STORAGE;
+    }
+    BoardPasswordResult status = board_password_check(password, salt, expected);
+    if (status == BOARD_PASSWORD_OK) {
+        return VAULT_OK;
+    }
+    return status == BOARD_PASSWORD_INVALID ? VAULT_DENIED : VAULT_STORAGE;
+}
+
 VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const char *password,
                          uint32_t *id, uint32_t *revision) {
     if (!allowed(p, CAP_VAULT_READ) || strlen(password) > BOARD_PASSWORD_MAX_BYTES) {
         return VAULT_DENIED;
     }
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    int i = vault_catalog_index(&v->catalog, name);
-    if (i < 0 || !v->catalog.boards[i].revision) {
-        r = VAULT_NOT_FOUND;
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    int index = vault_catalog_index(&v->catalog, name);
+    if (index < 0 || !v->catalog.boards[index].revision) {
+        result = VAULT_NOT_FOUND;
     } else {
-        unsigned char salt[BOARD_PASSWORD_SALT], expected[BOARD_PASSWORD_HASH];
-        const VaultCatalogBoard *b = &v->catalog.boards[i];
-        for (unsigned j = 0; j < 48; j++) {
-            unsigned x;
-            const char *s = b->password + (j < 16 ? j * 2 : 33 + (j - 16) * 2);
-            if (sscanf(s, "%2x", &x) != 1) {
-                CLOSE(fd);
-                return VAULT_STORAGE;
-            }
-            if (j < 16)
-                salt[j] = (unsigned char)x;
-            else
-                expected[j - 16] = (unsigned char)x;
-        }
-        BoardPasswordResult status = board_password_check(password, salt, expected);
-        if (status == BOARD_PASSWORD_OK) {
-            *id = (uint32_t)i + 1;
-            *revision = b->revision;
-        } else {
-            r = status == BOARD_PASSWORD_INVALID ? VAULT_DENIED : VAULT_STORAGE;
+        const VaultCatalogBoard *board = &v->catalog.boards[index];
+        result = check_board_password(board, password);
+        if (result == VAULT_OK) {
+            *id = (uint32_t)index + 1;
+            *revision = board->revision;
         }
     }
     CLOSE(fd);
-    return r;
+    return result;
 }
 
 int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
