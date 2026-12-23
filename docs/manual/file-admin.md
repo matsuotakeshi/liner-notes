@@ -81,6 +81,10 @@ Only published files can be copied or moved. Deleted files cannot be edited or r
 容量と次の登録番号を調べるときは、索引にない番号付きの実体（`.bin`）や転送途中のファイル（`.part`）も数えます。
 受信予約がある場合、実体と転送途中のファイルを数えた後、予約量に足りない分だけ加算します。
 たとえば12バイトの予約のうち5バイトを受信済みなら、残り7バイトも確保されます。
+
+保管庫のボードを設定している場合は、登録先の名前も確認してください。登録先が見つからないと、管理取り込みでは指定エラー、アップロード予約ではアクセス拒否になります。どちらもこの時点で登録番号を消費しません。
+
+When vault boards are configured, check the destination name. A missing destination produces an invalid argument for an administrative import and an access denial for an upload reservation. Neither attempt consumes a file number.
 登録番号は索引と実ファイルの最大番号の次から発行し、欠番を再利用しません。
 一覧に出ていないファイルがある場合は、進行中の転送とバックアップを確認し、保管庫内で直接削除したり改名したりしないでください。
 
