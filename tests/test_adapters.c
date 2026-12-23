@@ -2440,6 +2440,49 @@ static void net_cock_screen_priority(void) {
     assert(ui.mode && ui.in_batch && ui.input == NC_BODY_EDIT && s.core.board == 27);
 }
 
+/** Private questions override the directory prompt without changing the displayed path. */
+static void wani_screen_priority(void) {
+    static Session s;
+    static WaniUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 40;
+    s.core.active = s.core.user = 1;
+    s.core.board = 27;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = BOARD_SCREEN;
+    ui.view = WANI_INDEX;
+    assert(wani_prompt(&s) && strstr((char *)output.data, "/board/27 index>"));
+    reset(&output);
+    ui.view = WANI_PAGES;
+    assert(wani_prompt(&s) && strstr((char *)output.data, "/board/27 pages>"));
+    reset(&output);
+    ui.view = WANI_ARTICLE;
+    assert(wani_prompt(&s) && strstr((char *)output.data, "/board/27 read>"));
+    reset(&output);
+    ui.topic_step = 1;
+    ui.password_step = 1;
+    assert(wani_prompt(&s) && strstr((char *)output.data, "Current password>"));
+    assert(!strstr((char *)output.data, "/board"));
+    reset(&output);
+    ui.password_step = 0;
+    assert(wani_prompt(&s) && strstr((char *)output.data, "Topic text>"));
+    reset(&output);
+    ui.topic_step = 0;
+    ui.topic.next = 1;
+    wani_help(&s, "topic");
+    assert(strstr((char *)output.data, "topic more"));
+    reset(&output);
+    ui.common.screen = FILER_SCREEN;
+    strcpy(ui.common.file_path, "abc");
+    assert(wani_prompt(&s) && strstr((char *)output.data, "/pool/abc>"));
+    assert(ui.view == WANI_ARTICLE && ui.topic.next == 1 && s.core.board == 27);
+}
+
 /** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
 static void wwiv_slash_commands(void) {
     static Session s;
@@ -4906,6 +4949,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    wani_screen_priority();
     net_cock_screen_priority();
     vs_screen_priority();
     ktbbs_screen_priority();
