@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "94ea36c591586fa7044aa4c540195328fcb975a7d00182bd882216f974b7e6ca",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "b5056765ee81ca14100e4bed1302a50bbf5bf08b69dbfc05957b8a077aa35fdc",
+  "tests/test_adapters.c": "e18125b50b14ada197f53255fac4b17114018da3b6818c94e0e51c7d14574edc",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -643,7 +643,7 @@
   "src/vault_catalog.c": "cd0c33b8050f42efd0988de2a3393c8d4a2d27f15ee9066c6e41ca34b69baebe",
   "src/vault_catalog.h": "4140bbf4095254f290e7d70fb5479f21c01821479916d239c33ea62c658a577a",
   "src/session_display_settings.c": "f9b4b203f2987d2c384ea11872825c84340ab4018c0835cdbd1d80da02b5d675",
-  "src/session_display.h": "32ed61d32315488417e7fe2d3888cb05e067e13dc6a460118d51a3ad141a0f9a",
+  "src/session_display.h": "822f9094980f686e61dbbfa88096511a52198d6050d3ba6f68ccc8a51e280a01",
   "src/terminal_charset.c": "fffc5b0b529a0aec479f5274f28dbc25e32ce02d7eb33db385500ed45661cf18",
   "src/terminal_charset.h": "7dc7552784b6ae8dd7a5dd1dff1d59c814b63723b3358792231c7beaa7c3a11f",
   "src/mmm_scan_cursor.c": "2d2b41893bbc299a05a87a08003b950bbcfe63e44375c0bf068c7e9b3d70a4af",
@@ -661,7 +661,7 @@
   "src/session_mmm_transfer.c": "ebc665a10b4b5036fc18fa768868ff0b4afc4c5b32a3c4fec1e9c57c83e842db",
   "src/session_mmm_personal.c": "dc80bb5f51058e5a25738eebe5db4d49f25518efdb17a5bbf2be2d4d48d597d4",
   "src/vault_board_path.h": "3e72382ff224d11bf056fa747d1ce45de2f43848866d0857b4cf2b33ec4cb835",
-  "src/session_display_lists.c": "185dae4e16004d1ac3244cad19b1965d3673e8854c20a59312494c84221a959e",
+  "src/session_display_lists.c": "d79ed5629ee6b0a3c149576c7d36d9b7b9f3a45c1e55013b868dc0a03ab2712e",
   "src/session_mmm_mail.c": "18807b834cc36d6895d4198600aab3b6dcc55586157bd1990e54cbc9aa624023",
-  "src/session_mmm_scan.c": "cfb5a96a3873c689234adc46f859d0c021aca757da52b348134e434512259661"
+  "src/session_mmm_scan.c": "94893391d8c4efc619da2f8dd3c14146e460140303174f979d649012aafaca81"
 }

@@ -72,6 +72,13 @@ Exclusions apply first, even at the end of a pattern list. The first matching se
 
 When listing individual boards by number or label, include each board only once. If a number and a label refer to the same board, the previous list remains in effect.
 
+`scanlist` の個人リストでは、先頭の番号が巡回順、`#` に続く番号がボード番号です。
+ラベルがあれば `@` の後に表示し、索引指定の `-i` や `-x` は行末に表示します。
+
+In a personal `scanlist`, the first number gives the scan order. The number
+after `#` identifies the board. A label starts with `@`. The index options
+`-i` and `-x` appear at the end of the row.
+
 通常の `new` で `-x` を指定したボードは、最後まで調べて新着が1件もなかった場合にだけ索引に切り替わります。`new -n` の連続表示では索引に切り替わりません。
 
 For a board marked `-x`, `new` shows the index only if the entire board has no new articles. Continuous reading with `new -n` skips the index.
