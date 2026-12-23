@@ -173,6 +173,8 @@ In NET-COCK’s `BATCH` and WWIV’s PDS `X` menu, choose `Y` to stay connected 
 
 DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを再送し、成功分の取得回数を重複計上しません。失敗前に完了したファイルの履歴は残ります。もう一度取得する場合はREMOVE→ADDなどで選び直します。選択状態は接続中だけで、バッチコピーの完了状態とは別管理です。同じコピー先で再開するとコピー済みを除外し、コピー先を変更するとその選択のコピー完了状態をリセットします。コピー成功だけではダウンロードのDONEにはなりません。
 
+In the same session, retrying a batch copy to the same destination skips files already copied. Changing the destination clears the copy progress for this selection. Copying a file does not mark it as downloaded or change which files SEND will retry.
+
 ## 登録後の管理
 
 ファイル登録者が説明を変更する場合も、現在の閲覧・登録権限を確認します。
