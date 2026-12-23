@@ -19,19 +19,39 @@ int mmm_start_new_scan(Session *s, int continuous) {
     return 1;
 }
 
+/* Match board_traversal.c: the skip flag occupies scope for ordered
+ * news and number for filtered news. Only the latter overrides q->board. */
+OperationRequest *mmm_news_request(Session *s, MmmNewsMode mode, MmmNewsPage page) {
+    OperationRequest *q;
+    if (mode == MMM_ORDERED_NEWS) {
+        q = mmm_scoped_request(s, BOARD_NOTE_VIEW, 'S', page.board, page.skip_denied);
+    } else {
+        q = mmm_scoped_request(s, BOARD_NOTE_VIEW, 'n', page.skip_denied, page.scope);
+        if (q) {
+            q->board = page.board;
+        }
+    }
+    if (q) {
+        q->cursor = page.cursor;
+        q->since = page.since;
+        q->until = page.until;
+        q->notes_unread = page.unread;
+        q->descending = page.descending;
+    }
+    return q;
+}
+
 static void request_news_page(Session *s, uint32_t cursor, uint32_t board, int skip, MmmJob job) {
     const MmmUi *m = mmm_view(s);
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (q) {
-        q->action = 'S';
-        q->number = board;
-        q->scope = skip;
-        q->cursor = cursor;
-        q->since = m->new_since;
-        q->until = m->new_until;
-        q->notes_unread = m->stream_is_board && !m->stream_all && job == JOB_NEW_PAGE;
-        mmm_submit(s, q, job);
-    }
+    const MmmNewsPage page = {
+        .board = board,
+        .cursor = cursor,
+        .since = m->new_since,
+        .until = m->new_until,
+        .unread = m->stream_is_board && !m->stream_all && job == JOB_NEW_PAGE,
+        .skip_denied = skip,
+    };
+    mmm_submit(s, mmm_news_request(s, MMM_ORDERED_NEWS, page), job);
 }
 
 void mmm_new_page(Session *s, uint32_t cursor) {

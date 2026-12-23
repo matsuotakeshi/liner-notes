@@ -68,18 +68,28 @@ int mmm_read_global_article(Session *s, uint32_t id, MmmJob job) {
     return mmm_simple_operation(s, 'Z', EXTRA_DIRECT, id, job);
 }
 
+OperationRequest *mmm_browse_request(Session *s, MmmBrowse purpose, MmmBrowseRange range) {
+    OperationRequest *q =
+        mmm_scoped_request(s, BOARD_NOTE_VIEW, mmm_flat_browse(purpose) ? 'F' : 0, range.root, 0);
+    if (q) {
+        q->cursor = range.start;
+        q->descending = range.descending;
+        q->notes_unread = range.unread;
+    }
+    return q;
+}
+
 void mmm_continue_browse(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    const MmmBrowseRange range = {
+        .root = m->browse_root,
+        .start = cursor,
+        .descending = m->descending,
+        .unread = m->unread,
+    };
+    OperationRequest *q = mmm_browse_request(s, m->browse, range);
     if (!q) {
         return;
-    }
-    q->number = m->browse_root;
-    q->cursor = cursor;
-    q->descending = m->descending;
-    q->notes_unread = m->unread;
-    if (mmm_flat_browse(m->browse)) {
-        q->action = 'F';
     }
     if (m->search_responses || m->search_next) {
         strcpy(q->title, m->search);

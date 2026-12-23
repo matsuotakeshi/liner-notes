@@ -450,6 +450,18 @@ void mmm_game_selection(Session *s, const char *argument);
  * The caller owns date parsing and any pending prompt.
  */
 int mmm_start_new_scan(Session *s, int continuous);
+/** Ordered scans address a board by number. Filtered scans use a board and
+ * article scope. The worker checks visibility in both modes. */
+typedef enum { MMM_ORDERED_NEWS, MMM_FILTERED_NEWS } MmmNewsMode;
+typedef struct {
+    uint32_t board, cursor;
+    ArticleScope scope;
+    uint64_t since, until;
+    int unread, skip_denied, descending;
+} MmmNewsPage;
+
+/** Allocate a news request for mmm_submit. NULL already reported allocation failure. */
+OperationRequest *mmm_news_request(Session *s, MmmNewsMode mode, MmmNewsPage page);
 void mmm_new_page(Session *s, uint32_t cursor);
 void mmm_stream_pause(Session *s);
 void mmm_stream_step(Session *s);
@@ -561,6 +573,8 @@ void mmm_reader_search(Session *s, const char *text);
 /** Reset the local range before requesting its first page. A busy worker
  * retains its existing job even though the range has changed. */
 void mmm_ui_browse(Session *s, MmmBrowse purpose, MmmBrowseRange range);
+/** Build a browse request without changing the current reader or copying its search. */
+OperationRequest *mmm_browse_request(Session *s, MmmBrowse purpose, MmmBrowseRange range);
 /** Continue at the next note, optionally retaining the unread filter. */
 void mmm_next_note(Session *s, int unread);
 void mmm_ui_prepare_post(Session *, uint32_t);

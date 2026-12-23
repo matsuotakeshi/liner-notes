@@ -78,16 +78,20 @@ static void home(Session *s) {
 
 static void flat_page(Session *s, uint32_t cursor, int descending, NetCockPage page) {
     NetCockUi *u = nc(s);
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
-        return;
-    q->action = u->scanning ? 'n' : 'F';
-    q->cursor = cursor;
-    q->descending = descending;
+    OperationRequest *q;
     if (u->scanning) {
-        q->scope = ARTICLE_HERE;
-        q->since = u->since;
-        q->until = u->until;
+        const MmmNewsPage news = {
+            .board = s->core.board,
+            .cursor = cursor,
+            .scope = ARTICLE_HERE,
+            .since = u->since,
+            .until = u->until,
+            .descending = descending,
+        };
+        q = mmm_news_request(s, MMM_FILTERED_NEWS, news);
+    } else {
+        const MmmBrowseRange range = {.start = cursor, .descending = descending};
+        q = mmm_browse_request(s, BROWSE_FLAT_LIST, range);
     }
     if (mmm_submit(s, q, JOB_NET_PAGE)) {
         u->page = page;

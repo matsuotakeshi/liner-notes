@@ -4121,6 +4121,46 @@ static void scan_rows(void) {
     puts("PASS: WWIV and ERIKA-K preserve scan order and wrap long titles without starting a scan");
 }
 
+/* Field placement determines both the actual target and whether a denied
+ * board is skipped. In particular board zero is a real scan selection. */
+static void news_page_fields(void) {
+    static Session s;
+    s.core.board = 7;
+    for (unsigned mask = 0; mask < 16; mask++) {
+        const MmmNewsPage page = {
+            .board = mask & 1 ? 93 : 0,
+            .cursor = UINT32_MAX,
+            .scope = mask & 2 ? ARTICLE_SUBTREE : ARTICLE_ALL,
+            .since = UINT64_C(4294967777),
+            .until = UINT64_MAX,
+            .unread = !!(mask & 4),
+            .skip_denied = !!(mask & 8),
+            .descending = !!(mask & 2),
+        };
+        for (int ordered = 0; ordered <= 1; ordered++) {
+            MmmNewsMode mode = ordered ? MMM_ORDERED_NEWS : MMM_FILTERED_NEWS;
+            OperationRequest *q = mmm_news_request(&s, mode, page);
+            assert(q && q->op == BOARD_NOTE_VIEW && q->action == (ordered ? 'S' : 'n'));
+            assert(q->board == (ordered ? 7 : page.board));
+            assert(q->number == (ordered ? page.board : (uint32_t)page.skip_denied));
+            assert(q->scope == (ordered ? page.skip_denied : (int)page.scope));
+            assert(q->cursor == page.cursor && q->notes_unread == page.unread);
+            assert(q->since == page.since && q->until == page.until);
+            assert(q->descending == page.descending);
+            assert(s.core.board == 7 && !s.core.pending);
+            free(q);
+        }
+    }
+    for (int flat = 0; flat <= 1; flat++) {
+        MmmBrowseRange range = {.root = 43, .start = 51, .descending = 1, .unread = 1};
+        OperationRequest *q = mmm_browse_request(&s, flat ? BROWSE_FLAT_LIST : BROWSE_READ, range);
+        assert(q && q->op == BOARD_NOTE_VIEW && q->action == (flat ? 'F' : 0));
+        assert(q->board == 7 && q->number == 43 && q->cursor == 51 && !q->scope);
+        assert(q->descending && q->notes_unread && !q->title[0] && !q->since && !q->until);
+        free(q);
+    }
+}
+
 /* The selected board stays put while an ordered scan targets a different
  * board. A busy queue must not overlay the previous page or scan cursor. */
 static void busy_news_page(void) {
@@ -5811,6 +5851,7 @@ int main(int argc, char **argv) {
     busy_board_catalog();
     scan_rows();
     exhausted_scan_targets();
+    news_page_fields();
     busy_news_page();
     reader_ranges();
     busy_news_reads();
