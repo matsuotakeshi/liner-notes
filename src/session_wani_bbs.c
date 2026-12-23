@@ -447,8 +447,9 @@ static int editor_command(Session *s, char *text) {
     EditorDocument d = mmm_editor_document(m);
     if (wani(s)->editor_cancel) {
         wani(s)->editor_cancel = 0;
-        if (wani_equal(text, "y"))
+        if (wani_equal(text, "y")) {
             mmm_ui_editor(s, "q");
+        }
         return 1;
     }
     if (!strcmp(text, "?")) {
@@ -461,8 +462,9 @@ static int editor_command(Session *s, char *text) {
         return 1;
     }
     if (!strcmp(text, "N")) {
-        if (editor_remove_blank_lines(&d) != EDITOR_OK)
+        if (editor_remove_blank_lines(&d) != EDITOR_OK) {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (!strcmp(text, "X")) {
@@ -484,12 +486,14 @@ static int editor_command(Session *s, char *text) {
         return 1;
     }
     if (!strcmp(text, "R") || !strcmp(text, "Y")) {
-        if (!insert_personal(&d, m->pfile, *text == 'Y'))
+        if (!insert_personal(&d, m->pfile, *text == 'Y')) {
             session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_INSERT_ERROR, NULL);
+        }
         return 1;
     }
-    if (*text == 'E' || (*text && strchr("AUIDLPWQ", *text)))
+    if (*text == 'E' || (*text && strchr("AUIDLPWQ", *text))) {
         *text = *text == 'E' ? 'r' : (char)(*text - 'A' + 'a');
+    }
     return 0;
 }
 
@@ -507,8 +511,9 @@ int wani_editor_line(Session *s, char **line) {
         m->input = INPUT_EDITOR;
         return 1;
     }
-    if (m->input == INPUT_EDITOR)
+    if (m->input == INPUT_EDITOR) {
         return editor_command(s, *line);
+    }
     return 0;
 }
 
