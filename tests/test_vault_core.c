@@ -784,6 +784,28 @@ static void destination_recheck(Vault *v, const char *dir, const Principal *mana
     vault_close(other);
 }
 
+/* The original now resides in To/sub. Reuse authority only within
+ * one operation, never after changing the parent SIGOP or file category. */
+static void same_board_copy(Vault *v, const Principal *manager, const Principal *reader,
+                            uint32_t id) {
+    const char *target = "To/sub";
+    VaultEntry copy = {0};
+    uint32_t last = vault_last_id(v);
+    assert(vault_copy(v, reader, id, target, &copy) == VAULT_DENIED);
+    assert(vault_category(v, reader, id, target) == VAULT_DENIED);
+    assert(vault_board_metadata(v, manager, "To", 'o', reader->subject) == VAULT_OK);
+    assert(vault_category(v, reader, id, target) == VAULT_OK);
+    assert(vault_copy(v, reader, id, target, &copy) == VAULT_OK);
+    assert(copy.id == last + 1 && !strcmp(copy.category, target));
+
+    /* Recategorization can put a file in a menu. It still cannot be copied there. */
+    assert(vault_category(v, reader, copy.id, "To/menu") == VAULT_OK);
+    assert(vault_copy(v, reader, copy.id, "To/menu", &copy) == VAULT_DENIED);
+    assert(vault_board_metadata(v, manager, "To", 'o', "") == VAULT_OK);
+    assert(vault_copy(v, reader, id, target, &copy) == VAULT_DENIED);
+    assert(copy.id == last + 1 && vault_last_id(v) == copy.id);
+}
+
 /* Copy and recategorization require authority at both ends. A missing
  * destination has different precedence in the two public operations. */
 static void board_destinations(const char *root, const char *source, const Principal *manager,
@@ -825,6 +847,7 @@ static void board_destinations(const char *root, const char *source, const Princ
     check_copy_actors(v, manager, reader, &file, file.id + 1);
     destination_modes(v, source, manager, file.id);
     destination_recheck(v, dir, manager);
+    same_board_copy(v, manager, reader, file.id);
     vault_close(v);
 }
 
