@@ -27,6 +27,16 @@ static inline void record_put64(unsigned char *p, uint64_t value) {
     record_put32(p + 4, (uint32_t)(value >> 32));
 }
 
+/** Check reserved bytes and field padding over a half-open range. */
+static inline int record_zero_range(const unsigned char *row, size_t first, size_t end) {
+    for (size_t i = first; i < end; i++) {
+        if (row[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* Legacy FNV-1a for accidental corruption, never for authentication. */
 static inline uint32_t record_fnv1a(const unsigned char *p, size_t bytes) {
     uint32_t hash = 2166136261u;

@@ -34,6 +34,11 @@ void member_record_profile(unsigned char *row, uint32_t id);
 void member_record_removal(unsigned char *row, uint32_t id, unsigned kind, uint32_t actor,
                            uint64_t when);
 void member_record_seen(unsigned char *row, uint32_t id, uint32_t article, int seen);
+/** Validate the supplied fields for a full (f) or legacy (F) write before narrowing. */
+int member_record_preferences_valid(const PreferenceRecord *value, int full);
+/** Decode one 128-byte F/f row. The caller checks checksum and member ID.
+ * Leave out untouched on failure. Legacy rows return zero dimensions. */
+int member_record_read_preferences(const unsigned char *row, PreferenceRecord *out);
 void member_record_preferences(unsigned char *row, uint32_t id, const PreferenceRecord *value);
 /** C and N store the deny flag with target zero. M stores a mute flag and its target ID. */
 void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,

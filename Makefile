@@ -225,7 +225,7 @@ test-posix-locks:
 
 .PHONY: test-maintenance
 MEMBER_JOURNAL_SOURCES = src/members.c src/member_record.c src/storage_sqlite.c
-MEMBER_JOURNAL_HEADERS = src/members.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
+MEMBER_JOURNAL_HEADERS = src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
 
 test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
@@ -748,7 +748,7 @@ check: test-connector-core
 
 # Terminal input/display policy is independent of Session and business Core.
 runtime test-adapters: src/classic_input.h src/terminal_pager.h
-runtime test-adapters memberctl test-terminal-policy test-session-ui-lifecycle: src/terminal_limits.h
+runtime test-adapters memberctl test-record-bytes test-terminal-policy test-session-ui-lifecycle: src/terminal_limits.h
 test-display-template test-display-catalog: src/terminal_limits.h src/terminal_cells.h
 test-terminal-policy test-session-ui-lifecycle: src/terminal_cells.h
 .PHONY: test-terminal-policy

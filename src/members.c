@@ -3,7 +3,6 @@
 #include "record_bytes.h"
 #include "group_bits.h"
 #include "runtime_limits.h"
-#include "terminal_limits.h"
 #include "member_record.h"
 #include "member_login.h"
 #include "app_limits.h"
@@ -172,16 +171,6 @@ static int append(unsigned char *row) {
     return append_size(row, 128);
 }
 
-/** Check reserved bytes and field padding over a half-open range. */
-static int zero_range(const unsigned char *row, size_t first, size_t end) {
-    for (size_t i = first; i < end; i++) {
-        if (row[i]) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 /** Both the writer and journal replay require a nonempty title and complete CRLF lines.
  * Lengths exclude terminators. Replay supplies byte spans without any terminator.
  */
@@ -269,9 +258,9 @@ static int replay_draft(unsigned char *row) {
     uint32_t revision = record_get32(row + 16);
     uint32_t title_len = record_get32(row + 20);
     if (draft->revision == UINT32_MAX || revision != draft->revision + 1 || title_len > 80 ||
-        length > CONTENT_BODY || !zero_range(row, 28, DRAFT_TITLE_OFFSET) ||
-        !zero_range(row, DRAFT_TITLE_OFFSET + title_len, DRAFT_BODY_OFFSET) ||
-        !zero_range(row, DRAFT_BODY_OFFSET + length, size - 4)) {
+        length > CONTENT_BODY || !record_zero_range(row, 28, DRAFT_TITLE_OFFSET) ||
+        !record_zero_range(row, DRAFT_TITLE_OFFSET + title_len, DRAFT_BODY_OFFSET) ||
+        !record_zero_range(row, DRAFT_BODY_OFFSET + length, size - 4)) {
         return 0;
     }
     uint32_t board = record_get32(row + 8);
@@ -336,8 +325,8 @@ static void apply_level(User *user, const unsigned char *row) {
 }
 
 static int replay_rights(const unsigned char *row, uint32_t id) {
-    if (!allocated_id(record_get32(row + 16)) || row[8] > 5 || !zero_range(row, 1, 4) ||
-        !zero_range(row, 9, 12) || !zero_range(row, 28, 124) ||
+    if (!allocated_id(record_get32(row + 16)) || row[8] > 5 || !record_zero_range(row, 1, 4) ||
+        !record_zero_range(row, 9, 12) || !record_zero_range(row, 28, 124) ||
         record_get64(row + 20) > MEMBER_TIME_MAX) {
         return 0;
     }
@@ -383,7 +372,7 @@ static int valid_group_move(unsigned from, unsigned to) {
 static int replay_group_move(const unsigned char *row, unsigned from) {
     unsigned to = record_get32(row + 8);
     if (!valid_group_move(from, to) || !allocated_id(record_get32(row + 12)) ||
-        !zero_range(row, 1, 4) || !zero_range(row, 24, 124) ||
+        !record_zero_range(row, 1, 4) || !record_zero_range(row, 24, 124) ||
         record_get64(row + 16) > MEMBER_TIME_MAX) {
         return 0;
     }
@@ -404,8 +393,8 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
     uint32_t actor = record_get32(row + 12);
     uint64_t when = record_get64(row + 16);
     if (user->deleted || row[8] < 1 || row[8] > 4 || !allocated_id(actor) ||
-        !zero_range(row, 1, 4) || (row[8] <= 2 && !user->pending) ||
-        (row[8] >= 3 && user->pending) || !zero_range(row, 9, 12) || !zero_range(row, 24, 124) ||
+        !record_zero_range(row, 1, 4) || (row[8] <= 2 && !user->pending) ||
+        (row[8] >= 3 && user->pending) || !record_zero_range(row, 9, 12) || !record_zero_range(row, 24, 124) ||
         when > MEMBER_TIME_MAX) {
         return 0;
     }
@@ -415,36 +404,24 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
 
 static int replay_password(const unsigned char *row, uint32_t id) {
     if (record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS ||
-        !zero_range(row, 1, 4)) {
+        !record_zero_range(row, 1, 4)) {
         return 0;
     }
     /* A reset records its actor and a nonzero time. A self-change has no such fields. */
     if (row[0] == 'Q') {
         uint64_t when = record_get64(row + 12);
         if (!allocated_id(record_get32(row + 8)) || !when || when > MEMBER_TIME_MAX ||
-            !zero_range(row, 20, 40)) {
+            !record_zero_range(row, 20, 40)) {
             return 0;
         }
-    } else if (!zero_range(row, 8, 40)) {
+    } else if (!record_zero_range(row, 8, 40)) {
         return 0;
     }
-    if (!zero_range(row, 92, 124)) {
+    if (!record_zero_range(row, 92, 124)) {
         return 0;
     }
     copy_credentials(user_at(id - 1), row);
     return 1;
-}
-
-/* A full record must carry valid dimensions. Never interpret an invalid f as F. */
-static int valid_preferences(const PreferenceRecord *value, int full) {
-    if (value->language < 0 || value->language > 1 || value->pager < 0 || value->pager > 1) {
-        return 0;
-    }
-    if (!full) {
-        return value->columns == 0 && value->rows == 0;
-    }
-    return value->editor >= 0 && value->editor <= 1 && value->aux <= 15 &&
-           terminal_size_valid(value->columns, value->rows);
 }
 
 /** An F record changes only language and paging, even after a newer f record. */
@@ -461,18 +438,8 @@ static void apply_preferences(User *user, const PreferenceRecord *value) {
 }
 
 static int replay_preferences(const unsigned char *row, uint32_t id) {
-    int full = row[0] == 'f';
-    if (!zero_range(row, 1, 4) || !zero_range(row, full ? 20 : 10, 124)) {
-        return 0;
-    }
-    PreferenceRecord value = {.language = row[8], .pager = row[9]};
-    if (full) {
-        value.editor = row[10];
-        value.aux = row[11];
-        value.columns = record_get32(row + 12);
-        value.rows = record_get32(row + 16);
-    }
-    if (!valid_preferences(&value, full)) {
+    PreferenceRecord value;
+    if (!member_record_read_preferences(row, &value)) {
         return 0;
     }
     apply_preferences(user_at(id - 1), &value);
@@ -546,16 +513,16 @@ static int change_notification(uint32_t id, unsigned char tag, int enabled, uint
 }
 
 static int replay_notification(const unsigned char *row, uint32_t id) {
-    if (row[8] > 1 || !zero_range(row, 1, 4)) {
+    if (row[8] > 1 || !record_zero_range(row, 1, 4)) {
         return 0;
     }
     uint32_t target = 0;
     if (row[0] == 'M') {
-        if (!zero_range(row, 9, 12) || !zero_range(row, 16, 124)) {
+        if (!record_zero_range(row, 9, 12) || !record_zero_range(row, 16, 124)) {
             return 0;
         }
         target = record_get32(row + 12);
-    } else if (!zero_range(row, 9, 124)) {
+    } else if (!record_zero_range(row, 9, 124)) {
         return 0;
     }
     return change_notification(id, row[0], row[8], target, NOTIFICATION_REPLAY) == 1;
@@ -604,14 +571,14 @@ static int replay_fixed(const unsigned char *row) {
     case 'V':
         return replay_rights(row, id);
     case 'p':
-        if (!zero_range(row, 1, 4) || !zero_range(row, 8, 124)) {
+        if (!record_zero_range(row, 1, 4) || !record_zero_range(row, 8, 124)) {
             return 0;
         }
         profile_required = 1;
         return 1;
     case 'G':
-        if (!allocated_id(record_get32(row + 24)) || !zero_range(row, 1, 4) ||
-            record_get32(row + 20) > 15 || !zero_range(row, 36, 124) ||
+        if (!allocated_id(record_get32(row + 24)) || !record_zero_range(row, 1, 4) ||
+            record_get32(row + 20) > 15 || !record_zero_range(row, 36, 124) ||
             record_get64(row + 28) > MEMBER_TIME_MAX) {
             return 0;
         }
@@ -898,7 +865,7 @@ int members_password(uint32_t user, const char *current, const char *replacement
 }
 
 static int store_preferences(uint32_t id, const PreferenceRecord *value, int full) {
-    if (!members_name(id) || !valid_preferences(value, full)) {
+    if (!members_name(id) || !member_record_preferences_valid(value, full)) {
         return 0;
     }
     /* append does not touch account_db, so this cache slot stays valid until publication. */

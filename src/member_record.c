@@ -1,5 +1,6 @@
 #include "member_record.h"
 #include "record_bytes.h"
+#include "terminal_limits.h"
 #include <string.h>
 
 /** The key is an account ID except for a group move, which uses the source group. */
@@ -48,6 +49,40 @@ void member_record_seen(unsigned char *row, uint32_t id, uint32_t article, int s
     fixed_event(row, 'R', id);
     record_put32(row + 8, article);
     row[12] = (unsigned char)seen;
+}
+
+/* A full record must carry valid dimensions. Never interpret an invalid f as F. */
+int member_record_preferences_valid(const PreferenceRecord *value, int full) {
+    if (value->language < 0 || value->language > 1 || value->pager < 0 || value->pager > 1) {
+        return 0;
+    }
+    if (!full) {
+        return value->columns == 0 && value->rows == 0;
+    }
+    return value->editor >= 0 && value->editor <= 1 && value->aux <= 15 &&
+           terminal_size_valid(value->columns, value->rows);
+}
+
+int member_record_read_preferences(const unsigned char *row, PreferenceRecord *out) {
+    if (row[0] != 'F' && row[0] != 'f') {
+        return 0;
+    }
+    int full = row[0] == 'f';
+    if (!record_zero_range(row, 1, 4) || !record_zero_range(row, full ? 20 : 10, 124)) {
+        return 0;
+    }
+    PreferenceRecord value = {.language = row[8], .pager = row[9]};
+    if (full) {
+        value.editor = row[10];
+        value.aux = row[11];
+        value.columns = record_get32(row + 12);
+        value.rows = record_get32(row + 16);
+    }
+    if (!member_record_preferences_valid(&value, full)) {
+        return 0;
+    }
+    *out = value;
+    return 1;
 }
 
 /* The same 128-byte event is sealed by append or by the offline snapshot writer. */
