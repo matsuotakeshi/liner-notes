@@ -35,8 +35,20 @@ without delivery, preserving the original send-rate accounting. A busy private
 receiver returns -2 without charging the sender's timer. Private messages, calls
 and presence never invoke the public save callback or enter public replay.
 
-Preference snapshots update same-account connections only if not older. Room
-leave retains registered outside-room users; disconnect removes their target.
+Each connection owns a copy of ChatPreferences. At registration only a
+strictly newer snapshot from a live peer of the same account supersedes
+the supplied settings. Explicit updates also refresh an equal revision.
+Local receive and mute edits affect only that connection. Presence and
+private delivery check the same receive flag and mute list. Public speech
+checks only the mute list. Join and leave notices remain visible.
+
+Live mute edits use the first matching login or the first empty slot.
+Only a new entry requires a connected target. The member journal retains
+its last-match and last-free order for numeric IDs. Both representations
+use CHAT_MUTE_CAPACITY. Neither the journal nor the wire format stores a
+ChatPeer object.
+
+Room leave retains registered outside-room users; disconnect removes their target.
 Durable replay accepts only validated public S records and does not notify/write.
 Restored connection IDs are zero. When a public log is active, empty-room cleanup
 retains S events and restart restores recent public records; otherwise it clears.
