@@ -603,6 +603,31 @@ static void reservation_budget(void) {
     vault_close(v);
 }
 
+/** A full roster blocks a fresh publisher, but consumes neither ID nor event. */
+static void replay_full_roster(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    for (unsigned slot = 0; slot < VAULT_UPLOADS; slot++) {
+        char owner[32];
+        int length = snprintf(owner, sizeof(owner), "test:%u", slot);
+        assert(length > 0 && (size_t)length < sizeof(owner));
+        register_file(v, slot + 1, owner, VAULT_RESERVATION);
+    }
+    VaultEntry entry = {.id = VAULT_UPLOADS + 1, .name = "new", .publisher = "test:new"};
+    unsigned char row[VAULT_RECORD_BYTES];
+    vault_record_entry(row, &entry, VAULT_RESERVATION);
+    assert(vault_record_seal(row) && !apply_record(v, row));
+    assert(v->active.count == VAULT_UPLOADS && v->event_count == VAULT_UPLOADS);
+    assert(v->last == VAULT_UPLOADS && !vault_file(v, entry.id)->upload.id);
+    replay_change(v, 2, 'X', "test:1", "", "");
+    assert(apply_record(v, row));
+    assert(v->active.count == VAULT_UPLOADS && v->event_count == VAULT_UPLOADS + 2);
+    assert(v->active.ids[0] == 1 && v->active.ids[1] == 3);
+    assert(v->active.ids[VAULT_UPLOADS - 1] == entry.id && v->last == entry.id);
+    assert(active_by_subject(v, "test:new") == 1 && !active_by_subject(v, "test:1"));
+    vault_close(v);
+}
+
 static void refuse_invalid_registration(void) {
     VaultFileState file = {0};
     VaultActiveUploads active = {.count = VAULT_UPLOADS};
@@ -740,6 +765,7 @@ int main(int argc, char **argv) {
     replay_entry_tags();
     replay_reservation_ids();
     reservation_budget();
+    replay_full_roster();
     refuse_invalid_registration();
     check_slot_removal();
     replay_uploads();

@@ -411,7 +411,17 @@ int main(int argc, char **argv) {
             assert(vault_upload_start(v, &principals[i], 0, empty, "pending", "",
                                       &ids[i * 2 + j]) == VAULT_OK);
     }
+    uint32_t last = vault_last_id(v);
+    id = UINT32_MAX;
     assert(vault_upload_start(v, &owner, 0, empty, "over-limit", "", &id) == VAULT_LIMIT);
+    assert(!id && vault_last_id(v) == last);
+    vault_close(v);
+    assert(vault_open(argv[1], &v) == VAULT_OK);
+    assert(vault_upload_cancel(v, &admin, ids[1]) == VAULT_OK);
+    assert(vault_upload_start(v, &principals[1], 0, empty, "third", "", &id) == VAULT_LIMIT);
+    assert(!id && vault_last_id(v) == last);
+    assert(vault_upload_start(v, &owner, 0, empty, "replacement", "", &id) == VAULT_OK);
+    assert(id == last + 1 && vault_upload_cancel(v, &owner, id) == VAULT_OK);
     for (int i = 0; i < VAULT_UPLOADS; i++)
         assert(vault_upload_cancel(v, &admin, ids[i]) == VAULT_OK);
     assert(vault_upload_cancel(v, &admin, ids[0]) == VAULT_OK);
