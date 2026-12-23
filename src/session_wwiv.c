@@ -769,63 +769,95 @@ void wwiv_line(Session *s, char *line) {
     }
 }
 
+/* WWIV slash commands that delegate to the shared editor take no argument. */
+static char shared_editor_key(WwivCommand c, int sysop_mail) {
+    if (*c.argument) {
+        return 0;
+    }
+    if (wwiv_key(c, "/ES")) {
+        return 'w';
+    }
+    if (wwiv_key(c, "/ABT")) {
+        return 'q';
+    }
+    if (wwiv_key(c, "/LI")) {
+        return 'l';
+    }
+    if (wwiv_key(c, "/ADD")) {
+        return 'u';
+    }
+    return !sysop_mail && wwiv_key(c, "/DRAFT") ? 's' : 0;
+}
+
+static void run_editor_key(Session *s, char key) {
+    WwivUi *u = wwiv_state(s);
+    MmmUi *m = &u->common;
+    MmmPrompt before = m->input;
+    char edit[] = {key, 0};
+    if (key == 'q') {
+        u->sysop_mail = 0;
+    }
+    m->input = INPUT_EDITOR;
+    mmm_ui_editor(s, edit);
+    if (before == INPUT_BODY && !s->core.pending && (key == 's' || key == 'l')) {
+        m->input = INPUT_BODY;
+    }
+}
+
+/* Split /SU/old/new/ in place only after checking both syntax and the last line. */
+static int substitute_last_line(EditorDocument *doc, char *needle) {
+    char *separator = strchr(needle, '/');
+    if (!separator || separator == needle) {
+        return 0;
+    }
+    char *replacement = separator + 1;
+    char *end = strchr(replacement, '/');
+    EditorInfo info;
+    if (!end || end[1] || editor_inspect(doc, &info) != EDITOR_OK || !info.lines) {
+        return 0;
+    }
+    *separator = 0;
+    *end = 0;
+    return editor_transform(doc, info.lines, info.lines, 0, needle, replacement) == EDITOR_OK;
+}
+
 int wwiv_editor(Session *s, char *text) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
-    if (m->input == INPUT_TITLE)
-        return 0;
-    WwivCommand c = wwiv_command(text);
-    EditorDocument doc = mmm_editor_document(m);
-    EditorInfo info;
-    char edit[3] = {0};
-    if (wwiv_key(c, "/HELP") || (m->input == INPUT_EDITOR && wwiv_key(c, "?")))
-        editor_menu(s);
-    else if (wwiv_key(c, "/EX") && !*c.argument) {
-        m->input = INPUT_EDITOR;
-        editor_menu(s);
-    } else if (wwiv_key(c, "/ES") && !*c.argument)
-        edit[0] = 'w';
-    else if (wwiv_key(c, "/ABT") && !*c.argument) {
-        edit[0] = 'q';
-        u->sysop_mail = 0;
-    } else if (wwiv_key(c, "/LI") && !*c.argument)
-        edit[0] = 'l';
-    else if (wwiv_key(c, "/ADD") && !*c.argument)
-        edit[0] = 'u';
-    else if (wwiv_key(c, "/DRAFT") && !*c.argument && !u->sysop_mail)
-        edit[0] = 's';
-    else if (wwiv_key(c, "/CLR") && !*c.argument) {
-        if (editor_apply(&doc, EDITOR_CLEAR, 0, 0, NULL) != EDITOR_OK)
-            mmm_bad_service_command(s);
-        m->insert_at = 1;
-    } else if (wwiv_key(c, "/RL")) {
-        if (editor_inspect(&doc, &info) != EDITOR_OK || !info.lines ||
-            editor_apply(&doc, EDITOR_REPLACE, info.lines, info.lines, c.argument) != EDITOR_OK)
-            mmm_bad_service_command(s);
-    } else if ((text[0] == '/') && (text[1] == 'S' || text[1] == 's') &&
-               (text[2] == 'U' || text[2] == 'u') && text[3] == '/') {
-        char *before = text + 4, *after = strchr(before, '/');
-        char *end = after ? strchr(after + 1, '/') : NULL;
-        if (!end || end[1] || after == before || editor_inspect(&doc, &info) != EDITOR_OK ||
-            !info.lines)
-            mmm_bad_service_command(s);
-        else {
-            *after++ = 0;
-            *end = 0;
-            if (editor_transform(&doc, info.lines, info.lines, 0, before, after) != EDITOR_OK)
-                mmm_bad_service_command(s);
-        }
-    } else {
-        if (u->sysop_mail && m->input == INPUT_EDITOR && !strcmp(text, "q"))
-            u->sysop_mail = 0;
+    if (m->input == INPUT_TITLE) {
         return 0;
     }
-    if (*edit) {
-        MmmPrompt before = m->input;
+    WwivCommand c = wwiv_command(text);
+    EditorDocument doc = mmm_editor_document(m);
+    char key = shared_editor_key(c, u->sysop_mail);
+    if (key) {
+        run_editor_key(s, key);
+    } else if (wwiv_key(c, "/HELP") || (m->input == INPUT_EDITOR && wwiv_key(c, "?"))) {
+        editor_menu(s);
+    } else if (wwiv_key(c, "/EX") && !*c.argument) {
         m->input = INPUT_EDITOR;
-        mmm_ui_editor(s, edit);
-        if (before == INPUT_BODY && !s->core.pending && (*edit == 's' || *edit == 'l'))
-            m->input = INPUT_BODY;
+        editor_menu(s);
+    } else if (wwiv_key(c, "/CLR") && !*c.argument) {
+        if (editor_apply(&doc, EDITOR_CLEAR, 0, 0, NULL) != EDITOR_OK) {
+            mmm_bad_service_command(s);
+        }
+        m->insert_at = 1;
+    } else if (wwiv_key(c, "/RL")) {
+        EditorInfo info;
+        if (editor_inspect(&doc, &info) != EDITOR_OK || !info.lines ||
+            editor_apply(&doc, EDITOR_REPLACE, info.lines, info.lines, c.argument) != EDITOR_OK) {
+            mmm_bad_service_command(s);
+        }
+    } else if (text[0] == '/' && (text[1] == 'S' || text[1] == 's') &&
+               (text[2] == 'U' || text[2] == 'u') && text[3] == '/') {
+        if (!substitute_last_line(&doc, text + 4)) {
+            mmm_bad_service_command(s);
+        }
+    } else {
+        if (u->sysop_mail && m->input == INPUT_EDITOR && !strcmp(text, "q")) {
+            u->sysop_mail = 0;
+        }
+        return 0;
     }
     return 1;
 }
