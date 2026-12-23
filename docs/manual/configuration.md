@@ -266,6 +266,16 @@ connections=128
 transfers=24
 ```
 
+「file_bytes」は保管庫への取り込み、複製、アップロード開始時の1ファイルの上限です。
+値を下げても既存ファイルの情報は参照できます。一括選択の件数は「batch_files」で制限します。
+ワイルドカードでまとめて選ぶときは、1ファイルの上限と合計容量「batch_bytes」も確認します。
+上限と同じ値は有効です。いずれかを超えると、その検索の一部だけを選択することはありません。
+
+The file_bytes limit applies to imports, copies and new uploads. Lowering it
+keeps existing file details available. The batch_files limit caps the number
+of selected files. Wildcard matches also check each file and the batch_bytes
+total. Exact limits are allowed. An over-limit match returns no partial list.
+
 
 ## 保管庫・添付quota
 
