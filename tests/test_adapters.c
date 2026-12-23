@@ -2394,6 +2394,52 @@ static void vs_screen_priority(void) {
     assert(ui.await_start && ui.quiet && ui.common.screen == NEW_SCREEN && s.core.board == 27);
 }
 
+/** Numbering follows user privileges. The editor takes precedence over batch input. */
+static void net_cock_screen_priority(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 40;
+    s.core.active = s.core.user = 1;
+    s.core.board = 27;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = MAIN_SCREEN;
+    ui.menu = NC_MAIN_MENU;
+    net_cock_menu(&s, 0);
+    assert(strstr((char *)output.data, "6.  Disconnect"));
+    assert(!strstr((char *)output.data, "Board management"));
+    reset(&output);
+    s.core.admin = 1;
+    net_cock_menu(&s, 0);
+    assert(strstr((char *)output.data, "5.  Board management"));
+    assert(strstr((char *)output.data, "9.  Disconnect"));
+    reset(&output);
+    s.core.admin = 0;
+    ui.mode = 1;
+    net_cock_menu(&s, 0);
+    assert(!output.size);
+    net_cock_help(&s, "");
+    assert(strstr((char *)output.data, "BREAD"));
+    reset(&output);
+    ui.input = NC_BOARD_SELECT;
+    assert(net_cock_prompt(&s) && strstr((char *)output.data, "Board>"));
+    reset(&output);
+    ui.in_batch = 1;
+    assert(net_cock_prompt(&s) && strstr((char *)output.data, "Batch>"));
+    reset(&output);
+    ui.common.input = INPUT_PASSWORD;
+    assert(!net_cock_prompt(&s) && !output.size);
+    ui.common.input = INPUT_EDITOR;
+    ui.input = NC_BODY_EDIT;
+    assert(net_cock_prompt(&s) && strstr((char *)output.data, "Editor (w: confirm)>"));
+    assert(ui.mode && ui.in_batch && ui.input == NC_BODY_EDIT && s.core.board == 27);
+}
+
 /** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
 static void wwiv_slash_commands(void) {
     static Session s;
@@ -4860,6 +4906,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    net_cock_screen_priority();
     vs_screen_priority();
     ktbbs_screen_priority();
     wwiv_screen_priority();
