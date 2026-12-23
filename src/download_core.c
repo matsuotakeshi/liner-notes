@@ -1,8 +1,8 @@
 #include "download_core.h"
 #include "download_repository.h"
 #include "download.h"
+#include "hex_lower.h"
 #include <openssl/rand.h>
-#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -143,9 +143,7 @@ DownloadOutcome download_core_open(Vault *vault, const Principal *principal, uin
         return DOWNLOAD_STORAGE;
     }
     memset(ticket, 0, sizeof(*ticket));
-    for (size_t i = 0; i < sizeof(random); i++) {
-        snprintf(ticket->token + i * 2, 3, "%02x", random[i]);
-    }
+    hex_lower_encode(ticket->token, random, sizeof(random));
     strcpy(ticket->protocol, name);
     strcpy(ticket->subject, principal->subject);
     ticket->file = id;
