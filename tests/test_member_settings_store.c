@@ -104,6 +104,38 @@ static void mmm_names_and_order(void) {
     puts("PASS: unique MMM aliases, isolated MMM/BIG-Model scan order, atomic rollback and reset");
 }
 
+static void scan_order_and_rule_delete(void) {
+    uint32_t order[MMM_SCAN_MAX], loaded[MMM_SCAN_MAX];
+    MmmScanTargets rules = {.count = MMM_SCAN_MAX}, restored;
+    unsigned count;
+    for (unsigned i = 0; i < MMM_SCAN_MAX; i++) {
+        order[i] = MMM_SCAN_MAX - i;
+        rules.targets[i].board = order[i];
+        rules.targets[i].mode = MMM_SCAN_INDEX;
+    }
+    assert(mmm_notes_scanlist_replace(3, order, MMM_SCAN_MAX, &rules));
+    sql("CREATE TEMP TRIGGER reject_clear BEFORE DELETE ON mmm_scan_rules "
+        "WHEN OLD.user=3 BEGIN SELECT RAISE(ABORT,'clear'); END");
+    sql("BEGIN");
+    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA, 3, order, MMM_SCAN_MAX));
+    assert(!mmm_notes_scanlist_replace(3, NULL, 0, NULL));
+    assert(!sqlite3_get_autocommit(features_db));
+    sql("COMMIT");
+    sql("DROP TRIGGER reject_clear");
+    assert(mmm_notes_scanlist_load(3, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(mmm_notes_scan_rules_load(3, &restored) && restored.count == MMM_SCAN_MAX);
+    for (unsigned i = 0; i < restored.count; i++) {
+        assert(restored.targets[i].board == order[i] && restored.targets[i].mode == MMM_SCAN_INDEX);
+    }
+    assert(mmm_notes_scanlist_replace(3, NULL, 0, NULL));
+    assert(mmm_notes_scanlist_load(3, loaded, &count) && !count);
+    assert(mmm_notes_scan_rules_load(3, &restored) && !restored.count);
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 3, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+}
+
 static void malformed_display_settings(void) {
     char profile[32] = "mmm";
     char tag[LOCALE_TAG_SIZE] = "ja";
@@ -136,6 +168,7 @@ int main(void) {
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
+    scan_order_and_rule_delete();
     sql(MEMBER_LOCALE_SCHEMA);
     malformed_display_settings();
     char tag[LOCALE_TAG_SIZE];
