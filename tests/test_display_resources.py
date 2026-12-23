@@ -1408,6 +1408,8 @@ def check_themes_and_submenus(root):
         assert b"Unsupported theme" in reader.cmd("THEME ../contrast")
         assert b"Palette monochrome" in reader.cmd("THEME")
         assert b"Palette default" in reader.cmd("THEME default")
+        assert b"Palette monochrome" in reader.cmd("tHeMe   monochrome")
+        assert b"Palette default" in reader.cmd("theme default")
         menu = reader.cmd("MENU")
         assert b"\x1b[35mDeutsches Menue\x1b[0m" in menu, menu
         assert b"\x1b[92mStyled main\x1b[0m" in admin.cmd("MENU")
@@ -2161,6 +2163,12 @@ def check_charset_resources(root):
         assert b"Active codec: UTF-8" in client.cmd("CHARSET")
         assert b"Codecs: UTF-8" in client.cmd("CHARSET LIST")
         assert b"Codec rejected" in client.cmd("CHARSET UTF-16")
+        # A rejected selection keeps the active codec. Only the command word
+        # is folded and spaces before the value are skipped.
+        assert b"Active codec: UTF-8" in client.cmd("charset")
+        assert b"Using UTF-8" in client.cmd("cHaRsEt   utf-8")
+        assert b"Codecs: UTF-8" in client.cmd("charset    list")
+        assert b"Codecs:" not in client.cmd("CHARSETS LIST")
         assert b"Sign in to save" in client.cmd("CHARSET SAVE")
         client.cmd("REGISTER reader", b"> ")
         client.cmd("charset-test-only-8721")
