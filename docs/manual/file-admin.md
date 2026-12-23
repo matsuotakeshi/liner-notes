@@ -97,6 +97,10 @@ The highest file number can include gaps and pending uploads. Use the file list 
 
 一覧に出ていないファイルがある場合は、進行中の転送とバックアップを確認し、保管庫内で直接削除したり改名したりしないでください。
 
+登録者が説明を変更したり削除したりできない場合は、対象ボードの登録条件に加え、親ボードの閲覧条件やパスワード変更の有無も確認してください。登録者であってもファイル名や登録者の変更には管理権限が必要です。
+
+If the publisher cannot edit the description or delete a file, check the upload rules and the read permissions and passwords of parent boards. Renaming the file or changing its publisher requires management rights.
+
 本人の説明変更・削除には閲覧・登録権限が必要です。管理コピーは元と先の両方の管理権限を確認します。登録者・説明・日付・ASCIIを保持し、新IDを発行して取得回数は0から始めます。新しいファイルとして容量・件数を消費します。
 
 `FILECATEGORY` で分類を変える場合も、元と先の両方の管理権限が必要です。
