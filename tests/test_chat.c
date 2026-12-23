@@ -110,6 +110,7 @@ int main(void) {
         n = 0;
         chat_disconnect(1000 + i);
     }
-    puts("PASS: 64 registered chat peers; overflow refused and peers cleaned up");
+    printf("PASS: %u registered chat peers; overflow refused and peers cleaned up\n",
+           (unsigned)CONNECTION_MAX);
     return 0;
 }
