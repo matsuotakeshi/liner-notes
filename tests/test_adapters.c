@@ -2650,6 +2650,58 @@ static void vs_file_submenus(void) {
     assert(ui.common.screen == MAIN_SCREEN && ui.common.job == JOB_PREF && s.core.pending);
 }
 
+/* NET-COCK frames the selection with a menu. WWIV totals every selected
+ * file, including completed downloads, without wrapping at 32 bits. */
+static void batch_list_presentations(void) {
+    static Session s;
+    static Memory output;
+    static NetCockUi net;
+    static WwivUi wwiv;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &net;
+    net.common.screen = FILER_SCREEN;
+    net.common.language = LANGUAGE_EN;
+    net.in_batch = 1;
+    net_cock_line(&s, (char[]){"?"});
+    const char *empty = strstr((char *)output.data, "Batch list is empty");
+    assert(empty && strstr(empty, "Batch download"));
+
+    BatchSelection *files = &net.common.files;
+    assert(batch_add_sized(files, 42, 2, UINT32_MAX) && batch_add_sized(files, 17, 2, 13));
+    batch_downloaded(files, 17);
+    reset(&output);
+    net_cock_line(&s, (char[]){"L"});
+    const char *heading = strstr((char *)output.data, "Batch selection");
+    assert(heading && !strstr(heading, "Batch list is empty"));
+    const char *first = strstr(heading, "#42  pending");
+    assert(first && !strstr(first, "4294967295"));
+    const char *last = strstr(first, "#17  done");
+    assert(last && strstr(last, "Batch download") && net.in_batch);
+
+    s.ui_binding.active = session_ui_wwiv();
+    s.ui_binding.state = &wwiv;
+    wwiv.common.screen = FILER_SCREEN;
+    wwiv.common.language = LANGUAGE_EN;
+    wwiv.pds_batch = 1;
+    reset(&output);
+    wwiv_pds_line(&s, (WwivCommand){"", ""});
+    assert(strstr((char *)output.data, "0 selected, 0 bytes"));
+    wwiv.common.files = *files;
+    reset(&output);
+    wwiv_pds_line(&s, (WwivCommand){"L", ""});
+    first = strstr((char *)output.data, "#42  4294967295 B  pending");
+    assert(first && !strstr(first, "Batch download"));
+    last = strstr(first, "#17  13 B  done");
+    assert(last && strstr(last, "2 selected, 4294967308 bytes"));
+    assert(wwiv.pds_batch && !s.core.pending);
+    assert(wwiv.common.files.count == 2 && !wwiv.common.files.done[0] && wwiv.common.files.done[1]);
+}
+
 /** Quiet mode permits requested help. Automatic reading and password input suppress it. */
 static void vs_screen_priority(void) {
     static Session s;
@@ -5452,6 +5504,7 @@ int main(int argc, char **argv) {
     net_cock_screen_priority();
     vs_screen_priority();
     vs_file_submenus();
+    batch_list_presentations();
     ktbbs_screen_priority();
     wwiv_screen_priority();
     wwiv_slash_commands();
