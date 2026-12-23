@@ -9,14 +9,26 @@ static void fixed_event(unsigned char *row, unsigned char tag, uint32_t id) {
     record_put32(row + 4, id);
 }
 
+static void credential_event(unsigned char *row, unsigned char tag, uint32_t id) {
+    fixed_event(row, tag, id);
+    record_put32(row + MEMBER_ITERATIONS_OFFSET, MEMBER_PASSWORD_ITERATIONS);
+}
+
+void member_record_password_init(unsigned char *row, uint32_t id, uint32_t actor, uint64_t when) {
+    credential_event(row, actor ? 'Q' : 'P', id);
+    if (actor) {
+        record_put32(row + 8, actor);
+        record_put64(row + 12, when);
+    }
+}
+
 void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
-                           const unsigned char salt[16], const unsigned char hash[32]) {
-    fixed_event(row, pending ? 'J' : 'A', id);
+                           const unsigned char salt[MEMBER_SALT_BYTES], const unsigned char hash[MEMBER_HASH_BYTES]) {
+    credential_event(row, pending ? 'J' : 'A', id);
     row[1] = (unsigned char)pending;
     memcpy(row + 8, name, strlen(name));
-    memcpy(row + 40, salt, 16);
-    memcpy(row + 56, hash, 32);
-    record_put32(row + 88, MEMBER_PASSWORD_ITERATIONS);
+    memcpy(row + MEMBER_SALT_OFFSET, salt, MEMBER_SALT_BYTES);
+    memcpy(row + MEMBER_HASH_OFFSET, hash, MEMBER_HASH_BYTES);
 }
 
 void member_record_profile(unsigned char *row, uint32_t id) {

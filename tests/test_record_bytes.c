@@ -103,6 +103,21 @@ static void member_event_bytes(void) {
     assert(!memcmp(row, pref, sizeof(row)));
 }
 
+static void password_headers(void) {
+    unsigned char row[128];
+    unsigned char want[128] = {'Q', 0, 0, 0, 1, 0, 0, 0, 2};
+    const uint64_t when = UINT64_C(0x0123456789);
+    memset(row, 0xaa, sizeof(row));
+    memcpy(want + 12, "\x89\x67\x45\x23\x01", 5);
+    memcpy(want + 88, "\xc0\x27\x09", 3);
+    member_record_password_init(row, 1, 2, when);
+    assert(!memcmp(row, want, sizeof(row)));
+    want[0] = 'P';
+    memset(want + 8, 0, 12);
+    member_record_password_init(row, 1, 0, when);
+    assert(!memcmp(row, want, sizeof(row)));
+}
+
 static void member_rights_bytes(void) {
     const uint64_t when = UINT64_C(0x0123456789);
     const uint32_t words[4] = {0x80000001u, 2, 4, 8};
@@ -143,6 +158,7 @@ int main(void) {
     account_bytes();
     member_event_bytes();
     member_rights_bytes();
+    password_headers();
     puts("PASS: member account, read, notification, removal and rights record bytes");
     board_bytes(1, 1, 1124, (const unsigned char[]){0x69, 0x80, 0xf1, 0x24});
     board_bytes(2, 1, 1132, (const unsigned char[]){0xca, 0xe7, 0xff, 0x59});

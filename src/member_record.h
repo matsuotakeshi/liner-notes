@@ -11,11 +11,24 @@
 #include "preference_record.h"
 #include <stdint.h>
 
-enum { MEMBER_PASSWORD_ITERATIONS = 600000 };
+/** Credential fields shared by account, pending, self-change and reset records. */
+enum {
+    MEMBER_SALT_OFFSET = 40,
+    MEMBER_SALT_BYTES = 16,
+    MEMBER_HASH_OFFSET = 56,
+    MEMBER_HASH_BYTES = 32,
+    MEMBER_ITERATIONS_OFFSET = 88,
+    MEMBER_PASSWORD_ITERATIONS = 600000
+};
+
+/** Initialize a P or Q header. A zero actor omits the timestamp. The caller fills the
+ * salt and hash in place before sealing and clears the row on every exit.
+ */
+void member_record_password_init(unsigned char *row, uint32_t id, uint32_t actor, uint64_t when);
 
 /** Name is a validated login (at most 32 bytes). Salt and hash are already computed. */
 void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
-                           const unsigned char salt[16], const unsigned char hash[32]);
+                           const unsigned char salt[MEMBER_SALT_BYTES], const unsigned char hash[MEMBER_HASH_BYTES]);
 void member_record_profile(unsigned char *row, uint32_t id);
 void member_record_removal(unsigned char *row, uint32_t id, unsigned kind, uint32_t actor,
                            uint64_t when);

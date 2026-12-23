@@ -59,7 +59,7 @@ typedef struct {
     int mail_notify_deny, chat_deny;
     int preferences, language, pager;
     char name[33];
-    unsigned char salt[16], hash[32];
+    unsigned char salt[MEMBER_SALT_BYTES], hash[MEMBER_HASH_BYTES];
     uint32_t last_seen;
 } User;
 #include "db_index.h"
@@ -288,8 +288,8 @@ static int allocated_id(uint32_t id) {
 }
 
 static void copy_credentials(User *user, const unsigned char *row) {
-    memcpy(user->salt, row + 40, sizeof(user->salt));
-    memcpy(user->hash, row + 56, sizeof(user->hash));
+    memcpy(user->salt, row + MEMBER_SALT_OFFSET, sizeof(user->salt));
+    memcpy(user->hash, row + MEMBER_HASH_OFFSET, sizeof(user->hash));
 }
 
 /** Populate the next unused index cell from a validated or just-committed account row.
@@ -304,7 +304,7 @@ static void apply_account(User *user, const char *name, const unsigned char *row
 
 static int replay_account(const unsigned char *row, uint32_t id) {
     if (id != count + 1 || count == USERS || row[1] != (row[0] == 'J') ||
-        record_get32(row + 88) != MEMBER_PASSWORD_ITERATIONS) {
+        record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS) {
         return 0;
     }
     char name[33] = {0};
@@ -405,7 +405,7 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
 }
 
 static int replay_password(const unsigned char *row, uint32_t id) {
-    if (record_get32(row + 88) != MEMBER_PASSWORD_ITERATIONS || !zero_range(row, 1, 4)) {
+    if (record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS || !zero_range(row, 1, 4)) {
         return 0;
     }
     /* A reset records its actor and a nonzero time. A self-change has no such fields. */
@@ -743,8 +743,8 @@ static const char *automatic_name(char *generated, size_t capacity) {
 /** Publish the new account only after a durable append. An append failure
  * leaves both the name index and the allocation count unchanged.
  */
-static int store_new_account(const char *name, const unsigned char salt[16],
-                             const unsigned char hash[32]) {
+static int store_new_account(const char *name, const unsigned char salt[MEMBER_SALT_BYTES],
+                             const unsigned char hash[MEMBER_HASH_BYTES]) {
     unsigned char row[128];
     member_record_account(row, count + 1, registration == 1, name, salt, hash);
     int stored = append(row);
@@ -755,6 +755,14 @@ static int store_new_account(const char *name, const unsigned char salt[16],
     }
     OPENSSL_cleanse(row, sizeof(row));
     return stored ? (int)count : 0;
+}
+
+/** Both callers validate the byte length before narrowing and clear their output on exit. */
+static int derive_password(const char *password, size_t length,
+                           const unsigned char salt[MEMBER_SALT_BYTES],
+                           unsigned char hash[MEMBER_HASH_BYTES]) {
+    return PKCS5_PBKDF2_HMAC(password, (int)length, salt, MEMBER_SALT_BYTES,
+                             MEMBER_PASSWORD_ITERATIONS, EVP_sha256(), MEMBER_HASH_BYTES, hash) == 1;
 }
 
 int members_auth(const char *name, const char *password, int create) {
@@ -771,8 +779,8 @@ int members_auth(const char *name, const char *password, int create) {
     }
     uint32_t id = members_find(name);
     const User *account = NULL;
-    unsigned char salt[16] = {0};
-    unsigned char hash[32];
+    unsigned char salt[MEMBER_SALT_BYTES] = {0};
+    unsigned char hash[MEMBER_HASH_BYTES];
     if (create) {
         if (registration == 2 || id || count >= ln_limit("MEMBERS", USERS) ||
             RAND_bytes(salt, sizeof(salt)) != 1) {
@@ -783,8 +791,7 @@ int members_auth(const char *name, const char *password, int create) {
         memcpy(salt, account->salt, sizeof(salt));
     }
     /* No further index lookup before comparison. Unknown logins still derive a hash. */
-    if (PKCS5_PBKDF2_HMAC(password, (int)length, salt, sizeof(salt), MEMBER_PASSWORD_ITERATIONS,
-                          EVP_sha256(), sizeof(hash), hash) != 1) {
+    if (!derive_password(password, length, salt, hash)) {
         OPENSSL_cleanse(hash, sizeof(hash));
         return 0;
     }
@@ -833,20 +840,15 @@ int members_broken(void) {
  */
 static int store_password_change(uint32_t user, uint32_t reset_actor, const char *replacement,
                                  size_t length) {
-    unsigned char row[128] = {0};
-    row[0] = reset_actor ? 'Q' : 'P';
-    record_put32(row + 4, user);
-    if (reset_actor) {
-        record_put32(row + 8, reset_actor);
-        record_put64(row + 12, (uint64_t)time(NULL));
-    }
-    record_put32(row + 88, MEMBER_PASSWORD_ITERATIONS);
+    unsigned char row[128];
+    uint64_t when = reset_actor ? (uint64_t)time(NULL) : 0;
+    member_record_password_init(row, user, reset_actor, when);
+    unsigned char *salt = row + MEMBER_SALT_OFFSET;
     int result = -1;
-    if (RAND_bytes(row + 40, 16) != 1) {
+    if (RAND_bytes(salt, MEMBER_SALT_BYTES) != 1) {
         goto cleanup;
     }
-    if (PKCS5_PBKDF2_HMAC(replacement, (int)length, row + 40, 16, MEMBER_PASSWORD_ITERATIONS,
-                          EVP_sha256(), 32, row + 56) != 1) {
+    if (!derive_password(replacement, length, salt, row + MEMBER_HASH_OFFSET)) {
         goto cleanup;
     }
     if (append(row)) {
