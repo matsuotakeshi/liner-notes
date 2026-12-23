@@ -325,9 +325,10 @@ static int resolve_destination(const Vault *v, const char *name, FileDestination
 
 /* Live uploads and copies require a writable, non-menu destination.
  * Administrative import and recategorization only require resolution here. */
-static int accepts_upload(Vault *v, const Principal *p, const FileDestination *dest) {
+static int accepts_upload(const Vault *v, const Principal *p, const FileDestination *dest,
+                          BoardAccess access) {
     return !v->catalog.board_count ||
-           (dest->index >= 0 && board_upload_at(v, p, (unsigned)dest->index, BOARD_UNCHECKED));
+           (dest->index >= 0 && board_upload_at(v, p, (unsigned)dest->index, access));
 }
 
 static uint64_t timestamp(void) {
@@ -667,7 +668,7 @@ static VaultResult lock_destination(Vault *v, const Principal *p, const char *na
     }
     if (!resolve_destination(v, name, &locked->target)) {
         result = rule == REQUIRE_UPLOAD ? VAULT_DENIED : VAULT_INVALID;
-    } else if (rule == REQUIRE_UPLOAD && !accepts_upload(v, p, &locked->target)) {
+    } else if (rule == REQUIRE_UPLOAD && !accepts_upload(v, p, &locked->target, BOARD_UNCHECKED)) {
         result = VAULT_DENIED;
     }
     if (result != VAULT_OK) {
@@ -1146,16 +1147,18 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
     return VAULT_OK;
 }
 
+/* The caller resolved the destination under this lock. Identical names
+ * denote the same board. Without a catalog, only global management exists.
+ * Hiding a file has no destination, so only its source needs a check. */
 static int manages_file_boards(const Vault *v, const Principal *p, const char *source,
                                const FileDestination *dest) {
-    if (!board_manage(v, p, source)) {
+    if (!dest->name || !v->catalog.board_count) {
+        return board_manage(v, p, source);
+    }
+    if (strcmp(source, dest->name) && !board_manage(v, p, source)) {
         return 0;
     }
-    if (!dest->name) {
-        return 1;
-    }
-    return v->catalog.board_count ? dest->index >= 0 && board_manage_at(v, p, dest->index)
-                                  : board_manage(v, p, dest->name);
+    return dest->index >= 0 && board_manage_at(v, p, dest->index);
 }
 
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
@@ -2379,7 +2382,11 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
     *copy = file->entry;
     FileDestination dest;
     if (!resolve_destination(v, category, &dest) ||
-        !manages_file_boards(v, p, copy->category, &dest) || !accepts_upload(v, p, &dest)) {
+        !manages_file_boards(v, p, copy->category, &dest)) {
+        return VAULT_DENIED;
+    }
+    /* Management is proven for this destination, but a menu still rejects copies. */
+    if (!accepts_upload(v, p, &dest, BOARD_MANAGER)) {
         return VAULT_DENIED;
     }
     if (copy->size > ln_file_byte_limit()) {
