@@ -54,6 +54,37 @@ static int test_sync(int fd) {
 #undef storage_sync
 #endif
 
+/* A failed import must not publish its computed digest. A copy with a
+ * different digest must fail before attempting to sync the target. */
+static void payload_before_index(const char *root, const char *source) {
+    Vault *v = NULL;
+    char dir[3500];
+    int n = snprintf(dir, sizeof(dir), "%s/before-index", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    int index_fd;
+    assert(begin(v, &index_fd) == VAULT_OK);
+    VaultEntry entry = {.id = 1, .size = 7};
+    unsigned char original[sizeof(entry.sha256)];
+    memset(original, 0xa5, sizeof(original));
+    memcpy(entry.sha256, original, sizeof(original));
+    for (int copy = 0; copy <= 1; copy++) {
+        int input = regular_open(source, O_RDONLY);
+        assert(input >= 0);
+        PayloadOperation op = copy ? PAYLOAD_COPY : PAYLOAD_IMPORT;
+        syncs_left = 1;
+        assert(publish_payload(v, op, input, index_fd, &entry) == VAULT_STORAGE);
+        assert(syncs_left == (unsigned)copy);
+        syncs_left = 0;
+        assert(!CLOSE(input));
+        assert(!memcmp(entry.sha256, original, sizeof(original)));
+        assert(!v->last && !v->event_count);
+        assert(open_payload(v, entry.id, NULL) < 0 && errno == ENOENT);
+    }
+    assert(!CLOSE(index_fd));
+    vault_close(v);
+}
+
 /* A short source fits in one block. Each following write is one record.
  * A sync failure happens after those bytes have reached the file. */
 static void failed_publication(const char *root, const char *source, int copy, FailureStage stage,
@@ -829,6 +860,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    payload_before_index(argv[1], source);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
