@@ -339,6 +339,61 @@ static void transfer_preflight_notices(void) {
     }
 }
 
+/** Named and interactive login must remain distinct. Only OFF -n skips a pending save. */
+static void shared_member_commands(void) {
+    static Session s;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash()};
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        session_core_init(&s.core, 17, 1, 1, 1);
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->language = LANGUAGE_EN;
+        m->screen = MAIN_SCREEN;
+        reset(&output);
+        char usage[] = "login -?", interactive[] = "login", named[] = "login MiXeD";
+        mmm_ui_shared_command(&s, usage);
+        assert(m->input == INPUT_NONE && !m->login[0]);
+        mmm_ui_shared_command(&s, interactive);
+        assert(m->input == INPUT_LOGIN);
+        m->input = INPUT_NONE;
+        mmm_ui_shared_command(&s, named);
+        assert(m->input == INPUT_PASSWORD && m->auth_op == 'a' && !strcmp(m->login, "MiXeD"));
+        m->input = INPUT_NONE;
+        s.core.user = 7;
+        char again[] = "login Other", join[] = "register New";
+        mmm_ui_shared_command(&s, again);
+        mmm_ui_shared_command(&s, join);
+        assert(!strcmp(m->login, "MiXeD") && m->input == INPUT_NONE && s.core.user == 7);
+        assert(!m->application.step && !s.core.pending);
+        m->screen = NOTES_SCREEN;
+        m->depth = 2;
+        m->parent = 12;
+        char home[] = "/";
+        mmm_ui_shared_command(&s, home);
+        assert(m->screen == MAIN_SCREEN && !m->depth && !m->parent);
+        m->sequence_read = 1;
+        m->login_at = 21;
+        m->job = JOB_MAIL;
+        s.core.pending = 1;
+        char invalid[] = "off now", save[] = "off", skip[] = "off -n";
+        mmm_ui_shared_command(&s, invalid);
+        assert(!s.core.closing);
+        reset(&output);
+        mmm_ui_shared_command(&s, save);
+        assert(!s.core.closing && s.core.pending && m->job == JOB_MAIL);
+        assert(strstr((char *)output.data, "Request unavailable"));
+        mmm_ui_shared_command(&s, skip);
+        assert(s.core.closing);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A rejected save keeps the pending job. Invalid syntax must not reach submission. */
 static void busy_scanlist_updates(void) {
     static Session session;
@@ -2319,6 +2374,7 @@ int main(int argc, char **argv) {
     session_ui_adapter_test();
     busy_chat_commands();
     busy_telegram_lines();
+    shared_member_commands();
     busy_scanlist_updates();
     busy_parent_lookup();
     mail_page_output();
