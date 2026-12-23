@@ -1368,8 +1368,39 @@ static int start_terminal(Connection *c, LnSshServer *ssh) {
     return 1;
 }
 
-/* Rejecting one peer is local. Only a failed connection log write stops the server.
- * Keep the historical RAW log label for SSH. */
+typedef enum { START_READY, START_REJECTED, START_LOG_FAILED } ConnectionStart;
+
+/* The caller owns the attached socket and rolls back any partial startup. */
+static ConnectionStart start_connection(int slot, LnSshServer *ssh, const SessionUiConfig *ui) {
+    Connection *c = &connections[slot];
+    if (!start_terminal(c, ssh)) {
+        return START_REJECTED;
+    }
+
+    SessionIO io = {c, app_write, online, app_drained};
+    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode, menu_mode,
+                          default_language, ui);
+    if (!c->app.core.active) {
+        return START_REJECTED;
+    }
+    /* SSH retains its historical RAW log label. */
+    const char *transport = !ssh && terminal_mode == TERMINAL_TELNET ? "TELNET" : "RAW";
+    if (!userlog_connect(slot, transport, now_ms())) {
+        fprintf(stderr, "userlog: connection write failed\n");
+        return START_LOG_FAILED;
+    }
+    c->userlog_registered = 1;
+    c->clock.started = c->clock.last_input = now_ms();
+    c->app.connection.zmodem_available = zhelper != NULL;
+    c->app.connection.restore_charset = restore_charset;
+    if (shutdown_state.at) {
+        unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
+        session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, shutdown_state.reason);
+    }
+    vault_worker_session(slot, c->app.core.id, 1);
+    return START_READY;
+}
+
 static int accept_connection(socket_t listener, LnSshServer *ssh, const SessionUiConfig *ui) {
     struct sockaddr_in peer;
     socklen_t peer_size = sizeof(peer);
@@ -1388,34 +1419,12 @@ static int accept_connection(socket_t listener, LnSshServer *ssh, const SessionU
     if (inet_ntop(AF_INET, &peer.sin_addr, address, sizeof(address))) {
         snprintf(c->peer, sizeof(c->peer), "%s:%u", address, (unsigned)ntohs(peer.sin_port));
     }
-    if (!start_terminal(c, ssh)) {
+    ConnectionStart result = start_connection(slot, ssh, ui);
+    if (result != START_READY) {
         drop(c);
-        return 1;
     }
-
-    SessionIO io = {c, app_write, online, app_drained};
-    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode, menu_mode,
-                          default_language, ui);
-    if (!c->app.core.active) {
-        drop(c);
-        return 1;
-    }
-    const char *transport = !ssh && terminal_mode == TERMINAL_TELNET ? "TELNET" : "RAW";
-    if (!userlog_connect(slot, transport, now_ms())) {
-        fprintf(stderr, "userlog: connection write failed\n");
-        drop(c);
-        return 0;
-    }
-    c->userlog_registered = 1;
-    c->clock.started = c->clock.last_input = now_ms();
-    c->app.connection.zmodem_available = zhelper != NULL;
-    c->app.connection.restore_charset = restore_charset;
-    if (shutdown_state.at) {
-        unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
-        session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, shutdown_state.reason);
-    }
-    vault_worker_session(slot, c->app.core.id, 1);
-    return 1;
+    /* A failed connection log write stops the server. Other rejections are local. */
+    return result != START_LOG_FAILED;
 }
 
 /* Nonnegative slots identify existing connections. Negative slots identify
