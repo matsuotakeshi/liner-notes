@@ -1365,6 +1365,25 @@ static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKin
     return result;
 }
 
+/* Tie the destination rule to the record kind before quota accounting.
+ * Only success transfers the locked index to the publishing caller. */
+static VaultResult lock_new_entry(Vault *v, const Principal *p, VaultEntry *entry,
+                                  VaultEntryKind kind, int *index_fd) {
+    LockedDestination locked;
+    DestinationRule rule = kind == VAULT_RESERVATION ? REQUIRE_UPLOAD : RESOLVE_TARGET;
+    VaultResult result = lock_destination(v, p, entry->category, rule, &locked);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    result = allocate_new_entry(v, entry, kind);
+    if (result != VAULT_OK) {
+        CLOSE(locked.index_fd);
+        return result;
+    }
+    *index_fd = locked.index_fd;
+    return VAULT_OK;
+}
+
 /* Both callers validate the category path before copying into a fresh entry.
  * Only allocate_file_id() assigns the ID, under the vault lock. */
 static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name,
@@ -1472,20 +1491,17 @@ static VaultResult import_open_file(Vault *v, const Principal *p, int source_fd,
     if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_file_byte_limit()) {
         return VAULT_LIMIT;
     }
-    LockedDestination locked;
-    VaultResult result = lock_destination(v, p, entry->category, RESOLVE_TARGET, &locked);
+    entry->size = (uint32_t)size;
+    int index_fd;
+    VaultResult result = lock_new_entry(v, p, entry, VAULT_PUBLICATION, &index_fd);
     if (result != VAULT_OK) {
         return result;
     }
-    entry->size = (uint32_t)size;
-    result = allocate_new_entry(v, entry, VAULT_PUBLICATION);
-    if (result == VAULT_OK) {
-        result = publish_payload(v, PAYLOAD_IMPORT, source_fd, locked.index_fd, entry);
-    }
+    result = publish_payload(v, PAYLOAD_IMPORT, source_fd, index_fd, entry);
     if (result == VAULT_OK) {
         *out = *entry;
     }
-    CLOSE(locked.index_fd);
+    CLOSE(index_fd);
     return result;
 }
 
@@ -1536,19 +1552,16 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     entry.size = size;
     memcpy(entry.sha256, hash, sizeof(entry.sha256));
-    LockedDestination locked;
-    VaultResult result = lock_destination(v, p, category, REQUIRE_UPLOAD, &locked);
+    int index_fd;
+    VaultResult result = lock_new_entry(v, p, &entry, VAULT_RESERVATION, &index_fd);
     if (result != VAULT_OK) {
         return result;
     }
-    result = allocate_new_entry(v, &entry, VAULT_RESERVATION);
-    if (result == VAULT_OK) {
-        result = append(v, locked.index_fd, &entry, VAULT_RESERVATION);
-    }
+    result = append(v, index_fd, &entry, VAULT_RESERVATION);
     if (result == VAULT_OK) {
         *id = entry.id;
     }
-    CLOSE(locked.index_fd);
+    CLOSE(index_fd);
     return result;
 }
 
