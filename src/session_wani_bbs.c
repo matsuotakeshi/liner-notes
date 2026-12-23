@@ -556,7 +556,7 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
     } else if (job == JOB_WANI_PASSWORD)
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGED, NULL);
     else if (job == JOB_WANI_SIGNATURE && m->input == INPUT_EDITOR) {
-        EditorDocument d = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
+        EditorDocument d = mmm_editor_document(m);
         if (!*r->draft_body ||
             editor_apply(&d, EDITOR_APPEND_BLOCK, 0, 0, r->draft_body) != EDITOR_OK)
             session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_INSERT_FAILED, NULL);
@@ -618,7 +618,7 @@ static int insert_personal(EditorDocument *d, const char *personal, int quote) {
 
 static int editor_command(Session *s, char *text) {
     MmmUi *m = &wani(s)->common;
-    EditorDocument d = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
+    EditorDocument d = mmm_editor_document(m);
     if (wani(s)->editor_cancel) {
         wani(s)->editor_cancel = 0;
         if (wani_equal(text, "y"))

@@ -771,7 +771,7 @@ int wwiv_editor(Session *s, char *text) {
     if (m->input == INPUT_TITLE)
         return 0;
     WwivCommand c = wwiv_command(text);
-    EditorDocument doc = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
+    EditorDocument doc = mmm_editor_document(m);
     EditorInfo info;
     char edit[3] = {0};
     if (wwiv_key(c, "/HELP") || (m->input == INPUT_EDITOR && wwiv_key(c, "?")))

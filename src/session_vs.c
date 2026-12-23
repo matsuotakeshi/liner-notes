@@ -444,7 +444,7 @@ static void start_post(Session *s, uint32_t parent) {
 
 static void edit_list(Session *s, int numbered) {
     MmmUi *m = &vs(s)->common;
-    EditorDocument d = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
+    EditorDocument d = mmm_editor_document(m);
     EditorInfo info;
     if (editor_inspect(&d, &info) != EDITOR_OK || !info.lines)
         return;
@@ -500,7 +500,7 @@ static void edit_row(Session *s, EditorDocument *document, VsCommand c, const ch
 int vs_editor(Session *s, char *line) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
-    EditorDocument d = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
+    EditorDocument d = mmm_editor_document(m);
     if (m->input == INPUT_TITLE) {
         return 0;
     }

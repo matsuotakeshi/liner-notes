@@ -17,14 +17,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-static EditorDocument document(MmmUi *m) {
+EditorDocument mmm_editor_document(MmmUi *m) {
     return (EditorDocument){m->title, m->body, m->undo_title, m->undo_body, &m->undo};
 }
 
 static void discard_draft(MmmUi *m) {
     OPENSSL_cleanse(m->body, sizeof(m->body));
     OPENSSL_cleanse(m->title, sizeof(m->title));
-    EditorDocument d = document(m);
+    EditorDocument d = mmm_editor_document(m);
     editor_discard_undo(&d);
 }
 
@@ -293,7 +293,7 @@ static void edit_lines(Session *s, EditorDocument *d, char *text) {
 
 void mmm_ui_editor(Session *s, char *text) {
     MmmUi *m = mmm_state(s);
-    EditorDocument d = document(m);
+    EditorDocument d = mmm_editor_document(m);
     if (m->input == INPUT_TITLE || m->input == INPUT_BODY) {
         compose_line(s, &d, text);
     } else if (!strcmp(text, "w")) {

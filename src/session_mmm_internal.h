@@ -6,6 +6,7 @@
 #include "form_flow_core.h"
 #include "authentication_core.h"
 #include "batch_core.h"
+#include "editor_core.h"
 #include "mmm_input.h"
 #include "mmm_scan_cursor.h"
 #include "notification_core.h"
@@ -268,6 +269,12 @@ typedef struct {
  * mmm_submit. The caller controls when output is complete and whether to retry. */
 OperationRequest *mmm_seen_request(Session *s, MmmReadReceipt receipt);
 int mmm_submit(Session *s, OperationRequest *q, MmmJob job);
+/**
+ * @brief Borrow the current composition and its undo buffers for synchronous editing.
+ * @param m Live state owned by the active MMM-family adapter.
+ * @return A view into m. Do not retain it across a composition or UI change.
+ */
+EditorDocument mmm_editor_document(MmmUi *m);
 void mmm_clear_composition(MmmUi *m);
 /** Copy a borrowed successful article draft result into the editor.
  * Return 1 after replacing the composition, or 0 with no changes if no draft exists.

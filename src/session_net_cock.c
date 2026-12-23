@@ -1161,7 +1161,7 @@ static int finish_input(Session *s, char *line) {
         return 1;
     }
     if (u->input == NC_TITLE_EDIT) {
-        EditorDocument d = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
+        EditorDocument d = mmm_editor_document(m);
         if (same(line, "/CANCEL") || editor_apply(&d, EDITOR_SET_TITLE, 0, 0, line) == EDITOR_OK) {
             u->input = NC_IDLE;
             m->input = INPUT_EDITOR;
