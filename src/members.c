@@ -814,15 +814,36 @@ int members_password(uint32_t user, const char *current, const char *replacement
     return store_password_change(user, 0, replacement, n);
 }
 
+/* Project the existing cache fields without changing the cached User layout.
+ * A legacy update only replaces language and pager; compaction needs the merged value. */
+static PreferenceRecord preference_values(const User *user) {
+    return (PreferenceRecord){.language = user->language,
+                              .pager = user->pager,
+                              .editor = user->editor,
+                              .columns = user->columns,
+                              .rows = user->rows,
+                              .aux = user->aux};
+}
+
+static int same_preferences(const User *user, const PreferenceRecord *value, int full) {
+    if (!user->preferences) {
+        return 0;
+    }
+    PreferenceRecord current = preference_values(user);
+    if (current.language != value->language || current.pager != value->pager) {
+        return 0;
+    }
+    return !full || (current.editor == value->editor && current.columns == value->columns &&
+                     current.rows == value->rows && current.aux == value->aux);
+}
+
 static int store_preferences(uint32_t id, const PreferenceRecord *value, int full) {
     if (!members_name(id) || !member_record_preferences_valid(value, full)) {
         return 0;
     }
     /* append does not touch account_db, so this cache slot stays valid until publication. */
     User *user = user_at(id - 1);
-    if (user->preferences && user->language == value->language && user->pager == value->pager &&
-        (!full || (user->editor == value->editor && user->columns == value->columns &&
-                   user->rows == value->rows && user->aux == value->aux))) {
+    if (same_preferences(user, value, full)) {
         return 1;
     }
     unsigned char row[128];
@@ -834,13 +855,22 @@ static int store_preferences(uint32_t id, const PreferenceRecord *value, int ful
     return 1;
 }
 
-int members_preferences(uint32_t user, int *language, int *pager) {
+int members_read_preferences(uint32_t user, PreferenceRecord *out) {
     const User *stored = allocated_user(user);
     if (!stored || !stored->preferences) {
         return 0;
     }
-    *language = stored->language;
-    *pager = stored->pager;
+    *out = preference_values(stored);
+    return 1;
+}
+
+int members_preferences(uint32_t user, int *language, int *pager) {
+    PreferenceRecord value;
+    if (!members_read_preferences(user, &value)) {
+        return 0;
+    }
+    *language = value.language;
+    *pager = value.pager;
     return 1;
 }
 
@@ -1079,22 +1109,12 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
 }
 void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsigned *rows,
                             unsigned *aux) {
-    *editor = 0;
-    *columns = 0;
-    *rows = 0;
-    *aux = 0;
-    const User *stored = allocated_user(user);
-    if (!stored) {
-        return;
-    }
-    *aux = stored->aux;
-    *editor = stored->editor;
-    if (stored->columns) {
-        *columns = stored->columns;
-    }
-    if (stored->rows) {
-        *rows = stored->rows;
-    }
+    PreferenceRecord value = {0};
+    (void)members_read_preferences(user, &value);
+    *aux = value.aux;
+    *editor = value.editor;
+    *columns = value.columns;
+    *rows = value.rows;
 }
 
 int members_save_ui_preferences(uint32_t user, int language, int pager, int editor,
@@ -1148,12 +1168,7 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
     if (!user->preferences) {
         return 1;
     }
-    const PreferenceRecord value = {.language = user->language,
-                                    .pager = user->pager,
-                                    .editor = user->editor,
-                                    .columns = user->columns,
-                                    .rows = user->rows,
-                                    .aux = user->aux};
+    PreferenceRecord value = preference_values(user);
     member_record_preferences(row, id, &value);
     return write_member_row(out, row, 128);
 }

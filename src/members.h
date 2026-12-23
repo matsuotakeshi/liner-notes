@@ -4,6 +4,7 @@
 #include "registration_policy.h"
 #include "content_limits.h"
 #include "chat_preferences.h"
+#include "preference_record.h"
 typedef struct {
     uint32_t board, parent, revision;
     char title[81], body[CONTENT_BODY + 1];
@@ -23,6 +24,10 @@ int members_first_id(const char *);
 extern int members_rtbbs_policy;
 int members_enabled(void);
 int members_profile_marker(uint32_t user);
+/** Copy all stored display preferences from one index lookup.
+ * Return zero without modifying out for a missing member or an unset record.
+ * The caller checks members_broken separately. Legacy dimensions may be zero. */
+int members_read_preferences(uint32_t user, PreferenceRecord *out);
 int members_preferences(uint32_t user, int *language, int *pager);
 int members_save_preferences(uint32_t user, int language, int pager);
 void members_chat_preferences(uint32_t, ChatPreferences *);

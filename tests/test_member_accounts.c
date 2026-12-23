@@ -30,6 +30,9 @@ static void check_missing_account(uint32_t id) {
     assert(!members_name(id) && !members_active(id) && !members_deleted(id));
     assert(!members_pending(id) && !members_level(id) && !members_groups(id));
     int language = -1, pager = -1;
+    PreferenceRecord absent = {.language = -1, .columns = 132};
+    assert(!members_read_preferences(id, &absent));
+    assert(absent.language == -1 && absent.columns == 132);
     assert(!members_preferences(id, &language, &pager));
     assert(language == -1 && pager == -1);
     int editor = 1;
@@ -243,6 +246,10 @@ static void check_preferences(int create, const char *snapshot) {
     assert(members_preferences(1, &language, &pager));
     members_ui_preferences(1, &editor, &columns, &rows, &aux);
     assert(!language && pager && editor && columns == 132 && rows == 43 && aux == 9);
+    PreferenceRecord value;
+    assert(members_read_preferences(1, &value));
+    assert(value.language == language && value.pager == pager && value.editor == editor);
+    assert(value.columns == columns && value.rows == rows && value.aux == aux);
     if (snapshot) {
         assert(members_compact(snapshot));
     }

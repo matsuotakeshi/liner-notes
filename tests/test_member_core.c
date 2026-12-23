@@ -277,7 +277,7 @@ static unsigned level_calls, level_writes;
 static MemberPreferences saved_preferences[15];
 static unsigned prefs_reads, prefs_calls, prefs_writes, prefs_user;
 static int prefs_read_failure;
-int members_preferences(uint32_t user, int *language, int *pager) {
+int members_read_preferences(uint32_t user, PreferenceRecord *out) {
     assert(user && user < 15);
     prefs_reads++;
     prefs_user = user;
@@ -285,20 +285,15 @@ int members_preferences(uint32_t user, int *language, int *pager) {
         member_error = 1;
         return 0;
     }
-    *language = saved_preferences[user].language;
-    *pager = saved_preferences[user].pager;
-    return saved_preferences[user].present;
-}
-void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsigned *rows,
-                            unsigned *aux) {
-    assert(user && user < 15);
-    MemberPreferences *p = &saved_preferences[user];
-    *editor = p->editor;
-    *columns = p->columns;
-    *rows = p->rows;
-    *aux = p->aux;
-    if (prefs_read_failure == 2)
+    const MemberPreferences *p = &saved_preferences[user];
+    if (!p->present) {
+        return 0;
+    }
+    *out = (PreferenceRecord){p->language, p->pager, p->editor, p->columns, p->rows, p->aux};
+    if (prefs_read_failure == 2) {
         member_error = 1;
+    }
+    return 1;
 }
 int members_save_ui_preferences(uint32_t user, int language, int pager, int editor,
                                 unsigned columns, unsigned rows, unsigned aux) {

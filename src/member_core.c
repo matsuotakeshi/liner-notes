@@ -513,15 +513,21 @@ MemberOutcome member_core_password(const MemberActor *actor, const char *current
 }
 
 static MemberOutcome preferences_read(uint32_t user, MemberPreferences *out) {
-    out->present = members_preferences(user, &out->language, &out->pager);
-    if (out->present) {
-        members_ui_preferences(user, &out->editor, &out->columns, &out->rows, &out->aux);
-    }
+    PreferenceRecord value;
+    int present = members_read_preferences(user, &value);
     MemberOutcome result = member_account_health();
-    if (result != MEMBER_CORE_OK || !out->present) {
+    if (result != MEMBER_CORE_OK || !present) {
         memset(out, 0, sizeof(*out));
+        return result;
     }
-    return result;
+    *out = (MemberPreferences){.present = 1,
+                               .language = value.language,
+                               .pager = value.pager,
+                               .editor = value.editor,
+                               .columns = value.columns,
+                               .rows = value.rows,
+                               .aux = value.aux};
+    return MEMBER_CORE_OK;
 }
 
 MemberOutcome member_core_preferences(const MemberActor *actor, MemberPreferences *out) {
