@@ -394,8 +394,8 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
     uint64_t when = record_get64(row + 16);
     if (user->deleted || row[8] < 1 || row[8] > 4 || !allocated_id(actor) ||
         !record_zero_range(row, 1, 4) || (row[8] <= 2 && !user->pending) ||
-        (row[8] >= 3 && user->pending) || !record_zero_range(row, 9, 12) || !record_zero_range(row, 24, 124) ||
-        when > MEMBER_TIME_MAX) {
+        (row[8] >= 3 && user->pending) || !record_zero_range(row, 9, 12) ||
+        !record_zero_range(row, 24, 124) || when > MEMBER_TIME_MAX) {
         return 0;
     }
     apply_removal(user, row[8], actor, when);
