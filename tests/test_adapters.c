@@ -3115,6 +3115,58 @@ static void shared_draft_buffers(void) {
     assert(!m->undo_title[0] && !m->undo_body[0]);
 }
 
+/** A failed delivery or save must leave the draft recoverable. Successful
+ * completion exits the editor and also clears its undo and attachment state. */
+static void composition_completion(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = 1;
+    const struct {
+        const SessionUiAdapter *ui;
+        MmmJob job;
+    } cases[] = {{session_ui_wwiv(), JOB_WWIV_SYSOP_MAIL},
+                 {session_ui_erika_k(), JOB_ERIKA_SYSOP_MAIL},
+                 {session_ui_net_cock(), JOB_NET_DRAFT_SAVE}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *ui = cases[i].ui;
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->input = INPUT_EDITOR;
+        m->post_parent = 7;
+        m->note_draft_revision = 31;
+        m->undo = 1;
+        strcpy(m->title, "title");
+        strcpy(m->body, "message");
+        strcpy(m->undo_body, "earlier");
+        m->attachments = (MailAttachments){.count = 1, .ids = {79}};
+        if (ui == session_ui_wwiv()) {
+            wwiv_state(&s)->sysop_mail = 1;
+        } else if (ui == session_ui_erika_k()) {
+            erika_state(&s)->sysop_mail = 1;
+        }
+        for (int ok = 0; ok <= 1; ok++) {
+            SessionResultView view = {.status = ok ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+            m->job = cases[i].job;
+            ui->result(&s, &result, view, 11, 0);
+            assert(m->input == (ok ? INPUT_NONE : INPUT_EDITOR));
+            assert(m->post_parent == (ok ? 0u : 7u));
+            assert(m->note_draft_revision == (ok ? 0u : 31u));
+            assert(!strcmp(m->body, ok ? "" : "message"));
+            assert(!strcmp(m->title, ok ? "" : "title"));
+            assert(m->undo == !ok && !strcmp(m->undo_body, ok ? "" : "earlier"));
+            assert(m->attachments.count == (ok ? 0u : 1u));
+            assert(m->attachments.ids[0] == (ok ? 0u : 79u));
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** Only the owner of a draft decides when to clear its contents and undo state. */
 static void editor_transitions(void) {
     static Session s;
@@ -5908,6 +5960,7 @@ int main(int argc, char **argv) {
     wwiv_screen_priority();
     wwiv_slash_commands();
     shared_draft_buffers();
+    composition_completion();
     editor_transitions();
     conference_pages();
     busy_board_settings();
