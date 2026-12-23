@@ -49,6 +49,7 @@ PRIVATE_HEADERS = {
     'vault.h',
     'vault_filter.h',
     'vault_policy.h',
+    'vault_access.h',
     'vault_catalog.h',
     'vault_file_state.h',
     'vault_record.h',
@@ -513,6 +514,20 @@ class SessionBoundaries(unittest.TestCase):
         forbidden = PRIVATE_HEADERS - {'vault_file_state.h', 'vault_policy.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h'}))
         self.assertIn('vault_file_state.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_access_only_reads_catalog_and_principal(self):
+        source = SRC / 'vault_access.c'
+        if not source.exists():  # The quality baseline checks grants inside the journal.
+            vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            self.assertIn('static int allowed (', vault)
+            return
+        targets = ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core')
+        for target in targets:
+            self.assertEqual(compile_recipe(target).count('src/vault_access.c'), 1, target)
+        permitted = {'vault_access.h', 'vault_catalog.h', 'vault_policy.h', 'vault_record.h'}
+        forbidden = (PRIVATE_HEADERS - permitted) | {'session_internal.h', 'db_index.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_access.h', reachable(SRC / 'vault.c'))
 
     def test_vault_catalog_has_no_storage_or_session_dependency(self):
         source = SRC / 'vault_catalog.c'

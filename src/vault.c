@@ -4,6 +4,7 @@
 #include "hex_lower.h"
 #include "vault_record.h"
 #include "vault_catalog.h"
+#include "vault_access.h"
 #include "vault_file_state.h"
 #include "runtime_limits.h"
 #include "vault.h"
@@ -185,106 +186,27 @@ static int root_ok(const char *p) {
     return !lstat(p, &st) && S_ISDIR(st.st_mode);
 #endif
 }
-static int allowed(const Principal *p, unsigned cap) {
-    return p && vault_text_valid(p->subject, VAULT_PUBLISHER_BYTES, 0) &&
-           (p->capabilities & cap) == cap;
-}
-
 /* Only operations with an explicit management alternative use this gate.
  * Members need every requested bit. Board and publisher checks follow under lock. */
 static int allowed_or_manager(const Principal *p, unsigned required) {
-    return allowed(p, required) || allowed(p, CAP_VAULT_MANAGE);
-}
-
-static int is_board_sigop(const VaultCatalogBoard *board, const Principal *p) {
-    return *board->sigop && !strcmp(board->sigop, p->subject);
-}
-
-/* For a resolved board only its own path can grant authority. Delegating a
- * SIGOP starts at the parent. With no parent (-1), only global managers qualify. */
-static int board_manage_at(const Vault *v, const Principal *p, int index) {
-    if (allowed(p, CAP_VAULT_MANAGE)) {
-        return 1;
-    }
-    if (!allowed(p, CAP_VAULT_READ)) {
-        return 0;
-    }
-    for (; index >= 0; index = vault_catalog_parent(&v->catalog, (unsigned)index)) {
-        if (is_board_sigop(&v->catalog.boards[index], p)) {
-            return 1;
-        }
-    }
-    return 0;
+    return vault_capable(p, required) || vault_capable(p, CAP_VAULT_MANAGE);
 }
 
 /* Only a failed exact lookup may fall back to an ancestor for delegation.
  * This never resolves a destination for an upload or a copy. */
 static int manages_missing_board(const Vault *v, const Principal *p, const char *name) {
     int scope = v->catalog.board_count ? vault_catalog_ancestor(&v->catalog, name) : -1;
-    return board_manage_at(v, p, scope);
+    return vault_access_manage(&v->catalog, p, scope);
 }
 
 /* The exact index must refer to this name under the current lock. */
 static int manages_category(const Vault *v, const Principal *p, const char *name, int index) {
-    return index < 0 ? manages_missing_board(v, p, name) : board_manage_at(v, p, index);
+    return index < 0 ? manages_missing_board(v, p, name)
+                     : vault_access_manage(&v->catalog, p, index);
 }
 
 static int board_manage(const Vault *v, const Principal *p, const char *name) {
     return manages_category(v, p, name, vault_catalog_index(&v->catalog, name));
-}
-
-/* Check a non-manager's full read path. Grants use the stable catalog index,
- * never the sorted page position. */
-static int board_path_readable(const Vault *v, const Principal *p, unsigned index) {
-    const VaultCatalogBoard *board = &v->catalog.boards[index];
-    for (;;) {
-        if (!vault_acl_allows(&board->policy.read_acl, p) ||
-            (board->revision && p->vault_grants[index + 1] != board->revision)) {
-            return 0;
-        }
-        if (!*board->policy.name) {
-            return 1;
-        }
-        int parent = vault_catalog_parent(&v->catalog, index);
-        if (parent < 0) {
-            return 0;
-        }
-        index = (unsigned)parent;
-        board = &v->catalog.boards[index];
-    }
-}
-
-/* A decision belongs to one resolved board and one principal under the
- * journal lock. Do not cache it in the shared catalog or across requests. */
-typedef enum {
-    BOARD_UNCHECKED,
-    BOARD_NOT_MANAGER, /* Delegation checked, read path still unknown. */
-    BOARD_HIDDEN,
-    BOARD_READER,
-    BOARD_MANAGER
-} BoardAccess;
-
-static BoardAccess board_read_access(const Vault *v, const Principal *p, unsigned index) {
-    if (board_manage_at(v, p, (int)index)) {
-        return BOARD_MANAGER;
-    }
-    return board_path_readable(v, p, index) ? BOARD_READER : BOARD_HIDDEN;
-}
-
-/* Direct uploads check the menu before delegation. A listing already knows
- * read access. Property edits may know only that the publisher is not a manager.
- * None of these board checks replaces the operation's capability gate. */
-static int board_upload_at(const Vault *v, const Principal *p, unsigned index, BoardAccess access) {
-    const VaultCatalogBoard *board = &v->catalog.boards[index];
-    if (board->layout.menu || access == BOARD_HIDDEN) {
-        return 0;
-    }
-    if (access == BOARD_MANAGER ||
-        (access == BOARD_UNCHECKED && board_manage_at(v, p, (int)index))) {
-        return 1;
-    }
-    return vault_acl_allows(&board->policy.upload_acl, p) &&
-           (access == BOARD_READER || board_path_readable(v, p, index));
 }
 
 typedef struct {
@@ -307,9 +229,9 @@ static int resolve_destination(const Vault *v, const char *name, FileDestination
 /* Live uploads and copies require a writable, non-menu destination.
  * Administrative import and recategorization only require resolution here. */
 static int accepts_upload(const Vault *v, const Principal *p, const FileDestination *dest,
-                          BoardAccess access) {
+                          VaultBoardAccess access) {
     return !v->catalog.board_count ||
-           (dest->index >= 0 && board_upload_at(v, p, (unsigned)dest->index, access));
+           (dest->index >= 0 && vault_access_upload(&v->catalog, p, (unsigned)dest->index, access));
 }
 
 typedef enum { CHECK_READ, CHECK_UPLOAD } BoardRequirement;
@@ -324,9 +246,10 @@ static int existing_file_access(const Vault *v, const Principal *p, const char *
         return manages_missing_board(v, p, name);
     }
     if (requirement == CHECK_UPLOAD) {
-        return accepts_upload(v, p, &dest, BOARD_UNCHECKED);
+        return accepts_upload(v, p, &dest, VAULT_ACCESS_UNCHECKED);
     }
-    return dest.index < 0 || board_read_access(v, p, (unsigned)dest.index) != BOARD_HIDDEN;
+    return dest.index < 0 ||
+           vault_access_read(&v->catalog, p, (unsigned)dest.index) != VAULT_ACCESS_HIDDEN;
 }
 
 static uint64_t timestamp(void) {
@@ -660,7 +583,8 @@ static VaultResult lock_destination(Vault *v, const Principal *p, const char *na
     }
     if (!resolve_destination(v, name, &locked->target)) {
         result = rule == REQUIRE_UPLOAD ? VAULT_DENIED : VAULT_INVALID;
-    } else if (rule == REQUIRE_UPLOAD && !accepts_upload(v, p, &locked->target, BOARD_UNCHECKED)) {
+    } else if (rule == REQUIRE_UPLOAD &&
+               !accepts_upload(v, p, &locked->target, VAULT_ACCESS_UNCHECKED)) {
         result = VAULT_DENIED;
     }
     if (result != VAULT_OK) {
@@ -670,7 +594,7 @@ static VaultResult lock_destination(Vault *v, const Principal *p, const char *na
 }
 
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) || !allowed(p, CAP_VAULT_READ))
+    if (!vault_capable(p, CAP_VAULT_UPLOAD) || !vault_capable(p, CAP_VAULT_READ))
         return VAULT_DENIED;
     if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
@@ -711,15 +635,15 @@ static VaultResult board_detail(const Vault *v, const Principal *p, const char *
         int visible = !v->catalog.board_count || manages_missing_board(v, p, name);
         return visible ? VAULT_NOT_FOUND : VAULT_DENIED;
     }
-    BoardAccess access = board_read_access(v, p, (unsigned)index);
-    if (access == BOARD_HIDDEN) {
+    VaultBoardAccess access = vault_access_read(&v->catalog, p, (unsigned)index);
+    if (access == VAULT_ACCESS_HIDDEN) {
         return VAULT_DENIED;
     }
     const VaultCatalogBoard *board = &v->catalog.boards[index];
     board_summary(board, out);
     strcpy(out->info, board->info);
     strcpy(out->sigop, board->sigop);
-    out->can_manage = access == BOARD_MANAGER;
+    out->can_manage = access == VAULT_ACCESS_MANAGER;
     out->menu = board->layout.menu;
     out->order = board->layout.order;
     out->keep = board->layout.keep;
@@ -728,7 +652,7 @@ static VaultResult board_detail(const Vault *v, const Principal *p, const char *
 }
 
 VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
-    if (!allowed(p, CAP_VAULT_READ)) {
+    if (!vault_capable(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
     if (!vault_board_path_valid(name)) {
@@ -745,7 +669,7 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
 
 VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, const char *read,
                             const char *upload) {
-    if (!allowed(p, CAP_VAULT_READ)) {
+    if (!vault_capable(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
     if (!vault_board_path_valid(name) || strlen(read) > 64 || strlen(upload) > 64) {
@@ -784,7 +708,7 @@ static VaultResult begin_page(Vault *v, const Principal *p, PageScope scope, uin
     *count = 0;
     *next = 0;
     unsigned capability = scope == PAGE_AUDIT ? CAP_VAULT_MANAGE : CAP_VAULT_READ;
-    if (!allowed(p, capability)) {
+    if (!vault_capable(p, capability)) {
         return VAULT_DENIED;
     }
     uint32_t limit = scope == PAGE_BOARDS ? VAULT_CATALOG_CAPACITY : VAULT_ID_MAX;
@@ -810,7 +734,7 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
         if (!cursor) {
             memset(out, 0, sizeof(*out));
             board_summary(NULL, out);
-            out->can_upload = allowed(p, CAP_VAULT_UPLOAD);
+            out->can_upload = vault_capable(p, CAP_VAULT_UPLOAD);
             *count = 1;
         }
     } else {
@@ -818,14 +742,15 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
         unsigned i = cursor ? cursor - 1 : 0;
         for (; i < v->catalog.board_count && *count < VAULT_PAGE_ENTRIES; i++) {
             unsigned index = order[i];
-            BoardAccess access = board_read_access(v, p, index);
-            if (access == BOARD_HIDDEN) {
+            VaultBoardAccess access = vault_access_read(&v->catalog, p, index);
+            if (access == VAULT_ACCESS_HIDDEN) {
                 continue;
             }
             VaultBoard *b = &out[(*count)++];
             memset(b, 0, sizeof(*b));
             board_summary(&v->catalog.boards[index], b);
-            b->can_upload = allowed(p, CAP_VAULT_UPLOAD) && board_upload_at(v, p, index, access);
+            b->can_upload = vault_capable(p, CAP_VAULT_UPLOAD) &&
+                            vault_access_upload(&v->catalog, p, index, access);
         }
         *next = i < v->catalog.board_count ? i + 1 : 0;
     }
@@ -1162,7 +1087,7 @@ static int manages_file_boards(const Vault *v, const Principal *p, const char *s
     if (strcmp(source, dest->name) && !board_manage(v, p, source)) {
         return 0;
     }
-    return dest->index >= 0 && board_manage_at(v, p, dest->index);
+    return dest->index >= 0 && vault_access_manage(&v->catalog, p, dest->index);
 }
 
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
@@ -1209,7 +1134,7 @@ static void close_reader(VaultReader *reader) {
  * the index lock until close_reader; do not look up another file in between. */
 static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                                VaultReader *reader) {
-    VaultResult r = begin_file(v, id, allowed(p, CAP_VAULT_READ), &reader->index_fd);
+    VaultResult r = begin_file(v, id, vault_capable(p, CAP_VAULT_READ), &reader->index_fd);
     if (r != VAULT_OK) {
         return r;
     }
@@ -1539,7 +1464,7 @@ VaultResult vault_import(Vault *v, const Principal *p, const char *source, const
 
 VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, const char *name,
                             const char *description, const char *category, VaultEntry *out) {
-    if (!allowed(p, CAP_VAULT_MANAGE)) {
+    if (!vault_capable(p, CAP_VAULT_MANAGE)) {
         return VAULT_DENIED;
     }
     VaultEntry entry = {0};
@@ -1568,7 +1493,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
         return VAULT_LIMIT;
     }
     *id = 0;
-    if (!allowed(p, CAP_VAULT_UPLOAD))
+    if (!vault_capable(p, CAP_VAULT_UPLOAD))
         return VAULT_DENIED;
     if (size > VAULT_MAX_BYTES)
         return VAULT_LIMIT;
@@ -1606,13 +1531,13 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
     if (!file || !file->state) {
         return VAULT_NOT_FOUND;
     }
-    if (scope != UPLOAD_OWNER_OR_MANAGER || !allowed(p, CAP_VAULT_MANAGE)) {
+    if (scope != UPLOAD_OWNER_OR_MANAGER || !vault_capable(p, CAP_VAULT_MANAGE)) {
         int committed = file->state == VAULT_UPLOAD_COMMITTED;
         if (committed && file->hidden) {
             return VAULT_NOT_FOUND;
         }
         const char *category = committed ? file->entry.category : file->upload.category;
-        if (!allowed(p, CAP_VAULT_UPLOAD) || strcmp(file->upload.publisher, p->subject) ||
+        if (!vault_capable(p, CAP_VAULT_UPLOAD) || strcmp(file->upload.publisher, p->subject) ||
             !existing_file_access(v, p, category, CHECK_UPLOAD)) {
             return VAULT_DENIED;
         }
@@ -1800,7 +1725,7 @@ static VaultResult write_upload_suffix(Vault *v, UploadPart part, uint32_t offse
 VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                                      const unsigned char *bytes, size_t count, uint32_t *out) {
     *out = 0;
-    if (!allowed(p, CAP_VAULT_UPLOAD)) {
+    if (!vault_capable(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
     if (!bytes || !count || count > VAULT_BLOCK) {
@@ -1838,7 +1763,7 @@ static int manager_or_publisher(const Vault *v, const Principal *p, const VaultE
     if (manages_category(v, p, entry->category, index)) {
         return 1;
     }
-    if (change == RECLAIM_FILE && !allowed(p, CAP_VAULT_READ)) {
+    if (change == RECLAIM_FILE && !vault_capable(p, CAP_VAULT_READ)) {
         return 0;
     }
     if (strcmp(entry->publisher, p->subject)) {
@@ -1850,9 +1775,10 @@ static int manager_or_publisher(const Vault *v, const Principal *p, const VaultE
     /* Only ASCII checks the upload ACL before the read path. */
     unsigned board = (unsigned)index;
     if (change == CHANGE_ASCII) {
-        return board_upload_at(v, p, board, BOARD_NOT_MANAGER);
+        return vault_access_upload(&v->catalog, p, board, VAULT_ACCESS_NOT_MANAGER);
     }
-    return board_path_readable(v, p, board) && board_upload_at(v, p, board, BOARD_READER);
+    return vault_access_read_path(&v->catalog, p, board) &&
+           vault_access_upload(&v->catalog, p, board, VAULT_ACCESS_READER);
 }
 
 /* Record deletion first. Recheck permissions even when retrying just the
@@ -1967,7 +1893,7 @@ static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload)
 }
 
 VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
-    if (!allowed(p, CAP_VAULT_UPLOAD)) {
+    if (!vault_capable(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
     LockedUpload locked;
@@ -2012,7 +1938,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
         if (!allowed_or_manager(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
             return VAULT_DENIED;
         }
-    } else if (!allowed(p, CAP_VAULT_READ)) {
+    } else if (!vault_capable(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
     if (!valid_file_id(id) || !vault_property_valid(kind, value)) {
@@ -2103,11 +2029,11 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
         return VAULT_NOT_FOUND;
     }
     int scope = kind == 'o' ? vault_catalog_parent(&v->catalog, (unsigned)index) : index;
-    if (!board_manage_at(v, p, scope)) {
+    if (!vault_access_manage(&v->catalog, p, scope)) {
         return VAULT_DENIED;
     }
     uint32_t id = (uint32_t)index + 1;
-    if (kind == 'o' && !allowed(p, CAP_VAULT_MANAGE)) {
+    if (kind == 'o' && !vault_capable(p, CAP_VAULT_MANAGE)) {
         return write_event(v, fd, kind, id, live_origin(p), value);
     }
     if (menu && vault_board_has_files(v, name)) {
@@ -2128,7 +2054,7 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
 
 VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name, char kind,
                                  const char *value) {
-    if (!allowed(p, CAP_VAULT_READ)) {
+    if (!vault_capable(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
     /* Other metadata events leave the layout untouched and never request MENU. */
@@ -2355,7 +2281,7 @@ static VaultResult check_board_password(const VaultCatalogBoard *board, const ch
 
 VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const char *password,
                          uint32_t *id, uint32_t *revision) {
-    if (!allowed(p, CAP_VAULT_READ) || strlen(password) > BOARD_PASSWORD_MAX_BYTES) {
+    if (!vault_capable(p, CAP_VAULT_READ) || strlen(password) > BOARD_PASSWORD_MAX_BYTES) {
         return VAULT_DENIED;
     }
     int fd;
@@ -2406,7 +2332,7 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
         return VAULT_DENIED;
     }
     /* Management is proven for this destination, but a menu still rejects copies. */
-    if (!accepts_upload(v, p, &dest, BOARD_MANAGER)) {
+    if (!accepts_upload(v, p, &dest, VAULT_ACCESS_MANAGER)) {
         return VAULT_DENIED;
     }
     if (copy->size > ln_file_byte_limit()) {
