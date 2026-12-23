@@ -1274,6 +1274,45 @@ static void guide_budget(const char *root, const Principal *manager) {
     vault_close(v);
 }
 
+/* An interrupted finish may leave both names. Never resume into either
+ * one while a numbered payload exists, even if it fails verification. */
+static void staged_upload_retry(const char *root, const Principal *manager) {
+    char dir[3600], path[4096], part[4096];
+    snprintf(dir, sizeof(dir), "%s/stage-retry", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    snprintf(path, sizeof(path), "%s/source", dir);
+    FILE *file = fopen(path, "wb");
+    assert(file && fputs("x", file) >= 0 && !fclose(file));
+    VaultEntry entry;
+    assert(vault_import(v, manager, path, "source", "", &entry) == VAULT_OK);
+    Principal owner = {"sender", CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    uint32_t id;
+    assert(vault_upload_start(v, &owner, 1, entry.sha256, "resumed", "", &id) == VAULT_OK);
+    assert(id == 2);
+    snprintf(part, sizeof(part), "%s/00000002.part", dir);
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_STORAGE && entry.id == 1);
+    assert(!fopen(part, "rb"));
+
+    uint32_t end = 0;
+    unsigned char byte = 'x';
+    assert(vault_upload_write(v, &owner, id, 0, &byte, 1, &end) == VAULT_OK && end == 1);
+    snprintf(path, sizeof(path), "%s/00000002.bin", dir);
+    file = fopen(path, "wb");
+    assert(file && fputs("z", file) >= 0 && !fclose(file));
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_write(v, &owner, id, 0, &byte, 1, &end) == VAULT_INVALID && !end);
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_INVALID && entry.id == 1);
+    assert(vault_info(v, manager, id, &entry) == VAULT_NOT_FOUND);
+    assert(!remove(path) && !rename(part, path));
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_OK && entry.id == id);
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_OK && entry.id == id);
+    assert(!fopen(part, "rb"));
+    vault_close(v);
+}
+
 /* A partial file larger than its reservation cannot be extended or published.
  * A complete payload that later changes length cannot be read or copied. */
 static void payload_size_changes(const char *root, const Principal *manager) {
@@ -1709,6 +1748,7 @@ int main(int argc, char **argv) {
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
+    staged_upload_retry(argv[1], &foreign);
     payload_size_changes(argv[1], &foreign);
     copy_with_unindexed_pair(argv[1], &foreign);
     board_order_changes(argv[1], &foreign, &reader);
