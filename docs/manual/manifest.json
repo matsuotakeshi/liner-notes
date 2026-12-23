@@ -657,6 +657,7 @@
       "chapter": 3,
       "sources": [
         "src/session_wani_bbs.c",
+        "src/session_wani_bbs_display.c",
         "src/board_wani.c",
         "src/board_subscriptions.c",
         "src/board_subscriptions.h",
