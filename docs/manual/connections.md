@@ -107,6 +107,10 @@ TTYが必要です。ラッパーはシェルエスケープと.telnetrcを無�
 
 ## Telnetと端末サイズ
 
+パスワード入力に進むと接続が切れる場合は、端末がサーバー側のエコー要求（WILL ECHO）に DO ECHO で応答する設定か確認してください。秘密入力の文字はサーバーから送り返しません。端末サイズの通知（NAWS）がない場合は現在のサイズを保ちます。
+
+If the connection closes at a password prompt, check that your Telnet client answers WILL ECHO with DO ECHO. The server does not echo secret input. Without a window size report (NAWS), the current dimensions stay in effect.
+
 本体はTelnet BINARY・NAWS等を扱います。Telnetでファイルを転送するときは送受信の両方向でBINARYを有効にしてください。転送中に片方向でも無効にすると、次のバイナリ受信処理で接続が切れます。バイナリ転送は対応端末を使用し、単純なソケット試験とTelnet対応試験を混同しません。NAWSで通知した幅・高さを通常画面とDoor PTYへ反映します。サイズ範囲とDoor側の実装は[Door](external-games.md)を参照してください。直接待受はIPv4で、IPv6直接待受は提供しません。
 
 
