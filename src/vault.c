@@ -1277,31 +1277,43 @@ VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t
 VaultResult vault_hide(Vault *v, const Principal *p, uint32_t id) {
     return change(v, p, id, NULL);
 }
-static int file_size(const char *name, uint64_t *size) {
+
+typedef enum { PAYLOAD_ERROR = -1, PAYLOAD_ABSENT = 0, PAYLOAD_PRESENT = 1 } PayloadStatus;
+
+/** A zero-length file is present. Only ENOENT permits trying another name.
+ * Leave size untouched unless measurement succeeds. */
+static PayloadStatus file_size(const char *name, uint64_t *size) {
     int fd = regular_open(name, O_RDONLY);
-    if (fd < 0)
-        return errno == ENOENT ? 0 : -1;
+    if (fd < 0) {
+        return errno == ENOENT ? PAYLOAD_ABSENT : PAYLOAD_ERROR;
+    }
     VaultResult result = measure_payload(fd, size);
     CLOSE(fd);
-    return result == VAULT_OK ? 1 : -1;
+    return result == VAULT_OK ? PAYLOAD_PRESENT : PAYLOAD_ERROR;
 }
 
-static int payload_size(const Vault *v, uint32_t id, VaultPayloadKind kind, uint64_t *size) {
-    char file[VAULT_PATH_CAPACITY];
-    return vault_payload_path(v->root, id, kind, file) ? file_size(file, size) : -1;
+/** Keep the resolved name for callers that will open the selected payload. */
+static PayloadStatus payload_size(const Vault *v, uint32_t id, VaultPayloadKind kind,
+                                  char file[VAULT_PATH_CAPACITY], uint64_t *size) {
+    if (!vault_payload_path(v->root, id, kind, file)) {
+        return PAYLOAD_ERROR;
+    }
+    return file_size(file, size);
 }
 
 /* The directory scan already includes every numbered file, even orphaned
  * parts. Only add the unreceived portion of each live reservation. */
 static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
+    char file[VAULT_PATH_CAPACITY];
     for (unsigned i = 0; i < v->active.count; i++) {
         uint32_t id = v->active.ids[i];
         uint32_t reserved = vault_file(v, id)->upload.size;
         uint64_t bin = 0;
         uint64_t part = 0;
-        int b = payload_size(v, id, VAULT_BIN, &bin);
-        int t = payload_size(v, id, VAULT_PART, &part);
-        if (b < 0 || t < 0 || !vault_usage_reservation(usage, reserved, bin, part)) {
+        PayloadStatus stored = payload_size(v, id, VAULT_BIN, file, &bin);
+        PayloadStatus partial = payload_size(v, id, VAULT_PART, file, &part);
+        if (stored == PAYLOAD_ERROR || partial == PAYLOAD_ERROR ||
+            !vault_usage_reservation(usage, reserved, bin, part)) {
             return VAULT_STORAGE;
         }
     }
@@ -1325,7 +1337,9 @@ static VaultResult count_stored_bytes(const Vault *v, VaultUsage *usage) {
             continue;
         }
         uint64_t bytes = 0;
-        if (!valid_file_id(number) || payload_size(v, number, kind, &bytes) != 1 ||
+        char file[VAULT_PATH_CAPACITY];
+        if (!valid_file_id(number) ||
+            payload_size(v, number, kind, file, &bytes) != PAYLOAD_PRESENT ||
             !vault_usage_payload(usage, number, bytes)) {
             result = VAULT_STORAGE;
             break;
@@ -1404,8 +1418,8 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
 /* Unlink only internally numbered, regular unpublished files under the lock. */
 static int remove_staged(const char *file) {
     uint64_t size;
-    int exists = file_size(file, &size);
-    return exists == 0 || (exists == 1 && !remove(file));
+    PayloadStatus status = file_size(file, &size);
+    return status == PAYLOAD_ABSENT || (status == PAYLOAD_PRESENT && !remove(file));
 }
 
 /* Finish a group of removals under the index lock. Sync even if a retry
@@ -1640,15 +1654,13 @@ typedef struct {
 /* Under the index lock, prefer the numbered payload even if the partial
  * file still exists. Only absence permits falling back to the partial file. */
 static int locate_upload(Vault *v, uint32_t id, UploadSource *source) {
-    if (!vault_payload_path(v->root, id, VAULT_BIN, source->name)) {
+    source->size = 0;
+    PayloadStatus status = payload_size(v, id, VAULT_BIN, source->name, &source->size);
+    if (status == PAYLOAD_ERROR) {
         return 0;
     }
-    source->size = 0;
-    source->staged = file_size(source->name, &source->size);
-    if (!source->staged) {
-        return vault_payload_path(v->root, id, VAULT_PART, source->name);
-    }
-    return source->staged >= 0;
+    source->staged = status == PAYLOAD_PRESENT;
+    return source->staged || vault_payload_path(v->root, id, VAULT_PART, source->name);
 }
 
 typedef enum { UPLOAD_RESUME, UPLOAD_FINALIZE } UploadIntent;
@@ -1691,7 +1703,7 @@ static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *
     if (!locate_upload(v, id, &source)) {
         return VAULT_STORAGE;
     }
-    if (!source.staged && file_size(source.name, &source.size) < 0) {
+    if (!source.staged && file_size(source.name, &source.size) == PAYLOAD_ERROR) {
         return VAULT_STORAGE;
     }
     return upload_progress(source.size, reserved, size);
