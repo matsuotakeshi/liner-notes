@@ -142,6 +142,37 @@ static void test_game_menu(Session *s) {
     assert(!state->presentation.game_menu && trace.menus == 1 && trace.prompts == 1);
 }
 
+/** The GAME list overrides the default even for a connector. A launch inherits it. */
+static void test_door_response_mode(Session *s) {
+    SessionRtbbsState *state = rtbbs(s);
+    int saved = state->presentation.ui.enabled;
+    for (int initial = 0; initial < 2; initial++) {
+        for (int menu = 0; menu < 2; menu++) {
+            for (int connector = 0; connector < 2; connector++) {
+                s->core.structured = initial;
+                s->connection.legacy_connector = connector;
+                state->presentation.ui.enabled = !connector;
+                state->presentation.game_menu = menu;
+                MenuTrace trace = {0};
+                s->connection.io.context = &trace;
+                char games[] = "GAME", launch[] = "DOOR 1";
+                assert(session_impl_door_command(s, games));
+                assert(trace.op == '}' && !trace.number && trace.structured == (initial || menu));
+                assert(s->core.structured == initial && !s->core.pending);
+                memset(&trace, 0, sizeof(trace));
+                assert(session_impl_door_command(s, launch));
+                assert(trace.op == '}' && trace.number == 1 && trace.structured == initial);
+                assert(s->core.structured == initial && !s->core.pending);
+                s->connection.io.context = NULL;
+            }
+        }
+    }
+    state->presentation.ui.enabled = saved;
+    state->presentation.game_menu = 0;
+    s->connection.legacy_connector = 0;
+    s->core.structured = 0;
+}
+
 static void test_menu_input(Session *s) {
     Ui *ui = &rtbbs(s)->presentation.ui;
     ui->language = LANGUAGE_EN;
@@ -251,6 +282,7 @@ void session_menu_test(void) {
     test_menu_priority(s);
     test_reader_menu(s);
     test_game_menu(s);
+    test_door_response_mode(s);
     test_menu_input(s);
     test_vault_menu(s);
     free(ui);
