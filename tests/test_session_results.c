@@ -799,6 +799,25 @@ static void service_selection_test(Session *s, OperationResult *r, const Session
     mmm_result(s, r, view, 3, 0);
     assert(*selected == 34 && m->files.count == 1);
     assert(m->files.ids[0] == 34 && m->files.sizes[0] == 89);
+
+    /* A rejected detail or a list must not replace the implicit download target. */
+    r->page.data.file_detail.entry.id = 55;
+    view.status = SESSION_RESULT_FAILED;
+    m->job = JOB_FILE_ADD;
+    mmm_result(s, r, view, 4, 0);
+    assert(*selected == 34 && m->files.count == 1);
+    view.status = SESSION_RESULT_OK;
+    m->job = JOB_FILES;
+    view.page = NULL;
+    mmm_result(s, r, view, 5, 0);
+    assert(*selected == 34 && m->files.count == 1);
+    memset(&r->page, 0, sizeof(r->page));
+    r->page.kind = OPERATION_PAGE_FILES;
+    r->page.data.files.next = 89;
+    view.page = &r->page;
+    m->job = JOB_FILES;
+    mmm_result(s, r, view, 6, 0);
+    assert(*selected == 34 && m->service_next == 89 && m->files.count == 1);
     s->connection.io = (SessionIO){0};
     free(s->ui_binding.state);
 }
