@@ -340,6 +340,8 @@ static void article_outcomes(void) {
         {ARTICLE_EXTRAS_STORAGE, "ERR extras storage\r\n"},
         {ARTICLE_MANAGEMENT_INVALID, "ERR command\r\n"},
         {ARTICLE_NOT_FOUND, "ERR article storage\r\n"},
+        {ARTICLE_BOARD_DENIED, "ERR article storage\r\n"},
+        {ARTICLE_READ_STATE_STORAGE, "ERR article storage\r\n"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         article = cases[i].status;

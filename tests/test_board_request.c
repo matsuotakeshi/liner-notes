@@ -41,6 +41,11 @@ static void post_rejections(void) {
         {ARTICLE_NOT_FOUND, "ERR no parent\r\n"},
         {ARTICLE_INVALID_QUERY, "ERR command\r\n"},
         {ARTICLE_REVOKED, "ERR session revoked\r\n"},
+        {ARTICLE_MEMBER_STORAGE, "ERR member storage unavailable\r\n"},
+        {ARTICLE_MODERATION_STORAGE, "ERR moderation storage unavailable\r\n"},
+        {ARTICLE_POLICY_STORAGE, "ERR board policy storage\r\n"},
+        {ARTICLE_EXTRAS_STORAGE, "ERR extras storage\r\n"},
+        {ARTICLE_BOARD_DENIED, "ERR board unavailable\r\n"},
         {ARTICLE_POST_UNCERTAIN, "ERR storage uncertain; restart inspection required\r\n"},
         {ARTICLE_MODERATION_WRITE, "ERR article storage\r\n"},
     };
@@ -72,7 +77,15 @@ static void target_rejections(void) {
         check_target(targets[i], ARTICLE_MODERATION_STORAGE,
                      "ERR moderation storage unavailable\r\n");
         check_target(targets[i], ARTICLE_POLICY_STORAGE, "ERR board policy storage\r\n");
+        check_target(targets[i], ARTICLE_MEMBER_STORAGE, "ERR member storage unavailable\r\n");
+        check_target(targets[i], ARTICLE_EXTRAS_STORAGE, "ERR extras storage\r\n");
     }
+    check_target(BOARD_TARGET_READ, ARTICLE_SETTINGS_STORAGE, "ERR article storage\r\n");
+    check_target(BOARD_TARGET_MODERATION, ARTICLE_SETTINGS_STORAGE,
+                 "ERR moderation storage uncertain\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_SETTINGS_STORAGE, "ERR settings storage\r\n");
+    check_target(BOARD_TARGET_READ, ARTICLE_BOARD_DENIED, "ERR article storage\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_BOARD_DENIED, "ERR board unavailable\r\n");
     check_target(BOARD_TARGET_READ, ARTICLE_LOGIN_REQUIRED, "ERR article storage\r\n");
     check_target(BOARD_TARGET_READ, ARTICLE_WITHDRAWN_TARGET, "ERR article storage\r\n");
     check_target(BOARD_TARGET_MODERATION, ARTICLE_LOGIN_REQUIRED, "ERR login required\r\n");
