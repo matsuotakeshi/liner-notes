@@ -249,6 +249,38 @@ static void matching(void) {
     zero(&out, sizeof(out));
     assert(vault_query_match(v, NULL, "*", NULL, &out) == VAULT_DENIED);
 }
+/** Excluded rows never count against a quota. A failed page takes precedence over its rows. */
+static void scoped_match_limits(void) {
+    reset();
+    fill(17);
+    for (size_t i = 0; i < file_count; i++) {
+        if (i != 8 && i != 15 && i != 16) {
+            strcpy(files[i].category, "pub/child");
+            files[i].size = UINT32_MAX;
+        }
+    }
+    limit("LINER_LIMIT_FILE", "10");
+    limit("LINER_LIMIT_BATCH_FILES", "2");
+    limit("LINER_LIMIT_BATCH_BYTES", "20");
+    VaultQueryMatch out;
+    fail_cursor = 17;
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_STORAGE);
+    assert(calls == 3 && last_cursor == 17);
+    zero(&out, sizeof(out));
+    fail_cursor = UINT32_MAX;
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_LIMIT);
+    zero(&out, sizeof(out));
+    strcpy(files[16].category, "other");
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_OK);
+    assert(out.count == 2 && out.bytes == 20 && out.ids[0] == 9 && out.ids[1] == 16);
+    files[8].size++;
+    fail_cursor = 17;
+    calls = 0;
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_LIMIT);
+    assert(calls == 2 && last_cursor == 9);
+    zero(&out, sizeof(out));
+}
+
 static void children(void) {
     reset();
     board_count = 18;
@@ -330,6 +362,7 @@ int main(void) {
     query_scope();
     date_window();
     matching();
+    scoped_match_limits();
     children();
     detail();
     reports();
