@@ -26,6 +26,10 @@ BBSの主画面で `$` を入力すると、パスワードを変更できます
 
 Enter `$` on the main BBS screen to change your password. Enter the current password, then the new one twice. Type `/CANCEL` in uppercase at any of these prompts to cancel.
 
+BBSの主画面では `L` で本日の接続履歴を開き、続きの案内があれば `L +` で次のページを読みます。PDSでは `L` はファイル一覧です。
+
+From the BBS main screen, use `L` for today’s connections and `L +` when another page is available. In PDS, `L` lists files.
+
 ## 掲示板の読み書き
 
 巡回中に記事番号を入力したときや `R` で再読するときは、その時点で巡回しているボードの記事を開きます。

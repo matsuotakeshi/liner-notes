@@ -19,6 +19,10 @@
 |`MA` / `T` / `V`|ボードマップ／現在のボードの未読／接続履歴|
 |`H` / `?` / `GUIDE`|案内／主メニューへ復帰|
 
+自分の接続履歴を開くときは `V`、続きの案内が出たときは `V +` を入力します。
+
+Use `V` to open your connection history. Enter `V +` when the menu offers another page.
+
 ログイン前の `0` で入会します。自由IDの局でのみ希望IDを入力します。自動発行されたIDは[承認後のログイン](accounts.md)にも使います。
 
 以下は v0.78 の80桁×24行のTelnet出力例です。長いアペンド表示は冒頭の24行を掲載しています。
