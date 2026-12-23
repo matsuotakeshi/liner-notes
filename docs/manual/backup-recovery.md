@@ -168,6 +168,10 @@ USERLOGの累計利用時間・回数、ファイル取得数は集計を保持�
 
 After compacting the member journal, compare pending and approved accounts, including members of groups 33–100. Verify approval status, levels and memberships against the backup. Use the original backup to trace who made each change and when.
 
+下書きのある会員では、整理後のデータで最後に保存した題名と本文が開けることも確認してください。整理時に下書きの版番号は1から始まります。整理前の編集セッションは引き継げません。
+
+For a member with a draft, reopen it and compare the most recently saved title and body. Compaction restarts draft revisions at 1. Start a new editing session after restoring the compacted journal.
+
 ## 旧Liner Notes形式との間で移す
 
 `db-migrate` は旧Liner NotesファイルからSQLiteへ、`db-export` はSQLiteから検証可能なファイルへ書き出します。旧RTBBSの変換機能ではありません。SQLite運用に旧 `backup` / `compact` を代用せず、`db-backup` / `db-compact` を使います。`--help` で実際のファイル名・ルート・出力先を確認し、新しいコピーへ出力してください。

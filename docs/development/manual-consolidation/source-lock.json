@@ -57,7 +57,7 @@
   "src/board_policy.c": "2f11dbdaf4cbcc7d470a15b6412d3cbd5c759c658650bf7f60197cddfc8c68ae",
   "src/catalog.c": "5bd11e3eaff9769d50cdf576075431f6c61416e7b6fe71e192a307f336dbc6ab",
   "src/doors.c": "8c17ce872c316dbe85e16df00bd7410550c76b618334d2d6e60750b41764090d",
-  "src/members.c": "8243db22471f6c87467203f5fd3f911eedd7edf46ae2cc01e2893d8536bd8742",
+  "src/members.c": "0bcb56c9d2482afa5662296447b7bc1d64e09e0e757de4e4f7caf500e70cba24",
   "src/profile_store.c": "ec5faad90693de98144ee3db8a3b1361af541251be9591a6f42129e0499eab23",
   "src/runtime.c": "5be8d12846f06ae11bd6aed2742072ee1e6e5ad386c263aca8f9a3916c7dfd98",
   "src/runtime_limits.h": "571b86e4337e7c76abc4e2368ad8b832e3bc0c2a561d86414dbe58f4ba748518",
@@ -589,7 +589,7 @@
   "tests/test_board_wani.c": "3826b522f4e8714379f369accd1f75975ffc5673f45623bccbe719c4ab953b84",
   "tests/test_runtime.py": "966444d786976119cd419757f02b19bb20df436afc0086a937c161832a33b7bc",
   "src/session_mmm_results.c": "5316f151f693332b8e9218a7a33bc94bf4097be2d7422e5f7bc40cf5e045437a",
-  "tests/test_member_journal.py": "215e290378f2b541b31b2c98c65f4d698573bbc7637255e2aed44b4db78d90da",
+  "tests/test_member_journal.py": "f8fc0a23cb391d344f084c30b0b58a324b0c863ac0c2381320e4014fab6759e5",
   "tests/test_vault_journal.py": "a27a7c7f6330cd045fcdd7723d329cebe7b464e8396c89e9df2577cbec34c246",
   "tests/test_upload_core.c": "c3721733ed463f649affd30a937078daa28aa36dcce07a4d0e3efd67093969ba",
   "tests/test_vault_core.c": "6f3d320f917b2ff98aa57f55be5f0d0f323ddc5b752c50b280142eb5e8d34cfc",
@@ -667,5 +667,5 @@
   "tests/test_member_mutes.c": "9359d03fbef49135b43fef0e4aa70ccba304d53bd568fe8b65f40e149fe99d85",
   "src/binary_v1.h": "767a3ed14e1e1ae945bf0a34de4716fe313d54b2f36ffee23a6effee96f2f234",
   "src/member_login.h": "3c30680782c8fefd73ce8475db1d8cdae19c7e90bc299153dc2dcdfc96ee2582",
-  "tests/test_member_accounts.c": "8945d7ba1d31030ea55c114d74f2879eb10925ba1d610d811e5a8d9e99905028"
+  "tests/test_member_accounts.c": "c75a2c43abe1691fb7af08b32887212732ff2b0a3e28224a99361c97ad0dc958"
 }
