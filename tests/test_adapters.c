@@ -2666,6 +2666,57 @@ static void topic_pages(void) {
     puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
+/** A pending operation must not collapse the four case-sensitive scan exits. */
+static void wani_scan_exits(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const char *key;
+        int next;
+        int mark;
+    } cases[] = {{"Q", 1, 1}, {"q", 1, 0}, {"Z", 0, 1}, {"z", 0, 1}, {"!", 1, 1}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (int body = 0; body <= 1; body++) {
+            memset(&s, 0, sizeof(s));
+            reset(&output);
+            s.connection.io = (SessionIO){&output, text, NULL, NULL};
+            s.connection.columns = 80;
+            s.core.active = s.core.user = s.core.pending = 1;
+            s.ui_binding.config = session_ui_default();
+            s.ui_binding.active = session_ui_wani_bbs();
+            WaniUi *u = calloc(1, sizeof(*u));
+            assert(u);
+            s.ui_binding.state = u;
+            u->common.screen = body ? OPEN_SCREEN : INDEX_SCREEN;
+            u->common.job = JOB_MAIL;
+            u->view = body ? WANI_ARTICLE : WANI_INDEX;
+            u->mode = WANI_VIEW_MNOTES;
+            u->unread = u->range_active = u->traversal = u->scan_mark = 1;
+            u->scan_count = 1;
+            u->scan[0] = 42;
+            u->until = 100;
+            strcpy(u->query, "test");
+            char line[8];
+            strcpy(line, cases[i].key);
+            wani_line(&s, line);
+            assert(s.core.pending && u->common.job == JOB_MAIL);
+            assert(u->until == (!strcmp(cases[i].key, "z") ? 0u : 100u));
+            if (body && (!strcmp(cases[i].key, "Q") || !strcmp(cases[i].key, "q"))) {
+                assert(u->view == WANI_ARTICLE && u->common.screen == OPEN_SCREEN);
+                assert(!u->unread && u->range_active && !strcmp(u->query, "test"));
+                assert(u->traversal && u->scan_mark && !u->scan_at && !u->opening);
+            } else {
+                assert(u->view == WANI_HOME_BOARD && u->common.screen == BOARD_SCREEN);
+                assert(!u->range_active && !*u->query && u->scan_mark == cases[i].mark);
+                assert(u->traversal == cases[i].next && u->opening == cases[i].next);
+                assert(u->scan_at == (unsigned)cases[i].next && u->unread == cases[i].next);
+            }
+            free(u);
+            s.ui_binding.state = NULL;
+        }
+    }
+}
+
 /** Reset the path even when busy. KTBBS also clears the previous choices. */
 static void busy_board_root(void) {
     static Session s;
@@ -4657,6 +4708,7 @@ int main(int argc, char **argv) {
     rtbbs_station_entry();
     profile_entry_and_notices();
     topic_pages();
+    wani_scan_exits();
     busy_board_root();
     board_parent_commands();
     board_pages();
