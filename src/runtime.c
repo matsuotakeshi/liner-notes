@@ -617,18 +617,17 @@ static void begin_transfer_drain(Connection *c, int done, uint64_t now) {
 }
 
 /* Discard trailing wire bytes before returning control to the terminal. */
-static void zfinish_pending(Connection *c, uint64_t now) {
+static int zfinish_pending(Connection *c, uint64_t now) {
     int discarded = c->used != 0;
     if (discarded) {
         consume_input(c, c->used);
     }
     TransferDrainDecision decision = connection_transfer_step(&c->zdrain, now, discarded);
     if (decision == TRANSFER_DRAIN_DROP) {
-        drop(c);
-        return;
+        return 0;
     }
     if (decision == TRANSFER_DRAIN_WAIT) {
-        return;
+        return 1;
     }
     Session *s = &c->app;
     terminal_set_binary(&c->terminal, 0);
@@ -639,13 +638,17 @@ static void zfinish_pending(Connection *c, uint64_t now) {
         stop_transfer_helper(c);
     }
     session_zmodem_finish(s, c->zresult, c->zreceipt.id, c->zreceipt.size, c->zreceipt.recovery);
+    return 1;
 }
 
-static int zstart_transfer(Connection *c, uint64_t now) {
+/* A failed helper launch starts a drain, not a transport failure. Only
+ * Z_READY allows the caller to continue using the helper in this pass. */
+typedef enum { Z_READY, Z_DRAINING, Z_DISCONNECT } ZStep;
+
+static ZStep zstart_transfer(Connection *c, uint64_t now) {
     Session *s = &c->app;
     if (next_zgeneration == INT_MAX) {
-        drop(c);
-        return 0;
+        return Z_DISCONNECT;
     }
     c->zgeneration = next_zgeneration++;
     c->zowner = session_transfer_owner(s);
@@ -668,13 +671,13 @@ static int zstart_transfer(Connection *c, uint64_t now) {
     }
     if (!c->zhost) {
         begin_transfer_drain(c, -1, now);
-        return 0;
+        return Z_DRAINING;
     }
-    return 1;
+    return Z_READY;
 }
 
 /* A completed personal receive keeps its helper until the quiet interval ends. */
-static int zpump_transfer(Connection *c, uint64_t now) {
+static ZStep zpump_transfer(Connection *c, uint64_t now) {
     Session *s = &c->app;
     int done = zhost_pump(c->zhost, zbytes, c, now);
     uint64_t bytes, total;
@@ -684,8 +687,7 @@ static int zpump_transfer(Connection *c, uint64_t now) {
         if (!session_notice(s, SESSION_NOTICE_PROGRESS, percent, bytes, total, text,
                             sizeof(text)) ||
             !zbytes(c, (const unsigned char *)text, strlen(text))) {
-            drop(c);
-            return 0;
+            return Z_DISCONNECT;
         }
     }
     if (done) {
@@ -694,9 +696,9 @@ static int zpump_transfer(Connection *c, uint64_t now) {
             stop_transfer_helper(c);
         }
         consume_input(c, c->used);
-        return 0;
+        return Z_DRAINING;
     }
-    return 1;
+    return Z_READY;
 }
 
 static int zroute_request(Connection *c, const char *line) {
@@ -758,30 +760,26 @@ static StreamResult forward_stream_input(Connection *c, StreamDestination destin
     return result;
 }
 
-static void zadvance(Connection *c, uint64_t now, int allow_input) {
+static int zadvance(Connection *c, uint64_t now, int allow_input) {
     /* The helper and zhost watchdog enforce inactivity, not total receive time. */
     if (!prepare_stream(c) || !terminal_binary_ready(&c->terminal)) {
-        drop(c);
-        return;
+        return 0;
     }
     if (c->zdrain.finished) {
-        zfinish_pending(c, now);
-        return;
+        return zfinish_pending(c, now);
     }
-    if (!c->zhost && !zstart_transfer(c, now)) {
-        return;
+    ZStep step = c->zhost ? Z_READY : zstart_transfer(c, now);
+    if (step == Z_READY && output_ready(c)) {
+        step = zpump_transfer(c, now);
     }
-    if (output_ready(c) && !zpump_transfer(c, now)) {
-        return;
+    if (step != Z_READY) {
+        return step == Z_DRAINING;
     }
     const char *line = zhost_request(c->zhost);
     if (line && !zroute_request(c, line)) {
-        drop(c);
-        return;
+        return 0;
     }
-    if (forward_stream_input(c, STREAM_TRANSFER, now, allow_input) == STREAM_DISCONNECT) {
-        drop(c);
-    }
+    return forward_stream_input(c, STREAM_TRANSFER, now, allow_input) != STREAM_DISCONNECT;
 }
 
 /* Use the session's normalized dimensions for both transports. A vanished
@@ -802,17 +800,15 @@ static void apply_naws(Connection *c, Door *door, unsigned old_width, unsigned o
     }
 }
 
-static void door_advance(Connection *c, uint64_t now, int allow_input) {
+static int door_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (!prepare_stream(c)) {
-        drop(c);
-        return;
+        return 0;
     }
     unsigned old_width = c->terminal.telnet.width, old_height = c->terminal.telnet.height;
     StreamResult result = forward_stream_input(c, STREAM_DOOR, now, allow_input);
     if (result == STREAM_DISCONNECT) {
-        drop(c);
-        return;
+        return 0;
     }
     int done = result == STREAM_RETURN_TO_BBS;
     apply_naws(c, done ? NULL : c->door, old_width, old_height);
@@ -826,7 +822,9 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
         terminal_set_binary(&c->terminal, 0);
         session_door_finish(s);
     }
+    return 1;
 }
+
 static void charset_notice(Connection *c, DisplayScreen screen, TerminalEncoding encoding) {
     char text[DISPLAY_OUTPUT_MAX];
     if (session_display_render_charset_notice(&c->app, screen, terminal_encoding_name(encoding),
@@ -1055,18 +1053,20 @@ static int advance_interactive(Connection *c, uint64_t now, int allow_input) {
     return s->core.active;
 }
 
+/* Each mode reports whether to keep the connection. Only this dispatcher
+ * releases the slot; returning from a Door or draining a transfer keeps it. */
 static void advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
+    int keep;
     if (s->connection.door) {
-        door_advance(c, now, allow_input);
-        return;
-    }
-    if (s->connection.zmodem) {
+        keep = door_advance(c, now, allow_input);
+    } else if (s->connection.zmodem) {
         connection_input(&c->clock, now);
-        zadvance(c, now, allow_input);
-        return;
+        keep = zadvance(c, now, allow_input);
+    } else {
+        keep = advance_interactive(c, now, allow_input);
     }
-    if (!advance_interactive(c, now, allow_input)) {
+    if (!keep) {
         drop(c);
     }
 }
