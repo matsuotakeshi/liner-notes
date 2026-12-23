@@ -516,9 +516,21 @@ static void board_pages(Vault *v, const Principal *manager, const Principal *rea
     assert(!page[3].menu && !page[3].order && !page[3].sigop[0] && !page[3].info[0]);
     assert(vault_board_get(v, reader, page[3].name, &detail) == VAULT_OK);
     assert(detail.menu && detail.order == 7 && !strcmp(detail.sigop, "other"));
+    /* A rejected detail must not retain fields from the previous board.
+     * A malformed path is rejected before consulting the catalog. */
+    VaultBoard empty;
+    memset(&empty, 0, sizeof(empty));
     assert(vault_board_get(v, reader, "folder1", &detail) == VAULT_DENIED);
+    assert(!memcmp(&detail, &empty, sizeof(detail)));
+    memset(&detail, 0xff, sizeof(detail));
     assert(vault_board_get(v, reader, "missing", &detail) == VAULT_DENIED);
+    assert(!memcmp(&detail, &empty, sizeof(detail)));
+    memset(&detail, 0xff, sizeof(detail));
     assert(vault_board_get(v, manager, "missing", &detail) == VAULT_NOT_FOUND);
+    assert(!memcmp(&detail, &empty, sizeof(detail)));
+    detail.order = 77;
+    assert(vault_board_get(v, reader, "../Docs", &detail) == VAULT_INVALID);
+    assert(detail.order == 77);
     Principal admin = *manager;
     admin.capabilities |= CAP_VAULT_UPLOAD;
     assert(vault_board_check(v, &admin, "folder1") == VAULT_OK);
@@ -528,6 +540,12 @@ static void board_pages(Vault *v, const Principal *manager, const Principal *rea
     assert(count == 8 && next == 9 && !strcmp(page[3].name, "folder1") && page[3].can_upload);
     assert(vault_boards(v, &admin, next, page, &count, &next) == VAULT_OK);
     assert(count == 5 && !next && !strcmp(page[4].name, "Docs/sub") && !page[4].can_upload);
+    for (size_t i = 0; i < count; i++) {
+        assert(!page[i].can_manage && !page[i].locked && !page[i].keep);
+        assert(!page[i].sigop[0] && !page[i].info[0]);
+    }
+    assert(vault_board_get(v, &admin, "Docs/sub", &detail) == VAULT_OK);
+    assert(detail.can_manage && !detail.can_upload && detail.menu && detail.order == 7);
 }
 
 /* Lists share catalog order but never grants. A second handle appends records
