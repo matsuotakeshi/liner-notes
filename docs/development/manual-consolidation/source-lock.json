@@ -228,7 +228,7 @@
   "src/connection_protocol.h": "d5ccaf232cff406703b04c35985260edd1d72d02cc510331036103dd01ab568c",
   "tests/test_connection_core.c": "94ea36c591586fa7044aa4c540195328fcb975a7d00182bd882216f974b7e6ca",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "e18125b50b14ada197f53255fac4b17114018da3b6818c94e0e51c7d14574edc",
+  "tests/test_adapters.c": "7ac45eab476493f70528d0c50a35b58263156140c3d2772bc44d977249812e14",
   "src/notification_core.c": "35d4034e6433fab1aba61b1610facd56140229b4fe42b23bf88f927231f09695",
   "src/notification_core.h": "ae166cd8b169ef2ad7f86c70c1dae489dbb66f0bc71926c4a708b35738c43630",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -262,7 +262,7 @@
   "src/traversal_core.h": "ba76fffcf1e8923d20bcae3ff1945c7f42bdb1a9bbee85ebb23ea513b2c63c0b",
   "src/traversal_protocol.c": "e29047768e032b074b01e35b6d8f76609291d67125fe2aa06def25cb56e1b00b",
   "src/traversal_protocol.h": "2da556143e4c308a27dc405228ae6cf6f46ddbe5314c427b91bafd7c8541851d",
-  "tests/test_traversal_core.c": "150c576a809e6f425a97dc6708967184b91c4bf0bac007b5a18e8081b6b6d229",
+  "tests/test_traversal_core.c": "c4c48c84434399a9a6b5be75c32530ef970711d61d1a9868411ed8da0f2dae66",
   "src/preference_core.c": "5171e2b6b9efa0264d8b202fd6447851f497a2c99d91a299b2a8c602bb7b1980",
   "src/preference_core.h": "13f505b9bc05ebe263c4d9779c1ec280332e6ea23f7b5c7b6e7780ced7a8f745",
   "tests/test_preference_core.c": "82d3538323bb55108aee571d6ea176e6c1ed68d5c7c98ef20e42441bfe3583ad",
@@ -646,8 +646,8 @@
   "src/session_display.h": "822f9094980f686e61dbbfa88096511a52198d6050d3ba6f68ccc8a51e280a01",
   "src/terminal_charset.c": "fffc5b0b529a0aec479f5274f28dbc25e32ce02d7eb33db385500ed45661cf18",
   "src/terminal_charset.h": "7dc7552784b6ae8dd7a5dd1dff1d59c814b63723b3358792231c7beaa7c3a11f",
-  "src/mmm_scan_cursor.c": "2d2b41893bbc299a05a87a08003b950bbcfe63e44375c0bf068c7e9b3d70a4af",
-  "src/mmm_scan_cursor.h": "6e8ba4c336662fc43935ac4131f17664e81bc316ab87d71d0351fc59a0c42bee",
+  "src/mmm_scan_cursor.c": "e06324a8e5771662bbb66d5d608e83d4190288a89eda43d792ced3f824689fd7",
+  "src/mmm_scan_cursor.h": "081c26611945984b3d1d6a339d9ac4288dcd58dc399e6a2243f4ce01381666e0",
   "src/vault_file_state.c": "d92dfffec5c2573021fce1285ac89d92d150cae666cb10fe61336294ea9f4952",
   "src/vault_file_state.h": "3aa6701ce40015b6909ee2969246abb03e35605e16c0de159a115b278b7b97c7",
   "src/session_mmm_chat.c": "59968bcd7f69fe941e4db5bfd2f842e4bc184012c6b07619f17a2c5660e1c5e0",
@@ -663,5 +663,5 @@
   "src/vault_board_path.h": "3e72382ff224d11bf056fa747d1ce45de2f43848866d0857b4cf2b33ec4cb835",
   "src/session_display_lists.c": "d79ed5629ee6b0a3c149576c7d36d9b7b9f3a45c1e55013b868dc0a03ab2712e",
   "src/session_mmm_mail.c": "18807b834cc36d6895d4198600aab3b6dcc55586157bd1990e54cbc9aa624023",
-  "src/session_mmm_scan.c": "94893391d8c4efc619da2f8dd3c14146e460140303174f979d649012aafaca81"
+  "src/session_mmm_scan.c": "3a92a1c9214024489f262cec6b61d4ac25506adc81855fca1a9191a067d9f156"
 }

@@ -72,6 +72,13 @@ Exclusions apply first, even at the end of a pattern list. The first matching se
 
 When listing individual boards by number or label, include each board only once. If a number and a label refer to the same board, the previous list remains in effect.
 
+個人リストが空のときや末尾に達したとき、標準の巡回へ自動移行しません。
+連続読書では、索引指定のあるボードでも新着記事を読みます。
+
+An empty or exhausted personal list ends the scan without switching to the
+default list. Continuous reading requests new articles even for boards marked
+for index display.
+
 `scanlist` の個人リストでは、先頭の番号が巡回順、`#` に続く番号がボード番号です。
 ラベルがあれば `@` の後に表示し、索引指定の `-i` や `-x` は行末に表示します。
 
