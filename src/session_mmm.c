@@ -5,7 +5,6 @@
 #include "session_vs.h"
 #include "session_wwiv.h"
 #include "session_erika_k.h"
-#include "net_cock_core.h"
 #include "menu.h"
 #include "mmm_input.h"
 #include "command_word.h"
@@ -14,12 +13,10 @@
 #include "vault_commands.h"
 #include "chat.h"
 #include "batch_protocol.h"
-#include "date_filter.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <time.h>
 
 MmmUi *mmm_state(Session *s) {
@@ -178,15 +175,6 @@ int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
     return 0;
 }
 
-int mmm_submit_board_page(Session *s, uint32_t parent, uint32_t cursor, int flat, MmmJob job) {
-    OperationRequest *q = mmm_scoped_request(s, BOARD_NOTE_VIEW, 'B', parent, flat);
-    if (!q) {
-        return 0;
-    }
-    q->cursor = cursor;
-    return mmm_submit(s, q, job);
-}
-
 MmmBoardListing mmm_board_listing(const Session *s) {
     const MmmProfileOps *ops = profile_ops(s);
     if (!ops) {
@@ -198,91 +186,12 @@ MmmBoardListing mmm_board_listing(const Session *s) {
                              .track_groups = ops->track_groups};
 }
 
-void mmm_ui_boards(Session *s, uint32_t cursor) {
-    MmmUi *m = mmm_state(s);
-    MmmBoardListing listing = mmm_board_listing(s);
-    if (mmm_submit_board_page(s, m->parent, cursor, listing.flat, JOB_BOARDS)) {
-        m->screen = NOTES_SCREEN;
-        m->row_count = m->next = 0;
-        m->listed_groups = 0;
-    }
-}
-
-void mmm_ui_board(Session *s, uint32_t id) {
-    if (mmm_simple_operation(s, 'j', 0, id, JOB_BOARD)) {
-        mmm_state(s)->board_target = id;
-    }
-}
-
-void mmm_ui_board_menu(Session *s, uint32_t id) {
-    if (!id) {
-        /* A formatted zero used to be a name, never the current board. */
-        mmm_ui_enter_board(s, "#0", OPEN_BOARD_MENU);
-        return;
-    }
-    mmm_state(s)->action = OPEN_BOARD_MENU;
-    mmm_ui_board(s, id);
-}
-
-OperationRequest *mmm_board_lookup_request(Session *s, const char *name,
-                                           MmmBoardDirectory directory, uint32_t parent) {
-    if (!*name || !mmm_ui_text_valid(name, 80)) {
-        mmm_bad_service_command(s);
-        return NULL;
-    }
-    OperationRequest *q;
-    switch (directory) {
-    case MMM_NET_DIRECTORY:
-        q = mmm_scoped_request(s, BOARD_NET_COCK, NET_LOOKUP, 0, 0);
-        break;
-    case MMM_WANI_DIRECTORY:
-        q = mmm_scoped_request(s, BOARD_WANI, WANI_RESOLVE, parent, 0);
-        break;
-    default:
-        return NULL;
-    }
-    if (q) {
-        strcpy(q->title, name);
-    }
-    return q;
-}
-
-void mmm_ui_enter_board(Session *s, const char *name, MmmBoardAction action) {
-    MmmUi *m = mmm_state(s);
-    m->action = action;
-    uint32_t id;
-    if (!*name) {
-        mmm_ui_board(s, s->core.board);
-        return;
-    }
-    if (mmm_board_number(name, &id)) {
-        mmm_ui_board(s, id);
-        return;
-    }
-    if (strlen(name) > 80) {
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_INVALID_BOARD, NULL);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
-        return;
-    q->action = 'N';
-    strcpy(q->title, name);
-    mmm_submit(s, q, JOB_NAMED);
-}
-
 void mmm_ui_read_article(Session *s, uint32_t id) {
     const MmmProfileOps *ops = profile_ops(s);
     if (ops && ops->board_scoped_index) {
         mmm_read_board_article(s, id, 0, JOB_READ);
     } else {
         mmm_simple_operation(s, 'R', 0, id, JOB_READ);
-    }
-}
-
-void mmm_ui_prepare_post(Session *s, uint32_t parent) {
-    if (mmm_simple_operation(s, 'e', 0, parent, JOB_PREPARE)) {
-        mmm_state(s)->post_parent = parent;
     }
 }
 
@@ -372,34 +281,6 @@ static void return_to_parent(Session *s) {
         m->screen = MAIN_SCREEN;
 }
 
-void mmm_reset_board_path(MmmUi *m) {
-    m->parent = 0;
-    m->depth = 0;
-}
-
-/* Reset the path even if the first page request cannot be submitted. */
-void mmm_ui_root_boards(Session *s) {
-    mmm_reset_board_path(mmm_state(s));
-    mmm_ui_boards(s, 0);
-}
-
-int mmm_pop_board_parent(MmmUi *m) {
-    if (!m->depth) {
-        return 0;
-    }
-    m->parent = m->ancestors[--m->depth];
-    return 1;
-}
-
-void mmm_ui_subboards(Session *s, uint32_t parent) {
-    MmmUi *m = mmm_state(s);
-    if (parent != m->parent && m->depth < sizeof(m->ancestors) / sizeof(m->ancestors[0])) {
-        m->ancestors[m->depth++] = m->parent;
-        m->parent = parent;
-    }
-    mmm_ui_boards(s, 0);
-}
-
 void mmm_ui_choose_profile(Session *s, char *arg) {
     if (!*arg) {
         if (mmm_original_profile(s))
@@ -418,119 +299,6 @@ void mmm_ui_choose_profile(Session *s, char *arg) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_UI_STORAGE, NULL);
     } else if (choice == UI_CHOICE_BUSY || choice == UI_CHOICE_UNAVAILABLE) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_UI_UNAVAILABLE, NULL);
-    }
-}
-
-/* Both open and readnews resolve the board through the same authorized request. */
-void mmm_open_board(Session *s, MmmOpen command) {
-    static const MmmBoardAction actions[] = {OPEN_INDEX, OPEN_BASE, OPEN_NEW, OPEN_NEW_OR_INDEX};
-    MmmUi *m = mmm_state(s);
-    m->continuous = command.continuous;
-    m->stream_paused = 0;
-    m->stream_all = command.all;
-    m->stream_is_board = command.continuous;
-    if (command.mode == MMM_OPEN_ARTICLE) {
-        m->target = command.article;
-    }
-    mmm_ui_enter_board(s, command.board, command.continuous ? OPEN_NEW : actions[command.mode]);
-    if (!s->core.pending && m->input != INPUT_BOARD_PASSWORD) {
-        m->continuous = m->stream_is_board = 0;
-    }
-}
-
-int mmm_open_new_only(const MmmUi *m) {
-    return m->action == OPEN_NEW || m->action == OPEN_NEW_OR_INDEX;
-}
-
-void mmm_ui_note_draft_command(Session *s, const char *arg) {
-    if (!*arg)
-        mmm_simple_operation(s, 'd', 0, 0, JOB_NOTE_DRAFT_STATUS);
-    else if (!strcmp(arg, "resume"))
-        mmm_simple_operation(s, 'o', 0, 0, JOB_NOTE_DRAFT);
-    else if (!strcmp(arg, "drop confirm"))
-        mmm_simple_operation(s, 'd', 0, 0, JOB_NOTE_DRAFT_DROP);
-    else
-        mmm_bad_service_command(s);
-}
-
-void mmm_withdraw_confirmed(Session *s, uint32_t id) {
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_WITHDRAW;
-        q->number = id;
-        q->cursor = 1;
-        mmm_submit(s, q, JOB_NOTE_CHANGE);
-    }
-}
-
-static void note_change(Session *s, const char *arg, int withdraw) {
-    uint32_t id;
-    const char *value = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
-    if (!value || !*value || !mmm_ui_text_valid(value, 80) ||
-        (withdraw && strcmp(value, "confirm"))) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    if (withdraw) {
-        mmm_withdraw_confirmed(s, id);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_RETITLE;
-        q->number = id;
-        strcpy(q->title, value);
-        mmm_submit(s, q, JOB_NOTE_CHANGE);
-    }
-}
-
-int mmm_save_scanlist(Session *s, char *arg, MmmJob job) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q) {
-        return 1;
-    }
-    int valid = 0;
-    if (job == JOB_SCANLIST_SAVE) {
-        q->action = 'W';
-        valid = mmm_scanlist_update(arg, &q->mmm_scanlist);
-    } else if (job == JOB_BIG_MODEL_LIST_SAVE) {
-        q->action = 'w';
-        valid = !strcasecmp(arg, "reset") || (*arg && mmm_scanlist_parse(arg, &q->mmm_scanlist));
-    }
-    if (!valid) {
-        free(q);
-        return 0;
-    }
-    mmm_submit(s, q, job);
-    return 1;
-}
-
-static void scanlist_command(Session *s, char *arg) {
-    if (!*arg) {
-        mmm_simple_operation(s, BOARD_NOTE_VIEW, 'D', 0, JOB_SCANLIST);
-    } else if (!mmm_save_scanlist(s, arg, JOB_SCANLIST_SAVE)) {
-        mmm_bad_service_command(s);
-    }
-}
-
-static void boardlabel_command(Session *s, const char *arg) {
-    if (!s->core.admin) {
-        session_display_menu_or_notice(s, DISPLAY_DIALOG_ADMIN_REQUIRED, NULL);
-        return;
-    }
-    uint32_t id;
-    const char *label = mmm_number_tail(arg, MMM_FIELD_BOARD, &id);
-    if (!label || strlen(label) > MMM_LABEL_MAX) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (q) {
-        q->action = 'L';
-        q->number = id;
-        q->scope = *label != 0;
-        strcpy(q->title, label);
-        mmm_submit(s, q, JOB_LABEL);
     }
 }
 
@@ -578,7 +346,7 @@ static int active_service_line(Session *s, char *text) {
     return mmm_view(s)->screen != MASH_OTHERS_SCREEN && mmm_service_line(s, text);
 }
 
-static void command_usage(Session *s, MmmCommand cmd) {
+void mmm_command_usage(Session *s, MmmCommand cmd) {
     static const DisplayScreen usage[] = {
         [MMM_LOGIN] = DISPLAY_GUIDE_USAGE_MMM_LOGIN,
         [MMM_REGISTER] = DISPLAY_GUIDE_USAGE_MMM_REGISTER,
@@ -608,87 +376,6 @@ static void command_usage(Session *s, MmmCommand cmd) {
         [MMM_TALK] = DISPLAY_GUIDE_USAGE_MMM_TALK,
     };
     session_display_menu_or_notice(s, usage[cmd], NULL);
-}
-
-static void begin_new_scan(Session *s, const char *arg) {
-    if (*arg && strcmp(arg, "-n")) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    mmm_start_new_scan(s, *arg != 0);
-}
-
-void mmm_sequencer_command(Session *s, const char *arg) {
-    /* Exact MASH -? already displayed its own help before trimming. */
-    if (!strcmp(arg, "-?")) {
-        command_usage(s, MMM_SEQUENCER);
-        return;
-    }
-    MmmUi *m = mmm_state(s);
-    if (!*arg) {
-        mmm_simple_operation(s, BOARD_NOTE_VIEW, 'C', 0, JOB_SEQUENCE);
-        return;
-    }
-    uint64_t stamp = 0;
-    if (strcmp(arg, "reset") && !date_filter(arg, &stamp)) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    m->session_since = stamp;
-    m->sequence_override = 1;
-    const DisplayMenuView view = {.reading = {.sequence_at = stamp, .session_sequence = 1}};
-    session_display_menu_or_notice(s, DISPLAY_SCAN_SEQUENCE_NOTICE, &view);
-}
-
-static int notes_command(Session *s, MmmInput input) {
-    MmmUi *m = mmm_state(s);
-    switch (input.command) {
-    case MMM_NOTES:
-        mmm_ui_root_boards(s);
-        break;
-    case MMM_GO:
-        if (*input.argument) {
-            mmm_ui_enter_board(s, input.argument, OPEN_BOARD_MENU);
-        } else {
-            mmm_shared_help(s, "go");
-        }
-        break;
-    case MMM_OPEN: {
-        MmmOpen board;
-        m->topics = 0;
-        if (mmm_open_parse(input.argument, &board)) {
-            mmm_open_board(s, board);
-        } else {
-            mmm_bad_service_command(s);
-        }
-        break;
-    }
-    case MMM_POST:
-        mmm_ui_enter_board(s, input.argument, OPEN_POST);
-        break;
-    case MMM_DRAFT:
-        mmm_ui_note_draft_command(s, input.argument);
-        break;
-    case MMM_RETITLE:
-    case MMM_WITHDRAW:
-        note_change(s, input.argument, input.command == MMM_WITHDRAW);
-        break;
-    case MMM_SCANLIST:
-        scanlist_command(s, input.argument);
-        break;
-    case MMM_BOARDLABEL:
-        boardlabel_command(s, input.argument);
-        break;
-    case MMM_NEW:
-        begin_new_scan(s, input.argument);
-        break;
-    case MMM_SEQUENCER:
-        mmm_sequencer_command(s, input.argument);
-        break;
-    default:
-        return 0;
-    }
-    return 1;
 }
 
 static int open_service(Session *s, MmmInput input) {
@@ -764,8 +451,7 @@ static int navigation_command(Session *s, MmmInput input) {
         break;
     case MMM_HOME:
         m->screen = MAIN_SCREEN;
-        m->parent = 0;
-        m->depth = 0;
+        mmm_reset_board_path(m);
         mmm_menu(s, 1);
         break;
     case MMM_UP:
@@ -821,7 +507,7 @@ void mmm_ui_shared_command(Session *s, char *text) {
     }
     MmmInput input = mmm_parse(text, command_mode(s));
     if (input.usage && input.command > MMM_AMBIGUOUS) {
-        command_usage(s, input.command);
+        mmm_command_usage(s, input.command);
         return;
     }
     if (s->core.user && m->screen == NOTES_SCREEN && (!strcmp(text, "L") || !strcmp(text, "l"))) {
@@ -837,7 +523,7 @@ void mmm_ui_shared_command(Session *s, char *text) {
         return;
     }
     if (navigation_command(s, input) || account_command(s, input) || open_service(s, input) ||
-        notes_command(s, input)) {
+        mmm_notes_command(s, input)) {
         return;
     }
     if (!s->core.user) {

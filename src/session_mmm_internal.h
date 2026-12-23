@@ -554,6 +554,11 @@ typedef struct {
 MmmBoardListing mmm_board_listing(const Session *s);
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
+/** Render the usage entry for a parsed command with a help topic. */
+void mmm_command_usage(Session *s, MmmCommand cmd);
+/** Handle a parsed board or note command. Arguments are borrowed and may
+ * be split in place. Return zero only for commands outside this group. */
+int mmm_notes_command(Session *s, MmmInput input);
 void mmm_ui_shared_logout(Session *);
 /** Let the active dialect handle or translate a borrowed writable input line first. */
 void mmm_editor_line(Session *s, char *text);

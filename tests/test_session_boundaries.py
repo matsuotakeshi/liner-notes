@@ -491,6 +491,22 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(headers.isdisjoint(forbidden | {'session_internal.h'}))
         self.assertIn('vault_record.h', reachable(SRC / 'vault.c'))
 
+    def test_note_commands_share_the_adapter_request_boundary(self):
+        source = SRC / 'session_mmm_notes.c'
+        if not source.exists():  # Earlier revisions parse these commands in session_mmm.c.
+            self.assertIn(
+                'case MMM_RETITLE :', tokens((SRC / 'session_mmm.c').read_text(encoding='utf-8'))
+            )
+            return
+        self.assertEqual(list(session_units()).count(source), 1)
+        for target in ('runtime', 'test-adapters'):
+            self.assertEqual(compile_recipe(target).count('$(SESSION_SOURCES)'), 1, target)
+            self.assertNotIn('src/session_mmm_notes.c', compile_recipe(target))
+        self.assertTrue(set(reachable(source)).isdisjoint(PRIVATE_HEADERS))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertIn('mmm_scoped_request (', body)
+        self.assertNotIn('board_submit (', body)
+
     def test_scan_cursor_uses_projected_boards_only(self):
         source = SRC / 'mmm_scan_cursor.c'
         if not source.exists():  # The baseline advances board positions in the adapter.

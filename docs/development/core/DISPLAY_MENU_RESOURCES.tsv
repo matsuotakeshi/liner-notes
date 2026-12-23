@@ -915,7 +915,7 @@ DISPLAY_THEME_SAVED	messages.txt#THEME_SAVED	session_ui.c	共通	共通	共通	�
 DISPLAY_THEME_SAVE_ERROR	messages.txt#THEME_SAVE_ERROR	session_display_settings.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_THEME_SELECTED	messages.txt#THEME_SELECTED	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_ADMIN_PROFILE_SAVED	notices/admin-profile-saved.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_DIALOG_ADMIN_REQUIRED	notices/admin-required.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_ADMIN_REQUIRED	notices/admin-required.txt	session_mmm_notes.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_APPLICATION_RECEIVED	notices/application-received.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_APPLICATION_UPDATED	notices/application-updated.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_KT_ARTICLE_END	notices/article-list-end.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
@@ -963,7 +963,7 @@ DISPLAY_ERIKA_INCOMING_TELEGRAM	notices/incoming-telegram.txt	session_display.c,
 DISPLAY_OPERATION_CANCELLED	notices/input-cancelled.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_INVALID_APPLICATION_FIELD	notices/invalid-application-field.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_INVALID_ARGUMENT	notices/invalid-argument.txt	session_mmm_services.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_DIALOG_INVALID_BOARD	notices/invalid-board.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_INVALID_BOARD	notices/invalid-board.txt	session_mmm_notes.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIG_READ_LAST	notices/last-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_LIST_END	notices/list-end.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_DIALOG_LOG_OUT_FIRST	notices/log-out-first.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1046,7 +1046,7 @@ DISPLAY_NET_READ_UNAVAILABLE	notices/read-unavailable.txt	session_net_cock.c	―
 DISPLAY_DIALOG_REQUEST_UNAVAILABLE	notices/request-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_display.c	UI	―	UI	UI	―	―	UI	UI	UI	―
-DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm.c, session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm_notes.c, session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_SERVICE_COMMANDS	notices/service-commands.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
