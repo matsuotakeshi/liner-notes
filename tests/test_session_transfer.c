@@ -177,6 +177,24 @@ static void transfer_capabilities(Session *s) {
     }
 }
 
+static void copy_request(void) {
+    BatchSelection batch = {0};
+    assert(batch_add(&batch, 7, 2) && batch_add(&batch, 9, 2));
+    uint32_t next;
+    assert(batch_copy_begin(&batch, "dest/sub", &next) == 1);
+    next = batch_copy_complete(&batch);
+    assert(next == 9);
+    static OperationRequest request;
+    request.board = 42;
+    strcpy(request.body, "old");
+    session_batch_copy_request(&request, &batch, next);
+    assert(request.op == 'Y' && request.action == VAULT_CMD_COPY);
+    assert(request.board == 42 && request.number == 9 && !strcmp(request.body, "dest/sub"));
+    assert(batch.copy_at == 1 && batch.copied[0] && !batch.copied[1]);
+    batch_reset(&batch);
+    assert(!strcmp(request.body, "dest/sub"));
+}
+
 static void batch_commands(Session *s) {
     BatchSelection *batch = &rtbbs(s)->files.batch;
     TransferTrace trace = run_command(s, "BATCH ADD 7", ROUTE_TRANSFER);
@@ -392,6 +410,7 @@ void session_transfer_test(void) {
     argument_limits(s);
     rejection(s);
     transfer_capabilities(s);
+    copy_request();
     batch_commands(s);
     raw_commands(s);
     request_categories();

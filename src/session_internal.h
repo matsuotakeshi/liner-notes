@@ -250,6 +250,15 @@ int session_impl_vault_command(Session *s, char *line);
  */
 int session_impl_vault_children_result(Session *s, const BoardResult *completion, uint64_t now);
 /**
+ * @brief Fill just the operation, action, file ID and destination of a batch copy.
+ * @param request Caller-owned request with any connector context already set.
+ * @param batch Selection with a destination validated by batch_copy_begin.
+ * @param next Nonzero file ID selected by batch_copy_begin or batch_copy_complete.
+ * @note Does not submit the request or advance the selection. The worker checks access.
+ */
+void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
+                                uint32_t next);
+/**
  * @brief Handle the current batch copy receipt and request the next item on success.
  * @param s Session owning the RTBBS interaction.
  * @param completion Borrowed worker result, valid for this call.

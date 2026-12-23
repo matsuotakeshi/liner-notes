@@ -453,8 +453,8 @@ int session_impl_batch_copy_result(Session *s, const BoardResult *completion, ui
         session_impl_prompt(s);
         return 1;
     }
-    BoardRequest q = {.op = 'Y', .action = VAULT_CMD_COPY, .number = next};
-    strcpy(q.body, files->batch.copy_path);
+    BoardRequest q = {0};
+    session_batch_copy_request(&q, &files->batch, next);
     session_impl_submit(s, &q);
     return 1;
 }

@@ -694,9 +694,7 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
         if (copying <= 0) {
             return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
         }
-        q->op = 'Y';
-        q->action = VAULT_CMD_COPY;
-        q->number = next;
+        session_batch_copy_request(q, batch, next);
         u->batch_update = WEB_BATCH_COPY;
         return UPDATE_SUBMIT;
     }
@@ -895,11 +893,8 @@ int session_impl_web_update_result(Session *s, const OperationResult *r, Session
         if (next) {
             OperationRequest *q = calloc(1, sizeof(*q));
             if (q) {
-                q->op = 'Y';
-                q->action = VAULT_CMD_COPY;
-                q->number = next;
                 q->board = s->core.board;
-                strcpy(q->body, ui->files.batch.copy_path);
+                session_batch_copy_request(q, &ui->files.batch, next);
             }
             int queued = q && session_submit(s, q) == SESSION_OPERATION_ACCEPTED;
             free(q);

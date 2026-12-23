@@ -158,6 +158,14 @@ static void batch_match(Session *s, const char *pattern) {
     session_impl_submit(s, &request);
 }
 
+void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
+                                uint32_t next) {
+    request->op = 'Y';
+    request->action = VAULT_CMD_COPY;
+    request->number = next;
+    strcpy(request->body, batch->copy_path);
+}
+
 static void batch_copy(Session *s, const char *path) {
     uint32_t next;
     int state = batch_copy_begin(&rtbbs(s)->files.batch, path, &next);
@@ -174,10 +182,7 @@ static void batch_copy(Session *s, const char *path) {
         return;
     }
     BoardRequest request = {0};
-    request.op = 'Y';
-    request.action = VAULT_CMD_COPY;
-    request.number = next;
-    strcpy(request.body, path);
+    session_batch_copy_request(&request, &rtbbs(s)->files.batch, next);
     session_impl_submit(s, &request);
     rtbbs(s)->files.batch_copying = s->core.pending;
 }
