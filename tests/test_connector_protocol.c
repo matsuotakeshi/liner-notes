@@ -181,6 +181,15 @@ static void snapshot(void) {
     assert(connector_state_format(&q, nonce, out, sizeof(out)));
     assert(strstr(out, "\"auto_id\":1") &&
            strstr(out, "\"registration_status\":\"pending\",\"issued_id\":\"ln00042\""));
+    receipt.login[0] = 0;
+    assert(connector_state_format(&q, nonce, out, sizeof(out)));
+    assert(strstr(out, "\"issued_id\":\"\""));
+    strcpy(receipt.login, "abcdefghijklmnopqrstuvwxyz0123_-");
+    assert(connector_state_format(&q, nonce, out, sizeof(out)));
+    memset(receipt.login, 'a', sizeof(receipt.login));
+    assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
+    strcpy(receipt.login, "Upper");
+    assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
     receipt.login[0] = '"';
     assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
 }
