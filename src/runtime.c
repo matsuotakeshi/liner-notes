@@ -676,19 +676,26 @@ static ZStep zstart_transfer(Connection *c, uint64_t now) {
     return Z_READY;
 }
 
+/* Progress is available only once the helper has drained the wire. Queue it
+ * before recording completion, even if this is the final pump. */
+static int queue_transfer_progress(Connection *c) {
+    uint64_t bytes, total;
+    if (!zhost_progress(c->zhost, &bytes, &total)) {
+        return 1;
+    }
+    char text[192];
+    unsigned percent = total ? (unsigned)(bytes * 100 / total) : 100;
+    return session_notice(&c->app, SESSION_NOTICE_PROGRESS, percent, bytes, total, text,
+                          sizeof(text)) &&
+           zbytes(c, (const unsigned char *)text, strlen(text));
+}
+
 /* A completed personal receive keeps its helper until the quiet interval ends. */
 static ZStep zpump_transfer(Connection *c, uint64_t now) {
     Session *s = &c->app;
     int done = zhost_pump(c->zhost, zbytes, c, now);
-    uint64_t bytes, total;
-    if (zhost_progress(c->zhost, &bytes, &total)) {
-        char text[192];
-        unsigned percent = total ? (unsigned)(bytes * 100 / total) : 100;
-        if (!session_notice(s, SESSION_NOTICE_PROGRESS, percent, bytes, total, text,
-                            sizeof(text)) ||
-            !zbytes(c, (const unsigned char *)text, strlen(text))) {
-            return Z_DISCONNECT;
-        }
+    if (!queue_transfer_progress(c)) {
+        return Z_DISCONNECT;
     }
     if (done) {
         begin_transfer_drain(c, done, now);
