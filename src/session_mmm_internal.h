@@ -611,6 +611,10 @@ typedef struct {
     MmmArticlePage page;
 } KtbbsUi;
 
+static inline const KtbbsUi *ktbbs_view(const Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline int ktbbs_active(const Session *s) {
     return s->ui_binding.active == session_ui_ktbbs();
 }
