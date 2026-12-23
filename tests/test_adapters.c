@@ -339,6 +339,50 @@ static void transfer_preflight_notices(void) {
     }
 }
 
+/** A busy session distinguishes accepted management syntax from a rejected command. */
+static void management_commands(void) {
+    static Session s;
+    static Memory output;
+    static const struct {
+        const char *name, *argument;
+        int sigop, admin;
+    } cases[] = {
+        {"info", "", 1, 1},          {"audit", "8", 1, 1},     {"hide", "2", 1, 1},
+        {"inspect", "", 0, 0},       {"group", "3 4", 1, 1},   {"ungroup", "2", 0, 0},
+        {"applications", "", 0, 1},  {"members", "", 0, 1},    {"member", "", 0, 0},
+        {"approve", "9", 0, 1},      {"suspend", "bad", 0, 0}, {"reinstate", "10", 0, 1},
+        {"boardset", "MiXeD", 0, 1}, {"boardset", "", 0, 0},   {"unknown", "2", 0, 0},
+    };
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session_core_init(&s.core, 17, 1, 1, 1);
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = calloc(1, s.ui_binding.active->state_size);
+    assert(s.ui_binding.state);
+    MmmUi *m = mmm_state(&s);
+    m->language = LANGUAGE_EN;
+    m->screen = MANAGE_SCREEN;
+    m->job = JOB_MAIL;
+    s.core.user = 7;
+    s.core.pending = 1;
+    for (unsigned role = 0; role < 4; role++) {
+        s.core.admin = !!(role & 1);
+        s.core.sigop = !!(role & 2);
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            int handled = s.core.admin ? cases[i].admin : s.core.sigop && cases[i].sigop;
+            char arg[32];
+            strcpy(arg, cases[i].argument);
+            reset(&output);
+            assert(mmm_ui_manage_command(&s, cases[i].name, arg) == handled);
+            assert(!strcmp(arg, cases[i].argument) && s.core.pending && m->job == JOB_MAIL);
+            assert(handled ? strstr((char *)output.data, "Request unavailable") != NULL
+                           : !output.size);
+        }
+    }
+    free(s.ui_binding.state);
+    s.ui_binding.state = NULL;
+}
+
 /** Named and interactive login must remain distinct. Only OFF -n skips a pending save. */
 static void shared_member_commands(void) {
     static Session s;
@@ -2374,6 +2418,7 @@ int main(int argc, char **argv) {
     session_ui_adapter_test();
     busy_chat_commands();
     busy_telegram_lines();
+    management_commands();
     shared_member_commands();
     busy_scanlist_updates();
     busy_parent_lookup();
