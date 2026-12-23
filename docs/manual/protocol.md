@@ -68,6 +68,8 @@ RAW表示で使用します。RAWでもTelnet制御は維持します。
 
 主な拒否応答は `ERR vault denied` / `ERR no file` / `ERR vault busy` / `ERR vault limit` / `ERR vault storage` / `ERR vault syntax`。予約操作ではその時点の認証と所有者を確認します。一般会員は自分の予約だけを扱い、管理者の状態照会・取消権限と本人の書込・確定権限を区別します。
 
+転送方式の記録に失敗し、`ERR vault protocol log … reservation id` が返った場合は、すでに予約が作成されています。新たに予約する前に、その番号を使って `FILESTATUS id` で状態を確認してください。`FILEFINISH id` で `ERR vault protocol log …` が返った場合は、その要求での公開処理には進んでいません。
+
 ## binary-v1
 
 認証後に `TRANSFER BINARY` を送り、`BINARY READY binary-v1` の後にフレームを送ります。Telnetは双方向BINARY交渉が必要でIACのエスケープを維持します。転送中はメニュー・エコー・通常命令を混入させません。
