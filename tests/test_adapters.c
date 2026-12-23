@@ -1362,6 +1362,61 @@ static void directory_pages(void) {
     }
 }
 
+/* Slash commands apply only during composition. In a replacement prompt
+ * the next line is literal, and // has a separate confirmation alphabet. */
+static void vs_edit_prompts(void) {
+    static Session s;
+    static Memory output;
+    static VsUi ui;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.ui_binding.active = session_ui_vs();
+    s.ui_binding.state = &ui;
+    MmmUi *m = &ui.common;
+    m->language = LANGUAGE_EN;
+    ui.posting = 1;
+    m->input = INPUT_TITLE;
+    assert(!vs_editor(&s, (char[]){"/CAN"}));
+    assert(ui.posting && m->input == INPUT_TITLE);
+    m->input = INPUT_BODY;
+    strcpy(m->body, "first\r\nsecond\r\n");
+    assert(!vs_editor(&s, (char[]){" /CAN"}));
+    assert(vs_editor(&s, (char[]){"/h"}));
+    assert(vs_editor(&s, (char[]){"/unknown"}));
+    assert(m->input == INPUT_BODY && ui.posting);
+    assert(vs_editor(&s, (char[]){"/title Ignore:MiXeD:Case"}));
+    assert(!strcmp(m->title, "MiXeD:Case") && m->input == INPUT_EDITOR);
+    assert(vs_editor(&s, (char[]){"/O:3"}));
+    assert(ui.input == VS_IDLE);
+    assert(vs_editor(&s, (char[]){"/o 2"}));
+    assert(ui.input == VS_EDITOR_REPLACE && ui.edit_line == 2);
+    assert(vs_editor(&s, (char[]){"/CAN"}));
+    assert(ui.input == VS_IDLE && !strcmp(m->body, "first\r\n/CAN\r\n"));
+    assert(vs_editor(&s, (char[]){"/D:1"}));
+    assert(!strcmp(m->body, "/CAN\r\n") && m->insert_at == 1);
+    assert(vs_editor(&s, (char[]){"/I:2"}));
+    assert(m->input == INPUT_BODY && m->insert_at == 2);
+    assert(vs_editor(&s, (char[]){"//"}));
+    assert(ui.input == VS_EDITOR_MENU && m->input == INPUT_EDITOR);
+    assert(vs_editor(&s, (char[]){"/ABT"}));
+    assert(vs_editor(&s, (char[]){" "}));
+    assert(ui.input == VS_EDITOR_MENU && ui.posting);
+    reset(&output);
+    assert(vs_editor(&s, (char[]){"l"}));
+    assert(ui.input == VS_EDITOR_MENU && strstr((char *)output.data, "/CAN\r\n"));
+    assert(vs_editor(&s, (char[]){"a"}));
+    assert(ui.input == VS_IDLE && m->input == INPUT_BODY && ui.posting);
+    assert(vs_editor(&s, (char[]){"/new"}));
+    assert(!*m->body && m->insert_at == 1);
+    assert(vs_editor(&s, (char[]){"//"}));
+    assert(vs_editor(&s, (char[]){"N"}));
+    assert(ui.input == VS_IDLE && !ui.posting && m->input == INPUT_NONE);
+    puts("PASS: VS literal replacement, slash commands and confirmation menu");
+}
+
 static void draft_list_output(void) {
     static Session s;
     static Memory output;
@@ -3436,6 +3491,7 @@ int main(int argc, char **argv) {
 
     service_menu_routes();
     directory_pages();
+    vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
     shared_draft_buffers();
