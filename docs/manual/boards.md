@@ -22,6 +22,13 @@ RTBBS端末の `L` / `LIST` は返信を含む記事番号順の一覧です。`
 
 ## 読書中の操作
 
+MMM・MASHでは、索引や記事本文で `f` を押して検索語を入力し、`F` で続きを探します。
+本文からは現在の記事より前を探します。記事を番号で選び直した後は、新たに `f` で検索してください。
+
+In MMM and MASH, press `f` in the index or reader to enter a search term, then `F` to repeat.
+From the reader, the search covers earlier articles. After selecting an article by number,
+start a new search with `f`.
+
 | 操作 | 動作 |
 |---|---|
 | Enter / CONTINUE | 次の記事 |
