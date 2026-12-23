@@ -1,5 +1,12 @@
 # 会員間メールと添付
 
+MMMのメール画面では `send 会員ID` で新しいメールの作成を始めます。
+宛先を指定しただけでは送信されません。相手を確認できたら題名と本文を入力します。
+
+In the MMM mailbox, use `send memberID` to start a message. After the BBS
+resolves the recipient, enter the subject and body. Selecting the recipient
+alone does not send mail.
+
 MMM風UIのメール画面では、`find 語句` で本文と題名を検索し、`news YYYY-MM-DD` で指定日以降の受信メールを表示します。`notify on|off` は会員の通知設定を変更します。送信者は相手が未読の間だけ `killmail 番号 confirm` で送信を取り消せます。送受信の両方の一覧から外れ、添付へのアクセスも取り消されます。
 
 MMMのメール画面では `read 12` と番号だけの `12` は同じメールを開きます。`delete 12 confirm` は受信したメールの削除、`killmail 12 confirm` は未読の送信メールの取消です。実行前に対象番号を確認し、確認語は小文字の `confirm` を入力してください。
