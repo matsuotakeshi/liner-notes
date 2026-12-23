@@ -71,7 +71,8 @@ int mmm_topic_begin_page(Session *s, MmmTopicCursor *cursor, const ConferenceRep
 /* Save MORE before rendering, but decide on a read receipt only afterwards.
  * WANI-BBS has a different latest-entry mode and position rule. */
 const ConferenceReply *mmm_topic_display(Session *s, MmmTopicCursor *cursor,
-                                         const OperationPage *page, const MmmTopicDisplay *display) {
+                                         const OperationPage *page,
+                                         const MmmTopicDisplay *display) {
     if (!page || page->kind != OPERATION_PAGE_CONFERENCE) {
         return NULL;
     }
