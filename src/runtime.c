@@ -936,43 +936,31 @@ static int handle_scan_input(Connection *c, uint64_t now) {
     return 1;
 }
 
-static int receive_frame_byte(Connection *c, unsigned char input, uint64_t now) {
+typedef enum { INPUT_CONTINUE, INPUT_COMPLETE, INPUT_DISCONNECT } InputStep;
+
+static InputStep receive_frame_byte(Connection *c, unsigned char input, uint64_t now) {
     Session *s = &c->app;
     unsigned char byte;
     int decoded = terminal_binary_receive(&c->terminal, input, &byte);
     if (decoded < 0) {
-        return -1;
+        return INPUT_DISCONNECT;
     }
     int complete = decoded ? session_binary_byte(s, byte, now) : 0;
-    return s->core.active ? complete : -1;
+    if (!s->core.active || complete < 0) {
+        return INPUT_DISCONNECT;
+    }
+    return complete ? INPUT_COMPLETE : INPUT_CONTINUE;
 }
 
 static int secret_echo_refused(const Terminal *t, int secret) {
     return secret && t->mode == TERMINAL_TELNET && !telnet_echo(&t->telnet);
 }
 
-static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
+/* Apply a completed terminal event under the current prompt, then check the
+ * next prompt's echo policy before decoding any remaining bytes. */
+static void dispatch_terminal_event(Connection *c, int result, uint64_t now) {
     Session *s = &c->app;
     Terminal *t = &c->terminal;
-    unsigned old_width = t->telnet.width, old_height = t->telnet.height;
-    size_t old_size = t->size;
-    /* The decoder can change Telnet echo and dimensions, but only dispatch
-     * below can switch prompts. Use one UI decision for this byte. */
-    SessionTextInput mode = session_text_input(s, t->line, t->size);
-    t->uppercase = mode.uppercase;
-    t->keys = mode.keys;
-    int result = terminal_receive(t, input, mode.secret);
-    if (result > 0 || t->size != old_size) {
-        connection_input(&c->clock, now);
-    }
-    apply_naws(c, NULL, old_width, old_height);
-    if (result < 0 || secret_echo_refused(t, mode.secret)) {
-        return -1;
-    }
-    if (!result) {
-        return 0;
-    }
-
     s->connection.binary_allowed = terminal_binary_ready(t);
     if (result == TERMINAL_KEY) {
         session_key(s, t->key, now);
@@ -989,7 +977,31 @@ static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     if (secret_echo_refused(t, session_secret(s))) {
         session_abort(s);
     }
-    return 1;
+}
+
+static InputStep receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
+    Session *s = &c->app;
+    Terminal *t = &c->terminal;
+    unsigned old_width = t->telnet.width, old_height = t->telnet.height;
+    size_t old_size = t->size;
+    /* The decoder can change Telnet echo and dimensions, but only dispatch
+     * below can switch prompts. Use one UI decision for this byte. */
+    SessionTextInput mode = session_text_input(s, t->line, t->size);
+    t->uppercase = mode.uppercase;
+    t->keys = mode.keys;
+    int result = terminal_receive(t, input, mode.secret);
+    if (result > 0 || t->size != old_size) {
+        connection_input(&c->clock, now);
+    }
+    apply_naws(c, NULL, old_width, old_height);
+    if (result < 0 || secret_echo_refused(t, mode.secret)) {
+        return INPUT_DISCONNECT;
+    }
+    if (!result) {
+        return INPUT_CONTINUE;
+    }
+    dispatch_terminal_event(c, result, now);
+    return INPUT_COMPLETE;
 }
 
 /* Test output space before asking the UI about a pending input hold.
@@ -1015,6 +1027,34 @@ static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
     return s->core.active;
 }
 
+/* Process at most one frame or terminal event per tick. On a decoder failure
+ * the caller drops the entire buffer. Otherwise retain the unconsumed suffix. */
+static int advance_interactive(Connection *c, uint64_t now, int allow_input) {
+    Session *s = &c->app;
+    terminal_set_text_encoding(&c->terminal, interactive_text(c));
+    if (!tick_interactive(c, now, allow_input)) {
+        return 0;
+    }
+    if (!allow_input || !can_process_input(c)) {
+        return 1;
+    }
+    size_t consumed = 0;
+    terminal_set_binary(&c->terminal, s->connection.binary);
+    while (consumed < c->used) {
+        unsigned char input = c->input[consumed++];
+        InputStep step = s->connection.binary ? receive_frame_byte(c, input, now)
+                                              : receive_text_byte(c, input, now);
+        if (step == INPUT_DISCONNECT) {
+            return 0;
+        }
+        if (step == INPUT_COMPLETE) {
+            break;
+        }
+    }
+    consume_input(c, consumed);
+    return s->core.active;
+}
+
 static void advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (s->connection.door) {
@@ -1026,35 +1066,11 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         zadvance(c, now, allow_input);
         return;
     }
-    terminal_set_text_encoding(&c->terminal, interactive_text(c));
-    if (!tick_interactive(c, now, allow_input)) {
-        drop(c);
-        return;
-    }
-    if (!allow_input || !can_process_input(c)) {
-        return;
-    }
-    /* Decode only up to one completed line, then let the application change input
-     * policy before decoding any following bytes (including a pipelined password). */
-    size_t consumed = 0;
-    terminal_set_binary(&c->terminal, s->connection.binary);
-    while (consumed < c->used) {
-        unsigned char input = c->input[consumed++];
-        int result = s->connection.binary ? receive_frame_byte(c, input, now)
-                                          : receive_text_byte(c, input, now);
-        if (result < 0) {
-            drop(c);
-            return;
-        }
-        if (result > 0) {
-            break;
-        }
-    }
-    consume_input(c, consumed);
-    if (!s->core.active) {
+    if (!advance_interactive(c, now, allow_input)) {
         drop(c);
     }
 }
+
 static void discard_pending_input(Connection *c) {
     c->used = 0;
     discard_output(c);
