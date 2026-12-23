@@ -209,7 +209,7 @@ static void match_completion(Session *s) {
         Reply reply = {0};
         s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
         strcpy(s->connection.connector_update_nonce, NONCE);
-        s->connection.connector_batch_update = 1; /* WEB_BATCH_MATCH */
+        s->connection.connector_batch_update = WEB_BATCH_MATCH;
         result->feedback.batch_match = step != 1;
         SessionResultView view = {.status = step ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
         assert(session_impl_web_update_result(s, result, view));

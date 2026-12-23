@@ -158,6 +158,13 @@ static void batch_match(Session *s, const char *pattern) {
     session_impl_submit(s, &request);
 }
 
+BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback) {
+    BatchIds selected = {.count = feedback->count};
+    memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
+    batch_replace(batch, &selected);
+    return selected;
+}
+
 void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
                                 uint32_t next) {
     request->op = 'Y';

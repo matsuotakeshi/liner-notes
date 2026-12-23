@@ -480,9 +480,7 @@ static void change_receipt(Session *s, const OperationFeedback *feedback) {
 }
 
 static void show_batch_match(Session *s, const OperationFeedback *feedback) {
-    BatchIds selected = {.count = feedback->count};
-    memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
-    batch_replace(&rtbbs(s)->files.batch, &selected);
+    BatchIds selected = session_batch_apply_match(&rtbbs(s)->files.batch, feedback);
     char ids[192], text[384];
     if (!batch_format_ids(&selected, ids, sizeof(ids))) {
         session_abort(s);

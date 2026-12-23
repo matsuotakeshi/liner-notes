@@ -32,8 +32,6 @@ static void update_reply(Session *s, const char *nonce, const char *text, int ok
     free(record);
 }
 
-enum { WEB_BATCH_NONE, WEB_BATCH_MATCH, WEB_BATCH_COPY };
-
 static int number(const char *value, uint32_t *out) {
     if (!strcmp(value, "0")) {
         *out = 0;
@@ -884,9 +882,7 @@ int session_impl_web_update_result(Session *s, const OperationResult *r, Session
     const char *text = r->text;
     int batch_update = s->connection.connector_batch_update;
     if (ok && batch_update == WEB_BATCH_MATCH && r->feedback.batch_match) {
-        BatchIds ids = {.count = r->feedback.count};
-        memcpy(ids.ids, r->feedback.ids, sizeof(ids.ids));
-        batch_replace(&ui->files.batch, &ids);
+        session_batch_apply_match(&ui->files.batch, &r->feedback);
         text = "BATCH UPDATED\r\n";
     } else if (ok && batch_update == WEB_BATCH_COPY && r->feedback.file_copied) {
         uint32_t next = batch_copy_complete(&ui->files.batch);

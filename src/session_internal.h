@@ -249,6 +249,15 @@ int session_impl_vault_command(Session *s, char *line);
  * @return 1 for a directory listing, 0 for other results.
  */
 int session_impl_vault_children_result(Session *s, const BoardResult *completion, uint64_t now);
+enum { WEB_BATCH_NONE, WEB_BATCH_MATCH, WEB_BATCH_COPY };
+
+/**
+ * @brief Replace the current selection from a validated MATCH receipt.
+ * @param batch Session selection whose remembered destination must survive.
+ * @param feedback Borrowed batch match result, already routed by the caller.
+ * @return Original IDs and count for strict response formatting, before capacity limiting.
+ */
+BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback);
 /**
  * @brief Fill just the operation, action, file ID and destination of a batch copy.
  * @param request Caller-owned request with any connector context already set.
