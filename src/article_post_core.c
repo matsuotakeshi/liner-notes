@@ -53,6 +53,24 @@ ArticleOutcome article_prepare_post(const ArticleActor *actor, uint32_t board, u
     return result;
 }
 
+/* Only the final post checks limits. Report the configured byte limit first,
+ * then count quotas, then the repository's capacity or storage failure. */
+static ArticleOutcome post_capacity(const ArticlePostingPolicy *rules, uint32_t board,
+                                    uint32_t user, uint32_t count, size_t body_bytes) {
+    if (body_bytes > rules->body_limit) {
+        return ARTICLE_BODY_LIMIT;
+    }
+    if (count >= CONTENT_ID_MAX || (rules->total_limit && count >= rules->total_limit) ||
+        (user && rules->user_limit && rules->user_posts >= rules->user_limit)) {
+        return ARTICLE_FULL;
+    }
+    int fits = article_repository_post_capacity(board, body_bytes);
+    if (fits < 0) {
+        return ARTICLE_STORAGE;
+    }
+    return fits ? ARTICLE_OK : ARTICLE_FULL;
+}
+
 static ArticleOutcome post_local(const ArticleActor *actor, uint32_t board, uint32_t parent,
                                  const char *guest_name, const char *title, const char *body,
                                  uint32_t *out_id) {
@@ -73,19 +91,9 @@ static ArticleOutcome post_local(const ArticleActor *actor, uint32_t board, uint
         return ARTICLE_NOT_FOUND;
     }
     size_t body_bytes = article_text_length(body, CONTENT_BODY);
-    if (body_bytes > rules.body_limit) {
-        return ARTICLE_BODY_LIMIT;
-    }
-    if (count >= CONTENT_ID_MAX || (rules.total_limit && count >= rules.total_limit) ||
-        (user && rules.user_limit && rules.user_posts >= rules.user_limit)) {
-        return ARTICLE_FULL;
-    }
-    int fits = article_repository_post_capacity(board, body_bytes);
-    if (fits < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (!fits) {
-        return ARTICLE_FULL;
+    result = post_capacity(&rules, board, user, count, body_bytes);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     if (!article_plain_text(title, ARTICLE_TITLE_BYTES) || !body_bytes ||
         body_bytes > CONTENT_BODY) {
