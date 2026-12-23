@@ -2483,6 +2483,53 @@ static void wani_screen_priority(void) {
     assert(ui.view == WANI_ARTICLE && ui.topic.next == 1 && s.core.board == 27);
 }
 
+/** MMM uses its compact guide. MASH adds service commands and role-dependent help. */
+static void shared_screen_priority(void) {
+    static Session s;
+    static MmmUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.core.board = 27;
+    ui.language = LANGUAGE_EN;
+    ui.screen = MAIN_SCREEN;
+    s.core.sigop = 1;
+    s.ui_binding.active->help(&s, "");
+    assert(strstr((char *)output.data, "Number or command."));
+    assert(!strstr((char *)output.data, "manage: board"));
+    reset(&output);
+    s.ui_binding.active = session_ui_mash();
+    s.ui_binding.active->help(&s, "");
+    assert(strstr((char *)output.data, "manual: quick guide"));
+    assert(strstr((char *)output.data, "manage: board"));
+    reset(&output);
+    s.core.sigop = 0;
+    s.ui_binding.active->help(&s, "");
+    assert(!strstr((char *)output.data, "manage: board"));
+    reset(&output);
+    ui.input = INPUT_RESPONSE;
+    ui.first_digit = 7;
+    mmm_prompt(&s);
+    assert(strstr((char *)output.data, "Response number> 7"));
+    reset(&output);
+    application_form_begin(&ui.application);
+    mmm_prompt(&s);
+    assert(strstr((char *)output.data, "REALNAME") && !strstr((char *)output.data, "Response"));
+    reset(&output);
+    ui.input = INPUT_PASSWORD;
+    mmm_prompt(&s);
+    assert(strstr((char *)output.data, "Password>") && !strstr((char *)output.data, "REALNAME"));
+    reset(&output);
+    s.core.pending = 1;
+    mmm_prompt(&s);
+    assert(!output.size && ui.first_digit == 7 && ui.application.step == 1);
+}
+
 /** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
 static void wwiv_slash_commands(void) {
     static Session s;
@@ -4949,6 +4996,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    shared_screen_priority();
     wani_screen_priority();
     net_cock_screen_priority();
     vs_screen_priority();
