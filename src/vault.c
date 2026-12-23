@@ -6,6 +6,7 @@
 #include "vault_catalog.h"
 #include "vault_access.h"
 #include "vault_files.h"
+#include "vault_disk_usage.h"
 #include "vault_file_state.h"
 #include "runtime_limits.h"
 #include "vault.h"
@@ -13,7 +14,6 @@
 #include "vault_paths.h"
 #include "store_limits.h"
 #include "db_index.h"
-#include <dirent.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -830,17 +830,13 @@ static VaultResult check_payload(Vault *v, PayloadOperation operation, int sourc
     return VAULT_OK;
 }
 
-static int valid_file_id(uint32_t id) {
-    return id && id <= VAULT_ID_MAX;
-}
-
 /* Apply the operation's capability check before reporting an invalid ID.
  * Only success hands the caller a locked index for board and owner checks. */
 static VaultResult begin_file(Vault *v, uint32_t id, int permitted, int *fd) {
     if (!permitted) {
         return VAULT_DENIED;
     }
-    if (!valid_file_id(id)) {
+    if (!vault_file_id_valid(id)) {
         return VAULT_INVALID;
     }
     return begin(v, fd);
@@ -955,7 +951,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     if (!allowed_or_manager(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!valid_file_id(id) || (category && !vault_category_valid(category))) {
+    if (!vault_file_id_valid(id) || (category && !vault_category_valid(category))) {
         return VAULT_INVALID;
     }
     LockedDestination locked;
@@ -1070,51 +1066,15 @@ VaultResult vault_hide(Vault *v, const Principal *p, uint32_t id) {
     return change(v, p, id, NULL);
 }
 
-/* The directory scan already includes every numbered file, even orphaned
- * parts. Only add the unreceived portion of each live reservation. */
-static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
-    char file[VAULT_PATH_CAPACITY];
-    for (unsigned i = 0; i < v->active.count; i++) {
+/* Accessing a reservation can evict a cached entry. Pass the measurement
+ * layer only the ID and the reserved length copied under the index lock. */
+static VaultResult measure_usage(Vault *v, VaultUsage *usage) {
+    VaultResult result = vault_disk_usage(v->root, v->last, usage);
+    for (unsigned i = 0; result == VAULT_OK && i < v->active.count; i++) {
         uint32_t id = v->active.ids[i];
         uint32_t reserved = vault_file(v, id)->upload.size;
-        uint64_t bin = 0;
-        uint64_t part = 0;
-        VaultPayloadStatus stored = vault_payload_size(v->root, id, VAULT_BIN, file, &bin);
-        VaultPayloadStatus partial = vault_payload_size(v->root, id, VAULT_PART, file, &part);
-        if (stored == PAYLOAD_ERROR || partial == PAYLOAD_ERROR ||
-            !vault_usage_reservation(usage, reserved, bin, part)) {
-            return VAULT_STORAGE;
-        }
+        result = vault_disk_reservation(v->root, id, reserved, usage);
     }
-    return VAULT_OK;
-}
-
-/* Include unindexed files and count both suffixes when they coexist.
- * Resolve the size exactly as for live reservations. Close the directory
- * before consulting the reservation list or returning an error. */
-static VaultResult count_stored_bytes(const Vault *v, VaultUsage *usage) {
-    DIR *dir = opendir(v->root);
-    if (!dir) {
-        return VAULT_STORAGE;
-    }
-    struct dirent *de;
-    VaultResult result = VAULT_OK;
-    while ((de = readdir(dir)) != NULL) {
-        uint32_t number;
-        VaultPayloadKind kind;
-        if (!vault_parse_payload(de->d_name, &number, &kind)) {
-            continue;
-        }
-        uint64_t bytes = 0;
-        char file[VAULT_PATH_CAPACITY];
-        if (!valid_file_id(number) ||
-            vault_payload_size(v->root, number, kind, file, &bytes) != PAYLOAD_PRESENT ||
-            !vault_usage_payload(usage, number, bytes)) {
-            result = VAULT_STORAGE;
-            break;
-        }
-    }
-    closedir(dir);
     return result;
 }
 
@@ -1127,11 +1087,8 @@ static VaultResult allocate_file_id(Vault *v, VaultEntry *entry, VaultEventBudge
     if (!event_room(v, events)) {
         return VAULT_LIMIT;
     }
-    VaultUsage usage = {.highest = v->last};
-    VaultResult result = count_stored_bytes(v, &usage);
-    if (result == VAULT_OK) {
-        result = count_reserved_bytes(v, &usage);
-    }
+    VaultUsage usage;
+    VaultResult result = measure_usage(v, &usage);
     if (result != VAULT_OK) {
         return result;
     }
@@ -1363,7 +1320,7 @@ typedef enum { UPLOAD_OWNER, UPLOAD_OWNER_OR_MANAGER } UploadScope;
  * Management access applies to status and cancellation only. */
 static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, UploadScope scope,
                                  const VaultFileState **out) {
-    if (!valid_file_id(id)) {
+    if (!vault_file_id_valid(id)) {
         return VAULT_INVALID;
     }
     const VaultFileState *file = file_slot(v, id);
@@ -1652,7 +1609,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     } else if (!vault_capable(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!valid_file_id(id) || !vault_property_valid(kind, value)) {
+    if (!vault_file_id_valid(id) || !vault_property_valid(kind, value)) {
         return VAULT_INVALID;
     }
     int fd;

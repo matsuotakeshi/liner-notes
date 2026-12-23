@@ -51,6 +51,10 @@ int vault_quota_events(uint32_t limit, uint32_t recorded, unsigned active, size_
     return used <= limit && additional <= limit - used;
 }
 
+int vault_file_id_valid(uint32_t id) {
+    return id && id <= VAULT_ID_MAX;
+}
+
 static int add_bytes(VaultUsage *usage, uint64_t bytes) {
     if (bytes > UINT64_MAX - usage->bytes) {
         return 0;

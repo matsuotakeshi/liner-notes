@@ -32,6 +32,9 @@ int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen);
  */
 int vault_quota_events(uint32_t limit, uint32_t recorded, unsigned active, size_t additional);
 
+/** Check the persistent identifier range, independent of local quotas. */
+int vault_file_id_valid(uint32_t id);
+
 /* Initialize highest with the last journal ID and bytes with zero. */
 typedef struct {
     uint32_t highest;

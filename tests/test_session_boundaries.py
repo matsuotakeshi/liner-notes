@@ -51,6 +51,7 @@ PRIVATE_HEADERS = {
     'vault_policy.h',
     'vault_access.h',
     'vault_files.h',
+    'vault_disk_usage.h',
     'vault_catalog.h',
     'vault_file_state.h',
     'vault_record.h',
@@ -64,6 +65,15 @@ PRIVATE_HEADERS = {
     'store_limits.h',
 } | {p.name for pattern in ('*_repository.h', '*_store.h') for p in SRC.glob(pattern)}
 LIFECYCLE = {'session.c', 'session_ui.c'}
+# The publication test includes vault.c directly but still links these file helpers.
+VAULT_FILE_TARGETS = (
+    'runtime',
+    'test-adapters',
+    'vaultctl',
+    'test-vault-core',
+    'test-upload-core',
+    'test-vault-publication',
+)
 
 
 def tokens(text):
@@ -508,14 +518,7 @@ class SessionBoundaries(unittest.TestCase):
         if not source.exists():  # The quality baseline keeps file state inside vault.c.
             self.assertIn('FileState', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
             return
-        for target in (
-            'runtime',
-            'test-adapters',
-            'vaultctl',
-            'test-vault-core',
-            'test-vault-publication',
-            'test-upload-core',
-        ):
+        for target in VAULT_FILE_TARGETS:
             self.assertEqual(compile_recipe(target).count('src/vault_file_state.c'), 1, target)
         forbidden = PRIVATE_HEADERS - {'vault_file_state.h', 'vault_policy.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h'}))
@@ -528,19 +531,26 @@ class SessionBoundaries(unittest.TestCase):
                 'static int regular_open (', tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
             )
             return
-        for target in (
-            'runtime',
-            'test-adapters',
-            'vaultctl',
-            'test-vault-core',
-            'test-upload-core',
-            'test-vault-publication',
-        ):
+        for target in VAULT_FILE_TARGETS:
             self.assertEqual(compile_recipe(target).count('src/vault_files.c'), 1, target)
         allowed = {'vault_files.h', 'storage_sqlite.h'}
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_files.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_disk_usage_has_no_journal_or_session_state(self):
+        source = SRC / 'vault_disk_usage.c'
+        journal = SRC / 'vault.c'
+        if not source.exists():
+            self.assertIn('opendir (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        for target in VAULT_FILE_TARGETS:
+            self.assertEqual(compile_recipe(target).count('src/vault_disk_usage.c'), 1, target)
+        allowed = {'vault_disk_usage.h', 'vault_files.h', 'vault_policy.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_disk_usage.h', reachable(journal))
+        self.assertNotIn('opendir (', tokens(journal.read_text(encoding='utf-8')))
 
     def test_vault_access_only_reads_catalog_and_principal(self):
         source = SRC / 'vault_access.c'

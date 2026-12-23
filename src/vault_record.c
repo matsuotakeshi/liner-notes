@@ -134,7 +134,7 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
             return 0;
         }
     }
-    if (!e->id || e->id > VAULT_ID_MAX || e->size > VAULT_MAX_BYTES ||
+    if (!vault_file_id_valid(e->id) || e->size > VAULT_MAX_BYTES ||
         !vault_entry_text_valid(e->name, e->description, e->publisher)) {
         return 0;
     }

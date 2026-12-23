@@ -276,6 +276,28 @@ static void copy_disk_usage(const char *root, const char *source) {
     vault_close(v);
 }
 
+/* Failed measurements must not publish partial totals or advance the ID. */
+static void disk_usage_errors(const char *root) {
+    char dir[3500];
+    int n = snprintf(dir, sizeof(dir), "%s/disk-errors", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    VaultUsage usage = {.highest = 5, .bytes = 16};
+    assert(vault_disk_usage(dir, 9, &usage) == VAULT_STORAGE);
+    assert(usage.highest == 5 && usage.bytes == 16);
+    assert(vault_init(dir) == VAULT_OK);
+    quota_file(dir, 4, VAULT_PART, "a");
+    assert(vault_disk_usage(dir, 9, &usage) == VAULT_OK);
+    assert(usage.highest == 9 && usage.bytes == 1);
+    quota_file(dir, VAULT_ID_MAX + 1, VAULT_BIN, "b");
+    assert(vault_disk_usage(dir, 10, &usage) == VAULT_STORAGE);
+    assert(usage.highest == 9 && usage.bytes == 1);
+    usage.bytes = UINT64_MAX - 1;
+    assert(vault_disk_reservation(dir, 4, 3, &usage) == VAULT_STORAGE);
+    assert(usage.highest == 9 && usage.bytes == UINT64_MAX - 1);
+    assert(vault_disk_reservation(dir, 4, 2, &usage) == VAULT_OK);
+    assert(usage.highest == 9 && usage.bytes == UINT64_MAX);
+}
+
 static void file_limit(const char *value) {
 #ifdef _WIN32
     assert(!_putenv_s("LINER_LIMIT_FILE", value));
@@ -1322,6 +1344,7 @@ int main(int argc, char **argv) {
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
     copy_disk_usage(argv[1], source);
+    disk_usage_errors(argv[1]);
     configured_file_limit(argv[1], source);
     copy_lineage(argv[1], source);
     snapshot_failures(argv[1]);
