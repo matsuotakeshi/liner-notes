@@ -164,6 +164,41 @@ static void receipts(Session *s) {
     free(result);
 }
 
+/** An oversized receipt stops at the last slot. A shorter page retires old numbers. */
+static void child_receipts(Session *s) {
+    BoardResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    VaultTrace trace = {0};
+    s->connection.io.context = &trace;
+    VaultNavigation *vault = &rtbbs(s)->files.vault;
+    vault_navigation_begin(vault, "games");
+    assert(vault_navigation_complete(vault, 1));
+    result->feedback.child_count = UINT32_MAX;
+    result->feedback.child_next = 18;
+    strcpy(result->feedback.children[0], "games/a");
+    memset(result->feedback.children[15], 'b', 48);
+    assert(!session_impl_vault_children_result(s, result, 0) && !trace.prompts);
+    result->feedback.file_children = 1;
+    assert(session_impl_vault_children_result(s, result, 0));
+    assert(vault->count == 16 && vault->next == 18 && trace.prompts == 1);
+    assert(!strcmp(vault_children_select(vault, 1), "games/a"));
+    assert(strlen(vault_children_select(vault, 16)) == 48 && !vault_children_select(vault, 17));
+    result->feedback.child_count = 1;
+    result->feedback.child_next = 0;
+    strcpy(result->feedback.children[0], "games/c");
+    assert(session_impl_vault_children_result(s, result, 0));
+    assert(!strcmp(vault_children_select(vault, 1), "games/c"));
+    assert(!vault_children_select(vault, 16) && vault->count == 1 && !vault->next);
+    result->feedback.child_count = 0;
+    assert(session_impl_vault_children_result(s, result, 0));
+    assert(!vault_children_select(vault, 1) && vault->child_view && trace.prompts == 3);
+    assert(!strcmp(vault_navigation_path(vault), "games"));
+    s->connection.io.context = NULL;
+    free(result);
+}
+
 void session_vault_test(void) {
     static const SessionUiAdapter observer = {
         .name = "rtbbs", .prepare_request = capture, .emit = emit, .prompt = prompt};
@@ -182,6 +217,7 @@ void session_vault_test(void) {
     queries(s);
     changes(s);
     receipts(s);
+    child_receipts(s);
     free(state);
     free(s);
 }
