@@ -513,19 +513,11 @@ static int change_notification(uint32_t id, unsigned char tag, int enabled, uint
 }
 
 static int replay_notification(const unsigned char *row, uint32_t id) {
-    if (row[8] > 1 || !record_zero_range(row, 1, 4)) {
+    NotificationRecord event;
+    if (!member_record_read_notification(row, &event)) {
         return 0;
     }
-    uint32_t target = 0;
-    if (row[0] == 'M') {
-        if (!record_zero_range(row, 9, 12) || !record_zero_range(row, 16, 124)) {
-            return 0;
-        }
-        target = record_get32(row + 12);
-    } else if (!record_zero_range(row, 9, 124)) {
-        return 0;
-    }
-    return change_notification(id, row[0], row[8], target, NOTIFICATION_REPLAY) == 1;
+    return change_notification(id, event.tag, event.enabled, event.target, NOTIFICATION_REPLAY) == 1;
 }
 
 static void apply_seen(unsigned char *page, uint32_t article, int seen) {

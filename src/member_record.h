@@ -40,6 +40,15 @@ int member_record_preferences_valid(const PreferenceRecord *value, int full);
  * Leave out untouched on failure. Legacy rows return zero dimensions. */
 int member_record_read_preferences(const unsigned char *row, PreferenceRecord *out);
 void member_record_preferences(unsigned char *row, uint32_t id, const PreferenceRecord *value);
+typedef struct {
+    unsigned char tag;
+    int enabled;
+    uint32_t target;
+} NotificationRecord;
+
+/** Read one 128-byte C/N/M row. Leave out unchanged on format errors.
+ * The caller checks checksum, owner, mute target and available slots. */
+int member_record_read_notification(const unsigned char *row, NotificationRecord *out);
 /** C and N store the deny flag with target zero. M stores a mute flag and its target ID. */
 void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
                                 uint32_t target);

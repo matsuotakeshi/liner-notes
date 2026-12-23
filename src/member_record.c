@@ -98,6 +98,26 @@ void member_record_preferences(unsigned char *row, uint32_t id, const Preference
     }
 }
 
+int member_record_read_notification(const unsigned char *row, NotificationRecord *out) {
+    if (row[0] != 'C' && row[0] != 'N' && row[0] != 'M') {
+        return 0;
+    }
+    if (row[8] > 1 || !record_zero_range(row, 1, 4)) {
+        return 0;
+    }
+    uint32_t target = 0;
+    if (row[0] == 'M') {
+        if (!record_zero_range(row, 9, 12) || !record_zero_range(row, 16, 124)) {
+            return 0;
+        }
+        target = record_get32(row + 12);
+    } else if (!record_zero_range(row, 9, 124)) {
+        return 0;
+    }
+    *out = (NotificationRecord){.tag = row[0], .enabled = row[8], .target = target};
+    return 1;
+}
+
 void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
                                 uint32_t target) {
     fixed_event(row, tag, id);
