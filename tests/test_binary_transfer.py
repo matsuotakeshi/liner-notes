@@ -69,6 +69,18 @@ def run(binary, ctl):
                     assert c.protocol.request('PING', lambda x: x == b'PONG') == b'PONG'
                 finally:
                     c.close()
+                # A frame and a text command can arrive together. Dispatch Q alone,
+                # then interpret the buffered suffix under the restored text policy.
+                c = BinaryConnector('127.0.0.1', s.port, 'alice', PASSWORD)
+                try:
+                    wire = c.protocol.wire
+                    wire.send_bytes(b'~\0\0\0\1QPING\r\n')
+                    assert c.protocol.frame() == b'E'
+                    wire.binary_stream = False
+                    wire.await_response(lambda x: x == b'BINARY CLOSED')
+                    wire.await_response(lambda x: x == b'PONG')
+                finally:
+                    c.close()
                 # MENU must be restored after leaving the exclusive mode.
                 c = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
                 try:

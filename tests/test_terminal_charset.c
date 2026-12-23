@@ -38,6 +38,14 @@ static void binary_handoff(void) {
         assert(!terminal_binary_receive(&t, 255, &byte));
         assert(terminal_binary_receive(&t, 255, &byte) == 1 && byte == 255);
         terminal_set_binary(&t, 0);
+        const char *suffix = "PING";
+        for (size_t j = 0; suffix[j]; j++) {
+            assert(!terminal_receive(&t, (unsigned char)suffix[j], 0));
+        }
+        assert(terminal_receive(&t, '\r', 0) == TERMINAL_LINE);
+        assert(t.size == 4 && !memcmp(t.line, suffix, t.size));
+        terminal_clear(&t);
+        assert(!terminal_receive(&t, '\n', 0));
     }
     terminal_set_binary(&t, 1);
     unsigned char byte;
