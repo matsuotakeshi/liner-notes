@@ -250,18 +250,6 @@ static void render_scanlist(Session *s, const MmmScanList *list) {
     }
 }
 
-static void begin_new(Session *s, const OperationResult *r, const MmmScanList *list) {
-    MmmUi *m = mmm_state(s);
-    m->new_since = m->sequence_override ? m->session_since : r->since;
-    m->new_until = r->until;
-    m->stream_at = m->stream_next = m->stream_seen = 0;
-    mmm_scan_begin(&m->scan, ktbbs_active(s) ? NULL : list);
-    m->screen = NEW_SCREEN;
-    m->row_count = 0;
-    m->service_next = 0;
-    mmm_new_page(s, 0);
-}
-
 static void open_news_result(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     if (page->count) {
@@ -832,38 +820,57 @@ static void news_page(Session *s, const ArticlePage *news) {
     mmm_render_news(s, news);
 }
 
+static uint64_t scan_since(const MmmUi *m, const OperationResult *r) {
+    return m->sequence_override ? m->session_since : r->since;
+}
+
+/* Reject a missing list before touching the previous window. Only a global
+ * scan replaces the saved destinations and the manual continuation cursor. */
+static void begin_scan_window(Session *s, MmmJob job, const OperationResult *r,
+                              const OperationPage *page) {
+    MmmUi *m = mmm_state(s);
+    if (job == JOB_NEW_BEGIN && (!page || page->kind != OPERATION_PAGE_MMM_SCANLIST)) {
+        return;
+    }
+    m->new_since = scan_since(m, r);
+    m->new_until = r->until;
+    if (job == JOB_OPEN_WINDOW && !m->stream_is_board) {
+        mmm_open_page(s, 0);
+        return;
+    }
+    if (job == JOB_NEW_BEGIN) {
+        mmm_scan_begin(&m->scan, ktbbs_active(s) ? NULL : &page->data.mmm_scanlist);
+        m->service_next = 0;
+    } else {
+        /* A single board filters by read status, independently of the scan date. */
+        m->new_since = 0;
+        m->scan.custom = 0;
+    }
+    m->screen = NEW_SCREEN;
+    m->row_count = 0;
+    m->stream_at = 0;
+    m->stream_next = 0;
+    m->stream_seen = 0;
+    mmm_new_page(s, 0);
+}
+
 static int handle_scan_result(Session *s, MmmJob job, const OperationResult *r,
                               const OperationPage *page) {
     MmmUi *m = mmm_state(s);
     switch (job) {
     case JOB_SEQUENCE: {
         const DisplayMenuView view = {
-            .reading = {.sequence_at = m->sequence_override ? m->session_since : r->since,
-                        .session_sequence = m->sequence_override}};
+            .reading = {.sequence_at = scan_since(m, r), .session_sequence = m->sequence_override}};
         session_display_menu_or_notice(s, DISPLAY_SCAN_SEQUENCE_NOTICE, &view);
         break;
     }
     case JOB_NEW_BEGIN:
-        if (page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
-            begin_new(s, r, &page->data.mmm_scanlist);
-        }
+    case JOB_OPEN_WINDOW:
+        begin_scan_window(s, job, r, page);
         break;
     case JOB_NEW_PAGE:
         if (page && page->kind == OPERATION_PAGE_ARTICLES) {
             news_page(s, &page->data.articles);
-        }
-        break;
-    case JOB_OPEN_WINDOW:
-        m->new_since = m->sequence_override ? m->session_since : r->since;
-        m->new_until = r->until;
-        if (m->stream_is_board) {
-            m->screen = NEW_SCREEN;
-            m->new_since = 0;
-            m->scan.custom = 0;
-            m->row_count = m->stream_at = m->stream_next = m->stream_seen = 0;
-            mmm_new_page(s, 0);
-        } else {
-            mmm_open_page(s, 0);
         }
         break;
     case JOB_OPEN_PAGE:
