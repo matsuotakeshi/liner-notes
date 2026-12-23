@@ -36,6 +36,10 @@ from the main screen resets the directory to the root.
 
 F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能なファイルボード、`FILEBOARD パス` は現在位置の選択（ルートは `-`）、DIRは直下の子一覧です。番号はその一覧内の位置です。一覧が変わったら、移動先の番号を再確認してください。DIR表示中は番号で子へ、`CD 子パス`、`CD ..` / 0で親へ戻ります。ルートの0はBBS主画面へ戻ります。移動先を閲覧できない場合は元の現在位置を維持します。
 
+新しい一覧を受け取ると、前の一覧にしかなかった番号は使えなくなります。一覧の更新だけで現在位置は変わりません。
+
+A new directory listing replaces all previous numbers without changing the current path.
+
 DIR の表示名が未設定のときは、パスの最後の名前を使います。同じ文字列で始まる別の親の子や、さらに下の階層は混ざりません。
 
 DIR uses the last part of the path when there is no display name. It omits grandchildren and boards under other parents with similar names.
