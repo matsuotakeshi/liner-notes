@@ -55,6 +55,47 @@ static void selection(void) {
     BatchIds all = batch_ids(&b, 0);
     assert(all.count == 16 && all.ids[15] == 16);
 }
+/** Remove any position before, at or after the next copy, including a finished copy. */
+static void remove_during_copy(void) {
+    for (unsigned count = 1; count <= BATCH_CAPACITY; count++) {
+        for (unsigned cursor = 0; cursor <= count; cursor++) {
+            BatchSelection original = {0};
+            for (unsigned i = 0; i < count; i++) {
+                assert(batch_add_sized(&original, i + 1, BATCH_CAPACITY, 100 + i));
+                if (i % 2) {
+                    batch_downloaded(&original, i + 1);
+                }
+            }
+            uint32_t next;
+            assert(batch_copy_begin(&original, "dest", &next) == 1 && next == 1);
+            for (unsigned i = 0; i < cursor; i++) {
+                batch_copy_complete(&original);
+            }
+            for (unsigned removed = 0; removed < count; removed++) {
+                BatchSelection b = original;
+                batch_remove(&b, removed + 1);
+                assert(b.count == count - 1 && b.copy_at == cursor - (removed < cursor));
+                assert(!strcmp(b.copy_path, "dest"));
+                for (unsigned i = 0; i < b.count; i++) {
+                    unsigned old = i + (i >= removed);
+                    assert(b.ids[i] == old + 1 && b.sizes[i] == 100 + old);
+                    assert(b.done[i] == old % 2 && b.copied[i] == (old < cursor));
+                }
+                assert(!b.ids[b.count] && !b.sizes[b.count]);
+                assert(!b.done[b.count] && !b.copied[b.count]);
+            }
+        }
+    }
+    /* Legacy input may repeat an ID. Refresh/remove the first, acknowledge all. */
+    BatchSelection b = {0};
+    batch_replace(&b, &(BatchIds){{5, 8, 5}, 3});
+    assert(batch_add_sized(&b, 5, 1, 123) && b.sizes[0] == 123 && !b.sizes[2]);
+    batch_downloaded(&b, 5);
+    assert(b.done[0] && !b.done[1] && b.done[2]);
+    batch_remove(&b, 5);
+    assert(b.count == 2 && b.ids[0] == 8 && b.ids[1] == 5 && b.done[1] && !b.sizes[1]);
+}
+
 static void transfer_and_copy(void) {
     BatchSelection b = {0}, other = {0};
     uint32_t next;
@@ -168,6 +209,7 @@ int main(void) {
     assert(batch_download_complete(&empty, 1));
     selected_sizes();
     selection();
+    remove_during_copy();
     transfer_and_copy();
     protocol();
     completion_orders();
