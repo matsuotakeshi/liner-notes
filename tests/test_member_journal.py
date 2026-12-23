@@ -375,6 +375,25 @@ def live_drafts(binary):
         print('PASS: live fixed and extended drafts, snapshot and subsequent append')
 
 
+def replaced_draft(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        owner = account(1, b'owner')
+        source.write_bytes(journal([owner]))
+        subprocess.run([binary, source, 'erase'], check=True)
+        saved = draft('D', 1, b'reply\r\n', parent=3, title=b't' * 80)
+        put(saved, 8, 5)
+        erased = row('D', values=[(16, 2)], size=1152)
+        assert source.read_bytes() == journal([owner, saved, erased])
+        reopened = Path(tmp) / 'replay'
+        reopened.write_bytes(source.read_bytes())
+        subprocess.run([binary, reopened, 'replace'], check=True)
+        final = draft('D', 3, b'', parent=3, title=b'short')
+        put(final, 8, 5)
+        assert reopened.read_bytes() == journal([owner, saved, erased, final])
+        print('PASS: draft removal, stale revision, independent replay and new empty body')
+
+
 def live_groups(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -495,6 +514,7 @@ if __name__ == '__main__':
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
+        replaced_draft(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())
         live_moves(Path(sys.argv[3]).resolve())
         member_keys(Path(sys.argv[3]).resolve())

@@ -38,6 +38,39 @@ static void check_accounts(void) {
     assert(!members_auth("ln00004", "third-account", 0));
 }
 
+static void check_draft(uint32_t revision, const MemberDraft *expected) {
+    static MemberDraft saved;
+    memset(&saved, 0xaa, sizeof(saved));
+    assert(members_draft(1, &saved) == (expected != NULL));
+    assert(!members_broken() && saved.revision == revision);
+    if (!expected) {
+        assert(!saved.board && !saved.parent && !*saved.title && !*saved.body);
+        return;
+    }
+    assert(saved.board == expected->board && saved.parent == expected->parent);
+    assert(!strcmp(saved.title, expected->title) && !strcmp(saved.body, expected->body));
+}
+
+static void replace_draft(int resume) {
+    static MemberDraft draft = {.board = 5, .parent = 3};
+    uint32_t revision = 99;
+    if (resume) {
+        check_draft(2, NULL);
+        assert(!members_store_draft(1, NULL, 2, 1, &revision) && revision == 99);
+        strcpy(draft.title, "short");
+        assert(members_store_draft(1, &draft, 0, 0, &revision) == 1 && revision == 3);
+        check_draft(3, &draft);
+        return;
+    }
+    memset(draft.title, 't', 80);
+    strcpy(draft.body, "reply\r\n");
+    assert(members_store_draft(1, &draft, 0, 0, &revision) == 1 && revision == 1);
+    assert(!members_store_draft(1, NULL, 0, 1, &revision) && revision == 1);
+    check_draft(1, &draft);
+    assert(members_store_draft(1, NULL, 1, 1, &revision) == 1 && revision == 2);
+    check_draft(2, NULL);
+}
+
 static void write_drafts(const char *target) {
     static MemberDraft draft = {.board = 7, .title = "T"};
     uint32_t revision = 0;
@@ -47,6 +80,7 @@ static void write_drafts(const char *target) {
         strcpy(draft.body + lengths[i] - 2, "\r\n");
         assert(members_store_draft(1, &draft, revision, 0, &revision) == 1);
         assert(revision == i + 1);
+        check_draft(revision, &draft);
     }
     assert(members_compact(target));
     assert(!members_compact(target));
@@ -148,6 +182,8 @@ int main(int argc, char **argv) {
         write_drafts(argv[3]);
     } else if (!strcmp(argv[2], "change") || !strcmp(argv[2], "verify-change")) {
         password_changes(!strcmp(argv[2], "verify-change"));
+    } else if (!strcmp(argv[2], "erase") || !strcmp(argv[2], "replace")) {
+        replace_draft(!strcmp(argv[2], "replace"));
     } else if (!strcmp(argv[2], "create")) {
         register_accounts();
         check_accounts();
