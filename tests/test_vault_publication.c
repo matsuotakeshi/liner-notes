@@ -496,6 +496,45 @@ static void delegated_categories(void) {
     free(v);
 }
 
+/* A copy needs both scopes. A menu can receive a category change but
+ * not a payload. An ancestor can manage old files under a missing name,
+ * never turn that missing name into a destination. */
+static void file_board_pairs(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    Principal p = {"test:operator", CAP_VAULT_READ, 0, 0, {0}, {0}};
+    FileDestination dest;
+    assert(resolve_destination(v, "New", &dest));
+    assert(!manages_file_boards(v, &p, "Old", &dest));
+    assert(vault_catalog_apply_policy(&v->catalog, "-|none|none"));
+    assert(vault_catalog_apply_policy(&v->catalog, "Old|none|none"));
+    assert(vault_catalog_apply_policy(&v->catalog, "New|none|none"));
+    for (unsigned mask = 0; mask < 32; mask++) {
+        int source = !!(mask & (1 | 4));
+        int target = !!(mask & (2 | 4));
+        p.capabilities = mask & 8 ? 0 : CAP_VAULT_READ;
+        if (mask & 4) {
+            p.capabilities |= CAP_VAULT_MANAGE;
+        } else if (mask & 8) {
+            source = target = 0;
+        }
+        strcpy(v->catalog.boards[1].sigop, mask & 1 ? p.subject : "other");
+        strcpy(v->catalog.boards[2].sigop, mask & 2 ? p.subject : "other");
+        v->catalog.boards[2].layout.menu = !!(mask & 16);
+        assert(resolve_destination(v, NULL, &dest));
+        assert(manages_file_boards(v, &p, "Old", &dest) == source);
+        assert(!resolve_destination(v, "New/Missing", &dest));
+        assert(resolve_destination(v, "New", &dest));
+        assert(manages_file_boards(v, &p, "New", &dest) == target);
+        assert(manages_file_boards(v, &p, "Old", &dest) == (source && target));
+        assert(manages_file_boards(v, &p, "Old/Missing", &dest) == (source && target));
+        if (source && target) {
+            assert(accepts_upload(v, &p, &dest, VAULT_ACCESS_MANAGER) == !(mask & 16));
+        }
+    }
+    free(v);
+}
+
 /* Each request must check the current ancestor grants and policy. Only
  * existing records can use delegated access to a missing destination. */
 static void board_access_paths(void) {
@@ -1166,6 +1205,7 @@ int main(int argc, char **argv) {
     replay_copy();
     delegated_categories();
     board_access_paths();
+    file_board_pairs();
     full_board_catalog();
     stable_catalog_indices();
     mismatched_payload(argv[1], source, "payloa");
