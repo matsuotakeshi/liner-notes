@@ -313,6 +313,23 @@ static void busy_note_requests(Session *s, const SessionUiAdapter *ui) {
     mmm_stream_step(s);
     assert(m->stream_paused && !m->continuous && !m->stream_at);
     assert(s->core.pending && m->job == JOB_READ);
+
+    /* A refused start cannot replace a paused board scan. A line resume
+     * must retain the pending receipt, even when its submission is busy. */
+    m->screen = NEW_SCREEN;
+    m->stream_is_board = 1;
+    m->stream_next = 22;
+    m->stream_seen = 66;
+    m->stream_seen_board = 8;
+    assert(!mmm_start_new_scan(s, 1));
+    assert(!m->continuous && m->stream_paused && m->stream_is_board);
+    assert(mmm_service_line(s, (char[]){"c"}));
+    assert(m->continuous && !m->stream_paused && m->stream_is_board);
+    mmm_stream_step(s);
+    assert(m->stream_paused && !m->continuous && m->stream_is_board);
+    assert(m->stream_seen == 66 && m->stream_seen_board == 8);
+    assert(!m->stream_at && m->stream_next == 22 && m->rows[0] == 12);
+    assert(s->core.pending && m->job == JOB_READ);
     s->connection.io = (SessionIO){0};
     free(s->ui_binding.state);
 }
