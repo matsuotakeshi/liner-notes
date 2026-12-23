@@ -69,6 +69,8 @@ SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` �
 `A/BB` はその範囲に含まれません。ボードを設定した保管庫では、複製先に既存のボードを指定します。
 管理者もメニュー専用ボードには複製やアップロードができません。配下の登録可能なボードを選んでください。
 担当範囲にある未登録のボード名を指定しても、親ボードへの登録や複製には切り替わりません。
+ボードを後から設定すると、以前の分類名が一覧にないファイルや受信予約にも現在の管理権限が適用されます。
+担当のSIGOPが自分の受信予約を再開できても、その分類名で新たに登録するにはボードの作成が必要です。
 事前確認では登録先を確保しません。予約前にボードの設定が変わって登録を拒否された場合は、一覧を開き直して登録先を確認してください。
 
 保管庫のファイル番号には欠番があるため、最大の番号から登録件数は分かりません。
@@ -93,6 +95,8 @@ A SIGOP for `A/B` also manages `A/B/C`. The similarly named `A/BB` is outside th
 When vault boards are configured, select an existing destination board for a copy.
 Even managers cannot copy or upload files to a menu-only board. Choose a writable board under it.
 If the requested board does not exist, the vault does not redirect the upload or copy to its parent, even within your delegated area.
+When you enable boards, current management rights apply to older files and reservations even if their categories are missing from the list.
+A SIGOP may still resume their own upload within their area. New uploads to that path require an existing board.
 A preliminary check does not reserve the destination. If the board settings change and the server denies your upload, refresh the list and check the destination.
 
 File IDs may have gaps. The highest ID does not indicate the file count.
