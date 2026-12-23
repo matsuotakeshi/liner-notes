@@ -116,6 +116,42 @@ static void structured_headers(const char *database_path) {
     }
 }
 
+static void verify_pending_rows(const char *database_path) {
+    static const struct {
+        const char *magic;
+        size_t bytes;
+    } samples[] = {{"RTMOD001", 32}, {"RTEXTRA1", 512}, {"LNPROF01", 4096}};
+    for (size_t i = 0; i < 3; i++) {
+        char path[PATH_MAX];
+        int n = snprintf(path, sizeof(path), "%s-event-%zu", database_path, i);
+        assert(n > 0 && n < (int)sizeof(path));
+        int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+        assert(fd >= 0 && storage_write(fd, samples[i].magic, 8) == 8);
+        unsigned char row[4096] = {1};
+        size_t bytes = samples[i].bytes;
+        record_put32(row + bytes - 4, event_sum(row, bytes));
+        assert(storage_write(fd, row, bytes) == (ssize_t)bytes);
+        assert(!storage_sync(fd));
+        for (int k = 0; k < 2; k++) {
+            assert(storage_write(fd, row, bytes) == (ssize_t)bytes);
+        }
+        assert(!storage_sync(fd));
+        assert(storage_write(fd, row, bytes) == (ssize_t)bytes);
+        assert(storage_write(fd, row, bytes - 1) == (ssize_t)bytes - 1);
+        assert(storage_sync(fd) < 0);
+        storage_close(fd);
+        fd = storage_open(path, O_RDONLY, 0);
+        assert(fd >= 0 && storage_seek(fd, 8, SEEK_SET) == 8);
+        unsigned char copy[4096];
+        for (int k = 0; k < 3; k++) {
+            assert(storage_read(fd, copy, bytes) == (ssize_t)bytes);
+            assert(!memcmp(copy, row, bytes));
+        }
+        assert(storage_read(fd, copy, 1) == 0);
+        assert(!storage_close(fd));
+    }
+}
+
 static void structured_import(const char *database_path) {
     assert(!storage_init_structured(database_path));
     assert(!storage_database());
@@ -124,6 +160,7 @@ static void structured_import(const char *database_path) {
     assert(n > 0 && n < (int)sizeof(path));
     assert(storage_init_structured(path));
     structured_headers(database_path);
+    verify_pending_rows(database_path);
     const char *slash = strrchr(database_path, '/');
     assert(slash);
     n = snprintf(path, sizeof(path), "%.*s/index.dat", (int)(slash - database_path), database_path);
