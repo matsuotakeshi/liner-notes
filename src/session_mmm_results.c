@@ -75,7 +75,7 @@ static void browse_result(Session *s, const ArticlePage *page) {
         }
         return;
     }
-    if (m->browse >= BROWSE_FLAT_LIST) {
+    if (mmm_flat_browse(m->browse)) {
         ktbbs_render_articles(s, page, m->browse == BROWSE_KTBBS_TITLE);
         return;
     }
@@ -124,8 +124,7 @@ static void browse_result(Session *s, const ArticlePage *page) {
             mmm_ui_read_article(s, m->root);
             return;
         }
-        mmm_ui_browse(s, BROWSE_READ,
-                      (MmmBrowseRange){.start = m->root + 1, .unread = m->unread != 0});
+        mmm_next_note(s, m->unread);
         return;
     }
     session_display_menu_or_notice(s, DISPLAY_GUIDE_NOTE_NOT_FOUND, NULL);

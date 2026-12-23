@@ -341,7 +341,7 @@ void mmm_continue_browse(Session *s, uint32_t cursor) {
     q->cursor = cursor;
     q->descending = m->descending;
     q->notes_unread = m->unread;
-    if (m->browse >= BROWSE_FLAT_LIST) {
+    if (mmm_flat_browse(m->browse)) {
         q->action = 'F';
     }
     if (m->search_responses || m->search_next) {
@@ -358,6 +358,13 @@ void mmm_ui_browse(Session *s, MmmBrowse purpose, MmmBrowseRange range) {
     m->unread = range.unread;
     m->number_seen = 0;
     mmm_continue_browse(s, range.start);
+}
+
+/* Explicit note jumps clear the unread filter. Reaching the end of a
+ * thread during unread traversal carries it to the next base instead. */
+void mmm_next_note(Session *s, int unread) {
+    uint32_t next = mmm_view(s)->root + 1;
+    mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.start = next, .unread = unread != 0});
 }
 
 static void read_search(Session *s, uint32_t start) {
@@ -1388,13 +1395,12 @@ static void article_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
     MmmReadAction action = input.action;
     if (action == MMM_READ_NEXT_NOTE) {
-        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.start = m->root + 1});
+        mmm_next_note(s, 0);
     } else if (action == MMM_READ_LAST) {
         mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.root = m->root, .descending = 1});
-    } else if (action == MMM_READ_TITLES) {
-        mmm_ui_browse(s, BROWSE_TITLES, (MmmBrowseRange){.root = m->root, .start = m->article + 1});
-    } else if (action == MMM_READ_NEXT) {
-        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.root = m->root, .start = m->article + 1});
+    } else if (action == MMM_READ_TITLES || action == MMM_READ_NEXT) {
+        MmmBrowse purpose = action == MMM_READ_TITLES ? BROWSE_TITLES : BROWSE_READ;
+        mmm_ui_browse(s, purpose, (MmmBrowseRange){.root = m->root, .start = m->article + 1});
     } else if (action == MMM_READ_PREVIOUS && m->article != m->root) {
         mmm_ui_browse(s, BROWSE_READ,
                       (MmmBrowseRange){.root = m->root, .start = m->article - 1, .descending = 1});

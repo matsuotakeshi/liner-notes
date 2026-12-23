@@ -177,6 +177,13 @@ typedef enum {
     BROWSE_FLAT_BODY
 } MmmBrowse;
 
+/* Request construction and result routing must agree on flat views,
+ * independent of the order in which new reader modes are declared. */
+static inline int mmm_flat_browse(MmmBrowse purpose) {
+    return purpose == BROWSE_FLAT_LIST || purpose == BROWSE_KTBBS_TITLE ||
+           purpose == BROWSE_FLAT_BODY;
+}
+
 /** Initial range for a new browse. Subsequent pages only replace the cursor. */
 typedef struct {
     uint32_t root, start;
@@ -510,6 +517,7 @@ int mmm_read_board_article(Session *s, uint32_t id, uint32_t root, MmmJob job);
  * On success set number and transfer ownership to mmm_submit. NULL reports allocation failure. */
 OperationRequest *mmm_scan_article_request(Session *s, uint32_t board);
 void mmm_ui_browse(Session *, MmmBrowse purpose, MmmBrowseRange range);
+void mmm_next_note(Session *s, int unread);
 void mmm_ui_prepare_post(Session *, uint32_t);
 /** Submit an article withdrawal after the calling UI has checked its confirmation. */
 void mmm_withdraw_confirmed(Session *s, uint32_t id);
