@@ -1056,8 +1056,11 @@ static void snapshot_file_fields(void) {
     assert(!vault_file_snapshot(&file, &plan) && plan.outcome == '?');
 
     file.upload = (VaultEntry){.id = 7, .created = 42, .publisher = "source", .name = "old"};
-    file.entry = (VaultEntry){.id = 7, .created = UINT64_C(5000000000), .publisher = "owner",
-                              .name = "current", .ascii = 1};
+    file.entry = (VaultEntry){.id = 7,
+                              .created = UINT64_C(5000000000),
+                              .publisher = "owner",
+                              .name = "current",
+                              .ascii = 1};
     file.state = VAULT_UPLOAD_COMMITTED;
     file.hidden = file.deleted = 1;
     strcpy(file.protocol, "LINE");
