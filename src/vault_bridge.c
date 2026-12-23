@@ -727,6 +727,27 @@ void vault_bridge_execute(IdentityProvider identity, uint32_t user, uint32_t epo
     }
 }
 
+typedef enum { BEFORE_FINISH, AFTER_RESERVATION } UploadLogPhase;
+
+/** Logging must succeed before publication. After a successful start the
+ * reservation already exists, so report its number even if logging fails. */
+static int log_upload(const Principal *principal, uint32_t id, const char *label,
+                      UploadLogPhase phase, BoardResult *response) {
+    VaultResult result = vault_upload_protocol(store, principal, id, label);
+    if (result == VAULT_OK) {
+        return 1;
+    }
+    response->feedback.failed = 1;
+    const char *reason = vault_result_name(result);
+    if (phase == AFTER_RESERVATION) {
+        snprintf(response->text, sizeof(response->text),
+                 "ERR vault protocol log %s reservation %u\r\n", reason, (unsigned)id);
+    } else {
+        snprintf(response->text, sizeof(response->text), "ERR vault protocol log %s\r\n", reason);
+    }
+    return 0;
+}
+
 void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t epoch,
                            const char *line, unsigned protocol, BoardResult *response) {
     char *out = response->text;
@@ -743,26 +764,19 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
                                  &response->feedback.failed, &response->feedback.downloaded_file)) {
         return;
     }
-    unsigned id = 0;
+    /* Keep the legacy finish probe separate from the transfer parser. */
+    unsigned finishing = 0;
     int consumed = 0;
-    /* A finish must be logged before publication. A new reservation is logged afterwards. */
-    if (sscanf(line, "FILEFINISH %u%n", &id, &consumed) == 1 && !line[consumed]) {
-        VaultResult logged = vault_upload_protocol(store, &principal, id, label);
-        if (logged != VAULT_OK) {
-            response->feedback.failed = 1;
-            snprintf(out, size, "ERR vault protocol log %s\r\n", vault_result_name(logged));
-            return;
-        }
+    if (sscanf(line, "FILEFINISH %u%n", &finishing, &consumed) == 1 && !line[consumed] &&
+        !log_upload(&principal, finishing, label, BEFORE_FINISH, response)) {
+        return;
     }
-    response->feedback.failed = transfer_line_result(vault_transfer_backend(store), &principal,
-                                                     line, out, size, &id) != VAULT_OK;
-    if (id) {
-        VaultResult logged = vault_upload_protocol(store, &principal, id, label);
-        if (logged != VAULT_OK) {
-            response->feedback.failed = 1;
-            snprintf(out, size, "ERR vault protocol log %s reservation %u\r\n",
-                     vault_result_name(logged), id);
-        }
+    uint32_t started = 0;
+    VaultResult result =
+        transfer_line_result(vault_transfer_backend(store), &principal, line, out, size, &started);
+    response->feedback.failed = result != VAULT_OK;
+    if (started) {
+        (void)log_upload(&principal, started, label, AFTER_RESERVATION, response);
     }
 }
 
