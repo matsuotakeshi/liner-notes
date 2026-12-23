@@ -858,8 +858,20 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     assert(count == 4 && !next && !strcmp(page[3].name, "Docs/sub"));
     assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_OK && detail.locked);
     assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    /* A revoked grant and a failed check cannot silently become a current grant. */
+    const uint32_t previous = revision;
+    assert(vault_password(v, manager, "Docs/sub", "second fixture") == VAULT_OK);
+    assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_DENIED);
+    assert(vault_unlock(v, &member, "Docs/sub", "sample entry", &id, &revision) == VAULT_DENIED);
+    assert(id == 3 && revision == previous);
+    assert(vault_unlock(v, &member, "Docs/sub", "second fixture", &id, &revision) == VAULT_OK);
+    assert(id == 3 && revision > previous);
+    member.vault_grants[id] = revision;
+    assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_OK && detail.locked);
     assert(vault_password(v, manager, "Docs/sub", "") == VAULT_OK);
+    const uint32_t removed = revision;
     assert(vault_unlock(v, &member, "Docs/sub", "sample entry", &id, &revision) == VAULT_NOT_FOUND);
+    assert(id == 3 && revision == removed);
 }
 
 static void category_pages(const char *root, const char *source, const Principal *manager,
