@@ -1265,20 +1265,6 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
         session_display_menu_or_notice(s, DISPLAY_NET_SETTING_SAVED, NULL);
 }
 
-static void topic_result(Session *s, const ConferenceReply *reply) {
-    if (!mmm_topic_begin_page(s, &nc(s)->topic, reply, DISPLAY_NET_TOPIC_POSTED,
-                              DISPLAY_NET_TOPIC_DELETED)) {
-        return;
-    }
-    session_display_topic_rows(s, reply, DISPLAY_NET_TOPIC_ROW, TOPIC_NOTICE_PER_ROW);
-    if (!reply->count) {
-        session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_EMPTY, NULL);
-    }
-    if (session_topic_can_mark(s, reply)) {
-        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, reply->position, NULL);
-    }
-}
-
 static void header_result(Session *s, const OperationContent *content) {
     NetCockUi *u = nc(s);
     if (!content || content->state != ARTICLE_VISIBLE) {
@@ -1366,11 +1352,20 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
     case JOB_NET_OPERATION:
         setting_result(s, r, page);
         break;
-    case JOB_NET_TOPIC:
-        if (page && page->kind == OPERATION_PAGE_CONFERENCE) {
-            topic_result(s, &page->data.conference);
+    case JOB_NET_TOPIC: {
+        static const MmmTopicDisplay display = {
+            .posted = DISPLAY_NET_TOPIC_POSTED,
+            .deleted = DISPLAY_NET_TOPIC_DELETED,
+            .row = DISPLAY_NET_TOPIC_ROW,
+            .empty = DISPLAY_NET_TOPIC_EMPTY,
+            .policy = TOPIC_NOTICE_PER_ROW,
+        };
+        const ConferenceReply *receipt = mmm_topic_display(s, &u->topic, page, &display);
+        if (receipt) {
+            mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, receipt->position, NULL);
         }
         break;
+    }
     case JOB_NET_DRAFT:
         if (!mmm_restore_note_draft(m, r)) {
             session_display_menu_or_notice(s, DISPLAY_NET_DRAFT_EMPTY, NULL);

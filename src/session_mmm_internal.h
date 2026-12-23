@@ -501,6 +501,17 @@ typedef struct {
  * Post, delete and seen responses leave the previous listing intact and return zero. */
 int mmm_topic_begin_page(Session *s, MmmTopicCursor *cursor, const ConferenceReply *reply,
                          DisplayScreen posted, DisplayScreen deleted);
+typedef struct {
+    DisplayScreen posted, deleted, row, empty;
+    TopicRowPolicy policy;
+} MmmTopicDisplay;
+
+/** Render a full TOPIC page. Return a borrowed reply only if the caller
+ * should acknowledge its position through the originating adapter's job.
+ * DISPLAY_SCREEN_COUNT suppresses the empty-page notice.
+ */
+const ConferenceReply *mmm_topic_display(Session *s, MmmTopicCursor *cursor,
+                                         const OperationPage *page, const MmmTopicDisplay *display);
 /** Submit a TOPIC command. The job selects the originating UI's result handler. */
 void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t cursor,
                        const char *text);

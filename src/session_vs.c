@@ -1169,19 +1169,6 @@ static void article_result(Session *s, const OperationContent *content, const ch
     }
 }
 
-static void topic_result(Session *s, const ConferenceReply *reply) {
-    if (!mmm_topic_begin_page(s, &vs(s)->topic, reply, DISPLAY_TOPIC_POST_NOTICE,
-                              DISPLAY_TOPIC_DELETE_NOTICE)) {
-        return;
-    }
-    if (!session_display_topic_rows(s, reply, DISPLAY_TOPIC_ENTRY, TOPIC_REQUIRE_ROWS)) {
-        return;
-    }
-    if (session_topic_can_mark(s, reply)) {
-        mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, reply->position, NULL);
-    }
-}
-
 void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     VsUi *u = vs(s);
     const OperationPage *p = result.page;
@@ -1232,11 +1219,20 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
     case JOB_POST:
         u->posting = 0;
         break;
-    case JOB_VS_TOPIC:
-        if (p && p->kind == OPERATION_PAGE_CONFERENCE) {
-            topic_result(s, &p->data.conference);
+    case JOB_VS_TOPIC: {
+        static const MmmTopicDisplay display = {
+            .posted = DISPLAY_TOPIC_POST_NOTICE,
+            .deleted = DISPLAY_TOPIC_DELETE_NOTICE,
+            .row = DISPLAY_TOPIC_ENTRY,
+            .empty = DISPLAY_SCREEN_COUNT,
+            .policy = TOPIC_REQUIRE_ROWS,
+        };
+        const ConferenceReply *receipt = mmm_topic_display(s, &u->topic, p, &display);
+        if (receipt) {
+            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, receipt->position, NULL);
         }
         break;
+    }
     default:
         break;
     }
