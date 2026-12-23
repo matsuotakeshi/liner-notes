@@ -224,9 +224,13 @@ static int manages_missing_board(const Vault *v, const Principal *p, const char 
     return board_manage_at(v, p, scope);
 }
 
-static int board_manage(const Vault *v, const Principal *p, const char *name) {
-    int index = vault_catalog_index(&v->catalog, name);
+/* The exact index must refer to this name under the current lock. */
+static int manages_category(const Vault *v, const Principal *p, const char *name, int index) {
     return index < 0 ? manages_missing_board(v, p, name) : board_manage_at(v, p, index);
+}
+
+static int board_manage(const Vault *v, const Principal *p, const char *name) {
+    return manages_category(v, p, name, vault_catalog_index(&v->catalog, name));
 }
 
 /* Check a non-manager's full read path. Grants use the stable catalog index,
@@ -252,7 +256,13 @@ static int board_path_readable(const Vault *v, const Principal *p, unsigned inde
 
 /* A decision belongs to one resolved board and one principal under the
  * journal lock. Do not cache it in the shared catalog or across requests. */
-typedef enum { BOARD_HIDDEN, BOARD_READER, BOARD_MANAGER } BoardAccess;
+typedef enum {
+    BOARD_UNCHECKED,
+    BOARD_NOT_MANAGER, /* Delegation checked, read path still unknown. */
+    BOARD_HIDDEN,
+    BOARD_READER,
+    BOARD_MANAGER
+} BoardAccess;
 
 static BoardAccess board_read_access(const Vault *v, const Principal *p, unsigned index) {
     if (board_manage_at(v, p, (int)index)) {
@@ -261,23 +271,23 @@ static BoardAccess board_read_access(const Vault *v, const Principal *p, unsigne
     return board_path_readable(v, p, index) ? BOARD_READER : BOARD_HIDDEN;
 }
 
-/* A visible board has already passed the read and delegation checks. A direct
- * upload must first reject menus, then check delegation and the upload ACL
- * before walking the read path. Both require a separate capability check. */
-static int board_upload_at(const Vault *v, const Principal *p, unsigned index,
-                           const BoardAccess *visible) {
+/* Direct uploads check the menu before delegation. A listing already knows
+ * read access. Property edits may know only that the publisher is not a manager.
+ * None of these board checks replaces the operation's capability gate. */
+static int board_upload_at(const Vault *v, const Principal *p, unsigned index, BoardAccess access) {
     const VaultCatalogBoard *board = &v->catalog.boards[index];
-    if (board->layout.menu) {
+    if (board->layout.menu || access == BOARD_HIDDEN) {
         return 0;
     }
-    if (visible ? *visible == BOARD_MANAGER : board_manage_at(v, p, (int)index)) {
+    if (access == BOARD_MANAGER ||
+        (access == BOARD_UNCHECKED && board_manage_at(v, p, (int)index))) {
         return 1;
     }
     return vault_acl_allows(&board->policy.upload_acl, p) &&
-           (visible ? *visible == BOARD_READER : board_path_readable(v, p, index));
+           (access == BOARD_READER || board_path_readable(v, p, index));
 }
 
-typedef enum { CHECK_READ, CHECK_UPLOAD, CHECK_READ_THEN_UPLOAD } BoardRequirement;
+typedef enum { CHECK_READ, CHECK_UPLOAD } BoardRequirement;
 
 /* A manager may inspect a missing name. Upload destinations in a configured
  * catalog must exist even for managers. Unconfigured vaults allow flat names. */
@@ -291,13 +301,9 @@ static int board_allows(const Vault *v, const Principal *p, const char *name,
         return manages_missing_board(v, p, name);
     }
     if (requirement == CHECK_UPLOAD) {
-        return board_upload_at(v, p, (unsigned)index, NULL);
+        return board_upload_at(v, p, (unsigned)index, BOARD_UNCHECKED);
     }
-    BoardAccess access = board_read_access(v, p, (unsigned)index);
-    if (access == BOARD_HIDDEN) {
-        return 0;
-    }
-    return requirement == CHECK_READ || board_upload_at(v, p, (unsigned)index, &access);
+    return board_read_access(v, p, (unsigned)index) != BOARD_HIDDEN;
 }
 
 typedef struct {
@@ -321,7 +327,7 @@ static int resolve_destination(const Vault *v, const char *name, FileDestination
  * Administrative import and recategorization only require resolution here. */
 static int accepts_upload(Vault *v, const Principal *p, const FileDestination *dest) {
     return !v->catalog.board_count ||
-           (dest->index >= 0 && board_upload_at(v, p, (unsigned)dest->index, NULL));
+           (dest->index >= 0 && board_upload_at(v, p, (unsigned)dest->index, BOARD_UNCHECKED));
 }
 
 static uint64_t timestamp(void) {
@@ -826,7 +832,7 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
             VaultBoard *b = &out[(*count)++];
             memset(b, 0, sizeof(*b));
             board_summary(&v->catalog.boards[index], b);
-            b->can_upload = allowed(p, CAP_VAULT_UPLOAD) && board_upload_at(v, p, index, &access);
+            b->can_upload = allowed(p, CAP_VAULT_UPLOAD) && board_upload_at(v, p, index, access);
         }
         *next = i < v->catalog.board_count ? i + 1 : 0;
     }
@@ -1798,12 +1804,32 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     return result;
 }
 
-/* Only the current publisher can use the non-manager path. The calling
- * operation checks its own capabilities before applying board permissions. */
-static int publisher_access(const Vault *v, const Principal *p, const VaultEntry *entry,
-                            BoardRequirement requirement) {
-    return !strcmp(entry->publisher, p->subject) &&
-           board_allows(v, p, entry->category, requirement);
+typedef enum { CHANGE_DESCRIPTION, CHANGE_ASCII, RECLAIM_FILE } PublisherChange;
+
+/* Check management once before considering the publisher exception. A
+ * missing category in a configured catalog has no publisher fallback.
+ * Reclaim checks read capability here because its outer gate checks upload. */
+static int manager_or_publisher(const Vault *v, const Principal *p, const VaultEntry *entry,
+                                PublisherChange change) {
+    int index = vault_catalog_index(&v->catalog, entry->category);
+    if (manages_category(v, p, entry->category, index)) {
+        return 1;
+    }
+    if (change == RECLAIM_FILE && !allowed(p, CAP_VAULT_READ)) {
+        return 0;
+    }
+    if (strcmp(entry->publisher, p->subject)) {
+        return 0;
+    }
+    if (index < 0) {
+        return !v->catalog.board_count;
+    }
+    /* Only ASCII checks the upload ACL before the read path. */
+    unsigned board = (unsigned)index;
+    if (change == CHANGE_ASCII) {
+        return board_upload_at(v, p, board, BOARD_NOT_MANAGER);
+    }
+    return board_path_readable(v, p, board) && board_upload_at(v, p, board, BOARD_READER);
 }
 
 /* Record deletion first. Recheck permissions even when retrying just the
@@ -1814,8 +1840,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
         return VAULT_NOT_FOUND;
     }
     const VaultEntry *entry = &file->entry;
-    if (!board_manage(v, p, entry->category) &&
-        (!allowed(p, CAP_VAULT_READ) || !publisher_access(v, p, entry, CHECK_READ_THEN_UPLOAD))) {
+    if (!manager_or_publisher(v, p, entry, RECLAIM_FILE)) {
         return VAULT_DENIED;
     }
     if (!file->deleted) {
@@ -1949,15 +1974,13 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
  */
 static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *entry,
                              VaultProperty kind) {
-    if (board_manage(v, p, entry->category)) {
-        return 1;
+    if (kind == VAULT_EDIT_DESCRIPTION) {
+        return manager_or_publisher(v, p, entry, CHANGE_DESCRIPTION);
     }
-    if (kind != VAULT_EDIT_DESCRIPTION && kind != VAULT_EDIT_ASCII) {
-        return 0;
+    if (kind == VAULT_EDIT_ASCII) {
+        return manager_or_publisher(v, p, entry, CHANGE_ASCII);
     }
-    BoardRequirement requirement =
-        kind == VAULT_EDIT_DESCRIPTION ? CHECK_READ_THEN_UPLOAD : CHECK_UPLOAD;
-    return publisher_access(v, p, entry, requirement);
+    return board_manage(v, p, entry->category);
 }
 
 static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
