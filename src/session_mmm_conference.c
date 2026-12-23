@@ -29,6 +29,27 @@ void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t
     mmm_submit(s, q, job);
 }
 
+/* NET-COCK and VS supply a normalized key and an untouched argument.
+ * Return whether the syntax was handled, even if submission was refused. */
+int mmm_topic_command(Session *s, MmmJob job, const MmmTopicCursor *cursor, const char *key,
+                      const char *argument) {
+    uint32_t id;
+    if (!*key) {
+        mmm_topic_request(s, job, TOPIC_UNREAD, 0, NULL);
+    } else if (!strcmp(key, "ALL")) {
+        mmm_topic_request(s, job, TOPIC_HISTORY, 0, NULL);
+    } else if (!strcmp(key, "MORE") && cursor->next) {
+        mmm_topic_request(s, job, cursor->action, cursor->next, NULL);
+    } else if (!strcmp(key, "-W") && *argument) {
+        mmm_topic_request(s, job, TOPIC_POST, 0, argument);
+    } else if (!strcmp(key, "-D") && mmm_number(argument, &id)) {
+        mmm_topic_request(s, job, TOPIC_DELETE, id, NULL);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 int mmm_topic_begin_page(Session *s, MmmTopicCursor *cursor, const ConferenceReply *reply,
                          DisplayScreen posted, DisplayScreen deleted) {
     switch (reply->action) {

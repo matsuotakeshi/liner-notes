@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_net_cock.h"
 #include "net_cock_core.h"
+#include "command_word.h"
 #include "date_filter.h"
 #include "editor_core.h"
 #include "mmm_input.h"
@@ -868,20 +869,9 @@ static void chat_line(Session *s, char *line) {
 }
 
 static void topic(Session *s, char *arg) {
-    NetInput c = net_cock_split(arg);
-    NetCockUi *u = nc(s);
-    uint32_t id;
-    if (!*c.word) {
-        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_UNREAD, 0, NULL);
-    } else if (same(c.word, "ALL")) {
-        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_HISTORY, 0, NULL);
-    } else if (same(c.word, "MORE") && u->topic.next) {
-        mmm_topic_request(s, JOB_NET_TOPIC, u->topic.action, u->topic.next, NULL);
-    } else if (same(c.word, "-W") && *c.argument) {
-        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_POST, 0, c.argument);
-    } else if (same(c.word, "-D") && mmm_number(c.argument, &id)) {
-        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_DELETE, id, NULL);
-    } else {
+    char key[sizeof("MORE")] = {0};
+    const char *argument = command_word_upper(arg, key, sizeof(key));
+    if (!mmm_topic_command(s, JOB_NET_TOPIC, &nc(s)->topic, key, argument)) {
         session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_USAGE, NULL);
     }
 }
