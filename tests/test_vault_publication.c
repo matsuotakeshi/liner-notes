@@ -751,6 +751,77 @@ static void snapshot_failures(const char *root) {
     vault_close(v);
 }
 
+/* Creation reports a bad limits file directly. Reusing an existing index
+ * preserves the older initialization error contract, without rewriting it. */
+static void index_initialization(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY], limits[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/init", root);
+    assert(n > 0 && (size_t)n < sizeof(dir) && !MKDIR(dir));
+    n = snprintf(limits, sizeof(limits), "%s/limits.conf", dir);
+    assert(n > 0 && (size_t)n < sizeof(limits));
+    FILE *file = fopen(limits, "wb");
+    assert(file && fputs("max_files=-1\n", file) >= 0 && !fclose(file));
+    assert(vault_init(dir) == VAULT_INVALID);
+    assert(vault_init(dir) == VAULT_STORAGE);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_INVALID && !v);
+    assert(!remove(limits));
+    assert(vault_init(dir) == VAULT_OK);
+}
+
+/* The reader sees each new record once. After a failed replay its borrowed
+ * cache is unusable even if the original file is restored under the same name. */
+static void index_reload(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY], path[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/reload", root);
+    assert(n > 0 && (size_t)n < sizeof(dir) && vault_index_path(dir, path));
+    Vault *writer = NULL, *reader = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &reader) == VAULT_OK);
+    assert(vault_open(dir, &writer) == VAULT_OK);
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    VaultEntry entry;
+    assert(vault_import(writer, &manager, source, "test", "", &entry) == VAULT_OK);
+    vault_close(writer);
+    assert(vault_init(dir) == VAULT_OK && reader->event_count == 0);
+    unsigned char saved[VAULT_HEADER_BYTES + VAULT_RECORD_BYTES];
+    FILE *file = fopen(path, "rb");
+    assert(file && fread(saved, 1, sizeof(saved), file) == sizeof(saved));
+    assert(fgetc(file) == EOF && !fclose(file));
+
+    enum { SHRUNK, BAD_HEADER, SHORT_TAIL, BAD_RECORD };
+    for (int fault = SHRUNK; fault <= BAD_RECORD; fault++) {
+        int fd = -1;
+        assert(begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
+        assert(!CLOSE(fd));
+        assert(begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
+        assert(!CLOSE(fd));
+        file = fopen(path, "wb");
+        assert(file);
+        unsigned char data[sizeof(saved)];
+        memcpy(data, saved, sizeof(data));
+        size_t bytes = fault == SHRUNK ? VAULT_HEADER_BYTES : sizeof(data);
+        if (fault == BAD_HEADER) {
+            data[0] ^= 1;
+        }
+        assert(fwrite(data, 1, bytes, file) == bytes);
+        if (fault == SHORT_TAIL) {
+            assert(fputc(0, file) == 0);
+        } else if (fault == BAD_RECORD) {
+            unsigned char bad[VAULT_RECORD_BYTES] = {0};
+            assert(fwrite(bad, 1, sizeof(bad), file) == sizeof(bad));
+        }
+        assert(!fclose(file));
+        fd = -1;
+        assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1 && reader->broken);
+        file = fopen(path, "wb");
+        assert(file && fwrite(saved, 1, sizeof(saved), file) == sizeof(saved) && !fclose(file));
+        assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1);
+        vault_close(reader);
+        assert(vault_open(dir, &reader) == VAULT_OK && reader->last == entry.id);
+    }
+    vault_close(reader);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -758,6 +829,8 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    index_initialization(argv[1]);
+    index_reload(argv[1], source);
     new_entry_order(argv[1], source);
     configured_file_limit(argv[1], source);
     snapshot_failures(argv[1]);
