@@ -1,5 +1,6 @@
 #include "member_core.h"
 #include "member_core_internal.h"
+#include "member_login.h"
 #include "group_epoch_internal.h"
 #include "members.h"
 #include "moderation.h"
@@ -452,18 +453,6 @@ MemberOutcome member_core_remove(const MemberActor *actor, uint32_t target, unsi
     return MEMBER_CORE_OK;
 }
 
-static int valid_password_length(const char *value) {
-    if (!value) {
-        return 0;
-    }
-    size_t n = 0;
-    enum { MIN_PASSWORD_BYTES = 8, MAX_PASSWORD_BYTES = 128 };
-    while (n <= MAX_PASSWORD_BYTES && value[n]) {
-        n++;
-    }
-    return n >= MIN_PASSWORD_BYTES && n <= MAX_PASSWORD_BYTES;
-}
-
 MemberOutcome member_core_reset_check(const MemberActor *actor, uint32_t target) {
     MemberOutcome result = authorize(actor, 1);
     if (result != MEMBER_CORE_OK) {
@@ -498,7 +487,7 @@ MemberOutcome member_core_reset_password(const MemberActor *actor, uint32_t targ
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!valid_password_length(replacement)) {
+    if (!member_password_bytes(replacement)) {
         return MEMBER_CORE_PASSWORD;
     }
     int changed = members_reset_password(target, actor->user, replacement);
@@ -515,7 +504,7 @@ MemberOutcome member_core_password(const MemberActor *actor, const char *current
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!valid_password_length(current) || !valid_password_length(replacement)) {
+    if (!member_password_bytes(current) || !member_password_bytes(replacement)) {
         return MEMBER_CORE_PASSWORD;
     }
     int changed = members_password(actor->user, current, replacement);

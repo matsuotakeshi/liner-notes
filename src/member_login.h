@@ -1,6 +1,6 @@
 /**
  * @file member_login.h
- * @brief Login spelling and station defaults shared by the account and input layers.
+ * @brief Shared login spelling, account password bounds and station defaults.
  */
 #ifndef LINER_MEMBER_LOGIN_H
 #define LINER_MEMBER_LOGIN_H
@@ -20,6 +20,24 @@ static inline int member_login_characters(const char *text) {
 /** Zero padding is a minimum width, not a cap on the assigned sequence. */
 static inline int member_id_digits_valid(unsigned digits) {
     return digits >= 1 && digits <= MEMBER_ID_MAX_DIGITS;
+}
+
+/**
+ * @brief Measure an account password without reading past the first excess byte.
+ * @param value Borrowed C string, or NULL for an absent field.
+ * @return Accepted byte count, or zero for missing, short or overlong input.
+ *         This checks only the length. Never truncate an overlong password.
+ */
+static inline size_t member_password_bytes(const char *value) {
+    if (!value) {
+        return 0;
+    }
+    enum { MIN_PASSWORD_BYTES = 8, MAX_PASSWORD_BYTES = 128 };
+    size_t bytes = 0;
+    while (bytes <= MAX_PASSWORD_BYTES && value[bytes]) {
+        bytes++;
+    }
+    return bytes >= MIN_PASSWORD_BYTES && bytes <= MAX_PASSWORD_BYTES ? bytes : 0;
 }
 
 #endif

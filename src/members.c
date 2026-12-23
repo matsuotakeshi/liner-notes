@@ -787,8 +787,8 @@ int members_auth(const char *name, const char *password, int create) {
     if (fd < 0 || broken || !valid_name(name)) {
         return 0;
     }
-    size_t length = strlen(password);
-    if (length < 8 || length > 128) {
+    size_t length = member_password_bytes(password);
+    if (!length) {
         return 0;
     }
     uint32_t id = members_find(name);
@@ -878,8 +878,8 @@ int members_reset_password(uint32_t user, uint32_t actor, const char *replacemen
     if (fd < 0 || broken || !members_active(user) || !members_active(actor)) {
         return -1;
     }
-    size_t n = strlen(replacement);
-    if (n < 8 || n > 128) {
+    size_t n = member_password_bytes(replacement);
+    if (!n) {
         return 0;
     }
     return store_password_change(user, actor, replacement, n);
@@ -889,8 +889,8 @@ int members_password(uint32_t user, const char *current, const char *replacement
     if (fd < 0 || broken || !members_name(user)) {
         return -1;
     }
-    size_t n = strlen(replacement);
-    if (n < 8 || n > 128 || !strcmp(current, replacement)) {
+    size_t n = member_password_bytes(replacement);
+    if (!n || !strcmp(current, replacement)) {
         return 0;
     }
     if (members_auth(members_name(user), current, 0) != (int)user) {
