@@ -74,21 +74,38 @@ void batch_downloaded(BatchSelection *b, uint32_t id) {
         if (b->ids[i] == id)
             b->done[i] = 1;
 }
+/** Skip acknowledged slots from the given position, keeping the two receipt sets separate. */
+static unsigned next_pending(const unsigned char *receipts, unsigned at, unsigned count) {
+    while (at < count && receipts[at]) {
+        at++;
+    }
+    return at;
+}
+
 BatchIds batch_ids(const BatchSelection *b, int pending_only) {
     BatchIds out = {0};
-    for (unsigned i = 0; i < b->count; i++)
-        if (!pending_only || !b->done[i])
-            out.ids[out.count++] = b->ids[i];
+    if (!pending_only) {
+        out.count = b->count;
+        memcpy(out.ids, b->ids, b->count * sizeof(out.ids[0]));
+        return out;
+    }
+    unsigned i = next_pending(b->done, 0, b->count);
+    while (i < b->count) {
+        out.ids[out.count++] = b->ids[i];
+        i = next_pending(b->done, i + 1, b->count);
+    }
     return out;
 }
+
 int batch_download_complete(const BatchSelection *b, int transfer_ok) {
-    return transfer_ok && !batch_ids(b, 1).count;
+    return transfer_ok && next_pending(b->done, 0, b->count) == b->count;
 }
+
 static uint32_t copy_next(BatchSelection *b) {
-    while (b->copy_at < b->count && b->copied[b->copy_at])
-        b->copy_at++;
+    b->copy_at = next_pending(b->copied, b->copy_at, b->count);
     return b->copy_at < b->count ? b->ids[b->copy_at] : 0;
 }
+
 int batch_copy_begin(BatchSelection *b, const char *path, uint32_t *id) {
     *id = 0;
     if (!path || !*path || strlen(path) > BATCH_PATH_MAX || !b->count)
