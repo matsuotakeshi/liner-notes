@@ -173,15 +173,16 @@ In NET-COCK’s `BATCH` and WWIV’s PDS `X` menu, choose `Y` to stay connected 
 
 DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを再送し、成功分の取得回数を重複計上しません。失敗前に完了したファイルの履歴は残ります。もう一度取得する場合はREMOVE→ADDなどで選び直します。選択状態は接続中だけで、バッチコピーの完了状態とは別管理です。同じコピー先で再開するとコピー済みを除外し、コピー先を変更するとその選択のコピー完了状態をリセットします。コピー成功だけではダウンロードのDONEにはなりません。
 
-RTBBSの BATCH MATCH は件数とIDをまとめて表示します。各IDの取得とコピーの状況は BATCH LIST で確認できます。
+RTBBSの `BATCH MATCH` は選択件数とIDを表示します。ファイルごとの取得とコピーの状況は `BATCH LIST` で確認できます。
 
-In RTBBS, BATCH MATCH shows the count and IDs. Use BATCH LIST to check download and copy progress for each ID.
+- 選択からファイルを外しても、残りのファイルの順序と進捗は変わりません。
+- MATCH で選択を置き換えると、コピー先は維持されますが、取得とコピーの完了記録はリセットされます。
 
-一括選択を MATCH で置き換えると、以前の取得・コピーの完了記録は新しい選択に引き継がれません。コピー先は維持されます。
+In RTBBS, BATCH MATCH shows the count and IDs. Use BATCH LIST to check each file’s download and copy progress.
 
-Replacing the selection with MATCH keeps the copy destination but clears download and copy progress for the new selection.
-
-In the same session, retrying a batch copy to the same destination skips files already copied. Changing the destination clears the copy progress for this selection. Copying a file does not mark it as downloaded or change which files SEND will retry.
+- Removing a file preserves the order and progress of the remaining files.
+- Replacing the selection with MATCH keeps the copy destination but clears download and copy progress.
+- In the same session, retrying a copy to the same destination skips files already copied. Changing the destination resets copy progress only. Copying a file does not mark it as downloaded or change which files SEND will retry.
 
 ## 登録後の管理
 
