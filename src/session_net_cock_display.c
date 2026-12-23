@@ -5,8 +5,7 @@
 
 static void date_text(uint64_t stamp, char out[32]) {
     struct tm civil;
-    if (!date_display_known(stamp, &civil) ||
-        !strftime(out, 32, "%y/%m/%d %H:%M", &civil))
+    if (!date_display_known(stamp, &civil) || !strftime(out, 32, "%y/%m/%d %H:%M", &civil))
         strcpy(out, "--/--/-- --:--");
 }
 
@@ -44,9 +43,8 @@ void net_cock_article_list(Session *s, const ArticlePage *page) {
     for (unsigned i = 0; i < page->count; i++) {
         const ArticleSummary *article = &page->rows[i];
         date_text(article->created, dates[i]);
-        rows[i] = (DisplayListRow){.article = article,
-                                   .date = dates[i],
-                                   .author = names ? article->author : NULL};
+        rows[i] = (DisplayListRow){
+            .article = article, .date = dates[i], .author = names ? article->author : NULL};
     }
     char text[DISPLAY_OUTPUT_MAX];
     if (session_display_render_list(s, DISPLAY_ARTICLE_ROWS, (DisplayListView){.next = page->next},
