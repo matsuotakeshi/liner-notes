@@ -351,6 +351,17 @@ static int valid_search_text(const char *text) {
     return 1;
 }
 
+/**
+ * @brief Borrow a delivered message body for immediate use before the next mailbox read.
+ * @pre The caller holds a participant-visible message snapshot.
+ * @return NULL on storage failure or missing data. A valid empty body is not a failure.
+ * Draft resumption distinguishes missing data from a broken mailbox and reads separately.
+ */
+static const char *delivered_body(const MailMessage *message) {
+    const char *body = mailbox_body(message);
+    return mailbox_broken() ? NULL : body;
+}
+
 /** Only apply filters to an already participant-visible snapshot. Search still has to
  * verify the body for a title hit. A failed body read invalidates the entire page.
  */
@@ -374,8 +385,8 @@ static MailOutcome matches_query(const MailQuery *query, uint32_t user, const Ma
                    (!query->until || message->time <= query->until);
         break;
     case MAIL_LIST_SEARCH: {
-        const char *body = mailbox_body(message);
-        if (mailbox_broken() || !body) {
+        const char *body = delivered_body(message);
+        if (!body) {
             return MAIL_CORE_BODY_STORAGE;
         }
         *matches = strstr(body, query->query) || strstr(message->title, query->query);
@@ -553,8 +564,8 @@ MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t s
     }
     result = copy_summary(&message, &out->message);
     if (result == MAIL_CORE_OK) {
-        const char *value = mailbox_body(&message);
-        if (mailbox_broken() || !value) {
+        const char *value = delivered_body(&message);
+        if (!value) {
             result = MAIL_CORE_BODY_STORAGE;
         } else if (!copy_text(body, capacity, value)) {
             result = MAIL_CORE_STORAGE;
@@ -652,8 +663,8 @@ MailOutcome mail_core_import(const MailActor *actor, uint32_t id) {
         return store_failure();
     }
     MailMessage message = *stored;
-    const char *body = mailbox_body(&message);
-    if (mailbox_broken() || !body || !fits_text_limit(body, CONTENT_BODY)) {
+    const char *body = delivered_body(&message);
+    if (!body || !fits_text_limit(body, CONTENT_BODY)) {
         return MAIL_CORE_BODY_STORAGE;
     }
     return mail_repository_buffer_save(actor->user, body) ? MAIL_CORE_OK : MAIL_CORE_BUFFER_STORAGE;
