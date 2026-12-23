@@ -18,4 +18,16 @@
 int runtime_configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
                                    Language *legacy, const char *program, int argc);
 
+/** Load legacy menus then help, before member ID and storage setup.
+ * Explicit directories are required. Only call during normal startup.
+ * @return Zero on success, exit status 2 on failure. Do not retry in process.
+ */
+int runtime_load_legacy_menus(const RuntimeOptions *options);
+
+/** Load site messages, login text and banner after setting the time zone.
+ * Both loaders borrow options and populate process-wide display buffers.
+ * @return Zero on success, exit status 2 on failure. Do not retry in process.
+ */
+int runtime_load_site_text(const RuntimeOptions *options);
+
 #endif

@@ -27,7 +27,6 @@
 #include "door_diagnostics.h"
 #include "door_lock.h"
 #include "chat.h"
-#include "menu.h"
 #include "vault_bridge.h"
 #include "vault_worker.h"
 #include "terminal.h"
@@ -1674,9 +1673,9 @@ static int prepare_services(const RuntimeOptions *options) {
         fprintf(stderr, "zmodem: requires an executable absolute helper path on POSIX\n");
         return 2;
     }
-    if (!menu_load(options->menu_directory, options->menu_required) ||
-        !help_load(options->help_directory, options->help_required)) {
-        return 2;
+    int result = runtime_load_legacy_menus(options);
+    if (result) {
+        return result;
     }
     if (!members_id_format(options->id_prefix, options->id_digits) ||
         !members_first_id(options->id_first)) {
@@ -1704,27 +1703,33 @@ static int prepare_services(const RuntimeOptions *options) {
     return 0;
 }
 
+/* Only UTC can be selected without an installed zone file. Check the
+ * zone before changing the process environment for all workers. */
+static int valid_timezone(const char *zone) {
+    if (!strcmp(zone, "UTC")) {
+        return 1;
+    }
+    static const char allowed[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-";
+    char path[512];
+    if (!*zone || *zone == '/' || strstr(zone, "..") || strspn(zone, allowed) != strlen(zone) ||
+        snprintf(path, sizeof(path), "/usr/share/zoneinfo/%s", zone) >= (int)sizeof(path)) {
+        return 0;
+    }
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        fprintf(stderr, "timezone: unknown IANA zone\n");
+        return 0;
+    }
+    char magic[4];
+    int valid = fread(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                !memcmp(magic, "TZif", sizeof(magic));
+    fclose(file);
+    return valid;
+}
+
 static int configure_timezone(const char *zone) {
-    if (strcmp(zone, "UTC")) {
-        char zonefile[512];
-        if (!*zone || *zone == '/' || strstr(zone, "..") ||
-            strspn(zone, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-") !=
-                strlen(zone) ||
-            snprintf(zonefile, sizeof(zonefile), "/usr/share/zoneinfo/%s", zone) >=
-                (int)sizeof(zonefile)) {
-            return 2;
-        }
-        FILE *zf = fopen(zonefile, "rb");
-        if (!zf) {
-            fprintf(stderr, "timezone: unknown IANA zone\n");
-            return 2;
-        }
-        char magic[4];
-        int valid = fread(magic, 1, 4, zf) == 4 && !memcmp(magic, "TZif", 4);
-        fclose(zf);
-        if (!valid) {
-            return 2;
-        }
+    if (!valid_timezone(zone)) {
+        return 2;
     }
 #ifdef _WIN32
     if (_putenv_s("TZ", zone)) {
@@ -1741,18 +1746,6 @@ static int configure_timezone(const char *zone) {
 }
 
 static int load_site_services(const RuntimeOptions *options) {
-    if (!site_load(options->site_info, options->site_bye)) {
-        fprintf(stderr, "site messages: invalid UTF-8 or unreadable file\n");
-        return 2;
-    }
-    if (!login_text_load(options->login_directory)) {
-        fprintf(stderr, "invalid login text files\n");
-        return 2;
-    }
-    if (!banner_load(options->banner_path)) {
-        fprintf(stderr, "banner: invalid UTF-8 or unreadable file\n");
-        return 2;
-    }
     if (options->vault_directory &&
         (!options->members_file || !vault_bridge_open(options->vault_directory))) {
         fprintf(stderr, "vault: requires initialized directory and board/member files\n");
@@ -1931,6 +1924,10 @@ static int initialize_site(RuntimeOptions *options, int argc, char **argv) {
         return result;
     }
     result = configure_timezone(options->zone);
+    if (result) {
+        return result;
+    }
+    result = runtime_load_site_text(options);
     if (result) {
         return result;
     }

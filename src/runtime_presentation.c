@@ -3,6 +3,7 @@
  */
 #include "runtime_presentation.h"
 #include "session_display.h"
+#include "menu.h"
 #include <stdio.h>
 
 /* A strict check must validate the requested catalogs without loading stock
@@ -64,6 +65,30 @@ int runtime_configure_presentation(const RuntimeOptions *options, SessionUiConfi
     } else if (lang_ready == DISPLAY_LANGUAGE_FALLBACK) {
         fprintf(stderr,
                 "display resources: using an available language until the catalog is fixed\n");
+    }
+    return 0;
+}
+
+int runtime_load_legacy_menus(const RuntimeOptions *options) {
+    if (!menu_load(options->menu_directory, options->menu_required) ||
+        !help_load(options->help_directory, options->help_required)) {
+        return 2;
+    }
+    return 0;
+}
+
+int runtime_load_site_text(const RuntimeOptions *options) {
+    if (!site_load(options->site_info, options->site_bye)) {
+        fprintf(stderr, "site messages: invalid UTF-8 or unreadable file\n");
+        return 2;
+    }
+    if (!login_text_load(options->login_directory)) {
+        fprintf(stderr, "invalid login text files\n");
+        return 2;
+    }
+    if (!banner_load(options->banner_path)) {
+        fprintf(stderr, "banner: invalid UTF-8 or unreadable file\n");
+        return 2;
     }
     return 0;
 }
