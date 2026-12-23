@@ -79,7 +79,7 @@ int session_transfer_helper_request(const Session *s, int generation, const char
     return helper_command(request, line);
 }
 
-int session_rtbbs_batch_display(Session *s, const char *ids, int detailed) {
+static int render_batch_menu(Session *s, const char *ids, int detailed) {
     if (!session_rtbbs_display_available(s))
         return 0;
     const BatchSelection *batch = &rtbbs(s)->files.batch;
@@ -249,25 +249,23 @@ static int batch_select(BatchSelection *batch, const char *line) {
     return 1;
 }
 
-static void batch_list(Session *s) {
+int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed) {
+    char ids[192];
+    if (!batch_format_ids(selected, ids, sizeof(ids))) {
+        return 0;
+    }
+    if (render_batch_menu(s, ids, detailed)) {
+        return 1;
+    }
     const SessionRtbbsState *ui = rtbbs_const(s);
     const BatchSelection *batch = &ui->files.batch;
-    char ids[192];
-    BatchIds selected = batch_ids(batch, 0);
-    if (!batch_format_ids(&selected, ids, sizeof(ids))) {
-        batch_error(s);
-        return;
-    }
-    if (session_rtbbs_batch_display(s, ids, 1)) {
-        return;
-    }
     char text[384];
     snprintf(text, sizeof(text),
              ui->presentation.ui.enabled ? ui_text(&ui->presentation.ui, MSG_BATCH_LIST)
                                          : "BATCH %u %s\r\n",
              batch->count, *ids ? ids : "-");
     session_impl_queue_text(s, text);
-    for (unsigned i = 0; i < batch->count; i++) {
+    for (unsigned i = 0; detailed && i < batch->count; i++) {
         snprintf(text, sizeof(text), "BATCH FILE %u %s\r\n", batch->ids[i],
                  batch->done[i] ? "DONE" : "PENDING");
         session_impl_queue_text(s, text);
@@ -275,6 +273,14 @@ static void batch_list(Session *s) {
             snprintf(text, sizeof(text), "BATCH COPY %u DONE\r\n", batch->ids[i]);
             session_impl_queue_text(s, text);
         }
+    }
+    return 1;
+}
+
+static void batch_list(Session *s) {
+    BatchIds selected = batch_ids(&rtbbs_const(s)->files.batch, 0);
+    if (!session_rtbbs_batch_display(s, &selected, 1)) {
+        batch_error(s);
     }
 }
 

@@ -40,7 +40,14 @@ void session_rtbbs_count_notice(Session *, MessageId, uint32_t, uint32_t);
 void session_rtbbs_mail_prompt(Session *);
 int session_rtbbs_member_display(Session *, const OperationResult *, SessionResultView);
 void session_rtbbs_file_prompt(Session *, int input);
-int session_rtbbs_batch_display(Session *, const char *ids, int detailed);
+/**
+ * @brief Emit a batch summary or a full status list using the same ID formatting.
+ * @param s RTBBS session with the corresponding selection already installed.
+ * @param selected Original selection or MATCH receipt, including the reported count.
+ * @param detailed Include per-file download and copy receipts when nonzero.
+ * @return 0 for an unformattable ID list, 1 after handling the display or unavailable notice.
+ */
+int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed);
 void session_rtbbs_transfer_unavailable(Session *);
 /**
  * @brief Submit a prepared RTBBS transfer command and disarm it if rejected.

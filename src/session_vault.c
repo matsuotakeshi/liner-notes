@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
-#include "batch_protocol.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
 #include "editor_commands.h"
@@ -481,18 +480,9 @@ static void change_receipt(Session *s, const OperationFeedback *feedback) {
 
 static void show_batch_match(Session *s, const OperationFeedback *feedback) {
     BatchIds selected = session_batch_apply_match(&rtbbs(s)->files.batch, feedback);
-    char ids[192], text[384];
-    if (!batch_format_ids(&selected, ids, sizeof(ids))) {
+    if (!session_rtbbs_batch_display(s, &selected, 0)) {
         session_abort(s);
         return;
-    }
-    if (!session_rtbbs_batch_display(s, ids, 0)) {
-        snprintf(text, sizeof(text),
-                 rtbbs(s)->presentation.ui.enabled
-                     ? ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_LIST)
-                     : "BATCH %u %s\r\n",
-                 rtbbs(s)->files.batch.count, *ids ? ids : "-");
-        session_impl_queue_text(s, text);
     }
     session_impl_prompt(s);
 }
