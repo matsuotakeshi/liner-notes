@@ -282,9 +282,6 @@ static int replay_draft(unsigned char *row) {
     return 1;
 }
 
-/* Journal timestamps are stored as low and high little-endian words, even on i386. */
-#define MEMBER_TIME_MAX UINT64_C(253402300799)
-
 /** Allocated IDs include pending and retired accounts. */
 static int allocated_id(uint32_t id) {
     return id && id <= count;
@@ -336,33 +333,40 @@ static int replay_account(const unsigned char *row, uint32_t id) {
 /** A legacy level change replaces only the low word. Memberships 33..100
  * survive both a live update and its replay.
  */
-static void apply_level(User *user, const unsigned char *row) {
-    user->level = row[8];
-    user->groups = record_get32(row + 12);
+static void apply_level(User *user, int level, uint32_t groups) {
+    user->level = level;
+    user->groups = groups;
 }
 
 static int replay_rights(const unsigned char *row, uint32_t id) {
-    if (!allocated_id(record_get32(row + 16)) || row[8] > 5 || !record_zero_range(row, 1, 4) ||
-        !record_zero_range(row, 9, 12) || !record_zero_range(row, 28, 124) ||
-        record_get64(row + 20) > MEMBER_TIME_MAX) {
+    MemberRightsRecord rights;
+    if (!member_record_read_rights(row, &rights) || !allocated_id(rights.actor)) {
         return 0;
     }
+    User *user = user_at(id - 1);
     if (row[0] == 'V') {
-        if (row[8] || record_get32(row + 12) || !user_at(id - 1)->pending) {
+        if (!user->pending) {
             return 0;
         }
-        user_at(id - 1)->pending = 0;
+        user->pending = 0;
     } else {
-        apply_level(user_at(id - 1), row);
+        apply_level(user, rights.level, rights.groups);
     }
     return 1;
 }
 
-static void apply_groups(User *user, const unsigned char *row) {
-    user->groups = record_get32(row + 8);
-    for (unsigned i = 0; i < 3; i++) {
-        user->group_high[i] = record_get32(row + 12 + i * 4);
+static void apply_groups(User *user, const uint32_t words[4]) {
+    user->groups = words[0];
+    memcpy(user->group_high, words + 1, sizeof(user->group_high));
+}
+
+static int replay_groups(const unsigned char *row, uint32_t id) {
+    MemberGroupsRecord groups;
+    if (!member_record_read_groups(row, &groups) || !allocated_id(groups.actor)) {
+        return 0;
     }
+    apply_groups(user_at(id - 1), groups.words);
+    return 1;
 }
 
 /** Both group numbers have already been checked against the 1..100 range.
@@ -386,14 +390,13 @@ static int valid_group_move(unsigned from, unsigned to) {
     return from && from <= 100 && to && to <= 100 && from != to;
 }
 
-static int replay_group_move(const unsigned char *row, unsigned from) {
-    unsigned to = record_get32(row + 8);
-    if (!valid_group_move(from, to) || !allocated_id(record_get32(row + 12)) ||
-        !record_zero_range(row, 1, 4) || !record_zero_range(row, 24, 124) ||
-        record_get64(row + 16) > MEMBER_TIME_MAX) {
+static int replay_group_move(const unsigned char *row) {
+    MemberGroupMoveRecord move;
+    if (!member_record_read_group_move(row, &move) || !valid_group_move(move.from, move.to) ||
+        !allocated_id(move.actor)) {
         return 0;
     }
-    move_groups(from, to);
+    move_groups(move.from, move.to);
     return 1;
 }
 
@@ -580,12 +583,12 @@ static int replay_fixed(const unsigned char *row) {
     if (crc(row) != record_get32(row + 124)) {
         return 0;
     }
+    if (row[0] == 'g') {
+        return replay_group_move(row);
+    }
     uint32_t id = record_get32(row + 4);
     if (row[0] == 'A' || row[0] == 'J') {
         return replay_account(row, id);
-    }
-    if (row[0] == 'g') {
-        return replay_group_move(row, id);
     }
     if (!allocated_id(id)) {
         return 0;
@@ -601,13 +604,7 @@ static int replay_fixed(const unsigned char *row) {
         profile_required = 1;
         return 1;
     case 'G':
-        if (!allocated_id(record_get32(row + 24)) || !record_zero_range(row, 1, 4) ||
-            record_get32(row + 20) > 15 || !record_zero_range(row, 36, 124) ||
-            record_get64(row + 28) > MEMBER_TIME_MAX) {
-            return 0;
-        }
-        apply_groups(user_at(id - 1), row);
-        return 1;
+        return replay_groups(row, id);
     case 'f':
     case 'F':
         return replay_preferences(row, id);
@@ -1091,7 +1088,7 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     if (!append(row)) {
         return -1;
     }
-    apply_level(member, row);
+    apply_level(member, level, groups);
     return 1;
 }
 
@@ -1147,7 +1144,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
     if (!append(row)) {
         return -1;
     }
-    apply_groups(member, row);
+    apply_groups(member, words);
     return 1;
 }
 

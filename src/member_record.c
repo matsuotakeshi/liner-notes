@@ -125,12 +125,47 @@ void member_record_notification(unsigned char *row, unsigned char tag, uint32_t 
     record_put32(row + 12, target);
 }
 
+/** After the actor, each rights event ends with a time and zero padding up to the CRC. */
+static int valid_rights_tail(const unsigned char *row, size_t time_offset) {
+    return record_zero_range(row, time_offset + 8, 124) &&
+           record_get64(row + time_offset) <= MEMBER_TIME_MAX;
+}
+
+int member_record_read_group_move(const unsigned char *row, MemberGroupMoveRecord *out) {
+    if (row[0] != 'g' || !record_zero_range(row, 1, 4) || !valid_rights_tail(row, 16)) {
+        return 0;
+    }
+    *out = (MemberGroupMoveRecord){
+        .actor = record_get32(row + 12),
+        .from = record_get32(row + 4),
+        .to = record_get32(row + 8),
+    };
+    return 1;
+}
+
 void member_record_group_move(unsigned char *row, unsigned from, unsigned to, uint32_t actor,
                               uint64_t when) {
     fixed_event(row, 'g', from);
     record_put32(row + 8, to);
     record_put32(row + 12, actor);
     record_put64(row + 16, when);
+}
+
+int member_record_read_rights(const unsigned char *row, MemberRightsRecord *out) {
+    if ((row[0] != 'L' && row[0] != 'V') || row[8] > 5 || !record_zero_range(row, 1, 4) ||
+        !record_zero_range(row, 9, 12) || !valid_rights_tail(row, 20)) {
+        return 0;
+    }
+    uint32_t groups = record_get32(row + 12);
+    if (row[0] == 'V' && (row[8] || groups)) {
+        return 0;
+    }
+    *out = (MemberRightsRecord){
+        .actor = record_get32(row + 16),
+        .level = row[8],
+        .groups = groups,
+    };
+    return 1;
 }
 
 static void rights_event(unsigned char *row, unsigned char tag, uint32_t id, uint32_t actor,
@@ -149,6 +184,18 @@ void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int le
     rights_event(row, 'L', id, actor, when);
     row[8] = (unsigned char)level;
     record_put32(row + 12, groups);
+}
+
+int member_record_read_groups(const unsigned char *row, MemberGroupsRecord *out) {
+    if (row[0] != 'G' || !record_zero_range(row, 1, 4) || record_get32(row + 20) > 15 ||
+        !valid_rights_tail(row, 28)) {
+        return 0;
+    }
+    out->actor = record_get32(row + 24);
+    for (unsigned i = 0; i < 4; i++) {
+        out->words[i] = record_get32(row + 8 + 4 * i);
+    }
+    return 1;
 }
 
 void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],

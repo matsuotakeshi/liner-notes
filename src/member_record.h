@@ -52,6 +52,38 @@ int member_record_read_notification(const unsigned char *row, NotificationRecord
 /** C and N store the deny flag with target zero. M stores a mute flag and its target ID. */
 void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
                                 uint32_t target);
+/** Inclusive journal timestamp bound (last second of year 9999), also on i386. */
+#define MEMBER_TIME_MAX UINT64_C(253402300799)
+
+/** Legacy L stores only groups 1..32. Both fields must be zero for approval (V). */
+typedef struct {
+    uint32_t actor;
+    int level;
+    uint32_t groups;
+} MemberRightsRecord;
+
+/** G replaces all memberships, in ascending group order. */
+typedef struct {
+    uint32_t actor;
+    uint32_t words[4];
+} MemberGroupsRecord;
+
+/** A g key is a group number rather than a member ID. */
+typedef struct {
+    uint32_t actor;
+    unsigned from;
+    unsigned to;
+} MemberGroupMoveRecord;
+
+/** Decode a 128-byte L/V record. Return zero without changing out on format errors.
+ * Caller verifies checksum, owner, actor allocation and pending state for V. */
+int member_record_read_rights(const unsigned char *row, MemberRightsRecord *out);
+/** Decode a 128-byte G record. Return zero without changing out on format errors.
+ * Caller verifies checksum, owner and actor allocation. */
+int member_record_read_groups(const unsigned char *row, MemberGroupsRecord *out);
+/** Decode a 128-byte g record. Return zero without changing out on format errors.
+ * Caller verifies checksum, group range, distinct endpoints and actor allocation. */
+int member_record_read_group_move(const unsigned char *row, MemberGroupMoveRecord *out);
 /** Lowercase g moves membership between two distinct group numbers in 1..100. */
 void member_record_group_move(unsigned char *row, unsigned from, unsigned to, uint32_t actor,
                               uint64_t when);

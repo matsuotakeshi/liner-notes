@@ -166,6 +166,50 @@ static void password_headers(void) {
     assert(!memcmp(row, want, sizeof(row)));
 }
 
+/** Each reader must reject other tags and leave its last valid result intact. */
+static void member_rights_readers(void) {
+    unsigned char row[128];
+    MemberRightsRecord rights;
+    MemberGroupsRecord groups;
+    MemberGroupMoveRecord move;
+    const uint32_t words[4] = {UINT32_MAX, 2, 4, 15};
+
+    member_record_group_move(row, 100, 32, 2, MEMBER_TIME_MAX);
+    assert(member_record_read_group_move(row, &move));
+    assert(move.from == 100 && move.to == 32 && move.actor == 2);
+    member_record_group_move(row, 1, 2, 3, MEMBER_TIME_MAX + 1);
+    assert(!member_record_read_group_move(row, &move));
+
+    member_record_groups(row, 1, 3, words, 0);
+    assert(!member_record_read_group_move(row, &move));
+    assert(move.from == 100 && move.to == 32 && move.actor == 2);
+    assert(member_record_read_groups(row, &groups));
+    assert(groups.actor == 3 && !memcmp(groups.words, words, sizeof(words)));
+    row[20] = 16;
+    row[24] = 4;
+    assert(!member_record_read_groups(row, &groups));
+
+    member_record_level(row, 1, 4, 5, UINT32_MAX, 0);
+    assert(!member_record_read_groups(row, &groups));
+    assert(groups.actor == 3 && !memcmp(groups.words, words, sizeof(words)));
+    assert(member_record_read_rights(row, &rights));
+    assert(rights.level == 5 && rights.groups == UINT32_MAX && rights.actor == 4);
+    row[8] = 6;
+    assert(!member_record_read_rights(row, &rights));
+    row[8] = 0;
+    row[0] = 'V';
+    assert(!member_record_read_rights(row, &rights));
+    member_record_level(row, 1, 3, 1, 0, 0);
+    row[0] = 'V';
+    assert(!member_record_read_rights(row, &rights));
+    row[0] = 'G';
+    assert(!member_record_read_rights(row, &rights));
+    assert(rights.level == 5 && rights.groups == UINT32_MAX && rights.actor == 4);
+    member_record_approval(row, 1, 3, 0);
+    assert(member_record_read_rights(row, &rights));
+    assert(!rights.level && !rights.groups && rights.actor == 3);
+}
+
 static void member_rights_bytes(void) {
     const uint64_t when = UINT64_C(0x0123456789);
     const uint32_t words[4] = {0x80000001u, 2, 4, 8};
@@ -207,6 +251,7 @@ int main(void) {
     member_event_bytes();
     preference_rows();
     notification_rows();
+    member_rights_readers();
     member_rights_bytes();
     password_headers();
     puts("PASS: member account, read, notification, removal and rights record bytes");
