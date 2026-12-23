@@ -462,6 +462,12 @@ static void menu_layout(void) {
     session_dimensions(&s, 20, 24);
     session_menu_wrap(&s, "LOGIN / LOGOUT / ACCOUNT\r\n");
     assert(!strcmp(output.text, "LOGIN / LOGOUT /\r\nACCOUNT\r\n"));
+    output = (Captured){0};
+    session_menu_wrap(&s, "\r\nFirst\rSecond\n\rLast");
+    assert(!strcmp(output.text, "\r\nFirst\r\nSecond\r\n\r\nLast\r\n"));
+    output = (Captured){0};
+    session_menu_wrap(&s, "");
+    assert(!output.length);
     static const SessionMenuGroup groups[] = {
         {"Mail", "メール", items, 1}, {"Back", "戻る", items + 3, 1}, {"Other", "他", NULL, 0}};
     for (unsigned lang = 0; lang < 2; lang++) {

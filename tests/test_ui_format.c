@@ -95,6 +95,10 @@ static void files_and_reports(Language language) {
     assert(ui_format(&ui, search, out, sizeof(out)));
     assert(ui.view == UI_FILES && ui.file_mode == 1 && ui.next == 42);
     assert(!strcmp(ui.file_query, "Example") && strstr(out, "File.txt"));
+    char mixed[2048];
+    const char *rows = "FILESEARCH Example\r\nFILEITEM 2 16 File.txt\rEND NEXT 42";
+    assert(ui_format(&ui, rows, mixed, sizeof(mixed)));
+    assert(ui.next == 42 && !strcmp(mixed, out));
     assert(ui_format(&ui, "FILE 2 16 abc\r\nNAME File.txt\r\nDESCRIPTION sample\r\n", out,
                      sizeof(out)));
     assert(ui.next == 42 && ui.file_mode == 1 && strstr(out, "sample"));
@@ -129,6 +133,10 @@ static void compatibility(Language language) {
     assert(ui_format(&ui, "DRAFT LINES 1\r\nTITLE Example\r\nLINE MiXeD\r\nEND DRAFT\r\n", out,
                      sizeof(out)));
     assert(strstr(out, "Example") && strstr(out, "MiXeD"));
+    char mixed[2048];
+    const char *draft = "DRAFT LINES 1\r\nTITLE Example\rLINE MiXeD\nEND DRAFT";
+    assert(ui_format(&ui, draft, mixed, sizeof(mixed)));
+    assert(!strcmp(mixed, out));
     assert(!ui_format(&ui, "DRAFT LINES 1", out, sizeof(out)));
     assert(ui_format(&ui, "ERR vault storage\r\n", out, sizeof(out)));
     assert(strstr(out, ui_text(&ui, MSG_ERR_VAULT_STORAGE)));

@@ -2175,6 +2175,16 @@ static void expect_service_menu(Session *s, Memory *output, MmmScreen screen, co
 /* The report renderer splits long lines into 4096-byte template inputs.
  * A split preserves the character and adds no break of its own. */
 static void report_boundaries(Session *s, Memory *output) {
+    reset(output);
+    s->connection.columns = 0;
+    mmm_manage_result(s, "\r\nFirst\rSecond\n\rLast");
+    assert(!strcmp((char *)output->data, "\r\nFirst\r\nSecond\r\n\r\nLast"));
+    reset(output);
+    mmm_manage_result(s, "last\r");
+    assert(!strcmp((char *)output->data, "last\r\n"));
+    reset(output);
+    mmm_manage_result(s, "");
+    assert(!output->size);
     char report[4200];
     for (size_t start = 4093; start <= 4096; start++) {
         memset(report, 'a', start);
