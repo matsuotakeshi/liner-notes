@@ -217,14 +217,7 @@ static ArticleOutcome draft_call(const ArticleActor *actor, DraftAction action, 
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result =
         saved_draft(actor, action, board, parent, title, body, expected, out, text, capacity);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-        if (text && capacity) {
-            memset(text, 0, capacity);
-        }
-    }
-    return result;
+    return article_finish_text(result, out, sizeof(*out), text, capacity);
 }
 
 ArticleOutcome article_draft_status(const ArticleActor *actor, uint32_t *revision) {

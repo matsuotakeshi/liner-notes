@@ -100,14 +100,7 @@ ArticleOutcome article_board_info(const ArticleActor *actor, uint32_t board, Art
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = board_info(actor, board, out, information, capacity);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-        if (information && capacity) {
-            memset(information, 0, capacity);
-        }
-    }
-    return result;
+    return article_finish_text(result, out, sizeof(*out), information, capacity);
 }
 
 /* Validate every catalog link, including boards skipped by the caller's filters. */

@@ -17,6 +17,15 @@ ArticleOutcome article_finish_output(ArticleOutcome result, void *out, size_t si
     return result;
 }
 
+ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size, char *text,
+                                   size_t capacity) {
+    article_finish_output(result, out, size);
+    if (result != ARTICLE_OK && text && capacity) {
+        memset(text, 0, capacity);
+    }
+    return result;
+}
+
 ArticleOutcome article_identity_status(const ArticleActor *actor) {
     if (members_broken()) {
         return ARTICLE_MEMBER_STORAGE;
@@ -204,14 +213,7 @@ ArticleOutcome article_read(const ArticleActor *actor, uint32_t id, int inspect,
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = read_article(actor, id, inspect, 0, out, body, capacity);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-        if (body && capacity) {
-            memset(body, 0, capacity);
-        }
-    }
-    return result;
+    return article_finish_text(result, out, sizeof(*out), body, capacity);
 }
 
 static uint32_t related_id(const ArticleMetadata *article, ArticleDirection direction) {

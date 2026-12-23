@@ -12,12 +12,17 @@ enum { ARTICLE_SCAN_LIMIT = 256, ARTICLE_TITLE_BYTES = 80, ARTICLE_NAME_BYTES = 
 /**
  * @brief Release the current board grants and discard a partial result on error.
  * @param[in] result Outcome after the operation has finished using the grants.
- * @param[in,out] out Non-NULL caller-owned result with no separately owned buffers.
+ * @param[in,out] out Non-NULL result structure. The caller handles any separate text buffer.
  * @param[in] size Full result size in bytes, including unused rows.
  * @return The original outcome. Successful results are left intact.
  * @note Use only after installing a policy context, including a guest context.
  */
 ArticleOutcome article_finish_output(ArticleOutcome result, void *out, size_t size);
+
+/** Finish the result as in article_finish_output, then on failure clear the
+ * separate caller-owned text buffer if present. Capacity is in bytes. */
+ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size, char *text,
+                                   size_t capacity);
 
 /**
  * @brief Copy the common fields of a visible article without adding list-only details.
