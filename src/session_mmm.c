@@ -1326,28 +1326,6 @@ static int keys(const Session *s) {
            (m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN || stream_keys(m));
 }
 
-/* KTBBS asks whether to continue. MMM and MASH use the reader's pause
- * commands. Neither path may advance the cursor or acknowledge an article. */
-static void stream_key(Session *s, unsigned char ch, int ktbbs) {
-    MmmUi *m = mmm_state(s);
-    MmmStreamAction action = mmm_stream_key(ch, ktbbs, m->continuous, m->stream_paused);
-    if (action == MMM_STREAM_PAUSE) {
-        mmm_stream_pause(s);
-    } else if (action == MMM_STREAM_RESUME) {
-        m->stream_paused = 0;
-        m->continuous = 1;
-    } else if (action == MMM_STREAM_QUIT) {
-        m->stream_paused = 0;
-        if (!ktbbs) {
-            m->stream_is_board = 0;
-            m->topics = 0;
-        }
-        m->screen = MAIN_SCREEN;
-        mmm_menu(s, !ktbbs);
-    }
-    mmm_prompt(s);
-}
-
 static void index_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
     if (input.action == MMM_READ_NUMBER && input.digit <= m->row_count) {
@@ -1430,7 +1408,7 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
 static void key(Session *s, unsigned char ch) {
     MmmUi *m = mmm_state(s);
     if (stream_keys(m)) {
-        stream_key(s, ch, 0);
+        mmm_stream_input(s, ch, 0);
         return;
     }
     int index = m->screen == INDEX_SCREEN;
@@ -1587,46 +1565,6 @@ void door_finish(Session *s) {
         mmm_games(s, 0);
     mmm_prompt(s);
 }
-void mmm_stream_pause(Session *s) {
-    MmmUi *m = mmm_state(s);
-    if (!m->continuous)
-        return;
-    m->continuous = 0;
-    m->stream_paused = 1;
-    if (!ktbbs_active(s))
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_PAUSED, NULL);
-}
-
-void mmm_stream_step(Session *s) {
-    MmmUi *m = mmm_state(s);
-    if (m->stream_seen) {
-        const MmmReadReceipt receipt = {.board = m->stream_seen_board, .article = m->stream_seen};
-        if (!mmm_submit(s, mmm_seen_request(s, receipt), JOB_STREAM_SEEN)) {
-            mmm_stream_pause(s);
-        }
-        return;
-    }
-    if (!m->continuous) {
-        return;
-    }
-    if (m->stream_at < m->row_count) {
-        if (mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[m->stream_at], JOB_STREAM_READ)) {
-            m->stream_at++;
-            return;
-        }
-        mmm_stream_pause(s);
-    } else if (m->stream_next) {
-        mmm_new_page(s, m->stream_next);
-    } else if (!m->stream_is_board && mmm_scan_advance(&m->scan)) {
-        mmm_new_page(s, 0);
-    } else {
-        m->continuous = m->stream_is_board = m->topics = 0;
-        m->screen = MAIN_SCREEN;
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_FINISHED, NULL);
-        mmm_prompt(s);
-    }
-}
-
 static void tick(Session *s, uint64_t now) {
     (void)now;
     const MmmUi *m = mmm_view(s);
@@ -1732,7 +1670,7 @@ static int kt_key_mode(const Session *s) {
 
 static void kt_key_input(Session *s, unsigned char ch) {
     if (stream_keys(mmm_view(s))) {
-        stream_key(s, ch, 1);
+        mmm_stream_input(s, ch, 1);
     } else {
         ktbbs_key(s, ch);
     }

@@ -372,67 +372,6 @@ void mmm_games(Session *s, uint32_t id) {
     mmm_simple_operation(s, '}', 'J', id, JOB_GAME);
 }
 
-int mmm_start_new_scan(Session *s, int continuous) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q) {
-        return 0;
-    }
-    q->action = 'C';
-    q->scope = 1;
-    if (!mmm_submit(s, q, JOB_NEW_BEGIN)) {
-        return 0;
-    }
-    MmmUi *m = mmm_state(s);
-    m->continuous = continuous;
-    m->stream_paused = m->stream_is_board = 0;
-    return 1;
-}
-
-static void news_page(Session *s, uint32_t cursor, uint32_t board, int skip, MmmJob job) {
-    const MmmUi *m = mmm_view(s);
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (q) {
-        q->action = 'S';
-        q->number = board;
-        q->scope = skip;
-        q->cursor = cursor;
-        q->since = m->new_since;
-        q->until = m->new_until;
-        q->notes_unread = m->stream_is_board && !m->stream_all && job == JOB_NEW_PAGE;
-        mmm_submit(s, q, job);
-    }
-}
-
-void mmm_new_page(Session *s, uint32_t cursor) {
-    const MmmUi *m = mmm_view(s);
-    if (m->stream_is_board) {
-        news_page(s, cursor, m->open_board, 0, JOB_NEW_PAGE);
-        return;
-    }
-    const MmmScanEntry *entry = mmm_scan_current(&m->scan);
-    if (m->scan.custom && !entry) {
-        ArticlePage empty = {0};
-        mmm_render_news(s, &empty);
-        return;
-    }
-    if (entry && !m->continuous && !m->stream_paused &&
-        (m->scan.fallback || entry->mode == MMM_SCAN_INDEX)) {
-        OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-        if (q) {
-            q->board = entry->board;
-            q->cursor = cursor;
-            q->scope = 1;
-            mmm_submit(s, q, JOB_NEW_PAGE);
-        }
-    } else {
-        news_page(s, cursor, entry ? entry->board : 0, m->scan.custom, JOB_NEW_PAGE);
-    }
-}
-
-void mmm_open_page(Session *s, uint32_t cursor) {
-    news_page(s, cursor, mmm_view(s)->open_board, 0, JOB_OPEN_PAGE);
-}
-
 void mmm_off(Session *s, int skip) {
     const MmmUi *m = mmm_view(s);
     if (skip || !s->core.user || !m->sequence_read || !m->login_at) {
@@ -620,17 +559,7 @@ int mmm_service_line(Session *s, char *text) {
         }
         break;
     case NEW_SCREEN:
-        if (!strcmp(text, "c") && !*arg && m->stream_paused) {
-            m->stream_paused = 0;
-            m->continuous = 1;
-            handled = 1;
-        } else if (!strcmp(text, "more") && m->service_next) {
-            mmm_new_page(s, m->service_next);
-            handled = 1;
-        } else if (!*arg && mmm_number(text, &id) && id <= m->row_count) {
-            mmm_simple_operation(s, 'Z', EXTRA_DIRECT, m->rows[id - 1], JOB_NEW_READ);
-            handled = 1;
-        }
+        handled = mmm_scan_command(s, text, arg);
         break;
     default:
         handled = mmm_named_service(s, m->screen, text, arg);

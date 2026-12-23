@@ -391,7 +391,14 @@ int mmm_start_new_scan(Session *s, int continuous);
 void mmm_new_page(Session *s, uint32_t cursor);
 void mmm_stream_pause(Session *s);
 void mmm_stream_step(Session *s);
-void mmm_open_page(Session *s, uint32_t cursor);
+/** Apply a continuous reading key and prompt, without posting a receipt. */
+void mmm_stream_input(Session *s, unsigned char ch, int ktbbs);
+/** Handle a split line in the news menu. Return zero for an unknown command. */
+int mmm_scan_command(Session *s, const char *name, const char *arg);
+/** Consume a scan completion, borrowing the projected page only for this call.
+ * Return zero for jobs owned by other handlers. The caller owns the prompt.
+ */
+int mmm_scan_result(Session *s, MmmJob job, const OperationResult *r, const OperationPage *page);
 void mmm_off(Session *s, int skip);
 /** Route a lowercased service name after the adapter has handled its own shortcuts.
  * The name and argument borrow the current input. The caller handles rejection.

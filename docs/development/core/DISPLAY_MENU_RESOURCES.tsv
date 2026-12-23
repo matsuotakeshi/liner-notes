@@ -262,7 +262,7 @@ DISPLAY_PEER_ROW	lists/peer-row.txt	session_display_lists.c	―	―	―	―	UI	�
 DISPLAY_PEERS_FOOTER	lists/peers-footer.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
 DISPLAY_PEERS_HEADING	lists/peers-heading.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
 DISPLAY_PROFILE_FIELD_ROW	lists/profile-field.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_PERSONAL_SCAN_ROW	lists/scan-board-entry.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_PERSONAL_SCAN_ROW	lists/scan-board-entry.txt	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIG_SCAN_DEFAULT	lists/scan-default.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_SCAN_EMPTY	lists/scan-empty.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_SCAN_FOOTER	lists/scan-footer.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -792,13 +792,13 @@ DISPLAY_GUIDE_RT_TALK_INVALID	messages.txt#GUIDE_RT_TALK_INVALID	session_chat.c	
 DISPLAY_GUIDE_RT_TALK_MUTE_ERROR	messages.txt#GUIDE_RT_TALK_MUTE_ERROR	session_chat.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_TALK_REFUSED	messages.txt#GUIDE_RT_TALK_REFUSED	session_chat.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_TOPIC_HINT	messages.txt#GUIDE_RT_TOPIC_HINT	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_SCANLIST_SAVED	messages.txt#GUIDE_SCANLIST_SAVED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_SCAN_DEFAULT	messages.txt#GUIDE_SCAN_DEFAULT	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_SCAN_EMPTY	messages.txt#GUIDE_SCAN_EMPTY	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_SCAN_FINISHED	messages.txt#GUIDE_SCAN_FINISHED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_SCAN_NO_NEWS	messages.txt#GUIDE_SCAN_NO_NEWS	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_SCAN_PAUSED	messages.txt#GUIDE_SCAN_PAUSED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_SCAN_PERSONAL	messages.txt#GUIDE_SCAN_PERSONAL	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCANLIST_SAVED	messages.txt#GUIDE_SCANLIST_SAVED	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_DEFAULT	messages.txt#GUIDE_SCAN_DEFAULT	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_EMPTY	messages.txt#GUIDE_SCAN_EMPTY	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_FINISHED	messages.txt#GUIDE_SCAN_FINISHED	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_NO_NEWS	messages.txt#GUIDE_SCAN_NO_NEWS	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_PAUSED	messages.txt#GUIDE_SCAN_PAUSED	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_PERSONAL	messages.txt#GUIDE_SCAN_PERSONAL	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_SEQUENCER_SAVE_FAILED	messages.txt#GUIDE_SEQUENCER_SAVE_FAILED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_SERVICE_DISABLED	messages.txt#GUIDE_SERVICE_DISABLED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_SHUTDOWN_CANCELLED	messages.txt#GUIDE_SHUTDOWN_CANCELLED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1046,7 +1046,7 @@ DISPLAY_NET_READ_UNAVAILABLE	notices/read-unavailable.txt	session_net_cock.c	―
 DISPLAY_DIALOG_REQUEST_UNAVAILABLE	notices/request-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_display.c	UI	―	UI	UI	―	―	UI	UI	UI	―
-DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm.c, session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm.c, session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_SERVICE_COMMANDS	notices/service-commands.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

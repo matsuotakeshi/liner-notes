@@ -230,40 +230,6 @@ static void render_article(Session *s, const OperationContent *c, const char *bo
     }
 }
 
-static void render_scanlist(Session *s, const MmmScanList *list) {
-    if (!list->custom) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_DEFAULT, NULL);
-        return;
-    }
-    session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_PERSONAL, NULL);
-    if (!list->count) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_EMPTY, NULL);
-    }
-    for (unsigned i = 0; i < list->count; i++) {
-        const MmmScanBoard *row = &list->rows[i];
-        const DisplayListRow entry = {.number = i + 1, .id = row->board, .title = row->title};
-        const DisplayMenuView view = {.row = &entry,
-                                      .reading = {.scan_label = row->label,
-                                                  .scan_index = row->mode == MMM_SCAN_INDEX,
-                                                  .scan_fallback = row->mode == MMM_SCAN_FALLBACK}};
-        session_display_menu_or_notice(s, DISPLAY_PERSONAL_SCAN_ROW, &view);
-    }
-}
-
-static void open_news_result(Session *s, const ArticlePage *page) {
-    MmmUi *m = mmm_state(s);
-    if (page->count) {
-        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, page->rows[0].id, JOB_OPEN_READ);
-    } else if (page->next) {
-        mmm_open_page(s, page->next);
-    } else if (m->action == OPEN_NEW_OR_INDEX) {
-        m->action = OPEN_INDEX;
-        mmm_ui_board(s, m->open_board);
-    } else {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_NO_NEWS, NULL);
-    }
-}
-
 static void apply_preferences(Session *s, const OperationResult *r) {
     MmmUi *m = mmm_state(s);
     if (!r->preferences) {
@@ -804,100 +770,6 @@ static int handle_service_result(Session *s, MmmJob job, const OperationResult *
     return 1;
 }
 
-/** Exhaust empty pages before falling back to the index or advancing to the next board. */
-static void news_page(Session *s, const ArticlePage *news) {
-    MmmUi *m = mmm_state(s);
-    if (m->continuous || m->stream_paused) {
-        mmm_map_article_page(m, news, NULL);
-        m->stream_at = 0;
-        m->stream_next = news->next;
-        return;
-    }
-    if (mmm_scan_retry(&m->scan, news->count, news->next)) {
-        mmm_new_page(s, news->next);
-        return;
-    }
-    mmm_render_news(s, news);
-}
-
-static uint64_t scan_since(const MmmUi *m, const OperationResult *r) {
-    return m->sequence_override ? m->session_since : r->since;
-}
-
-/* Reject a missing list before touching the previous window. Only a global
- * scan replaces the saved destinations and the manual continuation cursor. */
-static void begin_scan_window(Session *s, MmmJob job, const OperationResult *r,
-                              const OperationPage *page) {
-    MmmUi *m = mmm_state(s);
-    if (job == JOB_NEW_BEGIN && (!page || page->kind != OPERATION_PAGE_MMM_SCANLIST)) {
-        return;
-    }
-    m->new_since = scan_since(m, r);
-    m->new_until = r->until;
-    if (job == JOB_OPEN_WINDOW && !m->stream_is_board) {
-        mmm_open_page(s, 0);
-        return;
-    }
-    if (job == JOB_NEW_BEGIN) {
-        mmm_scan_begin(&m->scan, ktbbs_active(s) ? NULL : &page->data.mmm_scanlist);
-        m->service_next = 0;
-    } else {
-        /* A single board filters by read status, independently of the scan date. */
-        m->new_since = 0;
-        m->scan.custom = 0;
-    }
-    m->screen = NEW_SCREEN;
-    m->row_count = 0;
-    m->stream_at = 0;
-    m->stream_next = 0;
-    m->stream_seen = 0;
-    mmm_new_page(s, 0);
-}
-
-static int handle_scan_result(Session *s, MmmJob job, const OperationResult *r,
-                              const OperationPage *page) {
-    MmmUi *m = mmm_state(s);
-    switch (job) {
-    case JOB_SEQUENCE: {
-        const DisplayMenuView view = {
-            .reading = {.sequence_at = scan_since(m, r), .session_sequence = m->sequence_override}};
-        session_display_menu_or_notice(s, DISPLAY_SCAN_SEQUENCE_NOTICE, &view);
-        break;
-    }
-    case JOB_NEW_BEGIN:
-    case JOB_OPEN_WINDOW:
-        begin_scan_window(s, job, r, page);
-        break;
-    case JOB_NEW_PAGE:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            news_page(s, &page->data.articles);
-        }
-        break;
-    case JOB_OPEN_PAGE:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            open_news_result(s, &page->data.articles);
-        }
-        break;
-    case JOB_SCANLIST:
-        if (page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
-            render_scanlist(s, &page->data.mmm_scanlist);
-        }
-        break;
-    case JOB_SCANLIST_SAVE:
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_SCANLIST_SAVED, NULL);
-        break;
-    case JOB_LABEL:
-        session_impl_queue_text(s, r->text);
-        break;
-    case JOB_STREAM_SEEN:
-        m->stream_seen = 0;
-        break;
-    default:
-        return 0;
-    }
-    return 1;
-}
-
 /**
  * Each handler returns true for its own jobs, even when the projected page is absent.
  * Only unclaimed jobs reach the dialect-specific adapters. Prompting stays with the caller.
@@ -925,7 +797,7 @@ static void successful_operation(Session *s, MmmJob job, const OperationResult *
     if (handle_board_result(s, job, r, projection)) {
         return;
     }
-    if (handle_scan_result(s, job, r, projection.page)) {
+    if (mmm_scan_result(s, job, r, projection.page)) {
         return;
     }
     if (big_model_active(s) && big_model_catalog_result(s, job, r, projection.page)) {
