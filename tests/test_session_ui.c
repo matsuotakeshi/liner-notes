@@ -1195,7 +1195,16 @@ void session_ui_adapter_test(void) {
         s->connection.zmodem = 1;
         assert(session_notice(s, SESSION_NOTICE_PROGRESS, 50, 10, 20, message, sizeof(message)) &&
                strstr(message, "50%") && strstr(message, "10 / 20"));
+        /* Runtime delivers progress only while the helper owns the terminal. */
+        char progress[192];
+        assert(session_notice(s, SESSION_NOTICE_PROGRESS, 100, 0, 0, progress, sizeof(progress)) &&
+               strstr(progress, "100%") && strstr(progress, "0 / 0"));
+        assert(session_notice(s, SESSION_NOTICE_PROGRESS, 33, 1, 3, progress, sizeof(progress)) &&
+               strstr(progress, "33%") && strstr(progress, "1 / 3"));
+        assert(!session_notice(s, SESSION_NOTICE_PROGRESS, 33, 1, 3, progress, 2));
         s->connection.zmodem = 0;
+        assert(session_notice(s, SESSION_NOTICE_PROGRESS, 33, 1, 3, progress, sizeof(progress)) &&
+               !*progress);
         assert(!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, message, 2));
         rtbbs(s)->conversation.chat_notice = 1;
         assert(!session_ui_snapshot(s).redraw);
