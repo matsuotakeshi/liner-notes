@@ -134,8 +134,9 @@ static uint32_t crc(const unsigned char *p) {
     return record_fnv1a(p, 124);
 }
 int members_first_id(const char *name) {
-    if (*name && !member_login_valid(name))
+    if (*name && !member_login_valid(name)) {
         return 0;
+    }
     strcpy(first_id, name);
     return 1;
 }
