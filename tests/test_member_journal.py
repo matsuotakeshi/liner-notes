@@ -390,6 +390,25 @@ def live_groups(binary):
         print('PASS: live group word boundaries, duplicate changes and snapshot')
 
 
+def member_keys(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        source.write_bytes(
+            journal([account(1, b'owner'), account(2, b'other'), account(3, b'waiting', True)])
+        )
+        keys = Path(tmp) / 'keys'
+        proof = '0123456789abcdef' * 4
+        valid = f'# comment\n 1\t{proof} # owner\r\n3 {proof}\n'
+        keys.write_bytes(valid.encode())
+        keys.chmod(0o600)
+        subprocess.run([binary, source, 'keys', keys], check=True)
+        # Even after a match, a malformed later entry invalidates the whole list.
+        for bad in (proof.upper(), proof[:-1], proof + '1', proof + ' extra'):
+            keys.write_bytes(f'{valid}2 {bad}\n'.encode())
+            subprocess.run([binary, source, 'invalid-keys', keys], check=True)
+        print('PASS: member key list and malformed trailing entries')
+
+
 def live_accounts(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -440,3 +459,4 @@ if __name__ == '__main__':
         live_accounts(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())
+        member_keys(Path(sys.argv[3]).resolve())

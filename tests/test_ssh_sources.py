@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import base64
+import hashlib
 import importlib.util
 import contextlib
 import io
@@ -124,7 +125,7 @@ class SshSources(unittest.TestCase):
         name = b'ssh-ed25519'
         blob = len(name).to_bytes(4, 'big') + name + (32).to_bytes(4, 'big') + bytes(32)
         public = 'ssh-ed25519 ' + base64.b64encode(blob).decode()
-        self.assertTrue(fingerprint.row(42, public).startswith('42 '))
+        self.assertEqual(fingerprint.row(42, public), '42 ' + hashlib.sha256(blob).hexdigest())
         for member, text in [
             (0, public),
             (1000000, public),

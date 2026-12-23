@@ -79,9 +79,32 @@ static void write_groups(const char *target) {
     assert(members_compact(target));
 }
 
+static void check_key_list(const char *path, int valid) {
+    const char proof[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    members_keys_path(path);
+#ifdef _WIN32
+    /* The Windows backend always declines member keys. */
+    valid = 0;
+#endif
+    assert(members_key_auth("owner", proof) == valid);
+    assert(!members_key_auth("other", proof));
+    assert(!members_key_auth("waiting", proof));
+    assert(!members_key_auth("owner", NULL));
+    assert(!members_key_auth("owner", proof + 1));
+    char changed[66];
+    strcpy(changed, proof);
+    changed[63] = 'F';
+    assert(!members_key_auth("owner", changed));
+    strcpy(changed, proof);
+    strcat(changed, "0");
+    assert(!members_key_auth("owner", changed));
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
-    if (argc == 4 && !strcmp(argv[2], "groups")) {
+    if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
+        check_key_list(argv[3], !strcmp(argv[2], "keys"));
+    } else if (argc == 4 && !strcmp(argv[2], "groups")) {
         write_groups(argv[3]);
     } else if (argc == 4) {
         assert(!strcmp(argv[2], "drafts"));
