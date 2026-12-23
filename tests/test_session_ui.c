@@ -219,6 +219,64 @@ static void scan_reply(Session *s, OperationResult *r, MmmJob job) {
     assert(!s->core.pending);
 }
 
+/* An ordinary open retains the page. A continuous open starts at the
+ * selected board without applying the global time cutoff. */
+static void check_scan_window(Session *s, const char *profile) {
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    assert(session_init_ui(s, io, 518, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 8;
+    OperationResult *r = calloc(1, sizeof(*r));
+    assert(r);
+    r->since = UINT64_C(5000000000);
+    r->until = r->since + 120;
+    MmmUi *m = mmm_state(s);
+    m->screen = OPEN_SCREEN;
+    m->open_board = 31;
+    m->row_count = 4;
+    m->stream_at = 2;
+    m->stream_next = 60;
+    m->stream_seen = 88;
+    m->service_next = 90;
+    m->scan.custom = 1;
+    m->scan.count = 2;
+    m->scan.at = 1;
+    scan_reply(s, r, JOB_NEW_BEGIN);
+    assert(!m->new_since && !m->new_until && m->row_count == 4 && m->stream_seen == 88);
+    scan_reply(s, r, JOB_OPEN_WINDOW);
+    assert(m->screen == OPEN_SCREEN && m->new_since == r->since && m->new_until == r->until);
+    assert(m->row_count == 4 && m->stream_at == 2 && m->stream_next == 60 && m->stream_seen == 88);
+    m->sequence_override = 1;
+    m->session_since = r->since - 1;
+    scan_reply(s, r, JOB_OPEN_WINDOW);
+    assert(m->new_since == m->session_since && m->new_until == r->until);
+    m->stream_is_board = 1;
+    m->continuous = 1;
+    scan_reply(s, r, JOB_OPEN_WINDOW);
+    assert(m->screen == NEW_SCREEN && !m->new_since && m->new_until == r->until);
+    assert(!m->scan.custom && m->scan.at == 1 && m->service_next == 90);
+    assert(!m->row_count && !m->stream_at && !m->stream_next && !m->stream_seen);
+    m->stream_is_board = 0;
+    m->stream_seen = 99;
+    r->page.kind = OPERATION_PAGE_MMM_SCANLIST;
+    MmmScanList *list = &r->page.data.mmm_scanlist;
+    list->custom = 1;
+    list->count = 1;
+    list->rows[0].board = 42;
+    scan_reply(s, r, JOB_NEW_BEGIN);
+    assert(m->new_since == m->session_since && m->new_until == r->until);
+    assert(!m->service_next && !m->stream_seen && !m->scan.at);
+    if (ktbbs_active(s)) {
+        assert(!m->scan.custom && !m->scan.count);
+    } else {
+        assert(m->scan.custom && m->scan.count == 1 && m->scan.entries[0].board == 42);
+    }
+    free(r);
+    session_dispose(s);
+}
+
 /* L follows the page cursor first. Enter reads each listed article before
  * advancing to the next board. Refusing a request must not skip a board. */
 static void check_big_news_keys(Session *s, OperationResult *r) {
@@ -816,6 +874,9 @@ void session_ui_adapter_test(void) {
     check_busy_scan_start(s, "mmm");
     check_busy_scan_start(s, "mash");
     check_busy_scan_start(s, "ktbbs");
+    check_scan_window(s, "mmm");
+    check_scan_window(s, "mash");
+    check_scan_window(s, "ktbbs");
     check_scan_pages(s, "mmm");
     check_scan_pages(s, "mash");
     check_scan_pages(s, "big-model");
