@@ -128,6 +128,29 @@ static void preference_rows(void) {
     assert(!out.columns && !out.rows && !out.aux);
 }
 
+static void notification_rows(void) {
+    unsigned char row[128];
+    NotificationRecord event = {0};
+    member_record_notification(row, 'M', 9, 1, UINT32_C(0x12345678));
+    assert(member_record_read_notification(row, &event));
+    assert(event.tag == 'M' && event.enabled == 1 && event.target == UINT32_C(0x12345678));
+
+    row[0] = 'N';
+    assert(!member_record_read_notification(row, &event));
+    row[0] = 'C';
+    assert(!member_record_read_notification(row, &event));
+    assert(event.tag == 'M' && event.enabled == 1 && event.target == UINT32_C(0x12345678));
+
+    member_record_notification(row, 'N', 9, 0, 0);
+    assert(member_record_read_notification(row, &event));
+    assert(event.tag == 'N' && !event.enabled && !event.target);
+    row[0] = 'C';
+    assert(member_record_read_notification(row, &event));
+    assert(event.tag == 'C' && !event.enabled && !event.target);
+    row[0] = 'F';
+    assert(!member_record_read_notification(row, &event));
+}
+
 static void password_headers(void) {
     unsigned char row[128];
     unsigned char want[128] = {'Q', 0, 0, 0, 1, 0, 0, 0, 2};
@@ -183,6 +206,7 @@ int main(void) {
     account_bytes();
     member_event_bytes();
     preference_rows();
+    notification_rows();
     member_rights_bytes();
     password_headers();
     puts("PASS: member account, read, notification, removal and rights record bytes");
