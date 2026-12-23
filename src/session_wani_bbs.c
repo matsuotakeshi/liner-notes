@@ -117,11 +117,11 @@ static int update_sequence(Session *s) {
     WaniUi *u = wani(s);
     if (!u->until)
         return 0;
-    OperationRequest *q = mmm_request(s, BOARD_WANI);
-    if (!q)
+    OperationRequest *q = mmm_sequence_request(s, BOARD_WANI, WANI_SEQUENCE_ADVANCE, u->until);
+    if (!q) {
         return 0;
-    q->action = WANI_SEQUENCE_ADVANCE;
-    q->until = u->until;
+    }
+    /* A built advance consumes this window even when the worker is busy. */
     u->until = 0;
     return mmm_submit(s, q, JOB_WANI_CONFIG);
 }
@@ -792,12 +792,8 @@ static void sequencer(Session *s, char *arg) {
         mmm_bad_service_command(s);
         return;
     }
-    OperationRequest *q = mmm_request(s, BOARD_WANI);
-    if (q) {
-        q->action = WANI_SEQUENCE_SET;
-        q->until = stamp;
-        mmm_submit(s, q, JOB_WANI_CONFIG);
-    }
+    OperationRequest *q = mmm_sequence_request(s, BOARD_WANI, WANI_SEQUENCE_SET, stamp);
+    mmm_submit(s, q, JOB_WANI_CONFIG);
 }
 
 static void chat_input(Session *s, char *line) {

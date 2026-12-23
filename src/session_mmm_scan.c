@@ -3,13 +3,16 @@
 #include "session_mmm_internal.h"
 #include <string.h>
 
-int mmm_start_new_scan(Session *s, int continuous) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q) {
-        return 0;
+OperationRequest *mmm_sequence_request(Session *s, char op, int action, uint64_t until) {
+    OperationRequest *q = mmm_scoped_request(s, op, action, 0, 0);
+    if (q) {
+        q->until = until;
     }
-    q->action = 'C';
-    q->scope = 1;
+    return q;
+}
+
+int mmm_start_new_scan(Session *s, int continuous) {
+    OperationRequest *q = mmm_scoped_request(s, BOARD_NOTE_VIEW, 'C', 0, 1);
     if (!mmm_submit(s, q, JOB_NEW_BEGIN)) {
         return 0;
     }
@@ -67,11 +70,10 @@ void mmm_new_page(Session *s, uint32_t cursor) {
         return;
     }
     if (page.target == MMM_TARGET_INDEX) {
-        OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+        OperationRequest *q = mmm_scoped_request(s, BOARD_NOTE_VIEW, 0, 0, 1);
         if (q) {
             q->board = page.board;
             q->cursor = cursor;
-            q->scope = 1;
             mmm_submit(s, q, JOB_NEW_PAGE);
         }
         return;

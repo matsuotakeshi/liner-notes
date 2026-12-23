@@ -407,12 +407,8 @@ void mmm_off(Session *s, int skip) {
         session_core_close(&s->core);
         return;
     }
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (q) {
-        q->action = 'K';
-        q->until = m->login_at;
-        mmm_submit(s, q, JOB_OFF);
-    }
+    OperationRequest *q = mmm_sequence_request(s, BOARD_NOTE_VIEW, 'K', m->login_at);
+    mmm_submit(s, q, JOB_OFF);
 }
 
 void mmm_manage_result(Session *s, const char *text) {

@@ -454,6 +454,10 @@ void mmm_game_selection(Session *s, const char *argument);
  * The caller owns date parsing and any pending prompt.
  */
 int mmm_start_new_scan(Session *s, int continuous);
+/** Build a scan position update for mmm_submit. Zero can be an explicit reset.
+ * The caller decides when to consume the scan window, even if submission fails.
+ * NULL means allocation failed and the notice was already displayed. */
+OperationRequest *mmm_sequence_request(Session *s, char op, int action, uint64_t until);
 /** Ordered scans address a board by number. Filtered scans use a board and
  * article scope. The worker checks visibility in both modes. */
 typedef enum { MMM_ORDERED_NEWS, MMM_FILTERED_NEWS } MmmNewsMode;

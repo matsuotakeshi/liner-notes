@@ -132,12 +132,8 @@ static void scan_board(Session *s) {
     NetCockUi *u = nc(s);
     if (u->scan_index >= u->scan_count) {
         if (u->scan_count && u->until) {
-            OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
-            if (q) {
-                q->action = NET_SCAN_COMMIT;
-                q->until = u->until;
-                mmm_submit(s, q, JOB_NET_OPERATION);
-            }
+            OperationRequest *q = mmm_sequence_request(s, BOARD_NET_COCK, NET_SCAN_COMMIT, u->until);
+            mmm_submit(s, q, JOB_NET_OPERATION);
         }
         u->scanning = u->continuous = 0;
         session_display_menu_or_notice(s, DISPLAY_NET_SCAN_END, NULL);
@@ -449,12 +445,8 @@ static void move_pointer(Session *s, char *arg) {
             return;
         }
     }
-    OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
-    if (q) {
-        q->action = NET_MOVE;
-        q->until = value;
-        mmm_submit(s, q, JOB_NET_OPERATION);
-    }
+    OperationRequest *q = mmm_sequence_request(s, BOARD_NET_COCK, NET_MOVE, value);
+    mmm_submit(s, q, JOB_NET_OPERATION);
 }
 
 static void subscribe(Session *s, char *arg) {
