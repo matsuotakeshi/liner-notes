@@ -2315,6 +2315,44 @@ static void wwiv_screen_priority(void) {
     assert(s.core.board == 27 && ui.dir_selected == 21 && ui.question == WWIV_PROTOCOL);
 }
 
+/** Editor input precedes paging. Paging precedes questions, even in expert mode. */
+static void ktbbs_screen_priority(void) {
+    static Session s;
+    static KtbbsUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_ktbbs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 40;
+    s.core.active = s.core.user = 1;
+    s.core.board = 27;
+    ui.shared.language = LANGUAGE_EN;
+    ui.shared.screen = MAIN_SCREEN;
+    ui.expert = 1;
+    ktbbs_menu(&s, 0);
+    assert(!output.size);
+    ktbbs_help(&s, "");
+    assert(strstr((char *)output.data, "KTBBS | Main"));
+    reset(&output);
+    assert(ktbbs_prompt(&s) && !strcmp((char *)output.data, "MAIN> "));
+    ui.question = KT_READ_ID;
+    reset(&output);
+    assert(ktbbs_prompt(&s) && strstr((char *)output.data, "Article #"));
+    char body[] = "pending";
+    ui.page.body = body;
+    reset(&output);
+    assert(ktbbs_prompt(&s) && strstr((char *)output.data, "More"));
+    ui.shared.input = INPUT_PASSWORD;
+    reset(&output);
+    assert(!ktbbs_prompt(&s) && !output.size);
+    ui.shared.input = INPUT_BODY;
+    assert(ktbbs_prompt(&s) && output.size && !strstr((char *)output.data, "More"));
+    assert(ui.page.body == body && !ui.page.offset && ui.question == KT_READ_ID);
+    ui.page.body = NULL;
+}
+
 /** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
 static void wwiv_slash_commands(void) {
     static Session s;
@@ -4781,6 +4819,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    ktbbs_screen_priority();
     wwiv_screen_priority();
     wwiv_slash_commands();
     shared_draft_buffers();
