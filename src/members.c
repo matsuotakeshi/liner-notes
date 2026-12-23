@@ -282,6 +282,16 @@ static void copy_credentials(User *user, const unsigned char *row) {
     memcpy(user->hash, row + 56, sizeof(user->hash));
 }
 
+/** Populate the next unused index cell from a validated or just-committed account row.
+ * The caller publishes the name mapping and advances count in journal-specific order.
+ */
+static void apply_account(User *user, const char *name, const unsigned char *row) {
+    user->level = 2;
+    user->pending = row[1];
+    strcpy(user->name, name);
+    copy_credentials(user, row);
+}
+
 static int replay_account(const unsigned char *row, uint32_t id) {
     if (id != count + 1 || count == USERS || row[1] != (row[0] == 'J') ||
         record_get32(row + 88) != MEMBER_PASSWORD_ITERATIONS) {
@@ -293,11 +303,7 @@ static int replay_account(const unsigned char *row, uint32_t id) {
         return 0;
     }
     remember_name(name, id);
-    User *user = user_at(count);
-    user->level = 2;
-    user->pending = row[1];
-    strcpy(user->name, name);
-    copy_credentials(user, row);
+    apply_account(user_at(count), name, row);
     count++;
     return 1;
 }
@@ -699,52 +705,80 @@ int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
 const char *members_name(uint32_t id) {
     return allocated_id(id) ? user_at(id - 1)->name : NULL;
 }
+
+/** Return the configured first ID or a candidate in the caller's buffer.
+ * Names of pending and retired members also remain reserved in the index.
+ */
+static const char *automatic_name(char *generated, size_t capacity) {
+    if (!count && *first_id) {
+        return first_id;
+    }
+    uint32_t candidate = count + 1;
+    do {
+        snprintf(generated, capacity, "%s%0*u", id_prefix, (int)id_digits, candidate++);
+    } while (members_find(generated) && candidate <= MEMBER_MAX + 1);
+    return generated;
+}
+
+/** Publish the new account only after a durable append. An append failure
+ * leaves both the name index and the allocation count unchanged.
+ */
+static int store_new_account(const char *name, const unsigned char salt[16],
+                             const unsigned char hash[32]) {
+    unsigned char row[128];
+    member_record_account(row, count + 1, registration == 1, name, salt, hash);
+    int stored = append(row);
+    if (stored) {
+        apply_account(user_at(count), name, row);
+        remember_name(name, count + 1);
+        count++;
+    }
+    OPENSSL_cleanse(row, sizeof(row));
+    return stored ? (int)count : 0;
+}
+
 int members_auth(const char *name, const char *password, int create) {
     char generated[33];
-    if (create && automatic_ids && !count && *first_id)
-        name = first_id;
-    else if (create && automatic_ids) {
-        uint32_t n = count + 1;
-        do {
-            snprintf(generated, sizeof(generated), "%s%0*u", id_prefix, (int)id_digits, n++);
-        } while (members_find(generated) && n <= MEMBER_MAX + 1);
-        name = generated;
+    if (create && automatic_ids) {
+        name = automatic_name(generated, sizeof(generated));
     }
-    if (fd < 0 || broken || !valid_name(name) || strlen(password) < 8 || strlen(password) > 128)
+    if (fd < 0 || broken || !valid_name(name)) {
         return 0;
-    uint32_t id = 0;
-    id = members_find(name);
-    unsigned char salt[16] = {0}, hash[32], row[128] = {0};
+    }
+    size_t length = strlen(password);
+    if (length < 8 || length > 128) {
+        return 0;
+    }
+    uint32_t id = members_find(name);
+    const User *account = NULL;
+    unsigned char salt[16] = {0};
+    unsigned char hash[32];
     if (create) {
-        if (broken || registration == 2 || id || count >= ln_limit("MEMBERS", USERS) ||
-            RAND_bytes(salt, 16) != 1)
+        if (registration == 2 || id || count >= ln_limit("MEMBERS", USERS) ||
+            RAND_bytes(salt, sizeof(salt)) != 1) {
             return 0;
-    } else if (id)
-        memcpy(salt, (*user_at(id - 1)).salt, 16);
-    if (PKCS5_PBKDF2_HMAC(password, (int)strlen(password), salt, 16, MEMBER_PASSWORD_ITERATIONS,
-                          EVP_sha256(), 32, hash) != 1) {
+        }
+    } else if (id) {
+        account = user_at(id - 1);
+        memcpy(salt, account->salt, sizeof(salt));
+    }
+    /* No further index lookup before comparison. Unknown logins still derive a hash. */
+    if (PKCS5_PBKDF2_HMAC(password, (int)length, salt, sizeof(salt), MEMBER_PASSWORD_ITERATIONS,
+                          EVP_sha256(), sizeof(hash), hash) != 1) {
+        OPENSSL_cleanse(hash, sizeof(hash));
         return 0;
     }
     if (!create) {
-        int okay = id && !(*user_at(id - 1)).deleted && !(*user_at(id - 1)).pending &&
-                   CRYPTO_memcmp(hash, (*user_at(id - 1)).hash, 32) == 0;
+        int okay = account && !account->deleted && !account->pending &&
+                   CRYPTO_memcmp(hash, account->hash, sizeof(hash)) == 0;
         OPENSSL_cleanse(hash, sizeof(hash));
         return okay ? (int)id : 0;
     }
-    member_record_account(row, count + 1, registration == 1, name, salt, hash);
-    if (!append(row)) {
-        OPENSSL_cleanse(hash, sizeof(hash));
-        return 0;
-    }
-    (*user_at(count)).level = 2;
-    (*user_at(count)).pending = registration == 1;
-    strcpy((*user_at(count)).name, name);
-    memcpy((*user_at(count)).salt, salt, 16);
-    memcpy((*user_at(count)).hash, hash, 32);
-    remember_name(name, count + 1);
+    int assigned = store_new_account(name, salt, hash);
     OPENSSL_cleanse(hash, sizeof(hash));
-    return (int)++count;
+    return assigned;
 }
+
 int members_seen(uint32_t user, uint32_t article) {
     return members_name(user) && article && article <= CONTENT_ID_MAX &&
            (seen_page(user, article)[(article % 4096) / 8] & (1u << (article % 8)));
