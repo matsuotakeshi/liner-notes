@@ -3544,7 +3544,33 @@ static void topic_pages(void) {
             s.core.closing = 0;
             topic_continuation(&s, page);
         }
+        MmmTopicCursor *saved;
+        if (profiles[i].job == JOB_NET_TOPIC) {
+            saved = &((NetCockUi *)s.ui_binding.state)->topic;
+        } else if (profiles[i].job == JOB_VS_TOPIC) {
+            saved = &((VsUi *)s.ui_binding.state)->topic;
+        } else {
+            saved = &((WaniUi *)s.ui_binding.state)->topic;
+        }
+        *saved = (MmmTopicCursor){.action = TOPIC_HISTORY, .next = 97};
+        s.core.closing = 0;
+        page->count = 2;
+        page->next = 11;
+        page->position = 42;
+        const ConferenceAction actions[] = {TOPIC_SEEN, TOPIC_POST, TOPIC_DELETE};
+        for (size_t j = 0; j < sizeof(actions) / sizeof(actions[0]); j++) {
+            page->action = actions[j];
+            reset(&output);
+            profiles[i].receive(&s, profiles[i].job, &result, view);
+            const char *notice = (const char *)output.data;
+            assert((strstr(notice, "Topic posted.") != NULL) == (actions[j] == TOPIC_POST));
+            assert((strstr(notice, "Topic deleted.") != NULL) == (actions[j] == TOPIC_DELETE));
+            assert(!strstr(notice, "first row") && !strstr(notice, "Request unavailable"));
+            assert(saved->action == TOPIC_HISTORY && saved->next == 97);
+            assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
+        }
         for (unsigned flags = 0; flags < 16; flags++) {
+            page->next = flags & 4 ? 0 : 77;
             page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
             page->count = flags & 2 ? 2 : 0;
             page->position = flags & 4 ? 42 : 0;
@@ -3558,6 +3584,12 @@ static void topic_pages(void) {
                 assert(first && second && first < second);
             } else {
                 assert(!first && !second);
+            }
+            assert(saved->action == page->action && saved->next == page->next);
+            if (profiles[i].job == JOB_NET_TOPIC) {
+                assert((strstr(shown, "No topic entries.") != NULL) == !page->count);
+            } else if (profiles[i].job == JOB_VS_TOPIC && !page->count) {
+                assert(!output.size);
             }
             int cursor = profiles[i].job == JOB_WANI_TOPIC ? !!page->position : !!page->count;
             int mark = !s.core.closing && page->action == TOPIC_UNREAD && cursor;
