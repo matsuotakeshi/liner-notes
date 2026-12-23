@@ -3,6 +3,7 @@
 #include "vs_core.h"
 #include "net_cock_core.h"
 #include "mmm_input.h"
+#include "command_word.h"
 #include "date_filter.h"
 #include "editor_core.h"
 #include "editor_view.h"
@@ -994,11 +995,7 @@ static void manage_command(Session *s, VsCommand c) {
         home(s);
         return;
     }
-    for (char *p = c.key; *p; p++) {
-        if (*p >= 'A' && *p <= 'Z') {
-            *p = (char)(*p - 'A' + 'a');
-        }
-    }
+    command_lowercase(c.key);
     if (!mmm_ui_manage_command(s, c.key, c.argument)) {
         bad(s);
     }

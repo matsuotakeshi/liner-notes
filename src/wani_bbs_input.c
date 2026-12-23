@@ -3,17 +3,13 @@
 #include "command_word.h"
 #include <stddef.h>
 
-static unsigned char fold(unsigned char c) {
-    return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
-}
-
 WaniCommand wani_command(char *line) {
     CommandWord token = command_word_split(line);
     return (WaniCommand){token.word, token.argument};
 }
 
 int wani_equal(const char *a, const char *b) {
-    while (*a && fold((unsigned char)*a) == fold((unsigned char)*b)) {
+    while (*a && command_ascii_lower((unsigned char)*a) == command_ascii_lower((unsigned char)*b)) {
         a++;
         b++;
     }
@@ -54,7 +50,7 @@ int wani_match(const char *pattern, const char *name) {
         if (*pattern == '*') {
             retry = ++pattern;
             start = name;
-        } else if (*pattern == '?' || fold((unsigned char)*pattern) == fold((unsigned char)*name)) {
+        } else if (*pattern == '?' || command_ascii_lower((unsigned char)*pattern) == command_ascii_lower((unsigned char)*name)) {
             pattern++;
             name++;
         } else if (retry) {

@@ -6,6 +6,22 @@
  */
 #include <string.h>
 
+/** Fold only ASCII letters. Keep the remaining bytes independent of LC_CTYPE. */
+static inline unsigned char command_ascii_upper(unsigned char c) {
+    return c >= 'a' && c <= 'z' ? (unsigned char)(c - 'a' + 'A') : c;
+}
+
+static inline unsigned char command_ascii_lower(unsigned char c) {
+    return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
+}
+
+/** The caller selects a writable NUL-terminated field, not the whole input line. */
+static inline void command_lowercase(char *field) {
+    for (unsigned char *p = (unsigned char *)field; *p; p++) {
+        *p = command_ascii_lower(*p);
+    }
+}
+
 typedef struct {
     char *word;
     size_t length;
@@ -44,8 +60,7 @@ static inline char *command_word_upper(char *line, char *key, size_t capacity) {
         return token.argument;
     }
     for (size_t i = 0; i < token.length; i++) {
-        char c = token.word[i];
-        key[i] = c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+        key[i] = (char)command_ascii_upper((unsigned char)token.word[i]);
     }
     return token.argument;
 }

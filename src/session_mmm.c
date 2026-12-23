@@ -7,6 +7,7 @@
 #include "session_erika_k.h"
 #include "menu.h"
 #include "mmm_input.h"
+#include "command_word.h"
 #include "application_input.h"
 #include "registration_policy.h"
 #include "vault_commands.h"
@@ -513,9 +514,7 @@ void mmm_ui_choose_profile(Session *s, char *arg) {
             session_ui_list_choices(s, 1);
         return;
     }
-    for (char *p = arg; *p; p++)
-        if (*p >= 'A' && *p <= 'Z')
-            *p = (char)(*p + 'a' - 'A');
+    command_lowercase(arg);
     if (!strcmp(arg, "cancel"))
         return;
     int reset = !strcmp(arg, "reset");

@@ -1,4 +1,5 @@
 #include "mmm_input.h"
+#include "command_word.h"
 #include "decimal_input.h"
 #include <string.h>
 
@@ -101,10 +102,6 @@ static const char *skip_space(const char *text) {
     return text;
 }
 
-static char fold(char ch) {
-    return ch >= 'A' && ch <= 'Z' ? (char)(ch + 'a' - 'A') : ch;
-}
-
 MashInput mash_parse(const char *line) {
     static const struct {
         const char *name;
@@ -125,7 +122,7 @@ MashInput mash_parse(const char *line) {
         if ((size_t)(end - line) != strlen(name))
             continue;
         const char *p = line;
-        while (p != end && fold(*p) == *name) {
+        while (p != end && command_ascii_lower(*p) == *name) {
             p++;
             name++;
         }
@@ -313,9 +310,7 @@ static char *split_word(char *text, const char *separators) {
 
 static char *split_verb(char *line, const char *separators) {
     char *argument = split_word(line, separators);
-    for (char *p = line; *p; p++) {
-        *p = fold(*p);
-    }
+    command_lowercase(line);
     return argument;
 }
 
@@ -370,7 +365,7 @@ static MmmExtensionAction extension_action(MmmExtensionArea area, const char *ve
 }
 
 MmmExtension mmm_extension_parse(char *line, MmmExtensionArea area) {
-    if (area == MMM_LN_NONE || fold(line[0]) != 'l' || fold(line[1]) != 'n' ||
+    if (area == MMM_LN_NONE || command_ascii_lower(line[0]) != 'l' || command_ascii_lower(line[1]) != 'n' ||
         (line[2] && line[2] != ' ')) {
         return (MmmExtension){.action = MMM_LN_UNMATCHED};
     }
@@ -386,7 +381,7 @@ int mmm_open_parse(char *arg, MmmOpen *out) {
         char *next = split_word(arg, " \t");
         if (!arg[1])
             return 0;
-        switch (fold(arg[1])) {
+        switch (command_ascii_lower(arg[1])) {
         case 'i':
             if (arg[2])
                 return 0;
@@ -405,7 +400,7 @@ int mmm_open_parse(char *arg, MmmOpen *out) {
         case 'x':
             if (arg[2] || out->mode != MMM_OPEN_INDEX)
                 return 0;
-            out->mode = fold(arg[1]) == 's' ? MMM_OPEN_NEW : MMM_OPEN_NEW_OR_INDEX;
+            out->mode = command_ascii_lower(arg[1]) == 's' ? MMM_OPEN_NEW : MMM_OPEN_NEW_OR_INDEX;
             break;
         case 'b':
             if (out->mode != MMM_OPEN_INDEX || !mmm_number(arg + 2, &out->article))

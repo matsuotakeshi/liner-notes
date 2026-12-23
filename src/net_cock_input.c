@@ -31,11 +31,8 @@ static const CommandName shortcuts[] = {
     {"PA", NC_PASS},  {"CL", NC_CLS},    {"C", NC_CHAT},    {"CS", NC_CSET},   {"T", NC_TSET},
     {"A", NC_ACCESS}, {"V", NC_VERSION}, {"O", NC_OFF},     {"?", NC_HELP}};
 
-static unsigned char upper(unsigned char c) {
-    return c >= 'a' && c <= 'z' ? (unsigned char)(c - 'a' + 'A') : c;
-}
 static int prefix(const char *input, const char *name) {
-    while (*input && *name && upper((unsigned char)*input) == upper((unsigned char)*name)) {
+    while (*input && *name && command_ascii_upper((unsigned char)*input) == command_ascii_upper((unsigned char)*name)) {
         input++;
         name++;
     }

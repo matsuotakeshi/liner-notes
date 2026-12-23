@@ -1128,11 +1128,7 @@ static void filer_line(Session *s, NetInput c) {
         vault_line(s, c);
         return;
     }
-    for (char *p = c.argument; *p; p++) {
-        if (*p >= 'A' && *p <= 'Z') {
-            *p = (char)(*p - 'A' + 'a');
-        }
-    }
+    command_lowercase(c.argument);
     if (!mmm_ui_transfer_protocol(s, c.argument)) {
         invalid(s);
     }
