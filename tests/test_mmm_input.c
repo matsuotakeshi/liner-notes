@@ -454,7 +454,28 @@ static void check_mash_aliases(void) {
     assert(mash_sequence_argument("-?\t", value) && !strcmp(value, "-?"));
 }
 
+static void check_editor_ranges(void) {
+    uint32_t first, last;
+    int except;
+    const char *tail;
+    assert(mmm_range(" \t", 4, &first, &last, &except, &tail));
+    assert(first == 1 && last == 4 && !except && !*tail);
+    assert(mmm_range("\t, 2\t", 4, &first, &last, &except, &tail));
+    assert(first == 1 && last == 2 && !except && !*tail);
+    assert(mmm_range(" \t! \t2\t, \tOld New  ", 4, &first, &last, &except, &tail));
+    assert(first == 2 && last == 4 && except && !strcmp(tail, "Old New  "));
+    assert(mmm_range("$\tNeedle Replacement", 4, &first, &last, &except, &tail));
+    assert(first == 4 && last == 4 && !except && !strcmp(tail, "Needle Replacement"));
+    assert(mmm_range("2,2\ntext", 4, &first, &last, &except, &tail));
+    assert(first == 2 && last == 2 && !except && !strcmp(tail, "\ntext"));
+    assert(mmm_range("2,\t4294967296 new", 4, &first, &last, &except, &tail));
+    assert(first == 2 && last == 4 && !except && !strcmp(tail, "4294967296 new"));
+    assert(!mmm_range("1,5", 4, &first, &last, &except, &tail));
+    assert(!mmm_range("$", 0, &first, &last, &except, &tail));
+}
+
 int main(void) {
+    check_editor_ranges();
     check_mash_aliases();
     check_scanlist_update();
     check_filer_commands();
