@@ -1,6 +1,7 @@
 #include "wani_bbs_input.h"
 #include "decimal_input.h"
 #include "command_word.h"
+#include <stddef.h>
 
 static unsigned char fold(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
@@ -17,6 +18,34 @@ int wani_equal(const char *a, const char *b) {
         b++;
     }
     return !*a && !*b;
+}
+
+typedef struct {
+    const char *key, *command;
+} WaniAlias;
+
+static const char *directory_alias(const char *word, const WaniAlias *aliases) {
+    for (; aliases->key; aliases++) {
+        if (wani_equal(word, aliases->key)) {
+            return aliases->command;
+        }
+    }
+    return word;
+}
+
+const char *wani_mail_alias(const char *word) {
+    static const WaniAlias aliases[] = {
+        {"l", "inbox"}, {"m", "send"}, {"r", "read"}, {"d", "delete"}, {NULL, NULL}};
+    if (word[0] == 'K' && !word[1]) {
+        return "killmail";
+    }
+    return directory_alias(word, aliases);
+}
+
+const char *wani_file_alias(const char *word) {
+    static const WaniAlias aliases[] = {
+        {"l", "list"}, {"r", "info"}, {"w", "put"}, {"x", "get"}, {"f", "find"}, {NULL, NULL}};
+    return directory_alias(word, aliases);
 }
 
 int wani_match(const char *pattern, const char *name) {

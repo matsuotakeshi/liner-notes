@@ -981,14 +981,7 @@ static int mail_service(Session *s, const WaniCommand *c) {
     } else if (wani_equal(word, "r") && !*arg) {
         mmm_ui_mail_command(s, "next", arg);
     } else {
-        return mmm_ui_mail_command(s,
-                                   wani_equal(word, "l")   ? "inbox"
-                                   : wani_equal(word, "m") ? "send"
-                                   : wani_equal(word, "r") ? "read"
-                                   : wani_equal(word, "d") ? "delete"
-                                   : !strcmp(word, "K")    ? "killmail"
-                                                           : word,
-                                   arg);
+        return mmm_ui_mail_command(s, wani_mail_alias(word), arg);
     }
     return 1;
 }
@@ -1011,14 +1004,7 @@ static int file_service(Session *s, const WaniCommand *c) {
         mmm_ui_file_page(s, 0);
         return 1;
     }
-    return mmm_ui_filer_command(s,
-                                wani_equal(word, "l")   ? "list"
-                                : wani_equal(word, "r") ? "info"
-                                : wani_equal(word, "w") ? "put"
-                                : wani_equal(word, "x") ? "get"
-                                : wani_equal(word, "f") ? "find"
-                                                        : word,
-                                arg);
+    return mmm_ui_filer_command(s, wani_file_alias(word), arg);
 }
 
 static int service(Session *s, const WaniCommand *c) {
