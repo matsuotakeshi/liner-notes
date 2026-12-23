@@ -23,7 +23,8 @@ void member_record_password_init(unsigned char *row, uint32_t id, uint32_t actor
 }
 
 void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
-                           const unsigned char salt[MEMBER_SALT_BYTES], const unsigned char hash[MEMBER_HASH_BYTES]) {
+                           const unsigned char salt[MEMBER_SALT_BYTES],
+                           const unsigned char hash[MEMBER_HASH_BYTES]) {
     credential_event(row, pending ? 'J' : 'A', id);
     row[1] = (unsigned char)pending;
     memcpy(row + 8, name, strlen(name));

@@ -28,7 +28,8 @@ void member_record_password_init(unsigned char *row, uint32_t id, uint32_t actor
 
 /** Name is a validated login (at most 32 bytes). Salt and hash are already computed. */
 void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
-                           const unsigned char salt[MEMBER_SALT_BYTES], const unsigned char hash[MEMBER_HASH_BYTES]);
+                           const unsigned char salt[MEMBER_SALT_BYTES],
+                           const unsigned char hash[MEMBER_HASH_BYTES]);
 void member_record_profile(unsigned char *row, uint32_t id);
 void member_record_removal(unsigned char *row, uint32_t id, unsigned kind, uint32_t actor,
                            uint64_t when);

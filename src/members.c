@@ -405,7 +405,8 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
 }
 
 static int replay_password(const unsigned char *row, uint32_t id) {
-    if (record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS || !zero_range(row, 1, 4)) {
+    if (record_get32(row + MEMBER_ITERATIONS_OFFSET) != MEMBER_PASSWORD_ITERATIONS ||
+        !zero_range(row, 1, 4)) {
         return 0;
     }
     /* A reset records its actor and a nonzero time. A self-change has no such fields. */
@@ -762,7 +763,8 @@ static int derive_password(const char *password, size_t length,
                            const unsigned char salt[MEMBER_SALT_BYTES],
                            unsigned char hash[MEMBER_HASH_BYTES]) {
     return PKCS5_PBKDF2_HMAC(password, (int)length, salt, MEMBER_SALT_BYTES,
-                             MEMBER_PASSWORD_ITERATIONS, EVP_sha256(), MEMBER_HASH_BYTES, hash) == 1;
+                             MEMBER_PASSWORD_ITERATIONS, EVP_sha256(), MEMBER_HASH_BYTES,
+                             hash) == 1;
 }
 
 int members_auth(const char *name, const char *password, int create) {
