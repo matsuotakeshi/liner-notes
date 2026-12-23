@@ -2310,6 +2310,10 @@ static void erika_board_modes(void) {
         m->screen = NOTES_SCREEN;
         m->parent = cases[i].parent;
         erika_state(&s)->map = cases[i].map;
+        MmmBoardListing listing = mmm_board_listing(&s);
+        assert(listing.map == cases[i].map);
+        assert(listing.flat == (cases[i].map && !cases[i].parent));
+        assert(!listing.track_groups);
         mmm_result(&s, &result, view, 50, 0);
         assert(strstr((char *)output.data, cases[i].heading));
         assert(strstr((char *)output.data, cases[i].label));
@@ -2351,6 +2355,14 @@ static void board_pages(void) {
         if (erika_active(&s)) {
             erika_state(&s)->map = 1;
         }
+        MmmBoardListing child = mmm_board_listing(&s);
+        assert(!child.flat && child.map == erika_active(&s));
+        assert(child.track_groups == net_cock_active(&s));
+        m->parent = 0;
+        MmmBoardListing root = mmm_board_listing(&s);
+        assert(root.flat == (ktbbs_active(&s) || wwiv_active(&s) || erika_active(&s)));
+        assert(root.map == child.map && root.track_groups == child.track_groups);
+        m->parent = 4;
         for (int count = 2; count >= 0; count--) {
             reset(&output);
             m->job = JOB_BOARDS;

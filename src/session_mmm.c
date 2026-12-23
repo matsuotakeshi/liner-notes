@@ -53,6 +53,8 @@ typedef struct {
     void (*stop_scan)(Session *);
     void (*tick)(Session *);
     int (*keep_board)(const Session *);
+    int (*board_map)(const Session *);
+    int flat_root, track_groups;
 } MmmProfileOps;
 
 static const MmmProfileOps *profile_ops(const Session *s);
@@ -202,11 +204,21 @@ int mmm_submit_board_page(Session *s, uint32_t parent, uint32_t cursor, int flat
     return mmm_submit(s, q, job);
 }
 
+MmmBoardListing mmm_board_listing(const Session *s) {
+    const MmmProfileOps *ops = profile_ops(s);
+    if (!ops) {
+        return (MmmBoardListing){0};
+    }
+    int map = ops->board_map ? ops->board_map(s) : 0;
+    return (MmmBoardListing){.flat = (ops->flat_root || map) && !mmm_view(s)->parent,
+                             .map = map,
+                             .track_groups = ops->track_groups};
+}
+
 void mmm_ui_boards(Session *s, uint32_t cursor) {
     MmmUi *m = mmm_state(s);
-    int flat = (ktbbs_active(s) || wwiv_active(s) || (erika_active(s) && erika_view(s)->map)) &&
-               !m->parent;
-    if (mmm_submit_board_page(s, m->parent, cursor, flat, JOB_BOARDS)) {
+    MmmBoardListing listing = mmm_board_listing(s);
+    if (mmm_submit_board_page(s, m->parent, cursor, listing.flat, JOB_BOARDS)) {
         m->screen = NOTES_SCREEN;
         m->row_count = m->next = 0;
         m->listed_groups = 0;
@@ -1758,22 +1770,23 @@ static void erika_cancel_scan(Session *s) {
 /** MMM and MASH use the shared commands, prompts and menus directly. */
 static const MmmProfileOps *profile_ops(const Session *s) {
     static const MmmProfileOps profiles[] = {
-        {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .secret = NULL},
+        {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .flat_root = 1},
         {&big_model_adapter, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
          .secret = big_model_secret},
         {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret,
          .refresh = wani_refresh},
         {&net_cock_adapter, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
-         .secret = net_cock_secret, .enter_member = net_cock_enter, .tick = net_cock_tick},
+         .secret = net_cock_secret, .enter_member = net_cock_enter, .tick = net_cock_tick,
+         .track_groups = 1},
         {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic,
          .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
         {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
          .password = wwiv_password, .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter,
-         .refresh = wwiv_refresh, .tick = wwiv_tick, .keep_board = wwiv_keep_board},
+         .refresh = wwiv_refresh, .tick = wwiv_tick, .keep_board = wwiv_keep_board, .flat_root = 1},
         {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
          .password = erika_password, .automatic = erika_automatic,
          .enter_member = erika_member_entry, .refresh = erika_stop, .stop_scan = erika_cancel_scan,
-         .tick = erika_tick, .keep_board = erika_keep_board},
+         .tick = erika_tick, .keep_board = erika_keep_board, .board_map = erika_board_map},
     };
     const SessionUiAdapter *active = s->ui_binding.active;
     if (active == session_ui_mmm() || active == session_ui_mash()) {

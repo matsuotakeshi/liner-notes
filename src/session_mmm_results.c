@@ -20,18 +20,17 @@ static void render_boards(Session *s, const ArticleBoardsPage *page) {
     MmmUi *m = mmm_state(s);
     m->row_count = page->count;
     m->next = page->next;
-    const int track_groups = net_cock_active(s);
-    if (track_groups) {
+    MmmBoardListing listing = mmm_board_listing(s);
+    if (listing.track_groups) {
         m->listed_groups = 0;
     }
     for (unsigned i = 0; i < page->count; i++) {
         m->rows[i] = page->rows[i].id;
-        if (track_groups) {
+        if (listing.track_groups) {
             m->listed_groups |= page->rows[i].has_children;
         }
     }
-    const int map = erika_active(s) ? erika_view(s)->map : 0;
-    if (!session_display_emit_boards(s, page, m->parent, map)) {
+    if (!session_display_emit_boards(s, page, m->parent, listing.map)) {
         session_display_unavailable(s);
     }
     mmm_menu(s, 1);

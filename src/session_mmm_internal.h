@@ -472,6 +472,11 @@ void mmm_render_news(Session *s, const ArticlePage *page);
 /** Submit a catalog page without changing menu slots. Flat scans use parent zero.
  * Returns one only if the request was accepted. Each UI handles its own scan state. */
 int mmm_submit_board_page(Session *s, uint32_t parent, uint32_t cursor, int flat, MmmJob job);
+/* Profile hints for board discovery and rendering. The catalog owns visibility. */
+typedef struct {
+    int flat, map, track_groups;
+} MmmBoardListing;
+MmmBoardListing mmm_board_listing(const Session *s);
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
 void mmm_ui_shared_logout(Session *);

@@ -20,6 +20,10 @@ void erika_stop(Session *s) {
     OPENSSL_cleanse(u->body, sizeof(u->body));
 }
 
+int erika_board_map(const Session *s) {
+    return erika_view(s)->map;
+}
+
 int erika_keep_board(const Session *s) {
     return erika_view(s)->shared.job == JOB_ERIKA_BODY;
 }
