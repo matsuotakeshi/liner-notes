@@ -43,8 +43,8 @@ const char *wani_mail_alias(const char *word) {
 }
 
 const char *wani_file_alias(const char *word) {
-    static const WaniAlias aliases[] = {
-        {"l", "list"}, {"r", "info"}, {"w", "put"}, {"x", "get"}, {"f", "find"}, {NULL, NULL}};
+    static const WaniAlias aliases[] = {{"l", "list"}, {"r", "info"}, {"w", "put"},
+                                        {"x", "get"},  {"f", "find"}, {NULL, NULL}};
     return directory_alias(word, aliases);
 }
 
