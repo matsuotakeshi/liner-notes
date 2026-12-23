@@ -222,6 +222,44 @@ def rights_changes(binary, source):
         compact(binary, source, journal([pending, actor, invalid]))
 
 
+def rights_record_limits(binary, source):
+    # All four record types accept the final second of year 9999. The owner
+    # and actor differ, and the move uses a source larger than the account count.
+    pending = account(1, b'pending', True)
+    actor = account(2, b'actor')
+    events = [
+        row('V', values=[(16, 2)]),
+        row('G', values=[(8, 1), (20, 15), (24, 2)]),
+        row('L', values=[(8, 5), (12, 2), (16, 2)]),
+        row('g', 100, values=[(8, 1), (12, 2)]),
+    ]
+    offsets = (20, 28, 20, 16)
+    for event, offset in zip(events, offsets):
+        event[offset : offset + 8] = (253402300799).to_bytes(8, 'little')
+    expected = journal(
+        [
+            account(1, b'pending'),
+            actor,
+            row('L', values=[(8, 5), (12, 3), (16, 1)]),
+            row('G', values=[(8, 3), (20, 7), (24, 1)]),
+            row('L', 2, values=[(8, 2), (16, 2)]),
+        ]
+    )
+    prefix = [pending, actor]
+    compact(binary, source, journal(prefix + events), expected)
+    for event, offset in zip(events, offsets):
+        for index in (1, 3, offset + 8, 123):
+            bad = event.copy()
+            bad[index] = 1
+            compact(binary, source, journal([*prefix, bad]))
+        for index, value in ((offset, 253402300800), (offset - 4, 0), (offset - 4, 3)):
+            bad = event.copy()
+            size = 8 if index == offset else 4
+            bad[index : index + size] = value.to_bytes(size, 'little')
+            compact(binary, source, journal([*prefix, bad]))
+        prefix.append(event)
+
+
 def group_and_mute_limits(binary, source):
     accounts = [account(i, f'm{i}'.encode()) for i in range(1, 35)]
     levels = [row('L', i, values=[(8, 2), (16, i)]) for i in range(1, 35)]
@@ -536,6 +574,7 @@ def run(binary):
         compact(binary, source, raw[:135] + bytes([raw[135] ^ 1]))
         group_and_mute_limits(binary, source)
         rights_changes(binary, source)
+        rights_record_limits(binary, source)
         notification_changes(binary, source)
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
