@@ -417,9 +417,7 @@ static int compose(Session *s, OperationRequest *q, const char *kind, uint32_t b
         return *q->body && article(q, board ? board : s->core.board, id, 0, draft);
     if (!strcmp(kind, "mail") || !strcmp(kind, "reply_mail")) {
         if (board || id > CONTENT_ID_MAX || (*q->username != 0) == (id != 0) || !*q->body ||
-            (!strcmp(kind, "reply_mail")) != !!id)
-            return 0;
-        if (!member_login_characters(q->username))
+            (!strcmp(kind, "reply_mail")) != !!id || !member_login_characters(q->username))
             return 0;
         q->op = 'm';
         q->action = draft ? 'w' : 's';
