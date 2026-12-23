@@ -262,6 +262,12 @@ static void list_articles(Session *s, WaniView target, uint32_t cursor, int desc
     }
 }
 
+/* Clear the unread filter without discarding a search or a range. */
+static void list_full_index(Session *s) {
+    wani(s)->unread = 0;
+    list_articles(s, WANI_INDEX, 0, 0, 0);
+}
+
 static void open_article(Session *s, uint32_t id, uint32_t root, WaniView back) {
     WaniUi *u = wani(s);
     if (mmm_read_board_article(s, id, root, JOB_READ)) {
@@ -397,8 +403,7 @@ static void render_list(Session *s, const ArticlePage *page) {
     }
     if (!page->count && u->view == WANI_INDEX && u->traversal && u->unread) {
         if (u->scan_kind == 3) {
-            u->unread = 0;
-            list_articles(s, WANI_INDEX, 0, 0, 0);
+            list_full_index(s);
         } else
             next_target(s);
         return;
@@ -431,8 +436,7 @@ static void render_list(Session *s, const ArticlePage *page) {
         if (u->row_count)
             open_article(s, u->row_ids[0], u->view == WANI_PAGES ? u->root : 0, u->view);
         else if (list.continuation) {
-            u->unread = 0;
-            list_articles(s, WANI_INDEX, 0, 0, 0);
+            list_full_index(s);
         }
         return;
     }
@@ -832,8 +836,7 @@ static int reading_command(Session *s, const char *word, const char *arg) {
         return 1;
     }
     if (wani_equal(word, "i") && u->mode == WANI_VIEW_MNOTES) {
-        u->unread = 0;
-        list_articles(s, WANI_INDEX, 0, 0, 0);
+        list_full_index(s);
         return 1;
     }
     if (wani_equal(word, "l") || wani_equal(word, "r") || wani_equal(word, "dir")) {
@@ -899,6 +902,36 @@ static void compose_article(Session *s, int new_post) {
     mmm_ui_prepare_post(s, parent);
 }
 
+/* Case selects whether to advance the sequence. Only Z/z stop the scan. */
+static int reading_exit(Session *s, const char *word) {
+    const WaniUi *u = view(s);
+    if (!word[0] || word[1]) {
+        return 0;
+    }
+    switch (word[0]) {
+    case 'Q':
+    case 'q':
+        if (u->view == WANI_ARTICLE && u->mode == WANI_VIEW_MNOTES) {
+            list_full_index(s);
+        } else {
+            finish_read(s, word[0] == 'Q', 0);
+        }
+        return 1;
+    case 'Z':
+    case 'z':
+        finish_read(s, word[0] == 'z', 1);
+        return 1;
+    case '!':
+        if (u->mode != WANI_VIEW_MNOTES) {
+            return 0;
+        }
+        finish_read(s, 1, 0);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static void board_key(Session *s, const char *word, char *arg) {
     WaniUi *u = wani(s);
     int body = u->view == WANI_ARTICLE;
@@ -910,15 +943,7 @@ static void board_key(Session *s, const char *word, char *arg) {
         request(s, WANI_UNSUBSCRIBE, s->core.board, 0, JOB_WANI_CONFIG);
         return;
     }
-    if (!strcmp(word, "Q") || !strcmp(word, "q") || !strcmp(word, "Z") || !strcmp(word, "z") ||
-        (u->mode == WANI_VIEW_MNOTES && !strcmp(word, "!"))) {
-        if (body && u->mode == WANI_VIEW_MNOTES && (!strcmp(word, "Q") || !strcmp(word, "q"))) {
-            u->unread = 0;
-            list_articles(s, WANI_INDEX, 0, 0, 0);
-        } else {
-            finish_read(s, !strcmp(word, "Q") || !strcmp(word, "z") || !strcmp(word, "!"),
-                        word[0] == 'Z' || word[0] == 'z');
-        }
+    if (reading_exit(s, word)) {
         return;
     }
     if (!strcmp(word, ".") && u->mode == WANI_VIEW_MNOTES && body && !u->parent) {
