@@ -50,6 +50,7 @@ PRIVATE_HEADERS = {
     'vault_filter.h',
     'vault_policy.h',
     'vault_access.h',
+    'vault_board_view.h',
     'vault_files.h',
     'vault_disk_usage.h',
     'vault_catalog.h',
@@ -568,6 +569,27 @@ class SessionBoundaries(unittest.TestCase):
         forbidden = (PRIVATE_HEADERS - permitted) | {'session_internal.h', 'db_index.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_access.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_board_views_use_catalog_grants_without_storage_or_sessions(self):
+        source = SRC / 'vault_board_view.c'
+        journal = SRC / 'vault.c'
+        if not source.exists():  # The baseline constructs results under the journal lock.
+            self.assertIn('VaultResult vault_boards (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        for target in VAULT_FILE_TARGETS:
+            self.assertEqual(compile_recipe(target).count('src/vault_board_view.c'), 1, target)
+        allowed = {
+            'vault_board_view.h',
+            'vault_access.h',
+            'vault_catalog.h',
+            'vault_policy.h',
+            'vault_record.h',
+        }
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        headers = set(reachable(source))
+        self.assertTrue(headers.isdisjoint(forbidden))
+        self.assertIn('vault_access.h', headers)
+        self.assertIn('vault_board_view.h', reachable(journal))
 
     def test_vault_catalog_has_no_storage_or_session_dependency(self):
         source = SRC / 'vault_catalog.c'
