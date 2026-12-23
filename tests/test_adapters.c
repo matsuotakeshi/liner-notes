@@ -1116,6 +1116,42 @@ static void net_reader_keys(void) {
     puts("PASS: NET-COCK reply targets, delete cancellation and batch return keys");
 }
 
+/* /CANCEL is special only at the recipient prompt. A direct argument
+ * still goes through the usual recipient lookup. */
+static void net_mail_entry(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.job = JOB_PREF;
+    ui.selected = 19;
+    ui.last_read = 15;
+    ui.parent = 8;
+    for (int direct = 0; direct < 2; direct++) {
+        ui.common.screen = direct ? MAIN_SCREEN : MAIL_SCREEN;
+        reset(&output);
+        net_cock_line(&s, direct ? (char[]){"MWRITE"} : (char[]){"w"});
+        assert(ui.common.screen == MAIL_SCREEN && ui.input == NC_MAIL_TO);
+        net_cock_line(&s, (char[]){"/cancel"});
+        assert(ui.input == NC_IDLE && !strstr((char *)output.data, "Request unavailable"));
+        ui.common.screen = direct ? MAIN_SCREEN : MAIL_SCREEN;
+        net_cock_line(&s, direct ? (char[]){"MW /CANCEL"} : (char[]){"W /CANCEL"});
+        assert(ui.common.screen == MAIL_SCREEN && ui.input == NC_IDLE);
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(ui.selected == 19 && ui.last_read == 15 && ui.parent == 8);
+    }
+    ui.common.screen = MAIN_SCREEN;
+    net_cock_line(&s, (char[]){"MREAD 7"});
+    assert(ui.common.screen == MAIL_SCREEN && ui.input == NC_IDLE);
+    assert(!ui.selected && !ui.last_read && !ui.parent);
+    assert(s.core.pending && ui.common.job == JOB_PREF);
+}
+
 /* A busy queue distinguishes submission from a local prompt. No delete or
  * retraction may reach it before the dialect-specific confirmation. */
 static void busy_mail_selection(void) {
@@ -4832,6 +4868,7 @@ int main(int argc, char **argv) {
     list_delivery();
     net_management_commands();
     net_reader_keys();
+    net_mail_entry();
     dated_article_lists();
     net_reader_history();
     busy_mail_selection();
