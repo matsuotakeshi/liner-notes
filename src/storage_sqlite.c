@@ -670,6 +670,23 @@ int storage_signature(int fd, unsigned char digest[32]) {
     sqlite3_finalize(q);
     return ok ? 1 : -1;
 }
+
+/** Discard the current stream's blocks inside the caller's transaction.
+ * Replacement removes old data before copying. Structured flush removes
+ * staging blocks only after every normalized row has been written.
+ */
+static int delete_stream_blocks(Store *s) {
+    sqlite3_stmt *q = NULL;
+    int ok = sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) ==
+             SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(q, 1, s->id);
+        ok = sqlite3_step(q) == SQLITE_DONE;
+    }
+    sqlite3_finalize(q);
+    return ok;
+}
+
 int storage_rename(const char *from, const char *to) {
     if (owner < 0)
         return rename(from, to);
@@ -686,17 +703,10 @@ int storage_rename(const char *from, const char *to) {
     }
     Store *s = lookup(fd);
     int ok = sql(s->db, "BEGIN IMMEDIATE");
-    if (ok)
-        s->dirty = 1;
-    sqlite3_stmt *q = NULL;
-    if (ok)
-        ok = sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) ==
-             SQLITE_OK;
     if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        ok = sqlite3_step(q) == SQLITE_DONE;
+        s->dirty = 1;
+        ok = delete_stream_blocks(s);
     }
-    sqlite3_finalize(q);
     if (ok && s->kind) {
         char query[160];
         snprintf(query, sizeof(query),
@@ -779,17 +789,7 @@ static int rows_flush(Store *s) {
     free(r);
     s->position = saved;
     s->row_bytes = 0;
-    if (ok) {
-        q = NULL;
-        ok = sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) ==
-             SQLITE_OK;
-        if (ok) {
-            sqlite3_bind_int64(q, 1, s->id);
-            ok = sqlite3_step(q) == SQLITE_DONE;
-        }
-        sqlite3_finalize(q);
-    }
-    return ok;
+    return ok && delete_stream_blocks(s);
 }
 void storage_shutdown(void) {
     while (handles)
