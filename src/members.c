@@ -756,7 +756,8 @@ static const char *automatic_name(char *generated, size_t capacity) {
 static int store_new_account(const char *name, const unsigned char salt[MEMBER_SALT_BYTES],
                              const unsigned char hash[MEMBER_HASH_BYTES]) {
     unsigned char row[128];
-    member_record_account(row, count + 1, registration == MEMBER_REGISTRATION_APPROVAL, name, salt, hash);
+    member_record_account(row, count + 1, registration == MEMBER_REGISTRATION_APPROVAL, name, salt,
+                          hash);
     int stored = append(row);
     if (stored) {
         apply_account(user_at(count), name, row);

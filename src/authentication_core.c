@@ -115,8 +115,9 @@ AuthenticationOutcome authentication_core(const AuthenticationRequest *request,
                      request->mode != AUTH_SSH_KEY))
         return AUTH_REJECTED;
     int create = request->mode == AUTH_REGISTER;
-    if (create && members_registration_closed())
+    if (create && members_registration_closed()) {
         return AUTH_REGISTRATION_CLOSED;
+    }
     if (create && !form_valid(request->form))
         return AUTH_APPLICATION_INVALID;
     if (!request->login || !request->password)

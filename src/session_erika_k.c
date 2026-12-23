@@ -96,8 +96,9 @@ void erika_menu(Session *s, int requested) {
     const MmmUi *m = &u->shared;
     if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_SIGN_IN_MENU, NULL);
-        if (!members_registration_closed())
+        if (!members_registration_closed()) {
             session_display_menu_or_notice(s, DISPLAY_REGISTRATION_HINT, NULL);
+        }
         return;
     }
     if (u->prompt == ERIKA_CALL_SCREEN) {

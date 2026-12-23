@@ -289,8 +289,7 @@ int session_impl_account_command(Session *s, char *line) {
             return 1;
         }
         int automatic = line[0] == 'R' && members_auto_ids();
-        if (line[0] == 'R' && session_rtbbs_display_available(s) &&
-            members_registration_closed()) {
+        if (line[0] == 'R' && session_rtbbs_display_available(s) && members_registration_closed()) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_CLOSED, NULL);
             return 1;
         }
