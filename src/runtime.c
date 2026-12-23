@@ -879,42 +879,49 @@ static int appearance_command(Connection *c) {
     return 1;
 }
 
+/* A successful selection, even of the active codec, overrides login restore.
+ * A rejected name or unavailable converter must preserve the previous choice. */
+static DisplayScreen select_charset(Connection *c, const char *value, DisplayMenuView *menu) {
+    TerminalEncoding encoding;
+    if (!terminal_encoding_parse(value, &encoding) ||
+        !terminal_charset_set(&c->terminal.charset, encoding)) {
+        return DISPLAY_GUIDE_CHARSET_INVALID;
+    }
+    c->charset_explicit = 1;
+    menu->charset_name = terminal_encoding_name(encoding);
+    return DISPLAY_GUIDE_CHARSET_SELECTED;
+}
+
+static void list_charsets(Session *s, const char *current) {
+    char available[128] = "";
+    if (!terminal_charset_list(available, sizeof(available))) {
+        session_display_unavailable(s);
+        return;
+    }
+    DisplayMenuView menu = {.charset_name = current, .charset_list = available};
+    session_display_menu_or_notice(s, DISPLAY_CHARSET_LIST, &menu);
+}
+
 static int encoding_command(Connection *c) {
     const char *value = display_argument(c, "CHARSET");
     Session *s = &c->app;
     if (!value || !session_ui_command_ready(s)) {
         return 0;
     }
-    char available[128] = "";
     DisplayMenuView menu = {.charset_name = terminal_encoding_name(c->terminal.charset.encoding)};
-    DisplayScreen screen = DISPLAY_CHARSET_HELP;
     DisplaySettingAction action = session_display_action(value);
     if (action == SETTING_LIST) {
-        if (!terminal_charset_list(available, sizeof(available))) {
-            session_display_unavailable(s);
-            session_impl_prompt(s);
-            return 1;
-        }
-        menu.charset_list = available;
-        screen = DISPLAY_CHARSET_LIST;
+        list_charsets(s, menu.charset_name);
     } else if (action == SETTING_SAVE || action == SETTING_RESET) {
         TerminalEncoding target =
             action == SETTING_RESET ? CHARSET_UNSET : c->terminal.charset.encoding;
-        if (!session_display_charset_save(s, target, &menu)) {
-            session_impl_prompt(s);
+        if (session_display_charset_save(s, target, &menu)) {
+            return 1; /* The queued result owns the prompt. */
         }
-        return 1;
-    } else if (*value) {
-        TerminalEncoding encoding;
-        screen = DISPLAY_GUIDE_CHARSET_INVALID;
-        if (terminal_encoding_parse(value, &encoding) &&
-            terminal_charset_set(&c->terminal.charset, encoding)) {
-            c->charset_explicit = 1;
-            menu.charset_name = terminal_encoding_name(encoding);
-            screen = DISPLAY_GUIDE_CHARSET_SELECTED;
-        }
+    } else {
+        DisplayScreen screen = *value ? select_charset(c, value, &menu) : DISPLAY_CHARSET_HELP;
+        session_display_menu_or_notice(s, screen, &menu);
     }
-    session_display_menu_or_notice(s, screen, &menu);
     session_impl_prompt(s);
     return 1;
 }
