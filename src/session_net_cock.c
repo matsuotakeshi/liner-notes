@@ -132,7 +132,8 @@ static void scan_board(Session *s) {
     NetCockUi *u = nc(s);
     if (u->scan_index >= u->scan_count) {
         if (u->scan_count && u->until) {
-            OperationRequest *q = mmm_sequence_request(s, BOARD_NET_COCK, NET_SCAN_COMMIT, u->until);
+            OperationRequest *q =
+                mmm_sequence_request(s, BOARD_NET_COCK, NET_SCAN_COMMIT, u->until);
             mmm_submit(s, q, JOB_NET_OPERATION);
         }
         u->scanning = u->continuous = 0;
