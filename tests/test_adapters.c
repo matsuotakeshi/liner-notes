@@ -2606,6 +2606,60 @@ static void board_parent_commands(void) {
     }
 }
 
+/** A forum slot is local. In the index the same digits identify a thread. */
+static void erika_board_commands(void) {
+    static Session s;
+    static ErikaUi ui;
+    static Memory output;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 27;
+    s.ui_binding.active = session_ui_erika_k();
+    s.ui_binding.state = &ui;
+    MmmUi *m = &ui.shared;
+    m->language = LANGUAGE_EN;
+    m->job = JOB_MAIL;
+    m->screen = NOTES_SCREEN;
+    m->row_count = 2;
+    m->rows[1] = 63;
+    assert(!erika_board_line(&s, erika_k_command((char[]){"3"})));
+    assert(!erika_board_line(&s, erika_k_command((char[]){"2 extra"})));
+    assert(erika_board_line(&s, erika_k_command((char[]){"2"})));
+    assert(m->screen == NOTES_SCREEN && s.core.board == 27);
+    assert(erika_board_line(&s, erika_k_command((char[]){"00"})));
+    assert(m->screen == INDEX_SCREEN && ui.unread);
+    assert(!erika_board_line(&s, erika_k_command((char[]){"00"})));
+    ui.thread_id = 82;
+    ui.thread_board = 27;
+    ui.reading = ERIKA_READING_SCAN;
+    strcpy(ui.body, "old");
+    const char *invalid[] = {"BR 0", "BR 2 3 4", "BR 2 4294967296", "BR 4294967296"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        char line[32];
+        strcpy(line, invalid[i]);
+        reset(&output);
+        assert(erika_board_line(&s, erika_k_command(line)));
+        assert(strstr((char *)output.data, "Invalid command"));
+        assert(m->screen == INDEX_SCREEN && ui.reading == ERIKA_READING_SCAN);
+        assert(ui.thread_id == 82 && !strcmp(ui.body, "old"));
+    }
+    assert(erika_board_line(&s, erika_k_command((char[]){"2"})));
+    assert(m->screen == OPEN_SCREEN && !ui.thread_id && !*ui.body);
+    assert(erika_board_line(&s, erika_k_command((char[]){"BR 2 3"})));
+    assert(m->screen == OPEN_SCREEN && ui.reading == ERIKA_READING_NONE);
+    ui.thread_id = 82;
+    ui.thread_board = 11;
+    assert(!erika_board_line(&s, erika_k_command((char[]){"APPEND"})));
+    ui.thread_board = 27;
+    assert(erika_board_line(&s, erika_k_command((char[]){"APPEND"})));
+    assert(!erika_board_line(&s, erika_k_command((char[]){"BKILL 0"})));
+    assert(ui.prompt == ERIKA_IDLE);
+    assert(erika_board_line(&s, erika_k_command((char[]){"BKILL 4"})));
+    assert(ui.prompt == ERIKA_DELETE_ARTICLE && ui.target == 4);
+    assert(s.core.board == 27 && s.core.pending && m->job == JOB_MAIL);
+}
+
 static void erika_board_modes(void) {
     static Session s;
     static Memory output;
@@ -4440,6 +4494,7 @@ int main(int argc, char **argv) {
     topic_pages();
     board_parent_commands();
     board_pages();
+    erika_board_commands();
     erika_board_modes();
     personal_size_notices();
     busy_board_catalog();
