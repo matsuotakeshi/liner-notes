@@ -166,7 +166,11 @@ USERLOGの累計利用時間・回数、ファイル取得数は集計を保持�
 
 会員履歴を整理した後は、承認待ちの会員、承認済みの会員、グループ33〜100にも所属する会員を選び、整理前と承認状態・レベル・所属が一致することを確認してください。特にグループ1〜32と33〜100の両方に所属している会員は、両方の範囲を確認します。変更者と変更日時の確認には整理前のバックアップを使います。
 
+隔離した復元先では、試験用会員でバックアップ時点のパスワードが使えることを確認します。バックアップ取得後に変更・再設定したパスワードは、そのバックアップからの復元には反映されません。
+
 After compacting the member journal, compare pending and approved accounts, including members of groups 33–100. Verify approval status, levels and memberships against the backup. For members in both ranges, check groups 1–32 and 33–100 separately. Use the original backup to trace who made each change and when.
+
+On an isolated restore, use a test account to check the password that was valid at backup time. Later password changes and resets are absent from that backup.
 
 下書きのある会員では、整理後のデータで最後に保存した題名と本文が開けることも確認してください。整理時に下書きの版番号は1から始まります。整理前の編集セッションは引き継げません。
 
