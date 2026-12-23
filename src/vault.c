@@ -863,6 +863,14 @@ static VaultFileRange file_range(const Vault *v, uint32_t first, uint32_t end) {
     return (VaultFileRange){.first = first, .end = end, .sparse = sparse};
 }
 
+/* Page boundaries are numeric even when the iterator skips unassigned IDs.
+ * The endpoint never exceeds last + 1 unless the range is already empty. */
+static VaultFileRange page_file_range(const Vault *v, uint32_t start) {
+    uint32_t available = start <= v->last ? v->last - start + 1 : 0;
+    uint32_t span = available < VAULT_SCAN_IDS ? available : VAULT_SCAN_IDS;
+    return file_range(v, start, start + span);
+}
+
 static int next_file_id(Vault *v, VaultFileRange *range, uint32_t *id) {
     if (!range->sparse) {
         if (range->first >= range->end) {
@@ -940,16 +948,20 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
     if (result != VAULT_OK) {
         return result;
     }
-    uint32_t id = cursor ? cursor : 1;
-    unsigned scanned = 0;
-    for (; id <= v->last && *count < VAULT_PAGE_ENTRIES && scanned < VAULT_SCAN_IDS;
-         id++, scanned++) {
+    VaultFileRange page = page_file_range(v, cursor ? cursor : 1);
+    uint32_t resume = page.end;
+    uint32_t id;
+    while (next_file_id(v, &page, &id)) {
         const VaultEntry *entry = visible_entry(v, p, id);
         if (entry && vault_filter_matches(filter, entry, v->catalog.board_count != 0)) {
             out[(*count)++] = *entry;
+            if (*count == VAULT_PAGE_ENTRIES) {
+                resume = id + 1;
+                break;
+            }
         }
     }
-    *next = id <= v->last ? id : 0;
+    *next = resume <= v->last ? resume : 0;
     CLOSE(fd);
     return VAULT_OK;
 }
@@ -1088,16 +1100,16 @@ static VaultCategory *visible_category(Vault *v, const Principal *p, uint32_t id
 static size_t category_page(Vault *v, const Principal *p, uint32_t start,
                             VaultCategory out[VAULT_PAGE_ENTRIES], uint32_t *next) {
     VaultCategoryWindow window = {0};
-    uint32_t end = start;
-    while (end <= v->last && end - start < VAULT_SCAN_IDS) {
-        const VaultEntry *entry = visible_entry(v, p, end++);
+    VaultFileRange page = page_file_range(v, start);
+    uint32_t id;
+    while (next_file_id(v, &page, &id)) {
+        const VaultEntry *entry = visible_entry(v, p, id);
         if (entry) {
             vault_category_collect(&window, entry);
         }
     }
     size_t remaining = window.used;
     VaultFileRange earlier = file_range(v, 1, start);
-    uint32_t id;
     while (remaining && next_file_id(v, &earlier, &id)) {
         VaultCategory *row = visible_category(v, p, id, window.rows, window.used);
         if (row && row->count) {
@@ -1105,10 +1117,10 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
             remaining--;
         }
     }
-    uint32_t resume = end;
+    uint32_t resume = page.end;
     size_t count = vault_category_select(&window, out, &resume);
     *next = resume <= v->last ? resume : 0;
-    VaultFileRange later = file_range(v, end, v->last + 1);
+    VaultFileRange later = file_range(v, page.end, v->last + 1);
     while (count && next_file_id(v, &later, &id)) {
         VaultCategory *row = visible_category(v, p, id, out, count);
         if (row) {
