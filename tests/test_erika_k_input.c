@@ -4,8 +4,8 @@
 #include <string.h>
 
 static void file_aliases(void) {
-    const char *direct[][2] = {{"FJ", "cd"}, {"FX", "list"}, {"FR", "info"},
-                               {"FW", "put"}, {"BAT", "batch"}};
+    const char *direct[][2] = {
+        {"FJ", "cd"}, {"FX", "list"}, {"FR", "info"}, {"FW", "put"}, {"BAT", "batch"}};
     const char *local[][2] = {{"FIND", "find"}, {"MORE", "more"}, {"ADD", "add"},
                               {"GET", "get"},   {"TEXT", "text"}, {"UNLOCK", "unlock"}};
     for (size_t i = 0; i < sizeof(direct) / sizeof(*direct); i++) {

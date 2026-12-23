@@ -14,10 +14,12 @@ const char *erika_k_file_alias(const char *key, int in_filer) {
         const char *key, *action;
         enum { FILE_DIRECT, FILE_LOCAL } scope;
     } aliases[] = {
-        {"FJ", "cd", FILE_DIRECT},       {"FX", "list", FILE_DIRECT},   {"FR", "info", FILE_DIRECT},
-        {"FW", "put", FILE_DIRECT},      {"BAT", "batch", FILE_DIRECT}, {"FIND", "find", FILE_LOCAL},
-        {"MORE", "more", FILE_LOCAL}, {"ADD", "add", FILE_LOCAL}, {"GET", "get", FILE_LOCAL},
-        {"TEXT", "text", FILE_LOCAL}, {"UNLOCK", "unlock", FILE_LOCAL},
+        {"FJ", "cd", FILE_DIRECT},        {"FX", "list", FILE_DIRECT},
+        {"FR", "info", FILE_DIRECT},      {"FW", "put", FILE_DIRECT},
+        {"BAT", "batch", FILE_DIRECT},    {"FIND", "find", FILE_LOCAL},
+        {"MORE", "more", FILE_LOCAL},     {"ADD", "add", FILE_LOCAL},
+        {"GET", "get", FILE_LOCAL},       {"TEXT", "text", FILE_LOCAL},
+        {"UNLOCK", "unlock", FILE_LOCAL},
     };
     for (size_t i = 0; i < sizeof(aliases) / sizeof(*aliases); i++) {
         if ((in_filer || aliases[i].scope == FILE_DIRECT) && !strcmp(key, aliases[i].key)) {
