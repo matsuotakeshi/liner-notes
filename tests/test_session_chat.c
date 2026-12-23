@@ -155,6 +155,52 @@ static void private_targets(Session *s) {
     chat_disconnect(21);
 }
 
+/** Only a successful private delivery ends a one-shot TALK and returns to the editor. */
+static void one_shot_delivery(Session *s) {
+    static BoardResult result;
+    ChatPreferences settings = {0};
+    assert(chat_register(21, 1, "first", "First", notify, NULL, &settings));
+    assert(chat_register(23, 2, "second", "Second", notify, NULL, &settings));
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    const uint64_t generation = chat_target_generation(21, 23);
+    assert(generation);
+    ChatTrace trace = {0};
+    s->connection.io.context = &trace;
+    result.chat_action = 'D';
+    result.chat_target = 23;
+    strcpy(result.text, "Private");
+    for (int editor = 0; editor <= 1; editor++) {
+        *chat = (SessionConversation){.chatting = 1,
+                                      .outside_talk = editor,
+                                      .talk_once = 1,
+                                      .talk_return_editor = editor,
+                                      .talk_target = 23,
+                                      .talk_generation = generation,
+                                      .reply_target = 27};
+        MessageId message = MSG_COUNT;
+        result.chat_generation = generation - 1;
+        const uint64_t now = editor ? 60000 : 1000;
+        const char *error = session_impl_chat_delivery(s, &result, now, &message);
+        assert(error && !strcmp(error, "CHAT ERROR target\r\n") && message == MSG_TALK_GONE);
+        assert(chat->chatting && chat->talk_once && chat->talk_lost && chat->talk_target == 23);
+        assert(chat->talk_return_editor == editor && !trace.prompts);
+        result.chat_generation = generation;
+        assert(!session_impl_chat_delivery(s, &result, now, &message));
+        assert(!chat->talk_once && !chat->talk_target && !chat->talk_lost && !chat->talk_select);
+        assert(!chat->talk_return_editor && !chat->outside_talk && chat->chatting == !editor);
+        assert(chat->reply_target == 27 && chat->talk_generation == generation);
+        assert(trace.prompts == (unsigned)editor);
+        chat->status_pending = 1;
+        assert(session_impl_status_result(s, &result, now));
+        assert(!chat->status_pending && !session_impl_status_result(s, &result, now));
+        assert(trace.prompts == 2U * editor && !strcmp(trace.output, "Private"));
+        memset(&trace, 0, sizeof(trace));
+    }
+    s->connection.io.context = NULL;
+    chat_disconnect(23);
+    chat_disconnect(21);
+}
+
 void session_chat_test(void) {
     static const SessionUiAdapter observer = {
         .prepare_request = capture, .emit = emit, .prompt = prompt};
@@ -172,6 +218,7 @@ void session_chat_test(void) {
     s->core.wake = 1; /* Inspect requests without starting a worker. */
     commands(s);
     private_targets(s);
+    one_shot_delivery(s);
     free(state);
     free(s);
 }
