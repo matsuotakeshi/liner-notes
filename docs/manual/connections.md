@@ -115,6 +115,10 @@ TTYが必要です。ラッパーはシェルエスケープと.telnetrcを無�
 0.75の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
 BBS会員のパスワード・公開鍵で認証します。既存のOS sshdは独立して運用できます。
 
+認証を待つ間に会員資格が失効した場合、内蔵SSHはログインを許可しません。再接続して同じ回線番号が割り当てられても、前の接続の認証結果は引き継ぎません。
+
+The built-in SSH service rejects a login if the account is revoked during authentication. Reusing a connection slot does not transfer the previous session’s authentication result.
+
 内蔵SSHでは、接続ごとに1つのセッションで端末（PTY）を要求してから対話を開始します。
 画面サイズの変更には既存の端末のサイズ変更通知を使います。2つ目のセッションや
 端末の再割り当て、OSコマンドの実行、SFTP、ポート転送は利用できません。
