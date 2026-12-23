@@ -60,6 +60,10 @@ MMM・MASH・KTBBS・BIG-Model・WANI-BBS・NET-COCK・VSの主画面では、`L
 電報の設定値は `ON`、`OFF`、`on`、`off` のいずれかを指定します。`LN MANAGE` は主画面で全体管理者またはSIGOPが使えます。
 管理報告の長い行は端末幅に応じて折り返します。空行はそのまま表示します。
 
+管理画面では `info` の番号を省略すると現在のボードが対象です。全体管理者が会員一覧を開くときは `members`、特定の会員について確認するときは `member 番号` を使います。
+
+In the management menu, `info` without a number selects the current board. Site administrators can use `members` to list members or `member NUMBER` to look up one member.
+
 Long lines in management reports wrap to the terminal width. Blank lines are preserved.
 
 局のFIXED/MEMBERS/ALLと許可一覧が保存値より優先します。禁止・未導入UIの希望は保持したまま既定へ戻ります。ログイン前にその接続で明示選択したUIは、ログイン時の保存値で上書きしません。保存に失敗すると通知します。
