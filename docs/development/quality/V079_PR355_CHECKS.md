@@ -4,6 +4,43 @@
 各項目は当時のコードと試験条件に対する結果です。現行の先端コミットの判定はPRのチェック欄で確認してください。
 模擬試験と実接続試験、OSによる実行範囲の違いは各項目に記載しています。
 
+## 12月23日までの追加検証
+
+PRの各時点で記録したHosted CIの結果。表のリンク先は13件のうちLinux互換性の実行記録。
+後続のコミットやマージ後のネイティブ試験は含まない。
+
+| PRの先端 | Hosted CI | Linux互換性 |
+|---|---|---|
+| `c59a0cb4` | 13件成功 | [51091092272](https://github.com/matsuotakeshi/liner-notes/actions/runs/51091092272) |
+| `64ddfc39` | 13件成功 | [51099840603](https://github.com/matsuotakeshi/liner-notes/actions/runs/51099840603) |
+| `7b0a85fb` | 13件成功 | [51109536483](https://github.com/matsuotakeshi/liner-notes/actions/runs/51109536483) |
+| `21f1f686` | 13件成功 | [51120168815](https://github.com/matsuotakeshi/liner-notes/actions/runs/51120168815) |
+| `5d0bc34b` | 13件成功 | [51127944485](https://github.com/matsuotakeshi/liner-notes/actions/runs/51127944485) |
+| `facff51c` | 13件成功 | [51135344104](https://github.com/matsuotakeshi/liner-notes/actions/runs/51135344104) |
+| `d6d32a32` | 13件成功 | [51144176366](https://github.com/matsuotakeshi/liner-notes/actions/runs/51144176366) |
+| `45180499` | 13件成功 | [51150967710](https://github.com/matsuotakeshi/liner-notes/actions/runs/51150967710) |
+| `0834a129` | 13件成功 | [51157852222](https://github.com/matsuotakeshi/liner-notes/actions/runs/51157852222) |
+| `81a87969` | 13件成功 | [51168439769](https://github.com/matsuotakeshi/liner-notes/actions/runs/51168439769) |
+| `7f1a56e4` | 13件成功 | [51175418860](https://github.com/matsuotakeshi/liner-notes/actions/runs/51175418860) |
+| `1e503154` | 13件成功 | [51181099920](https://github.com/matsuotakeshi/liner-notes/actions/runs/51181099920) |
+| `5731cc07` | 13件成功 | [51188243410](https://github.com/matsuotakeshi/liner-notes/actions/runs/51188243410) |
+| `edb93fce` | 13件成功 | [51195459082](https://github.com/matsuotakeshi/liner-notes/actions/runs/51195459082) |
+| `15b51f40` | 13件成功 | [51201510625](https://github.com/matsuotakeshi/liner-notes/actions/runs/51201510625) |
+| `379f4747` | 13件成功 | [51207471565](https://github.com/matsuotakeshi/liner-notes/actions/runs/51207471565) |
+| `372062c0` | 13件成功 | [51213462887](https://github.com/matsuotakeshi/liner-notes/actions/runs/51213462887) |
+| `0167fb57` | 13件成功 | [51218917698](https://github.com/matsuotakeshi/liner-notes/actions/runs/51218917698) |
+| `5c1c8dd4` | 13件成功 | [51225071394](https://github.com/matsuotakeshi/liner-notes/actions/runs/51225071394) |
+| `192ab27e` | 13件成功 | [51237006355](https://github.com/matsuotakeshi/liner-notes/actions/runs/51237006355) |
+| `06def2e1` | 13件成功 | [51242624292](https://github.com/matsuotakeshi/liner-notes/actions/runs/51242624292) |
+| `6b395cfc` | 13件成功 | [51249060362](https://github.com/matsuotakeshi/liner-notes/actions/runs/51249060362) |
+| `b60597e3` | 13件成功 | [51254081312](https://github.com/matsuotakeshi/liner-notes/actions/runs/51254081312) |
+| `9c0bb2bc` | 13件成功 | [51259416322](https://github.com/matsuotakeshi/liner-notes/actions/runs/51259416322) |
+| `2bf89191` | 13件成功 | [51265361251](https://github.com/matsuotakeshi/liner-notes/actions/runs/51265361251) |
+| `04c13e87` | 13件成功 | [51273323105](https://github.com/matsuotakeshi/liner-notes/actions/runs/51273323105) |
+| `ffbaa6a8` | 13件成功 | [51279287273](https://github.com/matsuotakeshi/liner-notes/actions/runs/51279287273) |
+| `6e7b56a8` | 13件成功 | [51285682762](https://github.com/matsuotakeshi/liner-notes/actions/runs/51285682762) |
+| `c0e9a70b` | 13件成功 | [51292271938](https://github.com/matsuotakeshi/liner-notes/actions/runs/51292271938) |
+
 ## コミット別のHosted CIと再試験
 
 直前の `2fcfe24d` は[BBS経由のZMODEM耐久試験](https://github.com/matsuotakeshi/liner-notes/actions/runs/51032486752/job/157559951890)を含むHosted CI全13件が成功しました。
