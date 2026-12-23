@@ -57,7 +57,7 @@
   "src/board_policy.c": "2f11dbdaf4cbcc7d470a15b6412d3cbd5c759c658650bf7f60197cddfc8c68ae",
   "src/catalog.c": "5bd11e3eaff9769d50cdf576075431f6c61416e7b6fe71e192a307f336dbc6ab",
   "src/doors.c": "8c17ce872c316dbe85e16df00bd7410550c76b618334d2d6e60750b41764090d",
-  "src/members.c": "edcb422a3815b48a8f20fb3f3561a77b150955fa510e5cd1d9340bfab53a26aa",
+  "src/members.c": "51bbbad74324499157dad8066a77b54bbd805283e9421596c661ec95f2cdaa04",
   "src/profile_store.c": "ec5faad90693de98144ee3db8a3b1361af541251be9591a6f42129e0499eab23",
   "src/runtime.c": "60aaf3d2c380c2f4e95017547c2a27e5a4adc8baeee99b8bc06b0557b08510e1",
   "src/runtime_limits.h": "571b86e4337e7c76abc4e2368ad8b832e3bc0c2a561d86414dbe58f4ba748518",
