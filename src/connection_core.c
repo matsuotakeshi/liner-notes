@@ -99,6 +99,11 @@ void connection_input(ConnectionClock *clock, uint64_t now) {
     clock->idle_warned = 0;
 }
 
+/* Both wire modes occupy the connection without ordinary keystrokes. */
+static int transfer_active(const ConnectionState *state) {
+    return state->binary || state->zmodem;
+}
+
 ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionClock *clock,
                                      const ConnectionState *state, uint64_t now) {
     unsigned level = state->user && state->level < CONNECTION_LEVEL_COUNT ? state->level : 0;
@@ -113,7 +118,7 @@ ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionC
     uint64_t elapsed = connection_elapsed(now, clock->started);
     if (elapsed >= limit + (uint64_t)policy->grace_seconds * 1000) {
         result.decision = CONNECTION_DROP;
-    } else if (state->door || state->zmodem || state->binary || state->secret) {
+    } else if (state->door || transfer_active(state) || state->secret) {
         return result;
     } else if (elapsed >= limit && !clock->time_grace) {
         clock->time_grace = 1;
@@ -133,7 +138,7 @@ int connection_idle_drained(const ConnectionClock *clock, uint64_t now) {
  * Use the same rule on both snapshots. Door and secret input alone do not
  * count as activity, even when they suppress a time-limit notice. */
 static int counts_as_input(const ConnectionState *state) {
-    return state->pending || state->binary || state->zmodem;
+    return state->pending || transfer_active(state);
 }
 
 void connection_busy_activity(ConnectionClock *clock, const ConnectionState *state, uint64_t now) {

@@ -249,18 +249,18 @@ static void drop(Connection *c) {
 static ConnectionState connection_state(Connection *c) {
     Session *s = &c->app;
     SessionUiSnapshot ui = session_ui_snapshot(s);
-    return (ConnectionState){s->core.user,
-                             s->core.member_level,
-                             s->core.admin,
-                             s->core.closing,
-                             s->connection.door,
-                             s->connection.zmodem,
-                             s->connection.binary,
-                             s->core.pending,
-                             ui.secret || (c->ssh && !ln_ssh_ready(c->ssh)),
-                             ui.menu,
-                             ui.chatting,
-                             ui.editing};
+    return (ConnectionState){.user = s->core.user,
+                             .level = s->core.member_level,
+                             .admin = s->core.admin,
+                             .closing = s->core.closing,
+                             .door = s->connection.door,
+                             .zmodem = s->connection.zmodem,
+                             .binary = s->connection.binary,
+                             .pending = s->core.pending,
+                             .secret = ui.secret || (c->ssh && !ln_ssh_ready(c->ssh)),
+                             .menu = ui.menu,
+                             .chat = ui.chatting,
+                             .editing = ui.editing};
 }
 static int output_ready(const Connection *c) {
     return connection_output_ready(c->pending.queued, sizeof(c->output));
