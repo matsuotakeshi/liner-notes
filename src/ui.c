@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ui_format_internal.h"
+#include "display_line.h"
 #include "ui.h"
 #include "content_limits.h"
 #include "menu.h"
@@ -596,7 +597,8 @@ static int format_draft(const Ui *u, const char *first, const char *wire, UiOutp
     }
     p += 2;
     while (*p) {
-        size_t len = strcspn(p, "\r\n");
+        DisplayLine line = display_line_span(p);
+        size_t len = line.length;
         if (len == 9 && !strncmp(p, "END DRAFT", 9)) {
             break;
         }
@@ -613,13 +615,7 @@ static int format_draft(const Ui *u, const char *first, const char *wire, UiOutp
         } else if (len >= 5 && !strncmp(p, "LINE ", 5)) {
             ui_append(t, "%.*s\r\n", (int)(len - 5), p + 5);
         }
-        p += len;
-        if (*p == '\r') {
-            p++;
-        }
-        if (*p == '\n') {
-            p++;
-        }
+        p += len + line.ending;
     }
     ui_guide(t, u, MSG_DRAFT_HINT);
     return 1;

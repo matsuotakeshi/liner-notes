@@ -3,6 +3,7 @@
 #include "vault_board_path.h"
 #include "utf8_scalar.h"
 #include "session_display.h"
+#include "display_line.h"
 #include "terminal_limits.h"
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
@@ -424,9 +425,8 @@ void mmm_manage_result(Session *s, const char *text) {
     /* Core supplies authorized report records, including multiline article text. */
     size_t budget = BOARD_REPLY + DISPLAY_OUTPUT_MAX;
     while (*text && session_core_live(&s->core)) {
-        size_t remaining = strcspn(text, "\r\n");
-        size_t ending =
-            text[remaining] == '\r' && text[remaining + 1] == '\n' ? 2 : (text[remaining] != 0);
+        DisplayLine line = display_line_span(text);
+        size_t remaining = line.length;
         do {
             char piece[4097];
             char out[DISPLAY_OUTPUT_MAX];
@@ -434,7 +434,7 @@ void mmm_manage_result(Session *s, const char *text) {
             text += n;
             remaining -= n;
             const DisplayMenuView menu = {.management_line = piece,
-                                          .management_line_end = !remaining && ending};
+                                          .management_line_end = !remaining && line.ending};
             if (!session_display_render_menu(s, DISPLAY_MANAGE_RESULT, &menu, 1, out,
                                              sizeof(out)) ||
                 strlen(out) > budget) {
@@ -445,7 +445,7 @@ void mmm_manage_result(Session *s, const char *text) {
             budget -= strlen(out);
             session_impl_queue_text(s, out);
         } while (remaining && session_core_live(&s->core));
-        text += ending;
+        text += line.ending;
     }
 }
 

@@ -3,6 +3,7 @@
 #include "chat.h"
 #include "session_io.h"
 #include "session_display.h"
+#include "display_line.h"
 #include "zmodem_host.h"
 #include "terminal_pager.h"
 #include <string.h>
@@ -351,9 +352,11 @@ void session_menu_wrap(Session *s, const char *text) {
         return;
     }
     while (*text) {
-        size_t remaining = strcspn(text, "\r\n");
-        if (!remaining)
+        DisplayLine line = display_line_span(text);
+        size_t remaining = line.length;
+        if (!remaining) {
             session_impl_queue_text(s, "\r\n");
+        }
         while (remaining) {
             size_t count = terminal_wrap_prefix(text, remaining, size.columns - 1);
             memcpy(row, text, count);
@@ -366,10 +369,7 @@ void session_menu_wrap(Session *s, const char *text) {
                 remaining--;
             }
         }
-        if (*text == '\r')
-            text++;
-        if (*text == '\n')
-            text++;
+        text += line.ending;
     }
     free(row);
 }
