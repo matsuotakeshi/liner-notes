@@ -293,13 +293,13 @@ static void failed_removal(const char *root, const char *source, int cancel, int
     vault_close(v);
 }
 
-/* Equal lengths force all three operations to check the bytes. A mismatch
- * must stop before the first regular file sync and before publication. */
-static void mismatched_payload(const char *root, const char *source) {
+/* Try shorter, same-size and longer replacements. Only equal lengths
+ * reach the digest comparison. None may sync or publish a new payload. */
+static void mismatched_payload(const char *root, const char *source, const char *replacement) {
     Principal owner = {
         "test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     char dir[3500], file[4096];
-    int n = snprintf(dir, sizeof(dir), "%s/mismatch", root);
+    int n = snprintf(dir, sizeof(dir), "%s/mismatch-%zu", root, strlen(replacement));
     assert(n > 0 && (size_t)n < sizeof(dir));
     Vault *v = NULL;
     assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
@@ -307,7 +307,7 @@ static void mismatched_payload(const char *root, const char *source) {
     assert(vault_import(v, &owner, source, "a", "", &original) == VAULT_OK);
     assert(vault_payload_path(dir, original.id, VAULT_BIN, file));
     FILE *blob = fopen(file, "wb");
-    assert(blob && fputs("changed", blob) >= 0 && !fclose(blob));
+    assert(blob && fputs(replacement, blob) >= 0 && !fclose(blob));
 
     syncs_left = 1;
     assert(vault_copy(v, &owner, original.id, "", &out) == VAULT_STORAGE);
@@ -324,9 +324,21 @@ static void mismatched_payload(const char *root, const char *source) {
     uint32_t id, received;
     assert(vault_upload_start(v, &owner, 7, original.sha256, "b", "", &id) == VAULT_OK);
     assert(id == original.id + 1);
-    assert(vault_upload_write(v, &owner, id, 0, (const unsigned char *)"changed", 7, &received) ==
-           VAULT_OK);
-    assert(received == 7);
+    const unsigned char *bytes = (const unsigned char *)replacement;
+    uint32_t initial = strlen(replacement) == 6 ? 6 : 7;
+    assert(vault_upload_write(v, &owner, id, 0, bytes, initial, &received) == VAULT_OK);
+    assert(received == initial);
+    /* A valid prefix with a stray byte must not be accepted as a complete file. */
+    if (strlen(replacement) > 7) {
+        assert(vault_payload_path(dir, id, VAULT_PART, file));
+        blob = fopen(file, "wb");
+        assert(blob && fputs(replacement, blob) >= 0 && !fclose(blob));
+        VaultUpload state;
+        assert(vault_upload_status(v, &owner, id, &state) == VAULT_STORAGE);
+        assert(state.size == 7 && !state.received);
+        assert(vault_upload_write(v, &owner, id, 6, bytes + 6, 1, &received) == VAULT_STORAGE);
+        assert(!received && file_size(file, &size) == 1 && size == 8);
+    }
     syncs_left = 1;
     assert(vault_upload_finish(v, &owner, id, &out) == VAULT_INVALID);
     assert(syncs_left == 1 && out.id == 99);
@@ -735,7 +747,9 @@ int main(int argc, char **argv) {
     delegated_categories();
     full_board_catalog();
     stable_catalog_indices();
-    mismatched_payload(argv[1], source);
+    mismatched_payload(argv[1], source, "payloa");
+    mismatched_payload(argv[1], source, "changed");
+    mismatched_payload(argv[1], source, "payload!");
     for (unsigned permitted = 1; permitted <= 4; permitted++) {
         interrupted_copy(argv[1], source, permitted);
     }
