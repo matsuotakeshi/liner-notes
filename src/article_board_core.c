@@ -55,11 +55,7 @@ ArticleOutcome article_enter_board(const ArticleActor *actor, uint32_t board,
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = enter_board(actor, board, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static ArticleOutcome board_info(const ArticleActor *actor, uint32_t board, ArticleBoardInfo *out,
@@ -241,11 +237,7 @@ ArticleOutcome article_boards(const ArticleActor *actor, uint32_t start, int chi
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = list_boards(actor, start, children_only, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 typedef struct {
@@ -346,11 +338,7 @@ ArticleOutcome article_board_catalog(const ArticleActor *actor, ArticleBoardList
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = board_catalog(actor, mode, parent, start, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static unsigned char board_fold(unsigned char c) {
@@ -453,9 +441,5 @@ ArticleOutcome article_next_board(const ArticleActor *actor, uint32_t current,
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = next_unread_board(actor, current, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }

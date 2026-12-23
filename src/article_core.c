@@ -9,6 +9,14 @@
 #include "content_limits.h"
 #include <string.h>
 
+ArticleOutcome article_finish_output(ArticleOutcome result, void *out, size_t size) {
+    policy_context(NULL);
+    if (result != ARTICLE_OK) {
+        memset(out, 0, size);
+    }
+    return result;
+}
+
 ArticleOutcome article_identity_status(const ArticleActor *actor) {
     if (members_broken()) {
         return ARTICLE_MEMBER_STORAGE;
@@ -277,11 +285,7 @@ ArticleOutcome article_navigate(const ArticleActor *actor, uint32_t board, uint3
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = navigate_article(actor, board, current, direction, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, uint32_t target,
@@ -344,11 +348,7 @@ ArticleOutcome article_tree(const ArticleActor *actor, uint32_t board, uint32_t 
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = tree_articles(actor, board, target, start, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static ArticleOutcome mark_seen(const ArticleActor *actor, uint32_t board, uint32_t id, int seen) {
@@ -478,11 +478,7 @@ static ArticleOutcome notes_page(const ArticleActor *actor, uint32_t board, uint
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = notes_articles(actor, board, start, unread_only, since, until, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t start,

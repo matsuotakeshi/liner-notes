@@ -10,6 +10,16 @@ typedef enum { ARTICLE_MEMBER_ONLY, ARTICLE_ALLOW_GUEST } ArticleAccess;
 enum { ARTICLE_SCAN_LIMIT = 256, ARTICLE_TITLE_BYTES = 80, ARTICLE_NAME_BYTES = 32 };
 
 /**
+ * @brief Release the current board grants and discard a partial result on error.
+ * @param[in] result Outcome after the operation has finished using the grants.
+ * @param[in,out] out Non-NULL caller-owned result with no separately owned buffers.
+ * @param[in] size Full result size in bytes, including unused rows.
+ * @return The original outcome. Successful results are left intact.
+ * @note Use only after installing a policy context, including a guest context.
+ */
+ArticleOutcome article_finish_output(ArticleOutcome result, void *out, size_t size);
+
+/**
  * @brief Copy the common fields of a visible article without adding list-only details.
  * @param[out] out Caller-owned, zero-initialized row. Author and date remain untouched.
  * @param[in] id Validated article ID.

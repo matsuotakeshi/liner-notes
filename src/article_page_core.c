@@ -8,11 +8,7 @@
 
 /* Every ArticlePage operation that installs board grants must finish here. */
 static ArticleOutcome finish_page(ArticleOutcome result, ArticlePage *out) {
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static uint32_t page_start(uint32_t cursor, int descending, uint32_t first, uint32_t last) {
@@ -570,11 +566,7 @@ ArticleOutcome article_scan(const ArticleActor *actor, const ArticleFilter *filt
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = scan_articles(actor, filter, start, descending, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 ArticleOutcome article_flat_neighbour(const ArticleActor *actor, uint32_t board, uint32_t current,
@@ -667,9 +659,5 @@ ArticleOutcome article_unread(const ArticleActor *actor, uint32_t board, uint32_
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = unread_articles(actor, board, thread, start, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
