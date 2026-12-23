@@ -198,6 +198,35 @@ static void new_entry_order(const char *root, const char *source) {
     vault_close(v);
 }
 
+/* A copy needs room for the optional ASCII event even for a binary file.
+ * The unused slot must remain available and cancellation must still fit. */
+static void copy_budget(const char *root, const char *source) {
+    Principal admin = {
+        "test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    char dir[3500];
+    int n = snprintf(dir, sizeof(dir), "%s/copy-budget", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry original, copy = {.id = 99};
+    assert(vault_import(v, &admin, source, "first", "", &original) == VAULT_OK);
+    uint32_t pending;
+    assert(vault_upload_start(v, &admin, 7, original.sha256, "next", "", &pending) == VAULT_OK);
+    assert(pending == 2 && v->event_count == 2 && v->active.count == 1);
+
+    v->quota.events = 5;
+    assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_LIMIT);
+    assert(copy.id == 99 && vault_last_id(v) == 2 && v->event_count == 2);
+    v->quota.events = 6;
+    assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_OK);
+    assert(copy.id == 3 && !copy.ascii && copy.created == original.created);
+    assert(v->event_count == 4 && event_room(v, 1) && !event_room(v, 2));
+    assert(vault_import(v, &admin, source, "last", "", &copy) == VAULT_OK && copy.id == 4);
+    assert(!event_room(v, 1) && vault_upload_cancel(v, &admin, pending) == VAULT_OK);
+    assert(v->event_count == 6 && !v->active.count);
+    vault_close(v);
+}
+
 static void file_limit(const char *value) {
 #ifdef _WIN32
     assert(!_putenv_s("LINER_LIMIT_FILE", value));
@@ -1044,6 +1073,7 @@ int main(int argc, char **argv) {
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
+    copy_budget(argv[1], source);
     configured_file_limit(argv[1], source);
     copy_lineage(argv[1], source);
     snapshot_failures(argv[1]);
