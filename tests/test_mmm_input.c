@@ -454,6 +454,29 @@ static void check_mash_aliases(void) {
     assert(mash_sequence_argument("-?\t", value) && !strcmp(value, "-?"));
 }
 
+static void check_editor_commands(void) {
+    uint32_t position = 9;
+    MmmEditInput edit = mmm_edit_parse((char[]){"l 2,$"}, 4, &position);
+    assert(edit.action == MMM_EDIT_LIST && edit.numbered && edit.first == 2 && edit.last == 4);
+    edit = mmm_edit_parse((char[]){"d!3"}, 4, &position);
+    assert(edit.action == MMM_EDIT_DELETE && edit.complement && edit.first == 3 && edit.last == 3);
+    assert(!edit.needle && !edit.replacement);
+
+    char replace[] = "r1,3 Old ";
+    edit = mmm_edit_parse(replace, 4, &position);
+    assert(edit.action == MMM_EDIT_REPLACE && !strcmp(edit.needle, "Old"));
+    assert(edit.needle == replace + 5 && edit.replacement == replace + 9 && !*edit.replacement);
+    char missing[] = "r2 old\tnew";
+    assert(mmm_edit_parse(missing, 4, &position).action == MMM_EDIT_HELP);
+    assert(!strcmp(missing, "r2 old\tnew") && position == 9);
+    assert(mmm_edit_parse((char[]){"p!1"}, 4, &position).action == MMM_EDIT_HELP);
+    assert(mmm_edit_parse((char[]){"d"}, 0, &position).action == MMM_EDIT_HELP);
+    assert(mmm_edit_parse((char[]){"i\t"}, 0, &position).action == MMM_EDIT_INPUT);
+    assert(position == 1);
+    assert(mmm_edit_parse((char[]){"i \t3 "}, 4, &position).action == MMM_EDIT_HELP);
+    assert(position == 3);
+}
+
 static void check_editor_ranges(void) {
     uint32_t first, last;
     int except;
@@ -475,6 +498,7 @@ static void check_editor_ranges(void) {
 }
 
 int main(void) {
+    check_editor_commands();
     check_editor_ranges();
     check_mash_aliases();
     check_scanlist_update();

@@ -579,3 +579,47 @@ int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last,
     *tail = end;
     return lines && *first && *first <= *last && *last <= lines;
 }
+
+MmmEditInput mmm_edit_parse(char *text, uint32_t lines, uint32_t *insert_at) {
+    const MmmEditInput help = {.action = MMM_EDIT_HELP};
+    if (!strcmp(text, "a") || !strcmp(text, "u")) {
+        *insert_at = lines + 1;
+        return (MmmEditInput){.action = MMM_EDIT_INPUT, .numbered = *text == 'a'};
+    }
+    if (*text == 'i') {
+        uint32_t end = lines + 1;
+        if (!mmm_number_or(skip_space(text + 1), end, insert_at) || *insert_at > end) {
+            return help;
+        }
+        return (MmmEditInput){.action = MMM_EDIT_INPUT};
+    }
+    if (!*text || !strchr("lpdr", *text)) {
+        return help;
+    }
+    MmmEditInput edit = {0};
+    const char *tail;
+    if (!mmm_range(text + 1, lines, &edit.first, &edit.last, &edit.complement, &tail)) {
+        return help;
+    }
+    if (*text == 'r') {
+        /* The first literal space separates the words. Keep subsequent spaces. */
+        char *separator = strchr(tail, ' ');
+        if (!separator || separator == tail) {
+            return help;
+        }
+        *separator = 0;
+        edit.action = MMM_EDIT_REPLACE;
+        edit.needle = tail;
+        edit.replacement = separator + 1;
+    } else if (*tail) {
+        return help;
+    } else if (*text == 'd') {
+        edit.action = MMM_EDIT_DELETE;
+    } else if (edit.complement) {
+        return help;
+    } else {
+        edit.action = MMM_EDIT_LIST;
+        edit.numbered = *text == 'l';
+    }
+    return edit;
+}

@@ -220,67 +220,33 @@ static void import_personal(Session *s, EditorDocument *d) {
     }
 }
 
-static void edit_range(Session *s, EditorDocument *d, char *text, uint32_t lines) {
-    uint32_t first;
-    uint32_t last;
-    int except;
-    const char *tail;
-    if (!mmm_range(text + 1, lines, &first, &last, &except, &tail) || (text[0] != 'r' && *tail)) {
-        editing_help(s);
-        return;
-    }
-    if (text[0] == 'd' || text[0] == 'r') {
-        char *needle = NULL;
-        char *replacement = NULL;
-        if (text[0] == 'r') {
-            needle = (char *)tail;
-            replacement = strchr(needle, ' ');
-            if (!replacement || !*needle) {
-                editing_help(s);
-                return;
-            }
-            *replacement++ = 0;
-        }
-        if (editor_transform(d, first, last, except, needle, replacement) != EDITOR_OK) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_EDIT_FAILED, NULL);
-        }
-        return;
-    }
-    if (except) {
-        editing_help(s);
-        return;
-    }
-    (void)editor_view_write_lines(d, first, last, text[0] == 'l', session_queue_text_callback, s);
-}
-
 static void edit_lines(Session *s, EditorDocument *d, char *text) {
     MmmUi *m = mmm_state(s);
     EditorInfo info;
     if (editor_inspect(d, &info) != EDITOR_OK) {
         return;
     }
-    if (!strcmp(text, "a") || !strcmp(text, "u")) {
-        m->numbered = text[0] == 'a';
-        m->insert_at = info.lines + 1;
+    MmmEditInput edit = mmm_edit_parse(text, info.lines, &m->insert_at);
+    switch (edit.action) {
+    case MMM_EDIT_INPUT:
+        m->numbered = edit.numbered;
         m->input = INPUT_BODY;
-        return;
-    }
-    if (text[0] == 'i') {
-        const char *number = text + 1;
-        while (*number == ' ' || *number == '\t') {
-            number++;
+        break;
+    case MMM_EDIT_LIST:
+        (void)editor_view_write_lines(d, edit.first, edit.last, edit.numbered,
+                                      session_queue_text_callback, s);
+        break;
+    case MMM_EDIT_DELETE:
+    case MMM_EDIT_REPLACE:
+        if (editor_transform(d, edit.first, edit.last, edit.complement, edit.needle,
+                             edit.replacement) != EDITOR_OK) {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_EDIT_FAILED, NULL);
         }
-        uint32_t end = info.lines + 1;
-        if (mmm_number_or(number, end, &m->insert_at) && m->insert_at <= end) {
-            m->numbered = 0;
-            m->input = INPUT_BODY;
-            return;
-        }
-    } else if (*text && strchr("lpdr", text[0])) {
-        edit_range(s, d, text, info.lines);
-        return;
+        break;
+    case MMM_EDIT_HELP:
+        editing_help(s);
+        break;
     }
-    editing_help(s);
 }
 
 void mmm_ui_editor(Session *s, char *text) {

@@ -313,6 +313,33 @@ MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_
  * the beginning/end. The caller decides whether complement is permitted. */
 int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last, int *complement,
               const char **tail);
+
+typedef enum {
+    MMM_EDIT_HELP,
+    MMM_EDIT_INPUT,
+    MMM_EDIT_LIST,
+    MMM_EDIT_DELETE,
+    MMM_EDIT_REPLACE
+} MmmEditAction;
+
+typedef struct {
+    MmmEditAction action;
+    int numbered;
+    uint32_t first, last;
+    int complement;
+    const char *needle, *replacement;
+} MmmEditInput;
+
+/**
+ * @brief Decode one MMM line editing command after document inspection.
+ * @param text Writable command. A valid replacement splits its two arguments in place.
+ * @param lines Current document line count, bounded by the editor body limit.
+ * @param[in,out] insert_at Append or insertion position. A positive insertion prefix is
+ *        retained even if a suffix or the document bound makes the command invalid.
+ * @return Action and borrowed text valid until text changes. HELP never requests an edit.
+ */
+MmmEditInput mmm_edit_parse(char *text, uint32_t lines, uint32_t *insert_at);
+
 typedef enum { MMM_OPEN_INDEX, MMM_OPEN_ARTICLE, MMM_OPEN_NEW, MMM_OPEN_NEW_OR_INDEX } MmmOpenMode;
 typedef struct {
     MmmOpenMode mode;
