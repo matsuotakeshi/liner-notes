@@ -39,6 +39,17 @@ static void reopen_body(const char *path) {
     assert(!storage_close(stream));
 }
 
+/* Fail the row deletion inside the caller's transaction, not the initial open. */
+static void reject_block_delete(int reject) {
+    sqlite3 *db = NULL;
+    assert(connection(&db));
+    const char *statement = reject ? "CREATE TRIGGER reject_blocks BEFORE DELETE ON blocks "
+                                     "BEGIN SELECT RAISE(ABORT,'retain blocks'); END"
+                                   : "DROP TRIGGER reject_blocks";
+    assert(sql(db, statement));
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
 static void import_and_replace(const char *path) {
     static unsigned char payload[65539], copy[sizeof(payload)];
     for (size_t i = 0; i < sizeof(payload); i++) {
@@ -58,6 +69,17 @@ static void import_and_replace(const char *path) {
     assert(access(path, F_OK) < 0 && errno == ENOENT);
     assert(storage_probe(target, copy, 4) && !memcmp(copy, "next", 4));
     assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(payload, copy, sizeof(copy)));
+
+    source = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(source >= 0 && write(source, "retry", 5) == 5 && !close(source));
+    reject_block_delete(1);
+    assert(storage_rename(path, target) < 0);
+    assert(access(path, F_OK) == 0);
+    assert(storage_probe(target, copy, 4) && !memcmp(copy, "next", 4));
+    reject_block_delete(0);
+    assert(!storage_rename(path, target));
+    assert(access(path, F_OK) < 0 && errno == ENOENT);
+    assert(storage_probe(target, copy, 5) && !memcmp(copy, "retry", 5));
 }
 
 static void structured_import(const char *database_path) {
@@ -76,6 +98,10 @@ static void structured_import(const char *database_path) {
     assert(storage_open(path, O_RDONLY, 0) < 0);
     index_fd = open(path, O_WRONLY | O_TRUNC, 0);
     assert(index_fd >= 0 && write(index_fd, "LNVLT001", 8) == 8 && !close(index_fd));
+    reject_block_delete(1);
+    assert(storage_open(path, O_RDONLY, 0) < 0);
+    assert(access(path, F_OK) == 0);
+    reject_block_delete(0);
     char header[8];
     assert(storage_probe(path, header, sizeof(header)) && !memcmp(header, "LNVLT001", 8));
     storage_shutdown();
