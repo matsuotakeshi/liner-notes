@@ -125,7 +125,8 @@ static void browse_result(Session *s, const ArticlePage *page) {
             mmm_ui_read_article(s, m->root);
             return;
         }
-        mmm_ui_browse(s, BROWSE_READ, 0, m->root + 1, 0, m->unread != 0);
+        mmm_ui_browse(s, BROWSE_READ,
+                      (MmmBrowseRange){.start = m->root + 1, .unread = m->unread != 0});
         return;
     }
     session_display_menu_or_notice(s, DISPLAY_GUIDE_NOTE_NOT_FOUND, NULL);
@@ -376,7 +377,7 @@ static void board_action(Session *s, const OperationResult *r) {
     } else if (m->action == OPEN_INDEX) {
         mmm_index_page(s, 0);
     } else if (m->action == OPEN_BASE) {
-        mmm_ui_browse(s, BROWSE_EXACT, 0, m->target, 0, 0);
+        mmm_ui_browse(s, BROWSE_EXACT, (MmmBrowseRange){.start = m->target});
     } else {
         const DisplayListRow row = {.id = r->board, .title = m->board_title};
         const DisplayMenuView heading = {.row = &row};

@@ -328,7 +328,7 @@ int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page) {
 
 static void browse(Session *s, MmmBrowse kind, uint32_t start, int reverse) {
     mmm_stop_search(mmm_state(s));
-    mmm_ui_browse(s, kind, 0, start, reverse, 0);
+    mmm_ui_browse(s, kind, (MmmBrowseRange){.start = start, .descending = reverse});
 }
 
 static void find_page(Session *s, uint32_t cursor) {

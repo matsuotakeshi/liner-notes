@@ -350,7 +350,7 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
 static void list_page(Session *s, uint32_t cursor) {
     BigModelUi *ui = big(s);
     if (ui->list == BIG_MODEL_BOARD) {
-        mmm_ui_browse(s, BROWSE_FLAT_LIST, 0, cursor, 0, 0);
+        mmm_ui_browse(s, BROWSE_FLAT_LIST, (MmmBrowseRange){.start = cursor});
         return;
     }
     if (ui->list == BIG_MODEL_FIND) {
@@ -583,7 +583,8 @@ static void move_article(Session *s, int previous) {
         session_display_menu_or_notice(s, DISPLAY_BIG_READ_FIRST, NULL);
         return;
     }
-    mmm_ui_browse(s, BROWSE_FLAT_BODY, 0, previous ? id - 1 : id + 1, previous, 0);
+    mmm_ui_browse(s, BROWSE_FLAT_BODY,
+                  (MmmBrowseRange){.start = previous ? id - 1 : id + 1, .descending = previous});
 }
 
 static void board_line(Session *s, const char *line, int key, char *arg) {

@@ -329,22 +329,23 @@ void mmm_continue_browse(Session *s, uint32_t cursor) {
     mmm_submit(s, q, JOB_BROWSE);
 }
 
-void mmm_ui_browse(Session *s, MmmBrowse purpose, uint32_t root, uint32_t start, int down,
-                   int unread) {
+void mmm_ui_browse(Session *s, MmmBrowse purpose, MmmBrowseRange range) {
     MmmUi *m = mmm_state(s);
     m->browse = purpose;
-    m->browse_root = root;
-    m->descending = down;
-    m->unread = unread;
+    m->browse_root = range.root;
+    m->descending = range.descending;
+    m->unread = range.unread;
     m->number_seen = 0;
-    mmm_continue_browse(s, start);
+    mmm_continue_browse(s, range.start);
 }
 
 static void read_search(Session *s, uint32_t start) {
     MmmUi *m = mmm_state(s);
     /* Zero starts at the newest index entry, but zero in search_next means stopped. */
     m->search_next = start ? start : UINT32_MAX;
-    mmm_ui_browse(s, BROWSE_READ, m->search_responses ? m->root : 0, start, 1, 0);
+    mmm_ui_browse(s, BROWSE_READ,
+                  (MmmBrowseRange){
+                      .root = m->search_responses ? m->root : 0, .start = start, .descending = 1});
 }
 
 static void search_text(Session *s, const char *text) {
@@ -1264,8 +1265,11 @@ static void read_number(Session *s, const char *text) {
         return;
     }
     mmm_stop_search(m);
-    mmm_ui_browse(s, input == INPUT_NOTE ? BROWSE_EXACT : BROWSE_RESPONSE,
-                  input == INPUT_NOTE ? 0 : m->root, input == INPUT_NOTE ? m->target : 0, 0, 0);
+    if (input == INPUT_NOTE) {
+        mmm_ui_browse(s, BROWSE_EXACT, (MmmBrowseRange){.start = m->target});
+    } else {
+        mmm_ui_browse(s, BROWSE_RESPONSE, (MmmBrowseRange){.root = m->root});
+    }
 }
 
 static void command_line(Session *s, char *text) {
@@ -1353,9 +1357,9 @@ static void index_key(Session *s, MmmReadKey input) {
         mmm_index_page(s, m->next);
     } else if (input.action == MMM_READ_PREVIOUS) {
         uint32_t start = m->page_start > 1 ? m->page_start - 1 : 1;
-        mmm_ui_browse(s, BROWSE_INDEX, 0, start, 1, 0);
+        mmm_ui_browse(s, BROWSE_INDEX, (MmmBrowseRange){.start = start, .descending = 1});
     } else if (input.action == MMM_READ_LAST) {
-        mmm_ui_browse(s, BROWSE_INDEX, 0, 0, 1, 0);
+        mmm_ui_browse(s, BROWSE_INDEX, (MmmBrowseRange){.descending = 1});
     }
 }
 
@@ -1363,17 +1367,18 @@ static void article_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
     MmmReadAction action = input.action;
     if (action == MMM_READ_NEXT_NOTE) {
-        mmm_ui_browse(s, BROWSE_READ, 0, m->root + 1, 0, 0);
+        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.start = m->root + 1});
     } else if (action == MMM_READ_LAST) {
-        mmm_ui_browse(s, BROWSE_READ, m->root, 0, 1, 0);
+        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.root = m->root, .descending = 1});
     } else if (action == MMM_READ_TITLES) {
-        mmm_ui_browse(s, BROWSE_TITLES, m->root, m->article + 1, 0, 0);
+        mmm_ui_browse(s, BROWSE_TITLES, (MmmBrowseRange){.root = m->root, .start = m->article + 1});
     } else if (action == MMM_READ_NEXT) {
-        mmm_ui_browse(s, BROWSE_READ, m->root, m->article + 1, 0, 0);
+        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.root = m->root, .start = m->article + 1});
     } else if (action == MMM_READ_PREVIOUS && m->article != m->root) {
-        mmm_ui_browse(s, BROWSE_READ, m->root, m->article - 1, 1, 0);
+        mmm_ui_browse(s, BROWSE_READ,
+                      (MmmBrowseRange){.root = m->root, .start = m->article - 1, .descending = 1});
     } else if ((action == MMM_READ_PREVIOUS_NOTE || action == MMM_READ_PREVIOUS) && m->root > 1) {
-        mmm_ui_browse(s, BROWSE_READ, 0, m->root - 1, 1, 0);
+        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.start = m->root - 1, .descending = 1});
     } else if (action == MMM_READ_NUMBER) {
         m->first_digit = input.digit;
         m->input = INPUT_RESPONSE;
@@ -1409,7 +1414,9 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
         mmm_index_page(s, m->page_start);
     } else if (action == MMM_READ_UNREAD || action == MMM_READ_UNREAD_ALL) {
         uint32_t root = index || action == MMM_READ_UNREAD_ALL ? 0 : m->root;
-        mmm_ui_browse(s, BROWSE_READ, root, index ? 0 : m->article + 1, 0, 1);
+        mmm_ui_browse(
+            s, BROWSE_READ,
+            (MmmBrowseRange){.root = root, .start = index ? 0 : m->article + 1, .unread = 1});
     } else if (action == MMM_READ_BASE || action == MMM_READ_REFRESH) {
         if (index) {
             mmm_index_page(s, action == MMM_READ_BASE ? 0 : m->page_start);
