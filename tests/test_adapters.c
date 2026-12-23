@@ -3347,6 +3347,59 @@ static void topic_pages(void) {
     puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
+/* The temporary file belongs to this session. The editor may quote it
+ * or append it verbatim, but a rejected insertion must leave the draft intact. */
+static void wani_personal_editor(void) {
+    static Session s;
+    static WaniUi ui;
+    static Memory output;
+    MmmUi *m = &ui.common;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    m->language = LANGUAGE_EN;
+    m->screen = MAIN_SCREEN;
+    m->input = INPUT_TITLE;
+    ui.returning = 1;
+    strcpy(ui.reply_title, "Re: MiXeD");
+    mmm_editor_line(&s, (char[]){""});
+    assert(!ui.returning && m->input == INPUT_BODY && !strcmp(m->title, ui.reply_title));
+    mmm_editor_line(&s, (char[]){"R"});
+    mmm_editor_line(&s, (char[]){"\004"});
+    assert(m->input == INPUT_EDITOR && !strcmp(m->body, "R\r\n"));
+    mmm_editor_line(&s, (char[]){"S"});
+    assert(!strcmp(m->pfile, "R\r\n") && strstr((char *)output.data, "Personal file replaced"));
+    reset(&output);
+    mmm_editor_line(&s, (char[]){"F"});
+    assert(strstr((char *)output.data, "Personal file: 3 bytes"));
+    mmm_editor_line(&s, (char[]){"R"});
+    mmm_editor_line(&s, (char[]){"Y"});
+    assert(!strcmp(m->body, "R\r\nR\r\n> R\r\n") && !strcmp(m->pfile, "R\r\n"));
+    mmm_editor_line(&s, (char[]){"K"});
+    assert(!m->pfile[0]);
+    reset(&output);
+    mmm_editor_line(&s, (char[]){"Y"});
+    assert(strstr((char *)output.data, "Cannot insert personal file"));
+    assert(!strcmp(m->body, "R\r\nR\r\n> R\r\n"));
+    mmm_editor_line(&s, (char[]){"Q"});
+    assert(ui.editor_cancel);
+    mmm_editor_line(&s, (char[]){"n"});
+    assert(!ui.editor_cancel && m->input == INPUT_EDITOR && *m->body);
+    mmm_editor_line(&s, (char[]){"S"});
+    mmm_editor_line(&s, (char[]){"q"});
+    mmm_editor_line(&s, (char[]){"Y"});
+    assert(!ui.editor_cancel && m->input == INPUT_NONE && !*m->body);
+    assert(!strcmp(m->pfile, "R\r\nR\r\n> R\r\n"));
+    reset(&output);
+    wani_line(&s, (char[]){"files"});
+    assert(strstr((char *)output.data, "Personal file: 11 / 10240 bytes"));
+    assert(!s.core.pending);
+}
+
 /* Shortcuts belong to the current directory. Keep the pending operation intact. */
 static void wani_service_shortcuts(void) {
     static Session s;
@@ -5516,6 +5569,7 @@ int main(int argc, char **argv) {
     rtbbs_station_entry();
     profile_entry_and_notices();
     topic_pages();
+    wani_personal_editor();
     wani_service_shortcuts();
     wani_scan_exits();
     busy_board_root();
