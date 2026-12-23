@@ -4010,6 +4010,54 @@ static void personal_size_notices(void) {
     }
 }
 
+/** Numbered rows choose a persistent ID. Busy submissions preserve the
+ * previous target and job. A zero row follows each profile's #0 name path. */
+static void busy_board_choice(void) {
+    static Session s;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 71;
+    const SessionUiAdapter *profiles[] = {session_ui_net_cock(), session_ui_vs(),
+                                          session_ui_wani_bbs(), session_ui_big_model()};
+    const uint32_t ids[] = {93, UINT32_MAX, 0};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        for (size_t j = 0; j < sizeof(ids) / sizeof(ids[0]); j++) {
+            reset(&output);
+            m->screen = NOTES_SCREEN;
+            m->parent = 18;
+            m->row_count = 1;
+            m->rows[0] = ids[j];
+            m->board_target = 59;
+            m->job = JOB_MAIL;
+            m->action = OPEN_POST;
+            if (ui == session_ui_net_cock()) {
+                NetCockUi *u = s.ui_binding.state;
+                u->write_board = 1;
+                u->input = NC_BOARD_SELECT;
+            }
+            char line[] = "1";
+            ui->line(&s, line, strlen(line));
+            int named = !ids[j] && (ui == session_ui_net_cock() || ui == session_ui_vs());
+            assert(m->action == (named ? OPEN_POST : OPEN_BOARD_MENU));
+            assert(m->board_target == 59 && m->parent == 18 && s.core.board == 71);
+            assert(m->job == JOB_MAIL && s.core.pending);
+            if (ui == session_ui_net_cock()) {
+                const NetCockUi *u = s.ui_binding.state;
+                assert(u->input == NC_IDLE && u->write_board);
+            }
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A failed catalog submission must not replace the user's board menu.
  * WWIV keeps the current scan. Erika stops reading and clears the thread. */
 static void busy_board_catalog(void) {
@@ -5849,6 +5897,7 @@ int main(int argc, char **argv) {
     erika_board_modes();
     personal_size_notices();
     busy_board_catalog();
+    busy_board_choice();
     scan_rows();
     exhausted_scan_targets();
     news_page_fields();
