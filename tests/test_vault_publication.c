@@ -1070,7 +1070,15 @@ static void snapshot_file_failures(const char *root, const char *source) {
     assert(vault_owner(v, &manager, id, "test:other") == VAULT_OK);
     assert(vault_upload_protocol(v, &manager, id, "LINE") == VAULT_OK);
     assert(vault_hide(v, &manager, id) == VAULT_OK);
-    snapshot_interruptions(v, dir, "ARQPOTH");
+    /* A cancelled reservation has an outcome, a pending one has none.
+     * Reclamation of a direct publication must not become a reversible hide. */
+    assert(vault_upload_start(v, &manager, 7, entry.sha256, "c", "", &id) == VAULT_OK);
+    assert(vault_upload_protocol(v, &manager, id, "LINE") == VAULT_OK);
+    assert(vault_upload_cancel(v, &manager, id) == VAULT_OK);
+    assert(vault_upload_start(v, &manager, 7, entry.sha256, "d", "", &id) == VAULT_OK);
+    assert(vault_import(v, &manager, source, "e", "", &entry) == VAULT_OK);
+    assert(vault_reclaim(v, &manager, entry.id) == VAULT_OK);
+    snapshot_interruptions(v, dir, "ARQPOTHRQXRAF");
     vault_close(v);
 }
 
