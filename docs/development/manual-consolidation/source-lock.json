@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "e9d2c4141b83f1173b79cca4711bee25bdb9d1d12f4dbe42f733fe39197ca465",
+  "Makefile": "7c86122d01e27690ba14cf73a7c0e9e6378aca7723ae705d07d9c80abb89f0ae",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -391,7 +391,7 @@
   "src/conference_core.c": "1be76cb7ec8e1df632fb4c38910f4de6a9e9260330697d7a48f77ccfd3c56358",
   "src/conference_core.h": "c6b89510bfed99a551cc299a5d9c5b6c1d65d6ce0b9a515fadcd26775b2fa96f",
   "src/menu.c": "7cdc1187ec717b874c1278f7c4f42f7b74ee0eb1f34d7d05aef30d3e7598913a",
-  "src/session_conference.c": "75f4b1010283b31868f6a2030bd8d727c710b1352cb496363434db593ed286ec",
+  "src/session_conference.c": "28807eb65e53ecc0e4a0bc489966567d3aee94ccd1c4f3f935b216f387af5380",
   "src/session_mmm_conference.c": "e50f126f92c18c983c0c0de717d7075e566a71350f919438a48ec0705136b43d",
   "tests/test_conference.py": "92c5b491d3d13d3de826ff42eb5265fcb40666ad3fa55bdfb6b3a96891886d6c",
   "tests/test_conference_core.c": "a36773fae50e0b5efcf59ae641224149a73685fcd42bf98d4f87d09dcddfd1fd",
