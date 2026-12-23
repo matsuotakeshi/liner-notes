@@ -181,6 +181,16 @@ def notification_changes(binary, source):
     want = journal(accounts + [levels[0], chat, mute, levels[1]])
     compact(binary, source, journal(accounts + events), want)
     compact(binary, source, want, want)
+    # Flag and padding are checked independently of target membership.
+    for event in (chat, mail, mute):
+        for offset in (1, 3, 8, 9, 11, 16, 123):
+            invalid = event.copy()
+            invalid[offset] = 2
+            compact(binary, source, journal(accounts + [invalid]))
+    for target in (0, 1, 3):
+        invalid = mute.copy()
+        put(invalid, 12, target)
+        compact(binary, source, journal(accounts + [invalid]))
     for event in (chat, mail):
         invalid = event.copy()
         put(invalid, 12, 2)
