@@ -472,6 +472,11 @@ static int reply_command(Session *s, const char *word) {
     return 1;
 }
 
+static void open_management(Session *s) {
+    nc(s)->common.screen = MANAGE_SCREEN;
+    mmm_manage_menu(s);
+}
+
 static void read_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
@@ -513,8 +518,7 @@ static void read_line(Session *s, NetInput c) {
         return;
     }
     if (!strcmp(c.word, "!") && !*c.argument) {
-        u->common.screen = MANAGE_SCREEN;
-        mmm_manage_menu(s);
+        open_management(s);
         return;
     }
     if (!strcmp(c.word, "$") && u->selected && (same(c.argument, "Y") || same(c.argument, "N"))) {
@@ -1069,9 +1073,36 @@ static int chat_command(Session *s, NetCommand cmd, char *arg) {
     return 1;
 }
 
+static void manage_named(Session *s, const char *name, char *arg) {
+    if (!mmm_ui_manage_command(s, name, arg)) {
+        invalid(s);
+    }
+}
+
+/* Only the three supported aliases map to shared management commands. */
+static int management_command(Session *s, NetCommand cmd, char *arg) {
+    switch (cmd) {
+    case NC_ADMIN:
+        open_management(s);
+        break;
+    case NC_BCHANGE:
+        manage_named(s, "boardset", arg);
+        break;
+    case NC_MAKEID:
+        manage_named(s, "approve", arg);
+        break;
+    case NC_UDLIST:
+        manage_named(s, "members", arg);
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
 static void dispatch(Session *s, NetCommand cmd, char *arg) {
     if (board_command(s, cmd, arg) || mail_command(s, cmd, arg) || member_command(s, cmd, arg) ||
-        chat_command(s, cmd, arg)) {
+        chat_command(s, cmd, arg) || management_command(s, cmd, arg)) {
         return;
     }
     NetCockUi *u = nc(s);
@@ -1115,25 +1146,6 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         break;
     case NC_TOPIC:
         topic(s, arg);
-        break;
-    case NC_ADMIN:
-        u->common.screen = MANAGE_SCREEN;
-        mmm_manage_menu(s);
-        break;
-    case NC_BCHANGE:
-        if (!mmm_ui_manage_command(s, "boardset", arg)) {
-            invalid(s);
-        }
-        break;
-    case NC_MAKEID:
-        if (!mmm_ui_manage_command(s, "approve", arg)) {
-            invalid(s);
-        }
-        break;
-    case NC_UDLIST:
-        if (!mmm_ui_manage_command(s, "members", arg)) {
-            invalid(s);
-        }
         break;
     case NC_EXCOM:
         session_display_menu_or_notice(s, DISPLAY_NET_EXTENSIONS, NULL);
@@ -1336,8 +1348,8 @@ static void service_line(Session *s, NetInput c) {
         NetCommand cmd = net_cock_command(c.word);
         if (cmd >= NC_BMAKE) {
             dispatch(s, cmd, c.argument);
-        } else if (!mmm_ui_manage_command(s, c.word, c.argument)) {
-            invalid(s);
+        } else {
+            manage_named(s, c.word, c.argument);
         }
         break;
     }
