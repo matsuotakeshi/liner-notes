@@ -281,6 +281,57 @@ static void service_navigation(void) {
     }
 }
 
+/** Role-specific resources also require a logged-in member. */
+static void management_visibility(void) {
+    static Session s;
+    static Memory output;
+    static char rendered[DISPLAY_OUTPUT_MAX];
+    const SessionUiAdapter *profiles[] = {session_ui_rtbbs(), session_ui_mmm(),
+                                          session_ui_wani_bbs()};
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = 1;
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *profile = profiles[i];
+        s.ui_binding.active = profile;
+        s.ui_binding.state = calloc(1, profile->state_size);
+        assert(s.ui_binding.state);
+        if (profile == session_ui_rtbbs()) {
+            rtbbs(&s)->presentation.ui.enabled = 1;
+        } else {
+            mmm_state(&s)->language = LANGUAGE_EN;
+        }
+        for (unsigned flags = 0; flags < 8; flags++) {
+            s.core.user = flags & 1;
+            s.core.admin = !!(flags & 2);
+            s.core.sigop = !!(flags & 4);
+            int admin = s.core.user && s.core.admin;
+            int sigop = s.core.user && s.core.sigop;
+            int manage = admin || sigop;
+            int result = profile != session_ui_wani_bbs() || manage;
+            assert(!!session_display_render(&s, DISPLAY_MANAGE_RESULT, 0, rendered,
+                                            sizeof(rendered)) == result);
+            assert(!!session_display_render(&s, DISPLAY_MANAGEMENT_MENU, 0, rendered,
+                                            sizeof(rendered)) == manage);
+            if (profile == session_ui_rtbbs()) {
+                const DisplayMenuView removal = {.member_removal = 3};
+                assert(!!session_display_render(&s, DISPLAY_ADMIN_MENU, 0, rendered,
+                                                sizeof(rendered)) == admin);
+                assert(!!session_display_render(&s, DISPLAY_SIGOP_MENU, 0, rendered,
+                                                sizeof(rendered)) == sigop);
+                assert(!!session_display_render(&s, DISPLAY_RTBBS_MEMBER_REMOVED, 0, rendered,
+                                                sizeof(rendered)) == admin);
+                assert(session_display_render_menu(&s, DISPLAY_RTBBS_MEMBER_REMOVED, &removal, 0,
+                                                   rendered, sizeof(rendered)));
+            }
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 static void management_navigation(void) {
     static Session s;
     static Memory output;
@@ -3170,6 +3221,7 @@ int main(int argc, char **argv) {
     busy_telegram_lines();
     busy_game_selection();
     service_navigation();
+    management_visibility();
     management_navigation();
     profile_board_position();
     management_commands();
