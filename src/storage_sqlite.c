@@ -677,8 +677,8 @@ int storage_signature(int fd, unsigned char digest[32]) {
  */
 static int delete_stream_blocks(Store *s) {
     sqlite3_stmt *q = NULL;
-    int ok = sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) ==
-             SQLITE_OK;
+    int ok =
+        sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) == SQLITE_OK;
     if (ok) {
         sqlite3_bind_int64(q, 1, s->id);
         ok = sqlite3_step(q) == SQLITE_DONE;
