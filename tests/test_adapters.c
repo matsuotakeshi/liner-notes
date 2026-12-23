@@ -3826,6 +3826,45 @@ static void exhausted_scan_targets(void) {
     s.ui_binding.state = NULL;
 }
 
+/* Exercise the split between reader keys and the following input line
+ * without allowing a second request to replace a busy worker's job. */
+static void reader_prompts(Session *s, const SessionUiAdapter *ui) {
+    MmmUi *m = mmm_state(s);
+    m->screen = OPEN_SCREEN;
+    m->root = 23;
+    m->article = 47;
+    ui->key(s, '\'');
+    assert(m->input == INPUT_FIND && m->search_responses);
+    char query[] = "MiXeD";
+    ui->line(s, query, strlen(query));
+    assert(m->input == INPUT_NONE && !strcmp(m->search, "MiXeD"));
+    assert(m->search_next == 46 && m->browse_root == 23 && m->descending);
+    m->number_seen = 9;
+    ui->key(s, 'F');
+    assert(m->number_seen == 9 && m->search_responses && m->search_next == 46);
+    ui->key(s, '"');
+    assert(!m->number_seen && m->browse_root == 23 && m->search_next == 46);
+    ui->key(s, '~');
+    assert(!m->search_next && !m->search_responses && !strcmp(m->search, "MiXeD"));
+
+    ui->key(s, 'b');
+    assert(m->input == INPUT_NOTE);
+    char note[] = "123";
+    ui->line(s, note, strlen(note));
+    assert(m->input == INPUT_NONE && m->target == 123 && m->browse == BROWSE_EXACT);
+    ui->key(s, '7');
+    assert(m->input == INPUT_RESPONSE && m->first_digit == 7);
+    char oversized[] = "0000000000";
+    ui->line(s, oversized, strlen(oversized));
+    assert(m->input == INPUT_NONE && m->target == 123 && m->browse == BROWSE_EXACT);
+    ui->key(s, '7');
+    char suffix[] = "2";
+    ui->line(s, suffix, strlen(suffix));
+    assert(m->input == INPUT_NONE && m->target == 72);
+    assert(m->browse == BROWSE_RESPONSE && m->browse_root == 23);
+    assert(m->job == JOB_READ && s->core.pending);
+}
+
 /* A busy worker preserves the pending job while the reader resets its range. */
 static void reader_ranges(void) {
     static const struct {
@@ -3879,6 +3918,8 @@ static void reader_ranges(void) {
         m->number_seen = 7;
         ui->key(&s, '<');
         assert(m->number_seen == 7 && m->job == JOB_READ && s.core.pending);
+        reset(&output);
+        reader_prompts(&s, ui);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
