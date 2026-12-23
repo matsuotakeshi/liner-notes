@@ -24,6 +24,10 @@ In MMM and MASH, a private message cannot go to someone who takes over the selec
 
 主画面からも `ONLINE`、`TALK` を使えます。接続番号で相手を指定し、その接続だけに送ります。同じ会員が複数接続している場合も混同しないでください。相手が編集中・転送中など受信できない状態では拒否されます。
 
+RTBBSの主画面から `TALK` を宛先なしで始めると、相手を選ぶ画面になります。共用チャットに入ると、それまでの個別トークの返信先は解除されます。
+
+In RTBBS, enter `TALK` without a connection number at the main menu to select a recipient. Entering the shared chat room clears the previous private reply target.
+
 RTBBSで相手が切断したときは、接続番号が同じでも以前の宛先には送れません。接続者一覧で相手を確認し、もう一度 `/TALK 接続番号` で指定してください。チャット内の個別トークを `//` で終了すると共用チャットに戻り、その後の通常発言は公開されます。
 
 `/TALK OFF` で個別トークの受信を停止します。設定は同じ会員のほかの接続にも反映され、再接続後も有効です。受信を再開するには `/TALK ON` を入力してください。
