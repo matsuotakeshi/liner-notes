@@ -382,6 +382,51 @@ static void busy_scanlist_updates(void) {
     }
 }
 
+/* A busy worker makes a valid reply distinguishable from a missing target.
+ * Neither P nor F may substitute the other cursor, even with a numeric suffix. */
+static void net_reader_keys(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    const MmmScreen screens[] = {OPEN_SCREEN, INDEX_SCREEN, MAIL_SCREEN};
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.job = JOB_PREF;
+    for (size_t i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
+        ui.common.screen = screens[i];
+        for (unsigned flags = 0; flags < 8; flags++) {
+            ui.selected = flags & 1 ? 13 : 0;
+            ui.last_read = flags & 2 ? 11 : 0;
+            int selected = flags & 4;
+            int valid = (selected ? ui.selected : ui.last_read) != 0;
+            reset(&output);
+            net_cock_line(&s, selected ? (char[]){"p 99"} : (char[]){"F 99"});
+            assert((strstr((char *)output.data, "Request unavailable") != NULL) == valid);
+            assert((strstr((char *)output.data, "Invalid command") != NULL) == !valid);
+            assert(ui.common.screen == screens[i] && ui.input == NC_IDLE);
+            assert(ui.common.job == JOB_PREF && s.core.pending && !ui.common.post_parent);
+        }
+        net_cock_line(&s, (char[]){"D"});
+        assert(ui.input == NC_DELETE);
+        net_cock_line(&s, (char[]){"Q"});
+        assert(ui.input == NC_IDLE && ui.common.screen == screens[i]);
+        net_cock_line(&s, i == 1 ? (char[]){"0"} : (char[]){"q"});
+        assert(ui.common.screen == MAIN_SCREEN && ui.menu == NC_MAIN_MENU);
+    }
+    ui.common.screen = FILER_SCREEN;
+    ui.in_batch = 1;
+    net_cock_line(&s, (char[]){"0"});
+    assert(!ui.in_batch && ui.common.screen == FILER_SCREEN);
+    net_cock_line(&s, (char[]){"Q"});
+    assert(ui.common.screen == MAIN_SCREEN);
+    puts("PASS: NET-COCK reply targets, delete cancellation and batch return keys");
+}
+
 /* A busy queue distinguishes submission from a local prompt. No delete or
  * retraction may reach it before the dialect-specific confirmation. */
 static void busy_mail_selection(void) {
@@ -2192,6 +2237,7 @@ int main(int argc, char **argv) {
     mail_page_output();
     vault_page_output();
     list_delivery();
+    net_reader_keys();
     busy_mail_selection();
     busy_mail_recipient();
     busy_mail_continuation();
