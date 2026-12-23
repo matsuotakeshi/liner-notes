@@ -83,7 +83,7 @@ static inline ArticleOutcome article_check_board(const ArticleActor *actor, Arti
 }
 
 /**
- * @brief Check visibility for a mutation after identity and scope checks.
+ * @brief Distinguish hidden articles from storage failures after checking scope.
  * @param[in] id Existing article in the selected board.
  * @return ARTICLE_STORAGE on lookup failure, ARTICLE_HIDDEN if unavailable, else ARTICLE_OK.
  * @note The legacy mark selector intentionally coalesces these errors before login.

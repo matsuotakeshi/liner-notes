@@ -139,15 +139,15 @@ static ArticleOutcome board_unread_counts(const ArticleActor *actor, BoardUnread
         if (!counts->readable[article.board]) {
             continue;
         }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+        ArticleOutcome state = article_require_visible(id);
+        if (state == ARTICLE_HIDDEN) {
             continue;
         }
+        if (state != ARTICLE_OK) {
+            return state;
+        }
         int seen;
-        ArticleOutcome state = article_lookup_seen(user, id, &seen);
+        state = article_lookup_seen(user, id, &seen);
         if (state != ARTICLE_OK) {
             return state;
         }

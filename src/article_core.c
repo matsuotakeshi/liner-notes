@@ -274,13 +274,13 @@ static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board
             (direction != ARTICLE_PARENT && article.parent != parent)) {
             return ARTICLE_STORAGE;
         }
-        int hidden = article_repository_unavailable(target);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (!hidden) {
+        result = article_require_visible(target);
+        if (result == ARTICLE_OK) {
             article_copy_summary(out, target, &article);
             return ARTICLE_OK;
+        }
+        if (result != ARTICLE_HIDDEN) {
+            return result;
         }
         /* For CHILD, skip hidden children along the sibling chain. */
         target = related_id(&article, direction == ARTICLE_CHILD ? ARTICLE_NEXT : direction);
@@ -297,6 +297,31 @@ ArticleOutcome article_navigate(const ArticleActor *actor, uint32_t board, uint3
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = navigate_article(actor, board, current, direction, out);
     return article_finish_output(result, out, sizeof(*out));
+}
+
+/* One visit budget per request, shared by every root of the notes index.
+ * Following a hidden link still consumes a visit. */
+typedef struct {
+    uint32_t board;
+    uint32_t count;
+    uint32_t visited;
+} ThreadWalk;
+
+typedef enum { THREAD_TREE, THREAD_INDEX } ThreadView;
+
+static ArticleOutcome thread_entry(ThreadWalk *walk, ThreadView view, uint32_t root, uint32_t id,
+                                   ArticleMetadata *article) {
+    if (++walk->visited > walk->count || id > walk->count ||
+        !article_repository_find(id, article) || article->board != walk->board ||
+        article->root != root) {
+        return ARTICLE_STORAGE;
+    }
+    /* A tree page can resume at a descendant. Only the index validates
+     * root/reply roles, even for entries which turn out to be hidden. */
+    if (view == THREAD_INDEX && (id == root ? article->parent != 0 : article->parent == 0)) {
+        return ARTICLE_STORAGE;
+    }
+    return article_require_visible(id);
 }
 
 static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, uint32_t target,
@@ -323,17 +348,14 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
         return ARTICLE_INVALID_CURSOR;
     }
     out->root = root;
-    for (uint32_t visited = 0; id; id = article_repository_tree_next(id)) {
-        if (++visited > count || id > count || !article_repository_find(id, &article) ||
-            article.board != board || article.root != root) {
-            return ARTICLE_STORAGE;
-        }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+    ThreadWalk walk = {.board = board, .count = count};
+    for (; id; id = article_repository_tree_next(id)) {
+        result = thread_entry(&walk, THREAD_TREE, root, id, &article);
+        if (result == ARTICLE_HIDDEN) {
             continue;
+        }
+        if (result != ARTICLE_OK) {
+            return result;
         }
         for (unsigned i = 0; i < out->count; i++) {
             if (out->rows[i].summary.id == id) {
@@ -385,22 +407,16 @@ ArticleOutcome article_mark_seen(const ArticleActor *actor, uint32_t board, uint
     return result;
 }
 
-static ArticleOutcome note_summary(uint32_t user, uint32_t board, uint32_t root, uint32_t count,
-                                   uint32_t *visited, uint64_t since, uint64_t until,
-                                   ArticleNoteRow *row) {
+static ArticleOutcome note_summary(ThreadWalk *walk, uint32_t user, uint32_t root, uint64_t since,
+                                   uint64_t until, ArticleNoteRow *row) {
     for (uint32_t id = root; id; id = article_repository_tree_next(id)) {
         ArticleMetadata article;
-        if (++(*visited) > count || id > count || !article_repository_find(id, &article) ||
-            article.board != board || article.root != root ||
-            (id == root ? article.parent != 0 : article.parent == 0)) {
-            return ARTICLE_STORAGE;
-        }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+        ArticleOutcome result = thread_entry(walk, THREAD_INDEX, root, id, &article);
+        if (result == ARTICLE_HIDDEN) {
             continue;
+        }
+        if (result != ARTICLE_OK) {
+            return result;
         }
         if (id == root) {
             article_copy_summary(&row->summary, id, &article);
@@ -440,10 +456,10 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
         return ARTICLE_BOARD_DENIED;
     }
     uint32_t count = article_repository_count();
-    uint32_t visited = 0;
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
+    ThreadWalk walk = {.board = board, .count = count};
     out->unread_known = !!user;
     for (uint32_t id = 1; id <= count; id++) {
         ArticleMetadata article;
@@ -453,15 +469,15 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
         if (article.board != board || article.parent) {
             continue;
         }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+        result = article_require_visible(id);
+        if (result == ARTICLE_HIDDEN) {
             continue;
         }
+        if (result != ARTICLE_OK) {
+            return result;
+        }
         ArticleNoteRow row = {0};
-        result = note_summary(user, board, id, count, &visited, since, until, &row);
+        result = note_summary(&walk, user, id, since, until, &row);
         if (result != ARTICLE_OK) {
             return result;
         }

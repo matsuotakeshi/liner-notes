@@ -15,11 +15,7 @@ static ArticleOutcome check_parent(uint32_t board, uint32_t parent) {
     if (!article_repository_find(parent, &article) || article.board != board) {
         return ARTICLE_NOT_FOUND;
     }
-    int hidden = article_repository_unavailable(parent);
-    if (hidden < 0) {
-        return ARTICLE_STORAGE;
-    }
-    return hidden ? ARTICLE_HIDDEN : ARTICLE_OK;
+    return article_require_visible(parent);
 }
 
 static ArticleOutcome posting_access(const ArticleActor *actor, uint32_t board, uint32_t parent,
