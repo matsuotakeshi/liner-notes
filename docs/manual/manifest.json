@@ -706,6 +706,7 @@
       "sources": [
         "docs/development/core/WWIV_REFERENCE.md",
         "src/session_wwiv.c",
+        "src/session_wwiv_display.c",
         "src/session_wwiv_pds.c",
         "src/board_traversal.c",
         "src/board_traversal.h",
