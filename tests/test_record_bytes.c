@@ -96,7 +96,7 @@ static void member_event_bytes(void) {
     member_record_seen(row, 3, 0x7ffffffe, 1);
     assert(!memcmp(row, read, sizeof(row)));
     const unsigned char mute[128] = {'M', 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 2};
-    member_record_notification(row, 'M', 3, 1, 2);
+    member_record_notification(row, 3, (NotificationRecord){.tag = 'M', .enabled = 1, .target = 2});
     assert(!memcmp(row, mute, sizeof(row)));
     const PreferenceRecord settings = {.language = 1, .columns = 80, .rows = 24};
     const unsigned char pref[128] = {'f', 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 80, 0, 0, 0, 24};
@@ -132,7 +132,7 @@ static void preference_rows(void) {
 static void notification_rows(void) {
     unsigned char row[128];
     NotificationRecord event = {0};
-    member_record_notification(row, 'M', 9, 1, UINT32_C(0x12345678));
+    member_record_notification(row, 9, (NotificationRecord){.tag = 'M', .enabled = 1, .target = UINT32_C(0x12345678)});
     assert(member_record_read_notification(row, &event));
     assert(event.tag == 'M' && event.enabled == 1 && event.target == UINT32_C(0x12345678));
 
@@ -142,7 +142,7 @@ static void notification_rows(void) {
     assert(!member_record_read_notification(row, &event));
     assert(event.tag == 'M' && event.enabled == 1 && event.target == UINT32_C(0x12345678));
 
-    member_record_notification(row, 'N', 9, 0, 0);
+    member_record_notification(row, 9, (NotificationRecord){.tag = 'N', .enabled = 0, .target = 0});
     assert(member_record_read_notification(row, &event));
     assert(event.tag == 'N' && !event.enabled && !event.target);
     row[0] = 'C';

@@ -403,50 +403,63 @@ static int mute_slot(const User *user, uint32_t target, int enable) {
 
 typedef enum { NOTIFICATION_REPLAY, NOTIFICATION_LIVE } NotificationSource;
 
+typedef enum { NOTICE_INVALID, NOTICE_UNCHANGED, NOTICE_CHANGED } NotificationChange;
+
+/* A missing unmute is a no-op even when no slots are free. Only M events
+ * need a slot and may refer to other allocated (including retired) accounts. */
+static NotificationChange plan_notification(const User *owner, uint32_t id,
+                                            NotificationRecord event, int *slot) {
+    *slot = -1;
+    if (event.tag != 'M') {
+        int deny = event.tag == 'C' ? owner->chat_deny : owner->mail_notify_deny;
+        return deny == event.enabled ? NOTICE_UNCHANGED : NOTICE_CHANGED;
+    }
+    if (!allocated_id(event.target) || event.target == id) {
+        return NOTICE_INVALID;
+    }
+    *slot = mute_slot(owner, event.target, event.enabled);
+    if (*slot < 0) {
+        return event.enabled ? NOTICE_INVALID : NOTICE_UNCHANGED;
+    }
+    if (event.enabled && owner->muted[*slot] == event.target) {
+        return NOTICE_UNCHANGED;
+    }
+    return NOTICE_CHANGED;
+}
+
 /**
  * A repeated request needs no write, but a repeated journal row counts as a revision.
  * Return 1 for acceptance, 0 for invalid targets or capacity, -1 for storage or overflow.
  */
-static int change_notification(uint32_t id, unsigned char tag, int enabled, uint32_t target,
-                               NotificationSource source) {
+static int change_notification(uint32_t id, NotificationRecord event, NotificationSource source) {
     User *owner = user_at(id - 1);
-    uint32_t *revision = tag == 'N' ? &owner->mail_notify_revision : &owner->chat_revision;
-    int slot = -1;
-    int changed;
-    if (tag == 'M') {
-        if (!allocated_id(target) || target == id) {
-            return 0;
-        }
-        slot = mute_slot(owner, target, enabled);
-        if (slot < 0 && enabled) {
-            return 0;
-        }
-        changed = slot >= 0 && (!enabled || owner->muted[slot] != target);
-    } else {
-        changed = (tag == 'C' ? owner->chat_deny : owner->mail_notify_deny) != enabled;
+    int slot;
+    NotificationChange change = plan_notification(owner, id, event, &slot);
+    if (change == NOTICE_INVALID) {
+        return 0;
     }
-
-    if (source == NOTIFICATION_LIVE && !changed) {
+    if (source == NOTIFICATION_LIVE && change == NOTICE_UNCHANGED) {
         return 1;
     }
+    uint32_t *revision = event.tag == 'N' ? &owner->mail_notify_revision : &owner->chat_revision;
     if (*revision == UINT32_MAX) {
         return -1;
     }
     if (source == NOTIFICATION_LIVE) {
         unsigned char row[128];
-        member_record_notification(row, tag, id, enabled, target);
+        member_record_notification(row, id, event);
         if (!append(row)) {
             return -1;
         }
     }
-    if (tag == 'M') {
+    if (event.tag == 'M') {
         if (slot >= 0) {
-            owner->muted[slot] = enabled ? target : 0;
+            owner->muted[slot] = event.enabled ? event.target : 0;
         }
-    } else if (tag == 'C') {
-        owner->chat_deny = enabled;
+    } else if (event.tag == 'C') {
+        owner->chat_deny = event.enabled;
     } else {
-        owner->mail_notify_deny = enabled;
+        owner->mail_notify_deny = event.enabled;
     }
     (*revision)++;
     return 1;
@@ -457,7 +470,7 @@ static int replay_notification(const unsigned char *row, uint32_t id) {
     if (!member_record_read_notification(row, &event)) {
         return 0;
     }
-    return change_notification(id, event.tag, event.enabled, event.target, NOTIFICATION_REPLAY) ==
+    return change_notification(id, event, NOTIFICATION_REPLAY) ==
            1;
 }
 
@@ -949,7 +962,9 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
     /* The unique login index also retains pending and retired names. */
     uint32_t target = target_action ? members_find(name) : 0;
     int enabled = action == CHAT_PREF_RECEIVE_OFF || action == CHAT_PREF_MUTE;
-    return change_notification(user, target_action ? 'M' : 'C', enabled, target, NOTIFICATION_LIVE);
+    const NotificationRecord event = {
+        .tag = target_action ? 'M' : 'C', .enabled = enabled, .target = target};
+    return change_notification(user, event, NOTIFICATION_LIVE);
 }
 
 void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
@@ -967,7 +982,8 @@ int members_set_mail_notify(uint32_t user, int deny) {
     if (fd < 0 || broken || !allocated_id(user) || (deny != 0 && deny != 1)) {
         return 0;
     }
-    return change_notification(user, 'N', deny, 0, NOTIFICATION_LIVE) == 1;
+    const NotificationRecord event = {.tag = 'N', .enabled = deny};
+    return change_notification(user, event, NOTIFICATION_LIVE) == 1;
 }
 
 int members_level(uint32_t user) {
@@ -1155,7 +1171,8 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
 
 static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
                                  uint32_t target) {
-    member_record_notification(row, tag, id, 1, target);
+    const NotificationRecord event = {.tag = tag, .enabled = 1, .target = target};
+    member_record_notification(row, id, event);
     return write_member_row(out, row, 128);
 }
 

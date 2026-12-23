@@ -85,8 +85,7 @@ typedef struct {
  * The caller checks checksum, owner, mute target and available slots. */
 int member_record_read_notification(const unsigned char *row, NotificationRecord *out);
 /** C and N store the deny flag with target zero. M stores a mute flag and its target ID. */
-void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
-                                uint32_t target);
+void member_record_notification(unsigned char *row, uint32_t id, NotificationRecord event);
 /** Inclusive journal timestamp bound (last second of year 9999), also on i386. */
 #define MEMBER_TIME_MAX UINT64_C(253402300799)
 

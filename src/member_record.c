@@ -153,11 +153,10 @@ int member_record_read_notification(const unsigned char *row, NotificationRecord
     return 1;
 }
 
-void member_record_notification(unsigned char *row, unsigned char tag, uint32_t id, int enabled,
-                                uint32_t target) {
-    fixed_event(row, tag, id);
-    row[8] = (unsigned char)enabled;
-    record_put32(row + 12, target);
+void member_record_notification(unsigned char *row, uint32_t id, NotificationRecord event) {
+    fixed_event(row, event.tag, id);
+    row[8] = (unsigned char)event.enabled;
+    record_put32(row + 12, event.target);
 }
 
 /** After the actor, each rights or removal event ends with a time and zero padding up to the CRC. */
