@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "fd2b08bdfcb513ae7a897d9a33bcb858f7395c38a8486628281c045f7afa7a1f",
+  "Makefile": "d6d01b71efd21b29fc3925035c1e5f8b2600d9d61d947fc426319acd9f82fa04",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -423,7 +423,7 @@
   "src/net_cock_input.c": "a3ba871fbdb234d4b33fce950a5552c06bea1e3b8a5d8e94f3bb085d17f28a3a",
   "src/net_cock_input.h": "586ed699f01d8c2c82a64369d4442271586ec4c749682d2862f437176deb3eb5",
   "src/net_cock_core.h": "86321abb9fe4f0ebf1b49326f55bca4569757fe7dd611ff314b100dca75b2478",
-  "src/session_vs.c": "52969114205983606101238ae98f6803d035e8d353583fb229eac840984fd541",
+  "src/session_vs.c": "5df3e88caa52433a76750d54219c397403c096eecaf0658e7facc3c849bd1273",
   "src/vs_input.c": "4d25ee648edf13b4dff6f2318cf1edcecb9bce5d51e63702b567249b9686d266",
   ".github/workflows/shared-visibility.yml": "a36ecc7057bacd5bb6364c5bf02deadc167bdba67cb2ac665a9452281156da38",
   "linux/liner-notes-link.service": "39ce3234b01d6fd1827924168ede69474a11b4201e5373dd920650cf4f0551f6",
@@ -475,7 +475,7 @@
   "tests/test_session_chat.c": "8babf26cbc10745f5a91e3ec4440a0803ac48d3681c400ee4683d7aef92f1140",
   "tests/test_session_services.c": "e35159f28f1c5c09ebfa07aaf1c81d1d5d96a3fbaf0e47be511d0072b32a50d2",
   "tests/test_session_vault.c": "71c7e61ec0a76941bd0ab443177f4d412db4537ada45d88ce39cb94ff2ff953a",
-  "tests/test_session_results.c": "58ce50bf5bc47559c45cf2de24fee92150f85a785ca2878fb35b5b2a953d19c8",
+  "tests/test_session_results.c": "f676c0c4ad6554c85511abe3c2db6b7f84a127642b500272a62a0b10a808eaba",
   "src/board_request.c": "b0a1472ed71fdcc351cc5d982098cad8158cea65b1fcb595e3703f2140e2ec07",
   "src/board_request.h": "00194fa61ec02896798570766b2c688c6d590f76be32f3d5a9318a9c7e35f763",
   "src/board_mail.c": "07dd679e548ff782e7d43ef6f677cee6f4bae8cb8e0d4089cb5caf16d31c64c6",
@@ -682,7 +682,7 @@
   "src/session_vs_editor.c": "f0bca5d7de97be229b46ea846f105d7a387907646a46cb31e08e1b06aa6eaa61",
   "src/vault_access.c": "8359846b679ea23524d7de6120c073e5094650ddad87d16ab8fa838c475e3749",
   "src/vault_access.h": "bca10935286ef415d033c8e4fdc1f5cab6c894c6a7b1d9dc6ffcf906d2e61533",
-  "src/session_vs.h": "cec329c465eb44ccacab8cd3dcc78b11910dbc6c6083423172a9607f760c0cb1",
+  "src/session_vs.h": "bb9ed9913707835b318e5009628a0fcf8c5b41e28228811d19d3e41d54d08c7d",
   "src/session_wwiv_pds.c": "b9edd8a76b308863325bf2ca8f1bfd635ca1c7800fa9590b4c14ef468b754db9",
   "src/vault_types.h": "32a272d4ab3baa20249140626b6d7178ce0bc96d493ad239ef2f11a9f02bd2ba",
   "tests/test_chat.c": "f0e6aa37e863e0434d150ad997668adf9875a41a2f8233f94c3d334b1b01cea1",
@@ -695,5 +695,6 @@
   "src/runtime_presentation.h": "650442e088e4ba6c90e9ca223372f5725568d524f0f77a21ab4605be98b51fa7",
   "src/vault_disk_usage.c": "1ee34c2d5e1f9c7c7797a6dd1ed8c9cdd7c4c544aa768e9ad8f32268643c2e59",
   "src/vault_disk_usage.h": "361cf589a0c7745efea1d7adb6ca9fdae7f9d2a49d0990a54856c387f799ae8d",
-  "src/journal_io.h": "b87394beb75e5728b7e37cd0760ffbed82fac2cff4b6dff5caba515ec1dd7e0f"
+  "src/journal_io.h": "b87394beb75e5728b7e37cd0760ffbed82fac2cff4b6dff5caba515ec1dd7e0f",
+  "src/session_vs_telegram.c": "c47cde419125689dc7cbd655728eb79563e714c0073756eed2eac8490d66ca6b"
 }
