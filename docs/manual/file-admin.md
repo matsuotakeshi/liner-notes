@@ -107,6 +107,10 @@ You cannot copy a file to a `MENU` board.
 ファイルの登録者と登録日はコピー元から引き継がれます。索引を整理した後に元の操作履歴を
 調べるには、整理前に保存した索引のバックアップを使ってください。
 
+登録者や ASCII 属性を変えたコピーをさらに複製すると、次のコピーには変更後の値が引き継がれます。`FILEAUDIT` で確認する際、登録記録はコピー元の登録者を示し、続く `COPY` と ASCII 属性の記録は複製を行った担当者を示します。
+
+If you change a copy’s owner or ASCII setting and copy it again, the new copy inherits the updated values. The publication record identifies the source owner. The following `COPY` record and any ASCII flag record identify the operator.
+
 旧形式の索引に残る `D` は公開停止を表します。この記録から停止した人や日時は特定できません。
 履歴の実行者欄が `unknown` の場合、ファイルの登録者が停止したと推定しないでください。
 
