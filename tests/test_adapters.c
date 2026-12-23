@@ -2277,6 +2277,48 @@ static void board_parent_commands(void) {
     }
 }
 
+static void erika_board_modes(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.core.board = 14;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_erika_k();
+    s.ui_binding.state = calloc(1, s.ui_binding.active->state_size);
+    assert(s.ui_binding.state);
+    result.page.kind = OPERATION_PAGE_BOARDS;
+    ArticleBoardsPage *page = &result.page.data.boards;
+    page->count = 1;
+    page->rows[0] = (ArticleBoardRow){.id = 41, .title = "General", .depth = 2};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    MmmUi *m = mmm_state(&s);
+    m->language = LANGUAGE_EN;
+    static const struct {
+        uint32_t parent;
+        int map;
+        const char *heading, *label;
+    } cases[] = {{0, 0, "Boards / Forums", "[1] General"},
+                 {0, 1, "Board map", "[1]     General"},
+                 {4, 0, "Forum | Boards", "[1] General"},
+                 {4, 1, "Forum | Boards", "[1] General"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reset(&output);
+        m->job = JOB_BOARDS;
+        m->screen = NOTES_SCREEN;
+        m->parent = cases[i].parent;
+        erika_state(&s)->map = cases[i].map;
+        mmm_result(&s, &result, view, 50, 0);
+        assert(strstr((char *)output.data, cases[i].heading));
+        assert(strstr((char *)output.data, cases[i].label));
+        assert(m->row_count == 1 && m->rows[0] == 41 && s.core.board == 14);
+    }
+    free(s.ui_binding.state);
+    s.ui_binding.state = NULL;
+}
+
 /** Changing board pages updates selection slots but never selects a board. */
 static void board_pages(void) {
     static Session s;
@@ -4040,6 +4082,7 @@ int main(int argc, char **argv) {
     topic_pages();
     board_parent_commands();
     board_pages();
+    erika_board_modes();
     personal_size_notices();
     busy_board_catalog();
     scan_rows();
