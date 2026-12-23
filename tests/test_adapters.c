@@ -1,5 +1,6 @@
 /* No sockets: demonstrate the reusable session and terminal contracts. */
 #include "session.h"
+#include "chat.h"
 #include "display_resources.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
@@ -86,6 +87,79 @@ void session_reading_test(void);
 void session_chat_test(void);
 void session_services_test(void);
 void session_vault_test(void);
+typedef struct {
+    Session *leaving;
+    unsigned count;
+    int chatting;
+    MmmScreen screen;
+} LeaveTrace;
+
+static int observe_departure(void *context, const ChatEvent *event) {
+    LeaveTrace *trace = context;
+    if (event->kind == 'L') {
+        const MmmUi *m = mmm_view(trace->leaving);
+        trace->count++;
+        trace->chatting = m->chatting;
+        trace->screen = m->screen;
+    }
+    return 1;
+}
+
+/* Observe the adapter while the room broadcasts to a different member. */
+static void chat_exit_routes(void) {
+    static Session s;
+    static Memory output;
+    SessionIO io = {&output, text, NULL, NULL};
+    const struct {
+        const char *name;
+        const char *command;
+        int chatting;
+        MmmScreen screen;
+    } cases[] = {
+        {"mmm", "/leave", 0, MAIN_SCREEN},
+        {"mmm", ".", 0, MAIN_SCREEN},
+        {"mmm", "/", 0, MAIN_SCREEN},
+        {"mash", "/leave", 0, MAIN_SCREEN},
+        {"mash", ".", 0, MAIN_SCREEN},
+        {"ktbbs", "//", 0, CHAT_SCREEN},
+        {"big-model", "/leave", 1, CHAT_SCREEN},
+        {"wani-bbs", ".", 1, CHAT_SCREEN},
+        {"wani-bbs", "/leave", 1, CHAT_SCREEN},
+        {"net-cock", ".OFF", 1, CHAT_SCREEN},
+        {"net-cock", ".Q", 1, CHAT_SCREEN},
+        {"vs", "//", 1, CHAT_SCREEN},
+        {"wwiv", "/leave", 0, MAIN_SCREEN},
+        {"erika-k", "..", 0, CHAT_SCREEN},
+        {"erika-k", "/LEAVE", 0, CHAT_SCREEN},
+        {"erika-k", ".", 0, CHAT_SCREEN},
+        {"erika-k", "/", 0, CHAT_SCREEN},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        SessionUiConfig cfg = session_ui_default();
+        assert(session_ui_configure(&cfg, "FIXED", cases[i].name, cases[i].name));
+        reset(&output);
+        assert(session_init_ui(&s, io, 55, 0, 1, 1, 1, LANGUAGE_EN, &cfg));
+        s.core.user = 1;
+        MmmUi *m = mmm_state(&s);
+        m->screen = CHAT_SCREEN;
+        m->chatting = 1;
+        LeaveTrace trace = {.leaving = &s};
+        assert(chat_join(56, 2, "peer", "Peer", observe_departure, &trace));
+        assert(chat_join(55, 1, "caller", "Caller", observe_departure, &trace));
+        reset(&output);
+        assert(session_line(&s, cases[i].command, strlen(cases[i].command), 10));
+        assert(trace.count == 1 && trace.chatting == cases[i].chatting);
+        assert(trace.screen == cases[i].screen && !m->chatting && m->screen == MAIN_SCREEN);
+        if (s.ui_binding.active == session_ui_erika_k()) {
+            assert(erika_state(&s)->prompt == ERIKA_CALL_SCREEN);
+        }
+        chat_disconnect(55);
+        assert(trace.count == 1);
+        chat_disconnect(56);
+        session_dispose(&s);
+    }
+}
+
 /** Validate the same complete input as the original adapter before stripping /say. */
 static void busy_chat_commands(void) {
     static Session session;
@@ -3795,6 +3869,7 @@ int main(int argc, char **argv) {
     hourly_templates();
     session_ui_adapter_test();
     password_prompt_routes();
+    chat_exit_routes();
     busy_chat_commands();
     busy_telegram_lines();
     busy_game_selection();
