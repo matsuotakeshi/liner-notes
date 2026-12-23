@@ -91,6 +91,10 @@ Only published files can be copied or moved. Deleted files cannot be edited or r
 `MENU` を避けて、ファイルを登録できるボードを指定してください。
 コピーの結果を確認できないときは、再実行する前にコピー先の一覧と履歴を照合してください。元の登録番号はコピー先の番号としては使えません。
 
+管理コピーではコピー元の内容を登録時のSHA-256と照合してから、コピー先を索引に登録します。照合に失敗した場合は、コピー元をバックアップと比較してください。
+
+Before recording a copy in the index, the vault checks the source against its original SHA-256 digest. If verification fails, compare the source file with the backup.
+
 Both `FILECATEGORY` and `FILECOPY` require management rights on the source and destination boards.
 Changing the category keeps the file and its ID. A copy needs a new ID and a destination that accepts files.
 You cannot copy a file to a `MENU` board.
