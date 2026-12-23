@@ -262,7 +262,7 @@ DISPLAY_PEER_ROW	lists/peer-row.txt	session_display_lists.c	―	―	―	―	UI	�
 DISPLAY_PEERS_FOOTER	lists/peers-footer.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
 DISPLAY_PEERS_HEADING	lists/peers-heading.txt	session_display_lists.c	―	―	―	―	UI	―	UI	UI	―	UI
 DISPLAY_PROFILE_FIELD_ROW	lists/profile-field.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_PERSONAL_SCAN_ROW	lists/scan-board-entry.txt	session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_PERSONAL_SCAN_ROW	lists/scan-board-entry.txt	session_display_lists.c, session_mmm_scan.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIG_SCAN_DEFAULT	lists/scan-default.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_SCAN_EMPTY	lists/scan-empty.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_SCAN_FOOTER	lists/scan-footer.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

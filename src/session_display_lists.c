@@ -30,8 +30,17 @@ static int append_fragment(ListOutput *out, DisplayScreen screen, const DisplayM
 void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list,
                                ScanRowPolicy policy) {
     for (unsigned i = 0; i < list->count; i++) {
-        const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
-        const DisplayMenuView view = {.row = &row};
+        const MmmScanBoard *entry = &list->rows[i];
+        DisplayListRow row = {.id = entry->board, .title = entry->title};
+        DisplayMenuView view = {.row = &row};
+        /* Other templates receive only the board ID and title, even when
+         * their source list also carries a personal label and scan mode. */
+        if (screen == DISPLAY_PERSONAL_SCAN_ROW) {
+            row.number = i + 1;
+            view.reading.scan_label = entry->label;
+            view.reading.scan_index = entry->mode == MMM_SCAN_INDEX;
+            view.reading.scan_fallback = entry->mode == MMM_SCAN_FALLBACK;
+        }
         if (policy == SCAN_ROWS_WRAPPED) {
             session_display_wrapped_menu(s, screen, &view);
         } else {

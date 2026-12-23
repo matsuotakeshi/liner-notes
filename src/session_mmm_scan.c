@@ -157,15 +157,7 @@ static void render_scanlist(Session *s, const MmmScanList *list) {
     if (!list->count) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SCAN_EMPTY, NULL);
     }
-    for (unsigned i = 0; i < list->count; i++) {
-        const MmmScanBoard *row = &list->rows[i];
-        const DisplayListRow entry = {.number = i + 1, .id = row->board, .title = row->title};
-        const DisplayMenuView view = {.row = &entry,
-                                      .reading = {.scan_label = row->label,
-                                                  .scan_index = row->mode == MMM_SCAN_INDEX,
-                                                  .scan_fallback = row->mode == MMM_SCAN_FALLBACK}};
-        session_display_menu_or_notice(s, DISPLAY_PERSONAL_SCAN_ROW, &view);
-    }
+    session_display_scan_rows(s, DISPLAY_PERSONAL_SCAN_ROW, list, SCAN_ROWS_MENU);
 }
 
 static void open_news_result(Session *s, const ArticlePage *page) {

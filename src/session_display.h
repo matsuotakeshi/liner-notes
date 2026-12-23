@@ -28,6 +28,7 @@ typedef enum { SCAN_ROWS_MENU, SCAN_ROWS_WRAPPED } ScanRowPolicy;
  * @brief Render board IDs and titles in the supplied order, without moving the scan cursor.
  * @param[in,out] s Active terminal session.
  * @param[in] screen Row template selected by the adapter.
+ * Only DISPLAY_PERSONAL_SCAN_ROW also receives the ordinal, label and scan mode.
  * @param[in] list Borrowed, authorized scan list with at most MMM_SCAN_MAX entries.
  * @param[in] policy Use ordinary menu suppression or wrap each row to terminal width.
  * An empty list emits nothing. The caller owns headings, empty notices and continuation.
