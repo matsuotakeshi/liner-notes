@@ -1415,8 +1415,9 @@ VaultResult vault_upload_start(Vault *v, const Principal *p, uint32_t size,
 VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
                                   const unsigned char hash[32], const char *name,
                                   const char *description, const char *category, uint32_t *id) {
-    if (size > ln_file_byte_limit())
+    if (size > ln_file_byte_limit()) {
         return VAULT_LIMIT;
+    }
     *id = 0;
     if (!allowed(p, CAP_VAULT_UPLOAD))
         return VAULT_DENIED;

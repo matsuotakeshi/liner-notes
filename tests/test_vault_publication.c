@@ -163,10 +163,11 @@ static void file_limit(const char *value) {
 #ifdef _WIN32
     assert(!_putenv_s("LINER_LIMIT_FILE", value));
 #else
-    if (*value)
+    if (*value) {
         assert(!setenv("LINER_LIMIT_FILE", value, 1));
-    else
+    } else {
         assert(!unsetenv("LINER_LIMIT_FILE"));
+    }
 #endif
 }
 
