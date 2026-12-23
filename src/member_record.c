@@ -1,4 +1,5 @@
 #include "member_record.h"
+#include "content_limits.h"
 #include "record_bytes.h"
 #include "terminal_limits.h"
 #include <string.h>
@@ -125,14 +126,41 @@ void member_record_notification(unsigned char *row, unsigned char tag, uint32_t 
     record_put32(row + 12, target);
 }
 
-/** After the actor, each rights event ends with a time and zero padding up to the CRC. */
-static int valid_rights_tail(const unsigned char *row, size_t time_offset) {
+/** After the actor, each rights or removal event ends with a time and zero padding up to the CRC. */
+static int valid_time_tail(const unsigned char *row, size_t time_offset) {
     return record_zero_range(row, time_offset + 8, 124) &&
            record_get64(row + time_offset) <= MEMBER_TIME_MAX;
 }
 
+int member_record_read_removal(const unsigned char *row, MemberRemovalRecord *out) {
+    if (row[0] != 'X' || row[8] < 1 || row[8] > 4 || !record_zero_range(row, 1, 4) ||
+        !record_zero_range(row, 9, 12) || !valid_time_tail(row, 16)) {
+        return 0;
+    }
+    *out = (MemberRemovalRecord){
+        .kind = row[8],
+        .actor = record_get32(row + 12),
+        .when = record_get64(row + 16),
+    };
+    return 1;
+}
+
+int member_record_read_seen(const unsigned char *row, MemberSeenRecord *out) {
+    /* Legacy R readers ignore unused bytes, including those following the flag. */
+    uint32_t article = record_get32(row + 8);
+    if (row[0] != 'R' || !article || article > CONTENT_ID_MAX || row[12] > 1) {
+        return 0;
+    }
+    *out = (MemberSeenRecord){.article = article, .seen = row[12]};
+    return 1;
+}
+
+int member_record_profile_valid(const unsigned char *row) {
+    return row[0] == 'p' && record_zero_range(row, 1, 4) && record_zero_range(row, 8, 124);
+}
+
 int member_record_read_group_move(const unsigned char *row, MemberGroupMoveRecord *out) {
-    if (row[0] != 'g' || !record_zero_range(row, 1, 4) || !valid_rights_tail(row, 16)) {
+    if (row[0] != 'g' || !record_zero_range(row, 1, 4) || !valid_time_tail(row, 16)) {
         return 0;
     }
     *out = (MemberGroupMoveRecord){
@@ -153,7 +181,7 @@ void member_record_group_move(unsigned char *row, unsigned from, unsigned to, ui
 
 int member_record_read_rights(const unsigned char *row, MemberRightsRecord *out) {
     if ((row[0] != 'L' && row[0] != 'V') || row[8] > 5 || !record_zero_range(row, 1, 4) ||
-        !record_zero_range(row, 9, 12) || !valid_rights_tail(row, 20)) {
+        !record_zero_range(row, 9, 12) || !valid_time_tail(row, 20)) {
         return 0;
     }
     uint32_t groups = record_get32(row + 12);
@@ -188,7 +216,7 @@ void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int le
 
 int member_record_read_groups(const unsigned char *row, MemberGroupsRecord *out) {
     if (row[0] != 'G' || !record_zero_range(row, 1, 4) || record_get32(row + 20) > 15 ||
-        !valid_rights_tail(row, 28)) {
+        !valid_time_tail(row, 28)) {
         return 0;
     }
     out->actor = record_get32(row + 24);

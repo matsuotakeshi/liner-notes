@@ -30,6 +30,22 @@ void member_record_password_init(unsigned char *row, uint32_t id, uint32_t actor
 void member_record_account(unsigned char *row, uint32_t id, int pending, const char *name,
                            const unsigned char salt[MEMBER_SALT_BYTES],
                            const unsigned char hash[MEMBER_HASH_BYTES]);
+typedef struct {
+    unsigned kind;
+    uint32_t actor;
+    uint64_t when;
+} MemberRemovalRecord;
+
+typedef struct {
+    uint32_t article;
+    int seen;
+} MemberSeenRecord;
+
+/** Decode fixed X/R/p events. The caller verifies checksum and owner first.
+ * Format errors leave out unchanged. Check actor allocation and account state at replay. */
+int member_record_read_removal(const unsigned char *row, MemberRemovalRecord *out);
+int member_record_read_seen(const unsigned char *row, MemberSeenRecord *out);
+int member_record_profile_valid(const unsigned char *row);
 void member_record_profile(unsigned char *row, uint32_t id);
 void member_record_removal(unsigned char *row, uint32_t id, unsigned kind, uint32_t actor,
                            uint64_t when);

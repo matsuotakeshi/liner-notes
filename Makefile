@@ -800,7 +800,7 @@ test-traversal-core: src/mmm_scan_cursor.h src/mmm_notes.h src/article_core.h te
 	./test-traversal-core
 check: test-traversal-core
 
-runtime test-adapters memberctl test-record-bytes: src/member_record.h
+runtime test-adapters memberctl test-record-bytes: src/member_record.h src/content_limits.h
 runtime test-adapters memberctl test-record-bytes test-session-core test-session-ui-lifecycle test-preference-core: src/preference_record.h
 runtime test-adapters test-session-core test-session-ui-lifecycle: src/preference_core.h
 .PHONY: test-preference-core

@@ -406,15 +406,13 @@ static void apply_removal(User *user, unsigned kind, uint32_t actor, uint64_t wh
 
 static int replay_removal(const unsigned char *row, uint32_t id) {
     User *user = user_at(id - 1);
-    uint32_t actor = record_get32(row + 12);
-    uint64_t when = record_get64(row + 16);
-    if (user->deleted || row[8] < 1 || row[8] > 4 || !allocated_id(actor) ||
-        !record_zero_range(row, 1, 4) || (row[8] <= 2 && !user->pending) ||
-        (row[8] >= 3 && user->pending) || !record_zero_range(row, 9, 12) ||
-        !record_zero_range(row, 24, 124) || when > MEMBER_TIME_MAX) {
+    MemberRemovalRecord removal;
+    if (user->deleted || !member_record_read_removal(row, &removal) ||
+        !allocated_id(removal.actor) || (removal.kind <= 2 && !user->pending) ||
+        (removal.kind >= 3 && user->pending)) {
         return 0;
     }
-    apply_removal(user, row[8], actor, when);
+    apply_removal(user, removal.kind, removal.actor, removal.when);
     return 1;
 }
 
@@ -564,13 +562,13 @@ static void apply_seen(unsigned char *byte, uint32_t article, int seen) {
 }
 
 static int replay_seen(const unsigned char *row, uint32_t id) {
-    uint32_t article = record_get32(row + 8);
-    if (!article || article > CONTENT_ID_MAX || row[12] > 1) {
+    MemberSeenRecord event;
+    if (!member_record_read_seen(row, &event)) {
         return 0;
     }
-    unsigned char *byte = seen_byte(id, article);
-    note_seen_article(id, article);
-    apply_seen(byte, article, row[12]);
+    unsigned char *byte = seen_byte(id, event.article);
+    note_seen_article(id, event.article);
+    apply_seen(byte, event.article, event.seen);
     return 1;
 }
 
@@ -594,7 +592,7 @@ static int replay_fixed(const unsigned char *row) {
     case 'V':
         return replay_rights(row, id);
     case 'p':
-        if (!record_zero_range(row, 1, 4) || !record_zero_range(row, 8, 124)) {
+        if (!member_record_profile_valid(row)) {
             return 0;
         }
         profile_required = 1;
