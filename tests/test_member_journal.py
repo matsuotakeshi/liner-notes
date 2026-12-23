@@ -333,6 +333,40 @@ def read_pages(binary, source):
     compact(binary, source, journal(expected), journal(expected))
 
 
+def credential_record_limits(binary, source):
+    level = row('L', values=[(8, 2), (16, 1)])
+    for pending in (False, True):
+        user = account(1, b'owner', pending)
+        legacy = user.copy()
+        # A/J ignore unused bytes, even after the first NUL of the login field.
+        legacy[2] = legacy[3] = legacy[39] = legacy[92] = legacy[123] = 1
+        compact(binary, source, journal([legacy]), journal([user, level]))
+        for offset in (1, 88, 91):
+            invalid = user.copy()
+            invalid[offset] ^= 1
+            compact(binary, source, journal([invalid]))
+
+    owner = account(1, b'owner')
+    last = 253402300799
+    change = row('P', values=[(88, 600000)])
+    reset = row('Q', values=[(8, 1), (12, last & 0xFFFFFFFF), (16, last >> 32), (88, 600000)])
+    for event, reserved in ((change, 8), (reset, 20)):
+        event[40:88] = bytes(range(1, 49))
+        updated = owner.copy()
+        updated[40:88] = event[40:88]
+        compact(binary, source, journal([owner, event]), journal([updated, level]))
+        for offset in (1, 3, reserved, 39, 88, 91, 92, 123):
+            invalid = event.copy()
+            invalid[offset] ^= 1
+            compact(binary, source, journal([owner, invalid]))
+    for actor, when in ((0, 1), (2, 1), (1, 0), (1, last + 1)):
+        invalid = reset.copy()
+        put(invalid, 8, actor)
+        put(invalid, 12, when & 0xFFFFFFFF)
+        put(invalid, 16, when >> 32)
+        compact(binary, source, journal([owner, invalid]))
+
+
 def removal_and_read_limits(binary, source):
     owner = account(1, b'owner')
     actor = account(2, b'actor')
@@ -612,6 +646,7 @@ def run(binary):
         draft_lengths(binary, source)
         draft_replacement(binary, source)
         read_pages(binary, source)
+        credential_record_limits(binary, source)
         removal_and_read_limits(binary, source)
         removed_member_history(binary, source)
         rejected(binary, source)
