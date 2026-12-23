@@ -16,6 +16,43 @@ static int capture(void *context, const unsigned char *data, size_t size) {
     return 1;
 }
 
+/* ECHO can change within a packet. Only negotiated, complete NAWS
+ * reports can affect the size seen by the next prompt. */
+static void prompt_negotiation(void) {
+    Terminal t;
+    Capture out = {0};
+    assert(terminal_init(&t, TERMINAL_TELNET, capture, &out));
+    const unsigned char enable[] = {255, 253, 1, 255, 251, 31};
+    const unsigned char size[] = {255, 250, 31, 0, 88, 0, 28, 255, 240};
+    const unsigned char disable[] = {255, 254, 1, 255, 252, 31};
+    for (size_t i = 0; i < sizeof(enable); i++) {
+        assert(!terminal_receive(&t, enable[i], 0));
+        assert(!!telnet_echo(&t.telnet) == (i >= 2));
+    }
+    for (size_t i = 0; i < sizeof(size); i++) {
+        assert(!t.telnet.width && !t.telnet.height);
+        assert(!terminal_receive(&t, size[i], 0));
+    }
+    assert(t.telnet.width == 88 && t.telnet.height == 28);
+    size_t start = out.size;
+    assert(!terminal_receive(&t, 'a', 0));
+    assert(!terminal_receive(&t, 'b', 1));
+    assert(terminal_receive(&t, '\r', 1) == TERMINAL_LINE);
+    assert(out.size == start + 3 && !memcmp(out.data + start, "a\r\n", 3));
+    terminal_clear(&t);
+    for (size_t i = 0; i < sizeof(disable); i++) {
+        assert(!terminal_receive(&t, disable[i], 0));
+        assert(!!telnet_echo(&t.telnet) == (i < 2));
+        assert(t.telnet.width == (i < 5 ? 88u : 0u));
+        assert(t.telnet.height == (i < 5 ? 28u : 0u));
+    }
+    start = out.size;
+    assert(!terminal_receive(&t, 'c', 0));
+    assert(terminal_receive(&t, '\r', 0) == TERMINAL_LINE);
+    assert(out.size == start);
+    terminal_dispose(&t);
+}
+
 /* A command, its line ending and the first frame may share one input buffer. */
 static void binary_handoff(void) {
     Terminal t;
@@ -233,6 +270,7 @@ int main(void) {
     erase_widths();
     input_boundaries();
     interrupt_input();
+    prompt_negotiation();
     binary_handoff();
     TerminalEncoding encoding;
     assert(terminal_encoding_parse("shift_jis", &encoding) && encoding == CHARSET_SHIFT_JIS);
