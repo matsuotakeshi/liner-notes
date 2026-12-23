@@ -490,8 +490,7 @@ int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyD
  * controls or session data, then remove only the catalog line ending. */
 int session_display_label(const Session *s, DisplayScreen screen, char *text, size_t capacity) {
     const SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || ui.secret || s->connection.binary || s->connection.zmodem ||
-        s->connection.door || session_uses_connector(s) ||
+    if (!ui.menu || ui.secret || session_binary_output(s) || session_uses_connector(s) ||
         !render_plain_notice(s, ui.language, screen, NULL, text, capacity)) {
         return 0;
     }
@@ -540,8 +539,7 @@ int session_display_render_charset_notice(const Session *s, DisplayScreen screen
         screen != DISPLAY_GUIDE_CHARSET_RESTORE_FAILED && screen != DISPLAY_GUIDE_CHARSET_RETRY)
         return 0;
     const SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || s->connection.door || s->connection.binary || s->connection.zmodem ||
-        session_uses_connector(s)) {
+    if (!ui.menu || session_binary_output(s) || session_uses_connector(s)) {
         return 0;
     }
     return render_plain_notice(s, ui.language, screen, codec, text, capacity);
@@ -772,8 +770,8 @@ void session_display_welcome(Session *s, const char *banner, const char *welcome
 
 void session_display_station(Session *s, DisplayScreen screen, const char *legacy) {
     SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || ui.secret || ui.editing || s->connection.door || s->connection.zmodem ||
-        s->connection.binary || session_uses_connector(s)) {
+    if (!ui.menu || ui.secret || ui.editing || session_binary_output(s) ||
+        session_uses_connector(s)) {
         return;
     }
     char text[DISPLAY_OUTPUT_MAX];
@@ -800,12 +798,13 @@ void session_display_wrapped_menu(Session *s, DisplayScreen screen, const Displa
 
 void session_display_menu_or_notice(Session *s, DisplayScreen screen, const DisplayMenuView *view) {
     const SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || s->connection.door || s->connection.zmodem || s->connection.binary ||
-        s->connection.legacy_connector ||
-        (ui.secret && (view || *s->connection.connector_token || !credential_screen(screen))))
+    if (!ui.menu || session_binary_output(s) || s->connection.legacy_connector ||
+        (ui.secret && (view || *s->connection.connector_token || !credential_screen(screen)))) {
         return;
-    if (!session_display_emit_menu(s, screen, view))
+    }
+    if (!session_display_emit_menu(s, screen, view)) {
         session_display_unavailable(s);
+    }
 }
 
 void session_display_version(Session *s) {

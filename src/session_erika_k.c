@@ -326,9 +326,10 @@ static void call_input(Session *s, ErikaCommand c) {
 int erika_chat_notice(Session *s, const ChatEvent *event) {
     const ErikaUi *u = erika_view(s);
     if (u->shared.input || u->shared.application.step || erika_secret(s) ||
-        u->prompt == ERIKA_TELEGRAM || u->advance || s->core.pending || s->connection.zmodem ||
-        s->connection.zmodem_start || s->connection.binary || s->connection.door)
+        u->prompt == ERIKA_TELEGRAM || u->advance || s->core.pending || session_binary_output(s) ||
+        s->connection.zmodem_start) {
         return 0;
+    }
     const DisplayPeerView sender = {.connection = event->connection, .name = event->name};
     const DisplayMenuView view = {.peer = &sender,
                                   .telegram_text = event->text,

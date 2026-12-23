@@ -117,7 +117,7 @@ void session_key(Session *s, unsigned char key, uint64_t now) {
 
 void session_revoke(Session *s) {
     int notify = session_core_live(&s->core);
-    int transport = s->connection.door || s->connection.binary || s->connection.zmodem;
+    int transport = session_binary_output(s);
     session_core_revoke(&s->core);
     session_display_init_theme(s);
     chat_disconnect(s->core.id);

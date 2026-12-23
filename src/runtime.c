@@ -286,8 +286,7 @@ static int interactive_text(const Connection *c) {
 static int app_write(void *context, const char *data, size_t size) {
     Connection *c = context;
     Terminal *t = &c->terminal;
-    terminal_set_binary(t, c->app.connection.binary || c->app.connection.zmodem ||
-                               c->app.connection.door);
+    terminal_set_binary(t, session_binary_output(&c->app));
     /* The sink only queues bytes. One UI snapshot covers this write and
      * any redraw, but must not survive a return to the session. */
     int interactive = interactive_transport(c);

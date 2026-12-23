@@ -60,6 +60,12 @@ struct Session {
     SessionConnection connection;
 };
 
+/* Active byte streams own terminal output. Pending ZMODEM startup,
+ * progress messages and Door handoff notices have separate rules. */
+static inline int session_binary_output(const Session *s) {
+    return s->connection.binary || s->connection.zmodem || s->connection.door;
+}
+
 /* Only for paths where both connector modes require wire output.
  * A token alone does not switch the active UI or disable every menu. */
 static inline int session_uses_connector(const Session *s) {
