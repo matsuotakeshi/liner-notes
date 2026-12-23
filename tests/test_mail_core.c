@@ -184,6 +184,8 @@ const char *mailbox_body(const MailMessage *message) {
     body_reads++;
     if (body_override)
         return body_override;
+    if (body_failure == 2)
+        return NULL;
     if (body_failure || (body_fail_id && message->id == body_fail_id))
         mail_error = 1;
     for (unsigned i = 0; i < 32; i++)
@@ -1189,6 +1191,41 @@ static void search_lookahead(void) {
         "PASS search lookahead crosses deleted and nonmatching mail without publishing partial rows");
 }
 
+static void missing_message_body(void) {
+    read_fixture();
+    MailPage page;
+    MailRead out;
+    char body[9];
+    MailQuery query = {.mode = MAIL_LIST_SEARCH, .query = "subject0"};
+    body_failure = 2;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_BODY_STORAGE);
+    assert(!mail_error && body_reads == 1 && !marks && zero(&page, sizeof(page)));
+    assert(mail_core_import(&alice, 2) == MAIL_CORE_BODY_STORAGE);
+    assert(body_reads == 2 && !buffer_writes && !marks);
+    memset(body, 1, sizeof(body));
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, sizeof(body)) ==
+           MAIL_CORE_BODY_STORAGE);
+    assert(body_reads == 3 && marks == 1 && letters[0].read);
+    assert(zero(&out, sizeof(out)) && zero(body, sizeof(body)));
+
+    read_fixture();
+    letter_bodies[0][0] = 0;
+    body_failure = 1;
+    assert(mail_core_import(&alice, 2) == MAIL_CORE_BODY_STORAGE);
+    assert(mail_error && body_reads == 1 && !buffer_writes);
+    body_failure = mail_error = 0;
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, sizeof(body)) == MAIL_CORE_OK);
+    assert(body_reads == 2 && marks == 1 && out.message.read && !*body);
+
+    reset();
+    seed();
+    MailDraft draft;
+    body_failure = 2;
+    assert(mail_core_draft_get(&alice, 1, &draft, body, sizeof(body)) == MAIL_CORE_UNAVAILABLE);
+    assert(body_reads == 1 && zero(&draft, sizeof(draft)) && zero(body, sizeof(body)));
+    puts("PASS missing body without mailbox failure preserves message and draft outcomes");
+}
+
 static void read_commit_boundary(void) {
     read_fixture();
     MailRead out;
@@ -1215,6 +1252,7 @@ static void read_commit_boundary(void) {
 int main(void) {
     retraction_rules();
     search_lookahead();
+    missing_message_body();
     read_commit_boundary();
     authority();
     health();
