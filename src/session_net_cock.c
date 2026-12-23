@@ -1106,7 +1106,6 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         return;
     }
     NetCockUi *u = nc(s);
-    uint32_t id;
     switch (cmd) {
     case NC_BATCH: {
         u->in_batch = 1;
@@ -1135,11 +1134,7 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         session_display_menu_or_notice(s, DISPLAY_NET_JOIN_HINT, NULL);
         break;
     case NC_GAMES:
-        if (mmm_number_or(arg, 0, &id)) {
-            mmm_games(s, id);
-        } else {
-            invalid(s);
-        }
+        mmm_game_selection(s, arg);
         break;
     case NC_TALK:
         mmm_conference_enter(s, arg);

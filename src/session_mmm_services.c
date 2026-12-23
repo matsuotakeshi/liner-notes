@@ -387,6 +387,16 @@ void mmm_games(Session *s, uint32_t id) {
     mmm_simple_operation(s, '}', 'J', id, JOB_GAME);
 }
 
+/* Only an omitted number requests the list. Keep explicit zero invalid. */
+void mmm_game_selection(Session *s, const char *argument) {
+    uint32_t id;
+    if (!mmm_number_or(argument, 0, &id)) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    mmm_games(s, id);
+}
+
 void mmm_off(Session *s, int skip) {
     const MmmUi *m = mmm_view(s);
     if (skip || !s->core.user || !m->sequence_read || !m->login_at) {

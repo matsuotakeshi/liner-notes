@@ -1446,12 +1446,7 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "g") || wani_equal(word, "game")) {
-        uint32_t id;
-        if (mmm_number_or(arg, 0, &id)) {
-            mmm_games(s, id);
-        } else {
-            mmm_bad_service_command(s);
-        }
+        mmm_game_selection(s, arg);
         return 1;
     }
     if (wani_equal(word, "system") || (wani_equal(word, "s") && m->screen == MAIN_SCREEN)) {

@@ -955,7 +955,6 @@ void big_model_line(Session *s, char *line) {
         return;
     }
     BigModelCommand command = big_model_command(line);
-    uint32_t id;
     switch (m->screen) {
     case MAIN_SCREEN:
         main_line(s, command.key, command.argument);
@@ -972,11 +971,7 @@ void big_model_line(Session *s, char *line) {
         news_line(s, line, command.key, command.argument);
         break;
     case GAMES_SCREEN:
-        if (mmm_number_or(line, 0, &id)) {
-            mmm_games(s, id);
-        } else {
-            mmm_bad_service_command(s);
-        }
+        mmm_game_selection(s, line);
         break;
     case BIG_MODEL_EXT_SCREEN:
         extension_line(s, line);
