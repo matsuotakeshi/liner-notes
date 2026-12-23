@@ -438,74 +438,102 @@ void mmm_manage_menu(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_MANAGEMENT_MENU, NULL);
 }
 
-int mmm_ui_manage_command(Session *s, const char *name, char *arg) {
-    char op = 0;
-    int action = 0;
-    uint32_t id = 0, cursor = 0;
-    const char *body = NULL;
-    if (!s->core.admin && !s->core.sigop)
-        return 0;
-    if (!strcmp(name, "info") || !strcmp(name, "audit")) {
-        if (*arg && !mmm_number(arg, &id))
-            return 0;
-        if (name[0] == 'i') {
-            op = '!';
-            action = 'i';
-            if (!id)
-                id = s->core.board;
-        } else {
-            op = 'A';
-            id = id ? id : 1;
-        }
-    } else if (!strcmp(name, "hide") || !strcmp(name, "restore") || !strcmp(name, "inspect")) {
-        if (!mmm_number(arg, &id))
-            return 0;
-        op = name[0];
-    } else if (!strcmp(name, "group") || !strcmp(name, "ungroup")) {
-        const char *group = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
-        if (!group || !mmm_number(group, &cursor)) {
-            return 0;
-        }
-        op = '%';
-        action = name[0] == 'g' ? 'G' : 'D';
-    } else if (!s->core.admin)
-        return 0;
-    else if (!strcmp(name, "members") || !strcmp(name, "member") || !strcmp(name, "applications")) {
-        if (*arg && !mmm_number(arg, &id))
-            return 0;
-        if (!strcmp(name, "applications")) {
-            op = '%';
-            action = 'P';
-            cursor = id;
-        } else if (!strcmp(name, "members")) {
-            op = 'l';
-            if (!id)
-                id = 1;
-        } else {
-            if (!id)
-                return 0;
-            op = 't';
-        }
-    } else if (!strcmp(name, "approve") || !strcmp(name, "suspend") || !strcmp(name, "reinstate")) {
-        if (!mmm_number(arg, &id))
-            return 0;
-        op = name[0] == 'a' ? '%' : name[0] == 's' ? 'x' : 'y';
-        if (op == '%')
-            action = 'A';
-    } else if (!strcmp(name, "boardset") && *arg && mmm_ui_text_valid(arg, 1023)) {
-        op = '!';
-        action = 'b';
-        body = arg;
-    } else
-        return 0;
+typedef enum {
+    MANAGE_NUMBER,
+    MANAGE_CURRENT_BOARD,
+    MANAGE_FIRST_PAGE,
+    MANAGE_APPLICATIONS,
+    MANAGE_GROUP,
+    MANAGE_BOARD_TEXT
+} ManagementArgument;
 
-    OperationRequest *q = mmm_request(s, op);
+typedef struct {
+    const char *name;
+    char op;
+    int action;
+    ManagementArgument argument;
+    int allow_sigop;
+} ManagementCommand;
+
+/* This selects UI commands only. The worker checks the actual target and scope. */
+static const ManagementCommand *management_command(const SessionCore *core, const char *name) {
+    static const ManagementCommand commands[] = {
+        {"info", '!', 'i', MANAGE_CURRENT_BOARD, 1},
+        {"audit", 'A', 0, MANAGE_FIRST_PAGE, 1},
+        {"hide", 'h', 0, MANAGE_NUMBER, 1},
+        {"restore", 'r', 0, MANAGE_NUMBER, 1},
+        {"inspect", 'i', 0, MANAGE_NUMBER, 1},
+        {"group", '%', 'G', MANAGE_GROUP, 1},
+        {"ungroup", '%', 'D', MANAGE_GROUP, 1},
+        {"members", 'l', 0, MANAGE_FIRST_PAGE, 0},
+        {"member", 't', 0, MANAGE_NUMBER, 0},
+        {"applications", '%', 'P', MANAGE_APPLICATIONS, 0},
+        {"approve", '%', 'A', MANAGE_NUMBER, 0},
+        {"suspend", 'x', 0, MANAGE_NUMBER, 0},
+        {"reinstate", 'y', 0, MANAGE_NUMBER, 0},
+        {"boardset", '!', 'b', MANAGE_BOARD_TEXT, 0},
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        const ManagementCommand *command = &commands[i];
+        if ((core->admin || (core->sigop && command->allow_sigop)) &&
+            !strcmp(name, command->name)) {
+            return command;
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    uint32_t number, cursor;
+    const char *body;
+} ManagementFields;
+
+static int management_fields(ManagementArgument kind, const char *arg, uint32_t board,
+                             ManagementFields *fields) {
+    switch (kind) {
+    case MANAGE_NUMBER:
+        return mmm_number(arg, &fields->number);
+    case MANAGE_CURRENT_BOARD:
+        return mmm_number_or(arg, board, &fields->number);
+    case MANAGE_FIRST_PAGE:
+        return mmm_number_or(arg, 1, &fields->number);
+    case MANAGE_APPLICATIONS:
+        if (!mmm_number_or(arg, 0, &fields->number)) {
+            return 0;
+        }
+        /* The legacy request carries the starting ID in both fields. */
+        fields->cursor = fields->number;
+        return 1;
+    case MANAGE_GROUP: {
+        const char *group = mmm_number_tail(arg, MMM_FIELD_NUMBER, &fields->number);
+        return group && mmm_number(group, &fields->cursor);
+    }
+    case MANAGE_BOARD_TEXT:
+        if (!*arg || !mmm_ui_text_valid(arg, 1023)) {
+            return 0;
+        }
+        fields->body = arg;
+        return 1;
+    }
+    return 0;
+}
+
+int mmm_ui_manage_command(Session *s, const char *name, char *arg) {
+    const ManagementCommand *command = management_command(&s->core, name);
+    ManagementFields fields = {0};
+    if (!command || !management_fields(command->argument, arg, s->core.board, &fields)) {
+        return 0;
+    }
+
+    /* Once recognized, allocation or submission failure must not redispatch the input. */
+    OperationRequest *q = mmm_request(s, command->op);
     if (q) {
-        q->action = action;
-        q->number = id;
-        q->cursor = cursor;
-        if (body)
-            strcpy(q->body, body);
+        q->action = command->action;
+        q->number = fields.number;
+        q->cursor = fields.cursor;
+        if (fields.body) {
+            strcpy(q->body, fields.body);
+        }
         mmm_submit(s, q, JOB_MANAGE);
     }
     return 1;
