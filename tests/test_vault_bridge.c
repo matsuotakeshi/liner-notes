@@ -306,10 +306,15 @@ VaultResult transfer_line_result(TransferBackend backend, const Principal *p, co
     return outcome;
 }
 static TransferOperation transfer_op;
+static int check_wide_read;
 static VaultResult execute(void *ctx, const Principal *p, const TransferRequest *q,
                            TransferReply *r) {
     check(ctx, p);
-    assert(q->id == 7 && q->offset == 258);
+    if (check_wide_read) {
+        assert(q->operation == TRANSFER_READ && q->id == 0x12345678 && q->offset == 0x9abcdef0);
+    } else {
+        assert(q->id == 7 && q->offset == 258);
+    }
     transfer_op = q->operation;
     if (q->operation == TRANSFER_WRITE) {
         assert(q->count == 3 && !memcmp(q->bytes, "a\0b", 3));
@@ -678,6 +683,21 @@ static void upload_log_order(void) {
     outcome = VAULT_OK;
 }
 
+static void binary_read_fields(void) {
+    const unsigned char expected[] = {'D',  0x12, 0x34, 0x56, 0x78, 0x9a,
+                                      0xbc, 0xde, 0xf0, 'a',  0,    'b'};
+    reset(1);
+    check_wide_read = 1;
+    request.number = 0x12345678;
+    request.cursor = 0x9abcdef0;
+    vault_bridge_binary(identity, &request, &reply);
+    assert(reply.binary_size == sizeof(expected) &&
+           !memcmp(reply.text, expected, sizeof(expected)));
+    request.number = 7;
+    request.cursor = 258;
+    check_wide_read = 0;
+}
+
 static void transfer_tests(void) {
     upload_log_order();
     reset(1);
@@ -708,6 +728,7 @@ static void transfer_tests(void) {
     const unsigned char wire[] = {'D', 0, 0, 0, 7, 0, 0, 1, 2, 'a', 0, 'b'};
     assert(transfer_op == TRANSFER_READ && reply.binary_size == sizeof(wire));
     assert(!memcmp(reply.text, wire, sizeof(wire)));
+    binary_read_fields();
     outcome = VAULT_LIMIT;
     reset(1);
     vault_bridge_binary(identity, &request, &reply);
