@@ -2273,6 +2273,48 @@ static void shared_editor_commands(void) {
     }
 }
 
+/** A quiet BBS still answers help. PDS and pending questions override its location. */
+static void wwiv_screen_priority(void) {
+    static Session s;
+    static WwivUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_wwiv();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 40;
+    s.core.active = s.core.user = 1;
+    s.core.board = 27;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = MAIN_SCREEN;
+    ui.quiet = 1;
+    strcpy(ui.common.board_title, "Board");
+    wwiv_menu(&s, 0);
+    assert(!output.size);
+    wwiv_help(&s, "");
+    assert(strstr((char *)output.data, "[BBS]"));
+    reset(&output);
+    assert(wwiv_prompt(&s) && !strcmp((char *)output.data, "[27][Board]: "));
+    ui.common.screen = FILER_SCREEN;
+    ui.dir_selected = 21;
+    strcpy(ui.dir_label, "PDS DIRECTORY");
+    reset(&output);
+    wwiv_menu(&s, 0);
+    assert(strstr((char *)output.data, "[PDS]"));
+    reset(&output);
+    assert(wwiv_prompt(&s) && !strcmp((char *)output.data, "(21)-(PDS DIRECTORY): "));
+    ui.question = WWIV_PROTOCOL;
+    reset(&output);
+    assert(wwiv_prompt(&s) && strstr((char *)output.data, "Protocol"));
+    ui.common.input = INPUT_PASSWORD;
+    reset(&output);
+    assert(!wwiv_prompt(&s) && !output.size);
+    ui.seen_article = 7;
+    assert(wwiv_prompt(&s) && !output.size);
+    assert(s.core.board == 27 && ui.dir_selected == 21 && ui.question == WWIV_PROTOCOL);
+}
+
 /** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
 static void wwiv_slash_commands(void) {
     static Session s;
@@ -4739,6 +4781,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    wwiv_screen_priority();
     wwiv_slash_commands();
     shared_draft_buffers();
     editor_transitions();
