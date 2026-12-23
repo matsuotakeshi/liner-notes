@@ -1,6 +1,7 @@
 #include "member_core.h"
 #include "application_repository.h"
 #include "member_core_internal.h"
+#include "group_bits.h"
 #include "members.h"
 #include "moderation.h"
 #include "extras.h"
@@ -193,8 +194,7 @@ static MemberOutcome validate_profile_query(uint32_t viewer, const MemberProfile
     if (!query || query->scope < MEMBER_PROFILE_ALL || query->scope > MEMBER_PROFILE_GROUP ||
         !query->limit || query->limit > capacity ||
         (query->scope == MEMBER_PROFILE_FIELD && query->field >= PROFILE_FIELDS) ||
-        (query->scope == MEMBER_PROFILE_GROUP &&
-         (!query->group || query->group > MEMBER_GROUP_LIMIT))) {
+        (query->scope == MEMBER_PROFILE_GROUP && !group_number_valid(query->group))) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     if (members_rtbbs_policy && !moderation_admin(viewer)) {

@@ -62,7 +62,7 @@ static char *take_field(char **cursor, char delimiter) {
 
 static int add_group(Acl *acl, const char *number) {
     uint32_t group;
-    return integer(number, 100, &group) && group_bits_insert(acl->groups, group);
+    return integer(number, GROUP_NUMBER_MAX, &group) && group_bits_insert(acl->groups, group);
 }
 
 static int parse_requirements(char *cursor, Acl *acl) {
@@ -282,7 +282,7 @@ static int acl_has_group(const Acl *acl, unsigned group) {
 }
 
 int catalog_group(uint32_t id, unsigned group) {
-    if (!catalog_exists(id) || !group || group > 100)
+    if (!catalog_exists(id) || !group_number_valid(group))
         return 0;
     return acl_has_group(&boards[id].read, group) || acl_has_group(&boards[id].write, group);
 }
@@ -555,12 +555,12 @@ static int group_specification(uint32_t b, unsigned from, unsigned to, char *lin
 
 int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
     char line[1024];
-    return to && to <= 100 && from != to && catalog_group(b, from) &&
+    return group_number_valid(to) && from != to && catalog_group(b, from) &&
            group_specification(b, from, to, line, sizeof(line));
 }
 
 int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to) {
-    if (!catalog_exists(b) || !from || from > 100 || !to || to > 100 || from == to) {
+    if (!catalog_exists(b) || !group_move_valid(from, to)) {
         return 0;
     }
     if (!catalog_group(b, from)) {

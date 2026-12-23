@@ -2,6 +2,7 @@
 #include "member_core_internal.h"
 #include "member_login.h"
 #include "group_epoch_internal.h"
+#include "group_bits.h"
 #include "members.h"
 #include "moderation.h"
 #include "extras.h"
@@ -266,7 +267,7 @@ MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, Mem
 static void read_rights(uint32_t target, MemberRights *out) {
     out->user = target;
     out->level = members_level(target);
-    for (unsigned i = 0; i < MEMBER_GROUP_LIMIT; i++) {
+    for (unsigned i = 0; i < sizeof(out->groups) / sizeof(out->groups[0]); i++) {
         out->groups[i] = (unsigned char)!!members_in_group(target, i + 1);
     }
     out->state = account_state(target);
@@ -330,7 +331,7 @@ MemberOutcome member_core_group(const MemberActor *actor, uint32_t board, uint32
     if (!members_active(target)) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    if (!group || group > MEMBER_GROUP_LIMIT || (add != 0 && add != 1)) {
+    if (!group_number_valid(group) || (add != 0 && add != 1)) {
         return MEMBER_CORE_RIGHTS_INVALID;
     }
     int saved = members_group_change(target, actor->user, group, add);
@@ -404,7 +405,7 @@ MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, un
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!from || from > MEMBER_GROUP_LIMIT || !to || to > MEMBER_GROUP_LIMIT || from == to) {
+    if (!group_move_valid(from, to)) {
         return MEMBER_CORE_RIGHTS_INVALID;
     }
     uint32_t total = members_count();

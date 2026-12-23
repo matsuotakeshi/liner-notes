@@ -386,13 +386,9 @@ static void move_groups(unsigned from, unsigned to) {
     }
 }
 
-static int valid_group_move(unsigned from, unsigned to) {
-    return from && from <= 100 && to && to <= 100 && from != to;
-}
-
 static int replay_group_move(const unsigned char *row) {
     MemberGroupMoveRecord move;
-    if (!member_record_read_group_move(row, &move) || !valid_group_move(move.from, move.to) ||
+    if (!member_record_read_group_move(row, &move) || !group_move_valid(move.from, move.to) ||
         !allocated_id(move.actor)) {
         return 0;
     }
@@ -1112,7 +1108,7 @@ uint32_t members_group_word(uint32_t user, unsigned word) {
 }
 
 int members_in_group(uint32_t user, unsigned group) {
-    if (!group || group > 100) {
+    if (!group_number_valid(group)) {
         return 0;
     }
     GroupBit bit = group_bit(group);
@@ -1125,7 +1121,7 @@ static void group_words(const User *member, uint32_t words[4]) {
 }
 
 int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add) {
-    if (!members_name(user) || !members_name(actor) || !group || group > 100) {
+    if (!members_name(user) || !members_name(actor) || !group_number_valid(group)) {
         return 0;
     }
     /* Resolve the member after actor lookup. No index lookup occurs during append. */
@@ -1149,7 +1145,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
 }
 
 int members_group_move(uint32_t actor, unsigned from, unsigned to) {
-    if (!members_name(actor) || !valid_group_move(from, to)) {
+    if (!members_name(actor) || !group_move_valid(from, to)) {
         return 0;
     }
     unsigned char row[128];

@@ -7,6 +7,19 @@
 
 #include <stdint.h>
 
+/** Highest one-based group shared by board ACLs and member records. */
+enum { GROUP_NUMBER_MAX = 100 };
+
+/** Return true only for an addressable group. Zero can separately mean clear delegation. */
+static inline int group_number_valid(unsigned number) {
+    return number && number <= GROUP_NUMBER_MAX;
+}
+
+/** Check only the endpoints. The caller checks authority, scope and storage capacity. */
+static inline int group_move_valid(unsigned from, unsigned to) {
+    return group_number_valid(from) && group_number_valid(to) && from != to;
+}
+
 typedef struct {
     unsigned word;
     uint32_t mask;
@@ -29,7 +42,7 @@ static inline GroupBit group_bit(unsigned number) {
  * @return One on insertion, zero without modification for duplicates or invalid numbers.
  */
 static inline int group_bits_insert(uint32_t words[4], unsigned number) {
-    if (!number || number > 100) {
+    if (!group_number_valid(number)) {
         return 0;
     }
     GroupBit bit = group_bit(number);
