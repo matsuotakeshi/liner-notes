@@ -175,6 +175,12 @@ DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを�
 
 ## 登録後の管理
 
+ファイル登録者が説明を変更する場合も、現在の閲覧・登録権限を確認します。
+保管庫のボードパスワードが変更された場合は、改めてそのボードを解錠してください。
+
+Editing your file description requires current read and upload permissions.
+Unlock the vault board again if its password has changed.
+
 管理取り込みには索引の空きが1件必要です。新しいアップロードは予約と完了・取消のために
 2件分を使います。予約を取り消しても、その番号は次のファイルに再利用されません。
 
