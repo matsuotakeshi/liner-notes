@@ -642,8 +642,6 @@ void mmm_ui_open_setup(Session *s) {
     mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
 }
 
-static void command(Session *s, char *text);
-
 static void open_root_boards(Session *s) {
     MmmUi *m = mmm_state(s);
     m->parent = 0;
@@ -661,7 +659,7 @@ static void number_menu(Session *s, uint32_t n) {
         if (entry) {
             char line[24];
             snprintf(line, sizeof(line), "%s", entry);
-            command(s, line);
+            mmm_ui_shared_command(s, line);
         } else if (n == 11 && m->screen == MAIN_SCREEN) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_MASH_SITE_MENU, NULL);
         } else {
@@ -1007,24 +1005,9 @@ static MmmInputMode command_mode(const Session *s) {
     return MMM_INPUT_MEMBER;
 }
 
-static void command(Session *s, char *text) {
+/** Screen navigation consumes a selection before it can reach a service command. */
+static int navigation_command(Session *s, MmmInput input) {
     MmmUi *m = mmm_state(s);
-    if (s->core.user && active_service_line(s, text)) {
-        return;
-    }
-    MmmInput input = mmm_parse(text, command_mode(s));
-    if (input.usage && input.command > MMM_AMBIGUOUS) {
-        command_usage(s, input.command);
-        return;
-    }
-    if (s->core.user && (m->screen == NOTES_SCREEN) && (!strcmp(text, "L") || !strcmp(text, "l"))) {
-        if (m->next) {
-            mmm_ui_boards(s, m->next);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_BOARD_END, NULL);
-        }
-        return;
-    }
     switch (input.command) {
     case MMM_MENU:
         if (m->screen == NOTES_SCREEN) {
@@ -1048,6 +1031,15 @@ static void command(Session *s, char *text) {
     case MMM_NUMBER:
         number_menu(s, input.number);
         break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+/** Login, registration and sign-off share the same entry points across the MMM family. */
+static int account_command(Session *s, MmmInput input) {
+    switch (input.command) {
     case MMM_LOGIN:
     case MMM_REGISTER:
         if (s->core.user) {
@@ -1055,7 +1047,7 @@ static void command(Session *s, char *text) {
             break;
         }
         if (input.command == MMM_LOGIN && !*input.argument) {
-            m->input = INPUT_LOGIN;
+            mmm_state(s)->input = INPUT_LOGIN;
         } else {
             mmm_ui_auth_start(s, input.argument,
                               input.command == MMM_REGISTER ? AUTH_REGISTER : AUTH_LOGIN);
@@ -1073,23 +1065,43 @@ static void command(Session *s, char *text) {
             mmm_menu(s, 1);
         }
         break;
-    case MMM_AMBIGUOUS:
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_COMMAND_AMBIGUOUS, NULL);
-        break;
     default:
-        if (open_service(s, input) || notes_command(s, input)) {
-            return;
-        }
-        if (!s->core.user) {
-            mmm_menu(s, 1);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_COMMAND_UNKNOWN, NULL);
-        }
+        return 0;
     }
+    return 1;
 }
 
 void mmm_ui_shared_command(Session *s, char *text) {
-    command(s, text);
+    MmmUi *m = mmm_state(s);
+    if (s->core.user && active_service_line(s, text)) {
+        return;
+    }
+    MmmInput input = mmm_parse(text, command_mode(s));
+    if (input.usage && input.command > MMM_AMBIGUOUS) {
+        command_usage(s, input.command);
+        return;
+    }
+    if (s->core.user && m->screen == NOTES_SCREEN && (!strcmp(text, "L") || !strcmp(text, "l"))) {
+        if (m->next) {
+            mmm_ui_boards(s, m->next);
+        } else {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_BOARD_END, NULL);
+        }
+        return;
+    }
+    if (input.command == MMM_AMBIGUOUS) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_COMMAND_AMBIGUOUS, NULL);
+        return;
+    }
+    if (navigation_command(s, input) || account_command(s, input) || open_service(s, input) ||
+        notes_command(s, input)) {
+        return;
+    }
+    if (!s->core.user) {
+        mmm_menu(s, 1);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_COMMAND_UNKNOWN, NULL);
+    }
 }
 
 static void reset_adapter_state(Session *s, Language language) {
@@ -1275,7 +1287,7 @@ static void command_line(Session *s, char *text) {
     if (ops) {
         ops->line(s, text);
     } else {
-        command(s, text);
+        mmm_ui_shared_command(s, text);
     }
 }
 
