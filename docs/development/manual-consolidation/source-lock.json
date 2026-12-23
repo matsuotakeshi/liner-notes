@@ -183,7 +183,7 @@
   "src/activity_store.c": "e41d3da4440bc14a4a80e77d6d48a08488ea255eeec09a345b3f0110dd8beae0",
   "help/en/adminconnections.txt": "9177a5ca1adc528da79fb9b41dae006116e012c38724e91cd10d57328dd6cfed",
   "src/download.c": "d0a31aa8ea3a8927616302295dd9018e3cb38a37b75a00448de6c5c954fe5147",
-  "src/download_core.c": "6ecb1c1b39c26e421ab1d4ff573c2a8c4d5fc1b4ca378e46ded07582290f82b3",
+  "src/download_core.c": "187b1fa399ca6b77478c552a96ccb2487f0bd52439c4876a0b74f36cb5956b8b",
   "src/download_core.h": "beda1c4f0d2c64d841d6f20616f9099d030af1e2dfc07105c2f18b7430a268a9",
   "src/download_protocol.h": "8ab65d5a8b82390f8fd4d65a1591abe2499b5bce216b608377f37f23b42488e8",
   "src/download_repository.h": "28a1a580b224653a7dbc162650522f37a95ac98ed71f9fb94ef6ce8c38361c6f",
