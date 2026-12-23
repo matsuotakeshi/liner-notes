@@ -589,6 +589,10 @@ Doorの利用中、転送中、パスワードなどの秘密入力中は接続�
 
 Session warnings and grace notices are suppressed during a Door session, a transfer or a secret prompt. The connection still closes when the grace period ends.
 
+大量の出力を受け取る間、サーバーは新しい入力の読み取りを一時的に控えます。端末側で受信を止めている場合は、コマンドを繰り返す前に受信を再開してください。
+
+The server may pause new input while output is queued. If you paused reception on your terminal, resume it before repeating a command.
+
 無入力とレベル別の時間には、それぞれ0〜86400秒を指定できます。例えば
 `--idle-seconds 600 --level-seconds 5:86400` は無入力10分、レベル5の接続時間24時間です。
 どちらかを0にしても、もう一方の制限は変わりません。
