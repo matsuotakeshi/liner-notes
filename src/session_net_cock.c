@@ -406,8 +406,9 @@ static void select_line(Session *s, NetInput c) {
 int net_cock_editor(Session *s, char *text) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
-    if (m->input != INPUT_EDITOR)
+    if (m->input != INPUT_EDITOR) {
         return 0;
+    }
     if (u->input == NC_BODY_EDIT) {
         if (same(text, "W") || same(text, "Q")) {
             u->input = NC_IDLE;
@@ -416,16 +417,16 @@ int net_cock_editor(Session *s, char *text) {
         }
         return 0;
     }
-    if (!*text || same(text, "Y"))
+    if (!*text || same(text, "Y")) {
         mmm_ui_editor(s, "w");
-    else if (same(text, "N"))
+    } else if (same(text, "N")) {
         mmm_ui_editor(s, "q");
-    else if (same(text, "T")) {
+    } else if (same(text, "T")) {
         m->input = INPUT_NONE;
         u->input = NC_TITLE_EDIT;
-    } else if (same(text, "E"))
+    } else if (same(text, "E")) {
         u->input = NC_BODY_EDIT;
-    else if (same(text, "C")) {
+    } else if (same(text, "C")) {
         const DisplayListRow row = {.title = m->title};
         session_display_menu_or_notice(s, DISPLAY_NET_PREVIEW_HEADING,
                                        &(DisplayMenuView){.row = &row});
@@ -436,10 +437,11 @@ int net_cock_editor(Session *s, char *text) {
         } else {
             invalid(s);
         }
-    } else if (!strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7))
+    } else if (!strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7)) {
         return 0;
-    else
+    } else {
         invalid(s);
+    }
     return 1;
 }
 
