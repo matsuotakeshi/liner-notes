@@ -650,13 +650,24 @@ void mmm_show_vault_files(Session *s, const VaultQueryFiles *files) {
     }
 }
 
-static void file_directories(Session *s, const VaultQueryChildren *children, const char *path) {
+/* Commit the requested path only when its children have arrived. */
+static void file_directory_result(Session *s, const VaultQueryChildren *children) {
+    MmmUi *m = mmm_state(s);
+    strcpy(m->file_path, m->requested_path);
+    m->service_next = children->next;
     const int numbered = ktbbs_active(s);
-    if (numbered)
+    if (numbered) {
         ktbbs_remember_file_children(s, children);
-    DisplayListView view = {.path = *path ? path : "/"};
+    }
+    DisplayListView view = {.path = *m->file_path ? m->file_path : "/"};
     if (!session_display_emit_vault_children(s, children, view, numbered)) {
         session_display_unavailable(s);
+    }
+    if (big_model_active(s)) {
+        big_model_menu(s, 0);
+    } else if (s->ui_binding.active == session_ui_mmm() ||
+               s->ui_binding.active == session_ui_mash() || erika_active(s)) {
+        mmm_menu(s, 1);
     }
 }
 
@@ -693,52 +704,56 @@ static void file_detail_result(Session *s, const VaultQueryDetail *file, int add
     }
 }
 
-void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *page, int add) {
-    MmmUi *m = mmm_state(s);
-    if (!page) {
-        if (r->feedback.page_found) {
-            m->service_next = r->feedback.page_next;
-        }
-        if (r->feedback.changed_file_action == VAULT_CMD_DELETE && r->feedback.changed_file_id) {
-            const DisplayListRow row = {.id = r->feedback.changed_file_id};
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_REMOVED,
-                                           &(DisplayMenuView){.row = &row});
-        } else {
-            session_display_unavailable(s);
-        }
+static void file_feedback(Session *s, const OperationFeedback *feedback) {
+    if (feedback->page_found) {
+        mmm_state(s)->service_next = feedback->page_next;
+    }
+    if (feedback->changed_file_action != VAULT_CMD_DELETE || !feedback->changed_file_id) {
+        session_display_unavailable(s);
         return;
     }
-    if (page->kind == OPERATION_PAGE_FILE_BOARD_INFO) {
+    const DisplayListRow row = {.id = feedback->changed_file_id};
+    session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_REMOVED, &(DisplayMenuView){.row = &row});
+}
+
+static void file_text_result(Session *s, const OperationFileText *file) {
+    if (file->size > sizeof(file->text)) {
+        return;
+    }
+    MmmUi *m = mmm_state(s);
+    char text[sizeof(file->text) + 1];
+    memcpy(text, file->text, file->size);
+    text[file->size] = 0;
+    session_impl_queue_text(s, text);
+    session_impl_queue_text(s, "\r\n");
+    m->service_next = file->next;
+}
+
+void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *page, int add) {
+    if (!page) {
+        file_feedback(s, &r->feedback);
+        return;
+    }
+    switch (page->kind) {
+    case OPERATION_PAGE_FILE_BOARD_INFO:
         show_file_board(s, &page->data.file_board_info.board, page->data.file_board_info.extended);
-    } else if (page->kind == OPERATION_PAGE_FILE_TEXT) {
-        const OperationFileText *file = &page->data.file_text;
-        if (file->size <= sizeof(file->text)) {
-            char text[OPERATION_FILE_TEXT_BYTES + 1];
-            memcpy(text, file->text, file->size);
-            text[file->size] = 0;
-            session_impl_queue_text(s, text);
-            session_impl_queue_text(s, "\r\n");
-            m->service_next = file->next;
-        }
-    } else if (page->kind == OPERATION_PAGE_FILES) {
-        const VaultQueryFiles *files = &page->data.files;
-        m->service_next = files->next;
-        mmm_show_vault_files(s, files);
-    } else if (page->kind == OPERATION_PAGE_FILE_CHILDREN) {
-        const VaultQueryChildren *children = &page->data.file_children;
-        strcpy(m->file_path, m->requested_path);
-        m->service_next = children->next;
-        file_directories(s, children, m->file_path);
-        if (big_model_active(s)) {
-            big_model_menu(s, 0);
-        } else if (s->ui_binding.active == session_ui_mmm() ||
-                   s->ui_binding.active == session_ui_mash() || erika_active(s)) {
-            mmm_menu(s, 1);
-        }
-    } else if (page->kind == OPERATION_PAGE_FILE_DETAIL) {
+        break;
+    case OPERATION_PAGE_FILE_TEXT:
+        file_text_result(s, &page->data.file_text);
+        break;
+    case OPERATION_PAGE_FILES:
+        mmm_state(s)->service_next = page->data.files.next;
+        mmm_show_vault_files(s, &page->data.files);
+        break;
+    case OPERATION_PAGE_FILE_CHILDREN:
+        file_directory_result(s, &page->data.file_children);
+        break;
+    case OPERATION_PAGE_FILE_DETAIL:
         file_detail_result(s, &page->data.file_detail, add);
-    } else {
+        break;
+    default:
         session_display_unavailable(s);
+        break;
     }
 }
 
