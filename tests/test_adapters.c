@@ -1852,6 +1852,23 @@ static void password_via_adapter(Session *s, char *line) {
            !strstr((char *)output->data, "bbbbbbbb"));
 }
 
+/* A failed confirmation and an unchanged replacement end the dialog locally. */
+static void password_rejected(Session *s, const MmmPasswordChange *change, int repeat) {
+    char old[] = "aaaaaaaa", replacement[] = "bbbbbbbb", rejected[] = "aaaaaaaa";
+    const MmmPasswordChange empty = {0};
+    const char cleared[sizeof(old)] = {0};
+    password_via_adapter(s, old);
+    assert(!memcmp(old, cleared, sizeof(old)));
+    if (repeat) {
+        password_via_adapter(s, replacement);
+        assert(!memcmp(replacement, cleared, sizeof(replacement)));
+    }
+    password_via_adapter(s, rejected);
+    assert(!memcmp(rejected, cleared, sizeof(rejected)));
+    assert(!memcmp(change, &empty, sizeof(empty)));
+    assert(!s->core.pending && !s->ui_binding.active->snapshot(s).secret);
+}
+
 /* Exercise the private prompts routed through each adapter's line callback. */
 static void password_private_prompts(void) {
     static Session s;
@@ -1863,6 +1880,11 @@ static void password_private_prompts(void) {
     assert(big);
     s.ui_binding.active = session_ui_big_model();
     s.ui_binding.state = big;
+    for (int repeat = 0; repeat <= 1; repeat++) {
+        big->input = BIG_MODEL_OLD_PASSWORD;
+        password_rejected(&s, &big->change, repeat);
+        assert(big->input == BIG_MODEL_READY);
+    }
     big->input = BIG_MODEL_OLD_PASSWORD;
     password_cancel(&s, password_via_adapter, big->change.old_password, big->change.new_password);
     assert(big->input == BIG_MODEL_READY && !s.ui_binding.active->snapshot(&s).secret);
@@ -1873,6 +1895,11 @@ static void password_private_prompts(void) {
     assert(wani);
     s.ui_binding.active = session_ui_wani_bbs();
     s.ui_binding.state = wani;
+    for (int repeat = 0; repeat <= 1; repeat++) {
+        wani->password_step = 1;
+        password_rejected(&s, &wani->change, repeat);
+        assert(wani->password_step == 0);
+    }
     wani->password_step = 1;
     password_cancel(&s, password_via_adapter, wani->change.old_password, wani->change.new_password);
     assert(!wani->password_step && !s.ui_binding.active->snapshot(&s).secret);
@@ -1883,6 +1910,11 @@ static void password_private_prompts(void) {
     assert(net);
     s.ui_binding.active = session_ui_net_cock();
     s.ui_binding.state = net;
+    for (int repeat = 0; repeat <= 1; repeat++) {
+        net->input = NC_PASSWORD_OLD;
+        password_rejected(&s, &net->change, repeat);
+        assert(net->input == NC_IDLE);
+    }
     net->input = NC_PASSWORD_OLD;
     password_cancel(&s, password_via_adapter, net->change.old_password, net->change.new_password);
     assert(net->input == NC_IDLE && !s.ui_binding.active->snapshot(&s).secret);
@@ -1902,6 +1934,11 @@ static void password_cancellation(void) {
     s.core.active = s.core.user = 1;
     s.connection.io = (SessionIO){&output, text, NULL, NULL};
     s.ui_binding.active = session_ui_wwiv();
+    for (int repeat = 0; repeat <= 1; repeat++) {
+        w->password = 'o';
+        password_rejected(&s, &w->change, repeat);
+        assert(w->password == 0);
+    }
     w->password = 'o';
     password_cancel(&s, password_via_adapter, w->change.old_password, w->change.new_password);
     assert(!w->password && !s.ui_binding.active->snapshot(&s).secret);
@@ -1916,6 +1953,11 @@ static void password_cancellation(void) {
     password_cancel(&s, erika_password, e->change.old_password, e->change.new_password);
     assert(e->prompt == ERIKA_IDLE);
     s.ui_binding.active = session_ui_erika_k();
+    for (int repeat = 0; repeat <= 1; repeat++) {
+        e->prompt = ERIKA_PASS_OLD;
+        password_rejected(&s, &e->change, repeat);
+        assert(e->prompt == ERIKA_IDLE);
+    }
     e->prompt = ERIKA_PASS_OLD;
     password_cancel(&s, password_via_adapter, e->change.old_password, e->change.new_password);
     assert(e->prompt == ERIKA_IDLE && !s.ui_binding.active->snapshot(&s).secret);
