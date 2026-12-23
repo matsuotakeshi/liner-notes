@@ -912,9 +912,38 @@ static void batch(Session *s, VsCommand c) {
         bad(s);
 }
 
+static int mailbox_command(Session *s, VsCommand c) {
+    if (key(c, "L") || key(c, "SENT")) {
+        mmm_mail_list(s, key(c, "L") ? MAIL_LIST_INBOX : MAIL_LIST_SENT, 0);
+        return 1;
+    }
+    if (key(c, "MORE")) {
+        return mmm_mail_more(s);
+    }
+    if (key(c, "W")) {
+        return mmm_mail_begin(s, c.argument);
+    }
+    if (key(c, "R")) {
+        return mmm_ui_mail_command(s, *c.argument ? "read" : "next", c.argument);
+    }
+    if (key(c, "B")) {
+        return mmm_ui_mail_command(s, "files", c.argument);
+    }
+    if (key(c, "GET")) {
+        return mmm_ui_mail_command(s, "get", c.argument);
+    }
+    if (key(c, "UPLOAD")) {
+        return mmm_ui_mail_command(s, "upload", c.argument);
+    }
+    uint32_t id;
+    if (mmm_number(c.key, &id) && !*c.argument) {
+        return mmm_mail_numbered(s, MMM_MAIL_READ, id);
+    }
+    return 0;
+}
+
 static void mailbox(Session *s, VsCommand c) {
     VsUi *u = vs(s);
-    uint32_t id;
     if (key(c, "Q")) {
         home(s);
         return;
@@ -923,21 +952,9 @@ static void mailbox(Session *s, VsCommand c) {
         u->input = VS_WITHDRAW_CONFIRM;
         return;
     }
-    const char *action = key(c, "R")        ? (*c.argument ? "read" : "next")
-                         : key(c, "W")      ? "send"
-                         : key(c, "L")      ? "inbox"
-                         : key(c, "B")      ? "files"
-                         : key(c, "GET")    ? "get"
-                         : key(c, "UPLOAD") ? "upload"
-                         : key(c, "SENT")   ? "sent"
-                         : key(c, "MORE")   ? "more"
-                                            : NULL;
-    if (!action && mmm_number(c.key, &id) && !*c.argument) {
-        mmm_mail_numbered(s, MMM_MAIL_READ, id);
-        return;
-    }
-    if (!action || !mmm_ui_mail_command(s, action, c.argument))
+    if (!mailbox_command(s, c)) {
         bad(s);
+    }
 }
 
 static int extensions(Session *s, VsCommand c) {

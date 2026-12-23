@@ -375,7 +375,8 @@ static int mail_line(Session *s, ErikaCommand c) {
         if (*c.argument)
             return 0;
         m->screen = MAIL_SCREEN;
-        return mmm_ui_mail_command(s, "inbox", c.argument);
+        mmm_mail_list(s, MAIL_LIST_INBOX, 0);
+        return 1;
     }
     if (key(c, "MR")) {
         m->screen = MAIL_SCREEN;
@@ -394,14 +395,15 @@ static int mail_line(Session *s, ErikaCommand c) {
     }
     if (m->screen != MAIL_SCREEN)
         return 0;
-    if (key(c, "UNREAD"))
-        return mmm_ui_mail_command(s, "unread", c.argument);
-    if (key(c, "SENT"))
-        return mmm_ui_mail_command(s, "sent", c.argument);
+    if (key(c, "UNREAD") || key(c, "SENT")) {
+        mmm_mail_list(s, key(c, "UNREAD") ? MAIL_LIST_UNREAD : MAIL_LIST_SENT, 0);
+        return 1;
+    }
     if (key(c, "REPLY"))
         return mmm_ui_mail_command(s, "reply", c.argument);
-    if (key(c, "MORE"))
-        return mmm_ui_mail_command(s, "more", c.argument);
+    if (key(c, "MORE")) {
+        return mmm_mail_more(s);
+    }
     return 0;
 }
 

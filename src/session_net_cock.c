@@ -785,9 +785,11 @@ static void mail_line(Session *s, NetInput c) {
         mmm_mail_numbered(s, MMM_MAIL_READ, id);
         return;
     }
-    if (!mmm_ui_mail_command(s, same(c.word, "L") || same(c.word, "A") ? "inbox" : c.word,
-                             c.argument))
+    if (same(c.word, "L") || same(c.word, "A")) {
+        mmm_mail_list(s, MAIL_LIST_INBOX, 0);
+    } else if (!mmm_ui_mail_command(s, c.word, c.argument)) {
         invalid(s);
+    }
 }
 
 static void private_line(Session *s, char *arg) {

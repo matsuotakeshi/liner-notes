@@ -451,7 +451,7 @@ static void mail_line(Session *s, WwivCommand c) {
         wwiv_menu(s, 1);
     else if (wwiv_key(c, "L"))
         mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
-    else if (wwiv_key(c, "MORE") && mmm_ui_mail_command(s, "more", c.argument))
+    else if (wwiv_key(c, "MORE") && mmm_mail_more(s))
         return;
     else if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
         u->target_id = id;

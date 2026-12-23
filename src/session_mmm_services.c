@@ -69,6 +69,15 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
     }
 }
 
+int mmm_mail_more(Session *s) {
+    const MmmUi *m = mmm_view(s);
+    if (!m->service_next) {
+        return 0;
+    }
+    mmm_mail_list(s, m->mail_mode, m->service_next);
+    return 1;
+}
+
 void mmm_mail_sequence(Session *s, uint32_t cursor, int descending) {
     OperationRequest *q = mmm_request(s, 'm');
     if (q) {
@@ -139,8 +148,8 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         mmm_mail_list(s, MAIL_LIST_SENT, 0);
     } else if (!strcmp(name, "unread")) {
         mmm_mail_list(s, MAIL_LIST_UNREAD, 0);
-    } else if (!strcmp(name, "more") && m->service_next) {
-        mmm_mail_list(s, m->mail_mode, m->service_next);
+    } else if (!strcmp(name, "more")) {
+        return mmm_mail_more(s);
     } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
         strcpy(m->mail_filter, arg);
         mmm_mail_list(s, MAIL_LIST_SEARCH, 0);

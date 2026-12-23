@@ -313,6 +313,11 @@ int mmm_mail_begin(Session *s, const char *recipient);
 /** Request a mailbox position using the active dialect's cursor convention. */
 void mmm_mail_sequence(Session *s, uint32_t cursor, int descending);
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
+/**
+ * Continue the active mailbox listing using the last result cursor.
+ * @return Zero only when there is no next page. A busy worker leaves the cursor intact.
+ */
+int mmm_mail_more(Session *s);
 void mmm_file_enter(Session *s, const char *path);
 /** Request the parent listing without changing the current directory. */
 void mmm_file_parent(Session *s);

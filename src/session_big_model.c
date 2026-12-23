@@ -715,14 +715,15 @@ static int settings_line(Session *s, char *line, int key, char *arg) {
 static int service(Session *s, char *line, int key, char *arg) {
     MmmUi *m = mmm_state(s);
     if (m->screen == MAIL_SCREEN) {
+        if (key == 'N' || (key == 'R' && !*arg)) {
+            mmm_mail_list(s, key == 'N' ? MAIL_LIST_UNREAD : MAIL_LIST_INBOX, 0);
+            return 1;
+        }
         if (key == 'R') {
-            return mmm_ui_mail_command(s, *arg ? "read" : "inbox", arg);
+            return mmm_ui_mail_command(s, "read", arg);
         }
         if (key == 'W') {
             return mmm_mail_begin(s, arg);
-        }
-        if (key == 'N') {
-            return mmm_ui_mail_command(s, "unread", arg);
         }
         if (key == 'A') {
             return mmm_ui_mail_command(s, "reply", arg);
@@ -731,7 +732,7 @@ static int service(Session *s, char *line, int key, char *arg) {
             return mmm_ui_mail_command(s, "delete", arg);
         }
         if (key == 'L') {
-            return mmm_ui_mail_command(s, "more", arg);
+            return mmm_mail_more(s);
         }
     } else if (m->screen == FILER_SCREEN) {
         if (key == 'L') {
