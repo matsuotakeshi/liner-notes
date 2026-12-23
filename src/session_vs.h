@@ -48,6 +48,8 @@ static inline int vs_active(const Session *s) {
 }
 /** Show the current news order without advancing the scan. */
 void vs_news_order(Session *s);
+/** Show the current batch in selection order without changing transfer receipts. */
+void vs_batch_list(Session *s);
 void vs_enter(Session *);
 int vs_prompt(Session *);
 void vs_menu(Session *, int);

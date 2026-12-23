@@ -219,7 +219,7 @@ DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display_lists.c	U
 DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_AUDIT_NAV_TEXT	lists/audit-navigation.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_NOTE_ROW_TEXT	lists/base-note-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_BOARD_LIST_ROW	lists/board-row.txt	session_display_lists.c	UI	共通	共通	UI	UI	共通	UI	共通	UI	UI
@@ -876,7 +876,7 @@ DISPLAY_GUIDE_USAGE_MMM_TERM	messages.txt#GUIDE_USAGE_MMM_TERM	session_mmm.c	共
 DISPLAY_GUIDE_USAGE_MMM_UI	messages.txt#GUIDE_USAGE_MMM_UI	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_USAGE_MMM_WITHDRAW	messages.txt#GUIDE_USAGE_MMM_WITHDRAW	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_VS_ALONE	messages.txt#GUIDE_VS_ALONE		―	―	―	―	―	―	―	UI	―	―
-DISPLAY_GUIDE_VS_BATCH_EMPTY	messages.txt#GUIDE_VS_BATCH_EMPTY	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_BATCH_EMPTY	messages.txt#GUIDE_VS_BATCH_EMPTY	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_EMPTY	messages.txt#GUIDE_VS_EMPTY		―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_FILE_DATE	messages.txt#GUIDE_VS_FILE_DATE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_JUMP_HELP	messages.txt#GUIDE_VS_JUMP_HELP	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―

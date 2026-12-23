@@ -5,6 +5,18 @@ void vs_news_order(Session *s) {
                                    &(DisplayMenuView){.reading = {.related = vs_view(s)->related}});
 }
 
+void vs_batch_list(Session *s) {
+    const BatchSelection *files = &vs_view(s)->common.files;
+    if (!files->count) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_BATCH_EMPTY, NULL);
+        return;
+    }
+    for (unsigned i = 0; i < files->count; i++) {
+        const DisplayListRow row = {.id = files->ids[i], .transfer_done = files->done[i]};
+        session_display_menu_or_notice(s, DISPLAY_VS_BATCH_FILE, &(DisplayMenuView){.row = &row});
+    }
+}
+
 static void news_menu(Session *s) {
     const VsUi *u = vs_view(s);
     const DisplayMenuView view = {

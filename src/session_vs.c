@@ -615,6 +615,14 @@ static void chat_line(Session *s, char *line) {
     }
 }
 
+/* These commands require a VS rejection notice when the shared parser
+ * refuses the arguments. List and batch launch keep their own feedback. */
+static void checked_file_command(Session *s, const char *verb, char *argument) {
+    if (!mmm_ui_filer_command(s, verb, argument)) {
+        bad(s);
+    }
+}
+
 static void file_transfer(Session *s, VsCommand c) {
     unsigned protocol;
     if (!session_transfer_key(TRANSFER_KEYS_VS, c.key[0], &protocol) || c.key[2] ||
@@ -631,86 +639,55 @@ static void file_transfer(Session *s, VsCommand c) {
     mmm_ui_select_protocol(s, protocol);
     if (download) {
         mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
-    } else if (!mmm_ui_filer_command(s, "put", c.argument)) {
-        bad(s);
+    } else {
+        checked_file_command(s, "put", c.argument);
     }
 }
 
 static void files(Session *s, VsCommand c) {
     VsUi *u = vs(s);
-    MmmUi *m = &u->common;
     if (key(c, "Q")) {
         home(s);
-        return;
-    }
-    if (key(c, "F")) {
-        u->input = VS_FINDER;
+    } else if (key(c, "F") || key(c, "B")) {
+        u->input = key(c, "F") ? VS_FINDER : VS_BATCH;
         vs_menu(s, 1);
-        return;
-    }
-    if (key(c, "B")) {
-        u->input = VS_BATCH;
-        vs_menu(s, 1);
-        return;
-    }
-    if (key(c, "L")) {
+    } else if (key(c, "L")) {
         mmm_ui_filer_command(s, "list", c.argument);
-        return;
-    }
-    if (key(c, "R")) {
-        if (!mmm_ui_filer_command(s, "info", c.argument))
-            bad(s);
-        return;
-    }
-    if (key(c, "+") || key(c, "DIR")) {
-        mmm_file_enter(s, m->file_path);
-        return;
-    }
-    if (key(c, ".")) {
+    } else if (key(c, "R")) {
+        checked_file_command(s, "info", c.argument);
+    } else if (key(c, "+") || key(c, "DIR")) {
+        mmm_file_enter(s, u->common.file_path);
+    } else if (key(c, ".")) {
         mmm_file_parent(s);
-        return;
-    }
-    if (key(c, "CD")) {
+    } else if (key(c, "CD")) {
         mmm_file_enter(s, c.argument);
-        return;
+    } else if (key(c, "MORE")) {
+        checked_file_command(s, "more", c.argument);
+    } else if (key(c, "ZRESUME")) {
+        checked_file_command(s, "resume", c.argument);
+    } else {
+        file_transfer(s, c);
     }
-    if (key(c, "MORE")) {
-        if (!mmm_ui_filer_command(s, "more", c.argument))
-            bad(s);
-        return;
-    }
-    if (key(c, "ZRESUME")) {
-        if (!mmm_ui_filer_command(s, "resume", c.argument))
-            bad(s);
-        return;
-    }
-    file_transfer(s, c);
 }
 
 static void batch(Session *s, VsCommand c) {
     VsUi *u = vs(s);
-    BatchSelection *b = &u->common.files;
     uint32_t id;
-    if (key(c, "Q"))
+    if (key(c, "Q")) {
         u->input = VS_IDLE;
-    else if (key(c, "A") && mmm_number(c.argument, &id))
+    } else if (key(c, "A") && mmm_number(c.argument, &id)) {
         mmm_ui_file_info(s, id, 1);
-    else if (key(c, "D") && mmm_number(c.argument, &id))
-        batch_remove(b, id);
-    else if (key(c, "C"))
-        batch_reset(b);
-    else if (key(c, "X"))
+    } else if (key(c, "D") && mmm_number(c.argument, &id)) {
+        batch_remove(&u->common.files, id);
+    } else if (key(c, "C")) {
+        batch_reset(&u->common.files);
+    } else if (key(c, "X")) {
         mmm_ui_filer_command(s, "batch", c.argument);
-    else if (key(c, "L") || !*c.key) {
-        if (!b->count)
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_BATCH_EMPTY, NULL);
-        for (unsigned i = 0; i < b->count; i++) {
-            const DisplayListRow row = {.id = b->ids[i], .transfer_done = b->done[i]};
-            session_display_menu_or_notice(s, DISPLAY_VS_BATCH_FILE,
-                                           &(DisplayMenuView){.row = &row});
-        }
-    } else
+    } else if (key(c, "L") || !*c.key) {
+        vs_batch_list(s);
+    } else {
         bad(s);
+    }
 }
 
 static int mailbox_command(Session *s, VsCommand c) {
@@ -941,7 +918,9 @@ static int pending_input(Session *s, VsCommand c, char *line) {
     case VS_FINDER:
         if (key(c, "Q")) {
             u->input = VS_IDLE;
-        } else if (!key(c, "S") || !mmm_ui_filer_command(s, "find", c.argument)) {
+        } else if (key(c, "S")) {
+            checked_file_command(s, "find", c.argument);
+        } else {
             bad(s);
         }
         return 1;
