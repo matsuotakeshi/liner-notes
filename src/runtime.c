@@ -3,6 +3,7 @@
 #include "runtime_limits.h"
 #include "command_word.h"
 #include "runtime_options.h"
+#include "runtime_presentation.h"
 #include "connection_core.h"
 #include "connection_protocol.h"
 #include "storage_sqlite.h"
@@ -138,7 +139,6 @@ static int next_zgeneration = 1;
 static SessionAccountEpochs account_epochs;
 static int board_enabled, member_mode;
 static RuntimeSessionDefaults defaults;
-static Language default_language = LANGUAGE_JA;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
 static int log_failed;
@@ -1395,7 +1395,7 @@ static ConnectionStart start_connection(int slot, LnSshServer *ssh, const Sessio
 
     SessionIO io = {c, app_write, online, app_drained};
     (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode,
-                          defaults.menu_mode, default_language, ui);
+                          defaults.menu_mode, defaults.language, ui);
     if (!c->app.core.active) {
         return START_REJECTED;
     }
@@ -1631,70 +1631,6 @@ static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiCo
         }
     }
     return result;
-}
-
-/* A strict check must validate the requested catalogs without loading stock
- * menus or trying the standard directory on its own. Only startup can recover. */
-static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, const char *program,
-                           int argc, int *allow_fallback) {
-    const char *standard = options->display_standard;
-    const char *local = options->display_local;
-    int ready = 1;
-    *allow_fallback = 0;
-    if (options->check_display || standard || local) {
-        ready = session_display_configure(ui, standard, local);
-    }
-    if (options->check_display) {
-        if (argc != 1 || (!standard && !local)) {
-            fprintf(
-                stderr,
-                "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
-            return 0;
-        }
-        return ready;
-    }
-    if (!ready) {
-        *allow_fallback = 1;
-        if (standard && local && session_display_configure(ui, standard, NULL)) {
-            fprintf(stderr, "display resources: using standard display without local overrides\n");
-        } else {
-            fprintf(stderr, "display resources: using existing display and legacy text files\n");
-        }
-    }
-    session_display_configure_stock(program, options->display_ansi);
-    return 1;
-}
-
-/* Return an exit status. Checking stops before Door, storage or network setup. */
-static int configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
-                                  const char *program, int argc) {
-    if (!session_ui_configure(ui, options->ui_policy, options->ui_default, options->ui_allowed)) {
-        fprintf(stderr, "invalid UI policy/default/allowlist\n");
-        return 2;
-    }
-    char canonical_tag[DISPLAY_LANGUAGE_SIZE];
-    if (!display_language_tag(options->language_tag, canonical_tag)) {
-        fprintf(stderr, "invalid option: invalid --lang (malformed language tag)\n");
-        return 2;
-    }
-    int allow_fallback;
-    if (!prepare_catalog(options, ui, program, argc, &allow_fallback)) {
-        return 2;
-    }
-    int lang_ready =
-        session_display_default_language(canonical_tag, &default_language, allow_fallback);
-    if (!lang_ready) {
-        fprintf(stderr,
-                "invalid option: invalid --lang (language is unsupported or not registered)\n");
-        return 2;
-    }
-    if (options->check_display) {
-        puts("display resources: OK");
-    } else if (lang_ready == DISPLAY_LANGUAGE_FALLBACK) {
-        fprintf(stderr,
-                "display resources: using an available language until the catalog is fixed\n");
-    }
-    return 0;
 }
 
 static int prepare_endpoint(const RuntimeOptions *options, const char *program, int argc,
@@ -2036,6 +1972,7 @@ int main(int argc, char **argv) {
             {
                 .terminal_mode = TERMINAL_RAW,
                 .default_encoding = CHARSET_UTF8,
+                .language = LANGUAGE_JA,
                 .policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30},
             },
         .help_directory = "help",
@@ -2061,7 +1998,7 @@ int main(int argc, char **argv) {
     defaults = options.session;
     argc -= consumed;
     argv += consumed;
-    int result = configure_presentation(&options, &ui_config, program, argc);
+    int result = runtime_configure_presentation(&options, &ui_config, &defaults.language, program, argc);
     if (result || options.check_display) {
         return result;
     }

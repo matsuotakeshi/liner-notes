@@ -347,6 +347,8 @@ class SessionBoundaries(unittest.TestCase):
         runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
         if (SRC / 'runtime_options.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_options.c'), 1)
+        if (SRC / 'runtime_presentation.c').exists():
+            self.assertEqual(compile_recipe('runtime').count('src/runtime_presentation.c'), 1)
         for name in runtime + ['session.c', 'session_ui.c']:
             text = code((ROOT / 'src' / name).read_text(encoding='utf-8'))
             self.assertNotRegex(text, r'\brtbbs(?:_const)?\s*\(', name)

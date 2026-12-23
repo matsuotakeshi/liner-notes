@@ -5,6 +5,7 @@
  * @brief Startup options and the subset retained by the event loop.
  */
 #include "connection_core.h"
+#include "messages.h"
 #include "ssh_transport.h"
 #include "terminal.h"
 
@@ -16,6 +17,7 @@ typedef struct {
     int menu_mode;
     TerminalMode terminal_mode;
     TerminalEncoding default_encoding;
+    Language language;
     ConnectionPolicy policy;
 } RuntimeSessionDefaults;
 
