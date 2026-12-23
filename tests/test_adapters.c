@@ -3692,6 +3692,28 @@ static void topic_pages(void) {
             assert((strstr(shown, "Request unavailable") != NULL) == mark);
             assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
         }
+        if (profiles[i].job == JOB_WANI_TOPIC) {
+            /* TOPIC $ consumes one entry, even when the reverse page has more. */
+            WaniUi *u = s.ui_binding.state;
+            for (unsigned flags = 0; flags < 4; flags++) {
+                s.core.closing = !!(flags & 1);
+                u->topic_latest = 1;
+                page->action = TOPIC_REVERSE;
+                page->count = flags & 2 ? 2 : 0;
+                page->next = 77;
+                page->position = 0;
+                reset(&output);
+                wani_result(&s, JOB_WANI_TOPIC, &result, view);
+                const char *shown = (const char *)output.data;
+                assert((strstr(shown, "first row") != NULL) == !!page->count);
+                assert(!strstr(shown, "second row"));
+                int mark = !s.core.closing && page->count;
+                assert((strstr(shown, "Request unavailable") != NULL) == mark);
+                assert(!u->topic_latest && saved->action == TOPIC_REVERSE);
+                assert(saved->next == (s.core.closing ? 77 : 0));
+                assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
+            }
+        }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }

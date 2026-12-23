@@ -667,6 +667,11 @@ class SessionBoundaries(unittest.TestCase):
         ):
             body = tokens((SRC / f'session_{adapter}.c').read_text(encoding='utf-8'))
             self.assertRegex(body, rf'\b(?:case {job} :|job == {job}\b)', adapter)
+            topic = SRC / 'session_wani_bbs_topic.c'
+            if adapter == 'wani_bbs' and topic.exists():
+                self.assertIn('wani_topic_result (', body, adapter)
+                self.assertNotIn('mmm_topic_request (', body, adapter)
+                body += ' ' + tokens(topic.read_text(encoding='utf-8'))
             if 'mmm_topic_request (' not in shared:  # Pre-extraction baseline.
                 self.assertIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
                 self.assertIn(f'mmm_submit ( s , q , {job} )', body, adapter)
