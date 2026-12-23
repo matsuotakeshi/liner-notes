@@ -342,6 +342,35 @@ static void child_page_boundaries(void) {
     }
 }
 
+/** A prefix, ancestor or grandchild must not become a selectable direct child. */
+static void nested_children(void) {
+    reset();
+    const char *names[] = {"",
+                           "pub",
+                           "pub/docs",
+                           "pub/docs2/other",
+                           "pub/docs/sub/deep",
+                           "pub/docs/sub",
+                           "pub/docs/readme",
+                           "pub/other/docs"};
+    board_count = sizeof(names) / sizeof(*names);
+    for (size_t i = 0; i < board_count; i++) {
+        strcpy(boards[i].name, names[i]);
+    }
+    strcpy(boards[5].display, "Subdirectory");
+    VaultQueryChildren out;
+    assert(vault_query_children(v, &member, "pub/docs", 0, &out) == VAULT_OK);
+    assert(out.count == 2 && !out.next && calls == 1 && selected == 1);
+    assert(!strcmp(out.rows[0].name, names[5]) && !strcmp(out.rows[0].display, "Subdirectory"));
+    assert(!strcmp(out.rows[1].name, names[6]) && !strcmp(out.rows[1].display, "readme"));
+    selection = VAULT_NOT_FOUND;
+    assert(vault_query_children(v, &member, "pub/docs", 0, &out) == VAULT_DENIED);
+    assert(calls == 1 && selected == 2);
+    zero(&out, sizeof(out));
+    assert(vault_query_children(v, &member, "", 0, &out) == VAULT_OK);
+    assert(calls == 2 && selected == 2 && out.count == 1 && !strcmp(out.rows[0].name, "pub"));
+}
+
 static void detail(void) {
     reset();
     fill(1);
@@ -397,6 +426,7 @@ int main(void) {
     scoped_match_limits();
     children();
     child_page_boundaries();
+    nested_children();
     detail();
     reports();
     puts(
