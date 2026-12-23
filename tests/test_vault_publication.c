@@ -1176,6 +1176,48 @@ static void payload_measurement(const char *root) {
     assert(remove_staged(file) && remove_staged(file));
 }
 
+/* Isolate descriptor selection from the journal. The final name wins over
+ * a partial file, and a failed probe never permits creating a substitute. */
+static void upload_file_selection(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/upload-selection", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    char bin[VAULT_PATH_CAPACITY], part[VAULT_PATH_CAPACITY];
+    assert(vault_payload_path(dir, 1, VAULT_BIN, bin));
+    assert(vault_payload_path(dir, 1, VAULT_PART, part));
+    UploadSource source;
+    UploadPart resume;
+    int fd = -1;
+    uint32_t offset = 9;
+    assert(received(v, 1, 8, &offset) == VAULT_OK && offset == 0);
+    assert(open_upload_source(v, 1, 8, UPLOAD_FINALIZE, &source, &fd) == VAULT_STORAGE);
+    assert(fd == -1 && errno == ENOENT);
+    assert(open_upload_source(v, 1, 0, UPLOAD_FINALIZE, &source, &fd) == VAULT_OK);
+    assert(!source.staged && !strcmp(source.name, part) && !CLOSE(fd));
+    FILE *out = fopen(part, "wb");
+    assert(out && fputs("abc", out) >= 0 && !fclose(out));
+    assert(open_upload_part(v, 1, 2, &resume) == VAULT_STORAGE);
+    assert(open_upload_part(v, 1, 3, &resume) == VAULT_OK);
+    assert(resume.size == 3 && !CLOSE(resume.fd));
+    assert(received(v, 1, 8, &offset) == VAULT_OK && offset == 3);
+
+    out = fopen(bin, "wb");
+    assert(out && fputs("ok", out) >= 0 && !fclose(out));
+    assert(received(v, 1, 8, &offset) == VAULT_OK && offset == 2);
+    assert(open_upload_part(v, 1, 8, &resume) == VAULT_INVALID);
+    assert(open_upload_source(v, 1, 8, UPLOAD_FINALIZE, &source, &fd) == VAULT_OK);
+    assert(source.staged && !strcmp(source.name, bin));
+    assert(check_payload_length(fd, 8) == VAULT_INVALID);
+    assert(check_payload_length(fd, 2) == VAULT_OK && !CLOSE(fd));
+    assert(!remove(bin) && !MKDIR(bin));
+    assert(received(v, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
+    assert(open_upload_part(v, 1, 8, &resume) == VAULT_STORAGE);
+    assert(open_upload_source(v, 1, 8, UPLOAD_FINALIZE, &source, &fd) == VAULT_STORAGE);
+    vault_close(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -1185,6 +1227,7 @@ int main(int argc, char **argv) {
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
     payload_before_index(argv[1], source);
     payload_measurement(argv[1]);
+    upload_file_selection(argv[1]);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     new_entry_order(argv[1], source);
