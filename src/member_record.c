@@ -32,7 +32,8 @@ int member_record_read_account(const unsigned char *row, MemberAccountRecord *ou
 }
 
 int member_record_read_password_actor(const unsigned char *row, uint32_t *actor) {
-    if (!valid_iterations(row) || !record_zero_range(row, 1, 4) || !record_zero_range(row, 92, 124)) {
+    if (!valid_iterations(row) || !record_zero_range(row, 1, 4) ||
+        !record_zero_range(row, 92, 124)) {
         return 0;
     }
     uint32_t reset_actor = 0;
