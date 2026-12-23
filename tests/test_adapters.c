@@ -225,6 +225,48 @@ static void busy_game_selection(void) {
     }
 }
 
+/* Identical completion tags must not borrow another dialect's cursor rules. */
+static void profile_board_position(void) {
+    static Session s;
+    static OperationResult result;
+    const SessionUiAdapter *profiles[] = {
+        session_ui_mmm(),       session_ui_mash(),     session_ui_ktbbs(),
+        session_ui_big_model(), session_ui_wani_bbs(), session_ui_net_cock(),
+        session_ui_vs(),        session_ui_wwiv(),     session_ui_erika_k(),
+    };
+    const MmmJob jobs[] = {JOB_BOARD,     JOB_STREAM_READ, JOB_NOTE_DRAFT, JOB_PFILE_APPEND,
+                           JOB_WWIV_BODY, JOB_POST,        JOB_ERIKA_BODY, JOB_MAIL};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        const SessionUiAdapter *ui = profiles[i];
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        for (size_t j = 0; j < sizeof(jobs) / sizeof(jobs[0]); j++) {
+            m->job = jobs[j];
+            for (int action = OPEN_BOARD_MENU; action <= OPEN_NEW_OR_INDEX; action++) {
+                m->action = (MmmBoardAction)action;
+                int last = ui == session_ui_wwiv() ? WWIV_SCAN_BOARD : WWIV_IDLE;
+                for (int scan = WWIV_IDLE; scan <= last; scan++) {
+                    if (ui == session_ui_wwiv()) {
+                        wwiv_state(&s)->scan = (WwivScan)scan;
+                    }
+                    int keep = m->job == JOB_STREAM_READ || m->job == JOB_NOTE_DRAFT ||
+                               m->job == JOB_PFILE_APPEND ||
+                               (m->job == JOB_BOARD &&
+                                (action == OPEN_NEW || action == OPEN_NEW_OR_INDEX)) ||
+                               (ui == session_ui_wwiv() && scan &&
+                                (m->job == JOB_WWIV_BODY || m->job == JOB_POST)) ||
+                               (ui == session_ui_erika_k() && m->job == JOB_ERIKA_BODY);
+                    assert(ui->keep_position(&s, &result) == keep);
+                }
+            }
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** Only a failed transfer clears the pending ZMODEM start flag. */
 static void failed_job_notices(void) {
     static Session s;
@@ -2678,6 +2720,7 @@ int main(int argc, char **argv) {
     busy_chat_commands();
     busy_telegram_lines();
     busy_game_selection();
+    profile_board_position();
     management_commands();
     shared_member_commands();
     busy_scanlist_updates();
