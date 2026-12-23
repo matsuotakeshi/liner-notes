@@ -27,6 +27,14 @@
 
 ## フォーラムとアペンド
 
+既読の記録はベース記事、各アペンドの本文ごとに行います。会員が本文を最後まで出力すると、
+BBS側の送信待ちが解消してから、その記事の既読を記録するよう要求します。
+続きが残ったまま表示を中断した場合、その先のアペンドまで既読にはなりません。
+
+For members, the base post and each append have separate read marks.
+After the last page of a post, the BBS waits for its output queue to drain
+before requesting that mark. Stopping early leaves later appends untouched.
+
 `BM` で番号を選びます。続きがある場合は `MORE` で次のページを開きます。番号は今のページの行を指します。`+` の付いたボードは `SUB` で下位を開けます。親ボードの記事は `BX` で一覧表示します。フォーラム一覧の空行は上位、`/` は主画面に戻ります。`BJ #ID` は一覧に表示された永続ボードIDで直接開く操作です。
 
 `BX` はベース記事単位の一覧です。`*` は未読本文のあるスレッド、角括弧内の数は閲覧できるアペンド数です。`BR ID` で本文を続けて読み、`BR ID FROM` で指定記事ID以降から読みます。`BW` は新規投稿、`APPEND` または `REPLY` は開いているベースへの返信です。`BKILL ID` は削除の確認を開きます。記事を削除できるのは共通の権限を満たす場合です。
