@@ -1903,6 +1903,59 @@ static void service_menu_routes(void) {
     puts("PASS: service menus retain file dialects and distinguish member and staff access");
 }
 
+/** Only a directory result commits the requested path. Text uses its own cursor. */
+static void filer_result_cursors(void) {
+    static Session s;
+    static Memory output;
+    static MmmUi ui;
+    static OperationResult result;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.ui_binding.active = session_ui_mmm();
+    s.ui_binding.state = &ui;
+    ui.language = LANGUAGE_EN;
+    ui.screen = FILER_SCREEN;
+    strcpy(ui.file_path, "old");
+    strcpy(ui.requested_path, "next");
+    ui.service_next = 21;
+    result.feedback.page_next = 88;
+    result.feedback.changed_file_action = VAULT_CMD_DELETE;
+    mmm_file_result(&s, &result, NULL, 0);
+    assert(ui.service_next == 21 && output.size && !strstr((char *)output.data, "FILE DELETED"));
+    reset(&output);
+    result.feedback.page_found = 1;
+    result.feedback.changed_file_id = 39;
+    mmm_file_result(&s, &result, NULL, 0);
+    assert(ui.service_next == 88 && strstr((char *)output.data, "FILE DELETED 39"));
+
+    reset(&output);
+    OperationPage *page = &result.page;
+    page->kind = OPERATION_PAGE_FILE_TEXT;
+    OperationFileText *file = &page->data.file_text;
+    file->next = 854;
+    file->size = sizeof(file->text) + 1;
+    mmm_file_result(&s, &result, page, 0);
+    assert(!output.size && ui.service_next == 88);
+    file->size = sizeof(file->text);
+    memset(file->text, 'x', file->size);
+    mmm_file_result(&s, &result, page, 0);
+    assert(ui.service_next == 854 && output.size == file->size + 2);
+    assert(!memcmp(output.data, file->text, file->size));
+    assert(!memcmp(output.data + file->size, "\r\n", 2));
+    assert(!strcmp(ui.file_path, "old"));
+
+    reset(&output);
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_CHILDREN;
+    page->data.file_children.next = 56;
+    mmm_file_result(&s, &result, page, 0);
+    assert(ui.service_next == 56 && !strcmp(ui.file_path, "next"));
+    assert(strstr((char *)output.data, "[next]"));
+}
+
 /** Exercise a whole directory page, including the last numbered choice. */
 static void directory_pages(void) {
     static Session s;
@@ -4373,6 +4426,7 @@ int main(int argc, char **argv) {
     puts("PASS: UI routing cannot own identity/epoch/grants; unverified login remains separate");
 
     service_menu_routes();
+    filer_result_cursors();
     directory_pages();
     vs_edit_prompts();
     draft_list_output();
