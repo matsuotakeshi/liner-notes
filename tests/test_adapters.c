@@ -2353,6 +2353,47 @@ static void ktbbs_screen_priority(void) {
     ui.page.body = NULL;
 }
 
+/** Quiet mode permits requested help. Automatic reading and password input suppress it. */
+static void vs_screen_priority(void) {
+    static Session s;
+    static VsUi ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_vs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 40;
+    s.core.active = s.core.user = 1;
+    s.core.board = 27;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = NEW_SCREEN;
+    ui.quiet = 1;
+    ui.await_start = 1;
+    vs_menu(&s, 0);
+    assert(!output.size);
+    vs_help(&s, "");
+    assert(strstr((char *)output.data, "News board"));
+    reset(&output);
+    assert(vs_prompt(&s) && strstr((char *)output.data, "News board>"));
+    ui.automatic = 1;
+    reset(&output);
+    vs_help(&s, "");
+    assert(vs_prompt(&s) && !output.size);
+    ui.automatic = 0;
+    ui.input = VS_DIRECT_MENU;
+    vs_help(&s, "");
+    assert(strstr((char *)output.data, "Direct writing"));
+    reset(&output);
+    ui.common.input = INPUT_PASSWORD;
+    vs_help(&s, "");
+    assert(!vs_prompt(&s) && !output.size);
+    ui.common.input = INPUT_EDITOR;
+    ui.input = VS_EDITOR_MENU;
+    assert(vs_prompt(&s) && strstr((char *)output.data, "Submit"));
+    assert(ui.await_start && ui.quiet && ui.common.screen == NEW_SCREEN && s.core.board == 27);
+}
+
 /** Slash editing changes the last line only. Unclaimed text belongs to the shared editor. */
 static void wwiv_slash_commands(void) {
     static Session s;
@@ -4819,6 +4860,7 @@ int main(int argc, char **argv) {
     vs_edit_prompts();
     draft_list_output();
     shared_editor_commands();
+    vs_screen_priority();
     ktbbs_screen_priority();
     wwiv_screen_priority();
     wwiv_slash_commands();
