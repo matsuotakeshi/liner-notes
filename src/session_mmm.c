@@ -1329,19 +1329,14 @@ static int keys(const Session *s) {
 /* KTBBS asks whether to continue. MMM and MASH use the reader's pause
  * commands. Neither path may advance the cursor or acknowledge an article. */
 static void stream_key(Session *s, unsigned char ch, int ktbbs) {
-    enum { STREAM_CTRL_C = 3, STREAM_CTRL_D = 4, STREAM_XON = 17, STREAM_XOFF = 19 };
     MmmUi *m = mmm_state(s);
-    int pause = ktbbs ? (ch == 'c' || ch == 'C' || ch == STREAM_CTRL_C)
-                      : (ch != ' ' && ch != STREAM_XON && ch != STREAM_XOFF);
-    int resume = ktbbs ? (ch == 'y' || ch == 'Y') : (ch == 'c' || ch == 'C');
-    int quit = ktbbs ? (ch == 'n' || ch == 'N' || ch == '0')
-                     : (ch == 'q' || ch == '/' || ch == STREAM_CTRL_D);
-    if (m->continuous && pause) {
+    MmmStreamAction action = mmm_stream_key(ch, ktbbs, m->continuous, m->stream_paused);
+    if (action == MMM_STREAM_PAUSE) {
         mmm_stream_pause(s);
-    } else if (m->stream_paused && resume) {
+    } else if (action == MMM_STREAM_RESUME) {
         m->stream_paused = 0;
         m->continuous = 1;
-    } else if (m->stream_paused && quit) {
+    } else if (action == MMM_STREAM_QUIT) {
         m->stream_paused = 0;
         if (!ktbbs) {
             m->stream_is_board = 0;

@@ -33,6 +33,26 @@ static const struct {
                 {"regsign", MMM_SIGNATURE, 1},
                 {"talk", MMM_TALK, 1}};
 
+MmmStreamAction mmm_stream_key(unsigned char ch, int ktbbs, int continuous, int paused) {
+    enum { STREAM_CTRL_C = 3, STREAM_CTRL_D = 4, STREAM_XON = 17, STREAM_XOFF = 19 };
+    int pause = ktbbs ? (ch == 'c' || ch == 'C' || ch == STREAM_CTRL_C)
+                      : (ch != ' ' && ch != STREAM_XON && ch != STREAM_XOFF);
+    if (continuous && pause) {
+        return MMM_STREAM_PAUSE;
+    }
+    if (!paused) {
+        return MMM_STREAM_IGNORE;
+    }
+    if (ktbbs ? (ch == 'y' || ch == 'Y') : (ch == 'c' || ch == 'C')) {
+        return MMM_STREAM_RESUME;
+    }
+    if (ktbbs ? (ch == 'n' || ch == 'N' || ch == '0')
+              : (ch == 'q' || ch == '/' || ch == STREAM_CTRL_D)) {
+        return MMM_STREAM_QUIT;
+    }
+    return MMM_STREAM_IGNORE;
+}
+
 MmmReadKey mmm_read_key(unsigned char ch, int index) {
     static const MmmReadAction common[] = {
         ['q'] = MMM_READ_QUIT,    [4] = MMM_READ_QUIT,      ['?'] = MMM_READ_HELP,

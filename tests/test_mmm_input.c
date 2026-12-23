@@ -267,6 +267,30 @@ static void check_mail_numbers(void) {
     }
 }
 
+static void check_stream_keys(void) {
+    static const MmmStreamAction mmm_paused[256] = {
+        ['c'] = MMM_STREAM_RESUME, ['C'] = MMM_STREAM_RESUME, ['q'] = MMM_STREAM_QUIT,
+        ['/'] = MMM_STREAM_QUIT,   [4] = MMM_STREAM_QUIT,
+    };
+    static const MmmStreamAction kt_paused[256] = {
+        ['y'] = MMM_STREAM_RESUME, ['Y'] = MMM_STREAM_RESUME, ['n'] = MMM_STREAM_QUIT,
+        ['N'] = MMM_STREAM_QUIT,   ['0'] = MMM_STREAM_QUIT,
+    };
+    for (unsigned ch = 0; ch < 256; ch++) {
+        int kt_pause = ch == 3 || ch == 'c' || ch == 'C';
+        int mmm_pause = ch != 17 && ch != 19 && ch != ' ';
+        for (int kt = 0; kt <= 1; kt++) {
+            int pause = kt ? kt_pause : mmm_pause;
+            MmmStreamAction answer = kt ? kt_paused[ch] : mmm_paused[ch];
+            MmmStreamAction running = pause ? MMM_STREAM_PAUSE : MMM_STREAM_IGNORE;
+            assert(mmm_stream_key(ch, kt, 0, 0) == MMM_STREAM_IGNORE);
+            assert(mmm_stream_key(ch, kt, 1, 0) == running);
+            assert(mmm_stream_key(ch, kt, 0, 1) == answer);
+            assert(mmm_stream_key(ch, kt, 1, 1) == (pause ? MMM_STREAM_PAUSE : answer));
+        }
+    }
+}
+
 static void check_reader_keys(void) {
     static const struct {
         const char *keys;
@@ -437,6 +461,7 @@ int main(void) {
     check_filer_limits();
     check_mail_numbers();
     check_reader_keys();
+    check_stream_keys();
     check_number_fields();
     check_number_modes();
     check_command_arguments();

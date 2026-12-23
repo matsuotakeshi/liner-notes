@@ -119,6 +119,23 @@ typedef struct {
  */
 MmmReadKey mmm_read_key(unsigned char ch, int index);
 
+typedef enum {
+    MMM_STREAM_IGNORE,
+    MMM_STREAM_PAUSE,
+    MMM_STREAM_RESUME,
+    MMM_STREAM_QUIT
+} MmmStreamAction;
+
+/**
+ * @brief Decode one continuous reading key without changing the session.
+ * @param ch One byte from the terminal.
+ * @param ktbbs Nonzero for the KTBBS continuation question, zero for MMM or MASH.
+ * @param continuous Nonzero while playback is running.
+ * @param paused Nonzero while awaiting a continuation command.
+ * @return A playback action. A pause takes precedence over a continuation command.
+ */
+MmmStreamAction mmm_stream_key(unsigned char ch, int ktbbs, int continuous, int paused);
+
 /** The shared LN prefix has a separate vocabulary in each service. */
 typedef enum { MMM_LN_NONE, MMM_LN_MAIN, MMM_LN_MAIL, MMM_LN_FILES } MmmExtensionArea;
 typedef enum {
