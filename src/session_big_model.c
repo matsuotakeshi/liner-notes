@@ -521,15 +521,11 @@ static void password_line(Session *s, char *line) {
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_BIG_MODEL_PASSWORD,
-                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED};
-    PasswordAction action = mmm_password_step(s, &ui->change, line, step);
-    if (action == PASSWORD_STORE_OLD) {
-        ui->input = BIG_MODEL_NEW_PASSWORD;
-    } else if (action == PASSWORD_STORE_NEW) {
-        ui->input = BIG_MODEL_CONFIRM_PASSWORD;
-    } else {
-        ui->input = BIG_MODEL_READY;
-    }
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,
+                                  .new_prompt = BIG_MODEL_NEW_PASSWORD,
+                                  .confirm_prompt = BIG_MODEL_CONFIRM_PASSWORD,
+                                  .done_prompt = BIG_MODEL_READY};
+    ui->input = mmm_password_step(s, &ui->change, line, step);
 }
 
 static int input_line(Session *s, char *line) {

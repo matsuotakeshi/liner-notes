@@ -526,15 +526,11 @@ void erika_password(Session *s, char *line) {
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_PASSWORD_CHANGE,
-                                  .failure = DISPLAY_DIALOG_PASSWORD_NOT_CHANGED};
-    PasswordAction action = mmm_password_step(s, &u->change, line, step);
-    if (action == PASSWORD_STORE_OLD) {
-        u->prompt = ERIKA_PASS_NEW;
-    } else if (action == PASSWORD_STORE_NEW) {
-        u->prompt = ERIKA_PASS_REPEAT;
-    } else {
-        u->prompt = ERIKA_IDLE;
-    }
+                                  .failure = DISPLAY_DIALOG_PASSWORD_NOT_CHANGED,
+                                  .new_prompt = ERIKA_PASS_NEW,
+                                  .confirm_prompt = ERIKA_PASS_REPEAT,
+                                  .done_prompt = ERIKA_IDLE};
+    u->prompt = mmm_password_step(s, &u->change, line, step);
 }
 
 static void sign_in_input(Session *s, ErikaCommand c, char *line) {

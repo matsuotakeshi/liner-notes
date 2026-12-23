@@ -342,15 +342,11 @@ void wwiv_password(Session *s, char *line) {
     const MmmPasswordStep step = {.mode = u->password,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_PASSWORD_CHANGE,
-                                  .failure = DISPLAY_DIALOG_INVALID_ARGUMENT};
-    PasswordAction action = mmm_password_step(s, &u->change, line, step);
-    if (action == PASSWORD_STORE_OLD) {
-        u->password = 'p';
-    } else if (action == PASSWORD_STORE_NEW) {
-        u->password = 'c';
-    } else {
-        u->password = 0;
-    }
+                                  .failure = DISPLAY_DIALOG_INVALID_ARGUMENT,
+                                  .new_prompt = 'p',
+                                  .confirm_prompt = 'c',
+                                  .done_prompt = 0};
+    u->password = mmm_password_step(s, &u->change, line, step);
 }
 
 static int board_command(Session *s, WwivCommand c) {

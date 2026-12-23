@@ -416,15 +416,11 @@ static void password_input(Session *s, char *line) {
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = !strcmp(line, "/CANCEL"),
                                   .job = JOB_WANI_PASSWORD,
-                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED};
-    PasswordAction action = mmm_password_step(s, &u->change, line, step);
-    if (action == PASSWORD_STORE_OLD) {
-        u->password_step = 2;
-    } else if (action == PASSWORD_STORE_NEW) {
-        u->password_step = 3;
-    } else {
-        u->password_step = 0;
-    }
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,
+                                  .new_prompt = 2,
+                                  .confirm_prompt = 3,
+                                  .done_prompt = 0};
+    u->password_step = mmm_password_step(s, &u->change, line, step);
 }
 
 static int insert_personal(EditorDocument *d, const char *personal, int quote) {

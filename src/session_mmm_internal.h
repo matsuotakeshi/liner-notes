@@ -157,6 +157,7 @@ typedef struct {
     int mode, cancel;
     MmmJob job;
     DisplayScreen failure;
+    int new_prompt, confirm_prompt, done_prompt;
 } MmmPasswordStep;
 typedef enum {
     OPEN_BOARD_MENU,
@@ -319,11 +320,13 @@ void mmm_pfile_receive(Session *s, const char *bytes);
  */
 int mmm_pfile_require_text(Session *s);
 void mmm_pfile_append(Session *s, const char *text, size_t size);
-/** Consume and wipe a mutable password-change line. Only a request for the
- * next field retains the temporary values. The adapter owns prompt transitions,
- * and only the worker may change the account. */
-PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
-                                 MmmPasswordStep step);
+/**
+ * Consume and wipe a mutable password-change line. Return the adapter's next
+ * prompt after processing. Only the new and confirmation prompts retain
+ * temporary values. Cancel, rejection and submission all return done_prompt
+ * with both fields cleared. Only the worker may change the account.
+ */
+int mmm_password_step(Session *s, MmmPasswordChange *change, char *line, MmmPasswordStep step);
 void mmm_bad_service_command(Session *s);
 /** Request a session table page. Activity Core authorizes the requested scope. */
 void mmm_activity_page(Session *s, uint32_t cursor, int all, MmmJob job);

@@ -20,16 +20,19 @@
 #include <stdio.h>
 #include <string.h>
 
-PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
+int mmm_password_step(Session *s, MmmPasswordChange *change, char *line,
                                  MmmPasswordStep step) {
     size_t length = strlen(line);
     PasswordAction action =
         password_flow_action(step.mode, 1, step.cancel, length, !strcmp(line, change->old_password),
                              !strcmp(line, change->new_password));
+    int prompt = step.done_prompt;
     if (action == PASSWORD_STORE_OLD) {
         memcpy(change->old_password, line, length + 1);
+        prompt = step.new_prompt;
     } else if (action == PASSWORD_STORE_NEW) {
         memcpy(change->new_password, line, length + 1);
+        prompt = step.confirm_prompt;
     } else if (action == PASSWORD_CHANGE) {
         OperationRequest *q = mmm_request(s, 'k');
         if (q) {
@@ -44,7 +47,7 @@ PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, char *li
         OPENSSL_cleanse(change, sizeof(*change));
     }
     OPENSSL_cleanse(line, length);
-    return action;
+    return prompt;
 }
 
 void mmm_bad_service_command(Session *s) {

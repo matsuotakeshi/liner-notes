@@ -471,15 +471,11 @@ static void password(Session *s, char *line) {
     const MmmPasswordStep step = {.mode = mode,
                                   .cancel = same(line, "/CANCEL"),
                                   .job = JOB_NET_OPERATION,
-                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED};
-    PasswordAction action = mmm_password_step(s, &u->change, line, step);
-    if (action == PASSWORD_STORE_OLD) {
-        u->input = NC_PASSWORD_NEW;
-    } else if (action == PASSWORD_STORE_NEW) {
-        u->input = NC_PASSWORD_CONFIRM;
-    } else {
-        u->input = NC_IDLE;
-    }
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,
+                                  .new_prompt = NC_PASSWORD_NEW,
+                                  .confirm_prompt = NC_PASSWORD_CONFIRM,
+                                  .done_prompt = NC_IDLE};
+    u->input = mmm_password_step(s, &u->change, line, step);
 }
 
 static void move_pointer(Session *s, char *arg) {
