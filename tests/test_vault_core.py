@@ -80,6 +80,28 @@ with tempfile.TemporaryDirectory() as d:
     )
     assert (folder / 'index.dat').read_bytes() == index
 
+    records = [
+        category_entry(number, bytes([letter]))
+        for number, letter in zip((2, 17, 37, 43, 100, 155, 169), b'ABCDEFG')
+    ]
+    records.extend([
+        category_entry(180, b'Hidden'),
+        event('H', number=180),
+        entry('R', 200),
+        category_entry(201, b'H'),
+        category_entry(256, b'I'),
+        category_entry(257, b'I'),
+        category_entry(600, b'Last'),
+    ])
+    index = b'LNVLT001' + b''.join(records)
+    (folder / 'index.dat').write_bytes(index)
+    subprocess.run(
+        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse-pages', str(folder)],
+        check=True,
+        timeout=30,
+    )
+    assert (folder / 'index.dat').read_bytes() == index
+
     # The same sparse range must survive a snapshot without renumbering files.
     boards = [b'-|all|all', b'Docs|all|all']
     records = [

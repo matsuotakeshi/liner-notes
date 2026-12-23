@@ -1778,6 +1778,38 @@ static void sparse_files(const char *root, const Principal *manager, const Princ
     puts("PASS: sparse vault totals, board occupancy and snapshot");
 }
 
+/* Gaps consume numeric positions but never rows. A full page resumes at
+ * the ID after its last row, even if the next assigned ID is far away. */
+static void sparse_pages(const char *root, const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    VaultEntry files[VAULT_PAGE_ENTRIES];
+    VaultCategory categories[VAULT_PAGE_ENTRIES];
+    size_t count;
+    uint32_t next;
+    assert(vault_list(v, reader, 0, files, &count, &next) == VAULT_OK);
+    assert(count == 8 && files[0].id == 2 && files[7].id == 201 && next == 202);
+    assert(vault_list(v, reader, next, files, &count, &next) == VAULT_OK);
+    assert(count == 2 && files[0].id == 256 && files[1].id == 257 && next == 458);
+    assert(vault_list(v, reader, next, files, &count, &next) == VAULT_OK);
+    assert(count == 1 && files[0].id == 600 && !next);
+    assert(vault_search(v, reader, 1, "", "Last", files, &count, &next) == VAULT_OK);
+    assert(!count && next == 257);
+    assert(vault_list(v, reader, 258, files, &count, &next) == VAULT_OK);
+    assert(!count && next == 514);
+    assert(vault_list(v, reader, VAULT_ID_MAX, files, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    assert(vault_categories(v, reader, 0, categories, &count, &next) == VAULT_OK);
+    assert(count == 8 && !strcmp(categories[7].name, "H") && next == 202);
+    assert(vault_categories(v, reader, next, categories, &count, &next) == VAULT_OK);
+    assert(count == 1 && !strcmp(categories[0].name, "I") && categories[0].count == 2);
+    assert(next == 458);
+    assert(vault_categories(v, reader, next, categories, &count, &next) == VAULT_OK);
+    assert(count == 1 && !strcmp(categories[0].name, "Last") && !next);
+    vault_close(v);
+    puts("PASS: sparse vault pages preserve scan windows and resume immediately after full rows");
+}
+
 static void scan_limit(const char *root, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
@@ -1827,6 +1859,10 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "--category-windows")) {
         category_windows(argv[2], &reader);
+        return 0;
+    }
+    if (!strcmp(argv[1], "--sparse-pages")) {
+        sparse_pages(argv[2], &reader);
         return 0;
     }
     if (!strcmp(argv[1], "--scan-limit")) {
