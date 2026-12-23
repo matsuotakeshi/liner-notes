@@ -10,6 +10,7 @@
 
 typedef enum { FAIL_PAYLOAD = 1, FAIL_ENTRY, FAIL_COPY_EVENT, FAIL_ASCII } FailureStage;
 static unsigned writes_left, syncs_left;
+static unsigned chunk_limit, reads_left;
 
 static int fail_now(unsigned *remaining) {
     if (*remaining && --*remaining == 0) {
@@ -20,16 +21,35 @@ static int fail_now(unsigned *remaining) {
 }
 
 #ifdef _WIN32
+static int test_read(int fd, void *bytes, unsigned size) {
+    if (chunk_limit && size > chunk_limit) {
+        size = chunk_limit;
+    }
+    return fail_now(&reads_left) ? -1 : _read(fd, bytes, size);
+}
 static int test_write(int fd, const void *bytes, unsigned size) {
+    if (chunk_limit && size > chunk_limit) {
+        size = chunk_limit;
+    }
     return fail_now(&writes_left) ? -1 : _write(fd, bytes, size);
 }
 static int test_sync(int fd) {
     return fail_now(&syncs_left) ? -1 : _commit(fd);
 }
+#define _read test_read
 #define _write test_write
 #define _commit test_sync
 #else
+static ssize_t test_read(int fd, void *bytes, size_t size) {
+    if (chunk_limit && size > chunk_limit) {
+        size = chunk_limit;
+    }
+    return fail_now(&reads_left) ? -1 : storage_read(fd, bytes, size);
+}
 static ssize_t test_write(int fd, const void *bytes, size_t size) {
+    if (chunk_limit && size > chunk_limit) {
+        size = chunk_limit;
+    }
     return fail_now(&writes_left) ? -1 : storage_write(fd, bytes, size);
 }
 static int test_sync(int fd) {
@@ -40,6 +60,7 @@ static int test_sync(int fd) {
     }
     return storage_sync(fd);
 }
+#define storage_read test_read
 #define storage_write test_write
 #define storage_sync test_sync
 #endif
@@ -47,12 +68,44 @@ static int test_sync(int fd) {
 #undef _POSIX_C_SOURCE
 #include "../src/vault.c"
 #ifdef _WIN32
+#undef _read
 #undef _write
 #undef _commit
 #else
+#undef storage_read
 #undef storage_write
 #undef storage_sync
 #endif
+
+/* Force short transfers for the index and payload. After a positive prefix,
+ * an I/O error must stop the operation without publishing a partial copy. */
+static void fragmented_transfers(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/fragmented", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    Vault *v = NULL;
+    VaultEntry entry;
+    chunk_limit = 3;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    assert(vault_import(v, &manager, source, "test", "", &entry) == VAULT_OK && entry.id == 1);
+
+    writes_left = 2;
+    assert(vault_copy(v, &manager, 1, "", &entry) == VAULT_STORAGE);
+    assert(!writes_left && entry.id == 1 && v->last == 1);
+    assert(vault_copy(v, &manager, 1, "", &entry) == VAULT_OK && entry.id == 2);
+    vault_close(v);
+
+    reads_left = 2;
+    assert(vault_open(dir, &v) == VAULT_STORAGE && !v && !reads_left);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    unsigned char data[9] = {0};
+    size_t count = 0;
+    assert(vault_read_block(v, &manager, 2, 0, data, sizeof(data), &count) == VAULT_OK);
+    assert(count == 7 && !memcmp(data, "payload", count));
+    vault_close(v);
+    chunk_limit = 0;
+}
 
 /* A failed import must not publish its computed digest. A copy with a
  * different digest must fail before attempting to sync the target. */
@@ -1382,6 +1435,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    fragmented_transfers(argv[1], source);
     payload_before_index(argv[1], source);
     payload_measurement(argv[1]);
     upload_file_selection(argv[1]);
