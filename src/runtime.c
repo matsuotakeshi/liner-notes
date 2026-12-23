@@ -1,7 +1,7 @@
 /* Liner notes: a native C BBS inspired by RTBBS. No legacy ASM/ABI emulation. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
-#include "command_word.h"
+#include "runtime_display.h"
 #include "runtime_options.h"
 #include "runtime_presentation.h"
 #include "connection_core.h"
@@ -19,7 +19,6 @@
 #include "vault.h"
 #include "ui.h"
 #include "session.h"
-#include "session_display.h"
 #include "session_io.h"
 #include "ssh_transport.h"
 #include "doors.h"
@@ -270,21 +269,13 @@ static int queue_bytes(void *context, const unsigned char *data, size_t size) {
     Connection *c = context;
     return connection_output_append(&c->pending, c->output, sizeof(c->output), data, size);
 }
-static int interactive_transport(const Connection *c) {
-    return c->terminal.mode != TERMINAL_RAW && !session_uses_connector(&c->app);
-}
-
-static int interactive_text(const Connection *c) {
-    return interactive_transport(c) && session_ui_snapshot(&c->app).menu;
-}
-
 static int app_write(void *context, const char *data, size_t size) {
     Connection *c = context;
     Terminal *t = &c->terminal;
     terminal_set_binary(t, session_binary_output(&c->app));
     /* The sink only queues bytes. One UI snapshot covers this write and
      * any redraw, but must not survive a return to the session. */
-    int interactive = interactive_transport(c);
+    int interactive = runtime_interactive_transport(&c->app, t);
     SessionUiSnapshot ui = {0};
     if (interactive || (t->mode != TERMINAL_RAW && t->size)) {
         ui = session_ui_snapshot(&c->app);
@@ -824,97 +815,11 @@ static int door_advance(Connection *c, uint64_t now, int allow_input) {
     return 1;
 }
 
-static void charset_notice(Connection *c, DisplayScreen screen, TerminalEncoding encoding) {
-    char text[DISPLAY_OUTPUT_MAX];
-    if (session_display_render_charset_notice(&c->app, screen, terminal_encoding_name(encoding),
-                                              text, sizeof(text)))
-        session_impl_queue_text(&c->app, text);
-    else
-        session_display_unavailable(&c->app);
-}
 static void restore_charset(void *context, TerminalEncoding saved) {
     Connection *c = context;
-    if (c->charset_explicit || c->terminal.mode == TERMINAL_RAW)
-        return;
-    int interactive = interactive_text(c);
-    TerminalEncoding encoding =
-        interactive && saved != CHARSET_UNSET ? saved : defaults.default_encoding;
-    if (encoding == c->terminal.charset.encoding)
-        return;
-    int restored = terminal_charset_set(&c->terminal.charset, encoding);
-    if (interactive)
-        charset_notice(
-            c, restored ? DISPLAY_GUIDE_CHARSET_RESTORED : DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,
-            encoding);
-}
-/* Reject the wrong length or delimiter before taking a UI snapshot.
- * Only menu sessions interpret display settings. */
-static const char *display_argument(const Connection *c, const char *key) {
-    const char *line = c->terminal.line;
-    size_t len = strlen(key);
-    if (c->terminal.size < len || (line[len] && line[len] != ' ') || !interactive_text(c)) {
-        return NULL;
+    if (!c->charset_explicit) {
+        runtime_display_restore(&c->app, &c->terminal, saved, defaults.default_encoding);
     }
-    return command_space_argument(line, key);
-}
-
-static int appearance_command(Connection *c) {
-    const char *value = display_argument(c, "THEME");
-    if (!value) {
-        return 0;
-    }
-    if (!session_display_theme_command(&c->app, value))
-        return 0;
-    if (!c->app.core.pending)
-        session_impl_prompt(&c->app);
-    return 1;
-}
-
-/* A successful selection, even of the active codec, overrides login restore.
- * A rejected name or unavailable converter must preserve the previous choice. */
-static DisplayScreen select_charset(Connection *c, const char *value, DisplayMenuView *menu) {
-    TerminalEncoding encoding;
-    if (!terminal_encoding_parse(value, &encoding) ||
-        !terminal_charset_set(&c->terminal.charset, encoding)) {
-        return DISPLAY_GUIDE_CHARSET_INVALID;
-    }
-    c->charset_explicit = 1;
-    menu->charset_name = terminal_encoding_name(encoding);
-    return DISPLAY_GUIDE_CHARSET_SELECTED;
-}
-
-static void list_charsets(Session *s, const char *current) {
-    char available[128] = "";
-    if (!terminal_charset_list(available, sizeof(available))) {
-        session_display_unavailable(s);
-        return;
-    }
-    DisplayMenuView menu = {.charset_name = current, .charset_list = available};
-    session_display_menu_or_notice(s, DISPLAY_CHARSET_LIST, &menu);
-}
-
-static int encoding_command(Connection *c) {
-    const char *value = display_argument(c, "CHARSET");
-    Session *s = &c->app;
-    if (!value || !session_ui_command_ready(s)) {
-        return 0;
-    }
-    DisplayMenuView menu = {.charset_name = terminal_encoding_name(c->terminal.charset.encoding)};
-    DisplaySettingAction action = session_display_action(value);
-    if (action == SETTING_LIST) {
-        list_charsets(s, menu.charset_name);
-    } else if (action == SETTING_SAVE || action == SETTING_RESET) {
-        TerminalEncoding target =
-            action == SETTING_RESET ? CHARSET_UNSET : c->terminal.charset.encoding;
-        if (session_display_charset_save(s, target, &menu)) {
-            return 1; /* The queued result owns the prompt. */
-        }
-    } else {
-        DisplayScreen screen = *value ? select_charset(c, value, &menu) : DISPLAY_CHARSET_HELP;
-        session_display_menu_or_notice(s, screen, &menu);
-    }
-    session_impl_prompt(s);
-    return 1;
 }
 
 static int handle_scan_input(Connection *c, uint64_t now) {
@@ -957,11 +862,8 @@ static void dispatch_terminal_event(Connection *c, int result, uint64_t now) {
     if (result == TERMINAL_KEY) {
         session_key(s, t->key, now);
     } else if (result == TERMINAL_ENCODING_ERROR) {
-        charset_notice(c, DISPLAY_GUIDE_CHARSET_RETRY, t->charset.encoding);
-        if (s->core.active) {
-            session_impl_prompt(s);
-        }
-    } else if (!appearance_command(c) && !encoding_command(c)) {
+        runtime_display_retry(s, t->charset.encoding);
+    } else if (!runtime_display_command(s, t, &c->charset_explicit)) {
         session_line(s, t->line, t->size, now);
     }
     terminal_clear(t);
@@ -1023,7 +925,7 @@ static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
  * the caller drops the entire buffer. Otherwise retain the unconsumed suffix. */
 static int advance_interactive(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
-    terminal_set_text_encoding(&c->terminal, interactive_text(c));
+    terminal_set_text_encoding(&c->terminal, runtime_interactive_text(&c->app, &c->terminal));
     if (!tick_interactive(c, now, allow_input)) {
         return 0;
     }

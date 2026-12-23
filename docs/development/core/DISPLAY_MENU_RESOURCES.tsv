@@ -321,8 +321,8 @@ DISPLAY_NET_BOARDS_CATEGORY	menus/category-boards.txt	session_net_cock_display.c
 DISPLAY_NET_CHAT_CATEGORY	menus/category-chat.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_MAIL_CATEGORY	menus/category-mail.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NET_REGISTRATION_CATEGORY	menus/category-registration.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_CHARSET_HELP	menus/charset-help.txt	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_CHARSET_LIST	menus/charset-list.txt	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CHARSET_HELP	menus/charset-help.txt	runtime_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CHARSET_LIST	menus/charset-list.txt	runtime_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_CHAT_PROMPT	menus/chat-prompt.txt	session_chat.c, session_mmm_menu.c	UI	―	―	UI	UI	―	UI	UI	―	UI
 DISPLAY_DIALOG_CHAT_ROOM	menus/chat-room-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_CHAT_ROOM_MENU	menus/chat-room.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
@@ -504,14 +504,14 @@ DISPLAY_GUIDE_BOARD_EMPTY	messages.txt#GUIDE_BOARD_EMPTY		共通	共通	共通	�
 DISPLAY_GUIDE_BOARD_END	messages.txt#GUIDE_BOARD_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BODY_LIMIT	messages.txt#GUIDE_BODY_LIMIT	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BODY_REQUIRED	messages.txt#GUIDE_BODY_REQUIRED	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHARSET_INVALID	messages.txt#GUIDE_CHARSET_INVALID	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_INVALID	messages.txt#GUIDE_CHARSET_INVALID	runtime_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_LOGIN	messages.txt#GUIDE_CHARSET_LOGIN	session_display_settings.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_RESET	messages.txt#GUIDE_CHARSET_RESET	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHARSET_RESTORED	messages.txt#GUIDE_CHARSET_RESTORED	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHARSET_RESTORE_FAILED	messages.txt#GUIDE_CHARSET_RESTORE_FAILED	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHARSET_RETRY	messages.txt#GUIDE_CHARSET_RETRY	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RESTORED	messages.txt#GUIDE_CHARSET_RESTORED	runtime_display.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RESTORE_FAILED	messages.txt#GUIDE_CHARSET_RESTORE_FAILED	runtime_display.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RETRY	messages.txt#GUIDE_CHARSET_RETRY	runtime_display.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_SAVED	messages.txt#GUIDE_CHARSET_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_CHARSET_SELECTED	messages.txt#GUIDE_CHARSET_SELECTED	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_SELECTED	messages.txt#GUIDE_CHARSET_SELECTED	runtime_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_DISABLED	messages.txt#GUIDE_CHAT_DISABLED	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_INPUT	messages.txt#GUIDE_CHAT_INPUT	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_PREF_SAVED	messages.txt#GUIDE_CHAT_PREF_SAVED	session_mmm_chat.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
