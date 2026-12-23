@@ -731,18 +731,25 @@ int storage_rename(const char *from, const char *to) {
 }
 /* These kind numbers are persisted in record_streams. */
 static int stream_kind(const unsigned char magic[8], int version) {
-    if (!memcmp(magic, "RTBOARD4", 8) || !memcmp(magic, "RTBOARD5", 8))
+    if (!memcmp(magic, "RTBOARD4", 8) || !memcmp(magic, "RTBOARD5", 8)) {
         return 1;
-    if (!memcmp(magic, "LNMAIL01", 8))
+    }
+    if (!memcmp(magic, "LNMAIL01", 8)) {
         return 2;
-    if (!memcmp(magic, "RTMEMB01", 8))
+    }
+    if (!memcmp(magic, "RTMEMB01", 8)) {
         return 3;
-    if (version >= 3)
-        for (size_t i = 0; i < sizeof(event_magics) / sizeof(event_magics[0]); i++)
-            if (!memcmp(magic, event_magics[i], 8))
+    }
+    if (version >= 3) {
+        for (size_t i = 0; i < sizeof(event_magics) / sizeof(event_magics[0]); i++) {
+            if (!memcmp(magic, event_magics[i], 8)) {
                 return (int)i + 4;
-    if (version >= 5 && !memcmp(magic, "LNVLT001", 8))
+            }
+        }
+    }
+    if (version >= 5 && !memcmp(magic, "LNVLT001", 8)) {
         return 17;
+    }
     return 0;
 }
 static int register_stream_header(Store *s, int kind, const unsigned char magic[8]) {
@@ -757,8 +764,9 @@ static int register_stream_header(Store *s, int kind, const unsigned char magic[
     sqlite3_bind_blob(q, 3, magic, 8, SQLITE_STATIC);
     int ok = sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
-    if (!ok)
+    if (!ok) {
         return 0;
+    }
     s->kind = kind;
     return 1;
 }
@@ -775,32 +783,39 @@ static int insert_pending_rows(Store *s, unsigned char *r) {
             ok = 0;
             break;
         }
-        if (n > head)
+        if (n > head) {
             ok = storage_read(s->fd, r + head, n - head) == (ssize_t)(n - head);
-        if (ok)
+        }
+        if (ok) {
             ok = row_insert(s, at, r, n);
+        }
         at += (sqlite3_int64)n;
     }
     return ok;
 }
 static int rows_flush(Store *s) {
-    if (storage_version < 2 || s->length < 8)
+    if (storage_version < 2 || s->length < 8) {
         return 1;
+    }
     sqlite3_int64 saved = s->position;
     s->position = 0;
     unsigned char magic[8];
     int ok = storage_read(s->fd, magic, 8) == 8;
     s->position = saved;
-    if (!ok)
+    if (!ok) {
         return 0;
+    }
     int kind = stream_kind(magic, storage_version);
-    if (!kind)
+    if (!kind) {
         return !s->kind;
-    if (!register_stream_header(s, kind, magic))
+    }
+    if (!register_stream_header(s, kind, magic)) {
         return 0;
+    }
     unsigned char *r = malloc(ROW_MAX);
-    if (!r)
+    if (!r) {
         return 0;
+    }
     ok = insert_pending_rows(s, r);
     free(r);
     s->position = saved;
