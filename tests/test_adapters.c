@@ -2196,6 +2196,48 @@ static void check_prompt_flags(Session *s) {
     m->input = saved;
 }
 
+/** The initial identification line is also used by non-menu clients. */
+static void check_station_entry(const Memory *output, int initial, int greet, int news) {
+    const char *data = (const char *)output->data;
+    const char *probe = "RTBBS-PROBE 4294967295\r\n";
+    assert(!!strstr(data, "RTBBS-PROBE") == initial);
+    if (initial) {
+        assert(!strncmp(data, probe, strlen(probe)));
+        data += strlen(probe);
+        assert(!strstr(data, "RTBBS-PROBE"));
+    }
+    const char *banner = strstr(data, "Bulletin Board System");
+    const char *welcome = strstr(data, "Welcome to ");
+    const char *notice = strstr(data, "No station news.");
+    assert(!!banner == greet && !!welcome == greet && !!notice == news);
+    if (greet)
+        assert(banner < welcome);
+    if (news)
+        assert(welcome && welcome < notice);
+}
+
+static void rtbbs_station_entry(void) {
+    static Session s;
+    static SessionRtbbsState ui;
+    static Memory output;
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_rtbbs();
+    s.ui_binding.state = &ui;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = 1;
+    s.core.id = 4294967295UL;
+    for (int menu = 0; menu <= 1; menu++) {
+        for (int initial = 1; initial >= 0; initial--) {
+            reset(&output);
+            s.ui_binding.active->enter(&s, initial, menu, LANGUAGE_EN);
+            check_station_entry(&output, initial, initial && menu, initial && menu);
+            if (!menu)
+                assert(output.size == (initial ? strlen("RTBBS-PROBE 4294967295\r\n") : 0));
+        }
+    }
+}
+
 /* A local TOPIC parser and a password-specific busy notice are independent.
  * Only an initial Erika connection includes the station greeting. */
 static void profile_entry_and_notices(void) {
@@ -2216,13 +2258,11 @@ static void profile_entry_and_notices(void) {
         s.connection.io = (SessionIO){&output, text, NULL, NULL};
         s.connection.columns = 80;
         s.core.active = 1;
+        s.core.id = 4294967295UL;
         for (int initial = 1; initial >= 0; initial--) {
             reset(&output);
             ui->enter(&s, initial, 1, LANGUAGE_EN);
-            assert(!!strstr((char *)output.data, "RTBBS-PROBE") == initial);
-            int greet = initial && ui == session_ui_erika_k();
-            assert(!!strstr((char *)output.data, "Bulletin Board System") == greet);
-            assert(!!strstr((char *)output.data, "Welcome to ") == greet);
+            check_station_entry(&output, initial, initial && ui == session_ui_erika_k(), 0);
         }
         check_prompt_flags(&s);
         s.core.user = s.core.pending = 1;
@@ -4226,6 +4266,7 @@ int main(int argc, char **argv) {
     editor_transitions();
     conference_pages();
     busy_topic_commands();
+    rtbbs_station_entry();
     profile_entry_and_notices();
     topic_pages();
     board_parent_commands();
