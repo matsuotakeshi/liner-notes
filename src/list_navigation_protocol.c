@@ -65,7 +65,8 @@ void vault_children_response(VaultNavigation *v, const char *text) {
     while (row && *row) {
         row += 2;
         unsigned index = 0, next = 0;
-        char path[49];
+        _Static_assert(VAULT_CATEGORY_BYTES == 48, "match the legacy CHILD field width");
+        char path[VAULT_CATEGORY_BYTES + 1];
         if (sscanf(row, "CHILD %u %48[^|]", &index, path) == 2)
             vault_children_row(v, index, path);
         if (sscanf(row, "END CHILDREN NEXT %u", &next) == 1) {

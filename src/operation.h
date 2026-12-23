@@ -110,7 +110,7 @@ typedef struct {
     uint32_t ids[BATCH_CAPACITY];
     unsigned child_count;
     uint32_t child_next;
-    char children[16][49];
+    char children[VAULT_CHILD_SLOTS][VAULT_CATEGORY_BYTES + 1];
 } OperationFeedback;
 typedef OperationFeedback BoardFeedback;
 typedef struct {

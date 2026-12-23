@@ -1,5 +1,6 @@
 #ifndef LIST_NAVIGATION_CORE_H
 #define LIST_NAVIGATION_CORE_H
+#include "app_limits.h"
 #include <stdint.h>
 /* Event-loop-owned continuation state. No UI, worker, storage or ACL grants. */
 typedef enum {
@@ -39,11 +40,11 @@ void profile_walk_complete(ProfileWalk *, uint32_t next);
 void profile_walk_reset(ProfileWalk *);
 
 typedef struct {
-    char children[16][49];
+    char children[VAULT_CHILD_SLOTS][VAULT_CATEGORY_BYTES + 1];
     unsigned count;
     uint32_t next;
     int child_view;
-    char path[49], selection[49];
+    char path[VAULT_CATEGORY_BYTES + 1], selection[VAULT_CATEGORY_BYTES + 1];
     int selecting;
 } VaultNavigation;
 void vault_navigation_reset(VaultNavigation *);
@@ -53,8 +54,18 @@ void vault_navigation_begin(VaultNavigation *, const char *path);
 int vault_navigation_complete(VaultNavigation *, int accepted);
 void vault_children_begin(VaultNavigation *);
 void vault_children_row(VaultNavigation *, unsigned index, const char *path);
+/**
+ * @brief Replace a directory view from bounded worker feedback, without changing the path.
+ * @param v Session navigation state.
+ * @param paths Borrowed, terminated paths in display order.
+ * @param count Reported number of children, capped at the available slots.
+ * @param next Cursor to use when requesting a continuation.
+ */
+void vault_children_replace(VaultNavigation *v,
+                            const char paths[VAULT_CHILD_SLOTS][VAULT_CATEGORY_BYTES + 1],
+                            unsigned count, uint32_t next);
 const char *vault_children_select(const VaultNavigation *, unsigned index);
 const char *vault_navigation_path(const VaultNavigation *);
 /* Writes a 49-byte caller-owned path, returning 0 at root. No state mutation. */
-int vault_navigation_parent(const VaultNavigation *, char out[49]);
+int vault_navigation_parent(const VaultNavigation *, char out[VAULT_CATEGORY_BYTES + 1]);
 #endif

@@ -26,7 +26,7 @@ typedef struct {
     uint32_t ids[BATCH_CAPACITY];
 } VaultQueryMatch;
 typedef struct {
-    char name[49], display[81];
+    char name[VAULT_CATEGORY_BYTES + 1], display[81];
 } VaultQueryChild;
 /* Keep the legacy whole-backend-page rule: seven already collected children
  * plus eight on the final page can produce fifteen, without losing its cursor. */

@@ -9,5 +9,8 @@
 #define ZMODEM_MAX 24
 #define VAULT_MAX_BYTES (1024u * 1024u * 1024u)
 #define VAULT_BATCH_BYTES (16ULL * 1024 * 1024 * 1024)
+#define VAULT_CATEGORY_BYTES 48
+/* Legacy navigation accepts a sixteenth slot even though a query returns at most 15. */
+enum { VAULT_CHILD_SLOTS = 16 };
 enum { BATCH_CAPACITY = 16 };
 #endif

@@ -414,12 +414,7 @@ int session_impl_vault_children_result(Session *s, const BoardResult *completion
         return 0;
     }
     VaultNavigation *vault = &rtbbs(s)->files.vault;
-    vault_children_begin(vault);
-    size_t capacity = sizeof(feedback->children) / sizeof(feedback->children[0]);
-    for (unsigned i = 0; i < feedback->child_count && i < capacity; i++) {
-        vault_children_row(vault, i + 1, feedback->children[i]);
-    }
-    vault->next = feedback->child_next;
+    vault_children_replace(vault, feedback->children, feedback->child_count, feedback->child_next);
     if (!render_children(s, &completion->page)) {
         session_impl_queue_text(s, completion->text);
     }

@@ -12,7 +12,6 @@
 #define VAULT_MAX_EVENTS 10000
 /* One storage page of files, categories or boards. Audit pages have a separate limit. */
 enum { VAULT_PAGE_ENTRIES = 8 };
-#define VAULT_CATEGORY_BYTES 48
 #define VAULT_PROTOCOL_BYTES 11
 #define VAULT_UPLOADS 24
 #define VAULT_UPLOADS_PER_SUBJECT 2
@@ -42,7 +41,7 @@ typedef struct {
     uint32_t count;
 } VaultCategory;
 typedef struct {
-    char name[49], read[65], upload[65], display[81], info[8193], sigop[80];
+    char name[VAULT_CATEGORY_BYTES + 1], read[65], upload[65], display[81], info[8193], sigop[80];
     int can_upload, can_manage, menu, locked;
     unsigned order, keep;
 } VaultBoard;

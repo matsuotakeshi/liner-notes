@@ -427,6 +427,10 @@ static void list_files(const VaultCommand *cmd, BoardResult *response) {
     render_files(response, &page, kind, label);
 }
 
+_Static_assert(sizeof(((VaultQueryChildren *)0)->rows) / sizeof(VaultQueryChild) <=
+                   VAULT_CHILD_SLOTS,
+               "a complete directory page must fit in child feedback");
+
 static void list_children(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryChildren page;
     VaultResult result =
