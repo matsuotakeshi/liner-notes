@@ -3,6 +3,7 @@
 #include "vault_files.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -65,12 +66,20 @@ VaultResult vault_check_payload_length(int fd, uint32_t expected) {
     return size == expected ? VAULT_OK : VAULT_INVALID;
 }
 
-int vault_open_payload(const char *root, uint32_t id, const uint32_t *expected_size) {
+static int open_numbered_file(const char *root, uint32_t id, int flags) {
     char name[VAULT_PATH_CAPACITY];
     if (!vault_payload_path(root, id, VAULT_BIN, name)) {
         return -1;
     }
-    int fd = vault_open_regular(name, O_RDONLY);
+    return vault_open_regular(name, flags);
+}
+
+int vault_create_payload(const char *root, uint32_t id) {
+    return open_numbered_file(root, id, O_WRONLY | O_CREAT | O_EXCL);
+}
+
+int vault_open_payload(const char *root, uint32_t id, const uint32_t *expected_size) {
+    int fd = open_numbered_file(root, id, O_RDONLY);
     if (fd >= 0 && expected_size && vault_check_payload_length(fd, *expected_size) != VAULT_OK) {
         CLOSE(fd);
         return -1;
@@ -96,9 +105,35 @@ VaultPayloadStatus vault_payload_size(const char *root, uint32_t id, VaultPayloa
     return vault_file_size(file, size);
 }
 
+int vault_link_upload(const char *root, uint32_t id) {
+    char part[VAULT_PATH_CAPACITY], file[VAULT_PATH_CAPACITY];
+    if (!vault_payload_path(root, id, VAULT_PART, part) ||
+        !vault_payload_path(root, id, VAULT_BIN, file)) {
+        return 0;
+    }
+#ifdef _WIN32
+    return CreateHardLinkA(file, part, NULL) != 0;
+#else
+    return link(part, file) == 0;
+#endif
+}
+
+int vault_remove_payload(const char *root, uint32_t id, VaultPayloadKind kind) {
+    char file[VAULT_PATH_CAPACITY];
+    uint64_t size;
+    VaultPayloadStatus status = vault_payload_size(root, id, kind, file, &size);
+    return status == PAYLOAD_ABSENT || (status == PAYLOAD_PRESENT && !remove(file));
+}
+
+typedef struct {
+    char name[VAULT_PATH_CAPACITY];
+    uint64_t size; /**< Measured only for a staged file, zero for a partial source. */
+    int staged;    /**< The numbered file already exists. */
+} UploadLocation;
+
 /* Under the index lock, prefer the numbered payload even if the partial
  * file still exists. Only absence permits falling back to the partial file. */
-static int locate_upload(const char *root, uint32_t id, VaultUploadSource *source) {
+static int locate_upload(const char *root, uint32_t id, UploadLocation *source) {
     source->size = 0;
     VaultPayloadStatus status =
         vault_payload_size(root, id, VAULT_BIN, source->name, &source->size);
@@ -115,22 +150,24 @@ typedef enum { UPLOAD_RESUME, UPLOAD_FINALIZE } UploadIntent;
  * finalization may do so only for an empty reservation. Never recreate a
  * staged payload or open it for resume. Only success transfers the descriptor. */
 static VaultResult open_upload_source(const char *root, uint32_t id, uint32_t reserved,
-                                      UploadIntent intent, VaultUploadSource *source, int *fd) {
-    if (!locate_upload(root, id, source)) {
+                                      UploadIntent intent, VaultUploadSource *source) {
+    UploadLocation location;
+    if (!locate_upload(root, id, &location)) {
         return VAULT_STORAGE;
     }
-    if (source->staged && intent == UPLOAD_RESUME) {
+    if (location.staged && intent == UPLOAD_RESUME) {
         return VAULT_INVALID;
     }
-    int create_part = !source->staged && (intent == UPLOAD_RESUME || !reserved);
-    int blob = vault_open_regular(source->name, O_RDWR);
+    int create_part = !location.staged && (intent == UPLOAD_RESUME || !reserved);
+    int blob = vault_open_regular(location.name, O_RDWR);
     if (blob < 0 && errno == ENOENT && create_part) {
-        blob = vault_open_regular(source->name, O_RDWR | O_CREAT | O_EXCL);
+        blob = vault_open_regular(location.name, O_RDWR | O_CREAT | O_EXCL);
     }
     if (blob < 0) {
         return VAULT_STORAGE;
     }
-    *fd = blob;
+    source->fd = blob;
+    source->staged = location.staged;
     return VAULT_OK;
 }
 
@@ -146,7 +183,7 @@ static VaultResult upload_progress(uint64_t size, uint32_t reserved, uint32_t *o
 
 VaultResult vault_upload_received(const char *root, uint32_t id, uint32_t reserved,
                                   uint32_t *size) {
-    VaultUploadSource source;
+    UploadLocation source;
     if (!locate_upload(root, id, &source)) {
         return VAULT_STORAGE;
     }
@@ -161,22 +198,21 @@ VaultResult vault_upload_received(const char *root, uint32_t id, uint32_t reserv
 VaultResult vault_open_upload_part(const char *root, uint32_t id, uint32_t reserved,
                                    VaultUploadPart *part) {
     VaultUploadSource source;
-    int blob;
-    VaultResult result = open_upload_source(root, id, reserved, UPLOAD_RESUME, &source, &blob);
+    VaultResult result = open_upload_source(root, id, reserved, UPLOAD_RESUME, &source);
     if (result != VAULT_OK) {
         return result;
     }
     uint64_t size;
-    if (vault_measure_payload(blob, &size) != VAULT_OK ||
+    if (vault_measure_payload(source.fd, &size) != VAULT_OK ||
         upload_progress(size, reserved, &part->size) != VAULT_OK) {
-        CLOSE(blob);
+        CLOSE(source.fd);
         return VAULT_STORAGE;
     }
-    part->fd = blob;
+    part->fd = source.fd;
     return VAULT_OK;
 }
 
 VaultResult vault_open_upload_finish(const char *root, uint32_t id, uint32_t reserved,
-                                     VaultUploadSource *source, int *fd) {
-    return open_upload_source(root, id, reserved, UPLOAD_FINALIZE, source, fd);
+                                     VaultUploadSource *source) {
+    return open_upload_source(root, id, reserved, UPLOAD_FINALIZE, source);
 }

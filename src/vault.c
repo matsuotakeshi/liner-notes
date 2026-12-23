@@ -1145,35 +1145,13 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
     return 1;
 }
 
-/* Unlink only internally numbered, regular unpublished files under the lock. */
-static int remove_staged(const char *file) {
-    uint64_t size;
-    VaultPayloadStatus status = vault_file_size(file, &size);
-    return status == PAYLOAD_ABSENT || (status == PAYLOAD_PRESENT && !remove(file));
-}
-
-/* Finish a group of removals under the index lock. Sync even if a retry
- * finds the last name already gone. Earlier failures must short-circuit. */
-static VaultResult remove_and_sync(Vault *v, const char *file) {
-    if (!remove_staged(file) || !dir_sync(v)) {
+/* Sync even when retrying an already removed name. A failed probe or
+ * removal must stop the operation before the directory sync. */
+static VaultResult remove_and_sync(Vault *v, uint32_t id, VaultPayloadKind kind) {
+    if (!vault_remove_payload(v->root, id, kind) || !dir_sync(v)) {
         return VAULT_STORAGE;
     }
     return VAULT_OK;
-}
-
-typedef enum { REMOVE_DELETED_FILE, REMOVE_ACTIVE_UPLOAD } PayloadRemoval;
-
-static VaultResult remove_numbered_payload(Vault *v, uint32_t id, PayloadRemoval removal) {
-    char file[VAULT_PATH_CAPACITY];
-    if (removal == REMOVE_ACTIVE_UPLOAD) {
-        if (!vault_payload_path(v->root, id, VAULT_PART, file) || !remove_staged(file)) {
-            return VAULT_STORAGE;
-        }
-    }
-    if (!vault_payload_path(v->root, id, VAULT_BIN, file)) {
-        return VAULT_STORAGE;
-    }
-    return remove_and_sync(v, file);
 }
 
 /* Consume the exclusive target descriptor, borrowing the source. Only a
@@ -1209,11 +1187,7 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
     if (operation != PAYLOAD_IMPORT && operation != PAYLOAD_COPY) {
         return VAULT_INVALID;
     }
-    char dest[VAULT_PATH_CAPACITY];
-    if (!vault_payload_path(v->root, entry->id, VAULT_BIN, dest)) {
-        return VAULT_STORAGE;
-    }
-    int target = vault_open_regular(dest, O_WRONLY | O_CREAT | O_EXCL);
+    int target = vault_create_payload(v->root, entry->id);
     if (target < 0) {
         return VAULT_STORAGE;
     }
@@ -1226,7 +1200,7 @@ static VaultResult publish_payload(Vault *v, PayloadOperation operation, int sou
             return result;
         }
     }
-    VaultResult cleanup = remove_and_sync(v, dest);
+    VaultResult cleanup = remove_and_sync(v, entry->id, VAULT_BIN);
     return cleanup == VAULT_OK ? result : cleanup;
 }
 
@@ -1477,7 +1451,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
             return result;
         }
     }
-    return remove_numbered_payload(v, id, REMOVE_DELETED_FILE);
+    return remove_and_sync(v, id, VAULT_BIN);
 }
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
@@ -1493,7 +1467,10 @@ VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
 /* Do not close the reservation until both names are gone. Unlike
  * reclaim, the cancellation record follows cleanup and directory sync. */
 static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, uint32_t id) {
-    VaultResult result = remove_numbered_payload(v, id, REMOVE_ACTIVE_UPLOAD);
+    if (!vault_remove_payload(v->root, id, VAULT_PART)) {
+        return VAULT_STORAGE;
+    }
+    VaultResult result = remove_and_sync(v, id, VAULT_BIN);
     if (result != VAULT_OK) {
         return result;
     }
@@ -1530,45 +1507,28 @@ static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
     return SYNC(blob) ? VAULT_STORAGE : VAULT_OK;
 }
 
-static int link_upload(Vault *v, uint32_t id, const char *part) {
-    char file[VAULT_PATH_CAPACITY];
-    if (!vault_payload_path(v->root, id, VAULT_BIN, file)) {
-        return 0;
-    }
-#ifdef _WIN32
-    return CreateHardLinkA(file, part, NULL) != 0;
-#else
-    return link(part, file) == 0;
-#endif
-}
-
 /** Under the index lock, stage verified data without publishing it in the index.
  * A retry may find the numbered file already linked. Verify it again and never
  * replace it. Keep the two directory syncs on either side of part removal.
  */
 static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload) {
     VaultUploadSource source;
-    int blob;
-    VaultResult r = vault_open_upload_finish(v->root, id, upload->size, &source, &blob);
+    VaultResult r = vault_open_upload_finish(v->root, id, upload->size, &source);
     if (r != VAULT_OK) {
         return r;
     }
-    r = verify_upload(v, blob, upload);
-    CLOSE(blob);
+    r = verify_upload(v, source.fd, upload);
+    CLOSE(source.fd);
     if (r != VAULT_OK) {
         return r;
     }
-    if (!source.staged && !link_upload(v, id, source.name)) {
+    if (!source.staged && !vault_link_upload(v->root, id)) {
         return VAULT_STORAGE;
     }
     if (!dir_sync(v)) {
         return VAULT_STORAGE;
     }
-    /* Cleanup always targets the partial name, never the staged payload. */
-    if (source.staged && !vault_payload_path(v->root, id, VAULT_PART, source.name)) {
-        return VAULT_STORAGE;
-    }
-    return remove_and_sync(v, source.name);
+    return remove_and_sync(v, id, VAULT_PART);
 }
 
 VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {

@@ -1317,15 +1317,18 @@ static void index_reload(const char *root, const char *source) {
 /* Never mistake a failed probe for an absent file or for a valid empty one. */
 static void payload_measurement(const char *root) {
     char file[VAULT_PATH_CAPACITY];
-    int n = snprintf(file, sizeof(file), "%s/empty-check", root);
-    assert(n > 0 && (size_t)n < sizeof(file));
+    assert(vault_payload_path(root, 1, VAULT_BIN, file));
     uint64_t size = 19;
     assert(vault_file_size(root, &size) == -1 && size == 19);
     assert(vault_file_size(file, &size) == 0 && size == 19);
     FILE *out = fopen(file, "wb");
     assert(out && !fclose(out));
     assert(vault_file_size(file, &size) == 1 && !size);
-    assert(remove_staged(file) && remove_staged(file));
+    assert(!vault_remove_payload(root, 0, VAULT_BIN));
+    assert(!vault_remove_payload(root, 1, (VaultPayloadKind)99));
+    assert(vault_file_size(file, &size) == PAYLOAD_PRESENT && !size);
+    assert(vault_remove_payload(root, 1, VAULT_BIN));
+    assert(vault_remove_payload(root, 1, VAULT_BIN));
 }
 
 /* Isolate descriptor selection from the journal. The final name wins over
@@ -1339,15 +1342,17 @@ static void upload_file_selection(const char *root) {
     char bin[VAULT_PATH_CAPACITY], part[VAULT_PATH_CAPACITY];
     assert(vault_payload_path(dir, 1, VAULT_BIN, bin));
     assert(vault_payload_path(dir, 1, VAULT_PART, part));
-    VaultUploadSource source;
+    VaultUploadSource source = {.fd = -1};
     VaultUploadPart resume;
-    int fd = -1;
+    uint64_t size;
     uint32_t offset = 9;
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 0);
-    assert(vault_open_upload_finish(v->root, 1, 8, &source, &fd) == VAULT_STORAGE);
-    assert(fd == -1 && errno == ENOENT);
-    assert(vault_open_upload_finish(v->root, 1, 0, &source, &fd) == VAULT_OK);
-    assert(!source.staged && !strcmp(source.name, part) && !CLOSE(fd));
+    assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
+    assert(source.fd == -1 && errno == ENOENT);
+    assert(vault_open_upload_finish(v->root, 1, 0, &source) == VAULT_OK);
+    assert(!source.staged && !CLOSE(source.fd));
+    assert(vault_file_size(part, &size) == PAYLOAD_PRESENT && !size);
+    assert(vault_file_size(bin, &size) == PAYLOAD_ABSENT);
     FILE *out = fopen(part, "wb");
     assert(out && fputs("abc", out) >= 0 && !fclose(out));
     assert(vault_open_upload_part(v->root, 1, 2, &resume) == VAULT_STORAGE);
@@ -1359,14 +1364,14 @@ static void upload_file_selection(const char *root) {
     assert(out && fputs("ok", out) >= 0 && !fclose(out));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 2);
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_INVALID);
-    assert(vault_open_upload_finish(v->root, 1, 8, &source, &fd) == VAULT_OK);
-    assert(source.staged && !strcmp(source.name, bin));
-    assert(vault_check_payload_length(fd, 8) == VAULT_INVALID);
-    assert(vault_check_payload_length(fd, 2) == VAULT_OK && !CLOSE(fd));
+    assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_OK);
+    assert(source.staged && vault_file_size(bin, &size) == PAYLOAD_PRESENT && size == 2);
+    assert(vault_check_payload_length(source.fd, 8) == VAULT_INVALID);
+    assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !CLOSE(source.fd));
     assert(!remove(bin) && !MKDIR(bin));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);
-    assert(vault_open_upload_finish(v->root, 1, 8, &source, &fd) == VAULT_STORAGE);
+    assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
     vault_close(v);
 }
 
