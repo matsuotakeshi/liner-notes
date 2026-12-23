@@ -301,6 +301,46 @@ def endpoint_before_storage(binary):
     print('PASS: endpoint validation precedes database and positional file setup')
 
 
+def site_display_failures(binary):
+    """Legacy screens load in two phases. Neither should open a board on failure."""
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        (root / 'bad').write_bytes(b'\xff')
+        login = root / 'login'
+        login.mkdir()
+        (login / 'welcome.txt').write_bytes(b'\xff')
+        menu = ['--menu-dir', 'missing-menus']
+        help_dir = ['--help-dir', 'missing-help']
+        bad_id = ['--id-prefix', '!']
+        bad_zone = ['--timezone', 'LinerNotes/UnknownZone']
+        banner = ['--banner', 'bad']
+        welcome = ['--login-text-dir', 'login', *banner]
+        site = ['--sysinfo', 'bad', *welcome]
+        cases = [
+            ([*bad_id, *help_dir, *menu], b'menus: cannot read'),
+            ([*bad_id, *help_dir], b'help: cannot read'),
+            ([*site, *bad_zone, *bad_id], b'invalid ID format'),
+            ([*site, *bad_zone], b'timezone: unknown IANA zone'),
+            (site, b'site messages: invalid UTF-8'),
+            (['--goodbye', 'bad', *welcome], b'site messages: invalid UTF-8'),
+            (welcome, b'invalid login text files'),
+            (banner, b'banner: invalid UTF-8'),
+            ([], b'vault: requires initialized directory'),
+        ]
+        for args, reason in cases:
+            result = subprocess.run(
+                [executable, '--vault-dir', 'vault', *args, '0', 'board'],
+                cwd=root,
+                capture_output=True,
+                timeout=10,
+            )
+            assert result.returncode == 2 and not result.stdout, (args, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (args, result)
+            assert not (root / 'board').exists() and not (root / 'vault').exists()
+    print('PASS: legacy menus, identity, timezone and station messages before service startup')
+
+
 def missing_member_file(binary):
     """Reject member-only settings before opening the board or any listener."""
     cases = [
@@ -366,6 +406,7 @@ def startup_log_failures(binary):
 def run(binary):
     startup_options(binary)
     endpoint_before_storage(binary)
+    site_display_failures(binary)
     missing_member_file(binary)
     startup_log_failures(binary)
     process = subprocess.Popen(
