@@ -199,37 +199,56 @@ static int editor_allows_menu(const Session *s, SessionUiSnapshot ui, DisplayScr
     return 1;
 }
 
+/* Visibility only. The operation handler still authorizes the request. */
 static int role_allows_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu) {
-    if ((screen == DISPLAY_ADMIN_MENU || screen == DISPLAY_RT_LOGIN_ADMIN ||
-         screen == DISPLAY_ADMIN_CONNECTIONS_HEADING || screen == DISPLAY_ADMIN_CONNECTION_ROW ||
-         screen == DISPLAY_ADMIN_CONNECTIONS_FOOTER || screen == DISPLAY_HELP_ADMIN ||
-         screen == DISPLAY_HELP_ADMIN_CONNECTIONS || screen == DISPLAY_HELP_ADMIN_FILES ||
-         screen == DISPLAY_HELP_ADMIN_MEMBERS || screen == DISPLAY_HELP_ADMIN_BOARDS ||
-         screen == DISPLAY_HELP_ADMIN_STORAGE || screen == DISPLAY_DISCONNECT_CONFIRM ||
-         screen == DISPLAY_SHUTDOWN_CONFIRM || screen == DISPLAY_ADMIN_CONTROL_RESULT ||
-         screen == DISPLAY_ADMIN_BOARD_DELETE || screen == DISPLAY_ADMIN_BOARD_CASCADE ||
-         screen == DISPLAY_ADMIN_MEMBER_REJECT || screen == DISPLAY_ADMIN_APPLICATION_DELETE ||
-         screen == DISPLAY_ADMIN_MEMBER_DELETE || screen == DISPLAY_RTBBS_APPLICATIONS_HEADING ||
-         screen == DISPLAY_RTBBS_APPLICATIONS_ROW || screen == DISPLAY_RTBBS_APPLICATIONS_FOOTER ||
-         screen == DISPLAY_RTBBS_APPLICATION_DETAIL || screen == DISPLAY_RTBBS_APPLICATION_FIELD ||
-         screen == DISPLAY_RTBBS_APPLICATION_END || screen == DISPLAY_RTBBS_APPLICATION_UPDATED ||
-         screen == DISPLAY_RTBBS_ADMIN_PROFILE_SAVED || screen == DISPLAY_RTBBS_MEMBER_SUSPENDED ||
-         screen == DISPLAY_RTBBS_MEMBER_RESUMED ||
-         (screen == DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal != 3))) &&
-        (!s->core.user || !s->core.admin)) {
-        return 0;
+    const int admin = s->core.user && s->core.admin;
+    const int sigop = s->core.user && s->core.sigop;
+    switch (screen) {
+    case DISPLAY_ADMIN_MENU:
+    case DISPLAY_RT_LOGIN_ADMIN:
+    case DISPLAY_ADMIN_CONNECTIONS_HEADING:
+    case DISPLAY_ADMIN_CONNECTION_ROW:
+    case DISPLAY_ADMIN_CONNECTIONS_FOOTER:
+    case DISPLAY_HELP_ADMIN:
+    case DISPLAY_HELP_ADMIN_CONNECTIONS:
+    case DISPLAY_HELP_ADMIN_FILES:
+    case DISPLAY_HELP_ADMIN_MEMBERS:
+    case DISPLAY_HELP_ADMIN_BOARDS:
+    case DISPLAY_HELP_ADMIN_STORAGE:
+    case DISPLAY_DISCONNECT_CONFIRM:
+    case DISPLAY_SHUTDOWN_CONFIRM:
+    case DISPLAY_ADMIN_CONTROL_RESULT:
+    case DISPLAY_ADMIN_BOARD_DELETE:
+    case DISPLAY_ADMIN_BOARD_CASCADE:
+    case DISPLAY_ADMIN_MEMBER_REJECT:
+    case DISPLAY_ADMIN_APPLICATION_DELETE:
+    case DISPLAY_ADMIN_MEMBER_DELETE:
+    case DISPLAY_RTBBS_APPLICATIONS_HEADING:
+    case DISPLAY_RTBBS_APPLICATIONS_ROW:
+    case DISPLAY_RTBBS_APPLICATIONS_FOOTER:
+    case DISPLAY_RTBBS_APPLICATION_DETAIL:
+    case DISPLAY_RTBBS_APPLICATION_FIELD:
+    case DISPLAY_RTBBS_APPLICATION_END:
+    case DISPLAY_RTBBS_APPLICATION_UPDATED:
+    case DISPLAY_RTBBS_ADMIN_PROFILE_SAVED:
+    case DISPLAY_RTBBS_MEMBER_SUSPENDED:
+    case DISPLAY_RTBBS_MEMBER_RESUMED:
+        return admin;
+    case DISPLAY_RTBBS_MEMBER_REMOVED:
+        /* Self-retirement shares the result screen with administrator actions. */
+        return admin || (menu && menu->member_removal == 3);
+    case DISPLAY_SIGOP_MENU:
+    case DISPLAY_RT_MENU_SIGOP_HINT:
+        return sigop;
+    case DISPLAY_HELP_SIGOP:
+    case DISPLAY_GUIDE_RT_SIGOP_HELP_LINK:
+    case DISPLAY_MANAGEMENT_MENU:
+        return admin || sigop;
+    case DISPLAY_MANAGE_RESULT:
+        return strcmp(session_ui_name(s), "wani-bbs") != 0 || admin || sigop;
+    default:
+        return 1;
     }
-    if ((screen == DISPLAY_SIGOP_MENU || screen == DISPLAY_RT_MENU_SIGOP_HINT) &&
-        (!s->core.user || !s->core.sigop)) {
-        return 0;
-    }
-    if ((screen == DISPLAY_HELP_SIGOP || screen == DISPLAY_GUIDE_RT_SIGOP_HELP_LINK ||
-         screen == DISPLAY_MANAGEMENT_MENU ||
-         (screen == DISPLAY_MANAGE_RESULT && !strcmp(session_ui_name(s), "wani-bbs"))) &&
-        (!s->core.user || (!s->core.admin && !s->core.sigop))) {
-        return 0;
-    }
-    return 1;
 }
 
 static int menu_ansi(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
