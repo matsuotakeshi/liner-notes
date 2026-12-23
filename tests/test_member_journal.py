@@ -333,6 +333,38 @@ def read_pages(binary, source):
     compact(binary, source, journal(expected), journal(expected))
 
 
+def removal_and_read_limits(binary, source):
+    owner = account(1, b'owner')
+    actor = account(2, b'actor')
+    accounts = [owner, actor]
+    level = row('L', 2, values=[(8, 2), (16, 2)])
+    last = 253402300799
+    for when in (0, last):
+        removal = row('X', values=[(8, 4), (12, 2), (16, when & 0xFFFFFFFF), (20, when >> 32)])
+        compact(binary, source, journal(accounts + [removal]), journal(accounts + [removal, level]))
+    for offset in (1, 3, 9, 11, 24, 123):
+        invalid = removal.copy()
+        invalid[offset] = 1
+        compact(binary, source, journal(accounts + [invalid]))
+    for offset, value in ((8, 0), (8, 5), (12, 3), (16, (last + 1) & 0xFFFFFFFF)):
+        invalid = removal.copy()
+        put(invalid, offset, value)
+        compact(binary, source, journal(accounts + [invalid]))
+
+    # Only the flag byte of a legacy read event is significant after the article ID.
+    read = row('R', values=[(8, 4096), (12, 1)])
+    legacy = read.copy()
+    legacy[1] = legacy[13] = legacy[123] = 255
+    expected = journal([owner, row('L', values=[(8, 2), (16, 1)]), read, row('p')])
+    compact(binary, source, journal([owner, legacy, row('p')]), expected)
+    for article in (0, 0x7FFFFFFF, 0xFFFFFFFF):
+        compact(binary, source, journal([owner, row('R', values=[(8, article)])]))
+    for offset in (1, 3, 8, 123):
+        invalid = row('p')
+        invalid[offset] = 1
+        compact(binary, source, journal([owner, invalid]))
+
+
 def removed_member_history(binary, source):
     actor = account(2, b'actor')
     level = row('L', 2, values=[(8, 2), (16, 2)])
@@ -580,6 +612,7 @@ def run(binary):
         draft_lengths(binary, source)
         draft_replacement(binary, source)
         read_pages(binary, source)
+        removal_and_read_limits(binary, source)
         removed_member_history(binary, source)
         rejected(binary, source)
     print('PASS: member journal replay, repeat compaction, legacy drafts and invalid events')
