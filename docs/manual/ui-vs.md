@@ -8,6 +8,11 @@
 
 ## 操作とコマンド
 
+本文入力中に `/L` で本文、`/LN` で行番号付きの本文を確認できます。原稿を変更せずに同じ入力状態へ戻ります。
+
+While entering a message, use `/L` to list the body or `/LN` to include line
+numbers. Both return to the same input mode and leave the draft unchanged.
+
 局が許可していれば、主画面の `UI vs` で切り替えられます。英字命令は大文字・小文字と全角・半角を受け付けます。`H` で現在の画面の案内、`X` で自動表示の切替、`O` で終了します。
 
 記事の読書中とニュースの巡回中では、次の入力を促す表示が変わります。掲示板の選択中や投稿先を入力しているときは、その場の案内に従ってください。
