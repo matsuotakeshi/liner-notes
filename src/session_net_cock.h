@@ -39,6 +39,10 @@ typedef struct {
     ChatPresence peers;
 } NetCockUi;
 
+static inline const NetCockUi *nc_view(const Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline int net_cock_active(const Session *s) {
     return s->ui_binding.active == session_ui_net_cock();
 }
