@@ -638,6 +638,52 @@ static void scoped_article_reads(void) {
     }
 }
 
+/** A busy worker must not commit a post or replace the selected board during a scan. */
+static void busy_wwiv_reader(void) {
+    static Session s;
+    static Memory output;
+    static WwivUi ui;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_wwiv();
+    s.ui_binding.state = &ui;
+    ui.common.job = JOB_MAIL;
+    ui.common.screen = NEW_SCREEN;
+    ui.common.article = 82;
+    ui.common.post_parent = 19;
+    ui.common.note_board = 6;
+    ui.scan = WWIV_SCAN_ALL;
+    ui.reading_board = 42;
+    ui.title_next = 90;
+    ui.cursor = 81;
+    strcpy(ui.filter, "test");
+    char more[] = "MORE", reply[] = "REPLY";
+    wwiv_line(&s, more);
+    wwiv_line(&s, reply);
+    assert(!ui.title_list && ui.common.post_parent == 19 && ui.common.note_board == 6);
+    assert(ui.scan == WWIV_SCAN_ALL && ui.reading_board == 42 && ui.common.article == 82);
+    assert(ui.title_next == 90 && ui.cursor == 81 && !strcmp(ui.filter, "test"));
+    ui.scan_boards[0] = 55;
+    ui.scan_count = 1;
+    char advance[] = "B";
+    wwiv_line(&s, advance);
+    assert(ui.reading_board == 55 && ui.scan_index == 1);
+    assert(!ui.common.article && !ui.title_next && !ui.cursor && !ui.filter[0]);
+    assert(ui.scan == WWIV_IDLE && ui.common.screen == MAIN_SCREEN);
+    ui.common.article = 63;
+    ui.title_next = 75;
+    ui.cursor = 64;
+    strcpy(ui.filter, "again");
+    char current[] = "Q";
+    wwiv_line(&s, current);
+    assert(ui.reading_board == 7 && s.core.board == 7);
+    assert(!ui.common.article && !ui.title_next && !ui.cursor && !ui.filter[0]);
+    assert(ui.scan == WWIV_IDLE && ui.common.screen == MAIN_SCREEN);
+    assert(s.core.pending && ui.common.job == JOB_MAIL);
+}
+
 /** Reject oversized fields before dispatch, even when another request is pending. */
 static void article_search_limits(void) {
     static Session session;
@@ -2259,6 +2305,7 @@ int main(int argc, char **argv) {
     file_news_selection();
     busy_file_pages();
     scoped_article_reads();
+    busy_wwiv_reader();
     article_search_limits();
     password_cancellation();
     password_private_prompts();
