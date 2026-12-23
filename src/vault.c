@@ -2360,6 +2360,17 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
     return allocate_file_id(v, COPY_EVENTS, copy->size, &copy->id);
 }
 
+/* The publication keeps the source publisher. Each subsequent event records
+ * the copying operator at the time of that write and has its own guard. */
+static VaultResult record_copy_metadata(Vault *v, int fd, const Principal *p,
+                                        const VaultEntry *copy) {
+    VaultResult result = write_event(v, fd, 'Q', copy->id, live_origin(p), "COPY");
+    if (result != VAULT_OK || !copy->ascii) {
+        return result;
+    }
+    return write_event(v, fd, 'T', copy->id, live_origin(p), "1");
+}
+
 /* The caller holds the index lock. Open the original number, not the newly
  * allocated copy ID. Only publish_payload may discard an unpublished target.
  * A later failure leaves the publication and any earlier metadata intact. */
@@ -2377,10 +2388,7 @@ static VaultResult copy_locked(Vault *v, int index_fd, const Principal *p, uint3
     strcpy(copy.category, category);
     result = publish_payload(v, PAYLOAD_COPY, source, index_fd, &copy);
     if (result == VAULT_OK) {
-        result = write_event(v, index_fd, 'Q', copy.id, live_origin(p), "COPY");
-    }
-    if (result == VAULT_OK && copy.ascii) {
-        result = write_event(v, index_fd, 'T', copy.id, live_origin(p), "1");
+        result = record_copy_metadata(v, index_fd, p, &copy);
     }
     if (result == VAULT_OK) {
         *out = copy;
