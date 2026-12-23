@@ -1029,8 +1029,8 @@ DISPLAY_DIALOG_PASSWORD_NOT_CHANGED	notices/password-not-changed.txt	session_dis
 DISPLAY_AUTH_PASSWORD_RETRY	notices/password-retry.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_PASSWORD_UNCHANGED	notices/password-unchanged.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_PERSONAL_INSERT_ERROR	notices/personal-file-insert-error.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_PERSONAL_LIMIT	notices/personal-file-limit.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_PERSONAL_REPLACED	notices/personal-file-replaced.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_LIMIT	notices/personal-file-limit.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_REPLACED	notices/personal-file-replaced.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_PERSONAL_SIZE	notices/personal-file-size.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_PERSONAL_FILE_USAGE	notices/personal-file-usage.txt	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PERSONAL_PROTOCOL	notices/personal-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1057,7 +1057,7 @@ DISPLAY_DIALOG_SESSION_REVOKED	notices/session-revoked.txt	session_mmm.c	共通	
 DISPLAY_WANI_SETTING_SAVED	notices/setting-saved.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_AUTO	notices/signature-auto.txt	session_mmm_results.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_INSERT_FAILED	notices/signature-insert-failed.txt	session_display.c, session_mmm_results.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_SIGNATURE_INSERTED	notices/signature-inserted.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_INSERTED	notices/signature-inserted.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_LIMIT	notices/signature-limit.txt	session_display.c, session_mmm_editor.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_MANUAL	notices/signature-manual.txt	session_mmm_results.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_SAVED	notices/signature-saved.txt	session_mmm_results.c	―	―	―	―	―	UI	―	―	―	―
