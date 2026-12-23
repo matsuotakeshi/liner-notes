@@ -125,12 +125,14 @@ VsDirect vs_direct(const char *line) {
         if (!out.parent)
             return (VsDirect){0};
         if (!(command_ascii_upper((unsigned char)p[0]) == 'Y' && p[1] == 0) &&
-            !token(&p, out.title, sizeof(out.title)))
+            !token(&p, out.title, sizeof(out.title))) {
             return (VsDirect){0};
+        }
     } else if (!token(&p, out.title, sizeof(out.title)))
         return (VsDirect){0};
-    if (command_ascii_upper((unsigned char)*p) != 'Y' || p[1])
+    if (command_ascii_upper((unsigned char)*p) != 'Y' || p[1]) {
         return (VsDirect){0};
+    }
     out.kind = key == 'W' ? VS_DIRECT_BASE : VS_DIRECT_REPLY;
     return out;
 }
