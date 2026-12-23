@@ -501,6 +501,8 @@ def live_notifications(binary):
                 row('M', flags=b'\1', values=[(12, 160)]),
                 row('C', flags=b'\1'),
                 row('N', flags=b'\1'),
+                row('C'),
+                row('N'),
             ]
         )
         assert source.read_bytes() == journal(rows)

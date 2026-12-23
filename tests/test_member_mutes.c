@@ -24,6 +24,18 @@ static void check_snapshot(void) {
     assert(!deny && !revision);
 }
 
+/* Changing a deny flag cannot free a mute slot or advance the other revision. */
+static void check_reenabled(void) {
+    ChatPreferences prefs;
+    int deny;
+    uint32_t revision;
+    members_chat_preferences(1, &prefs);
+    assert(!prefs.deny && prefs.revision == 39);
+    assert(!strcmp(prefs.muted[31], "user160") && !strcmp(prefs.muted[0], "user33"));
+    members_mail_notify(1, &deny, &revision);
+    assert(!deny && revision == 4);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 && members_open(argv[1]));
     ChatPreferences prefs;
@@ -58,6 +70,18 @@ int main(int argc, char **argv) {
     assert(members_open(argv[1]));
     assert(members_chat_update(1, CHAT_PREF_MUTE, "user160") == 1);
     check_snapshot();
+    assert(members_chat_update(1, CHAT_PREF_UNMUTE, "user2") == 1);
+    assert(members_chat_update(1, CHAT_PREF_RECEIVE_ON, NULL) == 1);
+    assert(members_chat_update(1, CHAT_PREF_RECEIVE_ON, NULL) == 1);
+    assert(!members_chat_update(1, CHAT_PREF_MUTE, "user2"));
+    members_mail_notify(1, &deny, &revision);
+    assert(deny && revision == 3);
+    assert(members_set_mail_notify(1, 0));
+    assert(members_set_mail_notify(1, 0));
+    check_reenabled();
+    members_close();
+    assert(members_open(argv[1]));
+    check_reenabled();
     members_close();
     return 0;
 }
