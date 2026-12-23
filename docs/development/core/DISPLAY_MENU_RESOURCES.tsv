@@ -967,7 +967,7 @@ DISPLAY_DIALOG_INVALID_BOARD	notices/invalid-board.txt	session_mmm.c	共通	共�
 DISPLAY_BIG_READ_LAST	notices/last-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_LIST_END	notices/list-end.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_DIALOG_LOG_OUT_FIRST	notices/log-out-first.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_NET_LOGIN_DETAIL	notices/login-detail.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_LOGIN_DETAIL	notices/login-detail.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_DIALOG_MAIL_ARRIVAL	notices/mail-arrival.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_MAIL_ATTACHED	notices/mail-attached.txt	session_display.c, session_editor.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_ATTACHMENT_DROPPED	notices/mail-attachment-dropped.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
@@ -1172,7 +1172,7 @@ DISPLAY_RTBBS_APPLICATION_DETAIL	reader/application-heading.txt	session_display.
 DISPLAY_RT_ARTICLE_END_TEXT	reader/article-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_READER_END	reader/article-end.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
-DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock.c, session_wani_bbs.c	UI	―	―	―	―	UI	UI	―	―	―
+DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock_display.c, session_wani_bbs.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RT_ARTICLE_TEXT	reader/article-heading.txt	session_display.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_BOARD_INFO	reader/board-settings.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
