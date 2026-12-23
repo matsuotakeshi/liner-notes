@@ -287,25 +287,6 @@ static int board_upload_at(const Vault *v, const Principal *p, unsigned index, B
            (access == BOARD_READER || board_path_readable(v, p, index));
 }
 
-typedef enum { CHECK_READ, CHECK_UPLOAD } BoardRequirement;
-
-/* A manager may inspect a missing name. Upload destinations in a configured
- * catalog must exist even for managers. Unconfigured vaults allow flat names. */
-static int board_allows(const Vault *v, const Principal *p, const char *name,
-                        BoardRequirement requirement) {
-    if (!v->catalog.board_count) {
-        return 1;
-    }
-    int index = vault_catalog_index(&v->catalog, name);
-    if (index < 0) {
-        return manages_missing_board(v, p, name);
-    }
-    if (requirement == CHECK_UPLOAD) {
-        return board_upload_at(v, p, (unsigned)index, BOARD_UNCHECKED);
-    }
-    return board_read_access(v, p, (unsigned)index) != BOARD_HIDDEN;
-}
-
 typedef struct {
     const char *name; /* NULL when hiding, "" for the root. */
     int index;        /* -1 when no catalog lookup is needed. */
@@ -329,6 +310,23 @@ static int accepts_upload(const Vault *v, const Principal *p, const FileDestinat
                           BoardAccess access) {
     return !v->catalog.board_count ||
            (dest->index >= 0 && board_upload_at(v, p, (unsigned)dest->index, access));
+}
+
+typedef enum { CHECK_READ, CHECK_UPLOAD } BoardRequirement;
+
+/* A file or reservation can predate its board catalog. For this existing
+ * record only, a missing name can fall under delegated management. Never
+ * apply that exception to a new upload or copy. The stored name is non-NULL. */
+static int existing_file_access(const Vault *v, const Principal *p, const char *name,
+                                BoardRequirement requirement) {
+    FileDestination dest;
+    if (!resolve_destination(v, name, &dest)) {
+        return manages_missing_board(v, p, name);
+    }
+    if (requirement == CHECK_UPLOAD) {
+        return accepts_upload(v, p, &dest, BOARD_UNCHECKED);
+    }
+    return dest.index < 0 || board_read_access(v, p, (unsigned)dest.index) != BOARD_HIDDEN;
 }
 
 static uint64_t timestamp(void) {
@@ -920,7 +918,7 @@ static const VaultFileState *published_file(Vault *v, uint32_t id) {
 /* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
 static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
     const VaultFileState *file = published_file(v, id);
-    if (!file || !board_allows(v, p, file->entry.category, CHECK_READ)) {
+    if (!file || !existing_file_access(v, p, file->entry.category, CHECK_READ)) {
         return NULL;
     }
     return file;
@@ -1591,7 +1589,7 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
         }
         const char *category = committed ? file->entry.category : file->upload.category;
         if (!allowed(p, CAP_VAULT_UPLOAD) || strcmp(file->upload.publisher, p->subject) ||
-            !board_allows(v, p, category, CHECK_UPLOAD)) {
+            !existing_file_access(v, p, category, CHECK_UPLOAD)) {
             return VAULT_DENIED;
         }
     }
