@@ -32,7 +32,9 @@ static const CommandName shortcuts[] = {
     {"A", NC_ACCESS}, {"V", NC_VERSION}, {"O", NC_OFF},     {"?", NC_HELP}};
 
 static int prefix(const char *input, const char *name) {
-    while (*input && *name && command_ascii_upper((unsigned char)*input) == command_ascii_upper((unsigned char)*name)) {
+    while (*input && *name &&
+           command_ascii_upper((unsigned char)*input) ==
+               command_ascii_upper((unsigned char)*name)) {
         input++;
         name++;
     }

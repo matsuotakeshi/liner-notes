@@ -365,8 +365,8 @@ static MmmExtensionAction extension_action(MmmExtensionArea area, const char *ve
 }
 
 MmmExtension mmm_extension_parse(char *line, MmmExtensionArea area) {
-    if (area == MMM_LN_NONE || command_ascii_lower(line[0]) != 'l' || command_ascii_lower(line[1]) != 'n' ||
-        (line[2] && line[2] != ' ')) {
+    if (area == MMM_LN_NONE || command_ascii_lower(line[0]) != 'l' ||
+        command_ascii_lower(line[1]) != 'n' || (line[2] && line[2] != ' ')) {
         return (MmmExtension){.action = MMM_LN_UNMATCHED};
     }
     /* Unlike ordinary MMM verbs, LN never treats a tab as a separator. */

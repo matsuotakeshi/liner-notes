@@ -50,7 +50,8 @@ int wani_match(const char *pattern, const char *name) {
         if (*pattern == '*') {
             retry = ++pattern;
             start = name;
-        } else if (*pattern == '?' || command_ascii_lower((unsigned char)*pattern) == command_ascii_lower((unsigned char)*name)) {
+        } else if (*pattern == '?' || command_ascii_lower((unsigned char)*pattern) ==
+                                          command_ascii_lower((unsigned char)*name)) {
             pattern++;
             name++;
         } else if (retry) {
