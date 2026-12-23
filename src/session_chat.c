@@ -216,14 +216,25 @@ static void chat_call_result(Session *s, const BoardResult *completion, uint64_t
     session_impl_prompt(s);
 }
 
-static void talk_enter_outside(Session *s, const BoardResult *completion) {
-    rtbbs(s)->conversation.chatting = 1;
-    rtbbs(s)->conversation.outside_talk = 1;
-    rtbbs(s)->conversation.talk_lost = 0;
-    rtbbs(s)->conversation.talk_target = 0;
-    rtbbs(s)->conversation.talk_select = 1;
+typedef enum { ENTER_CHAT_ROOM, ENTER_OUTSIDE_TALK } ConversationEntry;
+
+static void begin_conversation(Session *s, ConversationEntry entry) {
+    SessionRtbbsState *state = rtbbs(s);
+    SessionConversation *chat = &state->conversation;
+    talk_clear_target(chat);
+    chat->chatting = 1;
+    chat->outside_talk = entry == ENTER_OUTSIDE_TALK;
+    chat->talk_select = chat->outside_talk;
+    /* Outside TALK may still reply to the last private sender. */
+    if (entry == ENTER_CHAT_ROOM) {
+        chat->reply_target = 0;
+    }
     session_impl_page_clear(s);
-    rtbbs(s)->reading.reader.active = 0;
+    state->reading.reader.active = 0;
+}
+
+static void talk_enter_outside(Session *s, const BoardResult *completion) {
+    begin_conversation(s, ENTER_OUTSIDE_TALK);
     if (completion->chat_target) {
         talk_start(s, completion->chat_target, completion->chat_generation);
     } else {
@@ -232,12 +243,7 @@ static void talk_enter_outside(Session *s, const BoardResult *completion) {
 }
 
 static void chat_join_result(Session *s, const BoardResult *completion) {
-    rtbbs(s)->conversation.outside_talk = 0;
-    rtbbs(s)->conversation.talk_target = rtbbs(s)->conversation.reply_target = 0;
-    rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
-    rtbbs(s)->conversation.chatting = 1;
-    session_impl_page_clear(s);
-    rtbbs(s)->reading.reader.active = 0;
+    begin_conversation(s, ENTER_CHAT_ROOM);
     if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, DISPLAY_CHAT_MENU, NULL);
     } else {
