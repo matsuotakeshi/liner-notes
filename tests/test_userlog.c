@@ -140,6 +140,40 @@ static void check_runtime_reports(uint64_t now) {
     assert(!result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
 }
 
+/* Checkpoints consume the scan budget even though neither view displays them. */
+static void check_scan_limit(void) {
+    uint64_t now = 5000000;
+    assert(userlog_connect(3, "RAW", now));
+    assert(userlog_update(3, 7, now));
+    UserlogReport history;
+    UserlogSessionPage table;
+    assert(!userlog_snapshot(7, 0, 0, 0, now, &history));
+    assert(history.count == 1 && history.rows[0].kind == 'L');
+    uint32_t login = history.rows[0].id;
+
+    for (unsigned i = 0; i < 255; i++) {
+        now += 60000;
+        assert(userlog_update(3, 7, now));
+    }
+    assert(!userlog_snapshot(7, 0, 0, 0, now, &history));
+    assert(!userlog_session_page(7, 0, 0, now, &table));
+    assert(history.count == 1 && table.count == 1);
+    assert(history.next == login && table.next == login);
+
+    now += 60000;
+    assert(userlog_update(3, 7, now));
+    assert(!userlog_snapshot(7, 0, 0, 0, now, &history));
+    assert(!userlog_session_page(7, 0, 0, now, &table));
+    assert(!history.count && !table.count);
+    assert(history.next == login + 1 && table.next == login + 1);
+    assert(!userlog_snapshot(7, history.next, 0, 0, now, &history));
+    assert(!userlog_session_page(7, table.next, 0, now, &table));
+    assert(history.count == 1 && history.rows[0].id == login && !history.next);
+    assert(table.count == 1 && table.rows[0].ordinal == 1 && !table.next);
+    assert(table.rows[0].seconds == 256 * 60 && !table.rows[0].logout_at);
+    assert(userlog_disconnect(3, now));
+}
+
 /* A final account update can coincide with transport shutdown. */
 static void check_slot_reuse(const char *path) {
     assert(userlog_connect(3, "RAW", 4000000));
@@ -213,6 +247,7 @@ int main(int argc, char **argv) {
     check_slot_reuse(argv[1]);
     check_report_scope(4030000);
     check_runtime_reports(4030000);
+    check_scan_limit();
     userlog_close();
     puts(
         "PASS: monotonic duration, checkpointed crash recovery, concurrent sessions and logout exclusion");
