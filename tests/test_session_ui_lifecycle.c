@@ -511,6 +511,13 @@ static void connector_notices(Session *s) {
     }
 }
 
+/* A suppressed notice succeeds without writing to the terminal. */
+static void terminal_notice(Session *s, SessionNotice kind, int visible) {
+    char text[512] = "stale";
+    assert(session_display_terminal_notice(s, kind, 50, 100, 200, text, sizeof(text)));
+    assert(!!*text == visible);
+}
+
 /* A pending ZMODEM start alone still allows text. Once the Door takes
  * over, only its own handoff notice has an exception here. */
 static void transport_notices(Session *s) {
@@ -521,6 +528,12 @@ static void transport_notices(Session *s) {
         s->connection.door = !!(mode & 4);
         s->connection.zmodem_start = !!(mode & 8);
         int ordinary = !(mode & 7);
+        assert(session_binary_output(s) == !ordinary);
+        assert(session_uppercase(s, "x", 1) == !(mode & 3));
+        terminal_notice(s, SESSION_NOTICE_TIME_WARNING, ordinary);
+        terminal_notice(s, SESSION_NOTICE_DOOR, !(mode & 3));
+        terminal_notice(s, SESSION_NOTICE_PROGRESS, (mode & 7) == 2);
+        assert(!session_display_runtime_notice(s, SESSION_NOTICE_PROGRESS, text, sizeof(text)));
         assert(session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_EMPTY, text, sizeof(text)) ==
                ordinary);
         assert(session_display_render_charset_notice(s, DISPLAY_GUIDE_CHARSET_RETRY, "UTF-8", text,
@@ -528,6 +541,35 @@ static void transport_notices(Session *s) {
         assert(session_display_runtime_notice(s, SESSION_NOTICE_DOOR, text, sizeof(text)) ==
                !(mode & 3));
     }
+}
+
+static void notice_fallback(Session *s) {
+    const SessionNotice kinds[] = {SESSION_NOTICE_DOOR, SESSION_NOTICE_TIME_WARNING,
+                                   SESSION_NOTICE_TIME_GRACE, SESSION_NOTICE_IDLE_WARNING,
+                                   SESSION_NOTICE_IDLE_CLOSED};
+    char text[512];
+    const char *missing = message_text(state(s)->view.language, MSG_NOTICE_UNAVAILABLE);
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        state(s)->view.secret = 1;
+        terminal_notice(s, kinds[i], 0);
+        state(s)->view.secret = 0;
+        state(s)->view.menu = 0;
+        assert(!session_display_runtime_notice(s, kinds[i], text, sizeof(text)));
+        assert(session_display_terminal_notice(s, kinds[i], 0, 0, 0, text, sizeof(text)));
+        assert(!strcmp(text, missing));
+        state(s)->view.menu = 1;
+        char direct[512];
+        assert(session_display_runtime_notice(s, kinds[i], direct, sizeof(direct)));
+        assert(session_display_terminal_notice(s, kinds[i], 0, 0, 0, text, sizeof(text)));
+        assert(*text && !strcmp(text, direct));
+    }
+    assert(!session_display_terminal_notice(s, (SessionNotice)99, 0, 0, 0, text, sizeof(text)));
+    assert(!*text);
+    s->connection.zmodem = 1;
+    state(s)->view.secret = 1;
+    terminal_notice(s, SESSION_NOTICE_PROGRESS, 0);
+    state(s)->view.secret = 0;
+    s->connection.zmodem = 0;
 }
 
 /** A complete fallback needs room for the terminator, even for queued announcements. */
@@ -568,6 +610,7 @@ static void display_permissions(SessionIO io) {
     state(&s)->view.menu = 1;
     connector_notices(&s);
     transport_notices(&s);
+    notice_fallback(&s);
     display_fallback(&s);
     for (unsigned mask = 0; mask < 8; mask++) {
         s.core.user = mask & 1;
