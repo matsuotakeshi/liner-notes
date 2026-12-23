@@ -1339,6 +1339,51 @@ static void directory_pages(void) {
     }
 }
 
+static void draft_list_output(void) {
+    static Session s;
+    static Memory output;
+    static SessionRtbbsState rt;
+    static VsUi ui;
+    const char body[] = "first\r\nsecond\r\n";
+    const char numbered[] = "1 first\r\n2 second\r\n";
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = 1;
+    s.ui_binding.active = session_ui_rtbbs();
+    s.ui_binding.state = &rt;
+    SessionEditor *editor = &rt.editor;
+    editor->editing = editor->editor_numbers = editor->editor_line = 1;
+    editor->editor_input = RT_EDITOR_IDLE;
+    strcpy(editor->draft.body, body);
+    char list[] = "L";
+    assert(session_impl_editor_input(&s, list));
+    assert(!strcmp((char *)output.data, numbered));
+    assert(!strcmp(editor->draft.body, body) && !editor->undo_available);
+
+    s.ui_binding.active = session_ui_vs();
+    s.ui_binding.state = &ui;
+    MmmUi *m = &ui.common;
+    m->input = INPUT_BODY;
+    strcpy(m->body, body);
+    reset(&output);
+    char plain[] = "/L";
+    assert(vs_editor(&s, plain));
+    assert(!strcmp((char *)output.data, body) && m->input == INPUT_BODY);
+    reset(&output);
+    char numbers[] = "/LN";
+    assert(vs_editor(&s, numbers));
+    assert(!strcmp((char *)output.data, numbered) && m->input == INPUT_BODY);
+    reset(&output);
+    m->input = INPUT_EDITOR;
+    char last[] = "l2";
+    mmm_ui_editor(&s, last);
+    assert(!strcmp((char *)output.data, "2 second\r\n"));
+    assert(!m->undo && !strcmp(m->body, body) && s.core.active);
+    output.fail = 1;
+    mmm_ui_editor(&s, last);
+    assert(!s.core.active && !m->undo && !strcmp(m->body, body));
+}
+
 static void shared_draft_buffers(void) {
     static Session s;
     static WwivUi ui;
@@ -3226,6 +3271,7 @@ int main(int argc, char **argv) {
 
     service_menu_routes();
     directory_pages();
+    draft_list_output();
     shared_draft_buffers();
     editor_transitions();
     topic_pages();
