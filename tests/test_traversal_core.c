@@ -120,14 +120,18 @@ static void ordered_scans(void) {
     MmmScanCursor scan;
     mmm_scan_begin(&scan, NULL);
     assert(!scan.custom && !mmm_scan_current(&scan));
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_DEFAULT);
+    assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_DEFAULT);
     assert(!mmm_scan_advance(&scan) && !mmm_scan_retry(&scan, 0, 0));
     MmmScanList list = {.custom = 1};
     mmm_scan_begin(&scan, &list);
     assert(scan.custom && !mmm_scan_current(&scan));
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_EMPTY);
     assert(!mmm_scan_continuation(&scan, 0) && !scan.at);
     list.count = MMM_SCAN_MAX + 1;
     mmm_scan_begin(&scan, &list);
     assert(scan.custom && !mmm_scan_current(&scan) && !mmm_scan_has_next(&scan));
+    assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_EMPTY);
 
     list.count = MMM_SCAN_MAX;
     for (unsigned i = 0; i < list.count; i++) {
@@ -140,9 +144,15 @@ static void ordered_scans(void) {
         const MmmScanEntry *entry = mmm_scan_current(&scan);
         assert(entry && entry->board == MMM_SCAN_MAX - i && entry->mode == (MmmScanMode)(i % 3));
         assert(!scan.had_match && !scan.fallback);
+        MmmScanSelection page = mmm_scan_select(&scan, 0);
+        assert(page.board == entry->board && scan.at == i);
+        assert(page.target == (entry->mode == MMM_SCAN_INDEX ? MMM_TARGET_INDEX : MMM_TARGET_NEWS));
+        assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_NEWS);
         assert(mmm_scan_retry(&scan, 0, CONTENT_ID_MAX) && !scan.fallback && scan.at == i);
         if (entry->mode == MMM_SCAN_FALLBACK) {
             assert(mmm_scan_retry(&scan, 0, 0) && scan.fallback && scan.at == i);
+            assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_INDEX);
+            assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_NEWS);
         }
         assert(!mmm_scan_retry(&scan, 1, 22) && scan.had_match);
         assert(mmm_scan_continuation(&scan, 22) == 22 && scan.at == i);
@@ -151,6 +161,8 @@ static void ordered_scans(void) {
         assert(mmm_scan_continuation(&scan, 0) == (uint32_t)more);
     }
     assert(!mmm_scan_current(&scan) && !mmm_scan_advance(&scan));
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_EMPTY);
+    assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_EMPTY);
     assert(!mmm_scan_continuation(&scan, 0) && scan.at == MMM_SCAN_MAX);
 }
 

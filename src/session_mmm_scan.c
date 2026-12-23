@@ -40,24 +40,23 @@ void mmm_new_page(Session *s, uint32_t cursor) {
         request_news_page(s, cursor, m->open_board, 0, JOB_NEW_PAGE);
         return;
     }
-    const MmmScanEntry *entry = mmm_scan_current(&m->scan);
-    if (m->scan.custom && !entry) {
+    MmmScanSelection page = mmm_scan_select(&m->scan, m->continuous || m->stream_paused);
+    if (page.target == MMM_TARGET_EMPTY) {
         ArticlePage empty = {0};
         mmm_render_news(s, &empty);
         return;
     }
-    if (entry && !m->continuous && !m->stream_paused &&
-        (m->scan.fallback || entry->mode == MMM_SCAN_INDEX)) {
+    if (page.target == MMM_TARGET_INDEX) {
         OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
         if (q) {
-            q->board = entry->board;
+            q->board = page.board;
             q->cursor = cursor;
             q->scope = 1;
             mmm_submit(s, q, JOB_NEW_PAGE);
         }
-    } else {
-        request_news_page(s, cursor, entry ? entry->board : 0, m->scan.custom, JOB_NEW_PAGE);
+        return;
     }
+    request_news_page(s, cursor, page.board, page.target == MMM_TARGET_NEWS, JOB_NEW_PAGE);
 }
 
 static void mmm_open_page(Session *s, uint32_t cursor) {

@@ -21,6 +21,20 @@ const MmmScanEntry *mmm_scan_current(const MmmScanCursor *scan) {
     return scan->custom && scan->at < scan->count ? &scan->entries[scan->at] : NULL;
 }
 
+MmmScanSelection mmm_scan_select(const MmmScanCursor *scan, int streaming) {
+    if (!scan->custom) {
+        return (MmmScanSelection){MMM_TARGET_DEFAULT, 0};
+    }
+    const MmmScanEntry *entry = mmm_scan_current(scan);
+    if (!entry) {
+        return (MmmScanSelection){MMM_TARGET_EMPTY, 0};
+    }
+    if (!streaming && (scan->fallback || entry->mode == MMM_SCAN_INDEX)) {
+        return (MmmScanSelection){MMM_TARGET_INDEX, entry->board};
+    }
+    return (MmmScanSelection){MMM_TARGET_NEWS, entry->board};
+}
+
 int mmm_scan_has_next(const MmmScanCursor *scan) {
     return scan->custom && scan->at + 1 < scan->count;
 }

@@ -24,6 +24,27 @@ typedef struct {
 void mmm_scan_begin(MmmScanCursor *scan, const MmmScanList *list);
 /** Returns NULL for a default or exhausted list. */
 const MmmScanEntry *mmm_scan_current(const MmmScanCursor *scan);
+
+typedef enum {
+    MMM_TARGET_EMPTY,
+    MMM_TARGET_DEFAULT,
+    MMM_TARGET_NEWS,
+    MMM_TARGET_INDEX
+} MmmScanTarget;
+
+typedef struct {
+    MmmScanTarget target;
+    uint32_t board;
+} MmmScanSelection;
+
+/**
+ * @brief Select a global or personal scan page without advancing the cursor.
+ * @param scan Current session's ordered board selection.
+ * @param streaming Nonzero for continuous playback, including a paused stream.
+ * @return Empty for an exhausted personal list. Only news and index carry a board ID.
+ */
+MmmScanSelection mmm_scan_select(const MmmScanCursor *scan, int streaming);
+
 int mmm_scan_has_next(const MmmScanCursor *scan);
 /** Move only if another board exists. Keep the last board on failure. */
 int mmm_scan_advance(MmmScanCursor *scan);
