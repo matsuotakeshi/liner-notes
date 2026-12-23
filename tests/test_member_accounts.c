@@ -228,10 +228,34 @@ static void check_seen_pages(int replay) {
     assert(!members_broken());
 }
 
+static void check_preferences(int create, const char *snapshot) {
+    int language = -1, pager = -1, editor = -1;
+    unsigned columns = 0, rows = 0, aux = 0;
+    if (create) {
+        assert(!members_preferences(1, &language, &pager));
+        assert(members_save_ui_preferences(1, 1, 0, 1, 132, 43, 9));
+        assert(members_save_preferences(1, 0, 1));
+    }
+    /* Legacy changes retain the full settings. Neither repeated form writes a row. */
+    assert(members_save_preferences(1, 0, 1));
+    assert(members_save_ui_preferences(1, 0, 1, 1, 132, 43, 9));
+    assert(!members_save_ui_preferences(1, 1, 0, 1, 132, 43, 16));
+    assert(members_preferences(1, &language, &pager));
+    members_ui_preferences(1, &editor, &columns, &rows, &aux);
+    assert(!language && pager && editor && columns == 132 && rows == 43 && aux == 9);
+    if (snapshot) {
+        assert(members_compact(snapshot));
+    }
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
         check_key_list(argv[3], !strcmp(argv[2], "keys"));
+    } else if (argc == 4 && !strcmp(argv[2], "preferences")) {
+        check_preferences(1, argv[3]);
+    } else if (argc == 3 && !strcmp(argv[2], "verify-preferences")) {
+        check_preferences(0, NULL);
     } else if (argc == 4 && !strcmp(argv[2], "move")) {
         move_groups(argv[3]);
     } else if (argc == 4 && !strcmp(argv[2], "groups")) {

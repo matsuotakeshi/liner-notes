@@ -528,6 +528,27 @@ def live_seen(binary):
         print('PASS: read flags across member and page boundaries, exact journal and replay')
 
 
+def live_preferences(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        target = Path(tmp) / 'snapshot'
+        owner = account(1, b'owner')
+        source.write_bytes(journal([owner]))
+        subprocess.run([binary, source, 'preferences', target], check=True)
+        full = row('f', flags=bytes([1, 0, 1, 9]), values=[(12, 132), (16, 43)])
+        legacy = row('F', flags=bytes([0, 1]))
+        level = row('L', values=[(8, 2), (16, 1)])
+        merged = row('f', flags=bytes([0, 1, 1, 9]), values=[(12, 132), (16, 43)])
+        for path, expected in (
+            (source, journal([owner, full, legacy])),
+            (target, journal([owner, level, merged])),
+        ):
+            assert path.read_bytes() == expected
+            subprocess.run([binary, path, 'verify-preferences'], check=True)
+            assert path.read_bytes() == expected
+        print('PASS: full and legacy preferences, no-op writes, merged snapshot and replay')
+
+
 def live_drafts(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -689,6 +710,7 @@ if __name__ == '__main__':
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
         live_seen(Path(sys.argv[3]).resolve())
+        live_preferences(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         replaced_draft(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())
