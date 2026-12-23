@@ -327,8 +327,7 @@ int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page) {
 }
 
 static void browse(Session *s, MmmBrowse kind, uint32_t start, int reverse) {
-    MmmUi *m = mmm_state(s);
-    m->search_next = m->search_responses = 0;
+    mmm_stop_search(mmm_state(s));
     mmm_ui_browse(s, kind, 0, start, reverse, 0);
 }
 

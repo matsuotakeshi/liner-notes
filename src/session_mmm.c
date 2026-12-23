@@ -340,11 +340,27 @@ void mmm_ui_browse(Session *s, MmmBrowse purpose, uint32_t root, uint32_t start,
     mmm_continue_browse(s, start);
 }
 
-static void read_search(Session *s, int response, uint32_t start) {
+static void read_search(Session *s, uint32_t start) {
     MmmUi *m = mmm_state(s);
-    m->search_responses = response;
+    /* Zero starts at the newest index entry, but zero in search_next means stopped. */
     m->search_next = start ? start : UINT32_MAX;
-    mmm_ui_browse(s, BROWSE_READ, response ? m->root : 0, start, 1, 0);
+    mmm_ui_browse(s, BROWSE_READ, m->search_responses ? m->root : 0, start, 1, 0);
+}
+
+static void search_text(Session *s, const char *text) {
+    MmmUi *m = mmm_state(s);
+    m->input = INPUT_NONE;
+    if (!*text || strlen(text) >= sizeof(m->search)) {
+        return;
+    }
+    strcpy(m->search, text);
+    if (m->screen == INDEX_SCREEN) {
+        read_search(s, 0);
+    } else if (m->article > 1) {
+        read_search(s, m->article - 1);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_EARLIER_EMPTY, NULL);
+    }
 }
 
 void mmm_ui_prepare_post(Session *s, uint32_t parent) {
@@ -1235,8 +1251,7 @@ static void read_number(Session *s, const char *text) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_INVALID_NUMBER, NULL);
         return;
     }
-    m->search_next = 0;
-    m->search_responses = 0;
+    mmm_stop_search(m);
     mmm_ui_browse(s, input == INPUT_NOTE ? BROWSE_EXACT : BROWSE_RESPONSE,
                   input == INPUT_NOTE ? 0 : m->root, input == INPUT_NOTE ? m->target : 0, 0, 0);
 }
@@ -1296,15 +1311,7 @@ static void line(Session *s, char *text, size_t size) {
         read_number(s, text);
         break;
     case INPUT_FIND:
-        m->input = INPUT_NONE;
-        if (*text && strlen(text) <= 80) {
-            strcpy(m->search, text);
-            if (m->screen == INDEX_SCREEN || m->article > 1) {
-                read_search(s, m->search_responses, m->screen == INDEX_SCREEN ? 0 : m->article - 1);
-            } else {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_EARLIER_EMPTY, NULL);
-            }
-        }
+        search_text(s, text);
         break;
     default:
         command_line(s, text);
@@ -1366,8 +1373,7 @@ static void article_key(Session *s, MmmReadKey input) {
 static void reader_key(Session *s, MmmReadKey input, int index) {
     MmmUi *m = mmm_state(s);
     MmmReadAction action = input.action;
-    m->search_next = 0;
-    m->search_responses = 0;
+    mmm_stop_search(m);
     if (action == MMM_READ_QUIT) {
         m->screen = m->topics ? MAIN_SCREEN : BOARD_SCREEN;
         m->topics = 0;
@@ -1418,7 +1424,7 @@ static void key(Session *s, unsigned char ch) {
         m->input = INPUT_FIND;
     } else if (input.action == MMM_READ_REPEAT || input.action == MMM_READ_REPEAT_RESPONSE) {
         if (m->search_next && m->search_responses == (input.action == MMM_READ_REPEAT_RESPONSE)) {
-            read_search(s, m->search_responses, m->search_next);
+            read_search(s, m->search_next);
         } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_TITLE_END, NULL);
         }

@@ -389,6 +389,12 @@ static void board_action(Session *s, const OperationResult *r) {
     }
 }
 
+/* Board entry and JOB_OPEN_READ also forget the query. Search hits retain it. */
+static void clear_search(MmmUi *m) {
+    mmm_stop_search(m);
+    m->search[0] = 0;
+}
+
 /** A password challenge, subboard or scan must not reset the current article selection. */
 static void board_entered(Session *s, const OperationResult *r) {
     MmmUi *m = mmm_state(s);
@@ -404,9 +410,8 @@ static void board_entered(Session *s, const OperationResult *r) {
     } else {
         snprintf(m->board_title, sizeof(m->board_title), "%.80s", r->service_text);
         m->screen = BOARD_SCREEN;
-        m->article = m->root = m->note_parent = m->search_next = 0;
-        m->search_responses = 0;
-        m->search[0] = 0;
+        m->article = m->root = m->note_parent = 0;
+        clear_search(m);
         if (ktbbs_active(s) && ktbbs_board_ready(s)) {
             return;
         }
@@ -564,9 +569,7 @@ static void article_result(Session *s, MmmJob job, SessionResultView projection)
         m->screen = OPEN_SCREEN;
         if (job == JOB_OPEN_READ) {
             m->sequence_read = 1;
-            m->search_next = 0;
-            m->search_responses = 0;
-            m->search[0] = 0;
+            clear_search(m);
             m->page_start = 0;
         }
     }

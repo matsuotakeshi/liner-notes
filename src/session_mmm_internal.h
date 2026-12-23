@@ -239,6 +239,12 @@ int mmm_open_new_only(const MmmUi *m);
 void mmm_index_page(Session *s, uint32_t cursor);
 /** Request a board by persistent ID, recording the target on submission. */
 void mmm_ui_board(Session *s, uint32_t id);
+/** Stop repeating the current search without discarding the previous query. */
+static inline void mmm_stop_search(MmmUi *m) {
+    m->search_next = 0;
+    m->search_responses = 0;
+}
+
 /** Resume the active search with its original filters and a new cursor. */
 void mmm_continue_browse(Session *s, uint32_t cursor);
 /** Consume one completion for the active adapter. The result and view are borrowed.
