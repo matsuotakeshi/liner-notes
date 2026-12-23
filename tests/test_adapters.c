@@ -2210,10 +2210,12 @@ static void check_station_entry(const Memory *output, int initial, int greet, in
     const char *welcome = strstr(data, "Welcome to ");
     const char *notice = strstr(data, "No station news.");
     assert(!!banner == greet && !!welcome == greet && !!notice == news);
-    if (greet)
+    if (greet) {
         assert(banner < welcome);
-    if (news)
+    }
+    if (news) {
         assert(welcome && welcome < notice);
+    }
 }
 
 static void rtbbs_station_entry(void) {
@@ -2232,8 +2234,9 @@ static void rtbbs_station_entry(void) {
             reset(&output);
             s.ui_binding.active->enter(&s, initial, menu, LANGUAGE_EN);
             check_station_entry(&output, initial, initial && menu, initial && menu);
-            if (!menu)
+            if (!menu) {
                 assert(output.size == (initial ? strlen("RTBBS-PROBE 4294967295\r\n") : 0));
+            }
         }
     }
 }
