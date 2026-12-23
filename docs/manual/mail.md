@@ -87,6 +87,10 @@ WebUIではメール作成画面でファイルを選び、送信または下書
 
 `ZMAILDOWNLOAD ファイル番号` は単体取得、`ZMAILDOWNLOADALL メール番号` はそのメールの一括取得です。一括取得には添付のあるメールの番号を指定します。メールを参照できない場合や添付がない場合は転送を開始しません。同名ファイルには番号を前置して区別します。Zを付けない `MAILUPLOAD` / `MAILUPLOADBATCH` / `MAILDOWNLOAD` / `MAILDOWNLOADALL` はPROTOCOLで選んだ方式です。XMODEM・TEXTは単体のみで、アップロードに `名前|サイズ|説明` を指定します。
 
+一括取得では、メールに添付された順にファイル番号を転送処理に渡します。保管庫で選んだ一括取得の対象は変わりません。
+
+Batch retrieval sends file IDs to the transfer handler in attachment order and leaves the public vault selection unchanged.
+
 中断した単体は `ZMAILRESUME 元の説明`、一括は `ZMAILRESUMEBATCH 説明`。元と同じファイル・内容・説明で再開してください。[転送と再開](transfers.md)も参照します。
 
 ## 添付の公開範囲と回収
