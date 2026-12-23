@@ -89,7 +89,12 @@ Only published files can be copied or moved. Deleted files cannot be edited or r
 保管庫のボードを設定している場合は、登録先の名前も確認してください。登録先が見つからないと、管理取り込みでは指定エラー、アップロード予約ではアクセス拒否になります。どちらもこの時点で登録番号を消費しません。
 
 When vault boards are configured, check the destination name. A missing destination produces an invalid argument for an administrative import and an access denial for an upload reservation. Neither attempt consumes a file number.
+
 登録番号は索引と実ファイルの最大番号の次から発行し、欠番を再利用しません。
+受信予約の番号も含むため、最大番号は公開ファイル数とは一致しない場合があります。
+
+The highest file number can include gaps and pending uploads. Use the file list to check which files are available.
+
 一覧に出ていないファイルがある場合は、進行中の転送とバックアップを確認し、保管庫内で直接削除したり改名したりしないでください。
 
 本人の説明変更・削除には閲覧・登録権限が必要です。管理コピーは元と先の両方の管理権限を確認します。登録者・説明・日付・ASCIIを保持し、新IDを発行して取得回数は0から始めます。新しいファイルとして容量・件数を消費します。
