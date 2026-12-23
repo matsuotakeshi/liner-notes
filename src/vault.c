@@ -28,17 +28,13 @@
 #include "journal_lock.h"
 #include "journal_io.h"
 #ifdef _WIN32
-#include <windows.h>
 #include <io.h>
-#include <direct.h>
 #define READ _read
 #define CLOSE _close
 #define SYNC _commit
 #define SEEK _lseeki64
 #define STAT _stat64
 #define FSTAT _fstat64
-#define MKDIR(p) _mkdir(p)
-#define DIRECTORY(m) (((m) & _S_IFMT) == _S_IFDIR)
 #else
 #include <unistd.h>
 #define READ storage_read
@@ -47,8 +43,6 @@
 #define SEEK storage_seek
 #define STAT stat
 #define FSTAT storage_fstat
-#define MKDIR(p) mkdir(p, 0700)
-#define DIRECTORY(m) S_ISDIR(m)
 #endif
 _Static_assert(sizeof(((VaultBoard *)0)->display) == VAULT_BOARD_DISPLAY_BYTES + 1,
                "board display size");
@@ -85,29 +79,6 @@ const char *vault_result_name(VaultResult r) {
     static const char *names[] = {"OK",   "DENIED",  "NOT_FOUND", "INVALID",
                                   "BUSY", "STORAGE", "LIMIT"};
     return r <= VAULT_LIMIT ? names[r] : "STORAGE";
-}
-static int dir_sync(Vault *v) {
-#ifdef _WIN32
-    (void)v;
-    return 1;
-#else
-    int fd = open(v->root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    if (fd < 0)
-        return 0;
-    int ok = storage_sync(fd) == 0;
-    storage_close(fd);
-    return ok;
-#endif
-}
-static int root_ok(const char *p) {
-#ifdef _WIN32
-    DWORD a = GetFileAttributesA(p);
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) &&
-           !(a & FILE_ATTRIBUTE_REPARSE_POINT);
-#else
-    struct stat st;
-    return !lstat(p, &st) && S_ISDIR(st.st_mode);
-#endif
 }
 /* Only operations with an explicit management alternative use this gate.
  * Members need every requested bit. Board and publisher checks follow under lock. */
@@ -270,13 +241,10 @@ static int write_index_header(int fd) {
 }
 
 VaultResult vault_init(const char *directory) {
-    if (!directory || strlen(directory) >= VAULT_ROOT_CAPACITY) {
-        return VAULT_INVALID;
+    VaultResult result = vault_prepare_root(directory, VAULT_ROOT_INITIALIZE);
+    if (result != VAULT_OK) {
+        return result;
     }
-    if (MKDIR(directory) && errno != EEXIST)
-        return VAULT_STORAGE;
-    if (!root_ok(directory))
-        return VAULT_INVALID;
     char p[VAULT_PATH_CAPACITY];
     if (!vault_index_path(directory, p)) {
         return VAULT_STORAGE;
@@ -297,7 +265,7 @@ VaultResult vault_init(const char *directory) {
         /* The existing-index path has always reported a generic storage error. */
         return created ? r : VAULT_STORAGE;
     }
-    if (created && !dir_sync(v)) {
+    if (created && !vault_sync_root(v->root)) {
         r = VAULT_STORAGE;
     }
     vault_close(v);
@@ -331,10 +299,9 @@ static int load_limits(Vault *v) {
 }
 VaultResult vault_open(const char *directory, Vault **out) {
     *out = NULL;
-    struct STAT st;
-    if (!directory || strlen(directory) >= VAULT_ROOT_CAPACITY || STAT(directory, &st) ||
-        !DIRECTORY(st.st_mode) || !root_ok(directory)) {
-        return VAULT_INVALID;
+    VaultResult result = vault_prepare_root(directory, VAULT_ROOT_OPEN);
+    if (result != VAULT_OK) {
+        return result;
     }
     Vault *v = calloc(1, sizeof(*v));
     if (!v)
@@ -1138,7 +1105,7 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
 /* Sync even when retrying an already removed name. A failed probe or
  * removal must stop the operation before the directory sync. */
 static VaultResult remove_and_sync(Vault *v, uint32_t id, VaultPayloadKind kind) {
-    if (!vault_remove_payload(v->root, id, kind) || !dir_sync(v)) {
+    if (!vault_remove_payload(v->root, id, kind) || !vault_sync_root(v->root)) {
         return VAULT_STORAGE;
     }
     return VAULT_OK;
@@ -1159,7 +1126,7 @@ static int write_new_payload(Vault *v, PayloadOperation operation, int source, i
         ok = !SYNC(target);
     }
     CLOSE(target);
-    if (!ok || !dir_sync(v)) {
+    if (!ok || !vault_sync_root(v->root)) {
         return 0;
     }
     if (operation == PAYLOAD_IMPORT) {
@@ -1386,7 +1353,7 @@ static VaultResult write_upload_suffix(Vault *v, VaultUploadPart part, uint32_t 
         return VAULT_DENIED;
     }
     if (!journal_write_exact(part.fd, bytes + prefix, count - prefix) || SYNC(part.fd) ||
-        !dir_sync(v)) {
+        !vault_sync_root(v->root)) {
         return VAULT_STORAGE;
     }
     uint32_t end = offset + (uint32_t)count;
@@ -1515,7 +1482,7 @@ static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload)
     if (!source.staged && !vault_link_upload(v->root, id)) {
         return VAULT_STORAGE;
     }
-    if (!dir_sync(v)) {
+    if (!vault_sync_root(v->root)) {
         return VAULT_STORAGE;
     }
     return remove_and_sync(v, id, VAULT_PART);

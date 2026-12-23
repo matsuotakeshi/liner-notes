@@ -9,17 +9,65 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
+#include <direct.h>
+#define MKDIR(p) _mkdir(p)
+#define DIRECTORY(m) (((m) & _S_IFMT) == _S_IFDIR)
 #define CLOSE _close
 #define STAT _stat64
 #define FSTAT _fstat64
 #define REGULAR(m) (((m) & _S_IFMT) == _S_IFREG)
 #else
 #include <unistd.h>
+#define MKDIR(p) mkdir(p, 0700)
+#define DIRECTORY(m) S_ISDIR(m)
 #define CLOSE storage_close
 #define STAT stat
 #define FSTAT storage_fstat
 #define REGULAR(m) S_ISREG(m)
 #endif
+
+int vault_sync_root(const char *path) {
+#ifdef _WIN32
+    (void)path;
+    return 1;
+#else
+    int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) {
+        return 0;
+    }
+    int ok = storage_sync(fd) == 0;
+    storage_close(fd);
+    return ok;
+#endif
+}
+
+static int is_root_directory(const char *p) {
+#ifdef _WIN32
+    DWORD a = GetFileAttributesA(p);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) &&
+           !(a & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    struct stat st;
+    return !lstat(p, &st) && S_ISDIR(st.st_mode);
+#endif
+}
+
+VaultResult vault_prepare_root(const char *path, VaultRootMode mode) {
+    if (!path || strlen(path) >= VAULT_ROOT_CAPACITY) {
+        return VAULT_INVALID;
+    }
+    if (mode == VAULT_ROOT_INITIALIZE) {
+        if (MKDIR(path) && errno != EEXIST) {
+            return VAULT_STORAGE;
+        }
+    } else {
+        struct STAT st;
+        if (STAT(path, &st) || !DIRECTORY(st.st_mode)) {
+            return VAULT_INVALID;
+        }
+    }
+    return is_root_directory(path) ? VAULT_OK : VAULT_INVALID;
+}
 
 int vault_open_regular(const char *path, int flags) {
 #ifdef _WIN32

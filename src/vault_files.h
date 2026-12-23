@@ -23,6 +23,19 @@ typedef struct {
     uint32_t size;
 } VaultUploadPart;
 
+typedef enum { VAULT_ROOT_OPEN, VAULT_ROOT_INITIALIZE } VaultRootMode;
+
+/** Check the borrowed root path without opening its index. Only initialization
+ * may create the directory. Reject a missing path, non-directory or final link.
+ * Return STORAGE for a failed creation other than an existing name.
+ */
+VaultResult vault_prepare_root(const char *path, VaultRootMode mode);
+
+/** Sync a validated root after a directory change. Return nonzero on success.
+ * Windows retains its existing no-op. The caller owns the index lock, if any.
+ */
+int vault_sync_root(const char *path);
+
 /** Open a regular file with the supplied flags, or return -1. The index
  * uses the storage backend on POSIX. Reject final symlinks and detected reparse points. */
 int vault_open_regular(const char *path, int flags);
