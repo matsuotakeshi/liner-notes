@@ -1130,6 +1130,36 @@ static void discovery_cleared(const void *out, size_t size) {
     for (unsigned i = 0; i <= 300; i++)
         assert(!body_probes[i]);
 }
+/* Fail after the first rows, then reuse the same buffers with an expired grant. */
+static void result_cleanup_tests(void) {
+    ArticleActor actor = tree_reset(4);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "*"};
+    ArticlePage list;
+    ArticleUnreadPage unread;
+    ArticleTreePage tree;
+    locked = 1;
+    grants[2] = grant_revision;
+    visibility_error = 3;
+    assert(article_find(&actor, &filter, 1, &list) == ARTICLE_STORAGE);
+    discovery_cleared(&list, sizeof(list));
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_STORAGE);
+    discovery_cleared(&unread, sizeof(unread));
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_STORAGE);
+    discovery_cleared(&tree, sizeof(tree));
+    visibility_error = 0;
+    assert(article_find(&actor, &filter, 1, &list) == ARTICLE_OK && list.count == 4 && !context);
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_OK && unread.count == 4 && !context);
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_OK && tree.count == 4 && !context);
+    grant_revision++;
+    assert(article_find(&actor, &filter, 1, &list) == ARTICLE_BOARD_DENIED);
+    discovery_cleared(&list, sizeof(list));
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_BOARD_DENIED);
+    discovery_cleared(&unread, sizeof(unread));
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_BOARD_DENIED);
+    discovery_cleared(&tree, sizeof(tree));
+    puts("PASS: failed lists, unread and tree queries clear all rows and release board grants");
+}
+
 static void discovery_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardRow next;
@@ -3675,6 +3705,7 @@ int main(void) {
     find_current_board();
     find_scan_tests();
     navigation_tests();
+    result_cleanup_tests();
     discovery_tests();
     catalog_link_tests();
     catalog_page_boundary_tests();
