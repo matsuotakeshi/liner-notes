@@ -4,6 +4,12 @@ MMM風UIの保管庫・メール画面でも `protocol 方式名` で方式を�
 
 ## 保管庫を開く
 
+保管庫のボードが一覧に出ていても、ファイル登録には登録権限が必要です。
+配下のボードを管理する SIGOP でも、メニュー専用のボードには登録できません。
+
+A visible vault board still requires upload privileges for registration.
+Even a delegated SIGOP cannot upload to a menu-only board.
+
 標準のRTBBSのファイル一覧では、番号・サイズ・ファイル名の次の行に
 ASCII／BINARYの区分、取得回数、説明が並びます。MMM・MASH・WWIVの標準一覧は
 番号・サイズ・ファイル名を一行にまとめます。
