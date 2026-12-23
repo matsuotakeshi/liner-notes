@@ -437,6 +437,7 @@ void mmm_off(Session *s, int skip);
 int mmm_named_service(Session *s, MmmScreen area, char *name, char *argument);
 int mmm_service_line(Session *s, char *text);
 void mmm_manage_result(Session *, const char *);
+void mmm_ui_open_management(Session *s);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
 DisplayScreen mmm_native_panel(const Session *s);

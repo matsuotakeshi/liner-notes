@@ -729,8 +729,7 @@ static int named_command(Session *s, MmmScreen area, char *name, char *argument)
         } else if (!strcmp(name, "draft")) {
             mmm_ui_note_draft_command(s, argument);
         } else if (!strcmp(name, "manage") && (s->core.admin || s->core.sigop)) {
-            m->screen = MANAGE_SCREEN;
-            mmm_manage_menu(s);
+            mmm_ui_open_management(s);
         } else {
             handled = 0;
         }

@@ -440,6 +440,12 @@ void mmm_manage_result(Session *s, const char *text) {
     }
 }
 
+/* Navigation only. Each command keeps its own entry and denial rules. */
+void mmm_ui_open_management(Session *s) {
+    mmm_state(s)->screen = MANAGE_SCREEN;
+    mmm_manage_menu(s);
+}
+
 void mmm_manage_menu(Session *s) {
     if (wani_active(s)) {
         wani_manage_menu(s);

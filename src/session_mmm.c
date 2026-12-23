@@ -1260,8 +1260,7 @@ static int common_extensions(Session *s, char *line) {
         break;
     case MMM_LN_MANAGE:
         if (s->core.admin || s->core.sigop) {
-            mmm_state(s)->screen = MANAGE_SCREEN;
-            mmm_manage_menu(s);
+            mmm_ui_open_management(s);
         } else {
             handled = 0;
         }

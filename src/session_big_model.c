@@ -906,8 +906,7 @@ static void extension_line(Session *s, char *line) {
     } else if (!strcasecmp(line, "talk")) {
         mmm_conference_enter(s, "");
     } else if (!strcasecmp(line, "manage")) {
-        big(s)->shared.screen = MANAGE_SCREEN;
-        mmm_manage_menu(s);
+        mmm_ui_open_management(s);
     } else if (!strncasecmp(line, "draft", 5) && (!line[5] || line[5] == ' ')) {
         mmm_ui_note_draft_command(s, line + 5 + strspn(line + 5, " "));
     } else {

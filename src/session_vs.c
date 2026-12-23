@@ -970,8 +970,7 @@ static int extensions(Session *s, VsCommand c) {
     } else if (key(c, "DRAFT")) {
         mmm_ui_note_draft_command(s, c.argument);
     } else if (key(c, "MANAGE")) {
-        m->screen = MANAGE_SCREEN;
-        mmm_manage_menu(s);
+        mmm_ui_open_management(s);
     } else if (key(c, "LOGOUT") && m->screen == MAIN_SCREEN) {
         mmm_ui_shared_logout(s);
     } else {

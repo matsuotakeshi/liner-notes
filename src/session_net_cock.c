@@ -473,11 +473,6 @@ static int reply_command(Session *s, const char *word) {
     return 1;
 }
 
-static void open_management(Session *s) {
-    nc(s)->common.screen = MANAGE_SCREEN;
-    mmm_manage_menu(s);
-}
-
 static void read_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
@@ -519,7 +514,7 @@ static void read_line(Session *s, NetInput c) {
         return;
     }
     if (!strcmp(c.word, "!") && !*c.argument) {
-        open_management(s);
+        mmm_ui_open_management(s);
         return;
     }
     if (!strcmp(c.word, "$") && u->selected && (same(c.argument, "Y") || same(c.argument, "N"))) {
@@ -1073,7 +1068,7 @@ static void manage_named(Session *s, const char *name, char *arg) {
 static int management_command(Session *s, NetCommand cmd, char *arg) {
     switch (cmd) {
     case NC_ADMIN:
-        open_management(s);
+        mmm_ui_open_management(s);
         break;
     case NC_BCHANGE:
         manage_named(s, "boardset", arg);
