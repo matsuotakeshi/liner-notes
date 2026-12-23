@@ -3,7 +3,28 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Only directory aliases fold case. Long forms must reach the shared parser unchanged. */
+static void directory_shortcuts(void) {
+    assert(!strcmp(wani_mail_alias("L"), "inbox"));
+    assert(!strcmp(wani_mail_alias("m"), "send"));
+    assert(!strcmp(wani_mail_alias("R"), "read"));
+    assert(!strcmp(wani_mail_alias("D"), "delete"));
+    assert(!strcmp(wani_mail_alias("K"), "killmail"));
+    assert(!strcmp(wani_mail_alias("k"), "k"));
+    assert(!strcmp(wani_file_alias("l"), "list"));
+    assert(!strcmp(wani_file_alias("R"), "info"));
+    assert(!strcmp(wani_file_alias("W"), "put"));
+    assert(!strcmp(wani_file_alias("x"), "get"));
+    assert(!strcmp(wani_file_alias("F"), "find"));
+    const char *unchanged[] = {"", "Km", "l1", "read", "FiNd"};
+    for (size_t i = 0; i < sizeof(unchanged) / sizeof(*unchanged); i++) {
+        assert(wani_mail_alias(unchanged[i]) == unchanged[i]);
+        assert(wani_file_alias(unchanged[i]) == unchanged[i]);
+    }
+}
+
 int main(void) {
+    directory_shortcuts();
     char input[] = " \tW   Keep mixed case and spaces";
     WaniCommand cmd = wani_command(input);
     assert(!strcmp(cmd.word, "W") && !strcmp(cmd.argument, "Keep mixed case and spaces"));
