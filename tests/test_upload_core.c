@@ -155,6 +155,24 @@ static void reservation_access(Vault *v, const Principal *owner, const Principal
     assert(vault_upload_cancel(v, owner, id) == VAULT_OK);
 }
 
+/* Read windows after publication must return just the stored bytes, even
+ * when the caller asks for more data at the end of the file. */
+static void check_read_windows(Vault *v, const Principal *owner, uint32_t id,
+                               const unsigned char *expected, uint32_t length) {
+    unsigned char out[8];
+    for (uint32_t offset = 0; offset <= length; offset++) {
+        for (size_t limit = 1; limit <= sizeof(out); limit++) {
+            memset(out, 0xa5, sizeof(out));
+            size_t count = 99;
+            assert(vault_read_block(v, owner, id, offset, out, limit, &count) == VAULT_OK);
+            size_t remaining = length - offset;
+            assert(count == (remaining < limit ? remaining : limit));
+            assert(!memcmp(out, expected + offset, count));
+            assert(count < sizeof(out) && out[count] == 0xa5);
+        }
+    }
+}
+
 /* Check the stored prefix before the final guard. A failed or partial
  * retransmission must not advance or rewind the acknowledged length. */
 static void resume_offsets(Vault *v, const Principal *owner) {
@@ -177,11 +195,17 @@ static void resume_offsets(Vault *v, const Principal *owner) {
     assert(calls == 1 && !next);
     assert(vault_upload_write_block(v, owner, id, 3, data + 3, 3, &next) == VAULT_DENIED);
     assert(calls == 2 && !next);
+    /* Matching bytes still require authorization, including a complete replay. */
+    assert(vault_upload_write_block(v, owner, id, 0, data, 4, &next) == VAULT_DENIED);
+    assert(calls == 3 && !next);
+    assert(vault_upload_write_block(v, owner, id, 4, data + 4, 2, &next) == VAULT_DENIED);
+    assert(calls == 4 && !next);
     vault_set_guard(v, NULL, NULL);
     assert(vault_upload_status(v, owner, id, &state) == VAULT_OK && state.received == 4);
     assert(vault_upload_write_block(v, owner, id, 1, data + 1, 2, &next) == VAULT_OK && next == 4);
     assert(vault_upload_write_block(v, owner, id, 3, data + 3, 3, &next) == VAULT_OK && next == 6);
     assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK && entry.size == 6);
+    check_read_windows(v, owner, id, data, entry.size);
 }
 
 /* The directory contains a payload without a journal row. Leave a gap larger
