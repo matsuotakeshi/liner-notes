@@ -1699,6 +1699,53 @@ static void service_prompts(void) {
     assert(mmm_service_prompt((MmmScreen)-1, fallback) == fallback);
 }
 
+/* A busy queue records an attempted submission without starting a worker.
+ * An invalid length leaves the form intact. Only cancellation or submitting
+ * an account request discards it, never a board unlock request. */
+static void password_prompt_routes(void) {
+    static Session s;
+    static Memory output;
+    static MmmUi ui;
+    s.core.active = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.state = &ui;
+    s.ui_binding.active = session_ui_mmm();
+    ui.language = LANGUAGE_EN;
+    ui.job = JOB_MAIL;
+    const char operations[] = {'a', 'g', '('};
+    const struct {
+        size_t bytes;
+        int cancel;
+        int valid;
+    } cases[] = {{0, 0, 0}, {7, 0, 0}, {8, 0, 1}, {128, 0, 1}, {129, 0, 0}, {7, 1, 0}};
+    for (size_t i = 0; i < sizeof(operations); i++) {
+        int board = operations[i] == '(';
+        s.core.user = board;
+        ui.auth_op = board ? 'a' : operations[i];
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            char value[130];
+            size_t n = cases[j].bytes;
+            memset(value, 'z', n);
+            value[n] = 0;
+            int cancel = cases[j].cancel;
+            if (cancel) {
+                strcpy(value, "/CANCEL");
+            }
+            ui.input = board ? INPUT_BOARD_PASSWORD : INPUT_PASSWORD;
+            strcpy(ui.application.body, "HANDLE|test\n");
+            reset(&output);
+            s.ui_binding.active->line(&s, value, n);
+            const char *reply = (const char *)output.data;
+            int valid = cases[j].valid;
+            assert((strstr(reply, "Request unavailable") != NULL) == valid);
+            assert((strstr(reply, "Password must be") != NULL) == (!valid && !cancel));
+            assert(!strstr(reply, "zzzzzzz") && !strstr(reply, "HANDLE|"));
+            assert((!*ui.application.body) == (cancel || (!board && valid)));
+            assert(ui.input == INPUT_NONE && ui.job == JOB_MAIL && s.core.pending);
+        }
+    }
+}
+
 /* Exercise the real adapter input paths without submitting an account change. */
 static void password_cancel(Session *s, void (*input)(Session *, char *), char *old_value,
                             char *new_value) {
@@ -3747,6 +3794,7 @@ int main(int argc, char **argv) {
     native_menu_panels();
     hourly_templates();
     session_ui_adapter_test();
+    password_prompt_routes();
     busy_chat_commands();
     busy_telegram_lines();
     busy_game_selection();
