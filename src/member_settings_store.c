@@ -79,8 +79,8 @@ int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
 }
 
 /* Missing rows have an empty value. Reject malformed text, including embedded NUL. */
-static int read_text_setting(uint32_t user, const char *sql, int (*valid)(const char *),
-                             char *out, size_t capacity) {
+static int read_text_setting(uint32_t user, const char *sql, int (*valid)(const char *), char *out,
+                             size_t capacity) {
     if (!out) {
         return 0;
     }
