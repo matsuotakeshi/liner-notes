@@ -20,6 +20,12 @@ static const NetCockUi *nc_view(const Session *s) {
 static int same(const char *a, const char *b) {
     return net_cock_equal(a, b);
 }
+/* The caller decides whether to leave a list, a batch or the whole service.
+ * Confirmation prompts have their own keys and run before menu dispatch. */
+static int back_key(const char *word) {
+    return same(word, "Q") || !strcmp(word, "0");
+}
+
 static void invalid(Session *s) {
     mmm_bad_service_command(s);
 }
@@ -445,6 +451,28 @@ static int navigate_history(Session *s, const char *word) {
     return 0;
 }
 
+/* P follows the selection, F the last body displayed. A missing target
+ * rejects the command without falling through to a different reply path. */
+static int reply_command(Session *s, const char *word) {
+    const NetCockUi *u = nc_view(s);
+    uint32_t target;
+    if (same(word, "P")) {
+        target = u->selected;
+    } else if (same(word, "F")) {
+        target = u->last_read;
+    } else {
+        return 0;
+    }
+    if (!target) {
+        invalid(s);
+    } else if (u->common.screen == MAIL_SCREEN) {
+        mmm_mail_numbered(s, MMM_MAIL_REPLY, target);
+    } else {
+        mmm_ui_prepare_post(s, target);
+    }
+    return 1;
+}
+
 static void read_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
@@ -464,7 +492,7 @@ static void read_line(Session *s, NetInput c) {
         body(s);
         return;
     }
-    if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+    if (back_key(c.word)) {
         home(s);
         return;
     }
@@ -475,13 +503,7 @@ static void read_line(Session *s, NetInput c) {
         mmm_ui_prepare_post(s, 0);
         return;
     }
-    if (same(c.word, "P") || same(c.word, "F")) {
-        id = same(c.word, "P") ? u->selected : u->last_read;
-        if (id) {
-            mmm_ui_prepare_post(s, id);
-        } else {
-            invalid(s);
-        }
+    if (reply_command(s, c.word)) {
         return;
     }
     if (navigate_history(s, c.word)) {
@@ -512,7 +534,7 @@ static void select_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
     uint32_t id;
-    if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+    if (back_key(c.word)) {
         if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else
@@ -664,7 +686,7 @@ static void batch_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     BatchSelection *selection = &u->common.files;
     uint32_t id;
-    if (same(c.word, "N") || same(c.word, "Q") || !strcmp(c.word, "0"))
+    if (same(c.word, "N") || back_key(c.word))
         u->in_batch = 0;
     else if (same(c.word, "C"))
         batch_reset(selection);
@@ -689,7 +711,7 @@ static void batch_line(Session *s, NetInput c) {
 static void vault_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
-    if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+    if (back_key(c.word)) {
         home(s);
         return;
     }
@@ -734,7 +756,7 @@ static void mail_line(Session *s, NetInput c) {
         mmm_mail_numbered(s, MMM_MAIL_READ, u->parent);
         return;
     }
-    if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+    if (back_key(c.word)) {
         home(s);
         return;
     }
@@ -761,12 +783,7 @@ static void mail_line(Session *s, NetInput c) {
             mmm_mail_sequence(s, 1, 0);
         return;
     }
-    if (same(c.word, "P") || same(c.word, "F")) {
-        id = same(c.word, "P") ? u->selected : u->last_read;
-        if (id)
-            mmm_mail_numbered(s, MMM_MAIL_REPLY, id);
-        else
-            invalid(s);
+    if (reply_command(s, c.word)) {
         return;
     }
     if (same(c.word, "D") && u->selected && !*c.argument) {
@@ -1315,7 +1332,7 @@ static void service_line(Session *s, NetInput c) {
         filer_line(s, c);
         break;
     case MANAGE_SCREEN: {
-        if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+        if (back_key(c.word)) {
             home(s);
             break;
         }
@@ -1328,7 +1345,7 @@ static void service_line(Session *s, NetInput c) {
         break;
     }
     case GAMES_SCREEN:
-        if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+        if (back_key(c.word)) {
             home(s);
         } else if (mmm_number(c.word, &number) && !*c.argument) {
             mmm_games(s, number);
@@ -1353,7 +1370,7 @@ void net_cock_line(Session *s, char *line) {
         return;
     }
     if (m->screen == TALK_SCREEN) {
-        if (same(line, "Q") || !strcmp(line, "0")) {
+        if (back_key(line)) {
             home(s);
         } else {
             mmm_conference_line(s, line);
