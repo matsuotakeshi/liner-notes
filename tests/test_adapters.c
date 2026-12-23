@@ -3099,6 +3099,43 @@ static void profile_entry_and_notices(void) {
     }
 }
 
+/* A refused subscription or mode request must not replace the active job. */
+static void busy_board_settings(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *ui;
+        const char *command;
+        MmmScreen screen;
+    } cases[] = {
+        {session_ui_net_cock(), "BSET 19 Y", MAIN_SCREEN},
+        {session_ui_wani_bbs(), "subscriptions", MAIN_SCREEN},
+        {session_ui_vs(), "A 19 OFF", NOTES_SCREEN},
+    };
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 23;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *ui = cases[i].ui;
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->screen = cases[i].screen;
+        m->language = LANGUAGE_EN;
+        m->job = JOB_MAIL;
+        char line[32];
+        strcpy(line, cases[i].command);
+        reset(&output);
+        ui->line(&s, line, strlen(line));
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(s.core.pending && s.core.board == 23 && m->job == JOB_MAIL);
+        assert(m->screen == cases[i].screen);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /* NET-COCK and VS accept the same TOPIC actions after dialect-specific
  * tokenization. A refused request must leave the continuation intact. */
 static void busy_topic_commands(void) {
@@ -5326,6 +5363,7 @@ int main(int argc, char **argv) {
     shared_draft_buffers();
     editor_transitions();
     conference_pages();
+    busy_board_settings();
     busy_topic_commands();
     rtbbs_station_entry();
     profile_entry_and_notices();
