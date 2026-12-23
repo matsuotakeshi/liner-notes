@@ -517,7 +517,8 @@ static int replay_notification(const unsigned char *row, uint32_t id) {
     if (!member_record_read_notification(row, &event)) {
         return 0;
     }
-    return change_notification(id, event.tag, event.enabled, event.target, NOTIFICATION_REPLAY) == 1;
+    return change_notification(id, event.tag, event.enabled, event.target, NOTIFICATION_REPLAY) ==
+           1;
 }
 
 static void apply_seen(unsigned char *page, uint32_t article, int seen) {
