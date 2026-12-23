@@ -165,6 +165,32 @@ def draft_replacement(binary, source):
         compact(binary, source, journal(accounts + [invalid]))
 
 
+def draft_fields(binary, source):
+    owner = account(1, b'owner')
+    level = row('L', values=[(8, 2), (16, 1)])
+    for kind in ('D', 'd'):
+        stored = draft(kind, 1, b'\r\n')
+        put(stored, 8, 10000)
+        expected = draft('d', 1, b'\r\n')
+        put(expected, 8, 10000)
+        compact(binary, source, journal([owner, stored]), journal([owner, level, expected]))
+        for offset, value in [(8, 0), (8, 10001), (12, 0xFFFFFFFF), (20, 81), (28, 1)]:
+            bad = stored.copy()
+            put(bad, offset, value)
+            compact(binary, source, journal([owner, bad]))
+        for offset, value in [(1, 2), (2, 1), (3, 1), (32, 31), (32, 127), (-1, 1)]:
+            bad = stored.copy()
+            bad[offset] = value
+            compact(binary, source, journal([owner, bad]))
+        # Removal has a revision but neither a target nor draft contents.
+        drop = row(kind, values=[(16, 2)], size=len(stored) + 4)
+        compact(binary, source, journal([owner, stored, drop]), journal([owner, level]))
+        for offset in (8, 12, 20, 24):
+            bad = drop.copy()
+            put(bad, offset, 1)
+            compact(binary, source, journal([owner, stored, bad]))
+
+
 def notification_changes(binary, source):
     accounts = [account(1, b'owner'), account(2, b'other')]
     levels = [row('L', i, values=[(8, 2), (16, i)]) for i in (1, 2)]
@@ -645,6 +671,7 @@ def run(binary):
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
         draft_replacement(binary, source)
+        draft_fields(binary, source)
         read_pages(binary, source)
         credential_record_limits(binary, source)
         removal_and_read_limits(binary, source)
