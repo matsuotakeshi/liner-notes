@@ -344,7 +344,10 @@ class SessionBoundaries(unittest.TestCase):
         self.assertIn("tests/test_session_ui.c", compile_recipe("test-adapters"))
 
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
-        for name in ('runtime.c', 'session.c', 'session_ui.c'):
+        runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
+        if (SRC / 'runtime_options.c').exists():
+            self.assertEqual(compile_recipe('runtime').count('src/runtime_options.c'), 1)
+        for name in runtime + ['session.c', 'session_ui.c']:
             text = code((ROOT / 'src' / name).read_text(encoding='utf-8'))
             self.assertNotRegex(text, r'\brtbbs(?:_const)?\s*\(', name)
             self.assertNotRegex(

@@ -2,7 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
 #include "command_word.h"
-#include "decimal_input.h"
+#include "runtime_options.h"
 #include "connection_core.h"
 #include "connection_protocol.h"
 #include "storage_sqlite.h"
@@ -25,7 +25,6 @@
 #include "door_protocol.h"
 #include "door_diagnostics.h"
 #include "door_lock.h"
-#include "store_limits.h"
 #include "chat.h"
 #include "menu.h"
 #include "vault_bridge.h"
@@ -134,18 +133,15 @@ typedef struct {
 static int slot_capacity;
 static Connection *connections;
 static unsigned long next_id = 1;
-static const char *zhelper;
 static unsigned service_port;
 static int next_zgeneration = 1;
 static SessionAccountEpochs account_epochs;
-static int board_enabled, member_mode, menu_mode;
-static TerminalMode terminal_mode = TERMINAL_RAW;
+static int board_enabled, member_mode;
+static RuntimeSessionDefaults defaults;
 static Language default_language = LANGUAGE_JA;
-static TerminalEncoding default_encoding = CHARSET_UTF8;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
 static int log_failed;
-static ConnectionPolicy policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30};
 static void stop(int sig) {
     (void)sig;
     stopping = 1;
@@ -658,7 +654,7 @@ static ZStep zstart_transfer(Connection *c, uint64_t now) {
         snprintf(personal, sizeof(personal), "%lu:%.5s", c->zowner.session, argument);
         argument = personal;
     }
-    c->zhost = zhost_start(zhelper, s->connection.zmodem_receive, ident, s->core.username, argument,
+    c->zhost = zhost_start(defaults.zhelper, s->connection.zmodem_receive, ident, s->core.username, argument,
                            service_port, now, s->connection.zmodem_protocol);
     if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
         size_t size;
@@ -842,7 +838,7 @@ static void restore_charset(void *context, TerminalEncoding saved) {
     if (c->charset_explicit || c->terminal.mode == TERMINAL_RAW)
         return;
     int interactive = interactive_text(c);
-    TerminalEncoding encoding = interactive && saved != CHARSET_UNSET ? saved : default_encoding;
+    TerminalEncoding encoding = interactive && saved != CHARSET_UNSET ? saved : defaults.default_encoding;
     if (encoding == c->terminal.charset.encoding)
         return;
     int restored = terminal_charset_set(&c->terminal.charset, encoding);
@@ -1222,7 +1218,7 @@ static int queue_time_notice(Connection *c, SessionNotice notice) {
 /* Check the total budget before accepting input, even during a transfer. */
 static int check_session_time(Connection *c, uint64_t now) {
     ConnectionState state = connection_state(c);
-    ConnectionTime check = connection_time_check(&policy, &c->clock, &state, now);
+    ConnectionTime check = connection_time_check(&defaults.policy, &c->clock, &state, now);
     c->app.connection.session_limit_at = check.limit_at;
     ConnectionDecision decision = check.decision;
     if (decision == CONNECTION_DROP) {
@@ -1335,7 +1331,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
         return 1;
     }
     ConnectionState state = connection_state(c);
-    ConnectionDecision decision = connection_idle_check(&policy, &c->clock, &state, now);
+    ConnectionDecision decision = connection_idle_check(&defaults.policy, &c->clock, &state, now);
     if (decision == CONNECTION_CLOSE) {
         if (!queue_time_notice(c, SESSION_NOTICE_IDLE_CLOSED)) {
             return 0;
@@ -1375,11 +1371,11 @@ static int start_terminal(Connection *c, LnSshServer *ssh) {
             return 0;
         }
     }
-    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : terminal_mode, queue_bytes, c)) {
+    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode, queue_bytes, c)) {
         return 0;
     }
     if (c->terminal.mode != TERMINAL_RAW &&
-        !terminal_charset_set(&c->terminal.charset, default_encoding)) {
+        !terminal_charset_set(&c->terminal.charset, defaults.default_encoding)) {
         fprintf(stderr, "terminal charset unavailable for new connection\n");
         return 0;
     }
@@ -1396,20 +1392,20 @@ static ConnectionStart start_connection(int slot, LnSshServer *ssh, const Sessio
     }
 
     SessionIO io = {c, app_write, online, app_drained};
-    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode, menu_mode,
+    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode, defaults.menu_mode,
                           default_language, ui);
     if (!c->app.core.active) {
         return START_REJECTED;
     }
     /* SSH retains its historical RAW log label. */
-    const char *transport = !ssh && terminal_mode == TERMINAL_TELNET ? "TELNET" : "RAW";
+    const char *transport = !ssh && defaults.terminal_mode == TERMINAL_TELNET ? "TELNET" : "RAW";
     if (!userlog_connect(slot, transport, now_ms())) {
         fprintf(stderr, "userlog: connection write failed\n");
         return START_LOG_FAILED;
     }
     c->userlog_registered = 1;
     c->clock.started = c->clock.last_input = now_ms();
-    c->app.connection.zmodem_available = zhelper != NULL;
+    c->app.connection.zmodem_available = defaults.zhelper != NULL;
     c->app.connection.restore_charset = restore_charset;
     if (shutdown_state.at) {
         unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
@@ -1635,276 +1631,6 @@ static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiCo
     return result;
 }
 
-/* Startup options borrow their strings from argv for the life of the server.
- * The defaults for menu and help files remain optional until explicitly set. */
-typedef struct {
-    const char *doors_path, *ssh_keys, *help_directory, *user_log, *chat_log;
-    const char *limits_path, *database_path, *zone, *site_info, *site_bye;
-    const char *ui_policy, *ui_default, *ui_allowed, *login_directory;
-    const char *display_standard, *display_local, *language_tag;
-    const char *id_prefix, *id_first, *banner_path, *menu_directory;
-    const char *bind_address, *vault_directory;
-    const char *board_file, *members_file, *catalog_file;
-    const char *admins_path, *link_accounts_path;
-    char chat_default[4096];
-    unsigned id_digits;
-    int help_required, menu_required, structured_database, display_ansi, check_display;
-} RuntimeOptions;
-
-static int apply_flag(RuntimeOptions *options, const char *name) {
-    if (!strcmp(name, "--rtbbs-member-policy")) {
-        members_rtbbs_policy = 1;
-    } else if (!strcmp(name, "--userlog-public")) {
-        userlog_public = 1;
-    } else if (!strcmp(name, "--display-ansi")) {
-        options->display_ansi = 1;
-    } else if (!strcmp(name, "--check-display-resources")) {
-        options->check_display = 1;
-    } else if (!strcmp(name, "--menu")) {
-        menu_mode = 1;
-    } else if (!strcmp(name, "--telnet")) {
-        terminal_mode = TERMINAL_TELNET;
-    } else {
-        return 0;
-    }
-    return 1;
-}
-
-/* Repeated options replace the path, but --database does not clear a
- * previously selected --database-structured mode. */
-static int store_argument(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
-                          const char *value) {
-    struct {
-        const char *name;
-        const char **target;
-        int *selected;
-    } const arguments[] = {
-        {"--ssh-bind", &ssh->bind, NULL},
-        {"--ssh-host-key", &ssh->host_key, NULL},
-        {"--ssh-member-keys", &options->ssh_keys, NULL},
-        {"--database-structured", &options->database_path, &options->structured_database},
-        {"--database", &options->database_path, NULL},
-        {"--limits", &options->limits_path, NULL},
-        {"--sysinfo", &options->site_info, NULL},
-        {"--goodbye", &options->site_bye, NULL},
-        {"--timezone", &options->zone, NULL},
-        {"--doors", &options->doors_path, NULL},
-        {"--user-log", &options->user_log, NULL},
-        {"--chat-log", &options->chat_log, NULL},
-        {"--id-first", &options->id_first, NULL},
-        {"--id-prefix", &options->id_prefix, NULL},
-        {"--zmodem-helper", &zhelper, NULL},
-        {"--admins", &options->admins_path, NULL},
-        {"--link-accounts", &options->link_accounts_path, NULL},
-        {"--vault-dir", &options->vault_directory, NULL},
-        {"--bind", &options->bind_address, NULL},
-        {"--login-text-dir", &options->login_directory, NULL},
-        {"--banner", &options->banner_path, NULL},
-        {"--help-dir", &options->help_directory, &options->help_required},
-        {"--menu-dir", &options->menu_directory, &options->menu_required},
-        {"--ui-policy", &options->ui_policy, NULL},
-        {"--ui-default", &options->ui_default, NULL},
-        {"--ui-allow", &options->ui_allowed, NULL},
-        {"--display-dir", &options->display_standard, NULL},
-        {"--display-local-dir", &options->display_local, NULL},
-        {"--lang", &options->language_tag, NULL},
-    };
-    for (size_t i = 0; i < sizeof(arguments) / sizeof(arguments[0]); i++) {
-        if (strcmp(name, arguments[i].name)) {
-            continue;
-        }
-        *arguments[i].target = value;
-        if (arguments[i].selected) {
-            *arguments[i].selected = 1;
-        }
-        return 1;
-    }
-    return 0;
-}
-
-static int invalid_option(void) {
-    fprintf(
-        stderr,
-        "invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n");
-    return 0;
-}
-
-/* These two historical options have distinct syntax. In particular, leading
- * whitespace is accepted for idle seconds, but an initial sign is rejected. */
-static int set_idle_seconds(ConnectionPolicy *target, const char *value) {
-    char *tail;
-    unsigned long seconds = strtoul(value, &tail, 10);
-    int valid = *value && !*tail && *value != '-' && *value != '+';
-    if (!valid || !connection_set_idle_limit(target, seconds)) {
-        fprintf(stderr, "idle-seconds: use 0..%d\n", CONNECTION_MAX_SECONDS);
-        return 0;
-    }
-    return 1;
-}
-
-static int set_level_seconds(ConnectionPolicy *target, const char *value) {
-    unsigned level;
-    unsigned seconds;
-    int consumed = 0;
-    if (sscanf(value, "%u:%u%n", &level, &seconds, &consumed) != 2 || value[consumed]) {
-        return 0;
-    }
-    return connection_set_level_limit(target, level, seconds);
-}
-
-static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
-    if (!strcmp(name, "--level-seconds")) {
-        return set_level_seconds(&policy, value);
-    }
-    if (!strcmp(name, "--idle-seconds")) {
-        return set_idle_seconds(&policy, value);
-    }
-
-    /* Update just the selected destination after validation. The two pointer
-     * types need not be compatible, even on systems where both are 32 bits. */
-    static const char count_error[] = "invalid count limit\n";
-    const struct {
-        const char *name;
-        uint32_t maximum;
-        const char *error;
-        uint32_t *fixed;
-        unsigned *native;
-    } limits[] = {
-        {"--max-articles", CONTENT_ID_MAX, count_error, .fixed = &limit_articles},
-        {"--max-mail", CONTENT_ID_MAX, count_error, .fixed = &limit_mail},
-        {"--max-user-posts", CONTENT_ID_MAX, count_error, .fixed = &limit_user_posts},
-        {"--ssh-port", 65535, NULL, .native = &ssh->port},
-        {"--ssh-attempts", 65535, NULL, .native = &ssh->attempts},
-        {"--ssh-timeout", 65535, NULL, .native = &ssh->timeout},
-        {"--gather-count", 1000, "gather-count: 0..1000 required\n", .native = &gather_limit},
-        {"--userlog-keep", 1000000, NULL, .native = &userlog_keep},
-        {"--time-warning", 1000000, NULL, .fixed = &policy.warning_seconds},
-        {"--time-grace", 1000000, NULL, .fixed = &policy.grace_seconds},
-    };
-    for (size_t i = 0; i < sizeof(limits) / sizeof(*limits); i++) {
-        if (strcmp(name, limits[i].name)) {
-            continue;
-        }
-        uint32_t number;
-        if (!decimal_bounded_field(value, 0, limits[i].maximum, &number)) {
-            if (limits[i].error) {
-                fputs(limits[i].error, stderr);
-            }
-            return 0;
-        }
-        if (limits[i].fixed) {
-            *limits[i].fixed = number;
-        } else {
-            *limits[i].native = number;
-        }
-        return 1;
-    }
-    return invalid_option();
-}
-
-/* The NULL-terminated choices are in Member Core mode order. Apply each
- * accepted option immediately, including repeats, and stop on the first error. */
-static int set_member_choice(const char *value, const char *const choices[], void (*apply)(int),
-                             const char *error) {
-    for (int mode = 0; choices[mode]; mode++) {
-        if (!strcmp(value, choices[mode])) {
-            apply(mode);
-            return 1;
-        }
-    }
-    fputs(error, stderr);
-    return 0;
-}
-
-static int set_startup_charset(const char *value) {
-    TerminalCharset probe = {0};
-    if (!terminal_encoding_parse(value, &default_encoding) ||
-        !terminal_charset_set(&probe, default_encoding)) {
-        return 0;
-    }
-    terminal_charset_close(&probe);
-    return 1;
-}
-
-static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
-                       const char *value) {
-    /* Each service owns its validation and state. Apply one value at a time
-     * so repeated flags and conflicting socket paths retain their order. */
-    static const struct {
-        const char *name;
-        int (*apply)(const char *);
-        const char *error;
-    } services[] = {
-        {"--areapc88-isolation-socket", doors_areapc88_config,
-         "AREA-PC88 requires FreeBSD and a valid, distinct socket path\n"},
-        {"--door-isolation-socket", doors_isolation_config,
-         "Door isolation unsupported or invalid socket\n"},
-        {"--disable", board_disable_feature, "disable: chat|mail|vault required\n"},
-        {"--display-theme", session_display_default_theme, "invalid --display-theme\n"},
-        {"--charset", set_startup_charset,
-         "invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n"},
-    };
-    if (store_argument(options, ssh, name, value)) {
-        return 1;
-    }
-    for (size_t i = 0; i < sizeof(services) / sizeof(*services); i++) {
-        if (strcmp(name, services[i].name)) {
-            continue;
-        }
-        if (!services[i].apply(value)) {
-            fputs(services[i].error, stderr);
-            return 0;
-        }
-        return 1;
-    }
-    if (!strcmp(name, "--registration-form")) {
-        static const char *const forms[] = {"simple", "detailed", NULL};
-        return set_member_choice(value, forms, members_registration_form,
-                                 "registration-form: simple|detailed required\n");
-    } else if (!strcmp(name, "--id-digits")) {
-        unsigned digits = (unsigned)(value[0] - '0');
-        if (!*value || value[1] || !member_id_digits_valid(digits)) {
-            return 0;
-        }
-        options->id_digits = digits;
-    } else if (!strcmp(name, "--id-mode")) {
-        static const char *const ids[] = {"free", "auto", NULL};
-        return set_member_choice(value, ids, members_id_mode, "id-mode: free|auto required\n");
-    } else if (!strcmp(name, "--registration")) {
-        static const char *const modes[] = {
-            [MEMBER_REGISTRATION_OPEN] = "open",
-            [MEMBER_REGISTRATION_APPROVAL] = "approval",
-            [MEMBER_REGISTRATION_CLOSED] = "closed",
-            NULL,
-        };
-        return set_member_choice(value, modes, members_registration,
-                                 "registration: open|approval|closed required\n");
-    } else {
-        return apply_limit(ssh, name, value);
-    }
-    return 1;
-}
-
-/* Consume only the leading options. A value can itself start with "--".
- * Return the number consumed, or -1 after the first rejected argument. */
-static int parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv) {
-    int i = 1;
-    while (i < argc && !strncmp(argv[i], "--", 2)) {
-        const char *name = argv[i++];
-        if (apply_flag(options, name)) {
-            continue;
-        }
-        if (i == argc) {
-            invalid_option();
-            return -1;
-        }
-        if (!apply_value(options, ssh, name, argv[i++])) {
-            return -1;
-        }
-    }
-    return i - 1;
-}
-
 /* A strict check must validate the requested catalogs without loading stock
  * menus or trying the standard directory on its own. Only startup can recover. */
 static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, const char *program,
@@ -2006,7 +1732,7 @@ static int prepare_endpoint(const RuntimeOptions *options, const char *program, 
 }
 
 static int prepare_services(const RuntimeOptions *options) {
-    if (zhelper && !zhost_supported(zhelper)) {
+    if (defaults.zhelper && !zhost_supported(defaults.zhelper)) {
         fprintf(stderr, "zmodem: requires an executable absolute helper path on POSIX\n");
         return 2;
     }
@@ -2304,6 +2030,11 @@ int main(int argc, char **argv) {
     LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
     SessionUiConfig ui_config = session_ui_default();
     RuntimeOptions options = {
+        .session = {
+            .terminal_mode = TERMINAL_RAW,
+            .default_encoding = CHARSET_UTF8,
+            .policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30},
+        },
         .help_directory = "help",
         .zone = "UTC",
         .site_info = "sysinfo.txt",
@@ -2320,10 +2051,11 @@ int main(int argc, char **argv) {
         .menu_directory = "menus",
         .bind_address = "127.0.0.1",
     };
-    int consumed = parse_options(&options, &ssh_config, argc, argv);
+    int consumed = runtime_parse_options(&options, &ssh_config, argc, argv);
     if (consumed < 0) {
         return 2;
     }
+    defaults = options.session;
     argc -= consumed;
     argv += consumed;
     int result = configure_presentation(&options, &ui_config, program, argc);
