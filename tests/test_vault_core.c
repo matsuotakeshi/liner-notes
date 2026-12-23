@@ -619,6 +619,30 @@ static void board_ancestry(const char *root, const Principal *manager, const Pri
     vault_close(v);
 }
 
+/* An inherited SIGOP grant is not a global upload capability. The same
+ * handle must reflect a change of capabilities on the next request. */
+static void delegated_listing(Vault *v, const Principal *reader) {
+    VaultBoard page[8], detail;
+    size_t count;
+    uint32_t next;
+    Principal uploader = *reader;
+    uploader.capabilities |= CAP_VAULT_UPLOAD;
+    assert(vault_boards(v, &uploader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !next);
+    for (size_t i = 0; i < count; i++) {
+        assert(page[i].can_upload && !page[i].can_manage && !page[i].sigop[0]);
+        assert(vault_board_get(v, &uploader, page[i].name, &detail) == VAULT_OK);
+        assert(detail.can_manage && !detail.can_upload);
+        assert(vault_board_check(v, &uploader, page[i].name) == VAULT_OK);
+    }
+    uploader.capabilities &= ~CAP_VAULT_UPLOAD;
+    assert(vault_boards(v, &uploader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !next && !page[0].can_upload && !page[1].can_upload &&
+           !page[2].can_upload);
+    assert(vault_board_get(v, &uploader, "A/BB", &detail) == VAULT_DENIED);
+    assert(!detail.name[0] && !detail.can_manage && !detail.sigop[0]);
+}
+
 /* Only a grant above the target permits changing that board's own SIGOP. */
 static void board_delegation(const char *root, const Principal *manager, const Principal *reader) {
     char dir[4096];
@@ -634,6 +658,7 @@ static void board_delegation(const char *root, const Principal *manager, const P
     const char *leaf = "A/B/C/D";
     assert(vault_board_metadata(v, manager, "A/B", 'o', reader->subject) == VAULT_OK);
     assert(vault_board_get(v, reader, leaf, &board) == VAULT_OK && board.can_manage);
+    delegated_listing(v, reader);
     assert(vault_board_get(v, reader, "A/BB", &board) == VAULT_DENIED);
     assert(vault_board_get(v, reader, "A", &board) == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "A/B", 'o', "other") == VAULT_DENIED);
