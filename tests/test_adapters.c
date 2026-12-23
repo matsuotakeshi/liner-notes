@@ -1112,6 +1112,8 @@ static void busy_profile_searches(void) {
     } cases[] = {
         {session_ui_mmm(), TERM_SCREEN, "find Case", "Case", 0, 7},
         {session_ui_mash(), TERM_SCREEN, "findfield handle MiX", "MiX", 1, 7},
+        {session_ui_mmm(), TERM_SCREEN, "findfield LoCaTiOn Tokyo Bay", "Tokyo Bay", 3, 7},
+        {session_ui_mash(), TERM_SCREEN, "findfield bIo 大阪 MiX", "大阪 MiX", 2, 7},
         {session_ui_mmm(), TERM_SCREEN, "ingroup 3", "", 100, 3},
         {session_ui_mash(), TERM_SCREEN, "more", "old", 2, 7},
         {session_ui_big_model(), TERM_SCREEN, "4", "", 0, 0},

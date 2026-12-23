@@ -3116,6 +3116,8 @@ def check_help_and_conference(root):
         unread = client.cmd("HELP UNREAD")
         assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
         assert b"Local chat reference" in client.cmd("HELP TALK")
+        assert b"Local chat reference" in client.cmd("HELP tAlK")
+        assert b"Staff help fixture" not in client.cmd("HELP aDmIn")
         hidden = client.cmd("HELP ADMIN")
         assert (
             b"Administrator privileges are required." in hidden
