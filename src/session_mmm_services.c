@@ -62,10 +62,12 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
         q->action = 'L';
         q->number = (uint32_t)mode;
         q->cursor = cursor;
-        if (mode == MAIL_LIST_SEARCH || mode == MAIL_LIST_NEWS)
+        if (mode == MAIL_LIST_SEARCH || mode == MAIL_LIST_NEWS) {
             strcpy(q->title, mmm_view(s)->mail_filter);
-        if (mmm_submit(s, q, JOB_MAIL))
+        }
+        if (mmm_submit(s, q, JOB_MAIL)) {
             mmm_state(s)->mail_mode = mode;
+        }
     }
 }
 

@@ -395,9 +395,9 @@ static void reading_line(Session *s, WwivCommand c) {
     else if (wwiv_key(c, "R") && m->article && !*c.argument)
         read_id(s, m->article);
     else if (wwiv_key(c, "A") && m->article && !*c.argument && board_feature_enabled("mail") &&
-             *u->author)
+             *u->author) {
         mmm_mail_begin(s, u->author);
-    else if (wwiv_key(c, "P") && !*c.argument)
+    } else if (wwiv_key(c, "P") && !*c.argument)
         post(s, 0);
     else if (wwiv_key(c, "REPLY") && m->article && !*c.argument)
         post(s, m->article);
@@ -435,9 +435,9 @@ static void page_body(Session *s) {
 
 static void mail_send(Session *s, char *name) {
     WwivUi *u = wwiv_state(s);
-    if (!*name)
+    if (!*name) {
         u->question = WWIV_RECIPIENT;
-    else if (!mmm_mail_begin(s, name)) {
+    } else if (!mmm_mail_begin(s, name)) {
         mmm_bad_service_command(s);
     }
 }
@@ -451,9 +451,9 @@ static void mail_line(Session *s, WwivCommand c) {
         wwiv_menu(s, 1);
     else if (wwiv_key(c, "L"))
         mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
-    else if (wwiv_key(c, "MORE") && mmm_mail_more(s))
+    else if (wwiv_key(c, "MORE") && mmm_mail_more(s)) {
         return;
-    else if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
+    } else if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
         u->target_id = id;
         u->question = WWIV_RETRACT_MAIL;
     } else if (wwiv_key(c, "D") && !u->mail_sent && u->mail_id && !*c.argument) {

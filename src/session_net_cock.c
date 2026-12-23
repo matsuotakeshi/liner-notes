@@ -774,9 +774,9 @@ static void mail_line(Session *s, NetInput c) {
         return;
     }
     if (same(c.word, "W")) {
-        if (!*c.argument)
+        if (!*c.argument) {
             u->input = NC_MAIL_TO;
-        else if (!mmm_mail_begin(s, c.argument)) {
+        } else if (!mmm_mail_begin(s, c.argument)) {
             invalid(s);
         }
         return;
