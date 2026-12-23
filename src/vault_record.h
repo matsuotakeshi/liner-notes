@@ -29,6 +29,17 @@ void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry 
  * A/R. The stored tag is unchanged and the decoder must still validate the row. */
 unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]);
 
+/** A new upload needs a reservation and one terminal record. */
+enum { VAULT_UPLOAD_EVENTS = 2 };
+
+/** Additional journal slots beyond the outcomes already budgeted for active uploads.
+ * This only accounts for the record. Replay verifies the matching reservation.
+ */
+size_t vault_record_slots(const unsigned char row[VAULT_RECORD_BYTES], unsigned active);
+
+/** Preflight a validated board metadata update, including the entire guide if present. */
+size_t vault_metadata_slots(char kind, const char *value);
+
 /** Encode an event with a validated actor and payload, leaving the checksum unset. */
 void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent *event);
 

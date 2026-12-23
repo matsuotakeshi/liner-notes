@@ -329,9 +329,8 @@ static uint64_t timestamp(void) {
     return now > 0 ? (uint64_t)now : 0;
 }
 
-/* A new upload needs its reservation and one terminal record. Copy
- * preflights the entry, its protocol and a possible ASCII flag. */
-enum { IMPORT_EVENTS = 1, UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
+/* Copy preflights the entry, its protocol and a possible ASCII flag. */
+enum { IMPORT_EVENTS = 1, COPY_EVENTS = 3 };
 
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
@@ -356,7 +355,7 @@ static int reservation_available(Vault *v, const char *publisher, ReservationChe
     int has_slot = v->active.count < VAULT_UPLOADS;
     if (check == REPLAY_RESERVATION &&
         (!has_slot ||
-         !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS))) {
+         !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, VAULT_UPLOAD_EVENTS))) {
         return 0;
     }
     unsigned owned = active_by_subject(v, publisher);
@@ -600,12 +599,7 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
     if (!authorized(v)) {
         return VAULT_DENIED;
     }
-    unsigned char action = vault_record_action(row);
-    size_t needed = action == 'R' ? UPLOAD_EVENTS : 1;
-    if ((action == 'P' || action == 'X') && v->active.count) {
-        needed = 0;
-    }
-    if (!event_room(v, needed)) {
+    if (!event_room(v, vault_record_slots(row, v->active.count))) {
         return VAULT_LIMIT;
     }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
@@ -1357,7 +1351,7 @@ static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKin
     if (kind == VAULT_RESERVATION && !reservation_available(v, entry->publisher, NEW_RESERVATION)) {
         return VAULT_LIMIT;
     }
-    size_t events = kind == VAULT_RESERVATION ? UPLOAD_EVENTS : IMPORT_EVENTS;
+    size_t events = kind == VAULT_RESERVATION ? VAULT_UPLOAD_EVENTS : IMPORT_EVENTS;
     VaultResult result = allocate_file_id(v, events, entry->size, &entry->id);
     if (result == VAULT_OK) {
         entry->created = timestamp();
@@ -2071,14 +2065,7 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
     if (menu && vault_board_has_files(v, name)) {
         return VAULT_INVALID;
     }
-    /* Legacy quota accounting uses 236 bytes per fragment, independent of
-     * how live or snapshot records are actually split. */
-    enum { RESERVED_GUIDE_BYTES = 236 };
-    size_t needed = 1;
-    if (kind == 'i') {
-        needed = 2 + (strlen(value) + RESERVED_GUIDE_BYTES - 1) / RESERVED_GUIDE_BYTES;
-    }
-    if (!event_room(v, needed)) {
+    if (!event_room(v, vault_metadata_slots(kind, value))) {
         return VAULT_LIMIT;
     }
     if (kind != 'i') {

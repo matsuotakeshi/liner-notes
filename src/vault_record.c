@@ -54,6 +54,23 @@ unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]) {
     return row[0];
 }
 
+size_t vault_record_slots(const unsigned char row[VAULT_RECORD_BYTES], unsigned active) {
+    unsigned char action = vault_record_action(row);
+    if (active && (action == 'P' || action == 'X')) {
+        return 0;
+    }
+    return action == 'R' ? VAULT_UPLOAD_EVENTS : 1;
+}
+
+size_t vault_metadata_slots(char kind, const char *value) {
+    if (kind != 'i') {
+        return 1;
+    }
+    /* Reserve length and commit plus one slot per historical 236-byte chunk.
+     * The live writer may consume fewer slots. */
+    return 2 + (strlen(value) + VAULT_GUIDE_COPY_BYTES - 1) / VAULT_GUIDE_COPY_BYTES;
+}
+
 static int stores_category(unsigned char tag) {
     return tag == 'a' || tag == 'r';
 }
