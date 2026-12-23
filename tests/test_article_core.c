@@ -1291,6 +1291,36 @@ static void catalog_link_tests(void) {
     discovery_cleared(&page, sizeof(page));
     puts("PASS: board walks check hidden links and only NEXTBOARD stops at the current board");
 }
+static void catalog_page_boundary_tests(void) {
+    ArticleBoardsPage page;
+    ArticleActor actor = discovery_reset();
+
+    /* Fill the root page, then skip a hidden board and a visible child. */
+    board_visible[3] = 1;
+    board_parent[3] = board_parent[4] = board_parent[5] = board_parent[6] = 0;
+    board_visible[9] = 0;
+    board_parent[10] = 2;
+    board_parent[11] = 9;
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.rows[7].id == 8 && page.rows[1].has_children);
+    assert(page.next == 11);
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, page.next, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 11 && !page.rows[0].parent && !page.next);
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_FLAT, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.next == 10 && !page.rows[1].has_children);
+    assert(article_boards(&actor, 1, 0, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.next == 10);
+
+    /* Only the tree needs the entire visible hierarchy before resuming. */
+    board_parent[9] = CATALOG_MAX + 1;
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 11, &page) == ARTICLE_OK);
+    board_parent[2] = CATALOG_MAX + 1;
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 11, &page) == ARTICLE_STORAGE);
+    discovery_cleared(&page, sizeof(page));
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_FLAT, 0, 11, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 11);
+}
+
 static void terminal_catalog_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardEntry entry;
@@ -3634,6 +3664,7 @@ int main(void) {
     navigation_tests();
     discovery_tests();
     catalog_link_tests();
+    catalog_page_boundary_tests();
     terminal_catalog_tests();
     posting_tests();
     draft_tests();
