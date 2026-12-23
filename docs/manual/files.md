@@ -130,6 +130,10 @@ To resume a text preview, use the byte offset returned by the server. It counts 
 ## 登録・取得
 
 登録時に指定するのはファイル全体のバイト数です。再開する場合も残りのバイト数には変更しません。
+
+受信済みの部分を再送した場合は、内容の一致と権限を確認してから、新しく届いた部分だけを追記します。受信済みの部分だけを再送しても再開位置は戻りません。
+
+When an upload overlaps previously received data, the vault checks the overlap and authorization before appending any new bytes. Resending an earlier block does not move the resume position backwards.
 受信途中のファイルが予約した容量を超えている場合、BBSはそこからの追記を受け付けません。
 登録を確定するには全体の長さと内容の両方が一致している必要があります。
 
