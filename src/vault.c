@@ -780,8 +780,8 @@ static VaultResult begin_page(Vault *v, const Principal *p, PageScope scope, uin
     return begin(v, fd);
 }
 
-VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoard out[VAULT_PAGE_ENTRIES],
-                         size_t *count, uint32_t *next) {
+VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
+                         VaultBoard out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
     int fd;
     VaultResult r = begin_page(v, p, PAGE_BOARDS, cursor, NULL, count, next, &fd);
     if (r != VAULT_OK) {
@@ -928,15 +928,16 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
 }
 
 VaultResult vault_search_field(Vault *v, const Principal *p, uint32_t cursor, const char *query,
-                               const char *category, VaultSearchField field, VaultEntry out[VAULT_PAGE_ENTRIES],
-                               size_t *count, uint32_t *next) {
+                               const char *category, VaultSearchField field,
+                               VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
     const VaultFilter filter = {
         .kind = VAULT_FILTER_SEARCH, .category = category, .query = query, .field = field};
     return file_page(v, p, cursor, &filter, out, count, next);
 }
 
 VaultResult vault_search(Vault *v, const Principal *p, uint32_t cursor, const char *query,
-                         const char *category, VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
+                         const char *category, VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count,
+                         uint32_t *next) {
     return vault_search_field(v, p, cursor, query, category, VAULT_SEARCH_ALL, out, count, next);
 }
 VaultResult vault_news(Vault *v, const Principal *p, uint32_t cursor, uint64_t since,
@@ -944,7 +945,8 @@ VaultResult vault_news(Vault *v, const Principal *p, uint32_t cursor, uint64_t s
     return vault_news_in(v, p, cursor, since, NULL, out, count, next);
 }
 VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_t since,
-                          const char *category, VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
+                          const char *category, VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count,
+                          uint32_t *next) {
     const VaultFilter filter = {.kind = VAULT_FILTER_NEWS, .category = category, .since = since};
     return file_page(v, p, cursor, &filter, out, count, next);
 }
@@ -1040,8 +1042,8 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     CLOSE(fd);
     return r;
 }
-VaultResult vault_list(Vault *v, const Principal *p, uint32_t cursor, VaultEntry out[VAULT_PAGE_ENTRIES],
-                       size_t *count, uint32_t *next) {
+VaultResult vault_list(Vault *v, const Principal *p, uint32_t cursor,
+                       VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
     return vault_search(v, p, cursor, "", NULL, out, count, next);
 }
 
@@ -1089,8 +1091,8 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
     return count;
 }
 
-VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, VaultCategory out[VAULT_PAGE_ENTRIES],
-                             size_t *count, uint32_t *next) {
+VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor,
+                             VaultCategory out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
     int fd;
     VaultResult r = begin_page(v, p, PAGE_FILES, cursor, NULL, count, next, &fd);
     if (r == VAULT_OK) {
