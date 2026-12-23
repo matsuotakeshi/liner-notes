@@ -4121,6 +4121,58 @@ static void scan_rows(void) {
     puts("PASS: WWIV and ERIKA-K preserve scan order and wrap long titles without starting a scan");
 }
 
+/* The selected board stays put while an ordered scan targets a different
+ * board. A busy queue must not overlay the previous page or scan cursor. */
+static void busy_news_page(void) {
+    static Session s;
+    static Memory output;
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash(),
+                                          session_ui_big_model(), session_ui_net_cock()};
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->screen = INDEX_SCREEN;
+        m->language = LANGUAGE_EN;
+        m->next = 51;
+        m->job = JOB_PREF;
+        m->scan.count = 1;
+        m->scan.entries[0].board = 93;
+        for (int scan = 0; scan <= 1; scan++) {
+            reset(&output);
+            m->scan.custom = scan;
+            if (profiles[i] == session_ui_net_cock()) {
+                NetCockUi *u = s.ui_binding.state;
+                u->selected = 71;
+                u->scanning = scan;
+                u->page = NC_LIST_NAMES;
+                net_cock_line(&s, (char[]){"B"});
+                assert(u->page == NC_LIST_NAMES && !u->direction && u->selected == 71);
+            } else if (profiles[i] == session_ui_big_model()) {
+                BigModelUi *u = s.ui_binding.state;
+                u->list = BIG_MODEL_NEWS;
+                u->news_board = 14;
+                u->news_cursor = 32;
+                big_model_line(&s, (char[]){"L"});
+                assert(u->news_cursor == 32 && u->news_board == 14);
+            } else {
+                mmm_new_page(&s, m->next);
+            }
+            assert(strstr((char *)output.data, "Request unavailable"));
+            assert(!m->scan.at && m->next == 51 && m->job == JOB_PREF);
+            assert(s.core.pending && s.core.board == 7 && !s.core.closing);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: busy news pages preserve board and continuation across four adapters");
+}
+
 /* An exhausted personal scan must clear stale choices locally. It must
  * never fall through to the default list, even if the worker is busy. */
 static void exhausted_scan_targets(void) {
@@ -5759,6 +5811,7 @@ int main(int argc, char **argv) {
     busy_board_catalog();
     scan_rows();
     exhausted_scan_targets();
+    busy_news_page();
     reader_ranges();
     busy_news_reads();
     stream_controls();
