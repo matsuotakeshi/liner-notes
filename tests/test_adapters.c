@@ -3195,6 +3195,43 @@ static void topic_pages(void) {
     puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
+/* Shortcuts belong to the current directory. Keep the pending operation intact. */
+static void wani_service_shortcuts(void) {
+    static Session s;
+    static Memory output;
+    WaniUi *u = calloc(1, sizeof(*u));
+    assert(u);
+    s.core.user = s.core.active = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = u;
+    u->common.language = LANGUAGE_EN;
+    u->common.job = JOB_MAIL;
+    u->common.screen = FILER_SCREEN;
+    char find[] = "F MiXeD Name", list[] = "l";
+    reset(&output);
+    wani_line(&s, find);
+    assert(u->common.file_action == VAULT_CMD_SEARCH);
+    assert(!strcmp(u->common.file_filter, "MiXeD Name"));
+    wani_line(&s, list);
+    assert(u->common.file_action == VAULT_CMD_IN);
+    u->common.screen = MAIL_SCREEN;
+    char kill[] = "K 2 confirm", lowercase[] = "k 2 confirm", missing[] = "K 2";
+    reset(&output);
+    wani_line(&s, kill);
+    assert(strstr((char *)output.data, "Request unavailable."));
+    reset(&output);
+    wani_line(&s, lowercase);
+    assert(output.size && !strstr((char *)output.data, "Request unavailable."));
+    reset(&output);
+    wani_line(&s, missing);
+    assert(output.size && !strstr((char *)output.data, "Request unavailable."));
+    assert(s.core.pending && u->common.job == JOB_MAIL);
+    s.ui_binding.state = NULL;
+    free(u);
+}
+
 /** A pending operation must not collapse the four case-sensitive scan exits. */
 static void wani_scan_exits(void) {
     static Session s;
@@ -5247,6 +5284,7 @@ int main(int argc, char **argv) {
     rtbbs_station_entry();
     profile_entry_and_notices();
     topic_pages();
+    wani_service_shortcuts();
     wani_scan_exits();
     busy_board_root();
     board_parent_commands();
