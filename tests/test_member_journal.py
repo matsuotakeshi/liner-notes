@@ -588,6 +588,11 @@ def live_names(binary):
         second.write_bytes(b)
         subprocess.run([binary, first, 'names', second], check=True)
         assert first.read_bytes() == a and second.read_bytes() == b
+        # Replace both originals with equal-length journals, keeping their old checkpoints.
+        first.write_bytes(b)
+        second.write_bytes(a)
+        subprocess.run([binary, second, 'names', first], check=True)
+        assert first.read_bytes() == b and second.read_bytes() == a
         print('PASS: member login names follow the open journal across repeated switches')
 
 
@@ -613,6 +618,18 @@ def mismatched_checkpoints(binary, source):
     print('PASS: mismatched member checkpoints rebuild both login names and read pages')
 
 
+def checkpoint_signature(source):
+    signatures = set()
+    for suffix in ('accounts-index', 'read-index'):
+        path = source.with_name(f'{source.name}.{suffix}.sqlite')
+        with closing(sqlite3.connect(path)) as db:
+            (signature,) = db.execute('SELECT signature FROM checkpoint WHERE id=1').fetchone()
+            assert len(signature) == 32
+            signatures.add(signature)
+    assert len(signatures) == 1
+    return signatures.pop()
+
+
 def live_seen(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -625,6 +642,11 @@ def live_seen(binary):
         rows.append(row('R', 2, values=[(8, 4096), (12, 1)]))
         rows.append(row('R', values=[(8, 4096)]))
         expected = journal(rows)
+        assert source.read_bytes() == expected
+        # Closing after updates must hash the final bytes, just like a read-only reopen.
+        signature = checkpoint_signature(source)
+        subprocess.run([binary, source, 'seen'], check=True)
+        assert checkpoint_signature(source) == signature
         assert source.read_bytes() == expected
         reopened.write_bytes(expected)
         subprocess.run([binary, reopened, 'seen'], check=True)
