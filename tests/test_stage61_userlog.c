@@ -157,6 +157,59 @@ static void check_apply_failure(const char *base) {
     puts("PASS: login overflow stops appends and preserves the rejected row");
 }
 
+typedef struct {
+    Durable *log;
+    unsigned calls;
+} Observer;
+
+/* Inspect the new row through the same descriptor. Reject the second row
+ * after checking both the sequence and the exact on-disk contents. */
+static int observe_append(void *context, const DurableRow *item) {
+    Observer *observer = context;
+    Durable *log = observer->log;
+    observer->calls++;
+    assert(!log->broken && log->sequence == observer->calls);
+    assert(item->sequence == log->sequence);
+    unsigned char bytes[DJ_ROW];
+    assert(DJ_SEEK(log->fd, -DJ_ROW, SEEK_END) == 8 + (long)(log->sequence - 1) * DJ_ROW);
+    assert(journal_read_bytes(log->fd, bytes, DJ_ROW) == DJ_ROW);
+    DurableRow saved;
+    assert(dj_decode(bytes, log->sequence - 1, &saved));
+    assert(saved.time == item->time && saved.kind == item->kind);
+    assert(saved.actor == item->actor && saved.target == item->target);
+    assert(!strcmp(saved.text, item->text));
+    return observer->calls == 1;
+}
+
+static void check_append_order(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.order", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    DurableRow row = {.kind = 'C', .text = "RAW"};
+    Observer observer = {&log, 0};
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(!dj_append_apply(&log, &row, NULL, NULL));
+    assert(log.broken && !log.sequence && DJ_SEEK(log.fd, 0, SEEK_END) == 8);
+    dj_close(&log);
+
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    log.sequence = UINT32_MAX;
+    assert(!dj_append_apply(&log, &row, observe_append, &observer));
+    assert(log.broken && !observer.calls && log.sequence == UINT32_MAX);
+    dj_close(&log);
+
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_append_apply(&log, &row, observe_append, &observer));
+    row = (DurableRow){.kind = 'L', .actor = 1, .target = 1};
+    assert(!dj_append_apply(&log, &row, observe_append, &observer));
+    assert(!dj_append_apply(&log, &row, observe_append, &observer));
+    assert(log.broken && observer.calls == 2 && log.sequence == 2);
+    assert(DJ_SEEK(log.fd, 0, SEEK_END) == 8 + 2 * DJ_ROW);
+    dj_close(&log);
+    puts("PASS: apply only after append, no callback or retry on failure");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -212,6 +265,7 @@ int main(int argc, char **argv) {
     check_lock_contents(argv[1]);
     check_summary_fields(argv[1]);
     check_apply_failure(argv[1]);
+    check_append_order(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
