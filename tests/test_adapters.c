@@ -3718,16 +3718,63 @@ static void busy_topic_commands(void) {
     }
 }
 
+typedef struct {
+    const SessionUiAdapter *ui;
+    MmmJob job;
+    void (*receive)(Session *, MmmJob, const OperationResult *, SessionResultView);
+} TopicProfile;
+
+/* Close while the first line is being sent, after the page was accepted. */
+typedef struct {
+    Session *session;
+    Memory *output;
+} TopicDisconnect;
+
+static int disconnect_topic(void *context, const char *p, size_t n) {
+    TopicDisconnect *sink = context;
+    sink->session->core.closing = 1;
+    return text(sink->output, p, n);
+}
+
+static void topic_interruption(Session *s, const TopicProfile *profile, OperationResult *result,
+                               MmmTopicCursor *saved, Memory *output) {
+    ConferenceReply *page = &result->page.data.conference;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    /* A failed or missing page must not acknowledge a stale unread position. */
+    page->action = TOPIC_UNREAD;
+    page->position = 42;
+    page->next = 77;
+    page->count = 1;
+    TopicDisconnect sink = {s, output};
+    s->connection.io = (SessionIO){&sink, disconnect_topic, NULL, NULL};
+    reset(output);
+    s->core.closing = 0;
+    profile->receive(s, profile->job, result, view);
+    assert(s->core.closing && strstr((const char *)output->data, "first row"));
+    assert(!strstr((const char *)output->data, "Request unavailable"));
+    assert(saved->action == TOPIC_UNREAD && saved->next == 77);
+    assert(s->core.pending && mmm_view(s)->job == JOB_MAIL);
+    s->connection.io = (SessionIO){output, text, NULL, NULL};
+    s->core.closing = 0;
+    if (profile->job != JOB_WANI_TOPIC) {
+        *saved = (MmmTopicCursor){.action = TOPIC_HISTORY, .next = 97};
+        reset(output);
+        SessionResultView missing = {.status = SESSION_RESULT_OK};
+        profile->receive(s, profile->job, result, missing);
+        result->page.kind = OPERATION_PAGE_MMM_SCANLIST;
+        profile->receive(s, profile->job, result, view);
+        result->page.kind = OPERATION_PAGE_CONFERENCE;
+        assert(!output->size && saved->action == TOPIC_HISTORY && saved->next == 97);
+        assert(s->core.pending && mmm_view(s)->job == JOB_MAIL);
+    }
+}
+
 /* Busy requests expose a second submission without running the worker. */
 static void topic_pages(void) {
     static Session s;
     static Memory output;
     static OperationResult result;
-    const struct {
-        const SessionUiAdapter *ui;
-        MmmJob job;
-        void (*receive)(Session *, MmmJob, const OperationResult *, SessionResultView);
-    } profiles[] = {
+    const TopicProfile profiles[] = {
         {session_ui_net_cock(), JOB_NET_TOPIC, net_cock_result},
         {session_ui_vs(), JOB_VS_TOPIC, vs_result},
         {session_ui_wani_bbs(), JOB_WANI_TOPIC, wani_result},
@@ -3803,6 +3850,7 @@ static void topic_pages(void) {
             assert((strstr(shown, "Request unavailable") != NULL) == mark);
             assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
         }
+        topic_interruption(&s, &profiles[i], &result, saved, &output);
         if (profiles[i].job == JOB_WANI_TOPIC) {
             /* TOPIC $ consumes one entry, even when the reverse page has more. */
             WaniUi *u = s.ui_binding.state;

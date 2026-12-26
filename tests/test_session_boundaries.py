@@ -753,6 +753,32 @@ class SessionBoundaries(unittest.TestCase):
         self.assertIn('group_epoch_next (', vault)
         self.assertNotIn('members_name (', vault)
 
+    def check_topic_receipt(self, adapter, job, shared, body):
+        self.assertNotIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
+        if adapter == 'wani_bbs' or 'void mmm_topic_result (' not in shared:
+            self.assertNotIn('mmm_topic_result (', body, adapter)
+            jobs = re.findall(r'\bmmm_topic_request \( s , (\w+) ,', body)
+            self.assertEqual(set(jobs), {job}, adapter)
+            self.assertEqual(len(jobs), body.count('mmm_topic_request ('), adapter)
+            self.assertIn(f'mmm_topic_request ( s , {job} , TOPIC_SEEN ,', body, adapter)
+            if adapter != 'wani_bbs' and 'mmm_topic_command (' in shared:
+                self.assertEqual(jobs, [job], adapter)
+            return
+
+        self.assertNotIn('mmm_topic_request (', body, adapter)
+        self.assertEqual(body.count('mmm_topic_result ('), 1, adapter)
+        self.assertIn(f'mmm_topic_result ( s , {job} , & u -> topic ,', body, adapter)
+        route = shared.split('void mmm_topic_result (', 1)[1].split('static int submit (', 1)[0]
+        self.assertNotIn('JOB_', route)
+        self.assertEqual(route.count('mmm_topic_request ('), 1)
+        self.assertIn('session_display_topic_rows (', route)
+        receipt = (
+            'if ( session_topic_can_mark ( s , reply ) ) { '
+            'mmm_topic_request ( s , job , TOPIC_SEEN , reply -> position , NULL )'
+        )
+        self.assertIn(receipt, route)
+        self.assertLess(route.index('session_display_topic_rows ('), route.index(receipt))
+
     def test_topic_requests_keep_their_ui_result_route(self):
         shared = tokens((SRC / 'session_mmm_conference.c').read_text(encoding='utf-8'))
         for adapter, job in (
@@ -781,18 +807,13 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
                 self.assertIn(f'mmm_submit ( s , q , {job} )', body, adapter)
                 continue
-            jobs = re.findall(r'\bmmm_topic_request \( s , (\w+) ,', body)
-            self.assertEqual(set(jobs), {job}, adapter)
-            self.assertEqual(len(jobs), body.count('mmm_topic_request ('), adapter)
-            self.assertNotIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
-            self.assertIn(f'mmm_topic_request ( s , {job} , TOPIC_SEEN ,', body, adapter)
+            self.check_topic_receipt(adapter, job, shared, body)
             actions = ('TOPIC_POST', 'TOPIC_DELETE', 'TOPIC_UNREAD', 'TOPIC_HISTORY')
             if adapter == 'wani_bbs' or 'mmm_topic_command (' not in shared:
                 self.assertNotIn('mmm_topic_command (', body, adapter)
                 for action in actions:
                     self.assertIn(f'mmm_topic_request ( s , {job} , {action} ,', body, adapter)
                 continue
-            self.assertEqual(jobs, [job], adapter)  # Only the seen receipt remains direct.
             self.assertEqual(body.count('mmm_topic_command ('), 1, adapter)
             self.assertIn(f'mmm_topic_command ( s , {job} ,', body, adapter)
             route = shared.split('int mmm_topic_command (', 1)[1].split(
