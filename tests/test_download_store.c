@@ -151,20 +151,22 @@ static void check_receipt_growth(const char *directory) {
     puts("PASS: receipt order and totals across growth and reopen");
 }
 
-/* Check the stored bytes independently of the replay decoder. */
-static void check_legacy_record(const char *path, const DurableRow *item) {
-    int fd = DJ_OPEN(path);
-    assert(fd >= 0);
+/* Independent byte oracle for the small sequence numbers, file IDs and texts
+ * in this fixture. The time field must retain all eight original bytes. */
+static void check_record(int fd, char kind, unsigned sequence, unsigned file, uint64_t at,
+                         const char *text) {
     unsigned char actual[DJ_ROW];
-    assert(DJ_SEEK(fd, 8, SEEK_SET) == 8);
     assert(dj_io(fd, actual, sizeof(actual), 0) == DJ_ROW);
-    assert(!DJ_CLOSE(fd));
-    unsigned char expected[DJ_ROW] = {'D', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1};
+    unsigned char expected[DJ_ROW] = {0};
+    assert(sequence <= 255 && file <= 255 && strlen(text) <= 255);
+    expected[0] = (unsigned char)kind;
+    expected[4] = (unsigned char)sequence;
+    expected[12] = (unsigned char)file;
     for (unsigned i = 0; i < 8; i++) {
-        expected[16 + i] = (unsigned char)(item->time >> (8 * i));
+        expected[16 + i] = (unsigned char)(at >> (8 * i));
     }
-    expected[24] = (unsigned char)strlen(item->text);
-    memcpy(expected + 28, item->text, strlen(item->text));
+    expected[24] = (unsigned char)strlen(text);
+    memcpy(expected + 28, text, strlen(text));
     uint32_t sum = 2166136261u;
     for (size_t i = 0; i < DJ_ROW - 4; i++) {
         sum = (sum ^ expected[i]) * 16777619u;
@@ -173,6 +175,28 @@ static void check_legacy_record(const char *path, const DurableRow *item) {
         expected[DJ_ROW - 4 + i] = (unsigned char)(sum >> (8 * i));
     }
     assert(!memcmp(actual, expected, sizeof(actual)));
+}
+
+static void check_legacy_record(const char *path, const DurableRow *item) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0 && DJ_SEEK(fd, 8, SEEK_SET) == 8);
+    check_record(fd, 'D', 1, 1, item->time, item->text);
+    assert(!DJ_CLOSE(fd));
+}
+
+static void check_retained_records(const char *path, const DownloadReceipt kept[3]) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0 && DJ_SEEK(fd, 8, SEEK_SET) == 8);
+    check_record(fd, 'S', 1, 1, 0, "8");
+    for (unsigned i = 0; i < 3; i++) {
+        char text[128];
+        int n = snprintf(text, sizeof(text), "member:1 %s 123 %s", kept[i].token, kept[i].protocol);
+        assert(n > 0 && (size_t)n < sizeof(text));
+        check_record(fd, 'd', i + 2, kept[i].file, kept[i].at, text);
+    }
+    unsigned char extra;
+    assert(dj_io(fd, &extra, 1, 0) == 0);
+    assert(!DJ_CLOSE(fd));
 }
 
 static void interrupted_selection(const char *directory) {
@@ -280,6 +304,10 @@ int main(int argc, char **argv) {
 
     keep_limit = 2;
     interrupted_selection(argv[1]);
+    DownloadReceipt kept[3];
+    for (unsigned i = 0; i < 3; i++) {
+        assert(download_repository_get(i + 8, &kept[i]));
+    }
     puts("PASS: legacy journal bytes and interrupted retention selection before replacement");
     assert(downloads_prune(NULL));
     assert(download_repository_count() == 3 && downloads_count(1) == 10 && downloads_count(2) == 1);
@@ -287,6 +315,7 @@ int main(int argc, char **argv) {
     assert(download_repository_get(1, &row) && !strcmp(row.protocol, "XMODEM-1K"));
     assert(download_repository_get(2, &row) && row.file == 2);
     download_repository_close();
+    check_retained_records(path, kept);
 #ifndef _WIN32
     if (argc == 3) {
         storage_shutdown();
