@@ -22,6 +22,27 @@ def checksum(row):
     struct.pack_into('<I', row, 508, h)
 
 
+def malformed_journals(original):
+    """Preserve the checksum so the reader has to verify the record layout."""
+    for label, index, offset, replacement in [
+        ('future anchor', 0, 348, struct.pack('<I', 999999)),
+        ('decreasing anchor', 2, 348, struct.pack('<I', 1)),
+        ('unknown metadata flag', 0, 1, b'\x02'),
+        ('reserved header', 0, 3, b'\x01'),
+        ('embedded NUL', 0, 20, b'\0'),
+        ('before timestamp', 0, 339, b'\x01'),
+        ('after anchor', 0, 352, b'\x01'),
+        ('legacy timestamp', 0, 1, b'\0'),
+    ]:
+        data = bytearray(original)
+        start = 8 + 512 * index
+        row = data[start : start + 512]
+        row[offset : offset + len(replacement)] = replacement
+        checksum(row)
+        data[start : start + 512] = row
+        yield label, data
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='content-audit-') as d:
@@ -83,6 +104,17 @@ def run(binary):
             f: f.read_bytes()
             for f in (data, users, extra, p / 'board.moderation', p / 'users.profile')
         }
+        # Only the article events consume combined history positions. The four
+        # title edits each precede a hide/restore pair, then three edits follow.
+        anchors = []
+        for index in range(7):
+            start = 8 + index * 512
+            row = snapshot[extra][start : start + 512]
+            assert row[1:4] == b'\x01\0\0'
+            assert struct.unpack_from('<I', row, 4)[0] == index + 1
+            assert struct.unpack_from('<Q', row, 340)[0] > 0
+            anchors.append(struct.unpack_from('<I', row, 348)[0])
+        assert anchors == [0, 2, 4, 6, 8, 8, 8]
         s = Server(binary, data, **args, menu=True)
         a = Menu(s.port)
         try:
@@ -152,17 +184,13 @@ def run(binary):
             'PASS: legacy undated records, append after history reads and restart; POSIX read failure closes board access'
         )
 
-        # A valid checksum must not allow an impossible moderation anchor.
-        bad = bytearray(snapshot[extra])
-        row = bytearray(bad[8:520])
-        struct.pack_into('<I', row, 348, 999999)
-        checksum(row)
-        bad[8:520] = row
-        extra.write_bytes(bad)
-        result = subprocess.run(
-            [binary, '0', str(data), str(users), str(config)], capture_output=True, timeout=10
-        )
-        assert result.returncode and b'extras:' in result.stderr and extra.read_bytes() == bad
+        for label, bad in malformed_journals(snapshot[extra]):
+            extra.write_bytes(bad)
+            result = subprocess.run(
+                [binary, '0', str(data), str(users), str(config)], capture_output=True, timeout=10
+            )
+            assert result.returncode and b'extras:' in result.stderr, label
+            assert extra.read_bytes() == bad, label
         print('PASS: invalid history metadata rejected without rewriting the journal')
 
 
