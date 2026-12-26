@@ -536,19 +536,30 @@ int userlog_maintain(void) {
     return 1;
 }
 
+/** Resolve a login's transport in the current ledger. Summary rows form a
+ * prefix, then every consecutive journal ID contributes exactly one event.
+ * Replaying a retained ledger rebuilds both the offset and connection IDs.
+ * @param login Index of an existing login in the event array.
+ * @return Borrowed transport, or UNKNOWN if the start cannot be identified.
+ */
+static const char *login_transport(size_t login) {
+    uint32_t id = events[login].connection;
+    if (id < events[0].id) {
+        return "UNKNOWN";
+    }
+    size_t start = id - events[0].id;
+    if (start >= login || events[start].kind != 'C' || events[start].id != id) {
+        return "UNKNOWN";
+    }
+    return events[start].transport;
+}
+
 /* One connection can have multiple logins. Stop at the first logout or
  * disconnect after this login, including the last checkpoint on a crash. */
 static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSessionRow *row) {
     const Event *e = &events[index];
     uint64_t end = 0;
     uint64_t elapsed = 0;
-    const char *transport = "UNKNOWN";
-    for (size_t i = index; i > 0; i--) {
-        if (events[i - 1].kind == 'C' && events[i - 1].connection == e->connection) {
-            transport = events[i - 1].transport;
-            break;
-        }
-    }
     for (size_t i = index + 1; i < count; i++) {
         if (events[i].connection == e->connection && strchr("TOEX", events[i].kind)) {
             elapsed = events[i].elapsed;
@@ -570,7 +581,7 @@ static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSess
                                .logout_at = end,
                                .seconds = elapsed / 1000,
                                .ordinal = number};
-    strcpy(row->transport, transport);
+    strcpy(row->transport, login_transport(index));
 }
 
 /** Select the same counter when skipping newer pages and when emitting a login.
