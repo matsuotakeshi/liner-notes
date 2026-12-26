@@ -207,6 +207,61 @@ static int allow_until(void *context) {
     return 1;
 }
 
+/* A failed overlap read must stop before the guard. A short suffix or a
+ * failed sync can leave bytes on disk but cannot acknowledge them. */
+static void fragmented_resume(const char *root, const char *source) {
+    Principal owner = {
+        "test:owner", CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/resume-errors", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    VaultEntry entry;
+    VaultUpload state;
+    uint32_t id, next;
+    const unsigned char data[] = "payload";
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    assert(vault_import(v, &owner, source, "original", "", &entry) == VAULT_OK);
+    assert(vault_upload_start(v, &owner, 7, entry.sha256, "resume", "", &id) == VAULT_OK);
+    assert(vault_upload_write(v, &owner, id, 0, data, 4, &next) == VAULT_OK && next == 4);
+
+    unsigned remaining = 3;
+    vault_set_guard(v, allow_until, &remaining);
+    chunk_limit = 2;
+    /* Each operation rereads the index header before opening the payload. */
+    unsigned header_reads = (VAULT_HEADER_BYTES + chunk_limit - 1) / chunk_limit;
+    reads_left = header_reads + 2;
+    assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_STORAGE);
+    assert(!reads_left && !next && remaining == 3);
+    assert(vault_upload_status(v, &owner, id, &state) == VAULT_OK && state.received == 4);
+
+    writes_left = 2;
+    assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_STORAGE);
+    assert(!writes_left && !next && remaining == 2);
+    assert(vault_upload_status(v, &owner, id, &state) == VAULT_OK && state.received == 6);
+
+    syncs_left = 1;
+    assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_STORAGE);
+    assert(!syncs_left && !next && remaining == 1);
+    assert(vault_upload_status(v, &owner, id, &state) == VAULT_OK && state.received == 7);
+    assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_OK);
+    assert(next == 7 && !remaining);
+    vault_set_guard(v, NULL, NULL);
+    chunk_limit = 0;
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_OK);
+
+    unsigned char out[7];
+    size_t count = 99;
+    chunk_limit = 2;
+    reads_left = header_reads + 2;
+    assert(vault_read_block(v, &owner, id, 1, out, sizeof(out), &count) == VAULT_STORAGE);
+    assert(!reads_left && !count);
+    assert(vault_read_block(v, &owner, id, 1, out, sizeof(out), &count) == VAULT_OK);
+    assert(count == 6 && !memcmp(out, data + 1, count));
+    chunk_limit = 0;
+    vault_close(v);
+}
+
 typedef struct {
     Vault *vault;
     unsigned remaining;
@@ -1528,6 +1583,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    fragmented_resume(argv[1], source);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
     payload_before_index(argv[1], source);
