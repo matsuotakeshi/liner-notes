@@ -129,12 +129,12 @@ static void numbered_menu(Session *s, NetMenu menu) {
                                                [NC_REGISTER_MENU] =
                                                    DISPLAY_NET_REGISTRATION_CATEGORY};
     unsigned char numbers[NC_MESEDIT + 1] = {0};
-    for (unsigned number = 1;; number++) {
-        NetCommand command = net_cock_menu_command(menu, number, 1, s->core.admin);
-        if (command == NC_UNKNOWN) {
-            break;
-        }
-        numbers[command] = (unsigned char)number;
+    NetMenuItems items = net_cock_menu_items(menu, 1, s->core.admin);
+    if (!items.count) {
+        return;
+    }
+    for (unsigned i = 0; i < items.count; i++) {
+        numbers[items.commands[i]] = (unsigned char)(i + 1);
     }
     session_display_menu_or_notice(s, categories[menu], &(DisplayMenuView){.net_numbers = numbers});
     if (menu == NC_MAIN_MENU) {

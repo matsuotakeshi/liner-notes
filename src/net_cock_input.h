@@ -77,6 +77,25 @@ typedef enum {
 
 NetInput net_cock_split(char *);
 NetCommand net_cock_command(const char *);
-NetCommand net_cock_menu_command(NetMenu, unsigned, int authenticated, int administrator);
+/** One-based menu numbers correspond to zero-based offsets in this view. */
+typedef struct {
+    const NetCommand *commands;
+    unsigned count;
+} NetMenuItems;
+
+/**
+ * @brief Select one immutable command order for input and display.
+ * @param menu Current numbered menu.
+ * @param authenticated Select the member main menu instead of guest numbering.
+ * @param administrator Select administrator numbering before the member check.
+ * @return Borrowed static commands, or an empty view for an unknown menu.
+ *         These numbers grant no permissions.
+ */
+NetMenuItems net_cock_menu_items(NetMenu menu, int authenticated, int administrator);
+/** Look up a one-based selection. Zero and out-of-range numbers return NC_UNKNOWN. */
+NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticated,
+                                 int administrator);
+/** Resolve a numbered command only. Stay on the same menu for direct actions. */
+NetMenu net_cock_submenu(NetMenu menu, NetCommand command);
 int net_cock_equal(const char *, const char *);
 #endif

@@ -678,29 +678,6 @@ static void sign_in_line(Session *s, NetInput c) {
     }
 }
 
-static int category_command(NetCockUi *u, NetCommand cmd) {
-    switch (cmd) {
-    case NC_UREAD:
-        u->menu = NC_USER_MENU;
-        break;
-    case NC_BREAD:
-        u->menu = NC_BOARD_MENU;
-        break;
-    case NC_MREAD:
-        u->menu = NC_MAIL_MENU;
-        break;
-    case NC_CHAT:
-        u->menu = NC_CHAT_MENU;
-        break;
-    case NC_JOIN:
-        u->menu = NC_REGISTER_MENU;
-        break;
-    default:
-        return 0;
-    }
-    return 1;
-}
-
 static void menu_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     if (!strcmp(c.word, "0")) {
@@ -711,7 +688,9 @@ static void menu_line(Session *s, NetInput c) {
     NetCommand cmd;
     if (!u->mode && mmm_number(c.word, &number) && !*c.argument) {
         cmd = net_cock_menu_command(u->menu, number, 1, s->core.admin);
-        if (u->menu == NC_MAIN_MENU && category_command(u, cmd)) {
+        NetMenu submenu = net_cock_submenu(u->menu, cmd);
+        if (submenu != u->menu) {
+            u->menu = submenu;
             net_cock_menu(s, 1);
             return;
         }

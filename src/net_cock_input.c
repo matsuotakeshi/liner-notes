@@ -63,8 +63,10 @@ NetCommand net_cock_command(const char *word) {
     return NC_UNKNOWN;
 }
 
-NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticated,
-                                 int administrator) {
+/* Bind each static command array to its own length, with no control flow. */
+#define NET_MENU_ITEMS(table) ((NetMenuItems){(table), sizeof(table) / sizeof((table)[0])})
+
+NetMenuItems net_cock_menu_items(NetMenu menu, int authenticated, int administrator) {
     static const NetCommand guest[] = {NC_UREAD, NC_BREAD, NC_CHAT, NC_JOIN, NC_OFF};
     static const NetCommand member[] = {NC_UREAD, NC_BREAD, NC_MREAD, NC_CHAT, NC_JOIN, NC_OFF};
     static const NetCommand admin[] = {NC_UREAD, NC_BREAD, NC_MREAD,  NC_MODE, NC_ADMIN,
@@ -75,31 +77,58 @@ NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticate
     static const NetCommand mail[] = {NC_MREAD, NC_MWRITE, NC_MCHECK, NC_MBSET};
     static const NetCommand chat[] = {NC_CHAT, NC_LLIST, NC_TSET, NC_CSET, NC_ACCESS};
     static const NetCommand join[] = {NC_JOIN, NC_NEWMEM};
-    if (!number)
-        return NC_UNKNOWN;
-#define SELECT(table)                                                                              \
-    return number <= sizeof(table) / sizeof((table)[0]) ? (table)[number - 1] : NC_UNKNOWN
+
     switch (menu) {
     case NC_MAIN_MENU:
         if (administrator) {
-            SELECT(admin);
+            return NET_MENU_ITEMS(admin);
         }
         if (authenticated) {
-            SELECT(member);
+            return NET_MENU_ITEMS(member);
         }
-        SELECT(guest);
+        return NET_MENU_ITEMS(guest);
     case NC_USER_MENU:
-        SELECT(user);
+        return NET_MENU_ITEMS(user);
     case NC_BOARD_MENU:
-        SELECT(board);
+        return NET_MENU_ITEMS(board);
     case NC_MAIL_MENU:
-        SELECT(mail);
+        return NET_MENU_ITEMS(mail);
     case NC_CHAT_MENU:
-        SELECT(chat);
+        return NET_MENU_ITEMS(chat);
     case NC_REGISTER_MENU:
-        SELECT(join);
+        return NET_MENU_ITEMS(join);
     default:
+        return (NetMenuItems){0};
+    }
+}
+
+#undef NET_MENU_ITEMS
+
+NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticated,
+                                 int administrator) {
+    NetMenuItems items = net_cock_menu_items(menu, authenticated, administrator);
+    if (!number || number > items.count) {
         return NC_UNKNOWN;
     }
-#undef SELECT
+    return items.commands[number - 1];
+}
+
+NetMenu net_cock_submenu(NetMenu menu, NetCommand command) {
+    if (menu != NC_MAIN_MENU) {
+        return menu;
+    }
+    switch (command) {
+    case NC_UREAD:
+        return NC_USER_MENU;
+    case NC_BREAD:
+        return NC_BOARD_MENU;
+    case NC_MREAD:
+        return NC_MAIL_MENU;
+    case NC_CHAT:
+        return NC_CHAT_MENU;
+    case NC_JOIN:
+        return NC_REGISTER_MENU;
+    default:
+        return menu;
+    }
 }

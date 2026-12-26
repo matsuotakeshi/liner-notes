@@ -6,9 +6,15 @@
 
 static void check_menu(NetMenu menu, int authenticated, int admin, const NetCommand *expected,
                        unsigned count) {
+    NetMenuItems items = net_cock_menu_items(menu, authenticated, admin);
+    assert(items.count == count);
     assert(net_cock_menu_command(menu, 0, authenticated, admin) == NC_UNKNOWN);
     for (unsigned n = 1; n <= count; n++) {
+        assert(items.commands[n - 1] == expected[n - 1]);
         assert(net_cock_menu_command(menu, n, authenticated, admin) == expected[n - 1]);
+        if (menu != NC_MAIN_MENU) {
+            assert(net_cock_submenu(menu, expected[n - 1]) == menu);
+        }
     }
     assert(net_cock_menu_command(menu, count + 1, authenticated, admin) == NC_UNKNOWN);
     assert(net_cock_menu_command(menu, UINT_MAX, authenticated, admin) == NC_UNKNOWN);
@@ -43,6 +49,13 @@ static void numbered_menus(void) {
 
 int main(void) {
     numbered_menus();
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_UREAD) == NC_USER_MENU);
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_BREAD) == NC_BOARD_MENU);
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_MREAD) == NC_MAIL_MENU);
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_CHAT) == NC_CHAT_MENU);
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_JOIN) == NC_REGISTER_MENU);
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_ADMIN) == NC_MAIN_MENU);
+    assert(net_cock_submenu(NC_MAIN_MENU, NC_UNKNOWN) == NC_MAIN_MENU);
     char text[] = " \tBW  Free Board";
     NetInput input = net_cock_split(text);
     assert(!strcmp(input.word, "BW") && !strcmp(input.argument, "Free Board"));
