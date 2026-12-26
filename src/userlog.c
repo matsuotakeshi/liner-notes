@@ -12,8 +12,6 @@
 #include <inttypes.h>
 unsigned userlog_keep = 1000;
 int userlog_public;
-static uint32_t checked;
-static size_t checked_count;
 static char journal_path[4096];
 static Durable ledger_lock = {-1, 0, 0};
 typedef struct {
@@ -35,6 +33,21 @@ static Stats totals[MEMBER_MAX + 1];
 static Event *events;
 static size_t count, capacity;
 static int enabled;
+static size_t closed_connections;
+static uint32_t checked;
+static size_t checked_count;
+
+/* Reset the derived state together on close or before replaying a replacement.
+ * A replacement can reuse the event allocation, but never its old counts. */
+static void reset_history(void) {
+    count = 0;
+    closed_connections = 0;
+    checked = 0;
+    checked_count = 0;
+    memset(live, 0, sizeof(live));
+    memset(totals, 0, sizeof(totals));
+}
+
 static int reserve_event(void) {
     Event *grown = store_reserve_append(events, count, &capacity, 256, sizeof(*events));
     if (!grown) {
@@ -100,6 +113,11 @@ static int apply_duration(Live *l, const DurableRow *r) {
     return 1;
 }
 
+/* Logout leaves the connection open for another member. */
+static int closes_connection(char kind) {
+    return kind == 'E' || kind == 'X';
+}
+
 /** Apply one event to a reserved entry and the selected connection.
  * The live writer supplies its slot. Replay resolves the recorded connection
  * number instead, because runtime slot numbers are never stored on disk. */
@@ -128,7 +146,8 @@ static int apply_event(void *context, const DurableRow *row) {
     }
     event.connection = slot->id;
     events[count++] = event;
-    if (row->kind == 'E' || row->kind == 'X') {
+    if (closes_connection(row->kind)) {
+        closed_connections++;
         memset(slot, 0, sizeof(*slot));
     } else if (row->kind == 'O') {
         slot->user = 0;
@@ -195,12 +214,9 @@ void userlog_close(void) {
     dj_close(&ledger_lock);
     free(events);
     events = NULL;
-    count = capacity = 0;
-    memset(live, 0, sizeof(live));
-    memset(totals, 0, sizeof(totals));
+    capacity = 0;
+    reset_history();
     enabled = 0;
-    checked = 0;
-    checked_count = 0;
 }
 int userlog_connect(int slot, const char *transport, uint64_t now) {
     if (!enabled) {
@@ -379,11 +395,12 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
  * events from the lifetime baseline before replaying them in the new log. */
 static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
     memcpy(base, totals, sizeof(totals));
-    unsigned retained = 0;
-    for (size_t i = count; i > 0; i--) {
+    unsigned remaining = userlog_keep;
+    for (size_t i = count; i > 0 && remaining; i--) {
         const Event *e = &events[i - 1];
-        if ((e->kind == 'E' || e->kind == 'X') && retained++ < userlog_keep) {
+        if (closes_connection(e->kind)) {
             keep[e->connection] = 1;
+            remaining--;
         }
     }
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
@@ -504,13 +521,7 @@ int userlog_maintain(void) {
     }
     checked = journal.sequence;
     checked_count = count;
-    size_t closed = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (events[i].kind == 'E' || events[i].kind == 'X') {
-            closed++;
-        }
-    }
-    if (closed <= userlog_keep) {
+    if (closed_connections <= userlog_keep) {
         return 1;
     }
     Durable next = {.fd = -1};
@@ -523,9 +534,7 @@ int userlog_maintain(void) {
     if (!replace_journal(&next, temporary)) {
         return 0;
     }
-    count = 0;
-    memset(live, 0, sizeof(live));
-    memset(totals, 0, sizeof(totals));
+    reset_history();
     if (!dj_open(&journal, journal_path, "LNUSER01", replay, NULL)) {
         journal.broken = 1;
         return 0;
