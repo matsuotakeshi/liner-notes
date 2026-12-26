@@ -1,5 +1,6 @@
 """Independent RTBOARD fixtures for replay, append and failed startup."""
 
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -9,7 +10,9 @@ import sys
 import tempfile
 
 from test_board import Server, post, read, reject_store
+from test_members import auth
 from test_runtime import Client, test_wait_timeout
+from test_stage58 import cmd
 from test_search import ids, results
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -171,6 +174,50 @@ def check_index_replay(binary, root):
     print("PASS: article checkpoint validation, same-size replay, search and nested reply")
 
 
+def deep_thread():
+    # The ancestry walk from 140 to 2 exceeds the working index's 128 cells.
+    return (
+        b"RTBOARD4"
+        + b"".join(record(4, n, n - 1, b"Item", b"text\r\n", n) for n in range(1, 141))
+        + record(4, 141, 0, b"Other", b"separate\r\n", 141)
+    )
+
+
+def check_deep_move(binary, root):
+    path = root / "deep"
+    members = root / "deep-members"
+    admins = root / "deep-admins"
+    original = deep_thread()
+    path.write_bytes(original)
+    with closing(Server(binary, path, members=members)) as server:
+        with closing(Client(server.port)) as client:
+            auth(client, "admin", True)
+    admins.write_text("1\n", encoding="ascii")
+
+    for replay in (False, True):
+        with closing(Server(binary, path, members=members, admins=admins)) as server:
+            with closing(Client(server.port)) as client:
+                auth(client, "admin")
+                if not replay:
+                    for number in (2, 3):
+                        command = f"BOARDSET {number}|1|all|member|Board{number}|test"
+                        assert cmd(client, command) == f"BOARD UPDATED {number}".encode()
+                    assert cmd(client, "MOVE 1 2 CONFIRM") == b"THREAD MOVED 1 2"
+                assert read(client, 141) == (0, "Other", "separate\r\n")
+                assert cmd(client, "BOARD 2").startswith(b"BOARD 2 ")
+                if not replay:
+                    assert read(client, 140) == (139, "Item", "text\r\n")
+                    assert cmd(client, "MOVEBRANCH 2 3 CONFIRM") == b"THREAD MOVED 2 3"
+                assert read(client, 1) == (0, "Item", "text\r\n")
+                assert cmd(client, "READ 140") == b"ERR no article"
+                assert cmd(client, "BOARD 3").startswith(b"BOARD 3 ")
+                assert read(client, 2) == (0, "Item", "text\r\n")
+                assert read(client, 140) == (139, "Item", "text\r\n")
+        # Policy activation may update the format marker, never the article records.
+        assert path.read_bytes()[8:] == original[8:]
+    print("PASS: whole thread and deep branch moves across index eviction and restart")
+
+
 def check_sidecars(binary, root):
     original = b"RTBOARD5" + record(4, 1, 0, b"Root", b"old\r\n", 42)
     journals = {
@@ -242,6 +289,7 @@ def run(binary):
         check_rejection(binary, root)
         check_index_replay(binary, root)
         check_sidecars(binary, root)
+        check_deep_move(binary, root)
         if os.name == "posix":
             check_locked_store(binary, root)
     print("PASS: RTBOARD 1-4 byte layout, mixed replay and seven unchanged rejected stores")
