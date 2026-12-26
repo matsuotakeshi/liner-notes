@@ -92,12 +92,15 @@ int extras_broken(void) {
 int extras_removed(uint32_t id) {
     return id && id < extra_capacity && (*extra_at(id)).removed;
 }
-const char *extras_title(uint32_t id) {
-    return id && id < extra_capacity ? (*extra_at(id)).title : "";
+
+ExtrasArticleEdits extras_article_edits(uint32_t id) {
+    if (!id || id >= extra_capacity) {
+        return (ExtrasArticleEdits){"", ""};
+    }
+    const Extra *extra = extra_at(id);
+    return (ExtrasArticleEdits){extra->title, extra->author};
 }
-const char *extras_author(uint32_t id) {
-    return id && id < extra_capacity ? (*extra_at(id)).author : "";
-}
+
 const char *extras_handle(uint32_t id) {
     return id && id <= MEMBER_MAX ? legacy(id)->handle : "";
 }

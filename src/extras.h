@@ -15,8 +15,19 @@ void extras_close(void);
 int extras_broken(void);
 int extras_descriptor(void);
 int extras_removed(uint32_t id);
-const char *extras_title(uint32_t id);
-const char *extras_author(uint32_t id);
+
+typedef struct {
+    const char *title;
+    const char *author;
+} ExtrasArticleEdits;
+
+/** Borrow the latest edits for one article during board recovery.
+ * @param id One-based article ID.
+ * @return Empty strings for fields without an edit. Consume both strings
+ * before the next extras lookup, write or close.
+ */
+ExtrasArticleEdits extras_article_edits(uint32_t id);
+
 const char *extras_handle(uint32_t user);
 const char *extras_bio(uint32_t user);
 const char *extras_field(uint32_t user, unsigned field);

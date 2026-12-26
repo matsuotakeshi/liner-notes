@@ -175,19 +175,16 @@ void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_
 void board_store_restore_metadata(void) {
     uint32_t count = article_repository_count();
     for (uint32_t id = 1; id <= count; id++) {
-        const char *title = extras_title(id);
-        if (*title) {
-            article_repository_title_changed(id, title);
+        ExtrasArticleEdits edits = extras_article_edits(id);
+        if (*edits.title) {
+            article_repository_title_changed(id, edits.title);
         }
-    }
-    for (uint32_t id = 1; id <= count; id++) {
-        const char *author = extras_author(id);
-        if (*author) {
-            strcpy(board_index_article(id)->author, author);
+        Article *article = board_index_article(id);
+        if (*edits.author) {
+            strcpy(article->author, edits.author);
         }
-    }
-    for (uint32_t id = 1; id <= count; id++) {
-        uint32_t user = members_find(board_index_article(id)->author);
+        /* Charge only the final author, even after several transfers. */
+        uint32_t user = members_find(article->author);
         if (user) {
             user_posts[user]++;
         }
@@ -197,7 +194,7 @@ void board_store_restore_metadata(void) {
 void board_store_refresh_titles(void) {
     uint32_t count = article_repository_count();
     for (uint32_t id = 1; id <= count; id++) {
-        const char *title = extras_title(id);
+        const char *title = extras_article_edits(id).title;
         if (*title) {
             strcpy(board_index_article(id)->title, title);
         }
