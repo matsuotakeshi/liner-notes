@@ -2,23 +2,8 @@
  * while the terminal is busy. Chat Core owns delivery and recipient checks. */
 #define _POSIX_C_SOURCE 200809L
 #include "session_vs.h"
-#include "mmm_input.h"
-#include "chat.h"
 #include <openssl/crypto.h>
 #include <string.h>
-
-static void send_telegram(Session *s, const ChatPresence *peers, char *argument) {
-    VsCommand target = vs_command(argument);
-    uint32_t id;
-    if (mmm_number(target.key, &id) && chat_text_valid(target.argument)) {
-        const ChatPresenceRow *peer = mmm_displayed_peer(peers, id, 1);
-        if (peer) {
-            mmm_telegram_send(s, mmm_telegram_target(peer), target.argument);
-            return;
-        }
-    }
-    session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_SELECT_CONNECTION, NULL);
-}
 
 int vs_telegram_command(Session *s, VsCommand command) {
     VsUi *u = s->ui_binding.state;
@@ -29,7 +14,10 @@ int vs_telegram_command(Session *s, VsCommand command) {
     if (list || !*command.argument) {
         mmm_list_peers(s, &u->peers);
     } else {
-        send_telegram(s, &u->peers, command.argument);
+        VsCommand target = vs_command(command.argument);
+        if (!mmm_telegram_listed(s, &u->peers, target.key, target.argument)) {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_SELECT_CONNECTION, NULL);
+        }
     }
     return 1;
 }

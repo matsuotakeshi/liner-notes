@@ -6,7 +6,6 @@
 #include "mmm_input.h"
 #include "session_policy_core.h"
 #include "session_transfer_keys.h"
-#include "chat.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -303,16 +302,9 @@ static void vault_line(Session *s, NetInput c) {
 
 static void private_line(Session *s, char *arg) {
     NetInput c = net_cock_split(arg);
-    uint32_t connection;
-    const ChatPresenceRow *peer = NULL;
-    if (mmm_number(c.word, &connection) && chat_text_valid(c.argument)) {
-        peer = mmm_displayed_peer(&nc(s)->peers, connection, 1);
-    }
-    if (!peer) {
+    if (!mmm_telegram_listed(s, &nc(s)->peers, c.word, c.argument)) {
         session_display_menu_or_notice(s, DISPLAY_NET_LINE_HELP, NULL);
-        return;
     }
-    mmm_telegram_send(s, mmm_telegram_target(peer), c.argument);
 }
 
 static void leave_chat(Session *s) {

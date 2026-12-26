@@ -5,7 +5,6 @@
 #include "date_filter.h"
 #include "editor_core.h"
 #include "session_policy_core.h"
-#include "chat.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -244,10 +243,7 @@ static void chat_input(Session *s, char *line) {
         mmm_chat_control(s, MMM_CHAT_ONLINE);
     } else if (!strncmp(line, "/wire ", 6)) {
         WaniCommand target = wani_command(line + 6);
-        uint32_t id;
-        if (mmm_number(target.word, &id) && chat_text_valid(target.argument)) {
-            mmm_telegram_send(s, mmm_telegram_select(s, id), target.argument);
-        } else {
+        if (!mmm_telegram_live(s, target.word, target.argument)) {
             mmm_bad_service_command(s);
         }
     } else if (*line == '/' || !mmm_chat_message(s, MMM_CHAT_SAY, line)) {

@@ -92,6 +92,34 @@ void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text) {
     submit_chat(s, 'D', text, &target);
 }
 
+/** Each dialect has already split the command. Reject invalid text before any lookup. */
+static int telegram_fields(const char *number, const char *body, uint32_t *id) {
+    return mmm_number(number, id) && chat_text_valid(body);
+}
+
+int mmm_telegram_listed(Session *s, const ChatPresence *peers, const char *number,
+                        const char *body) {
+    uint32_t id;
+    if (!telegram_fields(number, body, &id)) {
+        return 0;
+    }
+    const ChatPresenceRow *peer = mmm_displayed_peer(peers, id, 1);
+    if (!peer) {
+        return 0;
+    }
+    mmm_telegram_send(s, mmm_telegram_target(peer), body);
+    return 1;
+}
+
+int mmm_telegram_live(Session *s, const char *number, const char *body) {
+    uint32_t id;
+    if (!telegram_fields(number, body, &id)) {
+        return 0;
+    }
+    mmm_telegram_send(s, mmm_telegram_select(s, id), body);
+    return 1;
+}
+
 void mmm_chat_control(Session *s, MmmChatControl control) {
     switch (control) {
     case MMM_CHAT_JOIN:

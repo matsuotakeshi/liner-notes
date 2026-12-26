@@ -427,6 +427,14 @@ void mmm_list_peers(Session *s, ChatPresence *list);
 MmmTelegramTarget mmm_telegram_select(const Session *s, unsigned long connection);
 /** Send to the selected generation, including zero for an unavailable line. */
 void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text);
+/** Use only a receiving row in the borrowed snapshot, never the live replacement.
+ * Return zero for invalid fields or an unlisted/refusing peer. One means handled,
+ * including a busy session, and does not acknowledge delivery. */
+int mmm_telegram_listed(Session *s, const ChatPresence *peers, const char *number,
+                        const char *body);
+/** Resolve a typed line at submission even without a previous list.
+ * Return zero for invalid fields, one once handed to the send path regardless of delivery. */
+int mmm_telegram_live(Session *s, const char *number, const char *body);
 /* MASH ! is available outside the chat screen and checks feature availability. */
 void mmm_mash_wire(Session *s, const char *argument);
 void mmm_sysop_call(Session *, const char *);
