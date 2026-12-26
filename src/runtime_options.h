@@ -47,4 +47,14 @@ typedef struct {
  */
 int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv);
 
+/**
+ * @brief Parse the remaining port and site paths without opening any files.
+ * @param options Receives borrowed paths on success. Omitted paths become NULL.
+ * @param argc Argument count after subtracting the consumed switches.
+ * @param argv Shifted by that same count. The port is at index 1. Keep the
+ *             argument strings alive, including explicitly empty paths.
+ * @return Port in host order (0 to 65535), or -1 after printing usage.
+ */
+int runtime_parse_positionals(RuntimeOptions *options, int argc, char *const argv[]);
+
 #endif

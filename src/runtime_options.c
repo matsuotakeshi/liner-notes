@@ -270,3 +270,35 @@ int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, c
     }
     return i - 1;
 }
+
+/* The positional port accepts the legacy strtol spelling, including leading
+ * whitespace and a sign. Do not apply the stricter numeric option grammar. */
+int runtime_parse_positionals(RuntimeOptions *options, int argc, char *const argv[]) {
+    char *end = NULL;
+    long port = (argc >= 2 && argc <= 5) ? strtol(argv[1], &end, 10) : -1;
+    if (port < 0 || port > 65535 || !end || end == argv[1] || *end) {
+        fprintf(stderr,
+                "usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] "
+                "[--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] "
+                "[--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] "
+                "[--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] "
+                "[--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] "
+                "[--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] "
+                "[--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] "
+                "[--disable chat|mail|vault] [--registration open|approval|closed] "
+                "[--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] "
+                "[--rtbbs-member-policy] [--login-text-dir DIR] "
+                "[--registration-form simple|detailed] [--door-isolation-socket FILE] "
+                "[--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] "
+                "[--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] "
+                "[--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] "
+                "[--display-theme default|contrast|monochrome] [--telnet] [--charset NAME] "
+                "[--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] "
+                "(default bind: 127.0.0.1)\n");
+        return -1;
+    }
+    options->board_file = argc >= 3 ? argv[2] : NULL;
+    options->members_file = argc >= 4 ? argv[3] : NULL;
+    options->catalog_file = argc == 5 ? argv[4] : NULL;
+    return (int)port;
+}

@@ -1428,9 +1428,8 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
     return result;
 }
 
-static int prepare_endpoint(const RuntimeOptions *options, const char *program, int argc,
-                            char **argv, struct sockaddr_in *addr) {
-    char *end = NULL;
+static int prepare_endpoint(RuntimeOptions *options, const char *program, int argc, char **argv,
+                            struct sockaddr_in *addr) {
     if (options->doors_path && !door_lock_init(program)) {
         fprintf(stderr, "Door lock helper missing or unsafe\n");
         return 2;
@@ -1439,11 +1438,8 @@ static int prepare_endpoint(const RuntimeOptions *options, const char *program, 
         fprintf(stderr, "invalid doors configuration\n");
         return 2;
     }
-    long port = (argc >= 2 && argc <= 5) ? strtol(argv[1], &end, 10) : -1;
-    if (port < 0 || port > 65535 || !end || end == argv[1] || *end) {
-        fprintf(
-            stderr,
-            "usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--display-theme default|contrast|monochrome] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n");
+    int port = runtime_parse_positionals(options, argc, argv);
+    if (port < 0) {
         return 2;
     }
 #ifdef _WIN32
@@ -1679,12 +1675,7 @@ static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
 }
 
 /** Initialize site data and policy only after validating the listening endpoint. */
-static int initialize_site(RuntimeOptions *options, int argc, char **argv) {
-    /* prepare_endpoint validated the number of positional arguments. Keep
-     * an explicitly empty path distinct from an omitted file. */
-    options->board_file = argc >= 3 ? argv[2] : NULL;
-    options->members_file = argc >= 4 ? argv[3] : NULL;
-    options->catalog_file = argc == 5 ? argv[4] : NULL;
+static int initialize_site(RuntimeOptions *options) {
     int result = prepare_services(options);
     if (result) {
         return result;
@@ -1771,7 +1762,7 @@ int main(int argc, char **argv) {
     if (result) {
         return result;
     }
-    result = initialize_site(&options, argc, argv);
+    result = initialize_site(&options);
     if (result) {
         return result;
     }
