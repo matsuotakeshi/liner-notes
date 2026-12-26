@@ -289,11 +289,11 @@ int member_settings_repository_check_save(uint32_t user, unsigned kind, const ch
     if (!user || !valid_check_key(kind, scope)) {
         return 0;
     }
-    const char *sql = *scope
-        ? "INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?,?,?,?) "
-          "ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=max(stamp,excluded.stamp)"
-        : "INSERT INTO news VALUES(?,?,?) "
-          "ON CONFLICT(user,kind) DO UPDATE SET stamp=max(stamp,excluded.stamp)";
+    const char *sql =
+        *scope ? "INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?,?,?,?) "
+                 "ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=max(stamp,excluded.stamp)"
+               : "INSERT INTO news VALUES(?,?,?) "
+                 "ON CONFLICT(user,kind) DO UPDATE SET stamp=max(stamp,excluded.stamp)";
     return write_stamp(user, kind, scope, stamp, sql);
 }
 
