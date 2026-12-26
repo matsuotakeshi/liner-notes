@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 from test_board import Server, post, read
+from test_catalog import boards
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -90,6 +91,33 @@ def check_combined_retention(admin, article, outside, store, sqlite):
     assert sequences(3) == [2, 1]
     assert sequences(4) == [3]
     return rows(admin, 'BOARDACCESS 3'), rows(admin, 'BOARDACCESS 4')
+
+
+def board_ids(client):
+    return [int(row.split()[0][1:]) for row in boards(client)]
+
+
+def check_board_order(admin, member):
+    # Board 1 leads the walk even if other roots sort before it.
+    expect(admin, 'BOARDSET 5|0|u1|member|Private root|test', b'BOARD UPDATED 5')
+    expect(admin, 'BOARDSET 6|0|all|member|Public root|test', b'BOARD UPDATED 6')
+    for board, order, keep in (
+        (1, 4294967295, 1000),
+        (2, 4294967295, 1000),
+        (4, 4294967295, 1),
+        (5, 0, 1000),
+        (6, 0, 1000),
+    ):
+        expect(admin, f'BOARDOPTIONS {board} BOARD {order} 0 0 {keep}', b'BOARD OPTIONS SAVED')
+
+    # Equal sibling orders use IDs. Finish the subtree before visiting the next sibling.
+    assert board_ids(admin) == [1, 2, 3, 4, 5, 6]
+    assert board_ids(member) == [1, 2, 3, 4, 6]
+    expect(admin, 'BOARDOPTIONS 4 BOARD 0 0 0 1', b'BOARD OPTIONS SAVED')
+    assert board_ids(admin) == [1, 4, 2, 3, 5, 6]
+    assert board_ids(member) == [1, 4, 2, 3, 6]
+    expect(admin, 'BOARDDELETE 5 CONFIRM', b'BOARD DELETED')
+    assert board_ids(admin) == [1, 4, 2, 3, 6]
 
 
 def run(binary, sqlite):
@@ -238,6 +266,13 @@ def run(binary, sqlite):
             auth(admin, 'admin')
             assert rows(admin, 'BOARDACCESS 3') == saved[0]
             assert rows(admin, 'BOARDACCESS 4') == saved[1]
+            with closing(Client(server.port)) as member:
+                auth(member, 'member')
+                check_board_order(admin, member)
+        with closing(start()) as server, closing(Client(server.port)) as admin:
+            auth(admin, 'admin')
+            assert board_ids(admin) == [1, 4, 2, 3, 6]
+        print(f'PASS: sibling ties, ACLs, reorder and deletion on restart; SQLite={sqlite}')
         print(f'PASS: combined access overflow across two boards and forced reset; SQLite={sqlite}')
         print(f'PASS: cross-board access retention at 63/64, reset and restart; SQLite={sqlite}')
         if not sqlite:
