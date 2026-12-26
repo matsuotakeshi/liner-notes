@@ -67,7 +67,7 @@ enum { THREAD_UNKNOWN, THREAD_VISIBLE, THREAD_HIDDEN, THREAD_VISITING };
 
 static int prepare_visibility(BoardThreadIndex *index, BoardThreadGeneration current) {
     size_t needed = (size_t)current.articles + 1;
-    if (!store_reserve(&index->visibility, &index->capacity, needed, 1)) {
+    if (!store_reserve_flags(&index->visibility, &index->capacity, needed)) {
         return 0;
     }
     const BoardThreadGeneration *cached = &index->cached;

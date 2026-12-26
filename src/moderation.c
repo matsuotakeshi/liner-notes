@@ -96,7 +96,7 @@ int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)
     free(hidden);
     hidden = NULL;
     hidden_capacity = 0;
-    if (!store_reserve((void **)&hidden, &hidden_capacity, (size_t)count + 1, 1)) {
+    if (!store_reserve_flags(&hidden, &hidden_capacity, (size_t)count + 1)) {
         return 0;
     }
     memset(suspended, 0, sizeof(suspended));
@@ -186,7 +186,7 @@ int moderation_set(uint32_t id, uint32_t board, uint32_t actor, int hide) {
     if (fd < 0 || broken || !id || id > CONTENT_ID_MAX || !catalog_manage(board, actor)) {
         return 0;
     }
-    if (!store_reserve((void **)&hidden, &hidden_capacity, (size_t)id + 1, 1)) {
+    if (!store_reserve_flags(&hidden, &hidden_capacity, (size_t)id + 1)) {
         return 0;
     }
     if (hidden[id] == !!hide) {

@@ -32,11 +32,13 @@ void mail_files_config(const char *base) {
         snprintf(directory, sizeof(directory), "%s.mailfiles", base);
 }
 void mail_files_cleanup(void) {
-    if (!files || mailbox_broken())
+    if (!files || mailbox_broken()) {
         return;
-    if (!store_reserve((void **)&reclaimed, &reclaimed_capacity,
-                       (size_t)mailbox_attachment_last() + 1, 1))
+    }
+    if (!store_reserve_flags(&reclaimed, &reclaimed_capacity,
+                             (size_t)mailbox_attachment_last() + 1)) {
         return;
+    }
     Principal system = {"mail-reclaim", CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     for (uint32_t id = 1; id <= mailbox_attachment_last(); id++)
         if (!reclaimed[id] && mailbox_attachment_used(id) && !mailbox_attachment_referenced(id)) {
