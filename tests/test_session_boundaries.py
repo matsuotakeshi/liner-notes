@@ -547,7 +547,11 @@ class SessionBoundaries(unittest.TestCase):
         for target in ('runtime', 'test-adapters', 'memberctl'):
             self.assertEqual(compile_recipe(target).count('src/member_index.c'), 1, target)
         allowed = {
-            'member_index.h', 'member_record.h', 'db_index.h', 'storage_sqlite.h', 'sqlite3.h'
+            'member_index.h',
+            'member_record.h',
+            'db_index.h',
+            'storage_sqlite.h',
+            'sqlite3.h',
         }
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
