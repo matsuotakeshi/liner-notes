@@ -374,16 +374,6 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
     }
     finish_log_page(&reply, page.next);
 }
-/* Retain complete connection graphs plus lifetime totals. No live session is
- * discarded. The separate ledger lock survives atomic snapshot replacement. */
-static int snapshot_row(Durable *next, char kind, uint32_t actor, uint32_t target, uint64_t at,
-                        const char *text) {
-    size_t n = strlen(text);
-    if (n > DJ_TEXT || next->sequence == UINT32_MAX) {
-        return 0;
-    }
-    return dj_snapshot(next->fd, kind, ++next->sequence, actor, target, at, text, n);
-}
 /* Keep complete connections, including every live one. Remove the kept
  * events from the lifetime baseline before replaying them in the new log. */
 static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
@@ -417,34 +407,38 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
 
 static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
                                uint32_t *mapping) {
-    int ok = 1;
-    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++) {
-        if (base[i].logins) {
-            char text[100];
-            snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
-                     base[i].elapsed, base[i].last);
-            ok = snapshot_row(next, 'S', i, 0, 0, text);
+    for (unsigned i = 1; i <= MEMBER_MAX; i++) {
+        if (!base[i].logins) {
+            continue;
+        }
+        char text[100];
+        snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
+                 base[i].elapsed, base[i].last);
+        if (!dj_snapshot(next, 'S', i, 0, 0, text)) {
+            return 0;
         }
     }
-    for (size_t i = 0; i < count && ok; i++) {
+    for (size_t i = 0; i < count; i++) {
         const Event *e = &events[i];
         if (!keep[e->connection]) {
             continue;
         }
-        char text[32];
         if (e->kind == 'C') {
-            mapping[e->connection] = next->sequence + 1;
-            ok = snapshot_row(next, 'C', 0, 0, e->at, e->transport);
-        } else {
-            if (e->kind == 'L') {
-                text[0] = 0;
-            } else {
-                snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+            if (!dj_snapshot(next, 'C', 0, 0, e->at, e->transport)) {
+                return 0;
             }
-            ok = snapshot_row(next, e->kind, e->user, mapping[e->connection], e->at, text);
+            mapping[e->connection] = next->sequence;
+            continue;
+        }
+        char text[32] = {0};
+        if (e->kind != 'L') {
+            snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+        }
+        if (!dj_snapshot(next, e->kind, e->user, mapping[e->connection], e->at, text)) {
+            return 0;
         }
     }
-    return ok;
+    return 1;
 }
 
 /* Windows closes both handles before replacement. POSIX retains the old
@@ -472,6 +466,8 @@ static int replace_journal(Durable *next, const char *temporary) {
     return 1;
 }
 
+/* Retain complete connection graphs plus lifetime totals. No live session is
+ * discarded. The separate ledger lock survives atomic snapshot replacement. */
 int userlog_maintain(void) {
     if (!enabled || !userlog_keep) {
         return 1;

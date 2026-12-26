@@ -94,11 +94,11 @@ static size_t select_retained(unsigned char *retain) {
 }
 
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
-static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
+static int write_record(Durable *next, const BoardAccessRecord *a) {
     char board[20];
     int n = snprintf(board, sizeof(board), "%u", a->board);
     return n > 0 && (size_t)n < sizeof(board) &&
-           dj_snapshot(fd, a->kind, sequence, a->user, a->article, a->time, board, (size_t)n);
+           dj_snapshot(next, a->kind, a->user, a->article, a->time, board);
 }
 
 static int write_snapshot(Durable *next, const unsigned char *retain) {
@@ -108,7 +108,7 @@ static int write_snapshot(Durable *next, const unsigned char *retain) {
         return 0;
     }
     for (size_t i = 0; i < access_count; i++) {
-        if (retain[i] && !write_record(next->fd, ++next->sequence, access_at(i))) {
+        if (retain[i] && !write_record(next, access_at(i))) {
             return 0;
         }
     }

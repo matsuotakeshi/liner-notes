@@ -136,11 +136,27 @@ static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t seque
     record_put32(row + DJ_ROW - 4, dj_sum(row));
     return 1;
 }
-static inline int dj_snapshot(int fd, char kind, uint32_t sequence, uint32_t actor, uint32_t target,
-                              uint64_t at, const char *text, size_t n) {
+/**
+ * Write one retained row at the snapshot cursor, preserving the supplied time.
+ * @param next Borrowed unpublished journal. Discard the snapshot on any failure.
+ * @param kind Original event tag or a summary tag.
+ * @param actor Actor ID as required by the journal format.
+ * @param target Target ID, remapped for retained connections.
+ * @param at Original timestamp or zero for a summary.
+ * @param text Borrowed NUL-terminated text, at most DJ_TEXT bytes.
+ * @return Nonzero on a full write. Reserve the sequence after validation and
+ * before I/O. The caller synchronizes the complete snapshot before publication.
+ */
+static inline int dj_snapshot(Durable *next, char kind, uint32_t actor, uint32_t target,
+                              uint64_t at, const char *text) {
+    size_t n = strlen(text);
+    if (n > DJ_TEXT || next->sequence == UINT32_MAX) {
+        return 0;
+    }
     unsigned char row[DJ_ROW];
-    return dj_encode(row, kind, sequence, actor, target, at, text, n) &&
-           dj_io(fd, row, DJ_ROW, 1) == DJ_ROW;
+    next->sequence++;
+    return dj_encode(row, kind, next->sequence, actor, target, at, text, n) &&
+           journal_write_exact(next->fd, row, DJ_ROW);
 }
 static inline int dj_append(Durable *j, DurableRow *item) {
     size_t n = strlen(item->text);

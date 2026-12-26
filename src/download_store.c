@@ -130,13 +130,7 @@ int download_repository_append(const DownloadReceipt *r) {
     publish_receipt(staged, row.time);
     return 1;
 }
-static int download_snapshot(Durable *d, const DurableRow *r) {
-    size_t n = strlen(r->text);
-    if (n > DJ_TEXT) {
-        return 0;
-    }
-    return dj_snapshot(d->fd, r->kind, ++d->sequence, r->actor, r->target, r->time, r->text, n);
-}
+
 typedef struct {
     unsigned char *keep;
     uint64_t *per_file;
@@ -171,11 +165,9 @@ static int write_retention(Durable *next, const Retention *plan) {
         if (totals[id] <= plan->per_file[id]) {
             continue;
         }
-        DurableRow row = {0};
-        row.kind = 'S';
-        row.target = id;
-        snprintf(row.text, sizeof(row.text), "%" PRIu64, totals[id] - plan->per_file[id]);
-        if (!download_snapshot(next, &row)) {
+        char text[32] = {0};
+        snprintf(text, sizeof(text), "%" PRIu64, totals[id] - plan->per_file[id]);
+        if (!dj_snapshot(next, 'S', 0, id, 0, text)) {
             return 0;
         }
     }
@@ -185,8 +177,7 @@ static int write_retention(Durable *next, const Retention *plan) {
         }
         DurableRow row = {0};
         encode_receipt(&row, &receipts[i]);
-        row.time = receipts[i].at;
-        if (!download_snapshot(next, &row)) {
+        if (!dj_snapshot(next, row.kind, row.actor, row.target, receipts[i].at, row.text)) {
             return 0;
         }
     }
