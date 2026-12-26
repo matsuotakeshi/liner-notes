@@ -19,6 +19,9 @@
 static Durable access_journal = {-1, 0, 0};
 static DbIndex accesses_db;
 static size_t access_count;
+/* A board cannot have more rows than the journal's 32-bit sequence. */
+static uint32_t board_counts[CATALOG_MAX + 1];
+enum { ACCESS_PRUNE_BATCH = 64 };
 static char access_path[4096];
 static int access_changed;
 static const char magic[] = "LNBACC01";
@@ -30,6 +33,17 @@ static BoardAccessRecord *access_at(size_t index) {
     return db_at(&accesses_db, index);
 }
 
+/* The counts describe the indexed prefix, independent of the current policy. */
+static void reset_access_counts(void) {
+    access_count = 0;
+    memset(board_counts, 0, sizeof(board_counts));
+}
+
+static void index_access(BoardAccessRecord row) {
+    *access_at(access_count++) = row;
+    board_counts[row.board]++;
+}
+
 static int access_load(void *unused, const DurableRow *r) {
     (void)unused;
     const char *cursor = r->text;
@@ -39,15 +53,14 @@ static int access_load(void *unused, const DurableRow *r) {
         !catalog_known(board)) {
         return 0;
     }
-    *access_at(access_count++) =
-        (BoardAccessRecord){r->sequence, board, r->target, r->actor, r->time, r->kind};
+    index_access((BoardAccessRecord){r->sequence, board, r->target, r->actor, r->time, r->kind});
     return 1;
 }
 
 void board_access_close(void) {
     dj_close(&access_journal);
     db_close(&accesses_db);
-    access_count = 0;
+    reset_access_counts();
     access_changed = 0;
 }
 
@@ -75,19 +88,43 @@ int board_access_broken(void) {
     return access_journal.broken;
 }
 
-static size_t select_retained(unsigned char *retain) {
-    uint32_t counts[CATALOG_MAX + 1] = {0};
-    size_t kept = 0;
-    for (size_t i = access_count; i > 0; i--) {
-        const BoardAccessRecord *a = access_at(i - 1);
-        uint32_t keep = policy_deleted(a->board) ? 0 : policy_log_keep(a->board);
-        if (counts[a->board] < keep) {
-            counts[a->board]++;
+/* Read the current limits once per populated board. The threshold applies
+ * to the sum of excess rows across all boards, including deleted boards. */
+static size_t retention_limits(uint32_t *remaining) {
+    size_t excess = 0;
+    for (uint32_t board = 1; board <= CATALOG_MAX; board++) {
+        uint32_t rows = board_counts[board];
+        if (!rows) {
+            continue;
+        }
+        uint32_t keep = policy_deleted(board) ? 0 : policy_log_keep(board);
+        remaining[board] = rows < keep ? rows : keep;
+        excess += rows - remaining[board];
+    }
+    return excess;
+}
+
+/* Visit the working index only when a replacement is actually due. */
+static int select_retained(unsigned char *retain, int force) {
+    size_t threshold = force ? 1 : ACCESS_PRUNE_BATCH;
+    if (access_count < threshold) {
+        return 0;
+    }
+    uint32_t remaining[CATALOG_MAX + 1] = {0};
+    size_t excess = retention_limits(remaining);
+    if (excess < threshold) {
+        return 0;
+    }
+    size_t needed = access_count - excess;
+    for (size_t i = access_count; i > 0 && needed; i--) {
+        uint32_t board = access_at(i - 1)->board;
+        if (remaining[board]) {
+            remaining[board]--;
             retain[i - 1] = 1;
-            kept++;
+            needed--;
         }
     }
-    return kept;
+    return 1;
 }
 
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
@@ -120,22 +157,24 @@ static int publish_snapshot(Durable next, const char *temporary, const unsigned 
 #ifdef _WIN32
     (void)retain;
     /* Reload exactly the new snapshot and reacquire its exclusive lock. */
-    access_count = 0;
+    reset_access_counts();
     access_changed = 1;
     return dj_open(&access_journal, access_path, magic, access_load, NULL);
 #else
     if (!dj_adopt_snapshot(&access_journal, &next, access_path)) {
         return 0;
     }
-    size_t n = 0;
-    for (size_t i = 0; i < access_count; i++) {
+    /* Copy the borrowed row before indexing it. The destination can only
+     * equal or precede the source, so unread rows are never overwritten. */
+    size_t original = access_count;
+    reset_access_counts();
+    for (size_t i = 0; i < original; i++) {
         if (retain[i]) {
             BoardAccessRecord row = *access_at(i);
-            row.sequence = (uint32_t)n + 1;
-            *access_at(n++) = row;
+            row.sequence = (uint32_t)access_count + 1;
+            index_access(row);
         }
     }
-    access_count = n;
     access_changed = 1;
     return journal_sync_parent(access_path);
 #endif
@@ -147,8 +186,7 @@ static int access_prune(int force) {
     if (!retain) {
         return 0;
     }
-    size_t kept = select_retained(retain);
-    if (kept == access_count || (!force && access_count - kept < 64)) {
+    if (!select_retained(retain, force)) {
         free(retain);
         return 1;
     }
