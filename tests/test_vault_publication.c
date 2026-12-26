@@ -712,6 +712,50 @@ static void cancel_two_names(const char *root, VaultPayloadKind blocked) {
     vault_close(v);
 }
 
+/* A failed directory sync leaves both upload names absent but the reservation
+ * active. Reclaim has already recorded its deletion and must not repeat it. */
+static void failed_discard_sync(const char *root, const char *source) {
+    Principal owner = {.subject = "test:owner",
+                       .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD};
+    char dir[VAULT_ROOT_CAPACITY], path[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/discard-sync", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    assert(vault_import(v, &owner, source, "a", "", &entry) == VAULT_OK && entry.id == 1);
+    uint32_t id;
+    assert(vault_upload_start(v, &owner, 7, entry.sha256, "b", "", &id) == VAULT_OK && id == 2);
+    quota_file(dir, id, VAULT_PART, "payload");
+    quota_file(dir, id, VAULT_BIN, "payload");
+
+    uint32_t events = v->event_count;
+    root_syncs_left = 1;
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_STORAGE);
+    assert(!root_syncs_left && v->event_count == events);
+    uint64_t size;
+    assert(vault_payload_size(dir, id, VAULT_PART, path, &size) == PAYLOAD_ABSENT);
+    assert(vault_payload_size(dir, id, VAULT_BIN, path, &size) == PAYLOAD_ABSENT);
+    root_syncs_left = 1;
+    assert(vault_reclaim(v, &owner, 1) == VAULT_STORAGE);
+    assert(!root_syncs_left && v->event_count == events + 1);
+    assert(vault_payload_size(dir, 1, VAULT_BIN, path, &size) == PAYLOAD_ABSENT);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultUpload upload;
+    assert(vault_upload_status(v, &owner, id, &upload) == VAULT_OK);
+    assert(upload.state == VAULT_UPLOAD_ACTIVE && upload.received == 0);
+    assert(vault_info(v, &owner, 1, &entry) == VAULT_NOT_FOUND);
+    root_syncs_left = 3;
+    assert(vault_reclaim(v, &owner, 1) == VAULT_OK && root_syncs_left == 2);
+    assert(v->event_count == events + 1);
+    assert(vault_upload_cancel(v, &owner, id) == VAULT_OK && root_syncs_left == 1);
+    assert(v->event_count == events + 2);
+    root_syncs_left = 0;
+    vault_close(v);
+}
+
 /* Reclaim must record deletion before unlinking. Cancellation deliberately
  * removes uncommitted bytes first. Simulate failures on both sides of sync. */
 static void failed_removal(const char *root, const char *source, int cancel, int on_sync) {
@@ -1673,6 +1717,7 @@ int main(int argc, char **argv) {
     upload_file_selection(argv[1]);
     cancel_two_names(argv[1], VAULT_PART);
     cancel_two_names(argv[1], VAULT_BIN);
+    failed_discard_sync(argv[1], source);
     vault_directory_contract(argv[1], source);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
