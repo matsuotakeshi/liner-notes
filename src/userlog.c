@@ -30,12 +30,27 @@ typedef struct {
 static Durable journal = {-1, 0, 0};
 static Live live[CONNECTION_MAX];
 static Stats totals[MEMBER_MAX + 1];
+static uint32_t highest_user;
 static Event *events;
 static size_t count, capacity;
 static int enabled;
 static size_t closed_connections;
 static uint32_t checked;
 static size_t checked_count;
+
+/* Only a validated summary or login can introduce an account. Durations
+ * belong to an existing login. Account IDs can have gaps and need not grow
+ * in order, so include the whole prefix and the reserved zero slot. */
+static Stats *record_account(uint32_t user) {
+    if (user > highest_user) {
+        highest_user = user;
+    }
+    return &totals[user];
+}
+
+static size_t account_slots(void) {
+    return (size_t)highest_user + 1;
+}
 
 /* Reset the derived state together on close or before replaying a replacement.
  * A replacement can reuse the event allocation, but never its old counts. */
@@ -45,7 +60,8 @@ static void reset_history(void) {
     checked = 0;
     checked_count = 0;
     memset(live, 0, sizeof(live));
-    memset(totals, 0, sizeof(totals));
+    memset(totals, 0, account_slots() * sizeof(*totals));
+    highest_user = 0;
 }
 
 static int reserve_event(void) {
@@ -74,7 +90,7 @@ static int apply_summary(const DurableRow *row) {
         !journal_number64(&cursor, UINT64_C(253402300799), '\0', &summary.last)) {
         return 0;
     }
-    totals[row->actor] = summary;
+    *record_account(row->actor) = summary;
     return 1;
 }
 
@@ -87,9 +103,10 @@ static int apply_login(Live *l, const DurableRow *r) {
     }
     l->user = r->actor;
     l->elapsed = 0;
-    totals[l->user].logins++;
-    if (r->time > totals[l->user].last) {
-        totals[l->user].last = r->time;
+    Stats *account = record_account(l->user);
+    account->logins++;
+    if (r->time > account->last) {
+        account->last = r->time;
     }
     return 1;
 }
@@ -309,7 +326,7 @@ static uint32_t history_continuation(HistoryWindow window) {
 static Stats usage_totals(uint32_t user, int all, uint64_t now) {
     Stats sum = {0};
     uint32_t first_user = all ? 1 : user;
-    uint32_t last_user = all ? MEMBER_MAX : user;
+    uint32_t last_user = all ? highest_user : user;
     for (uint32_t i = first_user; i <= last_user; i++) {
         sum.logins += totals[i].logins;
         sum.elapsed += totals[i].elapsed;
@@ -394,7 +411,7 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
 /* Keep complete connections, including every live one. Remove the kept
  * events from the lifetime baseline before replaying them in the new log. */
 static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
-    memcpy(base, totals, sizeof(totals));
+    memcpy(base, totals, account_slots() * sizeof(*base));
     unsigned remaining = userlog_keep;
     for (size_t i = count; i > 0 && remaining; i--) {
         const Event *e = &events[i - 1];
@@ -425,7 +442,7 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
 
 static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
                                uint32_t *mapping) {
-    for (unsigned i = 1; i <= MEMBER_MAX; i++) {
+    for (uint32_t i = 1; i <= highest_user; i++) {
         if (!base[i].logins) {
             continue;
         }
@@ -469,7 +486,7 @@ static int stage_retention(Durable *next, char *temporary, size_t path_capacity,
     unsigned char *keep = calloc(slots, 1);
     uint32_t *mapping = calloc(slots, sizeof(*mapping));
     uint64_t *previous = calloc(slots, sizeof(*previous));
-    Stats *base = malloc(sizeof(totals));
+    Stats *base = malloc(account_slots() * sizeof(*base));
     int ok = keep && mapping && previous && base;
     if (ok) {
         retention_baseline(keep, previous, base);
@@ -615,7 +632,7 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
         return error;
     }
     /* A login's ordinal is its member's lifetime count minus newer logins. */
-    size_t counters = all ? MEMBER_MAX + 1 : 1;
+    size_t counters = all ? account_slots() : 1;
     uint64_t *newer = calloc(counters, sizeof(*newer));
     if (!newer) {
         return "ERR userlog allocation\r\n";
