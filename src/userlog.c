@@ -5,6 +5,7 @@
 #include "app_limits.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_number.h"
 #include "journal_retention.h"
 #include "store_limits.h"
 #include <stdlib.h>
@@ -49,24 +50,18 @@ static Live *connection(uint32_t id) {
     return NULL;
 }
 /* Summary rows precede connection events and must be in canonical form. */
-static int apply_summary(const DurableRow *r) {
-    uint64_t logins;
-    uint64_t elapsed;
-    uint64_t last;
-    int n = 0;
-    char canonical[80];
-    if (count || !r->actor || r->target || totals[r->actor].logins ||
-        sscanf(r->text, "%" SCNu64 " %" SCNu64 " %" SCNu64 "%n", &logins, &elapsed, &last, &n) !=
-            3 ||
-        r->text[n] || !logins || last > 253402300799ULL) {
+static int apply_summary(const DurableRow *row) {
+    if (count || !row->actor || row->target || totals[row->actor].logins) {
         return 0;
     }
-    snprintf(canonical, sizeof(canonical), "%" PRIu64 " %" PRIu64 " %" PRIu64, logins, elapsed,
-             last);
-    if (strcmp(canonical, r->text)) {
+    const char *cursor = row->text;
+    Stats summary;
+    if (!journal_number64(&cursor, UINT64_MAX, ' ', &summary.logins) || !summary.logins ||
+        !journal_number64(&cursor, UINT64_MAX, ' ', &summary.elapsed) ||
+        !journal_number64(&cursor, UINT64_C(253402300799), '\0', &summary.last)) {
         return 0;
     }
-    totals[r->actor] = (Stats){logins, elapsed, last};
+    totals[row->actor] = summary;
     return 1;
 }
 

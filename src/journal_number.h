@@ -1,0 +1,40 @@
+/** @file
+ * @brief Exact unsigned decimal fields in canonical journal records.
+ */
+#ifndef LINER_JOURNAL_NUMBER_H
+#define LINER_JOURNAL_NUMBER_H
+
+#include <stdint.h>
+
+/** Read one field without accepting signs, padding or optional whitespace.
+ * @param[in,out] cursor Borrowed NUL-terminated input. Advance past a space
+ * or stop at the terminator only after validating the whole component.
+ * @param limit Inclusive upper bound.
+ * @param separator Expected space or NUL.
+ * @param[out] out Receives the decoded value on success only.
+ * @return Zero for an invalid field, including overflow before conversion.
+ */
+static inline int journal_number64(const char **cursor, uint64_t limit, char separator,
+                                   uint64_t *out) {
+    const char *text = *cursor;
+    if (*text < '0' || *text > '9' || (*text == '0' && text[1] != separator)) {
+        return 0;
+    }
+    uint64_t value = 0;
+    do {
+        unsigned digit = (unsigned)(*text - '0');
+        if (value > limit / 10 || (value == limit / 10 && digit > limit % 10)) {
+            return 0;
+        }
+        value = value * 10 + digit;
+        text++;
+    } while (*text >= '0' && *text <= '9');
+    if (*text != separator) {
+        return 0;
+    }
+    *out = value;
+    *cursor = separator ? text + 1 : text;
+    return 1;
+}
+
+#endif

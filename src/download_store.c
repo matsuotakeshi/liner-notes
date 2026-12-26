@@ -4,6 +4,7 @@
 #include "download_repository.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_number.h"
 #include "journal_retention.h"
 #include "store_limits.h"
 #include <stdlib.h>
@@ -103,14 +104,9 @@ static int apply_summary(const DurableRow *row) {
     if (!counter || *counter) {
         return 0;
     }
+    const char *cursor = row->text;
     uint64_t total;
-    int n = 0;
-    if (sscanf(row->text, "%" SCNu64 "%n", &total, &n) != 1 || row->text[n] || !total) {
-        return 0;
-    }
-    char canonical[24];
-    snprintf(canonical, sizeof(canonical), "%" PRIu64, total);
-    if (strcmp(canonical, row->text)) {
+    if (!journal_number64(&cursor, UINT64_MAX, '\0', &total) || !total) {
         return 0;
     }
     *counter = total;
