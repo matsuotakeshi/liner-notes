@@ -10,6 +10,8 @@
 #include "record_bytes.h"
 #include <stdlib.h>
 
+enum { ACTION_CHECKSUM_OFFSET = 28, ACTION_BYTES = 32 };
+
 static unsigned char admins[(MEMBER_MAX + 1)], *hidden, suspended[(MEMBER_MAX + 1)];
 static size_t hidden_capacity;
 static uint32_t epochs[(MEMBER_MAX + 1)];
@@ -84,6 +86,57 @@ void moderation_close(void) {
     hidden = NULL;
     hidden_capacity = 0;
 }
+
+/** Decode one complete RTMOD001 record. Both readers verify the recorded actor
+ * and member actions here. Each caller checks article history against its own
+ * view of the board. Ignore the output on failure. */
+static int decode_action(const unsigned char row[ACTION_BYTES], uint32_t number,
+                         ModerationEntry *entry) {
+    if (record_fnv1a(row, ACTION_CHECKSUM_OFFSET) != record_get32(row + ACTION_CHECKSUM_OFFSET) ||
+        record_get32(row + 4) != number || row[1] > 1 || row[2] || row[3]) {
+        return 0;
+    }
+    entry->sequence = number;
+    entry->kind = (char)row[0];
+    entry->enabled = row[1];
+    entry->target = record_get32(row + 8);
+    entry->board = record_get32(row + 12);
+    entry->actor = record_get32(row + 16);
+    entry->time = record_get64(row + 20);
+    if (!members_name(entry->actor) || entry->time > 253402300799ULL) {
+        return 0;
+    }
+    if (entry->kind == 'M') {
+        return entry->target != 0;
+    }
+    if (entry->kind != 'K' && entry->kind != 'S') {
+        return 0;
+    }
+    if (!members_name(entry->target) || entry->board || entry->target == entry->actor) {
+        return 0;
+    }
+    return entry->kind == 'S' || entry->enabled;
+}
+
+/** Apply a verified event at startup. A chat kick advances the sequence only. */
+static int replay_action(const unsigned char row[ACTION_BYTES], uint32_t count) {
+    ModerationEntry entry;
+    if (sequence == UINT32_MAX || !decode_action(row, sequence + 1, &entry)) {
+        return 0;
+    }
+    if (entry.kind == 'M') {
+        if (entry.target > count || !article_history(entry.target, entry.board)) {
+            return 0;
+        }
+        hidden[entry.target] = (unsigned char)entry.enabled;
+    } else if (entry.kind == 'S') {
+        suspended[entry.target] = (unsigned char)entry.enabled;
+        epochs[entry.target]++;
+    }
+    sequence++;
+    return 1;
+}
+
 int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)(uint32_t),
                     int (*was_on)(uint32_t, uint32_t)) {
     char path[4096];
@@ -114,38 +167,12 @@ int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)
     if (!dj_prepare(fd, path, "RTMOD001")) {
         goto fail;
     }
-    unsigned char row[32];
+    unsigned char row[ACTION_BYTES];
     int n;
     while ((n = dj_io(fd, row, sizeof(row), 0)) != 0) {
-        if (n != 32) {
+        if (n != ACTION_BYTES || !replay_action(row, count)) {
             goto fail;
         }
-        uint32_t id = record_get32(row + 8), actor = record_get32(row + 16);
-        uint64_t stamp = record_get64(row + 20);
-        if (record_fnv1a(row, 28) != record_get32(row + 28) || sequence == UINT32_MAX ||
-            record_get32(row + 4) != sequence + 1 || row[1] > 1 || row[2] || row[3] ||
-            !members_name(actor) || stamp > 253402300799ULL) {
-            goto fail;
-        }
-        if (row[0] == 'M') {
-            if (!id || id > count || !article_history(id, record_get32(row + 12))) {
-                goto fail;
-            }
-            hidden[id] = row[1];
-        } else if (row[0] == 'K') {
-            if (!members_name(id) || record_get32(row + 12) || id == actor || row[1] != 1) {
-                goto fail;
-            }
-        } else if (row[0] == 'S') {
-            if (!members_name(id) || record_get32(row + 12) != 0 || id == actor) {
-                goto fail;
-            }
-            suspended[id] = row[1];
-            epochs[id]++;
-        } else {
-            goto fail;
-        }
-        sequence++;
     }
     for (uint32_t user = 1; user <= MEMBER_MAX; user++) {
         if (admins[user] && suspended[user]) {
@@ -163,7 +190,7 @@ static int append_action(char kind, uint32_t id, uint32_t board, uint32_t actor,
         broken = 1;
         return 0;
     }
-    unsigned char row[32] = {0};
+    unsigned char row[ACTION_BYTES] = {0};
     row[0] = (unsigned char)kind;
     row[1] = (unsigned char)!!enabled;
     record_put32(row + 4, sequence + 1);
@@ -173,7 +200,7 @@ static int append_action(char kind, uint32_t id, uint32_t board, uint32_t actor,
     time_t clock_now = time(NULL);
     uint64_t stamp = clock_now > 0 ? (uint64_t)clock_now : 0;
     record_put64(row + 20, stamp);
-    record_put32(row + 28, record_fnv1a(row, 28));
+    record_put32(row + ACTION_CHECKSUM_OFFSET, record_fnv1a(row, ACTION_CHECKSUM_OFFSET));
     if (!dj_append_bytes(fd, row, sizeof(row))) {
         broken = 1;
         return 0;
@@ -222,40 +249,18 @@ int moderation_entry(uint32_t number, ModerationEntry *entry) {
     if (fd < 0 || broken || !number || number > sequence) {
         return 0;
     }
-    unsigned char row[32];
-    int64_t offset = 8 + ((int64_t)number - 1) * 32;
-    if (DJ_SEEK(fd, offset, SEEK_SET) < 0 || dj_io(fd, row, sizeof(row), 0) != 32 ||
-        record_fnv1a(row, 28) != record_get32(row + 28) || record_get32(row + 4) != number ||
-        row[1] > 1 || row[2] || row[3]) {
-        goto fail;
-    }
-    entry->sequence = number;
-    entry->kind = (char)row[0];
-    entry->enabled = row[1];
-    entry->target = record_get32(row + 8);
-    entry->board = record_get32(row + 12);
-    entry->actor = record_get32(row + 16);
-    entry->time = record_get64(row + 20);
-    if (!members_name(entry->actor) || entry->time > 253402300799ULL) {
+    unsigned char row[ACTION_BYTES];
+    int64_t offset = 8 + ((int64_t)number - 1) * ACTION_BYTES;
+    if (DJ_SEEK(fd, offset, SEEK_SET) < 0 || dj_io(fd, row, sizeof(row), 0) != ACTION_BYTES ||
+        !decode_action(row, number, entry)) {
         goto fail;
     }
     if (entry->kind == 'M') {
-        if (!entry->target || entry->target > CONTENT_ID_MAX || !entry->board ||
+        if (entry->target > CONTENT_ID_MAX || !entry->board ||
             !article_history(entry->target, entry->board)) {
             goto fail;
         }
         entry->board = article_board(entry->target);
-    } else if (entry->kind == 'K') {
-        if (!members_name(entry->target) || entry->board || entry->target == entry->actor ||
-            entry->enabled != 1) {
-            goto fail;
-        }
-    } else if (entry->kind == 'S') {
-        if (!members_name(entry->target) || entry->board || entry->target == entry->actor) {
-            goto fail;
-        }
-    } else {
-        goto fail;
     }
     return 1;
 fail:

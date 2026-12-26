@@ -9,7 +9,12 @@ typedef struct {
     int enabled;
 } ModerationEntry;
 uint32_t moderation_count(void);
-/* Reads one committed entry without retaining history in memory. Worker only. */
+/** Read one committed action on the board worker without retaining history.
+ * @param sequence One-based journal number.
+ * @param[out] entry On success, the action with the current board for article events.
+ * @return One on success. An out-of-range request returns zero. A read or
+ * validation failure also marks the store broken. Ignore the output on failure.
+ */
 int moderation_entry(uint32_t sequence, ModerationEntry *entry);
 int moderation_admins(const char *path);
 int moderation_admin(uint32_t user);
@@ -35,7 +40,6 @@ static inline int moderation_session_revoked(uint32_t user, uint32_t epoch) {
 }
 
 void moderation_credentials_changed(uint32_t user);
-int moderation_chat_kick(uint32_t user, uint32_t actor);
 int moderation_suspend(uint32_t user, uint32_t actor, int suspend);
 int moderation_hidden(uint32_t article);
 /* Append + fsync before publishing state; failures disable board access. */
