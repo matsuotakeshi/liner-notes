@@ -51,16 +51,11 @@ uint32_t moderation_epoch(uint32_t user) {
     return 100 + user;
 }
 
-int members_level(uint32_t user) {
-    return (int)user;
-}
+static unsigned access_reads;
 
-uint32_t members_groups(uint32_t user) {
-    return user + 1;
-}
-
-uint32_t members_group_word(uint32_t user, unsigned word) {
-    return user + word;
+MemberAccess members_access(uint32_t user) {
+    access_reads++;
+    return (MemberAccess){.level = (int)user, .groups = {user + 1, user + 1, user + 2, user + 3}};
 }
 
 int moderation_admin(uint32_t user) {
@@ -96,7 +91,7 @@ static void prepare(int action, uint32_t target) {
     strcpy(request.title, "archive");
     strcpy(request.body, "supplied");
     busy = submissions = 0;
-    target_epochs = 0;
+    access_reads = target_epochs = 0;
     publications = name_reads = advances = 0;
 }
 
@@ -106,6 +101,9 @@ static void expect_submission(const char *body) {
     assert(!strcmp(request.body, "supplied") && !strcmp(submitted.body, body));
     assert(submitted.cursor == request.cursor && submitted.action == request.action);
     assert(!strcmp(principal.subject, "legacy-member:1") && principal.level == 1);
+    /* The target epoch is read both to select it and to validate the session.
+     * Each resolved identity still needs just one access snapshot. */
+    assert(access_reads == (target_epochs ? 2u : 1u));
     assert(principal.groups == 2 && principal.group_high[0] == 2);
     assert(principal.group_high[1] == 3 && principal.group_high[2] == 4);
     assert(principal.capabilities & CAP_VAULT_MANAGE);
@@ -141,12 +139,12 @@ static void rejection_and_entry(void) {
     request.user_epoch--;
     board_vault_execute(&request, &result);
     assert(result.feedback.failed && !strcmp(result.text, "ERR login required\r\n"));
-    assert(!target_epochs && !submissions && !result.deferred);
+    assert(!access_reads && !target_epochs && !submissions && !result.deferred);
     for (uint32_t user = 0; user <= 4; user += 2) {
         prepare(VAULT_CMD_OWNER, user);
         board_vault_execute(&request, &result);
         assert(result.feedback.failed && !strcmp(result.text, "ERR no member\r\n"));
-        assert(!submissions && !result.deferred);
+        assert(access_reads == 1 && !submissions && !result.deferred);
     }
     prepare(VAULT_CMD_BOARDSIGOP, 3);
     busy = 1;

@@ -986,9 +986,14 @@ int members_in_group(uint32_t user, unsigned group) {
     return (members_group_word(user, bit.word) & bit.mask) != 0;
 }
 
-static void group_words(const User *member, uint32_t words[4]) {
-    words[0] = member->groups;
-    memcpy(words + 1, member->group_high, sizeof(member->group_high));
+MemberAccess members_access(uint32_t user) {
+    MemberAccess access = {0};
+    const User *member = allocated_user(user);
+    if (member) {
+        access.level = member->level;
+        group_bits_copy(access.groups, member->groups, member->group_high);
+    }
+    return access;
 }
 
 int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add) {
@@ -998,7 +1003,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
     /* Resolve the member after actor lookup. No index lookup occurs during append. */
     User *member = member_index_user(user - 1);
     uint32_t words[4];
-    group_words(member, words);
+    group_bits_copy(words, member->groups, member->group_high);
     GroupBit bit = group_bit(group);
     uint32_t word = words[bit.word];
     int present = (word & bit.mask) != 0;
@@ -1079,7 +1084,7 @@ static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User 
         return 1;
     }
     uint32_t words[4];
-    group_words(user, words);
+    group_bits_copy(words, user->groups, user->group_high);
     member_record_groups(row, id, id, words, 0);
     return write_member_row(out, row, 128);
 }

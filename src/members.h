@@ -45,6 +45,19 @@ int members_auth(const char *name, const char *password, int create);
 const char *members_name(uint32_t id);
 int members_seen(uint32_t user, uint32_t article);
 int members_mark(uint32_t user, uint32_t article, int seen);
+/** Stored level and groups, independent of account state or authorization. */
+typedef struct {
+    int level;
+    uint32_t groups[4];
+} MemberAccess;
+
+/**
+ * @brief Copy the level and all membership words from one account cache cell.
+ * @param user One-based allocated ID, including pending and retired accounts.
+ * @return Owned values, all zero for an unallocated ID. Callers must check
+ *          existence, session validity and access policy separately.
+ */
+MemberAccess members_access(uint32_t user);
 int members_level(uint32_t user);
 uint32_t members_groups(uint32_t user);
 uint32_t members_group_word(uint32_t user, unsigned word);

@@ -35,6 +35,24 @@ static inline GroupBit group_bit(unsigned number) {
     return (GroupBit){index / 32, UINT32_C(1) << (index % 32)};
 }
 
+/** Copy the legacy low word and three extension words without assuming adjacent storage. */
+static inline void group_bits_copy(uint32_t words[4], uint32_t low, const uint32_t high[3]) {
+    words[0] = low;
+    for (unsigned i = 0; i < 3; i++) {
+        words[i + 1] = high[i];
+    }
+}
+
+/** Check only group inclusion. Board and vault level and account rules differ. */
+static inline int group_bits_include(const uint32_t held[4], const uint32_t required[4]) {
+    for (unsigned i = 0; i < 4; i++) {
+        if ((held[i] & required[i]) != required[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /**
  * @brief Add a distinct group to a parsed set without imposing any ACL syntax.
  * @param[in,out] words Four words in ascending group order.

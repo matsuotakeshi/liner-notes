@@ -12,10 +12,10 @@ static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *out)
     }
     snprintf(out->subject, sizeof(out->subject), "legacy-member:%u", user);
     out->capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD;
-    out->level = (unsigned)members_level(user);
-    out->groups = members_groups(user);
-    for (unsigned i = 0; i < 3; i++)
-        out->group_high[i] = members_group_word(user, i + 1);
+    MemberAccess access = members_access(user);
+    out->level = (unsigned)access.level;
+    out->groups = access.groups[0];
+    memcpy(out->group_high, access.groups + 1, sizeof(out->group_high));
     if (moderation_admin(user))
         out->capabilities |= CAP_VAULT_MANAGE;
     return 1;

@@ -265,10 +265,14 @@ MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, Mem
 
 /* Worker-owned, in-memory snapshot. Only after an authorized query or update. */
 static void read_rights(uint32_t target, MemberRights *out) {
+    _Static_assert(sizeof(out->groups) / sizeof(out->groups[0]) == GROUP_NUMBER_MAX,
+                   "rights require one flag for each member group");
+    MemberAccess access = members_access(target);
     out->user = target;
-    out->level = members_level(target);
-    for (unsigned i = 0; i < sizeof(out->groups) / sizeof(out->groups[0]); i++) {
-        out->groups[i] = (unsigned char)!!members_in_group(target, i + 1);
+    out->level = access.level;
+    for (unsigned i = 0; i < GROUP_NUMBER_MAX; i++) {
+        GroupBit bit = group_bit(i + 1);
+        out->groups[i] = (access.groups[bit.word] & bit.mask) != 0;
     }
     out->state = account_state(target);
 }

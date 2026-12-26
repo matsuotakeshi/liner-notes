@@ -495,8 +495,14 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
     changed_actor = actor;
     return 1;
 }
-int members_level(uint32_t user) {
-    return user < 15 ? levels[user] : 0;
+static unsigned access_reads;
+
+MemberAccess members_access(uint32_t user) {
+    assert(user && user < 15);
+    access_reads++;
+    MemberAccess access = {.level = levels[user]};
+    memcpy(access.groups, group_words[user], sizeof(access.groups));
+    return access;
 }
 uint32_t members_groups(uint32_t user) {
     return user < 15 ? group_words[user][0] : 0;
@@ -1233,6 +1239,7 @@ static void individual_rights(void) {
 static void rights_queries(void) {
     MemberActor actor = reset();
     MemberRights rights;
+    access_reads = 0;
     uint32_t expected[] = {0x80000001u, 1u, 0x80000000u, 8u};
     memcpy(group_words[2], expected, sizeof(expected));
     actor.user = 2;
@@ -1243,7 +1250,9 @@ static void rights_queries(void) {
         assert(rights.groups[i] == (i == 0 || i == 31 || i == 32 || i == 95 || i == 99));
     group_words[2][0] = 0;
     assert(rights.groups[0] && rights.groups[31]); /* owned snapshot */
+    assert(access_reads == 1);
     assert(member_core_rights(&actor, 5, &rights) == MEMBER_CORE_ADMIN_REQUIRED);
+    assert(access_reads == 1);
     cleared(&rights, sizeof(rights));
     actor.user = 1;
     suspended[5] = 1;

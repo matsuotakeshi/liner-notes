@@ -236,12 +236,11 @@ static int allows(const Acl *a, uint32_t user) {
     if (members_pending(user))
         return 0;
     if (a->kind == 3) {
-        if (!members_name(user) || members_level(user) < a->level)
+        if (!members_name(user)) {
             return 0;
-        for (unsigned i = 0; i < 4; i++)
-            if ((members_group_word(user, i) & a->groups[i]) != a->groups[i])
-                return 0;
-        return 1;
+        }
+        MemberAccess access = members_access(user);
+        return access.level >= a->level && group_bits_include(access.groups, a->groups);
     }
     if (a->kind == 1)
         return 1;

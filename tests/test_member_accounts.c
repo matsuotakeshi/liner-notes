@@ -29,6 +29,11 @@ static void register_accounts(void) {
 static void check_missing_account(uint32_t id) {
     assert(!members_name(id) && !members_active(id) && !members_deleted(id));
     assert(!members_pending(id) && !members_level(id) && !members_groups(id));
+    MemberAccess missing = members_access(id);
+    assert(!missing.level);
+    for (unsigned i = 0; i < 4; i++) {
+        assert(!missing.groups[i]);
+    }
     int language = -1, pager = -1;
     PreferenceRecord absent = {.language = -1, .columns = 132};
     assert(!members_read_preferences(id, &absent));
@@ -64,6 +69,7 @@ static void check_accounts(void) {
     assert(members_active(3) && !members_deleted(3));
     assert(members_find("ln00004") == 3 && members_pending(3));
     assert(members_level(3) == 2 && members_groups(3) == 0);
+    assert(members_access(2).level == 2 && members_access(3).level == 2);
     assert(!members_auth("ln00004", "third-account", 0));
 }
 
@@ -133,6 +139,11 @@ static void write_groups(const char *target) {
     assert(!members_in_group(1, 64));
     assert(members_rights(1, 2, 3, 2) == 1);
     assert(members_rights(1, 2, 3, 2) == 2);
+    MemberAccess access = members_access(1);
+    assert(access.level == 3);
+    for (unsigned i = 0; i < 4; i++) {
+        assert(access.groups[i] == members_group_word(1, i));
+    }
     assert(members_group_word(1, 0) == 2);
     assert(members_group_word(1, 1) == 1);
     assert(members_group_word(1, 2) == UINT32_C(0x80000001));

@@ -248,11 +248,7 @@ int vault_acl_allows(const VaultAcl *acl, const Principal *principal) {
     if (acl->deny || principal->level > 5 || principal->level < acl->level) {
         return 0;
     }
-    for (unsigned i = 0; i < 4; i++) {
-        uint32_t word = i ? principal->group_high[i - 1] : principal->groups;
-        if ((word & acl->groups[i]) != acl->groups[i]) {
-            return 0;
-        }
-    }
-    return 1;
+    uint32_t groups[4];
+    group_bits_copy(groups, principal->groups, principal->group_high);
+    return group_bits_include(groups, acl->groups);
 }
