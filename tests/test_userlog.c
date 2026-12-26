@@ -1,8 +1,110 @@
 #include "userlog.h"
 #include "runtime_userlog.h"
+#include "app_limits.h"
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+
+static void check_stats(uint32_t user, int all, uint64_t now, uint64_t logins, uint64_t seconds) {
+    UserlogReport report;
+    assert(!userlog_snapshot(user, 0, all, 1, now, &report));
+    assert(!report.count && !report.next && report.user == (all ? 0 : user));
+    assert(report.logins == logins && report.seconds == seconds);
+    uint64_t last = userlog_last_login(user);
+    if (all) {
+        last = userlog_last_login(3);
+        if (last < userlog_last_login(MEMBER_MAX)) {
+            last = userlog_last_login(MEMBER_MAX);
+        }
+    }
+    assert(report.last == last);
+    char expected[256];
+    int n = snprintf(expected, sizeof(expected),
+                     "USERSTATS %u LOGINS %" PRIu64 " SECONDS %" PRIu64 " LAST %" PRIu64
+                     "\r\nEND USERSTATS\r\n",
+                     report.user, logins, seconds, last);
+    assert(n > 0 && (size_t)n < sizeof(expected));
+    char text[256];
+    userlog_report(user, 0, all, 1, now, text, sizeof(text));
+    assert(!strcmp(text, expected));
+}
+
+/* Count each checkpoint once and round only after adding all active sessions. */
+static void check_live_stats(const char *base) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s.stats", base);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    assert(userlog_open(path));
+    assert(userlog_connect(2, "RAW", 1000));
+    assert(userlog_update(2, 3, 1000));
+    assert(userlog_connect(7, "TELNET", 1750));
+    assert(userlog_update(7, 3, 1750));
+    assert(userlog_connect(0, "RAW", 2110));
+    assert(userlog_update(0, MEMBER_MAX, 2110));
+    assert(userlog_connect(1, "TELNET", 3000));
+    assert(userlog_update(2, 3, 61250));
+    assert(userlog_update(7, 3, 62350));
+    check_stats(3, 0, 900, 2, 120);
+    check_stats(3, 0, 61999, 2, 121);
+    check_stats(3, 0, 62960, 2, 123);
+    check_stats(MEMBER_MAX, 0, 62960, 1, 60);
+    check_stats(0, 0, 62960, 0, 0);
+    check_stats(3, 1, 62960, 3, 184);
+
+    assert(userlog_update(2, MEMBER_MAX, 63500));
+    check_stats(3, 0, 64000, 2, 124);
+    check_stats(MEMBER_MAX, 0, 64000, 2, 62);
+    check_stats(0, 1, 64000, 4, 187);
+    assert(userlog_disconnect(0, 64000));
+    assert(userlog_disconnect(1, 64000));
+    assert(userlog_disconnect(2, 64000));
+    assert(userlog_disconnect(7, 64000));
+    userlog_close();
+    assert(userlog_open(path));
+    check_stats(3, 0, 90000, 2, 124);
+    check_stats(MEMBER_MAX, 0, 90000, 2, 62);
+    check_stats(0, 1, 90000, 4, 187);
+    userlog_close();
+}
+
+/* Newer logins by other members must not shift a member's page ordinals. */
+static void check_mixed_ordinals(const char *base) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s.mixed", base);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    assert(userlog_open(path));
+    for (unsigned i = 0; i < 10; i++) {
+        uint64_t now = 1000 + i * 5000;
+        assert(userlog_connect(3, "RAW", now));
+        assert(userlog_update(3, MEMBER_MAX, now));
+        assert(userlog_update(3, 1, now + 1000));
+        assert(userlog_disconnect(3, now + 3000));
+    }
+    userlog_close();
+    assert(userlog_open(path));
+    UserlogSessionPage page;
+    assert(!userlog_session_page(MEMBER_MAX, 0, 0, 60000, &page));
+    assert(page.count == 8 && page.next);
+    for (unsigned i = 0; i < page.count; i++) {
+        assert(page.rows[i].user == MEMBER_MAX && page.rows[i].ordinal == 10 - i);
+        assert(page.rows[i].seconds == 1);
+    }
+    assert(!userlog_session_page(MEMBER_MAX, page.next, 0, 60000, &page));
+    assert(page.count == 2 && !page.next);
+    assert(page.rows[0].ordinal == 2 && page.rows[1].ordinal == 1);
+    assert(!userlog_session_page(0, 0, 0, 60000, &page));
+    assert(!page.count && !page.next);
+    assert(!userlog_session_page(1, 0, 1, 60000, &page));
+    assert(page.count == 8 && page.next);
+    assert(!userlog_session_page(1, page.next, 1, 60000, &page));
+    assert(page.count == 8 && page.next);
+    for (unsigned i = 0; i < page.count; i++) {
+        assert(page.rows[i].user == (i % 2 ? MEMBER_MAX : 1));
+        assert(page.rows[i].ordinal == 6 - i / 2);
+    }
+    userlog_close();
+}
 
 static void render_page(int table, uint64_t now, char *out, size_t size) {
     if (table) {
@@ -201,6 +303,8 @@ static void check_slot_reuse(const char *path) {
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    check_live_stats(argv[1]);
+    check_mixed_ordinals(argv[1]);
     char text[8192];
     assert(userlog_open(argv[1]));
     assert(userlog_connect(7, "TELNET", 1000));
