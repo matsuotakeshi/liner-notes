@@ -15,33 +15,52 @@ static DbIndex profiles_db;
 enum { PROFILE_TEXT_SLOTS = 32 };
 static char *profile_texts[PROFILE_TEXT_SLOTS];
 static unsigned text_slot;
-static sqlite3_stmt *profile_query(const char *sql, uint32_t u, unsigned f) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(profiles_db.sql, sql, -1, &q, NULL) != SQLITE_OK)
+
+typedef enum {
+    PROFILE_LOOKUP,
+    PROFILE_WRITE_TEXT,
+    PROFILE_WRITE_MODE,
+    PROFILE_STATEMENTS
+} ProfileStatement;
+
+static sqlite3_stmt *profile_statements[PROFILE_STATEMENTS];
+
+/* The index reuses the statement, never a visibility decision. Copy the
+ * current row before resetting the cursor. */
+static sqlite3_stmt *profile_query(ProfileStatement operation, uint32_t owner, unsigned field) {
+    static const char *const sql[PROFILE_STATEMENTS] = {
+        [PROFILE_LOOKUP] = "SELECT value,mode FROM fields WHERE u=? AND f=?",
+        [PROFILE_WRITE_TEXT] = "INSERT INTO fields(u,f,value) VALUES(?,?,?) "
+                               "ON CONFLICT(u,f) DO UPDATE SET value=excluded.value",
+        [PROFILE_WRITE_MODE] = "INSERT INTO fields(u,f,mode) VALUES(?,?,?) "
+                               "ON CONFLICT(u,f) DO UPDATE SET mode=excluded.mode",
+    };
+    sqlite3_stmt *q =
+        db_statement_prepare(&profiles_db, &profile_statements[operation], sql[operation]);
+    if (sqlite3_bind_int(q, 1, (int)owner) != SQLITE_OK ||
+        sqlite3_bind_int(q, 2, (int)field) != SQLITE_OK) {
         db_die(&profiles_db);
-    sqlite3_bind_int(q, 1, (int)u);
-    sqlite3_bind_int(q, 2, (int)f);
+    }
     return q;
 }
-static void profile_db_set(uint32_t u, unsigned f, const char *s, int mode) {
-    sqlite3_stmt *q = profile_query(
-        s ? "INSERT INTO fields(u,f,value) VALUES(?,?,?) ON CONFLICT(u,f) DO UPDATE SET value=excluded.value"
-          : "INSERT INTO fields(u,f,mode) VALUES(?,?,?) ON CONFLICT(u,f) DO UPDATE SET mode=excluded.mode",
-        u, f);
-    if (s)
-        sqlite3_bind_text(q, 3, s, -1, SQLITE_STATIC);
-    else
-        sqlite3_bind_int(q, 3, mode);
-    if (sqlite3_step(q) != SQLITE_DONE)
+
+static void profile_db_set(uint32_t owner, unsigned field, const char *text, int mode) {
+    /* NULL changes only the mode. An empty string explicitly clears the old text. */
+    ProfileStatement operation = text ? PROFILE_WRITE_TEXT : PROFILE_WRITE_MODE;
+    sqlite3_stmt *q = profile_query(operation, owner, field);
+    int rc = text ? sqlite3_bind_text(q, 3, text, -1, SQLITE_STATIC) : sqlite3_bind_int(q, 3, mode);
+    if (rc != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
         db_die(&profiles_db);
-    sqlite3_finalize(q);
+    }
+    db_statement_reset(&profiles_db, q);
 }
+
 typedef struct {
     const char *text;
     unsigned mode;
 } ProfileEntry;
 
-/** Save a non-NULL value before finalizing the statement. Only stored values
+/** Save a non-NULL value before resetting the statement. Only stored values
  * consume slots, including an explicit clear of an older profile field. */
 static const char *retain_profile_text(sqlite3_stmt *query) {
     unsigned slot = text_slot++ % PROFILE_TEXT_SLOTS;
@@ -68,8 +87,7 @@ static const char *legacy_value(uint32_t owner, unsigned field) {
  * The caller validates the owner and field and applies viewer restrictions. */
 static ProfileEntry read_profile_entry(uint32_t owner, unsigned field) {
     ProfileEntry entry = {NULL, field <= PROFILE_FIELD_CONTACT};
-    sqlite3_stmt *query =
-        profile_query("SELECT value,mode FROM fields WHERE u=? AND f=?", owner, field);
+    sqlite3_stmt *query = profile_query(PROFILE_LOOKUP, owner, field);
     int result = sqlite3_step(query);
     if (result == SQLITE_ROW) {
         if (sqlite3_column_type(query, 0) != SQLITE_NULL) {
@@ -81,7 +99,7 @@ static ProfileEntry read_profile_entry(uint32_t owner, unsigned field) {
     } else if (result != SQLITE_DONE) {
         db_die(&profiles_db);
     }
-    sqlite3_finalize(query);
+    db_statement_reset(&profiles_db, query);
     if (!entry.text) {
         entry.text = legacy_value(owner, field);
     }
@@ -139,6 +157,7 @@ static int apply(void *unused, const DurableRow *row) {
 
 void profile_store_close(void) {
     dj_close(&journal);
+    db_statements_finalize(&profiles_db, profile_statements, PROFILE_STATEMENTS);
     db_close(&profiles_db);
     for (unsigned i = 0; i < PROFILE_TEXT_SLOTS; i++) {
         sqlite3_free(profile_texts[i]);
