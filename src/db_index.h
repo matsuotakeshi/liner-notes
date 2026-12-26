@@ -25,9 +25,19 @@ typedef struct {
     void *data;
     int used;
 } DbCell;
+
+typedef enum {
+    DB_SEARCH_INSERT,
+    DB_SEARCH_RETITLE,
+    DB_SEARCH_ASCENDING,
+    DB_SEARCH_DESCENDING,
+    DB_SEARCH_OPERATIONS
+} DbSearchOperation;
+
 typedef struct {
     sqlite3 *sql;
     sqlite3_stmt *get, *put;
+    sqlite3_stmt *search[DB_SEARCH_OPERATIONS];
     size_t size;
     uint64_t clock;
     DbCell cells[DB_CELLS];
@@ -280,10 +290,22 @@ static inline void db_flush(DbIndex *d) {
     for (unsigned i = 0; i < DB_CELLS; i++)
         db_save(d, &d->cells[i]);
 }
+
+/** Release only this index's search statements before table replacement or close. */
+static inline void db_search_finalize(DbIndex *d) {
+    for (unsigned i = 0; i < DB_SEARCH_OPERATIONS; i++) {
+        if (sqlite3_finalize(d->search[i]) != SQLITE_OK) {
+            db_die(d);
+        }
+        d->search[i] = NULL;
+    }
+}
+
 static inline void db_close(DbIndex *d) {
     if (!d->sql)
         return;
     db_flush(d);
+    db_search_finalize(d);
     db_exec(d, "COMMIT");
     sqlite3_finalize(d->get);
     sqlite3_finalize(d->put);
@@ -294,34 +316,59 @@ static inline void db_close(DbIndex *d) {
 }
 
 static inline void db_search_open(DbIndex *d) {
+    db_search_finalize(d);
     db_exec(
         d,
         "DROP TABLE IF EXISTS search;CREATE VIRTUAL TABLE search USING fts5(title,body,tokenize='trigram case_sensitive 1');");
 }
+
+/** Borrow one statement from the owning index until db_search_reset().
+ * Prepare lazily because other working indexes have no search table.
+ */
+static inline sqlite3_stmt *db_search_statement(DbIndex *d, DbSearchOperation operation) {
+    static const char *const sql[DB_SEARCH_OPERATIONS] = {
+        [DB_SEARCH_INSERT] = "INSERT INTO search(rowid,title,body) VALUES(?,?,?)",
+        [DB_SEARCH_RETITLE] = "UPDATE search SET title=? WHERE rowid=?",
+        [DB_SEARCH_ASCENDING] =
+            "SELECT rowid FROM search WHERE search MATCH ? AND rowid>=? ORDER BY rowid LIMIT 1",
+        [DB_SEARCH_DESCENDING] =
+            "SELECT rowid FROM search WHERE search MATCH ? AND rowid<=? ORDER BY rowid DESC LIMIT 1",
+    };
+    sqlite3_stmt **slot = &d->search[operation];
+    if (!*slot && sqlite3_prepare_v2(d->sql, sql[operation], -1, slot, NULL) != SQLITE_OK) {
+        db_die(d);
+    }
+    return *slot;
+}
+
+/** Finish the cursor and release all borrowed SQLITE_STATIC text before returning. */
+static inline void db_search_reset(DbIndex *d, sqlite3_stmt *statement) {
+    if (sqlite3_reset(statement) != SQLITE_OK || sqlite3_clear_bindings(statement) != SQLITE_OK) {
+        db_die(d);
+    }
+}
+
 static inline void db_search_set(DbIndex *d, uint32_t id, const char *title, const char *body,
                                  size_t length) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(d->sql, "INSERT INTO search(rowid,title,body) VALUES(?,?,?)", -1, &q,
-                           NULL) != SQLITE_OK)
+    sqlite3_stmt *q = db_search_statement(d, DB_SEARCH_INSERT);
+    if (sqlite3_bind_int(q, 1, (int)id) != SQLITE_OK ||
+        sqlite3_bind_text(q, 2, title, -1, SQLITE_STATIC) != SQLITE_OK ||
+        sqlite3_bind_text(q, 3, body, (int)length, SQLITE_STATIC) != SQLITE_OK ||
+        sqlite3_step(q) != SQLITE_DONE) {
         db_die(d);
-    sqlite3_bind_int(q, 1, (int)id);
-    sqlite3_bind_text(q, 2, title, -1, SQLITE_STATIC);
-    sqlite3_bind_text(q, 3, body, (int)length, SQLITE_STATIC);
-    if (sqlite3_step(q) != SQLITE_DONE)
-        db_die(d);
-    sqlite3_finalize(q);
+    }
+    db_search_reset(d, q);
 }
+
 static inline void db_search_title(DbIndex *d, uint32_t id, const char *title) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(d->sql, "UPDATE search SET title=? WHERE rowid=?", -1, &q, NULL) !=
-        SQLITE_OK)
+    sqlite3_stmt *q = db_search_statement(d, DB_SEARCH_RETITLE);
+    if (sqlite3_bind_text(q, 1, title, -1, SQLITE_STATIC) != SQLITE_OK ||
+        sqlite3_bind_int(q, 2, (int)id) != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
         db_die(d);
-    sqlite3_bind_text(q, 1, title, -1, SQLITE_STATIC);
-    sqlite3_bind_int(q, 2, (int)id);
-    if (sqlite3_step(q) != SQLITE_DONE)
-        db_die(d);
-    sqlite3_finalize(q);
+    }
+    db_search_reset(d, q);
 }
+
 static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *query,
                                       int descending) {
     unsigned chars = 0;
@@ -340,20 +387,18 @@ static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *qu
     }
     phrase[n++] = '"';
     phrase[n] = 0;
-    sqlite3_stmt *q = NULL;
-    const char *sql =
-        descending
-            ? "SELECT rowid FROM search WHERE search MATCH ? AND rowid<=? ORDER BY rowid DESC LIMIT 1"
-            : "SELECT rowid FROM search WHERE search MATCH ? AND rowid>=? ORDER BY rowid LIMIT 1";
-    if (sqlite3_prepare_v2(d->sql, sql, -1, &q, NULL) != SQLITE_OK)
+    DbSearchOperation operation = descending ? DB_SEARCH_DESCENDING : DB_SEARCH_ASCENDING;
+    sqlite3_stmt *q = db_search_statement(d, operation);
+    if (sqlite3_bind_text(q, 1, phrase, -1, SQLITE_STATIC) != SQLITE_OK ||
+        sqlite3_bind_int(q, 2, (int)start) != SQLITE_OK) {
         db_die(d);
-    sqlite3_bind_text(q, 1, phrase, -1, SQLITE_STATIC);
-    sqlite3_bind_int(q, 2, (int)start);
+    }
     int rc = sqlite3_step(q);
     uint32_t id = rc == SQLITE_ROW ? (uint32_t)sqlite3_column_int(q, 0) : 0;
-    if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
         db_die(d);
-    sqlite3_finalize(q);
+    }
+    db_search_reset(d, q);
     return id;
 }
 #endif
