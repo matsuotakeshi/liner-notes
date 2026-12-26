@@ -174,8 +174,8 @@ static size_t first_possible_move(uint32_t id, size_t begin) {
  * write, report it to the validator and let the caller reject the history. */
 static int recorded_location(uint32_t id, uint32_t board) {
     sqlite3_stmt **slot = &locations[LOCATION_LOOKUP];
-    sqlite3_stmt *query = db_statement_try_prepare(&article_db, slot,
-                                                   "SELECT 1 FROM locations WHERE id=? AND board=?");
+    sqlite3_stmt *query = db_statement_try_prepare(
+        &article_db, slot, "SELECT 1 FROM locations WHERE id=? AND board=?");
     if (!query) {
         return 0;
     }
