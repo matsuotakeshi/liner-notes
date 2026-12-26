@@ -4,7 +4,19 @@
 int profile_store_open(const char *);
 void profile_store_close(void);
 int profile_store_broken(void);
-const char *profile_value(uint32_t, unsigned);
+/** Read a field without applying viewer restrictions. The caller must authorize access.
+ * @param owner Active member ID.
+ * @param field Profile field or PROFILE_BUFFER.
+ * @return Borrowed text, empty if unavailable. Copy before further store lookups.
+ */
+const char *profile_value(uint32_t owner, unsigned field);
+/** Apply viewer restrictions, including private and month/day-only fields.
+ * @param owner Active member ID.
+ * @param viewer Active member viewing the profile.
+ * @param field Profile field, excluding PROFILE_BUFFER.
+ * @param[out] scratch Caller storage for a masked birthday.
+ * @return Borrowed text or scratch, empty if unavailable. Copy before further lookups.
+ */
 const char *profile_visible(uint32_t owner, uint32_t viewer, unsigned field, char scratch[16]);
 /** Record a change by an administrator on behalf of an active member.
  * @param actor Administrator ID recorded on every fragment.

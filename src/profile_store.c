@@ -12,7 +12,8 @@
 #include <stdlib.h>
 #include "db_index.h"
 static DbIndex profiles_db;
-static char *profile_texts[32];
+enum { PROFILE_TEXT_SLOTS = 32 };
+static char *profile_texts[PROFILE_TEXT_SLOTS];
 static unsigned text_slot;
 static sqlite3_stmt *profile_query(const char *sql, uint32_t u, unsigned f) {
     sqlite3_stmt *q = NULL;
@@ -35,33 +36,58 @@ static void profile_db_set(uint32_t u, unsigned f, const char *s, int mode) {
         db_die(&profiles_db);
     sqlite3_finalize(q);
 }
-static const char *profile_db_get(uint32_t u, unsigned f) {
-    sqlite3_stmt *q = profile_query("SELECT value FROM fields WHERE u=? AND f=?", u, f);
-    const char *out = NULL;
-    int rc = sqlite3_step(q);
-    if (rc == SQLITE_ROW && sqlite3_column_type(q, 0) != SQLITE_NULL) {
-        unsigned i = text_slot++ % 32;
-        sqlite3_free(profile_texts[i]);
-        profile_texts[i] = sqlite3_mprintf("%s", sqlite3_column_text(q, 0));
-        if (!profile_texts[i])
-            db_die(&profiles_db);
-        out = profile_texts[i];
-    } else if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+typedef struct {
+    const char *text;
+    unsigned mode;
+} ProfileEntry;
+
+/** Save a non-NULL value before finalizing the statement. Only stored values
+ * consume slots, including an explicit clear of an older profile field. */
+static const char *retain_profile_text(sqlite3_stmt *query) {
+    unsigned slot = text_slot++ % PROFILE_TEXT_SLOTS;
+    sqlite3_free(profile_texts[slot]);
+    profile_texts[slot] = sqlite3_mprintf("%s", sqlite3_column_text(query, 0));
+    if (!profile_texts[slot]) {
         db_die(&profiles_db);
-    sqlite3_finalize(q);
-    return out;
+    }
+    return profile_texts[slot];
 }
-static unsigned profile_mode(uint32_t u, unsigned f) {
-    sqlite3_stmt *q = profile_query("SELECT mode FROM fields WHERE u=? AND f=?", u, f);
-    unsigned mode = f < 7;
-    int rc = sqlite3_step(q);
-    if (rc == SQLITE_ROW && sqlite3_column_type(q, 0) != SQLITE_NULL)
-        mode = (unsigned)sqlite3_column_int(q, 0);
-    else if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+
+static const char *legacy_value(uint32_t owner, unsigned field) {
+    if (field == PROFILE_FIELD_HANDLE) {
+        return extras_handle(owner);
+    }
+    if (field == PROFILE_FIELD_BIO) {
+        return extras_bio(owner);
+    }
+    return field <= PROFILE_FIELD_CONTACT ? extras_field(owner, field - 2) : "";
+}
+
+/** Read both columns from one index row. Visibility-only writes leave value
+ * NULL, and text-only writes retain the original seven public field defaults.
+ * The caller validates the owner and field and applies viewer restrictions. */
+static ProfileEntry read_profile_entry(uint32_t owner, unsigned field) {
+    ProfileEntry entry = {NULL, field <= PROFILE_FIELD_CONTACT};
+    sqlite3_stmt *query =
+        profile_query("SELECT value,mode FROM fields WHERE u=? AND f=?", owner, field);
+    int result = sqlite3_step(query);
+    if (result == SQLITE_ROW) {
+        if (sqlite3_column_type(query, 0) != SQLITE_NULL) {
+            entry.text = retain_profile_text(query);
+        }
+        if (sqlite3_column_type(query, 1) != SQLITE_NULL) {
+            entry.mode = (unsigned)sqlite3_column_int(query, 1);
+        }
+    } else if (result != SQLITE_DONE) {
         db_die(&profiles_db);
-    sqlite3_finalize(q);
-    return mode;
+    }
+    sqlite3_finalize(query);
+    if (!entry.text) {
+        entry.text = legacy_value(owner, field);
+    }
+    return entry;
 }
+
 static Durable journal = {-1, 0, 0};
 /* I declares the complete field size, J carries bytes and E commits it.
  * A zero user marks an idle journal. Keep large drafts off the worker stack. */
@@ -133,7 +159,7 @@ static int apply(void *unused, const DurableRow *r) {
 void profile_store_close(void) {
     dj_close(&journal);
     db_close(&profiles_db);
-    for (unsigned i = 0; i < 32; i++) {
+    for (unsigned i = 0; i < PROFILE_TEXT_SLOTS; i++) {
         sqlite3_free(profile_texts[i]);
         profile_texts[i] = NULL;
     }
@@ -163,30 +189,30 @@ int profile_store_open(const char *base) {
 int profile_store_broken(void) {
     return journal.broken;
 }
-const char *profile_value(uint32_t u, unsigned f) {
-    if (!members_active(u) || f > PROFILE_BUFFER) {
+
+const char *profile_value(uint32_t owner, unsigned field) {
+    if (!members_active(owner) || field > PROFILE_BUFFER) {
         return "";
     }
-    const char *saved = profile_db_get(u, f);
-    if (saved)
-        return saved;
-    return f == 0 ? extras_handle(u) : f == 1 ? extras_bio(u) : f < 7 ? extras_field(u, f - 2) : "";
+    return read_profile_entry(owner, field).text;
 }
-const char *profile_visible(uint32_t u, uint32_t viewer, unsigned f, char scratch[16]) {
-    if (!members_active(u) || !members_active(viewer) || f >= PROFILE_FIELDS)
-        return "";
-    const char *text = profile_value(u, f);
-    if (u == viewer || moderation_admin(viewer))
-        return text;
-    unsigned mode = profile_mode(u, f);
-    if (!mode) {
+
+const char *profile_visible(uint32_t owner, uint32_t viewer, unsigned field, char scratch[16]) {
+    if (!members_active(owner) || !members_active(viewer) || field >= PROFILE_FIELDS) {
         return "";
     }
-    if (f == PROFILE_FIELD_BIRTHDAY && mode == 2 && strlen(text) == 10) {
-        memcpy(scratch, text + 5, 6);
+    ProfileEntry entry = read_profile_entry(owner, field);
+    if (owner == viewer || moderation_admin(viewer)) {
+        return entry.text;
+    }
+    if (!entry.mode) {
+        return "";
+    }
+    if (field == PROFILE_FIELD_BIRTHDAY && entry.mode == 2 && strlen(entry.text) == 10) {
+        memcpy(scratch, entry.text + 5, 6);
         return scratch;
     }
-    return text;
+    return entry.text;
 }
 
 /** Mark the owner's profile before writing. The recorded actor is the editor
