@@ -210,6 +210,55 @@ static void check_append_order(const char *base) {
     puts("PASS: apply only after append, no callback or retry on failure");
 }
 
+/* Two summary rows precede the event array. The connection start lies
+ * outside the login page and gets a different ID during retention. */
+static void check_late_login_page(uint32_t connection) {
+    UserlogSessionPage page;
+    assert(!userlog_session_page(0, 0, 1, 500000, &page));
+    assert(page.count == 2);
+    assert(page.rows[0].user == 2 && page.rows[0].ordinal == 8 && page.rows[0].seconds == 9);
+    assert(page.rows[1].user == 1 && page.rows[1].ordinal == 6 && page.rows[1].seconds == 3);
+    for (unsigned i = 0; i < page.count; i++) {
+        assert(page.rows[i].connection == connection);
+        assert(!strcmp(page.rows[i].transport, "TELNET"));
+    }
+}
+
+static void check_late_login(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.late", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 1, 0, 0, "5 0 10"));
+    assert(dj_snapshot(&log, 'S', 2, 0, 0, "7 0 10"));
+    assert(dj_snapshot(&log, 'C', 0, 0, 11, "RAW"));
+    assert(dj_snapshot(&log, 'E', 0, 3, 12, "0"));
+    assert(dj_snapshot(&log, 'C', 0, 0, 13, "TELNET"));
+    for (unsigned i = 0; i < 130; i++) {
+        assert(dj_snapshot(&log, 'C', 0, 0, 14, "RAW"));
+        assert(dj_snapshot(&log, 'E', 0, log.sequence, 15, "0"));
+    }
+    assert(dj_snapshot(&log, 'L', 1, 5, 16, ""));
+    assert(dj_snapshot(&log, 'O', 1, 5, 19, "3000"));
+    assert(dj_snapshot(&log, 'L', 2, 5, 20, ""));
+    assert(dj_snapshot(&log, 'E', 2, 5, 29, "9000"));
+    dj_close(&log);
+
+    unsigned keep = userlog_keep;
+    userlog_keep = 0;
+    assert(userlog_open_file(path));
+    check_late_login_page(5);
+    userlog_keep = 1;
+    assert(userlog_maintain());
+    check_late_login_page(3);
+    userlog_close();
+    assert(userlog_open_file(path));
+    check_late_login_page(3);
+    userlog_close();
+    userlog_keep = keep;
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -266,6 +315,7 @@ int main(int argc, char **argv) {
     check_summary_fields(argv[1]);
     check_apply_failure(argv[1]);
     check_append_order(argv[1]);
+    check_late_login(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
