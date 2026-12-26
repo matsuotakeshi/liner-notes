@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "app_limits.h"
 #include "durable.h"
 #include "userlog.h"
 #include <assert.h>
@@ -304,6 +305,52 @@ static void check_retention_limit(const char *base) {
     puts("PASS: recovered and normal connections share the retention limit");
 }
 
+/* The highest account has only a summary. A lower account can be added after
+ * it, and a later replacement must preserve both summaries. */
+static void check_sparse_totals(const char *base) {
+    unsigned keep = userlog_keep;
+    userlog_keep = 1;
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.sparse", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', MEMBER_MAX, 0, 0, "8 2500 253402300799"));
+    dj_close(&log);
+
+    UserlogReport report;
+    assert(userlog_open_file(path));
+    assert(!userlog_snapshot(0, 0, 1, 1, 1000, &report));
+    assert(report.logins == 8 && report.seconds == 2 && report.last == UINT64_C(253402300799));
+    assert(userlog_connect(1, "RAW", 1000));
+    assert(userlog_update(1, 3, 1000));
+    assert(userlog_disconnect(1, 2500));
+    assert(userlog_connect(1, "TELNET", 3000));
+    assert(userlog_update(1, 45, 3000));
+    assert(userlog_disconnect(1, 5000));
+    userlog_close();
+
+    assert(userlog_open_file(path));
+    assert(!userlog_snapshot(0, 0, 1, 1, 6000, &report));
+    assert(report.logins == 10 && report.seconds == 6 && report.last == UINT64_C(253402300799));
+    assert(!userlog_snapshot(MEMBER_MAX, 0, 0, 1, 6000, &report));
+    assert(report.logins == 8 && report.seconds == 2);
+    UserlogSessionPage page;
+    assert(!userlog_session_page(0, 0, 1, 6000, &page));
+    assert(page.count == 1 && page.rows[0].user == 45 && page.rows[0].connection == 3);
+    userlog_close();
+
+    bytes = snprintf(path, sizeof(path), "%s.empty", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    assert(userlog_open_file(path));
+    assert(!userlog_snapshot(MEMBER_MAX, 0, 0, 1, 7000, &report));
+    assert(!report.logins && !report.seconds && !report.last);
+    assert(!userlog_session_page(0, 0, 1, 7000, &page) && !page.count);
+    userlog_close();
+    userlog_keep = keep;
+    puts("PASS: sparse login totals across retention, reopen and ledger switch");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -362,6 +409,7 @@ int main(int argc, char **argv) {
     check_append_order(argv[1]);
     check_late_login(argv[1]);
     check_retention_limit(argv[1]);
+    check_sparse_totals(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
