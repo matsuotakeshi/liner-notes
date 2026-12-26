@@ -17,12 +17,19 @@ int member_index_read_draft(int fd, const DraftIndex *draft, char *body, size_t 
            (!draft->board || db_read_text(fd, draft->offset, draft->length, body, capacity));
 }
 
-static sqlite3_stmt *name_query(const char *sql, const char *name) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(account_db.sql, sql, -1, &q, NULL) != SQLITE_OK) {
+typedef enum { NAME_FIND, NAME_REMEMBER, NAME_STATEMENTS } NameOperation;
+static sqlite3_stmt *name_statements[NAME_STATEMENTS];
+
+static sqlite3_stmt *name_query(NameOperation operation, const char *name) {
+    static const char *const sql[NAME_STATEMENTS] = {
+        [NAME_FIND] = "SELECT id FROM names WHERE name=?",
+        [NAME_REMEMBER] = "INSERT INTO names VALUES(?,?)",
+    };
+    sqlite3_stmt *q =
+        db_statement_prepare(&account_db, &name_statements[operation], sql[operation]);
+    if (sqlite3_bind_text(q, 1, name, -1, SQLITE_STATIC) != SQLITE_OK) {
         db_die(&account_db);
     }
-    sqlite3_bind_text(q, 1, name, -1, SQLITE_STATIC);
     return q;
 }
 
@@ -30,23 +37,22 @@ uint32_t member_index_find(const char *name) {
     if (!account_db.sql) {
         return 0;
     }
-    sqlite3_stmt *q = name_query("SELECT id FROM names WHERE name=?", name);
+    sqlite3_stmt *q = name_query(NAME_FIND, name);
     int rc = sqlite3_step(q);
     uint32_t id = rc == SQLITE_ROW ? (uint32_t)sqlite3_column_int(q, 0) : 0;
     if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
         db_die(&account_db);
     }
-    sqlite3_finalize(q);
+    db_statement_reset(&account_db, q);
     return id;
 }
 
 void member_index_remember(const char *name, uint32_t id) {
-    sqlite3_stmt *q = name_query("INSERT INTO names VALUES(?,?)", name);
-    sqlite3_bind_int(q, 2, (int)id);
-    if (sqlite3_step(q) != SQLITE_DONE) {
+    sqlite3_stmt *q = name_query(NAME_REMEMBER, name);
+    if (sqlite3_bind_int(q, 2, (int)id) != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
         db_die(&account_db);
     }
-    sqlite3_finalize(q);
+    db_statement_reset(&account_db, q);
 }
 
 /** Both checkpoints must describe this journal and agree on member metadata. */
@@ -76,6 +82,7 @@ void member_index_checkpoint(int fd, uint32_t count, int profile_required) {
 }
 
 void member_index_close(void) {
+    db_statements_finalize(&account_db, name_statements, NAME_STATEMENTS);
     db_close(&account_db);
     db_close(&seen_db);
 }
