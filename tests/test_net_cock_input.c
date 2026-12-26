@@ -47,7 +47,30 @@ static void numbered_menus(void) {
     }
 }
 
+/* Exact aliases override a possible prefix. A shared prefix uses the first
+ * ordinary command. Never abbreviate a management command. */
+static void command_order(void) {
+    assert(net_cock_command("p") == NC_PMOVE);
+    assert(net_cock_command("Pa") == NC_PASS);
+    assert(net_cock_command("CO") == NC_COFF);
+    assert(net_cock_command("cOn") == NC_CON);
+    assert(net_cock_command("T") == NC_TSET);
+    assert(net_cock_command("A") == NC_ACCESS);
+    assert(net_cock_command("CL") == NC_CLS);
+    assert(net_cock_command("repor") == NC_UNKNOWN);
+    assert(net_cock_command("RePoRt") == NC_REPORT);
+    assert(net_cock_command("bk") == NC_UNKNOWN);
+    assert(net_cock_command("BREAD ") == NC_UNKNOWN);
+    assert(net_cock_equal("", ""));
+    assert(!net_cock_equal("A", "") && !net_cock_equal("", "A"));
+    assert(net_cock_equal("AbC", "aBc"));
+    assert(!net_cock_equal("ab", "abc") && !net_cock_equal("abc", "ab"));
+    assert(net_cock_equal("\x81X", "\x81x"));
+    assert(!net_cock_equal("\x81", "\x82"));
+}
+
 int main(void) {
+    command_order();
     numbered_menus();
     assert(net_cock_submenu(NC_MAIN_MENU, NC_UREAD) == NC_USER_MENU);
     assert(net_cock_submenu(NC_MAIN_MENU, NC_BREAD) == NC_BOARD_MENU);
