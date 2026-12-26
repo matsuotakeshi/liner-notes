@@ -176,22 +176,21 @@ int board_access_take_refresh(void) {
     return pending;
 }
 
+/* Startup only rebuilds the index. Enforce retention on a live append after
+ * indexing the new row, even if compaction will replace the open journal. */
+static int apply_new_access(void *context, const DurableRow *row) {
+    return access_load(context, row) && access_prune(0);
+}
+
 int board_access_record(char kind, uint32_t article, uint32_t user) {
-    uint32_t b = board_index_article(article)->board;
-    if (!policy_log_keep(b)) {
+    uint32_t board = board_index_article(article)->board;
+    if (!policy_log_keep(board)) {
         return 1;
     }
 
-    DurableRow r = {0};
-    r.kind = kind;
-    r.target = article;
-    r.actor = user;
-    snprintf(r.text, sizeof(r.text), "%u", b);
-    if (!dj_append(&access_journal, &r) || !access_load(NULL, &r) || !access_prune(0)) {
-        access_journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    DurableRow row = {.kind = kind, .target = article, .actor = user};
+    snprintf(row.text, sizeof(row.text), "%u", board);
+    return dj_append_apply(&access_journal, &row, apply_new_access, NULL);
 }
 
 int board_policy_repository_prune(void) {

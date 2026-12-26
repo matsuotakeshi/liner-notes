@@ -74,6 +74,12 @@ int board_topology_repository_article(uint32_t id, BoardTopologyArticle *out) {
     return 1;
 }
 
+/* Replay queues moves before opening the article index. A live move must
+ * also update the open index before reporting success to the worker. */
+static int apply_new_move(void *context, const DurableRow *row) {
+    return move_load(context, row) && board_index_apply_moves();
+}
+
 int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, uint32_t root,
                                    uint32_t through, int branch) {
     /* The Core checked capacity and ancestry against exactly this prefix.
@@ -81,14 +87,7 @@ int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, u
     if (through != article_repository_count()) {
         return 0;
     }
-    DurableRow row = {0};
-    row.kind = branch ? 'S' : 'M';
-    row.actor = actor;
-    row.target = root;
+    DurableRow row = {.kind = branch ? 'S' : 'M', .actor = actor, .target = root};
     snprintf(row.text, sizeof(row.text), "%u %u %u", from, to, through);
-    if (!dj_append(&move_journal, &row) || !move_load(NULL, &row) || !board_index_apply_moves()) {
-        move_journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    return dj_append_apply(&move_journal, &row, apply_new_move, NULL);
 }
