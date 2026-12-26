@@ -120,9 +120,16 @@ static void check_sparse_growth(void) {
     for (size_t i = 0; i < capacity; i++) {
         assert(flags[i] == (i < 64 ? i + 1 : 0));
     }
-    /* Reject an impossible byte count before calling the allocator. */
-    assert(!store_reserve(&storage, &capacity, SIZE_MAX, 2));
-    assert(storage == flags && capacity == 128 && flags[63] == 64);
+    free(storage);
+
+    /* Reject an impossible byte count without changing slot width mid-array. */
+    storage = NULL;
+    capacity = 0;
+    assert(store_reserve(&storage, &capacity, 1, sizeof(uint32_t)));
+    uint32_t *totals = storage;
+    totals[0] = UINT32_MAX;
+    assert(!store_reserve(&storage, &capacity, SIZE_MAX, sizeof(*totals)));
+    assert(storage == totals && capacity == 64 && totals[0] == UINT32_MAX);
     free(storage);
 }
 
