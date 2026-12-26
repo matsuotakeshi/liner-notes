@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+#include "durable.h"
 #include "userlog.h"
 #include <assert.h>
 #include <stdio.h>
@@ -79,6 +81,46 @@ static void check_lock_contents(const char *base) {
     userlog_close();
 }
 
+/* All rows have valid sequence numbers and checksums. Leave an invalid
+ * baseline intact and require a clean restart before accepting another one. */
+static void check_summary_fields(const char *base) {
+    static const char *const invalid[] = {
+        "",       "0 0 0",  "01 0 0", "1 00 0", "1 0 00", "1 0 253402300800",
+        " 1 0 0", "1  0 0", "1 0  0", "1 0 0 ", "1 0",    "1 0 0 1",
+        "+1 0 0", "1 +1 0", "1 0 +1", "1 0 0x", "1\t0 0", "1 0\t0",
+    };
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.summary", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+        assert(dj_snapshot(&log, 'S', 1, 0, 0, "1 0 0"));
+        assert(dj_snapshot(&log, 'S', 2, 0, 0, invalid[i]));
+        dj_close(&log);
+        assert(!userlog_open_file(path));
+        userlog_close();
+        FILE *input = fopen(path, "rb");
+        assert(input && !fseek(input, 0, SEEK_END) && ftell(input) == 8 + 2 * DJ_ROW);
+        assert(!fclose(input));
+        assert(!remove(path));
+    }
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 1, 0, 0, "1 0 0"));
+    assert(
+        dj_snapshot(&log, 'S', 2, 0, 0, "18446744073709551615 18446744073709551615 253402300799"));
+    dj_close(&log);
+    assert(userlog_open_file(path));
+    UserlogReport report;
+    assert(!userlog_snapshot(1, 0, 0, 1, 0, &report));
+    assert(report.logins == 1 && !report.seconds && !report.last);
+    assert(!userlog_snapshot(2, 0, 0, 1, 0, &report));
+    assert(report.logins == UINT64_MAX && report.seconds == UINT64_MAX / 1000);
+    assert(report.last == UINT64_C(253402300799));
+    userlog_close();
+    puts("PASS: canonical connection totals and timestamp boundaries");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -132,6 +174,7 @@ int main(int argc, char **argv) {
     retain_sparse_slots(argv[1]);
     userlog_close();
     check_lock_contents(argv[1]);
+    check_summary_fields(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
