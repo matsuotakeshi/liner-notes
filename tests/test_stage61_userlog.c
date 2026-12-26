@@ -16,6 +16,43 @@ static void check_member_switch(uint64_t now, uint64_t seconds, int closed) {
     assert(!!page.rows[0].logout_at == closed);
 }
 
+static void check_retained_pair(uint64_t now, int closed) {
+    UserlogSessionPage page;
+    assert(!userlog_session_page(5, 0, 0, now, &page));
+    assert(page.count == 1 && !page.next);
+    const UserlogSessionRow first = page.rows[0];
+    assert(!strcmp(first.transport, "TELNET") && first.seconds == (closed ? 71 : 65));
+    assert(!!first.logout_at == closed);
+    assert(!userlog_session_page(6, 0, 0, now, &page));
+    assert(page.count == 1 && !page.next);
+    const UserlogSessionRow second = page.rows[0];
+    assert(!strcmp(second.transport, "RAW") && second.seconds == (closed ? 75 : 63));
+    assert(!!second.logout_at == closed);
+    assert(first.connection && second.connection && first.connection != second.connection);
+}
+
+/* The replay allocator fills the lowest slot first. Both live slots must
+ * survive repeated renumbering in their original, noncontiguous positions. */
+static void retain_sparse_slots(const char *path) {
+    assert(userlog_connect(7, "TELNET", 200000));
+    assert(userlog_update(7, 5, 200000));
+    assert(userlog_connect(2, "RAW", 202000));
+    assert(userlog_update(2, 6, 202000));
+    assert(userlog_update(2, 6, 262000));
+    for (unsigned i = 0; i < 5; i++) {
+        uint64_t now = 263000 + 100 * i;
+        assert(userlog_connect(0, "RAW", now));
+        assert(userlog_disconnect(0, now + 50));
+    }
+    check_retained_pair(265000, 0);
+    assert(userlog_disconnect(7, 271000));
+    assert(userlog_disconnect(2, 277000));
+    check_retained_pair(280000, 1);
+    userlog_close();
+    assert(userlog_open(path));
+    check_retained_pair(280000, 1);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -66,6 +103,7 @@ int main(int argc, char **argv) {
     assert(strstr(after, "LOGINS 1 SECONDS 63 "));
     userlog_report(4, 0, 0, 1, 160000, after, sizeof(after));
     assert(strstr(after, "LOGINS 1 SECONDS 12 "));
+    retain_sparse_slots(argv[1]);
     userlog_close();
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
