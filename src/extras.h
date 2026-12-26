@@ -3,8 +3,13 @@
 #include <stdint.h>
 #include "moderation.h"
 uint32_t extras_audit_count(void);
-/* Resolve a combined history number, or return its moderation sequence. */
-int extras_audit_entry(uint32_t sequence, ModerationEntry *entry, uint32_t *moderation_sequence);
+/** Resolve a position in the combined article and moderation history.
+ * @param global One-based position within the caller's validated history range.
+ * @param[out] entry Article event when moderation_sequence is zero on success.
+ * @param[out] moderation_sequence Otherwise the position to read from moderation.
+ * @return One on success, zero on storage failure. Ignore both outputs on failure.
+ */
+int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *moderation_sequence);
 int extras_open(const char *path, uint32_t articles);
 void extras_close(void);
 int extras_broken(void);

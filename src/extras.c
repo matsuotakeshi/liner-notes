@@ -8,8 +8,19 @@
 #include "record_bytes.h"
 #include <stdlib.h>
 
+/* RTEXTRA1 permits a timestamp and moderation anchor only on tagged article events. */
+enum {
+    EXTRA_TEXT_OFFSET = 20,
+    EXTRA_TEXT_MAX = 320,
+    EXTRA_TIME_OFFSET = EXTRA_TEXT_OFFSET + EXTRA_TEXT_MAX,
+    EXTRA_ANCHOR_OFFSET = 348,
+    EXTRA_PADDING_OFFSET = 352,
+    EXTRA_CHECKSUM_OFFSET = 508,
+    EXTRA_ROW_BYTES = 512
+};
+
 static int fd = -1, broken;
-static uint32_t sequence, article_limit;
+static uint32_t sequence;
 typedef struct {
     uint32_t global, record;
 } AuditIndex;
@@ -45,6 +56,10 @@ static LegacyProfile *legacy(uint32_t u) {
     return db_at(&legacy_db, u);
 }
 static const char field_keys[] = "ROIWK";
+
+static int article_event(char kind) {
+    return kind == 'D' || kind == 'T' || kind == 'A';
+}
 
 const char *extras_field(uint32_t user, unsigned field) {
     return user && user <= MEMBER_MAX && field < 5 ? legacy(user)->fields[field] : "";
@@ -132,6 +147,68 @@ static void apply(char kind, uint32_t id, const char *text) {
         }
     }
 }
+
+static int matches_record(const unsigned char row[EXTRA_ROW_BYTES], uint32_t number) {
+    return record_fnv1a(row, EXTRA_CHECKSUM_OFFSET) == record_get32(row + EXTRA_CHECKSUM_OFFSET) &&
+           record_get32(row + 4) == number;
+}
+
+/** Validate the text span before copying it. Untagged rows reserve the entire
+ * tail, including the bytes used for metadata by newer article events. */
+static int valid_payload(const unsigned char row[EXTRA_ROW_BYTES], uint32_t length) {
+    if (length > EXTRA_TEXT_MAX || memchr(row + EXTRA_TEXT_OFFSET, 0, length)) {
+        return 0;
+    }
+    size_t end = EXTRA_TEXT_OFFSET + length;
+    if (!row[1]) {
+        return record_zero_range(row, end, EXTRA_CHECKSUM_OFFSET);
+    }
+    return record_zero_range(row, end, EXTRA_TIME_OFFSET) &&
+           record_zero_range(row, EXTRA_PADDING_OFFSET, EXTRA_CHECKSUM_OFFSET);
+}
+
+/** The combined number counts preceding moderation records and article edits.
+ * The caller checks that the sum fits before publishing the index entry. */
+static void index_event(uint32_t anchor, uint32_t record) {
+    *audit_at(audit_count) = (AuditIndex){anchor + audit_count + 1, record};
+    audit_count++;
+}
+
+/** Reconstruct an event's position without consulting current operator roles.
+ * A rejected row aborts startup and extras_close discards the partial indexes. */
+static int replay_extra(const unsigned char row[EXTRA_ROW_BYTES], uint32_t article_count) {
+    char kind = (char)row[0];
+    int event = article_event(kind);
+    if (sequence == UINT32_MAX || !matches_record(row, sequence + 1) || row[1] > 1 || row[2] ||
+        row[3] || (row[1] && !event)) {
+        return 0;
+    }
+    uint32_t length = record_get32(row + 16);
+    if (!valid_payload(row, length)) {
+        return 0;
+    }
+    if (event) {
+        uint32_t anchor = row[1] ? record_get32(row + EXTRA_ANCHOR_OFFSET) : 0;
+        uint32_t moderation = moderation_count();
+        if (anchor > moderation || audit_count >= UINT32_MAX - moderation ||
+            (audit_count && anchor < audit_at(audit_count - 1)->global - audit_count)) {
+            return 0;
+        }
+        index_event(anchor, sequence + 1);
+    }
+    uint32_t id = record_get32(row + 8);
+    uint32_t actor = record_get32(row + 12);
+    char text[EXTRA_TEXT_MAX + 1];
+    memcpy(text, row + EXTRA_TEXT_OFFSET, length);
+    text[length] = 0;
+    if (!valid(kind, id, actor, text, article_count)) {
+        return 0;
+    }
+    apply(kind, id, text);
+    sequence++;
+    return 1;
+}
+
 int extras_open(const char *board_path, uint32_t count) {
     char path[4096];
     int size = snprintf(path, sizeof(path), "%s.extras", board_path);
@@ -144,7 +221,6 @@ int extras_open(const char *board_path, uint32_t count) {
     db_open(&legacy_db, board_path, "legacy-profile-index", sizeof(LegacyProfile));
     broken = 0;
     sequence = 0;
-    article_limit = count;
 #ifdef _WIN32
     fd = DJ_OPEN(path);
 #else
@@ -156,41 +232,12 @@ int extras_open(const char *board_path, uint32_t count) {
     if (!dj_prepare(fd, path, "RTEXTRA1")) {
         goto fail;
     }
-    unsigned char row[512];
+    unsigned char row[EXTRA_ROW_BYTES];
     int n;
     while ((n = dj_io(fd, row, sizeof(row), 0)) != 0) {
-        if (n != 512 || record_fnv1a(row, 508) != record_get32(row + 508) || row[1] > 1 || row[2] ||
-            row[3] || (row[1] && row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
+        if (n != EXTRA_ROW_BYTES || !replay_extra(row, count)) {
             goto fail;
         }
-        uint32_t seq = record_get32(row + 4), id = record_get32(row + 8),
-                 actor = record_get32(row + 12), len = record_get32(row + 16);
-        if (sequence == UINT32_MAX || seq != sequence + 1 || len > 320 ||
-            memchr(row + 20, 0, len)) {
-            goto fail;
-        }
-        for (size_t i = 20 + len; i < 508; i++) {
-            if ((!row[1] || i < 340 || i >= 352) && row[i]) {
-                goto fail;
-            }
-        }
-        if (row[0] == 'D' || row[0] == 'T' || row[0] == 'A') {
-            uint32_t anchor = row[1] ? record_get32(row + 348) : 0;
-            if (anchor > moderation_count() || audit_count >= UINT32_MAX - moderation_count() ||
-                (audit_count && anchor < (*audit_at(audit_count - 1)).global - audit_count)) {
-                goto fail;
-            }
-            (*audit_at(audit_count)) = (AuditIndex){anchor + audit_count + 1, seq};
-            audit_count++;
-        }
-        char text[321];
-        memcpy(text, row + 20, len);
-        text[len] = 0;
-        if (!valid((char)row[0], id, actor, text, article_limit)) {
-            goto fail;
-        }
-        apply((char)row[0], id, text);
-        sequence++;
     }
     return 1;
 fail:
@@ -248,23 +295,25 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     uint32_t lo = 0, hi = audit_count;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        if ((*audit_at(mid)).global < global) {
+        if (audit_at(mid)->global < global) {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
     *moderation_sequence = global - lo;
-    if (lo == audit_count || (*audit_at(lo)).global != global) {
+    if (lo == audit_count) {
         return 1;
     }
-    unsigned char row[512];
-    if (fd < 0 || broken ||
-        DJ_SEEK(fd, 8 + (int64_t)((*audit_at(lo)).record - 1) * 512, SEEK_SET) < 0 ||
-        dj_io(fd, row, sizeof(row), 0) != 512 ||
-        record_fnv1a(row, 508) != record_get32(row + 508) ||
-        record_get32(row + 4) != (*audit_at(lo)).record ||
-        (row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
+    AuditIndex indexed = *audit_at(lo);
+    if (indexed.global != global) {
+        return 1;
+    }
+    unsigned char row[EXTRA_ROW_BYTES];
+    int64_t offset = 8 + ((int64_t)indexed.record - 1) * EXTRA_ROW_BYTES;
+    if (fd < 0 || broken || DJ_SEEK(fd, offset, SEEK_SET) < 0 ||
+        dj_io(fd, row, sizeof(row), 0) != EXTRA_ROW_BYTES || !matches_record(row, indexed.record) ||
+        !article_event((char)row[0])) {
         broken = 1;
         return 0;
     }
@@ -273,7 +322,7 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     entry->kind = (char)row[0];
     entry->target = record_get32(row + 8);
     entry->actor = record_get32(row + 12);
-    entry->time = row[1] ? record_get64(row + 340) : 0;
+    entry->time = row[1] ? record_get64(row + EXTRA_TIME_OFFSET) : 0;
     *moderation_sequence = 0;
     return 1;
 }
