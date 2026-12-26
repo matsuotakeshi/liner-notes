@@ -398,6 +398,54 @@ static void check_timed_retention(const char *base) {
     puts("PASS: checkpoint deltas across logins, retention and restart");
 }
 
+/* A long session can outlive a newer login by the same member. Retention
+ * selects by disconnect order, then numbers the survivors after the summary. */
+static void check_login_ordinals(const char *base) {
+    unsigned keep = userlog_keep;
+    userlog_keep = 0;
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.ordinals", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', MEMBER_MAX, 0, 0, "18446744073709551612 0 1"));
+    dj_close(&log);
+    assert(userlog_open_file(path));
+    assert(userlog_connect(1, "TELNET", 1000));
+    assert(userlog_update(1, MEMBER_MAX, 1000));
+    UserlogSessionPage page;
+    assert(!userlog_session_page(MEMBER_MAX, 3, 0, 2000, &page));
+    assert(page.count == 1 && page.rows[0].ordinal == UINT64_MAX - 2);
+
+    assert(userlog_connect(2, "RAW", 3000));
+    assert(userlog_update(2, MEMBER_MAX, 3000));
+    assert(userlog_disconnect(2, 4000));
+    assert(userlog_disconnect(1, 5000));
+    assert(userlog_connect(2, "RAW", 6000));
+    assert(userlog_update(2, MEMBER_MAX, 6000));
+    assert(userlog_disconnect(2, 7000));
+    assert(!userlog_session_page(0, 3, 1, 8000, &page));
+    assert(page.count == 1 && page.rows[0].ordinal == UINT64_MAX - 2);
+    assert(page.rows[0].seconds == 4 && !strcmp(page.rows[0].transport, "TELNET"));
+    userlog_close();
+
+    assert(userlog_open_file(path));
+    assert(!userlog_session_page(0, 0, 1, 9000, &page));
+    assert(page.count == 3 && !page.next);
+    for (unsigned i = 0; i < page.count; i++) {
+        assert(page.rows[i].ordinal == UINT64_MAX - i);
+    }
+    userlog_keep = 2;
+    assert(userlog_maintain());
+    assert(!userlog_session_page(MEMBER_MAX, 0, 0, 9000, &page));
+    assert(page.count == 2 && page.rows[0].ordinal == UINT64_MAX);
+    assert(page.rows[1].ordinal == UINT64_MAX - 1 && page.rows[1].seconds == 4);
+    assert(!strcmp(page.rows[1].transport, "TELNET"));
+    userlog_close();
+    userlog_keep = keep;
+    puts("PASS: lifetime ordinals at an old cursor, restart and out-of-order disconnects");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -458,6 +506,7 @@ int main(int argc, char **argv) {
     check_retention_limit(argv[1]);
     check_sparse_totals(argv[1]);
     check_timed_retention(argv[1]);
+    check_login_ordinals(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
