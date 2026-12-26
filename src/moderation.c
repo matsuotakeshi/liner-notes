@@ -226,9 +226,18 @@ int moderation_set(uint32_t id, uint32_t board, uint32_t actor, int hide) {
     return 1;
 }
 
+/** Recheck live member authority before any no-op or journal append.
+ * Replay validates historical identities separately from current admin roles. */
+static int can_moderate_member(uint32_t user, uint32_t actor) {
+    if (fd < 0 || broken || !members_name(user)) {
+        return 0;
+    }
+    return moderation_admin(actor) && !moderation_suspended(actor) && user != actor &&
+           !moderation_protected(user);
+}
+
 int moderation_suspend(uint32_t user, uint32_t actor, int suspend) {
-    if (fd < 0 || broken || !members_name(user) || !moderation_admin(actor) ||
-        moderation_suspended(actor) || user == actor || moderation_protected(user)) {
+    if (!can_moderate_member(user, actor)) {
         return 0;
     }
     if (suspended[user] == !!suspend) {
@@ -275,8 +284,7 @@ void moderation_credentials_changed(uint32_t user) {
 }
 
 int moderation_chat_kick(uint32_t user, uint32_t actor) {
-    if (fd < 0 || broken || !members_name(user) || !moderation_admin(actor) ||
-        moderation_suspended(actor) || user == actor || moderation_protected(user)) {
+    if (!can_moderate_member(user, actor)) {
         return 0;
     }
     return append_action('K', user, 0, actor, 1);
