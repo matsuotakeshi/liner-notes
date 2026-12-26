@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_policy.h"
-#include "utf8_scalar.h"
 #include "catalog.h"
 #include "members.h"
 #include "journal_text.h"
@@ -160,18 +159,21 @@ int policy_locked(uint32_t b, uint32_t user) {
             return (int)p;
     return 0;
 }
-static int append(uint32_t board, uint32_t actor, char kind, const char *text) {
-    DurableRow r = {0};
-    r.target = board;
-    r.actor = actor;
-    r.kind = kind;
-    snprintf(r.text, sizeof(r.text), "%s", text);
-    if (!dj_append(&journal, &r) || !apply(NULL, &r)) {
+
+static int append_policy(DurableRow *row) {
+    if (!dj_append(&journal, row) || !apply(NULL, row)) {
         journal.broken = 1;
         return 0;
     }
     return 1;
 }
+
+static int append(uint32_t board, uint32_t actor, char kind, const char *text) {
+    DurableRow row = {.kind = kind, .actor = actor, .target = board};
+    snprintf(row.text, sizeof(row.text), "%s", text);
+    return append_policy(&row);
+}
+
 int policy_options(uint32_t b, uint32_t actor, const char *text) {
     Policy p = {0};
     if (!parse_options(text, &p))
@@ -199,23 +201,16 @@ uint32_t policy_unlock(uint32_t b, const char *password) {
     return board_password_check(password, p->salt, p->hash) == BOARD_PASSWORD_OK ? p->revision : 0;
 }
 
-int policy_information(uint32_t b, uint32_t actor, const char *body) {
-    size_t n = strlen(body);
-    if (n > BOARD_INFO_MAX || !information_valid(body))
+int policy_information(uint32_t board, uint32_t actor, const char *body) {
+    size_t bytes = strlen(body);
+    if (bytes > BOARD_INFO_MAX || !information_valid(body)) {
         return -1;
-    char size[20];
-    snprintf(size, sizeof(size), "%zu", n);
-    if (!append(b, actor, 'I', size))
-        return 0;
-    for (size_t pos = 0; pos < n;) {
-        char chunk[DJ_TEXT + 1];
-        size_t len = utf8_copy_chunk(chunk, sizeof(chunk), body + pos, n - pos);
-        if (!append(b, actor, 'J', chunk))
-            return 0;
-        pos += len;
     }
-    return append(b, actor, 'E', "");
+    DurableRow row = {.actor = actor, .target = board};
+    snprintf(row.text, sizeof(row.text), "%zu", bytes);
+    return journal_text_write(&row, body, bytes, append_policy);
 }
+
 int policy_delete(uint32_t b, uint32_t actor) {
     return append(b, actor, 'D', "");
 }

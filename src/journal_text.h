@@ -6,6 +6,7 @@
 
 #include "decimal_input.h"
 #include "durable.h"
+#include "utf8_scalar.h"
 
 typedef struct {
     uint32_t target;
@@ -60,6 +61,32 @@ static inline JournalTextStatus journal_text_next(JournalText *pending, const Du
     memcpy(pending->text + pending->used, row->text, bytes + 1);
     pending->used += bytes;
     return JOURNAL_TEXT_MORE;
+}
+
+/** Append a complete change using the store's own per-row write and replay rules.
+ * @param row Reusable record with actor, target and store-specific header text.
+ * @param body Borrowed, validated text, available through the last append.
+ * @param bytes Body size in bytes excluding the terminator.
+ * @param append Synchronous store callback. It must not retain the record.
+ * @return Zero at the first failed row. Never send E after an earlier failure.
+ */
+static inline int journal_text_write(DurableRow *row, const char *body, size_t bytes,
+                                     int (*append)(DurableRow *)) {
+    row->kind = 'I';
+    if (!append(row)) {
+        return 0;
+    }
+    for (size_t offset = 0; offset < bytes;) {
+        row->kind = 'J';
+        size_t used = utf8_copy_chunk(row->text, sizeof(row->text), body + offset, bytes - offset);
+        if (!used || !append(row)) {
+            return 0;
+        }
+        offset += used;
+    }
+    row->kind = 'E';
+    row->text[0] = 0;
+    return append(row);
 }
 
 #endif
