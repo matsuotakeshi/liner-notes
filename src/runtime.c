@@ -1054,8 +1054,8 @@ static size_t receive_window(const Connection *c) {
 static int write_pending(Connection *c) {
     const unsigned char *data = c->output + c->pending.head;
     size_t size = c->pending.queued;
-    int written = c->ssh ? ln_ssh_write(c->ssh, data, size)
-                         : runtime_socket_write(c->fd, data, size);
+    int written =
+        c->ssh ? ln_ssh_write(c->ssh, data, size) : runtime_socket_write(c->fd, data, size);
     if (written <= 0) {
         return written == 0;
     }
@@ -1068,8 +1068,8 @@ static int write_pending(Connection *c) {
 
 static int read_available(Connection *c, size_t size) {
     unsigned char *data = c->input + c->used;
-    int received = c->ssh ? ln_ssh_read(c->ssh, data, size)
-                          : runtime_socket_read(c->fd, data, size);
+    int received =
+        c->ssh ? ln_ssh_read(c->ssh, data, size) : runtime_socket_read(c->fd, data, size);
     if (received < 0) {
         return 0;
     }

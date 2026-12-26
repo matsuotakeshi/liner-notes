@@ -593,7 +593,9 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_payload.h', reachable(journal))
         body = tokens(source.read_text(encoding='utf-8'))
-        self.assertNotRegex(body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \(')
+        self.assertNotRegex(
+            body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \('
+        )
 
     def test_vault_disk_usage_has_no_journal_or_session_state(self):
         source = SRC / 'vault_disk_usage.c'
