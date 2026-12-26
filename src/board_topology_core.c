@@ -1,4 +1,5 @@
 #include "board_topology_core.h"
+#include "board_branch.h"
 #include "board_topology_repository.h"
 #include "board_policy_repository.h"
 #include "board_policy.h"
@@ -131,13 +132,16 @@ BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t fro
         return TOPOLOGY_MOVE_TARGET;
     uint32_t count = 0;
     uint64_t bytes = 0;
+    BoardBranchScan scan = {.root = root};
+    BoardTopologyArticle a = first;
     for (uint32_t i = root; i <= through; i++) {
-        BoardTopologyArticle a;
-        if (!board_topology_repository_article(i, &a))
+        if (i != root && !board_topology_repository_article(i, &a)) {
             return TOPOLOGY_POLICY_STORAGE;
-        int selected = branch ? in_branch(i, root) : a.root == root;
-        if (selected < 0)
+        }
+        int selected = branch ? board_branch_select(&scan, i, a.parent, in_branch) : a.root == root;
+        if (selected < 0) {
             return TOPOLOGY_POLICY_STORAGE;
+        }
         if (selected && !a.removed) {
             count++;
             bytes += a.bytes;

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_index.h"
 #include "article_repository.h"
+#include "board_branch.h"
 #include "catalog.h"
 #include "db_index.h"
 
@@ -88,13 +89,24 @@ static void insert_location(sqlite3_stmt *insert, uint32_t id, uint32_t board) {
     }
 }
 
+static int indexed_branch_contains(uint32_t id, uint32_t root) {
+    return board_thread_contains(&threads, id, root);
+}
+
 static int move_articles(const BoardMove *move, int branch, sqlite3_stmt *insert) {
+    BoardBranchScan scan = {.root = move->root};
     for (uint32_t id = move->root; id <= move->through; id++) {
-        /* An ancestor walk can evict the article's cell. Borrow it only
-         * after that walk. Whole threads need only the indexed root. */
-        if (branch && !board_thread_contains(&threads, id, move->root)) {
-            continue;
+        if (branch) {
+            uint32_t parent = board_index_article(id)->parent;
+            int selected = board_branch_select(&scan, id, parent, indexed_branch_contains);
+            if (selected < 0) {
+                return 0;
+            }
+            if (!selected) {
+                continue;
+            }
         }
+        /* A distant ancestor walk may have evicted the current article. */
         Article *article = board_index_article(id);
         if (!branch && article->root != move->root) {
             continue;

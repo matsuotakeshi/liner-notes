@@ -611,8 +611,8 @@ test-worker-lifecycle: tests/test_worker_lifecycle.c src/board_worker.c src/vaul
 check: test-worker-lifecycle
 
 .PHONY: test-board-topology-core
-runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h
-test-board-topology-core: tests/test_board_topology_core.c src/board_topology_core.c src/board_topology_core.h src/board_topology_repository.h src/catalog_core.h src/board_policy_repository.h src/board_policy.h src/extras.h
+runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h src/board_branch.h
+test-board-topology-core: tests/test_board_topology_core.c src/board_topology_core.c src/board_topology_core.h src/board_topology_repository.h src/board_branch.h src/catalog_core.h src/board_policy_repository.h src/board_policy.h src/extras.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_topology_core.c src/board_topology_core.c -o test-board-topology-core
 	./test-board-topology-core
 check: test-board-topology-core
