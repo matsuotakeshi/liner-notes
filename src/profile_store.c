@@ -202,11 +202,7 @@ static int append_profile(DurableRow *row) {
     if (!members_profile_marker(row->target)) {
         return 0;
     }
-    if (!dj_append(&journal, row) || !apply(NULL, row)) {
-        journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    return dj_append_apply(&journal, row, apply, NULL);
 }
 
 /** Write one authorized text change. An empty value still requires both

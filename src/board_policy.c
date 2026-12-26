@@ -177,11 +177,7 @@ int policy_locked(uint32_t b, uint32_t user) {
 }
 
 static int append_policy(DurableRow *row) {
-    if (!dj_append(&journal, row) || !apply(NULL, row)) {
-        journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    return dj_append_apply(&journal, row, apply, NULL);
 }
 
 static int append(uint32_t board, uint32_t actor, char kind, const char *text) {

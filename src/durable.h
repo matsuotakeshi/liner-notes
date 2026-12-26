@@ -41,6 +41,10 @@ typedef struct {
     uint64_t time;
     char text[DJ_TEXT + 1];
 } DurableRow;
+
+/** Synchronous store operation. Borrow the row only for the duration of this call. */
+typedef int (*DurableApply)(void *context, const DurableRow *row);
+
 static inline uint32_t dj_sum(const unsigned char *p) {
     return record_fnv1a(p, DJ_CHECKSUM_OFFSET);
 }
@@ -165,8 +169,8 @@ static inline int dj_decode(const unsigned char row[DJ_ROW], uint32_t previous, 
  * @param ctx Borrowed store context, possibly NULL.
  * @return Nonzero at clean EOF with all records accepted.
  */
-static inline int dj_open(Durable *j, const char *path, const char magic[8],
-                          int (*apply)(void *, const DurableRow *), void *ctx) {
+static inline int dj_open(Durable *j, const char *path, const char magic[8], DurableApply apply,
+                          void *ctx) {
     j->fd = DJ_OPEN(path);
     j->sequence = 0;
     j->broken = 0;
@@ -259,6 +263,23 @@ static inline int dj_append(Durable *j, DurableRow *item) {
         return 0;
     }
     j->sequence++;
+    return 1;
+}
+
+/** Append and sync one row before reflecting it in the live store.
+ * @param journal Journal whose writer must stop on either failure.
+ * @param row Caller-owned row. Append supplies its sequence and timestamp.
+ * @param apply Required live update. A refusal leaves the durable row in place.
+ * @param context Borrowed store state, possibly NULL.
+ * @return Nonzero only after both stages succeed. Never retry a rejected row.
+ * Complete any recoverable checks or reservations before calling this helper.
+ */
+static inline int dj_append_apply(Durable *journal, DurableRow *row, DurableApply apply,
+                                  void *context) {
+    if (!apply || !dj_append(journal, row) || !apply(context, row)) {
+        journal->broken = 1;
+        return 0;
+    }
     return 1;
 }
 #endif

@@ -169,11 +169,7 @@ static int append(char kind, Live *l, uint64_t elapsed, const char *text, uint32
         snprintf(row.text, sizeof(row.text), "%s", text);
     else
         snprintf(row.text, sizeof(row.text), "%" PRIu64, elapsed);
-    if (!dj_append(&journal, &row) || !apply(NULL, &row)) {
-        journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    return dj_append_apply(&journal, &row, apply, NULL);
 }
 int userlog_open(const char *base) {
     char path[4096];
