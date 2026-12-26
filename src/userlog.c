@@ -441,6 +441,39 @@ static int write_retained_rows(Durable *next, const Stats *base, const unsigned 
     return 1;
 }
 
+/** Prepare a synchronized ledger and a matching copy of the current runtime
+ * slots without touching live state. The caller owns next even on failure.
+ * Only successful staging makes the temporary name and saved slots usable.
+ */
+static int stage_retention(Durable *next, char *temporary, size_t path_capacity,
+                           Live saved[CONNECTION_MAX]) {
+    size_t slots = (size_t)journal.sequence + 1;
+    unsigned char *keep = calloc(slots, 1);
+    uint32_t *mapping = calloc(slots, sizeof(*mapping));
+    uint64_t *previous = calloc(slots, sizeof(*previous));
+    Stats *base = malloc(sizeof(totals));
+    int ok = keep && mapping && previous && base;
+    if (ok) {
+        retention_baseline(keep, previous, base);
+        next->fd = journal_retention_open(journal_path, temporary, path_capacity);
+        ok = next->fd >= 0 && journal_write_exact(next->fd, "LNUSER01", 8) &&
+             write_retained_rows(next, base, keep, mapping) && DJ_SYNC(next->fd) == 0;
+    }
+    if (ok) {
+        memcpy(saved, live, sizeof(live));
+        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+            if (saved[i].id) {
+                saved[i].id = mapping[saved[i].id];
+            }
+        }
+    }
+    free(keep);
+    free(mapping);
+    free(previous);
+    free(base);
+    return ok;
+}
+
 /* The connection ledger always replays the replacement under its separate lock. */
 static int replace_journal(Durable *next, const char *temporary) {
     if (!dj_replace_snapshot(&journal, next, temporary, journal_path)) {
@@ -479,45 +512,10 @@ int userlog_maintain(void) {
     if (closed <= userlog_keep) {
         return 1;
     }
-    size_t slots = (size_t)journal.sequence + 1;
-    unsigned char *keep = calloc(slots, 1);
-    uint32_t *mapping = calloc(slots, sizeof(*mapping));
-    uint64_t *previous = calloc(slots, sizeof(*previous));
-    Stats *base = malloc(sizeof(totals));
-    if (!keep || !mapping || !previous || !base) {
-        free(keep);
-        free(mapping);
-        free(previous);
-        free(base);
-        return 0;
-    }
-    retention_baseline(keep, previous, base);
+    Durable next = {.fd = -1};
     char temporary[4160];
-    int fd = journal_retention_open(journal_path, temporary, sizeof(temporary));
-    Durable next = {fd, 0, 0};
-    int ok = fd >= 0;
-    unsigned char magic[] = "LNUSER01";
-    if (ok && dj_io(fd, magic, 8, 1) != 8) {
-        ok = 0;
-    }
-    if (ok) {
-        ok = write_retained_rows(&next, base, keep, mapping);
-    }
-    if (ok && DJ_SYNC(fd)) {
-        ok = 0;
-    }
     Live saved[CONNECTION_MAX];
-    memcpy(saved, live, sizeof(saved));
-    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-        if (saved[i].id) {
-            saved[i].id = mapping[saved[i].id];
-        }
-    }
-    free(keep);
-    free(mapping);
-    free(previous);
-    free(base);
-    if (!ok) {
+    if (!stage_retention(&next, temporary, sizeof(temporary), saved)) {
         dj_close(&next);
         return 0;
     }
