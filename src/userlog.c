@@ -441,22 +441,12 @@ static int write_retained_rows(Durable *next, const Stats *base, const unsigned 
     return 1;
 }
 
-/* Windows closes both handles before replacement. POSIX retains the old
- * journal on rename failure and syncs the directory after success. */
+/* The connection ledger always replays the replacement under its separate lock. */
 static int replace_journal(Durable *next, const char *temporary) {
-#ifdef _WIN32
-    dj_close(&journal);
-    dj_close(next);
-    if (!MoveFileExA(temporary, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        journal.broken = 1;
+    if (!dj_replace_snapshot(&journal, next, temporary, journal_path)) {
         return 0;
     }
-#else
-    if (storage_rename(temporary, journal_path)) {
-        dj_close(next);
-        return 0;
-    }
-    dj_close(&journal);
+#ifndef _WIN32
     dj_close(next);
     if (!journal_sync_parent(journal_path)) {
         journal.broken = 1;

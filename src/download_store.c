@@ -188,36 +188,17 @@ static int write_retention(Durable *next, const Retention *plan) {
  * handles. POSIX keeps the replacement open and compacts the live rows
  * only after the directory entry is durable. */
 static int publish_retention(Durable next, const char *temp, const Retention *plan) {
-#ifdef _WIN32
-    (void)plan;
-    dj_close(&journal);
-    dj_close(&next);
-    if (!MoveFileExA(temp, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!dj_replace_snapshot(&journal, &next, temp, journal_path)) {
         journal.broken = 1;
         return 0;
     }
+#ifdef _WIN32
+    (void)plan;
     count = 0;
     memset(totals, 0, total_capacity * sizeof(*totals));
     return dj_open(&journal, journal_path, "LNDOWN01", apply, NULL);
 #else
-    if (storage_rename(temp, journal_path)) {
-        dj_close(&next);
-        journal.broken = 1;
-        return 0;
-    }
-    dj_close(&journal);
-    if (storage_database()) {
-        uint32_t sequence = next.sequence;
-        dj_close(&next);
-        next.fd = storage_open(journal_path, O_RDWR, 0600);
-        next.sequence = sequence;
-        if (next.fd < 0) {
-            journal.broken = 1;
-            return 0;
-        }
-    }
-    journal = next;
-    if (!journal_sync_parent(journal_path)) {
+    if (!dj_adopt_snapshot(&journal, &next, journal_path) || !journal_sync_parent(journal_path)) {
         journal.broken = 1;
         return 0;
     }
