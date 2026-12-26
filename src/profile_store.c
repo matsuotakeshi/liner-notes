@@ -3,7 +3,7 @@
 #include "utf8_scalar.h"
 #include "profile_store.h"
 #include "app_limits.h"
-#include "durable.h"
+#include "journal_text.h"
 #include "members.h"
 #include "extras.h"
 #include "moderation.h"
@@ -89,73 +89,53 @@ static ProfileEntry read_profile_entry(uint32_t owner, unsigned field) {
 }
 
 static Durable journal = {-1, 0, 0};
-/* I declares the complete field size, J carries bytes and E commits it.
- * A zero user marks an idle journal. Keep large drafts off the worker stack. */
-static struct {
-    uint32_t user;
-    uint32_t actor;
-    unsigned field;
-    size_t expected;
-    size_t used;
-    char text[CONTENT_BODY + 1];
-} pending;
+/* Keep the largest private buffer off the worker stack. */
+static JournalText pending;
+static unsigned pending_field;
+static char pending_text[CONTENT_BODY + 1];
 
 static int apply_fragment(const DurableRow *row) {
-    if (row->target != pending.user || row->actor != pending.actor) {
+    JournalTextStatus status = journal_text_next(&pending, row);
+    if (status != JOURNAL_TEXT_COMPLETE) {
+        return status == JOURNAL_TEXT_MORE;
+    }
+    if (!profile_text_valid(pending_field, pending.text)) {
         return 0;
     }
-    size_t add = strlen(row->text);
-    if (row->kind == 'J') {
-        if (!add || add > pending.expected - pending.used) {
-            return 0;
-        }
-        memcpy(pending.text + pending.used, row->text, add + 1);
-        pending.used += add;
-        return 1;
-    }
-    if (row->kind != 'E' || add || pending.used != pending.expected ||
-        !profile_text_valid(pending.field, pending.text)) {
-        return 0;
-    }
-    profile_db_set(pending.user, pending.field, pending.text, 0);
-    pending.user = 0;
+    profile_db_set(pending.target, pending_field, pending.text, 0);
+    pending.target = 0;
     return 1;
 }
 
-static int apply(void *unused, const DurableRow *r) {
+static int apply(void *unused, const DurableRow *row) {
     (void)unused;
-    if (!members_name(r->target) || !members_name(r->actor)) {
+    if (!members_name(row->target) || !members_name(row->actor)) {
         return 0;
     }
-    if (pending.user) {
-        return apply_fragment(r);
+    if (pending.target) {
+        return apply_fragment(row);
     }
-    unsigned f, x;
-    int n = 0;
-    char canonical[40];
-    if (sscanf(r->text, "%u %u%n", &f, &x, &n) != 2 || r->text[n])
+    uint32_t field;
+    uint32_t value;
+    const char *space = journal_text_number(row->text, PROFILE_BUFFER, ' ', &field);
+    if (!space || !journal_text_number(space + 1, CONTENT_BODY, '\0', &value)) {
         return 0;
-    snprintf(canonical, sizeof(canonical), "%u %u", f, x);
-    if (strcmp(canonical, r->text))
-        return 0;
-    if (r->kind == 'V') {
-        if (!profile_visibility_valid(f, x)) {
+    }
+    if (row->kind == 'V') {
+        if (!profile_visibility_valid(field, value)) {
             return 0;
         }
-        profile_db_set(r->target, f, NULL, (int)x);
+        profile_db_set(row->target, field, NULL, (int)value);
         return 1;
     }
-    if (r->kind != 'I' || f > PROFILE_BUFFER || x > CONTENT_BODY) {
+    if (row->kind != 'I' ||
+        !journal_text_begin(&pending, row, value, pending_text, sizeof(pending_text))) {
         return 0;
     }
-    pending.user = r->target;
-    pending.actor = r->actor;
-    pending.field = f;
-    pending.expected = x;
-    pending.used = 0;
-    pending.text[0] = 0;
+    pending_field = field;
     return 1;
 }
+
 void profile_store_close(void) {
     dj_close(&journal);
     db_close(&profiles_db);
@@ -163,7 +143,7 @@ void profile_store_close(void) {
         sqlite3_free(profile_texts[i]);
         profile_texts[i] = NULL;
     }
-    pending.user = 0;
+    pending.target = 0;
 }
 
 int profile_store_open(const char *base) {
@@ -183,7 +163,7 @@ int profile_store_open(const char *base) {
     db_exec(
         &profiles_db,
         "DROP TABLE IF EXISTS fields;CREATE TABLE fields(u INTEGER,f INTEGER,value TEXT,mode INTEGER,PRIMARY KEY(u,f)) WITHOUT ROWID;");
-    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending.user &&
+    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending.target &&
            (!members_profile_marker(0) || journal.sequence);
 }
 int profile_store_broken(void) {

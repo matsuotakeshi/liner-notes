@@ -3,7 +3,7 @@
 #include "utf8_scalar.h"
 #include "catalog.h"
 #include "members.h"
-#include "durable.h"
+#include "journal_text.h"
 #include "store_limits.h"
 #include "board_password.h"
 #include "hex_lower.h"
@@ -21,7 +21,7 @@ typedef struct {
 static Policy boards[CATALOG_MAX + 1];
 static Durable journal = {-1, 0, 0};
 static const uint32_t *unlocked;
-static uint32_t info_board, info_actor, info_size;
+static JournalText guide;
 static char pending_info[BOARD_INFO_MAX + 1];
 static int parse_options(const char *text, Policy *p) {
     char kind[8], canonical[128];
@@ -50,39 +50,32 @@ static int information_valid(const char *s) {
             return 0;
     return 1;
 }
+static int apply_guide(Policy *policy, const DurableRow *row) {
+    JournalTextStatus status = journal_text_next(&guide, row);
+    if (status != JOURNAL_TEXT_COMPLETE) {
+        return status == JOURNAL_TEXT_MORE;
+    }
+    if (!information_valid(guide.text)) {
+        return 0;
+    }
+    memcpy(policy->info, guide.text, guide.used + 1);
+    guide.target = 0;
+    return 1;
+}
+
 static int apply(void *unused, const DurableRow *r) {
     (void)unused;
-    if (!catalog_known(r->target) || !members_name(r->actor))
+    if (!catalog_known(r->target) || !members_name(r->actor)) {
         return 0;
+    }
     Policy *p = &boards[r->target];
-    if (info_board) {
-        if (r->target != info_board || r->actor != info_actor)
-            return 0;
-        size_t n = strlen(pending_info), add = strlen(r->text);
-        if (r->kind == 'J' && add && n + add <= info_size) {
-            memcpy(pending_info + n, r->text, add + 1);
-            return 1;
-        }
-        if (r->kind != 'E' || add || n != info_size || !information_valid(pending_info))
-            return 0;
-        strcpy(p->info, pending_info);
-        info_board = 0;
-        return 1;
+    if (guide.target) {
+        return apply_guide(p, r);
     }
     if (r->kind == 'I') {
-        char canonical[20];
-        unsigned length;
-        int n = 0;
-        if (sscanf(r->text, "%u%n", &length, &n) != 1 || r->text[n] || length > BOARD_INFO_MAX)
-            return 0;
-        snprintf(canonical, sizeof(canonical), "%u", length);
-        if (strcmp(canonical, r->text))
-            return 0;
-        info_board = r->target;
-        info_actor = r->actor;
-        info_size = length;
-        pending_info[0] = 0;
-        return 1;
+        uint32_t length;
+        return journal_text_number(r->text, BOARD_INFO_MAX, '\0', &length) &&
+               journal_text_begin(&guide, r, length, pending_info, sizeof(pending_info));
     }
     if (r->kind == 'O')
         return parse_options(r->text, p);
@@ -117,11 +110,11 @@ int policy_open(const char *base) {
         boards[i].keep = 1000;
     }
     unlocked = NULL;
-    info_board = 0;
+    guide.target = 0;
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s.boardpolicy", base);
     if (n <= 0 || (size_t)n >= sizeof(path) || !dj_open(&journal, path, "LNBDP001", apply, NULL) ||
-        info_board) {
+        guide.target) {
         policy_close();
         return 0;
     }
