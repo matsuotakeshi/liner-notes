@@ -413,6 +413,15 @@ static void check_report_text(int history, const Principal *who, uint32_t file, 
     uint32_t next = UINT32_MAX;
     assert(downloads_report_page(vault, who, history, file, 0, out, size, &next));
     assert(next == expected && !memcmp(out, text, size) && out[size] == '!');
+    for (size_t capacity = 0; capacity < size; capacity++) {
+        memset(out, '!', sizeof(out));
+        next = UINT32_MAX;
+        assert(!downloads_report_page(vault, who, history, file, 0, out, capacity, &next));
+        assert(!next && (!capacity || !out[0]));
+        for (size_t i = capacity; i < sizeof(out); i++) {
+            assert(out[i] == '!');
+        }
+    }
 }
 
 static void check_report_pages(void) {
