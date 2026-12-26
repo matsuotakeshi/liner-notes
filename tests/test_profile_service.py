@@ -51,6 +51,16 @@ def check_legacy_visibility(admin, owner, viewer):
     assert not identifiers(rows(owner, 'PROFILEFIND OCCUPATION old-job'))
 
 
+def check_machine_visibility(admin, owner, viewer):
+    """The same field must respect each owner's last mode, including during search."""
+    for client in (owner, admin):
+        assert b'MACHINE unit-private' in profile(client, 'PROFILEID 2')
+    assert b'MACHINE unit-public' in profile(owner, 'PROFILEID 3')
+    assert not any(row.startswith(b'MACHINE ') for row in profile(viewer, 'PROFILEID 2'))
+    assert identifiers(rows(viewer, 'PROFILEFIND MACHINE unit-')) == [3]
+    assert identifiers(rows(owner, 'PROFILEFIND MACHINE unit-')) == [2, 3]
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='profile-service-') as tmp:
@@ -83,6 +93,14 @@ def run(binary):
             assert cmd(c, 'PROFILEVIS CONTACT PRIVATE') == b'PROFILE SAVED'
             assert cmd(c, 'OCCUPATION') == b'PROFILE SAVED'
             check_legacy_visibility(a, c, v)
+            assert cmd(c, 'PROFILESET MACHINE unit-first') == b'PROFILE SAVED'
+            assert cmd(c, 'PROFILEVIS MACHINE MEMBERS') == b'PROFILE SAVED'
+            assert b'MACHINE unit-first' in profile(v, 'PROFILEID 2')
+            assert cmd(v, 'PROFILEVIS MACHINE MEMBERS') == b'PROFILE SAVED'
+            assert cmd(v, 'PROFILESET MACHINE unit-public') == b'PROFILE SAVED'
+            assert cmd(c, 'PROFILEVIS MACHINE PRIVATE') == b'PROFILE SAVED'
+            assert cmd(a, 'MEMBERPROFILE 2 MACHINE unit-private') == b'PROFILE SAVED'
+            check_machine_visibility(a, c, v)
             for user in range(1, 13):
                 assert cmd(a, f'MEMBERPROFILE {user} LOCATION shared needle') == b'PROFILE SAVED'
             journal = pathlib.Path(str(members) + '.profile')
@@ -163,6 +181,7 @@ def run(binary):
                 auth(client, name)
             assert b'REALNAME secret-person' in profile(c, 'PROFILE')
             check_legacy_visibility(a, c, v)
+            check_machine_visibility(a, c, v)
             assert extras.read_bytes() == legacy_profile()
             assert b'BIRTHDAY 2000-01-02' in profile(a, 'PROFILE author')
             data = profile(v, 'PROFILEID 2')
@@ -178,6 +197,7 @@ def run(binary):
             for client in (a, c, v):
                 client.close()
             server.close()
+    print('PASS profile fields: alternating owners, visibility changes and search on restart')
     print('PASS profile service: privacy, retained paging, admin edits, long BIO and restart')
 
 
