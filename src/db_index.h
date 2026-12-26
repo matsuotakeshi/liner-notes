@@ -226,10 +226,12 @@ static inline int db_checkpoint_load(DbIndex *d, const DbCheckpointSignature *si
                            "SELECT signature,metadata,cellsize,format FROM checkpoint WHERE id=1",
                            -1, &q, NULL) != SQLITE_OK)
         db_die(d);
-    int ok =
-        sqlite3_step(q) == SQLITE_ROW && sqlite3_column_bytes(q, 0) == (int)sizeof(signature->digest) &&
-        !memcmp(sqlite3_column_blob(q, 0), signature->digest, sizeof(signature->digest)) && sqlite3_column_bytes(q, 1) == (int)size &&
-        sqlite3_column_int64(q, 2) == (sqlite3_int64)d->size && sqlite3_column_int(q, 3) == 6501;
+    int ok = sqlite3_step(q) == SQLITE_ROW &&
+             sqlite3_column_bytes(q, 0) == (int)sizeof(signature->digest) &&
+             !memcmp(sqlite3_column_blob(q, 0), signature->digest, sizeof(signature->digest)) &&
+             sqlite3_column_bytes(q, 1) == (int)size &&
+             sqlite3_column_int64(q, 2) == (sqlite3_int64)d->size &&
+             sqlite3_column_int(q, 3) == 6501;
     if (ok)
         memcpy(meta, sqlite3_column_blob(q, 1), size);
     sqlite3_finalize(q);
