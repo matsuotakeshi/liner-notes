@@ -121,6 +121,42 @@ static void check_summary_fields(const char *base) {
     puts("PASS: canonical connection totals and timestamp boundaries");
 }
 
+/* A valid login record can still exceed the accumulated login count.
+ * It remains on disk. Do not accept a later row or expose partial statistics. */
+static void check_apply_failure(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.overflow", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 1, 0, 0, "18446744073709551615 0 0"));
+    dj_close(&log);
+
+    assert(userlog_open_file(path));
+    assert(userlog_connect(0, "RAW", 1000));
+    assert(!userlog_update(0, 1, 1100));
+    assert(!userlog_connect(1, "TELNET", 1200));
+    assert(!userlog_disconnect(0, 1300));
+    assert(!userlog_maintain());
+    UserlogReport report;
+    const char *error = userlog_snapshot(1, 0, 0, 1, 1400, &report);
+    assert(error && !strcmp(error, "ERR userlog storage\r\n"));
+    userlog_close();
+
+    assert(!userlog_open_file(path));
+    userlog_close();
+    FILE *input = fopen(path, "rb");
+    assert(input && !fseek(input, 8 + 2 * DJ_ROW, SEEK_SET));
+    unsigned char bytes_on_disk[DJ_ROW];
+    assert(fread(bytes_on_disk, 1, DJ_ROW, input) == DJ_ROW);
+    DurableRow last;
+    assert(dj_decode(bytes_on_disk, 2, &last));
+    assert(last.kind == 'L' && last.actor == 1 && last.target == 2);
+    assert(fgetc(input) == EOF && feof(input));
+    assert(!fclose(input));
+    puts("PASS: login overflow stops appends and preserves the rejected row");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -175,6 +211,7 @@ int main(int argc, char **argv) {
     userlog_close();
     check_lock_contents(argv[1]);
     check_summary_fields(argv[1]);
+    check_apply_failure(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
