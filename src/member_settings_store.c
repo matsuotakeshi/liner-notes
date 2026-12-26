@@ -220,24 +220,29 @@ int member_settings_repository_charset_save(uint32_t user, TerminalEncoding enco
         encoding);
 }
 
+/* Keep the repository's legacy key range. Member Core separately checks
+ * which scopes a caller can supply and validates their syntax. */
+static int valid_check_key(unsigned kind, const char *scope) {
+    return kind < MEMBER_CHECK_KIND_COUNT && scope &&
+           (!*scope || kind < MEMBER_CHECK_MMM || kind == MEMBER_CHECK_VS);
+}
+
 int member_settings_repository_check_get(uint32_t user, unsigned kind, const char *scope,
                                          uint64_t *stamp) {
     if (!stamp) {
         return 0;
     }
     *stamp = 0;
-    if (!user || kind >= MEMBER_CHECK_KIND_COUNT || !scope ||
-        ((kind >= 3 && kind != MEMBER_CHECK_VS) && *scope)) {
+    if (!user || !valid_check_key(kind, scope)) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt(
-        *scope ? "SELECT stamp FROM news_scoped WHERE user=? AND kind=? AND scope=?"
-               : "SELECT stamp FROM news WHERE user=? AND kind=?");
+    sqlite3_stmt *s = setting_statement(
+        user, *scope ? "SELECT stamp FROM news_scoped WHERE user=? AND kind=? AND scope=?"
+                     : "SELECT stamp FROM news WHERE user=? AND kind=?");
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK;
+    int ok = sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK;
     if (ok && *scope) {
         ok = sqlite3_bind_text(s, 3, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK;
     }
@@ -261,21 +266,17 @@ int member_settings_repository_check_get(uint32_t user, unsigned kind, const cha
     return ok;
 }
 
-int member_settings_repository_check_save(uint32_t user, unsigned kind, const char *scope,
-                                          uint64_t stamp) {
-    if (!user || kind >= MEMBER_CHECK_KIND_COUNT || !scope ||
-        ((kind >= 3 && kind != MEMBER_CHECK_VS) && *scope) || stamp > INT64_MAX) {
+/* The caller chooses whether the stored stamp can move backward. */
+static int write_stamp(uint32_t user, unsigned kind, const char *scope, uint64_t stamp,
+                       const char *sql) {
+    if (stamp > INT64_MAX) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt(
-        *scope
-            ? "INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?,?,?,?) ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=max(stamp,excluded.stamp)"
-            : "INSERT INTO news VALUES(?,?,?) ON CONFLICT(user,kind) DO UPDATE SET stamp=max(stamp,excluded.stamp)");
+    sqlite3_stmt *s = setting_statement(user, sql);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK &&
+    int ok = sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK &&
              sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK;
     if (ok && *scope) {
         ok = sqlite3_bind_text(s, 4, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK;
@@ -283,18 +284,24 @@ int member_settings_repository_check_save(uint32_t user, unsigned kind, const ch
     return finish_settings_write(s, ok);
 }
 
+int member_settings_repository_check_save(uint32_t user, unsigned kind, const char *scope,
+                                          uint64_t stamp) {
+    if (!user || !valid_check_key(kind, scope)) {
+        return 0;
+    }
+    const char *sql = *scope
+        ? "INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?,?,?,?) "
+          "ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=max(stamp,excluded.stamp)"
+        : "INSERT INTO news VALUES(?,?,?) "
+          "ON CONFLICT(user,kind) DO UPDATE SET stamp=max(stamp,excluded.stamp)";
+    return write_stamp(user, kind, scope, stamp, sql);
+}
+
 int member_settings_repository_sequencer_set(uint32_t user, unsigned kind, uint64_t stamp) {
-    if (!user || (kind < MEMBER_CHECK_MMM || kind >= MEMBER_CHECK_KIND_COUNT) ||
-        stamp > INT64_MAX) {
+    if (kind < MEMBER_CHECK_MMM || kind >= MEMBER_CHECK_KIND_COUNT) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt(
-        "INSERT INTO news(user,kind,stamp) VALUES(?,?,?) ON CONFLICT(user,kind) DO UPDATE SET stamp=excluded.stamp");
-    if (!s) {
-        return 0;
-    }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK &&
-             sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK;
-    return finish_settings_write(s, ok);
+    return write_stamp(user, kind, "", stamp,
+                       "INSERT INTO news(user,kind,stamp) VALUES(?,?,?) "
+                       "ON CONFLICT(user,kind) DO UPDATE SET stamp=excluded.stamp");
 }
