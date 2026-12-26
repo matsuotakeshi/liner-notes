@@ -171,6 +171,15 @@ def run(binary):
         )
         retention = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retention)
+        # read_rows decodes each fragment independently, including the boundary
+        # just before the first multibyte character in board 4's guide.
+        _, records = retention.read_rows(original, {b'LNBDP001'})
+        guide = [row for row in records if row['target'] == 4 and row['kind'] in 'IJE']
+        assert [row['kind'] for row in guide] == ['I', 'J', 'J', 'E']
+        assert all(row['actor'] == 1 for row in guide)
+        body = guide[1]['text'] + guide[2]['text']
+        assert 'あいう' in body and guide[0]['text'] == str(len(body.encode('utf-8')))
+        assert guide[-1]['text'] == ''
         reject_invalid_edits(binary, board, users, retention)
         retention.run(pathlib.Path(str(board) + '.boardaccess'), p / 'retained', 0)
         for suffix in ('.boardpolicy', '.boardmoves', '.boardaccess'):
