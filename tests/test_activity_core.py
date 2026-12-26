@@ -97,9 +97,11 @@ def run(binary, sqlite):
             assert through(a, b'GATHER END') == snapshot
             connections = rows(a, 'CONNECTIONS', b'END CONNECTIONS')
             connection_id = int(guest.greeting.split()[1])
-            assert any(
-                x.startswith(f'CONNECTION {connection_id} guest '.encode()) for x in connections
-            )
+            guest_prefix = f'CONNECTION {connection_id} guest '.encode()
+            guest_rows = [line for line in connections if line.startswith(guest_prefix)]
+            assert len(guest_rows) == 1, connections
+            address, port = guest.sock.getsockname()
+            assert guest_rows[0].split()[5] == f'{address}:{port}'.encode(), guest_rows
             expect(a, 'ANNOUNCE activity-notice', b'ANNOUNCE SENT')
             expect(
                 a, f'DISCONNECT {connection_id} CONFIRM', f'DISCONNECTED {connection_id}'.encode()

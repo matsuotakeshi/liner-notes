@@ -316,6 +316,15 @@ def endpoint_before_storage(binary):
             assert result.returncode == 2 and not result.stdout, (positional, result)
             assert result.stderr.splitlines()[-1].startswith(reason), (positional, result)
             assert not list(root.iterdir()), (positional, list(root.iterdir()))
+        ssh_error = b'SSH requires members, a host key and numeric IPv4 bind'
+        for address in ('localhost', '::1', '256.0.0.1', '127.0.0.1:23'):
+            ssh = ['--ssh-port', '2222', '--ssh-host-key', files[3], '--ssh-bind', address]
+            for bind, reason in ((address, invalid_bind), ('127.0.0.1', ssh_error)):
+                command = [executable, '--bind', bind, *ssh, '0', *files[:2]]
+                result = subprocess.run(command, capture_output=True, timeout=10)
+                assert result.returncode == 2 and not result.stdout, (command, result)
+                assert result.stderr.splitlines()[-1].startswith(reason), (command, result)
+                assert not list(root.iterdir()), (command, list(root.iterdir()))
     print('PASS: endpoint validation precedes database and positional file setup')
 
 
