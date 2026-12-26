@@ -244,6 +244,11 @@ static void fragmented_resume(const char *root, const char *source) {
     assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_STORAGE);
     assert(!syncs_left && !next && remaining == 1);
     assert(vault_upload_status(v, &owner, id, &state) == VAULT_OK && state.received == 7);
+    /* Even a complete replay must sync before it can acknowledge the file. */
+    remaining = 2;
+    syncs_left = 1;
+    assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_STORAGE);
+    assert(!syncs_left && !next && remaining == 1);
     assert(vault_upload_write(v, &owner, id, 1, data + 1, 6, &next) == VAULT_OK);
     assert(next == 7 && !remaining);
     vault_set_guard(v, NULL, NULL);
