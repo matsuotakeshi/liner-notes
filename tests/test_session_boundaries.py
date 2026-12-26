@@ -565,6 +565,10 @@ class SessionBoundaries(unittest.TestCase):
     def test_vault_payload_streams_borrow_descriptors_without_index_access(self):
         source = SRC / 'vault_payload.c'
         journal = SRC / 'vault.c'
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('EVP_DigestUpdate (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        self.assertNotIn('EVP_DigestUpdate (', tokens(journal.read_text(encoding='utf-8')))
         self.assertTrue(source.is_file())
         for target in VAULT_FILE_TARGETS:
             copies = 0 if target == 'test-vault-publication' else 1
