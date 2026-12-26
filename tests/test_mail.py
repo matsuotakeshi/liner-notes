@@ -132,16 +132,30 @@ def run(binary):
                 b.close()
                 s.close()
             assert journal.read_bytes() == raw
-        bad = bytearray(raw)
-        bad[8 + 20 : 8 + 24] = struct.pack('<I', 999)
-        h = 2166136261
-        for v in bad[8 : 8 + 1148]:
-            h = ((h ^ v) * 16777619) & 0xFFFFFFFF
-        struct.pack_into('<I', bad, 8 + 1148, h)
+
+        def changed_recipient(offset, recipient):
+            # All rows in this fixture use the original fixed-size mail record.
+            changed = bytearray(raw)
+            struct.pack_into('<I', changed, offset + 20, recipient)
+            h = 2166136261
+            for v in changed[offset : offset + 1148]:
+                h = ((h ^ v) * 16777619) & 0xFFFFFFFF
+            struct.pack_into('<I', changed, offset + 1148, h)
+            return changed
+
+        bad = changed_recipient(8, 999)
+        reply = next(
+            pos
+            for pos in range(8, len(raw), 1152)
+            if raw[pos] == ord('S') and struct.unpack_from('<I', raw, pos + 8)[0] == 2
+        )
+        assert struct.unpack_from('<III', raw, reply + 16) == (2, 1, 1)
+        # Carol exists but did not send the parent. Stop here to isolate reply validation.
+        misdirected = changed_recipient(reply, 3)[: reply + 1152]
         checksum_error = bytearray(raw)
         checksum_error[-1] ^= 1
         excessive = raw[:8] + b'u\0\xff' + raw[11:]
-        for damaged in [bad, raw[:-1], raw[:11], checksum_error, excessive]:
+        for damaged in [bad, misdirected, raw[:-1], raw[:11], checksum_error, excessive]:
             journal.write_bytes(damaged)
             r = subprocess.run(
                 [binary, '0', str(data), str(members)], capture_output=True, timeout=10
