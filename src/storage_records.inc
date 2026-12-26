@@ -30,6 +30,20 @@ static uint32_t event_sum(const unsigned char *r, size_t n) {
     return record_fnv1a(r, n - 4);
 }
 
+/* The first two parameters select a stream and an exact or upper-bound byte offset.
+ * The caller owns the returned statement until it finalizes the row operation. */
+static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const char *query) {
+    sqlite3_stmt *q = NULL;
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+        return NULL;
+    }
+    if (sqlite3_bind_int64(q, 1, s->id) != SQLITE_OK || sqlite3_bind_int64(q, 2, at) != SQLITE_OK) {
+        sqlite3_finalize(q);
+        return NULL;
+    }
+    return q;
+}
+
 #include "storage_normalized.inc"
 #include "storage_vault.inc"
 static int row_schema(sqlite3 *db) {
@@ -215,12 +229,10 @@ static int load_event_row(Store *s, sqlite3_int64 at) {
         query, sizeof(query),
         "SELECT offset,event_type,sequence,actor_id,target_id,created_at,text,checksum,flags,context_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
         row_tables[s->kind]);
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = prepare_record_at(s, at, query);
+    if (!q) {
         return 0;
     }
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, at);
     int ok = sqlite3_step(q) == SQLITE_ROW && decode_event_row(s, at, q);
     sqlite3_finalize(q);
     return ok;
@@ -245,12 +257,10 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
     char query[240];
     snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
              row_tables[s->kind]);
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    if (!q) {
         return 0;
     }
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, offset);
     sqlite3_bind_int(q, 3, r[0]);
     sqlite3_bind_int64(q, 4, record_get32(r + 4));
     sqlite3_bind_int64(q, 5, record_get32(r + layout.actor));
@@ -313,14 +323,12 @@ static int valid_record_numbers(sqlite3_stmt *q, int kind) {
  * sequence even when the header declares zero attachments. */
 static int read_mail_attachments(Store *s, sqlite3_int64 offset, unsigned char *ids,
                                  unsigned count) {
-    sqlite3_stmt *q = NULL;
     const char *query = "SELECT ordinal,file_id FROM mail_attachments "
                         "WHERE stream=? AND offset=? ORDER BY ordinal";
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    if (!q) {
         return 0;
     }
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, offset);
     unsigned seen = 0;
     int rc;
     while ((rc = sqlite3_step(q)) == SQLITE_ROW) {
@@ -525,12 +533,10 @@ static int row_load(Store *s, sqlite3_int64 at) {
         sqltext, sizeof(sqltext),
         "SELECT offset,length,record_id,parent_id,actor_id,recipient_id,created_at,title,body,login,salt,password_hash,attributes,event_type,sender_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
         row_tables[s->kind]);
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, sqltext, -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = prepare_record_at(s, at, sqltext);
+    if (!q) {
         return 0;
     }
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, at);
     int ok = sqlite3_step(q) == SQLITE_ROW && decode_record_row(s, at, q);
     sqlite3_finalize(q);
     return ok;
@@ -639,13 +645,11 @@ static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned 
     char query[300];
     snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
              row_tables[s->kind]);
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    if (!q) {
         return 0;
     }
     const int auth = s->kind == 3 && member_row_has_credentials(r);
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, offset);
     sqlite3_bind_int64(q, 3, (sqlite3_int64)n);
     sqlite3_bind_int64(q, 4, fields->id);
     sqlite3_bind_int64(q, 5, fields->parent);

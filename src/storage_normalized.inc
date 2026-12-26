@@ -221,11 +221,10 @@ static int normal_fields(Store *s, sqlite3_int64 offset, int event, unsigned cha
         return 0;
     }
     char query[1024];
-    sqlite3_stmt *q = NULL;
-    int ok = normal_query(spec, writing, query, sizeof(query)) &&
-             sqlite3_prepare_v2(s->db, query, -1, &q, NULL) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 1, s->id) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 2, offset) == SQLITE_OK;
+    sqlite3_stmt *q = normal_query(spec, writing, query, sizeof(query))
+                          ? prepare_record_at(s, offset, query)
+                          : NULL;
+    int ok = q != NULL;
     if (ok) {
         ok = writing ? normal_insert(q, spec, s->kind, event, a)
                      : normal_select(q, spec, s->kind, event, a);

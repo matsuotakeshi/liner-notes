@@ -69,24 +69,20 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
            !memcmp(r + 608, sum, 32);
 }
 static int vault_row_load(Store *s, sqlite3_int64 at) {
-    sqlite3_stmt *q = NULL;
-    int ok =
-        sqlite3_prepare_v2(
-            s->db,
-            "SELECT event_type,file_id,size,created_at,sha256,name,description,publisher,category,actor,text,checksum,offset FROM vault_records WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
-            -1, &q, NULL) == SQLITE_OK;
+    const char *query =
+        "SELECT event_type,file_id,size,created_at,sha256,name,description,publisher,category,actor,text,checksum,offset FROM vault_records WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1";
+    sqlite3_stmt *q = prepare_record_at(s, at, query);
+    if (!q) {
+        return 0;
+    }
+    int ok = sqlite3_step(q) == SQLITE_ROW;
     if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, at);
-        ok = sqlite3_step(q) == SQLITE_ROW;
+        sqlite3_int64 offset = sqlite3_column_int64(q, 12);
+        ok = offset >= 8 && (offset - 8) % 640 == 0 && at - offset < 640 &&
+             vault_row_encode(q, s->row_cache);
         if (ok) {
-            sqlite3_int64 offset = sqlite3_column_int64(q, 12);
-            ok = offset >= 8 && (offset - 8) % 640 == 0 && at - offset < 640 &&
-                 vault_row_encode(q, s->row_cache);
-            if (ok) {
-                s->row_at = offset;
-                s->row_bytes = 640;
-            }
+            s->row_at = offset;
+            s->row_bytes = 640;
         }
     }
     sqlite3_finalize(q);
@@ -100,13 +96,10 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
     uint64_t stamp = record_get64(r + stamp_at);
     if (stamp > INT64_MAX)
         return 0;
-    sqlite3_stmt *q = NULL;
-    int ok =
-        sqlite3_prepare_v2(s->db, "INSERT INTO vault_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                           -1, &q, NULL) == SQLITE_OK;
+    const char *query = "INSERT INTO vault_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    int ok = q != NULL;
     if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, offset);
         sqlite3_bind_int(q, 3, r[0]);
         sqlite3_bind_int64(q, 4, record_get32(r + 4));
         sqlite3_bind_int64(q, 5, entry ? record_get32(r + 8) : 0);
