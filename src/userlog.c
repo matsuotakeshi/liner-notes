@@ -22,7 +22,12 @@ typedef struct {
     uint32_t id, user, connection;
     char kind;
     uint64_t at, elapsed;
-    char transport[8];
+    /* Rebuilt in memory on replay. Only connection starts carry transport,
+     * and only logins carry a member's lifetime ordinal. */
+    union {
+        char transport[8];
+        uint64_t ordinal;
+    };
 } Event;
 typedef struct {
     uint64_t logins, elapsed, last;
@@ -94,7 +99,9 @@ static int apply_summary(const DurableRow *row) {
     return 1;
 }
 
-static int apply_login(Live *l, const DurableRow *r) {
+/* Summaries precede all logins, including after retention. Return the
+ * resulting one-based ordinal, or zero if the login was rejected. */
+static uint64_t apply_login(Live *l, const DurableRow *r) {
     if (!r->actor || l->user || *r->text) {
         return 0;
     }
@@ -108,7 +115,7 @@ static int apply_login(Live *l, const DurableRow *r) {
     if (r->time > account->last) {
         account->last = r->time;
     }
-    return 1;
+    return account->logins;
 }
 
 static int apply_duration(Live *l, const DurableRow *r) {
@@ -152,7 +159,8 @@ static int apply_event(void *context, const DurableRow *row) {
         slot->id = row->sequence;
         snprintf(event.transport, sizeof(event.transport), "%.7s", row->text);
     } else if (row->kind == 'L') {
-        if (!apply_login(slot, row)) {
+        event.ordinal = apply_login(slot, row);
+        if (!event.ordinal) {
             return 0;
         }
     } else {
@@ -595,7 +603,7 @@ static const char *login_transport(size_t login) {
 
 /* One connection can have multiple logins. Stop at the first logout or
  * disconnect after this login, including the last checkpoint on a crash. */
-static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSessionRow *row) {
+static void session_row(size_t index, uint64_t now, UserlogSessionRow *row) {
     const Event *e = &events[index];
     uint64_t end = 0;
     uint64_t elapsed = 0;
@@ -619,22 +627,8 @@ static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSess
                                .login_at = e->at,
                                .logout_at = end,
                                .seconds = elapsed / 1000,
-                               .ordinal = number};
+                               .ordinal = e->ordinal};
     strcpy(row->transport, login_transport(index));
-}
-
-/** Select the same counter when skipping newer pages and when emitting a login.
- * @param event Borrowed event from the replayed ledger.
- * @param user Requested member, already validated.
- * @param all Include all members instead of the requested member alone.
- * @param newer One counter for a personal page, or one per member ID for all.
- * @return Borrowed counter for a matching login, otherwise NULL.
- */
-static uint64_t *login_counter(const Event *event, uint32_t user, int all, uint64_t *newer) {
-    if (event->kind != 'L' || (!all && event->user != user)) {
-        return NULL;
-    }
-    return &newer[all ? event->user : 0];
 }
 
 const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64_t now,
@@ -644,32 +638,15 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
     if (error) {
         return error;
     }
-    /* A login's ordinal is its member's lifetime count minus newer logins. */
-    size_t counters = all ? account_slots() : 1;
-    uint64_t *newer = calloc(counters, sizeof(*newer));
-    if (!newer) {
-        return "ERR userlog allocation\r\n";
-    }
     HistoryWindow window = history_window(cursor);
-    for (size_t i = count; i > window.position; i--) {
-        uint64_t *seen = login_counter(&events[i - 1], user, all, newer);
-        if (seen) {
-            (*seen)++;
-        }
-    }
     while (window.position > window.lower &&
            page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
         const Event *e = &events[--window.position];
-        uint64_t *seen = login_counter(e, user, all, newer);
-        if (!seen) {
-            continue;
+        if (e->kind == 'L' && (all || e->user == user)) {
+            session_row(window.position, now, &page->rows[page->count++]);
         }
-        uint64_t number = totals[e->user].logins - *seen;
-        (*seen)++;
-        session_row(window.position, number, now, &page->rows[page->count++]);
     }
     page->next = history_continuation(window);
-    free(newer);
     return NULL;
 }
 
