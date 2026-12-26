@@ -259,6 +259,51 @@ static void check_late_login(const char *base) {
     userlog_keep = keep;
 }
 
+/* A recovered connection consumes one retention slot, just like a normal
+ * disconnect. An open connection consumes none, even at the exact limit. */
+static void check_closed_pair(char older, char newer) {
+    UserlogReport page;
+    assert(!userlog_snapshot(0, 0, 1, 0, 90000, &page));
+    assert(page.count == 4 && !page.next);
+    assert(page.rows[0].kind == newer && page.rows[0].connection == 3);
+    assert(page.rows[1].kind == 'C' && page.rows[1].id == 3);
+    assert(page.rows[2].kind == older && page.rows[2].connection == 1);
+    assert(page.rows[3].kind == 'C' && page.rows[3].id == 1);
+}
+
+static void check_retention_limit(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.limit", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    unsigned keep = userlog_keep;
+    userlog_keep = 2;
+    assert(userlog_open_file(path));
+    assert(userlog_connect(1, "TELNET", 1000));
+    assert(userlog_disconnect(1, 2000));
+    assert(userlog_connect(7, "RAW", 3000));
+    userlog_close();
+    assert(userlog_open_file(path));
+    check_closed_pair('E', 'X');
+
+    assert(userlog_connect(2, "RAW", 4000));
+    assert(userlog_maintain());
+    UserlogReport page;
+    assert(!userlog_snapshot(0, 0, 1, 0, 5000, &page));
+    assert(page.count == 5 && page.rows[0].kind == 'C' && page.rows[0].id == 5);
+    assert(userlog_disconnect(2, 6000));
+    check_closed_pair('X', 'E');
+    assert(userlog_connect(1, "TELNET", 7000));
+    assert(userlog_disconnect(1, 8000));
+    check_closed_pair('E', 'E');
+    assert(userlog_maintain());
+    userlog_close();
+    assert(userlog_open_file(path));
+    check_closed_pair('E', 'E');
+    userlog_close();
+    userlog_keep = keep;
+    puts("PASS: recovered and normal connections share the retention limit");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -316,6 +361,7 @@ int main(int argc, char **argv) {
     check_apply_failure(argv[1]);
     check_append_order(argv[1]);
     check_late_login(argv[1]);
+    check_retention_limit(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
