@@ -292,12 +292,30 @@ def endpoint_before_storage(binary):
         root = pathlib.Path(directory)
         args = [executable, '--bind', 'invalid', '--database', str(root / 'site.db')]
         files = [str(root / name) for name in ('board', 'members', 'catalog', 'extra')]
-        for count in range(5):
-            result = subprocess.run([*args, '0', *files[:count]], capture_output=True, timeout=10)
-            reason = b'invalid --bind address:' if count <= 3 else b'usage: runtime '
-            assert result.returncode == 2 and not result.stdout, (count, result)
-            assert result.stderr.splitlines()[-1].startswith(reason), (count, result)
-            assert not list(root.iterdir()), (count, list(root.iterdir()))
+        # A valid positional port reaches address validation, even with an empty
+        # file name. Keep the historical decimal strtol syntax for this port.
+        invalid_bind = b'invalid --bind address:'
+        usage = b'usage: runtime '
+        cases = [(['0', *files[:n]], invalid_bind if n <= 3 else usage) for n in range(5)]
+        cases.extend(
+            [
+                (['65535', '', '', ''], invalid_bind),
+                ([' +0023'], invalid_bind),
+                (['-0'], invalid_bind),
+                ([], usage),
+                ([''], usage),
+                (['23 '], usage),
+                (['0x10'], usage),
+                (['-1'], usage),
+                (['65536'], usage),
+                (['9' * 32], usage),
+            ]
+        )
+        for positional, reason in cases:
+            result = subprocess.run([*args, *positional], capture_output=True, timeout=10)
+            assert result.returncode == 2 and not result.stdout, (positional, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (positional, result)
+            assert not list(root.iterdir()), (positional, list(root.iterdir()))
     print('PASS: endpoint validation precedes database and positional file setup')
 
 
