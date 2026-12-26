@@ -2,14 +2,14 @@
 #include "board_policy.h"
 #include "catalog.h"
 #include "members.h"
+#include "journal_number.h"
 #include "journal_text.h"
 #include "store_limits.h"
 #include "board_password.h"
 #include "hex_lower.h"
 #include <openssl/crypto.h>
 #include <string.h>
-#include <inttypes.h>
-#include <stdlib.h>
+#include <stdio.h>
 typedef struct {
     int deleted, menu;
     uint32_t order, max_articles, keep, revision;
@@ -22,27 +22,41 @@ static Durable journal = {-1, 0, 0};
 static const uint32_t *unlocked;
 static JournalText guide;
 static char pending_info[BOARD_INFO_MAX + 1];
-static int parse_options(const char *text, Policy *p) {
-    char kind[8], canonical[128];
-    uint32_t order, articles, keep;
+
+/** Check the complete record before changing any policy field. The live
+ * command passes NULL to validate before append. Replay publishes the values
+ * while keeping existing guide, password and deletion state intact. */
+static int parse_options(const char *text, Policy *out) {
+    int menu;
+    if (!strncmp(text, "BOARD ", 6)) {
+        menu = 0;
+        text += 6;
+    } else if (!strncmp(text, "MENU ", 5)) {
+        menu = 1;
+        text += 5;
+    } else {
+        return 0;
+    }
+    uint32_t order;
+    uint32_t articles;
     uint64_t bytes;
-    int n = 0;
-    if (sscanf(text, "%7s %u %u %" SCNu64 " %u%n", kind, &order, &articles, &bytes, &keep, &n) !=
-            5 ||
-        text[n] || (strcmp(kind, "BOARD") && strcmp(kind, "MENU")) || articles > CONTENT_ID_MAX ||
-        bytes > 1099511627776ULL || keep > 100000)
+    uint32_t keep;
+    if (!journal_number32(&text, UINT32_MAX, ' ', &order) ||
+        !journal_number32(&text, CONTENT_ID_MAX, ' ', &articles) ||
+        !journal_number64(&text, UINT64_C(1099511627776), ' ', &bytes) ||
+        !journal_number32(&text, 100000, '\0', &keep)) {
         return 0;
-    snprintf(canonical, sizeof(canonical), "%s %u %u %" PRIu64 " %u", kind, order, articles, bytes,
-             keep);
-    if (strcmp(text, canonical))
-        return 0;
-    p->menu = !strcmp(kind, "MENU");
-    p->order = order;
-    p->max_articles = articles;
-    p->max_bytes = bytes;
-    p->keep = keep;
+    }
+    if (out) {
+        out->menu = menu;
+        out->order = order;
+        out->max_articles = articles;
+        out->max_bytes = bytes;
+        out->keep = keep;
+    }
     return 1;
 }
+
 static int information_valid(const char *s) {
     for (const unsigned char *p = (const unsigned char *)s; *p; p++)
         if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127)
@@ -73,11 +87,13 @@ static int apply(void *unused, const DurableRow *r) {
     }
     if (r->kind == 'I') {
         uint32_t length;
-        return journal_text_number(r->text, BOARD_INFO_MAX, '\0', &length) &&
+        const char *cursor = r->text;
+        return journal_number32(&cursor, BOARD_INFO_MAX, '\0', &length) &&
                journal_text_begin(&guide, r, length, pending_info, sizeof(pending_info));
     }
-    if (r->kind == 'O')
+    if (r->kind == 'O') {
         return parse_options(r->text, p);
+    }
     if (r->kind == 'D') {
         if (*r->text || r->target == 1 || p->deleted)
             return 0;
@@ -174,12 +190,13 @@ static int append(uint32_t board, uint32_t actor, char kind, const char *text) {
     return append_policy(&row);
 }
 
-int policy_options(uint32_t b, uint32_t actor, const char *text) {
-    Policy p = {0};
-    if (!parse_options(text, &p))
+int policy_options(uint32_t board, uint32_t actor, const char *text) {
+    if (!parse_options(text, NULL)) {
         return -1;
-    return append(b, actor, 'O', text);
+    }
+    return append(board, actor, 'O', text);
 }
+
 int policy_password(uint32_t b, uint32_t actor, const char *password) {
     if (!*password) {
         return append(b, actor, 'P', "");

@@ -37,4 +37,16 @@ static inline int journal_number64(const char **cursor, uint64_t limit, char sep
     return 1;
 }
 
+/** Apply the same canonical spelling to a field with a 32-bit bound.
+ * The inclusive limit is checked before narrowing the value. */
+static inline int journal_number32(const char **cursor, uint32_t limit, char separator,
+                                   uint32_t *out) {
+    uint64_t value;
+    if (!journal_number64(cursor, limit, separator, &value)) {
+        return 0;
+    }
+    *out = (uint32_t)value;
+    return 1;
+}
+
 #endif

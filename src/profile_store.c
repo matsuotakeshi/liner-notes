@@ -2,6 +2,7 @@
 #include "storage_sqlite.h"
 #include "profile_store.h"
 #include "app_limits.h"
+#include "journal_number.h"
 #include "journal_text.h"
 #include "members.h"
 #include "extras.h"
@@ -116,8 +117,9 @@ static int apply(void *unused, const DurableRow *row) {
     }
     uint32_t field;
     uint32_t value;
-    const char *space = journal_text_number(row->text, PROFILE_BUFFER, ' ', &field);
-    if (!space || !journal_text_number(space + 1, CONTENT_BODY, '\0', &value)) {
+    const char *cursor = row->text;
+    if (!journal_number32(&cursor, PROFILE_BUFFER, ' ', &field) ||
+        !journal_number32(&cursor, CONTENT_BODY, '\0', &value)) {
         return 0;
     }
     if (row->kind == 'V') {

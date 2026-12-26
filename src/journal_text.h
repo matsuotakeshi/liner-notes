@@ -4,7 +4,6 @@
 #ifndef LINER_JOURNAL_TEXT_H
 #define LINER_JOURNAL_TEXT_H
 
-#include "decimal_input.h"
 #include "durable.h"
 #include "utf8_scalar.h"
 
@@ -17,20 +16,6 @@ typedef struct {
 } JournalText;
 
 typedef enum { JOURNAL_TEXT_INVALID, JOURNAL_TEXT_MORE, JOURNAL_TEXT_COMPLETE } JournalTextStatus;
-
-/** Read a canonical decimal component of an I or V record. Journal fields
- * have no sign, leading zeroes, or whitespace beyond the exact separator.
- * Return a pointer to the separator on success, otherwise leave out untouched. */
-static inline const char *journal_text_number(const char *text, uint32_t limit, char separator,
-                                              uint32_t *out) {
-    uint32_t value;
-    const char *end = decimal_prefix(text, 0, limit, &value);
-    if (!end || *end != separator || (*text == '0' && end != text + 1)) {
-        return NULL;
-    }
-    *out = value;
-    return end;
-}
 
 /** Start an already identified I record. The store owns the scratch buffer
  * (including space for NUL) and keeps it alive until completion or close. */
