@@ -323,17 +323,38 @@ unsigned catalog_depth(uint32_t id) {
 const char *catalog_title(uint32_t id) {
     return boards[id].title;
 }
-static uint32_t next_sibling(uint32_t parent, uint32_t after) {
-    uint32_t best = 0;
-    for (uint32_t i = 1; i <= CATALOG_MAX; i++)
-        if (catalog_exists(i) && boards[i].parent == parent && !(parent == 0 && i == 1) &&
-            (!after || (parent == 0 && after == 1) || policy_order(i) > policy_order(after) ||
-             (policy_order(i) == policy_order(after) && i > after)))
-            if (!best || policy_order(i) < policy_order(best) ||
-                (policy_order(i) == policy_order(best) && i < best))
-                best = i;
-    return best;
+
+typedef struct {
+    uint32_t order;
+    uint32_t id;
+} SiblingKey;
+
+static int sibling_before(SiblingKey left, SiblingKey right) {
+    return left.order < right.order || (left.order == right.order && left.id < right.id);
 }
+
+static uint32_t next_sibling(uint32_t parent, uint32_t after) {
+    /* Board 1 starts the walk outside the sorted set of roots. The zero
+     * key precedes every real board, including those with order zero. */
+    uint32_t first_id = parent ? 1 : 2;
+    SiblingKey lower = {0};
+    if (after >= first_id) {
+        lower = (SiblingKey){policy_order(after), after};
+    }
+
+    SiblingKey best = {0};
+    for (uint32_t id = first_id; id <= CATALOG_MAX; id++) {
+        if (id == after || boards[id].parent != parent || !catalog_exists(id)) {
+            continue;
+        }
+        SiblingKey candidate = {policy_order(id), id};
+        if (sibling_before(lower, candidate) && (!best.id || sibling_before(candidate, best))) {
+            best = candidate;
+        }
+    }
+    return best.id;
+}
+
 uint32_t catalog_next(uint32_t id) {
     uint32_t child = next_sibling(id, 0);
     if (child)
