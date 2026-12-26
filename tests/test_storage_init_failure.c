@@ -24,6 +24,54 @@ static int test_sync(int fd) {
 #undef fsync
 #include "db_index.h"
 
+static void idle_statements(sqlite3 *db) {
+    for (sqlite3_stmt *q = sqlite3_next_stmt(db, NULL); q; q = sqlite3_next_stmt(db, q)) {
+        assert(!sqlite3_stmt_busy(q));
+    }
+}
+
+/* Use a sparse fixture to exercise 64-bit keys without a multi-terabyte file. */
+static void cached_block_queries(void) {
+    Store s = {.id = INT64_C(4294967297)};
+    const sqlite3_int64 wide = INT64_C(4294967296);
+    unsigned char block[BLOCK] = {1};
+    unsigned char copy[BLOCK];
+    assert(sqlite3_open(":memory:", &s.db) == SQLITE_OK);
+    assert(!length_refresh(&s));
+    assert(!block_read(&s, 0, copy) && !block_write(&s, 0, block));
+    assert(!sqlite3_next_stmt(s.db, NULL));
+    assert(sql(s.db, "CREATE TABLE streams(id INTEGER PRIMARY KEY,length INTEGER);"
+                     "CREATE TABLE blocks(stream INTEGER,number INTEGER,value BLOB,"
+                     "PRIMARY KEY(stream,number));"
+                     "INSERT INTO streams VALUES(1,7),(4294967297,4097);"
+                     "INSERT INTO blocks VALUES(1,0,zeroblob(4096))"));
+    assert(length_refresh(&s) && s.length == BLOCK + 1);
+    assert(!block_read(&s, 0, copy));
+    assert(!block_read(&s, 1, copy));
+    memset(copy, 0xff, BLOCK);
+    assert(block_read(&s, 2, copy));
+    static const unsigned char zero[BLOCK];
+    assert(!memcmp(copy, zero, BLOCK));
+    assert(block_write(&s, 0, block));
+    block[0] = 2;
+    assert(block_write(&s, wide, block));
+    assert(block_read(&s, 0, copy) && copy[0] == 1);
+    assert(block_read(&s, wide, copy) && !memcmp(copy, block, BLOCK));
+    idle_statements(s.db);
+
+    assert(sql(s.db, "BEGIN;UPDATE blocks SET value=x'01' WHERE stream=4294967297;"
+                     "DELETE FROM streams WHERE id=4294967297"));
+    assert(!length_refresh(&s) && s.length == BLOCK + 1);
+    assert(!block_read(&s, wide, copy));
+    idle_statements(s.db);
+    assert(sql(s.db, "ROLLBACK;UPDATE streams SET length=8192 WHERE id=4294967297"));
+    assert(length_refresh(&s) && s.length == 2 * BLOCK);
+    assert(block_read(&s, wide, copy) && !memcmp(copy, block, BLOCK));
+    release_stream_buffers(&s);
+    assert(!sqlite3_next_stmt(s.db, NULL));
+    assert(sqlite3_close(s.db) == SQLITE_OK);
+}
+
 static void reopen_body(const char *path) {
     assert(storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600) < 0);
     int stream = storage_open(path, O_RDWR | O_APPEND, 0);
@@ -181,6 +229,7 @@ static void structured_import(const char *database_path) {
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    cached_block_queries();
     fail_directory_sync = 1;
     assert(!storage_init(argv[1]));
     assert(storage_database() == NULL);
