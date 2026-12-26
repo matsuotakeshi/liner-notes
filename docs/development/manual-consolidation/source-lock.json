@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "95957d134d2c49b2ad8bed1e5979f9d920a5673aa0121998d7750b6790f33ae9",
+  "Makefile": "85036852c557c833aef63fa93dac72518893e04841c4467ee4132f31bd2d08c3",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -512,9 +512,9 @@
   "src/board_journal.h": "47e16afeb04b105dff56e90d96386abb30a89d1ac644e0a3ed52db14e39d1a31",
   "src/board_index.c": "b99c60a9ff55caaed82e9131ef9381b8e55e035f4d9bc123a70a032dd236efce",
   "src/board_index.h": "a9446188bdf4f8429cfb73e8b935e72a95e1bea0ec716b0e98247b8e43461f3f",
-  "src/board_store.c": "c16f2856358d64ebd92a0f9a05e3f8c88d22e06acd026b40fd4ed00cc13a97af",
+  "src/board_store.c": "0c2810ee956a011a2f850960df3783bf4113be106f15c894cdd5c1c13287a22d",
   "src/board_store.h": "c9e646091ca1ef3d0e458c83513febdeaaebc5577b8b858a4af23e84ce4446c4",
-  "tests/test_board_ownership.py": "6d7c32a610cb8fb091c98b9746cb111dceb880364581700d9a53a52a8c8883bc",
+  "tests/test_board_ownership.py": "8f10d41716c21607c982b207760fd3a7ec415c876f7b7ad4fb0bb061adfb2b5c",
   "tests/test_link_bbs.py": "63ab84f186b9478183911ccdad2a13187b08bff2c7ed1b8490424d18c7839b01",
   "src/board_access.h": "56bfb95590b5a2a62770bedaf2f6535b31c4466fe3b7d5afea99be01765d3790",
   "src/board_job.c": "f1273fd02cdaa8c7d308d7c618905ebab50d5d741f7ae32cc4bb934656c5f61d",
@@ -724,5 +724,9 @@
   "src/durable.h": "d4a2582d5dbc95536be2a41d919e81bfd690ad7166ac82916a71b8f04cc2bfb3",
   "tests/test_activity_store.c": "294358fe688d824d2173d622ea59f87562b49f597915b34d9e9342361beee868",
   "src/board_branch.h": "e6e4e98d9edac5937b241e171b5794e81a4237fde4da57efcc824da53dfc9e3d",
-  "tests/test_board_topology_core.c": "36e52d68faf35664b88023a7b5df09bf8e1f4e1931c3d491e33c137d6eed8262"
+  "tests/test_board_topology_core.c": "36e52d68faf35664b88023a7b5df09bf8e1f4e1931c3d491e33c137d6eed8262",
+  "src/db_index.h": "b40da67a820d67065547a32b7b8e676b070b7d41f74d6a14aa941f0ab7350559",
+  "src/extras.c": "505f87184a83464c1d37965b87d6968057461442b80e1e3a11ad552770999fb4",
+  "src/extras.h": "b59e17a22db4ee914f984ec89a96941b02f87f681b316e115adcb1c3be140eed",
+  "tests/test_db_search.c": "0d2ead935858233baed6d1fa499947fd65e682c8be046db2108eb362012f372c"
 }
