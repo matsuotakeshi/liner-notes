@@ -8,7 +8,6 @@
  * Use stable metadata, not a borrowed index cell that a live guard may evict.
  * No function here publishes an entry or changes a reservation.
  */
-#include "vault_paths.h"
 #include "vault_payload.h"
 
 typedef enum { PAYLOAD_IMPORT, PAYLOAD_COPY } VaultPayloadOperation;
@@ -37,8 +36,12 @@ VaultResult vault_stage_block(const char *root, const VaultPayloadGuard *guard, 
  * The final name may already exist, with or without the partial name. */
 VaultResult vault_stage_upload(const char *root, uint32_t id, const VaultEntry *upload);
 
-/** Remove a regular numbered file, then sync the directory even if already absent.
- * A failed probe or removal stops before sync. The caller selects the safe name. */
-VaultResult vault_remove_synced(const char *root, uint32_t id, VaultPayloadKind kind);
+/** Remove only the numbered file. Sync the directory even on an absent-file retry.
+ * Use only for a recorded deletion or a file known not to have been published. */
+VaultResult vault_discard_file(const char *root, uint32_t id);
+
+/** Under an active reservation, remove the partial name before the numbered file.
+ * Return VAULT_OK only after both names are absent and the directory is synced. */
+VaultResult vault_discard_upload(const char *root, uint32_t id);
 
 #endif

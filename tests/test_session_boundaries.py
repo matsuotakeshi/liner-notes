@@ -633,7 +633,12 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_staging.h', reachable(journal))
         body = tokens(journal.read_text(encoding='utf-8'))
-        for operation in ('vault_create_payload', 'vault_link_upload', 'vault_payload_resume'):
+        for operation in (
+            'vault_create_payload',
+            'vault_link_upload',
+            'vault_payload_resume',
+            'vault_remove_payload',
+        ):
             self.assertNotIn(operation + ' (', body)
 
     def test_vault_disk_usage_has_no_journal_or_session_state(self):

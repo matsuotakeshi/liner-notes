@@ -995,7 +995,7 @@ static VaultResult publish_payload(Vault *v, VaultPayloadOperation operation, in
     if (result != VAULT_DENIED && result != VAULT_LIMIT) {
         return result;
     }
-    VaultResult cleanup = vault_remove_synced(v->root, entry->id, VAULT_BIN);
+    VaultResult cleanup = vault_discard_file(v->root, entry->id);
     return cleanup == VAULT_OK ? result : cleanup;
 }
 
@@ -1216,7 +1216,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
             return result;
         }
     }
-    return vault_remove_synced(v->root, id, VAULT_BIN);
+    return vault_discard_file(v->root, id);
 }
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
@@ -1232,10 +1232,7 @@ VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
 /* Do not close the reservation until both names are gone. Unlike
  * reclaim, the cancellation record follows cleanup and directory sync. */
 static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, uint32_t id) {
-    if (!vault_remove_payload(v->root, id, VAULT_PART)) {
-        return VAULT_STORAGE;
-    }
-    VaultResult result = vault_remove_synced(v->root, id, VAULT_BIN);
+    VaultResult result = vault_discard_upload(v->root, id);
     if (result != VAULT_OK) {
         return result;
     }

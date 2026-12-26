@@ -12,11 +12,22 @@
 #define STAGE_SYNC storage_sync
 #endif
 
-VaultResult vault_remove_synced(const char *root, uint32_t id, VaultPayloadKind kind) {
+static VaultResult remove_synced(const char *root, uint32_t id, VaultPayloadKind kind) {
     if (!vault_remove_payload(root, id, kind) || !vault_sync_root(root)) {
         return VAULT_STORAGE;
     }
     return VAULT_OK;
+}
+
+VaultResult vault_discard_file(const char *root, uint32_t id) {
+    return remove_synced(root, id, VAULT_BIN);
+}
+
+VaultResult vault_discard_upload(const char *root, uint32_t id) {
+    if (!vault_remove_payload(root, id, VAULT_PART)) {
+        return VAULT_STORAGE;
+    }
+    return vault_discard_file(root, id);
 }
 
 VaultResult vault_stage_new(const char *root, const VaultPayloadGuard *guard,
@@ -41,7 +52,7 @@ VaultResult vault_stage_new(const char *root, const VaultPayloadGuard *guard,
     STAGE_CLOSE(target);
     if (!ok || !vault_sync_root(root)) {
         /* Both the original failure and a failed cleanup report storage failure. */
-        (void)vault_remove_synced(root, entry->id, VAULT_BIN);
+        (void)vault_discard_file(root, entry->id);
         return VAULT_STORAGE;
     }
     if (operation == PAYLOAD_IMPORT) {
@@ -106,5 +117,5 @@ VaultResult vault_stage_upload(const char *root, uint32_t id, const VaultEntry *
     if (!vault_sync_root(root)) {
         return VAULT_STORAGE;
     }
-    return vault_remove_synced(root, id, VAULT_PART);
+    return remove_synced(root, id, VAULT_PART);
 }
