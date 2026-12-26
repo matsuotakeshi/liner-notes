@@ -23,18 +23,8 @@ int member_settings_repository_now(uint64_t *stamp) {
     return 1;
 }
 
-/* Every setting uses the member number as the first SQL parameter. The caller
- * owns the returned statement, including on failure to bind later values. */
 static sqlite3_stmt *setting_statement(uint32_t user, const char *sql) {
-    if (!user) {
-        return NULL;
-    }
-    sqlite3_stmt *s = feature_ready_stmt(sql);
-    if (s && sqlite3_bind_int64(s, 1, user) != SQLITE_OK) {
-        sqlite3_finalize(s);
-        return NULL;
-    }
-    return s;
+    return user ? feature_ready_key_stmt(sql, user) : NULL;
 }
 
 /** The caller publishes the value only after successful finalization. A missing

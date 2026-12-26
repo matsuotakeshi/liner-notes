@@ -6,11 +6,11 @@
 
 int mmm_signature_load(uint32_t user, MmmSignature *out) {
     memset(out, 0, sizeof(*out));
-    sqlite3_stmt *s = feature_ready_stmt("SELECT body,automatic FROM mmm_signatures WHERE user=?");
+    sqlite3_stmt *s = feature_ready_key_stmt("SELECT body,automatic FROM mmm_signatures WHERE user=?", user);
     if (!s) {
         return 0;
     }
-    int rc = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int rc = sqlite3_step(s);
     int ok = rc == SQLITE_DONE;
     if (rc == SQLITE_ROW) {
         const char *body = (const char *)sqlite3_column_text(s, 0);
@@ -33,15 +33,16 @@ int mmm_signature_load(uint32_t user, MmmSignature *out) {
 }
 
 int mmm_signature_store(uint32_t user, const MmmSignature *signature) {
-    sqlite3_stmt *s = feature_ready_stmt(
+    sqlite3_stmt *s = feature_ready_key_stmt(
         *signature->body
             ? "INSERT INTO mmm_signatures(user,body,automatic) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET body=excluded.body,automatic=excluded.automatic"
-            : "DELETE FROM mmm_signatures WHERE user=?");
+            : "DELETE FROM mmm_signatures WHERE user=?",
+        user);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    if (ok && *signature->body) {
+    int ok = 1;
+    if (*signature->body) {
         ok = sqlite3_bind_text(s, 2, signature->body, -1, SQLITE_STATIC) == SQLITE_OK &&
              sqlite3_bind_int(s, 3, signature->automatic) == SQLITE_OK;
     }
@@ -53,11 +54,11 @@ int mmm_signature_store(uint32_t user, const MmmSignature *signature) {
 
 int mmm_notes_label_get(uint32_t board, char out[MMM_LABEL_MAX + 1]) {
     *out = 0;
-    sqlite3_stmt *s = feature_ready_stmt("SELECT label FROM mmm_board_labels WHERE board=?");
+    sqlite3_stmt *s = feature_ready_key_stmt("SELECT label FROM mmm_board_labels WHERE board=?", board);
     if (!s) {
         return 0;
     }
-    int rc = sqlite3_bind_int64(s, 1, board) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int rc = sqlite3_step(s);
     int ok = rc == SQLITE_DONE;
     if (rc == SQLITE_ROW && sqlite3_column_type(s, 0) == SQLITE_TEXT) {
         const char *label = (const char *)sqlite3_column_text(s, 0);
@@ -102,15 +103,16 @@ int mmm_notes_label_lookup(const char *label, uint32_t *board) {
 }
 
 int mmm_notes_label_save(uint32_t board, const char *label) {
-    sqlite3_stmt *s = feature_ready_stmt(
+    sqlite3_stmt *s = feature_ready_key_stmt(
         *label
             ? "INSERT INTO mmm_board_labels(board,label) VALUES(?,?) ON CONFLICT(board) DO UPDATE SET label=excluded.label"
-            : "DELETE FROM mmm_board_labels WHERE board=?");
+            : "DELETE FROM mmm_board_labels WHERE board=?",
+        board);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, board) == SQLITE_OK;
-    if (ok && *label) {
+    int ok = 1;
+    if (*label) {
         ok = sqlite3_bind_text(s, 2, label, -1, SQLITE_STATIC) == SQLITE_OK;
     }
     int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;
