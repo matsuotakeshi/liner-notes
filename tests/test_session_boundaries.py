@@ -576,6 +576,10 @@ class SessionBoundaries(unittest.TestCase):
             headers.isdisjoint((PRIVATE_HEADERS - {'member_record.h'}) | {'session_internal.h'})
         )
         self.assertIn('member_record.h', reachable(SRC / 'members.c'))
+        store = tokens((SRC / 'members.c').read_text(encoding='utf-8'))
+        self.assertIn('member_record_seal (', store)
+        self.assertIn('member_record_checked_key (', store)
+        self.assertNotIn('record_fnv1a (', store)
 
     def test_vault_file_transitions_only_use_decoded_values(self):
         source = SRC / 'vault_file_state.c'

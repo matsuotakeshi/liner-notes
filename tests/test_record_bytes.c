@@ -289,7 +289,26 @@ static void member_draft_bytes(void) {
     assert(!member_record_draft_header(row, &revision) && revision == 7);
 }
 
+static void member_checksums(void) {
+    unsigned char row[129] = {0};
+    member_record_profile(row, 42);
+    unsigned char original[sizeof(row)];
+    memcpy(original, row, sizeof(row));
+    uint32_t key = 77;
+    for (size_t size = 0; size < 128; size++) {
+        assert(!member_record_seal(row, size));
+        assert(!member_record_checked_key(row, size, &key) && key == 77);
+    }
+    assert(!memcmp(row, original, sizeof(row)));
+    row[128] = 0x5a;
+    assert(member_record_seal(row, 128) && row[128] == 0x5a);
+    assert(member_record_checked_key(row, 128, &key) && key == 42);
+    row[4] ^= 1;
+    assert(!member_record_checked_key(row, 128, &key) && key == 42);
+}
+
 int main(void) {
+    member_checksums();
     primitive_bytes();
     account_bytes();
     member_event_bytes();

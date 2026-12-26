@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
-#include "record_bytes.h"
 #include "group_bits.h"
 #include "runtime_limits.h"
 #include "member_record.h"
@@ -80,9 +79,6 @@ int members_registration_mode(void) {
 void members_registration(int mode) {
     registration = mode;
 }
-static uint32_t crc(const unsigned char *p) {
-    return record_fnv1a(p, 124);
-}
 int members_first_id(const char *name) {
     if (*name && !member_login_valid(name)) {
         return 0;
@@ -95,8 +91,7 @@ int members_first_id(const char *name) {
  * The caller handles positioning, synchronization and any failed-store state.
  */
 static int write_member_row(int out, unsigned char *row, size_t size) {
-    record_put32(row + size - 4, record_fnv1a(row, size - 4));
-    return journal_write_exact(out, row, size);
+    return member_record_seal(row, size) && journal_write_exact(out, row, size);
 }
 
 static int append_size(unsigned char *row, size_t size) {
@@ -111,7 +106,7 @@ static int append_size(unsigned char *row, size_t size) {
 }
 
 static int append(unsigned char *row) {
-    return append_size(row, 128);
+    return append_size(row, MEMBER_ROW_BYTES);
 }
 
 static void reset_draft_index(DraftIndex *draft, uint32_t revision) {
@@ -139,12 +134,11 @@ static int replay_draft(unsigned char *row) {
     if (!size) {
         return 0;
     }
-    if (!journal_read_exact(fd, row + 128, size - 128)) {
+    if (!journal_read_exact(fd, row + MEMBER_ROW_BYTES, size - MEMBER_ROW_BYTES)) {
         return 0;
     }
-    uint32_t id = record_get32(row + 4);
-    uint32_t revision;
-    if (record_fnv1a(row, size - 4) != record_get32(row + size - 4) || !id || id > count ||
+    uint32_t id, revision;
+    if (!member_record_checked_key(row, size, &id) || !id || id > count ||
         !member_record_draft_header(row, &revision)) {
         return 0;
     }
@@ -384,7 +378,7 @@ static int change_notification(uint32_t id, NotificationRecord event, Notificati
         return -1;
     }
     if (source == NOTIFICATION_LIVE) {
-        unsigned char row[128];
+        unsigned char row[MEMBER_ROW_BYTES];
         member_record_notification(row, id, event);
         if (!append(row)) {
             return -1;
@@ -450,13 +444,13 @@ static int replay_seen(const unsigned char *row, uint32_t id) {
 
 /** Fixed-size events share a checksum but not a common meaning for bytes 4..7. */
 static int replay_fixed(const unsigned char *row) {
-    if (crc(row) != record_get32(row + 124)) {
+    uint32_t id;
+    if (!member_record_checked_key(row, MEMBER_ROW_BYTES, &id)) {
         return 0;
     }
     if (row[0] == 'g') {
         return replay_group_move(row);
     }
-    uint32_t id = record_get32(row + 4);
     if (row[0] == 'A' || row[0] == 'J') {
         return replay_account(row, id);
     }
@@ -495,7 +489,7 @@ static int replay_fixed(const unsigned char *row) {
 }
 
 static int replay_member_journal(void) {
-    unsigned char row[CONTENT_BODY + 128];
+    unsigned char row[CONTENT_BODY + MEMBER_ROW_BYTES];
     /* Unlike draft continuations, headers and 128-byte prefixes require
      * a single complete transfer. Do not complete a short read here. */
     int n = (int)READ(fd, row, 8);
@@ -506,8 +500,8 @@ static int replay_member_journal(void) {
     } else if (n != 8 || memcmp(row, "RTMEMB01", 8)) {
         return 0;
     }
-    while ((n = (int)READ(fd, row, 128)) != 0) {
-        if (n != 128) {
+    while ((n = (int)READ(fd, row, MEMBER_ROW_BYTES)) != 0) {
+        if (n != MEMBER_ROW_BYTES) {
             return 0;
         }
         int draft = row[0] == 'D' || row[0] == 'd';
@@ -567,7 +561,7 @@ int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     if (!removal_matches(target, kind)) {
         return 0;
     }
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     uint64_t now = (uint64_t)time(NULL);
     member_record_removal(row, id, kind, actor, now);
     if (!append(row)) {
@@ -600,7 +594,7 @@ static const char *automatic_name(char *generated, size_t capacity) {
  */
 static int store_new_account(const char *name, const unsigned char salt[MEMBER_SALT_BYTES],
                              const unsigned char hash[MEMBER_HASH_BYTES]) {
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     int pending = registration == MEMBER_REGISTRATION_APPROVAL;
     member_record_account(row, count + 1, pending, name, salt, hash);
     int stored = append(row);
@@ -679,7 +673,7 @@ int members_mark(uint32_t user, uint32_t article, int seen) {
     }
     /* Preserve the high-water mark on write failure, but only publish a persisted bit. */
     note_seen_article(user, article);
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_seen(row, user, article, seen);
     if (!append(row)) {
         return 0;
@@ -702,7 +696,7 @@ int members_broken(void) {
  */
 static int store_password_change(uint32_t user, uint32_t reset_actor, const char *replacement,
                                  size_t length) {
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     uint64_t when = reset_actor ? (uint64_t)time(NULL) : 0;
     member_record_password_init(row, user, reset_actor, when);
     unsigned char *salt = row + MEMBER_SALT_OFFSET;
@@ -779,7 +773,7 @@ static int store_preferences(uint32_t id, const PreferenceRecord *value, int ful
     if (same_preferences(user, value, full)) {
         return 1;
     }
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_preferences(row, id, value);
     if (!append(row)) {
         return 0;
@@ -859,7 +853,7 @@ static int draft_matches(const DraftIndex *current, uint32_t expected, int remov
  * current here. Publish the revision and index only after successful sync. */
 static int append_draft(uint32_t user, DraftIndex *current, const MemberDraftRecord *value,
                         uint32_t *revision) {
-    unsigned char row[CONTENT_BODY + 128];
+    unsigned char row[CONTENT_BODY + MEMBER_ROW_BYTES];
     uint32_t next = current->revision + 1;
     size_t size = member_record_draft(row, user, next, value, MEMBER_DRAFT_LIVE);
     int saved = append_size(row, size);
@@ -986,7 +980,7 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     if (member->level == level && member->groups == groups) {
         return 2;
     }
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_level(row, user, actor, level, groups, rights_time());
     if (!append(row)) {
         return -1;
@@ -998,7 +992,7 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
 int members_approve(uint32_t user, uint32_t actor) {
     if (!members_pending(user) || !members_name(actor))
         return 0;
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_approval(row, user, actor, rights_time());
     if (!append(row))
         return -1;
@@ -1047,7 +1041,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
         return 2;
     }
     words[bit.word] = add ? word | bit.mask : word & ~bit.mask;
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_groups(row, user, actor, words, (uint64_t)time(NULL));
     if (!append(row)) {
         return -1;
@@ -1060,7 +1054,7 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     if (!members_name(actor) || !group_move_valid(from, to)) {
         return 0;
     }
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_group_move(row, from, to, actor, (uint64_t)time(NULL));
     if (!append(row)) {
         return -1;
@@ -1096,7 +1090,7 @@ int members_profile_marker(uint32_t user) {
         return 1;
     if (!members_name(user))
         return 0;
-    unsigned char row[128];
+    unsigned char row[MEMBER_ROW_BYTES];
     member_record_profile(row, user);
     if (!append(row))
         return 0;
@@ -1108,12 +1102,12 @@ int members_profile_marker(uint32_t user) {
  * revisions restart because no live sessions may retain them across this copy. */
 static int snapshot_account(int out, unsigned char *row, uint32_t id, const User *user) {
     member_record_account(row, id, user->pending, user->name, user->salt, user->hash);
-    return write_member_row(out, row, 128);
+    return write_member_row(out, row, MEMBER_ROW_BYTES);
 }
 
 static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
     member_record_level(row, id, id, user->level, user->groups, 0);
-    if (!write_member_row(out, row, 128)) {
+    if (!write_member_row(out, row, MEMBER_ROW_BYTES)) {
         return 0;
     }
     if (!user->group_high[0] && !user->group_high[1] && !user->group_high[2]) {
@@ -1122,7 +1116,7 @@ static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User 
     uint32_t words[4];
     group_bits_copy(words, user->groups, user->group_high);
     member_record_groups(row, id, id, words, 0);
-    return write_member_row(out, row, 128);
+    return write_member_row(out, row, MEMBER_ROW_BYTES);
 }
 
 static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const User *user) {
@@ -1131,14 +1125,14 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
     }
     PreferenceRecord value = preference_values(user);
     member_record_preferences(row, id, &value);
-    return write_member_row(out, row, 128);
+    return write_member_row(out, row, MEMBER_ROW_BYTES);
 }
 
 static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
                                  uint32_t target) {
     const NotificationRecord event = {.tag = tag, .enabled = 1, .target = target};
     member_record_notification(row, id, event);
-    return write_member_row(out, row, 128);
+    return write_member_row(out, row, MEMBER_ROW_BYTES);
 }
 
 static int snapshot_notifications(int out, unsigned char *row, uint32_t id, const User *user) {
@@ -1158,7 +1152,7 @@ static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t
     for (unsigned bit = 0; bit < 8; bit++) {
         if (bits & (1u << bit)) {
             member_record_seen(row, id, start + bit, 1);
-            if (!write_member_row(out, row, 128)) {
+            if (!write_member_row(out, row, MEMBER_ROW_BYTES)) {
                 return 0;
             }
         }
@@ -1200,7 +1194,7 @@ static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
     const User *user = member_index_user(id - 1);
     if (user->deleted) {
         member_record_removal(row, id, user->deleted, user->removed_actor, user->removed_time);
-        return write_member_row(out, row, 128);
+        return write_member_row(out, row, MEMBER_ROW_BYTES);
     }
     return snapshot_rights(out, row, id, user) && snapshot_preferences(out, row, id, user) &&
            snapshot_notifications(out, row, id, user) &&
@@ -1221,7 +1215,7 @@ int members_compact(const char *output) {
         return 0;
     }
     int ok = WRITE(out, "RTMEMB01", 8) == 8;
-    unsigned char row[CONTENT_BODY + 128];
+    unsigned char row[CONTENT_BODY + MEMBER_ROW_BYTES];
     /* Actors and muted targets may have larger IDs than the member referring to them. */
     for (uint32_t id = 1; ok && id <= count; id++) {
         ok = snapshot_account(out, row, id, member_index_user(id - 1));
@@ -1231,7 +1225,7 @@ int members_compact(const char *output) {
     }
     if (ok && profile_required) {
         member_record_profile(row, 1);
-        ok = write_member_row(out, row, 128);
+        ok = write_member_row(out, row, MEMBER_ROW_BYTES);
     }
     if (ok) {
         ok = SYNC(out) == 0;

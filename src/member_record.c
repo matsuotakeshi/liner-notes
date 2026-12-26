@@ -5,9 +5,32 @@
 #include "terminal_limits.h"
 #include <string.h>
 
+enum { CHECKSUM_BYTES = 4, FIXED_PAYLOAD = MEMBER_ROW_BYTES - CHECKSUM_BYTES };
+
+int member_record_seal(unsigned char *row, size_t size) {
+    if (size < MEMBER_ROW_BYTES) {
+        return 0;
+    }
+    size_t payload = size - CHECKSUM_BYTES;
+    record_put32(row + payload, record_fnv1a(row, payload));
+    return 1;
+}
+
+int member_record_checked_key(const unsigned char *row, size_t size, uint32_t *key) {
+    if (size < MEMBER_ROW_BYTES) {
+        return 0;
+    }
+    size_t payload = size - CHECKSUM_BYTES;
+    if (record_get32(row + payload) != record_fnv1a(row, payload)) {
+        return 0;
+    }
+    *key = record_get32(row + 4);
+    return 1;
+}
+
 /** The key is an account ID except for a group move, which uses the source group. */
 static void fixed_event(unsigned char *row, unsigned char tag, uint32_t id) {
-    memset(row, 0, 128);
+    memset(row, 0, MEMBER_ROW_BYTES);
     row[0] = tag;
     record_put32(row + 4, id);
 }
@@ -34,7 +57,7 @@ int member_record_read_account(const unsigned char *row, MemberAccountRecord *ou
 
 int member_record_read_password_actor(const unsigned char *row, uint32_t *actor) {
     if (!valid_iterations(row) || !record_zero_range(row, 1, 4) ||
-        !record_zero_range(row, 92, 124)) {
+        !record_zero_range(row, 92, FIXED_PAYLOAD)) {
         return 0;
     }
     uint32_t reset_actor = 0;
@@ -104,7 +127,7 @@ int member_record_read_preferences(const unsigned char *row, PreferenceRecord *o
         return 0;
     }
     int full = row[0] == 'f';
-    if (!record_zero_range(row, 1, 4) || !record_zero_range(row, full ? 20 : 10, 124)) {
+    if (!record_zero_range(row, 1, 4) || !record_zero_range(row, full ? 20 : 10, FIXED_PAYLOAD)) {
         return 0;
     }
     PreferenceRecord value = {.language = row[8], .pager = row[9]};
@@ -143,11 +166,11 @@ int member_record_read_notification(const unsigned char *row, NotificationRecord
     }
     uint32_t target = 0;
     if (row[0] == 'M') {
-        if (!record_zero_range(row, 9, 12) || !record_zero_range(row, 16, 124)) {
+        if (!record_zero_range(row, 9, 12) || !record_zero_range(row, 16, FIXED_PAYLOAD)) {
             return 0;
         }
         target = record_get32(row + 12);
-    } else if (!record_zero_range(row, 9, 124)) {
+    } else if (!record_zero_range(row, 9, FIXED_PAYLOAD)) {
         return 0;
     }
     *out = (NotificationRecord){.tag = row[0], .enabled = row[8], .target = target};
@@ -162,7 +185,7 @@ void member_record_notification(unsigned char *row, uint32_t id, NotificationRec
 
 /** After the actor, each rights or removal event ends with a time and zero padding up to the CRC. */
 static int valid_time_tail(const unsigned char *row, size_t time_offset) {
-    return record_zero_range(row, time_offset + 8, 124) &&
+    return record_zero_range(row, time_offset + 8, FIXED_PAYLOAD) &&
            record_get64(row + time_offset) <= MEMBER_TIME_MAX;
 }
 
@@ -190,7 +213,8 @@ int member_record_read_seen(const unsigned char *row, MemberSeenRecord *out) {
 }
 
 int member_record_profile_valid(const unsigned char *row) {
-    return row[0] == 'p' && record_zero_range(row, 1, 4) && record_zero_range(row, 8, 124);
+    return row[0] == 'p' && record_zero_range(row, 1, 4) &&
+           record_zero_range(row, 8, FIXED_PAYLOAD);
 }
 
 int member_record_read_group_move(const unsigned char *row, MemberGroupMoveRecord *out) {
@@ -307,8 +331,8 @@ static size_t draft_row_size(unsigned char tag, size_t body_len) {
     if (tag == 'D') {
         return DRAFT_FIXED_SIZE;
     }
-    size_t size = MEMBER_DRAFT_BODY_OFFSET + body_len + 4;
-    return size < 128 ? 128 : size;
+    size_t size = MEMBER_DRAFT_BODY_OFFSET + body_len + CHECKSUM_BYTES;
+    return size < MEMBER_ROW_BYTES ? MEMBER_ROW_BYTES : size;
 }
 
 size_t member_record_draft_size(const unsigned char *row) {
@@ -329,14 +353,14 @@ int member_record_draft_header(const unsigned char *row, uint32_t *revision) {
 }
 
 int member_record_read_draft(const unsigned char *row, size_t size, MemberDraftRecord *out) {
-    if (size < 128 || size != member_record_draft_size(row)) {
+    if (size < MEMBER_ROW_BYTES || size != member_record_draft_size(row)) {
         return 0;
     }
     size_t title_len = record_get32(row + 20);
     size_t body_len = record_get32(row + 24);
     if (title_len > 80 || !record_zero_range(row, 28, DRAFT_TITLE_OFFSET) ||
         !record_zero_range(row, DRAFT_TITLE_OFFSET + title_len, MEMBER_DRAFT_BODY_OFFSET) ||
-        !record_zero_range(row, MEMBER_DRAFT_BODY_OFFSET + body_len, size - 4)) {
+        !record_zero_range(row, MEMBER_DRAFT_BODY_OFFSET + body_len, size - CHECKSUM_BYTES)) {
         return 0;
     }
     MemberDraftRecord value = {

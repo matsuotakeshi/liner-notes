@@ -12,6 +12,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum { MEMBER_ROW_BYTES = 128 };
+
+/** Seal a complete fixed or draft row. Reject a short prefix without writing. */
+int member_record_seal(unsigned char *row, size_t size);
+
+/** Verify the complete row checksum before returning its key. The key denotes a
+ * source group for group moves and a member ID otherwise. On failure leave key
+ * unchanged. The caller checks the tag, payload and key against journal state.
+ */
+int member_record_checked_key(const unsigned char *row, size_t size, uint32_t *key);
+
 /** Credential fields shared by account, pending, self-change and reset records. */
 enum {
     MEMBER_SALT_OFFSET = 40,
