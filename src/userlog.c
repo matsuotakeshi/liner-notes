@@ -320,6 +320,18 @@ static HistoryWindow history_window(uint32_t cursor) {
     return (HistoryWindow){position, lower};
 }
 
+/* Consume every visited row, even when it cannot appear in the result.
+ * Call only while the output page has room, so the cursor never skips a row. */
+static int advance_history(HistoryWindow *window, uint32_t user, int all) {
+    while (window->position > window->lower) {
+        const Event *event = &events[--window->position];
+        if (event->kind != 'T' && (all || event->user == user)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static uint32_t history_continuation(HistoryWindow window) {
     return window.position ? (uint32_t)(window.position + 1) : 0;
 }
@@ -371,12 +383,9 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
         return NULL;
     }
     HistoryWindow window = history_window(cursor);
-    while (window.position > window.lower &&
-           page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
-        const Event *e = &events[--window.position];
-        if (e->kind == 'T' || (!all && e->user != user)) {
-            continue;
-        }
+    while (page->count < sizeof(page->rows) / sizeof(page->rows[0]) &&
+           advance_history(&window, user, all)) {
+        const Event *e = &events[window.position];
         page->rows[page->count++] =
             (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, e->elapsed / 1000};
     }
@@ -639,10 +648,9 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
         return error;
     }
     HistoryWindow window = history_window(cursor);
-    while (window.position > window.lower &&
-           page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
-        const Event *e = &events[--window.position];
-        if (e->kind == 'L' && (all || e->user == user)) {
+    while (page->count < sizeof(page->rows) / sizeof(page->rows[0]) &&
+           advance_history(&window, user, all)) {
+        if (events[window.position].kind == 'L') {
             session_row(window.position, now, &page->rows[page->count++]);
         }
     }
