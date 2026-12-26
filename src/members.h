@@ -9,8 +9,13 @@ typedef struct {
     uint32_t board, parent, revision;
     char title[81], body[CONTENT_BODY + 1];
 } MemberDraft;
+/** Return one for a stored draft. An empty slot returns zero with its current
+ * revision. A missing account leaves draft untouched. Check members_broken
+ * separately for a read failure. */
 int members_draft(uint32_t user, MemberDraft *draft);
-/* 1 success, 0 version conflict, -1 storage/invalid input. */
+/** Save or remove a draft. Remove ignores draft. An expected revision of zero
+ * allows a new save into an empty slot. Return one and update revision on success,
+ * zero for a conflict, or -1 for invalid input, exhausted revision or storage failure. */
 int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expected, int remove,
                         uint32_t *revision);
 int members_open(const char *path);

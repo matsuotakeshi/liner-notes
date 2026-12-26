@@ -165,7 +165,7 @@ static int allocated_id(uint32_t id) {
 /** Borrow one allocated account, including pending and retired names.
  * Do not keep this pointer across another account lookup (index eviction).
  */
-static const User *allocated_user(uint32_t id) {
+static User *allocated_user(uint32_t id) {
     return allocated_id(id) ? member_index_user(id - 1) : NULL;
 }
 
@@ -759,11 +759,11 @@ static int same_preferences(const User *user, const PreferenceRecord *value, int
 }
 
 static int store_preferences(uint32_t id, const PreferenceRecord *value, int full) {
-    if (!members_name(id) || !member_record_preferences_valid(value, full)) {
+    /* Validation and append do not look up any other account. */
+    User *user = allocated_user(id);
+    if (!user || !member_record_preferences_valid(value, full)) {
         return 0;
     }
-    /* append does not touch the account index, so this cache slot stays valid until publication. */
-    User *user = member_index_user(id - 1);
     if (same_preferences(user, value, full)) {
         return 1;
     }
@@ -803,10 +803,9 @@ int members_save_preferences(uint32_t user, int language, int pager) {
     return store_preferences(user, &value, 0);
 }
 
-int members_draft(uint32_t user, MemberDraft *draft) {
-    if (!members_name(user))
-        return 0;
-    DraftIndex *d = &member_index_user(user - 1)->draft;
+/** Borrow the caller's account slot for both live reads and compaction.
+ * An empty slot still carries the revision of the last removal. */
+static int read_indexed_draft(const DraftIndex *d, MemberDraft *draft) {
     memset(draft, 0, sizeof(*draft));
     if (!member_index_read_draft(fd, d, draft->body, sizeof(draft->body))) {
         broken = 1;
@@ -817,6 +816,11 @@ int members_draft(uint32_t user, MemberDraft *draft) {
     draft->revision = d->revision;
     strcpy(draft->title, d->title);
     return draft->board != 0;
+}
+
+int members_draft(uint32_t user, MemberDraft *draft) {
+    const User *owner = allocated_user(user);
+    return owner && read_indexed_draft(&owner->draft, draft);
 }
 
 static MemberDraftRecord draft_fields(const MemberDraft *draft) {
@@ -830,39 +834,59 @@ static MemberDraftRecord draft_fields(const MemberDraft *draft) {
     };
 }
 
-int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expected, int remove,
+/** An empty slot accepts a fresh save at expected zero even after a removal.
+ * Removing an empty slot always conflicts, including at the exact revision. */
+static int draft_matches(const DraftIndex *current, uint32_t expected, int remove) {
+    if (!current->board) {
+        return !remove && (!expected || expected == current->revision);
+    }
+    return expected == current->revision;
+}
+
+/** Append a validated draft or a removal (NULL). No account lookup can evict
+ * current here. Publish the revision and index only after successful sync. */
+static int append_draft(uint32_t user, DraftIndex *current, const MemberDraftRecord *value,
                         uint32_t *revision) {
-    if (fd < 0 || broken || !members_name(user))
-        return -1;
-    DraftIndex *current = &member_index_user(user - 1)->draft;
-    if (expected != current->revision && !(expected == 0 && !current->board && !remove))
-        return 0;
-    if (remove && !current->board)
-        return 0;
-    if (current->revision == UINT32_MAX)
-        return -1;
-    MemberDraftRecord value;
-    if (!remove) {
-        value = draft_fields(draft);
-        if (!member_record_draft_valid(&value)) {
-            return -1;
+    unsigned char row[CONTENT_BODY + 128];
+    uint32_t next = current->revision + 1;
+    size_t size = member_record_draft(row, user, next, value, MEMBER_DRAFT_LIVE);
+    int saved = append_size(row, size);
+    if (saved) {
+        *revision = next;
+        if (value) {
+            index_draft(current, next, value, size);
+        } else {
+            reset_draft_index(current, next);
         }
     }
-    unsigned char row[CONTENT_BODY + 128];
-    size_t row_size = member_record_draft(row, user, current->revision + 1, remove ? NULL : &value,
-                                          MEMBER_DRAFT_LIVE);
-    if (!append_size(row, row_size)) {
-        OPENSSL_cleanse(row, sizeof(row));
+    OPENSSL_cleanse(row, sizeof(row));
+    return saved ? 1 : -1;
+}
+
+int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expected, int remove,
+                        uint32_t *revision) {
+    if (fd < 0 || broken) {
         return -1;
     }
-    *revision = current->revision + 1;
-    if (remove) {
-        reset_draft_index(current, *revision);
-    } else {
-        index_draft(current, *revision, &value, row_size);
+    User *owner = allocated_user(user);
+    if (!owner) {
+        return -1;
     }
-    OPENSSL_cleanse(row, sizeof(row));
-    return 1;
+    DraftIndex *current = &owner->draft;
+    if (!draft_matches(current, expected, remove)) {
+        return 0;
+    }
+    if (current->revision == UINT32_MAX) {
+        return -1;
+    }
+    if (remove) {
+        return append_draft(user, current, NULL, revision);
+    }
+    MemberDraftRecord value = draft_fields(draft);
+    if (!member_record_draft_valid(&value)) {
+        return -1;
+    }
+    return append_draft(user, current, &value, revision);
 }
 
 void members_chat_preferences(uint32_t user, ChatPreferences *out) {
@@ -1147,9 +1171,9 @@ static int snapshot_seen(int out, unsigned char *row, uint32_t id, uint32_t last
     return 1;
 }
 
-static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
+static int snapshot_draft(int out, unsigned char *row, uint32_t id, const DraftIndex *index) {
     MemberDraft draft;
-    int ok = members_draft(id, &draft);
+    int ok = read_indexed_draft(index, &draft);
     if (ok) {
         /* Snapshots always restart at revision one, even for short drafts. */
         MemberDraftRecord value = draft_fields(&draft);
@@ -1169,7 +1193,7 @@ static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
     return snapshot_rights(out, row, id, user) && snapshot_preferences(out, row, id, user) &&
            snapshot_notifications(out, row, id, user) &&
            snapshot_seen(out, row, id, user->last_seen) &&
-           (!user->draft.board || snapshot_draft(out, row, id));
+           (!user->draft.board || snapshot_draft(out, row, id, &user->draft));
 }
 
 int members_compact(const char *output) {
