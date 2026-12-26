@@ -308,10 +308,29 @@ static void check_preferences(int create, const char *snapshot) {
     }
 }
 
+/* Both journals reserve the same names under different IDs. Reuse one caller buffer. */
+static void check_name_index(const char *first, const char *second) {
+    char name[33];
+    for (unsigned pass = 0; pass < 4; pass++) {
+        assert(members_count() == 2);
+        strcpy(name, "owner");
+        assert(members_find(name) == (pass % 2 ? 2U : 1U));
+        strcpy(name, "unknown");
+        assert(!members_find(name));
+        strcpy(name, "other");
+        assert(members_find(name) == (pass % 2 ? 1U : 2U));
+        members_close();
+        assert(!members_find(name));
+        assert(members_open(pass % 2 ? first : second));
+    }
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
         check_key_list(argv[3], !strcmp(argv[2], "keys"));
+    } else if (argc == 4 && !strcmp(argv[2], "names")) {
+        check_name_index(argv[1], argv[3]);
     } else if (argc == 4 && !strcmp(argv[2], "preferences")) {
         check_preferences(1, argv[3]);
     } else if (argc == 3 && !strcmp(argv[2], "verify-preferences")) {

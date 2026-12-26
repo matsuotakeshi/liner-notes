@@ -578,18 +578,38 @@ def live_notifications(binary):
         print('PASS: mute targets, slot reuse, notification snapshots and reopen')
 
 
+def live_names(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Path(tmp) / 'first'
+        second = Path(tmp) / 'second'
+        a = journal([account(1, b'owner'), account(2, b'other')])
+        b = journal([account(1, b'other'), account(2, b'owner')])
+        first.write_bytes(a)
+        second.write_bytes(b)
+        subprocess.run([binary, first, 'names', second], check=True)
+        assert first.read_bytes() == a and second.read_bytes() == b
+        print('PASS: member login names follow the open journal across repeated switches')
+
+
 def mismatched_checkpoints(binary, source):
     # Neither index is authoritative, even when its own signature still matches.
     accounts = source.with_name(source.name + '.accounts-index.sqlite')
     reads = source.with_name(source.name + '.read-index.sqlite')
+    changes = (
+        'UPDATE checkpoint SET metadata=zeroblob(8)',
+        'UPDATE checkpoint SET signature=zeroblob(32)',
+        'UPDATE checkpoint SET cellsize=cellsize+1',
+        'UPDATE checkpoint SET format=format+1',
+    )
     for stale in (reads, accounts):
-        with closing(sqlite3.connect(stale)) as db, db:
-            assert db.execute('UPDATE checkpoint SET metadata=zeroblob(8)').rowcount == 1
-        with closing(sqlite3.connect(accounts)) as db, db:
-            assert db.execute('DELETE FROM names').rowcount == 2
-        with closing(sqlite3.connect(reads)) as db, db:
-            assert db.execute('DELETE FROM cells').rowcount > 0
-        subprocess.run([binary, source, 'seen'], check=True)
+        for change in changes:
+            with closing(sqlite3.connect(stale)) as db, db:
+                assert db.execute(change).rowcount == 1
+            with closing(sqlite3.connect(accounts)) as db, db:
+                assert db.execute('DELETE FROM names').rowcount == 2
+            with closing(sqlite3.connect(reads)) as db, db:
+                assert db.execute('DELETE FROM cells').rowcount > 0
+            subprocess.run([binary, source, 'seen'], check=True)
     print('PASS: mismatched member checkpoints rebuild both login names and read pages')
 
 
@@ -797,6 +817,7 @@ if __name__ == '__main__':
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
         live_removals(Path(sys.argv[3]).resolve())
+        live_names(Path(sys.argv[3]).resolve())
         live_seen(Path(sys.argv[3]).resolve())
         live_preferences(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
