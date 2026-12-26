@@ -1089,6 +1089,63 @@ static void net_reader_history(void) {
     puts("PASS: NET-COCK parent navigation and return history across ten levels");
 }
 
+/* The accepted header, displayed body and queued receipt are separate steps.
+ * A busy worker must not advance the reader or consume a different job. */
+static void net_reader_progress(void) {
+    static Session s;
+    static NetCockUi ui;
+    static Memory output;
+    static OperationResult r;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    s.ui_binding.active = session_ui_net_cock();
+    s.ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    ui.common.screen = OPEN_SCREEN;
+    ui.common.job = JOB_PREF;
+    ui.selected = 17;
+    ui.last_read = 11;
+    ui.list_cursor = 33;
+    ui.page = NC_LIST_IDS;
+    char commands[][5] = {"MORE", "A", "B", "N", "T", "E"};
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        reset(&output);
+        net_cock_line(&s, commands[i]);
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(ui.page == NC_LIST_IDS && !ui.direction && ui.list_cursor == 33);
+        assert(ui.selected == 17 && ui.last_read == 11 && ui.common.job == JOB_PREF);
+    }
+
+    r.content = (OperationContent){.id = 23, .parent = 5, .state = ARTICLE_CONCEALED};
+    SessionResultView view = {
+        .status = SESSION_RESULT_OK, .content = &r.content, .body = "reader marker"};
+    reset(&output);
+    net_cock_result(&s, JOB_NET_HEADER, &r, view);
+    assert(!output.size && ui.selected == 17 && !ui.parent);
+    ui.continuous = ui.scanning = 1;
+    net_cock_result(&s, JOB_NET_BODY, &r, view);
+    assert(!strstr((char *)output.data, view.body) && ui.last_read == 11);
+    assert(!ui.continuous && !ui.scanning);
+
+    reset(&output);
+    r.content.state = ARTICLE_VISIBLE;
+    ui.page = NC_HEADER_BODY;
+    net_cock_result(&s, JOB_NET_HEADER, &r, view);
+    assert(ui.selected == 23 && ui.parent == 5 && ui.last_read == 11);
+    assert(strstr((char *)output.data, "Request unavailable"));
+    ui.continuous = ui.scanning = 1;
+    reset(&output);
+    net_cock_result(&s, JOB_NET_BODY, &r, view);
+    const char *body = strstr((char *)output.data, view.body);
+    assert(body && strstr(body, "Request unavailable"));
+    assert(ui.last_read == 23 && !ui.continuous && !ui.scanning);
+    assert(s.core.pending && ui.common.job == JOB_PREF);
+    puts("PASS: NET-COCK busy reader, hidden content and read receipt order");
+}
+
 /* A busy worker makes a valid reply distinguishable from a missing target.
  * Neither P nor F may substitute the other cursor, even with a numeric suffix. */
 static void net_reader_keys(void) {
@@ -4945,6 +5002,7 @@ int main(int argc, char **argv) {
     list_delivery();
     net_management_commands();
     net_reader_keys();
+    net_reader_progress();
     net_mail_entry();
     dated_article_lists();
     net_reader_history();
