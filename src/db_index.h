@@ -310,16 +310,30 @@ static inline void db_flush(DbIndex *d) {
 }
 
 /* Each slot belongs to one connection. Release it before replacing the table or closing. */
-static inline sqlite3_stmt *db_statement_prepare(DbIndex *d, sqlite3_stmt **slot, const char *sql) {
+static inline sqlite3_stmt *db_statement_try_prepare(DbIndex *d, sqlite3_stmt **slot,
+                                                     const char *sql) {
     if (!*slot && sqlite3_prepare_v2(d->sql, sql, -1, slot, NULL) != SQLITE_OK) {
-        db_die(d);
+        return NULL;
     }
     return *slot;
 }
 
-/** Finish the cursor and release all borrowed SQLITE_STATIC text before returning. */
+static inline sqlite3_stmt *db_statement_prepare(DbIndex *d, sqlite3_stmt **slot, const char *sql) {
+    sqlite3_stmt *statement = db_statement_try_prepare(d, slot, sql);
+    if (!statement) {
+        db_die(d);
+    }
+    return statement;
+}
+
+/** Finish the cursor and release all borrowed SQLITE_STATIC text before returning.
+ * Discard the statement on failure. */
+static inline int db_statement_try_reset(sqlite3_stmt *statement) {
+    return sqlite3_reset(statement) == SQLITE_OK && sqlite3_clear_bindings(statement) == SQLITE_OK;
+}
+
 static inline void db_statement_reset(DbIndex *d, sqlite3_stmt *statement) {
-    if (sqlite3_reset(statement) != SQLITE_OK || sqlite3_clear_bindings(statement) != SQLITE_OK) {
+    if (!db_statement_try_reset(statement)) {
         db_die(d);
     }
 }

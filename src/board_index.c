@@ -6,6 +6,8 @@
 #include "db_index.h"
 
 static DbIndex article_db;
+enum { LOCATION_INSERT, LOCATION_LOOKUP, LOCATION_STATEMENTS };
+static sqlite3_stmt *locations[LOCATION_STATEMENTS];
 static DbIndex moves_db;
 static uint32_t article_count;
 static size_t move_count;
@@ -83,10 +85,10 @@ int board_index_queue_move(const BoardMove *move) {
 
 static void insert_location(sqlite3_stmt *insert, uint32_t id, uint32_t board) {
     if (sqlite3_bind_int64(insert, 1, id) != SQLITE_OK ||
-        sqlite3_bind_int64(insert, 2, board) != SQLITE_OK || sqlite3_step(insert) != SQLITE_DONE ||
-        sqlite3_reset(insert) != SQLITE_OK) {
+        sqlite3_bind_int64(insert, 2, board) != SQLITE_OK || sqlite3_step(insert) != SQLITE_DONE) {
         db_die(&article_db);
     }
+    db_statement_reset(&article_db, insert);
 }
 
 static int indexed_branch_contains(uint32_t id, uint32_t root) {
@@ -127,16 +129,9 @@ static int apply_move(const BoardMove *move) {
     if ((!branch && root->parent) || root->board != move->from) {
         return 0;
     }
-    sqlite3_stmt *insert = NULL;
-    if (sqlite3_prepare_v2(article_db.sql, "INSERT OR IGNORE INTO locations VALUES(?,?)", -1,
-                           &insert, NULL) != SQLITE_OK) {
-        db_die(&article_db);
-    }
-    int moved = move_articles(move, branch, insert);
-    if (sqlite3_finalize(insert) != SQLITE_OK) {
-        db_die(&article_db);
-    }
-    if (!moved) {
+    sqlite3_stmt *insert = db_statement_prepare(&article_db, &locations[LOCATION_INSERT],
+                                                "INSERT OR IGNORE INTO locations VALUES(?,?)");
+    if (!move_articles(move, branch, insert)) {
         return 0;
     }
     if (branch) {
@@ -175,17 +170,25 @@ static size_t first_possible_move(uint32_t id, size_t begin) {
     return begin;
 }
 
+/* A failed history lookup cannot establish prior membership. Unlike a failed
+ * write, report it to the validator and let the caller reject the history. */
 static int recorded_location(uint32_t id, uint32_t board) {
-    sqlite3_stmt *query = NULL;
-    if (sqlite3_prepare_v2(article_db.sql, "SELECT 1 FROM locations WHERE id=? AND board=?", -1,
-                           &query, NULL) != SQLITE_OK) {
+    sqlite3_stmt **slot = &locations[LOCATION_LOOKUP];
+    sqlite3_stmt *query = db_statement_try_prepare(&article_db, slot,
+                                                   "SELECT 1 FROM locations WHERE id=? AND board=?");
+    if (!query) {
         return 0;
     }
-    sqlite3_bind_int(query, 1, (int)id);
-    sqlite3_bind_int(query, 2, (int)board);
-    int found = sqlite3_step(query) == SQLITE_ROW;
+    if (sqlite3_bind_int(query, 1, (int)id) == SQLITE_OK &&
+        sqlite3_bind_int(query, 2, (int)board) == SQLITE_OK) {
+        int rc = sqlite3_step(query);
+        if ((rc == SQLITE_ROW || rc == SQLITE_DONE) && db_statement_try_reset(query)) {
+            return rc == SQLITE_ROW;
+        }
+    }
     sqlite3_finalize(query);
-    return found;
+    *slot = NULL;
+    return 0;
 }
 
 int board_index_was_on(uint32_t id, uint32_t board) {
@@ -244,6 +247,7 @@ static int replay_article(const BoardRecord *record, uint64_t offset) {
 }
 
 static int rebuild_article_index(BoardJournal *journal) {
+    db_statements_finalize(&article_db, locations, LOCATION_STATEMENTS);
     db_reset(&article_db);
     db_search_open(&article_db);
     db_exec(&article_db, "DROP TABLE IF EXISTS locations;"
@@ -328,6 +332,7 @@ void board_index_checkpoint(const BoardJournal *journal, int moves_fd, int extra
 void board_index_close(void) {
     board_thread_clear(&threads);
     db_close(&moves_db);
+    db_statements_finalize(&article_db, locations, LOCATION_STATEMENTS);
     db_close(&article_db);
     move_count = 0;
     move_replayed = 0;
