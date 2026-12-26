@@ -55,6 +55,43 @@ def check_option_boundaries(manager):
     )
 
 
+def check_combined_retention(admin, article, outside, store, sqlite):
+    """Neither board reaches 64 excess records on its own."""
+    expect(admin, 'BOARDOPTIONS 3 BOARD 7 0 0 2', b'BOARD OPTIONS SAVED')
+    expect(admin, 'BOARDOPTIONS 4 BOARD 4 0 0 2', b'BOARD OPTIONS SAVED')
+    assert cmd(admin, 'BOARD 3').startswith(b'BOARD 3')
+    for _ in range(33):
+        assert read(admin, article)[2] == 'original body\r\n'
+    assert cmd(admin, 'BOARD 4').startswith(b'BOARD 4')
+    for _ in range(32):
+        assert read(admin, outside)[2] == 'outside body\r\n'
+
+    def sequences(board):
+        return [
+            int(row.split()[1])
+            for row in rows(admin, f'BOARDACCESS {board}')
+            if row.startswith(b'ACCESSROW ')
+        ]
+
+    # Board 3 has 31 excess rows and board 4 has 32 after its initial pair.
+    path = Path(str(store) + '.boardaccess')
+    assert sequences(3) == [35, 34]
+    assert sequences(4) == [67, 66]
+    if not sqlite:
+        assert path.stat().st_size == 8 + 67 * 4096
+    assert read(admin, outside)[2] == 'outside body\r\n'
+    assert sequences(3) == [2, 1]
+    assert sequences(4) == [4, 3]
+    if not sqlite:
+        assert path.stat().st_size == 8 + 4 * 4096
+
+    # A changed limit forces a second compaction below the automatic threshold.
+    expect(admin, 'BOARDOPTIONS 4 BOARD 4 0 0 1', b'BOARD OPTIONS SAVED')
+    assert sequences(3) == [2, 1]
+    assert sequences(4) == [3]
+    return rows(admin, 'BOARDACCESS 3'), rows(admin, 'BOARDACCESS 4')
+
+
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='policy-core-') as directory:
         root = Path(directory)
@@ -196,6 +233,12 @@ def run(binary, sqlite):
             after = rows(admin, 'BOARDACCESS 4')
             assert after[1].startswith(f'ACCESSROW 2 {outside} 1 R '.encode()), after
             assert after[2:] == other[1:], after
+            saved = check_combined_retention(admin, article, outside, store, sqlite)
+        with closing(start()) as server, closing(Client(server.port)) as admin:
+            auth(admin, 'admin')
+            assert rows(admin, 'BOARDACCESS 3') == saved[0]
+            assert rows(admin, 'BOARDACCESS 4') == saved[1]
+        print(f'PASS: combined access overflow across two boards and forced reset; SQLite={sqlite}')
         print(f'PASS: cross-board access retention at 63/64, reset and restart; SQLite={sqlite}')
         if not sqlite:
             assert SECRET.encode() not in Path(str(store) + '.boardpolicy').read_bytes()
