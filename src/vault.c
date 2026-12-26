@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include "board_password.h"
 #include "vault_payload.h"
+#include "vault_staging.h"
 #include <openssl/crypto.h>
 #include "journal_lock.h"
 #include "journal_io.h"
@@ -680,8 +681,6 @@ VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_
     return file_page(v, p, cursor, &filter, out, count, next);
 }
 
-typedef enum { PAYLOAD_IMPORT, PAYLOAD_COPY } PayloadOperation;
-
 /* Apply the operation's capability check before reporting an invalid ID.
  * Only success hands the caller a locked index for board and owner checks. */
 static VaultResult begin_file(Vault *v, uint32_t id, int permitted, int *fd) {
@@ -981,62 +980,22 @@ static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name
     return 1;
 }
 
-/* Sync even when retrying an already removed name. A failed probe or
- * removal must stop the operation before the directory sync. */
-static VaultResult remove_and_sync(Vault *v, uint32_t id, VaultPayloadKind kind) {
-    if (!vault_remove_payload(v->root, id, kind) || !vault_sync_root(v->root)) {
-        return VAULT_STORAGE;
-    }
-    return VAULT_OK;
-}
-
-/* Consume the exclusive target descriptor, borrowing the source. Only a
- * successful import supplies a new digest. A copy must match the original. */
-static int write_new_payload(Vault *v, PayloadOperation operation, int source, int target,
-                             VaultEntry *entry) {
-    unsigned char sum[32];
-    int ok;
-    if (operation == PAYLOAD_COPY) {
-        ok = vault_payload_copy(&v->guard, source, target, entry);
-    } else {
-        ok = vault_payload_import(source, target, entry->size, sum);
-    }
-    if (ok) {
-        ok = !SYNC(target);
-    }
-    CLOSE(target);
-    if (!ok || !vault_sync_root(v->root)) {
-        return 0;
-    }
-    if (operation == PAYLOAD_IMPORT) {
-        memcpy(entry->sha256, sum, sizeof(sum));
-    }
-    return 1;
-}
-
-/** Import and copy own their exclusive target until the index write.
- * Borrow both descriptors under the index lock. Only import fills the digest.
- * Discard the target only when we know no index record could reference it.
+/** Under the index lock, borrow both source and index descriptors.
+ * Once the file is staged, discard it only if the index cannot reference it.
  */
-static VaultResult publish_payload(Vault *v, PayloadOperation operation, int source, int index_fd,
-                                   VaultEntry *entry) {
-    if (operation != PAYLOAD_IMPORT && operation != PAYLOAD_COPY) {
-        return VAULT_INVALID;
+static VaultResult publish_payload(Vault *v, VaultPayloadOperation operation, int source,
+                                   int index_fd, VaultEntry *entry) {
+    VaultResult result = vault_stage_new(v->root, &v->guard, operation, source, entry);
+    if (result != VAULT_OK) {
+        return result;
     }
-    int target = vault_create_payload(v->root, entry->id);
-    if (target < 0) {
-        return VAULT_STORAGE;
+    result = append(v, index_fd, entry, VAULT_PUBLICATION);
+    /* Denial and capacity errors precede the first write. A storage error
+     * may mean the record was written but could not be synced. */
+    if (result != VAULT_DENIED && result != VAULT_LIMIT) {
+        return result;
     }
-    VaultResult result = VAULT_STORAGE;
-    if (write_new_payload(v, operation, source, target, entry)) {
-        result = append(v, index_fd, entry, VAULT_PUBLICATION);
-        /* Denial and capacity errors precede the first write. A storage error
-         * may mean the record was written but could not be synced. */
-        if (result != VAULT_DENIED && result != VAULT_LIMIT) {
-            return result;
-        }
-    }
-    VaultResult cleanup = remove_and_sync(v, entry->id, VAULT_BIN);
+    VaultResult cleanup = vault_remove_synced(v->root, entry->id, VAULT_BIN);
     return cleanup == VAULT_OK ? result : cleanup;
 }
 
@@ -1215,22 +1174,6 @@ VaultResult vault_upload_write(Vault *v, const Principal *p, uint32_t id, uint32
     return vault_upload_write_block(v, p, id, offset, bytes, count, out);
 }
 
-/* A failed sync may leave a longer file. Only acknowledge progress after
- * both syncs succeed, including when all bytes were already on disk. */
-static VaultResult write_upload_suffix(Vault *v, VaultUploadPart part, uint32_t offset,
-                                       const unsigned char *bytes, size_t count, uint32_t *out) {
-    VaultResult result = vault_payload_resume(&v->guard, part.fd, part.size, offset, bytes, count);
-    if (result != VAULT_OK) {
-        return result;
-    }
-    if (SYNC(part.fd) || !vault_sync_root(v->root)) {
-        return VAULT_STORAGE;
-    }
-    uint32_t end = offset + (uint32_t)count;
-    *out = end > part.size ? end : part.size;
-    return VAULT_OK;
-}
-
 VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                                      const unsigned char *bytes, size_t count, uint32_t *out) {
     *out = 0;
@@ -1250,12 +1193,7 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
         count > reserved - offset) {
         result = VAULT_INVALID;
     } else {
-        VaultUploadPart part;
-        result = vault_open_upload_part(v->root, id, reserved, &part);
-        if (result == VAULT_OK) {
-            result = write_upload_suffix(v, part, offset, bytes, count, out);
-            CLOSE(part.fd);
-        }
+        result = vault_stage_block(v->root, &v->guard, id, reserved, offset, bytes, count, out);
     }
     CLOSE(locked.index_fd);
     return result;
@@ -1278,7 +1216,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
             return result;
         }
     }
-    return remove_and_sync(v, id, VAULT_BIN);
+    return vault_remove_synced(v->root, id, VAULT_BIN);
 }
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
@@ -1297,7 +1235,7 @@ static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, ui
     if (!vault_remove_payload(v->root, id, VAULT_PART)) {
         return VAULT_STORAGE;
     }
-    VaultResult result = remove_and_sync(v, id, VAULT_BIN);
+    VaultResult result = vault_remove_synced(v->root, id, VAULT_BIN);
     if (result != VAULT_OK) {
         return result;
     }
@@ -1319,45 +1257,6 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
     return result;
 }
 
-/** Verify an already open payload against the reservation. The descriptor
- * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
- */
-static VaultResult verify_upload(int blob, const VaultEntry *upload) {
-    VaultResult r = vault_check_payload_length(blob, upload->size);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    r = vault_payload_upload(blob, upload);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    return SYNC(blob) ? VAULT_STORAGE : VAULT_OK;
-}
-
-/** Under the index lock, stage verified data without publishing it in the index.
- * A retry may find the numbered file already linked. Verify it again and never
- * replace it. Keep the two directory syncs on either side of part removal.
- */
-static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload) {
-    VaultUploadSource source;
-    VaultResult r = vault_open_upload_finish(v->root, id, upload->size, &source);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    r = verify_upload(source.fd, upload);
-    CLOSE(source.fd);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    if (!source.staged && !vault_link_upload(v->root, id)) {
-        return VAULT_STORAGE;
-    }
-    if (!vault_sync_root(v->root)) {
-        return VAULT_STORAGE;
-    }
-    return remove_and_sync(v, id, VAULT_PART);
-}
-
 VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
     if (!vault_capable(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
@@ -1370,7 +1269,7 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
     if (locked.reservation->state == VAULT_UPLOAD_ACTIVE) {
         /* Verification can call the guard and evict the borrowed reservation. */
         VaultEntry upload = locked.reservation->upload;
-        result = stage_upload(v, id, &upload);
+        result = vault_stage_upload(v->root, id, &upload);
         if (result == VAULT_OK) {
             result = write_event(v, locked.index_fd, 'P', id, live_origin(p), "");
         }

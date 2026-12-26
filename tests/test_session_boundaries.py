@@ -54,6 +54,7 @@ PRIVATE_HEADERS = {
     'vault_board_view.h',
     'vault_files.h',
     'vault_payload.h',
+    'vault_staging.h',
     'vault_disk_usage.h',
     'vault_catalog.h',
     'vault_file_state.h',
@@ -614,6 +615,26 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(
             body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \('
         )
+
+    def test_vault_staging_keeps_index_and_authorization_in_the_caller(self):
+        source = SRC / 'vault_staging.c'
+        journal = SRC / 'vault.c'
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('vault_upload_finish (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        self.assertTrue(source.is_file())
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_staging.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_staging.c'), 1)
+        allowed = {'vault_staging.h', 'vault_files.h', 'vault_payload.h', 'storage_sqlite.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_staging.h', reachable(journal))
+        body = tokens(journal.read_text(encoding='utf-8'))
+        for operation in ('vault_create_payload', 'vault_link_upload', 'vault_payload_resume'):
+            self.assertNotIn(operation + ' (', body)
 
     def test_vault_disk_usage_has_no_journal_or_session_state(self):
         source = SRC / 'vault_disk_usage.c'

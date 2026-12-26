@@ -81,6 +81,7 @@ static int test_root_sync(const char *root) {
 #define vault_sync_root test_root_sync
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
+#include "../src/vault_staging.c"
 #include "../src/vault.c"
 #undef vault_sync_root
 #ifdef _WIN32
@@ -140,7 +141,7 @@ static void payload_before_index(const char *root, const char *source) {
     for (int copy = 0; copy <= 1; copy++) {
         int input = vault_open_regular(source, O_RDONLY);
         assert(input >= 0);
-        PayloadOperation op = copy ? PAYLOAD_COPY : PAYLOAD_IMPORT;
+        VaultPayloadOperation op = copy ? PAYLOAD_COPY : PAYLOAD_IMPORT;
         syncs_left = 1;
         assert(publish_payload(v, op, input, index_fd, &entry) == VAULT_STORAGE);
         assert(syncs_left == (unsigned)copy);
