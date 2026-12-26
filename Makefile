@@ -264,6 +264,7 @@ clean:
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-record-bytes test-record-bytes.exe
 	rm -f test-scanlist-core test-scanlist-core.exe
+	rm -f test-db-search test-db-search.exe
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
 	rm -f test-board-management test-board-management.exe
@@ -570,6 +571,12 @@ test-record-bytes: tests/test_record_bytes.c src/journal_number.h src/board_reco
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_record_bytes.c src/board_record.c src/member_record.c -o test-record-bytes
 	./test-record-bytes
 check: test-record-bytes
+
+.PHONY: test-db-search
+test-db-search: tests/test_db_search.c src/db_index.h src/storage_sqlite.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_db_search.c $(SQLITE_LIBS) -lcrypto -o test-db-search
+	./test-db-search
+check: test-db-search
 
 .PHONY: test-board-thread
 test-board-thread: tests/test_board_thread.c src/board_thread.c src/board_thread.h src/board_record.h src/content_limits.h src/store_limits.h src/extras.h src/moderation.h
