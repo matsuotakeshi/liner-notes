@@ -369,7 +369,11 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(local, {'runtime_socket.h'})
         self.assertIn('runtime_socket_prepare_peer (', runtime)
         self.assertIn('runtime_socket_listen (', runtime)
-        self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen) \(')
+        self.assertIn('runtime_socket_accept (', runtime)
+        self.assertIn('runtime_socket_format_peer (', runtime)
+        self.assertEqual(runtime.count('runtime_socket_endpoint ('), 2)
+        self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
+        self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
 
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
         runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))

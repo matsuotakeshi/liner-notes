@@ -44,7 +44,6 @@ static uint64_t now_ms(void) {
     return GetTickCount64();
 }
 #else
-#include <arpa/inet.h>
 #include <poll.h>
 #include <time.h>
 typedef struct pollfd pollfd_t;
@@ -1214,8 +1213,7 @@ static ConnectionStart start_connection(int slot, LnSshServer *ssh, const Sessio
 
 static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
     struct sockaddr_in peer;
-    socklen_t peer_size = sizeof(peer);
-    RuntimeSocket fd = accept(listener, (struct sockaddr *)&peer, &peer_size);
+    RuntimeSocket fd = runtime_socket_accept(listener, &peer);
     if (fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
@@ -1226,10 +1224,7 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
     }
     Connection *c = &connections[slot];
     c->fd = fd;
-    char address[48];
-    if (inet_ntop(AF_INET, &peer.sin_addr, address, sizeof(address))) {
-        snprintf(c->peer, sizeof(c->peer), "%s:%u", address, (unsigned)ntohs(peer.sin_port));
-    }
+    runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
     ConnectionStart result = start_connection(slot, ssh, ui);
     if (result != START_READY) {
         drop(c);
@@ -1450,13 +1445,10 @@ static int prepare_endpoint(RuntimeOptions *options, const char *program, int ar
 #else
     signal(SIGPIPE, SIG_IGN);
 #endif
-    memset(addr, 0, sizeof(*addr));
-    addr->sin_family = AF_INET;
-    if (inet_pton(AF_INET, options->bind_address, &addr->sin_addr) != 1) {
+    if (!runtime_socket_endpoint(options->bind_address, (unsigned short)port, addr)) {
         fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
         return 2;
     }
-    addr->sin_port = htons((unsigned short)port);
     return 0;
 }
 
@@ -1560,9 +1552,8 @@ static int load_site_services(const RuntimeOptions *options) {
 
 static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServer **server) {
     if (ssh->port) {
-        struct in_addr ssh_addr;
         if (!options->members_file || !ssh->host_key ||
-            inet_pton(AF_INET, ssh->bind, &ssh_addr) != 1) {
+            !runtime_socket_endpoint(ssh->bind, ssh->port, NULL)) {
             fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
             return 2;
         }

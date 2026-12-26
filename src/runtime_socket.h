@@ -26,12 +26,25 @@ typedef int RuntimeSocket;
 #define runtime_socket_close close
 #endif
 
+/** Parse a numeric IPv4 address and a previously checked host-order port.
+ * Return nonzero on success. Pass NULL for out to validate an SSH bind only.
+ */
+int runtime_socket_endpoint(const char *address, unsigned short port, struct sockaddr_in *out);
+
 /** Open a listener for an already validated endpoint. On success return zero,
  * transfer ownership to the caller and report the actual port. On failure
  * report the OS error, close any partial listener and leave outputs unchanged.
  */
 int runtime_socket_listen(struct sockaddr_in addr, const char *address, int backlog,
                           RuntimeSocket *out, unsigned *bound_port);
+
+/** Accept one peer. The caller owns the returned socket unless it is
+ * RUNTIME_SOCKET_INVALID, in which case the peer address must be ignored.
+ */
+RuntimeSocket runtime_socket_accept(RuntimeSocket listener, struct sockaddr_in *peer);
+
+/** Write the numeric IPv4:port label. Leave out untouched on address conversion failure. */
+void runtime_socket_format_peer(const struct sockaddr_in *peer, char *out, size_t capacity);
 
 /** Prepare a borrowed accepted socket. Return nonzero on success.
  * The caller closes it if setup fails, even after partial configuration.

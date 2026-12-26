@@ -5,11 +5,29 @@
 #include "runtime_socket.h"
 #include <stdio.h>
 #include <string.h>
-#ifndef _WIN32
+#ifdef _WIN32
+typedef int RuntimeAddressLength;
+#else
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/tcp.h>
+typedef socklen_t RuntimeAddressLength;
 #endif
+
+int runtime_socket_endpoint(const char *address, unsigned short port, struct sockaddr_in *out) {
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    if (inet_pton(AF_INET, address, &addr.sin_addr) != 1) {
+        return 0;
+    }
+    if (out) {
+        addr.sin_port = htons(port);
+        *out = addr;
+    }
+    return 1;
+}
 
 int runtime_socket_retryable(void) {
 #ifdef _WIN32
@@ -76,17 +94,25 @@ int runtime_socket_listen(struct sockaddr_in addr, const char *bind_address, int
     if (listen(listener, backlog)) {
         return listener_error(listener, "listen", bind_address, requested_port);
     }
-#ifdef _WIN32
-    int addrlen = sizeof(addr);
-#else
-    socklen_t addrlen = sizeof(addr);
-#endif
+    RuntimeAddressLength addrlen = sizeof(addr);
     if (getsockname(listener, (struct sockaddr *)&addr, &addrlen)) {
         return listener_error(listener, "getsockname", bind_address, requested_port);
     }
     *bound_port = (unsigned)ntohs(addr.sin_port);
     *out = listener;
     return 0;
+}
+
+RuntimeSocket runtime_socket_accept(RuntimeSocket listener, struct sockaddr_in *peer) {
+    RuntimeAddressLength size = sizeof(*peer);
+    return accept(listener, (struct sockaddr *)peer, &size);
+}
+
+void runtime_socket_format_peer(const struct sockaddr_in *peer, char *out, size_t capacity) {
+    char address[48];
+    if (inet_ntop(AF_INET, &peer->sin_addr, address, sizeof(address))) {
+        snprintf(out, capacity, "%s:%u", address, (unsigned)ntohs(peer->sin_port));
+    }
 }
 
 int runtime_socket_prepare_peer(RuntimeSocket fd) {
