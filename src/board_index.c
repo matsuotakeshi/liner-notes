@@ -279,7 +279,8 @@ static int load_checkpoint(const char *path, int article_fd, int moves_fd, uint3
         return 0;
     }
     int sources[] = {article_fd, moves_fd, extras_fd};
-    int cached = db_cache_load(&article_db, sources, 3, meta, META_WORDS * sizeof(*meta));
+    DbCheckpointSignature signature = db_checkpoint_signature(sources, 3);
+    int cached = db_checkpoint_load(&article_db, &signature, meta, META_WORDS * sizeof(*meta));
 #ifdef _WIN32
     _close(extras_fd);
 #else
@@ -318,7 +319,10 @@ void board_index_checkpoint(const BoardJournal *journal, int moves_fd, int extra
     uint32_t meta[META_WORDS] = {article_count, (uint32_t)journal->version,
                                  (uint32_t)journal->format5};
     int sources[] = {journal->fd, moves_fd, extras_fd};
-    db_cache_store(&article_db, sources, 3, meta, sizeof(meta));
+    if (article_db.sql) {
+        DbCheckpointSignature signature = db_checkpoint_signature(sources, 3);
+        db_checkpoint_store(&article_db, &signature, meta, sizeof(meta));
+    }
 }
 
 void board_index_close(void) {

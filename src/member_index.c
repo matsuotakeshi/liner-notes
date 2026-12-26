@@ -60,8 +60,9 @@ int member_index_open(const char *path, int fd, uint32_t *count, int *profile_re
     db_open_cached(&account_db, path, "accounts-index", sizeof(User));
     db_open_cached(&seen_db, path, "read-index", SEEN_PAGE_BYTES);
     uint32_t meta[2], other[2];
-    if (db_cache_load(&account_db, &fd, 1, meta, sizeof(meta)) &&
-        db_cache_load(&seen_db, &fd, 1, other, sizeof(other)) &&
+    DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
+    if (db_checkpoint_load(&account_db, &signature, meta, sizeof(meta)) &&
+        db_checkpoint_load(&seen_db, &signature, other, sizeof(other)) &&
         !memcmp(meta, other, sizeof(meta))) {
         *count = meta[0];
         *profile_required = (int)meta[1];
@@ -77,8 +78,9 @@ int member_index_open(const char *path, int fd, uint32_t *count, int *profile_re
 
 void member_index_checkpoint(int fd, uint32_t count, int profile_required) {
     uint32_t meta[] = {count, (uint32_t)profile_required};
-    db_cache_store(&account_db, &fd, 1, meta, sizeof(meta));
-    db_cache_store(&seen_db, &fd, 1, meta, sizeof(meta));
+    DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
+    db_checkpoint_store(&account_db, &signature, meta, sizeof(meta));
+    db_checkpoint_store(&seen_db, &signature, meta, sizeof(meta));
 }
 
 void member_index_close(void) {

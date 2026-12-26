@@ -107,9 +107,10 @@ static int text_ok(const char *s, int body) {
 void mailbox_close(void) {
     if (fd >= 0 && !broken) {
         uint32_t meta[] = {count, sequence, attachment_last};
-        db_cache_store(&message_db, &fd, 1, meta, sizeof(meta));
-        db_cache_store(&draft_db, &fd, 1, meta, sizeof(meta));
-        db_cache_store(&attachment_db, &fd, 1, meta, sizeof(meta));
+        DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
+        db_checkpoint_store(&message_db, &signature, meta, sizeof(meta));
+        db_checkpoint_store(&draft_db, &signature, meta, sizeof(meta));
+        db_checkpoint_store(&attachment_db, &signature, meta, sizeof(meta));
     }
     db_statements_finalize(&message_db, mail_statements, MAIL_STATEMENTS);
     db_close(&message_db);
@@ -399,9 +400,10 @@ static int restore_indexes(const char *path) {
     db_open_cached(&draft_db, path, "draft-index", sizeof(MailMessage));
     db_open_cached(&attachment_db, path, "attachment-index", sizeof(AttachmentState));
     uint32_t meta[3], other[3], third[3];
-    if (db_cache_load(&message_db, &fd, 1, meta, sizeof(meta)) &&
-        db_cache_load(&draft_db, &fd, 1, other, sizeof(other)) &&
-        db_cache_load(&attachment_db, &fd, 1, third, sizeof(third)) &&
+    DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
+    if (db_checkpoint_load(&message_db, &signature, meta, sizeof(meta)) &&
+        db_checkpoint_load(&draft_db, &signature, other, sizeof(other)) &&
+        db_checkpoint_load(&attachment_db, &signature, third, sizeof(third)) &&
         !memcmp(meta, other, sizeof(meta)) && !memcmp(meta, third, sizeof(meta))) {
         count = meta[0];
         sequence = meta[1];

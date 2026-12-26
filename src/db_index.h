@@ -202,31 +202,46 @@ static inline int db_signature(const int *fds, unsigned count, unsigned char dig
     EVP_MD_CTX_free(h);
     return ok;
 }
-static inline int db_cache_load(DbIndex *d, const int *fds, unsigned count, void *meta,
-                                size_t size) {
+
+typedef struct {
     unsigned char digest[32];
-    if (!db_signature(fds, count, digest))
+    int valid;
+} DbCheckpointSignature;
+
+/** Share one signature only within a locked load or store. A failed signature
+ * invalidates the entire group. Always compute a fresh one at shutdown. */
+static inline DbCheckpointSignature db_checkpoint_signature(const int *fds, unsigned count) {
+    DbCheckpointSignature signature = {0};
+    signature.valid = db_signature(fds, count, signature.digest);
+    return signature;
+}
+
+static inline int db_checkpoint_load(DbIndex *d, const DbCheckpointSignature *signature, void *meta,
+                                     size_t size) {
+    if (!signature->valid) {
         return 0;
+    }
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(d->sql,
                            "SELECT signature,metadata,cellsize,format FROM checkpoint WHERE id=1",
                            -1, &q, NULL) != SQLITE_OK)
         db_die(d);
     int ok =
-        sqlite3_step(q) == SQLITE_ROW && sqlite3_column_bytes(q, 0) == 32 &&
-        !memcmp(sqlite3_column_blob(q, 0), digest, 32) && sqlite3_column_bytes(q, 1) == (int)size &&
+        sqlite3_step(q) == SQLITE_ROW && sqlite3_column_bytes(q, 0) == (int)sizeof(signature->digest) &&
+        !memcmp(sqlite3_column_blob(q, 0), signature->digest, sizeof(signature->digest)) && sqlite3_column_bytes(q, 1) == (int)size &&
         sqlite3_column_int64(q, 2) == (sqlite3_int64)d->size && sqlite3_column_int(q, 3) == 6501;
     if (ok)
         memcpy(meta, sqlite3_column_blob(q, 1), size);
     sqlite3_finalize(q);
     return ok;
 }
-static inline void db_cache_store(DbIndex *d, const int *fds, unsigned count, const void *meta,
-                                  size_t size) {
-    if (!d->sql)
+
+static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *signature,
+                                       const void *meta, size_t size) {
+    if (!d->sql) {
         return;
-    unsigned char digest[32];
-    if (!db_signature(fds, count, digest)) {
+    }
+    if (!signature->valid) {
         db_exec(d, "DELETE FROM checkpoint");
         return;
     }
@@ -234,13 +249,14 @@ static inline void db_cache_store(DbIndex *d, const int *fds, unsigned count, co
     if (sqlite3_prepare_v2(d->sql, "INSERT OR REPLACE INTO checkpoint VALUES(1,?,?,?,6501)", -1, &q,
                            NULL) != SQLITE_OK)
         db_die(d);
-    sqlite3_bind_blob(q, 1, digest, 32, SQLITE_STATIC);
+    sqlite3_bind_blob(q, 1, signature->digest, (int)sizeof(signature->digest), SQLITE_STATIC);
     sqlite3_bind_blob(q, 2, meta, (int)size, SQLITE_STATIC);
     sqlite3_bind_int64(q, 3, (sqlite3_int64)d->size);
     if (sqlite3_step(q) != SQLITE_DONE)
         db_die(d);
     sqlite3_finalize(q);
 }
+
 static inline void db_save(DbIndex *d, DbCell *c) {
     if (!c->used)
         return;
