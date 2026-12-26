@@ -15,6 +15,53 @@ from test_stage58 import cmd, rows
 from test_stage60 import password
 
 
+def invalid_text_edits(profile):
+    """Well-framed rows that violate the profile or guide transaction rules."""
+
+    def event(kind, text='', actor=1, target=2):
+        return dict(kind=kind, actor=actor, target=target, time=1, text=text)
+
+    prefix = '1 ' if profile else ''
+    start = event('I', prefix + '1')
+    part = event('J', 'x')
+    end = event('E')
+    for size in ('01', '+1', ' 1', '1 '):
+        yield 'noncanonical ' + repr(size), [event('I', prefix + size), part, end]
+    yield 'changed actor', [start, event('J', 'x', actor=3), end]
+    yield 'changed target', [start, part, event('E', target=3)]
+    yield 'empty fragment', [start, event('J'), part, end]
+    yield 'extra fragment', [start, part, part, end]
+    yield 'incomplete', [start, end]
+    yield 'commit payload', [start, part, event('E', 'x')]
+    yield 'missing commit', [start, part]
+    yield 'nested start', [start, start, part, end]
+    if profile:
+        yield 'noncanonical field', [event('I', '01 1'), part, end]
+        yield 'interleaved visibility', [start, event('V', '1 0'), part, end]
+        yield 'noncanonical mode', [event('V', '1 01')]
+
+
+def reject_invalid_edits(binary, board, users, retention):
+    """Exercise the real loaders with checksums and consecutive sequence IDs."""
+    for path, magic, diagnostic in (
+        (board.with_suffix('.boardpolicy'), b'LNBDP001', b'board policy:'),
+        (users.with_suffix('.profile'), b'LNPROF01', b'profile:'),
+    ):
+        original = path.read_bytes()
+        assert original.startswith(magic)
+        try:
+            for reason, events in invalid_text_edits(magic == b'LNPROF01'):
+                damaged = retention.encode(magic, events)
+                path.write_bytes(damaged)
+                result = subprocess.run(
+                    [binary, '0', str(board), str(users)], capture_output=True, timeout=10
+                )
+                assert result.returncode and diagnostic in result.stderr, (magic, reason)
+                assert path.read_bytes() == damaged, (magic, reason)
+        finally:
+            path.write_bytes(original)
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='stage60-safety-') as d:
@@ -124,6 +171,7 @@ def run(binary):
         )
         retention = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retention)
+        reject_invalid_edits(binary, board, users, retention)
         retention.run(pathlib.Path(str(board) + '.boardaccess'), p / 'retained', 0)
         for suffix in ('.boardpolicy', '.boardmoves', '.boardaccess'):
             file = pathlib.Path(str(board) + suffix)
