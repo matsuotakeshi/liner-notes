@@ -29,6 +29,8 @@
 #endif
 #define DJ_TEXT 3000
 #define DJ_ROW 4096
+#define DJ_TEXT_OFFSET 28
+#define DJ_CHECKSUM_OFFSET (DJ_ROW - 4)
 typedef struct {
     int fd, broken;
     uint32_t sequence;
@@ -40,7 +42,7 @@ typedef struct {
     char text[DJ_TEXT + 1];
 } DurableRow;
 static inline uint32_t dj_sum(const unsigned char *p) {
-    return record_fnv1a(p, DJ_ROW - 4);
+    return record_fnv1a(p, DJ_CHECKSUM_OFFSET);
 }
 static inline int dj_io(int fd, unsigned char *p, size_t n, int writing) {
     return writing ? journal_write_bytes(fd, p, n) : journal_read_bytes(fd, p, n);
@@ -122,6 +124,47 @@ static inline int dj_append_bytes(int fd, unsigned char *row, size_t bytes) {
     return bytes <= DJ_ROW && DJ_SEEK(fd, 0, SEEK_END) >= 0 &&
            dj_io(fd, row, bytes, 1) == (int)bytes && !DJ_SYNC(fd);
 }
+
+/** Validate a complete record without changing the journal or its indexes.
+ * @param row Borrowed DJ_ROW bytes, including the checksum.
+ * @param previous Sequence of the last accepted record, initially zero.
+ * @param item Receives a copy with zero-terminated text only on success.
+ * @return Nonzero for a well-formed consecutive row. The store validates its meaning.
+ */
+static inline int dj_decode(const unsigned char row[DJ_ROW], uint32_t previous, DurableRow *item) {
+    uint32_t len = record_get32(row + 24);
+    if (row[1] || row[2] || row[3] || len > DJ_TEXT || memchr(row + DJ_TEXT_OFFSET, 0, len)) {
+        return 0;
+    }
+    uint32_t sequence = record_get32(row + 4);
+    if (dj_sum(row) != record_get32(row + DJ_CHECKSUM_OFFSET) || previous == UINT32_MAX ||
+        sequence != previous + 1) {
+        return 0;
+    }
+    for (size_t i = DJ_TEXT_OFFSET + len; i < DJ_CHECKSUM_OFFSET; i++) {
+        if (row[i]) {
+            return 0;
+        }
+    }
+    memset(item, 0, sizeof(*item));
+    item->kind = (char)row[0];
+    item->sequence = sequence;
+    item->actor = record_get32(row + 8);
+    item->target = record_get32(row + 12);
+    item->time = record_get64(row + 16);
+    memcpy(item->text, row + DJ_TEXT_OFFSET, len);
+    return 1;
+}
+
+/** Open and replay a journal in order. On failure close the descriptor without
+ * truncating the file. The store owns any prefix already accepted by apply.
+ * @param j Receives the open journal on success. Close with dj_close.
+ * @param path Borrowed journal path.
+ * @param magic Expected eight-byte file header.
+ * @param apply Receives a borrowed row for one call. NULL requires a header-only file.
+ * @param ctx Borrowed store context, possibly NULL.
+ * @return Nonzero at clean EOF with all records accepted.
+ */
 static inline int dj_open(Durable *j, const char *path, const char magic[8],
                           int (*apply)(void *, const DurableRow *), void *ctx) {
     j->fd = DJ_OPEN(path);
@@ -139,33 +182,21 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
     if (!dj_prepare(j->fd, path, magic)) {
         goto fail;
     }
-    unsigned char row[DJ_ROW] = {0};
-    int n;
-    while ((n = dj_io(j->fd, row, sizeof(row), 0)) != 0) {
-        uint32_t len = record_get32(row + 24);
-        if (n != DJ_ROW || row[1] || row[2] || row[3] || len > DJ_TEXT ||
-            memchr(row + 28, 0, len) || dj_sum(row) != record_get32(row + DJ_ROW - 4) ||
-            j->sequence == UINT32_MAX || record_get32(row + 4) != j->sequence + 1) {
+    unsigned char row[DJ_ROW];
+    for (;;) {
+        int n = journal_read_bytes(j->fd, row, sizeof(row));
+        if (!n) {
+            return 1;
+        }
+        if (n != DJ_ROW || !apply) {
             goto fail;
         }
-        for (size_t i = 28 + len; i < DJ_ROW - 4; i++) {
-            if (row[i]) {
-                goto fail;
-            }
-        }
-        DurableRow item = {0};
-        item.kind = (char)row[0];
-        item.sequence = record_get32(row + 4);
-        item.actor = record_get32(row + 8);
-        item.target = record_get32(row + 12);
-        item.time = record_get64(row + 16);
-        memcpy(item.text, row + 28, len);
-        if (!apply(ctx, &item)) {
+        DurableRow item;
+        if (!dj_decode(row, j->sequence, &item) || !apply(ctx, &item)) {
             goto fail;
         }
         j->sequence++;
     }
-    return 1;
 fail:
     dj_close(j);
     return 0;
@@ -184,8 +215,8 @@ static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t seque
     record_put32(row + 12, target);
     record_put64(row + 16, at);
     record_put32(row + 24, (uint32_t)n);
-    memcpy(row + 28, text, n);
-    record_put32(row + DJ_ROW - 4, dj_sum(row));
+    memcpy(row + DJ_TEXT_OFFSET, text, n);
+    record_put32(row + DJ_CHECKSUM_OFFSET, dj_sum(row));
     return 1;
 }
 /**

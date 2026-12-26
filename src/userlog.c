@@ -185,11 +185,6 @@ int userlog_open(const char *base) {
     int n = snprintf(path, sizeof(path), "%s.userlog", base);
     return n > 0 && (size_t)n < sizeof(path) && userlog_open_file(path);
 }
-static int empty_lock(void *ctx, const DurableRow *row) {
-    (void)ctx;
-    (void)row;
-    return 0;
-}
 int userlog_open_file(const char *path) {
     userlog_close();
     if (strlen(path) >= sizeof(journal_path))
@@ -197,7 +192,7 @@ int userlog_open_file(const char *path) {
     strcpy(journal_path, path);
     char lockpath[4120];
     snprintf(lockpath, sizeof(lockpath), "%s.lock", path);
-    if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", empty_lock, NULL))
+    if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", NULL, NULL))
         return 0;
     if (!dj_open(&journal, path, "LNUSER01", apply, NULL))
         return 0;
