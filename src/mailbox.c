@@ -186,8 +186,7 @@ int mailbox_attachment_readable(uint32_t id, uint32_t user) {
         return 0;
     }
     sqlite3_stmt *q = mail_statement(MAIL_LINK_READABLE);
-    if (sqlite3_bind_int64(q, 1, id) != SQLITE_OK ||
-        sqlite3_bind_int64(q, 2, user) != SQLITE_OK ||
+    if (sqlite3_bind_int64(q, 1, id) != SQLITE_OK || sqlite3_bind_int64(q, 2, user) != SQLITE_OK ||
         sqlite3_bind_int64(q, 3, user) != SQLITE_OK) {
         db_die(&message_db);
     }
