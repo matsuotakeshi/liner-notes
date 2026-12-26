@@ -1,6 +1,5 @@
 #include "net_cock_input.h"
 #include "command_word.h"
-#include <string.h>
 
 typedef struct {
     const char *name;
@@ -31,36 +30,53 @@ static const CommandName shortcuts[] = {
     {"PA", NC_PASS},  {"CL", NC_CLS},    {"C", NC_CHAT},    {"CS", NC_CSET},   {"T", NC_TSET},
     {"A", NC_ACCESS}, {"V", NC_VERSION}, {"O", NC_OFF},     {"?", NC_HELP}};
 
-static int prefix(const char *input, const char *name) {
-    while (*input && *name &&
-           command_ascii_upper((unsigned char)*input) ==
-               command_ascii_upper((unsigned char)*name)) {
+typedef enum { NAME_DIFFERENT, NAME_PREFIX, NAME_EXACT } NameMatch;
+
+/* Fold ASCII only. Stop at the first difference or the end of the input. */
+static NameMatch match_name(const char *input, const char *name) {
+    while (*input) {
+        if (command_ascii_upper((unsigned char)*input) !=
+            command_ascii_upper((unsigned char)*name)) {
+            return NAME_DIFFERENT;
+        }
         input++;
         name++;
     }
-    return !*input;
+    return *name ? NAME_PREFIX : NAME_EXACT;
 }
+
 int net_cock_equal(const char *a, const char *b) {
-    return strlen(a) == strlen(b) && prefix(a, b);
+    return match_name(a, b) == NAME_EXACT;
 }
+
 NetInput net_cock_split(char *line) {
     CommandWord token = command_word_split(line);
     return (NetInput){token.word, token.argument};
 }
+
 NetCommand net_cock_command(const char *word) {
-    if (!*word)
+    if (!*word) {
         return NC_UNKNOWN;
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        if (net_cock_equal(word, commands[i].name))
-            return commands[i].command;
-    for (unsigned i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++)
-        if (net_cock_equal(word, shortcuts[i].name))
+    }
+    /* Keep the first ordinary prefix only as a fallback. Later exact names
+     * and historic shortcuts still win. Management requires an exact name. */
+    NetCommand fallback = NC_UNKNOWN;
+    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        const CommandName *entry = &commands[i];
+        NameMatch match = match_name(word, entry->name);
+        if (match == NAME_EXACT) {
+            return entry->command;
+        }
+        if (match == NAME_PREFIX && fallback == NC_UNKNOWN && entry->command < NC_BMAKE) {
+            fallback = entry->command;
+        }
+    }
+    for (unsigned i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++) {
+        if (net_cock_equal(word, shortcuts[i].name)) {
             return shortcuts[i].command;
-    /* Management operations require a full command name. */
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        if (commands[i].command < NC_BMAKE && prefix(word, commands[i].name))
-            return commands[i].command;
-    return NC_UNKNOWN;
+        }
+    }
+    return fallback;
 }
 
 /* Bind each static command array to its own length, with no control flow. */

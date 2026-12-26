@@ -75,8 +75,6 @@ typedef enum {
     NC_REGISTER_MENU
 } NetMenu;
 
-NetInput net_cock_split(char *);
-NetCommand net_cock_command(const char *);
 /** One-based menu numbers correspond to zero-based offsets in this view. */
 typedef struct {
     const NetCommand *commands;
@@ -97,5 +95,11 @@ NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticate
                                  int administrator);
 /** Resolve a numbered command only. Stay on the same menu for direct actions. */
 NetMenu net_cock_submenu(NetMenu menu, NetCommand command);
-int net_cock_equal(const char *, const char *);
+
+/** Split in place. Both fields borrow the caller's writable line. */
+NetInput net_cock_split(char *line);
+/** Prefer a full name, then an exact shortcut, then the first allowed prefix. */
+NetCommand net_cock_command(const char *word);
+/** Compare complete NUL-terminated words with ASCII case folding. */
+int net_cock_equal(const char *a, const char *b);
 #endif
