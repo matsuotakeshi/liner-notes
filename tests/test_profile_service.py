@@ -1,6 +1,7 @@
 """Real profile service boundaries: visibility, paging, admin edits and restart."""
 
 import pathlib
+import struct
 import sys
 import tempfile
 
@@ -16,6 +17,14 @@ def profile(client, command):
 
 def identifiers(lines):
     return [int(line.split()[0]) for line in lines if line[:1].isdigit()]
+
+
+def profile_actions(journal, start):
+    """Read only the operation and identity fields of newly committed records."""
+    data = journal.read_bytes()
+    assert data.startswith(b'LNPROF01') and start >= 8
+    assert (start - 8) % 4096 == 0 and (len(data) - start) % 4096 == 0
+    return [struct.unpack_from('<c7xII', data, pos) for pos in range(start, len(data), 4096)]
 
 
 def run(binary):
@@ -44,10 +53,15 @@ def run(binary):
             assert cmd(guest, 'PROFILES secret') == b'ERR login required'
             for user in range(1, 13):
                 assert cmd(a, f'MEMBERPROFILE {user} LOCATION shared needle') == b'PROFILE SAVED'
+            journal = pathlib.Path(str(members) + '.profile')
+            start = journal.stat().st_size
             assert cmd(c, 'PROFILEVIS LOCATION PRIVATE') == b'PROFILE SAVED'
             assert cmd(a, 'MEMBERPROFILE 2 REALNAME secret-person') == b'PROFILE SAVED'
             assert cmd(a, 'MEMBERPROFILE 2 BIRTHDAY 2000-01-02') == b'PROFILE SAVED'
             assert cmd(c, 'PROFILEVIS BIRTHDAY MONTHDAY') == b'PROFILE SAVED'
+            admin_edit = [(b'I', 1, 2), (b'J', 1, 2), (b'E', 1, 2)]
+            own_mode = [(b'V', 2, 2)]
+            assert profile_actions(journal, start) == own_mode + admin_edit * 2 + own_mode
             visible = profile(v, 'PROFILE author')
             assert visible[0] == b'PROFILE 2 author'
             assert b'BIRTHDAY 01-02' in visible
@@ -78,7 +92,6 @@ def run(binary):
             assert cmd(a, 'GROUP 4 100').startswith(b'RIGHTS 4 ')
             assert cmd(a, 'GROUP 12 100').startswith(b'RIGHTS 12 ')
             assert identifiers(rows(v, 'PROFILEFIND GROUP 100')) == [4, 12]
-            journal = pathlib.Path(str(members) + '.profile')
             size = journal.stat().st_size
             assert cmd(v, 'MEMBERPROFILE 2 REALNAME forged') == b'ERR profile permission or value'
             assert (
@@ -96,6 +109,9 @@ def run(binary):
             for line in lines:
                 c.send((line + '\n').encode())
             assert cmd(c, '/save') == b'PROFILE SAVED'
+            actions = profile_actions(journal, size)
+            assert actions[0] == (b'I', 2, 2) and actions[-1] == (b'E', 2, 2)
+            assert len(actions) >= 4 and all(row == (b'J', 2, 2) for row in actions[1:-1])
             expected = ('\r\n'.join(lines) + '\r\n').encode()
             data = profile(v, 'PROFILEID 2')
             marker = data.index(f'PROFILEBODY {len(expected)}'.encode())
