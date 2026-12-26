@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 from test_board import Server
+from test_content_audit import checksum
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -27,6 +28,29 @@ def profile_actions(journal, start):
     return [struct.unpack_from('<c7xII', data, pos) for pos in range(start, len(data), 4096)]
 
 
+def legacy_profile():
+    """Seed two original public fields for member 2 before any profile edits."""
+    data = bytearray(b'RTEXTRA1')
+    for number, (key, value) in enumerate([(b'K', b'old-contact'), (b'O', b'old-job')], 1):
+        row = bytearray(512)
+        struct.pack_into('<c3xIIII', row, 0, key, number, 2, 2, len(value))
+        row[20 : 20 + len(value)] = value
+        checksum(row)
+        data.extend(row)
+    return data
+
+
+def check_legacy_visibility(admin, owner, viewer):
+    """Only a missing value falls back to the old journal, even after replay."""
+    for client in (admin, owner):
+        data = profile(client, 'PROFILEID 2')
+        assert b'CONTACT old-contact' in data and b'OCCUPATION ' in data
+    data = profile(viewer, 'PROFILEID 2')
+    assert b'CONTACT ' in data and b'OCCUPATION ' in data
+    assert not identifiers(rows(viewer, 'PROFILEFIND CONTACT old-contact'))
+    assert not identifiers(rows(owner, 'PROFILEFIND OCCUPATION old-job'))
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='profile-service-') as tmp:
@@ -43,6 +67,9 @@ def run(binary):
         finally:
             server.close()
         admins.write_text('1\n')
+        extras = p / 'board.extras'
+        assert extras.read_bytes() == b'RTEXTRA1'
+        extras.write_bytes(legacy_profile())
         options = dict(members=members, admins=admins)
         server = Server(binary, board, **options)
         a, c, v, guest = [Client(server.port) for _ in range(4)]
@@ -51,6 +78,11 @@ def run(binary):
                 auth(client, name)
             assert cmd(guest, 'PROFILEID 2') == b'ERR login required'
             assert cmd(guest, 'PROFILES secret') == b'ERR login required'
+            before = profile(v, 'PROFILEID 2')
+            assert b'CONTACT old-contact' in before and b'OCCUPATION old-job' in before
+            assert cmd(c, 'PROFILEVIS CONTACT PRIVATE') == b'PROFILE SAVED'
+            assert cmd(c, 'OCCUPATION') == b'PROFILE SAVED'
+            check_legacy_visibility(a, c, v)
             for user in range(1, 13):
                 assert cmd(a, f'MEMBERPROFILE {user} LOCATION shared needle') == b'PROFILE SAVED'
             journal = pathlib.Path(str(members) + '.profile')
@@ -130,6 +162,8 @@ def run(binary):
             for client, name in ((a, 'admin'), (c, 'author'), (v, 'viewer')):
                 auth(client, name)
             assert b'REALNAME secret-person' in profile(c, 'PROFILE')
+            check_legacy_visibility(a, c, v)
+            assert extras.read_bytes() == legacy_profile()
             assert b'BIRTHDAY 2000-01-02' in profile(a, 'PROFILE author')
             data = profile(v, 'PROFILEID 2')
             assert b'BIRTHDAY 01-02' in data and b'Line 23 mixed case' in data
