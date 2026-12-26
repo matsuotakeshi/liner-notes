@@ -6,7 +6,8 @@
 
 int mmm_signature_load(uint32_t user, MmmSignature *out) {
     memset(out, 0, sizeof(*out));
-    sqlite3_stmt *s = feature_ready_key_stmt("SELECT body,automatic FROM mmm_signatures WHERE user=?", user);
+    sqlite3_stmt *s =
+        feature_ready_key_stmt("SELECT body,automatic FROM mmm_signatures WHERE user=?", user);
     if (!s) {
         return 0;
     }
@@ -54,7 +55,8 @@ int mmm_signature_store(uint32_t user, const MmmSignature *signature) {
 
 int mmm_notes_label_get(uint32_t board, char out[MMM_LABEL_MAX + 1]) {
     *out = 0;
-    sqlite3_stmt *s = feature_ready_key_stmt("SELECT label FROM mmm_board_labels WHERE board=?", board);
+    sqlite3_stmt *s =
+        feature_ready_key_stmt("SELECT label FROM mmm_board_labels WHERE board=?", board);
     if (!s) {
         return 0;
     }
