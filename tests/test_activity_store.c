@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 extern unsigned gather_limit;
+static unsigned validations;
 int activity_open(const char *);
 void activity_close(void);
 /* Replay identity and text validation seams; the Core unit and socket tests
@@ -11,10 +12,37 @@ const char *members_name(uint32_t id) {
     return id == 1 || id == 2 ? "member" : NULL;
 }
 int activity_gather_valid(const char *s) {
+    validations++;
     size_t n = strlen(s);
     return n >= 2 && !strcmp(s + n - 2, "\r\n");
 }
+
+/* The Python fixture supplies a valid first row. A malformed second row must
+ * never reach activity validation. A rejected action must stop replay too. */
+static void check_replay(const char *base, const char *mode) {
+    int valid = !strcmp(mode, "valid");
+    int rejected = !strcmp(mode, "rejected");
+    assert(valid || rejected || !strcmp(mode, "damaged"));
+    assert(activity_open(base) == valid);
+    assert(activity_repository_ready() == valid);
+    assert(validations == (valid || rejected ? 2u : 1u));
+    ActivityRecord item;
+    if (valid) {
+        assert(activity_repository_count() == 2 && activity_repository_read(1, &item));
+        assert(item.sequence == 2 && item.actor == 2 && item.time == UINT64_MAX);
+        assert(strlen(item.body) == ACTIVITY_BODY);
+        assert(!strcmp(item.body + ACTIVITY_BODY - 2, "\r\n"));
+    } else {
+        assert(!activity_repository_read(0, &item));
+    }
+    activity_close();
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3) {
+        check_replay(argv[1], argv[2]);
+        return 0;
+    }
     assert(argc == 2);
     const char *base = argv[1];
     ActivityRecord row;
