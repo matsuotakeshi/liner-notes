@@ -66,7 +66,7 @@
   "src/telnet.c": "cd8900fce4a4cdf67bf41cd52492a779b171be46b38d7de74308116823ccc8a4",
   "src/transfer_line.c": "95be7d4a75ed9c5744ff6afaf19364c4401542d818aa69b02229edf991192398",
   "src/ui.c": "db931610d347be70bc62792d0bd1b3c2528bd344809940eeb65d643dbe341a04",
-  "src/userlog.c": "dd6734cb244ba781417e0f78b4c19e3190fdb1b26599a7063804935df6bdf18f",
+  "src/userlog.c": "662bf2054659d049d316ea3c95bb75eb488ef75c50b3f07a74a921f8f933d2fc",
   "src/vault.c": "3e0e558f83256c88211fb7bf6e52a8d92a3645d829f44b382cd8fecd7754c4af",
   "src/vault.h": "21a5c51690a3216e101cc3528e892e0b289da819fa60104978590dda9fb1628e",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
@@ -180,7 +180,7 @@
   "src/activity_core.c": "46078439f2eadc3ed22fd02138fed7c8527e12893e557c82b76aa5ebd694594c",
   "src/activity_core.h": "2c0a52a06cd12c673131ac688ad0e5a30365cfdfadedbb76829718c07664d4a5",
   "src/activity_repository.h": "5256df8afec0c5f133c475c06ae5557d8ebf4f0dc70b4b62896ad852c608abd3",
-  "src/activity_store.c": "e41d3da4440bc14a4a80e77d6d48a08488ea255eeec09a345b3f0110dd8beae0",
+  "src/activity_store.c": "a01aac7f5f94145c1a484a1b1b6c86f2c6658c479265413a94fccd99762ac258",
   "help/en/adminconnections.txt": "9177a5ca1adc528da79fb9b41dae006116e012c38724e91cd10d57328dd6cfed",
   "src/download.c": "254a1677a5748ecc287459350b34fc98c3ce1a424692e9dd9f5b2ace990140b6",
   "src/download_core.c": "187b1fa399ca6b77478c552a96ccb2487f0bd52439c4876a0b74f36cb5956b8b",
@@ -598,8 +598,8 @@
   "src/session_wwiv.c": "392b553464f98e623c655c356e85142c89b868f9412e19db7b58cf0efb84b934",
   "tests/test_terminal_charset.c": "c3ab77172a3b69dcc9f34906ea4a267722d12d15e9245e73e036f4f38112b61a",
   "tests/test_activity_core.c": "3e70effe8fe15ae46b08c6d0d99bdd4e4f0f8a105e293a7f3dfc88fc9fef0773",
-  "tests/test_stage61_userlog.c": "3ab06b01b6e682066b7663554addeb0c657e01c4c89fd34b454f643984ebbb58",
-  "tests/test_userlog.c": "f868c2d8304ecb6d67f83b20b78ffc76d23a4a0c81e7abb272a089acbc1741d7",
+  "tests/test_stage61_userlog.c": "9cfb85ba6219f18fea7fcaac7170b9ab31b996080d74c763166e1e78b0c3cfc8",
+  "tests/test_userlog.c": "838b4792f7f04358abefe8ab1ac69c7a79fce1617d32900f446b61cc35368a7a",
   "tests/test_ui_format.c": "fda1f95584c5245ad08e17e4aaddddfecbeef754d8136628ace05cd5178e809b",
   "tests/test_catalog.py": "6792a5a8c27671520495f1b9a0ef28e012cb4b08b79fcb47fe86ae088dc4992b",
   "tests/test_catalog_management.py": "07deda422260814ee71f6657c1db21d28192b76fb576e614fe70047830d036bc",
@@ -721,5 +721,6 @@
   "src/member_removal.h": "5015821888f9587a8f90d17717990907ac6db33078c5182b7f63cc2bf1e2c6b2",
   "src/journal_text.h": "012498a439f54a757cca55f04db51ee129c27ce45da415c70b842f18a6e120d2",
   "src/journal_number.h": "d557ba23c5e9ac0dd34e4ebf89ee0a3a43648d1c7428d5a07fd8e6eaa24b7cb8",
-  "src/durable.h": "d4a2582d5dbc95536be2a41d919e81bfd690ad7166ac82916a71b8f04cc2bfb3"
+  "src/durable.h": "d4a2582d5dbc95536be2a41d919e81bfd690ad7166ac82916a71b8f04cc2bfb3",
+  "tests/test_activity_store.c": "294358fe688d824d2173d622ea59f87562b49f597915b34d9e9342361beee868"
 }
