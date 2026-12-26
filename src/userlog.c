@@ -302,6 +302,37 @@ static uint32_t history_continuation(HistoryWindow window) {
     return window.position ? (uint32_t)(window.position + 1) : 0;
 }
 
+/** Combine lifetime totals with the time not yet recorded for each active slot.
+ * @param user Validated member, including zero for an empty personal scope.
+ * @param all Include every registered member regardless of user.
+ * @param now Monotonic milliseconds at the time of the request.
+ * @return Totals with elapsed milliseconds and the original login timestamp.
+ * Reading statistics never advances a checkpoint.
+ */
+static Stats usage_totals(uint32_t user, int all, uint64_t now) {
+    Stats sum = {0};
+    uint32_t first_user = all ? 1 : user;
+    uint32_t last_user = all ? MEMBER_MAX : user;
+    for (uint32_t i = first_user; i <= last_user; i++) {
+        sum.logins += totals[i].logins;
+        sum.elapsed += totals[i].elapsed;
+        if (totals[i].last > sum.last) {
+            sum.last = totals[i].last;
+        }
+    }
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        const Live *slot = &live[i];
+        if (!slot->user || (!all && slot->user != user) || now < slot->start) {
+            continue;
+        }
+        uint64_t duration = now - slot->start;
+        if (duration > slot->elapsed) {
+            sum.elapsed += duration - slot->elapsed;
+        }
+    }
+    return sum;
+}
+
 const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now,
                              UserlogReport *page) {
     memset(page, 0, sizeof(*page));
@@ -311,21 +342,10 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
     }
     page->user = all ? 0 : user;
     if (stats) {
-        uint64_t elapsed = 0;
-        for (uint32_t i = all ? 1 : user; i <= (all ? MEMBER_MAX : user); i++) {
-            page->logins += totals[i].logins;
-            elapsed += totals[i].elapsed;
-            if (totals[i].last > page->last) {
-                page->last = totals[i].last;
-            }
-        }
-        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-            if (live[i].user && (all || live[i].user == user) && now >= live[i].start &&
-                now - live[i].start >= live[i].elapsed) {
-                elapsed += now - live[i].start - live[i].elapsed;
-            }
-        }
-        page->seconds = elapsed / 1000;
+        Stats usage = usage_totals(user, all, now);
+        page->logins = usage.logins;
+        page->last = usage.last;
+        page->seconds = usage.elapsed / 1000;
         return NULL;
     }
     HistoryWindow window = history_window(cursor);
