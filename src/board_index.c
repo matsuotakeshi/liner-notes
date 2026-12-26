@@ -125,22 +125,22 @@ int board_index_apply_moves(void) {
     return 1;
 }
 
-int board_index_was_on(uint32_t id, uint32_t board) {
-    if (!id || id > article_count) {
-        return 0;
-    }
-    const Article *article = board_index_article(id);
-    if (article->origin == board) {
-        return 1;
-    }
-    for (size_t i = 0; i < move_count; i++) {
-        const BoardMove *move = move_at(i);
-        if (move->through >= id && move->root == article->root &&
-            (move->from == board || move->to == board)) {
-            return 1;
+/* Queue order is nondecreasing by the last article present at each move.
+ * Several moves can share the same boundary, so retain the first equal one. */
+static size_t first_possible_move(uint32_t id, size_t begin) {
+    size_t end = move_count;
+    while (begin < end) {
+        size_t middle = begin + (end - begin) / 2;
+        if (move_at(middle)->through < id) {
+            begin = middle + 1;
+        } else {
+            end = middle;
         }
     }
-    /* A detached branch may have had a different root when it was moved. */
+    return begin;
+}
+
+static int recorded_location(uint32_t id, uint32_t board) {
     sqlite3_stmt *query = NULL;
     if (sqlite3_prepare_v2(article_db.sql, "SELECT 1 FROM locations WHERE id=? AND board=?", -1,
                            &query, NULL) != SQLITE_OK) {
@@ -151,6 +151,31 @@ int board_index_was_on(uint32_t id, uint32_t board) {
     int found = sqlite3_step(query) == SQLITE_ROW;
     sqlite3_finalize(query);
     return found;
+}
+
+int board_index_was_on(uint32_t id, uint32_t board) {
+    if (!id || id > article_count) {
+        return 0;
+    }
+    const Article *article = board_index_article(id);
+    if (article->origin == board) {
+        return 1;
+    }
+    uint32_t root = article->root;
+    size_t i = 0;
+    while (i < move_count) {
+        const BoardMove *move = move_at(i);
+        i++;
+        if (move->through < id) {
+            i = first_possible_move(id, i);
+            continue;
+        }
+        if (move->root == root && (move->from == board || move->to == board)) {
+            return 1;
+        }
+    }
+    /* A detached branch may have had a different root when it was moved. */
+    return recorded_location(id, board);
 }
 
 /* The index owns metadata only. Body bytes remain in the article store. */
