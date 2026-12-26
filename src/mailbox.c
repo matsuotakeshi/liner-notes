@@ -47,7 +47,7 @@ static int remember(uint32_t id) {
     if (!id || id > VAULT_ID_MAX) {
         return 0;
     }
-    (*attachment_at(id)).used = 1;
+    attachment_at(id)->used = 1;
     if (id > attachment_last) {
         attachment_last = id;
     }
@@ -131,13 +131,23 @@ uint32_t mailbox_search_next(uint32_t start, const char *text) {
 uint32_t mailbox_count(void) {
     return count;
 }
-const MailMessage *mailbox_get(uint32_t id, uint32_t user) {
+static MailMessage *visible_message(uint32_t id, uint32_t user) {
     if (broken || !id || id > count || !user) {
         return NULL;
     }
-    MailMessage *m = &(*message_at(id - 1));
+    MailMessage *m = message_at(id - 1);
     return !m->deleted && (m->sender == user || m->recipient == user) ? m : NULL;
 }
+const MailMessage *mailbox_get(uint32_t id, uint32_t user) {
+    return visible_message(id, user);
+}
+
+/* The sender of a reply must have received its parent from the new recipient. */
+static int valid_reply(uint32_t parent, uint32_t from, uint32_t to) {
+    const MailMessage *m = mailbox_get(parent, from);
+    return m && m->recipient == from && m->sender == to;
+}
+
 unsigned mailbox_unread(uint32_t user) {
     if (!message_db.sql || !user) {
         return 0;
@@ -151,8 +161,11 @@ unsigned mailbox_unread(uint32_t user) {
     return n;
 }
 const MailMessage *mailbox_draft(uint32_t user) {
-    return !broken && user && user <= MEMBER_MAX && (*draft_at(user)).id ? &(*draft_at(user))
-                                                                         : NULL;
+    if (broken || !user || user > MEMBER_MAX) {
+        return NULL;
+    }
+    const MailMessage *draft = draft_at(user);
+    return draft->id ? draft : NULL;
 }
 uint32_t mailbox_attachment_last(void) {
     return attachment_last;
@@ -166,18 +179,18 @@ const char *mailbox_body(const MailMessage *m) {
     return body;
 }
 int mailbox_attachment_used(uint32_t id) {
-    return id && id <= attachment_last && (*attachment_at(id)).used;
+    return id && id <= attachment_last && attachment_at(id)->used;
 }
 int mailbox_attachment_referenced(uint32_t id) {
-    return id <= attachment_last && (*attachment_at(id)).references;
+    return id <= attachment_last && attachment_at(id)->references;
 }
 static void reference(const MailMessage *m, int add) {
     for (unsigned i = 0; i < m->attachments.count; i++) {
-        uint32_t id = m->attachments.ids[i];
+        AttachmentState *state = attachment_at(m->attachments.ids[i]);
         if (add) {
-            (*attachment_at(id)).references++;
-        } else if ((*attachment_at(id)).references) {
-            (*attachment_at(id)).references--;
+            state->references++;
+        } else if (state->references) {
+            state->references--;
         }
     }
 }
@@ -217,13 +230,11 @@ static int valid_attachment(const MailAttachments *attachments, unsigned index, 
     }
     return 1;
 }
-static void clear_draft(uint32_t actor) {
-    MailMessage *draft = draft_at(actor);
+static void clear_draft(MailMessage *draft) {
     reference(draft, 0);
     memset(draft, 0, sizeof(*draft));
 }
-static void index_flags(uint32_t id) {
-    const MailMessage *m = message_at(id - 1);
+static void index_flags(uint32_t id, const MailMessage *m) {
     sqlite3_stmt *q = mail_statement(MAIL_INDEX_FLAGS);
     if (sqlite3_bind_int64(q, 1, id) != SQLITE_OK ||
         sqlite3_bind_int64(q, 2, m->sender) != SQLITE_OK ||
@@ -235,8 +246,7 @@ static void index_flags(uint32_t id) {
     db_statement_reset(&message_db, q);
 }
 
-static void index_links(uint32_t id) {
-    const MailMessage *m = message_at(id - 1);
+static void index_links(uint32_t id, const MailMessage *m) {
     for (unsigned i = 0; i < m->attachments.count; i++) {
         sqlite3_stmt *q = mail_statement(MAIL_INDEX_LINK);
         if (sqlite3_bind_int64(q, 1, m->attachments.ids[i]) != SQLITE_OK ||
@@ -258,8 +268,7 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
         tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL) {
         return 0;
     }
-    if (parent && ((*message_at(parent - 1)).recipient != from ||
-                   (*message_at(parent - 1)).sender != to || (*message_at(parent - 1)).deleted)) {
+    if (parent && !valid_reply(parent, from, to)) {
         return 0;
     }
     for (size_t i = 44 + tl; i < 124; i++) {
@@ -320,10 +329,10 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     *message_at(count++) = m;
     reference(&m, 1);
     if (r[1]) {
-        clear_draft(actor);
+        clear_draft(draft_at(actor));
     }
-    index_flags(id);
-    index_links(id);
+    index_flags(id, &m);
+    index_links(id, &m);
     return 1;
 }
 
@@ -338,25 +347,26 @@ static int apply_change(const unsigned char *r, size_t row_size, char kind, uint
         return remember(id);
     }
     if (kind == 'C') {
-        if (!(*draft_at(actor)).id || (*draft_at(actor)).id != id) {
+        MailMessage *draft = draft_at(actor);
+        if (!draft->id || draft->id != id) {
             return 0;
         }
-        clear_draft(actor);
+        clear_draft(draft);
         return 1;
     }
-    const MailMessage *m = mailbox_get(id, actor);
+    MailMessage *m = visible_message(id, actor);
     if (!m) {
         return 0;
     }
     if (kind == 'R' && m->recipient == actor) {
-        message_at(id - 1)->read = 1;
+        m->read = 1;
     } else if (kind == 'D') {
         reference(m, 0);
-        message_at(id - 1)->deleted = 1;
+        m->deleted = 1;
     } else {
         return 0;
     }
-    index_flags(id);
+    index_flags(id, m);
     return 1;
 }
 
@@ -374,7 +384,7 @@ static int apply(const unsigned char *r, size_t row_size) {
     }
     uint32_t id = record_get32(r + 8), actor = record_get32(r + 12);
     if ((r[2] && !multiple) || r[3] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
-        actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !(*draft_at(actor)).id))) {
+        actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !draft_at(actor)->id))) {
         return 0;
     }
     if (kind == 'S' || kind == 'G' || kind == 'W') {
@@ -533,8 +543,7 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, size
 }
 static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent, const char *title,
                           const char *body, const MailAttachments *attachments, int consume_draft) {
-    const MailMessage *old = parent ? mailbox_get(parent, from) : NULL;
-    if (parent && (!old || old->recipient != from || old->sender != to)) {
+    if (parent && !valid_reply(parent, from, to)) {
         return 0;
     }
     unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
@@ -570,8 +579,11 @@ static int append_change(unsigned char kind, uint32_t id, uint32_t user) {
 
 int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title, const char *body,
                  const MailAttachments *attachments, uint32_t revision, uint32_t *id) {
-    if (revision && (!mailbox_draft(from) || (*draft_at(from)).id != revision)) {
-        return 0;
+    if (revision) {
+        const MailMessage *draft = mailbox_draft(from);
+        if (!draft || draft->id != revision) {
+            return 0;
+        }
     }
     if (count >= CONTENT_ID_MAX || (limit_mail && count >= limit_mail) ||
         (from && !members_name(from)) ||
@@ -607,13 +619,13 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
                        const char *body, const MailAttachments *attachments, uint32_t expected,
                        uint32_t *revision) {
     if (!user || user > MEMBER_MAX || !members_name(user) || !members_name(to) ||
-        (*draft_at(user)).id != expected || !text_ok(title, 0) || (*body && !text_ok(body, 1))) {
+        draft_at(user)->id != expected || !text_ok(title, 0) || (*body && !text_ok(body, 1))) {
         return 0;
     }
     if (!append_message('W', user, to, parent, title, body, attachments, 0)) {
         return 0;
     }
-    *revision = (*draft_at(user)).id;
+    *revision = draft_at(user)->id;
     return 1;
 }
 int mailbox_delete_draft(uint32_t user, uint32_t expected) {
