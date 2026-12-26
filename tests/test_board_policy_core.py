@@ -23,6 +23,38 @@ def expect(c, command, wanted):
     assert got == wanted, (command, got, wanted)
 
 
+def check_option_boundaries(manager):
+    """Validate each column independently before saving any part of a change."""
+    expect(manager, 'BOARDOPTIONS 3 MENU 0 0 0 0', b'BOARD OPTIONS SAVED')
+    expect(
+        manager,
+        'BOARDOPTIONS 3',
+        b'BOARDOPTIONS 3 MENU ORDER 0 ARTICLES 0 BYTES 0 LOG 0 PASSWORD OFF',
+    )
+    expect(
+        manager,
+        'BOARDOPTIONS 3 BOARD 4294967295 2147483646 1099511627776 100000',
+        b'BOARD OPTIONS SAVED',
+    )
+    for options in (
+        'OTHER 1 0 0 0',
+        'BOARD 01 0 0 0',
+        'BOARD +1 0 0 0',
+        'BOARD 1  0 0 0',
+        'BOARD 1 2147483647 0 0',
+        'BOARD 1 0 1099511627777 0',
+        'BOARD 1 0 0 100001',
+        'BOARD 1 0 0 0 extra',
+    ):
+        expect(manager, 'BOARDOPTIONS 3 ' + options, b'ERR command')
+    expect(
+        manager,
+        'BOARDOPTIONS 3',
+        b'BOARDOPTIONS 3 BOARD ORDER 4294967295 ARTICLES 2147483646 '
+        b'BYTES 1099511627776 LOG 100000 PASSWORD OFF',
+    )
+
+
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='policy-core-') as directory:
         root = Path(directory)
@@ -61,6 +93,7 @@ def run(binary, sqlite):
             expect(a, 'SIGOP 2 2', b'SIGOP SET 2 2')
             manager = login('manager')
             member = login('member')
+            check_option_boundaries(manager)
             expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 3', b'BOARD OPTIONS SAVED')
             expect(
                 manager,
