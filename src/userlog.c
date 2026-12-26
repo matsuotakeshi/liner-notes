@@ -592,6 +592,20 @@ static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSess
     strcpy(row->transport, transport);
 }
 
+/** Select the same counter when skipping newer pages and when emitting a login.
+ * @param event Borrowed event from the replayed ledger.
+ * @param user Requested member, already validated.
+ * @param all Include all members instead of the requested member alone.
+ * @param newer One counter for a personal page, or one per member ID for all.
+ * @return Borrowed counter for a matching login, otherwise NULL.
+ */
+static uint64_t *login_counter(const Event *event, uint32_t user, int all, uint64_t *newer) {
+    if (event->kind != 'L' || (!all && event->user != user)) {
+        return NULL;
+    }
+    return &newer[all ? event->user : 0];
+}
+
 const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64_t now,
                                  UserlogSessionPage *page) {
     memset(page, 0, sizeof(*page));
@@ -600,27 +614,27 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
         return error;
     }
     /* A login's ordinal is its member's lifetime count minus newer logins. */
-    uint64_t *newer = calloc(MEMBER_MAX + 1, sizeof(*newer));
+    size_t counters = all ? MEMBER_MAX + 1 : 1;
+    uint64_t *newer = calloc(counters, sizeof(*newer));
     if (!newer) {
         return "ERR userlog allocation\r\n";
     }
     HistoryWindow window = history_window(cursor);
     for (size_t i = count; i > window.position; i--) {
-        if (events[i - 1].kind == 'L') {
-            newer[events[i - 1].user]++;
+        uint64_t *seen = login_counter(&events[i - 1], user, all, newer);
+        if (seen) {
+            (*seen)++;
         }
     }
     while (window.position > window.lower &&
            page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
         const Event *e = &events[--window.position];
-        if (e->kind != 'L') {
+        uint64_t *seen = login_counter(e, user, all, newer);
+        if (!seen) {
             continue;
         }
-        uint64_t number = totals[e->user].logins - newer[e->user];
-        newer[e->user]++;
-        if (!all && e->user != user) {
-            continue;
-        }
+        uint64_t number = totals[e->user].logins - *seen;
+        (*seen)++;
         session_row(window.position, number, now, &page->rows[page->count++]);
     }
     page->next = history_continuation(window);
