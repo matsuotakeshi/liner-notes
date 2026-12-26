@@ -88,6 +88,38 @@ static void check_branches(BoardThreadIndex *index) {
     assert(lookup(4)->root == 2 && lookup(4)->depth == 1);
 }
 
+static void check_rebuild_prefix(BoardThreadIndex *index) {
+    /* Two interleaved threads. The first branch becomes its own thread. */
+    const uint32_t parents[] = {0, 0, 1, 2, 1, 3, 2, 1, 3};
+    for (uint32_t id = 1; id <= 9; id++) {
+        *lookup(id) = (Article){.parent = parents[id - 1],
+                                .board = 4,
+                                .origin = 1,
+                                .body_offset = (UINT64_C(1) << 33) + id};
+    }
+    board_thread_rebuild(index, 9);
+    assert(lookup(3)->next == 5 && lookup(6)->next == 9);
+    assert(lookup(1)->replies == 5 && lookup(1)->latest == 9);
+    lookup(3)->parent = 0;
+    lookup(3)->board = 5;
+    lookup(6)->board = 5;
+    for (unsigned pass = 0; pass < 2; pass++) {
+        board_thread_rebuild(index, 8);
+        assert(lookup(1)->child == 5 && lookup(1)->last_child == 8);
+        assert(lookup(1)->replies == 2 && lookup(1)->latest == 8);
+        assert(lookup(5)->prev == 0 && lookup(5)->next == 8 && lookup(8)->prev == 5);
+        assert(lookup(2)->child == 4 && lookup(4)->next == 7 && lookup(7)->prev == 4);
+        assert(lookup(3)->depth == 0 && lookup(3)->prev == 0 && lookup(3)->next == 0);
+        assert(lookup(3)->replies == 1 && lookup(3)->latest == 6 && lookup(3)->last_child == 6);
+        assert(lookup(6)->root == 3 && lookup(6)->depth == 1 && lookup(6)->parent == 3);
+        assert(lookup(6)->board == 5 && lookup(6)->origin == 1);
+        assert(lookup(6)->body_offset == (UINT64_C(1) << 33) + 6);
+        assert(board_thread_next(index, 6) == 0);
+        /* Article 9 lies outside the replay boundary. */
+        assert(lookup(9)->root == 1 && lookup(9)->depth == 2 && lookup(9)->prev == 6);
+    }
+}
+
 static void check_invalid_ancestry(BoardThreadIndex *index) {
     /* An invalid parent must not be dereferenced, and a cycle must terminate. */
     lookup(4)->parent = 2;
@@ -160,6 +192,7 @@ int main(void) {
     assert(board_thread_unavailable(&index, 4, 4, 3) == 0);
     board_thread_clear(&index);
     check_visibility_growth(&index);
+    check_rebuild_prefix(&index);
     puts("PASS: thread links, deep visibility cache, move invalidation and invalid ancestry");
     return 0;
 }
