@@ -1,6 +1,7 @@
 /* Exercise failures before and after the first index write with real files. */
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "vault_files.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -71,9 +72,17 @@ static int test_sync(int fd) {
 #define storage_sync test_sync
 #endif
 
+static unsigned root_syncs_left;
+
+static int test_root_sync(const char *root) {
+    return !fail_now(&root_syncs_left) && vault_sync_root(root);
+}
+
+#define vault_sync_root test_root_sync
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
 #include "../src/vault.c"
+#undef vault_sync_root
 #ifdef _WIN32
 #undef _read
 #undef _write
@@ -142,6 +151,70 @@ static void payload_before_index(const char *root, const char *source) {
         assert(vault_open_payload(v->root, entry.id, NULL) < 0 && errno == ENOENT);
     }
     assert(!CLOSE(index_fd));
+    vault_close(v);
+}
+
+/* The same directory failure has different recovery rules for an exclusive
+ * import or copy and a staged upload with a durable reservation. */
+static void failed_new_sync(const char *root, const char *source) {
+    Principal manager = {.subject = "test:manager",
+                         .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
+    char dir[3500], path[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/new-sync", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry = {.id = 99};
+    uint64_t size;
+    root_syncs_left = 1;
+    assert(vault_import(v, &manager, source, "a", "", &entry) == VAULT_STORAGE);
+    assert(!root_syncs_left && entry.id == 99 && !vault_last_id(v));
+    assert(vault_payload_size(dir, 1, VAULT_BIN, path, &size) == PAYLOAD_ABSENT);
+    assert(vault_import(v, &manager, source, "a", "", &entry) == VAULT_OK && entry.id == 1);
+    root_syncs_left = 1;
+    assert(vault_copy(v, &manager, 1, "", &entry) == VAULT_STORAGE);
+    assert(!root_syncs_left && entry.id == 1 && vault_last_id(v) == 1);
+    assert(vault_payload_size(dir, 2, VAULT_BIN, path, &size) == PAYLOAD_ABSENT);
+    assert(vault_payload_size(dir, 1, VAULT_BIN, path, &size) == PAYLOAD_PRESENT && size == 7);
+    assert(vault_copy(v, &manager, 1, "", &entry) == VAULT_OK && entry.id == 2);
+    vault_close(v);
+}
+
+/* On retry recheck the linked file whether or not the partial name still exists. */
+static void failed_upload_sync(const char *root, const char *source, unsigned stage) {
+    Principal owner = {.subject = "test:owner",
+                       .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD};
+    char dir[3500], path[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/upload-sync-%u", root, stage);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    uint32_t id, received = 42;
+    const unsigned char bytes[] = "payload";
+    assert(vault_import(v, &owner, source, "a", "", &entry) == VAULT_OK);
+    assert(vault_upload_start(v, &owner, 7, entry.sha256, "b", "", &id) == VAULT_OK);
+    root_syncs_left = 1;
+    assert(vault_upload_write(v, &owner, id, 0, bytes, 7, &received) == VAULT_STORAGE);
+    assert(!received && !root_syncs_left);
+    assert(vault_upload_write(v, &owner, id, 0, bytes, 7, &received) == VAULT_OK && received == 7);
+    root_syncs_left = stage;
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_STORAGE);
+    assert(!root_syncs_left && entry.id == 1);
+    vault_close(v);
+
+    uint64_t size;
+    assert(vault_payload_size(dir, id, VAULT_BIN, path, &size) == PAYLOAD_PRESENT && size == 7);
+    VaultPayloadStatus expected = stage == 1 ? PAYLOAD_PRESENT : PAYLOAD_ABSENT;
+    assert(vault_payload_size(dir, id, VAULT_PART, path, &size) == expected);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultUpload upload;
+    assert(vault_upload_status(v, &owner, id, &upload) == VAULT_OK);
+    assert(upload.state == VAULT_UPLOAD_ACTIVE && upload.received == 7);
+    assert(vault_info(v, &owner, id, &entry) == VAULT_NOT_FOUND);
+    assert(vault_upload_finish(v, &owner, id, &entry) == VAULT_OK && entry.id == id);
+    assert(vault_payload_size(dir, id, VAULT_PART, path, &size) == PAYLOAD_ABSENT);
+    assert(vault_info(v, &owner, id, &entry) == VAULT_OK && entry.size == 7);
     vault_close(v);
 }
 
@@ -1592,6 +1665,9 @@ int main(int argc, char **argv) {
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
     payload_before_index(argv[1], source);
+    failed_new_sync(argv[1], source);
+    failed_upload_sync(argv[1], source, 1);
+    failed_upload_sync(argv[1], source, 2);
     payload_measurement(argv[1]);
     upload_file_selection(argv[1]);
     cancel_two_names(argv[1], VAULT_PART);
