@@ -12,7 +12,7 @@ static unsigned prepares, deletes, moves, cascades, reads, admin_checks;
 static unsigned char present[CATALOG_MAX + 1], menus[CATALOG_MAX + 1];
 static uint32_t parents[CATALOG_MAX + 1], article_limit[CATALOG_MAX + 1];
 static uint64_t byte_limit[CATALOG_MAX + 1];
-static BoardTopologyArticle articles[16];
+static BoardTopologyArticle articles[135];
 static uint32_t count, read_fail;
 static BoardDeletion saved_plan[CATALOG_MAX];
 static size_t plan_count;
@@ -145,7 +145,41 @@ static CatalogActor reset(void) {
     moved_branch = 0;
     return (CatalogActor){1, 8};
 }
+
+static void check_distant_replies(void) {
+    CatalogActor actor = reset();
+    count = 134;
+    for (uint32_t id = 6; id <= 130; id++) {
+        uint32_t parent = id == 6 ? 3 : id - 1;
+        articles[id] = (BoardTopologyArticle){2, parent, 1, 1, 0};
+    }
+    /* 131 is outside the branch. 132 descends through withdrawn 3. */
+    articles[131] = (BoardTopologyArticle){2, 1, 1, 1000, 0};
+    articles[132] = (BoardTopologyArticle){2, 3, 1, 10, 0};
+    articles[133] = (BoardTopologyArticle){2, 4, 4, 1000, 0};
+    articles[134] = (BoardTopologyArticle){2, 6, 1, 40, 0};
+
+    /* Destination 5, branch root 2, 125 descendants, then 132 and 134. */
+    article_limit[3] = 129;
+    byte_limit[3] = 199;
+    assert(board_topology_move(&actor, 2, 2, 3, 1) == TOPOLOGY_FULL && !moves);
+    byte_limit[3] = 200;
+    article_limit[3] = 128;
+    assert(board_topology_move(&actor, 2, 2, 3, 1) == TOPOLOGY_FULL && !moves);
+    article_limit[3] = 129;
+    read_fail = 131;
+    assert(board_topology_move(&actor, 2, 2, 3, 1) == TOPOLOGY_POLICY_STORAGE && !moves);
+    read_fail = 0;
+    articles[132].parent = 133;
+    assert(board_topology_move(&actor, 2, 2, 3, 1) == TOPOLOGY_POLICY_STORAGE && !moves);
+    articles[132].parent = 3;
+    assert(board_topology_move(&actor, 2, 2, 3, 1) == TOPOLOGY_OK);
+    assert(moves == 1 && moved_branch && moved_through == count);
+    puts("PASS: distant replies, withdrawn ancestor, branch quotas and metadata errors");
+}
+
 int main(void) {
+    check_distant_replies();
     CatalogActor a = reset();
     assert(board_topology_capacity(2, 0, 0) == 1);
     article_limit[2] = 3;

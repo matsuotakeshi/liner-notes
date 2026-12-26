@@ -187,7 +187,14 @@ def check_deep_move(binary, root):
     path = root / "deep"
     members = root / "deep-members"
     admins = root / "deep-admins"
-    original = deep_thread()
+    # Include both sides of the branch after earlier ancestors leave the index.
+    original = (
+        deep_thread()
+        + record(4, 142, 1, b"Sibling", b"stay\r\n", 142)
+        + record(4, 143, 14, b"Distant", b"move\r\n", 143)
+        + record(4, 144, 16, b"Boundary", b"move\r\n", 144)
+        + record(4, 145, 142, b"Neighbor", b"stay\r\n", 145)
+    )
     path.write_bytes(original)
     with closing(Server(binary, path, members=members)) as server:
         with closing(Client(server.port)) as client:
@@ -209,10 +216,16 @@ def check_deep_move(binary, root):
                     assert read(client, 140) == (139, "Item", "text\r\n")
                     assert cmd(client, "MOVEBRANCH 2 3 CONFIRM") == b"THREAD MOVED 2 3"
                 assert read(client, 1) == (0, "Item", "text\r\n")
+                assert read(client, 142) == (1, "Sibling", "stay\r\n")
+                assert read(client, 145) == (142, "Neighbor", "stay\r\n")
+                assert cmd(client, "READ 143") == b"ERR no article"
                 assert cmd(client, "READ 140") == b"ERR no article"
                 assert cmd(client, "BOARD 3").startswith(b"BOARD 3 ")
                 assert read(client, 2) == (0, "Item", "text\r\n")
                 assert read(client, 140) == (139, "Item", "text\r\n")
+                assert read(client, 143) == (14, "Distant", "move\r\n")
+                assert read(client, 144) == (16, "Boundary", "move\r\n")
+                assert cmd(client, "READ 145") == b"ERR no article"
         # Policy activation may update the format marker, never the article records.
         assert path.read_bytes()[8:] == original[8:]
     print("PASS: whole thread and deep branch moves across index eviction and restart")
