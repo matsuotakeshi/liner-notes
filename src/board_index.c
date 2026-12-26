@@ -80,29 +80,52 @@ int board_index_queue_move(const BoardMove *move) {
     return 1;
 }
 
+static void insert_location(sqlite3_stmt *insert, uint32_t id, uint32_t board) {
+    if (sqlite3_bind_int64(insert, 1, id) != SQLITE_OK ||
+        sqlite3_bind_int64(insert, 2, board) != SQLITE_OK || sqlite3_step(insert) != SQLITE_DONE ||
+        sqlite3_reset(insert) != SQLITE_OK) {
+        db_die(&article_db);
+    }
+}
+
+static int move_articles(const BoardMove *move, int branch, sqlite3_stmt *insert) {
+    for (uint32_t id = move->root; id <= move->through; id++) {
+        /* An ancestor walk can evict the article's cell. Borrow it only
+         * after that walk. Whole threads need only the indexed root. */
+        if (branch && !board_thread_contains(&threads, id, move->root)) {
+            continue;
+        }
+        Article *article = board_index_article(id);
+        if (!branch && article->root != move->root) {
+            continue;
+        }
+        if (article->board != move->from) {
+            return 0;
+        }
+        article->board = move->to;
+        insert_location(insert, id, move->from);
+        insert_location(insert, id, move->to);
+    }
+    return 1;
+}
+
 static int apply_move(const BoardMove *move) {
     const Article *root = board_index_article(move->root);
     int branch = move->kind == 'S';
     if ((!branch && root->parent) || root->board != move->from) {
         return 0;
     }
-    for (uint32_t id = move->root; id <= move->through; id++) {
-        int included = branch ? board_thread_contains(&threads, id, move->root)
-                              : board_index_article(id)->root == move->root;
-        if (!included) {
-            continue;
-        }
-        Article *article = board_index_article(id);
-        if (article->board != move->from) {
-            return 0;
-        }
-        article->board = move->to;
-        char sql[160];
-        snprintf(sql, sizeof(sql),
-                 "INSERT OR IGNORE INTO locations VALUES(%u,%u);"
-                 "INSERT OR IGNORE INTO locations VALUES(%u,%u)",
-                 id, move->from, id, move->to);
-        db_exec(&article_db, sql);
+    sqlite3_stmt *insert = NULL;
+    if (sqlite3_prepare_v2(article_db.sql, "INSERT OR IGNORE INTO locations VALUES(?,?)", -1,
+                           &insert, NULL) != SQLITE_OK) {
+        db_die(&article_db);
+    }
+    int moved = move_articles(move, branch, insert);
+    if (sqlite3_finalize(insert) != SQLITE_OK) {
+        db_die(&article_db);
+    }
+    if (!moved) {
+        return 0;
     }
     if (branch) {
         board_index_article(move->root)->parent = 0;
