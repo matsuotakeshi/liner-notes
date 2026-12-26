@@ -3,6 +3,7 @@
 #include "download_core.h"
 #include "download_repository.h"
 #include "durable.h"
+#include "store_limits.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -103,6 +104,24 @@ static DownloadReceipt receipt(unsigned number, uint32_t file, const char *proto
     strcpy(r.protocol, protocol);
     return r;
 }
+/* Reject impossible sizes before realloc, leaving the allocation and capacity intact. */
+static void check_append_limits(void) {
+    size_t capacity = 0;
+    assert(!store_reserve_append(NULL, 0, &capacity, SIZE_MAX, 2));
+    assert(capacity == 0);
+    unsigned char *bytes = store_reserve_append(NULL, 0, &capacity, 2, sizeof(*bytes));
+    assert(bytes && capacity == 2);
+    bytes[0] = 17;
+    assert(store_reserve_append(bytes, 1, &capacity, 2, sizeof(*bytes)) == bytes);
+    assert(!store_reserve_append(bytes, 2, &capacity, 2, SIZE_MAX));
+    assert(capacity == 2 && bytes[0] == 17);
+    free(bytes);
+
+    capacity = SIZE_MAX / 2 + 1;
+    assert(!store_reserve_append(NULL, capacity, &capacity, 2, 1));
+    assert(capacity == SIZE_MAX / 2 + 1);
+}
+
 /* Cross the first receipt allocation during both live append and replay. */
 static void check_receipt_growth(const char *directory) {
     assert(download_repository_open(directory));
@@ -206,6 +225,7 @@ static void check_journal_prepare(const char *path) {
 
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
+    check_append_limits();
 #ifndef _WIN32
     if (argc == 3)
         assert(storage_init(argv[2]));
