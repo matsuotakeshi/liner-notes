@@ -878,25 +878,6 @@ VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *ou
     return r;
 }
 
-/* Borrow the descriptor and leave it just past the compared bytes. Seek
- * even for a zero-length overlap so a resumed write starts at the right
- * offset. Only a complete read reports a count. */
-static VaultResult read_payload_range(int fd, uint32_t size, uint32_t offset, unsigned char *out,
-                                      size_t limit, size_t *count) {
-    if (offset > size) {
-        return VAULT_INVALID;
-    }
-    size_t n = size - offset;
-    if (n > limit) {
-        n = limit;
-    }
-    if (SEEK(fd, offset, SEEK_SET) < 0 || !journal_read_exact(fd, out, n)) {
-        return VAULT_STORAGE;
-    }
-    *count = n;
-    return VAULT_OK;
-}
-
 VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                        unsigned char out[VAULT_CHUNK], size_t *count) {
     return vault_read_block(v, p, id, offset, out, VAULT_CHUNK, count);
@@ -912,7 +893,7 @@ VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t
     if (r != VAULT_OK) {
         return r;
     }
-    r = read_payload_range(reader.blob_fd, reader.file->entry.size, offset, out, limit, count);
+    r = vault_payload_read(reader.blob_fd, reader.file->entry.size, offset, out, limit, count);
     close_reader(&reader);
     return r;
 }
@@ -1234,24 +1215,15 @@ VaultResult vault_upload_write(Vault *v, const Principal *p, uint32_t id, uint32
     return vault_upload_write_block(v, p, id, offset, bytes, count, out);
 }
 
-/* The requested range fits the reservation. Compare overlap in place before
- * rechecking the guard, even on a complete retry with no new bytes to write. */
+/* A failed sync may leave a longer file. Only acknowledge progress after
+ * both syncs succeed, including when all bytes were already on disk. */
 static VaultResult write_upload_suffix(Vault *v, VaultUploadPart part, uint32_t offset,
                                        const unsigned char *bytes, size_t count, uint32_t *out) {
-    unsigned char previous[VAULT_BLOCK];
-    size_t prefix;
-    VaultResult result = read_payload_range(part.fd, part.size, offset, previous, count, &prefix);
+    VaultResult result = vault_payload_resume(&v->guard, part.fd, part.size, offset, bytes, count);
     if (result != VAULT_OK) {
         return result;
     }
-    if (memcmp(previous, bytes, prefix)) {
-        return VAULT_INVALID;
-    }
-    if (!vault_guard_allows(&v->guard)) {
-        return VAULT_DENIED;
-    }
-    if (!journal_write_exact(part.fd, bytes + prefix, count - prefix) || SYNC(part.fd) ||
-        !vault_sync_root(v->root)) {
+    if (SYNC(part.fd) || !vault_sync_root(v->root)) {
         return VAULT_STORAGE;
     }
     uint32_t end = offset + (uint32_t)count;

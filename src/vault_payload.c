@@ -2,7 +2,47 @@
 #include "vault_payload.h"
 #include "journal_io.h"
 #include <openssl/evp.h>
+#include <stdio.h>
 #include <string.h>
+
+VaultResult vault_payload_read(int fd, uint32_t size, uint32_t offset, unsigned char *out,
+                               size_t limit, size_t *count) {
+    if (offset > size || limit > VAULT_BLOCK) {
+        return VAULT_INVALID;
+    }
+    size_t n = size - offset;
+    if (n > limit) {
+        n = limit;
+    }
+    /* Even an empty overlap must position the descriptor for the suffix. */
+#ifdef _WIN32
+    int positioned = _lseeki64(fd, offset, SEEK_SET) >= 0;
+#else
+    int positioned = storage_seek(fd, offset, SEEK_SET) >= 0;
+#endif
+    if (!positioned || !journal_read_exact(fd, out, n)) {
+        return VAULT_STORAGE;
+    }
+    *count = n;
+    return VAULT_OK;
+}
+
+VaultResult vault_payload_resume(const VaultPayloadGuard *guard, int fd, uint32_t size,
+                                 uint32_t offset, const unsigned char *bytes, size_t count) {
+    unsigned char previous[VAULT_BLOCK];
+    size_t prefix;
+    VaultResult result = vault_payload_read(fd, size, offset, previous, count, &prefix);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    if (memcmp(previous, bytes, prefix)) {
+        return VAULT_INVALID;
+    }
+    if (!vault_guard_allows(guard)) {
+        return VAULT_DENIED;
+    }
+    return journal_write_exact(fd, bytes + prefix, count - prefix) ? VAULT_OK : VAULT_STORAGE;
+}
 
 typedef enum { STREAM_IMPORT, STREAM_COPY, STREAM_RESTORE, STREAM_UPLOAD } StreamMode;
 
