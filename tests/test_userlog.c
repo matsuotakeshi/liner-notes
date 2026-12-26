@@ -301,9 +301,45 @@ static void check_slot_reuse(const char *path) {
     assert(!strcmp(page.rows[0].transport, "TELNET") && !strcmp(page.rows[1].transport, "RAW"));
 }
 
+/* Runtime uses the actual slot, while replay reconstructs the same history
+ * in journal order. Keep one login open across reuse of the lowest slot. */
+static void check_interleaved_slots(const char *base) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s.slots", base);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    int high = CONNECTION_MAX - 1;
+    assert(userlog_open(path));
+    assert(userlog_connect(high, "TELNET", 1000));
+    assert(userlog_update(high, 3, 1000));
+    assert(!userlog_connect(high, "RAW", 1500));
+    assert(userlog_connect(0, "RAW", 2000));
+    assert(userlog_update(0, 3, 2000));
+    assert(userlog_disconnect(0, 7000));
+    assert(userlog_connect(0, "RAW", 8000));
+    assert(userlog_update(0, 4, 9000));
+    assert(userlog_update(high, 3, 61000));
+    assert(userlog_disconnect(0, 63000));
+    check_stats(3, 0, 64000, 2, 68);
+    check_stats(4, 0, 64000, 1, 54);
+    userlog_close();
+
+    assert(userlog_open(path));
+    check_stats(3, 0, 90000, 2, 65);
+    UserlogSessionPage page;
+    assert(!userlog_session_page(3, 0, 0, 90000, &page));
+    assert(page.count == 2 && !page.next);
+    assert(page.rows[0].connection == 3 && page.rows[0].seconds == 5);
+    assert(page.rows[1].connection == 1 && page.rows[1].seconds == 60);
+    assert(!strcmp(page.rows[0].transport, "RAW") && !strcmp(page.rows[1].transport, "TELNET"));
+    assert(!userlog_session_page(4, 0, 0, 90000, &page));
+    assert(page.count == 1 && page.rows[0].connection == 6 && page.rows[0].seconds == 54);
+    userlog_close();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     check_live_stats(argv[1]);
+    check_interleaved_slots(argv[1]);
     check_mixed_ordinals(argv[1]);
     char text[8192];
     assert(userlog_open(argv[1]));
