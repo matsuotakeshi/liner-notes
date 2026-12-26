@@ -66,7 +66,10 @@ def run(binary):
             command(c, 'Y', b'MAIL ERROR unavailable')
             rows = listing(b)
             assert b'UNREAD 1' in rows[0]
+            assert b'UNREAD 0' in listing(c)[0]
+            assert b'UNREAD 1' in listing(b)[0]
             assert '秘密の本文'.encode() in read(b, n)
+            assert b'UNREAD 0' in listing(b)[0]
             assert b'READ 1' in read(a, n)
             command(a, 'MAIL REPLY 1', b'MAIL ERROR unavailable')
             command(b, 'MAIL REPLY 1', b'MAIL EDIT ')
@@ -107,27 +110,28 @@ def run(binary):
             s.close()
         journal = p / 'members.mail'
         raw = journal.read_bytes()
-        # A stale draft checkpoint invalidates the entire group of indexes.
+        # A stale checkpoint in any one index invalidates the entire group.
         # Damage the derived unread flags only, leaving the journal untouched.
-        with closing(sqlite3.connect(p / 'members.mail.draft-index.sqlite')) as db:
-            with db:
-                db.execute('UPDATE checkpoint SET metadata=zeroblob(length(metadata))')
-                assert db.total_changes == 1
-        with closing(sqlite3.connect(p / 'members.mail.mail-index.sqlite')) as db:
-            with db:
-                db.execute('DELETE FROM mail_flags')
-                assert db.total_changes > 0
-        s = Server(binary, data, members=members)
-        b = Client(s.port)
-        try:
-            auth(b, 'bob')
-            assert b'UNREAD 10' in listing(b)[0]
-            assert b'READ 1' in read(b, 1)
-            assert b'ERROR unavailable' in read(b, 2)
-        finally:
-            b.close()
-            s.close()
-        assert journal.read_bytes() == raw
+        for index in ('draft', 'attachment', 'mail'):
+            with closing(sqlite3.connect(p / f'members.mail.{index}-index.sqlite')) as db:
+                with db:
+                    db.execute('UPDATE checkpoint SET metadata=zeroblob(length(metadata))')
+                    assert db.total_changes == 1
+            with closing(sqlite3.connect(p / 'members.mail.mail-index.sqlite')) as db:
+                with db:
+                    db.execute('DELETE FROM mail_flags')
+                    assert db.total_changes > 0
+            s = Server(binary, data, members=members)
+            b = Client(s.port)
+            try:
+                auth(b, 'bob')
+                assert b'UNREAD 10' in listing(b)[0]
+                assert b'READ 1' in read(b, 1)
+                assert b'ERROR unavailable' in read(b, 2)
+            finally:
+                b.close()
+                s.close()
+            assert journal.read_bytes() == raw
         bad = bytearray(raw)
         bad[8 + 20 : 8 + 24] = struct.pack('<I', 999)
         h = 2166136261
