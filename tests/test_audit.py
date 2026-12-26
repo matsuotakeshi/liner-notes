@@ -9,7 +9,7 @@ import time
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_moderation import expect, checksum
+from test_moderation import expect, checksum, malformed_actions
 from test_notes import page
 from test_ui import Menu
 from test_telnet import Client as TelnetClient
@@ -235,20 +235,27 @@ def run(binary):
             'PASS: history above 10000 entries, uint32 cursors, bounded 256-record scans and isolated connections'
         )
         if os.name == 'posix':
-            s = Server(binary, data, **args)
-            a = Client(s.port)
-            try:
-                auth(a, 'alice')
-                with journal.open('r+b') as f:
-                    f.truncate(8)
-                expect(a, 'AUDIT', 'ERR moderation storage unavailable')
-                expect(a, 'HIDE 1', 'ERR moderation storage unavailable')
-                expect(a, 'READ 1', 'ERR moderation storage unavailable')
-                expect(a, 'PING', 'PONG')
-            finally:
-                a.close()
-                s.close()
-            assert journal.read_bytes() == b'RTMOD001'
+            # Change the last action only after successful replay. Include a full
+            # record with a valid checksum, as well as the truncated history.
+            invalid = next(malformed_actions(fixture[-32:]))
+            for damaged in (fixture[:-32] + invalid, b'RTMOD001'):
+                journal.write_bytes(fixture)
+                s = Server(binary, data, **args)
+                a = Client(s.port)
+                try:
+                    auth(a, 'alice')
+                    with journal.open('r+b') as f:
+                        f.seek(8)
+                        f.write(damaged[8:])
+                        f.truncate()
+                    expect(a, 'AUDIT', 'ERR moderation storage unavailable')
+                    expect(a, 'HIDE 1', 'ERR moderation storage unavailable')
+                    expect(a, 'READ 1', 'ERR moderation storage unavailable')
+                    expect(a, 'PING', 'PONG')
+                finally:
+                    a.close()
+                    s.close()
+                assert journal.read_bytes() == damaged
             print(
                 'PASS: runtime history read failure fails closed without further writes; other I/O survives'
             )
