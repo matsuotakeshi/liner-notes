@@ -38,6 +38,55 @@ static void check_replay(const char *base, const char *mode) {
     activity_close();
 }
 
+/* Audit rows occupy journal sequence numbers but not GATHER positions.
+ * Compare all logical cursors before and after each eviction. */
+static void check_window(unsigned total) {
+    unsigned kept = total < gather_limit ? total : gather_limit;
+    assert(activity_repository_count() == kept);
+    ActivityRecord entry;
+    for (unsigned i = 0; i < kept; i++) {
+        unsigned id = total - kept + i;
+        char body[32];
+        snprintf(body, sizeof(body), "entry %u\r\n", id);
+        assert(activity_repository_read(i, &entry));
+        assert(entry.sequence == id * 2 + 1 && entry.actor == 1 + id % 2);
+        assert(!strcmp(entry.body, body));
+    }
+    memset(&entry, 1, sizeof(entry));
+    assert(!activity_repository_read(kept, &entry));
+    assert(!entry.sequence && !entry.actor && !entry.time && !entry.body[0]);
+    assert(!activity_repository_read(UINT32_MAX, &entry));
+    assert(!activity_repository_read(0, NULL));
+}
+
+static void check_gather_order(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.gathers", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    gather_limit = 3;
+    assert(activity_open(path));
+    check_window(0);
+    for (unsigned i = 0; i < 11; i++) {
+        char body[32];
+        snprintf(body, sizeof(body), "entry %u\r\n", i);
+        assert(activity_repository_append('G', 1 + i % 2, 0, body));
+        check_window(i + 1);
+        assert(activity_repository_append('A', 1, 0, "notice"));
+        check_window(i + 1);
+    }
+    activity_close();
+
+    const unsigned limits[] = {3, 1, 0, 5, 11, 12};
+    for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+        gather_limit = limits[i];
+        assert(activity_open(path));
+        check_window(11);
+        activity_close();
+        assert(!activity_repository_count());
+    }
+    puts("PASS: GATHER order across repeated evictions, audit gaps and changed limits");
+}
+
 int main(int argc, char **argv) {
     if (argc == 3) {
         check_replay(argv[1], argv[2]);
@@ -45,6 +94,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 2);
     const char *base = argv[1];
+    check_gather_order(base);
     ActivityRecord row;
     assert(!activity_repository_ready());
     gather_limit = 2;
