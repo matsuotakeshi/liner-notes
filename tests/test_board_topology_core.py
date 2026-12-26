@@ -40,28 +40,35 @@ def move_at_same_boundary(client, root):
             f'BOARD UPDATED {number}'.encode(),
         )
     branch = post(client, 'branch', 'before moves', root)
+    nested = post(client, 'nested', 'same history', branch)
     expect(client, f'MOVE {root} 8 CONFIRM', f'THREAD MOVED {root} 8'.encode())
     board(client, 8)
     assert read(client, branch) == (root, 'branch', 'before moves\r\n')
+    assert read(client, nested) == (branch, 'nested', 'same history\r\n')
     expect(client, f'MOVE {root} 3 CONFIRM', f'THREAD MOVED {root} 3'.encode())
     board(client, 3)
     expect(client, f'MOVEBRANCH {branch} 9 CONFIRM', f'THREAD MOVED {branch} 9'.encode())
     late = post(client, 'late', 'after moves', root)
-    return branch, late
+    return branch, nested, late
 
 
-def reject_early_location(binary, store, members, late):
+def reject_early_location(binary, store, members, branch, nested, late):
     """A later reply cannot inherit a trip its root made before the reply existed."""
     path = store.with_suffix('.boardaccess')
     saved = path.read_bytes()
-    invalid = data(b'LNBACC01', [record('R', 1, late, '8', 1)])
+    # A successful lookup must not grant a different article or board the same history.
+    visited = [record('R', 1, branch, '8', 1), record('R', 1, nested, '8', 2)]
+    missing = record('R', 1, late, '8', 3)
+    wrong_board = record('R', 1, nested, '1', 3)
     try:
-        path.write_bytes(invalid)
-        result = subprocess.run(
-            [binary, '0', str(store), str(members)], capture_output=True, timeout=10
-        )
-        assert result.returncode and b'board access: unknown article/location' in result.stderr
-        assert path.read_bytes() == invalid
+        for events in ([missing], [*visited, missing], [*visited, wrong_board]):
+            invalid = data(b'LNBACC01', events)
+            path.write_bytes(invalid)
+            result = subprocess.run(
+                [binary, '0', str(store), str(members)], capture_output=True, timeout=10
+            )
+            assert result.returncode and b'board access: unknown article/location' in result.stderr
+            assert path.read_bytes() == invalid
     finally:
         path.write_bytes(saved)
 
@@ -227,21 +234,24 @@ def run(binary, sqlite):
             assert read(a, after) == (during, 'after moves', 'back on three\r\n')
             recent = post(a, 'next', 'after restart')
             assert recent > after
-            branch, late = move_at_same_boundary(a, recent)
+            branch, nested, late = move_at_same_boundary(a, recent)
         with closing(start()) as server, closing(Client(server.port)) as a:
             auth(a, 'admin')
             board(a, 9)
             assert read(a, branch) == (0, 'branch', 'before moves\r\n')
+            assert read(a, nested) == (branch, 'nested', 'same history\r\n')
             board(a, 3)
             assert read(a, late) == (recent, 'late', 'after moves\r\n')
-            assert any(
-                row.split()[2] == str(branch).encode() and row.split()[4] == b'R'
+            visits = {
+                int(row.split()[2])
                 for row in rows(a, 'BOARDACCESS 8')
-                if row.startswith(b'ACCESSROW ')
-            )
+                if row.startswith(b'ACCESSROW ') and row.split()[4] == b'R'
+            }
+            assert {branch, nested} <= visits and late not in visits
         if not sqlite:
-            reject_early_location(binary, store, root / 'members', late)
+            reject_early_location(binary, store, root / 'members', branch, nested, late)
             print('PASS: rejected access before the reply existed without rewriting history')
+            print('PASS: detached history checks both article and board after successful reads')
     print(f'PASS: tied move boundaries and detached reply history on restart; SQLite={sqlite}')
     print('PASS: round-trip moves, intervening replies and source deletion; SQLite=' + str(sqlite))
     print('PASS: detached branch visibility, unread, tree and restart; SQLite=' + str(sqlite))
