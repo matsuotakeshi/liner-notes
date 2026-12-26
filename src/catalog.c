@@ -188,15 +188,21 @@ static int valid_hierarchy(void) {
     if (!boards[1].present || boards[1].parent) {
         return 0;
     }
-    for (uint32_t i = 1; i <= CATALOG_MAX; i++) {
-        if (!boards[i].present) {
+    /* Each walk has a unique, nonzero starting ID. A mark from this walk
+     * is a cycle. An earlier walk already checked the path up to a root. */
+    uint32_t seen_from[CATALOG_MAX + 1] = {0};
+    for (uint32_t start = 1; start <= CATALOG_MAX; start++) {
+        if (!boards[start].present) {
             continue;
         }
-        unsigned depth = 0;
-        for (uint32_t n = i; n; n = boards[n].parent) {
-            if (!boards[n].present || ++depth > CATALOG_MAX) {
+        for (uint32_t id = start; id; id = boards[id].parent) {
+            if (id > CATALOG_MAX || !boards[id].present || seen_from[id] == start) {
                 return 0;
             }
+            if (seen_from[id]) {
+                break;
+            }
+            seen_from[id] = start;
         }
     }
     return 1;
