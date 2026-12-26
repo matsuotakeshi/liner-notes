@@ -54,6 +54,33 @@ static int remember(uint32_t id) {
     return 1;
 }
 static DbIndex message_db, draft_db;
+
+typedef enum {
+    MAIL_UNREAD_COUNT,
+    MAIL_LINK_READABLE,
+    MAIL_INDEX_FLAGS,
+    MAIL_INDEX_LINK,
+    MAIL_STATEMENTS
+} MailStatement;
+
+static sqlite3_stmt *mail_statements[MAIL_STATEMENTS];
+
+/* Cache only the SQL on the worker's message connection. Recheck access on every lookup. */
+static sqlite3_stmt *mail_statement(MailStatement operation) {
+    static const char *const sql[MAIL_STATEMENTS] = {
+        [MAIL_UNREAD_COUNT] =
+            "SELECT count(*) FROM mail_flags WHERE recipient=? AND unread=1 AND deleted=0",
+        [MAIL_LINK_READABLE] =
+            "SELECT 1 FROM mail_links a JOIN mail_flags m ON a.message=m.id "
+            "WHERE a.file=? AND m.deleted=0 AND (m.sender=? OR m.recipient=?) LIMIT 1",
+        [MAIL_INDEX_FLAGS] =
+            "INSERT INTO mail_flags VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+            "unread=excluded.unread,deleted=excluded.deleted",
+        [MAIL_INDEX_LINK] = "INSERT INTO mail_links VALUES(?,?)",
+    };
+    return db_statement_prepare(&message_db, &mail_statements[operation], sql[operation]);
+}
+
 static MailMessage *message_at(uint64_t i) {
     return db_at(&message_db, i);
 }
@@ -84,6 +111,7 @@ void mailbox_close(void) {
         db_cache_store(&draft_db, &fd, 1, meta, sizeof(meta));
         db_cache_store(&attachment_db, &fd, 1, meta, sizeof(meta));
     }
+    db_statements_finalize(&message_db, mail_statements, MAIL_STATEMENTS);
     db_close(&message_db);
     db_close(&draft_db);
     if (fd >= 0) {
@@ -114,19 +142,12 @@ unsigned mailbox_unread(uint32_t user) {
     if (!message_db.sql || !user) {
         return 0;
     }
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(
-            message_db.sql,
-            "SELECT count(*) FROM mail_flags WHERE recipient=? AND unread=1 AND deleted=0", -1, &q,
-            NULL) != SQLITE_OK) {
-        db_die(&message_db);
-    }
-    sqlite3_bind_int64(q, 1, user);
-    if (sqlite3_step(q) != SQLITE_ROW) {
+    sqlite3_stmt *q = mail_statement(MAIL_UNREAD_COUNT);
+    if (sqlite3_bind_int64(q, 1, user) != SQLITE_OK || sqlite3_step(q) != SQLITE_ROW) {
         db_die(&message_db);
     }
     unsigned n = (unsigned)sqlite3_column_int64(q, 0);
-    sqlite3_finalize(q);
+    db_statement_reset(&message_db, q);
     return n;
 }
 const MailMessage *mailbox_draft(uint32_t user) {
@@ -164,21 +185,17 @@ int mailbox_attachment_readable(uint32_t id, uint32_t user) {
     if (broken || !user || !id) {
         return 0;
     }
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(
-            message_db.sql,
-            "SELECT 1 FROM mail_links a JOIN mail_flags m ON a.message=m.id WHERE a.file=? AND m.deleted=0 AND (m.sender=? OR m.recipient=?) LIMIT 1",
-            -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = mail_statement(MAIL_LINK_READABLE);
+    if (sqlite3_bind_int64(q, 1, id) != SQLITE_OK ||
+        sqlite3_bind_int64(q, 2, user) != SQLITE_OK ||
+        sqlite3_bind_int64(q, 3, user) != SQLITE_OK) {
         db_die(&message_db);
     }
-    sqlite3_bind_int64(q, 1, id);
-    sqlite3_bind_int64(q, 2, user);
-    sqlite3_bind_int64(q, 3, user);
     int rc = sqlite3_step(q);
     if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
         db_die(&message_db);
     }
-    sqlite3_finalize(q);
+    db_statement_reset(&message_db, q);
     return rc == SQLITE_ROW;
 }
 static int multiple_attachments(unsigned char type) {
@@ -208,38 +225,26 @@ static void clear_draft(uint32_t actor) {
 }
 static void index_flags(uint32_t id) {
     const MailMessage *m = message_at(id - 1);
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(
-            message_db.sql,
-            "INSERT INTO mail_flags VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET unread=excluded.unread,deleted=excluded.deleted",
-            -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = mail_statement(MAIL_INDEX_FLAGS);
+    if (sqlite3_bind_int64(q, 1, id) != SQLITE_OK ||
+        sqlite3_bind_int64(q, 2, m->sender) != SQLITE_OK ||
+        sqlite3_bind_int64(q, 3, m->recipient) != SQLITE_OK ||
+        sqlite3_bind_int(q, 4, !m->read) != SQLITE_OK ||
+        sqlite3_bind_int(q, 5, m->deleted) != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
         db_die(&message_db);
     }
-    sqlite3_bind_int64(q, 1, id);
-    sqlite3_bind_int64(q, 2, m->sender);
-    sqlite3_bind_int64(q, 3, m->recipient);
-    sqlite3_bind_int(q, 4, !m->read);
-    sqlite3_bind_int(q, 5, m->deleted);
-    if (sqlite3_step(q) != SQLITE_DONE) {
-        db_die(&message_db);
-    }
-    sqlite3_finalize(q);
+    db_statement_reset(&message_db, q);
 }
 
 static void index_links(uint32_t id) {
     const MailMessage *m = message_at(id - 1);
-    sqlite3_stmt *q = NULL;
     for (unsigned i = 0; i < m->attachments.count; i++) {
-        if (sqlite3_prepare_v2(message_db.sql, "INSERT INTO mail_links VALUES(?,?)", -1, &q,
-                               NULL) != SQLITE_OK) {
+        sqlite3_stmt *q = mail_statement(MAIL_INDEX_LINK);
+        if (sqlite3_bind_int64(q, 1, m->attachments.ids[i]) != SQLITE_OK ||
+            sqlite3_bind_int64(q, 2, id) != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
             db_die(&message_db);
         }
-        sqlite3_bind_int64(q, 1, m->attachments.ids[i]);
-        sqlite3_bind_int64(q, 2, id);
-        if (sqlite3_step(q) != SQLITE_DONE) {
-            db_die(&message_db);
-        }
-        sqlite3_finalize(q);
+        db_statement_reset(&message_db, q);
     }
 }
 
@@ -398,6 +403,7 @@ static int restore_indexes(const char *path) {
 }
 
 static void reset_indexes(void) {
+    db_statements_finalize(&message_db, mail_statements, MAIL_STATEMENTS);
     db_reset(&message_db);
     db_reset(&draft_db);
     db_reset(&attachment_db);

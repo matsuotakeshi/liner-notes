@@ -291,13 +291,27 @@ static inline void db_flush(DbIndex *d) {
         db_save(d, &d->cells[i]);
 }
 
-/** Release only this index's search statements before table replacement or close. */
-static inline void db_search_finalize(DbIndex *d) {
-    for (unsigned i = 0; i < DB_SEARCH_OPERATIONS; i++) {
-        if (sqlite3_finalize(d->search[i]) != SQLITE_OK) {
+/* Each slot belongs to one connection. Release it before replacing the table or closing. */
+static inline sqlite3_stmt *db_statement_prepare(DbIndex *d, sqlite3_stmt **slot, const char *sql) {
+    if (!*slot && sqlite3_prepare_v2(d->sql, sql, -1, slot, NULL) != SQLITE_OK) {
+        db_die(d);
+    }
+    return *slot;
+}
+
+/** Finish the cursor and release all borrowed SQLITE_STATIC text before returning. */
+static inline void db_statement_reset(DbIndex *d, sqlite3_stmt *statement) {
+    if (sqlite3_reset(statement) != SQLITE_OK || sqlite3_clear_bindings(statement) != SQLITE_OK) {
+        db_die(d);
+    }
+}
+
+static inline void db_statements_finalize(DbIndex *d, sqlite3_stmt **slots, unsigned count) {
+    for (unsigned i = 0; i < count; i++) {
+        if (sqlite3_finalize(slots[i]) != SQLITE_OK) {
             db_die(d);
         }
-        d->search[i] = NULL;
+        slots[i] = NULL;
     }
 }
 
@@ -305,7 +319,7 @@ static inline void db_close(DbIndex *d) {
     if (!d->sql)
         return;
     db_flush(d);
-    db_search_finalize(d);
+    db_statements_finalize(d, d->search, DB_SEARCH_OPERATIONS);
     db_exec(d, "COMMIT");
     sqlite3_finalize(d->get);
     sqlite3_finalize(d->put);
@@ -316,13 +330,13 @@ static inline void db_close(DbIndex *d) {
 }
 
 static inline void db_search_open(DbIndex *d) {
-    db_search_finalize(d);
+    db_statements_finalize(d, d->search, DB_SEARCH_OPERATIONS);
     db_exec(
         d,
         "DROP TABLE IF EXISTS search;CREATE VIRTUAL TABLE search USING fts5(title,body,tokenize='trigram case_sensitive 1');");
 }
 
-/** Borrow one statement from the owning index until db_search_reset().
+/** Borrow one statement from the owning index until db_statement_reset().
  * Prepare lazily because other working indexes have no search table.
  */
 static inline sqlite3_stmt *db_search_statement(DbIndex *d, DbSearchOperation operation) {
@@ -334,18 +348,7 @@ static inline sqlite3_stmt *db_search_statement(DbIndex *d, DbSearchOperation op
         [DB_SEARCH_DESCENDING] =
             "SELECT rowid FROM search WHERE search MATCH ? AND rowid<=? ORDER BY rowid DESC LIMIT 1",
     };
-    sqlite3_stmt **slot = &d->search[operation];
-    if (!*slot && sqlite3_prepare_v2(d->sql, sql[operation], -1, slot, NULL) != SQLITE_OK) {
-        db_die(d);
-    }
-    return *slot;
-}
-
-/** Finish the cursor and release all borrowed SQLITE_STATIC text before returning. */
-static inline void db_search_reset(DbIndex *d, sqlite3_stmt *statement) {
-    if (sqlite3_reset(statement) != SQLITE_OK || sqlite3_clear_bindings(statement) != SQLITE_OK) {
-        db_die(d);
-    }
+    return db_statement_prepare(d, &d->search[operation], sql[operation]);
 }
 
 static inline void db_search_set(DbIndex *d, uint32_t id, const char *title, const char *body,
@@ -357,7 +360,7 @@ static inline void db_search_set(DbIndex *d, uint32_t id, const char *title, con
         sqlite3_step(q) != SQLITE_DONE) {
         db_die(d);
     }
-    db_search_reset(d, q);
+    db_statement_reset(d, q);
 }
 
 static inline void db_search_title(DbIndex *d, uint32_t id, const char *title) {
@@ -366,7 +369,7 @@ static inline void db_search_title(DbIndex *d, uint32_t id, const char *title) {
         sqlite3_bind_int(q, 2, (int)id) != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
         db_die(d);
     }
-    db_search_reset(d, q);
+    db_statement_reset(d, q);
 }
 
 static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *query,
@@ -398,7 +401,7 @@ static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *qu
     if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
         db_die(d);
     }
-    db_search_reset(d, q);
+    db_statement_reset(d, q);
     return id;
 }
 #endif
