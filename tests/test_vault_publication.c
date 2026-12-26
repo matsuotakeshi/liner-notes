@@ -72,6 +72,7 @@ static int test_sync(int fd) {
 #endif
 
 #undef _POSIX_C_SOURCE
+#include "../src/vault_payload.c"
 #include "../src/vault.c"
 #ifdef _WIN32
 #undef _read

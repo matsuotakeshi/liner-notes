@@ -52,6 +52,7 @@ PRIVATE_HEADERS = {
     'vault_access.h',
     'vault_board_view.h',
     'vault_files.h',
+    'vault_payload.h',
     'vault_disk_usage.h',
     'vault_catalog.h',
     'vault_file_state.h',
@@ -560,6 +561,22 @@ class SessionBoundaries(unittest.TestCase):
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_files.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_payload_streams_borrow_descriptors_without_index_access(self):
+        source = SRC / 'vault_payload.c'
+        journal = SRC / 'vault.c'
+        self.assertTrue(source.is_file())
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_payload.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_payload.c'), 1)
+        allowed = {'vault_payload.h', 'storage_sqlite.h', 'journal_io.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_payload.h', reachable(journal))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \(')
 
     def test_vault_disk_usage_has_no_journal_or_session_state(self):
         source = SRC / 'vault_disk_usage.c'

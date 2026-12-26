@@ -24,13 +24,12 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include "board_password.h"
-#include <openssl/evp.h>
+#include "vault_payload.h"
 #include <openssl/crypto.h>
 #include "journal_lock.h"
 #include "journal_io.h"
 #ifdef _WIN32
 #include <io.h>
-#define READ _read
 #define CLOSE _close
 #define SYNC _commit
 #define SEEK _lseeki64
@@ -38,7 +37,6 @@
 #define FSTAT _fstat64
 #else
 #include <unistd.h>
-#define READ storage_read
 #define CLOSE storage_close
 #define SYNC storage_sync
 #define SEEK storage_seek
@@ -53,8 +51,7 @@ struct Vault {
     char root[VAULT_ROOT_CAPACITY];
     uint32_t last;
     VaultCatalog catalog;
-    int (*guard)(void *);
-    void *guard_context;
+    VaultPayloadGuard guard;
     int64_t loaded;
     int broken;
     uint32_t event_count;
@@ -324,12 +321,8 @@ VaultResult vault_open(const char *directory, Vault **out) {
 }
 void vault_set_guard(Vault *v, int (*guard)(void *), void *context) {
     if (v) {
-        v->guard = guard;
-        v->guard_context = context;
+        v->guard = (VaultPayloadGuard){guard, context};
     }
-}
-static int authorized(Vault *v) {
-    return !v->guard || v->guard(v->guard_context);
 }
 void vault_close(Vault *v) {
     if (v) {
@@ -349,7 +342,7 @@ static int event_room(const Vault *v, size_t additional) {
 }
 
 static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD_BYTES]) {
-    if (!authorized(v)) {
+    if (!vault_guard_allows(&v->guard)) {
         return VAULT_DENIED;
     }
     if (!event_room(v, vault_record_slots(row, v->active.count))) {
@@ -687,52 +680,7 @@ VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_
     return file_page(v, p, cursor, &filter, out, count, next);
 }
 
-typedef enum { PAYLOAD_IMPORT, PAYLOAD_COPY, PAYLOAD_RESTORE, PAYLOAD_UPLOAD } PayloadOperation;
-
-/** Stream the expected bytes through SHA-256 under the vault lock. Only a copy
- * or restore rechecks the operation guard per block. Import and copy write to
- * a newly opened target. Upload completion relies on its prior file size check.
- * Descriptors are borrowed. The caller checks the result before syncing or
- * publishing anything and closes the descriptors on every exit.
- */
-static int payload_digest(Vault *v, PayloadOperation operation, int source, int target,
-                          uint32_t remaining, unsigned char sum[32]) {
-    int guarded = operation == PAYLOAD_COPY || operation == PAYLOAD_RESTORE;
-    int writing = operation == PAYLOAD_IMPORT || operation == PAYLOAD_COPY;
-    EVP_MD_CTX *hash = EVP_MD_CTX_new();
-    int ok = hash && EVP_DigestInit_ex(hash, EVP_sha256(), NULL) == 1;
-    unsigned char bytes[8192];
-    while (ok && remaining) {
-        size_t n = remaining > sizeof(bytes) ? sizeof(bytes) : remaining;
-        ok = (!guarded || authorized(v)) && journal_read_exact(source, bytes, n) &&
-             (!writing || journal_write_exact(target, bytes, n)) &&
-             EVP_DigestUpdate(hash, bytes, n) == 1;
-        remaining -= (uint32_t)n;
-    }
-    if (ok && operation != PAYLOAD_UPLOAD) {
-        ok = READ(source, bytes, 1) == 0;
-    }
-    if (ok) {
-        unsigned length = 0;
-        ok = EVP_DigestFinal_ex(hash, sum, &length) == 1 && length == 32;
-    }
-    EVP_MD_CTX_free(hash);
-    return ok;
-}
-
-/** Copy and restore check stored data. Only an upload can reject a mismatch
- * as bad input. An I/O or digest failure is always a storage error. */
-static VaultResult check_payload(Vault *v, PayloadOperation operation, int source, int target,
-                                 uint32_t size, const unsigned char expected[32]) {
-    unsigned char actual[32];
-    if (!payload_digest(v, operation, source, target, size, actual)) {
-        return VAULT_STORAGE;
-    }
-    if (memcmp(actual, expected, sizeof(actual))) {
-        return operation == PAYLOAD_UPLOAD ? VAULT_INVALID : VAULT_STORAGE;
-    }
-    return VAULT_OK;
-}
+typedef enum { PAYLOAD_IMPORT, PAYLOAD_COPY } PayloadOperation;
 
 /* Apply the operation's capability check before reporting an invalid ID.
  * Only success hands the caller a locked index for board and owner checks. */
@@ -765,7 +713,7 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
         int blob = vault_open_payload(v->root, id, &size);
         r = VAULT_STORAGE;
         if (blob >= 0) {
-            r = check_payload(v, PAYLOAD_RESTORE, blob, -1, size, expected);
+            r = vault_payload_restore(&v->guard, blob, size, expected);
             CLOSE(blob);
         }
         if (r == VAULT_OK) {
@@ -1068,9 +1016,9 @@ static int write_new_payload(Vault *v, PayloadOperation operation, int source, i
     unsigned char sum[32];
     int ok;
     if (operation == PAYLOAD_COPY) {
-        ok = check_payload(v, operation, source, target, entry->size, entry->sha256) == VAULT_OK;
+        ok = vault_payload_copy(&v->guard, source, target, entry);
     } else {
-        ok = payload_digest(v, operation, source, target, entry->size, sum);
+        ok = vault_payload_import(source, target, entry->size, sum);
     }
     if (ok) {
         ok = !SYNC(target);
@@ -1299,7 +1247,7 @@ static VaultResult write_upload_suffix(Vault *v, VaultUploadPart part, uint32_t 
     if (memcmp(previous, bytes, prefix)) {
         return VAULT_INVALID;
     }
-    if (!authorized(v)) {
+    if (!vault_guard_allows(&v->guard)) {
         return VAULT_DENIED;
     }
     if (!journal_write_exact(part.fd, bytes + prefix, count - prefix) || SYNC(part.fd) ||
@@ -1402,12 +1350,12 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
 /** Verify an already open payload against the reservation. The descriptor
  * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
  */
-static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
+static VaultResult verify_upload(int blob, const VaultEntry *upload) {
     VaultResult r = vault_check_payload_length(blob, upload->size);
     if (r != VAULT_OK) {
         return r;
     }
-    r = check_payload(v, PAYLOAD_UPLOAD, blob, -1, upload->size, upload->sha256);
+    r = vault_payload_upload(blob, upload);
     if (r != VAULT_OK) {
         return r;
     }
@@ -1424,7 +1372,7 @@ static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload)
     if (r != VAULT_OK) {
         return r;
     }
-    r = verify_upload(v, source.fd, upload);
+    r = verify_upload(source.fd, upload);
     CLOSE(source.fd);
     if (r != VAULT_OK) {
         return r;
