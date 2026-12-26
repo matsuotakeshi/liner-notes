@@ -324,10 +324,32 @@ static int block_write(Store *s, sqlite3_int64 number, const unsigned char data[
     return reset_stream_statement(q) && ok;
 }
 
+typedef struct {
+    sqlite3_int64 number;
+    size_t offset;
+    size_t bytes;
+} BlockSlice;
+
+/* Narrow only the within-block offset. The caller advances after successful I/O. */
+static BlockSlice block_slice(sqlite3_int64 position, size_t remaining) {
+    size_t offset = (size_t)(position % BLOCK);
+    size_t available = BLOCK - offset;
+    return (BlockSlice){position / BLOCK, offset, remaining < available ? remaining : available};
+}
+
+/* Only failures that invalidate this handle belong here. A rejected request
+ * such as a write through a read-only handle does not poison the stream. */
+static int fail_stream(Store *s) {
+    s->broken = 1;
+    errno = EIO;
+    return -1;
+}
+
 ssize_t storage_write(int fd, const void *data, size_t bytes) {
     Store *s = lookup(fd);
-    if (!s)
+    if (!s) {
         return write(fd, data, bytes);
+    }
     if (s->broken || s->readonly || bytes > (size_t)SSIZE_MAX ||
         s->position > INT64_MAX - (sqlite3_int64)bytes || s->position > s->length) {
         errno = EIO;
@@ -335,50 +357,46 @@ ssize_t storage_write(int fd, const void *data, size_t bytes) {
     }
     if (!s->dirty) {
         if (!sql(s->db, "BEGIN IMMEDIATE") || !length_refresh(s)) {
-            s->broken = 1;
-            errno = EIO;
-            return -1;
+            return fail_stream(s);
         }
         s->dirty = 1;
         s->committed = s->length;
     }
     if (s->kind && s->position < s->committed && !(s->position == 0 && bytes == 8)) {
-        s->broken = 1;
-        errno = EIO;
-        return -1;
+        return fail_stream(s);
     }
     size_t done = 0;
     unsigned char block[BLOCK];
     while (done < bytes) {
-        size_t at = (size_t)(s->position % BLOCK), n = BLOCK - at;
-        if (n > bytes - done)
-            n = bytes - done;
-        if (!block_read(s, s->position / BLOCK, block))
-            goto fail;
-        memcpy(block + at, (const unsigned char *)data + done, n);
-        if (!block_write(s, s->position / BLOCK, block))
-            goto fail;
-        done += n;
-        s->position += (sqlite3_int64)n;
-        if (s->position > s->length)
+        BlockSlice part = block_slice(s->position, bytes - done);
+        if (!block_read(s, part.number, block)) {
+            return fail_stream(s);
+        }
+        memcpy(block + part.offset, (const unsigned char *)data + done, part.bytes);
+        if (!block_write(s, part.number, block)) {
+            return fail_stream(s);
+        }
+        done += part.bytes;
+        s->position += (sqlite3_int64)part.bytes;
+        if (s->position > s->length) {
             s->length = s->position;
+        }
     }
     return (ssize_t)done;
-fail:
-    s->broken = 1;
-    errno = EIO;
-    return -1;
 }
+
 int storage_sync(int fd) {
     Store *s = lookup(fd);
-    if (!s)
+    if (!s) {
         return fsync(fd);
+    }
     if (s->broken) {
         errno = EIO;
         return -1;
     }
-    if (!s->dirty)
+    if (!s->dirty) {
         return 0;
+    }
     sqlite3_stmt *q = NULL;
     int ok = rows_flush(s) &&
              sqlite3_prepare_v2(s->db, "UPDATE streams SET length=?,revision=revision+1 WHERE id=?",
@@ -391,44 +409,43 @@ int storage_sync(int fd) {
     sqlite3_finalize(q);
     if (!ok || !sql(s->db, "COMMIT")) {
         sql(s->db, "ROLLBACK");
-        s->broken = 1;
-        errno = EIO;
-        return -1;
+        return fail_stream(s);
     }
     s->dirty = 0;
     s->committed = s->length;
     s->row_bytes = 0;
     return 0;
 }
+
 ssize_t storage_read(int fd, void *data, size_t bytes) {
     Store *s = lookup(fd);
-    if (!s)
+    if (!s) {
         return read(fd, data, bytes);
+    }
     if (s->broken || (!s->dirty && !length_refresh(s))) {
         errno = EIO;
         return -1;
     }
-    if (s->position >= s->length)
+    if (s->position >= s->length) {
         return 0;
-    if (bytes > (uint64_t)(s->length - s->position))
+    }
+    if (bytes > (uint64_t)(s->length - s->position)) {
         bytes = (size_t)(s->length - s->position);
+    }
     size_t done = 0;
     unsigned char block[BLOCK];
     while (done < bytes) {
-        size_t at = (size_t)(s->position % BLOCK), n = BLOCK - at;
-        if (n > bytes - done)
-            n = bytes - done;
-        if (!block_read(s, s->position / BLOCK, block)) {
-            s->broken = 1;
-            errno = EIO;
-            return -1;
+        BlockSlice part = block_slice(s->position, bytes - done);
+        if (!block_read(s, part.number, block)) {
+            return fail_stream(s);
         }
-        memcpy((unsigned char *)data + done, block + at, n);
-        done += n;
-        s->position += (sqlite3_int64)n;
+        memcpy((unsigned char *)data + done, block + part.offset, part.bytes);
+        done += part.bytes;
+        s->position += (sqlite3_int64)part.bytes;
     }
     return (ssize_t)done;
 }
+
 off_t storage_seek(int fd, off_t offset, int whence) {
     Store *s = lookup(fd);
     if (!s)
