@@ -187,19 +187,24 @@ int userlog_open(const char *base) {
 }
 int userlog_open_file(const char *path) {
     userlog_close();
-    if (strlen(path) >= sizeof(journal_path))
+    if (strlen(path) >= sizeof(journal_path)) {
         return 0;
+    }
     strcpy(journal_path, path);
     char lockpath[4120];
     snprintf(lockpath, sizeof(lockpath), "%s.lock", path);
-    if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", NULL, NULL))
+    if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", NULL, NULL)) {
         return 0;
-    if (!dj_open(&journal, path, "LNUSER01", apply, NULL))
+    }
+    if (!dj_open(&journal, path, "LNUSER01", apply, NULL)) {
         return 0;
+    }
     /* A crash has no reliable end time. Keep only checkpointed duration. */
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
-        if (live[i].id && !append('X', &live[i], live[i].elapsed, NULL, live[i].user))
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        if (live[i].id && !append('X', &live[i], live[i].elapsed, NULL, live[i].user)) {
             return 0;
+        }
+    }
     enabled = 1;
     return userlog_maintain();
 }
