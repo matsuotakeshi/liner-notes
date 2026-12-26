@@ -210,6 +210,9 @@ static void password_changes(int replay) {
 }
 
 static void check_seen_pages(int replay) {
+    assert(members_count() == 2);
+    assert(members_find("owner") == 1 && members_find("other") == 2);
+    assert(!members_find("unknown"));
     const uint32_t articles[] = {1, 7, 8, 4095, 4096, 4097, 8192, 12287};
     size_t count = sizeof(articles) / sizeof(articles[0]);
     assert(!members_seen(1, 0) && !members_mark(1, 0, 1));

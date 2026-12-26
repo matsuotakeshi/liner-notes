@@ -1,6 +1,8 @@
 """Replay legacy member events and verify the compacted journal byte for byte."""
 
+from contextlib import closing
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -509,6 +511,21 @@ def live_notifications(binary):
         print('PASS: mute targets, slot reuse, notification snapshots and reopen')
 
 
+def mismatched_checkpoints(binary, source):
+    # Neither index is authoritative, even when its own signature still matches.
+    accounts = source.with_name(source.name + '.accounts-index.sqlite')
+    reads = source.with_name(source.name + '.read-index.sqlite')
+    for stale in (reads, accounts):
+        with closing(sqlite3.connect(stale)) as db, db:
+            assert db.execute('UPDATE checkpoint SET metadata=zeroblob(8)').rowcount == 1
+        with closing(sqlite3.connect(accounts)) as db, db:
+            assert db.execute('DELETE FROM names').rowcount == 2
+        with closing(sqlite3.connect(reads)) as db, db:
+            assert db.execute('DELETE FROM cells').rowcount > 0
+        subprocess.run([binary, source, 'seen'], check=True)
+    print('PASS: mismatched member checkpoints rebuild both login names and read pages')
+
+
 def live_seen(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -524,6 +541,7 @@ def live_seen(binary):
         assert source.read_bytes() == expected
         reopened.write_bytes(expected)
         subprocess.run([binary, reopened, 'seen'], check=True)
+        mismatched_checkpoints(binary, reopened)
         assert reopened.read_bytes() == expected
         print('PASS: read flags across member and page boundaries, exact journal and replay')
 
