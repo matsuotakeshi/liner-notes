@@ -23,32 +23,68 @@ static int reserve_receipt(void) {
     receipts = grown;
     return 1;
 }
+static int valid_file_row(const DurableRow *row) {
+    return !row->actor && row->target && row->target <= VAULT_ID_MAX;
+}
+
+/** Reserve the sparse counter shared by summary and detail records.
+ * @param file A validated, nonzero file ID.
+ * @return Borrowed counter until the next reservation or close. On failure
+ * return NULL without changing the existing counters or capacity.
+ */
+static uint64_t *reserve_total(uint32_t file) {
+    void *storage = totals;
+    if (!store_reserve(&storage, &total_capacity, (size_t)file + 1, sizeof(*totals))) {
+        return NULL;
+    }
+    totals = storage;
+    return &totals[file];
+}
+
+/** Decode the fields shared by replay and live appends without reserving storage.
+ * @param row Borrowed row. Legacy D records have no protocol field.
+ * @param receipt Zeroed staging record, usable only on success.
+ * @return Nonzero if the complete payload matches its record format.
+ */
+static int decode_receipt(const DurableRow *row, Receipt *receipt) {
+    if (!valid_file_row(row)) {
+        return 0;
+    }
+    int n = 0;
+    if (row->kind == 'D') {
+        if (sscanf(row->text, "%79s %32s %u%n", receipt->subject, receipt->token, &receipt->size,
+                   &n) != 3) {
+            return 0;
+        }
+        strcpy(receipt->protocol, "UNKNOWN");
+    } else if (row->kind == 'd') {
+        if (sscanf(row->text, "%79s %32s %u %11s%n", receipt->subject, receipt->token,
+                   &receipt->size, receipt->protocol, &n) != 4) {
+            return 0;
+        }
+    } else {
+        return 0;
+    }
+    receipt->file = row->target;
+    return !row->text[n] && download_token_valid(receipt->token) &&
+           receipt->size <= VAULT_MAX_BYTES;
+}
+
 /* Validate and reserve before append. Publishing a synced record must not
  * depend on another allocation or parse. Replay uses the same decoder. */
 static int prepare_receipt(const DurableRow *row, Receipt *out) {
     Receipt r = {0};
-    int n = 0;
-    if ((row->kind != 'D' && row->kind != 'd') || row->actor || !row->target ||
-        row->target > VAULT_ID_MAX ||
-        (row->kind == 'D'
-             ? sscanf(row->text, "%79s %32s %u%n", r.subject, r.token, &r.size, &n) != 3
-             : sscanf(row->text, "%79s %32s %u %11s%n", r.subject, r.token, &r.size, r.protocol,
-                      &n) != 4) ||
-        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES ||
-        !reserve_receipt()) {
+    if (!decode_receipt(row, &r) || !reserve_receipt()) {
         return 0;
     }
-    if (row->kind == 'D')
-        strcpy(r.protocol, "UNKNOWN");
     if (strcmp(r.protocol, "UNKNOWN") &&
         download_protocol_parse(r.protocol) == DOWNLOAD_PROTOCOL_COUNT) {
         return 0;
     }
-    if (!store_reserve((void **)&totals, &total_capacity, (size_t)row->target + 1,
-                       sizeof(*totals)) ||
-        totals[row->target] == UINT64_MAX)
+    const uint64_t *total = reserve_total(r.file);
+    if (!total || *total == UINT64_MAX) {
         return 0;
-    r.file = row->target;
+    }
     *out = r;
     return 1;
 }
@@ -57,27 +93,39 @@ static void publish_receipt(Receipt r, uint64_t at) {
     receipts[count++] = r;
     totals[r.file]++;
 }
+
+/* Each file can have one positive, canonical baseline before any detail rows. */
+static int apply_summary(const DurableRow *row) {
+    if (count || !valid_file_row(row)) {
+        return 0;
+    }
+    uint64_t *counter = reserve_total(row->target);
+    if (!counter || *counter) {
+        return 0;
+    }
+    uint64_t total;
+    int n = 0;
+    if (sscanf(row->text, "%" SCNu64 "%n", &total, &n) != 1 || row->text[n] || !total) {
+        return 0;
+    }
+    char canonical[24];
+    snprintf(canonical, sizeof(canonical), "%" PRIu64, total);
+    if (strcmp(canonical, row->text)) {
+        return 0;
+    }
+    *counter = total;
+    return 1;
+}
+
 static int apply(void *unused, const DurableRow *row) {
     (void)unused;
-    int n = 0;
     if (row->kind == 'S') {
-        uint64_t total;
-        char canonical[24];
-        if (count || row->actor || !row->target || row->target > VAULT_ID_MAX ||
-            !store_reserve((void **)&totals, &total_capacity, (size_t)row->target + 1,
-                           sizeof(*totals)) ||
-            totals[row->target] || sscanf(row->text, "%" SCNu64 "%n", &total, &n) != 1 ||
-            row->text[n] || !total)
-            return 0;
-        snprintf(canonical, sizeof(canonical), "%" PRIu64, total);
-        if (strcmp(canonical, row->text))
-            return 0;
-        totals[row->target] = total;
-        return 1;
+        return apply_summary(row);
     }
     Receipt r;
-    if (!prepare_receipt(row, &r))
+    if (!prepare_receipt(row, &r)) {
         return 0;
+    }
     publish_receipt(r, row->time);
     return 1;
 }
