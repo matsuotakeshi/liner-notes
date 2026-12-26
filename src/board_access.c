@@ -8,6 +8,7 @@
 #include "members.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_number.h"
 #include "journal_retention.h"
 #include "db_index.h"
 #include <stdlib.h>
@@ -31,19 +32,15 @@ static BoardAccessRecord *access_at(size_t index) {
 
 static int access_load(void *unused, const DurableRow *r) {
     (void)unused;
-    /* The journal stores a canonical positive decimal board ID. Reject leading
-     * zeroes, signs and out-of-range numbers before narrowing to uint32_t. */
+    const char *cursor = r->text;
+    uint32_t board;
     if ((r->kind != 'R' && r->kind != 'P') || r->actor > MEMBER_MAX || !r->target ||
-        r->time > 253402300799ULL || r->text[0] < '1' || r->text[0] > '9') {
-        return 0;
-    }
-    char *end = NULL;
-    unsigned long board = strtoul(r->text, &end, 10);
-    if (*end || board > CATALOG_MAX || !catalog_known((uint32_t)board)) {
+        r->time > 253402300799ULL || !journal_id32(&cursor, CATALOG_MAX, '\0', &board) ||
+        !catalog_known(board)) {
         return 0;
     }
     *access_at(access_count++) =
-        (BoardAccessRecord){r->sequence, (uint32_t)board, r->target, r->actor, r->time, r->kind};
+        (BoardAccessRecord){r->sequence, board, r->target, r->actor, r->time, r->kind};
     return 1;
 }
 

@@ -7,40 +7,23 @@
 #include "article_repository.h"
 #include "catalog.h"
 #include "durable.h"
+#include "journal_number.h"
 #include "extras.h"
 #include "members.h"
 #include "store_limits.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static Durable move_journal = {-1, 0, 0};
-
-/* The record contains exactly three positive decimal fields separated by a
- * single space. Check the bounds before narrowing on either ILP32 or LP64. */
-static int move_field(const char **cursor, uint32_t maximum, char separator, uint32_t *value) {
-    const char *start = *cursor;
-    if (*start < '1' || *start > '9') {
-        return 0;
-    }
-    char *end = NULL;
-    unsigned long parsed = strtoul(start, &end, 10);
-    if (*end != separator || parsed > maximum) {
-        return 0;
-    }
-    *cursor = separator ? end + 1 : end;
-    *value = (uint32_t)parsed;
-    return 1;
-}
 
 static int move_load(void *unused, const DurableRow *row) {
     (void)unused;
     BoardMove move = {.root = row->target, .kind = row->kind};
     const char *cursor = row->text;
     if ((row->kind != 'M' && row->kind != 'S') || !members_name(row->actor) || !move.root ||
-        !move_field(&cursor, CATALOG_MAX, ' ', &move.from) ||
-        !move_field(&cursor, CATALOG_MAX, ' ', &move.to) ||
-        !move_field(&cursor, CONTENT_ID_MAX, '\0', &move.through) || !catalog_known(move.from) ||
+        !journal_id32(&cursor, CATALOG_MAX, ' ', &move.from) ||
+        !journal_id32(&cursor, CATALOG_MAX, ' ', &move.to) ||
+        !journal_id32(&cursor, CONTENT_ID_MAX, '\0', &move.through) || !catalog_known(move.from) ||
         !catalog_known(move.to) || move.from == move.to || move.root > move.through) {
         return 0;
     }

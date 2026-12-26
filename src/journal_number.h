@@ -49,4 +49,9 @@ static inline int journal_number32(const char **cursor, uint32_t limit, char sep
     return 1;
 }
 
+/** Read a one-based ID. A zero field must also leave the cursor untouched. */
+static inline int journal_id32(const char **cursor, uint32_t limit, char separator, uint32_t *out) {
+    return **cursor != '0' && journal_number32(cursor, limit, separator, out);
+}
+
 #endif
