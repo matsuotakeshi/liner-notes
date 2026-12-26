@@ -403,6 +403,47 @@ static void test_report_access(void) {
     puts("PASS: report failure order, private history and separate file count visibility");
 }
 
+/* Exercise the RAW report interface on the same filtered pages as the Core. */
+static void check_report_text(int history, const Principal *who, uint32_t file, uint32_t expected,
+                              const char *text) {
+    char out[1024];
+    size_t size = strlen(text) + 1;
+    assert(size < sizeof(out));
+    memset(out, '!', sizeof(out));
+    uint32_t next = UINT32_MAX;
+    assert(downloads_report_page(vault, who, history, file, 0, out, size, &next));
+    assert(next == expected && !memcmp(out, text, size) && out[size] == '!');
+}
+
+static void check_report_pages(void) {
+    check_report_text(1, &admin, 1, 5, "FILEHISTORY\r\nEND NEXT 5\r\n");
+    check_report_text(1, &admin, 0, 253,
+                      "FILEHISTORY\r\n"
+                      "DOWNLOADROW 260 2 member:1 359 3 LINE\r\n"
+                      "DOWNLOADROW 259 2 member:1 358 3 LINE\r\n"
+                      "DOWNLOADROW 258 2 member:1 357 3 LINE\r\n"
+                      "DOWNLOADROW 257 2 member:1 356 3 LINE\r\n"
+                      "DOWNLOADROW 256 2 member:1 355 3 LINE\r\n"
+                      "DOWNLOADROW 255 2 member:1 354 3 LINE\r\n"
+                      "DOWNLOADROW 254 2 member:1 353 3 LINE\r\n"
+                      "DOWNLOADROW 253 2 member:1 352 3 LINE\r\nEND NEXT 253\r\n");
+    check_report_text(0, &alice, 0, 10,
+                      "FILESTATS\r\nDOWNLOADCOUNT 1 4\r\nDOWNLOADCOUNT 3 0\r\n"
+                      "DOWNLOADCOUNT 4 0\r\nDOWNLOADCOUNT 5 0\r\nDOWNLOADCOUNT 6 0\r\n"
+                      "DOWNLOADCOUNT 7 0\r\nDOWNLOADCOUNT 8 0\r\nDOWNLOADCOUNT 9 0\r\n"
+                      "END NEXT 10\r\n");
+    check_report_text(0, &admin, 2, 0, "FILESTATS\r\nDOWNLOADCOUNT 2 256\r\nEND NEXT 0\r\n");
+    char out[1024];
+    uint32_t next = UINT32_MAX;
+    assert(!downloads_report_page(vault, &alice, 1, 0, 0, out, sizeof(out), &next));
+    assert(!next && !strcmp(out, "ERR vault denied\r\n"));
+    next = UINT32_MAX;
+    error_file = 10;
+    assert(!downloads_report_page(vault, &alice, 0, 0, 0, out, sizeof(out), &next));
+    assert(!next && !strcmp(out, "ERR vault storage\r\n"));
+    error_file = 0;
+}
+
 static void test_history_and_stats(void) {
     reset();
     DownloadHistory history;
@@ -442,6 +483,7 @@ static void test_history_and_stats(void) {
     assert(download_core_stats(vault, &alice, 0, 0, &stats) == DOWNLOAD_STORAGE &&
            zero(&stats, sizeof(stats)));
     error_file = 0;
+    check_report_pages();
     puts(
         "PASS: private history, filtered scan continuation, stable order, visible counts and no partial results on failure");
 }
