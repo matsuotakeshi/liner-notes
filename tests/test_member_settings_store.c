@@ -137,6 +137,72 @@ static void scan_order_and_rule_delete(void) {
     assert(sqlite3_next_stmt(features_db, NULL) == NULL);
 }
 
+static void check_scan_owners(void) {
+    const uint32_t owner = UINT32_MAX, other = 4;
+    uint32_t order[MMM_SCAN_MAX], loaded[MMM_SCAN_MAX];
+    MmmScanTargets rules = {.count = MMM_SCAN_MAX}, restored;
+    unsigned count;
+    for (unsigned i = 0; i < MMM_SCAN_MAX; i++) {
+        order[i] = i + 1;
+        if (i % 2 == 0) {
+            rules.targets[i].board = order[i];
+            rules.targets[i].mode = MMM_SCAN_INDEX;
+        } else {
+            strcpy(rules.targets[i].label, "retro*");
+            rules.targets[i].exclude = 1;
+        }
+    }
+    sql("BEGIN");
+    assert(mmm_notes_scanlist_replace(owner, order, MMM_SCAN_MAX, &rules));
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, owner, order, MMM_SCAN_MAX));
+    assert(mmm_notes_scanlist_replace(other, order + 1, 1, NULL));
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, other, order + 1, 1));
+
+    /* Reject the last rule after all the new board positions were inserted. */
+    sql("CREATE TEMP TRIGGER reject_last BEFORE INSERT ON mmm_scan_rules "
+        "WHEN NEW.position=64 BEGIN SELECT RAISE(ABORT,'last rule'); END");
+    assert(!mmm_notes_scanlist_replace(owner, order + 2, 1, &rules));
+    assert(mmm_notes_scanlist_load(owner, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(mmm_notes_scan_rules_load(owner, &restored) && restored.count == MMM_SCAN_MAX);
+    for (unsigned i = 0; i < restored.count; i++) {
+        const MmmBoardTarget *row = &restored.targets[i];
+        if (i % 2 == 0) {
+            assert(row->board == order[i] && !*row->label && !row->exclude);
+            assert(row->mode == MMM_SCAN_INDEX);
+        } else {
+            assert(!row->board && !strcmp(row->label, "retro*") && row->exclude);
+            assert(row->mode == MMM_SCAN_NEW);
+        }
+    }
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, owner, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(mmm_notes_scanlist_load(other, loaded, &count) && count == 1 && loaded[0] == 2);
+    assert(mmm_notes_scan_rules_load(other, &restored) && !restored.count);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, other, loaded, &count) && count == 1 &&
+           loaded[0] == 2);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    puts("PASS: separate scan owners, alternating pattern and board rules, last rule rollback");
+}
+
+static void check_note_text(void) {
+    MmmSignature signature = {.body = "first", .automatic = 1}, loaded;
+    char label[MMM_LABEL_MAX + 1] = "old";
+    sql("BEGIN");
+    assert(mmm_signature_store(1, &signature));
+    sql("UPDATE mmm_signatures SET body='x'||char(0)||'y' WHERE user=1");
+    loaded = signature;
+    assert(!mmm_signature_load(1, &loaded) && !*loaded.body && !loaded.automatic);
+    assert(mmm_notes_label_save(4, "legacy") == 1);
+    sql("UPDATE mmm_board_labels SET label='x'||char(0)||'y' WHERE board=4");
+    assert(!mmm_notes_label_get(4, label) && !*label);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    assert(mmm_notes_label_get(4, label) && !*label);
+    puts("PASS: malformed signature and alias leave no stale text");
+}
+
 static void malformed_display_settings(void) {
     char profile[32] = "mmm";
     char tag[LOCALE_TAG_SIZE] = "ja";
@@ -219,6 +285,8 @@ int main(void) {
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
     scan_order_and_rule_delete();
+    check_scan_owners();
+    check_note_text();
     sql(MEMBER_LOCALE_SCHEMA);
     malformed_display_settings();
     check_member_keys();
