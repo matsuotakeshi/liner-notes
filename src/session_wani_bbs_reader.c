@@ -17,11 +17,13 @@ static void list_articles(Session *s, WaniView target, uint32_t cursor, int desc
     q->notes_unread = u->unread && !descending;
     q->since = u->since;
     q->until = u->unread ? u->until : 0;
-    if (target == WANI_INDEX && u->mode == WANI_VIEW_MNOTES && *u->query)
+    if (target == WANI_INDEX && u->mode == WANI_VIEW_MNOTES && *u->query) {
         strcpy(q->title, u->query);
+    }
     if (mmm_submit(s, q, JOB_WANI_PAGE)) {
-        if (target == WANI_PAGES && !cursor)
+        if (target == WANI_PAGES && !cursor) {
             u->page_ordinal = 1;
+        }
         u->view = target;
         u->descending = descending;
         u->read_first = first;
@@ -75,8 +77,9 @@ static void search_articles(Session *s, const char *term, uint32_t cursor) {
 
 static int update_sequence(Session *s) {
     WaniUi *u = wani(s);
-    if (!u->until)
+    if (!u->until) {
         return 0;
+    }
     OperationRequest *q = mmm_sequence_request(s, BOARD_WANI, WANI_SEQUENCE_ADVANCE, u->until);
     if (!q) {
         return 0;
@@ -92,8 +95,9 @@ static void next_target(Session *s) {
         int advance = u->traversal && u->scan_mark;
         u->traversal = u->opening = u->unread = 0;
         u->common.screen = NOTES_SCREEN;
-        if (advance)
+        if (advance) {
             update_sequence(s);
+        }
         session_display_menu_or_notice(s, DISPLAY_WANI_TRAVERSAL_END, NULL);
         return;
     }
@@ -110,20 +114,23 @@ int wani_start_scan(Session *s, char *args, int mode) {
     int subscribed = 0, option = 0;
     while (*args == '-') {
         WaniCommand c = wani_command(args);
-        if (!strcmp(c.word, "-f") && !subscribed)
+        if (!strcmp(c.word, "-f") && !subscribed) {
             subscribed = 1;
-        else if (mode && !option && c.word[1] && !c.word[2] && strchr("six", c.word[1])) {
+        } else if (mode && !option && c.word[1] && !c.word[2] && strchr("six", c.word[1])) {
             option = 1;
             mode = c.word[1] == 'i' ? 2 : c.word[1] == 'x' ? 3 : 1;
-        } else
+        } else {
             return 0;
+        }
         args = c.argument;
     }
-    if ((subscribed && *args) || !mmm_ui_text_valid(args, 80))
+    if ((subscribed && *args) || !mmm_ui_text_valid(args, 80)) {
         return 0;
+    }
     OperationRequest *q = mmm_request(s, BOARD_WANI);
-    if (!q)
+    if (!q) {
         return 1;
+    }
     q->action = subscribed ? WANI_SUBSCRIPTIONS : WANI_SCAN_TARGETS;
     strcpy(q->title, args);
     if (mmm_submit(s, q, JOB_WANI_SCAN)) {
@@ -146,14 +153,17 @@ static void finish_read(Session *s, int update, int interrupt) {
         u->traversal = 0;
         u->opening = 0;
         u->unread = 0;
-        if (update)
+        if (update) {
             update_sequence(s);
+        }
     } else if (u->traversal) {
-        if (!update)
+        if (!update) {
             u->scan_mark = 0;
+        }
         next_target(s);
-    } else if (previous == WANI_HOME_BOARD)
+    } else if (previous == WANI_HOME_BOARD) {
         mmm_ui_boards(s, 0);
+    }
 }
 
 /* Clamp the displayed prefix and its MORE cursor together. Never rearrange
@@ -183,8 +193,9 @@ void wani_reader_page(Session *s, const ArticlePage *page) {
     if (!page->count && u->view == WANI_INDEX && u->traversal && u->unread) {
         if (u->scan_kind == 3) {
             list_full_index(s);
-        } else
+        } else {
             next_target(s);
+        }
         return;
     }
     if (u->read_first && u->view == WANI_PAGES && page->count) {

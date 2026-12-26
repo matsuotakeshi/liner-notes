@@ -96,24 +96,26 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         wani_reader_scan(s, &page->data.mmm_scanlist);
     } else if (job == JOB_WANI_CONFIG) {
         session_display_menu_or_notice(s, DISPLAY_WANI_SETTING_SAVED, NULL);
-        if (r->service_action == WANI_VIEW_SET && m->screen == BOARD_SCREEN)
+        if (r->service_action == WANI_VIEW_SET && m->screen == BOARD_SCREEN) {
             wani_board_enter(s);
+        }
 
     } else if (job == JOB_WANI_PERSONAL && result.content &&
                (result.content->kind == 2 || result.content->state == ARTICLE_VISIBLE)) {
         wani_store_personal(s, result.body, result.content->size);
-    } else if (job == JOB_WANI_PASSWORD)
+    } else if (job == JOB_WANI_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGED, NULL);
-    else if (job == JOB_WANI_SIGNATURE && m->input == INPUT_EDITOR) {
+    } else if (job == JOB_WANI_SIGNATURE && m->input == INPUT_EDITOR) {
         EditorDocument d = mmm_editor_document(m);
         if (!*r->draft_body ||
-            editor_apply(&d, EDITOR_APPEND_BLOCK, 0, 0, r->draft_body) != EDITOR_OK)
+            editor_apply(&d, EDITOR_APPEND_BLOCK, 0, 0, r->draft_body) != EDITOR_OK) {
             session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_INSERT_FAILED, NULL);
-        else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_INSERTED, NULL);
-    } else if (job == JOB_WANI_TOPIC && page && page->kind == OPERATION_PAGE_CONFERENCE)
+        }
+    } else if (job == JOB_WANI_TOPIC && page && page->kind == OPERATION_PAGE_CONFERENCE) {
         wani_topic_result(s, &page->data.conference);
-    else if (job == JOB_MAIL && result.content && result.content->kind == 2) {
+    } else if (job == JOB_MAIL && result.content && result.content->kind == 2) {
         remember_content(u, result.content);
     }
 }
@@ -210,10 +212,11 @@ static void layout(Session *s, char *arg) {
                : wani_equal(c.word, "mnotes")  ? WANI_VIEW_MNOTES
                : wani_equal(c.word, "inherit") ? WANI_VIEW_DEFAULT
                                                : -1;
-    if (mode >= 0)
+    if (mode >= 0) {
         wani_request(s, WANI_VIEW_SET, id, mode, JOB_WANI_CONFIG);
-    else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_WANI_LAYOUT, NULL);
+    }
 }
 
 static void sequencer(Session *s, char *arg) {
