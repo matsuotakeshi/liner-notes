@@ -408,10 +408,8 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
     }
     finish_log_page(&reply, page.next);
 }
-/* Keep complete connections, including every live one. Remove the kept
- * events from the lifetime baseline before replaying them in the new log. */
-static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
-    memcpy(base, totals, account_slots() * sizeof(*base));
+/* Keep the most recent complete connections and every live one. */
+static void select_connections(unsigned char *keep) {
     unsigned remaining = userlog_keep;
     for (size_t i = count; i > 0 && remaining; i--) {
         const Event *e = &events[i - 1];
@@ -425,6 +423,16 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
             keep[live[i].id] = 1;
         }
     }
+}
+
+/* Remove retained logins and checkpoint deltas from the lifetime baseline.
+ * The per-connection clock is needed only here, before ID remapping. */
+static int retention_baseline(const unsigned char *keep, size_t slots, Stats *base) {
+    uint64_t *previous = calloc(slots, sizeof(*previous));
+    if (!previous) {
+        return 0;
+    }
+    memcpy(base, totals, account_slots() * sizeof(*base));
     for (size_t i = 0; i < count; i++) {
         const Event *e = &events[i];
         if (!keep[e->connection] || !e->user) {
@@ -438,6 +446,8 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
             previous[e->connection] = e->kind == 'O' ? 0 : e->elapsed;
         }
     }
+    free(previous);
+    return 1;
 }
 
 static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
@@ -484,12 +494,16 @@ static int stage_retention(Durable *next, char *temporary, size_t path_capacity,
                            Live saved[CONNECTION_MAX]) {
     size_t slots = (size_t)journal.sequence + 1;
     unsigned char *keep = calloc(slots, 1);
-    uint32_t *mapping = calloc(slots, sizeof(*mapping));
-    uint64_t *previous = calloc(slots, sizeof(*previous));
     Stats *base = malloc(account_slots() * sizeof(*base));
-    int ok = keep && mapping && previous && base;
+    uint32_t *mapping = NULL;
+    if (keep && base) {
+        select_connections(keep);
+        if (retention_baseline(keep, slots, base)) {
+            mapping = calloc(slots, sizeof(*mapping));
+        }
+    }
+    int ok = mapping != NULL;
     if (ok) {
-        retention_baseline(keep, previous, base);
         next->fd = journal_retention_open(journal_path, temporary, path_capacity);
         ok = next->fd >= 0 && journal_write_exact(next->fd, "LNUSER01", 8) &&
              write_retained_rows(next, base, keep, mapping) && DJ_SYNC(next->fd) == 0;
@@ -504,7 +518,6 @@ static int stage_retention(Durable *next, char *temporary, size_t path_capacity,
     }
     free(keep);
     free(mapping);
-    free(previous);
     free(base);
     return ok;
 }
