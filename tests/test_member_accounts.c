@@ -38,6 +38,13 @@ static void check_missing_account(uint32_t id) {
     PreferenceRecord absent = {.language = -1, .columns = 132};
     assert(!members_read_preferences(id, &absent));
     assert(absent.language == -1 && absent.columns == 132);
+    assert(!members_save_preferences(id, 1, 1));
+    assert(!members_save_ui_preferences(id, 1, 0, 1, 132, 43, 9));
+    static MemberDraft draft = {.board = 5, .revision = 81, .title = "untouched"};
+    assert(!members_draft(id, &draft));
+    assert(draft.board == 5 && draft.revision == 81 && !strcmp(draft.title, "untouched"));
+    uint32_t unchanged = 77;
+    assert(members_store_draft(id, &draft, 0, 0, &unchanged) == -1 && unchanged == 77);
     assert(!members_preferences(id, &language, &pager));
     assert(language == -1 && pager == -1);
     int editor = 1;
@@ -92,6 +99,9 @@ static void replace_draft(int resume) {
     if (resume) {
         check_draft(2, NULL);
         assert(!members_store_draft(1, NULL, 2, 1, &revision) && revision == 99);
+        /* A stale nonzero revision cannot replace the deletion marker. */
+        assert(!members_store_draft(1, &draft, 1, 0, &revision) && revision == 99);
+        check_draft(2, NULL);
         strcpy(draft.title, "short");
         assert(members_store_draft(1, &draft, 0, 0, &revision) == 1 && revision == 3);
         check_draft(3, &draft);
@@ -101,6 +111,13 @@ static void replace_draft(int resume) {
     strcpy(draft.body, "reply\r\n");
     assert(members_store_draft(1, &draft, 0, 0, &revision) == 1 && revision == 1);
     assert(!members_store_draft(1, NULL, 0, 1, &revision) && revision == 1);
+    /* Detect conflicts before validating the replacement. Neither outcome
+     * may publish a new revision or alter the original draft. */
+    static const MemberDraft invalid = {.title = "no board"};
+    uint32_t unchanged = 77;
+    assert(!members_store_draft(1, &invalid, 0, 0, &unchanged) && unchanged == 77);
+    assert(members_store_draft(1, &invalid, 1, 0, &unchanged) == -1 && unchanged == 77);
+    assert(!members_store_draft(1, &draft, 2, 0, &unchanged) && unchanged == 77);
     check_draft(1, &draft);
     assert(members_store_draft(1, NULL, 1, 1, &revision) == 1 && revision == 2);
     check_draft(2, NULL);
