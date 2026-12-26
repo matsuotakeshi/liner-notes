@@ -249,6 +249,72 @@ static void busy_telegram_lines(void) {
     free(session.ui_binding.state);
 }
 
+/** A listed destination must still accept telegrams. WANI uses the live line.
+ * Accepted input on a busy session gets only the submission error. */
+static void busy_telegram_targets(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *profile;
+        const char *prefix;
+        const char *invalid;
+    } routes[] = {
+        {session_ui_net_cock(), ".P", "Use .L"},
+        {session_ui_vs(), "/T", "Run /W"},
+        {session_ui_wani_bbs(), "/wire", "Invalid command"},
+    };
+    const struct {
+        const char *argument;
+        int listed;
+        int live;
+    } cases[] = {
+        {"007 Keep Case", 1, 1},       {"8 muted", 0, 1}, {"9 absent", 0, 1},  {"0 zero", 0, 0},
+        {"4294967296 overflow", 0, 0}, {"7", 0, 0},       {"7 bad\033", 0, 0},
+    };
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        const SessionUiAdapter *profile = routes[i].profile;
+        s.ui_binding.active = profile;
+        s.ui_binding.state = calloc(1, profile->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *ui = mmm_state(&s);
+        ui->language = LANGUAGE_EN;
+        ui->job = JOB_MAIL;
+        ui->screen = CHAT_SCREEN;
+        ui->chatting = 1;
+        if (profile != session_ui_wani_bbs()) {
+            ChatPresence *list = profile == session_ui_vs()
+                                     ? &((VsUi *)s.ui_binding.state)->peers
+                                     : &((NetCockUi *)s.ui_binding.state)->peers;
+            list->count = 2;
+            list->rows[0] =
+                (ChatPresenceRow){.connection = 7, .generation = 42, .accepts_telegram = 1};
+            list->rows[1] = (ChatPresenceRow){.connection = 8, .generation = 43};
+        }
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            char line[64];
+            snprintf(line, sizeof(line), "%s %s", routes[i].prefix, cases[j].argument);
+            reset(&output);
+            if (profile == session_ui_vs()) {
+                assert(vs_telegram_command(&s, vs_command(line)));
+            } else if (profile == session_ui_net_cock()) {
+                net_cock_line(&s, line);
+            } else {
+                wani_line(&s, line);
+            }
+            int valid = profile == session_ui_wani_bbs() ? cases[j].live : cases[j].listed;
+            assert((strstr((char *)output.data, "Request unavailable") != NULL) == valid);
+            assert((strstr((char *)output.data, routes[i].invalid) != NULL) == !valid);
+            assert(s.core.pending && ui->job == JOB_MAIL && ui->screen == CHAT_SCREEN);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** An omitted game number lists games. Explicit zero must not reach the worker. */
 static void busy_game_selection(void) {
     static Session s;
@@ -5158,6 +5224,7 @@ int main(int argc, char **argv) {
     chat_exit_routes();
     busy_chat_commands();
     busy_telegram_lines();
+    busy_telegram_targets();
     busy_game_selection();
     service_navigation();
     editor_visibility();
