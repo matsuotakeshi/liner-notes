@@ -1,6 +1,7 @@
 #include "board_thread.h"
 #include "extras.h"
 #include "moderation.h"
+#include "store_limits.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -99,8 +100,50 @@ static void check_invalid_ancestry(BoardThreadIndex *index) {
     assert(board_thread_unavailable(index, 5, 4, 3) == 1);
 }
 
+static void check_sparse_growth(void) {
+    void *storage = NULL;
+    size_t capacity = 0;
+    assert(store_reserve(&storage, &capacity, 0, 1));
+    assert(!storage && !capacity);
+    assert(store_reserve(&storage, &capacity, 63, 1));
+    assert(storage && capacity == 64);
+    unsigned char *flags = storage;
+    for (size_t i = 0; i < capacity; i++) {
+        assert(flags[i] == 0);
+        flags[i] = (unsigned char)(i + 1);
+    }
+    assert(store_reserve(&storage, &capacity, 64, 1));
+    assert(storage == flags && capacity == 64);
+    assert(store_reserve(&storage, &capacity, 65, 1));
+    assert(storage && capacity == 128);
+    flags = storage;
+    for (size_t i = 0; i < capacity; i++) {
+        assert(flags[i] == (i < 64 ? i + 1 : 0));
+    }
+    /* Reject an impossible byte count before calling the allocator. */
+    assert(!store_reserve(&storage, &capacity, SIZE_MAX, 2));
+    assert(storage == flags && capacity == 128 && flags[63] == 64);
+    free(storage);
+}
+
+static void check_visibility_growth(BoardThreadIndex *index) {
+    lookup(63)->parent = 0;
+    hidden = 63;
+    moderation_revision++;
+    assert(board_thread_unavailable(index, 63, 63, 0) == 1);
+    assert(index->capacity == 64);
+    lookup(64)->parent = 63;
+    assert(board_thread_unavailable(index, 64, 64, 0) == 1);
+    assert(index->capacity == 128);
+    hidden = 0;
+    moderation_revision++;
+    assert(board_thread_unavailable(index, 64, 64, 0) == 0);
+    board_thread_clear(index);
+}
+
 int main(void) {
     BoardThreadIndex index = {.lookup = lookup};
+    check_sparse_growth();
     check_deep_chain(&index);
     check_branches(&index);
     check_invalid_ancestry(&index);
@@ -109,6 +152,7 @@ int main(void) {
     lookup(2)->parent = 0;
     assert(board_thread_unavailable(&index, 4, 4, 3) == 0);
     board_thread_clear(&index);
+    check_visibility_growth(&index);
     puts("PASS: thread links, deep visibility cache, move invalidation and invalid ancestry");
     return 0;
 }
