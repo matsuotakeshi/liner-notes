@@ -566,7 +566,7 @@ test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests
 check: test-board-subscriptions
 
 .PHONY: test-record-bytes
-test-record-bytes: tests/test_record_bytes.c src/board_record.c src/member_record.c src/board_record.h src/content_limits.h
+test-record-bytes: tests/test_record_bytes.c src/journal_number.h src/board_record.c src/member_record.c src/board_record.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_record_bytes.c src/board_record.c src/member_record.c -o test-record-bytes
 	./test-record-bytes
 check: test-record-bytes

@@ -2,6 +2,7 @@
 #include "board_record.h"
 #include "content_limits.h"
 #include "member_record.h"
+#include "journal_number.h"
 #include "record_bytes.h"
 #include <assert.h>
 #include <stdio.h>
@@ -307,7 +308,39 @@ static void member_checksums(void) {
     assert(!member_record_checked_key(row, 128, &key) && key == 42);
 }
 
+/* A failed field must leave both the caller's cursor and destination intact. */
+static void journal_numbers(void) {
+    static const char *const invalid[] = {
+        "",
+        "00",
+        "01",
+        "+1",
+        "-1",
+        " 1",
+        "1 ",
+        "1x",
+        "18446744073709551616",
+        "9999999999999999999999999999999999999999999999999999999999999999",
+    };
+    uint64_t value = 42;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        const char *cursor = invalid[i];
+        assert(!journal_number64(&cursor, UINT64_MAX, '\0', &value));
+        assert(cursor == invalid[i] && value == 42);
+    }
+    const char *cursor = "0 18446744073709551615 100001";
+    assert(journal_number64(&cursor, 0, ' ', &value) && !value);
+    assert(journal_number64(&cursor, UINT64_MAX, ' ', &value) && value == UINT64_MAX);
+    const char *last = cursor;
+    assert(!journal_number64(&cursor, 100000, '\0', &value));
+    assert(cursor == last && value == UINT64_MAX);
+    assert(journal_number64(&cursor, 100001, '\0', &value) && value == 100001);
+    assert(!*cursor);
+    puts("PASS: canonical journal numbers, overflow and cursor boundaries");
+}
+
 int main(void) {
+    journal_numbers();
     member_checksums();
     primitive_bytes();
     account_bytes();
