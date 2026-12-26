@@ -1,6 +1,6 @@
-from preference_assertions import assert_preferences_only
-
 """Unified history remains durable, authorized and stable across both journals."""
+
+from preference_assertions import assert_preferences_only
 import os
 import pathlib
 import struct
