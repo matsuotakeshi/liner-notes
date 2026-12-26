@@ -147,6 +147,17 @@ def run(binary):
             assert not any(
                 f"MAILFILE {ident} ".encode() in row for row in files(a) for ident in owned[:2]
             )
+            # Only the two unreferenced message attachments should disappear.
+            remaining = owned[2:] + [active]
+            assert [int(row.split()[1]) for row in files(a)] == remaining
+            assert [int(row.split()[1]) for row in files(b)] == [other]
+        with closing(server()) as s, ExitStack() as stack:
+            a, b = [stack.enter_context(closing(Client(s.port))) for _ in range(2)]
+            auth(a, "alice")
+            auth(b, "bob")
+            # The private store opens lazily and repeats reclamation after replay.
+            assert [int(row.split()[1]) for row in files(a)] == remaining
+            assert [int(row.split()[1]) for row in files(b)] == [other]
     print(
         "PASS attachment owner pagination, recipient/admin ACL, draft/read metadata, buffer import and restart"
     )
