@@ -73,7 +73,6 @@ static struct {
     size_t used;
     char text[CONTENT_BODY + 1];
 } pending;
-static uint32_t edit_actor;
 
 static int apply_fragment(const DurableRow *row) {
     if (row->target != pending.user || row->actor != pending.actor) {
@@ -189,12 +188,16 @@ const char *profile_visible(uint32_t u, uint32_t viewer, unsigned f, char scratc
     }
     return text;
 }
-static int append(uint32_t u, char kind, const char *text) {
-    if (!members_profile_marker(u))
+
+/** Mark the owner's profile before writing. The recorded actor is the editor
+ * of this change, including on every fragment of an administrative edit. */
+static int append_profile(uint32_t actor, uint32_t owner, char kind, const char *text) {
+    if (!members_profile_marker(owner)) {
         return 0;
+    }
     DurableRow row = {0};
-    row.actor = edit_actor ? edit_actor : u;
-    row.target = u;
+    row.actor = actor;
+    row.target = owner;
     row.kind = kind;
     snprintf(row.text, sizeof(row.text), "%s", text);
     if (!dj_append(&journal, &row) || !apply(NULL, &row)) {
@@ -203,32 +206,50 @@ static int append(uint32_t u, char kind, const char *text) {
     }
     return 1;
 }
-int profile_set(uint32_t u, unsigned f, const char *text) {
-    if (!members_name(u) || !profile_text_valid(f, text)) {
+
+/** Write one authorized text change. An empty value still requires both
+ * the initial length record and the final commit, but no text fragments. */
+static int write_profile_text(uint32_t actor, uint32_t owner, unsigned field, const char *text) {
+    if (!members_name(owner) || !profile_text_valid(field, text)) {
         return -1;
     }
     char head[40];
     size_t n = strlen(text);
-    snprintf(head, sizeof(head), "%u %zu", f, n);
-    if (!append(u, 'I', head))
+    snprintf(head, sizeof(head), "%u %zu", field, n);
+    if (!append_profile(actor, owner, 'I', head)) {
         return 0;
+    }
     for (size_t pos = 0; pos < n;) {
         char chunk[DJ_TEXT + 1];
         size_t len = utf8_copy_chunk(chunk, sizeof(chunk), text + pos, n - pos);
-        if (!append(u, 'J', chunk))
+        if (!append_profile(actor, owner, 'J', chunk)) {
             return 0;
+        }
         pos += len;
     }
-    return append(u, 'E', "");
+    return append_profile(actor, owner, 'E', "");
 }
-int profile_visibility(uint32_t u, unsigned f, unsigned mode) {
-    if (!members_name(u) || !profile_visibility_valid(f, mode)) {
+
+int profile_set(uint32_t owner, unsigned field, const char *text) {
+    return write_profile_text(owner, owner, field, text);
+}
+
+int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const char *text) {
+    if (!moderation_admin(actor) || !members_active(target) || field >= PROFILE_FIELDS) {
+        return -1;
+    }
+    return write_profile_text(actor, target, field, text);
+}
+
+int profile_visibility(uint32_t owner, unsigned field, unsigned mode) {
+    if (!members_name(owner) || !profile_visibility_valid(field, mode)) {
         return -1;
     }
     char value[40];
-    snprintf(value, sizeof(value), "%u %u", f, mode);
-    return append(u, 'V', value);
+    snprintf(value, sizeof(value), "%u %u", field, mode);
+    return append_profile(owner, owner, 'V', value);
 }
+
 int profile_match(uint32_t u, uint32_t viewer, int field, const char *query) {
     if (!strcmp(query, "*"))
         return 1;
@@ -240,13 +261,4 @@ int profile_match(uint32_t u, uint32_t viewer, int field, const char *query) {
                 return 1;
         }
     return 0;
-}
-
-int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const char *text) {
-    if (!moderation_admin(actor) || !members_active(target) || field >= PROFILE_FIELDS)
-        return -1;
-    edit_actor = actor;
-    int ok = profile_set(target, field, text);
-    edit_actor = 0;
-    return ok;
 }
