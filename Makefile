@@ -226,7 +226,7 @@ test-posix-locks:
 
 .PHONY: test-maintenance
 MEMBER_JOURNAL_SOURCES = src/members.c src/member_index.c src/member_record.c src/storage_sqlite.c
-MEMBER_JOURNAL_HEADERS = src/member_index.h src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
+MEMBER_JOURNAL_HEADERS = src/journal_retention.h src/member_index.h src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
 
 test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
@@ -366,6 +366,7 @@ check: test-stage66
 runtime test-adapters test-vault-management-core test-vault-query-core: src/vault_core_result.h
 runtime test-adapters vaultctl test-vault-core test-upload-core: src/config_entry.h
 runtime test-adapters vaultctl memberctl test-vault-core test-upload-core test-vault-publication: src/journal_lock.h src/journal_io.h
+test-userlog test-stage61-userlog test-download-store: src/store_limits.h src/content_limits.h
 runtime test-adapters test-userlog test-stage61-userlog test-download-store: src/journal_retention.h src/hex_lower.h
 test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h src/journal_io.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-scale generate-members: src/storage_records.inc src/storage_sqlite.c src/storage_sqlite.h src/runtime_limits.h src/session_internal.h
@@ -764,7 +765,7 @@ runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input tes
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
 runtime test-adapters test-connector-protocol test-member-core memberctl: src/member_login.h
 test-adapters memberctl: src/member_keys.h
-memberctl: src/hex_lower.h
+memberctl: src/hex_lower.h src/journal_retention.h
 vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 

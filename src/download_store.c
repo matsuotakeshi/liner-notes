@@ -15,17 +15,12 @@ static Receipt *receipts;
 static size_t count, capacity;
 static uint64_t *totals;
 static size_t total_capacity;
-static int reserve(void) {
-    if (count < capacity)
-        return 1;
-    size_t next = capacity ? capacity * 2 : 128;
-    if (next < capacity || next > SIZE_MAX / sizeof(*receipts))
+static int reserve_receipt(void) {
+    Receipt *grown = store_reserve_append(receipts, count, &capacity, 128, sizeof(*receipts));
+    if (!grown) {
         return 0;
-    Receipt *p = realloc(receipts, next * sizeof(*p));
-    if (!p)
-        return 0;
-    receipts = p;
-    capacity = next;
+    }
+    receipts = grown;
     return 1;
 }
 /* Validate and reserve before append. Publishing a synced record must not
@@ -39,8 +34,10 @@ static int prepare_receipt(const DurableRow *row, Receipt *out) {
              ? sscanf(row->text, "%79s %32s %u%n", r.subject, r.token, &r.size, &n) != 3
              : sscanf(row->text, "%79s %32s %u %11s%n", r.subject, r.token, &r.size, r.protocol,
                       &n) != 4) ||
-        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES || !reserve())
+        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES ||
+        !reserve_receipt()) {
         return 0;
+    }
     if (row->kind == 'D')
         strcpy(r.protocol, "UNKNOWN");
     if (strcmp(r.protocol, "UNKNOWN") &&
@@ -133,13 +130,7 @@ int download_repository_append(const DownloadReceipt *r) {
     publish_receipt(staged, row.time);
     return 1;
 }
-static int download_snapshot(Durable *d, const DurableRow *r) {
-    size_t n = strlen(r->text);
-    if (n > DJ_TEXT) {
-        return 0;
-    }
-    return dj_snapshot(d->fd, r->kind, ++d->sequence, r->actor, r->target, r->time, r->text, n);
-}
+
 typedef struct {
     unsigned char *keep;
     uint64_t *per_file;
@@ -174,11 +165,9 @@ static int write_retention(Durable *next, const Retention *plan) {
         if (totals[id] <= plan->per_file[id]) {
             continue;
         }
-        DurableRow row = {0};
-        row.kind = 'S';
-        row.target = id;
-        snprintf(row.text, sizeof(row.text), "%" PRIu64, totals[id] - plan->per_file[id]);
-        if (!download_snapshot(next, &row)) {
+        char text[32] = {0};
+        snprintf(text, sizeof(text), "%" PRIu64, totals[id] - plan->per_file[id]);
+        if (!dj_snapshot(next, 'S', 0, id, 0, text)) {
             return 0;
         }
     }
@@ -188,8 +177,7 @@ static int write_retention(Durable *next, const Retention *plan) {
         }
         DurableRow row = {0};
         encode_receipt(&row, &receipts[i]);
-        row.time = receipts[i].at;
-        if (!download_snapshot(next, &row)) {
+        if (!dj_snapshot(next, row.kind, row.actor, row.target, receipts[i].at, row.text)) {
             return 0;
         }
     }
@@ -200,36 +188,17 @@ static int write_retention(Durable *next, const Retention *plan) {
  * handles. POSIX keeps the replacement open and compacts the live rows
  * only after the directory entry is durable. */
 static int publish_retention(Durable next, const char *temp, const Retention *plan) {
-#ifdef _WIN32
-    (void)plan;
-    dj_close(&journal);
-    dj_close(&next);
-    if (!MoveFileExA(temp, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!dj_replace_snapshot(&journal, &next, temp, journal_path)) {
         journal.broken = 1;
         return 0;
     }
+#ifdef _WIN32
+    (void)plan;
     count = 0;
     memset(totals, 0, total_capacity * sizeof(*totals));
     return dj_open(&journal, journal_path, "LNDOWN01", apply, NULL);
 #else
-    if (storage_rename(temp, journal_path)) {
-        dj_close(&next);
-        journal.broken = 1;
-        return 0;
-    }
-    dj_close(&journal);
-    if (storage_database()) {
-        uint32_t sequence = next.sequence;
-        dj_close(&next);
-        next.fd = storage_open(journal_path, O_RDWR, 0600);
-        next.sequence = sequence;
-        if (next.fd < 0) {
-            journal.broken = 1;
-            return 0;
-        }
-    }
-    journal = next;
-    if (!journal_sync_parent(journal_path)) {
+    if (!dj_adopt_snapshot(&journal, &next, journal_path) || !journal_sync_parent(journal_path)) {
         journal.broken = 1;
         return 0;
     }

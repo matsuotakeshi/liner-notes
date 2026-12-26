@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from pathlib import Path
+import os
 import sqlite3
 import subprocess
 import sys
@@ -61,6 +62,36 @@ def compact(binary, source, raw, want=None):
         assert result.returncode == 0 and b'MEMBERS COMPACTED' in result.stdout, result
         assert target.read_bytes() == want
         target.unlink()
+
+
+def snapshot_creation(binary, source):
+    raw = journal([account(1, b'owner')])
+    source.write_bytes(raw)
+    existing = source.with_name('existing')
+    existing.write_bytes(b'previous snapshot')
+    targets = [existing, source]
+    if os.name == 'posix':
+        link = source.with_name('dangling')
+        link.symlink_to('missing')
+        targets.append(link)
+    for target in targets:
+        result = subprocess.run(
+            [binary, 'compact', source, target], capture_output=True, timeout=30
+        )
+        assert result.returncode == 1 and b'compaction failed' in result.stderr, result
+        assert source.read_bytes() == raw
+        assert existing.read_bytes() == b'previous snapshot'
+    if os.name == 'posix':
+        assert link.is_symlink() and not link.exists()
+
+    target = source.with_name('private')
+    subprocess.run([binary, 'compact', source, target], check=True, capture_output=True, timeout=30)
+    assert target.read_bytes() == journal(
+        [account(1, b'owner'), row('L', values=[(8, 2), (16, 1)])]
+    )
+    if os.name == 'posix':
+        assert target.stat().st_mode & 0o077 == 0
+    print('PASS: private snapshot creation and refusal to overwrite input or existing output')
 
 
 def history():
@@ -729,6 +760,7 @@ def live_accounts(binary):
 def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
+        snapshot_creation(binary, source)
         raw, expected = history()
         compact(binary, source, raw, expected)
         compact(binary, source, raw, expected)

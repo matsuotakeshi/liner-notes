@@ -3,6 +3,7 @@
 #include "download_core.h"
 #include "download_repository.h"
 #include "durable.h"
+#include "store_limits.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -103,20 +104,115 @@ static DownloadReceipt receipt(unsigned number, uint32_t file, const char *proto
     strcpy(r.protocol, protocol);
     return r;
 }
-/* Check the stored bytes independently of the replay decoder. */
-static void check_legacy_record(const char *path, const DurableRow *item) {
-    int fd = DJ_OPEN(path);
-    assert(fd >= 0);
-    unsigned char actual[DJ_ROW];
-    assert(DJ_SEEK(fd, 8, SEEK_SET) == 8);
-    assert(dj_io(fd, actual, sizeof(actual), 0) == DJ_ROW);
-    assert(!DJ_CLOSE(fd));
-    unsigned char expected[DJ_ROW] = {'D', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1};
-    for (unsigned i = 0; i < 8; i++) {
-        expected[16 + i] = (unsigned char)(item->time >> (8 * i));
+/* Force publication to fail after syncing a complete candidate. The original
+ * three receipts must still be usable when the application reopens the log. */
+static void blocked_replacement(const char *directory) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s/downloads.dat", directory);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    assert(download_repository_open(directory));
+    for (unsigned i = 1; i <= 3; i++) {
+        DownloadReceipt row = receipt(i, 1, "LINE");
+        assert(download_repository_append(&row));
     }
-    expected[24] = (unsigned char)strlen(item->text);
-    memcpy(expected + 28, item->text, strlen(item->text));
+#ifdef _WIN32
+    /* A second CRT descriptor denies delete sharing across MoveFileEx. */
+    int held = _open(path, _O_RDONLY | _O_BINARY);
+    assert(held >= 0);
+#else
+    /* Keep the live descriptor open, but put a directory at the target. */
+    char saved[4096];
+    n = snprintf(saved, sizeof(saved), "%s/old.dat", directory);
+    assert(n > 0 && (size_t)n < sizeof(saved));
+    assert(!rename(path, saved));
+    assert(!mkdir(path, 0700));
+#endif
+    keep_limit = 1;
+    assert(!downloads_prune(NULL));
+    assert(!download_repository_ready());
+    DownloadReceipt extra = receipt(4, 1, "LINE");
+    assert(!download_repository_append(&extra));
+    download_repository_close();
+#ifdef _WIN32
+    assert(!_close(held));
+#else
+    assert(!rmdir(path));
+    assert(!rename(saved, path));
+#endif
+    assert(download_repository_open(directory));
+    assert(download_repository_count() == 3 && downloads_count(1) == 3);
+    for (unsigned i = 0; i < 3; i++) {
+        DownloadReceipt actual;
+        DownloadReceipt expected = receipt(i + 1, 1, "LINE");
+        assert(download_repository_get(i, &actual) && !strcmp(actual.token, expected.token));
+    }
+    download_repository_close();
+    puts("PASS: failed replacement blocks appends and preserves the original receipts");
+}
+
+/* Reject impossible sizes before realloc, leaving the allocation and capacity intact. */
+static void check_append_limits(void) {
+    size_t capacity = 0;
+    assert(!store_reserve_append(NULL, 0, &capacity, SIZE_MAX, 2));
+    assert(capacity == 0);
+    unsigned char *bytes = store_reserve_append(NULL, 0, &capacity, 2, sizeof(*bytes));
+    assert(bytes && capacity == 2);
+    bytes[0] = 17;
+    assert(store_reserve_append(bytes, 1, &capacity, 2, sizeof(*bytes)) == bytes);
+    assert(!store_reserve_append(bytes, 2, &capacity, 2, SIZE_MAX));
+    assert(capacity == 2 && bytes[0] == 17);
+    free(bytes);
+
+    capacity = SIZE_MAX / 2 + 1;
+    assert(!store_reserve_append(NULL, capacity, &capacity, 2, 1));
+    assert(capacity == SIZE_MAX / 2 + 1);
+}
+
+/* Cross the first receipt allocation during both live append and replay. */
+static void check_receipt_growth(const char *directory) {
+    assert(download_repository_open(directory));
+    size_t start = download_repository_count();
+    uint64_t total = downloads_count(1);
+    for (unsigned i = 0; i < 129; i++) {
+        DownloadReceipt item = receipt(1000 + i, 1, "TEXT");
+        assert(download_repository_append(&item));
+    }
+    for (unsigned pass = 0; pass < 2; pass++) {
+        if (pass) {
+            download_repository_close();
+            assert(download_repository_open(directory));
+        }
+        assert(downloads_count(1) == total + 129);
+        assert(download_repository_count() == start + 129);
+        for (unsigned i = 0; i < 129; i++) {
+            DownloadReceipt item;
+            DownloadReceipt expected = receipt(1000 + i, 1, "TEXT");
+            assert(download_repository_get(start + i, &item));
+            assert(item.file == expected.file && item.size == expected.size);
+            assert(!strcmp(item.token, expected.token) &&
+                   !strcmp(item.protocol, expected.protocol));
+        }
+    }
+    download_repository_close();
+    puts("PASS: receipt order and totals across growth and reopen");
+}
+
+/* Independent byte oracle for the small sequence numbers, file IDs and texts
+ * in this fixture. The time field must retain all eight original bytes. */
+static void check_record(int fd, char kind, unsigned sequence, unsigned file, uint64_t at,
+                         const char *text) {
+    unsigned char actual[DJ_ROW];
+    assert(dj_io(fd, actual, sizeof(actual), 0) == DJ_ROW);
+    unsigned char expected[DJ_ROW] = {0};
+    assert(sequence <= 255 && file <= 255 && strlen(text) <= 255);
+    expected[0] = (unsigned char)kind;
+    expected[4] = (unsigned char)sequence;
+    expected[12] = (unsigned char)file;
+    for (unsigned i = 0; i < 8; i++) {
+        expected[16 + i] = (unsigned char)(at >> (8 * i));
+    }
+    expected[24] = (unsigned char)strlen(text);
+    memcpy(expected + 28, text, strlen(text));
     uint32_t sum = 2166136261u;
     for (size_t i = 0; i < DJ_ROW - 4; i++) {
         sum = (sum ^ expected[i]) * 16777619u;
@@ -125,6 +221,28 @@ static void check_legacy_record(const char *path, const DurableRow *item) {
         expected[DJ_ROW - 4 + i] = (unsigned char)(sum >> (8 * i));
     }
     assert(!memcmp(actual, expected, sizeof(actual)));
+}
+
+static void check_legacy_record(const char *path, const DurableRow *item) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0 && DJ_SEEK(fd, 8, SEEK_SET) == 8);
+    check_record(fd, 'D', 1, 1, item->time, item->text);
+    assert(!DJ_CLOSE(fd));
+}
+
+static void check_retained_records(const char *path, const DownloadReceipt kept[3]) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0 && DJ_SEEK(fd, 8, SEEK_SET) == 8);
+    check_record(fd, 'S', 1, 1, 0, "8");
+    for (unsigned i = 0; i < 3; i++) {
+        char text[128];
+        int n = snprintf(text, sizeof(text), "member:1 %s 123 %s", kept[i].token, kept[i].protocol);
+        assert(n > 0 && (size_t)n < sizeof(text));
+        check_record(fd, 'd', i + 2, kept[i].file, kept[i].at, text);
+    }
+    unsigned char extra;
+    assert(dj_io(fd, &extra, 1, 0) == 0);
+    assert(!DJ_CLOSE(fd));
 }
 
 static void interrupted_selection(const char *directory) {
@@ -149,6 +267,29 @@ static void interrupted_selection(const char *directory) {
             assert(!strcmp(row.token, before[i].token));
         }
     }
+}
+
+/* Probe the common snapshot writer without publishing an artificial journal. */
+static void check_snapshot_limits(const char *path) {
+    Durable next = {.fd = DJ_OPEN(path), .sequence = UINT32_MAX - 1};
+    assert(next.fd >= 0);
+    char text[DJ_TEXT + 2];
+    memset(text, 'a', sizeof(text) - 1);
+    text[DJ_TEXT + 1] = 0;
+    assert(!dj_snapshot(&next, 'S', 1, 2, UINT64_MAX, text));
+    assert(next.sequence == UINT32_MAX - 1 && DJ_SEEK(next.fd, 0, SEEK_CUR) == 0);
+    text[DJ_TEXT] = 0;
+    assert(dj_snapshot(&next, 'S', 1, 2, UINT64_MAX, text));
+    assert(next.sequence == UINT32_MAX);
+    assert(!dj_snapshot(&next, 'L', 3, 4, 0, ""));
+    assert(next.sequence == UINT32_MAX && DJ_SEEK(next.fd, 0, SEEK_END) == DJ_ROW);
+
+    unsigned char actual[DJ_ROW];
+    assert(DJ_SEEK(next.fd, 0, SEEK_SET) == 0);
+    assert(dj_io(next.fd, actual, sizeof(actual), 0) == DJ_ROW);
+    assert(record_get32(actual + 4) == UINT32_MAX && record_get64(actual + 16) == UINT64_MAX);
+    assert(record_get32(actual + 24) == DJ_TEXT && !memcmp(actual + 28, text, DJ_TEXT));
+    dj_close(&next);
 }
 
 /** Preparation leaves the descriptor with the caller, including on sync failure. */
@@ -177,6 +318,11 @@ static void check_journal_prepare(const char *path) {
 
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
+    if (argc == 3 && !strcmp(argv[2], "--blocked-replacement")) {
+        blocked_replacement(argv[1]);
+        return 0;
+    }
+    check_append_limits();
 #ifndef _WIN32
     if (argc == 3)
         assert(storage_init(argv[2]));
@@ -187,6 +333,8 @@ int main(int argc, char **argv) {
         char probe[4096];
         int n = snprintf(probe, sizeof(probe), "%s/prepare.dat", argv[1]);
         assert(n > 0 && (size_t)n < sizeof(probe));
+        check_snapshot_limits(probe);
+        assert(!remove(probe));
         check_journal_prepare(probe);
         assert(!remove(probe));
     }
@@ -231,6 +379,10 @@ int main(int argc, char **argv) {
 
     keep_limit = 2;
     interrupted_selection(argv[1]);
+    DownloadReceipt kept[3];
+    for (unsigned i = 0; i < 3; i++) {
+        assert(download_repository_get(i + 8, &kept[i]));
+    }
     puts("PASS: legacy journal bytes and interrupted retention selection before replacement");
     assert(downloads_prune(NULL));
     assert(download_repository_count() == 3 && downloads_count(1) == 10 && downloads_count(2) == 1);
@@ -238,6 +390,7 @@ int main(int argc, char **argv) {
     assert(download_repository_get(1, &row) && !strcmp(row.protocol, "XMODEM-1K"));
     assert(download_repository_get(2, &row) && row.file == 2);
     download_repository_close();
+    check_retained_records(path, kept);
 #ifndef _WIN32
     if (argc == 3) {
         storage_shutdown();
@@ -265,6 +418,7 @@ int main(int argc, char **argv) {
     download_repository_close();
     retry_completion(argv[1], 0);
     retry_completion(argv[1], 1);
+    check_receipt_growth(argv[1]);
     puts("PASS: failed retention, live retry, restart and replay count the same receipt once");
     int fd = DJ_OPEN(path);
     assert(fd >= 0);

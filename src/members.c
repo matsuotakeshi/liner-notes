@@ -24,6 +24,7 @@ int members_rtbbs_policy;
 #include <openssl/crypto.h>
 #include "journal_lock.h"
 #include "journal_io.h"
+#include "journal_retention.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -1206,11 +1207,7 @@ int members_compact(const char *output) {
     if (fd < 0 || broken) {
         return 0;
     }
-#ifdef _WIN32
-    int out = _open(output, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-    int out = open(output, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#endif
+    int out = journal_snapshot_create(output);
     if (out < 0) {
         return 0;
     }

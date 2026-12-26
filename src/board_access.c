@@ -94,11 +94,11 @@ static size_t select_retained(unsigned char *retain) {
 }
 
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
-static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
+static int write_record(Durable *next, const BoardAccessRecord *a) {
     char board[20];
     int n = snprintf(board, sizeof(board), "%u", a->board);
     return n > 0 && (size_t)n < sizeof(board) &&
-           dj_snapshot(fd, a->kind, sequence, a->user, a->article, a->time, board, (size_t)n);
+           dj_snapshot(next, a->kind, a->user, a->article, a->time, board);
 }
 
 static int write_snapshot(Durable *next, const unsigned char *retain) {
@@ -108,7 +108,7 @@ static int write_snapshot(Durable *next, const unsigned char *retain) {
         return 0;
     }
     for (size_t i = 0; i < access_count; i++) {
-        if (retain[i] && !write_record(next->fd, ++next->sequence, access_at(i))) {
+        if (retain[i] && !write_record(next, access_at(i))) {
             return 0;
         }
     }
@@ -117,35 +117,19 @@ static int write_snapshot(Durable *next, const unsigned char *retain) {
 
 /* Takes ownership of the synced snapshot, including on replacement failure. */
 static int publish_snapshot(Durable next, const char *temporary, const unsigned char *retain) {
-#ifdef _WIN32
-    (void)retain;
-    /* Windows cannot replace an open CRT target. The main board lock is still held. */
-    dj_close(&access_journal);
-    dj_close(&next);
-    if (!MoveFileExA(temporary, access_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        access_journal.broken = 1;
+    if (!dj_replace_snapshot(&access_journal, &next, temporary, access_path)) {
         return 0;
     }
+#ifdef _WIN32
+    (void)retain;
     /* Reload exactly the new snapshot and reacquire its exclusive lock. */
     access_count = 0;
     access_changed = 1;
     return dj_open(&access_journal, access_path, magic, access_load, NULL);
 #else
-    if (storage_rename(temporary, access_path)) {
-        dj_close(&next);
+    if (!dj_adopt_snapshot(&access_journal, &next, access_path)) {
         return 0;
     }
-    dj_close(&access_journal);
-    if (storage_database()) {
-        uint32_t sequence = next.sequence;
-        dj_close(&next);
-        next.fd = storage_open(access_path, O_RDWR, 0600);
-        next.sequence = sequence;
-        if (next.fd < 0) {
-            return 0;
-        }
-    }
-    access_journal = next;
     size_t n = 0;
     for (size_t i = 0; i < access_count; i++) {
         if (retain[i]) {

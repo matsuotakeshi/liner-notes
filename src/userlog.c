@@ -6,6 +6,7 @@
 #include "durable.h"
 #include "journal_lock.h"
 #include "journal_retention.h"
+#include "store_limits.h"
 #include <stdlib.h>
 #include <inttypes.h>
 unsigned userlog_keep = 1000;
@@ -33,17 +34,12 @@ static Stats totals[MEMBER_MAX + 1];
 static Event *events;
 static size_t count, capacity;
 static int enabled;
-static int reserve(void) {
-    if (count < capacity)
-        return 1;
-    size_t next = capacity ? capacity * 2 : 256;
-    if (next < capacity || next > SIZE_MAX / sizeof(*events))
+static int reserve_event(void) {
+    Event *grown = store_reserve_append(events, count, &capacity, 256, sizeof(*events));
+    if (!grown) {
         return 0;
-    Event *p = realloc(events, next * sizeof(*p));
-    if (!p)
-        return 0;
-    events = p;
-    capacity = next;
+    }
+    events = grown;
     return 1;
 }
 static Live *connection(uint32_t id) {
@@ -117,7 +113,7 @@ static int apply(void *unused, const DurableRow *r) {
     if (r->kind == 'S') {
         return apply_summary(r);
     }
-    if (!reserve()) {
+    if (!reserve_event()) {
         return 0;
     }
     Live *l = NULL;
@@ -167,8 +163,9 @@ static int apply(void *unused, const DurableRow *r) {
     return 1;
 }
 static int append(char kind, Live *l, uint64_t elapsed, const char *text, uint32_t user) {
-    if (!reserve())
+    if (!reserve_event()) {
         return 0;
+    }
     DurableRow row = {0};
     row.kind = kind;
     row.target = l ? l->id : 0;
@@ -377,16 +374,6 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
     }
     finish_log_page(&reply, page.next);
 }
-/* Retain complete connection graphs plus lifetime totals. No live session is
- * discarded. The separate ledger lock survives atomic snapshot replacement. */
-static int snapshot_row(Durable *next, char kind, uint32_t actor, uint32_t target, uint64_t at,
-                        const char *text) {
-    size_t n = strlen(text);
-    if (n > DJ_TEXT || next->sequence == UINT32_MAX) {
-        return 0;
-    }
-    return dj_snapshot(next->fd, kind, ++next->sequence, actor, target, at, text, n);
-}
 /* Keep complete connections, including every live one. Remove the kept
  * events from the lifetime baseline before replaying them in the new log. */
 static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
@@ -420,52 +407,79 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
 
 static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
                                uint32_t *mapping) {
-    int ok = 1;
-    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++) {
-        if (base[i].logins) {
-            char text[100];
-            snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
-                     base[i].elapsed, base[i].last);
-            ok = snapshot_row(next, 'S', i, 0, 0, text);
+    for (unsigned i = 1; i <= MEMBER_MAX; i++) {
+        if (!base[i].logins) {
+            continue;
+        }
+        char text[100];
+        snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
+                 base[i].elapsed, base[i].last);
+        if (!dj_snapshot(next, 'S', i, 0, 0, text)) {
+            return 0;
         }
     }
-    for (size_t i = 0; i < count && ok; i++) {
+    for (size_t i = 0; i < count; i++) {
         const Event *e = &events[i];
         if (!keep[e->connection]) {
             continue;
         }
-        char text[32];
         if (e->kind == 'C') {
-            mapping[e->connection] = next->sequence + 1;
-            ok = snapshot_row(next, 'C', 0, 0, e->at, e->transport);
-        } else {
-            if (e->kind == 'L') {
-                text[0] = 0;
-            } else {
-                snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+            if (!dj_snapshot(next, 'C', 0, 0, e->at, e->transport)) {
+                return 0;
             }
-            ok = snapshot_row(next, e->kind, e->user, mapping[e->connection], e->at, text);
+            mapping[e->connection] = next->sequence;
+            continue;
+        }
+        char text[32] = {0};
+        if (e->kind != 'L') {
+            snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+        }
+        if (!dj_snapshot(next, e->kind, e->user, mapping[e->connection], e->at, text)) {
+            return 0;
         }
     }
+    return 1;
+}
+
+/** Prepare a synchronized ledger and a matching copy of the current runtime
+ * slots without touching live state. The caller owns next even on failure.
+ * Only successful staging makes the temporary name and saved slots usable.
+ */
+static int stage_retention(Durable *next, char *temporary, size_t path_capacity,
+                           Live saved[CONNECTION_MAX]) {
+    size_t slots = (size_t)journal.sequence + 1;
+    unsigned char *keep = calloc(slots, 1);
+    uint32_t *mapping = calloc(slots, sizeof(*mapping));
+    uint64_t *previous = calloc(slots, sizeof(*previous));
+    Stats *base = malloc(sizeof(totals));
+    int ok = keep && mapping && previous && base;
+    if (ok) {
+        retention_baseline(keep, previous, base);
+        next->fd = journal_retention_open(journal_path, temporary, path_capacity);
+        ok = next->fd >= 0 && journal_write_exact(next->fd, "LNUSER01", 8) &&
+             write_retained_rows(next, base, keep, mapping) && DJ_SYNC(next->fd) == 0;
+    }
+    if (ok) {
+        memcpy(saved, live, sizeof(live));
+        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+            if (saved[i].id) {
+                saved[i].id = mapping[saved[i].id];
+            }
+        }
+    }
+    free(keep);
+    free(mapping);
+    free(previous);
+    free(base);
     return ok;
 }
 
-/* Windows closes both handles before replacement. POSIX retains the old
- * journal on rename failure and syncs the directory after success. */
+/* The connection ledger always replays the replacement under its separate lock. */
 static int replace_journal(Durable *next, const char *temporary) {
-#ifdef _WIN32
-    dj_close(&journal);
-    dj_close(next);
-    if (!MoveFileExA(temporary, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        journal.broken = 1;
+    if (!dj_replace_snapshot(&journal, next, temporary, journal_path)) {
         return 0;
     }
-#else
-    if (storage_rename(temporary, journal_path)) {
-        dj_close(next);
-        return 0;
-    }
-    dj_close(&journal);
+#ifndef _WIN32
     dj_close(next);
     if (!journal_sync_parent(journal_path)) {
         journal.broken = 1;
@@ -475,6 +489,8 @@ static int replace_journal(Durable *next, const char *temporary) {
     return 1;
 }
 
+/* Retain complete connection graphs plus lifetime totals. No live session is
+ * discarded. The separate ledger lock survives atomic snapshot replacement. */
 int userlog_maintain(void) {
     if (!enabled || !userlog_keep) {
         return 1;
@@ -496,45 +512,10 @@ int userlog_maintain(void) {
     if (closed <= userlog_keep) {
         return 1;
     }
-    size_t slots = (size_t)journal.sequence + 1;
-    unsigned char *keep = calloc(slots, 1);
-    uint32_t *mapping = calloc(slots, sizeof(*mapping));
-    uint64_t *previous = calloc(slots, sizeof(*previous));
-    Stats *base = malloc(sizeof(totals));
-    if (!keep || !mapping || !previous || !base) {
-        free(keep);
-        free(mapping);
-        free(previous);
-        free(base);
-        return 0;
-    }
-    retention_baseline(keep, previous, base);
+    Durable next = {.fd = -1};
     char temporary[4160];
-    int fd = journal_retention_open(journal_path, temporary, sizeof(temporary));
-    Durable next = {fd, 0, 0};
-    int ok = fd >= 0;
-    unsigned char magic[] = "LNUSER01";
-    if (ok && dj_io(fd, magic, 8, 1) != 8) {
-        ok = 0;
-    }
-    if (ok) {
-        ok = write_retained_rows(&next, base, keep, mapping);
-    }
-    if (ok && DJ_SYNC(fd)) {
-        ok = 0;
-    }
     Live saved[CONNECTION_MAX];
-    memcpy(saved, live, sizeof(saved));
-    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-        if (saved[i].id) {
-            saved[i].id = mapping[saved[i].id];
-        }
-    }
-    free(keep);
-    free(mapping);
-    free(previous);
-    free(base);
-    if (!ok) {
+    if (!stage_retention(&next, temporary, sizeof(temporary), saved)) {
         dj_close(&next);
         return 0;
     }
