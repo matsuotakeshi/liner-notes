@@ -1,9 +1,48 @@
 #include "net_cock_input.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
+static void check_menu(NetMenu menu, int authenticated, int admin, const NetCommand *expected,
+                       unsigned count) {
+    assert(net_cock_menu_command(menu, 0, authenticated, admin) == NC_UNKNOWN);
+    for (unsigned n = 1; n <= count; n++) {
+        assert(net_cock_menu_command(menu, n, authenticated, admin) == expected[n - 1]);
+    }
+    assert(net_cock_menu_command(menu, count + 1, authenticated, admin) == NC_UNKNOWN);
+    assert(net_cock_menu_command(menu, UINT_MAX, authenticated, admin) == NC_UNKNOWN);
+}
+
+static void numbered_menus(void) {
+    static const NetCommand guest[] = {NC_UREAD, NC_BREAD, NC_CHAT, NC_JOIN, NC_OFF};
+    static const NetCommand member[] = {NC_UREAD, NC_BREAD, NC_MREAD, NC_CHAT, NC_JOIN, NC_OFF};
+    static const NetCommand admin[] = {NC_UREAD, NC_BREAD, NC_MREAD,  NC_MODE, NC_ADMIN,
+                                       NC_CHAT,  NC_JOIN,  NC_REPORT, NC_OFF};
+    check_menu(NC_MAIN_MENU, 0, 0, guest, 5);
+    check_menu(NC_MAIN_MENU, 1, 0, member, 6);
+    check_menu(NC_MAIN_MENU, 1, 1, admin, 9);
+    check_menu(NC_MAIN_MENU, 0, 1, admin, 9);
+    for (unsigned flags = 0; flags < 4; flags++) {
+        int logged_in = flags & 1;
+        int manager = !!(flags & 2);
+        check_menu(NC_USER_MENU, logged_in, manager,
+                   (NetCommand[]){NC_UREAD, NC_UWRITE, NC_IDLIST, NC_USTAT, NC_MODE, NC_PASS}, 6);
+        check_menu(NC_BOARD_MENU, logged_in, manager,
+                   (NetCommand[]){NC_BREAD, NC_BWRITE, NC_BATCH, NC_BSET, NC_RALL, NC_RNALL,
+                                  NC_PMOVE, NC_EXCOM},
+                   8);
+        check_menu(NC_MAIL_MENU, logged_in, manager,
+                   (NetCommand[]){NC_MREAD, NC_MWRITE, NC_MCHECK, NC_MBSET}, 4);
+        check_menu(NC_CHAT_MENU, logged_in, manager,
+                   (NetCommand[]){NC_CHAT, NC_LLIST, NC_TSET, NC_CSET, NC_ACCESS}, 5);
+        check_menu(NC_REGISTER_MENU, logged_in, manager, (NetCommand[]){NC_JOIN, NC_NEWMEM}, 2);
+        check_menu((NetMenu)99, logged_in, manager, NULL, 0);
+    }
+}
+
 int main(void) {
+    numbered_menus();
     char text[] = " \tBW  Free Board";
     NetInput input = net_cock_split(text);
     assert(!strcmp(input.word, "BW") && !strcmp(input.argument, "Free Board"));
