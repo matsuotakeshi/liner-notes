@@ -351,6 +351,53 @@ static void check_sparse_totals(const char *base) {
     puts("PASS: sparse login totals across retention, reopen and ledger switch");
 }
 
+/* Keep the same connection across several checkpoints and a member change.
+ * Earlier, discarded logins for each user must remain in the summary. */
+static void check_timed_retention(const char *base) {
+    unsigned keep = userlog_keep;
+    userlog_keep = 1;
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.timed", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    assert(userlog_open_file(path));
+    assert(userlog_connect(0, "RAW", 0));
+    assert(userlog_update(0, 1, 1000));
+    assert(userlog_update(0, 2, 3500));
+    assert(userlog_disconnect(0, 7000));
+    assert(userlog_connect(3, "TELNET", 8000));
+    assert(userlog_update(3, 1, 8000));
+    assert(userlog_update(3, 1, 68000));
+    assert(userlog_update(3, 1, 128000));
+    assert(userlog_update(3, 2, 133500));
+    assert(userlog_update(3, 2, 193500));
+    assert(userlog_update(3, 2, 253500));
+    assert(userlog_connect(0, "RAW", 254000));
+    assert(userlog_disconnect(0, 255000));
+
+    UserlogReport report;
+    assert(!userlog_snapshot(1, 0, 0, 1, 256000, &report));
+    assert(report.logins == 2 && report.seconds == 128);
+    assert(!userlog_snapshot(2, 0, 0, 1, 256000, &report));
+    assert(report.logins == 2 && report.seconds == 126);
+    assert(userlog_disconnect(3, 260000));
+    userlog_close();
+
+    assert(userlog_open_file(path));
+    assert(!userlog_snapshot(1, 0, 0, 1, 261000, &report));
+    assert(report.logins == 2 && report.seconds == 128);
+    assert(!userlog_snapshot(2, 0, 0, 1, 261000, &report));
+    assert(report.logins == 2 && report.seconds == 130);
+    UserlogSessionPage page;
+    assert(!userlog_session_page(0, 0, 1, 261000, &page));
+    assert(page.count == 2 && !page.next);
+    assert(page.rows[0].user == 2 && page.rows[0].seconds == 126);
+    assert(page.rows[1].user == 1 && page.rows[1].seconds == 125);
+    assert(page.rows[0].connection == 3 && page.rows[1].connection == 3);
+    userlog_close();
+    userlog_keep = keep;
+    puts("PASS: checkpoint deltas across logins, retention and restart");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -410,6 +457,7 @@ int main(int argc, char **argv) {
     check_late_login(argv[1]);
     check_retention_limit(argv[1]);
     check_sparse_totals(argv[1]);
+    check_timed_retention(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
