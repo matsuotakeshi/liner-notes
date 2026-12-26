@@ -581,7 +581,7 @@
   "src/group_epoch_internal.h": "3688214dbdb8f83e33fbbe2413b357ff9a764d4113c238b2f5488c1b67add4c8",
   "tests/test_catalog_group_core.c": "493369a41cebdf607dad0e4ad22ceba37727732a9a8b8e3688a952d4dca8bd74",
   "src/identity_legacy.c": "36592b1872416f6ba1c12f1d5d7679a4a689decb1d15a950ee7c6fb5ad9f642e",
-  "src/moderation.h": "d02af2d476b09e9a7bae3efae0a8eb735f7eb2fe670dc1c1ba5289efcb603c6f",
+  "src/moderation.h": "ca630e84ec82e7861da9eecb3360a8a79bfbfc11f08cb42b1b8eb5e6aeffe6ef",
   "tests/test_link_core.c": "b57fbe7125f31b49141f67a85c0c896ca5816de7ce65df01a27eeb94d05e0910",
   "src/vault_reply.h": "469819a6ef3fe63eb32f2f6f136c231aa63c6206e7353c0cb894f07998451e3b",
   "tests/test_transfer_connector.c": "e71749f8249bc81b2f82a24cc0ef5eb1b33e87f8bb5b9dbfae011bfc88574765",
