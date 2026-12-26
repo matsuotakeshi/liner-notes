@@ -87,50 +87,52 @@ static int normal_schema(sqlite3 *db) {
         db,
         "CREATE TABLE IF NOT EXISTS member_event_groups(stream INTEGER NOT NULL,offset INTEGER NOT NULL,group_id INTEGER NOT NULL CHECK(typeof(group_id)='integer' AND group_id BETWEEN 1 AND 100),PRIMARY KEY(stream,offset,group_id),FOREIGN KEY(stream,offset) REFERENCES member_records(stream,offset) ON DELETE CASCADE) WITHOUT ROWID;CREATE INDEX IF NOT EXISTS member_event_group_lookup ON member_event_groups(group_id,stream,offset);");
 }
+
+static int write_member_groups(sqlite3_stmt *q, const unsigned char *words, unsigned maximum) {
+    for (unsigned group = 1; group <= maximum; group++) {
+        GroupBit bit = group_bit(group);
+        if (!(record_get32(words + 4 * bit.word) & bit.mask)) {
+            continue;
+        }
+        if (sqlite3_bind_int(q, 3, (int)group) != SQLITE_OK || !insert_record_child(q)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int read_member_groups(sqlite3_stmt *q, unsigned char *words, unsigned maximum) {
+    int rc;
+    while ((rc = sqlite3_step(q)) == SQLITE_ROW) {
+        sqlite3_int64 group = sqlite3_column_int64(q, 0);
+        if (sqlite3_column_type(q, 0) != SQLITE_INTEGER || group < 1 || group > maximum) {
+            return 0;
+        }
+        GroupBit bit = group_bit((unsigned)group);
+        unsigned char *word = words + 4 * bit.word;
+        record_put32(word, record_get32(word) | bit.mask);
+    }
+    return rc == SQLITE_DONE;
+}
+
 static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned char *a, int writing) {
-    sqlite3_stmt *q = NULL;
-    int maximum = event == 'L' ? 32 : event == 'G' ? 100 : 0;
-    unsigned base = event == 'L' ? 12 : 8;
     const char *query =
         writing
             ? "INSERT INTO member_event_groups VALUES(?,?,?)"
             : "SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id";
-    int ok = sqlite3_prepare_v2(s->db, query, -1, &q, NULL) == SQLITE_OK;
-    if (ok && writing) {
-        for (int group = 1; ok && group <= maximum; group++) {
-            GroupBit bit = group_bit((unsigned)group);
-            unsigned at = base + 4 * bit.word;
-            if (!(record_get32(a + at) & bit.mask)) {
-                continue;
-            }
-            sqlite3_bind_int64(q, 1, s->id);
-            sqlite3_bind_int64(q, 2, offset);
-            sqlite3_bind_int(q, 3, group);
-            ok = sqlite3_step(q) == SQLITE_DONE;
-            sqlite3_reset(q);
-            sqlite3_clear_bindings(q);
-        }
-    } else if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, offset);
-        int rc;
-        while ((rc = sqlite3_step(q)) == SQLITE_ROW) {
-            sqlite3_int64 group = sqlite3_column_int64(q, 0);
-            if (sqlite3_column_type(q, 0) != SQLITE_INTEGER || group < 1 || group > maximum) {
-                ok = 0;
-                break;
-            }
-            GroupBit bit = group_bit((unsigned)group);
-            unsigned at = base + 4 * bit.word;
-            record_put32(a + at, record_get32(a + at) | bit.mask);
-        }
-        if (rc != SQLITE_DONE) {
-            ok = 0;
-        }
+    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    if (!q) {
+        return 0;
     }
+    /* Events without a group mask must still reject any unexpected child. */
+    unsigned maximum = event == 'L' ? 32 : event == 'G' ? GROUP_NUMBER_MAX : 0;
+    unsigned char *words = a + (event == 'L' ? 12 : 8);
+    int ok = writing ? write_member_groups(q, words, maximum)
+                     : read_member_groups(q, words, maximum);
     sqlite3_finalize(q);
     return ok;
 }
+
 static int normal_query(const NormalSpec *spec, int writing, char *query, size_t capacity) {
     size_t used = 0;
     if (writing) {

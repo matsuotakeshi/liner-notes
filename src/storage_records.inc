@@ -44,6 +44,12 @@ static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const c
     return q;
 }
 
+/* A child list uses one statement for exactly one parent. Reset retains its
+ * integer key. Each iteration must bind all remaining columns before stepping. */
+static int insert_record_child(sqlite3_stmt *q) {
+    return sqlite3_step(q) == SQLITE_DONE && sqlite3_reset(q) == SQLITE_OK;
+}
+
 #include "storage_normalized.inc"
 #include "storage_vault.inc"
 static int row_schema(sqlite3 *db) {
@@ -673,21 +679,20 @@ static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned 
 static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigned char *r,
                                    size_t n) {
     const unsigned count = row_attachment_count(r);
-    sqlite3_stmt *q = NULL;
-    if (count > 16 || sqlite3_prepare_v2(s->db, "INSERT INTO mail_attachments VALUES(?,?,?,?)", -1,
-                                         &q, NULL) != SQLITE_OK) {
+    if (count > 16) {
+        return 0;
+    }
+    const char *query = "INSERT INTO mail_attachments VALUES(?,?,?,?)";
+    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    if (!q) {
         return 0;
     }
     const unsigned char *ids = r + n - 4 - 4 * count;
     int ok = 1;
     for (unsigned i = 0; ok && i < count; i++) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, offset);
-        sqlite3_bind_int(q, 3, (int)i);
-        sqlite3_bind_int64(q, 4, record_get32(ids + 4 * i));
-        ok = sqlite3_step(q) == SQLITE_DONE;
-        sqlite3_reset(q);
-        sqlite3_clear_bindings(q);
+        ok = sqlite3_bind_int(q, 3, (int)i) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 4, record_get32(ids + 4 * i)) == SQLITE_OK &&
+             insert_record_child(q);
     }
     sqlite3_finalize(q);
     return ok;
