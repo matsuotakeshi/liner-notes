@@ -316,8 +316,92 @@ static void check_journal_prepare(const char *path) {
     assert(!DJ_CLOSE(fd));
 }
 
+/* All rows have a correct envelope and checksum. Refusal must come from the
+ * receipt store rather than from the generic journal reader. */
+static void check_replay(const char *directory) {
+    static const char legacy[] = "member:1 0123456789abcdef0123456789abcdef 123";
+    static const char current[] = "member:1 0123456789abcdef0123456789abcdef 123 LINE";
+    static const struct {
+        char kind;
+        uint32_t actor;
+        uint32_t file;
+        const char *text;
+    } invalid[] = {
+        {'S', 0, 0, "1"},
+        {'S', 0, VAULT_ID_MAX + 1, "1"},
+        {'S', 1, 2, "1"},
+        {'S', 0, 1, "2"},
+        {'S', 0, 2, "0"},
+        {'S', 0, 2, "03"},
+        {'S', 0, 2, "+3"},
+        {'S', 0, 2, "3 "},
+        {'D', 0, 2, current},
+        {'d', 0, 2, legacy},
+        {'d', 1, 2, current},
+        {'d', 0, 0, current},
+        {'d', 0, VAULT_ID_MAX + 1, current},
+        {'d', 0, 65, current},
+        {'d', 0, 2, "member:1 0123456789abcdef0123456789abcdeF 123 LINE"},
+        {'d', 0, 2, "member:1 0123456789abcdef0123456789abcdef 1073741825 LINE"},
+        {'d', 0, 2, "member:1 0123456789abcdef0123456789abcdef 123 line"},
+        {'d', 0, 2, "member:1 0123456789abcdef0123456789abcdef 123 LINE extra"},
+        {'X', 0, 2, current},
+    };
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s/downloads.dat", directory);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNDOWN01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 0, 1, 0, "3"));
+    assert(dj_snapshot(&log, 'S', 0, 65, 0, "18446744073709551615"));
+    dj_close(&log);
+    assert(download_repository_open(directory) && !download_repository_count());
+    assert(downloads_count(1) == 3 && downloads_count(65) == UINT64_MAX);
+    download_repository_close();
+    assert(!remove(path));
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(dj_open(&log, path, "LNDOWN01", NULL, NULL));
+        assert(dj_snapshot(&log, 'S', 0, 1, 0, "3"));
+        assert(dj_snapshot(&log, 'S', 0, 65, 0, "18446744073709551615"));
+        assert(dj_snapshot(&log, invalid[i].kind, invalid[i].actor, invalid[i].file, 0,
+                           invalid[i].text));
+        dj_close(&log);
+        assert(!download_repository_open(directory));
+        assert(!download_repository_ready());
+        download_repository_close();
+        assert(!remove(path));
+    }
+    assert(dj_open(&log, path, "LNDOWN01", NULL, NULL));
+    assert(dj_snapshot(&log, 'D', 0, 1, 42, legacy));
+    assert(dj_snapshot(&log, 'S', 0, 2, 0, "1"));
+    dj_close(&log);
+    assert(!download_repository_open(directory));
+    download_repository_close();
+    assert(!remove(path));
+
+    assert(dj_open(&log, path, "LNDOWN01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 0, 65, 0, "18446744073709551614"));
+    assert(dj_snapshot(&log, 'D', 0, 65, 42, legacy));
+    assert(dj_snapshot(&log, 'd', 0, 1, 43, "member:2 0123456789abcdef0123456789abcdef 0 UNKNOWN"));
+    dj_close(&log);
+    assert(download_repository_open(directory));
+    assert(downloads_count(65) == UINT64_MAX && !downloads_count(64) && downloads_count(1) == 1);
+    DownloadReceipt item = receipt(9, 65, "LINE");
+    assert(!download_repository_append(&item) && download_repository_ready());
+    assert(download_repository_count() == 2 && download_repository_get(0, &item));
+    assert(item.at == 42 && item.size == 123 && !strcmp(item.protocol, "UNKNOWN"));
+    assert(download_repository_get(1, &item) && item.at == 43 && !item.size);
+    assert(!strcmp(item.subject, "member:2") && !strcmp(item.protocol, "UNKNOWN"));
+    download_repository_close();
+    puts("PASS: receipt replay validation, sparse totals and saturation");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
+    if (argc == 3 && !strcmp(argv[2], "--replay")) {
+        check_replay(argv[1]);
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[2], "--blocked-replacement")) {
         blocked_replacement(argv[1]);
         return 0;

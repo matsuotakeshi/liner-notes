@@ -6,6 +6,10 @@ import sys
 import tempfile
 
 binary = str(Path(sys.argv[1]).resolve())
+with tempfile.TemporaryDirectory(prefix='download-replay-') as directory:
+    subprocess.run([binary, directory, '--replay'], check=True, timeout=60)
+    assert (Path(directory) / 'downloads.dat').stat().st_size == 8 + 3 * 4096
+
 for sqlite in (False,) if sys.platform == 'win32' else (False, True):
     with tempfile.TemporaryDirectory(prefix='download-store-') as directory:
         args = [binary, directory]
