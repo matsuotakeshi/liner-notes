@@ -970,8 +970,9 @@ void net_cock_tick(Session *s) {
     NetCockUi *u = nc(s);
     if (u->restore_mode) {
         u->restore_mode = 0;
-        if (!net_cock_operation(s, NET_MODE, 0, 0))
+        if (!net_cock_operation(s, NET_MODE, 0, 0)) {
             mmm_prompt(s);
+        }
     } else if (u->continuous && u->common.screen == OPEN_SCREEN && session_output_drained(s)) {
         net_cock_next_article(s);
     }

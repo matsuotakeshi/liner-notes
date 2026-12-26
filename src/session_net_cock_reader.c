@@ -82,8 +82,9 @@ void net_cock_board(Session *s) {
         u->write_board = 0;
         mmm_ui_prepare_post(s, 0);
     } else {
-        if (!u->scanning && u->common.board_has_children)
+        if (!u->scanning && u->common.board_has_children) {
             session_display_menu_or_notice(s, DISPLAY_NET_CHILD_BOARDS, NULL);
+        }
         flat_page(s, 0, 0, u->scanning ? NC_HEADER_BODY : NC_HEADERS);
     }
 }
@@ -99,11 +100,11 @@ void net_cock_reader_page(Session *s, const OperationPage *result, int search) {
     const ArticlePage *page = &result->data.articles;
     u->common.screen = OPEN_SCREEN;
     if (!page->count) {
-        if (page->next)
+        if (page->next) {
             flat_page(s, page->next, u->direction, u->page);
-        else if (u->scanning)
+        } else if (u->scanning) {
             scan_board(s);
-        else {
+        } else {
             u->continuous = 0;
             session_display_menu_or_notice(s, DISPLAY_NET_READ_END, NULL);
         }
