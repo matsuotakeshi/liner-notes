@@ -1,4 +1,5 @@
 /* Link the worker repositories against an isolated SQLite connection. */
+#include "member_core.h"
 #include "member_settings_repository.h"
 #include "mmm_notes_repository.h"
 #include "ui_profile.h"
@@ -163,6 +164,55 @@ static void malformed_display_settings(void) {
     assert(member_settings_repository_language_get(2, tag) && !*tag);
 }
 
+static void check_member_keys(void) {
+    const uint32_t owner = UINT32_MAX;
+    const unsigned kind = MEMBER_CHECK_VS;
+    const char *scope = "2:0";
+    uint64_t stamp = 0;
+    unsigned mode = 99;
+    char profile[32];
+    char language[LOCALE_TAG_SIZE];
+    sql("BEGIN");
+    assert(member_settings_repository_menu_save(owner, 0));
+    sql("UPDATE menu_preferences SET value=2 WHERE id=4294967295");
+    assert(member_settings_repository_menu_get(owner, &mode) && mode == 2);
+    assert(member_settings_repository_menu_save(owner, 0));
+    assert(member_settings_repository_ui_save(owner, "vs"));
+    assert(member_settings_repository_language_save(owner, "ja"));
+    assert(member_settings_repository_check_save(owner, kind, "", 700));
+    assert(member_settings_repository_check_save(owner, kind, scope, 701));
+    assert(member_settings_repository_check_save(1, kind, scope, 702));
+
+    /* An explicit rewind must leave the board cursor and the other owner alone. */
+    assert(member_settings_repository_sequencer_set(owner, kind, 50));
+    assert(member_settings_repository_check_save(owner, kind, scope, 60));
+    assert(member_settings_repository_check_get(owner, kind, "", &stamp) && stamp == 50);
+    assert(member_settings_repository_check_get(owner, kind, scope, &stamp) && stamp == 701);
+    assert(member_settings_repository_check_get(1, kind, scope, &stamp) && stamp == 702);
+    assert(!member_settings_repository_check_save(owner, MEMBER_CHECK_MMM, scope, 10));
+    assert(!member_settings_repository_check_get(owner, MEMBER_CHECK_MMM, scope, &stamp));
+    assert(!stamp);
+    assert(!member_settings_repository_sequencer_set(owner, MEMBER_CHECK_FILES, 10));
+    assert(!member_settings_repository_sequencer_set(owner, kind, UINT64_MAX));
+
+    sql("CREATE TRIGGER keep_ui BEFORE DELETE ON ui_preferences "
+        "BEGIN SELECT RAISE(ABORT,'keep ui'); END");
+    assert(!member_settings_repository_ui_save(owner, ""));
+    assert(member_settings_repository_ui_get(owner, profile) && !strcmp(profile, "vs"));
+    sql("DROP TRIGGER keep_ui");
+    assert(member_settings_repository_ui_save(owner, ""));
+    assert(member_settings_repository_ui_get(owner, profile) && !*profile);
+    assert(!member_settings_repository_language_save(owner, ""));
+    assert(member_settings_repository_language_get(owner, language) && !strcmp(language, "ja"));
+    assert(member_settings_repository_menu_get(owner, &mode) && !mode);
+    assert(member_settings_repository_menu_get(1, &mode) && mode == 1);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    assert(member_settings_repository_check_get(owner, kind, scope, &stamp) && !stamp);
+    assert(member_settings_repository_menu_get(owner, &mode) && mode == 1);
+    puts("PASS: independent VS cursors, explicit rewind and member setting removal");
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
@@ -171,6 +221,7 @@ int main(void) {
     scan_order_and_rule_delete();
     sql(MEMBER_LOCALE_SCHEMA);
     malformed_display_settings();
+    check_member_keys();
     char tag[LOCALE_TAG_SIZE];
     assert(member_settings_repository_language_get(1, tag) && !*tag);
     assert(member_settings_repository_language_save(1, "de-AT"));
