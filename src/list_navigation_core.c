@@ -1,4 +1,5 @@
 #include "list_navigation_core.h"
+#include "vault_board_path.h"
 #include <stddef.h>
 #include <string.h>
 void report_navigation_begin(ReportNavigation *r, ReportKind kind, uint32_t target, int all) {
@@ -70,28 +71,34 @@ void vault_children_begin(VaultNavigation *v) {
     v->child_view = 1;
 }
 void vault_children_row(VaultNavigation *v, unsigned index, const char *path) {
-    if (index && index <= 16) {
+    if (index && index <= VAULT_CHILD_SLOTS) {
         strcpy(v->children[index - 1], path);
         v->count = index;
     }
 }
+void vault_children_replace(VaultNavigation *v,
+                            const char paths[VAULT_CHILD_SLOTS][VAULT_CATEGORY_BYTES + 1],
+                            unsigned count, uint32_t next) {
+    vault_children_begin(v);
+    for (unsigned i = 0; i < count && i < VAULT_CHILD_SLOTS; i++) {
+        vault_children_row(v, i + 1, paths[i]);
+    }
+    v->next = next;
+}
+
 const char *vault_children_select(const VaultNavigation *v, unsigned index) {
-    return index && index <= v->count && index <= 16 ? v->children[index - 1] : NULL;
+    return index && index <= v->count && index <= VAULT_CHILD_SLOTS ? v->children[index - 1] : NULL;
 }
 const char *vault_navigation_path(const VaultNavigation *v) {
     return *v->path ? v->path : "-";
 }
-int vault_navigation_parent(const VaultNavigation *v, char out[49]) {
+int vault_navigation_parent(const VaultNavigation *v, char out[VAULT_CATEGORY_BYTES + 1]) {
     if (!*v->path || !strcmp(v->path, "-")) {
         strcpy(out, "-");
         return 0;
     }
     strcpy(out, v->path);
-    char *slash = strrchr(out, '/');
-    if (slash)
-        *slash = 0;
-    else
-        *out = 0;
+    vault_trim_board_path(out);
     if (!*out)
         strcpy(out, "-");
     return 1;

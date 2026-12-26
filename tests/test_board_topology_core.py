@@ -7,6 +7,7 @@ import tempfile
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, unread
+from test_notes import tree
 from test_stage58 import cmd, rows
 
 
@@ -18,6 +19,14 @@ def expect(client, command, wanted):
 def board(client, number):
     got = cmd(client, f'BOARD {number}')
     assert got.startswith(f'BOARD {number} '.encode()), got
+
+
+def check_branch(client, child, leaf):
+    # The detached reply is now a root. No former sibling belongs to its tree.
+    ids = [int(row.split()[0][1:]) for row in tree(client, child)]
+    assert ids == [child, leaf], ids
+    assert read(client, child) == (0, 'child', 'child body\r\n')
+    assert read(client, leaf) == (child, 'leaf', 'leaf body\r\n')
 
 
 def run(binary, sqlite):
@@ -99,7 +108,18 @@ def run(binary, sqlite):
             expect(a, 'BOARDOPTIONS 3 BOARD 3 3 1 1000', b'BOARD OPTIONS SAVED')
             expect(a, f'MOVEBRANCH {child} 3 CONFIRM', b'ERR board full')
             expect(a, 'BOARDOPTIONS 3 BOARD 3 3 0 1000', b'BOARD OPTIONS SAVED')
+            # Prime both answers in the same worker. The move alone changes ancestry.
+            assert leaf in unread(m)
+            expect(a, f'HIDE {first}', f'HIDDEN SAVED {first}'.encode())
+            expect(m, f'READ {leaf}', f'HIDDEN {leaf} PARENT {child}'.encode())
+            assert leaf not in unread(m)
             expect(a, f'MOVEBRANCH {child} 3 CONFIRM', f'THREAD MOVED {child} 3'.encode())
+            expect(m, f'READ {first}', f'HIDDEN {first} PARENT 0'.encode())
+            board(m, 3)
+            assert leaf in unread(m)
+            check_branch(m, child, leaf)
+            expect(a, f'RESTORE {first}', f'RESTORED {first}'.encode())
+            expect(m, f'READ {first}', b'ERR no article')
             expect(a, f'READ {child}', b'ERR no article')
             board(a, 3)
             assert child not in unread(a)
@@ -123,10 +143,30 @@ def run(binary, sqlite):
                 for row in rows(a, 'BOARDACCESS 2')
                 if row.startswith(b'ACCESSROW ')
             )
+            # A later reply belongs to the board at the time of the reply.
+            # Replay must not apply the return move before the reply exists.
+            expect(a, f'MOVE {existing} 4 CONFIRM', f'THREAD MOVED {existing} 4'.encode())
+            expect(a, f'READ {existing}', b'ERR no article')
+            board(a, 4)
+            during = post(a, 'between moves', 'on board four', existing)
+            expect(a, f'MOVE {existing} 3 CONFIRM', f'THREAD MOVED {existing} 3'.encode())
+            expect(a, f'READ {during}', b'ERR no article')
+            board(a, 3)
+            after = post(a, 'after moves', 'back on three', during)
         with closing(start()) as server, closing(Client(server.port)) as a:
             auth(a, 'admin')
+            board(a, 4)
+            expect(a, f'READ {during}', b'ERR no article')
+            assert any(
+                row.split()[2] == str(during).encode() and row.split()[4] == b'P'
+                for row in rows(a, 'BOARDACCESS 4')
+                if row.startswith(b'ACCESSROW ')
+            )
             board(a, 3)
             for ident, parent, title, body in (
+                (existing, 0, 'existing', 'existing body'),
+                (during, existing, 'between moves', 'on board four'),
+                (after, during, 'after moves', 'back on three'),
                 (first, 0, 'root', 'root body'),
                 (child, 0, 'child', 'child body'),
                 (leaf, child, 'leaf', 'leaf body'),
@@ -145,8 +185,12 @@ def run(binary, sqlite):
                 expect(a, f'BOARD {ident}', b'ERR board unavailable')
             expect(a, 'BOARDSET 2|1|all|member|Reuse|no', b'ERR catalog syntax')
             board(a, 3)
-            assert read(a, child)[0] == 0 and read(a, leaf)[0] == child
-            assert post(a, 'next', 'after restart') > existing
+            check_branch(a, child, leaf)
+            assert read(a, during) == (existing, 'between moves', 'on board four\r\n')
+            assert read(a, after) == (during, 'after moves', 'back on three\r\n')
+            assert post(a, 'next', 'after restart') > after
+    print('PASS: round-trip moves, intervening replies and source deletion; SQLite=' + str(sqlite))
+    print('PASS: detached branch visibility, unread, tree and restart; SQLite=' + str(sqlite))
     print(
         'PASS: move/branch/delete/cascade authority, quotas, IDs and restart; SQLite=' + str(sqlite)
     )

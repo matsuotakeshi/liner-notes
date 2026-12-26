@@ -154,11 +154,7 @@ ArticleOutcome article_audit(const ArticleActor *actor, uint32_t current_board, 
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result =
         audit_page(actor, current_board, start, article, actor_id, actor_name, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static ArticleOutcome authorize(const ArticleActor *actor, uint32_t board, uint32_t id) {
@@ -204,12 +200,9 @@ static ArticleOutcome retitle(const ArticleActor *actor, uint32_t board, uint32_
     if (result != ARTICLE_OK) {
         return result;
     }
-    int hidden = article_repository_unavailable(id);
-    if (hidden < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (hidden) {
-        return ARTICLE_HIDDEN;
+    result = article_require_visible(id);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     if (!catalog_write(board, actor->user)) {
         return ARTICLE_POSTING_DENIED;
@@ -270,12 +263,9 @@ static ArticleOutcome wani_change(const ArticleActor *actor, uint32_t board, uin
     if (result != ARTICLE_OK) {
         return result;
     }
-    int unavailable = article_repository_unavailable(id);
-    if (unavailable < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (unavailable) {
-        return ARTICLE_HIDDEN;
+    result = article_require_visible(id);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     if (!catalog_manage(board, actor->user)) {
         ArticleMetadata latest;

@@ -1,5 +1,5 @@
 #include "net_cock_input.h"
-#include <string.h>
+#include "command_word.h"
 
 typedef struct {
     const char *name;
@@ -30,44 +30,59 @@ static const CommandName shortcuts[] = {
     {"PA", NC_PASS},  {"CL", NC_CLS},    {"C", NC_CHAT},    {"CS", NC_CSET},   {"T", NC_TSET},
     {"A", NC_ACCESS}, {"V", NC_VERSION}, {"O", NC_OFF},     {"?", NC_HELP}};
 
-static unsigned char upper(unsigned char c) {
-    return c >= 'a' && c <= 'z' ? (unsigned char)(c - 'a' + 'A') : c;
-}
-static int prefix(const char *input, const char *name) {
-    while (*input && *name && upper((unsigned char)*input) == upper((unsigned char)*name)) {
+typedef enum { NAME_DIFFERENT, NAME_PREFIX, NAME_EXACT } NameMatch;
+
+/* Fold ASCII only. Stop at the first difference or the end of the input. */
+static NameMatch match_name(const char *input, const char *name) {
+    while (*input) {
+        if (command_ascii_upper((unsigned char)*input) !=
+            command_ascii_upper((unsigned char)*name)) {
+            return NAME_DIFFERENT;
+        }
         input++;
         name++;
     }
-    return !*input;
-}
-int net_cock_equal(const char *a, const char *b) {
-    return strlen(a) == strlen(b) && prefix(a, b);
-}
-NetInput net_cock_split(char *line) {
-    line += strspn(line, " \t");
-    char *end = line + strcspn(line, " \t");
-    if (*end)
-        *end++ = 0;
-    return (NetInput){line, end + strspn(end, " \t")};
-}
-NetCommand net_cock_command(const char *word) {
-    if (!*word)
-        return NC_UNKNOWN;
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        if (net_cock_equal(word, commands[i].name))
-            return commands[i].command;
-    for (unsigned i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++)
-        if (net_cock_equal(word, shortcuts[i].name))
-            return shortcuts[i].command;
-    /* Management operations require a full command name. */
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        if (commands[i].command < NC_BMAKE && prefix(word, commands[i].name))
-            return commands[i].command;
-    return NC_UNKNOWN;
+    return *name ? NAME_PREFIX : NAME_EXACT;
 }
 
-NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticated,
-                                 int administrator) {
+int net_cock_equal(const char *a, const char *b) {
+    return match_name(a, b) == NAME_EXACT;
+}
+
+NetInput net_cock_split(char *line) {
+    CommandWord token = command_word_split(line);
+    return (NetInput){token.word, token.argument};
+}
+
+NetCommand net_cock_command(const char *word) {
+    if (!*word) {
+        return NC_UNKNOWN;
+    }
+    /* Keep the first ordinary prefix only as a fallback. Later exact names
+     * and historic shortcuts still win. Management requires an exact name. */
+    NetCommand fallback = NC_UNKNOWN;
+    for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        const CommandName *entry = &commands[i];
+        NameMatch match = match_name(word, entry->name);
+        if (match == NAME_EXACT) {
+            return entry->command;
+        }
+        if (match == NAME_PREFIX && fallback == NC_UNKNOWN && entry->command < NC_BMAKE) {
+            fallback = entry->command;
+        }
+    }
+    for (unsigned i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++) {
+        if (net_cock_equal(word, shortcuts[i].name)) {
+            return shortcuts[i].command;
+        }
+    }
+    return fallback;
+}
+
+/* Bind each static command array to its own length, with no control flow. */
+#define NET_MENU_ITEMS(table) ((NetMenuItems){(table), sizeof(table) / sizeof((table)[0])})
+
+NetMenuItems net_cock_menu_items(NetMenu menu, int authenticated, int administrator) {
     static const NetCommand guest[] = {NC_UREAD, NC_BREAD, NC_CHAT, NC_JOIN, NC_OFF};
     static const NetCommand member[] = {NC_UREAD, NC_BREAD, NC_MREAD, NC_CHAT, NC_JOIN, NC_OFF};
     static const NetCommand admin[] = {NC_UREAD, NC_BREAD, NC_MREAD,  NC_MODE, NC_ADMIN,
@@ -78,31 +93,58 @@ NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticate
     static const NetCommand mail[] = {NC_MREAD, NC_MWRITE, NC_MCHECK, NC_MBSET};
     static const NetCommand chat[] = {NC_CHAT, NC_LLIST, NC_TSET, NC_CSET, NC_ACCESS};
     static const NetCommand join[] = {NC_JOIN, NC_NEWMEM};
-    if (!number)
-        return NC_UNKNOWN;
-#define SELECT(table)                                                                              \
-    return number <= sizeof(table) / sizeof((table)[0]) ? (table)[number - 1] : NC_UNKNOWN
+
     switch (menu) {
     case NC_MAIN_MENU:
         if (administrator) {
-            SELECT(admin);
+            return NET_MENU_ITEMS(admin);
         }
         if (authenticated) {
-            SELECT(member);
+            return NET_MENU_ITEMS(member);
         }
-        SELECT(guest);
+        return NET_MENU_ITEMS(guest);
     case NC_USER_MENU:
-        SELECT(user);
+        return NET_MENU_ITEMS(user);
     case NC_BOARD_MENU:
-        SELECT(board);
+        return NET_MENU_ITEMS(board);
     case NC_MAIL_MENU:
-        SELECT(mail);
+        return NET_MENU_ITEMS(mail);
     case NC_CHAT_MENU:
-        SELECT(chat);
+        return NET_MENU_ITEMS(chat);
     case NC_REGISTER_MENU:
-        SELECT(join);
+        return NET_MENU_ITEMS(join);
     default:
+        return (NetMenuItems){0};
+    }
+}
+
+#undef NET_MENU_ITEMS
+
+NetCommand net_cock_menu_command(NetMenu menu, unsigned number, int authenticated,
+                                 int administrator) {
+    NetMenuItems items = net_cock_menu_items(menu, authenticated, administrator);
+    if (!number || number > items.count) {
         return NC_UNKNOWN;
     }
-#undef SELECT
+    return items.commands[number - 1];
+}
+
+NetMenu net_cock_submenu(NetMenu menu, NetCommand command) {
+    if (menu != NC_MAIN_MENU) {
+        return menu;
+    }
+    switch (command) {
+    case NC_UREAD:
+        return NC_USER_MENU;
+    case NC_BREAD:
+        return NC_BOARD_MENU;
+    case NC_MREAD:
+        return NC_MAIL_MENU;
+    case NC_CHAT:
+        return NC_CHAT_MENU;
+    case NC_JOIN:
+        return NC_REGISTER_MENU;
+    default:
+        return menu;
+    }
 }

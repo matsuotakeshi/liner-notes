@@ -1,0 +1,242 @@
+/* VS uses the member settings database and the private MEMBER_CHECK_VS kind. */
+#define _POSIX_C_SOURCE 200809L
+#include "board_traversal.h"
+#include "board_request.h"
+#include "board_feature_store.h"
+#include "member_settings_repository.h"
+#include "catalog.h"
+#include "vs_core.h"
+#include <stdio.h>
+#include <string.h>
+
+static int vs_setting(uint32_t user, const char *key, uint64_t *stamp) {
+    return member_settings_repository_check_get(user, MEMBER_CHECK_VS, key, stamp);
+}
+
+static int vs_put(uint32_t user, const char *key, uint64_t stamp) {
+    sqlite3_stmt *s =
+        feature_stmt("INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?1,?2,?3,?4)"
+                     " ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=excluded.stamp");
+    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
+             sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) == SQLITE_OK &&
+             sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK &&
+             sqlite3_bind_text(s, 4, key, -1, SQLITE_STATIC) == SQLITE_OK &&
+             sqlite3_step(s) == SQLITE_DONE;
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
+}
+
+/* Root selection takes precedence over the time filter for related reading. */
+static void read_page(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    ArticleOutcome result;
+    ArticlePage page;
+    if (q->scope == 1) {
+        result = article_browse_notes(actor, q->board, 0, q->cursor, q->descending, 0, NULL, &page);
+    } else if (q->number) {
+        result = article_vs_thread(actor, q->board, q->number, q->cursor, q->descending, q->since,
+                                   q->until, &page);
+    } else if (q->until) {
+        result = article_news_filtered(actor, q->board, ARTICLE_HERE, q->cursor, q->since, q->until,
+                                       0, &page);
+    } else {
+        result = article_browse_board(actor, q->board, q->cursor, q->descending, &page);
+    }
+    if (result == ARTICLE_OK) {
+        OPERATION_PAGE(r, ARTICLES, articles, page);
+    } else {
+        board_post_result(result, r);
+    }
+}
+
+static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    ArticleOutcome result;
+    MmmScanList list = {0};
+    for (uint32_t b = q->cursor ? q->cursor : 1; b <= CATALOG_MAX; b++) {
+        if (!catalog_exists(b) || (q->number && !catalog_under(b, q->number))) {
+            continue;
+        }
+        ArticleBoardEntry entry;
+        result = article_enter_board(actor, b, &entry);
+        if (result == ARTICLE_BOARD_DENIED ||
+            (result == ARTICLE_OK && (entry.password_board || entry.menu))) {
+            continue;
+        }
+        if (result != ARTICLE_OK) {
+            board_post_result(result, r);
+            return;
+        }
+        char key[24];
+        uint64_t masked = 0;
+        snprintf(key, sizeof(key), "mask:%u", b);
+        if (!vs_setting(q->user, key, &masked)) {
+            r->feedback.failed = 1;
+            return;
+        }
+        if (masked && !q->scope) {
+            continue;
+        }
+        if (list.count == MMM_SCAN_MAX) {
+            r->service_next = b;
+            break;
+        }
+        list.rows[list.count].board = b;
+        strcpy(list.rows[list.count++].title, entry.title);
+    }
+    OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
+}
+
+/* The presence flag distinguishes a rewind to zero from an inherited timestamp. */
+static int read_position(uint32_t user, uint32_t board, uint64_t fallback, uint64_t *out) {
+    if (!board) {
+        *out = fallback;
+        return 1;
+    }
+    char key[24];
+    uint64_t since = 0;
+    uint64_t present = 0;
+    snprintf(key, sizeof(key), "%u:0", board);
+    if (!vs_setting(user, key, &since)) {
+        return 0;
+    }
+    snprintf(key, sizeof(key), "position:%u", board);
+    if (!vs_setting(user, key, &present)) {
+        return 0;
+    }
+    *out = present ? since : fallback;
+    return 1;
+}
+
+static int write_position(uint32_t user, uint32_t board, uint64_t stamp) {
+    char key[24];
+    snprintf(key, sizeof(key), "%u:0", board);
+    if (!vs_put(user, key, stamp)) {
+        return 0;
+    }
+    snprintf(key, sizeof(key), "position:%u", board);
+    return vs_put(user, key, 1);
+}
+
+/* Only explicit board positions are reset. Keep the mask and reading mode. */
+static int reset_positions(const MemberActor *own, uint64_t stamp) {
+    sqlite3_stmt *s = feature_stmt("DELETE FROM news_scoped WHERE user=?1 AND kind=?2"
+                                   " AND (scope GLOB '*:0' OR scope GLOB 'position:*')");
+    int cleared = s && sqlite3_bind_int64(s, 1, own->user) == SQLITE_OK &&
+                  sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) == SQLITE_OK &&
+                  sqlite3_step(s) == SQLITE_DONE;
+    return sqlite3_finalize(s) == SQLITE_OK && cleared &&
+           member_core_sequencer_set(own, MEMBER_CHECK_VS, stamp) == MEMBER_CORE_OK;
+}
+
+static int update_positions(const BoardRequest *q, const ArticleActor *actor, uint64_t fallback) {
+    int subtree = q->action == VS_POINTER && q->scope;
+    uint32_t start = subtree ? 1 : q->number;
+    uint32_t last = subtree || q->number > CATALOG_MAX ? CATALOG_MAX : q->number;
+    for (uint32_t board = start; board <= last; board++) {
+        if (board != q->number && (!catalog_exists(board) || !catalog_under(board, q->number))) {
+            continue;
+        }
+        ArticleBoardEntry entry;
+        ArticleOutcome access = article_enter_board(actor, board, &entry);
+        if (access == ARTICLE_BOARD_DENIED || (access == ARTICLE_OK && entry.password_board)) {
+            continue;
+        }
+        if (access != ARTICLE_OK) {
+            return 0;
+        }
+        uint64_t stamp = q->until;
+        if (q->action == VS_COMMIT) {
+            /* An older scan finishing later must not undo a newer commit. */
+            uint64_t previous;
+            if (!read_position(q->user, board, fallback, &previous)) {
+                return 0;
+            }
+            if (stamp < previous) {
+                stamp = previous;
+            }
+        }
+        if (!write_position(q->user, board, stamp)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int save_positions(const BoardRequest *q, const ArticleActor *actor, const MemberActor *own,
+                          const MemberCheckWindow *window) {
+    if (q->until > window->until || !feature_exec("SAVEPOINT vs_pointer")) {
+        return 0;
+    }
+    int ok = q->number ? update_positions(q, actor, window->since) : reset_positions(own, q->until);
+    if (ok && feature_exec("RELEASE vs_pointer")) {
+        return 1;
+    }
+    feature_exec("ROLLBACK TO vs_pointer; RELEASE vs_pointer");
+    return 0;
+}
+
+void board_vs_execute(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    r->service_action = q->action;
+    if (q->action == VS_PAGE) {
+        read_page(q, r, &actor);
+        return;
+    }
+    MemberActor own = {q->user, q->user_epoch};
+    MemberCheckWindow window;
+    MemberOutcome valid = member_core_check_begin(&own, MEMBER_CHECK_VS, "", &window);
+    if (board_member_failed(valid, r)) {
+        return;
+    }
+    if (q->action == VS_MODE_GET) {
+        uint64_t mode = 0;
+        if (!vs_setting(q->user, "mode", &mode) || mode > 1) {
+            r->feedback.failed = 1;
+        } else {
+            r->service_number = (uint32_t)mode;
+        }
+        return;
+    }
+    if (q->action == VS_MODE_SET) {
+        if (q->number > 1 || !vs_put(q->user, "mode", q->number)) {
+            r->feedback.failed = 1;
+        } else {
+            r->service_number = q->number;
+        }
+        return;
+    }
+    if (q->action == VS_TARGETS) {
+        scan_targets(q, r, &actor);
+        return;
+    }
+
+    uint32_t board = q->number;
+    if (board) {
+        ArticleBoardEntry entry;
+        ArticleOutcome result = article_enter_board(&actor, board, &entry);
+        if (result != ARTICLE_OK || entry.password_board) {
+            board_post_result(result == ARTICLE_OK ? ARTICLE_BOARD_DENIED : result, r);
+            return;
+        }
+    }
+    if (q->action == VS_MASK_SET && board && (q->scope == 0 || q->scope == 1)) {
+        char key[24];
+        snprintf(key, sizeof(key), "mask:%u", board);
+        if (!vs_put(q->user, key, (uint64_t)q->scope)) {
+            r->feedback.failed = 1;
+        }
+        return;
+    }
+
+    if (q->action == VS_WINDOW) {
+        if (!read_position(q->user, board, window.since, &r->since)) {
+            r->feedback.failed = 1;
+            return;
+        }
+        r->until = window.until;
+    } else if ((q->action == VS_COMMIT && board) || q->action == VS_POINTER) {
+        if (!save_positions(q, &actor, &own, &window)) {
+            r->feedback.failed = 1;
+        }
+    } else {
+        r->feedback.failed = 1;
+    }
+}

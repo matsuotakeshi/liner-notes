@@ -1,8 +1,8 @@
 #include "download_core.h"
 #include "download_repository.h"
 #include "download.h"
+#include "hex_lower.h"
 #include <openssl/rand.h>
-#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -125,9 +125,8 @@ DownloadOutcome download_core_open(Vault *vault, const Principal *principal, uin
     if (status != DOWNLOAD_OK) {
         return status;
     }
-    static const char *const protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
-                                            "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    if (!id || id > VAULT_ID_MAX || (unsigned)protocol >= sizeof(protocols) / sizeof(*protocols)) {
+    const char *name = download_protocol_name((unsigned)protocol);
+    if (!id || id > VAULT_ID_MAX || !name) {
         return DOWNLOAD_INVALID;
     }
     VaultEntry entry;
@@ -144,10 +143,8 @@ DownloadOutcome download_core_open(Vault *vault, const Principal *principal, uin
         return DOWNLOAD_STORAGE;
     }
     memset(ticket, 0, sizeof(*ticket));
-    for (size_t i = 0; i < sizeof(random); i++) {
-        snprintf(ticket->token + i * 2, 3, "%02x", random[i]);
-    }
-    strcpy(ticket->protocol, protocols[protocol]);
+    hex_lower_encode(ticket->token, random, sizeof(random));
+    strcpy(ticket->protocol, name);
     strcpy(ticket->subject, principal->subject);
     ticket->file = id;
     ticket->size = entry.size;
@@ -307,19 +304,29 @@ DownloadOutcome download_core_abort(const Principal *principal, const char *toke
     return DOWNLOAD_OK;
 }
 
-DownloadOutcome download_core_history(const Principal *principal, uint32_t file, uint32_t cursor,
-                                      DownloadHistory *out) {
-    if (!out) {
-        return DOWNLOAD_INVALID;
-    }
-    memset(out, 0, sizeof(*out));
+/** Validate the report subject and file filter. History still needs management rights,
+ * while statistics check each file independently, including the continuation row. */
+static DownloadOutcome check_report_request(const Principal *principal, uint32_t file) {
     if (!download_repository_ready()) {
         return DOWNLOAD_STORAGE;
     }
     if (file > VAULT_ID_MAX) {
         return DOWNLOAD_INVALID;
     }
-    if (!principal_valid(principal) || !(principal->capabilities & CAP_VAULT_MANAGE)) {
+    return principal_valid(principal) ? DOWNLOAD_OK : DOWNLOAD_DENIED;
+}
+
+DownloadOutcome download_core_history(const Principal *principal, uint32_t file, uint32_t cursor,
+                                      DownloadHistory *out) {
+    if (!out) {
+        return DOWNLOAD_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    DownloadOutcome status = check_report_request(principal, file);
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    if (!(principal->capabilities & CAP_VAULT_MANAGE)) {
         return DOWNLOAD_DENIED;
     }
     size_t count = download_repository_count();
@@ -358,14 +365,9 @@ DownloadOutcome download_core_stats(Vault *vault, const Principal *principal, ui
         return DOWNLOAD_INVALID;
     }
     memset(out, 0, sizeof(*out));
-    if (!download_repository_ready()) {
-        return DOWNLOAD_STORAGE;
-    }
-    if (file > VAULT_ID_MAX) {
-        return DOWNLOAD_INVALID;
-    }
-    if (!principal_valid(principal)) {
-        return DOWNLOAD_DENIED;
+    DownloadOutcome status = check_report_request(principal, file);
+    if (status != DOWNLOAD_OK) {
+        return status;
     }
     uint32_t first = file ? file : cursor;
     if (!first) {
@@ -383,16 +385,22 @@ DownloadOutcome download_core_stats(Vault *vault, const Principal *principal, ui
         if (visibility != VAULT_OK && visibility != VAULT_NOT_FOUND && visibility != VAULT_DENIED) {
             return vault_outcome(visibility);
         }
-        if (visibility != VAULT_OK &&
-            (!(principal->capabilities & CAP_VAULT_MANAGE) || !downloads_count(i))) {
-            continue;
+        uint64_t retained = 0;
+        if (visibility != VAULT_OK) {
+            if (!(principal->capabilities & CAP_VAULT_MANAGE)) {
+                continue;
+            }
+            retained = downloads_count(i);
+            if (!retained) {
+                continue;
+            }
         }
         if (page.count == sizeof(page.rows) / sizeof(page.rows[0])) {
             break;
         }
         DownloadCount *row = &page.rows[page.count++];
         row->file = i;
-        row->count = downloads_count(i);
+        row->count = visibility == VAULT_OK ? downloads_count(i) : retained;
     }
     page.next = !file && i <= vault_last_id(vault) ? i : 0;
     *out = page;

@@ -26,7 +26,7 @@ static void save(Store *s, unsigned char *r, size_t n, FILE *raw) {
         unsigned out = 0;
         assert(EVP_Digest(r, 608, r + 608, &out, EVP_sha256(), NULL) && out == 32);
     } else
-        rput(r + n - 4, event_sum(r, n));
+        record_put32(r + n - 4, event_sum(r, n));
     assert(sql(db, "BEGIN IMMEDIATE"));
     if (!row_insert(s, s->length, r, n)) {
         fprintf(stderr, "insert kind=%d event=%c at=%lld\n", s->kind, r[0], (long long)s->length);
@@ -63,6 +63,23 @@ static FILE *stream(Store *s, int kind, const char *magic) {
     assert(fwrite(magic, 1, 8, f) == 8);
     return f;
 }
+/* A symmetric encoder/decoder error can pass a byte round trip. Also check the
+ * group numbers visible to queries, independently of the bit layout helpers. */
+static void member_group_numbers(void) {
+    static const int expected[] = {1, 32, 1, 32, 33, 96, 100};
+    sqlite3_stmt *q = NULL;
+    const char *query =
+        "SELECT offset,group_id FROM member_event_groups WHERE stream=3 ORDER BY offset,group_id";
+    assert(sqlite3_prepare_v2(db, query, -1, &q, NULL) == SQLITE_OK);
+    for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        assert(sqlite3_step(q) == SQLITE_ROW);
+        assert(sqlite3_column_int64(q, 0) == (i < 2 ? 520 : 776));
+        assert(sqlite3_column_int64(q, 1) == expected[i]);
+    }
+    assert(sqlite3_step(q) == SQLITE_DONE);
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -72,7 +89,7 @@ static void member_fixtures(void) {
             continue;
         unsigned char r[1152] = {0};
         r[0] = (unsigned char)*t;
-        rput(r + 4, 7);
+        record_put32(r + 4, 7);
         size_t n = 128;
         switch (*t) {
         case 'A':
@@ -83,45 +100,45 @@ static void member_fixtures(void) {
         case 'Q':
             memset(r + 40, 0xa5, 16);
             memset(r + 56, 0x5a, 32);
-            rput(r + 88, 600000);
+            record_put32(r + 88, 600000);
             if (*t == 'Q') {
-                rput(r + 8, 1);
-                rput(r + 12, 1720000000);
+                record_put32(r + 8, 1);
+                record_put32(r + 12, 1720000000);
             }
             break;
         case 'L':
             r[8] = 5;
-            rput(r + 12, 0x80000001u); /* fall through */
+            record_put32(r + 12, 0x80000001u); /* fall through */
         case 'V':
-            rput(r + 16, 1);
-            rput(r + 20, 1720000000);
+            record_put32(r + 16, 1);
+            record_put32(r + 20, 1720000000);
             break;
         case 'G':
-            rput(r + 8, 0x80000001u);
-            rput(r + 12, 1);
-            rput(r + 16, 0x80000000u);
-            rput(r + 20, 8);
-            rput(r + 24, 1);
-            rput(r + 28, 1720000000);
+            record_put32(r + 8, 0x80000001u);
+            record_put32(r + 12, 1);
+            record_put32(r + 16, 0x80000000u);
+            record_put32(r + 20, 8);
+            record_put32(r + 24, 1);
+            record_put32(r + 28, 1720000000);
             break;
         case 'g':
-            rput(r + 8, 100);
-            rput(r + 12, 1);
-            rput(r + 16, 1720000000);
+            record_put32(r + 8, 100);
+            record_put32(r + 12, 1);
+            record_put32(r + 16, 1720000000);
             break;
         case 'f':
             r[10] = 1;
             r[11] = 15;
-            rput(r + 12, 132);
-            rput(r + 16, 50); /* fall through */
+            record_put32(r + 12, 132);
+            record_put32(r + 16, 50); /* fall through */
         case 'F':
             r[8] = 1;
             r[9] = 1;
             break;
         case 'X':
             r[8] = 3;
-            rput(r + 12, 1);
-            rput(r + 16, 1720000000);
+            record_put32(r + 12, 1);
+            record_put32(r + 16, 1720000000);
             break;
         case 'N':
         case 'C':
@@ -129,27 +146,28 @@ static void member_fixtures(void) {
             break;
         case 'M':
             r[8] = 1;
-            rput(r + 12, 2);
+            record_put32(r + 12, 2);
             break;
         case 'R':
-            rput(r + 8, 12001);
+            record_put32(r + 8, 12001);
             r[12] = 1;
             break;
         case 'D':
         case 'd':
             n = *t == 'D' ? 1152 : 128;
             r[1] = 1;
-            rput(r + 8, 1024);
-            rput(r + 12, 12001);
-            rput(r + 16, 17);
-            rput(r + 20, 5);
-            rput(r + 24, 5);
+            record_put32(r + 8, 1024);
+            record_put32(r + 12, 12001);
+            record_put32(r + 16, 17);
+            record_put32(r + 20, 5);
+            record_put32(r + 24, 5);
             memcpy(r + 32, "title", 5);
             memcpy(r + 112, "hello", 5);
             break;
         }
         save(&s, r, n, raw);
     }
+    member_group_numbers();
     assert(sql(db, "INSERT INTO member_event_groups VALUES(3,520,2)")); /* L event */
     s.row_bytes = 0;
     assert(!row_load(&s, 520)); /* checksum detects relation tampering */
@@ -165,15 +183,15 @@ static void article_fixtures(void) {
         size_t body = large ? 262144 : 5, n = large ? 144 + body : 1168;
         unsigned char *r = calloc(1, n);
         assert(r);
-        rput(r, large ? 0x80000002u : 1);
-        rput(r + 4, large ? 1 : 0);
-        rput(r + 8, 5);
-        rput(r + 12, (uint32_t)body);
+        record_put32(r, large ? 0x80000002u : 1);
+        record_put32(r + 4, large ? 1 : 0);
+        record_put32(r + 8, 5);
+        record_put32(r + 12, (uint32_t)body);
         memcpy(r + 16, "title", 5);
         memset(r + 96, 'x', body);
-        rput(r + n - 48, 1720000000);
+        record_put32(r + n - 48, 1720000000);
         memcpy(r + n - 40, "alice", 5);
-        rput(r + n - 8, 1024);
+        record_put32(r + n - 8, 1024);
         save(&s, r, n, raw);
         free(r);
     }
@@ -188,25 +206,25 @@ static void vault_fixtures(void) {
     for (const char *t = types; *t; t++) {
         unsigned char r[640] = {0};
         r[0] = (unsigned char)*t;
-        rput(r + 4, 1);
+        record_put32(r + 4, 1);
         if (strchr("ADRar", *t)) {
-            rput(r + 8, 1073741824);
-            rput(r + 12, 1720000000);
+            record_put32(r + 8, 1073741824);
+            record_put32(r + 12, 1720000000);
             memset(r + 20, 0xab, 32);
-            rput(r + 52, 8);
-            rput(r + 56, 4);
+            record_put32(r + 52, 8);
+            record_put32(r + 56, 4);
             memcpy(r + 60, "test.txt", 8);
             memcpy(r + 188, "text", 4);
             memcpy(r + 444, "alice", 5);
-            rput(r + 524, 5);
+            record_put32(r + 524, 5);
             if (*t == 'a' || *t == 'r') {
-                rput(r + 528, 3);
+                record_put32(r + 528, 3);
                 memcpy(r + 532, "a/b", 3);
             }
         } else {
-            rput(r + 8, 1720000000);
-            rput(r + 16, 5);
-            rput(r + 20, 4);
+            record_put32(r + 8, 1720000000);
+            record_put32(r + 16, 5);
+            record_put32(r + 20, 4);
             memcpy(r + 24, "alice", 5);
             memcpy(r + 104, "text", 4);
         }
@@ -220,12 +238,83 @@ static void vault_fixtures(void) {
         fclose(raw);
     free(s.row_cache);
 }
+/* Corrupt one column at a time. Roll back each change, then reconstruct the
+ * same record again without resetting the cache left by the failed read. */
+static void reject_record_columns(void) {
+    static const struct {
+        int kind;
+        const char *change;
+    } cases[] = {
+        {1, "UPDATE article_records SET record_id=4294967297 WHERE offset=8"},
+        {1, "UPDATE article_records SET created_at=-1 WHERE offset=8"},
+        {1, "UPDATE article_records SET event_type=1 WHERE offset=8"},
+        {1, "UPDATE article_records SET title=zeroblob(81) WHERE offset=8"},
+        {1, "UPDATE article_records SET length=128 WHERE offset=8"},
+        {3, "UPDATE member_records SET login=zeroblob(33) WHERE offset=8"},
+        {3, "UPDATE member_records SET salt=zeroblob(15) WHERE offset=8"},
+        {3, "UPDATE member_records SET password_hash=zeroblob(31) WHERE offset=8"},
+        {3, "UPDATE member_records SET attributes=zeroblob(1) WHERE offset=8"},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        Store store = {.db = db, .id = cases[i].kind, .kind = cases[i].kind};
+        assert(sql(db, "SAVEPOINT bad_column"));
+        assert(sql(db, cases[i].change) && sqlite3_changes(db) == 1);
+        assert(!row_load(&store, 8) && !store.row_bytes);
+        assert(!sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_column;RELEASE bad_column"));
+        assert(row_load(&store, 8) && store.row_at == 8 && store.row_bytes);
+        assert(!sqlite3_next_stmt(db, NULL));
+        free(store.row_cache);
+    }
+}
+
+/* Exercise the normalized attributes independently of the enclosing record checksum. */
+static void field_limits(void) {
+    const NormalSpec *spec = normal_spec(3, 'Q');
+    assert(spec);
+    for (int writing = 0; writing <= 1; writing++) {
+        char query[1024], exact[1024];
+        assert(normal_query(spec, writing, query, sizeof(query)));
+        size_t needed = strlen(query) + 1;
+        assert(normal_query(spec, writing, exact, needed) && !strcmp(query, exact));
+        for (size_t cap = 0; cap < needed; cap++) {
+            exact[cap] = '#';
+            assert(!normal_query(spec, writing, exact, cap) && exact[cap] == '#');
+        }
+    }
+    Store s = {.db = db, .id = 3, .kind = 3};
+    unsigned char attrs[128] = {'Q'}, copy[128] = {0};
+    size_t bytes = sizeof(attrs);
+    /* The fourth member fixture is a password reset. Only its child is replaced. */
+    const sqlite3_int64 at = 8 + 3 * 128;
+    assert(sql(db, "BEGIN IMMEDIATE;DELETE FROM member_password_reset WHERE stream=3"));
+    assert(sqlite3_changes(db) == 1);
+    record_put32(attrs + 8, UINT32_MAX);
+    record_put32(attrs + 12, UINT32_MAX);
+    record_put32(attrs + 16, 0x80000000u);
+    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    record_put32(attrs + 16, 0x7fffffffu);
+    attrs[123] = 1;
+    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    attrs[123] = 0;
+    bytes--;
+    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1) && bytes == 127);
+    bytes++;
+    assert(normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    bytes = 0;
+    assert(normal_fields(&s, at, 'Q', copy, &bytes, 0));
+    assert(bytes == sizeof(attrs) && !memcmp(attrs, copy, bytes));
+    assert(!normal_fields(&s, at + 1, 'Q', copy, &bytes, 0));
+    assert(sql(db, "ROLLBACK"));
+    assert(sqlite3_next_stmt(db, NULL) == NULL);
+}
+
 static void fault_tests(void) {
     Store s = {.db = db, .id = 3, .kind = 3, .length = 99999};
     unsigned char r[128] = {0};
     r[0] = 'N';
-    rput(r + 4, 1);
-    rput(r + 124, event_sum(r, 128));
+    record_put32(r + 4, 1);
+    record_put32(r + 124, event_sum(r, 128));
     assert(sql(
         db,
         "CREATE TRIGGER full BEFORE INSERT ON member_mail_notice BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));
@@ -238,7 +327,7 @@ static void fault_tests(void) {
     assert(!sql(db, "INSERT INTO member_event_groups VALUES(3,520,101)"));
     assert(sql(db, "BEGIN IMMEDIATE"));
     r[1] = 42;
-    rput(r + 124, event_sum(r, 128));
+    record_put32(r + 124, event_sum(r, 128));
     assert(!row_insert(&s, s.length, r, 128));
     assert(sql(db, "ROLLBACK"));
     /* Actual SQLITE_FULL through the record codec, not a timeout or mock. */
@@ -252,12 +341,12 @@ static void fault_tests(void) {
     assert(sql(db, limit));
     unsigned char *large = calloc(1, 262288);
     assert(large);
-    rput(large, 0x80000003u);
-    rput(large + 8, 5);
-    rput(large + 12, 262144);
+    record_put32(large, 0x80000003u);
+    record_put32(large + 8, 5);
+    record_put32(large + 12, 262144);
     memcpy(large + 16, "title", 5);
     memset(large + 96, 'z', 262144);
-    rput(large + 262284, event_sum(large, 262288));
+    record_put32(large + 262284, event_sum(large, 262288));
     Store article = {.db = db, .id = 1, .kind = 1};
     assert(sql(db, "BEGIN IMMEDIATE"));
     assert(!row_insert(&article, 999999, large, 262288));
@@ -284,6 +373,8 @@ int main(int argc, char **argv) {
     member_fixtures();
     article_fixtures();
     vault_fixtures();
+    reject_record_columns();
+    field_limits();
     fault_tests();
     if (prefix) {
         char path[4096];

@@ -90,7 +90,13 @@ def run(binary):
             post(mmm, b"response", b"from MMM", OPEN)
             assert b"from MMM" in key(mmm, b" ", OPEN)
             assert b"base target" in key(mmm, b"\x08", OPEN)
+            assert b"from MMM" in key(mmm, b">", OPEN)
+            assert b"from MMM" in key(mmm, b"X", OPEN)
+            assert b"base target" in key(mmm, b"<", OPEN)
             key(mmm, b"i", INDEX)
+            # A ninth digit and angle brackets are not index shortcuts.
+            for unused in (b"9", b">", b"<"):
+                key(mmm, unused, INDEX)
             key(mmm, b"w", b"Title> ")
             post(mmm, b"other topic", b"base target appears only in the body", INDEX)
             key(mmm, b"f", b"Title search> ")
@@ -127,6 +133,10 @@ def run(binary):
             assert b"LOGGED IN reader" in legacy.until(b"LOGGED IN reader\r\n")
             view = legacy.cmd("READ 1", b"END\r\n")
             assert b"updated" in view and b"revised title" in view
+            # The confirmation word belongs to MMM, not the uppercase RAW grammar.
+            for invalid in ("withdraw 3", "withdraw 3 CONFIRM", "withdraw 3 confirm extra"):
+                assert b"updated" not in mmm.cmd(invalid, NOTES)
+            assert b"other topic" in legacy.cmd("READ 3", b"END\r\n")
             assert b"updated" in mmm.cmd("withdraw 3 confirm", NOTES)
             legacy.cmd("READ 3", b"WITHDRAWN 3 PARENT 0\r\n")
             nonce = "1" * 32

@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "session_display.h"
 #include "member_fields.h"
+#include "member_removal.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -199,91 +200,105 @@ int session_rtbbs_member_display(Session *s, const OperationResult *r, SessionRe
     return 1;
 }
 
-int session_impl_member_rights_command(Session *s, char *line) {
-    if (!strncmp(line, "REJECT ", 7) || !strncmp(line, "DELETEAPPLICATION ", 18) ||
-        !strncmp(line, "DELETEUSER ", 11) || !strncmp(line, "RETIRE", 6)) {
+static void retire_command(Session *s, const char *line) {
+    if (!strcmp(line, "RETIRE CONFIRM")) {
         BoardRequest q = {0};
         q.op = BOARD_MEMBER_LIFECYCLE;
-        if (!strcmp(line, "RETIRE CONFIRM"))
-            q.action = 3;
-        else if (!strncmp(line, "RETIRE", 6)) {
-            if (!strcmp(line, "RETIRE") && s->core.user && session_rtbbs_display_available(s) &&
-                session_display_emit(s, DISPLAY_MEMBER_RETIRE_CONFIRM))
-                return 1;
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        } else {
-            const char *tail, *arg = strchr(line, ' ');
-            q.action = !strncmp(line, "REJECT ", 7)               ? 1
-                       : !strncmp(line, "DELETEAPPLICATION ", 18) ? 2
-                                                                  : 4;
-            if (!session_impl_number_arg(arg + 1, &q.number, &tail) || q.number > MEMBER_MAX) {
-                session_impl_emit(s, "ERR command\r\n");
-                return 1;
-            }
-            if (!*tail && session_rtbbs_display_available(s)) {
-                DisplayScreen screen = q.action == 1   ? DISPLAY_ADMIN_MEMBER_REJECT
-                                       : q.action == 2 ? DISPLAY_ADMIN_APPLICATION_DELETE
-                                                       : DISPLAY_ADMIN_MEMBER_DELETE;
-                if (session_display_emit_menu(s, screen,
-                                              &(DisplayMenuView){.admin_target = q.number}))
-                    return 1;
-            }
-            if (strcmp(tail, " CONFIRM")) {
-                session_impl_emit(s, "ERR command\r\n");
-                return 1;
-            }
-        }
+        q.action = MEMBER_RETIRE;
         session_impl_submit(s, &q);
-        return 1;
+        return;
     }
-    if (!strcmp(line, "RIGHTS") || !strncmp(line, "RIGHTS ", 7) || !strncmp(line, "LEVEL ", 6) ||
-        !strncmp(line, "GROUP ", 6) || !strncmp(line, "UNGROUP ", 8) ||
-        !strncmp(line, "APPROVE ", 8) || !strcmp(line, "APPLICATIONS") ||
-        !strncmp(line, "APPLICATIONS ", 13)) {
-        BoardRequest q = {0};
-        q.op = '%';
-        const char *tail = "";
-        if (!strncmp(line, "APPLICATIONS", 12)) {
-            q.action = 'P';
-            if (line[12] && (!session_impl_number_arg(line + 13, &q.cursor, &tail) || *tail ||
-                             q.cursor > MEMBER_MAX))
-                goto rights_error;
-        } else {
-            const char *arg = strchr(line, ' ');
-            if (arg &&
-                (!session_impl_number_arg(arg + 1, &q.number, &tail) || q.number > MEMBER_MAX))
-                goto rights_error;
-            if (!strncmp(line, "LEVEL ", 6))
-                q.action = 'L';
-            else if (!strncmp(line, "GROUP ", 6))
-                q.action = 'G';
-            else if (!strncmp(line, "UNGROUP ", 8))
-                q.action = 'D';
-            else if (!strncmp(line, "APPROVE ", 8))
-                q.action = 'A';
-            if (q.action && q.action != 'A') {
-                if (*tail != ' ' ||
-                    (!session_impl_audit_number(tail + 1, &q.cursor) &&
-                     !(q.action == 'L' && !strcmp(tail + 1, "0"))) ||
-                    q.cursor > (q.action == 'L' ? 5u : 100u) || (q.action != 'L' && !q.cursor))
-                    goto rights_error;
-            } else if (*tail)
-                goto rights_error;
-        }
-        if (q.action == 'P')
-            session_rtbbs_submit_display(s, &q);
-        else
-            session_impl_submit(s, &q);
-        return 1;
-    rights_error:
-        if (!session_rtbbs_display_available(s) ||
-            !session_display_emit(s, DISPLAY_RTBBS_RIGHTS_SYNTAX))
-            session_impl_emit(s, "ERR rights syntax\r\n");
-        return 1;
+    if (!strcmp(line, "RETIRE") && s->core.user && session_rtbbs_display_available(s) &&
+        session_display_emit(s, DISPLAY_MEMBER_RETIRE_CONFIRM)) {
+        return;
     }
+    session_impl_emit(s, "ERR command\r\n");
+}
 
-    return 0;
+static void member_lifecycle_command(Session *s, const char *arg, int action,
+                                     DisplayScreen screen) {
+    BoardRequest q = {0};
+    q.op = BOARD_MEMBER_LIFECYCLE;
+    q.action = action;
+    const char *tail;
+    if (session_impl_number_arg(arg, &q.number, &tail) && q.number <= MEMBER_MAX) {
+        if (!*tail && session_rtbbs_display_available(s) &&
+            session_display_emit_menu(s, screen, &(DisplayMenuView){.admin_target = q.number})) {
+            return;
+        }
+        if (!strcmp(tail, " CONFIRM")) {
+            session_impl_submit(s, &q);
+            return;
+        }
+    }
+    session_impl_emit(s, "ERR command\r\n");
+}
+
+static int rights_arguments(BoardRequest *q, const char *arg) {
+    if (!arg) {
+        return q->action == 'P' || !q->action;
+    }
+    const char *tail;
+    if (q->action == 'P') {
+        return session_impl_number_arg(arg, &q->cursor, &tail) && !*tail && q->cursor <= MEMBER_MAX;
+    }
+    if (!session_impl_number_arg(arg, &q->number, &tail) || q->number > MEMBER_MAX) {
+        return 0;
+    }
+    if (!q->action || q->action == 'A') {
+        return !*tail;
+    }
+    if (*tail != ' ') {
+        return 0;
+    }
+    /* Zero is legal exclusively as the literal level "0". */
+    if (q->action == 'L' && !strcmp(tail + 1, "0")) {
+        return 1;
+    }
+    return session_impl_audit_number(tail + 1, &q->cursor) &&
+           q->cursor <= (q->action == 'L' ? 5u : 100u);
+}
+
+static void rights_command(Session *s, int action, const char *arg) {
+    BoardRequest q = {0};
+    q.op = '%';
+    q.action = action;
+    if (!rights_arguments(&q, arg)) {
+        if (!session_rtbbs_display_available(s) ||
+            !session_display_emit(s, DISPLAY_RTBBS_RIGHTS_SYNTAX)) {
+            session_impl_emit(s, "ERR rights syntax\r\n");
+        }
+        return;
+    }
+    session_rtbbs_submit_reply(s, &q, q.action == 'P' ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
+}
+
+int session_impl_member_rights_command(Session *s, char *line) {
+    if (!strncmp(line, "RETIRE", 6)) {
+        retire_command(s, line);
+    } else if (!strncmp(line, "REJECT ", 7)) {
+        member_lifecycle_command(s, line + 7, MEMBER_REJECT, DISPLAY_ADMIN_MEMBER_REJECT);
+    } else if (!strncmp(line, "DELETEAPPLICATION ", 18)) {
+        member_lifecycle_command(s, line + 18, MEMBER_DELETE_APPLICATION,
+                                 DISPLAY_ADMIN_APPLICATION_DELETE);
+    } else if (!strncmp(line, "DELETEUSER ", 11)) {
+        member_lifecycle_command(s, line + 11, MEMBER_DELETE, DISPLAY_ADMIN_MEMBER_DELETE);
+    } else if (!strcmp(line, "RIGHTS") || !strncmp(line, "RIGHTS ", 7)) {
+        rights_command(s, 0, line[6] ? line + 7 : NULL);
+    } else if (!strcmp(line, "APPLICATIONS") || !strncmp(line, "APPLICATIONS ", 13)) {
+        rights_command(s, 'P', line[12] ? line + 13 : NULL);
+    } else if (!strncmp(line, "LEVEL ", 6)) {
+        rights_command(s, 'L', line + 6);
+    } else if (!strncmp(line, "GROUP ", 6)) {
+        rights_command(s, 'G', line + 6);
+    } else if (!strncmp(line, "UNGROUP ", 8)) {
+        rights_command(s, 'D', line + 8);
+    } else if (!strncmp(line, "APPROVE ", 8)) {
+        rights_command(s, 'A', line + 8);
+    } else {
+        return 0;
+    }
+    return 1;
 }
 
 int session_impl_member_directory_command(Session *s, char *line) {
@@ -308,10 +323,8 @@ int session_impl_member_directory_command(Session *s, char *line) {
                 return 1;
             }
         }
-        if (q.op == 'l' || q.op == 't')
-            session_rtbbs_submit_display(s, &q);
-        else
-            session_impl_submit(s, &q);
+        session_rtbbs_submit_reply(
+            s, &q, q.op == 'l' || q.op == 't' ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
         return 1;
     }
     if (!strcmp(line, "ADMIN") || !strcmp(line, "HIDE") || !strncmp(line, "HIDE ", 5) ||

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ssh_transport.h"
+#include "hex_lower.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -145,9 +146,9 @@ static int key_proof(ssh_message m, char out[65]) {
     if (ssh_get_publickey_hash(ssh_message_auth_pubkey(m), SSH_PUBLICKEY_HASH_SHA256, &hash,
                                &len) != SSH_OK)
         return 0;
-    if (len == 32)
-        for (size_t i = 0; i < len; i++)
-            snprintf(out + i * 2, 3, "%02x", hash[i]);
+    if (len == 32) {
+        hex_lower_encode(out, hash, len);
+    }
     ssh_clean_pubkey_hash(&hash);
     return len == 32;
 }
@@ -161,16 +162,100 @@ static int dimensions(LnSsh *s, ssh_message m) {
     s->rows = (unsigned)h;
     return 1;
 }
+typedef enum { REQUEST_REFUSED, REQUEST_ANSWERED, REQUEST_PENDING } RequestDisposition;
+
+/* Only an accepted worker submission transfers message ownership. The
+ * callback copies the credential before this stack frame goes away. */
+static RequestDisposition auth_request(LnSsh *s, ssh_message m, int sub) {
+    ssh_message_auth_set_methods(m, s->methods);
+    const char *user = ssh_message_auth_user(m);
+    if (sub != SSH_AUTH_METHOD_NONE && ++s->attempts > s->max_attempts) {
+        s->dead = 1;
+    }
+    if (s->dead || !user || strlen(user) > 32) {
+        return REQUEST_REFUSED;
+    }
+
+    char proof[65];
+    const char *credential = NULL;
+    int key = 0;
+    if (sub == SSH_AUTH_METHOD_PASSWORD) {
+        credential = ssh_message_auth_password(m);
+    } else if (sub == SSH_AUTH_METHOD_PUBLICKEY && (s->methods & SSH_AUTH_METHOD_PUBLICKEY)) {
+        if (ssh_message_auth_publickey_state(m) == SSH_PUBLICKEY_STATE_NONE) {
+            /* A probe grants no identity. Signature verification and Core
+             * member/key binding must both succeed afterwards. */
+            ssh_message_auth_reply_pk_ok_simple(m);
+            return REQUEST_ANSWERED;
+        }
+        if (key_proof(m, proof)) {
+            credential = proof;
+            key = 1;
+        }
+    }
+    if (!credential || strlen(credential) > 128 || !s->auth(s->context, user, credential, key)) {
+        return REQUEST_REFUSED;
+    }
+    s->pending = m;
+    return REQUEST_PENDING;
+}
+
+static RequestDisposition channel_request(LnSsh *s, ssh_message m, int sub) {
+    if (!s->channel || ssh_message_channel_request_channel(m) != s->channel) {
+        return REQUEST_REFUSED;
+    }
+    if (sub == SSH_CHANNEL_REQUEST_PTY && !s->pty && !s->shell && dimensions(s, m)) {
+        s->pty = 1;
+    } else if (sub == SSH_CHANNEL_REQUEST_WINDOW_CHANGE && s->pty) {
+        if (!dimensions(s, m)) {
+            return REQUEST_REFUSED;
+        }
+    } else if (sub == SSH_CHANNEL_REQUEST_SHELL && s->pty && !s->shell) {
+        s->shell = 1;
+    } else {
+        return REQUEST_REFUSED;
+    }
+    ssh_message_channel_request_reply_success(m);
+    return REQUEST_ANSWERED;
+}
+
+static RequestDisposition dispatch_request(LnSsh *s, ssh_message m) {
+    int type = ssh_message_type(m);
+    int sub = ssh_message_subtype(m);
+    if (!s->authenticated) {
+        if (type == SSH_REQUEST_SERVICE &&
+            !strcmp(ssh_message_service_service(m), "ssh-userauth")) {
+            ssh_message_service_reply_success(m);
+            return REQUEST_ANSWERED;
+        }
+        if (type == SSH_REQUEST_AUTH) {
+            return auth_request(s, m, sub);
+        }
+        return REQUEST_REFUSED;
+    }
+    if (type == SSH_REQUEST_CHANNEL_OPEN && !s->channel && sub == SSH_CHANNEL_SESSION) {
+        s->channel = ssh_message_channel_request_open_reply_accept(m);
+        return s->channel ? REQUEST_ANSWERED : REQUEST_REFUSED;
+    }
+    if (type == SSH_REQUEST_CHANNEL) {
+        return channel_request(s, m, sub);
+    }
+    return REQUEST_REFUSED;
+}
+
 LnSshPumpResult ln_ssh_pump(LnSsh *s, uint64_t now) {
     enum { MESSAGES_PER_PASS = 8 };
-    if (s->dead || (!s->shell && now - s->started >= (uint64_t)s->timeout * 1000))
+    if (s->dead || (!s->shell && now - s->started >= (uint64_t)s->timeout * 1000)) {
         return LN_SSH_CLOSED;
+    }
     if (!s->kex) {
         int rc = ssh_handle_key_exchange(s->session);
-        if (rc == SSH_AGAIN)
+        if (rc == SSH_AGAIN) {
             return LN_SSH_DRAINED;
-        if (rc != SSH_OK)
+        }
+        if (rc != SSH_OK) {
             return LN_SSH_CLOSED;
+        }
         s->kex = 1;
     }
     /* Bound packet/message work per client per event-loop pass. No password
@@ -178,78 +263,36 @@ LnSshPumpResult ln_ssh_pump(LnSsh *s, uint64_t now) {
     unsigned handled = 0;
     for (; handled < MESSAGES_PER_PASS && !s->pending; handled++) {
         ssh_message m = ssh_message_get(s->session);
-        if (!m)
+        if (!m) {
             break;
-        int type = ssh_message_type(m), sub = ssh_message_subtype(m), answered = 0;
-        if (type == SSH_REQUEST_SERVICE && !s->authenticated &&
-            !strcmp(ssh_message_service_service(m), "ssh-userauth")) {
-            ssh_message_service_reply_success(m);
-            answered = 1;
-        } else if (type == SSH_REQUEST_AUTH && !s->authenticated) {
-            ssh_message_auth_set_methods(m, s->methods);
-            const char *user = ssh_message_auth_user(m);
-            char proof[65];
-            const char *credential = NULL;
-            int key = 0;
-            if (sub != SSH_AUTH_METHOD_NONE && ++s->attempts > s->max_attempts)
-                s->dead = 1;
-            if (!s->dead && user && strlen(user) <= 32) {
-                if (sub == SSH_AUTH_METHOD_PASSWORD)
-                    credential = ssh_message_auth_password(m);
-                else if (sub == SSH_AUTH_METHOD_PUBLICKEY &&
-                         (s->methods & SSH_AUTH_METHOD_PUBLICKEY)) {
-                    if (ssh_message_auth_publickey_state(m) == SSH_PUBLICKEY_STATE_NONE) {
-                        /* A probe grants no identity. Actual signature and Core
-                         * member/key binding must both succeed afterwards. */
-                        ssh_message_auth_reply_pk_ok_simple(m);
-                        answered = 1;
-                    } else if (key_proof(m, proof)) {
-                        credential = proof;
-                        key = 1;
-                    }
-                }
-                if (credential && strlen(credential) <= 128 &&
-                    s->auth(s->context, user, credential, key)) {
-                    s->pending = m;
-                    continue;
-                }
-            }
-        } else if (type == SSH_REQUEST_CHANNEL_OPEN && s->authenticated && !s->channel &&
-                   sub == SSH_CHANNEL_SESSION) {
-            s->channel = ssh_message_channel_request_open_reply_accept(m);
-            answered = s->channel != NULL;
-        } else if (type == SSH_REQUEST_CHANNEL && s->authenticated && s->channel &&
-                   ssh_message_channel_request_channel(m) == s->channel) {
-            if (sub == SSH_CHANNEL_REQUEST_PTY && !s->pty && !s->shell && dimensions(s, m)) {
-                s->pty = 1;
-                answered = 1;
-            } else if (sub == SSH_CHANNEL_REQUEST_WINDOW_CHANGE && s->pty && dimensions(s, m))
-                answered = 1;
-            else if (sub == SSH_CHANNEL_REQUEST_SHELL && s->pty && !s->shell) {
-                s->shell = 1;
-                answered = 1;
-            }
-            if (answered)
-                ssh_message_channel_request_reply_success(m);
         }
-        /* Default deny: exec/SFTP/SCP, env, agent/X11, second channels, direct
-         * and remote forwarding, arbitrary services and global requests. */
-        if (!answered)
+        RequestDisposition result = dispatch_request(s, m);
+        if (result == REQUEST_PENDING) {
+            continue;
+        }
+        /* Deny unhandled requests, including exec, subsystems, forwarding,
+         * extra channels, arbitrary services and global requests. */
+        if (result == REQUEST_REFUSED) {
             ssh_message_reply_default(m);
+        }
         ssh_message_free(m);
-        if (s->dead)
+        if (s->dead) {
             return LN_SSH_CLOSED;
+        }
     }
-    if (!ssh_is_connected(s->session) || (s->channel && ssh_channel_is_closed(s->channel)))
+    if (!ssh_is_connected(s->session) || (s->channel && ssh_channel_is_closed(s->channel))) {
         return LN_SSH_CLOSED;
+    }
     return handled == MESSAGES_PER_PASS ? LN_SSH_MORE_MESSAGES : LN_SSH_DRAINED;
 }
 int ln_ssh_read(LnSsh *s, void *buf, size_t n) {
-    if (!ln_ssh_ready(s))
+    if (!ln_ssh_ready(s)) {
         return 0;
+    }
     int rc = ssh_channel_read_nonblocking(s->channel, buf, (uint32_t)n, 0);
-    if (rc == SSH_AGAIN)
+    if (rc == SSH_AGAIN) {
         return 0;
+    }
     if (rc == SSH_ERROR || (rc == 0 && ssh_channel_is_eof(s->channel)))
         return -1;
     return rc;

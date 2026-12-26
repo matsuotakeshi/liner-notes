@@ -14,6 +14,7 @@
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
+#include "chat_preference_protocol.h"
 #include "date_filter.h"
 #include <stdio.h>
 #include <string.h>
@@ -109,62 +110,93 @@ int session_impl_conversation_command(Session *s, char *line) {
     return 1;
 }
 
+static void talk_clear_target(SessionConversation *chat) {
+    chat->talk_target = 0;
+    chat->talk_select = 0;
+    chat->talk_lost = 0;
+}
+
+/* Delivery and status may finish after a one-shot TALK has returned to the editor. */
+static void conversation_prompt(Session *s) {
+    if (rtbbs(s)->conversation.chatting) {
+        chat_prompt(s);
+    } else {
+        session_impl_prompt(s);
+    }
+}
+
 int session_impl_status_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (rtbbs(s)->conversation.status_pending) {
-        rtbbs(s)->conversation.status_pending = 0;
-        session_impl_emit(s, completion->text);
-        if (rtbbs(s)->conversation.chatting)
-            chat_prompt(s);
-        else
-            session_impl_prompt(s);
-        return 1;
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    if (!chat->status_pending) {
+        return 0;
     }
+    chat->status_pending = 0;
+    session_impl_emit(s, completion->text);
+    conversation_prompt(s);
+    return 1;
+}
 
-    return 0;
+int session_chat_join_room(Session *s, const OperationResult *result) {
+    return chat_join_config(s->core.id, s->core.user, result->chat_login, result->chat_name,
+                            session_chat_event, s, &result->chat_preferences);
+}
+
+int session_chat_send(const Session *s, const OperationResult *result, uint64_t now) {
+    /* Never resolve a private recipient again or fall back to public speech. */
+    switch (result->chat_action) {
+    case 'D':
+        return chat_private_scoped(s->core.id, result->chat_target, result->chat_generation,
+                                   result->text, now);
+    case 'S':
+        return chat_say(s->core.id, result->text, now);
+    default:
+        return 0;
+    }
+}
+
+/* Called only after the private recipient accepted the message. */
+static void finish_one_shot_talk(Session *s) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    chat->talk_once = 0;
+    talk_clear_target(chat);
+    if (chat->talk_return_editor) {
+        chat->talk_return_editor = 0;
+        chat->outside_talk = 0;
+        chat->chatting = 0;
+    }
+    conversation_prompt(s);
 }
 
 const char *session_impl_chat_delivery(Session *s, const OperationResult *r, uint64_t now,
                                        MessageId *message) {
-    if (!rtbbs(s)->conversation.chatting) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    if (!chat->chatting) {
         *message = MSG_TALK_GONE;
         return "CHAT ERROR target\r\n";
     }
-    int status;
-    if (r->chat_action == 'D') {
-        status = chat_private_scoped(s->core.id, r->chat_target, r->chat_generation, r->text, now);
-        if (status > 0 && rtbbs(s)->conversation.talk_once) {
-            rtbbs(s)->conversation.talk_once = 0;
-            rtbbs(s)->conversation.talk_target = 0;
-            rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
-            if (rtbbs(s)->conversation.talk_return_editor) {
-                rtbbs(s)->conversation.talk_return_editor = 0;
-                rtbbs(s)->conversation.outside_talk = 0;
-                rtbbs(s)->conversation.chatting = 0;
-            }
-            if (rtbbs(s)->conversation.chatting)
-                chat_prompt(s);
-            else
-                session_impl_prompt(s);
+    const int direct = r->chat_action == 'D';
+    const int status = session_chat_send(s, r, now);
+    if (status > 0) {
+        if (direct && chat->talk_once) {
+            finish_one_shot_talk(s);
         }
+        return NULL;
+    }
+    if (direct) {
         if (status == -3) {
             *message = MSG_TALK_REFUSED;
             return "CHAT ERROR refused\r\n";
         }
         if (status == -2) {
-            rtbbs(s)->conversation.talk_lost = 1;
+            chat->talk_lost = 1;
             *message = MSG_TALK_GONE;
             return "CHAT ERROR target\r\n";
         }
-    } else {
-        status = chat_say(s->core.id, r->text, now);
-        if (status == -4) {
-            *message = MSG_CHAT_STORAGE;
-            return "CHAT ERROR storage\r\n";
-        }
+    } else if (status == -4) {
+        *message = MSG_CHAT_STORAGE;
+        return "CHAT ERROR storage\r\n";
     }
-    if (status > 0)
-        return NULL;
     *message = status < 0 ? MSG_CHAT_RATE : MSG_CHAT_INVALID;
     return status < 0 ? "CHAT ERROR rate\r\n" : "CHAT ERROR text\r\n";
 }
@@ -184,14 +216,25 @@ static void chat_call_result(Session *s, const BoardResult *completion, uint64_t
     session_impl_prompt(s);
 }
 
-static void talk_enter_outside(Session *s, const BoardResult *completion) {
-    rtbbs(s)->conversation.chatting = 1;
-    rtbbs(s)->conversation.outside_talk = 1;
-    rtbbs(s)->conversation.talk_lost = 0;
-    rtbbs(s)->conversation.talk_target = 0;
-    rtbbs(s)->conversation.talk_select = 1;
+typedef enum { ENTER_CHAT_ROOM, ENTER_OUTSIDE_TALK } ConversationEntry;
+
+static void begin_conversation(Session *s, ConversationEntry entry) {
+    SessionRtbbsState *state = rtbbs(s);
+    SessionConversation *chat = &state->conversation;
+    talk_clear_target(chat);
+    chat->chatting = 1;
+    chat->outside_talk = entry == ENTER_OUTSIDE_TALK;
+    chat->talk_select = chat->outside_talk;
+    /* Outside TALK may still reply to the last private sender. */
+    if (entry == ENTER_CHAT_ROOM) {
+        chat->reply_target = 0;
+    }
     session_impl_page_clear(s);
-    rtbbs(s)->reading.reader.active = 0;
+    state->reading.reader.active = 0;
+}
+
+static void talk_enter_outside(Session *s, const BoardResult *completion) {
+    begin_conversation(s, ENTER_OUTSIDE_TALK);
     if (completion->chat_target) {
         talk_start(s, completion->chat_target, completion->chat_generation);
     } else {
@@ -200,12 +243,7 @@ static void talk_enter_outside(Session *s, const BoardResult *completion) {
 }
 
 static void chat_join_result(Session *s, const BoardResult *completion) {
-    rtbbs(s)->conversation.outside_talk = 0;
-    rtbbs(s)->conversation.talk_target = rtbbs(s)->conversation.reply_target = 0;
-    rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
-    rtbbs(s)->conversation.chatting = 1;
-    session_impl_page_clear(s);
-    rtbbs(s)->reading.reader.active = 0;
+    begin_conversation(s, ENTER_CHAT_ROOM);
     if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, DISPLAY_CHAT_MENU, NULL);
     } else {
@@ -213,8 +251,7 @@ static void chat_join_result(Session *s, const BoardResult *completion) {
                                        ? ui_text(&rtbbs(s)->presentation.ui, MSG_CHAT_ENTER)
                                        : "CHAT OPEN\r\n");
     }
-    if (!chat_join_config(s->core.id, s->core.user, completion->chat_login, completion->chat_name,
-                          session_chat_event, s, &completion->chat_preferences)) {
+    if (!session_chat_join_room(s, completion)) {
         rtbbs(s)->conversation.chatting = 0;
         chat_error(s, MSG_CHAT_FULL, "CHAT ERROR full\r\n");
         session_impl_prompt(s);
@@ -363,9 +400,10 @@ static void chat_prompt(Session *s) {
 
 int session_impl_chat_event(void *context, const ChatEvent *e) {
     Session *s = context;
-    if (!s->core.active || s->core.closing || !s->core.user || s->connection.zmodem ||
-        s->connection.door)
+    if (!session_core_live(&s->core) || !s->core.user || s->connection.zmodem ||
+        s->connection.door) {
         return 0;
+    }
     if (e->kind == 'X' && e->connection != rtbbs(s)->conversation.talk_target)
         return 1;
     if ((e->kind == 'I' || e->kind == 'C') && !rtbbs(s)->conversation.chatting &&
@@ -509,10 +547,7 @@ void session_impl_session_status(Session *s) {
         s->core.user, s->core.member_level, s->core.board);
     session_impl_queue_text(s, out);
     if (!s->core.user) {
-        if (rtbbs(s)->conversation.chatting)
-            chat_prompt(s);
-        else
-            session_impl_prompt(s);
+        conversation_prompt(s);
         return;
     }
     BoardRequest q = {0};
@@ -565,12 +600,6 @@ static void chat_close_notice(Session *s, DisplayScreen screen, MessageId messag
     } else {
         session_impl_queue_text(s, ui->enabled ? ui_text(ui, message) : raw);
     }
-}
-
-static void talk_clear_target(SessionConversation *chat) {
-    chat->talk_target = 0;
-    chat->talk_select = 0;
-    chat->talk_lost = 0;
 }
 
 static void talk_close_outside(Session *s, int quit) {
@@ -705,8 +734,7 @@ void session_impl_chat_input(Session *s, char *line) {
         chat_control(s, 'C', "SYSOP", CHAT_NO_REPROMPT);
     } else if (!strncmp(line, "/KICK ", 6)) {
         chat_control(s, 'K', line + 6, CHAT_REPROMPT);
-    } else if (!strcmp(line, "/TALK ON") || !strcmp(line, "/TALK OFF") || !strcmp(line, "/MUTES") ||
-               !strncmp(line, "/MUTE ", 6) || !strncmp(line, "/UNMUTE ", 8)) {
+    } else if (chat_preference_parse(line, NULL)) {
         chat_control(s, 'P', line, CHAT_REPROMPT);
     } else if (chat_exit_command(s, line) || talk_command(s, line)) {
         return;

@@ -58,7 +58,7 @@ static uint32_t probe_user;
 static int lookup_error;
 static ArticlePostingPolicy posting_rules;
 static int posting_rules_ok, posting_capacity, append_ok, append_bad_id;
-static unsigned append_calls;
+static unsigned append_calls, capacity_checks;
 static uint32_t appended_board, appended_parent, appended_user;
 static char appended_author[33], appended_title[81];
 static size_t appended_size;
@@ -71,6 +71,7 @@ int article_repository_posting_policy(uint32_t board, uint32_t user, ArticlePost
 int article_repository_post_capacity(uint32_t board, size_t size) {
     (void)board;
     (void)size;
+    capacity_checks++;
     return posting_capacity;
 }
 int article_repository_append(uint32_t board, uint32_t parent, uint32_t user, const char *author,
@@ -756,6 +757,135 @@ static ArticleActor page_reset(uint32_t count) {
     }
     return actor;
 }
+static void selection_tests(void) {
+    ArticleActor actor = page_reset(2);
+    page_items[2].board = 3;
+    locked = 1;
+    denied(article_check_selection(&actor, 2, UINT32_MAX, ARTICLE_SELECT_REQUIRED),
+           ARTICLE_BOARD_DENIED);
+    grants[2] = grant_revision;
+    denied(article_check_selection(&actor, 2, 1, (ArticleSelection)99), ARTICLE_INVALID_READ);
+    denied(article_check_selection(&actor, 2, 0, ARTICLE_SELECT_REQUIRED), ARTICLE_NOT_FOUND);
+    denied(article_check_selection(&actor, 2, 2, ARTICLE_SELECT_OPTIONAL), ARTICLE_NOT_FOUND);
+    denied(article_check_selection(&actor, 2, 2, ARTICLE_SELECT_MARK), ARTICLE_NOT_FOUND);
+    assert(article_check_selection(&actor, 2, UINT32_MAX, ARTICLE_SELECT_BOARD) == ARTICLE_OK);
+    assert(article_check_selection(&actor, 2, 0, ARTICLE_SELECT_OPTIONAL) == ARTICLE_OK);
+    assert(article_check_selection(&actor, 2, 0, ARTICLE_SELECT_MARK) == ARTICLE_OK);
+
+    page_hidden[1] = 1;
+    assert(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_REQUIRED) == ARTICLE_OK);
+    denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_HIDDEN);
+    locked = 0;
+    denied(article_check_selection(NULL, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    page_hidden[1] = 0;
+    visibility_error = 1;
+    denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    /* A queued mark must report a failed visibility read as storage failure.
+     * Only the legacy selector above maps that failure to a hidden target. */
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_STORAGE);
+    denied(article_mark_seen(&actor, 2, 1, 0), ARTICLE_STORAGE);
+    denied(article_mark_seen(&actor, 2, 2, 1), ARTICLE_NOT_FOUND);
+    visibility_error = 0;
+    assert(article_check_selection(NULL, 2, 1, ARTICLE_SELECT_MARK) == ARTICLE_OK);
+    denied(article_mark_seen(NULL, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
+    actor.epoch--;
+    denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_REVOKED);
+    assert(!seen_calls && !mark_calls && !body_reads && !commits && !context);
+    puts("PASS: board admission, optional selectors and hidden-before-login mark checks");
+}
+
+static void direct_board_tests(void) {
+    ArticleActor actor = page_reset(2);
+    uint32_t board = 99;
+    page_items[2].root = 1;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 0, 0, NULL), ARTICLE_INVALID_READ);
+    denied(article_direct_board(&actor, 2, (ArticleDirectScope)99, 2, 1, &board),
+           ARTICLE_INVALID_READ);
+    assert(!board);
+    denied(article_direct_board(&actor, 0, ARTICLE_DIRECT_ANY, 0, 0, &board), ARTICLE_NOT_FOUND);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 0, 0, &board), ARTICLE_NOT_FOUND);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 3, 1, &board), ARTICLE_NOT_FOUND);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 2, 2, &board), ARTICLE_NOT_FOUND);
+    assert(!board);
+    assert(article_direct_board(NULL, 2, ARTICLE_DIRECT_ANY, 3, 2, &board) == ARTICLE_OK);
+    assert(board == 2 && !context);
+
+    /* A scan may follow an ID across boards. Header and note selections
+     * must preserve the board restriction even when there is no thread. */
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 3, 0, &board) == ARTICLE_OK);
+    assert(board == 2);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 3, 0, &board), ARTICLE_NOT_FOUND);
+    assert(!board);
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 2, 0, &board) == ARTICLE_OK);
+    assert(board == 2);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 2, 0, &board), ARTICLE_NOT_FOUND);
+    assert(!board && !body_reads && !seen_calls && !mark_calls && !context);
+    locked = 1;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 2, 1, &board), ARTICLE_NOT_FOUND);
+    assert(!board);
+    grants[2] = grant_revision;
+    page_hidden[2] = 1;
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 2, 2, &board) == ARTICLE_OK);
+    assert(board == 2 && !context);
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 2, 1, &board) == ARTICLE_OK);
+    assert(board == 2 && !context);
+
+    /* Routing cannot substitute for authorization on the subsequent body read. */
+    ArticleView view;
+    char body[64];
+    grant_revision++;
+    assert(article_read(&actor, 2, 0, &view, body, sizeof(body)) == ARTICLE_NOT_FOUND);
+    cleared(&view, body, sizeof(body));
+    assert(board == 2);
+    actor.epoch--;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 0, 0, &board), ARTICLE_NOT_FOUND);
+    grants[2] = grant_revision;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 0, 0, &board), ARTICLE_REVOKED);
+    assert(!board && !body_reads && !seen_calls && !mark_calls);
+    puts("PASS: direct read scope, guest access, destination clearing and grant recheck");
+}
+
+static void profile_author_tests(void) {
+    ArticleActor actor = page_reset(2);
+    ArticleProfileAuthor author;
+    const char *name = "0123456789abcdef0123456789abcdef";
+    strcpy(page_items[1].author, name);
+    assert(article_profile_author(&actor, 1, NULL) == ARTICLE_INVALID_READ);
+    denied(article_profile_author(NULL, 1, &author), ARTICLE_LOGIN_REQUIRED);
+    denied(article_profile_author(&actor, 0, &author), ARTICLE_NOT_FOUND);
+    denied(article_profile_author(&actor, UINT32_MAX, &author), ARTICLE_NOT_FOUND);
+
+    locked = 1;
+    grants[2] = grant_revision - 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    grants[2] = grant_revision;
+    assert(article_profile_author(&actor, 1, &author) == ARTICLE_OK && !context);
+    strcpy(page_items[1].author, "changed");
+    assert(!strcmp(author.login, name));
+    manager = 1;
+    page_hidden[1] = 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    assert(!author.login[0]);
+    page_hidden[1] = 0;
+    visibility_error = 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    visibility_error = 0;
+    missing_id = 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    missing_id = 0;
+    page_items[1].board = 3;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    other_readable = 1;
+    assert(article_profile_author(&actor, 1, &author) == ARTICLE_OK && !context);
+    assert(!strcmp(author.login, "changed"));
+    actor.epoch--;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_REVOKED);
+    assert(!author.login[0] && !body_reads && !body_probes[1] && !seen_calls && !mark_calls);
+    puts(
+        "PASS: profile author visibility, current board grants and owned login without read effects");
+}
+
 static ArticleActor tree_reset(uint32_t count) {
     ArticleActor actor = page_reset(count);
     memset(tree_next_ids, 0, sizeof(tree_next_ids));
@@ -768,6 +898,53 @@ static ArticleActor tree_reset(uint32_t count) {
     }
     return actor;
 }
+static void check_reply_summary(const ArticleSummary *row) {
+    assert(row->id == 2 && row->board == 2 && row->parent == 1);
+    assert(!strcmp(row->title, "row 2") && !row->author[0] && !row->created);
+}
+
+static void summary_tests(void) {
+    ArticleActor actor = tree_reset(3);
+    page_items[1].child = 2;
+    for (unsigned i = 1; i <= 3; i++) {
+        page_items[i].created = 100 + i;
+        strcpy(page_items[i].author, "alice");
+    }
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "*"};
+    ArticlePage list;
+    ArticleScan scan;
+    ArticleSummary child;
+    ArticleTreePage tree;
+    ArticleUnreadPage unread;
+    assert(article_find(&actor, &filter, 2, &list) == ARTICLE_OK && list.count == 2);
+    assert(list.rows[0].id == 2 && list.rows[0].parent == 1 && list.rows[0].board == 2);
+    assert(list.rows[0].created == 102 && !strcmp(list.rows[0].author, "alice"));
+    assert(article_scan(&actor, &filter, 2, 0, &scan) == ARTICLE_OK);
+    assert(article_navigate(&actor, 2, 1, ARTICLE_CHILD, &child) == ARTICLE_OK);
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_OK && tree.count == 3);
+    assert(article_unread(&actor, 2, 0, 2, &unread) == ARTICLE_OK && unread.count == 2);
+    page_items[2].title[0] = 'X';
+    assert(!strcmp(list.rows[0].title, "row 2"));
+    check_reply_summary(&scan.article);
+    check_reply_summary(&child);
+    check_reply_summary(&tree.rows[1].summary);
+    check_reply_summary(&unread.rows[0].summary);
+
+    ArticleNotesPage notes;
+    assert(article_notes_window(&actor, 2, 0, 102, 102, &notes) == ARTICLE_OK);
+    assert(notes.count == 1 && notes.rows[0].unread == 1 && notes.rows[0].replies == 2);
+    const ArticleNoteRow *root = &notes.rows[0];
+    assert(root->created == 101 && !strcmp(root->author, "alice"));
+    assert(root->summary.id == 1 && root->summary.board == 2 && !root->summary.parent);
+    assert(!strcmp(root->summary.title, "row 1") && !root->summary.author[0] &&
+           !root->summary.created);
+    assert(article_notes_window(&actor, 2, 0, 104, 0, &notes) == ARTICLE_OK && !notes.count);
+    visibility_error = 3;
+    assert(article_notes_window(&actor, 2, 0, 0, 0, &notes) == ARTICLE_STORAGE);
+    assert(!notes.count && !notes.total && !notes.unread_known && !context && !mark_calls);
+    assert(article_notes_window(&actor, 2, 0, 0, 0, NULL) == ARTICLE_INVALID_READ);
+}
+
 static void tree_cleared(const ArticleTreePage *page) {
     const unsigned char *p = (const unsigned char *)page;
     for (size_t i = 0; i < sizeof(*page); i++)
@@ -954,6 +1131,93 @@ static void discovery_cleared(const void *out, size_t size) {
     for (unsigned i = 0; i <= 300; i++)
         assert(!body_probes[i]);
 }
+/* Fail after the first rows, then reuse the same buffers with an expired grant. */
+static void result_cleanup_tests(void) {
+    ArticleActor actor = tree_reset(4);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "*"};
+    ArticlePage list;
+    ArticleUnreadPage unread;
+    ArticleTreePage tree;
+    locked = 1;
+    grants[2] = grant_revision;
+    visibility_error = 3;
+    assert(article_find(&actor, &filter, 1, &list) == ARTICLE_STORAGE);
+    discovery_cleared(&list, sizeof(list));
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_STORAGE);
+    discovery_cleared(&unread, sizeof(unread));
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_STORAGE);
+    discovery_cleared(&tree, sizeof(tree));
+    visibility_error = 0;
+    assert(article_find(&actor, &filter, 1, &list) == ARTICLE_OK && list.count == 4 && !context);
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_OK && unread.count == 4 && !context);
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_OK && tree.count == 4 && !context);
+    grant_revision++;
+    assert(article_find(&actor, &filter, 1, &list) == ARTICLE_BOARD_DENIED);
+    discovery_cleared(&list, sizeof(list));
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_BOARD_DENIED);
+    discovery_cleared(&unread, sizeof(unread));
+    assert(article_tree(&actor, 2, 1, 0, &tree) == ARTICLE_BOARD_DENIED);
+    discovery_cleared(&tree, sizeof(tree));
+    puts("PASS: failed lists, unread and tree queries clear all rows and release board grants");
+}
+
+static void check_text_bounds(const char *buffer, size_t capacity, size_t size) {
+    for (size_t i = 0; i < size; i++) {
+        assert(buffer[i] == (i < capacity ? 0 : 'x'));
+    }
+}
+
+static void text_cleanup_tests(void) {
+    ArticleActor actor = reset();
+    member_error = 1;
+    char text[9];
+    ArticleView article;
+    ArticleBoardInfo info;
+    ArticleDraftView draft;
+    for (size_t n = 0; n < sizeof(text); n++) {
+        memset(text, 'x', sizeof(text));
+        memset(&article, 'x', sizeof(article));
+        assert(article_read(&actor, 7, 0, &article, text, n) == ARTICLE_MEMBER_STORAGE);
+        check_text_bounds(text, n, sizeof(text));
+        discovery_cleared(&article, sizeof(article));
+        memset(text, 'x', sizeof(text));
+        memset(&info, 'x', sizeof(info));
+        assert(article_board_info(&actor, 2, &info, text, n) == ARTICLE_MEMBER_STORAGE);
+        check_text_bounds(text, n, sizeof(text));
+        discovery_cleared(&info, sizeof(info));
+        memset(text, 'x', sizeof(text));
+        memset(&draft, 'x', sizeof(draft));
+        assert(article_draft_resume(&actor, &draft, text, n) == ARTICLE_MEMBER_STORAGE);
+        check_text_bounds(text, n, sizeof(text));
+        discovery_cleared(&draft, sizeof(draft));
+    }
+    member_error = 0;
+    puts("PASS: article, board information and draft failures respect caller text capacity");
+}
+
+static void read_state_lookup_tests(void) {
+    ArticleActor actor = tree_reset(4);
+    ArticlePage titles;
+    ArticleUnreadPage unread;
+    read_flags[1][2] = 1;
+    page_hidden[3] = 1;
+    assert(article_board_titles(NULL, 2, 0, NULL, &titles) == ARTICLE_LOGIN_REQUIRED);
+    assert(!titles.count && !titles.unread_mask && !seen_calls);
+    assert(article_board_titles(NULL, 2, 0, "row", &titles) == ARTICLE_OK);
+    assert(titles.count == 3 && titles.unread_mask == 7 && !seen_calls);
+    assert(article_board_titles(&actor, 2, 0, NULL, &titles) == ARTICLE_OK);
+    assert(titles.count == 3 && titles.unread_mask == 5 && seen_calls == 3);
+    seen_error = 4;
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_READ_STATE_STORAGE);
+    discovery_cleared(&unread, sizeof(unread));
+    assert(seen_calls == 6);
+    member_error = seen_error = 0;
+    assert(article_unread(&actor, 2, 0, 1, &unread) == ARTICLE_OK);
+    assert(unread.count == 2 && unread.rows[0].summary.id == 1 && unread.rows[1].summary.id == 4);
+    assert(seen_calls == 9 && !context && !mark_calls);
+    puts("PASS: guest title modes, hidden replies and late read state failure");
+}
+
 static void discovery_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardRow next;
@@ -1096,6 +1360,61 @@ static void discovery_tests(void) {
     puts(
         "PASS: catalog-order board discovery, private/locked unread counts, wrap, revoked grants and fail-closed traversal");
 }
+static void catalog_link_tests(void) {
+    ArticleBoardsPage page;
+    ArticleBoardRow next;
+    uint32_t links[] = {3, 12, CATALOG_MAX + 1};
+    for (unsigned i = 0; i < sizeof(links) / sizeof(*links); i++) {
+        ArticleActor actor = discovery_reset();
+        /* Even an invisible board must not loop or lead outside the catalog. */
+        board_next[3] = links[i];
+        assert(article_boards(&actor, 2, 1, &page) == ARTICLE_STORAGE);
+        discovery_cleared(&page, sizeof(page));
+        assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 0, &page) == ARTICLE_STORAGE);
+        discovery_cleared(&page, sizeof(page));
+        assert(article_board_catalog(&actor, ARTICLE_BOARD_FLAT, 0, 0, &page) == ARTICLE_STORAGE);
+        discovery_cleared(&page, sizeof(page));
+        assert(article_next_board(&actor, 2, &next) == ARTICLE_STORAGE);
+        discovery_cleared(&next, sizeof(next));
+    }
+    ArticleActor actor = discovery_reset();
+    board_next[3] = 2;
+    assert(article_next_board(&actor, 2, &next) == ARTICLE_OK);
+    discovery_cleared(&next, sizeof(next));
+    assert(article_boards(&actor, 2, 1, &page) == ARTICLE_STORAGE);
+    discovery_cleared(&page, sizeof(page));
+    puts("PASS: board walks check hidden links and only NEXTBOARD stops at the current board");
+}
+static void catalog_page_boundary_tests(void) {
+    ArticleBoardsPage page;
+    ArticleActor actor = discovery_reset();
+
+    /* Fill the root page, then skip a hidden board and a visible child. */
+    board_visible[3] = 1;
+    board_parent[3] = board_parent[4] = board_parent[5] = board_parent[6] = 0;
+    board_visible[9] = 0;
+    board_parent[10] = 2;
+    board_parent[11] = 9;
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.rows[7].id == 8 && page.rows[1].has_children);
+    assert(page.next == 11);
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, page.next, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 11 && !page.rows[0].parent && !page.next);
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_FLAT, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.next == 10 && !page.rows[1].has_children);
+    assert(article_boards(&actor, 1, 0, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.next == 10);
+
+    /* Only the tree needs the entire visible hierarchy before resuming. */
+    board_parent[9] = CATALOG_MAX + 1;
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 11, &page) == ARTICLE_OK);
+    board_parent[2] = CATALOG_MAX + 1;
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 11, &page) == ARTICLE_STORAGE);
+    discovery_cleared(&page, sizeof(page));
+    assert(article_board_catalog(&actor, ARTICLE_BOARD_FLAT, 0, 11, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 11);
+}
+
 static void terminal_catalog_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardEntry entry;
@@ -1153,6 +1472,7 @@ static ArticleActor posting_reset(void) {
     posting_rules_ok = posting_capacity = append_ok = 1;
     append_bad_id = 0;
     append_calls = 0;
+    capacity_checks = 0;
     appended_board = appended_parent = appended_user = 0;
     appended_author[0] = appended_title[0] = 0;
     appended_size = 0;
@@ -1165,6 +1485,38 @@ static void post_rejected(ArticleOutcome wanted, const ArticleActor *actor, uint
     assert(article_post(actor, board, parent, guest, title, body, &id) == wanted);
     assert(!id && append_calls == before && !context && !body_reads && !mark_calls);
 }
+static void posting_limit_order(void) {
+    ArticleActor actor = posting_reset();
+    posting_rules.body_limit = 3;
+    posting_rules.total_limit = page_count;
+    posting_rules.user_limit = posting_rules.user_posts = 1;
+    posting_capacity = -1;
+
+    /* Preparation neither reserves capacity nor validates the eventual text. */
+    assert(article_prepare_post(&actor, 2, 2) == ARTICLE_OK);
+    post_rejected(ARTICLE_BODY_LIMIT, &actor, 2, 2, NULL, NULL, "four");
+    post_rejected(ARTICLE_FULL, &actor, 2, 2, NULL, NULL, "abc");
+    posting_rules.total_limit = 0;
+    post_rejected(ARTICLE_FULL, &actor, 2, 2, NULL, NULL, "abc");
+    assert(!capacity_checks);
+
+    /* Guests do not consume the member quota. Probe storage before title validation. */
+    posting_rules.guest_allowed = 1;
+    post_rejected(ARTICLE_STORAGE, NULL, 2, 0, "visitor", NULL, "abc");
+    assert(capacity_checks == 1);
+    posting_rules.user_limit = 0;
+    posting_capacity = 0;
+    post_rejected(ARTICLE_FULL, &actor, 2, 2, NULL, NULL, NULL);
+    posting_capacity = 1;
+    post_rejected(ARTICLE_INVALID_DRAFT, &actor, 2, 2, NULL, NULL, "abc");
+    assert(capacity_checks == 3);
+
+    posting_rules.storage_failed = 1;
+    post_rejected(ARTICLE_POST_UNAVAILABLE, &actor, 2, 2, NULL, NULL, "four");
+    assert(capacity_checks == 3 && !append_calls);
+    puts("PASS: post admission, body and count limits precede storage capacity and text checks");
+}
+
 static void posting_tests(void) {
     ArticleActor actor = posting_reset();
     uint32_t id;
@@ -1488,8 +1840,8 @@ static void scan_cleared(const ArticleScan *scan) {
         assert(!p[i]);
     assert(!context && !mark_calls && !commits && !moderation_writes && !publications);
 }
-static void filter_denied(const ArticleActor *actor, const ArticleFilter *filter,
-                          ArticleOutcome wanted) {
+static void filter_empty(const ArticleActor *actor, const ArticleFilter *filter,
+                         ArticleOutcome wanted) {
     ArticlePage page;
     ArticleScan scan;
     memset(&page, 0xa5, sizeof(page));
@@ -1499,6 +1851,56 @@ static void filter_denied(const ArticleActor *actor, const ArticleFilter *filter
     assert(article_scan(actor, filter, 0, 0, &scan) == wanted);
     scan_cleared(&scan);
 }
+static void filter_error_order(void) {
+    ArticleActor actor = page_reset(3);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "*"};
+    ArticlePage page;
+    ArticleScan scan;
+    page_count = CONTENT_ID_MAX + 1;
+
+    assert(article_find(&actor, NULL, UINT32_MAX, &page) == ARTICLE_INVALID_QUERY);
+    page_cleared(&page);
+    assert(article_scan(&actor, NULL, UINT32_MAX, 1, &scan) == ARTICLE_INVALID_QUERY);
+    scan_cleared(&scan);
+    assert(article_find(&actor, &filter, UINT32_MAX, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+    assert(article_scan(&actor, &filter, UINT32_MAX, 0, &scan) == ARTICLE_STORAGE);
+    scan_cleared(&scan);
+    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_STORAGE);
+    scan_cleared(&scan);
+    assert(!candidate_calls && !body_reads);
+    puts("PASS: FIND/SCAN validate the filter and storage before the cursor or any search");
+}
+/** Single-field FIND uses a wildcard in the other field, including on resume. */
+static void find_current_board(void) {
+    ArticleActor actor = page_reset(6);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "needle"};
+    ArticlePage page;
+    probe_user = 1;
+    other_readable = 1;
+    for (unsigned i = 1; i <= 6; i++) {
+        strcpy(page_items[i].author, i == 5 ? "bob" : "alice");
+    }
+    strcpy(page_items[1].title, "needle");
+    page_hidden[2] = 1;
+    page_items[3].board = 3;
+    page_items[5].parent = 1;
+    for (unsigned i = 2; i <= 5; i++) {
+        strcpy(page_bodies[i], "body needle");
+    }
+    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
+    assert(page.count == 3 && page.rows[0].id == 1 && page.rows[1].id == 4 && page.rows[2].id == 5);
+    assert(article_find(&actor, &filter, 4, &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 4 && page.rows[1].id == 5);
+    unsigned probes = body_probes[6];
+    filter.author = "alice";
+    filter.query = "*";
+    assert(article_find(&actor, &filter, 4, &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 4 && page.rows[1].id == 6);
+    assert(!body_probes[2] && !body_probes[3] && body_probes[6] == probes);
+    puts("PASS: current board FIND keeps field, cursor and visibility constraints");
+}
+
 static void find_scan_tests(void) {
     ArticlePage page;
     ArticleScan scan;
@@ -1578,60 +1980,60 @@ static void find_scan_tests(void) {
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
     assert(page.count == 1 && page.rows[0].id == 4);
     filter.scope = ARTICLE_HERE;
-    filter_denied(&actor, &filter, ARTICLE_BOARD_DENIED);
+    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
     readable = 1;
     locked = 1;
-    filter_denied(&actor, &filter, ARTICLE_BOARD_DENIED);
+    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
     grants[2] = (uint32_t)grant_revision;
     assert(article_scan(&actor, &filter, 0, 0, &scan) == ARTICLE_OK);
     assert(scan.article.id == 1);
     grant_revision++;
-    filter_denied(&actor, &filter, ARTICLE_BOARD_DENIED);
+    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
     locked = 0;
 
-    filter_denied(&actor, NULL, ARTICLE_INVALID_QUERY);
+    filter_empty(&actor, NULL, ARTICLE_INVALID_QUERY);
     filter.scope = (ArticleScope)3;
-    filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     filter.scope = ARTICLE_ALL;
     const char *bad[] = {NULL, "", "unknown", "Alice", "bad\nname"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         filter.author = bad[i];
-        filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     }
     filter.author = "*";
     const char *bad_query[] = {NULL, "", "bad\nterm", "bad\177term"};
     for (unsigned i = 0; i < sizeof(bad_query) / sizeof(*bad_query); i++) {
         filter.query = bad_query[i];
-        filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     }
     char query[82];
     memset(query, 'q', 81);
     query[81] = 0;
     filter.query = query;
-    filter_denied(&actor, &filter, ARTICLE_INVALID_QUERY);
+    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
     query[80] = 0;
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
     page_cleared(&page);
     filter.query = "*";
     epoch++;
-    filter_denied(&actor, &filter, ARTICLE_REVOKED);
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
     epoch--;
     suspended = 1;
-    filter_denied(&actor, &filter, ARTICLE_REVOKED);
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
     suspended = 0;
     actor.user = 99;
-    filter_denied(&actor, &filter, ARTICLE_REVOKED);
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
     actor.user = 1;
     filter.author = "alice";
     lookup_error = 1;
-    filter_denied(&actor, &filter, ARTICLE_MEMBER_STORAGE);
+    filter_empty(&actor, &filter, ARTICLE_MEMBER_STORAGE);
     lookup_error = member_error = 0;
     int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
     ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
                                ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
     for (unsigned i = 0; i < 4; i++) {
         *errors[i] = 1;
-        filter_denied(&actor, &filter, wanted[i]);
+        filter_empty(&actor, &filter, wanted[i]);
         *errors[i] = 0;
     }
 
@@ -1660,7 +2062,7 @@ static void find_scan_tests(void) {
     assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
     scan_cleared(&scan);
     bad_candidate = 301;
-    filter_denied(&actor, &filter, ARTICLE_STORAGE);
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
     bad_candidate = 1;
     assert(article_find(&actor, &filter, 2, &page) == ARTICLE_STORAGE);
     page_cleared(&page);
@@ -1690,7 +2092,7 @@ static void find_scan_tests(void) {
     scan_cleared(&scan);
     body_error = 0;
     page_count = CONTENT_ID_MAX + 1;
-    filter_denied(&actor, &filter, ARTICLE_STORAGE);
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
     actor = page_reset(0);
     filter = (ArticleFilter){2, ARTICLE_ALL, "*", "*"};
     assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
@@ -1700,6 +2102,33 @@ static void find_scan_tests(void) {
     assert(!mark_calls && !seen_calls && !body_reads);
     puts(
         "PASS: FIND/SCAN exact filters, per-result ACL, ordered index bounds, owned pages and failure clearing");
+}
+static void scoped_visibility_tests(void) {
+    ArticlePage page;
+    ArticleActor actor = page_reset(2);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "missing"};
+    probe_user = actor.user;
+    page_items[1].created = 1;
+    page_items[2].created = 2;
+    visibility_error = 2;
+    /* Exercise an excluded child, a sibling, and a child without a read grant. */
+    ArticleScope scopes[] = {ARTICLE_HERE, ARTICLE_SUBTREE, ARTICLE_SUBTREE, ARTICLE_ALL};
+    for (unsigned i = 0; i < sizeof(scopes) / sizeof(*scopes); i++) {
+        filter.scope = scopes[i];
+        other_readable = i < 2;
+        page_items[2].board = i == 1 ? 4 : 3;
+        assert(article_news_filtered(&actor, 2, scopes[i], 0, 0, 0, 1, &page) == ARTICLE_OK);
+        assert(page.count == 1 && page.rows[0].id == 1 && seen_calls == i + 1);
+        filter_empty(&actor, &filter, ARTICLE_OK);
+        assert(body_probes[1] == 2 * (i + 1) && !body_probes[2]);
+    }
+    /* The same failure must propagate once the child is readable. */
+    other_readable = 1;
+    assert(article_news(&actor, 2, ARTICLE_SUBTREE, 0, 0, 0, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
+    assert(!body_probes[2] && !mark_calls);
+    puts("PASS: NEWS/FIND/SCAN check scope and board access before article visibility");
 }
 static void news_tests(void) {
     ArticlePage page;
@@ -1932,6 +2361,31 @@ static void page_tests(void) {
     bad_candidate = 301;
     assert(article_search(&actor, 2, 3, "needle", &page) == ARTICLE_STORAGE);
     page_cleared(&page);
+
+    actor = page_reset(3);
+    readable = 0;
+    assert(article_search(&actor, 2, 0, NULL, &page) == ARTICLE_BOARD_DENIED);
+    page_cleared(&page);
+    readable = 1;
+    page_count = UINT32_MAX;
+    assert(article_search(&actor, 2, 0, NULL, &page) == ARTICLE_INVALID_QUERY);
+    page_cleared(&page);
+    assert(article_list(&actor, 2, 0, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+
+    /* A single star is literal in SEARCH. Only FIND and SCAN treat it as a wildcard. */
+    actor = page_reset(3);
+    strcpy(page_items[1].title, "a*b");
+    strcpy(page_bodies[3], "*");
+    body_error = 1;
+    assert(article_search(&actor, 2, 0, "*", &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 1 && page.rows[1].id == 3);
+    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
+    ArticleFilter all = {2, ARTICLE_HERE, "*", "*"};
+    assert(article_find(&actor, &all, 0, &page) == ARTICLE_OK && page.count == 3);
+    ArticleScan scan;
+    assert(article_scan(&actor, &all, 2, 0, &scan) == ARTICLE_OK && scan.article.id == 2);
+    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
 
     for (int search = 0; search < 2; search++) {
         actor = page_reset(3);
@@ -2168,6 +2622,49 @@ static void notes_cleared(const ArticleNotesPage *page) {
     for (unsigned i = 0; i <= 300; i++)
         assert(!body_probes[i]);
 }
+static void thread_walk_tests(void) {
+    ArticleTreePage tree;
+    ArticleNotesPage notes;
+    ArticleActor actor = notes_reset(5);
+    page_items[2].parent = page_items[2].root = 1;
+    page_items[4].parent = page_items[4].root = 3;
+    page_items[5].parent = 4;
+    page_items[5].root = 3;
+    tree_next_ids[1] = 2;
+    tree_next_ids[3] = 4;
+    tree_next_ids[4] = 5;
+    page_hidden[4] = 1;
+
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_OK);
+    assert(tree_steps == 5 && notes.total == 2 && notes.rows[1].replies == 1);
+    assert(notes.rows[1].latest == 5 && notes.rows[1].unread == 2);
+
+    /* The index shares its visit limit across roots, including hidden links. */
+    tree_steps = 0;
+    tree_next_ids[5] = 4;
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_STORAGE);
+    assert(tree_steps == 5);
+    notes_cleared(&notes);
+    tree_next_ids[5] = 0;
+
+    /* Only the index requires a parent on every non-root before checking visibility. */
+    page_items[4].parent = 0;
+    tree_steps = 0;
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_STORAGE);
+    assert(tree_steps == 3);
+    notes_cleared(&notes);
+    assert(article_tree(&actor, 2, 5, 4, &tree) == ARTICLE_OK);
+    assert(tree.root == 3 && tree.count == 1 && tree.rows[0].summary.id == 5);
+
+    page_items[4].parent = 3;
+    visibility_error = 4;
+    assert(article_tree(&actor, 2, 5, 0, &tree) == ARTICLE_STORAGE);
+    tree_cleared(&tree);
+    assert(article_notes(&actor, 2, 0, 0, &notes) == ARTICLE_STORAGE);
+    notes_cleared(&notes);
+    puts("PASS: thread visit budget, hidden links and distinct index parent checks");
+}
+
 static void notes_tests(void) {
     ArticleNotesPage page;
     ArticleActor actor = notes_reset(10);
@@ -2329,6 +2826,38 @@ static void draft_error(ArticleOutcome actual, ArticleOutcome expected,
     for (size_t i = 0; i < size; i++)
         assert(!body[i]);
 }
+static void draft_destination_tests(void) {
+    ArticleActor actor = draft_reset();
+    ArticleDraftView view;
+    uint32_t revision = 0;
+    char body[32];
+    assert(article_draft_save(&actor, 2, 7, "old", "original", 0, &revision) == ARTICLE_OK);
+    assert(revision == 1 && draft_reads == 1 && draft_writes == 1);
+
+    /* Check the requested destination before validating text or comparing revisions. */
+    other_readable = 0;
+    assert(article_draft_save(&actor, 3, 0, NULL, NULL, 0, &revision) == ARTICLE_BOARD_DENIED);
+    assert(!revision && draft_reads == 2 && draft_writes == 1);
+    assert(article_draft_resume(&actor, &view, body, sizeof(body)) == ARTICLE_OK);
+    assert(view.board == 2 && view.parent == 7 && !strcmp(body, "original"));
+
+    /* Loss of access to the old parent does not block replacing the draft elsewhere. */
+    readable = 0;
+    other_readable = 1;
+    assert(article_draft_save(&actor, 3, 7, NULL, NULL, 1, &revision) == ARTICLE_NOT_FOUND);
+    assert(!revision && draft_reads == 4 && draft_writes == 1);
+    assert(article_draft_save(&actor, 3, 0, "new", "", 1, &revision) == ARTICLE_OK);
+    assert(revision == 2 && draft_reads == 5 && draft_writes == 2);
+    assert(article_draft_resume(&actor, &view, body, sizeof(body)) == ARTICLE_OK);
+    assert(view.board == 3 && !view.parent && !strcmp(view.title, "new") && !*body);
+    other_readable = 0;
+    assert(article_draft_status(&actor, &revision) == ARTICLE_OK && revision == 2);
+    assert(article_draft_remove(&actor, revision, &revision) == ARTICLE_OK && revision == 3);
+    assert(draft_reads == 8 && draft_writes == 3 && !context);
+    assert(!commits && !publications && !mark_calls && !seen_calls);
+    puts("PASS: draft replacement checks the destination and preserves revision-only operations");
+}
+
 static void draft_tests(void) {
     ArticleActor actor = draft_reset(), other = actor;
     other.user = 2;
@@ -3063,6 +3592,39 @@ static void thread_access_tests(void) {
     puts("PASS: guest append, member-only thread and per-call board grants");
 }
 
+static void ordered_page_limits(void) {
+    ArticleActor actor = notes_reset(260);
+    ArticlePage page;
+    page_items[4].child = 260;
+    page_items[260].parent = page_items[260].root = 4;
+    assert(article_vs_thread(&actor, 2, 4, 0, 1, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 260 && page.next == 4);
+    assert(article_vs_thread(&actor, 2, 4, page.next, 1, 0, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 4 && !page.next);
+    assert(article_vs_thread(&actor, 2, 4, 3, 1, 0, 0, &page) == ARTICLE_OK);
+    page_cleared(&page);
+    assert(article_append_page(&actor, 2, 4, 3, &page) == ARTICLE_INVALID_CURSOR);
+    page_cleared(&page);
+
+    /* The note index scans from ID 1 even when requesting replies to a later root. */
+    assert(article_browse_notes(&actor, 2, 4, 0, 0, 0, NULL, &page) == ARTICLE_OK);
+    assert(!page.count && page.next == 257);
+    assert(article_browse_notes(&actor, 2, 4, page.next, 0, 0, NULL, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 260 && !page.next);
+
+    page_hidden[259] = 1;
+    assert(article_browse_board(&actor, 2, UINT32_MAX, 1, &page) == ARTICLE_OK);
+    assert(page.count == 8 && page.rows[0].id == 260 && page.rows[7].id == 252 && page.next == 251);
+    assert(article_browse_board(&actor, 2, UINT32_MAX, 0, &page) == ARTICLE_OK);
+    page_cleared(&page);
+    assert(article_news(&actor, 2, ARTICLE_HERE, 0, 1260, 0, &page) == ARTICLE_OK);
+    assert(!page.count && page.next == 257);
+    assert(article_news(&actor, 2, ARTICLE_HERE, page.next, 1260, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 260 && !page.next);
+    assert(!mark_calls && !seen_calls && !body_reads && !context);
+    puts("PASS: page scan bounds, descending thread floor, sparse replies and news continuation");
+}
+
 static void sparse_thread_tests(void) {
     ArticleActor actor = notes_reset(260);
     ArticlePage page;
@@ -3083,6 +3645,55 @@ static void sparse_thread_tests(void) {
     page_cleared(&page);
     assert(!mark_calls && !body_reads);
     puts("PASS: sparse nested thread continuation, inclusive VS window and late failure");
+}
+
+static ArticleOutcome query_page(int filtered, const ArticleActor *actor, uint32_t start,
+                                 const char *query, ArticlePage *page) {
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", query};
+    return filtered ? article_find(actor, &filter, start, page)
+                    : article_search(actor, 2, start, query, page);
+}
+
+static void indexed_page_limits(void) {
+    ArticlePage page;
+    for (int filtered = 0; filtered <= 1; filtered++) {
+        ArticleActor actor = page_reset(300);
+        indexed = 1;
+        /* Skip the first 43 IDs without charging the page's candidate budget. */
+        for (uint32_t id = 44; id <= 300; id++) {
+            candidates[id] = 1;
+            page_hidden[id] = id != 300;
+        }
+        assert(query_page(filtered, &actor, 0, "row", &page) == ARTICLE_OK);
+        assert(!page.count && page.next == 300 && candidate_calls == 256);
+        assert(query_page(filtered, &actor, page.next, "row", &page) == ARTICLE_OK);
+        assert(page.count == 1 && page.rows[0].id == 300 && !page.next && candidate_calls == 257);
+        assert(!mark_calls && !seen_calls);
+
+        actor = page_reset(24);
+        indexed = 1;
+        for (uint32_t id = 2; id <= 16; id += 2) {
+            candidates[id] = 1;
+        }
+        assert(query_page(filtered, &actor, 1, "row", &page) == ARTICLE_OK);
+        assert(page.count == 8 && page.next == 17 && candidate_calls == 8);
+        assert(query_page(filtered, &actor, page.next, "row", &page) == ARTICLE_OK);
+        page_cleared(&page);
+        assert(candidate_calls == 9);
+        /* A repeated candidate after a valid hit invalidates the entire page. */
+        bad_candidate = 4;
+        assert(query_page(filtered, &actor, 1, "row", &page) == ARTICLE_STORAGE);
+        page_cleared(&page);
+        assert(candidate_calls == 11 && !mark_calls && !seen_calls);
+
+        actor = page_reset(1);
+        assert(query_page(filtered, &actor, 0, "*", &page) == ARTICLE_OK);
+        assert(page.count == (unsigned)filtered && body_probes[1] == (unsigned)!filtered);
+        assert(query_page(filtered, &actor, 3, "row", &page) ==
+               (filtered ? ARTICLE_OK : ARTICLE_INVALID_CURSOR));
+        page_cleared(&page);
+        assert(candidate_calls == 1);
+    }
 }
 
 static void page_cursor_tests(void) {
@@ -3122,8 +3733,13 @@ static void audit_filter_order_tests(void) {
 }
 
 int main(void) {
+    selection_tests();
+    direct_board_tests();
+    profile_author_tests();
     thread_access_tests();
     sparse_thread_tests();
+    ordered_page_limits();
+    indexed_page_limits();
     page_cursor_tests();
     audit_filter_order_tests();
     import_tests();
@@ -3197,6 +3813,13 @@ int main(void) {
     actor = reset();
     hidden = 1;
     denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_HIDDEN);
+    denied(article_wani_change(&actor, 2, 7, 0, NULL), ARTICLE_HIDDEN);
+    denied(article_wani_change(&actor, 2, 7, 1, "new"), ARTICLE_HIDDEN);
+    hidden = -1;
+    denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_STORAGE);
+    denied(article_wani_change(&actor, 2, 7, 1, NULL), ARTICLE_STORAGE);
+    denied(article_wani_change(&actor, 2, 7, 1, "new"), ARTICLE_STORAGE);
+    hidden = 1;
     /* Withdrawal of an already hidden/withdrawn local article remains allowed;
      * durable idempotence and ancestor visibility belong to existing stores. */
     assert(article_withdraw(&actor, 2, 7, 1) == ARTICLE_OK);
@@ -3248,9 +3871,11 @@ int main(void) {
     read_tests();
     moderation_tests();
     page_tests();
+    summary_tests();
     tree_tests();
     unread_tests();
     notes_tests();
+    thread_walk_tests();
     ArticlePage vs_page;
     ArticleActor vs_reader = notes_reset(7);
     page_items[1].child = 3;
@@ -3275,13 +3900,23 @@ int main(void) {
     assert(!vs_page.count);
     assert(article_append_page(&vs_reader, 2, 1, 0, &vs_page) == ARTICLE_BOARD_DENIED &&
            !vs_page.count);
+    scoped_visibility_tests();
     news_tests();
+    filter_error_order();
+    find_current_board();
     find_scan_tests();
     navigation_tests();
+    result_cleanup_tests();
+    read_state_lookup_tests();
+    text_cleanup_tests();
     discovery_tests();
+    catalog_link_tests();
+    catalog_page_boundary_tests();
     terminal_catalog_tests();
     posting_tests();
+    posting_limit_order();
     draft_tests();
+    draft_destination_tests();
     entry_tests();
     audit_tests();
     management_tests();

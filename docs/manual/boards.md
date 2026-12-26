@@ -13,13 +13,25 @@ RTBBSの通常一覧 `BOARDS` とKTBBSの `R` → `?` には、階層の深さ�
 | WANI-BBS | `[+]` が付いたボードを開き小文字の `b` | `cd ..` |
 | NET-COCK | `BREAD` で表示されたグループ文字、グループ内の `GROUP 行番号`、読書画面の `GROUP` | 一覧で `0` |
 | VS | `[+]` が付いたボードを開き `*` | `.` |
+| 絵理香K版 | 子のあるボードを開き `SUB` | 一覧で Enter |
 | WebUI | 一覧から `親ボード / 子ボード` の項目を直接選ぶ | 一覧から移動先を選ぶ |
 
 階層型端末UIの `[+]` は、表示権限のある直下の子ボードがある印です。BBS間連結ボードも同じ条件で表示します。SIGOPの担当範囲により親が非公開でも入れるボードは、親名を表示せず最上位の一覧から選べます。
 
+次ページは、現在の一覧に表示できる次のボードから始まります。階層表示では、別の階層にあるボードを飛ばします。子ボードが今のページに並んでいなくても、表示できる子があれば親に印が付きます。
+
+The next page starts at the next visible board in the current list. In a tree, a parent can have a child marker even when the child is outside the current page.
+
 RTBBS端末の `L` / `LIST` は返信を含む記事番号順の一覧です。`NOTES` はスレッドごとに親記事と返信数、最新の記事番号を表示します。返信のつながりを調べるには `TREE 記事番号` を使います。返信の番号を指定しても、そのスレッドの先頭からたどれます。番号指定で本文を読みます。非表示・取り消し・権限のない記事は通常の本文表示の対象になりません。
 
 ## 読書中の操作
+
+MMM・MASHでは、索引や記事本文で `f` を押して検索語を入力し、`F` で続きを探します。
+本文からは現在の記事より前を探します。記事を番号で選び直した後は、新たに `f` で検索してください。
+
+In MMM and MASH, press `f` in the index or reader to enter a search term, then `F` to repeat.
+From the reader, the search covers earlier articles. After selecting an article by number,
+start a new search with `f`.
 
 | 操作 | 動作 |
 |---|---|
@@ -48,6 +60,10 @@ RTBBS端末の `L` / `LIST` は返信を含む記事番号順の一覧です。`
 `RETITLE 記事番号 題名` は本人、管理者、担当SIGOPが権限に従って実行します。本文を書き換える操作ではありません。`WITHDRAW 番号` は確認、`WITHDRAW 番号 CONFIRM` は取り消しです。本人に加え、全体管理者と親から継承した担当SIGOPも実行できます。
 
 取り消しは復元できませんが、記事番号・返信関係・操作履歴は残ります。本文の物理回収は外部管理ツールで別に行います。管理者の `HIDE`（非表示）と `RESTORE`（再表示）は取り消しとは別です。
+
+非表示の記事は既読・未読の変更や題名変更の対象にできません。表示状態を確認できない場合も変更は行いません。
+
+You cannot change the read status or title of a hidden article. If the server cannot check its visibility, it leaves the article and read status unchanged.
 
 `G` / `GET` は閲覧権限だけで本文を共通バッファへコピーし、新規投稿を開始しません。後で[エディタ](editor.md)の `/BUFFER` から利用します。共通バッファの保存先にも本文が残る点に注意してください。
 

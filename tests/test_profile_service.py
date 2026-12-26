@@ -90,6 +90,8 @@ def run(binary):
             assert journal.stat().st_size == size
             assert b'REALNAME secret-person' in profile(c, 'PROFILE')
             lines = [f'Line {i} mixed case' for i in range(24)]
+            # Force several journal fragments, including multi-byte characters.
+            lines.extend(f'Part {i} ' + '語' * 48 for i in range(36))
             assert cmd(c, 'BIOEDIT') == b'DOCUMENT EDIT'
             for line in lines:
                 c.send((line + '\n').encode())
@@ -115,6 +117,8 @@ def run(binary):
             assert b'BIRTHDAY 2000-01-02' in profile(a, 'PROFILE author')
             data = profile(v, 'PROFILEID 2')
             assert b'BIRTHDAY 01-02' in data and b'Line 23 mixed case' in data
+            marker = data.index(f'PROFILEBODY {len(expected)}'.encode())
+            assert data[marker + 1 : marker + 1 + len(lines)] == [line.encode() for line in lines]
             assert not any(b'secret-person' in line for line in data)
             assert identifiers(rows(v, 'PROFILEFIND GROUP 100')) == [4, 12]
             assert cmd(a, 'MEMBERPROFILE 2 REALNAME after-restart') == b'PROFILE SAVED'

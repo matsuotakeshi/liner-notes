@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include "app_limits.h"
 
+/* Maximum board information bytes, excluding the terminating NUL. */
+#define BOARD_INFO_MAX 8192
+
 typedef struct {
     uint32_t board, user;
 } CatalogRole;

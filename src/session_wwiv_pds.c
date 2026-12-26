@@ -2,11 +2,8 @@
 #include "session_display.h"
 #include "mmm_input.h"
 #include "vault_commands.h"
+#include "session_transfer_keys.h"
 #include <stdio.h>
-
-static int binary_available(const Session *s) {
-    return s->connection.binary_allowed && s->connection.zmodem_available;
-}
 
 void wwiv_pds_menu(Session *s) {
     if (wwiv_view(s)->pds_batch)
@@ -19,16 +16,11 @@ void wwiv_pds_menu(Session *s) {
 
 static void list_dirs(Session *s, uint32_t cursor, uint32_t base) {
     WwivUi *u = wwiv_state(s);
-    OperationRequest *q = mmm_request(s, 'Y');
-    if (q) {
-        q->action = VAULT_CMD_BOARDS;
-        q->number = cursor;
-        if (mmm_submit(s, q, JOB_FILES)) {
-            u->dir_base = base;
-            u->dir_count = 0;
-            u->dir_next = 0;
-            u->file_next_is_dirs = 1;
-        }
+    if (mmm_simple_operation(s, 'Y', VAULT_CMD_BOARDS, cursor, JOB_FILES)) {
+        u->dir_base = base;
+        u->dir_count = 0;
+        u->dir_next = 0;
+        u->file_next_is_dirs = 1;
     }
 }
 
@@ -48,27 +40,18 @@ static void enter_dir(Session *s, uint32_t number) {
 
 static void files_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    const char *path = *m->file_path ? m->file_path : "-";
-    OperationRequest *q = mmm_request(s, 'Y');
-    if (!q)
-        return;
-    q->action = m->file_action;
-    q->number = cursor;
-    switch (m->file_action) {
-    case VAULT_CMD_NEWS:
-        snprintf(q->body, sizeof(q->body), "%s|@%llu:18446744073709551615", path,
+    const MmmUi *m = &u->common;
+    char window[sizeof(m->file_filter)];
+    const char *filter = NULL;
+    if (m->file_action == VAULT_CMD_NEWS) {
+        snprintf(window, sizeof(window), "@%llu:18446744073709551615",
                  (unsigned long long)u->file_since);
-        break;
-    case VAULT_CMD_SEARCH_NAME:
-    case VAULT_CMD_SEARCH_DESCRIPTION:
-        snprintf(q->body, sizeof(q->body), "%s|%s", path, m->file_filter);
-        break;
-    default:
-        strcpy(q->title, path);
-        break;
+        filter = window;
+    } else if (m->file_action == VAULT_CMD_SEARCH_NAME ||
+               m->file_action == VAULT_CMD_SEARCH_DESCRIPTION) {
+        filter = m->file_filter;
     }
-    if (mmm_submit(s, q, JOB_FILES)) {
+    if (mmm_submit_file_page(s, cursor, filter)) {
         u->file_next = 0;
         u->file_next_is_dirs = 0;
     }
@@ -76,7 +59,7 @@ static void files_page(Session *s, uint32_t cursor) {
 
 static void protocol_menu(Session *s, int upload) {
     WwivUi *u = wwiv_state(s);
-    if (!binary_available(s)) {
+    if (!session_helper_transfer_available(s)) {
         mmm_bad_service_command(s);
         return;
     }
@@ -89,23 +72,21 @@ static void protocol_menu(Session *s, int upload) {
 
 static void protocol_answer(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
-    const char *protocol = wwiv_key(c, "X")   ? "xmodem"
-                           : wwiv_key(c, "Y") ? "ymodem"
-                           : wwiv_key(c, "Z") ? "zmodem"
-                           : wwiv_key(c, "G") ? "ymodem-g"
-                                              : NULL;
-    if (wwiv_key(c, "Q"))
+    if (wwiv_key(c, "Q")) {
         return;
-    if (!protocol || (*c.argument && (!u->file_upload || !wwiv_key(c, "X")))) {
+    }
+    unsigned protocol;
+    if (!*c.key || c.key[1] || !session_transfer_key(TRANSFER_KEYS_WWIV, c.key[0], &protocol) ||
+        (*c.argument && (!u->file_upload || protocol != PROTOCOL_XMODEM))) {
         mmm_bad_service_command(s);
         return;
     }
-    mmm_ui_transfer_protocol(s, protocol);
+    mmm_ui_select_protocol(s, protocol);
     if (!u->file_upload)
-        mmm_ui_transfer(s, 0, u->target_id, "", 0);
+        mmm_ui_transfer(s, VAULT_DOWNLOAD, u->target_id, "");
     else {
         char upload[241];
-        if (wwiv_key(c, "X")) {
+        if (protocol == PROTOCOL_XMODEM) {
             const char *split = strchr(c.argument, '|');
             uint32_t bytes;
             if (!split || split == c.argument || !mmm_number(split + 1, &bytes) ||
@@ -128,22 +109,14 @@ static void file_detail(Session *s, uint32_t id, int download) {
     WwivUi *u = wwiv_state(s);
     if (download)
         u->target_id = id;
-    mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id, JOB_FILES);
+    mmm_ui_file_info(s, id, 0);
     if (download && s->core.pending)
         u->question = WWIV_PROTOCOL;
 }
 
 static void batch_list(Session *s) {
-    const WwivUi *u = wwiv_view(s);
-    const BatchSelection *b = &u->common.files;
-    uint64_t bytes = 0;
-    for (unsigned i = 0; i < b->count; i++) {
-        const DisplayListRow row = {
-            .id = b->ids[i], .size = u->file_sizes[i], .transfer_done = b->done[i]};
-        session_display_menu_or_notice(s, DISPLAY_WWIV_BATCH_ROW, &(DisplayMenuView){.row = &row});
-        bytes += u->file_sizes[i];
-    }
-    const DisplayTransferView summary = {.number = b->count, .bytes = bytes};
+    DisplayTransferView summary;
+    mmm_batch_rows(s, DISPLAY_WWIV_BATCH_ROW, 0, &summary);
     session_display_menu_or_notice(s, DISPLAY_WWIV_BATCH_TOTAL,
                                    &(DisplayMenuView){.transfer = &summary});
 }
@@ -156,14 +129,8 @@ static void batch_command(Session *s, WwivCommand c) {
         u->pds_batch = 0;
         wwiv_pds_menu(s);
     } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id))
-        mmm_ui_filer_command(s, "add", c.argument);
+        mmm_ui_file_info(s, id, 1);
     else if (wwiv_key(c, "D") && mmm_number(c.argument, &id)) {
-        for (unsigned i = 0; i < b->count; i++)
-            if (b->ids[i] == id) {
-                memmove(u->file_sizes + i, u->file_sizes + i + 1,
-                        (b->count - i - 1) * sizeof(u->file_sizes[0]));
-                break;
-            }
         batch_remove(b, id);
     } else if (wwiv_key(c, "C"))
         batch_reset(b);
@@ -171,21 +138,14 @@ static void batch_command(Session *s, WwivCommand c) {
         batch_list(s);
     else if (wwiv_key(c, "?"))
         wwiv_pds_menu(s);
-    else if (wwiv_key(c, "PROTOCOL") && binary_available(s) &&
-             mmm_ui_transfer_protocol(s, c.argument))
+    else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
+             mmm_ui_transfer_protocol(s, c.argument)) {
         return;
-    else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument && binary_available(s)) {
-        mmm_ui_filer_command(s, "batch", c.argument);
-        u->disconnect_after = wwiv_key(c, "O") && s->connection.zmodem_start;
+    } else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument &&
+               session_helper_transfer_available(s)) {
+        mmm_ui_batch_choice(s, wwiv_key(c, "O"));
     } else
         mmm_bad_service_command(s);
-}
-
-void wwiv_transfer_finished(Session *s, int ok) {
-    WwivUi *u = wwiv_state(s);
-    if (u->disconnect_after && ok && !batch_ids(&u->common.files, 1).count)
-        session_core_close(&s->core);
-    u->disconnect_after = 0;
 }
 
 int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
@@ -240,15 +200,15 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         files_page(s, 0);
     } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id))
         file_detail(s, id, 0);
-    else if (wwiv_key(c, "D") && binary_available(s)) {
+    else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
         if (mmm_number(c.argument, &id))
             file_detail(s, id, 1);
         else if (!*c.argument)
             u->question = WWIV_FILE_ID;
         else
             mmm_bad_service_command(s);
-    } else if (wwiv_key(c, "U") && binary_available(s) && mmm_ui_text_valid(c.argument, 240) &&
-               !strchr(c.argument, '|')) {
+    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
+               mmm_ui_text_valid(c.argument, 240) && !strchr(c.argument, '|')) {
         strcpy(u->upload_text, c.argument);
         protocol_menu(s, 1);
     } else if ((wwiv_key(c, "S") || wwiv_key(c, "F")) && *c.argument &&
@@ -269,12 +229,13 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         u->pds_batch = 1;
         wwiv_pds_menu(s);
         batch_list(s);
-    } else if (wwiv_key(c, "RESUME") && binary_available(s) &&
-               mmm_ui_filer_command(s, "resume", c.argument))
+    } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s) &&
+               mmm_ui_filer_command(s, "resume", c.argument)) {
         return;
-    else if (wwiv_key(c, "UNLOCK") && !*c.argument && mmm_ui_filer_command(s, "unlock", c.argument))
+    } else if (wwiv_key(c, "UNLOCK") && !*c.argument &&
+               mmm_ui_filer_command(s, "unlock", c.argument)) {
         return;
-    else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
+    } else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
         u->file_delete = id;
         u->question = WWIV_FILE_DELETE;
     } else
@@ -299,13 +260,6 @@ static void show_directories(Session *s, const VaultQueryBoards *boards) {
         session_display_unavailable(s);
 }
 
-static void show_files(Session *s, const VaultQueryFiles *files) {
-    WwivUi *u = wwiv_state(s);
-    u->file_next = files->next;
-    if (!mmm_render_vault_files(s, files))
-        session_display_unavailable(s);
-}
-
 void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
@@ -319,27 +273,21 @@ void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
             session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
     } else if (p && p->kind == OPERATION_PAGE_FILE_BOARDS)
         show_directories(s, &p->data.file_boards);
-    else if (p && p->kind == OPERATION_PAGE_FILES)
-        show_files(s, &p->data.files);
-    else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {
+    else if (p && p->kind == OPERATION_PAGE_FILES) {
+        u->file_next = p->data.files.next;
+        mmm_show_vault_files(s, &p->data.files);
+    } else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {
         strcpy(m->file_path, m->requested_path);
         u->dir_selected = u->dir_pending;
         strcpy(u->dir_label, u->pending_label);
         u->file_next = 0;
         u->file_next_is_dirs = 0;
         wwiv_pds_menu(s);
-    } else if (p && p->kind == OPERATION_PAGE_FILE_DETAIL) {
-        const VaultEntry *file = &p->data.file_detail.entry;
-        if (job == JOB_FILE_ADD) {
-            mmm_file_result(s, r, p, 1);
-            for (unsigned i = 0; i < m->files.count; i++)
-                if (m->files.ids[i] == file->id)
-                    u->file_sizes[i] = file->size;
-        } else {
-            mmm_file_result(s, r, p, 0);
-            if (u->question == WWIV_PROTOCOL)
-                protocol_menu(s, 0);
+    } else {
+        int detail = p && p->kind == OPERATION_PAGE_FILE_DETAIL;
+        mmm_file_result(s, r, p, detail && job == JOB_FILE_ADD);
+        if (detail && job != JOB_FILE_ADD && u->question == WWIV_PROTOCOL) {
+            protocol_menu(s, 0);
         }
-    } else
-        mmm_file_result(s, r, p, 0);
+    }
 }

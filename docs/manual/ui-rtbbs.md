@@ -64,10 +64,19 @@ RTBBS端末の `L` / `LIST` は返信を含む記事番号順の一覧です。`
 
 ## 投稿と編集
 
+主画面の `W` は接続者一覧です。主画面から投稿を始めるには `POST`、選択中の記事に返信するには `REPLY` を使います。
+
+On the main menu, `W` lists connected users. Use `POST` for a new article or `REPLY` to reply to the current article.
+
 
 新規投稿はE、返信は記事読書中のRから、投稿先と題名を確認して本文へ進みます。返信先は元記事のボードです。ゲスト投稿は設置者が明示的に許可したボードに限られ、閲覧・投稿条件とパスワードも満たす必要があります。
 
 `EDITOR BETA` / `EDITOR LINE` で種類を選び、編集中は `/EDITOR BETA` / `/EDITOR LINE` で切り替えます。本文は最大256KiB（設定で縮小可能）、1入力行は最大4,096バイトです。日本語は文字数とUTF-8バイト数が異なります。
+
+行番号表示を有効にすると、ベタ入力では次の入力行の番号が表示されます。番号を表示しても取り消し用の控えは変わりません。
+
+With line numbers enabled in BETA mode, the prompt shows the next input line.
+Displaying the number leaves the undo snapshot intact.
 
 ベタ入力の `//` とライン操作の `0` は終了確認へ進みます。Wで書き込み、Eで続行、0またはQで取り消し。拡張操作の `.` は即時確定です。`/CANCEL` は破棄して終了、`/SAVE` は記事では保存コピーを更新して編集を続け、メールでは下書き保存後に編集を終了します。案内文や共通バッファの編集では対象文書の保存です。SYSOP宛てメールには下書き保存がありません。
 

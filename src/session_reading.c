@@ -10,6 +10,7 @@
 #include "connector_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
+#include "content_limits.h"
 #include "session_internal.h"
 #include "session_display.h"
 #include "menu.h"
@@ -61,12 +62,11 @@ int session_impl_search_command(Session *s, char *line) {
     q.op = 'f';
     const char *query = reading_argument(line);
     if (from) {
-        const char *tail;
-        if (!query || !session_impl_number_arg(query, &q.cursor, &tail) || *tail != ' ') {
+        query = session_impl_page_filter(query, CONTENT_ID_MAX + 1u, &q.cursor);
+        if (!query) {
             session_impl_emit(s, "ERR search cursor\r\n");
             return 1;
         }
-        query = tail + 1;
     }
     if (!query || !*query || strlen(query) > BOARD_TITLE || !session_impl_safe_text(query)) {
         session_impl_emit(s, "ERR search query\r\n");
@@ -377,9 +377,7 @@ void session_impl_load_article_draft(Session *s, const OperationResult *completi
     rtbbs(s)->presentation.ui.view = UI_HOME;
     rtbbs(s)->presentation.ui.board_title[0] = 0;
     rtbbs(s)->editor.draft_revision = completion->draft_revision;
-    rtbbs(s)->editor.editing = 1;
-    rtbbs(s)->editor.editor_input = 0;
-    rtbbs(s)->editor.editor_at = 1;
+    session_editor_activate(&rtbbs(s)->editor);
 }
 
 void session_rtbbs_submit_scan(Session *s, BoardRequest *request) {
@@ -387,6 +385,17 @@ void session_rtbbs_submit_scan(Session *s, BoardRequest *request) {
         session_rtbbs_submit_display(s, request);
     else
         session_impl_submit(s, request);
+}
+
+/* Preparation binds the current board only for a fresh request. Copy it after
+ * submission so subsequent pages retain the original board and filters. */
+void session_rtbbs_start_scan(Session *s, BoardRequest *request) {
+    session_rtbbs_submit_scan(s, request);
+    if (s->core.pending) {
+        SessionReading *reading = &rtbbs(s)->reading;
+        reading->scan = *request;
+        reading->reader.active = 1;
+    }
 }
 
 void session_rtbbs_scan_end(Session *s) {
@@ -408,9 +417,7 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
     if (completion->draft_revision)
         rtbbs(s)->editor.draft_revision = completion->draft_revision;
     if (completion->editing) {
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = 0;
-        rtbbs(s)->editor.editor_at = 1;
+        session_editor_activate(&rtbbs(s)->editor);
     }
     if (rtbbs(s)->files.file_selecting) {
         if (completion->feedback.file_detail) {
@@ -486,7 +493,7 @@ void session_impl_check_page(Session *s) {
     q.cursor = rtbbs(s)->reading.check.cursor;
     if (rtbbs(s)->reading.check.active == 1) {
         q.op = 'Z';
-        q.action = 11;
+        q.action = EXTRA_NEWS;
         q.scope = rtbbs(s)->reading.check.scope;
         strcpy(q.title, "CHECK");
     } else if (rtbbs(s)->reading.check.active == 2) {
@@ -511,7 +518,7 @@ void session_impl_profile_continue(Session *s) {
     ProfileWalkQuery plan = profile_walk_next(&rtbbs(s)->reading.profile_walk);
     BoardRequest q = {0};
     q.op = 'Z';
-    q.action = 10;
+    q.action = EXTRA_PROFILES;
     q.notes_unread = 1;
     q.scope = plan.field;
     q.number = plan.group;

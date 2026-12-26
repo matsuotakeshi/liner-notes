@@ -24,6 +24,8 @@
 /liner-notes-door-lock
 /liner-notes-solaris-door-child
 
+/test-session-conference
+/test-session-conference.exe
 /test-ui-format
 /test-ui-format.exe
 /test-display-catalog
@@ -36,9 +38,21 @@
 /test-vault-bridge
 /test-vault-bridge.exe
 /test-member-core
+/test-member-accounts
+/test-member-accounts.exe
+/test-member-mutes
+/test-member-mutes.exe
+/test-member-fields
+/test-member-fields.exe
 
 /test-mail-core
 
+/test-record-bytes
+/test-record-bytes.exe
+/test-scanlist-core
+/test-scanlist-core.exe
+/test-worker-lifecycle
+/test-worker-lifecycle.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized

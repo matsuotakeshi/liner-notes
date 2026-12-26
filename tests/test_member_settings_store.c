@@ -1,12 +1,12 @@
-/* Real SQLite checks for the exact implementation included in the board store. */
+/* Link the worker repositories against an isolated SQLite connection. */
+#include "member_settings_repository.h"
+#include "mmm_notes_repository.h"
+#include "ui_profile.h"
 #include <assert.h>
 #include <stdio.h>
-#include <stdint.h>
-#include <sqlite3.h>
-static sqlite3 *features_db;
-static int features_broken;
-#include "member_settings_store.inc"
-#include "mmm_notes_store.inc"
+#include <string.h>
+#include "board_feature_fixture.inc"
+
 static void sql(const char *text) {
     assert(sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK);
 }
@@ -62,6 +62,32 @@ static void mmm_names_and_order(void) {
            restored.targets[0].mode == MMM_SCAN_FALLBACK);
     assert(restored.targets[1].board == 9 && restored.targets[1].exclude);
     assert(mmm_notes_scan_rules_load(2, &restored) && !restored.count);
+    /* A late rule failure must undo the new board order and the first rule
+     * without rolling back other writes by the caller. */
+    sql("CREATE TEMP TRIGGER reject_second BEFORE INSERT ON mmm_scan_rules "
+        "WHEN NEW.position=2 BEGIN SELECT RAISE(ABORT,'second rule'); END");
+    sql("BEGIN");
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, 2, preferred, 3));
+    rules.targets[0].label[0] = 'b';
+    assert(!mmm_notes_scanlist_replace(1, preferred + 1, 2, &rules));
+    assert(!sqlite3_get_autocommit(features_db));
+    sql("COMMIT");
+    sql("DROP TRIGGER reject_second");
+    assert(mmm_notes_scanlist_load(1, boards, &count) && count == 3 &&
+           !memcmp(boards, preferred, sizeof(preferred)));
+    assert(mmm_notes_scan_rules_load(1, &restored) && restored.count == 2);
+    assert(!strcmp(restored.targets[0].label, "a*") && restored.targets[1].board == 9);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, 2, boards, &count) && count == 3 &&
+           !memcmp(boards, preferred, sizeof(preferred)));
+    sql("BEGIN");
+    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA, 1, preferred + 1, 1));
+    assert(!flat_scanlist_replace(FLAT_SCAN_WWIV, 2, duplicate, 2));
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[1]);
+    sql("ROLLBACK");
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[0]);
+    puts("PASS: late MMM rule failure and flat scanlist rollback preserve the caller transaction");
     assert(mmm_notes_scanlist_replace(1, NULL, 0, NULL));
     assert(mmm_notes_scan_rules_load(1, &restored) && !restored.count);
     MmmSignature signature = {.body = "Tester\r\n", .automatic = 1}, loaded;
@@ -78,12 +104,73 @@ static void mmm_names_and_order(void) {
     puts("PASS: unique MMM aliases, isolated MMM/BIG-Model scan order, atomic rollback and reset");
 }
 
+static void scan_order_and_rule_delete(void) {
+    uint32_t order[MMM_SCAN_MAX], loaded[MMM_SCAN_MAX];
+    MmmScanTargets rules = {.count = MMM_SCAN_MAX}, restored;
+    unsigned count;
+    for (unsigned i = 0; i < MMM_SCAN_MAX; i++) {
+        order[i] = MMM_SCAN_MAX - i;
+        rules.targets[i].board = order[i];
+        rules.targets[i].mode = MMM_SCAN_INDEX;
+    }
+    assert(mmm_notes_scanlist_replace(3, order, MMM_SCAN_MAX, &rules));
+    sql("CREATE TEMP TRIGGER reject_clear BEFORE DELETE ON mmm_scan_rules "
+        "WHEN OLD.user=3 BEGIN SELECT RAISE(ABORT,'clear'); END");
+    sql("BEGIN");
+    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA, 3, order, MMM_SCAN_MAX));
+    assert(!mmm_notes_scanlist_replace(3, NULL, 0, NULL));
+    assert(!sqlite3_get_autocommit(features_db));
+    sql("COMMIT");
+    sql("DROP TRIGGER reject_clear");
+    assert(mmm_notes_scanlist_load(3, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(mmm_notes_scan_rules_load(3, &restored) && restored.count == MMM_SCAN_MAX);
+    for (unsigned i = 0; i < restored.count; i++) {
+        assert(restored.targets[i].board == order[i] && restored.targets[i].mode == MMM_SCAN_INDEX);
+    }
+    assert(mmm_notes_scanlist_replace(3, NULL, 0, NULL));
+    assert(mmm_notes_scanlist_load(3, loaded, &count) && !count);
+    assert(mmm_notes_scan_rules_load(3, &restored) && !restored.count);
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 3, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+}
+
+static void malformed_display_settings(void) {
+    char profile[32] = "mmm";
+    char tag[LOCALE_TAG_SIZE] = "ja";
+    unsigned mode = 2;
+    assert(!member_settings_repository_menu_get(0, &mode) && !mode);
+    assert(!member_settings_repository_ui_get(0, profile) && !*profile);
+    assert(!member_settings_repository_language_get(0, tag) && !*tag);
+    sql("BEGIN");
+    sql("INSERT INTO menu_preferences VALUES(2,3)");
+    assert(!member_settings_repository_menu_get(2, &mode) && !mode);
+    sql("INSERT INTO ui_preferences VALUES(2,'de-AT')");
+    sql("INSERT INTO display_languages VALUES(2,'rtbbs1')");
+    assert(!member_settings_repository_ui_get(2, profile) && !*profile);
+    assert(!member_settings_repository_language_get(2, tag) && !*tag);
+    sql("UPDATE ui_preferences SET profile='mmm'||char(0)||'x' WHERE user=2");
+    sql("UPDATE display_languages SET tag='ja'||char(0)||'x' WHERE user=2");
+    strcpy(profile, "rtbbs");
+    strcpy(tag, "en");
+    assert(!member_settings_repository_ui_get(2, profile) && !*profile);
+    assert(!member_settings_repository_language_get(2, tag) && !*tag);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    assert(member_settings_repository_menu_get(2, &mode) && mode == 1);
+    assert(member_settings_repository_ui_get(2, profile) && !*profile);
+    assert(member_settings_repository_language_get(2, tag) && !*tag);
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
+    scan_order_and_rule_delete();
     sql(MEMBER_LOCALE_SCHEMA);
+    malformed_display_settings();
     char tag[LOCALE_TAG_SIZE];
     assert(member_settings_repository_language_get(1, tag) && !*tag);
     assert(member_settings_repository_language_save(1, "de-AT"));
@@ -123,6 +210,17 @@ int main(void) {
     assert(member_settings_repository_theme_save(1, DISPLAY_THEME_UNSET));
     assert(member_settings_repository_theme_get(1, &theme) && theme == DISPLAY_THEME_UNSET);
     assert(member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_DEFAULT);
+
+    /* Both values pass SQLite range checks but are not integers. */
+    sql("BEGIN");
+    sql("UPDATE display_themes SET theme=1.5 WHERE user=2");
+    sql("UPDATE terminal_charsets SET encoding=0.5 WHERE user=2");
+    assert(!member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_UNSET);
+    assert(!member_settings_repository_charset_get(2, &encoding) && encoding == CHARSET_UNSET);
+    sql("ROLLBACK");
+    assert(member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_DEFAULT);
+    assert(member_settings_repository_charset_get(2, &encoding) && encoding == CHARSET_UTF8);
+    puts("PASS: malformed theme and charset rows are not missing preferences");
 
     char profile[32];
     assert(member_settings_repository_ui_get(1, profile) && !*profile);
@@ -183,6 +281,15 @@ int main(void) {
     assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
     puts("PASS: monotonic/idempotent commits, SQLite integer bounds and rollback preservation");
     sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_language_save(1, "ja"));
+    assert(!member_settings_repository_ui_save(1, "mmm"));
+    assert(!member_settings_repository_sequencer_set(1, 3, 30));
+    assert(!member_settings_repository_check_save(1, 3, "", 700));
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    assert(member_settings_repository_language_get(1, tag) && !strcmp(tag, "de-AT"));
+    char saved_ui[32];
+    assert(member_settings_repository_ui_get(1, saved_ui) && !*saved_ui);
+    assert(member_settings_repository_check_get(1, 3, "", &stamp) && stamp == 50);
     assert(!member_settings_repository_menu_save(1, 0));
     assert(!member_settings_repository_check_save(1, 0, "2:0", 600));
     assert(member_settings_repository_menu_get(1, &mode) && mode == 2);

@@ -29,23 +29,23 @@ static int scalar(sqlite3 *db, const char *text) {
 }
 static void record_boundaries(void) {
     unsigned char header[128] = {0};
-    rput(header + 12, 1024);
+    record_put32(header + 12, 1024);
     assert(row_size(1, header) == 1168);
-    rput(header + 12, 1025);
+    record_put32(header + 12, 1025);
     assert(!row_size(1, header));
-    rput(header, 0x80000001u);
+    record_put32(header, 0x80000001u);
     assert(row_size(1, header) == 1169);
     header[0] = 'S';
-    rput(header + 32, 1024);
+    record_put32(header + 32, 1024);
     assert(row_size(2, header) == 1152);
-    rput(header + 32, 1025);
+    record_put32(header + 32, 1025);
     assert(!row_size(2, header));
     header[0] = 's';
     assert(row_size(2, header) == 1153);
     header[0] = 'D';
-    rput(header + 24, 1024);
+    record_put32(header + 24, 1024);
     assert(row_size(3, header) == 1152);
-    rput(header + 24, 1025);
+    record_put32(header + 24, 1025);
     assert(!row_size(3, header));
     header[0] = 'd';
     assert(row_size(3, header) == 1141);
@@ -62,6 +62,65 @@ static void final_partial_block(void) {
     assert(!memcmp(out, cached, sizeof(cached)) && out[BLOCK - 1] == 0);
 }
 
+/* Independent wire offsets. A symmetric load/insert mistake can still round-trip. */
+static void event_layouts(sqlite3 *db) {
+    static const struct {
+        int kind;
+        size_t size;
+        unsigned actor;
+        unsigned target;
+        unsigned context;
+        unsigned stamp;
+        unsigned text;
+        unsigned limit;
+    } layouts[] = {
+        {4, 4096, 8, 12, 0, 16, 28, 3000},
+        {15, 32, 16, 8, 12, 20, 0, 0},
+        {16, 512, 12, 8, 348, 340, 20, 320},
+    };
+    assert(sql(db, "SAVEPOINT event_test;INSERT INTO streams VALUES(2)"));
+    for (unsigned i = 0; i < sizeof(layouts) / sizeof(*layouts); i++) {
+        Store store = {.db = db, .id = 2, .kind = layouts[i].kind};
+        unsigned char r[4096] = {'X'};
+        const size_t n = layouts[i].size;
+        record_put32(r + 4, 1);
+        record_put32(r + layouts[i].actor, 21);
+        record_put32(r + layouts[i].target, 42);
+        if (layouts[i].context) {
+            r[1] = 1;
+            record_put32(r + layouts[i].context, 73);
+        }
+        record_put32(r + layouts[i].stamp, 1);
+        record_put32(r + layouts[i].stamp + 4, 2);
+        if (layouts[i].text) {
+            record_put32(r + layouts[i].text - 4, layouts[i].limit);
+            memset(r + layouts[i].text, 'x', layouts[i].limit);
+        }
+        record_put32(r + n - 4, event_sum(r, n));
+        assert(row_insert(&store, 8, r, n));
+        char query[256];
+        snprintf(query, sizeof(query),
+                 "SELECT count(*) FROM %s WHERE stream=2 AND actor_id=21 AND target_id=42 "
+                 "AND context_id=%d AND created_at=8589934593 AND length(text)=%u",
+                 row_tables[store.kind], layouts[i].context ? 73 : 0, layouts[i].limit);
+        assert(scalar(db, query) == 1);
+        assert(row_load(&store, 8 + (sqlite3_int64)n - 1));
+        assert(store.row_bytes == n && !memcmp(store.row_cache, r, n));
+        assert(!row_load(&store, 8 + (sqlite3_int64)n) && !store.row_bytes);
+        snprintf(query, sizeof(query), "UPDATE %s SET checksum=checksum+1 WHERE stream=2",
+                 row_tables[store.kind]);
+        assert(sql(db, query));
+        assert(!row_load(&store, 8) && !store.row_bytes);
+        if (layouts[i].text) {
+            r[layouts[i].text] = 0;
+            record_put32(r + n - 4, event_sum(r, n));
+            assert(!row_insert(&store, 8 + (sqlite3_int64)n, r, n));
+        }
+        free(store.row_cache);
+    }
+    assert(sql(db, "ROLLBACK TO event_test;RELEASE event_test"));
+}
+
 static const char *output_prefix;
 static void exercise(int version) {
     sqlite3 *db = NULL;
@@ -72,6 +131,9 @@ static void exercise(int version) {
         db,
         "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);INSERT INTO streams VALUES(1);"));
     assert(row_schema(db));
+    if (version >= 3) {
+        event_layouts(db);
+    }
     assert(sql(db, "INSERT INTO record_streams VALUES(1,2,x'4c4e4d41494c3031');"));
     Store store = {.db = db, .id = 1, .kind = 2};
     assert(row_kind(&store) == 2);
@@ -81,19 +143,19 @@ static void exercise(int version) {
         size_t n = 128 + 5 + 4 * count;
         r[0] = count > 1 ? 'u' : count ? 't' : 's';
         r[2] = count > 1 ? (unsigned char)count : 0;
-        rput(r + 8, 100 + count);
-        rput(r + 12, 1);
-        rput(r + 16, 2);
-        rput(r + 20, 1);
-        rput(r + 24, 7);
-        rput(r + 28, 5);
-        rput(r + 32, 5);
-        rput(r + 36, 1720000000);
+        record_put32(r + 8, 100 + count);
+        record_put32(r + 12, 1);
+        record_put32(r + 16, 2);
+        record_put32(r + 20, 1);
+        record_put32(r + 24, 7);
+        record_put32(r + 28, 5);
+        record_put32(r + 32, 5);
+        record_put32(r + 36, 1720000000);
         memcpy(r + 44, "title", 5);
         memcpy(r + 124, "hello", 5);
         for (unsigned i = 0; i < count; i++)
-            rput(r + 129 + 4 * i, 200 + i);
-        rput(r + n - 4, event_sum(r, n));
+            record_put32(r + 129 + 4 * i, 200 + i);
+        record_put32(r + n - 4, event_sum(r, n));
         assert(row_size(2, r) == n);
         assert(sql(db, "BEGIN IMMEDIATE"));
         assert(row_insert(&store, at, r, n));
@@ -131,7 +193,7 @@ static void exercise(int version) {
         store.row_bytes = 0;
         assert(row_load(&store, 8));
         assert(!row_load(&store, 141) && !store.row_bytes);
-        assert(row_load(&store, 8) && rget(store.row_cache + 8) == 100);
+        assert(row_load(&store, 8) && record_get32(store.row_cache + 8) == 100);
         assert(sql(db, "ROLLBACK"));
     }
     if (version >= 4) {
@@ -143,11 +205,20 @@ static void exercise(int version) {
         assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
         assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,16,1)"));
         assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,0)"));
+        /* A valid file with a gap in its ordinal cannot fill the next slot. */
+        assert(sql(db, "SAVEPOINT bad_order"));
+        assert(sql(db, "UPDATE mail_attachments SET ordinal=3 WHERE offset=141"));
+        assert(sqlite3_changes(db) == 1);
+        store.row_bytes = 0;
+        assert(!row_load(&store, 141) && !store.row_bytes);
+        assert(!sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_order;RELEASE bad_order"));
+        assert(row_load(&store, 141) && record_get32(store.row_cache + 129) == 200);
         /* An interrupted transaction must not leave a parent or attachment. */
         unsigned char r[132] = {0};
         r[0] = 't';
-        rput(r + 8, 999);
-        rput(r + 124, 5);
+        record_put32(r + 8, 999);
+        record_put32(r + 124, 5);
         assert(sql(
             db,
             "CREATE TRIGGER disk_full BEFORE INSERT ON mail_attachments BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));

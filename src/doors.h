@@ -8,7 +8,6 @@ typedef struct Door Door;
 int doors_isolation_config(const char *);
 int doors_areapc88_config(const char *);
 int doors_config(const char *);
-void doors_list(unsigned, char *, size_t);
 void doors_listing(unsigned, DoorListing *);
 Door *door_start(unsigned, unsigned, uint32_t, const char *, unsigned, unsigned, uint64_t,
                  unsigned long, uint32_t, int terminal_select, DoorRequestError *);

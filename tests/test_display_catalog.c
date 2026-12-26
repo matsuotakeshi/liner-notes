@@ -1,4 +1,5 @@
 #include "display_resources.h"
+#include "display_stock.h"
 #include "display_fields.h"
 #include "net_cock_input.h"
 #include <assert.h>
@@ -30,6 +31,18 @@ static void check_stock(void) {
         {"net-cock", DISPLAY_MAIN_MENU},       {"vs", DISPLAY_MAIN_MENU},
         {"wwiv", DISPLAY_MAIN_MENU},           {"erika-k", DISPLAY_MAIN_MENU},
     };
+    const size_t count = sizeof(menus) / sizeof(menus[0]);
+    const char *profiles[sizeof(menus) / sizeof(menus[0])] = {0};
+    assert(!display_stock_uis(profiles, count - 1));
+    assert(!profiles[0]);
+    assert(display_stock_uis(profiles, count) == count);
+    for (size_t i = 0; i < count; i++) {
+        size_t found = 0;
+        for (size_t j = 0; j < count; j++) {
+            found += !strcmp(profiles[j], menus[i].ui);
+        }
+        assert(found == 1);
+    }
     const char *languages[] = {"ja", "en"};
     DisplayResources *catalog = NULL;
     assert(display_resources_load_stock(&catalog, "./runtime"));
@@ -39,6 +52,16 @@ static void check_stock(void) {
             char out[DISPLAY_OUTPUT_MAX + 1];
             assert(display_resources_render(catalog, menus[i].screen, &view, out, sizeof(out)));
             assert(*out);
+            /* A shared stock file is only a default for participating UIs. */
+            int personal = !strcmp(view.ui, "mmm") || !strcmp(view.ui, "mash");
+            assert(!!display_resources_render(catalog, DISPLAY_PERSONAL_FILE_USAGE, &view, out,
+                                              sizeof(out)) == personal);
+            int batch = !strcmp(view.ui, "net-cock");
+            assert(!!display_resources_render(catalog, DISPLAY_TRANSFER_BATCH_COMPLETE, &view, out,
+                                              sizeof(out)) == batch);
+            int transfer = strcmp(view.ui, "rtbbs") != 0;
+            assert(!!display_resources_render(catalog, DISPLAY_TRANSFER_COMPLETE, &view, out,
+                                              sizeof(out)) == transfer);
             if (strcmp(view.ui, "rtbbs") != 0) {
                 assert(!display_resources_render(catalog, DISPLAY_RTBBS_HELP_UNKNOWN, &view, out,
                                                  sizeof(out)));
@@ -56,6 +79,26 @@ static void check_banner(const DisplayResources *catalog, const DisplayContext *
         fprintf(stderr, "expected [%s], got [%s]\n", expected, out);
     }
     assert(strcmp(out, expected) == 0);
+}
+
+/* A resource parent is not necessarily a selectable login language. */
+static void check_language_parents(void) {
+    const char *uis[] = {"net-cock"};
+    DisplayResources *catalog = NULL;
+    assert(display_resources_load(&catalog, NULL, "tests/fixtures/display-languages", uis, 1));
+    char code[DISPLAY_LANGUAGE_SIZE] = "ja";
+    assert(!display_language_select(catalog, "zh-Hant", code));
+    assert(!display_language_select(catalog, "zh", code));
+    assert(!strcmp(code, "ja"));
+    assert(display_language_select(catalog, "ZH-hant-tw", code));
+    assert(!strcmp(code, "zh-Hant-TW"));
+    DisplayContext view = {.ui = "net-cock", .language = code};
+    check_banner(catalog, &view, "from script\r\n");
+    view.language = "zh-Hans";
+    check_banner(catalog, &view, "from English\r\n");
+    view.language = "zh-Hant";
+    check_banner(catalog, &view, "from English\r\n");
+    display_resources_free(catalog);
 }
 
 static void check_fields(void) {
@@ -94,6 +137,7 @@ static void check_fields(void) {
 int main(void) {
     check_schema();
     check_stock();
+    check_language_parents();
     check_fields();
     return 0;
 }

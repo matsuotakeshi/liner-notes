@@ -1,6 +1,11 @@
 #include "authentication_core.h"
 #include "authentication_form.h"
 #include "authentication_repository.h"
+#include "board_store.h"
+#include "board_policy.h"
+#include "board_policy_repository.h"
+#include "extras.h"
+#include "profile_store.h"
 #include "application_repository.h"
 #include "members.h"
 #include "member_core.h"
@@ -9,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+static int policy_bad, access_bad;
 static int healthy = 1, extra_bad, profile_bad, member_bad, moderation_bad, registration, pending,
            suspended, automatic;
 static int auth_id = 42, auth_calls, create_seen, save_calls, fail_save, notice_ok = 1, menu_ok = 1,
@@ -18,7 +24,8 @@ static char saved_values[2048][321];
 static const char *keys[] = {"HANDLE",  "BIO",     "LOCATION", "OCCUPATION", "INTERESTS",
                              "WEBSITE", "CONTACT", "MACHINE",  "BIRTHDAY",   "REALNAME",
                              "KANA",    "ADDRESS", "PHONE"};
-static char birthday[16], handle[81] = "Display";
+static char birthday[16], handle[82] = "Display";
+static unsigned handle_reads;
 static AuthenticationRequest request = {AUTH_LOGIN, "alice", "test-password", NULL};
 static void zero(const void *v, size_t n) {
     const unsigned char *p = v;
@@ -26,6 +33,7 @@ static void zero(const void *v, size_t n) {
         assert(!p[i]);
 }
 static void reset(void) {
+    policy_bad = access_bad = 0;
     healthy = 1;
     extra_bad = profile_bad = member_bad = moderation_bad = registration = pending = suspended =
         automatic = 0;
@@ -39,19 +47,43 @@ static void reset(void) {
     assert(today);
     strftime(birthday, sizeof(birthday), "2000-%m-%d", today);
 }
-int authentication_repository_healthy(void) {
+/* Observe probe order only while checking admission. */
+static unsigned probes;
+static int tracing;
+
+static void record_probe(unsigned id) {
+    if (tracing) {
+        assert(id == probes + 1);
+        probes++;
+    }
+}
+
+int board_settings_healthy(void) {
+    record_probe(1);
     return healthy;
 }
+int policy_broken(void) {
+    record_probe(2);
+    return policy_bad;
+}
+int board_policy_repository_broken(void) {
+    record_probe(3);
+    return access_bad;
+}
 int extras_broken(void) {
+    record_probe(4);
     return extra_bad;
 }
 int profile_store_broken(void) {
+    record_probe(5);
     return profile_bad;
 }
 int members_broken(void) {
+    record_probe(6);
     return member_bad;
 }
 int moderation_broken(void) {
+    record_probe(7);
     return moderation_bad;
 }
 int members_registration_mode(void) {
@@ -118,7 +150,12 @@ int application_repository_save(uint32_t id, ApplicationNoteField field, const c
 }
 const char *profile_value(uint32_t id, unsigned field) {
     assert(id == 42);
-    return field == 8 ? birthday : handle;
+    if (field == 8) {
+        return birthday;
+    }
+    assert(field == 0);
+    handle_reads++;
+    return handle;
 }
 MailOutcome mail_core_notice(const MailActor *actor, MailNotice *out) {
     assert(actor->user == 42 && actor->epoch == 19);
@@ -161,6 +198,38 @@ void authentication_repository_unread(uint32_t id, uint32_t *articles, uint32_t 
     *articles = 10;
     *boards = 2;
 }
+static void admission_order(void) {
+    /* Each bit represents one probe. The first failure wins, even when the
+     * request itself is malformed. All stores healthy means syntax rejection. */
+    static const AuthenticationOutcome outcomes[] = {
+        AUTH_BOARD_STORAGE,  AUTH_BOARD_STORAGE,  AUTH_BOARD_STORAGE,      AUTH_EXTRAS_STORAGE,
+        AUTH_EXTRAS_STORAGE, AUTH_MEMBER_STORAGE, AUTH_MODERATION_STORAGE, AUTH_REJECTED};
+    for (unsigned mask = 0; mask < 128; mask++) {
+        reset();
+        healthy = !(mask & 1);
+        policy_bad = mask & 2;
+        access_bad = mask & 4;
+        extra_bad = mask & 8;
+        profile_bad = mask & 16;
+        member_bad = mask & 32;
+        moderation_bad = mask & 64;
+        unsigned first = 0;
+        while (first < 7 && !(mask & (1u << first))) {
+            first++;
+        }
+        AuthenticationResult out;
+        memset(&out, 0xff, sizeof(out));
+        tracing = 1;
+        probes = 0;
+        assert(authentication_core(NULL, &out) == outcomes[first]);
+        tracing = 0;
+        assert(probes == (first == 7 ? 7 : first + 1));
+        assert(!auth_calls && !save_calls);
+        zero(&out, sizeof(out));
+    }
+    puts("PASS: first storage failure before authentication syntax, no later probes");
+}
+
 static void health_order(void) {
     reset();
     AuthenticationResult out;
@@ -180,6 +249,31 @@ static void health_order(void) {
     assert(authentication_core(&request, &out) == AUTH_MODERATION_STORAGE);
     assert(!auth_calls && !save_calls);
 }
+/* Closed registration must still allow existing members to sign in. */
+static void registration_modes(void) {
+    for (int mode = 0; mode <= 2; mode++) {
+        reset();
+        registration = mode;
+        AuthenticationResult out;
+        assert(authentication_core(&request, &out) == AUTHENTICATED);
+        assert(auth_calls == 1 && !create_seen);
+        request.mode = AUTH_REGISTER;
+        pending = mode == 1;
+        if (mode == 2) {
+            assert(authentication_core(&request, &out) == AUTH_REGISTRATION_CLOSED);
+            assert(auth_calls == 1 && !create_seen && !save_calls);
+            zero(&out, sizeof(out));
+        } else {
+            assert(authentication_core(&request, &out) ==
+                   (mode == 1 ? AUTH_APPLICATION_PENDING : AUTHENTICATED));
+            assert(auth_calls == 2 && create_seen);
+            if (mode == 1) {
+                zero(&out.session, sizeof(out.session));
+            }
+        }
+    }
+}
+
 static void rejection_and_policy(void) {
     reset();
     AuthenticationResult out;
@@ -313,6 +407,24 @@ static void pending_and_partial_save(void) {
     assert(authentication_core(&request, &out) == AUTHENTICATED && out.automatic_id);
     assert(!strcmp(out.account_name, out.session.login));
 }
+static void bootstrap_display_limits(void) {
+    reset();
+    AuthenticationResult out;
+    for (size_t size = 79; size <= 81; size++) {
+        memset(handle, 'H', size);
+        handle[size] = 0;
+        handle_reads = 0;
+        assert(authentication_core(&request, &out) == AUTHENTICATED);
+        assert(handle_reads == 1);
+        assert(!strcmp(out.session.login, "alice"));
+        size_t kept = size < 80 ? size : 80;
+        handle[0] = 'X';
+        assert(strlen(out.session.handle) == kept);
+        assert(strspn(out.session.handle, "H") == kept);
+    }
+    puts("PASS: authentication owns the bounded display name separately from the login");
+}
+
 static void bootstrap_and_cleanup(void) {
     reset();
     AuthenticationResult out;
@@ -338,11 +450,14 @@ static void bootstrap_and_cleanup(void) {
     assert(authentication_core(&request, NULL) == AUTH_REJECTED);
 }
 int main(void) {
+    admission_order();
     health_order();
+    registration_modes();
     rejection_and_policy();
     decoding_and_validation();
     form_boundary();
     pending_and_partial_save();
+    bootstrap_display_limits();
     bootstrap_and_cleanup();
     puts(
         "PASS: 6 authentication groups (health/admission, policy, forms/bounds, pending/partial save, bootstrap/cleanup)");

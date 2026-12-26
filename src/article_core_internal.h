@@ -1,12 +1,45 @@
 #ifndef LINER_ARTICLE_CORE_INTERNAL_H
 #define LINER_ARTICLE_CORE_INTERNAL_H
 #include "article_core.h"
+#include "article_repository.h"
 #include "catalog.h"
 
 /** Guest eligibility only. Board and content permissions still apply per operation. */
 typedef enum { ARTICLE_MEMBER_ONLY, ARTICLE_ALLOW_GUEST } ArticleAccess;
 
 enum { ARTICLE_SCAN_LIMIT = 256, ARTICLE_TITLE_BYTES = 80, ARTICLE_NAME_BYTES = 32 };
+
+/**
+ * @brief Release the current board grants and discard a partial result on error.
+ * @param[in] result Outcome after the operation has finished using the grants.
+ * @param[in,out] out Non-NULL result structure. The caller handles any separate text buffer.
+ * @param[in] size Full result size in bytes, including unused rows.
+ * @return The original outcome. Successful results are left intact.
+ * @note Use only after installing a policy context, including a guest context.
+ */
+ArticleOutcome article_finish_output(ArticleOutcome result, void *out, size_t size);
+
+/** Finish the result as in article_finish_output, then on failure clear the
+ * separate caller-owned text buffer if present. Capacity is in bytes. */
+ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size, char *text,
+                                   size_t capacity);
+
+/**
+ * @brief Check read state after scope and visibility checks, without marking the article.
+ * @param[in] user User ID as selected by the caller's browsing policy.
+ * @param[in] id Visible article ID.
+ * @param[out] seen Set only on success. A storage failure must not count as unread.
+ * @return ARTICLE_OK or ARTICLE_READ_STATE_STORAGE.
+ */
+ArticleOutcome article_lookup_seen(uint32_t user, uint32_t id, int *seen);
+
+/**
+ * @brief Copy the common fields of a visible article without adding list-only details.
+ * @param[out] out Caller-owned, zero-initialized row. Author and date remain untouched.
+ * @param[in] id Validated article ID.
+ * @param[in] article Borrowed metadata after the caller's scope and visibility checks.
+ */
+void article_copy_summary(ArticleSummary *out, uint32_t id, const ArticleMetadata *article);
 
 /**
  * @brief Check stores in the legacy error order, then revalidate session identity.
@@ -47,6 +80,20 @@ static inline ArticleOutcome article_check_board(const ArticleActor *actor, Arti
         return result;
     }
     return catalog_read(board, actor ? actor->user : 0) ? ARTICLE_OK : ARTICLE_BOARD_DENIED;
+}
+
+/**
+ * @brief Distinguish hidden articles from storage failures after checking scope.
+ * @param[in] id Existing article in the selected board.
+ * @return ARTICLE_STORAGE on lookup failure, ARTICLE_HIDDEN if unavailable, else ARTICLE_OK.
+ * @note The legacy mark selector intentionally coalesces these errors before login.
+ */
+static inline ArticleOutcome article_require_visible(uint32_t id) {
+    int hidden = article_repository_unavailable(id);
+    if (hidden < 0) {
+        return ARTICLE_STORAGE;
+    }
+    return hidden ? ARTICLE_HIDDEN : ARTICLE_OK;
 }
 
 /** Return zero for NULL and limit + 1 for overlong text. Limits are bounded byte counts. */

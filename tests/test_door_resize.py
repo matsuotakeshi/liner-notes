@@ -149,10 +149,20 @@ os.write(1, b"INPUT OK\\r\\n")
             for _ in range(3):
                 naws(a, 100, 30)
             assert size(a, (100, 30)) == second
+            # Apply a single changed axis even when the other value is unchanged.
+            naws(a, 103, 30)
+            size(a, (103, 30))
+            naws(a, 103, 32)
+            size(a, (103, 32))
             # Real split SB packet: do not apply until IAC SE is complete.
             a.send(b'\xff\xfa\x1f\x00\x78')
             assert b'PONG' in b.cmd('PING')
             a.send(b'\x00\x28\xff\xf0')
+            size(a, (120, 40))
+            # Both axes contain the Door escape byte inside Telnet control data.
+            naws(a, 29, 29)
+            size(a, (29, 29))
+            naws(a, 120, 40)
             size(a, (120, 40))
             # Short/long NAWS payloads are ignored; keep the same PTY size.
             a.send(b'\xff\xfa\x1f\x00\x64\x00\xff\xf0')

@@ -1,17 +1,18 @@
 #ifndef LINER_VAULT_TYPES_H
 #define LINER_VAULT_TYPES_H
+#include "app_limits.h"
 #include "principal.h"
 #include <stddef.h>
 #include <stdint.h>
 #define VAULT_ID_MAX 0x7ffffffeu
 #define VAULT_MAX_FILES 2000
-#define VAULT_MAX_BYTES (1024u * 1024u * 1024u)
 #define VAULT_TOTAL_BYTES (16ULL * 1024 * 1024 * 1024)
-#define VAULT_BATCH_BYTES (16ULL * 1024 * 1024 * 1024)
 #define VAULT_CHUNK 768
 #define VAULT_BLOCK 65536
 #define VAULT_MAX_EVENTS 10000
-#define VAULT_CATEGORY_BYTES 48
+/* One storage page of files, categories or boards. Audit pages have a separate limit. */
+enum { VAULT_PAGE_ENTRIES = 8 };
+#define VAULT_PROTOCOL_BYTES 11
 #define VAULT_UPLOADS 24
 #define VAULT_UPLOADS_PER_SUBJECT 2
 typedef enum {
@@ -30,17 +31,22 @@ typedef struct {
     unsigned char sha256[32];
     char name[128], description[256], publisher[80], category[VAULT_CATEGORY_BYTES + 1];
 } VaultEntry;
+/** Maximum text bytes in a vault event, excluding its NUL terminator. */
+enum { VAULT_EVENT_TEXT_BYTES = 240 };
 typedef struct {
     uint32_t sequence, file;
     uint64_t at;
-    char action, actor[80], before[241], after[241];
+    char action;
+    char actor[80];
+    char before[VAULT_EVENT_TEXT_BYTES + 1];
+    char after[VAULT_EVENT_TEXT_BYTES + 1];
 } VaultEvent;
 typedef struct {
     char name[VAULT_CATEGORY_BYTES + 1];
     uint32_t count;
 } VaultCategory;
 typedef struct {
-    char name[49], read[65], upload[65], display[81], info[8193], sigop[80];
+    char name[VAULT_CATEGORY_BYTES + 1], read[65], upload[65], display[81], info[8193], sigop[80];
     int can_upload, can_manage, menu, locked;
     unsigned order, keep;
 } VaultBoard;

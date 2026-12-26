@@ -13,9 +13,9 @@ static ActivityOutcome authorize(const ActivityActor *actor) {
         return ACTIVITY_MODERATION_STORAGE;
     if (!actor || !actor->user)
         return ACTIVITY_LOGIN;
-    if (!members_name(actor->user) || moderation_suspended(actor->user) ||
-        moderation_epoch(actor->user) != actor->epoch)
+    if (!members_name(actor->user) || moderation_session_revoked(actor->user, actor->epoch)) {
         return ACTIVITY_REVOKED;
+    }
     return ACTIVITY_OK;
 }
 int gather_line_valid(const char *text) {

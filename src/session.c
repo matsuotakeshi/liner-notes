@@ -6,6 +6,8 @@
 #include "session_io.h"
 #include "terminal_pager.h"
 #include "runtime_limits.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <openssl/crypto.h>
 
@@ -25,6 +27,13 @@ static int enqueue_operation(void *context, const BoardRequest *q) {
 }
 SessionOperationStatus session_submit(Session *s, OperationRequest *q) {
     return session_core_submit(&s->core, q, (SessionOperationPort){NULL, enqueue_operation});
+}
+
+SessionOperationStatus session_submit_owned(Session *s, OperationRequest *q) {
+    SessionOperationStatus status = session_submit(s, q);
+    OPENSSL_cleanse(q, sizeof(*q));
+    free(q);
+    return status;
 }
 
 int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int boards, int members,
@@ -67,7 +76,7 @@ void session_dispose(Session *s) {
 }
 
 int session_ready(const Session *s) {
-    return s->core.active && !s->core.wake && !s->core.pending && !s->core.closing &&
+    return session_core_live(&s->core) && !s->core.wake && !s->core.pending &&
            !s->connection.zmodem && !session_ui_snapshot(s).hold_input;
 }
 
@@ -99,11 +108,6 @@ int session_line(Session *s, const char *text, size_t size, uint64_t now) {
     return 1;
 }
 
-int session_keys(const Session *s) {
-    const SessionUiAdapter *a = s->ui_binding.active;
-    return a && a->keys && a->key && !session_secret(s) && a->keys(s);
-}
-
 void session_key(Session *s, unsigned char key, uint64_t now) {
     if (!session_ready(s) || !session_keys(s))
         return;
@@ -112,8 +116,8 @@ void session_key(Session *s, unsigned char key, uint64_t now) {
 }
 
 void session_revoke(Session *s) {
-    int notify = s->core.active && !s->core.closing;
-    int transport = s->connection.door || s->connection.binary || s->connection.zmodem;
+    int notify = session_core_live(&s->core);
+    int transport = session_binary_output(s);
     session_core_revoke(&s->core);
     session_display_init_theme(s);
     chat_disconnect(s->core.id);
@@ -145,7 +149,7 @@ int session_logout(Session *s) {
 }
 
 void session_impl_binary_frame(Session *s, unsigned char kind, const void *data, size_t size) {
-    unsigned char frame[BOARD_REPLY + 6];
+    unsigned char frame[BOARD_REPLY + BINARY_V1_PREFIX_BYTES + 1];
     size_t written;
     if (!connector_frame_encode(kind, data, size, BOARD_REPLY, frame, sizeof(frame), &written)) {
         session_abort(s);
@@ -158,4 +162,16 @@ void session_impl_binary_frame(Session *s, unsigned char kind, const void *data,
 void session_impl_queue_text(Session *s, const char *text) {
     if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text)))
         session_abort(s);
+}
+
+void session_send_probe(Session *s) {
+    char greeting[64];
+    snprintf(greeting, sizeof(greeting), "RTBBS-PROBE %lu\r\n", s->core.id);
+    session_impl_queue_text(s, greeting);
+}
+
+int session_queue_text_callback(void *context, const char *text) {
+    Session *s = context;
+    session_impl_queue_text(s, text);
+    return s->core.active;
 }

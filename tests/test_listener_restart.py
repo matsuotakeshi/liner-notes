@@ -23,7 +23,15 @@ def start(binary, address, port):
         p.kill()
         p.wait()
         raise AssertionError((address, port, lines, p.stderr.read()))
-    return p, int(lines[0].split()[-1])
+    try:
+        bound = int(lines[0].split()[-1])
+        assert 0 < bound <= 65535 and (not port or port == bound), (port, lines)
+        assert lines[0] == f'LISTEN {address} {bound}\n', lines
+    except (ValueError, AssertionError):
+        p.kill()
+        p.wait()
+        raise
+    return p, bound
 
 
 def stop(p):
@@ -39,6 +47,33 @@ def stop(p):
     assert p.returncode == 0 and not errors, (p.returncode, errors)
 
 
+def occupied_listener(binary, address, port):
+    """A failed second bind must not disrupt an already accepted connection."""
+    with socket.create_connection(('127.0.0.1', port), timeout=5) as peer:
+        with peer.makefile('rb') as replies:
+            assert replies.readline().startswith(b'RTBBS-PROBE ')
+            peer.sendall(b'ECHO active')
+            collision = subprocess.run(
+                [binary, '--bind', address, str(port)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert collision.returncode != 0 and not collision.stdout, collision
+            assert f'listen setup failed: bind {address}:{port}:' in collision.stderr, (
+                collision.stderr
+            )
+            if os.name != 'nt':
+                assert 'errno=' in collision.stderr, collision.stderr
+            else:
+                assert 'Winsock error ' in collision.stderr, collision.stderr
+            peer.sendall(b' peer\r\nPING\r\nQUIT\r\n')
+            assert replies.readline() == b'active peer\r\n'
+            assert replies.readline() == b'PONG\r\n'
+            assert replies.readline() == b'BYE\r\n'
+            assert replies.read(1) == b''
+
+
 def run(binary):
     binary = str(Path(binary).resolve())
     for address in ('127.0.0.1', '0.0.0.0'):
@@ -47,18 +82,7 @@ def run(binary):
             p, port = start(binary, address, port)
             try:
                 if iteration == 0:
-                    collision = subprocess.run(
-                        [binary, '--bind', address, str(port)],
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                    )
-                    assert collision.returncode != 0, collision
-                    assert f'listen setup failed: bind {address}:{port}:' in collision.stderr, (
-                        collision.stderr
-                    )
-                    if os.name != 'nt':
-                        assert 'errno=' in collision.stderr, collision.stderr
+                    occupied_listener(binary, address, port)
                 with socket.create_connection(('127.0.0.1', port), timeout=5) as client:
                     assert client.recv(4096).startswith(b'RTBBS-PROBE ')
                     client.sendall(b'PING\r\n')

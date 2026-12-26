@@ -17,37 +17,37 @@ typedef struct {
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultEntry rows[8];
-    uint64_t downloads[8];
+    VaultEntry rows[VAULT_PAGE_ENTRIES];
+    uint64_t downloads[VAULT_PAGE_ENTRIES];
 } VaultQueryFiles;
 typedef struct {
     size_t count;
     uint64_t bytes;
-    uint32_t ids[16];
+    uint32_t ids[BATCH_CAPACITY];
 } VaultQueryMatch;
 typedef struct {
-    char name[49], display[81];
+    char name[VAULT_CATEGORY_BYTES + 1], display[81];
 } VaultQueryChild;
 /* Keep the legacy whole-backend-page rule: seven already collected children
  * plus eight on the final page can produce fifteen, without losing its cursor. */
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultQueryChild rows[15];
+    VaultQueryChild rows[2 * VAULT_PAGE_ENTRIES - 1];
 } VaultQueryChildren;
 typedef struct {
     VaultEntry entry;
-    char protocol[12];
+    char protocol[VAULT_PROTOCOL_BYTES + 1];
 } VaultQueryDetail;
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultBoard rows[8];
+    VaultBoard rows[VAULT_PAGE_ENTRIES];
 } VaultQueryBoards;
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultCategory rows[8];
+    VaultCategory rows[VAULT_PAGE_ENTRIES];
 } VaultQueryCategories;
 typedef struct {
     size_t count;

@@ -116,6 +116,22 @@ SessionUiSelection session_ui_preflight(const Session *, const char *);
 SessionUiSelection session_ui_choose(Session *, const char *);
 int session_ui_legacy_connector(Session *);
 int session_ui_save_choice(Session *, const char *);
+typedef enum {
+    UI_CHOICE_SAVE_PENDING,
+    UI_CHOICE_SESSION_ONLY,
+    UI_CHOICE_SAVE_FAILED,
+    UI_CHOICE_BUSY,
+    UI_CHOICE_UNAVAILABLE
+} SessionUiChoice;
+
+/**
+ * @brief Apply a terminal choice and submit the member preference if applicable.
+ * @param[in,out] s Session whose adapter may change before the save request.
+ * @param[in] name Borrowed, resolved profile name. Ignored when resetting.
+ * @param[in] reset Select the station default and request removal of the preference.
+ * @return A pending save requires a separate completion. A failed save keeps the UI.
+ */
+SessionUiChoice session_ui_apply_choice(Session *s, const char *name, int reset);
 /* Config is copied; immutable adapters and their names must outlive the Session.
  * Registration/configuration is administrator-side C API, never client input.
  */

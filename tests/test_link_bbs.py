@@ -1,6 +1,7 @@
 """Three real BBS runtimes: ring/star, reply IDs, edits, withdrawals, replay."""
 
 import asyncio, hashlib, sqlite3, subprocess, sys, tempfile
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,6 +11,35 @@ from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_bbs import Core, export_board, apply_pending
 from webui.bridge import Bridge, response_data
 from test_board import Server
+
+
+def check_recovery_order(binary, directory):
+    """An inconsistent import stops startup before the next pending checkpoint."""
+    notes = directory / 'notes'
+    database = directory / 'notes.features.sqlite'
+    before = notes.read_bytes()
+    with closing(sqlite3.connect(database)) as db, db:
+        (digest,) = db.execute('SELECT body_hash FROM link_articles WHERE local_id=3').fetchone()
+        db.execute('UPDATE link_articles SET body_hash=? WHERE local_id=3', ('0' * 64,))
+    failed = subprocess.run(
+        [
+            binary,
+            '--link-accounts',
+            str(directory / 'accounts'),
+            '--telnet',
+            '0',
+            str(notes),
+            str(directory / 'members'),
+        ],
+        capture_output=True,
+        timeout=30,
+    )
+    assert failed.returncode == 1 and b'link: configuration or recovery failed' in failed.stderr
+    assert b'LISTEN ' not in failed.stdout and notes.read_bytes() == before
+    with closing(sqlite3.connect(database)) as db, db:
+        states = db.execute('SELECT local_id,done FROM link_articles ORDER BY local_id').fetchall()
+        assert states == [(1, 1), (2, 1), (3, 0), (4, 0)], states
+        db.execute('UPDATE link_articles SET body_hash=? WHERE local_id=3', (digest,))
 
 
 async def exercise(binary, p):
@@ -43,7 +73,8 @@ async def exercise(binary, p):
                 d / 'notes',
                 members=d / 'members',
                 telnet=True,
-                options=['--link-accounts', str(d / 'accounts')],
+                options=['--link-accounts', str(d / 'accounts')]
+                + (['--max-user-posts', '1'] if i == 2 else []),
             )
             servers.append(server)
             core = await Core(
@@ -129,6 +160,23 @@ async def exercise(binary, p):
                 stores[i].db.execute('UPDATE events SET applied=0')
             await apply_pending(stores[i], cores[i], {board: 1})
             assert (dirs[i] / 'notes').stat().st_size == before
+        # Exercise the authenticated connector independently of peer synchronization.
+        # Remote articles must not use the connector account's single local post.
+        await cores[2].select(1)
+        remote = dict(
+            origin=ids[0],
+            article='e' * 64,
+            revision=1,
+            created=0x100000001,
+            kind='post',
+            author='remote',
+            title='remote title',
+            body='original payload\r\n',
+        )
+        assert await cores[2].apply(remote, 3) == 4
+        checkpoint = dict(remote, kind='checkpoint', title='latest title', revision=5)
+        assert await cores[2].apply(checkpoint, 3) == 4
+        await post(cores[2].bridge, 'local post', 'local payload')
         for i in range(3):
             await users[i].close()
             await cores[i].close()
@@ -136,6 +184,8 @@ async def exercise(binary, p):
             # Simulate interruption after applying a change but before its receipt.
             with sqlite3.connect(str(dirs[i] / 'notes') + '.features.sqlite') as db:
                 db.execute('UPDATE link_articles SET done=0')
+            if i == 2:
+                check_recovery_order(binary, dirs[i])
             before = (dirs[i] / 'notes').stat().st_size
             servers[i] = Server(
                 binary,
@@ -151,6 +201,17 @@ async def exercise(binary, p):
             await cores[i].select(1)
             item = await cores[i].snapshot(3, True)
             assert item['id'] == 3 and len(item['body'].encode()) == 262144
+        item = await cores[2].snapshot(4, True)
+        assert item['parent'] == 3 and item['created'] == remote['created']
+        assert item['author'] == f'@{ids[0][:8]}:remote'
+        assert item['title'] == checkpoint['title'] and item['body'] == remote['body']
+        assert item['revision'] == 5
+        with closing(sqlite3.connect(dirs[2] / 'notes.features.sqlite')) as db:
+            assert db.execute('SELECT count(*) FROM link_articles WHERE done=1').fetchone() == (4,)
+        print('PASS: ordered link recovery stops at mismatch and resumes after repair')
+        local = await cores[2].snapshot(5, True)
+        assert local['author'] == 'link' and local['body'] == 'local payload\r\n'
+        print('PASS: remote timestamp, checkpoint and independent local quota after restart')
         # An intent without a committed article is removed, never mistaken for a
         # later local article that happens to receive the reserved next number.
         await cores[1].close()

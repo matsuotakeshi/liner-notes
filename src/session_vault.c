@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
-#include "batch_protocol.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
 #include "editor_commands.h"
@@ -68,6 +67,54 @@ static DisplayScreen audit_action_label(char action) {
     }
 }
 
+/* Row fields borrow these buffers until the whole catalog has been rendered. */
+typedef struct {
+    char dates[DISPLAY_LIST_MAX][80];
+    char actions[DISPLAY_LIST_MAX][80];
+    char unknown_actor[80], empty[80];
+} VaultAuditLabels;
+
+static int vault_audit_rows(Session *s, const VaultQueryAudit *audit, VaultAuditLabels *labels,
+                            DisplayListRow *rows) {
+    labels->unknown_actor[0] = labels->empty[0] = 0;
+    for (size_t i = 0; i < audit->count; i++) {
+        const VaultEvent *event = &audit->rows[i];
+        int category = event->action == 'C', protocol = event->action == 'Q';
+        int changed = category || protocol;
+        int unknown = !strcmp(event->actor, "unknown");
+        if (!session_display_label(s, audit_action_label(event->action), labels->actions[i],
+                                   sizeof(labels->actions[i]))) {
+            return 0;
+        }
+        if (!date_display_local(event->at, labels->dates[i], sizeof(labels->dates[i])) &&
+            !session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_DATE, labels->dates[i],
+                                   sizeof(labels->dates[i]))) {
+            return 0;
+        }
+        if (unknown && !*labels->unknown_actor &&
+            !session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR, labels->unknown_actor,
+                                   sizeof(labels->unknown_actor))) {
+            return 0;
+        }
+        if ((!changed || !*event->before || !*event->after) && !*labels->empty &&
+            !session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_EMPTY, labels->empty,
+                                   sizeof(labels->empty))) {
+            return 0;
+        }
+        rows[i] =
+            (DisplayListRow){.number = event->sequence,
+                             .id = event->file,
+                             .action_label = labels->actions[i],
+                             .date = labels->dates[i],
+                             .author = unknown ? labels->unknown_actor : event->actor,
+                             .category_changed = category,
+                             .protocol_changed = protocol,
+                             .before = changed && *event->before ? event->before : labels->empty,
+                             .after = changed && *event->after ? event->after : labels->empty};
+    }
+    return 1;
+}
+
 static int vault_catalog_display(Session *s, const OperationPage *page, int paginate, char *text,
                                  size_t capacity) {
     Ui *ui = &rtbbs(s)->presentation.ui;
@@ -76,8 +123,7 @@ static int vault_catalog_display(Session *s, const OperationPage *page, int pagi
     uint32_t next;
     size_t count;
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][80], labels[DISPLAY_LIST_MAX][80], unknown_actor[80] = "",
-                                                                    empty[80] = "";
+    VaultAuditLabels labels;
     switch (page->kind) {
     case OPERATION_PAGE_FILE_BOARDS: {
         const VaultQueryBoards *boards = &page->data.file_boards;
@@ -112,31 +158,8 @@ static int vault_catalog_display(Session *s, const OperationPage *page, int pagi
         kind = DISPLAY_VAULT_EVENT_ROWS;
         count = audit->count;
         next = audit->next;
-        for (size_t i = 0; i < count; i++) {
-            const VaultEvent *event = &audit->rows[i];
-            int category = event->action == 'C', protocol = event->action == 'Q';
-            int unknown = !strcmp(event->actor, "unknown");
-            if (!session_display_label(s, audit_action_label(event->action), labels[i],
-                                       sizeof(labels[i])) ||
-                (!date_display_local(event->at, dates[i], sizeof(dates[i])) &&
-                 !session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_DATE, dates[i],
-                                        sizeof(dates[i]))) ||
-                (unknown && !*unknown_actor &&
-                 !session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR, unknown_actor,
-                                        sizeof(unknown_actor))) ||
-                (((!category && !protocol) || !*event->before || !*event->after) && !*empty &&
-                 !session_display_label(s, DISPLAY_GUIDE_RT_HISTORY_EMPTY, empty, sizeof(empty))))
-                return 0;
-            rows[i] = (DisplayListRow){
-                .number = event->sequence,
-                .id = event->file,
-                .action_label = labels[i],
-                .date = dates[i],
-                .author = unknown ? unknown_actor : event->actor,
-                .category_changed = category,
-                .protocol_changed = protocol,
-                .before = (category || protocol) && *event->before ? event->before : empty,
-                .after = (category || protocol) && *event->after ? event->after : empty};
+        if (!vault_audit_rows(s, audit, &labels, rows)) {
+            return 0;
         }
         break;
     }
@@ -144,61 +167,78 @@ static int vault_catalog_display(Session *s, const OperationPage *page, int pagi
         return 0;
     }
     if (!session_display_render_list(s, kind, (DisplayListView){.next = next, .show_footer = 1},
-                                     rows, count, !paginate, text, capacity))
+                                     rows, count, !paginate, text, capacity)) {
         return 0;
+    }
     ui->view = view;
     ui->next = next;
     return 1;
 }
 
-int session_rtbbs_vault_display(Session *s, const OperationPage *page) {
-    if (!session_rtbbs_display_available(s))
+static int render_vault_board(Session *s, const VaultBoard *board, int extended, char *text,
+                              size_t capacity) {
+    DisplayMenuView menu = {.vault_board = board, .vault_board_extended = extended};
+    if (!session_display_render_menu(s, DISPLAY_VAULT_SETTINGS, &menu, 1, text, capacity)) {
         return 0;
+    }
+    if (!menu.vault_board_extended) {
+        return 1;
+    }
+    /* Board guides are content, independent of the two templates. */
+    size_t used = strlen(text), guide_length = strlen(board->info);
+    if (guide_length >= capacity - used) {
+        return 0;
+    }
+    memcpy(text + used, board->info, guide_length);
+    used += guide_length;
+    return session_display_render_menu(s, DISPLAY_VAULT_OPTIONS, &menu, 1, text + used,
+                                       capacity - used);
+}
+
+static int render_vault_text(Session *s, const OperationFileText *file, int ansi, char *text,
+                             size_t capacity) {
+    DisplayListRow row = {.id = file->id, .number = file->offset};
+    DisplayMenuView view = {.row = &row, .list = {.next = file->next}};
+    if (!session_display_render_menu(s, DISPLAY_GUIDE_RT_FILE_TEXT_HEADING, &view, ansi, text,
+                                     capacity)) {
+        return 0;
+    }
+    size_t used = strlen(text);
+    if (file->size > sizeof(file->text) || capacity - used < file->size + 3) {
+        return 0;
+    }
+    /* The sanitized file contents are data, never a display resource. */
+    memcpy(text + used, file->text, file->size);
+    used += file->size;
+    memcpy(text + used, "\r\n", 3);
+    used += 2;
+    return !file->next || session_display_render_menu(s, DISPLAY_BOARD_HISTORY_FOOTER, &view, ansi,
+                                                      text + used, capacity - used);
+}
+
+int session_rtbbs_vault_display(Session *s, const OperationPage *page) {
+    if (!session_rtbbs_display_available(s)) {
+        return 0;
+    }
     Ui *ui = &rtbbs(s)->presentation.ui;
     int paginate = rtbbs(s)->presentation.pager_enabled && !rtbbs(s)->reading.reader.automatic;
     char text[DISPLAY_OUTPUT_MAX];
     if (page->kind == OPERATION_PAGE_FILE_BOARD_INFO) {
         /* This screen precedes child navigation and has no retained pager. */
         paginate = 0;
-        const VaultBoard *board = &page->data.file_board_info.board;
-        DisplayMenuView menu = {.vault_board = board,
-                                .vault_board_extended = page->data.file_board_info.extended};
-        if (!session_display_render_menu(s, DISPLAY_VAULT_SETTINGS, &menu, !paginate, text,
-                                         sizeof(text)))
+        if (!render_vault_board(s, &page->data.file_board_info.board,
+                                page->data.file_board_info.extended, text, sizeof(text))) {
             goto unavailable;
-        if (menu.vault_board_extended) {
-            size_t used = strlen(text), guide_length = strlen(board->info);
-            if (guide_length >= sizeof(text) - used)
-                goto unavailable;
-            /* Board guides are content, independent of the two templates. */
-            memcpy(text + used, board->info, guide_length);
-            used += guide_length;
-            if (!session_display_render_menu(s, DISPLAY_VAULT_OPTIONS, &menu, !paginate,
-                                             text + used, sizeof(text) - used))
-                goto unavailable;
         }
     } else if (page->kind == OPERATION_PAGE_FILE_TEXT) {
-        const OperationFileText *file = &page->data.file_text;
-        DisplayListRow row = {.id = file->id, .number = file->offset};
-        DisplayMenuView view = {.row = &row, .list = {.next = file->next}};
-        if (!session_display_render_menu(s, DISPLAY_GUIDE_RT_FILE_TEXT_HEADING, &view, !paginate,
-                                         text, sizeof(text)))
+        if (!render_vault_text(s, &page->data.file_text, !paginate, text, sizeof(text))) {
             return 0;
-        size_t used = strlen(text);
-        if (file->size > sizeof(file->text) || sizeof(text) - used < file->size + 3)
-            return 0;
-        /* The sanitized file contents are data, never a display resource. */
-        memcpy(text + used, file->text, file->size);
-        used += file->size;
-        memcpy(text + used, "\r\n", 3);
-        used += 2;
-        if (file->next && !session_display_render_menu(s, DISPLAY_BOARD_HISTORY_FOOTER, &view,
-                                                       !paginate, text + used, sizeof(text) - used))
-            return 0;
+        }
     } else if (page->kind == OPERATION_PAGE_FILE_DETAIL) {
         if (!session_display_vault_detail(s, &page->data.file_detail, !paginate, text,
-                                          sizeof(text)))
+                                          sizeof(text))) {
             return 0;
+        }
         if (ui->view != UI_FILES) {
             ui->view = UI_FILES;
             ui->next = 0;
@@ -207,26 +247,23 @@ int session_rtbbs_vault_display(Session *s, const OperationPage *page) {
     } else if (page->kind == OPERATION_PAGE_FILES) {
         const VaultQueryFiles *data = &page->data.files;
         VaultListingKind mode = page->vault.kind;
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_vault_rows(data, rows);
         DisplayListView view = {.query = page->vault.argument,
                                 .search = mode == VAULT_LIST_SEARCH,
                                 .scoped = mode == VAULT_LIST_SCOPE,
                                 .news = mode == VAULT_LIST_NEWS,
-                                .next = data->next,
                                 .show_footer = 1};
-        if (!session_display_render_list(s, DISPLAY_FILE_ROWS, view, rows, data->count, !paginate,
-                                         text, sizeof(text)))
+        if (!session_display_render_vault_files(s, data, view, !paginate, text, sizeof(text))) {
             return 0;
+        }
         ui->view = UI_FILES;
         ui->next = data->next;
         ui->file_mode = mode;
         snprintf(ui->file_query, sizeof(ui->file_query), "%s", page->vault.argument);
     } else if (!vault_catalog_display(s, page, paginate, text, sizeof(text))) {
-        if (page->kind != OPERATION_PAGE_FILE_AUDIT)
-            return 0;
-        session_display_unavailable(s);
-        return 1;
+        if (page->kind == OPERATION_PAGE_FILE_AUDIT) {
+            goto unavailable;
+        }
+        return 0;
     }
     session_rtbbs_queue_display(s, text, paginate);
     return 1;
@@ -236,17 +273,11 @@ unavailable:
 }
 
 static int render_children(Session *s, const OperationPage *page) {
-    if (page->kind != OPERATION_PAGE_FILE_CHILDREN || !session_rtbbs_display_available(s))
+    if (page->kind != OPERATION_PAGE_FILE_CHILDREN || !session_rtbbs_display_available(s)) {
         return 0;
-    const VaultQueryChildren *children = &page->data.file_children;
-    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
-    for (size_t i = 0; i < children->count; i++) {
-        const VaultQueryChild *child = &children->rows[i];
-        rows[i] = (DisplayListRow){
-            .number = (unsigned)i + 1, .title = child->name, .description = child->display};
     }
-    DisplayListView view = {.path = page->vault.argument, .next = children->next, .show_footer = 1};
-    return session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS, view, rows, children->count);
+    DisplayListView view = {.path = page->vault.argument, .show_footer = 1};
+    return session_display_emit_vault_children(s, &page->data.file_children, view, 1);
 }
 
 typedef enum {
@@ -368,10 +399,9 @@ int session_impl_vault_command(Session *s, char *line) {
     BoardRequest q = {.op = 'Y', .action = command->action};
     if (!parse_vault_arguments(&q, command->arguments, argument)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
-    } else if (command->display) {
-        session_rtbbs_submit_display(s, &q);
     } else {
-        session_impl_submit(s, &q);
+        session_rtbbs_submit_reply(s, &q,
+                                   command->display ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
     }
     return 1;
 }
@@ -383,12 +413,7 @@ int session_impl_vault_children_result(Session *s, const BoardResult *completion
         return 0;
     }
     VaultNavigation *vault = &rtbbs(s)->files.vault;
-    vault_children_begin(vault);
-    size_t capacity = sizeof(feedback->children) / sizeof(feedback->children[0]);
-    for (unsigned i = 0; i < feedback->child_count && i < capacity; i++) {
-        vault_children_row(vault, i + 1, feedback->children[i]);
-    }
-    vault->next = feedback->child_next;
+    vault_children_replace(vault, feedback->children, feedback->child_count, feedback->child_next);
     if (!render_children(s, &completion->page)) {
         session_impl_queue_text(s, completion->text);
     }
@@ -421,8 +446,8 @@ int session_impl_batch_copy_result(Session *s, const BoardResult *completion, ui
         session_impl_prompt(s);
         return 1;
     }
-    BoardRequest q = {.op = 'Y', .action = VAULT_CMD_COPY, .number = next};
-    strcpy(q.body, files->batch.copy_path);
+    BoardRequest q = {0};
+    session_batch_copy_request(&q, &files->batch, next);
     session_impl_submit(s, &q);
     return 1;
 }
@@ -448,21 +473,10 @@ static void change_receipt(Session *s, const OperationFeedback *feedback) {
 }
 
 static void show_batch_match(Session *s, const OperationFeedback *feedback) {
-    BatchIds selected = {.count = feedback->count};
-    memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
-    batch_replace(&rtbbs(s)->files.batch, &selected);
-    char ids[192], text[384];
-    if (!batch_format_ids(&selected, ids, sizeof(ids))) {
+    BatchIds selected = session_batch_apply_match(&rtbbs(s)->files.batch, feedback);
+    if (!session_rtbbs_batch_display(s, &selected, 0)) {
         session_abort(s);
         return;
-    }
-    if (!session_rtbbs_batch_display(s, ids, 0)) {
-        snprintf(text, sizeof(text),
-                 rtbbs(s)->presentation.ui.enabled
-                     ? ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_LIST)
-                     : "BATCH %u %s\r\n",
-                 rtbbs(s)->files.batch.count, *ids ? ids : "-");
-        session_impl_queue_text(s, text);
     }
     session_impl_prompt(s);
 }
@@ -481,9 +495,7 @@ static void edit_board_guide(Session *s, const BoardResult *completion) {
                                        ? "ファイルボード案内文を編集します。/SAVE で保存。\r\n"
                                        : "Edit file-board guide. /SAVE to save.\r\n");
     }
-    editor->editing = 1;
-    editor->editor_input = 0;
-    editor->editor_at = 1;
+    session_editor_activate(editor);
     session_impl_undo_clear(s);
 }
 
@@ -491,10 +503,7 @@ static void finish_vault_edit(SessionEditor *editor) {
     if (!editor->editing || editor->draft.op != 'Y') {
         return;
     }
-    editor->editing = 0;
-    editor->editor_upload = 0;
-    editor->editor_confirm = 0;
-    editor->editor_upload_question = 0;
+    session_editor_deactivate(editor);
     memset(&editor->draft, 0, sizeof(editor->draft));
 }
 

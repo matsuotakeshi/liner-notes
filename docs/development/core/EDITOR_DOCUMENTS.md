@@ -39,7 +39,7 @@ no new rollback guarantee for partially failed physical writes.
 
 ## Preserved boundaries and remaining work
 
-`board.c` and `board_features.inc` map typed outcomes to existing command replies
+The worker adapters, including `board_management.c`, map typed outcomes to existing command replies
 and editor completion fields. Session continues to own interactive editing,
 append-versus-replace behavior, Undo, confirmation, input limits and helper
 lifecycle. `/BUFFER` appends into the current edit; `/TOBUFFER` saves that edit

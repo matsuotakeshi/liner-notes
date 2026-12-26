@@ -16,7 +16,14 @@
   閲覧・投稿権限も必要です。親SIGOPや他ボードの指定からは継承しません。
   ボード共通パスワードの自動入力には対応しません。共有専用ボードを用意します。
 - 投稿者は `@発信元8桁:公開名` として表示し、ローカル会員と区別します。
+  公開名にはUTF-8で先頭から22バイト以内に収まる文字を使います。全角文字を含む場合は表示できる文字数が少なくなります。
   元の記事番号は保存せず、発信元・記事識別子からローカル番号へ対応付けます。
+
+The public name following the origin identifier includes only complete characters that fit within the first 22 UTF-8 bytes.
+
+連結サービスが本体から記事情報をまとめて取得する際は、1回につき最大32件です。
+本文は公開中の記事を個別に取得します。非表示・取り消し済みの記事では、
+同期に必要な記事番号や親子関係、投稿者などを残し、題名と本文を渡しません。
 
 共有したボードの既存記事も送信対象です。非公開情報を含む既存ボードを
 共有用へ転用しないでください。共有開始前に取り消した記事は本文を送らず、
@@ -192,4 +199,7 @@ Install the `liner-notes-link` package alongside the main RPM on Rocky 10 or the
 | `origins[].certificate`, `origins[].boards` | Public certificate and nonempty list of permitted configured board IDs for each signing origin. |
 | `peers[].certificate`, `peers[].boards`, `peers[].host`, `peers[].port` | At least one peer. Public certificate, board list and endpoint are required. Port defaults to 9044. Do not register the local identity as a peer. |
 
-`check` validates local configuration and key material. Confirm actual BBS login, mutual TLS and article exchange after startup. `serve` runs in the foreground for operator-managed installations. Only shared articles and their allowed changes are exchanged. Review existing board contents before sharing and agree on publication scope at all participating sites.
+`check` validates local configuration and key material. Confirm actual BBS login, mutual TLS and article exchange after startup. `serve` runs in the foreground for operator-managed installations. Only shared articles and their allowed changes are exchanged.
+The local connector retrieves up to 32 metadata entries per batch and reads live bodies
+individually. Hidden and withdrawn entries retain synchronization metadata such as
+article and parent IDs and author, with no title or body. Review existing board contents before sharing and agree on publication scope at all participating sites.

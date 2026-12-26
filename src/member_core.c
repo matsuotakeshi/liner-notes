@@ -1,5 +1,8 @@
 #include "member_core.h"
 #include "member_core_internal.h"
+#include "member_login.h"
+#include "group_epoch_internal.h"
+#include "group_bits.h"
 #include "members.h"
 #include "moderation.h"
 #include "extras.h"
@@ -26,8 +29,7 @@ static MemberOutcome authorize(const MemberActor *actor, int admin) {
         return result;
     }
     uint32_t user = actor ? actor->user : 0;
-    if (user && (!members_name(user) || moderation_suspended(user) ||
-                 moderation_epoch(user) != actor->epoch)) {
+    if (user && (!members_name(user) || moderation_session_revoked(user, actor->epoch))) {
         return MEMBER_CORE_REVOKED;
     }
     if (admin && (!user || !moderation_admin(user))) {
@@ -167,12 +169,9 @@ MemberOutcome member_core_applications(const MemberActor *actor, uint32_t start,
     return directory_page(actor, DIRECTORY_PENDING, start, out);
 }
 
-MemberOutcome member_core_suspend(const MemberActor *actor, uint32_t target, int suspend,
-                                  MemberChange *out) {
-    if (!out) {
-        return MEMBER_CORE_INVALID;
-    }
-    memset(out, 0, sizeof(*out));
+/* Suspension and chat removal share audit capacity. Check both stores before
+ * interpreting the request, but resolve the target using each operation's rules. */
+static MemberOutcome moderation_operator(const MemberActor *actor) {
     MemberOutcome result = authorize(actor, 1);
     if (result != MEMBER_CORE_OK) {
         return result;
@@ -180,17 +179,38 @@ MemberOutcome member_core_suspend(const MemberActor *actor, uint32_t target, int
     if (extras_broken()) {
         return MEMBER_CORE_EXTRAS_STORAGE;
     }
+    return MEMBER_CORE_OK;
+}
+
+static MemberOutcome moderation_target(const MemberActor *actor, uint32_t target) {
+    if (target == actor->user || moderation_protected(target)) {
+        return MEMBER_CORE_PROTECTED;
+    }
+    if ((uint64_t)moderation_count() + extras_audit_count() >= UINT32_MAX) {
+        return MEMBER_CORE_MODERATION_UNCERTAIN;
+    }
+    return MEMBER_CORE_OK;
+}
+
+MemberOutcome member_core_suspend(const MemberActor *actor, uint32_t target, int suspend,
+                                  MemberChange *out) {
+    if (!out) {
+        return MEMBER_CORE_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    MemberOutcome result = moderation_operator(actor);
+    if (result != MEMBER_CORE_OK) {
+        return result;
+    }
     if (suspend != 0 && suspend != 1) {
         return MEMBER_CORE_INVALID;
     }
     if (!members_name(target)) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    if (target == actor->user || moderation_protected(target)) {
-        return MEMBER_CORE_PROTECTED;
-    }
-    if ((uint64_t)moderation_count() + extras_audit_count() >= UINT32_MAX) {
-        return MEMBER_CORE_MODERATION_UNCERTAIN;
+    result = moderation_target(actor, target);
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     if (!moderation_suspend(target, actor->user, suspend)) {
         return MEMBER_CORE_MODERATION_UNCERTAIN;
@@ -219,7 +239,10 @@ static MemberOutcome finish_rights_change(int saved, uint32_t target, MemberChan
     return MEMBER_CORE_OK;
 }
 
-MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, MemberChange *out) {
+/* Only approval and level changes require this sequence. Group changes also
+ * support scoped delegation, and legacy queries have their own error order. */
+static MemberOutcome prepare_admin_rights_change(const MemberActor *actor, uint32_t target,
+                                                 MemberChange *out) {
     if (!out) {
         return MEMBER_CORE_INVALID;
     }
@@ -228,11 +251,30 @@ MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, Mem
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!members_active(target)) {
-        return MEMBER_CORE_NOT_FOUND;
+    return members_active(target) ? MEMBER_CORE_OK : MEMBER_CORE_NOT_FOUND;
+}
+
+MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, MemberChange *out) {
+    MemberOutcome result = prepare_admin_rights_change(actor, target, out);
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     int saved = members_approve(target, actor->user);
     return finish_rights_change(saved, target, out);
+}
+
+/* Worker-owned, in-memory snapshot. Only after an authorized query or update. */
+static void read_rights(uint32_t target, MemberRights *out) {
+    _Static_assert(sizeof(out->groups) / sizeof(out->groups[0]) == GROUP_NUMBER_MAX,
+                   "rights require one flag for each member group");
+    MemberAccess access = members_access(target);
+    out->user = target;
+    out->level = access.level;
+    for (unsigned i = 0; i < GROUP_NUMBER_MAX; i++) {
+        GroupBit bit = group_bit(i + 1);
+        out->groups[i] = (access.groups[bit.word] & bit.mask) != 0;
+    }
+    out->state = account_state(target);
 }
 
 MemberOutcome member_core_rights(const MemberActor *actor, uint32_t target, MemberRights *out) {
@@ -250,12 +292,7 @@ MemberOutcome member_core_rights(const MemberActor *actor, uint32_t target, Memb
     if (!members_active(target)) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    out->user = target;
-    out->level = members_level(target);
-    for (unsigned i = 0; i < MEMBER_GROUP_LIMIT; i++) {
-        out->groups[i] = (unsigned char)!!members_in_group(target, i + 1);
-    }
-    out->state = account_state(target);
+    read_rights(target, out);
     if (members_broken() || out->level < 0 || out->level > LEVEL_LIMIT) {
         result = MEMBER_CORE_STORAGE;
     } else if (moderation_broken()) {
@@ -269,16 +306,9 @@ MemberOutcome member_core_rights(const MemberActor *actor, uint32_t target, Memb
 
 MemberOutcome member_core_level(const MemberActor *actor, uint32_t target, unsigned level,
                                 MemberChange *out) {
-    if (!out) {
-        return MEMBER_CORE_INVALID;
-    }
-    memset(out, 0, sizeof(*out));
-    MemberOutcome result = member_require_admin(actor);
+    MemberOutcome result = prepare_admin_rights_change(actor, target, out);
     if (result != MEMBER_CORE_OK) {
         return result;
-    }
-    if (!members_active(target)) {
-        return MEMBER_CORE_NOT_FOUND;
     }
     if (level > LEVEL_LIMIT) {
         return MEMBER_CORE_RIGHTS_INVALID;
@@ -305,11 +335,68 @@ MemberOutcome member_core_group(const MemberActor *actor, uint32_t board, uint32
     if (!members_active(target)) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    if (!group || group > MEMBER_GROUP_LIMIT || (add != 0 && add != 1)) {
+    if (!group_number_valid(group) || (add != 0 && add != 1)) {
         return MEMBER_CORE_RIGHTS_INVALID;
     }
     int saved = members_group_change(target, actor->user, group, add);
     return finish_rights_change(saved, target, out);
+}
+
+/* Nonstandard legacy lookups require an administrator even for self. Preserve
+ * their login, role and target errors after the worker's availability checks. */
+static MemberOutcome admin_rights_lookup(const MemberActor *actor, uint32_t target) {
+    if (members_broken()) {
+        return MEMBER_CORE_STORAGE;
+    }
+    if (!actor || !members_name(actor->user)) {
+        return MEMBER_CORE_LOGIN_REQUIRED;
+    }
+    if (moderation_session_revoked(actor->user, actor->epoch)) {
+        return MEMBER_CORE_REVOKED;
+    }
+    if (!moderation_admin(actor->user)) {
+        return MEMBER_CORE_ADMIN_REQUIRED;
+    }
+    return members_active(target) ? MEMBER_CORE_OK : MEMBER_CORE_NOT_FOUND;
+}
+
+MemberOutcome member_core_manage_rights(const MemberActor *actor,
+                                        const MemberRightsRequest *request,
+                                        MemberRightsResult *out) {
+    if (!out) {
+        return MEMBER_CORE_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!request) {
+        return MEMBER_CORE_INVALID;
+    }
+    uint32_t target = request->target;
+    MemberOutcome outcome;
+    switch (request->action) {
+    case MEMBER_RIGHTS_QUERY:
+        return member_core_rights(actor, target, &out->rights);
+    case MEMBER_RIGHTS_ADMIN_QUERY:
+        outcome = admin_rights_lookup(actor, target);
+        break;
+    case MEMBER_RIGHTS_APPROVE:
+        outcome = member_core_approve(actor, target, &out->change);
+        break;
+    case MEMBER_RIGHTS_LEVEL:
+        outcome = member_core_level(actor, target, request->value, &out->change);
+        break;
+    case MEMBER_RIGHTS_ADD_GROUP:
+    case MEMBER_RIGHTS_DROP_GROUP:
+        outcome = member_core_group(actor, request->board, target, request->value,
+                                    request->action == MEMBER_RIGHTS_ADD_GROUP, &out->change);
+        break;
+    default:
+        return MEMBER_CORE_INVALID;
+    }
+    if (outcome == MEMBER_CORE_OK) {
+        /* No-ops have no change.user. The authorized target still has rights. */
+        read_rights(target, &out->rights);
+    }
+    return outcome;
 }
 
 MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, unsigned to,
@@ -322,7 +409,7 @@ MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, un
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!from || from > MEMBER_GROUP_LIMIT || !to || to > MEMBER_GROUP_LIMIT || from == to) {
+    if (!group_move_valid(from, to)) {
         return MEMBER_CORE_RIGHTS_INVALID;
     }
     uint32_t total = members_count();
@@ -333,13 +420,7 @@ MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, un
     if (saved != 1) {
         return saved < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_RIGHTS_INVALID;
     }
-    for (uint32_t user = 1; user <= total; user++) {
-        if (members_name(user)) {
-            moderation_credentials_changed(user);
-        }
-    }
-    out->through = total;
-    out->actor_epoch = moderation_epoch(actor->user);
+    *out = group_epoch_advance(GROUP_EPOCH_NAMED, total, actor->user);
     return MEMBER_CORE_OK;
 }
 
@@ -366,7 +447,7 @@ MemberOutcome member_core_remove(const MemberActor *actor, uint32_t target, unsi
     if (moderation_protected(target) || (target == user && kind != MEMBER_RETIRE)) {
         return MEMBER_CORE_PROTECTED;
     }
-    if (kind < MEMBER_REJECT || kind > MEMBER_DELETE) {
+    if (!member_removal_valid(kind)) {
         return MEMBER_CORE_STATE;
     }
     int saved = members_remove(target, user, kind);
@@ -375,18 +456,6 @@ MemberOutcome member_core_remove(const MemberActor *actor, uint32_t target, unsi
     }
     publish_change(target, out);
     return MEMBER_CORE_OK;
-}
-
-static int valid_password_length(const char *value) {
-    if (!value) {
-        return 0;
-    }
-    size_t n = 0;
-    enum { MIN_PASSWORD_BYTES = 8, MAX_PASSWORD_BYTES = 128 };
-    while (n <= MAX_PASSWORD_BYTES && value[n]) {
-        n++;
-    }
-    return n >= MIN_PASSWORD_BYTES && n <= MAX_PASSWORD_BYTES;
 }
 
 MemberOutcome member_core_reset_check(const MemberActor *actor, uint32_t target) {
@@ -403,6 +472,16 @@ MemberOutcome member_core_reset_check(const MemberActor *actor, uint32_t target)
     return MEMBER_CORE_OK;
 }
 
+/* Password writes have no successful no-op. Publish only a committed change
+ * to the account whose password was written, including an administrator reset. */
+static MemberOutcome finish_password_change(int changed, uint32_t target, MemberChange *out) {
+    if (changed != 1) {
+        return changed < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_PASSWORD;
+    }
+    publish_change(target, out);
+    return MEMBER_CORE_OK;
+}
+
 MemberOutcome member_core_reset_password(const MemberActor *actor, uint32_t target,
                                          const char *replacement, MemberChange *out) {
     if (!out) {
@@ -413,15 +492,11 @@ MemberOutcome member_core_reset_password(const MemberActor *actor, uint32_t targ
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!valid_password_length(replacement)) {
+    if (!member_password_bytes(replacement)) {
         return MEMBER_CORE_PASSWORD;
     }
     int changed = members_reset_password(target, actor->user, replacement);
-    if (changed != 1) {
-        return changed < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_PASSWORD;
-    }
-    publish_change(target, out);
-    return MEMBER_CORE_OK;
+    return finish_password_change(changed, target, out);
 }
 
 MemberOutcome member_core_password(const MemberActor *actor, const char *current,
@@ -434,27 +509,29 @@ MemberOutcome member_core_password(const MemberActor *actor, const char *current
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!valid_password_length(current) || !valid_password_length(replacement)) {
+    if (!member_password_bytes(current) || !member_password_bytes(replacement)) {
         return MEMBER_CORE_PASSWORD;
     }
     int changed = members_password(actor->user, current, replacement);
-    if (changed != 1) {
-        return changed < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_PASSWORD;
-    }
-    publish_change(actor->user, out);
-    return MEMBER_CORE_OK;
+    return finish_password_change(changed, actor->user, out);
 }
 
 static MemberOutcome preferences_read(uint32_t user, MemberPreferences *out) {
-    out->present = members_preferences(user, &out->language, &out->pager);
-    if (out->present) {
-        members_ui_preferences(user, &out->editor, &out->columns, &out->rows, &out->aux);
-    }
+    PreferenceRecord value;
+    int present = members_read_preferences(user, &value);
     MemberOutcome result = member_account_health();
-    if (result != MEMBER_CORE_OK || !out->present) {
+    if (result != MEMBER_CORE_OK || !present) {
         memset(out, 0, sizeof(*out));
+        return result;
     }
-    return result;
+    *out = (MemberPreferences){.present = 1,
+                               .language = value.language,
+                               .pager = value.pager,
+                               .editor = value.editor,
+                               .columns = value.columns,
+                               .rows = value.rows,
+                               .aux = value.aux};
+    return MEMBER_CORE_OK;
 }
 
 MemberOutcome member_core_preferences(const MemberActor *actor, MemberPreferences *out) {
@@ -524,12 +601,9 @@ MemberOutcome member_core_chat_kick(const MemberActor *actor, const char *login,
         return MEMBER_CORE_INVALID;
     }
     memset(out, 0, sizeof(*out));
-    MemberOutcome result = authorize(actor, 1);
+    MemberOutcome result = moderation_operator(actor);
     if (result != MEMBER_CORE_OK) {
         return result;
-    }
-    if (extras_broken()) {
-        return MEMBER_CORE_EXTRAS_STORAGE;
     }
     if (!login) {
         return MEMBER_CORE_INVALID;
@@ -557,11 +631,9 @@ MemberOutcome member_core_chat_kick(const MemberActor *actor, const char *login,
     if (!target) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    if (target == actor->user || moderation_protected(target)) {
-        return MEMBER_CORE_PROTECTED;
-    }
-    if ((uint64_t)moderation_count() + extras_audit_count() >= UINT32_MAX) {
-        return MEMBER_CORE_MODERATION_UNCERTAIN;
+    result = moderation_target(actor, target);
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     if (!moderation_chat_kick(target, actor->user)) {
         return MEMBER_CORE_MODERATION_UNCERTAIN;

@@ -96,6 +96,8 @@ static void sync_state(Session *s) {
 static void file_blocks(Session *s) {
     ConnectorBlock *block = &s->connection.connector_block;
     s->core.user = 4;
+    expect(s, "CONNECTOR TRANSFER " MARKER " FILEGET 1", VAULT_ERROR);
+    expect(s, "CONNECTOR TRANSFER " MARKER " MFILEGETTING 1", VAULT_ERROR);
     expect(s, DATA_LINE "ab", VAULT_ERROR);
     expect(s, BLOCK_LINE "4", "");
     expect(s, DATA_LINE "ab", "");

@@ -10,6 +10,24 @@
 
 ## 行の編集
 
+MMM・MASHの編集画面で行番号付きの本文を見るには `l` を使います。
+`l 2` は2行目、`l 2,$` は2行目から最終行まで、`l ,3` は先頭から3行目までです。
+範囲を省略すると全文を表示します。
+
+In the MMM and MASH editors, use `l` to list numbered lines. Use `l 2` for line 2,
+`l 2,$` from line 2 through the end, or `l ,3` for the first three lines.
+Omit the range to list the whole message.
+
+MMM・MASHで行番号なしで表示するには `p`、2行目の前に挿入するには `i 2` を使います。
+末尾への追加は `a` で行番号を表示し、`u` で番号を省きます。
+`r 2 old new text` は2行目で `old` を `new text` に置き換えます。
+検索語と置換文の区切りには半角スペースを1個使い、それ以降の空白は置換文に含めます。
+
+In MMM and MASH, `p` lists lines without numbers and `i 2` inserts before line 2.
+Append with `a` for numbered prompts or `u` for plain prompts.
+Use `r 2 old new text` to replace `old` with `new text` on line 2.
+Separate the search word and replacement with one space. Further spaces are part of the replacement.
+
 | ベタ入力・共通命令 | 内容 |
 |---|---|
 | /PREVIEW | 保存前の確認 |
@@ -38,11 +56,19 @@ Uで既存本文がある場合、Yまたは空入力で消去、Nで追記し�
 
 例えば、2行目だけを検索するには `S2 語句` と入力します。`S2` だけを入力し、次の案内で語句を入力することもできます。語句を入力せずにEnterを押すと、検索を中止します。
 
+3行目から末尾までは `S3- 語句`、先頭から4行目までは `S1-4 語句` と指定します。
+検索で範囲を付ける場合は開始行が必要です。`L-4` で先頭から4行目までを表示できますが、
+`S-4 語句` は使えません。
+
 行の追加・挿入・修正で本文を入力している間は、単独の `.` も本文の1行です。追加・挿入を終えるには `//` でライン操作に戻り、修正は1行入力するとライン操作に戻ります。
 
 ## 保存下書きと共通バッファ
 
 記事の `DRAFT` で保存状態と版番号、`RESUME` で再開、`DRAFT DELETE 版番号` で削除します。メールでは `MAIL DRAFT`、`MAIL RESUME`、`MAIL DRAFT DELETE 版番号` を使います。保存・削除は他接続での変更との衝突を確認します。下書きの案内が表示されても自動的には投稿されません。
+
+会員履歴の整理（memberctl compact）で、残した記事下書きの版番号は1に戻ります。整理後に削除する場合は、DRAFT で現在の版番号を確認してください。
+
+After memberctl compact, a saved article draft starts again at revision 1. Use DRAFT to check its current revision before deleting it.
 
 `BUFFER` で独立した共通編集バッファを扱い、記事の `GET`、メールの `MAIL GET` で読書中の本文を取り込めます。取り込みは閲覧操作で、新規投稿とは分離されています。次に記事やメールのエディタから `/BUFFER` で利用します。保存下書きと共通バッファは別物です。
 
@@ -65,6 +91,8 @@ WebUIの複数行入力では端末の編集命令を本文として安全に送
 ## スラッシュ形式の行操作
 
 `/LINES` で行一覧、`/REPLACE 3 本文` で置換（本文省略は空行）、`/DELETE 3` で削除、`/INSERT 3 本文` でその行の前へ挿入します。末尾の次の番号は追記です。行番号は改行単位で、端末幅の折返しを数えません。題名は1〜80バイト、本文上限にはCRLFも含みます。不正な番号・容量超過では元の本文を保持します。
+
+行番号は1から始まる半角の数字で指定します。たとえば `/DELETE 003` は3行目を削除します。`/DELETE 0` や `/DELETE 3x` は受け付けません。挿入・置換では番号と本文の間を半角スペースで区切ります。
 
 `//LINES`、`//TITLE example`、`//SAVE` などは先頭スラッシュを1つ落とした本文として扱い、`..`で始めると先頭ドットを1つ落とします。命令の大小文字は区別しません。置換・挿入で渡した文字列は命令として実行しません。プレビュー中のQや/CANCELは表示だけを閉じ、本文入力中の/CANCELが入力内容の破棄です。
 

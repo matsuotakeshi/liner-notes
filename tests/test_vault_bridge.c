@@ -1,5 +1,6 @@
 /* Exercise the worker adapter independently of the real storage and transport. */
 #include "vault_bridge.h"
+#include "reply_text.h"
 #include "vault_management_core.h"
 #include "vault_query_core.h"
 #include "download.h"
@@ -28,6 +29,7 @@ static const unsigned char sample[] = {'a',  0xe3, 0x81, 0x82, 0x1b, 0xc0, 0x80,
                                        0x89, 0xf0, 0x80, 0x80, 0x8d, 0xed, 0xa0, 0x80, 0xf4, 0x90,
                                        0x80, 0x80, '\t', '\r', 0xf0, 0x9f, 0x98, 0x80, 0xe3, 0x81};
 static unsigned reads;
+static size_t first_read = 3;
 
 static void event(char c) {
     size_t i = strlen(events);
@@ -132,6 +134,7 @@ static const char *expected_scope;
 static const char *expected_pattern;
 static VaultSearchField expected_field;
 static int expect_news;
+static int full_page;
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
     check(v, p);
@@ -145,10 +148,27 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     *out = (VaultQueryFiles){.count = 1,
                              .next = 9,
                              .rows = {{.id = 5, .name = "a.zip", .size = 42, .description = "A"}}};
+    if (full_page) {
+        out->count = 8;
+        out->next = UINT32_MAX;
+        for (size_t i = 0; i < out->count; i++) {
+            VaultEntry *row = &out->rows[i];
+            row->id = 15 + (uint32_t)i;
+            row->size = 200 + (uint32_t)i;
+            row->ascii = i % 2;
+            snprintf(row->name, sizeof(row->name), "file%u", row->id);
+            snprintf(row->description, sizeof(row->description), "item%u", row->id);
+        }
+    }
     return outcome;
 }
 uint64_t downloads_count(uint32_t id) {
-    assert(id == 5 && outcome == VAULT_OK);
+    assert(outcome == VAULT_OK);
+    if (full_page) {
+        assert(id >= 15 && id <= 22);
+        return UINT64_MAX - id;
+    }
+    assert(id == 5);
     return UINT64_C(4294967297);
 }
 VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern, const char *scope,
@@ -163,6 +183,13 @@ VaultResult vault_query_children(Vault *v, const Principal *p, const char *path,
     check(v, p);
     assert(!*path && id == 7);
     *out = (VaultQueryChildren){.count = 1, .next = 12, .rows = {{"games", "Games"}}};
+    if (full_page) {
+        out->count = 15;
+        for (unsigned i = 0; i < out->count; i++) {
+            snprintf(out->rows[i].name, sizeof(out->rows[i].name), "path%u", i);
+            snprintf(out->rows[i].display, sizeof(out->rows[i].display), "Board%u", i);
+        }
+    }
     return outcome;
 }
 VaultResult vault_query_detail(Vault *v, const Principal *p, uint32_t id, VaultQueryDetail *out) {
@@ -214,7 +241,7 @@ VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offse
         return VAULT_BUSY;
     }
     if (text_size == sizeof(sample)) {
-        *count = offset ? text_size - offset : 3;
+        *count = reads == 1 ? first_read : text_size - offset;
         memcpy(out, sample + offset, *count);
     } else {
         *count = VAULT_CHUNK;
@@ -279,10 +306,15 @@ VaultResult transfer_line_result(TransferBackend backend, const Principal *p, co
     return outcome;
 }
 static TransferOperation transfer_op;
+static int check_wide_read;
 static VaultResult execute(void *ctx, const Principal *p, const TransferRequest *q,
                            TransferReply *r) {
     check(ctx, p);
-    assert(q->id == 7 && q->offset == 258);
+    if (check_wide_read) {
+        assert(q->operation == TRANSFER_READ && q->id == 0x12345678 && q->offset == 0x9abcdef0);
+    } else {
+        assert(q->id == 7 && q->offset == 258);
+    }
     transfer_op = q->operation;
     if (q->operation == TRANSFER_WRITE) {
         assert(q->count == 3 && !memcmp(q->bytes, "a\0b", 3));
@@ -385,6 +417,10 @@ static void changes(void) {
         failed(errors[code]);
         assert(operations == 1);
     }
+    outcome = (VaultResult)99;
+    command(VAULT_CMD_HIDE, "", 1);
+    failed("ERR vault storage\r\n");
+    assert(operations == 1);
     outcome = VAULT_OK;
     command(-1, "", 0);
     failed("ERR vault syntax\r\n");
@@ -491,6 +527,88 @@ static void queries(void) {
     assert(!strcmp(reply.text, "FILEAUDIT\r\nVEVENT 0 0 unknown E\tp\t-\t-\r\nEND NEXT 0\r\n"));
     puts("PASS: listing scopes, fields, date windows, counts, batch, child paths and audit output");
 }
+static void reply_capacity(void) {
+    char bytes[9] = {0};
+    bytes[8] = '!';
+    ReplyText out = {.text = bytes, .capacity = 8};
+    reply_append(&out, "%s", "NEXT ");
+    reply_append(&out, "%u", 12u);
+    assert(!out.failed && out.used == 7 && !strcmp(bytes, "NEXT 12"));
+    reply_append(&out, "\r\n");
+    assert(out.failed && out.used == 7 && bytes[8] == '!');
+
+    out = (ReplyText){.text = bytes, .capacity = 8};
+    reply_append(&out, "END ");
+    reply_append(&out, "%u", 1234u);
+    assert(out.failed && out.used == 4 && bytes[8] == '!');
+    char snapshot[sizeof(bytes)];
+    memcpy(snapshot, bytes, sizeof(bytes));
+    reply_append(&out, "x");
+    assert(out.failed && out.used == 4 && !memcmp(bytes, snapshot, sizeof(bytes)));
+
+    out = (ReplyText){0};
+    reply_append(&out, "x");
+    assert(out.failed && !out.used);
+}
+
+static void listing_boundaries(void) {
+    expected_scope = NULL;
+    expected_pattern = "";
+    expected_field = VAULT_SEARCH_ALL;
+    expect_news = 0;
+    full_page = 1;
+    for (int structured = 0; structured <= 1; structured++) {
+        command(VAULT_CMD_LIST, "", structured);
+        assert(!reply.feedback.failed && reply.feedback.page_found);
+        assert(reply.feedback.page_next == UINT32_MAX);
+        assert(reply.page.kind == (structured ? OPERATION_PAGE_FILES : OPERATION_PAGE_NONE));
+        const char *line = reply.text;
+        assert(!strncmp(line, "FILES\r\n", 7));
+        line += 7;
+        for (unsigned i = 0; i < 8; i++) {
+            char pair[128];
+            unsigned id = 15 + i;
+            uint64_t downloads = UINT64_MAX - id;
+            int n = snprintf(
+                pair, sizeof(pair), "FILEITEM %u %u file%u\r\nFILEDETAIL %u %s %llu item%u\r\n", id,
+                200 + i, id, id, i % 2 ? "ASCII" : "BINARY", (unsigned long long)downloads, id);
+            assert(n > 0 && (size_t)n < sizeof(pair) && !strncmp(line, pair, (size_t)n));
+            line += n;
+            if (structured) {
+                assert(reply.page.data.files.downloads[i] == downloads);
+            }
+        }
+        assert(!strcmp(line, "END NEXT 4294967295\r\n"));
+
+        command(VAULT_CMD_CHILDREN, "-", structured);
+        assert(reply.feedback.file_children && !reply.feedback.page_found);
+        assert(reply.feedback.child_count == 15 && reply.feedback.child_next == 12);
+        assert(!strcmp(reply.feedback.children[14], "path14"));
+        assert(strstr(reply.text, "CHILD 15 path14|Board14\r\nEND CHILDREN NEXT 12\r\n"));
+        assert(reply.page.kind ==
+               (structured ? OPERATION_PAGE_FILE_CHILDREN : OPERATION_PAGE_NONE));
+        if (structured) {
+            assert(!strcmp(reply.page.vault.argument, "-"));
+            assert(reply.page.data.file_children.count == 15);
+        }
+
+        command(VAULT_CMD_MATCH, "-|*.zip", structured);
+        assert(!strcmp(reply.text, "BATCHMATCH 5 8\r\n"));
+        assert(reply.feedback.batch_match && !reply.feedback.page_found);
+    }
+    full_page = 0;
+    outcome = VAULT_DENIED;
+    const int commands[] = {VAULT_CMD_LIST,  VAULT_CMD_BOARDS,   VAULT_CMD_CATEGORIES,
+                            VAULT_CMD_AUDIT, VAULT_CMD_CHILDREN, VAULT_CMD_MATCH};
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        const char *arg = commands[i] == VAULT_CMD_MATCH ? "-|*.zip" : "-";
+        command(commands[i], arg, 1);
+        failed("ERR vault denied\r\n");
+        assert(!reply.feedback.file_children && !reply.feedback.batch_match);
+    }
+    outcome = VAULT_OK;
+    puts("PASS: complete pages, child cursors, batch framing and denied queries");
+}
 static void text_and_reports(void) {
     command(VAULT_CMD_TEXT, "0", 1);
     assert(reads == 2 && reply.page.kind == OPERATION_PAGE_FILE_TEXT);
@@ -502,6 +620,24 @@ static void text_and_reports(void) {
     assert(!strcmp(reply.text, line));
     assert(reply.page.data.file_text.size == sizeof(expected) - 1);
     assert(!memcmp(reply.page.data.file_text.text, expected, sizeof(expected) - 1));
+    /* Splitting anywhere in a valid or rejected sequence must leave the
+     * same source cursor and the same replacement bytes on both paths. */
+    for (first_read = 1; first_read < sizeof(sample); first_read++) {
+        for (int structured = 0; structured <= 1; structured++) {
+            command(VAULT_CMD_TEXT, "0", structured);
+            assert(reads == 2 && !strcmp(reply.text, line));
+            assert(reply.feedback.page_found && !reply.feedback.page_next);
+            if (structured) {
+                const OperationFileText *page = &reply.page.data.file_text;
+                assert(reply.page.kind == OPERATION_PAGE_FILE_TEXT);
+                assert(!page->next && !page->offset && page->size == sizeof(expected) - 1);
+                assert(!memcmp(page->text, expected, page->size));
+            } else {
+                assert(reply.page.kind == OPERATION_PAGE_NONE);
+            }
+        }
+    }
+    first_read = 3;
     read_error = 2;
     command(VAULT_CMD_TEXT, "0", 1);
     failed("ERR vault busy\r\n");
@@ -526,7 +662,44 @@ static void text_and_reports(void) {
     outcome = VAULT_OK;
     puts("PASS: split UTF-8, controls, read failure, chunk limit and structured vs legacy history");
 }
+static void upload_log_order(void) {
+    reset(1);
+    vault_bridge_transfer(identity, 11, 8, "start", 1, &reply);
+    assert(!strcmp(events, "DTL") && logged == 1 && resolutions == 1);
+    assert(!reply.feedback.failed && !strcmp(reply.text, "line"));
+
+    /* A failed finish still records the attempt, never a new reservation. */
+    outcome = VAULT_LIMIT;
+    reset(1);
+    vault_bridge_transfer(identity, 11, 8, "FILEFINISH 7", 1, &reply);
+    assert(!strcmp(events, "DLT") && logged == 1 && resolutions == 1);
+    failed("line");
+
+    /* The entire line must match before logging a finish. */
+    reset(0);
+    vault_bridge_transfer(identity, 11, 8, "FILEFINISH 7x", 1, &reply);
+    assert(!strcmp(events, "DT") && !logged && resolutions == 1);
+    failed("line");
+    outcome = VAULT_OK;
+}
+
+static void binary_read_fields(void) {
+    const unsigned char expected[] = {'D',  0x12, 0x34, 0x56, 0x78, 0x9a,
+                                      0xbc, 0xde, 0xf0, 'a',  0,    'b'};
+    reset(1);
+    check_wide_read = 1;
+    request.number = 0x12345678;
+    request.cursor = 0x9abcdef0;
+    vault_bridge_binary(identity, &request, &reply);
+    assert(reply.binary_size == sizeof(expected) &&
+           !memcmp(reply.text, expected, sizeof(expected)));
+    request.number = 7;
+    request.cursor = 258;
+    check_wide_read = 0;
+}
+
 static void transfer_tests(void) {
+    upload_log_order();
     reset(1);
     vault_bridge_transfer(identity, 11, 8, "GET", 99, &reply);
     assert(!strcmp(events, "D") && reply.feedback.downloaded_file == 7);
@@ -555,6 +728,7 @@ static void transfer_tests(void) {
     const unsigned char wire[] = {'D', 0, 0, 0, 7, 0, 0, 1, 2, 'a', 0, 'b'};
     assert(transfer_op == TRANSFER_READ && reply.binary_size == sizeof(wire));
     assert(!memcmp(reply.text, wire, sizeof(wire)));
+    binary_read_fields();
     outcome = VAULT_LIMIT;
     reset(1);
     vault_bridge_binary(identity, &request, &reply);
@@ -582,6 +756,8 @@ int main(void) {
     changes();
     board_changes();
     queries();
+    reply_capacity();
+    listing_boundaries();
     text_and_reports();
     transfer_tests();
     vault_bridge_close();

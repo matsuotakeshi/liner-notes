@@ -30,6 +30,10 @@ full:
     return 0;
 }
 
+const char *door_protocol_launch_error(DoorRequestError error) {
+    return error == DOOR_REQUEST_FULL ? "ERR game busy\r\n" : "ERR game unavailable\r\n";
+}
+
 int door_protocol_area_selector(const unsigned char *bytes, size_t length, size_t *matched) {
     static const char prefix[] = "\r\nAREA-WEB/1 SELECT\r\n";
     const size_t prefix_length = sizeof(prefix) - 1;

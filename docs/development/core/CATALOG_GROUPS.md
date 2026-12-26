@@ -33,8 +33,10 @@ membership journal semantics are not altered.
 
 ## Storage and lifetime
 
-`catalog_group_repository.h` is internal to the single board worker. The exact
-implementation in `catalog_group_store.inc` is shared with the SQLite unit test.
+`catalog_group_repository.h` is internal to the single board worker. The worker
+and SQLite unit test both link `catalog_group_store.c`. The repository uses
+`board_feature_store.h` for readiness, SQL and failure reporting. The worker
+retains ownership of the connection. The test supplies an in-memory connection.
 Existing delegated/group_moves schema, UPSERT/INSERT OR IGNORE statements and
 transaction boundaries are preserved. There is no new DB format or migration.
 
@@ -60,13 +62,17 @@ This differs from GROUPMOVE's existing named-member loop, which is not changed.
 Failures clear the result and never publish successful refresh/credential effects.
 All operations run on the existing serialized worker; no new lock/thread/queue.
 
+See [group move replay checks](../quality/V079_BOARD_GROUP_STORE.md) for the
+failure matrix and restart boundary.
+
 ## Verification
 
 - Seven direct Group Core groups: admin/current identity, ACL/group bounds,
   explicit clear, durable failure, output clearing and notification ordering.
-- Eight exact-repository SQLite groups: duplicate association, scoped clear,
+- Nine exact-repository SQLite groups: duplicate association, scoped clear,
   saved intent ordering, recovery replay, destination merge, ACL/member partial
-  progress, rollback of delegation+done after an injected trigger failure,
+  progress, rollback of delegation and completion together after a marker failure,
+  recovery from insert, delete and transaction commit failures,
   read-only/schema errors and closed storage. External ACL/member journals are
   stubbed here; SQL itself is real SQLite.
 - Existing Catalog Core and Member Core test executables pass unchanged.

@@ -15,6 +15,9 @@ typedef struct {
 const char *terminal_encoding_name(TerminalEncoding);
 int terminal_encoding_parse(const char *, TerminalEncoding *);
 int terminal_charset_set(TerminalCharset *, TerminalEncoding);
+/** List the codecs available on this host in setting order. On failure
+ * no partial list is returned. Never borrow the active terminal converter. */
+int terminal_charset_list(char *out, size_t capacity);
 void terminal_charset_reset(TerminalCharset *);
 void terminal_charset_close(TerminalCharset *);
 /* Return UTF-8 length (possibly zero while assembling one character), or -1. */

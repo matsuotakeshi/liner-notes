@@ -67,25 +67,36 @@ static EditorOutcome count_lines(const char *body, size_t bytes, uint32_t *lines
     return EDITOR_OK;
 }
 
-EditorOutcome editor_inspect(const EditorDocument *document, EditorInfo *out) {
+EditorOutcome editor_inspect_text(const char *title, const char *body, EditorInfo *out) {
     if (!out) {
         return EDITOR_INVALID;
     }
     memset(out, 0, sizeof(*out));
-    if (!has_storage(document)) {
+    if (!title || !body) {
         return EDITOR_INVALID;
     }
-    const char *end = memchr(document->body, 0, CONTENT_BODY + 1);
-    if (!end || !memchr(document->title, 0, EDITOR_TITLE + 1)) {
+    const char *end = memchr(body, 0, CONTENT_BODY + 1);
+    if (!end || !memchr(title, 0, EDITOR_TITLE + 1)) {
         return EDITOR_INVALID;
     }
-    const size_t bytes = (size_t)(end - document->body);
+    const size_t bytes = (size_t)(end - body);
     uint32_t lines;
-    if (count_lines(document->body, bytes, &lines) != EDITOR_OK) {
+    if (count_lines(body, bytes, &lines) != EDITOR_OK) {
         return EDITOR_INVALID;
     }
     *out = (EditorInfo){bytes, lines};
     return EDITOR_OK;
+}
+
+EditorOutcome editor_inspect(const EditorDocument *document, EditorInfo *out) {
+    if (!out) {
+        return EDITOR_INVALID;
+    }
+    if (!has_storage(document)) {
+        memset(out, 0, sizeof(*out));
+        return EDITOR_INVALID;
+    }
+    return editor_inspect_text(document->title, document->body, out);
 }
 
 static int valid_line_range(uint32_t first, uint32_t last, uint32_t lines) {
@@ -179,15 +190,12 @@ static EditorOutcome restore_undo(EditorDocument *document) {
     if (!*document->undo_available) {
         return EDITOR_NO_UNDO;
     }
-    EditorDocument prior = *document;
-    prior.title = document->undo_title;
-    prior.body = document->undo_body;
     EditorInfo check;
-    if (editor_inspect(&prior, &check) != EDITOR_OK) {
+    if (editor_inspect_text(document->undo_title, document->undo_body, &check) != EDITOR_OK) {
         return EDITOR_INVALID;
     }
-    memcpy(document->title, prior.title, EDITOR_TITLE + 1);
-    memcpy(document->body, prior.body, CONTENT_BODY + 1);
+    memcpy(document->title, document->undo_title, EDITOR_TITLE + 1);
+    memcpy(document->body, document->undo_body, CONTENT_BODY + 1);
     editor_discard_undo(document);
     return EDITOR_OK;
 }

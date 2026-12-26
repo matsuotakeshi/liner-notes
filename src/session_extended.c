@@ -6,28 +6,13 @@
 #include "list_navigation_core.h"
 #include "member_fields.h"
 #include "session_internal.h"
+#include "session_policy_core.h"
 #include "session_display.h"
 #include "traversal_protocol.h"
 #include "vault_commands.h"
 #include "vault_types.h"
 #include <stdio.h>
 #include <string.h>
-
-/* Existing action numbers for worker operation 'Z'. */
-enum {
-    EXT_WITHDRAW = 1,
-    EXT_RETITLE = 2,
-    EXT_FIND = 3,
-    EXT_SCAN = 4,
-    EXT_READ_GLOBAL = 5,
-    EXT_INFO = 6,
-    EXT_PROFILE = 7,
-    EXT_HANDLE = 8,
-    EXT_BIO = 9,
-    EXT_PROFILES = 10,
-    EXT_NEWS = 11,
-    EXT_FIRST_PROFILE_FIELD = 12
-};
 
 enum { VAULT_PATH_BYTES = 48, PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100 };
 
@@ -39,20 +24,24 @@ static void uppercase_ascii(char *text) {
     }
 }
 
-static int single_file_protocol(const Session *s) {
-    return s->connection.transfer_protocol == 1 || s->connection.transfer_protocol >= 5;
-}
-
 /* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
 static int mail_transfer_alias(Session *s, const char *line) {
-    static const char *const mail_transfers[] = {"MAILUPLOAD", "MAILUPLOADBATCH", "MAILDOWNLOAD",
-                                                 "MAILDOWNLOADALL"};
+    static const struct {
+        const char *name;
+        TransferMode mode;
+    } mail_transfers[] = {
+        {"MAILUPLOAD", MAIL_UPLOAD},
+        {"MAILUPLOADBATCH", MAIL_UPLOAD_BATCH},
+        {"MAILDOWNLOAD", MAIL_DOWNLOAD},
+        {"MAILDOWNLOADALL", MAIL_SEND_BATCH},
+    };
     for (unsigned i = 0; i < sizeof(mail_transfers) / sizeof(mail_transfers[0]); i++) {
-        size_t n = strlen(mail_transfers[i]);
-        if (strncmp(line, mail_transfers[i], n) || (line[n] && line[n] != ' ')) {
+        size_t n = strlen(mail_transfers[i].name);
+        if (strncmp(line, mail_transfers[i].name, n) || (line[n] && line[n] != ' ')) {
             continue;
         }
-        if ((i == 1 || i == 3) && single_file_protocol(s)) {
+        if (transfer_check_selection(mail_transfers[i].mode, s->connection.transfer_protocol) !=
+            TRANSFER_SELECTION_OK) {
             session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
             return 1;
         }
@@ -239,7 +228,7 @@ static int mail_download_all(Session *s, const char *line) {
     q.op = '}';
     q.action = 'B';
     const char *tail;
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed ||
+    if (!session_helper_transfer_available(s) ||
         !session_impl_number_arg(line + 17, &q.number, &tail) || *tail) {
         session_impl_emit(s, "ERR command or transfer unavailable\r\n");
         return 1;
@@ -354,24 +343,18 @@ static int protocol_command(Session *s, const char *line) {
     if (strcmp(line, "PROTOCOL") && strncmp(line, "PROTOCOL ", 9)) {
         return 0;
     }
-    static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                        "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    if (line[8]) {
-        const size_t count = sizeof(names) / sizeof(names[0]);
-        unsigned i;
-        for (i = 0; i < count; i++) {
-            if (!strcmp(line + 9, names[i])) {
-                break;
-            }
-        }
-        if (i == count) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        s->connection.transfer_protocol = i;
+    unsigned *selected = &s->connection.transfer_protocol;
+    if (line[8] && !transfer_protocol_parse(line + 9, TRANSFER_UPPER, selected)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
+    }
+    const char *name = transfer_protocol_name(*selected, TRANSFER_UPPER);
+    if (!name) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
     }
     char text[160];
-    snprintf(text, sizeof(text), "PROTOCOL %s\r\n", names[s->connection.transfer_protocol]);
+    snprintf(text, sizeof(text), "PROTOCOL %s\r\n", name);
     session_impl_emit(s, text);
     return 1;
 }
@@ -389,7 +372,7 @@ static int protocol_transfer(Session *s, const char *line) {
         session_impl_emit(s, "ERR feature disabled\r\n");
         return 1;
     }
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
+    if (!session_helper_transfer_available(s)) {
         session_rtbbs_transfer_unavailable(s);
         return 1;
     }
@@ -397,7 +380,11 @@ static int protocol_transfer(Session *s, const char *line) {
     q.op = '@';
     const char *arg = strchr(line, ' ') + 1, *tail;
     int receive = *line == 'U', batch = !strncmp(line, "UPLOADBATCH ", 12);
-    if (batch && single_file_protocol(s)) {
+    TransferMode mode = receive ? VAULT_UPLOAD_IN : VAULT_DOWNLOAD;
+    if (batch) {
+        mode = VAULT_UPLOAD_BATCH;
+    }
+    if (transfer_check_selection(mode, s->connection.transfer_protocol) != TRANSFER_SELECTION_OK) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }
@@ -415,49 +402,54 @@ static int protocol_transfer(Session *s, const char *line) {
         strcpy(s->connection.zmodem_text, arg);
     }
     s->connection.zmodem_id = q.number;
-    s->connection.zmodem_receive = batch ? 6 : receive ? 3 : 0;
+    s->connection.zmodem_receive = mode;
     s->connection.zmodem_protocol = s->connection.transfer_protocol;
-    s->connection.zmodem_start = 1;
-    session_impl_submit(s, &q);
-    if (!s->core.pending) {
-        s->connection.zmodem_start = 0;
-    }
+    session_rtbbs_submit_transfer(s, &q);
     return 1;
 }
 
-static int vault_copy_command(Session *s, const char *line) {
-    if (strncmp(line, "FILECOPY ", 9)) {
+/** Match a complete name before building the request. A missing separator
+ * leaves the command unhandled. A trailing space passes an empty argument. */
+static int vault_metadata_action(const char *line, const char **argument) {
+    static const struct {
+        const char *name;
+        int action;
+    } commands[] = {
+        {"FILECOPY", VAULT_CMD_COPY},           {"FILEOWNER", VAULT_CMD_OWNER},
+        {"FILEASCII", VAULT_CMD_ASCII},         {"FILETYPE", VAULT_CMD_TEXT},
+        {"FILEBOARDNAME", VAULT_CMD_BOARDNAME}, {"FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP},
+        {"FILEINFOEDIT", VAULT_CMD_BOARDEDIT},
+    };
+    if (strncmp(line, "FILE", 4)) {
         return 0;
     }
-    BoardRequest q = {0};
-    const char *end;
-    q.op = 'Y';
-    q.action = VAULT_CMD_COPY;
-    if (!session_impl_number_arg(line + 9, &q.number, &end) || *end != ' ' ||
-        strlen(end + 1) > VAULT_PATH_BYTES || !session_impl_safe_text(end + 1)) {
-        session_impl_emit(s, "ERR file copy\r\n");
-        return 1;
+    const char *space = strchr(line, ' ');
+    if (!space) {
+        return 0;
     }
-    strcpy(q.body, end + 1);
-    session_impl_submit(s, &q);
-    return 1;
+    size_t length = (size_t)(space - line);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (strlen(commands[i].name) == length && !memcmp(line, commands[i].name, length)) {
+            *argument = space + 1;
+            return commands[i].action;
+        }
+    }
+    return 0;
 }
 
-static int parse_vault_board_fields(const char *line, const char *arg, BoardRequest *q) {
+static int parse_vault_board_fields(const char *arg, BoardRequest *q) {
     const char *tail;
     const char *bar = strchr(arg, '|');
     if (!bar || bar - arg > VAULT_PATH_BYTES) {
         return 0;
     }
-    if (!strncmp(line, "FILEBOARDSIGOP ", 15)) {
-        q->action = VAULT_CMD_BOARDSIGOP;
+    if (q->action == VAULT_CMD_BOARDSIGOP) {
         if (strcmp(bar + 1, "NONE") &&
             (!session_impl_number_arg(bar + 1, &q->cursor, &tail) || *tail)) {
             return 0;
         }
         memcpy(q->title, arg, (size_t)(bar - arg));
     } else {
-        q->action = VAULT_CMD_BOARDNAME;
         if (strlen(arg) > 129 || !session_impl_safe_text(arg)) {
             return 0;
         }
@@ -466,47 +458,65 @@ static int parse_vault_board_fields(const char *line, const char *arg, BoardRequ
     return 1;
 }
 
-static int vault_metadata_command(Session *s, const char *line) {
-    if (strncmp(line, "FILEOWNER ", 10) && strncmp(line, "FILEASCII ", 10) &&
-        strncmp(line, "FILETYPE ", 9) && strncmp(line, "FILEBOARDNAME ", 14) &&
-        strncmp(line, "FILEBOARDSIGOP ", 15) && strncmp(line, "FILEINFOEDIT ", 13)) {
+static int parse_vault_metadata(BoardRequest *q, const char *arg) {
+    if (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_BOARDSIGOP) {
+        return parse_vault_board_fields(arg, q);
+    }
+    if (q->action == VAULT_CMD_BOARDEDIT) {
+        if (!*arg || strlen(arg) > VAULT_PATH_BYTES || !session_impl_safe_text(arg)) {
+            return 0;
+        }
+        strcpy(q->body, arg);
+        return 1;
+    }
+    const char *tail;
+    if (!session_impl_number_arg(arg, &q->number, &tail)) {
         return 0;
     }
-    BoardRequest q = {0};
-    q.op = 'Y';
-    const char *arg = strchr(line, ' ') + 1, *tail;
-    if (!strncmp(line, "FILEOWNER ", 10)) {
-        q.action = VAULT_CMD_OWNER;
-        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ' ||
-            !session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail) {
-            goto newvault_bad;
-        }
-    } else if (!strncmp(line, "FILEASCII ", 10)) {
-        q.action = VAULT_CMD_ASCII;
-        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ' ||
-            strlen(tail + 1) > 3) {
-            goto newvault_bad;
-        }
-        strcpy(q.body, tail + 1);
-        uppercase_ascii(q.body);
-    } else if (!strncmp(line, "FILETYPE ", 9)) {
-        q.action = VAULT_CMD_TEXT;
-        if (!session_impl_number_arg(arg, &q.number, &tail)) {
-            goto newvault_bad;
-        }
+    if (q->action == VAULT_CMD_TEXT) {
         if (*tail &&
-            (*tail != ' ' || !session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail)) {
-            goto newvault_bad;
+            (*tail != ' ' || !session_impl_number_arg(tail + 1, &q->cursor, &tail) || *tail)) {
+            return 0;
         }
-        snprintf(q.body, sizeof(q.body), "%u", q.cursor);
-    } else if (!strncmp(line, "FILEINFOEDIT ", 13)) {
-        q.action = VAULT_CMD_BOARDEDIT;
-        if (!*arg || strlen(arg) > VAULT_PATH_BYTES || !session_impl_safe_text(arg)) {
-            goto newvault_bad;
+        snprintf(q->body, sizeof(q->body), "%u", q->cursor);
+        return 1;
+    }
+    if (*tail != ' ') {
+        return 0;
+    }
+    const char *value = tail + 1;
+    switch (q->action) {
+    case VAULT_CMD_COPY:
+        if (strlen(value) > VAULT_PATH_BYTES || !session_impl_safe_text(value)) {
+            return 0;
         }
-        strcpy(q.body, arg);
-    } else if (!parse_vault_board_fields(line, arg, &q)) {
-        goto newvault_bad;
+        strcpy(q->body, value);
+        return 1;
+    case VAULT_CMD_OWNER:
+        return session_impl_number_arg(value, &q->cursor, &tail) && !*tail;
+    case VAULT_CMD_ASCII:
+        if (strlen(value) > 3) {
+            return 0;
+        }
+        strcpy(q->body, value);
+        uppercase_ascii(q->body);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int vault_metadata_command(Session *s, const char *line) {
+    const char *arg;
+    int action = vault_metadata_action(line, &arg);
+    if (!action) {
+        return 0;
+    }
+    BoardRequest q = {.op = 'Y', .action = action};
+    if (!parse_vault_metadata(&q, arg)) {
+        session_impl_emit(s,
+                          action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
+        return 1;
     }
     if (q.action == VAULT_CMD_TEXT) {
         session_rtbbs_submit_display(s, &q);
@@ -516,9 +526,6 @@ static int vault_metadata_command(Session *s, const char *line) {
     } else {
         session_impl_submit(s, &q);
     }
-    return 1;
-newvault_bad:
-    session_impl_emit(s, "ERR vault syntax\r\n");
     return 1;
 }
 
@@ -538,7 +545,7 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
     const char *value = space ? space + 1 : "";
     if (!strncmp(line, "PROFILEFIND ", 12)) {
         q->op = 'Z';
-        q->action = EXT_PROFILES;
+        q->action = EXTRA_PROFILES;
         if (!strcmp(key, "GROUP")) {
             q->scope = 100;
             if (!session_impl_number_arg(value, &q->number, &tail) || *tail ||
@@ -558,15 +565,7 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
     } else if (!strncmp(line, "PROFILEVIS ", 11)) {
         q->action = 'V';
         q->number = (uint32_t)field;
-        if (!strcmp(value, "PRIVATE")) {
-            q->cursor = 0;
-        } else if (!strcmp(value, "MEMBERS")) {
-            q->cursor = 1;
-        } else if (!strcmp(value, "MONTHDAY")) {
-            q->cursor = 2;
-        } else {
-            return 0;
-        }
+        return profile_visibility_parse(value, PROFILE_UPPER, &q->cursor);
     } else {
         q->action = 'F';
         q->number = (uint32_t)field;
@@ -626,7 +625,7 @@ static int profile_shortcut(Session *s, const char *line) {
             }
             BoardRequest q = {0};
             q.op = 'Z';
-            q.action = EXT_FIRST_PROFILE_FIELD + (int)i;
+            q.action = EXTRA_LOCATION + (int)i;
             strcpy(q.body, value);
             session_impl_submit(s, &q);
             return 1;
@@ -639,19 +638,24 @@ static int profile_shortcut(Session *s, const char *line) {
  * over board availability, even for a session with no board. */
 typedef enum { NOT_MATCHED, INVALID_ARGUMENTS, REQUEST_READY } ParseResult;
 
-static ParseResult parse_article_request(const char *line, BoardRequest *q) {
-    const char *arg = NULL, *tail = NULL;
-    if (!strncmp(line, "NEWS ", 5) || !strncmp(line, "NEWSFROM ", 9)) {
-        q->action = EXT_NEWS;
-        q->cursor = 1;
-        if (!strncmp(line, "NEWSFROM ", 9)) {
-            if (!session_impl_number_arg(line + 9, &q->cursor, &tail) || *tail != ' ') {
-                return INVALID_ARGUMENTS;
-            }
-            arg = tail + 1;
-        } else {
-            arg = line + 5;
+/* Only NEWS and FIND have a FROM form. Keep the default start separate
+ * from the descending scan sentinel and from mail's zero start. */
+static ParseResult parse_article_listing(const char *line, BoardRequest *q) {
+    const char *arg;
+    if (!strncmp(line, "NEWSFROM ", 9) || !strncmp(line, "FINDFROM ", 9)) {
+        arg = session_impl_page_filter(line + 9, CONTENT_ID_MAX + 1u, &q->cursor);
+        if (!arg) {
+            return INVALID_ARGUMENTS;
         }
+    } else if (!strncmp(line, "NEWS ", 5) || !strncmp(line, "FIND ", 5) ||
+               !strncmp(line, "SCAN ", 5)) {
+        arg = line + 5;
+        q->cursor = 1;
+    } else {
+        return NOT_MATCHED;
+    }
+    if (line[0] == 'N') {
+        q->action = EXTRA_NEWS;
         if (!strncmp(arg, "ALL ", 4)) {
             q->scope = 1;
             arg += 4;
@@ -659,37 +663,13 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
             arg += 5;
         }
         uint64_t stamp;
-        if (q->cursor > CONTENT_ID_MAX + 1 || !date_filter(arg, &stamp)) {
+        if (!date_filter(arg, &stamp)) {
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, arg);
-    } else if (!strncmp(line, "WITHDRAW ", 9)) {
-        q->action = EXT_WITHDRAW;
-        if (!session_impl_number_arg(line + 9, &q->number, &tail) ||
-            (*tail && strcmp(tail, " CONFIRM"))) {
-            return INVALID_ARGUMENTS;
-        }
-        q->cursor = *tail ? 1 : 0;
-    } else if (!strncmp(line, "RETITLE ", 8)) {
-        q->action = EXT_RETITLE;
-        if (!session_impl_number_arg(line + 8, &q->number, &tail) || *tail != ' ' || !tail[1] ||
-            strlen(tail + 1) > BOARD_TITLE || !session_impl_safe_text(tail + 1)) {
-            return INVALID_ARGUMENTS;
-        }
-        strcpy(q->title, tail + 1);
-    } else if (!strncmp(line, "FIND ", 5) || !strncmp(line, "FINDFROM ", 9) ||
-               !strncmp(line, "SCAN ", 5)) {
-        q->action = line[0] == 'S' ? EXT_SCAN : EXT_FIND;
-        q->cursor = 1;
-        if (!strncmp(line, "FINDFROM ", 9)) {
-            if (!session_impl_number_arg(line + 9, &q->cursor, &tail) || *tail != ' ') {
-                return INVALID_ARGUMENTS;
-            }
-            arg = tail + 1;
-        } else {
-            arg = line + 5;
-        }
-        if (q->action == EXT_SCAN && (!strncmp(arg, "DESC ", 5) || !strncmp(arg, "ASC ", 4))) {
+    } else {
+        q->action = line[0] == 'S' ? EXTRA_SCAN : EXTRA_FIND;
+        if (q->action == EXTRA_SCAN && (!strncmp(arg, "DESC ", 5) || !strncmp(arg, "ASC ", 4))) {
             q->descending = *arg == 'D';
             arg += q->descending ? 5 : 4;
             if (q->descending) {
@@ -699,18 +679,38 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
         if (!session_impl_find_arguments(arg, q)) {
             return INVALID_ARGUMENTS;
         }
+    }
+    return REQUEST_READY;
+}
+
+static ParseResult parse_article_request(const char *line, BoardRequest *q) {
+    const char *tail;
+    if (!strncmp(line, "WITHDRAW ", 9)) {
+        q->action = EXTRA_WITHDRAW;
+        if (!session_impl_number_arg(line + 9, &q->number, &tail) ||
+            (*tail && strcmp(tail, " CONFIRM"))) {
+            return INVALID_ARGUMENTS;
+        }
+        q->cursor = *tail ? 1 : 0;
+    } else if (!strncmp(line, "RETITLE ", 8)) {
+        q->action = EXTRA_RETITLE;
+        if (!session_impl_number_arg(line + 8, &q->number, &tail) || *tail != ' ' || !tail[1] ||
+            strlen(tail + 1) > BOARD_TITLE || !session_impl_safe_text(tail + 1)) {
+            return INVALID_ARGUMENTS;
+        }
+        strcpy(q->title, tail + 1);
     } else if (!strncmp(line, "READGLOBAL ", 11)) {
-        q->action = EXT_READ_GLOBAL;
+        q->action = EXTRA_DIRECT;
         if (!session_impl_number_arg(line + 11, &q->number, &tail) || *tail) {
             return INVALID_ARGUMENTS;
         }
     } else if (!strcmp(line, "INFO") || !strncmp(line, "INFO ", 5)) {
-        q->action = EXT_INFO;
+        q->action = EXTRA_BOARD_INFO;
         if (line[4] && (!session_impl_number_arg(line + 5, &q->number, &tail) || *tail)) {
             return INVALID_ARGUMENTS;
         }
     } else {
-        return NOT_MATCHED;
+        return parse_article_listing(line, q);
     }
     return REQUEST_READY;
 }
@@ -718,7 +718,7 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
 static ParseResult parse_member_request(Session *s, const char *line, BoardRequest *q) {
     const char *arg = NULL, *tail = NULL;
     if (!strcmp(line, "PROFILE") || !strncmp(line, "PROFILE ", 8)) {
-        q->action = EXT_PROFILE;
+        q->action = EXTRA_PROFILE;
         if (line[7]) {
             if (!line[8] || strlen(line + 8) > 32 || strchr(line + 8, ' ')) {
                 return INVALID_ARGUMENTS;
@@ -726,13 +726,13 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
             strcpy(q->username, line + 8);
         }
     } else if (!strncmp(line, "PROFILEID ", 10)) {
-        q->action = EXT_PROFILE;
+        q->action = EXTRA_PROFILE;
         if (!session_impl_number_arg(line + 10, &q->number, &tail) || *tail ||
             q->number > MEMBER_MAX) {
             return INVALID_ARGUMENTS;
         }
     } else if (s->core.user && (!strcmp(line, "HANDLE") || !strncmp(line, "HANDLE ", 7))) {
-        q->action = EXT_HANDLE;
+        q->action = EXTRA_HANDLE;
         if (line[6]) {
             if (strlen(line + 7) > BOARD_TITLE || !session_impl_safe_text(line + 7)) {
                 return INVALID_ARGUMENTS;
@@ -740,7 +740,7 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
             strcpy(q->title, line + 7);
         }
     } else if (!strcmp(line, "BIO") || !strncmp(line, "BIO ", 4)) {
-        q->action = EXT_BIO;
+        q->action = EXTRA_BIO;
         if (line[3]) {
             if (strlen(line + 4) > PROFILE_TEXT_BYTES || !session_impl_safe_text(line + 4)) {
                 return INVALID_ARGUMENTS;
@@ -749,25 +749,20 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
         }
     } else if (!strcmp(line, "PROFILES") || !strncmp(line, "PROFILES ", 9) ||
                !strncmp(line, "PROFILESFROM ", 13)) {
-        q->action = EXT_PROFILES;
-        q->scope = rtbbs(s)->reading.profile_filter;
-        q->number = rtbbs(s)->reading.profile_group;
-        if (strncmp(line, "PROFILESFROM ", 13)) {
-            q->scope = 0;
-            q->number = 0;
-            rtbbs(s)->reading.profile_filter = 0;
-            rtbbs(s)->reading.profile_group = 0;
-        }
-        q->cursor = 1;
-        arg = "*";
+        q->action = EXTRA_PROFILES;
         if (!strncmp(line, "PROFILESFROM ", 13)) {
-            if (!session_impl_number_arg(line + 13, &q->cursor, &tail) || *tail != ' ' ||
-                q->cursor > MEMBER_MAX) {
+            q->scope = rtbbs(s)->reading.profile_filter;
+            q->number = rtbbs(s)->reading.profile_group;
+            arg = session_impl_page_filter(line + 13, MEMBER_MAX, &q->cursor);
+            if (!arg) {
                 return INVALID_ARGUMENTS;
             }
-            arg = tail + 1;
-        } else if (line[8]) {
-            arg = line + 9;
+        } else {
+            /* A fresh search clears the old group even when its filter is invalid. */
+            rtbbs(s)->reading.profile_filter = 0;
+            rtbbs(s)->reading.profile_group = 0;
+            q->cursor = 1;
+            arg = line[8] ? line + 9 : "*";
         }
         if (!*arg || strlen(arg) > BOARD_TITLE || !session_impl_safe_text(arg)) {
             return INVALID_ARGUMENTS;
@@ -798,10 +793,10 @@ static int extended_board_command(Session *s, const char *line) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
-    session_impl_submit(s, &q);
-    if (q.action == EXT_SCAN && s->core.pending) {
-        rtbbs(s)->reading.scan = q;
-        rtbbs(s)->reading.reader.active = 1;
+    if (q.action == EXTRA_SCAN) {
+        session_rtbbs_start_scan(s, &q);
+    } else {
+        session_impl_submit(s, &q);
     }
     return 1;
 }
@@ -811,9 +806,8 @@ int session_impl_extended_command(Session *s, char *line) {
         mail_transfer_alias,    vault_navigation_command, check_command,
         board_group_command,    application_command,      mail_download_all,
         vault_password_command, vault_options_command,    member_profile_command,
-        protocol_command,       protocol_transfer,        vault_copy_command,
-        vault_metadata_command, profile_edit_command,     profile_shortcut,
-        extended_board_command,
+        protocol_command,       protocol_transfer,        vault_metadata_command,
+        profile_edit_command,   profile_shortcut,         extended_board_command,
     };
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {
         if (handlers[i](s, line)) {

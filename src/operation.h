@@ -1,6 +1,7 @@
 #ifndef OPERATION_H
 #define OPERATION_H
 #include <stdint.h>
+#include "app_limits.h"
 #include "registration_receipt.h"
 #include <stddef.h>
 #include "chat_preferences.h"
@@ -17,7 +18,39 @@ enum { BOARD_BINARY_VAULT, BOARD_BINARY_MAIL, BOARD_BINARY_PERSONAL };
 #define BOARD_NOTE_VIEW '\x1c'
 #define BOARD_CONFERENCE '\x1b'
 #define BOARD_SAVE_CHARSET '\x15'
-#define BOARD_PREF_SAVE_THEME 6
+#define BOARD_PREFERENCES 'V'
+/* Legacy preference selectors in OperationRequest.number. The action field
+ * remains independent, including for Web updates. */
+enum {
+    BOARD_PREF_QUERY = 0,
+    BOARD_PREF_SAVE = 1,
+    BOARD_PREF_LOAD = 2,
+    BOARD_PREF_UI_QUERY = 3,
+    BOARD_PREF_UI_SAVE = 4,
+    BOARD_PREF_LANGUAGE_SAVE = 5,
+    BOARD_PREF_SAVE_THEME = 6
+};
+/* OperationRequest.action for 'Z'. Profile field selectors from LOCATION through
+ * CONTACT are consecutive. Keep the request numbers independent of UI command order. */
+enum {
+    EXTRA_WITHDRAW = 1,
+    EXTRA_RETITLE = 2,
+    EXTRA_FIND = 3,
+    EXTRA_SCAN = 4,
+    EXTRA_DIRECT = 5,
+    EXTRA_BOARD_INFO = 6,
+    EXTRA_PROFILE = 7,
+    EXTRA_HANDLE = 8,
+    EXTRA_BIO = 9,
+    EXTRA_PROFILES = 10,
+    EXTRA_NEWS = 11,
+    EXTRA_LOCATION = 12,
+    EXTRA_OCCUPATION = 13,
+    EXTRA_INTERESTS = 14,
+    EXTRA_WEBSITE = 15,
+    EXTRA_CONTACT = 16,
+    EXTRA_AUTHOR_PROFILE = 17
+};
 #define BOARD_TITLE 80
 #include "content_limits.h"
 #include "mail_attachments.h"
@@ -74,10 +107,10 @@ typedef struct {
     int connection_control;
     uint32_t grant_board, grant_revision;
     unsigned count;
-    uint32_t ids[16];
+    uint32_t ids[BATCH_CAPACITY];
     unsigned child_count;
     uint32_t child_next;
-    char children[16][49];
+    char children[VAULT_CHILD_SLOTS][VAULT_CATEGORY_BYTES + 1];
 } OperationFeedback;
 typedef OperationFeedback BoardFeedback;
 typedef struct {
@@ -139,6 +172,8 @@ typedef struct {
     uint64_t chat_generation;
     int zcontrol;
     int service_action;
+    /* Only an authorized history action publishes this request to the runtime. */
+    ActivityLogRequest userlog_request;
     uint32_t service_number, service_next;
     char service_text[513];
     int mail_notify_deny;

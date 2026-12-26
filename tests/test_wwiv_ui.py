@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-import time
 
 from test_board import Server, post as raw_post, read
 from test_members import PASSWORD, auth
@@ -191,10 +190,16 @@ def run(binary, vaultctl, output=None, door=True, loopback=False, capture_helper
             selected = b"(" + row[1] + b")-(UTILITY): "
             alice.cmd(row[1], selected)
             assert b"commands.txt" in alice.cmd("L", selected)
+            for query in ("S txt", "F reference", "N"):
+                matches = alice.cmd(query, selected)
+                assert b"commands.txt" in matches and b"readme.txt" not in matches, matches
             alice.cmd("Q", CHILD)
             alice.cmd("T", selected)
             alice.cmd("X", BATCH)
             assert b"File selected" in alice.cmd("A 1", BATCH)
+            assert b"1 selected, 16 bytes" in alice.cmd("L", BATCH)
+            assert b"File selected" in alice.cmd("A 1", BATCH)
+            alice.cmd("D 999", BATCH)
             assert b"1 selected, 16 bytes" in alice.cmd("L", BATCH)
             alice.cmd("D 1", BATCH)
             assert b"0 selected" in alice.cmd("L", BATCH)

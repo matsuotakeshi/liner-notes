@@ -2,15 +2,14 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_policy_core.h"
 #include "registration_policy.h"
 #include "menu.h"
 #include "session_display.h"
 #include "date_filter.h"
+#include "session_transfer_keys.h"
 #include <stdio.h>
 #include <string.h>
-
-static const char *const protocol_names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                             "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
 
 static void classic_run(Session *s, const char *text) {
     char line[INPUT_LINE_MAX + 128];
@@ -61,7 +60,7 @@ static void classic_read(Session *s, int descending, uint32_t distance, int repe
     }
     BoardRequest q = {0};
     q.op = rtbbs(s)->mail_state.mail_mode ? 'm' : 'Z';
-    q.action = rtbbs(s)->mail_state.mail_mode ? 'f' : 4;
+    q.action = rtbbs(s)->mail_state.mail_mode ? 'f' : EXTRA_SCAN;
     q.descending = descending;
     if (rtbbs(s)->mail_state.mail_mode) {
         q.scope = (int)rtbbs(s)->presentation.ui.language + 1;
@@ -80,11 +79,7 @@ static void classic_read(Session *s, int descending, uint32_t distance, int repe
         return;
     }
     rtbbs(s)->presentation.classic_direction = descending;
-    session_rtbbs_submit_scan(s, &q);
-    if (s->core.pending) {
-        rtbbs(s)->reading.scan = q;
-        rtbbs(s)->reading.reader.active = 1;
-    }
+    session_rtbbs_start_scan(s, &q);
 }
 
 static void profile_fields(Session *s, int search) {
@@ -192,15 +187,12 @@ static void classic_file_action(Session *s, const char *line) {
     } else if (!strcmp(line, "T")) {
         snprintf(text, sizeof(text), "FILETYPE %u", rtbbs(s)->files.file_selected);
     } else {
-        const char *keys = "SCXYGZM";
-        const char *key = strchr(keys, *line);
-        if (!*line || line[1] || !key) {
+        if (!*line || line[1] ||
+            !session_transfer_key(TRANSFER_KEYS_CLASSIC, *line, &s->connection.transfer_protocol)) {
             rtbbs(s)->presentation.classic_input = CI_FILE_ACTION;
             session_impl_prompt(s);
             return;
         }
-        const unsigned modes[] = {6, 1, 7, 2, 3, 0, 4};
-        s->connection.transfer_protocol = modes[key - keys];
         snprintf(text, sizeof(text), "DOWNLOAD %u", rtbbs(s)->files.file_selected);
     }
     classic_run(s, text);
@@ -262,30 +254,20 @@ static void classic_uppercase(char *value) {
     }
 }
 
-/* Single-file protocols require the sender to supply a name and size. */
-static int classic_needs_filename(unsigned protocol) {
-    return protocol == 1 || protocol >= 5;
-}
-
 static void classic_protocol_input(Session *s, int mode, const char *line) {
     unsigned selected = s->connection.transfer_protocol;
     if (*line) {
         char protocol[32];
         snprintf(protocol, sizeof(protocol), "%s", line);
         classic_uppercase(protocol);
-        const unsigned count = sizeof(protocol_names) / sizeof(*protocol_names);
-        for (selected = 0; selected < count; selected++) {
-            if (!strcmp(protocol, protocol_names[selected]) ||
-                (*line == '1' + (int)selected && !line[1])) {
-                break;
-            }
-        }
-        if (selected == count) {
+        if (*line >= '1' && *line <= '8' && !line[1]) {
+            selected = (unsigned)(*line - '1');
+        } else if (!transfer_protocol_parse(protocol, TRANSFER_UPPER, &selected)) {
             session_rtbbs_file_prompt(s, mode);
             return;
         }
     }
-    if (s->connection.upload_batch && classic_needs_filename(selected)) {
+    if (s->connection.upload_batch && transfer_single_file_only(selected)) {
         session_rtbbs_file_prompt(s, mode);
         return;
     }
@@ -311,7 +293,7 @@ static void classic_upload_input(Session *s, int mode, const char *line) {
     }
     if (mode == CI_FILESIZE) {
         uint32_t bytes;
-        if (!classic_count(line, &bytes) || bytes > ln_limit("FILE", 1073741824u)) {
+        if (!classic_count(line, &bytes) || bytes > ln_file_byte_limit()) {
             session_rtbbs_file_prompt(s, CI_FILESIZE);
             return;
         }
@@ -326,7 +308,7 @@ static void classic_upload_input(Session *s, int mode, const char *line) {
         return;
     }
     strcpy(s->connection.upload_description, line);
-    if (classic_needs_filename(s->connection.transfer_protocol)) {
+    if (transfer_single_file_only(s->connection.transfer_protocol)) {
         session_rtbbs_file_prompt(s, CI_FILENAME);
         return;
     }
@@ -543,7 +525,7 @@ static int classic_direct(Session *s, const char *line) {
             session_impl_emit(s, "ERR logout first\r\n");
         } else if (!s->core.member_mode) {
             session_impl_emit(s, "ERR members disabled\r\n");
-        } else if (*line == 'R' && (members_auto_ids() || members_registration_mode() == 2)) {
+        } else if (*line == 'R' && (members_auto_ids() || members_registration_closed())) {
             session_rtbbs_command(s, "REGISTER");
         } else {
             rtbbs(s)->presentation.ui.input = *line == 'R' ? UI_REGISTER : UI_LOGIN;
@@ -656,9 +638,8 @@ static int classic_vault_key(Session *s, const char *line) {
 
 static void classic_settings_summary(Session *s) {
     const unsigned index = s->connection.transfer_protocol;
-    const DisplayTransferView transfer = {
-        .protocol = index < sizeof(protocol_names) / sizeof(*protocol_names) ? protocol_names[index]
-                                                                             : NULL};
+    const DisplayTransferView transfer = {.protocol =
+                                              transfer_protocol_name(index, TRANSFER_UPPER)};
     const DisplayMenuView view = {.menu_mode = rtbbs(s)->presentation.menu_mode == 0   ? "BEGINNER"
                                                : rtbbs(s)->presentation.menu_mode == 2 ? "EXPERT"
                                                                                        : "STANDARD",
@@ -773,7 +754,7 @@ static int classic_article_key(Session *s, const char *line) {
     if (!strcmp(line, "S")) {
         BoardRequest q = {0};
         q.op = 'Z';
-        q.action = 17;
+        q.action = EXTRA_AUTHOR_PROFILE;
         q.number = s->core.current;
         session_impl_submit(s, &q);
         return 1;
@@ -827,9 +808,7 @@ static int classic_main_shortcut(Session *s, char key) {
         session_impl_prompt(s);
         return 1;
     case 'V':
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
         session_impl_prompt(s);
         return 1;
     case 'X':

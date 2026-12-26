@@ -9,6 +9,32 @@
 #include "content_limits.h"
 #include <string.h>
 
+ArticleOutcome article_finish_output(ArticleOutcome result, void *out, size_t size) {
+    policy_context(NULL);
+    if (result != ARTICLE_OK) {
+        memset(out, 0, size);
+    }
+    return result;
+}
+
+ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size, char *text,
+                                   size_t capacity) {
+    article_finish_output(result, out, size);
+    if (result != ARTICLE_OK && text && capacity) {
+        memset(text, 0, capacity);
+    }
+    return result;
+}
+
+ArticleOutcome article_lookup_seen(uint32_t user, uint32_t id, int *seen) {
+    int value = members_seen(user, id);
+    if (members_broken()) {
+        return ARTICLE_READ_STATE_STORAGE;
+    }
+    *seen = value;
+    return ARTICLE_OK;
+}
+
 ArticleOutcome article_identity_status(const ArticleActor *actor) {
     if (members_broken()) {
         return ARTICLE_MEMBER_STORAGE;
@@ -25,11 +51,93 @@ ArticleOutcome article_identity_status(const ArticleActor *actor) {
     if (!actor || !actor->user) {
         return ARTICLE_OK;
     }
-    const char *name = members_name(actor->user);
-    if (!name || moderation_suspended(actor->user) ||
-        moderation_epoch(actor->user) != actor->epoch) {
+    if (!members_name(actor->user) || moderation_session_revoked(actor->user, actor->epoch)) {
         return ARTICLE_REVOKED;
     }
+    return ARTICLE_OK;
+}
+
+/* Lookup by global number conceals unreadable boards before returning any
+ * metadata. The borrowed grants apply only to the catalog check. */
+static int target_board_readable(const ArticleActor *actor, uint32_t board) {
+    policy_context(actor ? actor->board_grants : NULL);
+    int readable = catalog_read(board, actor ? actor->user : 0);
+    policy_context(NULL);
+    return readable;
+}
+
+ArticleOutcome article_check_selection(const ArticleActor *actor, uint32_t board, uint32_t id,
+                                       ArticleSelection selection) {
+    if (!target_board_readable(actor, board)) {
+        return ARTICLE_BOARD_DENIED;
+    }
+    if (selection < ARTICLE_SELECT_BOARD || selection > ARTICLE_SELECT_MARK) {
+        return ARTICLE_INVALID_READ;
+    }
+    if (selection == ARTICLE_SELECT_REQUIRED || (selection != ARTICLE_SELECT_BOARD && id)) {
+        ArticleMetadata item;
+        if (!article_repository_find(id, &item) || item.board != board) {
+            return ARTICLE_NOT_FOUND;
+        }
+        /* Explicit marks historically reject hidden targets before the login
+         * check. A failed store still overrides the reply at job completion. */
+        if (selection == ARTICLE_SELECT_MARK && article_repository_unavailable(id)) {
+            return ARTICLE_HIDDEN;
+        }
+    }
+    return article_check_actor(actor, ARTICLE_ALLOW_GUEST);
+}
+
+ArticleOutcome article_direct_board(const ArticleActor *actor, uint32_t id,
+                                    ArticleDirectScope scope, uint32_t board, uint32_t root,
+                                    uint32_t *destination) {
+    if (!destination) {
+        return ARTICLE_INVALID_READ;
+    }
+    *destination = 0;
+    if (scope != ARTICLE_DIRECT_ANY && scope != ARTICLE_DIRECT_BOARD &&
+        scope != ARTICLE_DIRECT_THREAD) {
+        return ARTICLE_INVALID_READ;
+    }
+    ArticleMetadata item;
+    if (!article_repository_find(id, &item) ||
+        (scope != ARTICLE_DIRECT_ANY && item.board != board) ||
+        (scope == ARTICLE_DIRECT_THREAD && item.root != root) ||
+        !target_board_readable(actor, item.board)) {
+        return ARTICLE_NOT_FOUND;
+    }
+    ArticleOutcome result = article_check_actor(actor, ARTICLE_ALLOW_GUEST);
+    if (result == ARTICLE_OK) {
+        *destination = item.board;
+    }
+    return result;
+}
+
+ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
+                                      ArticleProfileAuthor *out) {
+    if (!out) {
+        return ARTICLE_INVALID_READ;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!actor || !actor->user) {
+        return ARTICLE_LOGIN_REQUIRED;
+    }
+
+    /* Z17 masks unavailable targets before profile lookup, even for moderators. */
+    ArticleMetadata article;
+    if (!id || id > article_repository_count() || article_repository_unavailable(id) ||
+        !article_repository_find(id, &article) || !target_board_readable(actor, article.board)) {
+        return ARTICLE_NOT_FOUND;
+    }
+    ArticleOutcome status = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
+    if (status != ARTICLE_OK) {
+        return status;
+    }
+    size_t length = article_text_length(article.author, ARTICLE_NAME_BYTES);
+    if (length > ARTICLE_NAME_BYTES) {
+        return ARTICLE_NOT_FOUND;
+    }
+    memcpy(out->login, article.author, length);
     return ARTICLE_OK;
 }
 
@@ -114,14 +222,7 @@ ArticleOutcome article_read(const ArticleActor *actor, uint32_t id, int inspect,
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = read_article(actor, id, inspect, 0, out, body, capacity);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-        if (body && capacity) {
-            memset(body, 0, capacity);
-        }
-    }
-    return result;
+    return article_finish_text(result, out, sizeof(*out), body, capacity);
 }
 
 static uint32_t related_id(const ArticleMetadata *article, ArticleDirection direction) {
@@ -136,6 +237,13 @@ static uint32_t related_id(const ArticleMetadata *article, ArticleDirection dire
         return article->prev;
     }
     return 0;
+}
+
+void article_copy_summary(ArticleSummary *out, uint32_t id, const ArticleMetadata *article) {
+    out->id = id;
+    out->board = article->board;
+    out->parent = article->parent;
+    memcpy(out->title, article->title, sizeof(out->title));
 }
 
 static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board, uint32_t current,
@@ -166,16 +274,13 @@ static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board
             (direction != ARTICLE_PARENT && article.parent != parent)) {
             return ARTICLE_STORAGE;
         }
-        int hidden = article_repository_unavailable(target);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (!hidden) {
-            out->id = target;
-            out->board = board;
-            out->parent = article.parent;
-            memcpy(out->title, article.title, sizeof(out->title));
+        result = article_require_visible(target);
+        if (result == ARTICLE_OK) {
+            article_copy_summary(out, target, &article);
             return ARTICLE_OK;
+        }
+        if (result != ARTICLE_HIDDEN) {
+            return result;
         }
         /* For CHILD, skip hidden children along the sibling chain. */
         target = related_id(&article, direction == ARTICLE_CHILD ? ARTICLE_NEXT : direction);
@@ -191,11 +296,32 @@ ArticleOutcome article_navigate(const ArticleActor *actor, uint32_t board, uint3
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = navigate_article(actor, board, current, direction, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
+    return article_finish_output(result, out, sizeof(*out));
+}
+
+/* One visit budget per request, shared by every root of the notes index.
+ * Following a hidden link still consumes a visit. */
+typedef struct {
+    uint32_t board;
+    uint32_t count;
+    uint32_t visited;
+} ThreadWalk;
+
+typedef enum { THREAD_TREE, THREAD_INDEX } ThreadView;
+
+static ArticleOutcome thread_entry(ThreadWalk *walk, ThreadView view, uint32_t root, uint32_t id,
+                                   ArticleMetadata *article) {
+    if (++walk->visited > walk->count || id > walk->count ||
+        !article_repository_find(id, article) || article->board != walk->board ||
+        article->root != root) {
+        return ARTICLE_STORAGE;
     }
-    return result;
+    /* A tree page can resume at a descendant. Only the index validates
+     * root/reply roles, even for entries which turn out to be hidden. */
+    if (view == THREAD_INDEX && (id == root ? article->parent != 0 : article->parent == 0)) {
+        return ARTICLE_STORAGE;
+    }
+    return article_require_visible(id);
 }
 
 static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, uint32_t target,
@@ -222,17 +348,14 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
         return ARTICLE_INVALID_CURSOR;
     }
     out->root = root;
-    for (uint32_t visited = 0; id; id = article_repository_tree_next(id)) {
-        if (++visited > count || id > count || !article_repository_find(id, &article) ||
-            article.board != board || article.root != root) {
-            return ARTICLE_STORAGE;
-        }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+    ThreadWalk walk = {.board = board, .count = count};
+    for (; id; id = article_repository_tree_next(id)) {
+        result = thread_entry(&walk, THREAD_TREE, root, id, &article);
+        if (result == ARTICLE_HIDDEN) {
             continue;
+        }
+        if (result != ARTICLE_OK) {
+            return result;
         }
         for (unsigned i = 0; i < out->count; i++) {
             if (out->rows[i].summary.id == id) {
@@ -244,10 +367,7 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
             break;
         }
         ArticleTreeRow *row = &out->rows[out->count++];
-        row->summary.id = id;
-        row->summary.board = board;
-        row->summary.parent = article.parent;
-        memcpy(row->summary.title, article.title, sizeof(row->summary.title));
+        article_copy_summary(&row->summary, id, &article);
         row->depth = article.depth;
     }
     return ARTICLE_OK;
@@ -261,11 +381,7 @@ ArticleOutcome article_tree(const ArticleActor *actor, uint32_t board, uint32_t 
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
     ArticleOutcome result = tree_articles(actor, board, target, start, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return article_finish_output(result, out, sizeof(*out));
 }
 
 static ArticleOutcome mark_seen(const ArticleActor *actor, uint32_t board, uint32_t id, int seen) {
@@ -277,12 +393,9 @@ static ArticleOutcome mark_seen(const ArticleActor *actor, uint32_t board, uint3
     if (!article_repository_find(id, &article) || article.board != board) {
         return ARTICLE_NOT_FOUND;
     }
-    int hidden = article_repository_unavailable(id);
-    if (hidden < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (hidden) {
-        return ARTICLE_HIDDEN;
+    result = article_require_visible(id);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     return members_mark(actor->user, id, !!seen) ? ARTICLE_OK : ARTICLE_READ_STATE_STORAGE;
 }
@@ -294,28 +407,19 @@ ArticleOutcome article_mark_seen(const ArticleActor *actor, uint32_t board, uint
     return result;
 }
 
-static ArticleOutcome note_summary(uint32_t user, uint32_t board, uint32_t root, uint32_t count,
-                                   uint32_t *visited, uint64_t since, uint64_t until,
-                                   ArticleNoteRow *row) {
+static ArticleOutcome note_summary(ThreadWalk *walk, uint32_t user, uint32_t root, uint64_t since,
+                                   uint64_t until, ArticleNoteRow *row) {
     for (uint32_t id = root; id; id = article_repository_tree_next(id)) {
         ArticleMetadata article;
-        if (++(*visited) > count || id > count || !article_repository_find(id, &article) ||
-            article.board != board || article.root != root ||
-            (id == root ? article.parent != 0 : article.parent == 0)) {
-            return ARTICLE_STORAGE;
-        }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+        ArticleOutcome result = thread_entry(walk, THREAD_INDEX, root, id, &article);
+        if (result == ARTICLE_HIDDEN) {
             continue;
         }
+        if (result != ARTICLE_OK) {
+            return result;
+        }
         if (id == root) {
-            row->summary.id = id;
-            row->summary.board = board;
-            row->summary.parent = 0;
-            memcpy(row->summary.title, article.title, sizeof(row->summary.title));
+            article_copy_summary(&row->summary, id, &article);
             row->created = article.created;
             memcpy(row->author, article.author, sizeof(row->author));
         } else {
@@ -326,9 +430,10 @@ static ArticleOutcome note_summary(uint32_t user, uint32_t board, uint32_t root,
             row->updated = article.created;
         }
         if (user && article.created >= since && (!until || article.created <= until)) {
-            int seen = members_seen(user, id);
-            if (members_broken()) {
-                return ARTICLE_READ_STATE_STORAGE;
+            int seen;
+            ArticleOutcome state = article_lookup_seen(user, id, &seen);
+            if (state != ARTICLE_OK) {
+                return state;
             }
             if (!seen) {
                 row->unread++;
@@ -351,10 +456,10 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
         return ARTICLE_BOARD_DENIED;
     }
     uint32_t count = article_repository_count();
-    uint32_t visited = 0;
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
+    ThreadWalk walk = {.board = board, .count = count};
     out->unread_known = !!user;
     for (uint32_t id = 1; id <= count; id++) {
         ArticleMetadata article;
@@ -364,15 +469,15 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
         if (article.board != board || article.parent) {
             continue;
         }
-        int hidden = article_repository_unavailable(id);
-        if (hidden < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (hidden) {
+        result = article_require_visible(id);
+        if (result == ARTICLE_HIDDEN) {
             continue;
         }
+        if (result != ARTICLE_OK) {
+            return result;
+        }
         ArticleNoteRow row = {0};
-        result = note_summary(user, board, id, count, &visited, since, until, &row);
+        result = note_summary(&walk, user, id, since, until, &row);
         if (result != ARTICLE_OK) {
             return result;
         }
@@ -392,34 +497,26 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
     return ARTICLE_OK;
 }
 
-ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t start,
-                             int unread_only, ArticleNotesPage *out) {
+static ArticleOutcome notes_page(const ArticleActor *actor, uint32_t board, uint32_t start,
+                                 int unread_only, uint64_t since, uint64_t until,
+                                 ArticleNotesPage *out) {
     if (!out) {
         return ARTICLE_INVALID_READ;
     }
     memset(out, 0, sizeof(*out));
     policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result = notes_articles(actor, board, start, unread_only, 0, 0, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    ArticleOutcome result = notes_articles(actor, board, start, unread_only, since, until, out);
+    return article_finish_output(result, out, sizeof(*out));
+}
+
+ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t start,
+                             int unread_only, ArticleNotesPage *out) {
+    return notes_page(actor, board, start, unread_only, 0, 0, out);
 }
 
 ArticleOutcome article_notes_window(const ArticleActor *actor, uint32_t board, uint32_t start,
                                     uint64_t since, uint64_t until, ArticleNotesPage *out) {
-    if (!out) {
-        return ARTICLE_INVALID_READ;
-    }
-    memset(out, 0, sizeof(*out));
-    policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result = notes_articles(actor, board, start, 1, since, until, out);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        memset(out, 0, sizeof(*out));
-    }
-    return result;
+    return notes_page(actor, board, start, 1, since, until, out);
 }
 
 static ArticleOutcome import_buffer(const ArticleActor *actor, uint32_t board, uint32_t id,

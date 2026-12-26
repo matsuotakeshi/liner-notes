@@ -33,8 +33,13 @@ AUTO/MANUAL selection, cancellation/disconnection and the pending commit. Other
 UIs must retain an equivalent trusted traversal state before requesting commit.
 
 `member_settings_repository.h` separates these operations from SQL. The existing
-board-owned SQLite connection is used by `member_settings_store.inc`; the same
-implementation is included by an isolated real-SQLite test. No additional
+board-owned SQLite connection serves `member_settings_store.c` for preferences and
+timestamps and `mmm_notes_store.c` for aliases, signatures, ordered lists and
+MMM rules. The SQLite tests link the same repositories as the worker.
+The list and rule writes share one savepoint. The flat profiles each retain
+their own table and do not touch MMM rules. Board selection and authorization
+remain in Core. See the [storage checks](../quality/V079_BOARD_SETTINGS.md).
+No additional
 connection, thread, database or schema is introduced. The three existing tables
 (`menu_preferences`, `news`, `news_scoped`) and keys remain unchanged.
 
@@ -48,7 +53,9 @@ Explicit PREFS LOAD and CHECK return the existing settings-storage error.
 
 ## Preserved behavior and remaining boundaries
 
-board.c/features64.inc handle the existing command/completion fields and text.
+The board dispatcher checks login and routes menu and checkpoint requests
+to board_member.c, which sets the existing completion fields and text.
+The worker-owned settings store remains behind Member Core.
 Session keeps menu rendering, temporary guest mode, CHECK paging and the decision
 to commit only after traversal. New API results never grant content visibility.
 The existing Session behavior of applying a requested menu mode before its save

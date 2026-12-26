@@ -3,6 +3,11 @@
 #include "session_internal.h"
 #include "session_display.h"
 #include "session_wwiv.h"
+#include "session_big_model.h"
+#include "session_wani_bbs.h"
+#include "session_net_cock.h"
+#include "session_vs.h"
+#include "session_erika_k.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,8 +93,10 @@ static void help(Session *s, const char *topic) {
 }
 
 static int transport_empty;
+static unsigned drain_checks;
 static int drained(void *context) {
     (void)context;
+    drain_checks++;
     return transport_empty;
 }
 
@@ -113,11 +120,32 @@ static void wwiv_output_receipt(Session *s, OperationResult *r, SessionUiConfig 
     size_t before = written;
     assert(u->seen_article == 22 && u->seen_board == 3 && !session_ready(s));
     assert(!session_line(s, "Q", 1, 5));
+    drain_checks = 0;
+    s->core.pending = 1;
+    wwiv_tick(s);
+    assert(!drain_checks && u->seen_article == 22);
+    s->core.pending = 0;
     wwiv_tick(s);
     assert(written == before && u->seen_article == 22);
+    assert(drain_checks == 1);
     transport_empty = 1;
     wwiv_tick(s);
     assert(written > before && !u->seen_article && session_ready(s));
+    assert(drain_checks == 2);
+
+    /* Synchronous writers have no queue callback. A second tick must not resubmit. */
+    u->restore = 0;
+    s->connection.io.drained = NULL;
+    transport_empty = 0;
+    wwiv_result(s, JOB_WWIV_BODY, r, view);
+    assert(u->seen_article == 22);
+    before = written;
+    wwiv_tick(s);
+    assert(written > before && !u->seen_article && session_ready(s));
+    before = written;
+    wwiv_tick(s);
+    assert(written == before && drain_checks == 2);
+    s->connection.io.drained = drained;
 
     transport_empty = 0;
     u->common.pager = 1;
@@ -132,6 +160,380 @@ static void wwiv_output_receipt(Session *s, OperationResult *r, SessionUiConfig 
     assert(u->seen_article == 22);
     session_revoke(s);
     assert(!u->seen_article && !session_ready(s));
+    session_dispose(s);
+}
+
+static int page_output(void *context, const char *text, size_t size) {
+    unsigned *pages = context;
+    if (size == 10 && !memcmp(text, "one\r\ntwo\r\n", size)) {
+        pages[0]++;
+    }
+    if (size == 14 && !memcmp(text, "three\r\nfour!\r\n", size)) {
+        pages[1]++;
+    }
+    return 1;
+}
+
+/* A queued article outlives its projection. Stopping or refreshing must
+ * discard the unread tail instead of displaying it on the next key. */
+static void check_article_pages(Session *s, OperationResult *r, const char *profile) {
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    OperationContent article = {.kind = 1, .state = ARTICLE_VISIBLE, .board = 3, .id = 22};
+    for (unsigned mode = 0; mode < 5; mode++) {
+        unsigned pages[2] = {0};
+        SessionIO io = {.context = pages, .write = page_output};
+        assert(session_init_ui(s, io, 506, 1, 1, 1, 1, LANGUAGE_EN, &config));
+        s->core.user = 1;
+        s->core.board = 3;
+        session_dimensions(s, 40, 5);
+        MmmUi *m = mmm_state(s);
+        m->input = INPUT_NONE;
+        m->pager = 1;
+        m->job = JOB_READ;
+        char body[] = "one\r\ntwo\r\nthree\r\nfour!\r\n";
+        SessionResultView view = {.status = SESSION_RESULT_OK, .content = &article, .body = body};
+        mmm_result(s, r, view, 10, 0);
+        assert(pages[0] == 1 && !pages[1] && !s->core.pending && session_keys(s));
+        memset(body, 'x', sizeof(body) - 1);
+        if (mode == 1) {
+            session_key(s, ktbbs_active(s) ? '0' : 'q', 11);
+        } else if (mode == 2) {
+            session_board_refresh(s);
+        } else if (mode == 3) {
+            session_access_refresh(s);
+        }
+        if (mode != 4) {
+            session_key(s, ' ', 12);
+        }
+        assert(pages[0] == 1 && pages[1] == (mode == 0));
+        session_dispose(s);
+    }
+}
+
+/* Deliver synthetic worker pages one at a time. With no worker running, a
+ * follow-up request cannot consume the cursor or supply an unsolicited reply. */
+static void scan_reply(Session *s, OperationResult *r, MmmJob job) {
+    mmm_state(s)->job = job;
+    mmm_result(s, r, (SessionResultView){.status = SESSION_RESULT_OK, .page = &r->page}, 45, 0);
+    assert(!s->core.pending);
+}
+
+/* An ordinary open retains the page. A continuous open starts at the
+ * selected board without applying the global time cutoff. */
+static void check_scan_window(Session *s, const char *profile) {
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    assert(session_init_ui(s, io, 518, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 8;
+    OperationResult *r = calloc(1, sizeof(*r));
+    assert(r);
+    r->since = UINT64_C(5000000000);
+    r->until = r->since + 120;
+    MmmUi *m = mmm_state(s);
+    m->screen = OPEN_SCREEN;
+    m->open_board = 31;
+    m->row_count = 4;
+    m->stream_at = 2;
+    m->stream_next = 60;
+    m->stream_seen = 88;
+    m->service_next = 90;
+    m->scan.custom = 1;
+    m->scan.count = 2;
+    m->scan.at = 1;
+    scan_reply(s, r, JOB_NEW_BEGIN);
+    assert(!m->new_since && !m->new_until && m->row_count == 4 && m->stream_seen == 88);
+    scan_reply(s, r, JOB_OPEN_WINDOW);
+    assert(m->screen == OPEN_SCREEN && m->new_since == r->since && m->new_until == r->until);
+    assert(m->row_count == 4 && m->stream_at == 2 && m->stream_next == 60 && m->stream_seen == 88);
+    m->sequence_override = 1;
+    m->session_since = r->since - 1;
+    scan_reply(s, r, JOB_OPEN_WINDOW);
+    assert(m->new_since == m->session_since && m->new_until == r->until);
+    m->stream_is_board = 1;
+    m->continuous = 1;
+    scan_reply(s, r, JOB_OPEN_WINDOW);
+    assert(m->screen == NEW_SCREEN && !m->new_since && m->new_until == r->until);
+    assert(!m->scan.custom && m->scan.at == 1 && m->service_next == 90);
+    assert(!m->row_count && !m->stream_at && !m->stream_next && !m->stream_seen);
+    m->stream_is_board = 0;
+    m->stream_seen = 99;
+    r->page.kind = OPERATION_PAGE_MMM_SCANLIST;
+    MmmScanList *list = &r->page.data.mmm_scanlist;
+    list->custom = 1;
+    list->count = 1;
+    list->rows[0].board = 42;
+    scan_reply(s, r, JOB_NEW_BEGIN);
+    assert(m->new_since == m->session_since && m->new_until == r->until);
+    assert(!m->service_next && !m->stream_seen && !m->scan.at);
+    if (ktbbs_active(s)) {
+        assert(!m->scan.custom && !m->scan.count);
+    } else {
+        assert(m->scan.custom && m->scan.count == 1 && m->scan.entries[0].board == 42);
+    }
+    free(r);
+    session_dispose(s);
+}
+
+/* L follows the page cursor first. Enter reads each listed article before
+ * advancing to the next board. Refusing a request must not skip a board. */
+static void check_big_news_keys(Session *s, OperationResult *r) {
+    MmmUi *m = mmm_state(s);
+    ArticlePage *page = &r->page.data.articles;
+    page->count = 1;
+    page->rows[0].id = 503;
+    page->next = 504;
+    scan_reply(s, r, JOB_BIG_MODEL_PAGE);
+    assert(m->screen == NEW_SCREEN && m->next == 504 && m->row_count == 1);
+    char more[] = "L", enter[] = "";
+    big_model_line(s, more);
+    assert(!m->scan.at && !m->stream_at);
+    page->next = 0;
+    scan_reply(s, r, JOB_BIG_MODEL_PAGE);
+    big_model_line(s, enter);
+    assert(!m->scan.at && m->stream_at == 1);
+    big_model_line(s, enter);
+    assert(m->scan.at == 1);
+    big_model_line(s, more);
+    assert(m->scan.at == 1 && !s->core.pending);
+}
+
+/* A refused request must not consume a paused stream or the pending date. */
+static void check_busy_scan_start(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 515, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    s->core.pending = 1;
+    const SessionUiAdapter *ui = s->ui_binding.active;
+    MmmUi *m = mmm_state(s);
+    m->screen = MAIN_SCREEN;
+    m->job = JOB_BOARDS;
+    m->stream_paused = m->stream_is_board = 1;
+    m->session_since = 1234;
+    size_t before = written;
+    if (ui == session_ui_ktbbs()) {
+        KtbbsUi *k = s->ui_binding.state;
+        k->news_at = 53;
+        ui->line(s, (char[]){"N"}, 1);
+        assert(k->question == KT_NEWS_DATE);
+        ui->line(s, (char[]){"@ 2026-12-22"}, 12);
+        assert(k->question == KT_NEWS_DATE && k->news_at == 53);
+    } else {
+        ui->line(s, (char[]){"new -n"}, 6);
+    }
+    assert(written > before && s->core.pending && m->job == JOB_BOARDS);
+    assert(!m->continuous && m->stream_paused && m->stream_is_board);
+    assert(!m->sequence_override && m->session_since == 1234);
+    s->core.pending = 0;
+    session_dispose(s);
+}
+
+static void check_scan_pages(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 507, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    OperationResult *r = calloc(1, sizeof(*r));
+    assert(r);
+    s->core.user = 12;
+    MmmUi *m = mmm_state(s);
+    int big = big_model_active(s);
+    if (big) {
+        BigModelUi *ui = s->ui_binding.state;
+        ui->list = BIG_MODEL_NEWS;
+    }
+    r->page.kind = OPERATION_PAGE_MMM_SCANLIST;
+    MmmScanList *list = &r->page.data.mmm_scanlist;
+    list->custom = 1;
+    list->count = 2;
+    list->rows[0].board = 19;
+    list->rows[0].mode = MMM_SCAN_FALLBACK;
+    list->rows[1].board = 7;
+    list->rows[1].mode = MMM_SCAN_FALLBACK;
+    scan_reply(s, r, big ? JOB_BIG_MODEL_WINDOW : JOB_NEW_BEGIN);
+    assert(m->scan.custom && m->scan.count == 2 && !m->scan.at);
+    memset(&r->page, 0, sizeof(r->page));
+    assert(m->scan.entries[0].board == 19 && m->scan.entries[1].board == 7);
+    r->page.kind = OPERATION_PAGE_ARTICLES;
+    ArticlePage *page = &r->page.data.articles;
+    MmmJob job = big ? JOB_BIG_MODEL_PAGE : JOB_NEW_PAGE;
+    page->next = 99;
+    scan_reply(s, r, job);
+    assert(!m->scan.at && !m->scan.fallback);
+    page->next = 0;
+    if (!big) {
+        scan_reply(s, r, job);
+        assert(!m->scan.at && m->scan.fallback);
+    }
+    scan_reply(s, r, job);
+    assert(m->scan.at == 1 && !m->scan.fallback);
+    if (big) {
+        /* Replay the same two destinations with a nonempty first page. */
+        m->scan.at = 0;
+        check_big_news_keys(s, r);
+    } else {
+        page->count = 1;
+        page->rows[0].id = 501;
+        page->next = 502;
+        scan_reply(s, r, job);
+        assert(m->scan.had_match && m->service_next == 502 && m->rows[0] == 501);
+        page->count = page->next = 0;
+        scan_reply(s, r, job);
+        assert(m->scan.at == 2 && !m->scan.fallback && !m->service_next);
+    }
+    free(r);
+    session_dispose(s);
+}
+
+/* A drained stream submits the displayed article before the next row. With
+ * no worker, the receipt remains queued in MMM, even when already paused. */
+static void check_stream_receipt(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output, .drained = drained};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 516, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    s->core.board = 3;
+    MmmUi *m = mmm_state(s);
+    m->screen = NEW_SCREEN;
+    m->continuous = 1;
+    m->row_count = 2;
+    m->rows[1] = 55;
+    m->stream_at = 1;
+    m->stream_seen = 22;
+    m->stream_seen_board = 9;
+    const SessionUiAdapter *ui = s->ui_binding.active;
+    size_t before = written;
+    transport_empty = 0;
+    ui->tick(s, 100);
+    assert(written == before && m->continuous && !m->stream_paused);
+    transport_empty = 1;
+    s->core.pending = 1;
+    ui->tick(s, 101);
+    assert(written == before && m->continuous && m->stream_seen == 22);
+    s->core.pending = 0;
+    ui->tick(s, 102);
+    assert(written > before && !m->continuous && m->stream_paused);
+    before = written;
+    ui->tick(s, 103);
+    assert(written > before && !s->core.pending && m->stream_at == 1);
+    assert(m->stream_seen == 22 && m->stream_seen_board == 9 && s->core.board == 3);
+    session_dispose(s);
+}
+
+/* ERIKA-K stops the current thread on refusal instead of advancing it. */
+static void check_append_receipt(Session *s, SessionUiConfig config) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output, .drained = drained};
+    assert(session_init_ui(s, io, 517, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    s->core.board = 3;
+    ErikaUi *u = erika_state(s);
+    u->restore_settings = 0;
+    u->reading = ERIKA_READING_ONE;
+    u->thread_board = 9;
+    u->thread_id = 11;
+    u->delivered_id = 22;
+    u->advance = ERIKA_ADVANCE_SEEN;
+    strcpy(u->body, "append");
+    transport_empty = 0;
+    size_t before = written;
+    erika_tick(s);
+    assert(written == before && u->delivered_id == 22 && u->advance == ERIKA_ADVANCE_SEEN);
+    transport_empty = 1;
+    erika_tick(s);
+    assert(written > before && !s->core.pending && s->core.board == 3);
+    assert(u->reading == ERIKA_READING_NONE && u->advance == ERIKA_ADVANCE_NONE);
+    assert(!u->delivered_id && !u->thread_id && !*u->body);
+    before = written;
+    erika_tick(s);
+    assert(written == before);
+    session_dispose(s);
+}
+
+/* Continuous reading shares the same cursor but not the same control keys. */
+static void check_stream_keys(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 505, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    MmmUi *m = mmm_state(s);
+    int ktbbs = s->ui_binding.active == session_ui_ktbbs();
+    m->screen = NEW_SCREEN;
+    m->continuous = 1;
+    m->stream_at = 3;
+    m->stream_seen = 22;
+    assert(session_keys(s));
+    session_key(s, ktbbs ? 'q' : ' ', 100);
+    assert(m->continuous && !m->stream_paused);
+    session_key(s, 'C', 101);
+    assert(!m->continuous && m->stream_paused && session_keys(s));
+    session_key(s, ktbbs ? 'c' : 'y', 102);
+    assert(!m->continuous && m->stream_paused);
+    session_key(s, ktbbs ? 'Y' : 'c', 103);
+    assert(m->continuous && !m->stream_paused);
+    session_key(s, 3, 104);
+    assert(!m->continuous && m->stream_paused);
+    session_key(s, ktbbs ? '0' : '/', 105);
+    assert(!m->stream_paused && !m->continuous && m->screen == MAIN_SCREEN);
+    assert(m->stream_at == 3 && m->stream_seen == 22 && !s->core.pending);
+    session_dispose(s);
+}
+
+/** @brief A busy screen retains only its own mail and consumes the batch once. */
+static void check_deferred_mail(Session *s, const char *profile) {
+    size_t written = 0;
+    SessionIO io = {.context = &written, .write = output};
+    SessionUiConfig config = session_ui_default();
+    assert(session_ui_configure(&config, "FIXED", profile, profile));
+    assert(session_init_ui(s, io, 504, 1, 1, 1, 1, LANGUAGE_EN, &config));
+    s->core.user = 7;
+    MmmUi *m = mmm_state(s);
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    for (unsigned mode = 0; mode < 8; mode++) {
+        s->connection.door = mode == 0;
+        s->connection.binary = mode == 1;
+        s->connection.zmodem = mode == 2;
+        s->connection.zmodem_start = mode == 3;
+        s->core.pending = mode == 4;
+        m->input = mode == 5 ? INPUT_LOGIN : INPUT_NONE;
+        m->chatting = mode == 6;
+        m->continuous = mode == 7;
+        size_t before = written;
+        session_mail_arrived(s, 8);
+        session_mail_arrived(s, 7);
+        session_mail_arrived(s, 7);
+        adapter->tick(s, 100);
+        assert(written == before && m->notifications.mail.arrivals == 2);
+
+        s->connection.door = 0;
+        s->connection.binary = 0;
+        s->connection.zmodem = 0;
+        s->connection.zmodem_start = 0;
+        s->core.pending = 0;
+        m->input = INPUT_NONE;
+        m->chatting = 0;
+        m->continuous = 0;
+        adapter->tick(s, 101);
+        assert(written > before && !m->notifications.mail.arrivals);
+        before = written;
+        adapter->tick(s, 102);
+        assert(written == before);
+    }
+    session_mail_arrived(s, 7);
+    session_mail_notify(s, 7, 1, 5);
+    session_mail_notify(s, 7, 0, 4);
+    session_mail_arrived(s, 7);
+    assert(m->notifications.mail.denied && !m->notifications.mail.arrivals);
     session_dispose(s);
 }
 
@@ -182,7 +584,243 @@ static void check_stock_runtime_notices(Session *s, SessionIO io) {
     }
 }
 
+/* The transport asks about echo suppression, input holds and automatic
+ * reading independently. A non-secret prompt may still prevent UI changes. */
+static void check_input_snapshot(Session *s) {
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    void *state = s->ui_binding.state;
+    MmmUi *shared = state;
+    assert(shared->input == INPUT_NONE && !session_secret(s));
+    assert(!session_auto_read(s) && !session_ui_snapshot(s).hold_input);
+    shared->input = INPUT_PASSWORD;
+    assert(session_secret(s));
+    shared->input = INPUT_BOARD_PASSWORD;
+    assert(session_secret(s));
+    shared->input = INPUT_FILE_PASSWORD;
+    assert(session_secret(s));
+    shared->input = INPUT_BODY;
+    assert(!session_secret(s) && session_ui_snapshot(s).editing);
+    shared->input = INPUT_NONE;
+    if (adapter == session_ui_big_model()) {
+        BigModelUi *u = state;
+        u->input = BIG_MODEL_CONFIRM_PASSWORD;
+        assert(session_secret(s));
+        u->input = BIG_MODEL_READY;
+    } else if (adapter == session_ui_wani_bbs()) {
+        WaniUi *u = state;
+        u->password_step = 1;
+        assert(session_secret(s));
+        u->password_step = 0;
+    } else if (adapter == session_ui_net_cock()) {
+        NetCockUi *u = state;
+        u->input = NC_PASSWORD_NEW;
+        assert(session_secret(s));
+        u->input = NC_IDLE;
+    } else if (adapter == session_ui_vs()) {
+        VsUi *u = state;
+        u->automatic = 1;
+        assert(session_auto_read(s) && !session_secret(s));
+        u->automatic = 0;
+    } else if (adapter == session_ui_wwiv()) {
+        WwivUi *u = state;
+        u->password = 1;
+        assert(session_secret(s) && !session_ui_snapshot(s).hold_input);
+        u->password = 0;
+        u->seen_article = 31;
+        assert(!session_secret(s) && session_ui_snapshot(s).hold_input);
+        u->seen_article = 0;
+    } else if (adapter == session_ui_erika_k()) {
+        ErikaUi *u = state;
+        u->prompt = ERIKA_PASS_REPEAT;
+        assert(session_secret(s));
+        u->prompt = ERIKA_IDLE;
+        u->advance = ERIKA_ADVANCE_SEEN;
+        assert(session_auto_read(s) && !session_secret(s));
+        u->advance = ERIKA_ADVANCE_NONE;
+    }
+    assert(!session_secret(s) && !session_auto_read(s) && !session_ui_snapshot(s).hold_input);
+}
+
+/* A private question must block switching even on the shared main screen. */
+static void check_profile_guard(Session *s) {
+    const SessionUiAdapter *adapter = s->ui_binding.active;
+    void *state = s->ui_binding.state;
+    assert(adapter->can_leave(s));
+    if (adapter == session_ui_ktbbs()) {
+        ((KtbbsUi *)state)->question = KT_FILE_BOARD;
+    } else if (adapter == session_ui_big_model()) {
+        ((BigModelUi *)state)->input = BIG_MODEL_OLD_PASSWORD;
+    } else if (adapter == session_ui_wani_bbs()) {
+        ((WaniUi *)state)->topic_step = 1;
+    } else if (adapter == session_ui_net_cock()) {
+        ((NetCockUi *)state)->in_batch = 1;
+    } else if (adapter == session_ui_vs()) {
+        ((VsUi *)state)->posting = 1;
+    } else if (adapter == session_ui_wwiv()) {
+        ((WwivUi *)state)->question = WWIV_RECIPIENT;
+    } else if (adapter == session_ui_erika_k()) {
+        ((ErikaUi *)state)->restore_settings = 1;
+    } else {
+        assert(adapter == session_ui_mmm() || adapter == session_ui_mash());
+        ((MmmUi *)state)->input = INPUT_PASSWORD;
+    }
+    assert(!adapter->can_leave(s));
+}
+
+/* A refresh invalidates both the common page and dialect-owned continuations.
+ * A pending worker reply must not consume the deferred settings restore. */
+static void check_profile_refresh(Session *s, int access) {
+    MmmUi *m = mmm_state(s);
+    s->core.user = 12;
+    s->ui_binding.active->enter(s, 0, 1, LANGUAGE_EN);
+    s->core.pending = 1;
+    s->ui_binding.active->tick(s, 100);
+    s->core.pending = 0;
+    if (net_cock_active(s)) {
+        NetCockUi *u = s->ui_binding.state;
+        assert(u->restore_mode);
+    } else if (vs_active(s)) {
+        VsUi *u = s->ui_binding.state;
+        assert(u->restore_mode);
+        u->scan = 1;
+        u->automatic = 1;
+        s->core.pending = 1;
+        session_scan_stop(s);
+        assert(!u->scan && !u->automatic && u->scan_cancelled);
+        s->core.pending = 0;
+    } else if (wwiv_active(s)) {
+        WwivUi *u = wwiv_state(s);
+        assert(u->restore);
+        u->seen_article = 71;
+        u->seen_board = 5;
+        u->question = WWIV_PAGE_MORE;
+        u->page_offset = 1;
+        strcpy(u->article_page, "old article");
+    } else if (erika_active(s)) {
+        ErikaUi *u = erika_state(s);
+        assert(u->restore_settings);
+        u->prompt = ERIKA_THREAD_MORE;
+        u->reading = ERIKA_READING_SCAN;
+        u->advance = ERIKA_ADVANCE_NEXT;
+        session_scan_stop(s);
+        assert(u->prompt == ERIKA_IDLE && !erika_automatic(s));
+        u->prompt = ERIKA_BODY_MORE;
+        u->delivered_id = 9;
+        u->body_offset = 1;
+        strcpy(u->body, "old append");
+    } else if (wani_active(s)) {
+        WaniUi *u = s->ui_binding.state;
+        u->row_count = 4;
+    }
+    m->screen = access ? NEW_SCREEN : INDEX_SCREEN;
+    m->row_count = 2;
+    m->next = 17;
+    if (access) {
+        session_access_refresh(s);
+    } else {
+        session_board_refresh(s);
+    }
+    assert(!m->row_count && m->next == (access ? 17u : 0u));
+    if (wwiv_active(s)) {
+        WwivUi *u = wwiv_state(s);
+        assert(!u->seen_article && !u->seen_board && !u->page_offset && !*u->article_page);
+        assert(u->question == WWIV_NO_QUESTION);
+    } else if (erika_active(s)) {
+        ErikaUi *u = erika_state(s);
+        assert(!u->delivered_id && !u->body_offset && !*u->body && u->prompt == ERIKA_IDLE);
+    } else if (wani_active(s)) {
+        WaniUi *u = s->ui_binding.state;
+        assert(!u->row_count);
+    }
+}
+
+/* Routing depends on the selected adapter, even with nonstandard registry slots. */
+static void check_reordered_profiles(Session *s, SessionIO io, SessionUiConfig profiles) {
+    for (unsigned i = 1, j = profiles.count - 1; i < j; i++, j--) {
+        const SessionUiAdapter *saved = profiles.adapters[i];
+        profiles.adapters[i] = profiles.adapters[j];
+        profiles.adapters[j] = saved;
+    }
+    assert(session_ui_config_valid(&profiles));
+    for (unsigned i = 1; i < profiles.count; i++) {
+        profiles.default_index = i;
+        assert(session_init_ui(s, io, 500, 1, 1, 1, 1, LANGUAGE_EN, &profiles));
+        assert(s->ui_binding.active == profiles.adapters[i]);
+        check_input_snapshot(s);
+        check_profile_guard(s);
+        session_dispose(s);
+        for (int access = 0; access < 2; access++) {
+            assert(session_init_ui(s, io, 500, 1, 1, 1, 1, LANGUAGE_EN, &profiles));
+            check_profile_refresh(s, access);
+            session_dispose(s);
+        }
+    }
+}
+
+/* Filter the displayed snapshot, retaining its generation for a later send. */
+static void check_displayed_peers(void) {
+    ChatPresence *list = calloc(1, sizeof(*list));
+    assert(list);
+    list->count = 4;
+    list->rows[0] = (ChatPresenceRow){.connection = 3, .login = "self"};
+    list->rows[1] = (ChatPresenceRow){.connection = 5, .generation = 123, .login = "alice"};
+    list->rows[2] = (ChatPresenceRow){.connection = 8, .accepts_telegram = 1};
+    list->rows[3] = (ChatPresenceRow){.connection = 13,
+                                      .generation = UINT64_C(4294967312),
+                                      .login = "bob",
+                                      .accepts_telegram = 1};
+    mmm_filter_peers(list, 3);
+    assert(list->count == 2);
+    assert(list->rows[0].connection == 5 && list->rows[1].connection == 13);
+    assert(!mmm_displayed_peer(list, 3, 0) && !mmm_displayed_peer(list, 8, 1));
+    assert(!mmm_displayed_peer(list, 5, 1));
+    assert(mmm_displayed_peer(list, 5, 0) == &list->rows[0]);
+    const ChatPresenceRow *peer = mmm_displayed_peer(list, 13, 1);
+    assert(peer && peer->generation == UINT64_C(4294967312) && !strcmp(peer->login, "bob"));
+    list->count = 0;
+    assert(!mmm_displayed_peer(list, 13, 1));
+    free(list);
+}
+
+/* A muted row is still visible but never shifts a later destination. */
+static void check_telegram_numbers(void) {
+    ChatPresence *list = calloc(1, sizeof(*list));
+    BigModelUi *ui = calloc(1, sizeof(*ui));
+    assert(list && ui);
+    unsigned numbers[CONNECTION_MAX];
+    list->count = CONNECTION_MAX;
+    for (unsigned i = 0; i < list->count; i++) {
+        list->rows[i].connection = 2 * i + 7;
+        list->rows[i].generation = UINT64_C(4294967312) + i;
+        list->rows[i].accepts_telegram = 1;
+    }
+    big_model_index_recipients(ui, list, numbers);
+    assert(ui->recipient_count == CONNECTION_MAX && numbers[CONNECTION_MAX - 1] == CONNECTION_MAX);
+    for (unsigned i = 0; i < list->count; i++) {
+        list->rows[i].accepts_telegram = i % 2;
+    }
+    big_model_index_recipients(ui, list, numbers);
+    assert(ui->recipient_count == CONNECTION_MAX / 2);
+    for (unsigned i = 0; i < list->count; i++) {
+        if (i % 2 == 0) {
+            assert(!numbers[i]);
+            continue;
+        }
+        assert(numbers[i] == i / 2 + 1);
+        const MmmTelegramTarget *target = &ui->recipients[numbers[i] - 1];
+        assert(target->connection == list->rows[i].connection);
+        assert(target->generation == list->rows[i].generation);
+    }
+    list->count = 0;
+    big_model_index_recipients(ui, list, numbers);
+    assert(!ui->recipient_count);
+    free(ui);
+    free(list);
+}
+
 void session_ui_adapter_test(void) {
+    check_displayed_peers();
+    check_telegram_numbers();
     Session *s = calloc(1, sizeof(*s));
     OperationResult *r = calloc(1, sizeof(*r));
     assert(s && r);
@@ -231,6 +869,25 @@ void session_ui_adapter_test(void) {
                                 "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
     assert(wwiv.default_index == 8 && wwiv.allowed == 511 && wwiv.adapters[8] == session_ui_wwiv());
     wwiv_output_receipt(s, r, wwiv);
+    check_article_pages(s, r, "ktbbs");
+    check_article_pages(s, r, "big-model");
+    check_busy_scan_start(s, "mmm");
+    check_busy_scan_start(s, "mash");
+    check_busy_scan_start(s, "ktbbs");
+    check_scan_window(s, "mmm");
+    check_scan_window(s, "mash");
+    check_scan_window(s, "ktbbs");
+    check_scan_pages(s, "mmm");
+    check_scan_pages(s, "mash");
+    check_scan_pages(s, "big-model");
+    check_stream_receipt(s, "mmm");
+    check_stream_receipt(s, "mash");
+    check_stream_receipt(s, "ktbbs");
+    check_stream_keys(s, "mmm");
+    check_stream_keys(s, "mash");
+    check_stream_keys(s, "ktbbs");
+    check_deferred_mail(s, "mmm");
+    check_deferred_mail(s, "mash");
     SessionUiConfig erika = c;
     assert(
         session_ui_configure(&erika, "ALL", "erika-k",
@@ -238,6 +895,7 @@ void session_ui_adapter_test(void) {
     assert(erika.default_index == 9 && erika.allowed == 1023 &&
            erika.adapters[9] == session_ui_erika_k());
     assert(session_ui_config_valid(&c));
+    check_append_receipt(s, erika);
     SessionUiConfig profiles = c;
     assert(
         session_ui_configure(&profiles, "ALL", "mmm",
@@ -250,8 +908,11 @@ void session_ui_adapter_test(void) {
         session_transfer_receipt(s, 0);
         session_transfer_receipt(s, 17);
         assert(written == before);
+        check_input_snapshot(s);
+        check_profile_guard(s);
         session_dispose(s);
     }
+    check_reordered_profiles(s, io, profiles);
     /* Runtime routes a committed removal only to this member's chat connections.
      * Every renderer must observe the same session-close and stale-result policy. */
     for (unsigned i = 0; i < profiles.count; i++) {
@@ -534,15 +1195,36 @@ void session_ui_adapter_test(void) {
         s->connection.zmodem = 1;
         assert(session_notice(s, SESSION_NOTICE_PROGRESS, 50, 10, 20, message, sizeof(message)) &&
                strstr(message, "50%") && strstr(message, "10 / 20"));
+        /* Runtime delivers progress only while the helper owns the terminal. */
+        char progress[192];
+        assert(session_notice(s, SESSION_NOTICE_PROGRESS, 100, 0, 0, progress, sizeof(progress)) &&
+               strstr(progress, "100%") && strstr(progress, "0 / 0"));
+        assert(session_notice(s, SESSION_NOTICE_PROGRESS, 33, 1, 3, progress, sizeof(progress)) &&
+               strstr(progress, "33%") && strstr(progress, "1 / 3"));
+        assert(!session_notice(s, SESSION_NOTICE_PROGRESS, 33, 1, 3, progress, 2));
         s->connection.zmodem = 0;
+        assert(session_notice(s, SESSION_NOTICE_PROGRESS, 33, 1, 3, progress, sizeof(progress)) &&
+               !*progress);
         assert(!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, message, 2));
         rtbbs(s)->conversation.chat_notice = 1;
+        assert(!session_ui_snapshot(s).redraw);
         rtbbs(s)->conversation.chat_prompting = 1;
+        assert(session_ui_snapshot(s).redraw);
+        s->connection.binary = 1;
+        assert(!session_ui_snapshot(s).redraw);
+        s->connection.binary = 0;
+        s->connection.door = 1;
+        assert(!session_ui_snapshot(s).redraw);
+        s->connection.door = 0;
+        s->connection.zmodem = 1;
+        assert(!session_ui_snapshot(s).redraw);
+        s->connection.zmodem = 0;
         assert(session_ui_snapshot(s).redraw);
         rtbbs(s)->auth.password_mode = 'a';
         assert(!session_ui_snapshot(s).redraw && session_secret(s));
         rtbbs(s)->auth.password_mode = 0;
         rtbbs(s)->presentation.ui.enabled = 0;
+        assert(!session_ui_snapshot(s).redraw);
         assert(session_notice(s, SESSION_NOTICE_IDLE_CLOSED, 0, 0, 0, message, sizeof(message)) &&
                !strcmp(message, "BYE idle timeout\r\n"));
         session_dispose(s);

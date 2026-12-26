@@ -42,6 +42,29 @@ def validate(options):
     )
 
 
+def check_validation_mode(options):
+    """Strict checking never starts a listener or recovers from a missing locale."""
+    # Invalid policy is reported before language syntax, both before usage.
+    for args, expected, absent in (
+        (["--ui-policy", "invalid", "--lang", "../en"], b"invalid UI policy", b"invalid --lang"),
+        (["--lang", "../en"], b"malformed", b"usage: runtime"),
+        ([*options, "--lang", "fr-CA", "0"], b"usage: runtime", b"not registered"),
+    ):
+        result = validate(args)
+        assert result.returncode == 2 and expected in result.stderr, result
+        assert absent not in result.stderr and b"LISTEN" not in result.stdout, result
+    for args in ([], [*options, "0"]):
+        result = validate(args)
+        assert result.returncode == 2 and b"usage: runtime" in result.stderr, result
+        assert b"display resources: OK" not in result.stdout, result
+    for tag, reason in (("../en", b"malformed"), ("fr-CA", b"not registered")):
+        result = validate([*options, "--lang", tag])
+        assert result.returncode == 2 and reason in result.stderr, result
+        assert b"display resources: OK" not in result.stdout, result
+    result = validate([*options, "--lang", "EN"])
+    assert result.returncode == 0 and result.stdout.strip() == b"display resources: OK", result
+
+
 def read_until(sock, marker):
     data = b""
     while marker not in data:
@@ -721,6 +744,17 @@ def check_service_lists(root):
                     b"Utility documentation" in detail
                     and hashlib.sha256(source.read_bytes()).hexdigest().encode() in detail
                 ), detail
+                # Opening a detail must not replace the search or consume its next page.
+                again = client.cmd("FILESEARCH Extra", vault_menu)
+                assert again.count(b"RT file ") == 8, again
+                assert b"Utility documentation" in client.cmd("FILE 1", vault_menu)
+                resumed = client.cmd("+", vault_menu)
+                assert (
+                    b"Vault search: Extra" in resumed
+                    and b"Extra8.txt" in resumed
+                    and b"Hidden-Extra.txt" not in resumed
+                    and resumed.count(b"RT file ") == second.count(b"RT file ")
+                ), resumed
                 dirs = client.cmd("DIR", vault_menu)
                 selection = re.search(rb"(?m)^RT child (\d+): UTILITY", dirs)
                 assert selection and b"PRIVATE" not in dirs, dirs
@@ -1358,6 +1392,9 @@ def check_themes_and_submenus(root):
         menu = admin.cmd("MENU")
         assert b"\x1b[92mStyled main\x1b[0m" in menu and b"\x1b[31mLiteral red\x1b[0m" in menu, menu
         assert b"THEME LIST default contrast monochrome" in admin.cmd("THEME LIST")
+        assert b"THEME LIST default contrast monochrome" in admin.cmd("ThEmE   LIST")
+        assert b"UTF-8" in admin.cmd("ChArSeT   LIST")
+        assert b"THEME LIST default contrast monochrome" not in admin.cmd("THEMES LIST")
         for topic in ("members", "boards", "storage"):
             assert f"Operator help {topic}\r\n".encode() in admin.cmd("HELP ADMIN" + topic.upper())
         assert b"Operator help" not in reader.cmd("HELP ADMINMEMBERS")
@@ -1371,16 +1408,24 @@ def check_themes_and_submenus(root):
         assert b"Unsupported theme" in reader.cmd("THEME ../contrast")
         assert b"Palette monochrome" in reader.cmd("THEME")
         assert b"Palette default" in reader.cmd("THEME default")
+        assert b"Palette monochrome" in reader.cmd("tHeMe   monochrome")
+        assert b"Palette default" in reader.cmd("theme default")
         menu = reader.cmd("MENU")
         assert b"\x1b[35mDeutsches Menue\x1b[0m" in menu, menu
         assert b"\x1b[92mStyled main\x1b[0m" in admin.cmd("MENU")
 
         admin.cmd("UI mmm", b"UI preference saved.")
         admin.until(b"MAIN>> ")
+        rejected = admin.cmd("LN MANAGE extra", b"MAIN>> ")
+        assert (
+            b"Local management" not in rejected and b"Local member administration" not in rejected
+        )
         admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
         assert b"Local management" in admin_view and b"Local member administration" in admin_view, (
             admin_view
         )
+        admin.cmd(".", b"MAIN>> ")
+        assert b"Local management" in admin.cmd("lN   MaNaGe", b"MANAGE>> ")
         admin.cmd(".", b"MAIN>> ")
         reader.cmd("UI mmm", b"UI preference saved.")
         reader.until(b"MAIN>> ")
@@ -2118,6 +2163,12 @@ def check_charset_resources(root):
         assert b"Active codec: UTF-8" in client.cmd("CHARSET")
         assert b"Codecs: UTF-8" in client.cmd("CHARSET LIST")
         assert b"Codec rejected" in client.cmd("CHARSET UTF-16")
+        # A rejected selection keeps the active codec. Only the command word
+        # is folded and spaces before the value are skipped.
+        assert b"Active codec: UTF-8" in client.cmd("charset")
+        assert b"Using UTF-8" in client.cmd("cHaRsEt   utf-8")
+        assert b"Codecs: UTF-8" in client.cmd("charset    list")
+        assert b"Codecs:" not in client.cmd("CHARSETS LIST")
         assert b"Sign in to save" in client.cmd("CHARSET SAVE")
         client.cmd("REGISTER reader", b"> ")
         client.cmd("charset-test-only-8721")
@@ -3030,6 +3081,7 @@ def check_help_and_conference(root):
     put(local, "common/en/notices/conference-input-limit.txt", "Line too long fixture\n")
     put(local, "ui/vs/en/menus/direct-board-prompt.txt", "Choose target board> ")
     put(local, "ui/vs/en/menus/direct-reply-prompt.txt", "Choose reply parent> ")
+    put(local, "ui/mash/en/notices/runtime-version.txt", "MASH build ${ITEM_TITLE}\n")
     put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
     put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
     assert (
@@ -3081,6 +3133,8 @@ def check_help_and_conference(root):
         unread = client.cmd("HELP UNREAD")
         assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
         assert b"Local chat reference" in client.cmd("HELP TALK")
+        assert b"Local chat reference" in client.cmd("HELP tAlK")
+        assert b"Staff help fixture" not in client.cmd("HELP aDmIn")
         hidden = client.cmd("HELP ADMIN")
         assert (
             b"Administrator privileges are required." in hidden
@@ -3150,7 +3204,12 @@ def check_help_and_conference(root):
         client.cmd("Q", b"Direct> ")
         client.cmd("Q", b"VS> ")
 
-        client.cmd("UI mash", b"MAIN>> ")
+        # MASH can emit a prompt on entry and another after saving the preference.
+        client.cmd("UI mash", b"UI preference saved.")
+        client.until(b"MAIN>> ")
+        for alias in ("v", "version"):
+            reply = client.cmd(alias, b"MAIN>> ")
+            assert b"MASH build Liner notes " in reply, (alias, reply)
         assert b"Local online menu" in client.cmd("6", b"Local online> ")
         client.cmd("3", b"Rooms> ")
         client.cmd("q", b"MAIN>> ")
@@ -3617,11 +3676,14 @@ def check_activity_and_reading(root):
         "ktbbs/en/notices/visible-articles.txt": "Available articles ${LIST_ROW_COUNT}\n",
         "ktbbs/en/notices/runtime-version.txt": "Station version ${ITEM_TITLE}\n",
         "ktbbs/en/menus/terminal-summary.txt": "Terminal ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS}\n",
+        "wwiv/en/notices/runtime-version.txt": "WWIV build ${ITEM_TITLE}\n",
+        "wwiv/en/menus/terminal-summary.txt": "WWIV terminal ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS}\n",
         "wwiv/en/reports/usertable-row.txt": "Today member ${REPORT_MEMBER} at ${REPORT_DATE} via ${REPORT_TRANSPORT} for ${REPORT_SECONDS}s\n",
         "erika-k/en/notices/previous-access.txt": "Last visit ${PREVIOUS_LOGIN}\n",
         "erika-k/en/systemnews.txt": "Station bulletin fixture\n",
         "erika-k/en/reports/usertable-row.txt": "Visit #${REPORT_CONNECTION} from ${REPORT_DATE} to ${REPORT_LOGOUT} via ${REPORT_TRANSPORT}\n",
         "net-cock/en/notices/runtime-version.txt": "NET version fixture ${ITEM_TITLE}\n",
+        "vs/en/lists/news-target.txt": "VS target ${ITEM_ID}: ${ITEM_TITLE}\n",
         "vs/en/notices/runtime-version.txt": "VS info fixture ${ITEM_TITLE}\n",
         "mmm/en/notices/personal-file-usage.txt": "Used ${ITEM_SIZE} of ${LIST_SIZE_LIMIT} bytes\n",
         "rtbbs/en/reports/board-access-heading.txt": "Board access fixture ${LIST_PARENT}\n",
@@ -3742,6 +3804,8 @@ def check_activity_and_reading(root):
         for name in ("viewer", "operator"):
             with closing(Client(server.port)) as client:
                 wwiv_login(client, name, wwiv_prompt)
+                info = client.cmd("I", wwiv_prompt)
+                assert info.index(b"WWIV build Liner notes ") < info.index(b"WWIV terminal ")
                 page = client.cmd("L", wwiv_prompt)
                 rows = re.findall(
                     rb"(?m)^Today member (\d+) at \d\d:\d\d:\d\d via \w+ for \d+s", page
@@ -3790,6 +3854,9 @@ def check_activity_and_reading(root):
             assert marker in client.cmd(command, prompt)
             if profile == "vs":
                 assert marker in client.cmd("_", prompt)
+                client.cmd("B", b"Tree> ")
+                targets = client.cmd("*", b"Tree> ")
+                assert targets.count(b"VS target 1: Workshop") == 1, targets
 
     with closing(terminal("net-cock")) as server, closing(Client(server.port)) as client:
         client.until(b"ID> ")
@@ -3813,8 +3880,8 @@ def check_activity_and_reading(root):
         assert b"Message 1 by viewer: Literal ${USER_NAME}" in topic, topic
         client.cmd("BSET 1 Y", b"> ")
         subscriptions = client.cmd("BSET LIST", b"> ")
-        assert (
-            b"NET subscriptions fixture" in subscriptions and b"Target 1: Workshop" in subscriptions
+        assert subscriptions.index(b"NET subscriptions fixture") < subscriptions.index(
+            b"Target 1: Workshop"
         )
         scan = client.cmd("RNALL N", b"> ")
         assert b"Scanning 1/1 #1" in scan and b"A line to save." in scan, scan
@@ -4345,6 +4412,7 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     interactive = ["--menu", "--telnet", "--banner", str(root / "legacy.txt")]
     missing = validate(["--display-local-dir", str(root / "missing")])
     assert missing.returncode == 2 and b"directory is missing or unsafe" in missing.stderr, missing
+    check_validation_mode(options)
     checked = validate(options)
     assert checked.returncode == 0, checked.stderr
     ja = connect([*options, *interactive])

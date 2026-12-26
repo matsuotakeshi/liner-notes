@@ -1,9 +1,19 @@
 #include "transfer_line.h"
+#include "vault_reply.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 /* Alternate in-memory backend: connector tests link without vault.c, BBS,
  * membership or filesystem implementation. */
+#define EXAMPLE_HASH "000102030405060708090a0b0c0d0e0ff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+
+static void sample_digest(unsigned char digest[32]) {
+    for (unsigned i = 0; i < 16; i++) {
+        digest[i] = (unsigned char)i;
+        digest[i + 16] = (unsigned char)(240 + i);
+    }
+}
+
 static VaultResult fake(void *context, const Principal *p, const TransferRequest *q,
                         TransferReply *r) {
     (*(int *)context)++;
@@ -22,19 +32,120 @@ static VaultResult fake(void *context, const Principal *p, const TransferRequest
     } else if (q->operation == TRANSFER_STATUS) {
         r->upload.state = VAULT_UPLOAD_ACTIVE;
         r->upload.size = 2;
+        sample_digest(r->upload.sha256);
         r->upload.received = 2;
     } else if (q->operation == TRANSFER_INFO || q->operation == TRANSFER_FINISH) {
         r->entry.id = 7;
         r->entry.size = 2;
+        sample_digest(r->entry.sha256);
     }
     return VAULT_OK;
 }
+
+static VaultResult reject_status(void *context, const Principal *p, const TransferRequest *q,
+                                 TransferReply *reply) {
+    (void)reply;
+    assert(p && q->operation == TRANSFER_STATUS && q->id == 7);
+    return *(VaultResult *)context;
+}
+
+static void rejected_transfers(const Principal *actor) {
+    static const struct {
+        VaultResult status;
+        const char *line;
+    } cases[] = {
+        {VAULT_DENIED, "ERR vault denied\r\n"},    {VAULT_NOT_FOUND, "ERR no file\r\n"},
+        {VAULT_INVALID, "ERR vault syntax\r\n"},   {VAULT_BUSY, "ERR vault busy\r\n"},
+        {VAULT_STORAGE, "ERR vault storage\r\n"},  {VAULT_LIMIT, "ERR vault limit\r\n"},
+        {(VaultResult)99, "ERR vault syntax\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        VaultResult status = cases[i].status;
+        TransferBackend backend = {&status, reject_status};
+        uint32_t started = 42;
+        char line[64];
+        assert(transfer_line_result(backend, actor, "FILESTATUS 7", line, sizeof(line), &started) ==
+               cases[i].status);
+        assert(!started && !strcmp(line, cases[i].line));
+        const char *command = status == (VaultResult)99 ? "ERR vault storage\r\n" : cases[i].line;
+        const char *control = status == VAULT_LIMIT ? "ERR vault storage\r\n" : command;
+        assert(!strcmp(vault_error_line(status, VAULT_REPLY_COMMAND), command));
+        assert(!strcmp(vault_error_line(status, VAULT_REPLY_MAIL_CONTROL), control));
+    }
+    puts("PASS: transfer errors retain backend result, CRLF and cleared upload ID");
+}
+
+static VaultResult check_request(void *context, const Principal *actor, const TransferRequest *q,
+                                 TransferReply *reply) {
+    int *calls = context;
+    assert(!strcmp(actor->subject, "other-provider:42"));
+    (*calls)++;
+    if (q->operation == TRANSFER_READ) {
+        assert(q->id == 7 && q->offset == 5);
+        if (q->count == VAULT_BLOCK) {
+            reply->count = VAULT_BLOCK + 1;
+        } else {
+            assert(q->count == VAULT_CHUNK);
+            reply->count = 0;
+        }
+        return VAULT_OK;
+    }
+    assert(!strcmp(q->category, "cat"));
+    if (q->operation == TRANSFER_START) {
+        assert(q->size == 2 && !strcmp(q->name, "x") && !strcmp(q->description, "info"));
+        unsigned char expected[32];
+        sample_digest(expected);
+        assert(!memcmp(q->sha256, expected, sizeof(expected)));
+        reply->id = 12;
+    } else {
+        assert(q->operation == TRANSFER_CHECK);
+    }
+    return VAULT_OK;
+}
+
+static void check_frames(const Principal *actor) {
+    int calls = 0;
+    TransferBackend backend = {&calls, check_request};
+    char out[128];
+    uint32_t started = 99;
+    const char *start = "FILESTARTIN 0002 " EXAMPLE_HASH " "
+                        "eA== aW5mbw== Y2F0";
+    assert(transfer_line_result(backend, actor, start, out, sizeof(out), &started) == VAULT_OK);
+    assert(started == 12 && !strcmp(out, "UPLOAD 12\r\n"));
+    assert(transfer_line_result(backend, actor, "FILECHECK Y2F0", out, sizeof(out), &started) ==
+           VAULT_OK);
+    assert(!started && !strcmp(out, "FILEBOARD READY\r\n"));
+    transfer_line_execute(backend, actor, "FILEGET 7 5", out, sizeof(out));
+    assert(!strcmp(out, "FILEDATA 7 5 0 -\r\n"));
+    assert(transfer_line_result(backend, actor, "FILEGETBLOCK 7 5", out, sizeof(out), &started) ==
+           VAULT_STORAGE);
+    assert(!started && !strcmp(out, "ERR vault storage\r\n"));
+    assert(calls == 4);
+}
+
 int main(void) {
     int calls = 0;
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
+    rejected_transfers(&p);
+    check_frames(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
+    /* The runtime routes metadata, mail and administration separately. */
+    assert(!transfer_line_command("ADMIN"));
+    assert(!transfer_line_command("MFILEGET 7 0"));
+    assert(!transfer_line_command("FILE 7"));
+    assert(transfer_line_file_id("  +007") == 7);
+    assert(transfer_line_file_id("2147483646") == VAULT_ID_MAX);
+    assert(!transfer_line_file_id("2147483647"));
+    assert(!transfer_line_file_id("7 "));
+    assert(!transfer_line_file_id("0"));
+    assert(!transfer_line_file_id(""));
+    assert(!transfer_line_command("FILEFETCHB"));
+    assert(!transfer_line_command("FILEDONE\t7"));
+    assert(transfer_line_command("FILEFETCHBLOCK 7 0"));
+    assert(transfer_line_command("FILEOPEN 7"));
+    assert(transfer_line_command("FILEDONE 7"));
     transfer_line_execute(
         backend, &p,
         "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 eA== -", out,
@@ -45,11 +156,11 @@ int main(void) {
     transfer_line_execute(backend, &p, "FILEGET 7 0", out, sizeof(out));
     assert(!strcmp(out, "FILEDATA 7 0 2 /wA=\r\n"));
     transfer_line_execute(backend, &p, "FILESTATUS 7", out, sizeof(out));
-    assert(strstr(out, "UPLOADSTATUS 7 ACTIVE 2 2 "));
+    assert(!strcmp(out, "UPLOADSTATUS 7 ACTIVE 2 2 " EXAMPLE_HASH "\r\n"));
     transfer_line_execute(backend, &p, "FILEMETA 7", out, sizeof(out));
-    assert(strstr(out, "FILE 7 2 "));
+    assert(!strcmp(out, "FILE 7 2 " EXAMPLE_HASH "\r\nEND FILE\r\n"));
     transfer_line_execute(backend, &p, "FILEFINISH 7", out, sizeof(out));
-    assert(strstr(out, "UPLOADED 7 2 "));
+    assert(!strcmp(out, "UPLOADED 7 2 " EXAMPLE_HASH "\r\n"));
     transfer_line_execute(backend, &p, "FILECANCEL 7", out, sizeof(out));
     assert(!strcmp(out, "UPLOAD CANCELLED 7\r\n"));
     int before = calls;
@@ -57,9 +168,19 @@ int main(void) {
         "FILEPUT 7 0 /x==",
         "FILEPUT 7 0 -",
         "FILEPUT 7 0 AAA= extra",
+        "FILEMETA 2147483647",
+        "FILEGET 1 1073741825",
+        "FILESTART 1073741825 " EXAMPLE_HASH " eA== -",
+        "FILESTART 2 " EXAMPLE_HASH "0 eA== -",
+        "FILESTART 2 000102030405060708090a0b0c0d0e0ff0f1f2f3f4f5f6f7f8f9fafbfcfdfeFF eA== -",
         "FILEGET 0 0",
         "FILEGET 1 999999999999999999999",
         "FILEMETA 7 ",
+        "FILECHECK YQBi",
+        "FILECHECK  Y2F0",
+        "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 eA== -",
+        "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 eA== - AA==",
+        "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 eA== AA==",
         "FILESTART 2 bad eA== -",
         "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 AA== -"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {

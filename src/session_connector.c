@@ -79,15 +79,13 @@ void session_impl_normalize_command(Session *s, char *line, size_t size) {
     classic_input_normalize(&state, line, size);
 }
 
-static void connector_transfer(Session *s, const char *line) {
-    BoardRequest q = {0};
-    if (!strncmp(line, "MFILE", 5)) {
-        q.op = BOARD_MAIL_TRANSFER;
-        line++;
-    } else {
-        q.op = '$';
+static void connector_transfer(Session *s, SessionTransferLine transfer) {
+    if (!transfer.op) {
+        session_impl_queue_text(s, "ERR vault syntax\r\n");
+        return;
     }
-    snprintf(q.body, sizeof(q.body), "%s", line);
+    BoardRequest q = {0};
+    session_transfer_assign(&q, transfer);
     session_impl_submit(s, &q);
 }
 
@@ -132,12 +130,14 @@ static void connector_link(Session *s, char *line) {
 }
 
 static void mail_transfer(Session *s, const char *command) {
-    if (!transfer_available(s) || strncmp(command, "MFILE", 5) ||
-        !transfer_line_command(command + 1)) {
-        session_impl_queue_text(s, "ERR vault syntax\r\n");
-        return;
+    if (transfer_available(s)) {
+        SessionTransferLine transfer = session_transfer_line(command);
+        if (transfer.op == BOARD_MAIL_TRANSFER && transfer_line_command(transfer.body)) {
+            connector_transfer(s, transfer);
+            return;
+        }
     }
-    connector_transfer(s, command);
+    session_impl_queue_text(s, "ERR vault syntax\r\n");
 }
 
 static int block_length(const char *payload, uint32_t *bytes) {
@@ -188,7 +188,7 @@ static void finish_block(Session *s, ConnectorBlock *block) {
     } else if (kind == CONNECTOR_FILE_BLOCK &&
                ((!rtbbs(s)->editor.editing && !strncmp(command, "FILEPUTBLOCK ", 13)) ||
                 !strncmp(command, "MFILEPUTBLOCK ", 14))) {
-        connector_transfer(s, command);
+        connector_transfer(s, session_transfer_line(command));
     } else if (kind == CONNECTOR_UPDATE_BLOCK) {
         session_impl_web_update(s, command);
         OPENSSL_cleanse(command, bytes);
@@ -231,7 +231,7 @@ static void sync_state(Session *s, const char *nonce) {
     char out[2048];
     ConnectorState state = {.registration = &s->connection.connector_registration,
                             .automatic_id = members_auto_ids(),
-                            .registration_closed = members_registration_mode() == 2,
+                            .registration_closed = members_registration_closed(),
                             .detailed = members_detailed_form(),
                             .connection = s->core.id,
                             .user = s->core.user,

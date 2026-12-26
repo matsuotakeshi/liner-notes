@@ -191,6 +191,64 @@ ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32
 ArticleOutcome article_hide(const ArticleActor *actor, uint32_t board, uint32_t id);
 /** Recheck management and read access before reversing a hide. */
 ArticleOutcome article_restore(const ArticleActor *actor, uint32_t board, uint32_t id);
+/** Target semantics for requests on the selected board. */
+typedef enum {
+    ARTICLE_SELECT_BOARD,    /**< The number is not an article selector. */
+    ARTICLE_SELECT_OPTIONAL, /**< Check board membership for nonzero IDs. */
+    ARTICLE_SELECT_REQUIRED, /**< Reject a missing ID as well. */
+    ARTICLE_SELECT_MARK      /**< Reject a hidden nonzero ID before marking. */
+} ArticleSelection;
+
+/**
+ * @brief Check the board and any selected article before dispatch.
+ * @param actor Borrowed session identity and grants, NULL for a guest.
+ * @param board Selected board, checked before article lookup.
+ * @param id Article number, interpreted according to selection.
+ * @param selection Target requirement of the operation.
+ * @return ARTICLE_OK, ARTICLE_BOARD_DENIED, ARTICLE_NOT_FOUND, ARTICLE_HIDDEN,
+ * or a request/identity failure. No data, authorization or mutation is returned.
+ * @note Only a preliminary check. The operation rechecks its own permissions,
+ * including login for marks and management authority for inspection.
+ */
+ArticleOutcome article_check_selection(const ArticleActor *actor, uint32_t board, uint32_t id,
+                                       ArticleSelection selection);
+
+/** Direct reads may be restricted to a board or to one thread on that board. */
+typedef enum { ARTICLE_DIRECT_ANY, ARTICLE_DIRECT_BOARD, ARTICLE_DIRECT_THREAD } ArticleDirectScope;
+
+/**
+ * @brief Locate a direct read without fetching the body or updating read state.
+ * @param actor Borrowed session identity and board grants, NULL for a guest.
+ * @param id Global article number.
+ * @param scope Restriction to apply before returning the actual board.
+ * @param board Required board for board and thread restrictions.
+ * @param root Required root article for thread restrictions only.
+ * @param destination Separate caller-owned board number, zero on failure.
+ * @return ARTICLE_OK for a readable destination, ARTICLE_NOT_FOUND on scope
+ * mismatch, missing or inaccessible article, or a request/identity error.
+ * @note No permission to read the body is granted. article_read rechecks access
+ * and is responsible for withdrawn and concealed placeholders.
+ */
+ArticleOutcome article_direct_board(const ArticleActor *actor, uint32_t id,
+                                    ArticleDirectScope scope, uint32_t board, uint32_t root,
+                                    uint32_t *destination);
+
+/** Owned author login for profile lookup, never a grant to view profile fields. */
+typedef struct {
+    char login[33];
+} ArticleProfileAuthor;
+
+/**
+ * @brief Resolve the visible article's stored author for a signed-in member.
+ * @param actor Borrowed session identity and grants for the article's own board.
+ * @param id Global article number, independent of the selected board.
+ * @param out Separate caller-owned copy, cleared on failure.
+ * @return ARTICLE_OK on success, ARTICLE_NOT_FOUND for an unavailable or
+ * unreadable target, or a request/identity error. No body, seen or access effects.
+ */
+ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
+                                      ArticleProfileAuthor *out);
+
 /** A structured read result owns its metadata; body storage belongs to the
  * caller. Hidden/withdrawn results contain only IDs and state, never title,
  * author or body. On any error the result and supplied body buffer are cleared.

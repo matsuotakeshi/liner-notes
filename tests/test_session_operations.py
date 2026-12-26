@@ -41,6 +41,8 @@ def run_checks(binary, directory):
     # run_phase waits for the seed process to exit successfully before starting
     # a fresh process. No worker globals or in-memory indexes can survive.
     run_phase(binary, directory, 'verify', tuple(map(int, rows[0])))
+    for feature in ('mail', 'vault', 'chat'):
+        run_phase(binary, directory, 'disabled', (feature,))
 
 
 if __name__ == '__main__':

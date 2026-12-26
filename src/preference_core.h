@@ -1,15 +1,12 @@
 #ifndef PREFERENCE_CORE_H
 #define PREFERENCE_CORE_H
 #include <stdint.h>
+#include "preference_record.h"
 /* In-memory values; storage validation/authorization remains in Member Core. */
 typedef struct {
     int language, pager, editor;
     unsigned columns, rows, line_numbers, transfer_protocol;
 } PreferenceValues;
-typedef struct {
-    int language, pager, editor;
-    unsigned columns, rows, aux;
-} PreferenceRecord;
 typedef enum {
     PREF_EXIT_NONE = 0,
     PREF_EXIT_LOGOUT = 1,

@@ -107,13 +107,30 @@ TTYが必要です。ラッパーはシェルエスケープと.telnetrcを無�
 
 ## Telnetと端末サイズ
 
-本体はTelnet BINARY・NAWS等を扱います。バイナリ転送は対応端末を使用し、単純なソケット試験とTelnet対応試験を混同しません。NAWSで通知した幅・高さを通常画面とDoor PTYへ反映します。サイズ範囲とDoor側の実装は[Door](external-games.md)を参照してください。直接待受はIPv4で、IPv6直接待受は提供しません。
+パスワード入力に進むと接続が切れる場合は、端末がサーバー側のエコー要求（WILL ECHO）に DO ECHO で応答する設定か確認してください。秘密入力の文字はサーバーから送り返しません。端末サイズの通知（NAWS）がない場合は現在のサイズを保ちます。
+
+If the connection closes at a password prompt, check that your Telnet client answers WILL ECHO with DO ECHO. The server does not echo secret input. Without a window size report (NAWS), the current dimensions stay in effect.
+
+本体はTelnet BINARY・NAWS等を扱います。Telnetでファイルを転送するときは送受信の両方向でBINARYを有効にしてください。転送中に片方向でも無効にすると、次のバイナリ受信処理で接続が切れます。バイナリ転送は対応端末を使用し、単純なソケット試験とTelnet対応試験を混同しません。NAWSで通知した幅・高さを通常画面とDoor PTYへ反映します。サイズ範囲とDoor側の実装は[Door](external-games.md)を参照してください。直接待受はIPv4で、IPv6直接待受は提供しません。
 
 
 ## 内蔵SSHとの区別
 
 0.75の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
 BBS会員のパスワード・公開鍵で認証します。既存のOS sshdは独立して運用できます。
+
+会員公開鍵一覧には、会員の内部番号と公開鍵のSHA-256指紋を空白で区切って1行ずつ書きます。指紋は小文字の16進数64桁です。行末のコメントは空白の後に `#` で始めます。一致した行より後に書式の誤りがあっても、一覧全体で認証を拒否します。
+
+Each member key entry contains the numeric member ID and the public key’s SHA-256 fingerprint, separated by whitespace. Use 64 lowercase hexadecimal digits. Start an optional trailing comment with whitespace and `#`. A malformed entry invalidates the entire list, even after a matching entry.
+
+認証を待つ間に会員資格が失効した場合、内蔵SSHはログインを許可しません。再接続して同じ回線番号が割り当てられても、前の接続の認証結果は引き継ぎません。
+
+The built-in SSH service rejects a login if the account is revoked during authentication. Reusing a connection slot does not transfer the previous session’s authentication result.
+
+内蔵SSHでは、接続ごとに1つのセッションで端末（PTY）を要求してから対話を開始します。
+画面サイズの変更には既存の端末のサイズ変更通知を使います。2つ目のセッションや
+端末の再割り当て、OSコマンドの実行、SFTP、ポート転送は利用できません。
+
 FreeBSD portsでは `SSH` オプションで有効にします。同梱のFreeBSD pkgの構成は
 [FreeBSDへの導入](install-freebsd.md#install-package)を参照してください。RPMとDEBはlibsshを使って構築します。
 詳細な構築・設定・OS別の検証はリポジトリ内の `docs/development/ssh/SSH_TRANSPORT.md` を参照してください。

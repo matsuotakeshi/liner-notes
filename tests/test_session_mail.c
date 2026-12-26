@@ -73,6 +73,9 @@ static void listing(Session *s) {
     assert(state->mail_mode && trace.cursor == 12 && !strcmp(trace.title, "MiXeD words"));
     assert(!enter(s, "NEWSFROM 5 2025-02-29", 1).op);
     assert(!enter(s, "SEARCHFROM 7", 1).op);
+    assert(!enter(s, "SEARCHFROM 2147483647 words", 1).op);
+    assert(!enter(s, "NEWSFROM 0 2024-02-29", 1).op);
+    assert(!enter(s, "SEARCHFROM 7 ", 1).op);
     trace = enter(s, "+", 1);
     assert(trace.cursor == 12 && !strcmp(trace.title, "MiXeD words"));
     trace = enter(s, "NEWSFROM 3 2024-02-29", 1);

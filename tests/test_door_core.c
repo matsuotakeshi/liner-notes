@@ -104,6 +104,11 @@ static void selection(void) {
     assert(door_protocol_list(&listing, output, sizeof(output)));
     assert(!strcmp(output, "GAMES\r\nGAME 7 30 Public\r\nEND GAMES\r\n"));
     assert(!strstr(output, "private") && !strstr(output, "Restricted"));
+    DoorListing filtered = listing;
+    door_core_list(&catalog, 5, &listing);
+    assert(listing.count == 2);
+    assert(door_protocol_list(&filtered, output, sizeof(output)));
+    assert(!strcmp(output, "GAMES\r\nGAME 7 30 Public\r\nEND GAMES\r\n"));
     assert(!door_core_launch(&catalog, 7, 5, 0, 0));
     assert(!door_core_launch(&catalog, 7, 5, 1, 1));
     assert(!door_core_launch(&catalog, 2, 4, 1, 0));
@@ -126,6 +131,9 @@ static void selection(void) {
     door_core_clear(&catalog);
     assert(listing.count == 2 &&
            !strcmp(listing.games[1].title, "Restricted")); /* owned snapshot */
+    memset(output, '!', sizeof(output));
+    assert(door_protocol_list(&listing, output, sizeof(output)));
+    assert(!strcmp(output, "GAMES\r\nGAME 7 30 Public\r\nGAME 2 90 Restricted\r\nEND GAMES\r\n"));
     door_core_list(&catalog, 5, &listing);
     assert(!listing.count);
     assert(door_protocol_list(&listing, output, sizeof(output)));
@@ -147,6 +155,22 @@ static void dedicated_route(void) {
     assert(door_core_find(&catalog, 26)->slots == 256);
     door_core_clear(&catalog);
 }
+static void validation_order(void) {
+    checks = 0;
+    assert(add("26|0|30|/game|/work|Legacy number|none:32"));
+    assert(catalog.games[0].route == DOOR_ROUTE_LEGACY);
+    assert(!add("026|0|30|-|-|Duplicate|none:2|route=areapc88"));
+    assert(checks == 1 && !catalog.count);
+    assert(!add("26|0|30|-|-|Lobby|none:2|route=areapc88|extra"));
+    assert(!add("26|0|30|-|-|Lobby|none:2"));
+    assert(!add("26|0|30|/game|/work|Legacy|none:33"));
+    assert(!add("26|0|30|-|-|Lobby|none:01|route=areapc88"));
+    assert(checks == 1 && !catalog.count);
+    assert(add("26|0|30|-|-|Lobby|none:256|route=areapc88"));
+    assert(!add("7|0|30|/missing|/work|Rejected by platform"));
+    assert(checks == 3 && !catalog.count);
+}
+
 static void loading(void) {
     FILE *file = tmpfile();
     assert(file);
@@ -178,6 +202,15 @@ static void loading(void) {
     assert(!door_config_read(&catalog, NULL, paths, &checks));
     assert(!catalog.count);
 }
+static void launch_errors(void) {
+    assert(!strcmp(door_protocol_launch_error(DOOR_REQUEST_FULL), "ERR game busy\r\n"));
+    DoorRequestError other[] = {DOOR_REQUEST_NONE, DOOR_REQUEST_DENIED, DOOR_REQUEST_UNKNOWN,
+                                DOOR_REQUEST_START_FAILED, (DoorRequestError)99};
+    for (size_t i = 0; i < sizeof(other) / sizeof(other[0]); i++) {
+        assert(!strcmp(door_protocol_launch_error(other[i]), "ERR game unavailable\r\n"));
+    }
+}
+
 static void area_selector(void) {
     static const unsigned char greeting[] =
         "\r\nAREA-WEB/1 SELECT\r\nEnter: terminal / Web: automatic frontend selection\r\n";
@@ -202,7 +235,9 @@ int main(void) {
     configuration();
     selection();
     dedicated_route();
+    validation_order();
     loading();
+    launch_errors();
     area_selector();
     puts(
         "PASS Door core: config validation, fail-closed load, filtered snapshots, launch admission, bounded protocol");

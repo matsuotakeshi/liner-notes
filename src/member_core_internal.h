@@ -2,7 +2,7 @@
 #define LINER_MEMBER_CORE_INTERNAL_H
 #include "member_core.h"
 
-enum { MEMBER_GROUP_LIMIT = 100, MEMBER_LOGIN_MAX_BYTES = 32 };
+enum { MEMBER_LOGIN_MAX_BYTES = 32 };
 
 /**
  * @param[in] login Borrowed name or NULL. Inspect at most 33 bytes.

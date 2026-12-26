@@ -18,6 +18,9 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
                              UserlogReport *);
 const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64_t now,
                                  UserlogSessionPage *);
+/* Successful paged queries produce complete RAW frames. If the page cannot fit
+ * including the trailing NUL, return an empty string when size is nonzero.
+ * Statistics and diagnostic messages are single, non-paged responses. */
 void userlog_table(uint32_t, uint32_t, int, uint64_t, char *, size_t);
 void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now, char *out,
                     size_t size);

@@ -29,6 +29,13 @@ typedef struct {
     NotificationMail mail;
     char announcements[4096];
 } NotificationState;
+/** The session and its active UI track separate snapshots. Accept equal revisions
+ * so an adapter can restore its copy after a reset without waiting for a change. */
+static inline int notification_mail_applies(uint32_t current_user, uint32_t current_revision,
+                                            uint32_t user, uint32_t revision) {
+    return user && current_user == user && revision >= current_revision;
+}
+
 /* Login replaces account preference state; logout/revoke discard arrivals only. */
 void notification_mail_reset(NotificationState *);
 void notification_mail_discard(NotificationState *);

@@ -5,9 +5,10 @@
 #include "application_repository.h"
 #include "members.h"
 #include "member_core.h"
+#include "member_display_name.h"
 #include "mail_core.h"
 #include "moderation.h"
-#include "extras.h"
+#include "storage_health.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,9 +67,9 @@ static void bootstrap(uint32_t id, AuthenticationSession *out) {
     members_mail_notify(id, &out->mail_deny, &out->mail_revision);
     out->admin = moderation_admin(id);
     members_chat_preferences(id, &out->chat);
-    snprintf(out->login, sizeof(out->login), "%s", members_name(id));
-    snprintf(out->handle, sizeof(out->handle), "%s",
-             *profile_value(id, 0) ? profile_value(id, 0) : members_name(id));
+    MemberDisplayName name = member_display_name(id);
+    snprintf(out->login, sizeof(out->login), "%s", name.login);
+    snprintf(out->handle, sizeof(out->handle), "%s", name.handle);
     MemberActor actor = {id, out->epoch};
     MemberMenuMode mode;
     out->menu_mode =
@@ -97,20 +98,26 @@ AuthenticationOutcome authentication_core(const AuthenticationRequest *request,
     if (!out)
         return AUTH_REJECTED;
     memset(out, 0, sizeof(*out));
-    if (!authentication_repository_healthy())
-        return AUTH_BOARD_STORAGE;
-    if (extras_broken() || profile_store_broken())
+    switch (storage_health()) {
+    case STORAGE_READY:
+        break;
+    case STORAGE_EXTRAS_FAILURE:
         return AUTH_EXTRAS_STORAGE;
-    if (members_broken())
+    case STORAGE_MEMBER_FAILURE:
         return AUTH_MEMBER_STORAGE;
+    case STORAGE_BOARD_FAILURE:
+    default:
+        return AUTH_BOARD_STORAGE;
+    }
     if (moderation_broken())
         return AUTH_MODERATION_STORAGE;
     if (!request || (request->mode != AUTH_LOGIN && request->mode != AUTH_REGISTER &&
                      request->mode != AUTH_SSH_KEY))
         return AUTH_REJECTED;
     int create = request->mode == AUTH_REGISTER;
-    if (create && members_registration_mode() == 2)
+    if (create && members_registration_closed()) {
         return AUTH_REGISTRATION_CLOSED;
+    }
     if (create && !form_valid(request->form))
         return AUTH_APPLICATION_INVALID;
     if (!request->login || !request->password)

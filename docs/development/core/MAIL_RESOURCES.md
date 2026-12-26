@@ -38,9 +38,9 @@ from mail-body load failure; neither produces a success completion.
 
 ## Adapter and persistence compatibility
 
-`mail_files.c` now exposes typed metadata instead of localized text. board.c owns
+`mail_files.c` now exposes typed metadata instead of localized text. board_mail.c owns
 the existing raw/Japanese/English MAIL FILES, attachment description and error
-formatting. `features64.inc` maps GET and batch commands to Core results and keeps
+formatting. Its board_mail_resources maps GET and batch requests to Core and keeps
 their existing successful completion strings and feature-disabled replies.
 No new public command, database schema, migration, transport or worker is added.
 Work remains serialized in the existing board worker; no API is reentrant.

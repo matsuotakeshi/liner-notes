@@ -65,6 +65,12 @@ static void invalid_frames(Session *s) {
         "board.retitle|0|1|0|0||||",
         "board.retitle|0|1|0|0||||0",
         "board.retitle|0|1|0|0||||00",
+        "board.retitle|0|1|0|0||||610062",
+        "board.retitle|0|1|0|0||||61A0",
+        "board.retitle|0|1|0|0||||614A",
+        "article|1|0|0|0|||4100|420d0a",
+        "mail|0|0|0|0||610062|41|420d0a",
+        "mail|0|0|0|0||412d|41|420d0a",
         "board.retitle|0|1|0|0||||GG",
         "board.retitle|0|1|0|0||||FF",
         "board.retitle|0|1|0|0||||610d0a",
@@ -83,6 +89,7 @@ static void invalid_frames(Session *s) {
         "admin.file_name|0|0|0|0|||617c62|41",
         "admin.application_set|0|1|0|0|||626164|41",
         "profile.visibility|0|0|0|0|||62696f|78",
+        "profile.visibility|0|0|0|0|||62696f|70726976617465",
         "file.rename|0|1|0|0||||",
         "file.batch_match|0|0|0|0|||617c62|2a",
         "mail.notify|0|0|0|0||||6f6e",
@@ -140,6 +147,16 @@ static void state_checks(Session *s) {
     assert(!rtbbs(s)->presentation.menu_mode);
     send_update(s, "file.batch_add|0|3|0|0||||", 1, "BATCH UPDATED\r\n");
     assert(rtbbs(s)->files.batch.count == 1 && rtbbs(s)->files.batch.ids[0] == 3);
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    send_update(s, "file.batch_copy|0|0|0|0||||646f6373", 0, SYNTAX);
+    assert(!batch->copy_path[0]);
+    send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 0, BUSY);
+    assert(!strcmp(batch->copy_path, "docs") && !batch->copied[0]);
+    assert(!batch_copy_complete(batch));
+    send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 1, "BATCH COPY COMPLETE\r\n");
+    assert(batch->copied[0] && !batch->done[0]);
+    send_update(s, "file.batch_copy|0|0|0|1||||6e6577", 0, BUSY);
+    assert(!strcmp(batch->copy_path, "new") && !batch->copied[0]);
     send_update(s, "file.batch_clear|0|0|0|1||||", 0, SYNTAX);
     assert(rtbbs(s)->files.batch.count == 1);
     send_update(s, "file.batch_clear|0|0|0|0||||", 1, "BATCH UPDATED\r\n");
@@ -174,6 +191,45 @@ static void menu_completion(Session *s) {
     free(result);
 }
 
+/** Only a successful MATCH receipt can replace the caller's current selection. */
+static void match_completion(Session *s) {
+    OperationResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    assert(batch_add_sized(batch, 31, BATCH_CAPACITY, 256));
+    batch_downloaded(batch, 31);
+    uint32_t next = 0;
+    assert(batch_copy_begin(batch, "dest", &next) == 1 && next == 31);
+    assert(batch_copy_complete(batch) == 0 && batch->copied[0]);
+    result->feedback.count = 2;
+    result->feedback.ids[0] = 9;
+    result->feedback.ids[1] = 7;
+    for (int step = 0; step < 3; step++) {
+        Reply reply = {0};
+        s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
+        strcpy(s->connection.connector_update_nonce, NONCE);
+        s->connection.connector_batch_update = WEB_BATCH_MATCH;
+        result->feedback.batch_match = step != 1;
+        SessionResultView view = {.status = step ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+        assert(session_impl_web_update_result(s, result, view));
+        assert(!s->connection.connector_batch_update && !s->connection.connector_update_nonce[0]);
+        assert(!strcmp(batch->copy_path, "dest"));
+        if (step == 2) {
+            check_reply(&reply, 1, "BATCH UPDATED\r\n");
+            assert(batch->count == 2 && batch->ids[0] == 9 && batch->ids[1] == 7);
+            assert(!batch->sizes[0] && !batch->done[0] && !batch->copied[0] && !batch->copy_at);
+        } else {
+            check_reply(&reply, step, "");
+            assert(batch->count == 1 && batch->ids[0] == 31 && batch->sizes[0] == 256);
+            assert(batch->done[0] && batch->copied[0] && batch->copy_at == 1);
+        }
+        s->connection.io = (SessionIO){0};
+    }
+    free(result);
+}
+
 static void accepted_frames(Session *s) {
     static const char *const fields[] = {
         "admin.move|0|1|2|1||||",
@@ -184,11 +240,15 @@ static void accepted_frames(Session *s) {
         "admin.file_sigop|0|0|0|1|||646f6373|31",
         "admin.board_group|0|1|2|1||||33",
         "board.retitle|0|1|0|0||||e38182",
+        "board.retitle|0|1|0|0||||614a",
+        "mail|0|0|0|0||6162|41|420d0a",
+        "mail|0|0|0|0||615f2d30|41|420d0a",
         "board.draft_delete|0|4294967295|0|1||||",
         "mail.draft_delete|0|4294967295|0|1||||",
         "mail.notify|0|0|0|0||||4f4646",
         "file.batch_match|0|0|0|0|||646f6373|2a",
         "profile.visibility|0|0|0|0|||62696f|50524956415445",
+        "profile.visibility|0|0|0|0|||6269727468646179|4d4f4e5448444159",
         "topic.post|0|0|0|0||||61",
         "conference.post|0|1|0|0||||61",
         "article|1|0|0|0|||41|420d0a",
@@ -219,6 +279,7 @@ void web_update_test(void) {
     confirmation(s);
     state_checks(s);
     menu_completion(s);
+    match_completion(s);
     char malformed[] = "wrong|board.seen|0|1|0|0||||";
     session_impl_web_update(s, malformed);
     assert(!s->core.active && s->core.closing);

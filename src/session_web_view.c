@@ -32,7 +32,7 @@ static SessionOperationStatus submit_check_page(Session *s, OperationRequest *q,
     q->board = check->board;
     if (check->active == 1) {
         q->op = 'Z';
-        q->action = 11;
+        q->action = EXTRA_NEWS;
         q->scope = check->scope;
         strcpy(q->title, "CHECK");
     } else if (check->active == 2) {
@@ -123,8 +123,8 @@ int session_impl_web_idle(Session *s, int editing, int chatting) {
            !ui->mail_state.mail.delete_id && !ui->conversation.memo_input &&
            !ui->conversation.talk_select && !!ui->conversation.chatting == chatting &&
            (chatting || !ui->conversation.outside_talk) && !ui->conversation.gather.mode &&
-           !s->connection.binary && !s->connection.zmodem && !s->connection.door &&
-           !s->connection.connector_literal && !s->connection.connector_block.data;
+           !session_binary_output(s) && !s->connection.connector_literal &&
+           !s->connection.connector_block.data;
 }
 
 void session_impl_web_view(Session *s, const char *payload) {

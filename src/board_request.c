@@ -10,18 +10,42 @@ void board_fail(BoardResult *r, const char *message) {
     snprintf(r->text, sizeof(r->text), "%s", message);
 }
 
+void board_fail_revoked(BoardResult *result) {
+    result->revoked = 1;
+    board_fail(result, "ERR session revoked\r\n");
+}
+
 void board_end_listing(BoardResult *r, size_t used, uint32_t next) {
     r->feedback.page_found = 1;
     r->feedback.page_next = next;
     snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
 }
 
-void board_post_result(ArticleOutcome result, BoardResult *r) {
+int board_article_common_failure(ArticleOutcome result, BoardResult *r) {
     switch (result) {
     case ARTICLE_REVOKED:
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
         break;
+    case ARTICLE_MEMBER_STORAGE:
+        board_fail(r, "ERR member storage unavailable\r\n");
+        break;
+    case ARTICLE_MODERATION_STORAGE:
+        board_fail(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case ARTICLE_POLICY_STORAGE:
+        board_fail(r, "ERR board policy storage\r\n");
+        break;
+    case ARTICLE_EXTRAS_STORAGE:
+        board_fail(r, "ERR extras storage\r\n");
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+void board_post_result(ArticleOutcome result, BoardResult *r) {
+    switch (result) {
     case ARTICLE_LOGIN_REQUIRED:
         board_fail(r, "ERR login required\r\n");
         break;
@@ -45,18 +69,6 @@ void board_post_result(ArticleOutcome result, BoardResult *r) {
         break;
     case ARTICLE_HIDDEN:
         board_fail(r, "ERR article hidden\r\n");
-        break;
-    case ARTICLE_MEMBER_STORAGE:
-        board_fail(r, "ERR member storage unavailable\r\n");
-        break;
-    case ARTICLE_MODERATION_STORAGE:
-        board_fail(r, "ERR moderation storage unavailable\r\n");
-        break;
-    case ARTICLE_POLICY_STORAGE:
-        board_fail(r, "ERR board policy storage\r\n");
-        break;
-    case ARTICLE_EXTRAS_STORAGE:
-        board_fail(r, "ERR extras storage\r\n");
         break;
     case ARTICLE_LEGACY_BOARDS:
         board_fail(r, "ERR multiple boards need RTBOARD4\r\n");
@@ -86,16 +98,98 @@ void board_post_result(ArticleOutcome result, BoardResult *r) {
         board_fail(r, "ERR storage uncertain; restart inspection required\r\n");
         break;
     default:
-        board_fail(r, "ERR article storage\r\n");
+        if (!board_article_common_failure(result, r)) {
+            board_fail(r, "ERR article storage\r\n");
+        }
         break;
     }
 }
 
-void board_member_result(MemberOutcome result, BoardResult *r) {
+/* Only WITHDRAW and RETITLE expose edit-specific failures to the client. */
+static void article_edit_failure(BoardResult *result, ArticleOutcome status) {
+    switch (status) {
+    case ARTICLE_HIDDEN:
+    case ARTICLE_POSTING_DENIED:
+    case ARTICLE_BOARD_DENIED:
+    case ARTICLE_SETTINGS_STORAGE:
+        board_post_result(status, result);
+        return;
+    case ARTICLE_OWNER_REQUIRED:
+        board_fail(result, "ERR article owner\r\n");
+        return;
+    case ARTICLE_IMPORTED:
+        board_fail(result, "ERR imported article; use HIDE for local moderation\r\n");
+        return;
+    case ARTICLE_LINK_STORAGE:
+        board_fail(result, "ERR link storage; restart inspection required\r\n");
+        return;
+    case ARTICLE_INVALID_TITLE:
+        board_fail(result, "ERR title 1..80 bytes, no controls\r\n");
+        return;
+    case ARTICLE_MODERATION_WRITE:
+        board_fail(result, "ERR moderation storage uncertain\r\n");
+        return;
+    case ARTICLE_INVALID_QUERY:
+        board_fail(result, "ERR search query\r\n");
+        return;
+    case ARTICLE_INVALID_CURSOR:
+        board_fail(result, "ERR search cursor\r\n");
+        return;
+    case ARTICLE_READ_STATE_STORAGE:
+        board_fail(result, "ERR read-state storage\r\n");
+        return;
+    case ARTICLE_MANAGEMENT_INVALID:
+        board_fail(result, "ERR command\r\n");
+        return;
+    case ARTICLE_CATALOG_STORAGE:
+        board_fail(result, "ERR catalog storage\r\n");
+        return;
+    default:
+        board_fail(result, "ERR article storage\r\n");
+        return;
+    }
+}
+
+void board_article_failure(BoardResult *result, BoardArticleTarget target, ArticleOutcome status) {
+    if (board_article_common_failure(status, result)) {
+        return;
+    }
+    if (status == ARTICLE_NOT_FOUND) {
+        board_fail(result, "ERR no article\r\n");
+        return;
+    }
+    if (status == ARTICLE_ADMIN_REQUIRED) {
+        board_post_result(status, result);
+        return;
+    }
+
+    /* Reads can return withdrawn placeholders. Only changes reject a
+     * withdrawn target or require a member login in this reply family. */
+    if (target == BOARD_TARGET_READ) {
+        board_fail(result, "ERR article storage\r\n");
+    } else if (status == ARTICLE_LOGIN_REQUIRED) {
+        board_post_result(status, result);
+    } else if (status == ARTICLE_WITHDRAWN_TARGET) {
+        board_fail(result, "ERR article withdrawn\r\n");
+    } else if (target == BOARD_TARGET_MODERATION) {
+        board_fail(result, "ERR moderation storage uncertain\r\n");
+    } else {
+        article_edit_failure(result, status);
+    }
+}
+
+void board_publish_mail_notify(BoardResult *r, MemberMailNotify notification) {
+    r->mail_notify_user = notification.user;
+    r->mail_notify_deny = notification.deny;
+    r->mail_notify_revision = notification.revision;
+}
+
+int board_member_failed(MemberOutcome result, BoardResult *r) {
     switch (result) {
+    case MEMBER_CORE_OK:
+        return 0;
     case MEMBER_CORE_REVOKED:
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
         break;
     case MEMBER_CORE_ADMIN_REQUIRED:
         board_fail(r, "ERR admin required\r\n");
@@ -155,6 +249,7 @@ void board_member_result(MemberOutcome result, BoardResult *r) {
         board_fail(r, "ERR member storage unavailable\r\n");
         break;
     }
+    return 1;
 }
 
 /* Explicit ranges are already timestamps. Only legacy requests supply a date to parse. */

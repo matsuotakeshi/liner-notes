@@ -10,6 +10,7 @@
 #define __EXTENSIONS__ 1
 #endif
 #include "doors.h"
+#include "terminal_limits.h"
 #include "door_lock.h"
 #include "door_core.h"
 #include "door_config.h"
@@ -190,52 +191,66 @@ int doors_config(const char *path) {
 void doors_listing(unsigned level, DoorListing *listing) {
     door_core_list(&catalog, level, listing);
 }
-void doors_list(unsigned level, char *out, size_t size) {
-    DoorListing listing;
-    doors_listing(level, &listing);
-    door_protocol_list(&listing, out, size);
-}
-Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, unsigned columns,
-                 unsigned rows, uint64_t now, unsigned long session, uint32_t epoch,
-                 int terminal_select, DoorRequestError *error) {
-    *error = DOOR_REQUEST_START_FAILED;
-    if (!user || geteuid() == 0) {
-        door_launch_diagnostic("identity", 0);
-        *error = DOOR_REQUEST_DENIED;
-        return NULL;
+/* Prepare the environment before fork. The child inherits only the PTY
+ * and the slot lock across exec. It must never return to the session loop. */
+static pid_t spawn_local_door(const DoorSpec *g, int slave, int lock, char **env) {
+    char *argv[] = {(char *)g->exe, NULL};
+    long maxfd = sysconf(_SC_OPEN_MAX);
+    if (maxfd < 0) {
+        maxfd = 65536;
     }
-    doors_reap();
-    errno = 0;
-    const DoorSpec *g = door_core_find(&catalog, id);
-    if (!g || level < g->level) {
-        door_launch_diagnostic("catalog-permission", 0);
-        *error = g ? DOOR_REQUEST_DENIED : DOOR_REQUEST_UNKNOWN;
-        return NULL;
+    pid_t pid = fork();
+    if (pid != 0) {
+        return pid;
     }
-    if (g->route == DOOR_ROUTE_AREAPC88 && (!area_enabled() || !strcasecmp(name, "guest"))) {
-        *error = DOOR_REQUEST_DENIED;
-        return NULL;
+#ifdef __sun
+    /* login_tty establishes the controlling STREAMS terminal and stdio. */
+    if (login_tty(slave)) {
+        _exit(126);
     }
-    if (g->route == DOOR_ROUTE_AREAPC88 || isolation_enabled()) {
-        Door *door = isolated_start(g, level, user, name, columns, rows, now, session, epoch);
-        if (!door && errno == EBUSY)
-            *error = DOOR_REQUEST_FULL;
-        if (door) {
-            door->terminal_select = terminal_select && id == 26;
+#else
+    if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0) < 0 || dup2(slave, STDIN_FILENO) < 0 ||
+        dup2(slave, STDOUT_FILENO) < 0 || dup2(slave, STDERR_FILENO) < 0) {
+        _exit(126);
+    }
+#endif
+    /* Inherit only the slot lock, so a surviving child still owns its slot. */
+    for (int fd = 3; fd < maxfd; fd++) {
+        if (fd != lock) {
+            close(fd);
         }
-        return door;
     }
+    signal(SIGTERM, SIG_DFL);
+    signal(SIGINT, SIG_DFL);
+    signal(SIGHUP, SIG_DFL);
+    signal(SIGPIPE, SIG_DFL);
+    if (!door_limit(RLIMIT_CPU, g->seconds, g->seconds + 1) || !door_limit(RLIMIT_NOFILE, 64, 64) ||
+        !door_limit(RLIMIT_CORE, 0, 0)) {
+        _exit(126);
+    }
+    if (chdir(g->dir)) {
+        _exit(126);
+    }
+    execve(g->exe, argv, env);
+    _exit(127);
+}
+
+static Door *start_local_door(const DoorSpec *g, unsigned level, uint32_t user, const char *name,
+                              unsigned columns, unsigned rows, uint64_t now, int select_terminal,
+                              DoorRequestError *error) {
     Door *d = calloc(1, sizeof(*d));
-    if (!d)
+    if (!d) {
         return NULL;
-    d->terminal_select = terminal_select && id == 26;
+    }
+    d->terminal_select = select_terminal;
     d->lock = -1;
     d->fd = -1;
     d->remote = -1;
     unsigned node = 0;
     if (g->slots && !door_slot(d, g, &node)) {
-        if (errno == EBUSY)
+        if (errno == EBUSY) {
             *error = DOOR_REQUEST_FULL;
+        }
         door_clean(d);
         return NULL;
     }
@@ -260,7 +275,7 @@ Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, u
     snprintf(home, sizeof(home), "HOME=%s", g->dir);
     snprintf(nodeenv, sizeof(nodeenv), "LINER_DOOR_NODE=%u", node);
     snprintf(dropenv, sizeof(dropenv), "LINER_DOOR_DROP_DIR=%s", d->run);
-    snprintf(gameenv, sizeof(gameenv), "LINER_DOOR_ID=%u", id);
+    snprintf(gameenv, sizeof(gameenv), "LINER_DOOR_ID=%u", g->id);
     char *env[] = {"PATH=/usr/local/bin:/usr/bin:/bin",
                    "TERM=xterm",
                    "LANG=C.UTF-8",
@@ -273,37 +288,7 @@ Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, u
                    dropenv,
                    gameenv,
                    NULL};
-    char *argv[] = {(char *)g->exe, NULL};
-    long maxfd = sysconf(_SC_OPEN_MAX);
-    if (maxfd < 0)
-        maxfd = 65536;
-    pid_t pid = fork();
-    if (!pid) {
-#ifdef __sun
-        /* login_tty establishes the controlling STREAMS terminal and stdio. */
-        if (login_tty(slave))
-            _exit(126);
-#else
-        if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0) < 0 || dup2(slave, STDIN_FILENO) < 0 ||
-            dup2(slave, STDOUT_FILENO) < 0 || dup2(slave, STDERR_FILENO) < 0)
-            _exit(126);
-#endif
-        /* Inherit only the slot lock, so a surviving child still owns its slot. */
-        for (int fd = 3; fd < maxfd; fd++)
-            if (fd != d->lock)
-                close(fd);
-        signal(SIGTERM, SIG_DFL);
-        signal(SIGINT, SIG_DFL);
-        signal(SIGHUP, SIG_DFL);
-        signal(SIGPIPE, SIG_DFL);
-        if (!door_limit(RLIMIT_CPU, g->seconds, g->seconds + 1) ||
-            !door_limit(RLIMIT_NOFILE, 64, 64) || !door_limit(RLIMIT_CORE, 0, 0))
-            _exit(126);
-        if (chdir(g->dir))
-            _exit(126);
-        execve(g->exe, argv, env);
-        _exit(127);
-    }
+    pid_t pid = spawn_local_door(g, slave, d->lock, env);
     close(slave);
     if (pid < 0) {
         close(master);
@@ -319,13 +304,50 @@ Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, u
     }
     return d;
 }
+
+Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, unsigned columns,
+                 unsigned rows, uint64_t now, unsigned long session, uint32_t epoch,
+                 int terminal_select, DoorRequestError *error) {
+    *error = DOOR_REQUEST_START_FAILED;
+    if (!user || geteuid() == 0) {
+        door_launch_diagnostic("identity", 0);
+        *error = DOOR_REQUEST_DENIED;
+        return NULL;
+    }
+    doors_reap();
+    errno = 0;
+    const DoorSpec *g = door_core_find(&catalog, id);
+    if (!g || level < g->level) {
+        door_launch_diagnostic("catalog-permission", 0);
+        *error = g ? DOOR_REQUEST_DENIED : DOOR_REQUEST_UNKNOWN;
+        return NULL;
+    }
+    if (g->route == DOOR_ROUTE_AREAPC88 && (!area_enabled() || !strcasecmp(name, "guest"))) {
+        *error = DOOR_REQUEST_DENIED;
+        return NULL;
+    }
+    int select_terminal = terminal_select && id == DOOR_AREAPC88_ID;
+    if (g->route == DOOR_ROUTE_AREAPC88 || isolation_enabled()) {
+        Door *door = isolated_start(g, level, user, name, columns, rows, now, session, epoch);
+        if (!door && errno == EBUSY) {
+            *error = DOOR_REQUEST_FULL;
+        }
+        if (door) {
+            door->terminal_select = select_terminal;
+        }
+        return door;
+    }
+    return start_local_door(g, level, user, name, columns, rows, now, select_terminal, error);
+}
+
 int door_room(Door *d) {
     return d->used < sizeof(d->input);
 }
 int door_resize(Door *d, unsigned columns, unsigned rows) {
     /* Match session_dimensions(); do not introduce a game-specific limit. */
-    if (!d || columns < 20 || columns > 240 || rows < 5 || rows > 100)
+    if (!d || !terminal_size_valid(columns, rows)) {
         return 0;
+    }
     struct winsize current = {0};
     if (ioctl(d->fd, TIOCGWINSZ, &current))
         return 0;
@@ -427,10 +449,6 @@ int doors_areapc88_config(const char *p) {
 }
 int doors_config(const char *p) {
     return !p;
-}
-void doors_list(unsigned l, char *s, size_t n) {
-    (void)l;
-    snprintf(s, n, "GAMES\r\nEND GAMES\r\n");
 }
 void doors_listing(unsigned level, DoorListing *listing) {
     (void)level;

@@ -2,6 +2,7 @@
 
 from contextlib import closing, ExitStack
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 from test_board import Server, post, read
@@ -68,6 +69,20 @@ def run(binary):
             expect(parent, "BOARDGUEST 3 ON", b"BOARD GUEST SAVED")
             expect(child, "BOARDGUEST 3 OFF", b"BOARD GUEST SAVED")
             expect(parent, "BOARDGUEST 3 ON", b"BOARD GUEST SAVED")
+            # Fail an authorized update. The stored permission must survive restart.
+            database = root / "notes.features.sqlite"
+            assert database.is_file()
+            with closing(sqlite3.connect(database)) as db:
+                db.execute(
+                    "CREATE TRIGGER deny_change BEFORE UPDATE ON guest_boards "
+                    "WHEN NEW.id=3 BEGIN SELECT RAISE(ABORT,'fixture'); END"
+                )
+                db.commit()
+                expect(writer, "BOARDGUEST 3 OFF", b"ERR admin required")
+                expect(child, "BOARDGUEST 3 OFF", b"ERR settings storage")
+                assert db.execute("SELECT value FROM guest_boards WHERE id=3").fetchone() == (1,)
+                db.execute("DROP TRIGGER deny_change")
+                db.commit()
             result = cmd(writer, "BOARD 3")
             assert result.startswith(b"BOARD 3"), result
             first = post(writer, "ownership original", "unchanged body")
@@ -112,6 +127,23 @@ def run(binary):
             result = cmd(guest, "BOARD 3")
             assert result.startswith(b"BOARD 3"), result
             post(guest, "guest after restart", "guest body")
+            # The old author's last remaining post moves to a new author after restart.
+            admin = stack.enter_context(closing(Client(server.port)))
+            auth(admin, "admin")
+            expect(admin, f"AUTHOR {first} 2 CONFIRM", f"AUTHOR CHANGED {first} 2".encode())
+            third = post(child, "available again", "new reply", first)
+            full(child)
+            assert read(child, third) == (first, "available again", "new reply\r\n")
+        with closing(start()) as server, ExitStack() as stack:
+            for name in ("parent", "writer", "child"):
+                reader = stack.enter_context(closing(Client(server.port)))
+                auth(reader, name)
+                assert cmd(reader, "BOARD 3").startswith(b"BOARD 3")
+                full(reader)
+                assert read(reader, first) == (0, "ownership original", "unchanged body\r\n")
+                assert read(reader, third) == (first, "available again", "new reply\r\n")
+    print("PASS: guest posting authority checked before failed write and prior value restored")
+    print("PASS: author transfer after restart, released quota and durable reply")
     print("PASS: delegated board management, author quota/audit and restart persistence")
 
 

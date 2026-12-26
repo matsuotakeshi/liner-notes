@@ -1,5 +1,6 @@
 #include "display_template.h"
 #include "terminal_pager.h"
+#include "utf8_scalar.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -71,33 +72,6 @@ static const DisplayValue *field(DisplayParser *parser, const char *p, size_t si
     return NULL;
 }
 
-/* Decode one scalar. Reject overlong forms, surrogates and non-UTF-8, including
- * C1 bytes that would otherwise become active terminal controls. */
-static size_t scalar(const unsigned char *text, size_t size, unsigned *cp) {
-    unsigned first = text[0];
-    if (first < 128) {
-        *cp = first;
-        return 1;
-    }
-    unsigned length = first >= 0xc2 && first <= 0xdf   ? 2
-                      : first >= 0xe0 && first <= 0xef ? 3
-                      : first >= 0xf0 && first <= 0xf4 ? 4
-                                                       : 0;
-    if (!length || length > size)
-        return 0;
-    unsigned value = first & ((1u << (7 - length)) - 1);
-    for (unsigned i = 1; i < length; i++) {
-        if ((text[i] & 0xc0) != 0x80)
-            return 0;
-        value = (value << 6) | (text[i] & 63);
-    }
-    if ((length == 3 && value < 0x800) || (length == 4 && value < 0x10000) ||
-        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff)
-        return 0;
-    *cp = value;
-    return length;
-}
-
 static int unsafe(unsigned cp) {
     return cp < 32 || (cp >= 127 && cp <= 159) || (cp >= 0x202a && cp <= 0x202e) ||
            (cp >= 0x2066 && cp <= 0x2069) || cp == 0x2028 || cp == 0x2029;
@@ -109,67 +83,98 @@ static int spaces(DisplayParser *parser, unsigned count, char byte) {
     return append_text(parser, padding, count);
 }
 
-static int field_value(DisplayParser *parser, const char *text, size_t size) {
-    const char *sep = memchr(text, ':', size);
-    size_t namesize = sep ? (size_t)(sep - text) : size;
-    const DisplayValue *value = field(parser, text, namesize);
-    if (!value || value->type == DISPLAY_FLAG)
-        return fail(parser, "unknown text or number field");
-    if (parser->required && !parser->depth && !sep && !strcmp(value->name, parser->required))
-        parser->required = NULL;
-    unsigned width = 0;
-    char alignment = 'L';
-    if (sep) {
-        size_t remain = size - namesize - 1;
-        if (remain < 2 || remain > 4 || !memchr("LRC0", sep[1], 4))
-            return fail(parser, "invalid field format");
-        alignment = sep[1];
-        for (size_t i = 2; i <= remain; i++) {
-            if (sep[i] < '0' || sep[i] > '9')
-                return fail(parser, "invalid field width");
-            width = width * 10 + (unsigned)(sep[i] - '0');
-        }
-        if (!width || width > 240 || (alignment == '0' && value->type != DISPLAY_NUMBER))
-            return fail(parser, "field width or padding is invalid");
-    }
-    if (!parser->output || !parser->visible)
-        return 1;
+typedef struct {
+    unsigned width;
+    char alignment;
+} FieldFormat;
 
+/* Parse the format even for hidden fields. Do not read their values. */
+static int field_format(DisplayParser *parser, const char *format, size_t size,
+                        DisplayValueType type, FieldFormat *out) {
+    if (size < 2 || size > 4 || !memchr("LRC0", format[0], 4)) {
+        return fail(parser, "invalid field format");
+    }
+    unsigned width = 0;
+    for (size_t i = 1; i < size; i++) {
+        if (format[i] < '0' || format[i] > '9') {
+            return fail(parser, "invalid field width");
+        }
+        width = width * 10 + (unsigned)(format[i] - '0');
+    }
+    if (!width || width > 240 || (format[0] == '0' && type != DISPLAY_NUMBER)) {
+        return fail(parser, "field width or padding is invalid");
+    }
+    *out = (FieldFormat){width, format[0]};
+    return 1;
+}
+
+/* Each replacement consumes at least one byte, so the checked source
+ * length bounds the destination even for malformed UTF-8. */
+static size_t copy_field_text(char *safe, const char *text, size_t bytes) {
+    size_t used = 0;
+    while (bytes) {
+        unsigned cp;
+        size_t n = utf8_scalar((const unsigned char *)text, bytes, &cp);
+        if (!n || unsafe(cp)) {
+            safe[used++] = '?';
+            if (!n) {
+                n = 1;
+            }
+        } else {
+            memcpy(safe + used, text, n);
+            used += n;
+        }
+        text += n;
+        bytes -= n;
+    }
+    return used;
+}
+
+static int render_field(DisplayParser *parser, const DisplayValue *value, FieldFormat format) {
     char safe[DISPLAY_SOURCE_MAX + 1];
     size_t used = 0;
     if (value->type == DISPLAY_NUMBER) {
         int n = snprintf(safe, sizeof(safe), "%" PRIu64, value->value.number);
-        if (n < 0 || (size_t)n >= sizeof(safe))
+        if (n < 0 || (size_t)n >= sizeof(safe)) {
             return fail(parser, "could not format number");
+        }
         used = (size_t)n;
     } else if (value->value.text) {
-        const char *p = value->value.text;
-        size_t bytes = strlen(p);
-        if (bytes > DISPLAY_SOURCE_MAX)
+        size_t bytes = strlen(value->value.text);
+        if (bytes > DISPLAY_SOURCE_MAX) {
             return fail(parser, "field value limit exceeded");
-        while (bytes) {
-            unsigned cp;
-            size_t n = scalar((const unsigned char *)p, bytes, &cp);
-            if (!n || unsafe(cp)) {
-                safe[used++] = '?';
-                if (!n)
-                    n = 1;
-            } else {
-                memcpy(safe + used, p, n);
-                used += n;
-            }
-            p += n;
-            bytes -= n;
         }
+        used = copy_field_text(safe, value->value.text, bytes);
     }
-    if (width && value->type == DISPLAY_TEXT)
-        used = terminal_cells_prefix(safe, used, width);
+    if (format.width && value->type == DISPLAY_TEXT) {
+        used = terminal_cells_prefix(safe, used, format.width);
+    }
     safe[used] = 0;
-    unsigned cells = width ? terminal_text_width(safe) : 0;
-    unsigned padding = width > cells ? width - cells : 0;
-    unsigned left = alignment == 'C' ? padding / 2 : alignment == 'L' ? 0 : padding;
-    return spaces(parser, left, alignment == '0' ? '0' : ' ') && append_text(parser, safe, used) &&
-           spaces(parser, padding - left, ' ');
+    unsigned cells = format.width ? terminal_text_width(safe) : 0;
+    unsigned padding = format.width > cells ? format.width - cells : 0;
+    unsigned left = format.alignment == 'C' ? padding / 2 : format.alignment == 'L' ? 0 : padding;
+    return spaces(parser, left, format.alignment == '0' ? '0' : ' ') &&
+           append_text(parser, safe, used) && spaces(parser, padding - left, ' ');
+}
+
+static int field_value(DisplayParser *parser, const char *text, size_t size) {
+    const char *sep = memchr(text, ':', size);
+    size_t namesize = sep ? (size_t)(sep - text) : size;
+    const DisplayValue *value = field(parser, text, namesize);
+    if (!value || value->type == DISPLAY_FLAG) {
+        return fail(parser, "unknown text or number field");
+    }
+    if (parser->required && !parser->depth && !sep && !strcmp(value->name, parser->required)) {
+        parser->required = NULL;
+    }
+    FieldFormat format = {0, 'L'};
+    if (sep && !field_format(parser, sep + 1, size - namesize - 1, value->type, &format)) {
+        return 0;
+    }
+    if (!parser->output || !parser->visible) {
+        return 1;
+    }
+    return render_field(parser, value, format);
 }
 
 static unsigned column_number(const char *text, size_t size) {
@@ -336,7 +341,7 @@ static int parse(DisplayParser *parser, const char *p, size_t length) {
             parser->line++;
         } else {
             unsigned cp;
-            size_t n = scalar((const unsigned char *)p, remaining, &cp);
+            size_t n = utf8_scalar((const unsigned char *)p, remaining, &cp);
             if (!n)
                 return fail(parser, "invalid UTF-8");
             if (unsafe(cp))

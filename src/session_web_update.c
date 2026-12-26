@@ -1,8 +1,14 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_internal.h"
+#include "hex_lower.h"
+#include "session_policy_core.h"
+#include "utf8_scalar.h"
 #include "chat.h"
 #include "member_fields.h"
+#include "member_removal.h"
+#include "member_login.h"
 #include "runtime_limits.h"
+#include "terminal_limits.h"
 #include "content_limits.h"
 #include "vault_commands.h"
 #include "vault_types.h"
@@ -22,18 +28,11 @@ static void update_reply(Session *s, const char *nonce, const char *text, int ok
     }
     size_t used = (size_t)sprintf(record, "CONNECTOR UPDATE %s %d %u %u %d ", nonce, ok, id,
                                   revision, !!audit_failed);
-    const char hex[] = "0123456789abcdef";
-    for (size_t i = 0; i < size; i++) {
-        unsigned char b = (unsigned char)text[i];
-        record[used++] = hex[b >> 4];
-        record[used++] = hex[b & 15];
-    }
+    used += hex_lower_encode(record + used, (const unsigned char *)text, size);
     memcpy(record + used, "\r\n", 3);
     session_impl_queue_text(s, record);
     free(record);
 }
-
-enum { WEB_BATCH_NONE, WEB_BATCH_MATCH, WEB_BATCH_COPY };
 
 static int number(const char *value, uint32_t *out) {
     if (!strcmp(value, "0")) {
@@ -44,15 +43,17 @@ static int number(const char *value, uint32_t *out) {
 }
 
 static int decode(const char *hex, char *out, size_t capacity) {
-    const char digits[] = "0123456789abcdef";
     size_t limit = strlen(hex);
-    if (limit % 2 || limit / 2 >= capacity)
+    if (limit % 2 || limit / 2 >= capacity) {
         return 0;
+    }
     for (size_t i = 0; i < limit; i += 2) {
-        const char *high = strchr(digits, hex[i]), *low = strchr(digits, hex[i + 1]);
-        if (!high || !low || (high == digits && low == digits))
+        int byte = hex_lower_decode_byte(hex + i);
+        /* UPDATE fields are strings. A decoded NUL cannot terminate one early. */
+        if (byte <= 0) {
             return 0;
-        out[i / 2] = (char)(((high - digits) << 4) + (low - digits));
+        }
+        out[i / 2] = (char)byte;
     }
     out[limit / 2] = 0;
     return 1;
@@ -61,33 +62,25 @@ static int decode(const char *hex, char *out, size_t capacity) {
 static int text_valid(const char *text, int multiline) {
     const unsigned char *p = (const unsigned char *)text;
     size_t line = 0, maximum = (size_t)ln_limit("INPUT", INPUT_LINE_MAX);
-    while (*p) {
-        if (multiline && p[0] == '\r' && p[1] == '\n') {
+    size_t remaining = strlen(text);
+    while (remaining) {
+        if (multiline && remaining >= 2 && p[0] == '\r' && p[1] == '\n') {
             line = 0;
             p += 2;
+            remaining -= 2;
             continue;
         }
-        unsigned point = *p++, width = 1;
-        if (point >= 128) {
-            width = point >= 0xc2 && point <= 0xdf   ? 2
-                    : point >= 0xe0 && point <= 0xef ? 3
-                    : point >= 0xf0 && point <= 0xf4 ? 4
-                                                     : 0;
-            if (!width)
-                return 0;
-            point &= (1u << (7 - width)) - 1;
-            for (unsigned i = 1; i < width; i++, p++) {
-                if ((*p & 0xc0) != 0x80)
-                    return 0;
-                point = (point << 6) | (*p & 63);
-            }
-            if ((width == 2 && point < 128) || (width == 3 && point < 2048) ||
-                (width == 4 && point < 65536) || point > 0x10ffff ||
-                (point >= 0xd800 && point <= 0xdfff))
-                return 0;
-        }
-        if (point < 32 || (point >= 127 && point <= 159) || (line += width) > maximum)
+        unsigned point;
+        size_t width = utf8_scalar(p, remaining, &point);
+        if (!width || point < 32 || (point >= 127 && point <= 159)) {
             return 0;
+        }
+        line += width;
+        if (line > maximum) {
+            return 0;
+        }
+        p += width;
+        remaining -= width;
     }
     return !multiline || !line;
 }
@@ -176,8 +169,8 @@ enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5, WEB_PATH_MAX = 48 };
 static const WebAction actions[] = {
     {"board.seen", 's', 0, 0, 0, 0},
     {"board.unseen", 'u', 0, 0, 0, 0},
-    {"board.retitle", 'Z', 2, 0, 0, BOARD_TITLE},
-    {"board.withdraw", 'Z', 1, 1, 0, 0},
+    {"board.retitle", 'Z', EXTRA_RETITLE, 0, 0, BOARD_TITLE},
+    {"board.withdraw", 'Z', EXTRA_WITHDRAW, 1, 0, 0},
     {"board.draft_delete", 'X', 0, 1, 0, 0},
     {"board.get", '(', 'G', 0, 0, 0},
     {"admin.hide", 'h', 0, 1, 0, 0},
@@ -199,9 +192,9 @@ static const WebAction actions[] = {
     {"admin.group", '%', 'G', 0, 1, 0},
     {"admin.ungroup", '%', 'D', 1, 1, 0},
     {"admin.group_move", ')', 'G', 1, 1, 0},
-    {"admin.reject", BOARD_MEMBER_LIFECYCLE, 1, 1, 0, 0},
-    {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, 2, 1, 0, 0},
-    {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, 4, 1, 0, 0},
+    {"admin.reject", BOARD_MEMBER_LIFECYCLE, MEMBER_REJECT, 1, 0, 0},
+    {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, MEMBER_DELETE_APPLICATION, 1, 0, 0},
+    {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, MEMBER_DELETE, 1, 0, 0},
     {"admin.suspend", 'x', 0, 1, 0, 0},
     {"admin.resume", 'y', 0, 1, 0, 0},
     {"mail.delete", 'm', 'D', 1, 0, 0},
@@ -226,10 +219,10 @@ static const WebAction actions[] = {
     {"profile.set", ')', 'F', 0, 0, 320},
     {"profile.visibility", ')', 'V', 0, 0, 8},
     {"admin.profile", ')', 'A', 0, 0, 320},
-    {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
+    {"profile.handle", 'Z', EXTRA_HANDLE, 0, 0, BOARD_TITLE},
     {"admin.application_set", '}', 'a', 0, 0, 320},
     {"settings.buffer_clear", ')', 'C', 1, 0, 0},
-    {"settings.save", 'V', 1, 0, 0, 0},
+    {"settings.save", BOARD_PREFERENCES, 1, 0, 0, 0},
 };
 
 /** Pack a previously bounded path and value using the worker's path|value format. */
@@ -277,22 +270,13 @@ static int profile_action(OperationRequest *q, uint32_t id) {
     if (q->action != 'V') {
         return 1;
     }
-    if (!strcmp(q->body, "PRIVATE")) {
-        q->cursor = 0;
-    } else if (!strcmp(q->body, "MEMBERS")) {
-        q->cursor = 1;
-    } else if (!strcmp(q->body, "MONTHDAY")) {
-        q->cursor = 2;
-    } else {
-        return 0;
-    }
-    return 1;
+    return profile_visibility_parse(q->body, PROFILE_UPPER, &q->cursor);
 }
 
 /** Draft revisions use the full uint32_t range. Content IDs reserve the high bit. */
 static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t arg) {
-    if (q->op == 'V' || (q->op == ')' && q->action == 'C') || (q->op == 'Z' && q->action == 8) ||
-        (q->op == 'm' && q->action == 'U')) {
+    if (q->op == BOARD_PREFERENCES || (q->op == ')' && q->action == 'C') ||
+        (q->op == 'Z' && q->action == EXTRA_HANDLE) || (q->op == 'm' && q->action == 'U')) {
         return !id;
     }
     int revision = q->op == 'X' || (q->op == 'm' && q->action == 'C');
@@ -353,10 +337,10 @@ static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t s
         q->number = on ? 1 : 2;
     }
     if (q->op == 'Z') {
-        if (q->action == 1) {
+        if (q->action == EXTRA_WITHDRAW) {
             q->cursor = 1;
         } else {
-            if (q->action == 2 && !size) {
+            if (q->action == EXTRA_RETITLE && !size) {
                 return 0;
             }
             strcpy(q->title, q->body);
@@ -434,9 +418,7 @@ static int compose(Session *s, OperationRequest *q, const char *kind, uint32_t b
         return *q->body && article(q, board ? board : s->core.board, id, 0, draft);
     if (!strcmp(kind, "mail") || !strcmp(kind, "reply_mail")) {
         if (board || id > CONTENT_ID_MAX || (*q->username != 0) == (id != 0) || !*q->body ||
-            (!strcmp(kind, "reply_mail")) != !!id)
-            return 0;
-        if (strspn(q->username, "abcdefghijklmnopqrstuvwxyz0123456789_-") != strlen(q->username))
+            (!strcmp(kind, "reply_mail")) != !!id || !member_login_characters(q->username))
             return 0;
         q->op = 'm';
         q->action = draft ? 'w' : 's';
@@ -485,8 +467,9 @@ static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg
                          const char *value) {
     SessionRtbbsState *ui = rtbbs(s);
     if (!strcmp(kind, "settings.dimensions")) {
-        if (*value || id < 20 || id > 240 || arg < 5 || arg > 100)
+        if (*value || !terminal_size_valid(id, arg)) {
             return 0;
+        }
         session_dimensions(s, id, arg);
         return 1;
     }
@@ -516,13 +499,7 @@ static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg
         return 1;
     }
     if (!strcmp(kind, "settings.protocol")) {
-        static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                            "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-        for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
-            if (!strcmp(value, names[i])) {
-                s->connection.transfer_protocol = i;
-                return 1;
-            }
+        return transfer_protocol_parse(value, TRANSFER_UPPER, &s->connection.transfer_protocol);
     }
     return 0;
 }
@@ -572,7 +549,7 @@ enum {
 static int parse_frame(Session *s, char **value, WebUpdate *update) {
     char *payload = value[WEB_NONCE];
     char *end = strchr(payload, '|');
-    if (!end || end - payload != 32 || strspn(payload, "0123456789abcdef") != 32) {
+    if (!end || end - payload != 32 || !hex_lower_valid_span(payload, 32)) {
         session_abort(s);
         return 0;
     }
@@ -715,9 +692,7 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
         if (copying <= 0) {
             return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
         }
-        q->op = 'Y';
-        q->action = VAULT_CMD_COPY;
-        q->number = next;
+        session_batch_copy_request(q, batch, next);
         u->batch_update = WEB_BATCH_COPY;
         return UPDATE_SUBMIT;
     }
@@ -729,7 +704,7 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
     } else if (!strcmp(op, "remove") && u->id && u->id <= VAULT_ID_MAX) {
         batch_remove(batch, u->id);
     } else if (!strcmp(op, "add") && u->id && u->id <= VAULT_ID_MAX) {
-        if (!batch_add(batch, u->id, ln_limit("BATCH_FILES", BATCH_CAPACITY))) {
+        if (!batch_add(batch, u->id, ln_batch_file_limit())) {
             return UPDATE_INVALID;
         }
     } else {
@@ -747,8 +722,8 @@ static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
         if (*q->body) {
             return UPDATE_INVALID;
         }
-        q->op = 'V';
-        q->number = 2;
+        q->op = BOARD_PREFERENCES;
+        q->number = BOARD_PREF_LOAD;
         return UPDATE_SUBMIT;
     }
     int mode = !strcmp(q->body, "BEGINNER")   ? 0
@@ -832,7 +807,7 @@ static const char *submit_update(Session *s, OperationRequest *q, const WebUpdat
         return "ERR no board\r\n";
     }
     if (!strcmp(u->kind, "settings.save")) {
-        q->number = 1;
+        q->number = BOARD_PREF_SAVE;
         session_impl_preferences_request(s, q);
     }
     SessionOperationStatus status = session_submit(s, q);
@@ -907,20 +882,15 @@ int session_impl_web_update_result(Session *s, const OperationResult *r, Session
     const char *text = r->text;
     int batch_update = s->connection.connector_batch_update;
     if (ok && batch_update == WEB_BATCH_MATCH && r->feedback.batch_match) {
-        BatchIds ids = {.count = r->feedback.count};
-        memcpy(ids.ids, r->feedback.ids, sizeof(ids.ids));
-        batch_replace(&ui->files.batch, &ids);
+        session_batch_apply_match(&ui->files.batch, &r->feedback);
         text = "BATCH UPDATED\r\n";
     } else if (ok && batch_update == WEB_BATCH_COPY && r->feedback.file_copied) {
         uint32_t next = batch_copy_complete(&ui->files.batch);
         if (next) {
             OperationRequest *q = calloc(1, sizeof(*q));
             if (q) {
-                q->op = 'Y';
-                q->action = VAULT_CMD_COPY;
-                q->number = next;
                 q->board = s->core.board;
-                strcpy(q->body, ui->files.batch.copy_path);
+                session_batch_copy_request(q, &ui->files.batch, next);
             }
             int queued = q && session_submit(s, q) == SESSION_OPERATION_ACCEPTED;
             free(q);
@@ -952,8 +922,8 @@ int session_impl_web_update_result(Session *s, const OperationResult *r, Session
                             s->core.now);
     if (ok && s->connection.connector_finish_editor) {
         OPENSSL_cleanse(&ui->editor.draft, sizeof(ui->editor.draft));
-        ui->editor.editing = ui->editor.editor_input = ui->editor.editor_upload = 0;
-        ui->editor.editor_confirm = ui->editor.editor_upload_question = 0;
+        ui->editor.editor_input = RT_EDITOR_IDLE;
+        session_editor_deactivate(&ui->editor);
         ui->editor.draft_revision = ui->mail_state.mail_revision = 0;
         session_impl_undo_clear(s);
     }

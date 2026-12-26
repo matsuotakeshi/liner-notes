@@ -93,7 +93,8 @@ def report():
     profiles, screens = registrations()
     refs = defaultdict(set)
     for path in sorted(SRC.glob("*.c")):
-        if path.name == "display_resources.c":
+        # Catalog definitions and stock eligibility do not request screen output.
+        if path.name in {"display_resources.c", "display_stock.c"}:
             continue
         for symbol in set(re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", read(path))):
             refs[symbol].add(path.name)

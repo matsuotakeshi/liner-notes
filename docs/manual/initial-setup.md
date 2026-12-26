@@ -45,6 +45,12 @@ su -m liner_notes -c \
   '/usr/local/bin/liner-notes-vaultctl init /var/db/liner-notes/vault'
 ```
 
+初期化した空の保管庫を確認するには、同じユーザーで
+`liner-notes-vaultctl list /var/db/liner-notes/vault` を実行します。
+空なら一覧は表示されず終了値は0です。保管庫の読み込みに失敗すると1、
+保管庫を開けても引数の形式が違う場合は2になります。
+稼働後にSQLiteを使う場合は、[保管庫の管理試験](security.md)の手順に従ってください。
+
 ZMODEMの途中再開を実際に検査し、使用バイナリに対応した検証記録を保存します。成功するまで転送helperを有効にしないでください。
 
 ```sh

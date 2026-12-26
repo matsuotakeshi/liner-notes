@@ -20,7 +20,11 @@ int board_topology_repository_delete(uint32_t board, uint32_t actor);
  * through is the worker's preflight snapshot; IDs are never reassigned. */
 int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, uint32_t root,
                                    uint32_t through, int branch);
-/* Atomically persist the complete plan before invoking existing restart-safe
- * recovery. Recovery/pruning can fail after commit: never claim rollback. */
-int board_topology_repository_cascade(uint32_t actor, const BoardDeletion *, size_t count);
+/** Resume pending deletions deepest first, then by board number. Return zero
+ * at the first error. Startup handles access-log pruning separately. */
+int board_topology_repository_recover(void);
+
+/** Borrow the authorized plan for this call. Commit all targets before replay
+ * and pruning. A zero result after commit does not imply rollback. */
+int board_topology_repository_cascade(uint32_t actor, const BoardDeletion *plan, size_t count);
 #endif

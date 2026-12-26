@@ -1,4 +1,5 @@
 #include "display_fields.h"
+#include "member_removal.h"
 #include "net_cock_input.h"
 #include "terminal_pager.h"
 
@@ -292,10 +293,11 @@ static void preferences_fields(const DisplayContext *view, DisplayValue *values)
     values[162] = flag_field(
         "MEMBER_SUSPENDED", row && row->member ? row->member->state == MEMBER_STATE_SUSPENDED
                                                : rights && rights->state == MEMBER_STATE_SUSPENDED);
-    values[163] = flag_field("APPLICATION_REJECTED", view->menu.member_removal == 1);
-    values[164] = flag_field("APPLICATION_REMOVED", view->menu.member_removal == 2);
-    values[165] = flag_field("MEMBER_RETIRED", view->menu.member_removal == 3);
-    values[166] = flag_field("MEMBER_DELETED", view->menu.member_removal == 4);
+    values[163] = flag_field("APPLICATION_REJECTED", view->menu.member_removal == MEMBER_REJECT);
+    values[164] =
+        flag_field("APPLICATION_REMOVED", view->menu.member_removal == MEMBER_DELETE_APPLICATION);
+    values[165] = flag_field("MEMBER_RETIRED", view->menu.member_removal == MEMBER_RETIRE);
+    values[166] = flag_field("MEMBER_DELETED", view->menu.member_removal == MEMBER_DELETE);
     values[167] = flag_field("WIDE_MENU", view->caps.width >= 79);
     values[168] = flag_field("EDITOR_NUMBERS", view->menu.editor_numbers);
 }

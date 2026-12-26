@@ -150,18 +150,38 @@ int main(void) {
     epoch++;
     assert(activity_gather_read(&member, 0, &row) == ACTIVITY_REVOKED && zero(&row, sizeof(row)));
     epoch--;
+    /* A full page still needs an authorized lookahead to decide whether to continue. */
+    count = limit = 5;
+    unsigned cursor = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        assert(activity_gather_read(&member, cursor, &row) == ACTIVITY_OK);
+        assert(!row.end && row.next == cursor + 1);
+        cursor = row.next;
+    }
+    epoch++;
+    assert(activity_gather_read(&member, cursor, &row) == ACTIVITY_REVOKED);
+    assert(zero(&row, sizeof(row)));
+    epoch--;
+    assert(activity_gather_read(&member, cursor, &row) == ACTIVITY_OK && !row.end);
+    assert(row.next == 5);
+    assert(activity_gather_read(&member, row.next, &row) == ACTIVITY_OK && row.end);
+    count = 1;
+    limit = 2;
     puts(
         "PASS: copied bounded Gather snapshot, end/cursor, storage failure and page reauthorization");
 
     for (int k = ACTIVITY_HISTORY; k <= ACTIVITY_TABLE; k++) {
         assert(activity_userlog(&member, (ActivityLogKind)k, 0, 7, 0, &log) == ACTIVITY_OK &&
                log.target == 2 && log.cursor == 7 && !log.all);
+        assert(log.kind == (ActivityLogKind)k);
         assert(activity_userlog(&member, (ActivityLogKind)k, 1, 0, 0, &log) == ACTIVITY_DENIED &&
                zero(&log, sizeof(log)));
         assert(activity_userlog(&member, (ActivityLogKind)k, 0, 0, 1, &log) == ACTIVITY_DENIED);
+        assert(zero(&log, sizeof(log)));
         assert(activity_userlog(&owner, (ActivityLogKind)k, 99, 0, 0, &log) == ACTIVITY_NO_MEMBER);
         assert(activity_userlog(&owner, (ActivityLogKind)k, 99, 0, 1, &log) == ACTIVITY_OK &&
                log.all);
+        assert(log.kind == (ActivityLogKind)k && log.target == 99 && !log.cursor);
         userlog_public = 1;
         assert(activity_userlog(&member, (ActivityLogKind)k, 1, 0, 0, &log) == ACTIVITY_OK);
         userlog_public = 0;

@@ -82,6 +82,15 @@ static void line_commands(void) {
                  {"S2-   Two Words", LINE_SEARCH, 2, 4, "Two Words"},
                  {"S2", LINE_SEARCH, 2, 2, ""},
                  {"S  all", LINE_SEARCH, 1, 4, "all"},
+                 {"D-4", LINE_DELETE, 3, 4, NULL},
+                 {"E-", LINE_EDIT, 3, 4, NULL},
+                 {"Q2-", LINE_QUOTE, 2, 4, NULL},
+                 {"S4-4  Mixed-case", LINE_SEARCH, 4, 4, "Mixed-case"},
+                 {"S2- ", LINE_SEARCH, 2, 4, ""},
+                 {"S- query", LINE_INVALID, 0, 0, NULL},
+                 {"L2- ", LINE_INVALID, 0, 0, NULL},
+                 {"I1-5 extra", LINE_INVALID, 0, 0, NULL},
+                 {"D2-4 extra", LINE_INVALID, 0, 0, NULL},
                  {"S-4 a", LINE_INVALID, 0, 0, NULL},
                  {"L 1", LINE_INVALID, 0, 0, NULL},
                  {"D4-2", LINE_INVALID, 0, 0, NULL},
@@ -156,6 +165,15 @@ static void views(void) {
     assert(editor_view_lines(&d, 1, 1, 0, out, sizeof(out)) == EDITOR_VIEW_OK &&
            !strcmp(out, "alpha alpha\r\n"));
     assert(editor_view_lines(&d, 2, 1, 1, out, sizeof(out)) == EDITOR_VIEW_INVALID && !*out);
+    Sink list = {0};
+    assert(editor_view_write_lines(&d, 2, 3, 1, write_line, &list) == EDITOR_VIEW_OK);
+    assert(list.calls == 1 && !strcmp(list.bytes, "2 Beta\r\n3 alpha\r\n"));
+    assert(editor_view_write_lines(&d, 2, 1, 1, write_line, &list) == EDITOR_VIEW_INVALID);
+    assert(editor_view_write_lines(&d, 1, 1, 0, NULL, &list) == EDITOR_VIEW_INVALID);
+    assert(list.calls == 1);
+    list.fail = 1;
+    assert(editor_view_write_lines(&d, 1, 1, 0, write_line, &list) == EDITOR_VIEW_OUTPUT);
+    assert(list.calls == 2);
     unsigned matches;
     Sink sink = {0};
     assert(editor_view_search(&d, 1, 2, "alpha", 1, 1, write_line, &sink, &matches) ==

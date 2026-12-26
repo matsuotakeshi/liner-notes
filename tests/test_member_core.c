@@ -20,16 +20,28 @@ static char settings_scope[81];
 static char saved_ui[32];
 static TerminalEncoding saved_charset;
 static DisplayTheme saved_theme;
-int member_settings_repository_ui_get(uint32_t user, char out[32]) {
+static char saved_tag[LOCALE_TAG_SIZE];
+static unsigned display_failures, display_order;
+
+enum { FAIL_UI = 1, FAIL_LANGUAGE = 2, FAIL_THEME = 4, FAIL_CHARSET = 8 };
+
+static int read_display_setting(uint32_t user, unsigned field) {
     settings_reads++;
     settings_user = user;
+    display_order = (display_order << 4) | field;
+    return settings_get_ok && !(display_failures & field);
+}
+
+int member_settings_repository_ui_get(uint32_t user, char out[32]) {
+    if (!read_display_setting(user, FAIL_UI)) {
+        return 0;
+    }
     strcpy(out, saved_ui);
-    return settings_get_ok;
+    return 1;
 }
 int member_settings_repository_language_get(uint32_t user, char out[LOCALE_TAG_SIZE]) {
-    (void)user;
-    *out = 0;
-    return 1;
+    strcpy(out, saved_tag);
+    return read_display_setting(user, FAIL_LANGUAGE);
 }
 int member_settings_repository_language_save(uint32_t user, const char *tag) {
     (void)user;
@@ -37,10 +49,9 @@ int member_settings_repository_language_save(uint32_t user, const char *tag) {
     return 1;
 }
 int member_settings_repository_charset_get(uint32_t user, TerminalEncoding *out) {
-    settings_reads++;
-    settings_user = user;
-    if (!settings_get_ok)
+    if (!read_display_setting(user, FAIL_CHARSET)) {
         return 0;
+    }
     *out = saved_charset;
     return 1;
 }
@@ -53,10 +64,9 @@ int member_settings_repository_charset_save(uint32_t user, TerminalEncoding enco
     return 1;
 }
 int member_settings_repository_theme_get(uint32_t user, DisplayTheme *out) {
-    settings_reads++;
-    settings_user = user;
-    if (!settings_get_ok)
+    if (!read_display_setting(user, FAIL_THEME)) {
         return 0;
+    }
     *out = saved_theme;
     return 1;
 }
@@ -253,6 +263,7 @@ uint32_t members_find(const char *name) {
     return 0;
 }
 static uint32_t count, epoch;
+static unsigned suspension_reads, epoch_reads;
 static char names[15][34];
 static unsigned char present[15], pending[15], suspended[15], retired[15];
 static int member_error, moderation_error, admin, read_failure;
@@ -266,7 +277,7 @@ static unsigned level_calls, level_writes;
 static MemberPreferences saved_preferences[15];
 static unsigned prefs_reads, prefs_calls, prefs_writes, prefs_user;
 static int prefs_read_failure;
-int members_preferences(uint32_t user, int *language, int *pager) {
+int members_read_preferences(uint32_t user, PreferenceRecord *out) {
     assert(user && user < 15);
     prefs_reads++;
     prefs_user = user;
@@ -274,20 +285,15 @@ int members_preferences(uint32_t user, int *language, int *pager) {
         member_error = 1;
         return 0;
     }
-    *language = saved_preferences[user].language;
-    *pager = saved_preferences[user].pager;
-    return saved_preferences[user].present;
-}
-void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsigned *rows,
-                            unsigned *aux) {
-    assert(user && user < 15);
-    MemberPreferences *p = &saved_preferences[user];
-    *editor = p->editor;
-    *columns = p->columns;
-    *rows = p->rows;
-    *aux = p->aux;
-    if (prefs_read_failure == 2)
+    const MemberPreferences *p = &saved_preferences[user];
+    if (!p->present) {
+        return 0;
+    }
+    *out = (PreferenceRecord){p->language, p->pager, p->editor, p->columns, p->rows, p->aux};
+    if (prefs_read_failure == 2) {
         member_error = 1;
+    }
+    return 1;
 }
 int members_save_ui_preferences(uint32_t user, int language, int pager, int editor,
                                 unsigned columns, unsigned rows, unsigned aux) {
@@ -489,8 +495,14 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
     changed_actor = actor;
     return 1;
 }
-int members_level(uint32_t user) {
-    return user < 15 ? levels[user] : 0;
+static unsigned access_reads;
+
+MemberAccess members_access(uint32_t user) {
+    assert(user && user < 15);
+    access_reads++;
+    MemberAccess access = {.level = levels[user]};
+    memcpy(access.groups, group_words[user], sizeof(access.groups));
+    return access;
 }
 uint32_t members_groups(uint32_t user) {
     return user < 15 ? group_words[user][0] : 0;
@@ -597,9 +609,11 @@ int members_pending(uint32_t id) {
     return members_active(id) ? pending[id] : 0;
 }
 int moderation_suspended(uint32_t id) {
+    suspension_reads++;
     return id < 15 ? (suspended[id] || pending[id] || retired[id]) : 0;
 }
 uint32_t moderation_epoch(uint32_t id) {
+    epoch_reads++;
     return epoch + (id < 15 ? epoch_changes[id] : 0);
 }
 int moderation_admin(uint32_t id) {
@@ -610,6 +624,8 @@ static MemberActor reset(void) {
     settings_mode = 1;
     saved_charset = CHARSET_UNSET;
     saved_theme = DISPLAY_THEME_UNSET;
+    saved_ui[0] = saved_tag[0] = 0;
+    display_failures = display_order = 0;
     settings_reads = settings_writes = settings_kind = settings_user = 0;
     settings_stamp = 0;
     settings_now = 1000;
@@ -690,6 +706,39 @@ static void cleared(const void *data, size_t size) {
     for (size_t i = 0; i < size; i++)
         assert(!p[i]);
 }
+/** Check both ends of the epoch range and which lookups each denial skips. */
+static void role_revocation_order(void) {
+    static const uint32_t epochs[] = {0, 1, UINT32_MAX};
+    enum { GUEST, MISSING, PENDING, SUSPENDED, RETIRED, CURRENT };
+    for (unsigned state = GUEST; state <= CURRENT; state++) {
+        for (unsigned saved = 0; saved < 3; saved++) {
+            for (unsigned supplied = 0; supplied < 3; supplied++) {
+                MemberActor actor = reset();
+                epoch = epochs[saved];
+                actor.epoch = epochs[supplied];
+                actor.user = state == GUEST ? 0 : 1;
+                present[1] = state != MISSING;
+                pending[1] = state == PENDING;
+                suspended[1] = state == SUSPENDED;
+                retired[1] = state == RETIRED;
+                suspension_reads = epoch_reads = 0;
+                MemberRole role = MEMBER_ROLE_MEMBER;
+                MemberOutcome result = member_core_role(&actor, &role);
+                if (state == GUEST) {
+                    assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_GUEST);
+                } else if (state == CURRENT && saved == supplied) {
+                    assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_ADMIN);
+                } else {
+                    assert(result == MEMBER_CORE_REVOKED && role == MEMBER_ROLE_NONE);
+                }
+                assert(suspension_reads == (state >= PENDING ? 1u : 0u));
+                assert(epoch_reads == (state == CURRENT ? 1u : 0u));
+            }
+        }
+    }
+    puts("PASS: role revocation order and full-width epoch comparisons");
+}
+
 static void role_tests(void) {
     MemberActor actor = reset();
     MemberRole role;
@@ -912,6 +961,40 @@ static void suspension_denials(void) {
     assert(!suspend_calls && !durable_writes);
     puts("PASS: suspend/resume direct authorization, self/protected targets and invalid requests");
 }
+/* Both operations check the operator before lookup, then the target before audit capacity. */
+static void moderation_precedence(void) {
+    MemberActor actor = reset();
+    mod_count = UINT32_MAX;
+    extra_count = 1;
+    MemberChange change;
+    MemberChatKick kick;
+    const struct {
+        uint32_t id;
+        const char *name;
+        MemberOutcome expected;
+    } targets[] = {
+        {1, "user1", MEMBER_CORE_PROTECTED},
+        {7, "user7", MEMBER_CORE_PROTECTED},
+        {3, "user3", MEMBER_CORE_NOT_FOUND},
+        {2, "user2", MEMBER_CORE_MODERATION_UNCERTAIN},
+    };
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+        memset(&change, 0x7f, sizeof(change));
+        memset(&kick, 0x7f, sizeof(kick));
+        assert(member_core_suspend(&actor, targets[i].id, 1, &change) == targets[i].expected);
+        assert(member_core_chat_kick(&actor, targets[i].name, &kick) == targets[i].expected);
+        cleared(&change, sizeof(change));
+        cleared(&kick, sizeof(kick));
+    }
+    extras_error = 1;
+    assert(member_core_suspend(&actor, 1, 2, &change) == MEMBER_CORE_EXTRAS_STORAGE);
+    assert(member_core_chat_kick(&actor, NULL, &kick) == MEMBER_CORE_EXTRAS_STORAGE);
+    actor.epoch--;
+    assert(member_core_suspend(&actor, 1, 2, &change) == MEMBER_CORE_REVOKED);
+    assert(member_core_chat_kick(&actor, NULL, &kick) == MEMBER_CORE_REVOKED);
+    assert(!suspend_calls && !kick_calls && !durable_writes && !kick_writes);
+}
+
 static void suspension_failures(void) {
     MemberChange change;
     int *errors[] = {&member_error, &moderation_error, &extras_error};
@@ -1041,6 +1124,50 @@ static void approval_tests(void) {
     puts(
         "PASS: durable approval, attribution, single epoch update, repeat rejection and suspension preservation");
 }
+/* An invalid level must not bypass the actor check or change the missing-target error. */
+static void admin_change_precedence(void) {
+    MemberActor actor = reset();
+    retired[2] = 1;
+    const struct {
+        int admin;
+        uint32_t revoked;
+        int broken;
+        MemberOutcome expected;
+    } cases[] = {
+        {1, 0, 0, MEMBER_CORE_NOT_FOUND},
+        {0, 0, 0, MEMBER_CORE_ADMIN_REQUIRED},
+        {0, 1, 0, MEMBER_CORE_REVOKED},
+        {0, 1, 1, MEMBER_CORE_STORAGE},
+    };
+    const uint32_t epoch = actor.epoch;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        admin = cases[i].admin;
+        actor.epoch = epoch - cases[i].revoked;
+        member_error = cases[i].broken;
+        MemberChange change;
+        memset(&change, 0x7f, sizeof(change));
+        assert(member_core_approve(&actor, 2, &change) == cases[i].expected);
+        cleared(&change, sizeof(change));
+        memset(&change, 0x7f, sizeof(change));
+        assert(member_core_level(&actor, 2, UINT32_MAX, &change) == cases[i].expected);
+        cleared(&change, sizeof(change));
+        MemberRightsRequest request = {.action = MEMBER_RIGHTS_APPROVE, .target = 2};
+        MemberRightsResult result;
+        memset(&result, 0x7f, sizeof(result));
+        assert(member_core_manage_rights(&actor, &request, &result) == cases[i].expected);
+        cleared(&result, sizeof(result));
+        request.action = MEMBER_RIGHTS_LEVEL;
+        request.value = UINT32_MAX;
+        memset(&result, 0x7f, sizeof(result));
+        assert(member_core_manage_rights(&actor, &request, &result) == cases[i].expected);
+        cleared(&result, sizeof(result));
+    }
+    assert(member_core_approve(&actor, 2, NULL) == MEMBER_CORE_INVALID);
+    assert(member_core_level(&actor, 2, UINT32_MAX, NULL) == MEMBER_CORE_INVALID);
+    assert(!approval_calls && !level_calls && !credential_changes);
+    puts("PASS: approval and level error order through direct and typed requests");
+}
+
 static void application_denials(void) {
     MemberPage page;
     MemberChange change;
@@ -1093,9 +1220,26 @@ static void application_denials(void) {
     puts(
         "PASS: application/approval authorization, failed writes and no epoch notification on failure");
 }
+/* A single membership must not bleed into another position or member. */
+static void individual_rights(void) {
+    MemberActor actor = reset();
+    MemberRights rights;
+    for (unsigned i = 0; i < 100; i++) {
+        memset(group_words[2], 0, sizeof(group_words[2]));
+        group_words[2][i / 32] = UINT32_C(1) << (i % 32);
+        assert(member_core_rights(&actor, 2, &rights) == MEMBER_CORE_OK);
+        for (unsigned j = 0; j < 100; j++) {
+            assert(rights.groups[j] == (i == j));
+        }
+        assert(member_core_rights(&actor, 1, &rights) == MEMBER_CORE_OK);
+        cleared(rights.groups, sizeof(rights.groups));
+    }
+}
+
 static void rights_queries(void) {
     MemberActor actor = reset();
     MemberRights rights;
+    access_reads = 0;
     uint32_t expected[] = {0x80000001u, 1u, 0x80000000u, 8u};
     memcpy(group_words[2], expected, sizeof(expected));
     actor.user = 2;
@@ -1106,7 +1250,9 @@ static void rights_queries(void) {
         assert(rights.groups[i] == (i == 0 || i == 31 || i == 32 || i == 95 || i == 99));
     group_words[2][0] = 0;
     assert(rights.groups[0] && rights.groups[31]); /* owned snapshot */
+    assert(access_reads == 1);
     assert(member_core_rights(&actor, 5, &rights) == MEMBER_CORE_ADMIN_REQUIRED);
+    assert(access_reads == 1);
     cleared(&rights, sizeof(rights));
     actor.user = 1;
     suspended[5] = 1;
@@ -1168,6 +1314,84 @@ static void rights_failures(void) {
     assert(!level_calls && !credential_changes);
     puts("PASS: rights access denial and cleared results after store/metadata failures");
 }
+static void rights_results(void) {
+    MemberActor actor = reset();
+    MemberRightsRequest request = {.action = MEMBER_RIGHTS_LEVEL, .target = 1, .value = 4};
+    MemberRightsResult result;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.change.user == 1 && result.change.epoch == actor.epoch + 1);
+    assert(result.rights.user == 1 && result.rights.level == 4);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_REVOKED);
+    cleared(&result, sizeof(result));
+    actor.epoch = moderation_epoch(1);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 1 && result.rights.level == 4);
+    cleared(&result.change, sizeof(result.change));
+    assert(credential_changes == 1 && level_writes == 1);
+
+    request.target = 5;
+    request.action = MEMBER_RIGHTS_ADMIN_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 5 && result.rights.state == MEMBER_STATE_PENDING);
+    cleared(&result.change, sizeof(result.change));
+    request.action = MEMBER_RIGHTS_APPROVE;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.change.user == 5 && result.rights.state == MEMBER_STATE_ACTIVE);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_RIGHTS_INVALID);
+    cleared(&result, sizeof(result));
+    request.action = MEMBER_RIGHTS_LEVEL;
+    request.target = 6;
+    commit_ok = 0;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_STORAGE);
+    cleared(&result, sizeof(result));
+    assert(credential_changes == 2);
+    puts("PASS: rights replies after self revocation, no-op, approval and failed writes");
+}
+
+static void delegated_rights_results(void) {
+    MemberActor actor = reset();
+    actor.user = 2;
+    MemberRightsRequest request = {
+        .action = MEMBER_RIGHTS_ADD_GROUP, .target = 4, .board = 3, .value = 10};
+    MemberRightsResult result;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 4 && result.rights.groups[9] && result.change.user == 4);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 4 && result.rights.groups[9]);
+    cleared(&result.change, sizeof(result.change));
+    request.action = MEMBER_RIGHTS_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&result, sizeof(result));
+    request.action = MEMBER_RIGHTS_DROP_GROUP;
+    request.board = 4;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&result, sizeof(result));
+    request.board = 3;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 4 && !result.rights.groups[9] && result.change.user == 4);
+    assert(group_writes == 2 && credential_changes == 2);
+    request.target = actor.user;
+    request.action = MEMBER_RIGHTS_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == actor.user && !result.change.user);
+    request.action = MEMBER_RIGHTS_ADMIN_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&result, sizeof(result));
+    assert(member_core_manage_rights(NULL, &request, &result) == MEMBER_CORE_LOGIN_REQUIRED);
+    actor = reset();
+    actor.epoch++;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_REVOKED);
+    cleared(&result, sizeof(result));
+    member_error = 1;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_STORAGE);
+    cleared(&result, sizeof(result));
+    request.action = (MemberRightsAction)-1;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_INVALID);
+    assert(member_core_manage_rights(&actor, NULL, &result) == MEMBER_CORE_INVALID);
+    assert(member_core_manage_rights(&actor, &request, NULL) == MEMBER_CORE_INVALID);
+    puts("PASS: delegated rights replies do not grant standalone lookup or wider board access");
+}
+
 static void level_updates(void) {
     MemberActor actor = reset();
     MemberChange change;
@@ -1186,6 +1410,9 @@ static void level_updates(void) {
     assert(moderation_epoch(1) == actor.epoch);
     /* Existing policy permits an admin to update self and protected accounts. */
     assert(member_core_level(&actor, 1, 4, &change) == MEMBER_CORE_OK && change.user == 1);
+    MemberRights own;
+    assert(member_core_rights(&actor, 1, &own) == MEMBER_CORE_REVOKED);
+    cleared(&own, sizeof(own));
     assert(member_core_level(&actor, 2, 0, &change) == MEMBER_CORE_REVOKED);
     cleared(&change, sizeof(change));
     actor.epoch = moderation_epoch(1);
@@ -1294,6 +1521,9 @@ static void delegated_groups(void) {
     assert(member_core_group(&actor, 3, 4, 10, 1, &change) == MEMBER_CORE_OK);
     cleared(&change, sizeof(change));
     assert(group_writes == 1 && credential_changes == 1);
+    MemberRights other;
+    assert(member_core_rights(&actor, 4, &other) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&other, sizeof(other));
     assert(member_core_group(&actor, 3, 4, 10, 0, &change) == MEMBER_CORE_OK && change.epoch == 11);
     for (int add = 0; add <= 1; add++) {
         assert(member_core_group(&actor, 4, 4, 10, add, &change) == MEMBER_CORE_ADMIN_REQUIRED);
@@ -1584,6 +1814,25 @@ static void reset_authority(void) {
     puts(
         "PASS: reset prompt/commit reauthorization, protected targets, durable attribution and target state preservation");
 }
+static void password_change_epochs(void) {
+    MemberActor manager = reset();
+    MemberActor member = {4, moderation_epoch(4)};
+    MemberChange change;
+    assert(member_core_reset_password(&manager, 4, test_current, &change) == MEMBER_CORE_OK);
+    assert(change.user == member.user && change.epoch == member.epoch + 1);
+    MemberActor fresh = {member.user, change.epoch};
+
+    /* A delayed request from before the reset must not reach the password store. */
+    assert(member_core_password(&member, test_current, test_new, &change) == MEMBER_CORE_REVOKED);
+    cleared(&change, sizeof(change));
+    assert(!password_calls && reset_calls == 1 && credential_changes == 1);
+    assert(member_core_password(&fresh, test_current, test_new, &change) == MEMBER_CORE_OK);
+    assert(change.user == fresh.user && change.epoch == fresh.epoch + 1);
+    assert(password_calls == 1 && password_writes == 2 && credential_changes == 2);
+    assert(moderation_epoch(manager.user) == manager.epoch);
+    assert(member_core_reset_check(&manager, member.user) == MEMBER_CORE_OK);
+}
+
 static void password_failures(void) {
     MemberChange change;
     char too_long[130];
@@ -2148,6 +2397,7 @@ static void group_move_success(void) {
         assert(member_core_group_move(&actor, from, to, &out) == MEMBER_CORE_OK);
         assert(out.through == 14 && out.actor_epoch == 10 && move_writes == 1 &&
                changed_actor == 1);
+        assert(out.scope == GROUP_EPOCH_NAMED);
         assert(credential_changes == 12 && !delegation_checks && !group_checks);
         for (unsigned user = 1; user < 15; user++) {
             assert(!members_in_group(user, from) && members_in_group(user, other));
@@ -2196,7 +2446,9 @@ static void group_move_denials(void) {
         assert(!move_calls && !count_calls && !credential_changes);
     }
     actor = reset();
-    const unsigned invalid[][2] = {{0, 1}, {1, 0}, {101, 1}, {1, 101}, {100, 100}, {UINT32_MAX, 1}};
+    const unsigned invalid[][2] = {
+        {0, 1}, {1, 0}, {101, 1}, {1, 101}, {100, 100}, {UINT32_MAX, 1}, {1, UINT32_MAX},
+    };
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
         assert(member_core_group_move(&actor, invalid[i][0], invalid[i][1], &out) ==
                MEMBER_CORE_RIGHTS_INVALID);
@@ -2236,6 +2488,44 @@ static void group_move_failures(void) {
     }
     puts("PASS: failed bulk writes/storage bounds publish no epoch or notification result");
 }
+static void profile_line_updates(void) {
+    MemberActor actor = reset();
+    for (unsigned field = 0; field <= 6; field++) {
+        char line[322];
+        size_t limit = field == 0 ? 80 : 320;
+        memset(line, 'x', sizeof(line));
+        line[limit + 1] = 0;
+        assert(member_core_profile_line_set(&actor, field, line) == MEMBER_CORE_PROFILE_TEXT);
+        line[limit] = 0;
+        assert(member_core_profile_line_set(&actor, field, line) == MEMBER_CORE_OK);
+        assert(profile_owner == actor.user && profile_field_seen == field &&
+               profile_borrowed == line);
+        assert(member_core_profile_line_set(&actor, field, "") == MEMBER_CORE_OK);
+    }
+    assert(profile_sets == 14 && profile_writes == 14);
+    actor = reset();
+    assert(member_core_profile_line_set(&actor, 7, "x") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, UINT32_MAX, "") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 0, NULL) == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 1, "a\nb") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 1, "x\177") == MEMBER_CORE_PROFILE_TEXT);
+    actor.epoch--;
+    assert(member_core_profile_line_set(&actor, 1, "\t") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 1, "x") == MEMBER_CORE_REVOKED);
+    assert(!profile_sets && !profile_writes);
+
+    actor = reset();
+    assert(member_core_profile_line_set(&actor, 0, "\xc3\xa9") == MEMBER_CORE_OK);
+    assert(member_core_profile_set(&actor, 1, "a\nb") == MEMBER_CORE_OK);
+    profile_result = 0;
+    assert(member_core_profile_line_set(&actor, 1, "x") == MEMBER_CORE_EXTRAS_STORAGE);
+    profile_result = -1;
+    assert(member_core_profile_line_set(&actor, 1, "x") == MEMBER_CORE_EXTRAS_STORAGE);
+    assert(member_core_profile_set(&actor, 1, "x") == MEMBER_CORE_PROFILE_TEXT);
+    assert(profile_sets == 5 && profile_writes == 2 && !credential_changes);
+    puts("PASS: one-line profile limits, clear, identity and legacy store rejection");
+}
+
 static void profile_owned_updates(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3093,6 +3383,71 @@ static void reading_settings_failures(void) {
     puts(
         "PASS: menu modes, dirty-output clearing, clock/store failures and no failed-save acknowledgement");
 }
+static void display_preference_reads(void) {
+    MemberActor actor = reset();
+    char ui[32], language[LOCALE_TAG_SIZE];
+    DisplayTheme theme;
+    TerminalEncoding charset;
+    assert(member_core_ui_get(&actor, ui) == MEMBER_CORE_OK && !*ui);
+    assert(member_core_language_get(&actor, language) == MEMBER_CORE_OK && !*language);
+    assert(member_core_theme_get(&actor, &theme) == MEMBER_CORE_OK && theme == DISPLAY_THEME_UNSET);
+    assert(member_core_charset_get(&actor, &charset) == MEMBER_CORE_OK && charset == CHARSET_UNSET);
+    display_order = 0;
+    strcpy(saved_ui, "bad name");
+    assert(member_core_ui_get(&actor, ui) == MEMBER_CORE_SETTINGS_STORAGE && !*ui);
+    assert(display_order == FAIL_UI);
+    display_failures = FAIL_LANGUAGE;
+    strcpy(saved_tag, "en");
+    assert(member_core_language_get(&actor, language) == MEMBER_CORE_SETTINGS_STORAGE);
+    saved_theme = DISPLAY_THEME_CONTRAST;
+    saved_charset = CHARSET_EUC_JP;
+    assert(member_core_theme_get(&actor, &theme) == MEMBER_CORE_OK && theme == saved_theme);
+    assert(member_core_charset_get(&actor, &charset) == MEMBER_CORE_OK && charset == saved_charset);
+    assert(settings_user == actor.user && !settings_writes);
+    puts("PASS: empty display settings, invalid UI and independent reads after locale failure");
+}
+
+static void login_display_choices(void) {
+    MemberActor actor = reset();
+    MemberLoginDisplay out;
+    assert(member_core_login_display(&actor, NULL) == MEMBER_CORE_INVALID);
+    assert(member_core_login_display(NULL, &out) == MEMBER_CORE_LOGIN_REQUIRED);
+    MemberActor stale = {actor.user, actor.epoch + 1};
+    assert(member_core_login_display(&stale, &out) == MEMBER_CORE_REVOKED);
+    assert(!settings_reads && !display_order);
+    assert(member_core_login_display(&actor, &out) == MEMBER_CORE_OK);
+    assert(!out.ui[0] && !out.language[0] && out.theme == DISPLAY_THEME_UNSET);
+    assert(out.charset == CHARSET_UNSET && display_order == 0x1248);
+    strcpy(saved_ui, "bad name");
+    display_order = 0;
+    assert(member_core_login_display(&actor, &out) == MEMBER_CORE_SETTINGS_STORAGE);
+    assert(display_order == FAIL_UI && !out.ui[0]);
+
+    for (unsigned mask = 0; mask < 16; mask++) {
+        actor = reset();
+        display_failures = mask;
+        strcpy(saved_ui, "wwiv");
+        strcpy(saved_tag, "en");
+        saved_theme = DISPLAY_THEME_CONTRAST;
+        saved_charset = CHARSET_EUC_JP;
+        MemberOutcome result = member_core_login_display(&actor, &out);
+        assert(settings_user == actor.user && !settings_writes);
+        if (mask & FAIL_UI) {
+            assert(result == MEMBER_CORE_SETTINGS_STORAGE && display_order == FAIL_UI);
+            assert(!out.ui[0] && !out.language[0] && out.theme == DISPLAY_THEME_UNSET);
+            assert(out.charset == CHARSET_UNSET && settings_reads == 1);
+            continue;
+        }
+        assert(result == MEMBER_CORE_OK && display_order == 0x1248 && settings_reads == 4);
+        saved_ui[0] = saved_tag[0] = 0;
+        assert(!strcmp(out.ui, "wwiv"));
+        assert(!strcmp(out.language, mask & FAIL_LANGUAGE ? "" : "en"));
+        assert(out.theme == (mask & FAIL_THEME ? DISPLAY_THEME_UNSET : saved_theme));
+        assert(out.charset == (mask & FAIL_CHARSET ? CHARSET_UNSET : saved_charset));
+    }
+    puts("PASS: login display requires UI before independent locale, theme and charset reads");
+}
+
 static void charset_preferences(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3231,6 +3586,8 @@ int main(void) {
     profile_query_precedence();
     rights_change_during_traversal();
     checkpoint_scope_matrix();
+    display_preference_reads();
+    login_display_choices();
     charset_preferences();
     theme_preferences();
     checkpoint_windows();
@@ -3250,20 +3607,27 @@ int main(void) {
     profile_service_failures();
     profile_admin_edits();
     profile_admin_denials();
+    profile_line_updates();
     profile_owned_updates();
     profile_authority();
     profile_failures();
+    role_revocation_order();
     role_tests();
     directory_tests();
     denial_tests();
     failure_tests();
     suspension_tests();
     suspension_denials();
+    moderation_precedence();
     suspension_failures();
     application_pages();
     approval_tests();
+    admin_change_precedence();
     application_denials();
+    individual_rights();
     rights_queries();
+    rights_results();
+    delegated_rights_results();
     rights_failures();
     level_updates();
     level_denials();
@@ -3278,6 +3642,7 @@ int main(void) {
     lifecycle_failures();
     password_updates();
     reset_authority();
+    password_change_epochs();
     password_failures();
     preference_roundtrip();
     preference_authority();

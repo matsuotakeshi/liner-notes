@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include "chat_preferences.h"
 #include "member_fields.h"
+#include "group_epoch.h"
+#include "member_removal.h"
 
 /** @file
  * @brief Internal, worker-owned account service. Trusted session supplies its
@@ -114,15 +116,41 @@ MemberOutcome member_core_level(const MemberActor *actor, uint32_t target, unsig
  * Only changed durable writes publish a new epoch; no-ops return zero change. */
 MemberOutcome member_core_group(const MemberActor *actor, uint32_t board, uint32_t target,
                                 unsigned group, int add, MemberChange *out);
+typedef enum {
+    MEMBER_RIGHTS_QUERY,
+    MEMBER_RIGHTS_ADMIN_QUERY,
+    MEMBER_RIGHTS_APPROVE,
+    MEMBER_RIGHTS_LEVEL,
+    MEMBER_RIGHTS_ADD_GROUP,
+    MEMBER_RIGHTS_DROP_GROUP
+} MemberRightsAction;
+
+typedef struct {
+    MemberRightsAction action;
+    uint32_t target, board;
+    unsigned value; /* Level or group, depending on the action. */
+} MemberRightsRequest;
+
+typedef struct {
+    MemberRights rights;
+    MemberChange change;
+} MemberRightsResult;
+
+/** Return the current rights with the result of the authorized operation.
+ * A successful no-op has rights but no change. An update may invalidate the
+ * actor's epoch. Never submit a separate query to build its reply. A SIGOP
+ * receiving a group update result does not acquire general query access. */
+MemberOutcome member_core_manage_rights(const MemberActor *actor,
+                                        const MemberRightsRequest *request,
+                                        MemberRightsResult *out);
+
 /** Global-admin bulk group migration, groups 1..100 and distinct. Store commits
  * one record even with no source memberships. Then all named account epochs
  * advance, including pending/suspended/retired/protected accounts. Caller
  * publishes vault notifications through the inclusive bound and revokes other
  * connections; actor_epoch keeps this administrator's current connection alive.
  * Worker serializes the commit and publication; this result is not reusable. */
-typedef struct {
-    uint32_t through, actor_epoch;
-} MemberGroupMove;
+typedef GroupEpochChange MemberGroupMove;
 /** Move group membership in bulk and return the inclusive publication bound. */
 MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, unsigned to,
                                      MemberGroupMove *out);
@@ -132,13 +160,6 @@ MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, un
  * Protected accounts cannot be removed; admins cannot delete themselves via
  * non-retirement operations. Store validates pending/nonpending state.
  * Successful completion advances one epoch and returns its notification. */
-typedef enum {
-    MEMBER_REJECT = 1,
-    MEMBER_DELETE_APPLICATION = 2,
-    MEMBER_RETIRE = 3,
-    MEMBER_DELETE = 4
-} MemberRemoval;
-/** Apply a terminal transition. Retirement always targets the actor. */
 MemberOutcome member_core_remove(const MemberActor *actor, uint32_t target, unsigned kind,
                                  MemberChange *out);
 /** Reset prompt authorization is read-only, and is repeated on commit. Existing
@@ -184,6 +205,24 @@ MemberOutcome member_core_theme_save(const MemberActor *actor, DisplayTheme them
 MemberOutcome member_core_charset_get(const MemberActor *actor, TerminalEncoding *out);
 /** Store a valid encoding or CHARSET_UNSET. No bytes are transcoded here. */
 MemberOutcome member_core_charset_save(const MemberActor *actor, TerminalEncoding encoding);
+/** Owned display choices for a new session, before station policy is applied. */
+typedef struct {
+    char ui[32];                    /**< Preferred UI or empty for station selection. */
+    char language[LOCALE_TAG_SIZE]; /**< Empty if no usable language was read. */
+    DisplayTheme theme;             /**< DISPLAY_THEME_UNSET selects the station theme. */
+    TerminalEncoding charset;       /**< CHARSET_UNSET leaves the transport choice open. */
+} MemberLoginDisplay;
+
+/**
+ * @brief Read the required UI preference, then independent optional settings in login order.
+ * @param[in] actor Borrowed, authenticated account and epoch.
+ * @param[out] out Caller-owned choices. No usable choices on failure.
+ * @return UI lookup outcome, or MEMBER_CORE_INVALID for a missing destination.
+ * @note An absent UI preference is valid. A failed UI lookup stops the reads.
+ *       A failed optional lookup resets only that field. Nothing is saved or applied.
+ */
+MemberOutcome member_core_login_display(const MemberActor *actor, MemberLoginDisplay *out);
+
 /** Own-account mail arrival setting. Query is read-only; ON/OFF retain store
  * duplicate suppression and revision-overflow handling. Only success returns
  * a user/revision snapshot for the caller to publish to live sessions. Core
@@ -221,6 +260,16 @@ MemberOutcome member_core_chat_preferences(const MemberActor *actor, ChatPrefere
  * Visibility excludes the buffer; mode 0=private, 1=members, 2=birthday month/day.
  * Only successful visibility updates require the adapter's board refresh. */
 MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, const char *text);
+/**
+ * @brief Update one of the signed-in member's legacy single-line fields.
+ * @param actor Borrowed session identity, rechecked before writing.
+ * @param field Handle (0, 80 bytes) or bio through contact (1..6, 320 bytes).
+ * @param text Borrowed NUL-terminated string. Empty clears the field.
+ * @return PROFILE_TEXT for invalid line syntax, then the normal identity or
+ * storage result. A store rejection maps to EXTRAS_STORAGE for these commands.
+ */
+MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
+                                           const char *text);
 /** Update visibility on an owned field. The editing buffer is excluded. */
 MemberOutcome member_core_profile_visibility(const MemberActor *actor, unsigned field,
                                              unsigned mode);

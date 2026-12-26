@@ -13,7 +13,6 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from test_ui import Menu
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('vault_download', ROOT / 'scripts/vault-download.py')
@@ -63,6 +62,25 @@ def run(binary, ctl):
         empty = p / 'empty'
         empty.write_bytes(b'')
         cli('import', vault, empty, 'empty', 'zero bytes')
+        cli('export', vault, 2, p / 'empty-copy')
+        assert (p / 'empty-copy').read_bytes() == b''
+        assert cli('list', vault).stdout == cli('in', vault, '-').stdout
+        assert cli('search', vault, 'empty').stdout == cli('list', vault).stdout.splitlines(True)[1]
+        for bad_id in ('0', '-1', '1x', '4294967296'):
+            assert cli('export', vault, bad_id, p / 'bad', ok=False).returncode == 2
+        assert not (p / 'bad').exists()
+        assert cli('delete', vault, 1, 'confirm', ok=False).returncode == 2
+        assert cli('info', vault, 1).stdout.startswith(first)
+        assert cli('upload-write', vault, 1, 'bad', source, ok=False).returncode == 1
+        assert cli('upload-write', vault, 'bad', 0, source, ok=False).returncode == 2
+        staging = p / 'upload fields'
+        cli('init', staging)
+        digest = hashlib.sha256(b'').hexdigest()
+        for raw in (digest.upper(), digest[:-1], digest + '0', digest[:-1] + 'g'):
+            rejected = cli('upload-start', staging, '0', raw, 'empty', 'zero', ok=False)
+            assert rejected.returncode == 1 and rejected.stderr.strip() == 'INVALID'
+        assert cli('upload-start', staging, '000', digest, 'empty', 'zero').stdout == 'UPLOAD 1\n'
+        cli('upload-cancel', staging, '0001')
         s = Server(binary, data, members=users)
         a, b = Client(s.port), Client(s.port)
         try:

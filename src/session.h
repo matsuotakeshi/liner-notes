@@ -59,6 +59,27 @@ struct Session {
     SessionCore core;
     SessionConnection connection;
 };
+
+/* A pending ZMODEM start still accepts text. A Door owns terminal output
+ * but does not use file transfer shutdown or input handling. */
+static inline int session_transfer_active(const Session *s) {
+    return s->connection.binary || s->connection.zmodem;
+}
+
+static inline int session_binary_output(const Session *s) {
+    return session_transfer_active(s) || s->connection.door;
+}
+
+/* Only for paths where both connector modes require wire output.
+ * A token alone does not switch the active UI or disable every menu. */
+static inline int session_uses_connector(const Session *s) {
+    return s->connection.legacy_connector || *s->connection.connector_token;
+}
+
+static inline int session_ui_terminal_menu(const Session *s) {
+    return session_ui_snapshot(s).menu && !session_uses_connector(s);
+}
+
 int session_init_ui(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
                     int menu, Language, const SessionUiConfig *);
 void session_init(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
@@ -66,10 +87,17 @@ void session_init(Session *, SessionIO, unsigned long id, int slot, int boards, 
 void session_dimensions(Session *, unsigned columns, unsigned rows);
 void session_abort(Session *);
 int session_logout(Session *);
+/** Borrow the request. The worker copies it on acceptance. */
 SessionOperationStatus session_submit(Session *, OperationRequest *);
+/** Consume a non-null heap request. Wipe and free it even when submission fails. */
+SessionOperationStatus session_submit_owned(Session *, OperationRequest *);
 void session_notify(Session *, MessageId, uint32_t, const char *);
 int session_topic_command(Session *, char *);
 int session_topic_result(Session *, const OperationResult *);
+/** Check a completed unread listing before requesting TOPIC_SEEN.
+ * The caller must finish its row and continuation handling first.
+ * Profiles with a separate latest-entry marker use their own position rule. */
+int session_topic_can_mark(const Session *s, const ConferenceReply *page);
 int session_notice(const Session *, SessionNotice, unsigned, uint64_t, uint64_t, char *, size_t);
 void session_door_finish(Session *);
 void session_scan_stop(Session *);
@@ -79,6 +107,9 @@ void session_board_refresh(Session *);
 /* Invalidate only access-log paging, keeping outstanding worker state. */
 void session_access_refresh(Session *);
 int session_auto_read(const Session *);
+/** Check a committed removal against a live member and the active or pending
+ * chat. The caller discards transport buffers only when this returns true. */
+int session_chat_kick_target(const Session *s, uint32_t user);
 void session_chat_kick(Session *);
 int session_chat_event(void *, const ChatEvent *);
 void session_revoke(Session *);
@@ -89,6 +120,13 @@ int session_disconnect_preferences(const Session *, BoardRequest *);
 void session_dispose(Session *);
 int session_ready(const Session *);
 int session_secret(const Session *);
+/** Text policy for one byte only. Recheck after dispatch, even within one read. */
+typedef struct {
+    int secret;
+    int uppercase;
+    int keys;
+} SessionTextInput;
+SessionTextInput session_text_input(const Session *, const char *line, size_t size);
 int session_uppercase(const Session *, const char *, size_t);
 /* Caller retains a line while not ready; one accepted line per scheduler turn.
  * Secret input must not be echoed by adapters. Lines exclude CR/LF. */
@@ -101,12 +139,33 @@ void session_tick_deadlines(Session *, uint64_t now);
 void session_tick(Session *, uint64_t now);
 /* Runtime validates session/slot/transfer generation before delivering receipts. */
 void session_transfer_receipt(Session *, uint32_t);
-const char *session_personal_source(const Session *, unsigned long, uint32_t, uint32_t, size_t *);
-int session_personal_received(Session *, unsigned long session, uint32_t user, uint32_t epoch,
-                              const char *, size_t);
+
+/** Identity captured by value at helper start. This is not an authorization. */
+typedef struct {
+    unsigned long session;
+    uint32_t user;
+    uint32_t epoch;
+} SessionTransferOwner;
+
+/** Capture once, before passing the transfer to the helper. */
+SessionTransferOwner session_transfer_owner(const Session *s);
+
+/** Borrow the current adapter's binary buffer for immediate copying. Recheck the
+ * saved owner and direction first. Failure returns NULL and clears *size. */
+const char *session_personal_source(const Session *s, SessionTransferOwner owner, size_t *size);
+
+/** Offer the borrowed payload to the adapter after the terminal drain. Return
+ * zero if the saved owner no longer matches or the adapter rejects it. */
+int session_personal_received(Session *s, SessionTransferOwner owner, const char *text,
+                              size_t size);
+
 void session_zmodem_finish(Session *, int success, unsigned id, uint64_t size, int recovery);
 void session_mail_arrived(Session *, uint32_t recipient);
-void session_mail_notify(Session *, uint32_t user, int deny, uint32_t revision);
+/** Update the active adapter only after the session accepts the preference. */
+void session_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision);
+/** Project only the committed mail preference from a borrowed completion.
+ * The requesting connection need not be the recipient of the update. */
+void session_mail_notify_result(Session *s, const OperationResult *result);
 int session_binary_byte(Session *, unsigned char, uint64_t now);
 void session_result(Session *, const BoardResult *, uint64_t now);
 #endif

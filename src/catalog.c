@@ -3,10 +3,13 @@
 #include "app_limits.h"
 /* Board-worker-owned catalog. Online changes are durable overlays. */
 #include "catalog.h"
+#include "config_entry.h"
 #include "board_policy.h"
 #include "members.h"
 #include "moderation.h"
 #include "durable.h"
+#include "record_bytes.h"
+#include "group_bits.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,36 +48,49 @@ static int integer(const char *p, uint32_t max, uint32_t *out) {
     *out = n;
     return 1;
 }
+
+/* Split mutable catalog fields in place. An empty trailing field is not end-of-input. */
+static char *take_field(char **cursor, char delimiter) {
+    char *field = *cursor;
+    char *end = strchr(field, delimiter);
+    if (end) {
+        *end++ = 0;
+    }
+    *cursor = end;
+    return field;
+}
+
+static int add_group(Acl *acl, const char *number) {
+    uint32_t group;
+    return integer(number, GROUP_NUMBER_MAX, &group) && group_bits_insert(acl->groups, group);
+}
+
+static int parse_requirements(char *cursor, Acl *acl) {
+    if (!members_enabled()) {
+        return 0;
+    }
+    acl->kind = 3;
+    acl->level = 0;
+    int level_set = 0;
+    while (cursor) {
+        const char *field = take_field(&cursor, '+');
+        if (*field == 'l') {
+            uint32_t level;
+            if (level_set || !integer(field + 1, 5, &level)) {
+                return 0;
+            }
+            acl->level = (int)level;
+            level_set = 1;
+        } else if (*field != 'g' || !add_group(acl, field + 1)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int parse_acl(char *p, Acl *a) {
     if (*p == 'l' || *p == 'g') {
-        if (!members_enabled())
-            return 0;
-        a->kind = 3;
-        a->level = 0;
-        int level_set = 0;
-        while (*p) {
-            char *next = strchr(p, '+');
-            if (next)
-                *next = 0;
-            uint32_t value;
-            if (*p == 'l') {
-                if (level_set++ || !integer(p + 1, 5, &value))
-                    return 0;
-                a->level = (int)value;
-            } else if (*p == 'g') {
-                if (!integer(p + 1, 100, &value) || !value ||
-                    (a->groups[(value - 1) / 32] & (1u << ((value - 1) % 32))))
-                    return 0;
-                a->groups[(value - 1) / 32] |= 1u << ((value - 1) % 32);
-            } else
-                return 0;
-            if (!next)
-                break;
-            p = next + 1;
-            if (!*p)
-                return 0;
-        }
-        return 1;
+        return parse_requirements(p, a);
     }
     if (!strcmp(p, "all")) {
         a->kind = 1;
@@ -84,24 +100,108 @@ static int parse_acl(char *p, Acl *a) {
         a->kind = 2;
         return members_enabled();
     }
-    if (!strcmp(p, "none"))
+    if (!strcmp(p, "none")) {
         return 1;
-    while (*p) {
-        char *comma = strchr(p, ',');
-        if (comma)
-            *comma = 0;
+    }
+    while (p) {
+        const char *field = take_field(&p, ',');
         uint32_t id;
-        if (*p != 'u' || !integer(p + 1, MEMBER_MAX, &id) || !members_name(id) || a->count == 32)
+        if (*field != 'u' || !integer(field + 1, MEMBER_MAX, &id) || !members_name(id) ||
+            a->count == sizeof(a->users) / sizeof(a->users[0])) {
             return 0;
+        }
         a->users[a->count++] = id;
-        if (!comma)
-            break;
-        p = comma + 1;
-        if (!*p)
-            return 0;
     }
     return a->count > 0;
 }
+
+static int board_text(const char *text, size_t capacity) {
+    if (strlen(text) >= capacity) {
+        return 0;
+    }
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (*p < 32 || *p == 127 || *p == '|') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+typedef enum { BOARD_FILE, BOARD_CHANGE } BoardSource;
+
+/* Files allow forward references. Online changes and journal replay use the live hierarchy. */
+static int board_parent(BoardSource source, uint32_t id, uint32_t parent) {
+    if (id == parent) {
+        return 0;
+    }
+    if (source == BOARD_FILE) {
+        return !boards[id].present;
+    }
+    if (parent && (id == 1 || !catalog_exists(parent))) {
+        return 0;
+    }
+    for (uint32_t p = parent; p; p = boards[p].parent) {
+        if (p == id) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Consume one mutable specification. The caller publishes the board only on success. */
+static int parse_board(char *line, BoardSource source, Board *board, uint32_t *number) {
+    char *part[5];
+    for (size_t i = 0; i < sizeof(part) / sizeof(*part); i++) {
+        if (!line) {
+            return 0;
+        }
+        part[i] = take_field(&line, '|');
+    }
+    if (!line && source == BOARD_CHANGE) {
+        return 0;
+    }
+    const char *description = line ? line : "";
+    uint32_t id, parent;
+    if (!integer(part[0], CATALOG_MAX, &id) || !id || !integer(part[1], CATALOG_MAX, &parent) ||
+        !board_parent(source, id, parent) || strlen(part[2]) >= sizeof(board->read_text) ||
+        strlen(part[3]) >= sizeof(board->write_text) || !*part[4] ||
+        !board_text(part[4], sizeof(board->title)) ||
+        !board_text(description, sizeof(board->description))) {
+        return 0;
+    }
+    memset(board, 0, sizeof(*board));
+    /* Preserve spelling before the ACL parser consumes its delimiters. */
+    strcpy(board->read_text, part[2]);
+    strcpy(board->write_text, part[3]);
+    if (!parse_acl(part[2], &board->read) || !parse_acl(part[3], &board->write)) {
+        return 0;
+    }
+    board->present = 1;
+    board->parent = parent;
+    strcpy(board->title, part[4]);
+    strcpy(board->description, description);
+    *number = id;
+    return 1;
+}
+
+static int valid_hierarchy(void) {
+    if (!boards[1].present || boards[1].parent) {
+        return 0;
+    }
+    for (uint32_t i = 1; i <= CATALOG_MAX; i++) {
+        if (!boards[i].present) {
+            continue;
+        }
+        unsigned depth = 0;
+        for (uint32_t n = i; n; n = boards[n].parent) {
+            if (!boards[n].present || ++depth > CATALOG_MAX) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 int catalog_load(const char *path) {
     memset(boards, 0, sizeof(boards));
     if (!path) {
@@ -114,95 +214,33 @@ int catalog_load(const char *path) {
         return 1;
     }
     FILE *f = fopen(path, "rb");
-    if (!f)
+    if (!f) {
         return 0;
+    }
     char line[1024];
     int ok = 1;
-    while (fgets(line, sizeof(line), f)) {
-        if (!strchr(line, '\n') && !feof(f)) {
+    while (config_next_entry(f, line, sizeof(line), &ok)) {
+        Board board;
+        uint32_t id;
+        if (!parse_board(line, BOARD_FILE, &board, &id)) {
             ok = 0;
             break;
         }
-        line[strcspn(line, "\r\n")] = 0;
-        if (!*line || line[0] == '#')
-            continue;
-        char *parts[5];
-        parts[0] = line;
-        for (int i = 1; i < 5; i++) {
-            char *sep = strchr(parts[i - 1], '|');
-            if (!sep) {
-                ok = 0;
-                break;
-            }
-            *sep = 0;
-            parts[i] = sep + 1;
-        }
-        if (!ok)
-            break;
-        char *description = strchr(parts[4], '|');
-        if (description)
-            *description++ = 0;
-        else
-            description = "";
-        if (strlen(description) > 320 || strchr(description, '|')) {
-            ok = 0;
-            break;
-        }
-        for (const unsigned char *p = (unsigned char *)description; *p; p++)
-            if (*p < 32 || *p == 127)
-                ok = 0;
-        uint32_t id, parent;
-        if (!integer(parts[0], CATALOG_MAX, &id) || !id ||
-            !integer(parts[1], CATALOG_MAX, &parent) || id == parent || boards[id].present ||
-            !*parts[4] || strlen(parts[4]) > 80 || strchr(parts[4], '|')) {
-            ok = 0;
-            break;
-        }
-        for (const unsigned char *p = (unsigned char *)parts[4]; *p; p++)
-            if (*p < 32 || *p == 127)
-                ok = 0;
-        if (strlen(parts[2]) >= 256 || strlen(parts[3]) >= 256) {
-            ok = 0;
-            break;
-        }
-        strcpy(boards[id].read_text, parts[2]);
-        strcpy(boards[id].write_text, parts[3]);
-        if (!ok || !parse_acl(parts[2], &boards[id].read) ||
-            !parse_acl(parts[3], &boards[id].write)) {
-            ok = 0;
-            break;
-        }
-        boards[id].present = 1;
-        boards[id].parent = parent;
-        strcpy(boards[id].title, parts[4]);
-        strcpy(boards[id].description, description);
+        boards[id] = board;
     }
-    if (ferror(f))
-        ok = 0;
     fclose(f);
-    if (!boards[1].present || boards[1].parent)
-        ok = 0;
-    for (uint32_t i = 1; i <= CATALOG_MAX && ok; i++)
-        if (boards[i].present) {
-            unsigned depth = 0;
-            for (uint32_t n = i; n; n = boards[n].parent)
-                if (!boards[n].present || ++depth > CATALOG_MAX) {
-                    ok = 0;
-                    break;
-                }
-        }
-    return ok;
+    return ok && valid_hierarchy();
 }
+
 static int allows(const Acl *a, uint32_t user) {
     if (members_pending(user))
         return 0;
     if (a->kind == 3) {
-        if (!members_name(user) || members_level(user) < a->level)
+        if (!members_name(user)) {
             return 0;
-        for (unsigned i = 0; i < 4; i++)
-            if ((members_group_word(user, i) & a->groups[i]) != a->groups[i])
-                return 0;
-        return 1;
+        }
+        MemberAccess access = members_access(user);
+        return access.level >= a->level && group_bits_include(access.groups, a->groups);
     }
     if (a->kind == 1)
         return 1;
@@ -236,12 +274,17 @@ int catalog_sigop(uint32_t id, uint32_t user) {
             return 1;
     return 0;
 }
+/* Group numbers in parsed requirements and validated moves are 1..100. */
+static int acl_has_group(const Acl *acl, unsigned group) {
+    GroupBit bit = group_bit(group);
+    return (acl->groups[bit.word] & bit.mask) != 0;
+}
+
 int catalog_group(uint32_t id, unsigned group) {
-    if (!catalog_exists(id) || !group || group > 100)
+    if (!catalog_exists(id) || !group_number_valid(group)) {
         return 0;
-    unsigned word = (group - 1) / 32;
-    uint32_t bit = 1u << ((group - 1) % 32);
-    return !!((boards[id].read.groups[word] | boards[id].write.groups[word]) & bit);
+    }
+    return acl_has_group(&boards[id].read, group) || acl_has_group(&boards[id].write, group);
 }
 int catalog_manage(uint32_t id, uint32_t user) {
     return catalog_exists(id) && (moderation_admin(user) || catalog_sigop(id, user));
@@ -308,51 +351,24 @@ const char *catalog_description(uint32_t id) {
     return catalog_exists(id) ? boards[id].description : "";
 }
 
-static int update(const char *text, int commit, uint32_t *number) {
-    if (strlen(text) >= 1024)
-        return 0;
+static int decode_change(const char *text, Board *board, uint32_t *number) {
     char copy[1024];
-    strcpy(copy, text);
-    char *part[6] = {copy};
-    for (unsigned i = 1; i < 6; i++) {
-        char *sep = strchr(part[i - 1], '|');
-        if (!sep)
-            return 0;
-        *sep = 0;
-        part[i] = sep + 1;
+    if (strlen(text) >= sizeof(copy)) {
+        return 0;
     }
-    uint32_t id, parent;
-    Board b = {0};
-    if (!integer(part[0], CATALOG_MAX, &id) || !id || !integer(part[1], CATALOG_MAX, &parent) ||
-        id == parent || (id == 1 && parent) || (parent && !catalog_exists(parent)) ||
-        strlen(part[2]) >= 256 || strlen(part[3]) >= 256 || !*part[4] || strlen(part[4]) > 80 ||
-        strlen(part[5]) > 320 || strchr(part[5], '|'))
-        return 0;
-    for (unsigned i = 4; i < 6; i++)
-        for (const unsigned char *p = (unsigned char *)part[i]; *p; p++)
-            if (*p < 32 || *p == 127)
-                return 0;
-    for (uint32_t p = parent; p; p = boards[p].parent)
-        if (p == id)
-            return 0;
-    strcpy(b.read_text, part[2]);
-    strcpy(b.write_text, part[3]);
-    if (!parse_acl(part[2], &b.read) || !parse_acl(part[3], &b.write))
-        return 0;
-    b.present = 1;
-    b.parent = parent;
-    strcpy(b.title, part[4]);
-    strcpy(b.description, part[5]);
-    if (commit)
-        boards[id] = b;
-    *number = id;
-    return 1;
+    strcpy(copy, text);
+    return parse_board(copy, BOARD_CHANGE, board, number);
 }
+
 static int change_apply(void *unused, const DurableRow *row) {
     (void)unused;
     uint32_t id;
-    return row->kind == 'B' && members_name(row->actor) && update(row->text, 1, &id) &&
-           row->target == id;
+    Board board;
+    if (row->kind != 'B' || !members_name(row->actor) || !decode_change(row->text, &board, &id)) {
+        return 0;
+    }
+    boards[id] = board;
+    return row->target == id;
 }
 static int role_apply(void *unused, const DurableRow *r) {
     (void)unused;
@@ -411,19 +427,18 @@ int catalog_set(uint32_t actor, const char *text, uint32_t *id) {
     unsigned long proposed = strtoul(text, NULL, 10);
     if (proposed > ln_limit("BOARDS", CATALOG_MAX) && !catalog_known((uint32_t)proposed))
         return 0;
-    if (!members_name(actor) || !update(text, 0, id) || policy_deleted(*id))
+    Board board;
+    if (!members_name(actor) || !decode_change(text, &board, id) || policy_deleted(*id)) {
         return 0;
+    }
     if (!moderation_admin(actor)) {
-        const char *separator = strchr(text, '|');
-        char *end = NULL;
-        unsigned long parent = separator ? strtoul(separator + 1, &end, 10) : 0;
-        if (!separator || !end || *end != '|' || parent > CATALOG_MAX)
+        if ((!catalog_exists(*id) || boards[*id].parent != board.parent) &&
+            !catalog_sigop(board.parent, actor)) {
             return 0;
-        if ((!catalog_exists(*id) || boards[*id].parent != parent) &&
-            !catalog_sigop((uint32_t)parent, actor))
+        }
+        if (catalog_exists(*id) && !catalog_sigop(*id, actor)) {
             return 0;
-        if (catalog_exists(*id) && !catalog_sigop(*id, actor))
-            return 0;
+        }
     }
     DurableRow row = {0};
     row.kind = 'B';
@@ -434,42 +449,38 @@ int catalog_set(uint32_t actor, const char *text, uint32_t *id) {
         return -1;
     return change_apply(NULL, &row) ? 1 : -1;
 }
-int catalog_config(uint32_t id, CatalogConfig *out) {
-    if (!out)
-        return 0;
-    memset(out, 0, sizeof(*out));
-    if (catalog_storage_broken() || !catalog_exists(id))
-        return 0;
-    const Board *b = &boards[id];
+static void copy_config(uint32_t id, const Board *board, CatalogConfig *out) {
     out->id = id;
-    out->parent = b->parent;
-    strcpy(out->read_acl, b->read_text);
-    strcpy(out->write_acl, b->write_text);
-    strcpy(out->title, b->title);
-    strcpy(out->description, b->description);
+    out->parent = board->parent;
+    strcpy(out->read_acl, board->read_text);
+    strcpy(out->write_acl, board->write_text);
+    strcpy(out->title, board->title);
+    strcpy(out->description, board->description);
+}
+
+int catalog_config(uint32_t id, CatalogConfig *out) {
+    if (!out) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    if (catalog_storage_broken() || !catalog_exists(id)) {
+        return 0;
+    }
+    copy_config(id, &boards[id], out);
     return 1;
 }
+
 int catalog_decode(const char *specification, CatalogConfig *out) {
-    if (!out)
+    if (!out) {
         return 0;
-    memset(out, 0, sizeof(*out));
-    uint32_t id = 0;
-    if (!specification || !update(specification, 0, &id))
-        return 0;
-    char copy[1024];
-    strcpy(copy, specification);
-    char *part[6] = {copy};
-    for (unsigned i = 1; i < 6; i++) {
-        char *sep = strchr(part[i - 1], '|');
-        *sep = 0;
-        part[i] = sep + 1;
     }
-    out->id = id;
-    out->parent = (uint32_t)strtoul(part[1], NULL, 10);
-    strcpy(out->read_acl, part[2]);
-    strcpy(out->write_acl, part[3]);
-    strcpy(out->title, part[4]);
-    strcpy(out->description, part[5]);
+    memset(out, 0, sizeof(*out));
+    Board board;
+    uint32_t id;
+    if (!specification || !decode_change(specification, &board, &id)) {
+        return 0;
+    }
+    copy_config(id, &board, out);
     return 1;
 }
 uint32_t catalog_change_count(void) {
@@ -484,52 +495,81 @@ int catalog_change_get(uint32_t sequence, CatalogChange *out) {
     unsigned char bytes[DJ_ROW];
     if (DJ_SEEK(changes.fd, 8 + (int64_t)(sequence - 1) * DJ_ROW, SEEK_SET) < 0 ||
         dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
-        dj_sum(bytes) != dj_get(bytes + DJ_ROW - 4) || dj_get(bytes + 4) != sequence ||
-        dj_get(bytes + 24) > 1023 || bytes[0] != 'B') {
+        dj_sum(bytes) != record_get32(bytes + DJ_ROW - 4) || record_get32(bytes + 4) != sequence ||
+        record_get32(bytes + 24) > 1023 || bytes[0] != 'B') {
         changes.broken = 1;
         return 0;
     }
     out->sequence = sequence;
-    out->actor = dj_get(bytes + 8);
-    out->board = dj_get(bytes + 12);
-    out->time = dj_get(bytes + 16) | ((uint64_t)dj_get(bytes + 20) << 32);
-    uint32_t len = dj_get(bytes + 24);
+    out->actor = record_get32(bytes + 8);
+    out->board = record_get32(bytes + 12);
+    out->time = record_get64(bytes + 16);
+    uint32_t len = record_get32(bytes + 24);
     memcpy(out->specification, bytes + 28, len);
     out->specification[len] = 0;
     return 1;
 }
 
-int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to) {
-    if (!catalog_exists(b) || !from || from > 100 || !to || to > 100)
+/* Keep spelling and order for all other requirements. The destination may
+ * already occur in one ACL but be absent from the other. */
+static int rewrite_group(const Acl *acl, const char *text, unsigned from, unsigned to, char *out,
+                         size_t capacity) {
+    char copy[sizeof(boards[0].read_text)];
+    if (strlen(text) >= sizeof(copy)) {
         return 0;
-    if (!catalog_group(b, from))
-        return catalog_group(b, to) ? 2 : 0;
-    char read[256] = "", write[256] = "", line[1024];
-    char *outputs[] = {read, write};
-    const char *inputs[] = {boards[b].read_text, boards[b].write_text};
-    for (unsigned i = 0; i < 2; i++) {
-        char copy[256];
-        strcpy(copy, inputs[i]);
-        char *p = copy;
-        size_t n = 0;
-        int exists = 0;
-        for (const char *v = inputs[i]; *v; v++)
-            if ((v == inputs[i] || v[-1] == '+') && *v == 'g' && strtoul(v + 1, NULL, 10) == to)
-                exists = 1;
-        while (p) {
-            char *next = strchr(p, '+');
-            if (next)
-                *next++ = 0;
-            if (*p == 'g' && strtoul(p + 1, NULL, 10) == from) {
-                if (!exists)
-                    n += (size_t)snprintf(outputs[i] + n, 256 - n, "%sg%u", n ? "+" : "", to);
-            } else
-                n += (size_t)snprintf(outputs[i] + n, 256 - n, "%s%s", n ? "+" : "", p);
-            p = next;
-        }
     }
-    snprintf(line, sizeof(line), "%u|%u|%s|%s|%s|%s", b, boards[b].parent, read, write,
-             boards[b].title, boards[b].description);
+    strcpy(copy, text);
+    char *cursor = copy;
+    size_t used = 0;
+    while (cursor) {
+        const char *field = take_field(&cursor, '+');
+        const char *separator = used ? "+" : "";
+        int n;
+        if (*field == 'g' && strtoul(field + 1, NULL, 10) == from) {
+            if (acl_has_group(acl, to)) {
+                continue;
+            }
+            n = snprintf(out + used, capacity - used, "%sg%u", separator, to);
+        } else {
+            n = snprintf(out + used, capacity - used, "%s%s", separator, field);
+        }
+        if (n < 0 || (size_t)n >= capacity - used) {
+            return 0;
+        }
+        used += (size_t)n;
+    }
+    return used != 0;
+}
+
+static int group_specification(uint32_t b, unsigned from, unsigned to, char *line, size_t size) {
+    const Board *board = &boards[b];
+    char read[sizeof(board->read_text)], write[sizeof(board->write_text)];
+    if (!rewrite_group(&board->read, board->read_text, from, to, read, sizeof(read)) ||
+        !rewrite_group(&board->write, board->write_text, from, to, write, sizeof(write))) {
+        return 0;
+    }
+    int n = snprintf(line, size, "%u|%u|%s|%s|%s|%s", b, board->parent, read, write, board->title,
+                     board->description);
+    return n >= 0 && (size_t)n < size;
+}
+
+int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
+    char line[1024];
+    return group_number_valid(to) && from != to && catalog_group(b, from) &&
+           group_specification(b, from, to, line, sizeof(line));
+}
+
+int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to) {
+    if (!catalog_exists(b) || !group_move_valid(from, to)) {
+        return 0;
+    }
+    if (!catalog_group(b, from)) {
+        return catalog_group(b, to) ? 2 : 0;
+    }
+    char line[1024];
+    if (!group_specification(b, from, to, line, sizeof(line))) {
+        return 0;
+    }
     uint32_t id;
     return catalog_set(actor, line, &id);
 }

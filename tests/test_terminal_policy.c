@@ -1,6 +1,8 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
+#include "terminal_limits.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +30,14 @@ static void inputs(void) {
     normalized(normal, "profilevis address private", "PROFILEVIS address PRIVATE");
     normalized(normal, "withdraw 1 confirm", "WITHDRAW 1 CONFIRM");
     normalized(normal, "post confirm", "POST confirm");
+    normalized(normal, "boarddeleteall Board keep confirm", "BOARDDELETEALL Board KEEP CONFIRM");
+    normalized(normal, "fileboardpass Mixed none confirm", "FILEBOARDPASS Mixed NONE CONFIRM");
+    normalized(normal, "fileboardoptions Mixed|method Lower",
+               "FILEBOARDOPTIONS Mixed|METHOD Lower");
+    normalized(normal, "findfrom Alice all MiXeD", "FINDFROM Alice ALL MiXeD");
+    normalized(normal, "lineconf   say MiXeD", "LINECONF   SAY MiXeD");
+    normalized(normal, "mail drop 3 confirmed", "MAIL DROP 3 confirmed");
+    normalized(normal, "mail draft delete MiXeD", "MAIL DRAFT DELETE MiXeD");
     normalized(normal, "//cancel", "//cancel");
     ClassicInput secret = {.secret = 1};
     normalized(secret, "PaSs日本語", "PaSs日本語");
@@ -86,6 +96,34 @@ static void dimensions(void) {
     size = terminal_dimensions(100, 0);
     assert(size.columns == 100 && size.rows == 24);
 }
+
+/* An invalid axis in a size report must not discard the other one. */
+static void dimension_boundaries(void) {
+    const unsigned widths[] = {0, 19, 20, 21, 239, 240, 241, UINT_MAX};
+    const unsigned heights[] = {0, 4, 5, 6, 99, 100, 101, UINT_MAX};
+    for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+        for (size_t j = 0; j < sizeof(heights) / sizeof(heights[0]); j++) {
+            unsigned cols = widths[i];
+            unsigned rows = heights[j];
+            TerminalDimensions size = terminal_dimensions(cols, rows);
+            assert(size.columns == (cols < 20 || cols > 240 ? 80 : cols));
+            assert(size.rows == (rows < 5 || rows > 100 ? 24 : rows));
+            assert(terminal_size_valid(cols, rows) == (size.columns == cols && size.rows == rows));
+        }
+    }
+}
+
+/* Layout counts combining marks and wide punctuation differently from erasure. */
+static void layout_widths(void) {
+    assert(terminal_text_width("Zあ") == 3);
+    assert(terminal_text_width("a\xcc\x81") == 1);
+    assert(terminal_text_width("\xe2\x8c\xa9\xe2\x8c\xaa") == 4);
+    assert(terminal_text_width("\xef\xbf\xa5") == 2);
+    assert(terminal_text_width("\xf0\x9f\x98\x80") == 2);
+    assert(terminal_text_width("\xf0\x9f\xac\x80") == 2);
+    assert(terminal_text_width("\xf0\xa0\x80\x80") == 2);
+}
+
 static void pages(void) {
     const char sequence[] = "\xe3\x81\x82";
     for (size_t span = 0; span < sizeof(sequence); span++)
@@ -145,7 +183,32 @@ static void pages(void) {
     assert(!terminal_pager_render("other", &other, 80, 24, out, sizeof(out)) && other == 5 &&
            offset == 4);
 }
+static void page_breaks(void) {
+    const char *inputs[] = {"1234567890123456789\r\nA", "1234567890123456789日"};
+    char out[32];
+    for (unsigned i = 0; i < 2; i++) {
+        size_t offset = 0;
+        assert(terminal_pager_render(inputs[i], &offset, 20, 5, out, 21) == 1);
+        assert(offset == 19 && !strcmp(out, "1234567890123456789"));
+        offset = 0;
+        assert(terminal_pager_render(inputs[i], &offset, 20, 5, out, 22) == 1);
+        assert(offset == (i ? 19u : 21u) && !strcmp(out, "1234567890123456789\r\n"));
+        assert(!terminal_pager_render(inputs[i], &offset, 20, 5, out, sizeof(out)));
+        assert(!strcmp(out, i ? "日" : "A") && offset == strlen(inputs[i]));
+    }
+    size_t offset = 0;
+    const char *last = "x\n1234567890123456789日";
+    assert(terminal_pager_render(last, &offset, 20, 5, out, sizeof(out)) == 1);
+    assert(!strcmp(out, "x\r\n1234567890123456789\r\n") && offset == 21);
+    assert(!terminal_pager_render(last, &offset, 20, 5, out, sizeof(out)));
+    assert(!strcmp(out, "日") && offset == strlen(last));
+}
+
 static void selection(void) {
+    assert(terminal_pager_response("BOARDS\r\n"));
+    assert(terminal_pager_response("MEMBERS\r\n1"));
+    assert(!terminal_pager_response("BOARDS\n"));
+    assert(!terminal_pager_response("MEMBERS\r"));
     const char *yes[] = {"ARTICLE 1",   "PREVIEW body",  "LIST 1",      "NOTES 1",
                          "INFO 1",      "FILES",         "FILEHISTORY", "BOARDS\r\n1",
                          "MEMBERS\r\n", "PROFILE alice", "BOARDACCESS"};
@@ -156,10 +219,30 @@ static void selection(void) {
     for (size_t i = 0; i < sizeof(no) / sizeof(*no); i++)
         assert(!terminal_pager_response(no[i]));
 }
+static void layout_sequences(void) {
+    const unsigned char wide[] = {0xf0, 0xa0, 0xae, 0xb7};
+    const unsigned char broken[] = {0xe3, 0x81, 'A'};
+    const unsigned char combining[] = {0xcc, 0x81};
+    const unsigned char overlong[] = {0xe0, 0x80, 0x80};
+    size_t bytes;
+    for (size_t i = 0; i < sizeof(wide); i++) {
+        assert(terminal_cell_width(wide, i, &bytes) == 1 && bytes == 1);
+    }
+    assert(terminal_cell_width(wide, sizeof(wide), &bytes) == 2 && bytes == 4);
+    assert(terminal_cell_width(broken, sizeof(broken), &bytes) == 1 && bytes == 1);
+    assert(terminal_cell_width(combining, sizeof(combining), &bytes) == 0 && bytes == 2);
+    /* Layout measures structurally complete sequences. It does not validate input. */
+    assert(terminal_cell_width(overlong, sizeof(overlong), &bytes) == 1 && bytes == 3);
+}
+
 int main(void) {
+    layout_sequences();
     inputs();
     dimensions();
+    dimension_boundaries();
+    layout_widths();
     pages();
+    page_breaks();
     selection();
     puts(
         "PASS terminal policy: syntax/data case boundaries, secret/editor/dialog isolation, dimensions, UTF-8 paging, capacity and response selection");

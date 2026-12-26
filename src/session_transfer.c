@@ -17,6 +17,7 @@
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
+#include "transfer_line.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
@@ -24,7 +25,61 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
-int session_rtbbs_batch_display(Session *s, const char *ids, int detailed) {
+/* Shared line-v1 routing. Neither the runtime nor a connector needs
+ * a terminal UI binding to prepare these requests. */
+SessionTransferLine session_transfer_line(const char *line) {
+    if (!strncmp(line, "MFILE", 5)) {
+        return (SessionTransferLine){BOARD_MAIL_TRANSFER, line + 1};
+    }
+    if (transfer_line_command(line)) {
+        return (SessionTransferLine){'$', line};
+    }
+    return (SessionTransferLine){0};
+}
+
+void session_transfer_assign(BoardRequest *request, SessionTransferLine line) {
+    request->op = line.op;
+    snprintf(request->body, sizeof(request->body), "%s", line.body);
+}
+
+/** Decode the helper's control line. Only the helper also accepts ADMIN
+ * and FILE queries. Caller supplies the session identity and transfer scope.
+ */
+static int helper_command(BoardRequest *q, const char *line) {
+    if (!strcmp(line, "ADMIN")) {
+        q->op = 'z';
+        return 1;
+    }
+    SessionTransferLine transfer = session_transfer_line(line);
+    if (transfer.op) {
+        if (transfer.op != BOARD_MAIL_TRANSFER && strlen(transfer.body) >= sizeof(q->body)) {
+            return 0;
+        }
+        session_transfer_assign(q, transfer);
+        return 1;
+    }
+    if (strncmp(line, "FILE ", 5)) {
+        return 0;
+    }
+    uint32_t id = transfer_line_file_id(line + 5);
+    if (!id) {
+        return 0;
+    }
+    q->op = 'Y';
+    q->action = VAULT_CMD_INFO;
+    q->number = id;
+    return 1;
+}
+
+int session_transfer_helper_request(const Session *s, int generation, const char *line,
+                                    BoardRequest *request) {
+    session_core_init_transfer(&s->core, request);
+    request->zcontrol = generation;
+    request->scope = (int)s->connection.zmodem_protocol + 1;
+    return helper_command(request, line);
+}
+
+static int render_batch_menu(Session *s, const char *ids, int detailed) {
     if (!session_rtbbs_display_available(s))
         return 0;
     const BatchSelection *batch = &rtbbs(s)->files.batch;
@@ -59,43 +114,29 @@ void session_rtbbs_transfer_unavailable(Session *s) {
         session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE));
 }
 
-/* Keep the mode numbers consumed by the runtime and transfer completion handlers. */
-typedef enum {
-    VAULT_DOWNLOAD = 0,
-    VAULT_UPLOAD = 1,
-    VAULT_SEND_BATCH = 2,
-    VAULT_UPLOAD_IN = 3,
-    MAIL_UPLOAD = 4,
-    MAIL_DOWNLOAD = 5,
-    VAULT_UPLOAD_BATCH = 6,
-    VAULT_RESUME = 7,
-    MAIL_RESUME = 8,
-    VAULT_RESUME_BATCH = 9,
-    MAIL_SEND_BATCH = 10,
-    MAIL_UPLOAD_BATCH = 11,
-    MAIL_RESUME_BATCH = 12
-} TransferMode;
-
 static int transfer_available(Session *s) {
-    if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
+    if (!session_helper_transfer_available(s)) {
         session_rtbbs_transfer_unavailable(s);
         return 0;
     }
     return 1;
 }
 
-/** Arm only the command path. A rejected request has no completion to disarm it. */
-static void submit_start(Session *s, TransferMode mode, uint32_t id, int mail) {
-    BoardRequest request = {0};
-    request.op = '@';
-    request.action = mail;
-    s->connection.zmodem_receive = mode;
-    s->connection.zmodem_id = id;
+void session_rtbbs_submit_transfer(Session *s, OperationRequest *request) {
     s->connection.zmodem_start = 1;
-    session_impl_submit(s, &request);
+    session_impl_submit(s, request);
     if (!s->core.pending) {
         s->connection.zmodem_start = 0;
     }
+}
+
+static void submit_start(Session *s, TransferMode mode, uint32_t id) {
+    BoardRequest request = {0};
+    request.op = '@';
+    request.action = session_transfer_action(mode);
+    s->connection.zmodem_receive = mode;
+    s->connection.zmodem_id = id;
+    session_rtbbs_submit_transfer(s, &request);
 }
 
 static void batch_error(Session *s) {
@@ -117,6 +158,21 @@ static void batch_match(Session *s, const char *pattern) {
     session_impl_submit(s, &request);
 }
 
+BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback) {
+    BatchIds selected = {.count = feedback->count};
+    memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
+    batch_replace(batch, &selected);
+    return selected;
+}
+
+void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
+                                uint32_t next) {
+    request->op = 'Y';
+    request->action = VAULT_CMD_COPY;
+    request->number = next;
+    strcpy(request->body, batch->copy_path);
+}
+
 static void batch_copy(Session *s, const char *path) {
     uint32_t next;
     int state = batch_copy_begin(&rtbbs(s)->files.batch, path, &next);
@@ -133,10 +189,7 @@ static void batch_copy(Session *s, const char *path) {
         return;
     }
     BoardRequest request = {0};
-    request.op = 'Y';
-    request.action = VAULT_CMD_COPY;
-    request.number = next;
-    strcpy(request.body, path);
+    session_batch_copy_request(&request, &rtbbs(s)->files.batch, next);
     session_impl_submit(s, &request);
     rtbbs(s)->files.batch_copying = s->core.pending;
 }
@@ -150,24 +203,26 @@ static void batch_send(Session *s) {
     if (!transfer_available(s)) {
         return;
     }
-    BatchIds remaining = batch_ids(batch, 1);
+    unsigned count;
     SessionConnection *connection = &s->connection;
-    if (!batch_format_ids(&remaining, connection->zmodem_text, sizeof(connection->zmodem_text))) {
+    if (!batch_format_pending(batch, connection->zmodem_text, sizeof(connection->zmodem_text),
+                              &count)) {
         batch_error(s);
         return;
     }
-    if (!remaining.count) {
+    if (!count) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_BATCH_COMPLETE, NULL)) {
             session_impl_emit(s, "BATCH COMPLETE\r\n");
         }
         return;
     }
     connection->zmodem_protocol = connection->transfer_protocol;
-    if (connection->zmodem_protocol == 1 || connection->zmodem_protocol >= 5) {
+    if (transfer_check_selection(VAULT_SEND_BATCH, connection->zmodem_protocol) !=
+        TRANSFER_SELECTION_OK) {
         batch_error(s);
         return;
     }
-    submit_start(s, VAULT_SEND_BATCH, remaining.count, 0);
+    submit_start(s, VAULT_SEND_BATCH, count);
 }
 
 static int batch_select(BatchSelection *batch, const char *line) {
@@ -189,31 +244,29 @@ static int batch_select(BatchSelection *batch, const char *line) {
         return 0;
     }
     if (add) {
-        return batch_add(batch, id, ln_limit("BATCH_FILES", BATCH_CAPACITY));
+        return batch_add(batch, id, ln_batch_file_limit());
     }
     batch_remove(batch, id);
     return 1;
 }
 
-static void batch_list(Session *s) {
+int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed) {
+    char ids[192];
+    if (!batch_format_ids(selected, ids, sizeof(ids))) {
+        return 0;
+    }
+    if (render_batch_menu(s, ids, detailed)) {
+        return 1;
+    }
     const SessionRtbbsState *ui = rtbbs_const(s);
     const BatchSelection *batch = &ui->files.batch;
-    char ids[192];
-    BatchIds selected = batch_ids(batch, 0);
-    if (!batch_format_ids(&selected, ids, sizeof(ids))) {
-        batch_error(s);
-        return;
-    }
-    if (session_rtbbs_batch_display(s, ids, 1)) {
-        return;
-    }
     char text[384];
     snprintf(text, sizeof(text),
              ui->presentation.ui.enabled ? ui_text(&ui->presentation.ui, MSG_BATCH_LIST)
                                          : "BATCH %u %s\r\n",
              batch->count, *ids ? ids : "-");
     session_impl_queue_text(s, text);
-    for (unsigned i = 0; i < batch->count; i++) {
+    for (unsigned i = 0; detailed && i < batch->count; i++) {
         snprintf(text, sizeof(text), "BATCH FILE %u %s\r\n", batch->ids[i],
                  batch->done[i] ? "DONE" : "PENDING");
         session_impl_queue_text(s, text);
@@ -221,6 +274,14 @@ static void batch_list(Session *s) {
             snprintf(text, sizeof(text), "BATCH COPY %u DONE\r\n", batch->ids[i]);
             session_impl_queue_text(s, text);
         }
+    }
+    return 1;
+}
+
+static void batch_list(Session *s) {
+    BatchIds selected = batch_ids(&rtbbs_const(s)->files.batch, 0);
+    if (!session_rtbbs_batch_display(s, &selected, 1)) {
+        batch_error(s);
     }
 }
 
@@ -311,7 +372,6 @@ static int vault_argument(const char *text, TransferMode mode) {
 typedef struct {
     const char *text;
     uint32_t id;
-    int mail;
 } TransferArguments;
 
 /** Borrow the argument or current vault path only until start_command copies it. */
@@ -320,15 +380,13 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
     const char *text = argument ? argument : "";
     size_t limit = TRANSFER_NAME_MAX;
     uint32_t id = 0;
-    int mail = 0;
     switch (mode) {
     case VAULT_DOWNLOAD:
     case MAIL_DOWNLOAD:
         if (!download_argument(text, &id, &text)) {
             return 0;
         }
-        mail = mode == MAIL_DOWNLOAD;
-        limit = mail ? TRANSFER_MAIL_TEXT_MAX : TRANSFER_NAME_MAX;
+        limit = mode == MAIL_DOWNLOAD ? TRANSFER_MAIL_TEXT_MAX : TRANSFER_NAME_MAX;
         break;
     case VAULT_UPLOAD_IN:
     case VAULT_UPLOAD_BATCH:
@@ -345,12 +403,10 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
         break;
     case MAIL_UPLOAD:
     case MAIL_RESUME:
-        mail = 1;
         limit = TRANSFER_MAIL_TEXT_MAX;
         break;
     case MAIL_UPLOAD_BATCH:
     case MAIL_RESUME_BATCH:
-        mail = 1;
         break;
     case VAULT_UPLOAD:
         break;
@@ -360,7 +416,7 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
     if (strlen(text) > limit || !session_impl_safe_text(text)) {
         return 0;
     }
-    *out = (TransferArguments){.text = text, .id = id, .mail = mail};
+    *out = (TransferArguments){.text = text, .id = id};
     return 1;
 }
 
@@ -380,7 +436,7 @@ static void start_command(Session *s, TransferMode mode, const char *argument) {
     }
     s->connection.zmodem_protocol = 0;
     strcpy(s->connection.zmodem_text, args.text);
-    submit_start(s, mode, args.id, args.mail);
+    submit_start(s, mode, args.id);
 }
 
 static void binary_command(Session *s) {
@@ -398,11 +454,11 @@ static void binary_command(Session *s) {
 }
 
 static int raw_command(Session *s, const char *line) {
-    int mail = !strncmp(line, "MFILE", 5);
-    if (!mail && !transfer_line_command(line)) {
+    SessionTransferLine transfer = session_transfer_line(line);
+    if (!transfer.op) {
         return 0;
     }
-    if (!mail && !s->core.board_enabled) {
+    if (transfer.op != BOARD_MAIL_TRANSFER && !s->core.board_enabled) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
@@ -411,8 +467,7 @@ static int raw_command(Session *s, const char *line) {
         return 1;
     }
     BoardRequest request = {0};
-    request.op = mail ? BOARD_MAIL_TRANSFER : '$';
-    snprintf(request.body, sizeof(request.body), "%s", mail ? line + 1 : line);
+    session_transfer_assign(&request, transfer);
     session_impl_submit(s, &request);
     return 1;
 }
@@ -452,18 +507,17 @@ int session_impl_mail_batch_command(Session *s, char *line) {
 
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (completion->feedback.mail_batch) {
-        BatchIds ids = {.count = completion->feedback.count};
-        memcpy(ids.ids, completion->feedback.ids, sizeof(ids.ids));
-        if (ids.count &&
-            batch_format_ids(&ids, s->connection.zmodem_text, sizeof(s->connection.zmodem_text))) {
+    const OperationFeedback *feedback = &completion->feedback;
+    if (feedback->mail_batch) {
+        if (batch_format_attachments(feedback->ids, feedback->count, s->connection.zmodem_text,
+                                     sizeof(s->connection.zmodem_text))) {
             s->connection.zmodem_receive = MAIL_SEND_BATCH;
             s->connection.zmodem_protocol = rtbbs(s)->mail_state.mail_batch_protocol;
             s->connection.zmodem_id = 0;
             s->connection.zmodem_start = 1;
             BoardRequest q = {0};
             q.op = '@';
-            q.action = 1;
+            q.action = session_transfer_action(MAIL_SEND_BATCH);
             session_impl_submit(s, &q);
         }
         return 1;
@@ -472,44 +526,42 @@ int session_impl_mail_batch_result(Session *s, const BoardResult *completion, ui
     return 0;
 }
 
+static const char *transfer_ready_fallback(const Ui *ui, DisplayScreen screen) {
+    switch (screen) {
+    case DISPLAY_TRANSFER_READY:
+        return ui->language == LANGUAGE_JA
+                   ? "選択した方式で端末の転送を開始してください。\r\n"
+                   : "Start terminal transfer using the selected protocol.\r\n";
+    case DISPLAY_TRANSFER_BATCH_RECEIVE_READY:
+        return ui_text(ui, MSG_ZMODEM_BATCH_UPLOAD_READY);
+    case DISPLAY_TRANSFER_BATCH_SEND_READY:
+        return ui_text(ui, MSG_ZMODEM_BATCH_READY);
+    default:
+        return ui_text(ui, MSG_ZMODEM_READY);
+    }
+}
+
 int session_impl_transfer_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (s->connection.zmodem_start) {
-        s->connection.zmodem_start = 0;
-        if (completion->binary_enter) {
-            int mode = s->connection.zmodem_receive;
-            int uploading = mode == VAULT_UPLOAD_BATCH || mode == VAULT_RESUME_BATCH ||
-                            mode == MAIL_UPLOAD_BATCH || mode == MAIL_RESUME_BATCH;
-            int downloading = mode == VAULT_SEND_BATCH || mode == MAIL_SEND_BATCH;
-            int other = s->connection.zmodem_protocol != 0;
-            DisplayScreen screen = other         ? DISPLAY_TRANSFER_READY
-                                   : uploading   ? DISPLAY_TRANSFER_BATCH_RECEIVE_READY
-                                   : downloading ? DISPLAY_TRANSFER_BATCH_SEND_READY
-                                                 : DISPLAY_TRANSFER_ZMODEM_READY;
-            char notice[1024];
-            int rendered = session_display_render_transfer(s, screen, NULL, notice, sizeof(notice));
-            s->connection.zmodem = 1;
-            session_impl_page_clear(s);
-            rtbbs(s)->reading.reader.active = 0;
-            if (rendered)
-                session_impl_queue_text(s, notice);
-            else if (other)
-                session_impl_queue_text(
-                    s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                           ? "選択した方式で端末の転送を開始してください。\r\n"
-                           : "Start terminal transfer using the selected protocol.\r\n");
-            else
-                session_impl_queue_text(
-                    s, ui_text(&rtbbs(s)->presentation.ui, uploading ? MSG_ZMODEM_BATCH_UPLOAD_READY
-                                                           : downloading ? MSG_ZMODEM_BATCH_READY
-                                                                         : MSG_ZMODEM_READY));
-        } else {
-            session_impl_emit(s, completion->text);
-            session_impl_prompt(s);
-        }
+    if (!s->connection.zmodem_start) {
+        return 0;
+    }
+    s->connection.zmodem_start = 0;
+    if (!completion->binary_enter) {
+        session_impl_emit(s, completion->text);
+        session_impl_prompt(s);
         return 1;
     }
-    return 0;
+
+    /* The renderer needs the terminal state before the transition to binary I/O. */
+    TransferStartNotice notice;
+    int rendered = session_display_prepare_transfer(s, TRANSFER_PROMPTS_CLASSIC, &notice);
+    s->connection.zmodem = 1;
+    session_impl_page_clear(s);
+    rtbbs(s)->reading.reader.active = 0;
+    const Ui *ui = &rtbbs(s)->presentation.ui;
+    session_impl_queue_text(s, rendered ? notice.text : transfer_ready_fallback(ui, notice.screen));
+    return 1;
 }
 
 void session_rtbbs_transfer_receipt(Session *s, uint32_t file) {
@@ -521,9 +573,10 @@ void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t 
     s->connection.zmodem = 0;
     s->connection.zmodem_start = 0;
     unsigned protocol = s->connection.zmodem_protocol;
-    static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
-                                        "M-LINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    const char *name = protocol < sizeof(names) / sizeof(*names) ? names[protocol] : "?";
+    const char *name = protocol == 4 ? "M-LINK" : transfer_protocol_name(protocol, TRANSFER_UPPER);
+    if (!name) {
+        name = "?";
+    }
     TransferNotice notice =
         transfer_notice(success, s->connection.zmodem_receive, protocol, recovery);
     static const DisplayScreen displays[] = {

@@ -9,7 +9,7 @@ import tempfile
 import time
 from test_runtime import Client
 from test_board import Server, post, read
-from test_members import auth, mark, unread, PASSWORD
+from test_members import assert_password_record, auth, mark, unread, PASSWORD
 from test_moderation import expect
 from test_telnet import Client as TelnetClient
 
@@ -82,6 +82,9 @@ def run(binary):
         assert PASSWORD.encode() not in raw and NEW.encode() not in raw
         records = [raw[n : n + 128] for n in range(8, len(raw), 128)]
         assert sum(row[0] == ord('P') for row in records) == 1
+        changed = next(row for row in records if row[0] == ord('P'))
+        assert_password_record(changed, 1)
+        assert changed[40:56] != records[0][40:56]
         assert records[-1][40:56] != records[0][40:56]
         print(
             'PASS: current-password check, confirmation, cancel at every step, length and unchanged rejection, one durable salted change'

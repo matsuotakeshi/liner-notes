@@ -24,6 +24,10 @@ int catalog_group(uint32_t b, unsigned g) {
     scope_reads++;
     return b == 2 && (g == 10 || g == 100);
 }
+int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
+    assert(b == 2 && (from == 10 || from == 100));
+    return to != 99;
+}
 int catalog_group_repository_ready(void) {
     return ready;
 }
@@ -44,6 +48,11 @@ int catalog_group_repository_move(uint32_t actor, uint32_t b, unsigned from, uns
 }
 uint32_t members_count(void) {
     return total;
+}
+const char *members_name(uint32_t user) {
+    (void)user;
+    assert(0 && "BOARDGROUP must not filter vacant slots");
+    return NULL;
 }
 void moderation_credentials_changed(uint32_t user) {
     assert(committed && user == last_slot + 1 && user <= total && user < 8);
@@ -72,7 +81,35 @@ static void zero(const void *data, size_t size) {
     for (size_t i = 0; i < size; i++)
         assert(!p[i]);
 }
+/* Only valid, distinct numbers may reach the board's ACL. Groups 10 and 100
+ * belong to board 2 and a destination of 99 exceeds its line limit. */
+static void group_move_boundaries(void) {
+    const unsigned numbers[] = {0, 1, 10, 32, 33, 64, 65, 96, 97, 99, 100, 101, UINT32_MAX};
+    const size_t count = sizeof(numbers) / sizeof(numbers[0]);
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = 0; j < count; j++) {
+            unsigned from = numbers[i], to = numbers[j];
+            int pair = from && from <= 100 && to && to <= 100 && from != to;
+            int ok = pair && (from == 10 || from == 100) && to != 99;
+            CatalogActor actor = reset();
+            CatalogGroupChange out;
+            memset(&out, 0xff, sizeof(out));
+            CatalogGroupOutcome result = catalog_group_move(&actor, 2, from, to, &out);
+            assert(result == (ok ? GROUP_CORE_OK : GROUP_CORE_INVALID));
+            assert(authority_calls == 1 && scope_reads == (pair ? 2u : 1u));
+            if (ok) {
+                assert(writes_move == 1 && saved_from == from && saved_to == to);
+                assert(changes == total && out.scope == GROUP_EPOCH_ALL);
+            } else {
+                assert(!writes_move && !changes);
+                zero(&out, sizeof(out));
+            }
+        }
+    }
+}
+
 int main(void) {
+    group_move_boundaries();
     CatalogActor actor = reset();
     CatalogGroupChange out;
     assert(catalog_group_delegate(&actor, 2, 10) == GROUP_CORE_OK && saved_group == 10);
@@ -100,14 +137,14 @@ int main(void) {
     assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_OK);
     assert(saved_from == 10 && saved_to == 11 && writes_move == 1 && changes == 5 &&
            last_slot == 5);
-    assert(out.through == 5 && out.actor_epoch == 9);
+    assert(out.through == 5 && out.actor_epoch == 9 && out.scope == GROUP_EPOCH_ALL);
     for (unsigned i = 1; i <= total; i++)
         assert(epochs[i] == 9);
     puts(
         "PASS: commit precedes inclusive-slot invalidation and initiating-session epoch publication");
 
-    const unsigned invalid[][3] = {{0, 10, 11}, {3, 10, 11},  {2, 0, 11},  {2, 101, 11},
-                                   {2, 10, 0},  {2, 10, 101}, {2, 10, 10}, {2, 11, 12}};
+    const unsigned invalid[][3] = {{0, 10, 11},  {3, 10, 11}, {2, 0, 11},  {2, 101, 11}, {2, 10, 0},
+                                   {2, 10, 101}, {2, 10, 10}, {2, 11, 12}, {2, 10, 99}};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
         actor = reset();
         memset(&out, 0xff, sizeof(out));

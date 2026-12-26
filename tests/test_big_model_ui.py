@@ -174,6 +174,8 @@ def run(binary, vaultctl, dbconvert):
 
             alice.cmd("/", MAIN)
             alice.cmd("M", b"MAIL> ")
+            assert b"Protocol: xmodem-1k" in alice.cmd("PrOtOcOl   xmodem-1k", b"MAIL> ")
+            assert b"Protocol: zmodem" in alice.cmd("protocol zmodem", b"MAIL> ")
             alice.cmd("W bob", b"Title> ")
             post_mail(alice)
             bob.cmd("mail", b"MAIL>> ")
@@ -192,6 +194,10 @@ def run(binary, vaultctl, dbconvert):
             assert b"BIG Model Door fixture" in alice.cmd("quit", b"GAMES> ")
             alice.cmd("0", b"LINER> ")
             alice.cmd("0", MAIN)
+            task = alice.cmd("T", b"Task number (0 cancels) > ")
+            index = re.search(rb"\[(\d+)\] bob", task)[1]
+            alice.cmd(index, b"Telegram (21 characters) > ")
+            alice.cmd("/CANCEL", MAIN)
             task = alice.cmd("T", b"Task number (0 cancels) > ")
             index = re.search(rb"\[(\d+)\] bob", task)[1]
             alice.cmd(index, b"Telegram (21 characters) > ")

@@ -35,7 +35,7 @@
 
 ### 再現手順と判定
 
-- [入力・巡回処理](../../../src/session_wani_bbs.c) の `start_scan` と `finish_read`、[新着抽出](../../../src/article_core.c) の `news_articles`、[会員ごとの基準](../../../src/wani_settings_store.inc) の `MEMBER_CHECK_WANI` を照合した。
+- [入力・巡回処理](../../../src/session_wani_bbs.c) の `start_scan` と `finish_read`、[新着抽出](../../../src/article_page_core.c) の `news_articles`、[会員ごとの基準](../../../src/board_wani.c) の `MEMBER_CHECK_WANI` を照合した。
 - `make test-wani-bbs` の [traversal](../../../tests/test_wani_bbs_ui.py) は、隔離したSQLiteとTelnetで2会員、通常掲示板2個、記事2件と1件を用意する。投稿者が管理者として表示形式を設定し、別の一般会員で一覧・本文・中断・再巡回・完走を検査する。実時刻の固定値には依存しない。
 - ローカルの隔離Linux（Alpine 3.22.6 x86-64、QEMU、ループバックのみ）で `d902c60` の本体に本変更の試験と標準HELPを組み合わせて確認した。本体の巡回処理は変更していない。
 - 067の調査目的は原典と現行Coreの適用範囲の特定。無停止連続出力は非対応と判明した。旧クライアント固有の制御文字、停止タイミング、保存形式の互換性は保証しない。

@@ -148,143 +148,137 @@ static void activity_result(ActivityOutcome result, int admin, BoardResult *r) {
     r->service_text[0] = 0;
     snprintf(r->text, sizeof(r->text), "%s", error);
 }
-void activity_execute(const BoardRequest *q, BoardResult *r) {
-    int lang = q->scope;
-    const char *error = "ERR command\r\n";
-    ActivityActor actor = {q->user, q->user_epoch};
-    ActivityOutcome outcome;
-    if (q->action == 'G' && r->structured) {
-        OperationGatherPage page = {0};
-        unsigned cursor = q->cursor;
-        for (unsigned i = 0; i <= 4; i++) {
-            ActivityGather row;
-            outcome = activity_gather_read(&actor, cursor, &row);
-            if (outcome != ACTIVITY_OK) {
-                activity_result(outcome, 0, r);
-                return;
-            }
-            if (row.end)
-                break;
-            if (i == 4) {
-                page.next = cursor;
-                break;
-            }
-            page.rows[page.count++] = row;
-            cursor = row.next;
-        }
-        OPERATION_PAGE(r, GATHER, gather, page);
-        return;
+static int gather_row(const ActivityActor *actor, unsigned cursor, ActivityGather *row,
+                      BoardResult *r) {
+    ActivityOutcome outcome = activity_gather_read(actor, cursor, row);
+    if (outcome != ACTIVITY_OK) {
+        activity_result(outcome, 0, r);
+        return 0;
     }
-    if (q->action == 'G' || q->action == 'g') {
-        if (q->action == 'g') {
-            outcome = activity_gather_post(&actor, q->body);
-            if (outcome != ACTIVITY_OK) {
-                activity_result(outcome, 0, r);
-                return;
-            }
-            r->service_action = 'g';
-            snprintf(r->text, sizeof(r->text), "%s",
-                     lang ? message_text(lang == 2 ? LANGUAGE_EN : LANGUAGE_JA, MSG_GATHER_SAVED)
-                          : "GATHER SAVED\r\n");
-            return;
-        }
-        unsigned cursor = q->cursor;
-        size_t used = 0;
+    return 1;
+}
+
+static void gather_page(const ActivityActor *actor, unsigned cursor, BoardResult *r) {
+    OperationGatherPage page = {0};
+    const size_t capacity = sizeof(page.rows) / sizeof(page.rows[0]);
+    /* Read one more authorized row before publishing a continuation cursor. */
+    for (;;) {
         ActivityGather row;
-        outcome = activity_gather_read(&actor, cursor, &row);
-        if (outcome != ACTIVITY_OK) {
-            activity_result(outcome, 0, r);
+        if (!gather_row(actor, cursor, &row, r)) {
             return;
         }
-        used = (size_t)snprintf(r->text, sizeof(r->text), "Gather world\r\n");
-        while (!row.end) {
-            size_t need = strlen(row.body) + 180;
-            if (used + need + 100 >= sizeof(r->text)) {
-                r->service_next = cursor;
-                break;
-            }
-            time_t at = (time_t)row.time;
-            struct tm *utc = localtime(&at);
-            char date[32] = "unknown";
-            if (utc)
-                strftime(date, sizeof(date), date_pattern(), utc);
-            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s %s\r\n%s", date,
-                                     row.name, row.handle, row.body);
-            cursor = row.next;
-            outcome = activity_gather_read(&actor, cursor, &row);
-            if (outcome != ACTIVITY_OK) {
-                activity_result(outcome, 0, r);
-                return;
-            }
+        if (row.end) {
+            break;
         }
-        snprintf(r->text + used, sizeof(r->text) - used, "GATHER END NEXT %u\r\n", r->service_next);
-        r->service_action = 'G';
+        if (page.count == capacity) {
+            page.next = cursor;
+            break;
+        }
+        page.rows[page.count++] = row;
+        cursor = row.next;
+    }
+    OPERATION_PAGE(r, GATHER, gather, page);
+}
+
+static void gather_text(const ActivityActor *actor, unsigned cursor, BoardResult *r) {
+    ActivityGather row;
+    if (!gather_row(actor, cursor, &row, r)) {
         return;
     }
-    if (q->action == 'U' || q->action == 'V' || q->action == 'u') {
-        ActivityLogRequest request;
-        outcome = activity_userlog(&actor,
-                                   q->action == 'U'   ? ACTIVITY_HISTORY
-                                   : q->action == 'V' ? ACTIVITY_STATS
-                                                      : ACTIVITY_TABLE,
-                                   q->number, q->cursor, q->notes_unread, &request);
-        if (outcome != ACTIVITY_OK) {
-            activity_result(outcome, 0, r);
+    size_t used = (size_t)snprintf(r->text, sizeof(r->text), "Gather world\r\n");
+    while (!row.end) {
+        size_t need = strlen(row.body) + 180;
+        if (used + need + 100 >= sizeof(r->text)) {
+            r->service_next = cursor;
+            break;
+        }
+        time_t at = (time_t)row.time;
+        struct tm *local = localtime(&at);
+        char date[32] = "unknown";
+        if (local) {
+            strftime(date, sizeof(date), date_pattern(), local);
+        }
+        used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s %s\r\n%s", date,
+                                 row.name, row.handle, row.body);
+        cursor = row.next;
+        if (!gather_row(actor, cursor, &row, r)) {
             return;
         }
-        r->service_action = q->action;
-        r->service_number = request.target;
-        r->service_next = request.cursor;
-        if (request.all)
-            strcpy(r->service_text, "ALL");
+    }
+    snprintf(r->text + used, sizeof(r->text) - used, "GATHER END NEXT %u\r\n", r->service_next);
+    r->service_action = 'G';
+}
+
+static void gather_post(const ActivityActor *actor, const char *body, int lang, BoardResult *r) {
+    ActivityOutcome outcome = activity_gather_post(actor, body);
+    if (outcome != ACTIVITY_OK) {
+        activity_result(outcome, 0, r);
         return;
     }
-    if (q->action == 'i' || q->action == 'j' || q->action == 'v' || q->action == 'b') {
-        catalog_execute(q, r);
+    r->service_action = 'g';
+    snprintf(r->text, sizeof(r->text), "%s",
+             lang ? message_text(lang == 2 ? LANGUAGE_EN : LANGUAGE_JA, MSG_GATHER_SAVED)
+                  : "GATHER SAVED\r\n");
+}
+
+/* Carry the authorized scope through the queue without encoding it in service_text. */
+static void userlog_request(const ActivityActor *actor, const BoardRequest *q, ActivityLogKind kind,
+                            BoardResult *r) {
+    ActivityOutcome outcome =
+        activity_userlog(actor, kind, q->number, q->cursor, q->notes_unread, &r->userlog_request);
+    if (outcome != ACTIVITY_OK) {
+        activity_result(outcome, 0, r);
         return;
     }
-    if (q->action == 's') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleRoleChange change;
-        ArticleOutcome result = article_sigop_set(&actor, q->number, q->cursor, &change);
-        if (result != ARTICLE_OK) {
-            switch (result) {
-            case ARTICLE_REVOKED:
-                r->revoked = 1;
-                error = "ERR session revoked\r\n";
-                break;
-            case ARTICLE_LOGIN_REQUIRED:
-                error = "ERR login required\r\n";
-                break;
-            case ARTICLE_MEMBER_STORAGE:
-                error = "ERR member storage unavailable\r\n";
-                break;
-            case ARTICLE_MODERATION_STORAGE:
-                error = "ERR moderation storage unavailable\r\n";
-                break;
-            case ARTICLE_POLICY_STORAGE:
-                error = "ERR board policy storage\r\n";
-                break;
-            case ARTICLE_EXTRAS_STORAGE:
-                error = "ERR extras storage\r\n";
-                break;
-            case ARTICLE_CATALOG_STORAGE:
-                error = "ERR catalog storage\r\n";
-                break;
-            default:
-                error = "ERR catalog syntax\r\n";
-                break;
-            }
-            goto fail;
+    r->service_action = q->action;
+}
+
+/* Keep the legacy SIGOP error and revocation fields distinct from post failures. */
+static void sigop_change(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleRoleChange change;
+    ArticleOutcome result = article_sigop_set(&actor, q->number, q->cursor, &change);
+    if (result != ARTICLE_OK) {
+        const char *error;
+        switch (result) {
+        case ARTICLE_REVOKED:
+            r->revoked = 1;
+            error = "ERR session revoked\r\n";
+            break;
+        case ARTICLE_LOGIN_REQUIRED:
+            error = "ERR login required\r\n";
+            break;
+        case ARTICLE_MEMBER_STORAGE:
+            error = "ERR member storage unavailable\r\n";
+            break;
+        case ARTICLE_MODERATION_STORAGE:
+            error = "ERR moderation storage unavailable\r\n";
+            break;
+        case ARTICLE_POLICY_STORAGE:
+            error = "ERR board policy storage\r\n";
+            break;
+        case ARTICLE_EXTRAS_STORAGE:
+            error = "ERR extras storage\r\n";
+            break;
+        case ARTICLE_CATALOG_STORAGE:
+            error = "ERR catalog storage\r\n";
+            break;
+        default:
+            error = "ERR catalog syntax\r\n";
+            break;
         }
-        r->account_user2 = change.previous;
-        r->account_epoch2 = change.previous_epoch;
-        r->account_user = change.current;
-        r->account_epoch = change.current_epoch;
-        r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_SIGOP, q->number, q->cursor};
-        snprintf(r->text, sizeof(r->text), "SIGOP SET %u %u\r\n", q->number, q->cursor);
+        snprintf(r->text, sizeof(r->text), "%s", error);
         return;
     }
+    r->account_user2 = change.previous;
+    r->account_epoch2 = change.previous_epoch;
+    r->account_user = change.current;
+    r->account_epoch = change.current_epoch;
+    r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_SIGOP, q->number, q->cursor};
+    snprintf(r->text, sizeof(r->text), "SIGOP SET %u %u\r\n", q->number, q->cursor);
+}
+
+static void control_request(const ActivityActor *actor, const BoardRequest *q, BoardResult *r) {
     ActivityControlKind kind;
     switch (q->action) {
     case 'L':
@@ -307,7 +301,7 @@ void activity_execute(const BoardRequest *q, BoardResult *r) {
         break;
     }
     ActivityControl control;
-    outcome = activity_control(&actor, kind, q->number, q->body, &control);
+    ActivityOutcome outcome = activity_control(actor, kind, q->number, q->body, &control);
     if (outcome != ACTIVITY_OK) {
         activity_result(outcome, 1, r);
         return;
@@ -315,7 +309,42 @@ void activity_execute(const BoardRequest *q, BoardResult *r) {
     r->service_action = q->action;
     r->service_number = control.number;
     strcpy(r->service_text, control.text);
-    return;
-fail:
-    snprintf(r->text, sizeof(r->text), "%s", error);
+}
+
+void activity_execute(const BoardRequest *q, BoardResult *r) {
+    ActivityActor actor = {q->user, q->user_epoch};
+    switch (q->action) {
+    case 'G':
+        if (r->structured) {
+            gather_page(&actor, q->cursor, r);
+        } else {
+            gather_text(&actor, q->cursor, r);
+        }
+        break;
+    case 'g':
+        gather_post(&actor, q->body, q->scope, r);
+        break;
+    case 'U':
+        userlog_request(&actor, q, ACTIVITY_HISTORY, r);
+        break;
+    case 'V':
+        userlog_request(&actor, q, ACTIVITY_STATS, r);
+        break;
+    case 'u':
+        userlog_request(&actor, q, ACTIVITY_TABLE, r);
+        break;
+    case 'i':
+    case 'j':
+    case 'v':
+    case 'b':
+        catalog_execute(q, r);
+        break;
+    case 's':
+        sigop_change(q, r);
+        break;
+    default:
+        /* Even unknown actions go through the Core's control checks. */
+        control_request(&actor, q, r);
+        break;
+    }
 }

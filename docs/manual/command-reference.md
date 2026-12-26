@@ -15,7 +15,20 @@
 | `WHO` | 接続人数。接続者の詳細一覧は `ONLINE` |
 | `PING` | 疎通確認。`PONG` 応答 |
 
+`FILECATEGORIES` の件数は、現在の権限で閲覧できるファイルだけを対象にします。
+カテゴリは最初に閲覧できるファイルの登録番号順に、1ページ最大8件表示します。
+同じカテゴリの続きや非公開のファイルが多いと、一覧が空でも続きがある場合があります。
+RTBBSの保管庫では `+` で次に進みます。
+
+`FILECATEGORIES` counts only files you can view. It lists up to eight categories per page in the order of their first visible file IDs. A page may contain no new categories and still have a continuation. In the RTBBS vault, use `+` to continue.
+
 一覧の続きを表示する `SEARCHFROM`、`FINDFROM`、`NEWSFROM`、`PROFILESFROM`、`FILESEARCHFROM`、`FILESINFROM`、`FILENEWSFROM` は、開始位置と元の条件を指定するコネクタ向け操作です。通常のメニューでは `+` が条件を保持して次ページを取得します。メール内の `SEARCHFROM` / `NEWSFROM` はメールを対象にするため、主画面の記事検索と混同しません。
+
+たとえば記事の検索結果が開始番号 19 を案内した場合は、`FINDFROM 19 HERE * Mixed Case` のように開始番号の後に半角空白を一つ置き、元の条件を続けます。検索語の大文字・小文字や空白はそのまま送ってください。
+
+For example, if the article search returns 19 as the next position, send `FINDFROM 19 HERE * Mixed Case` to repeat that search. Separate the position from the original filter with one space. Preserve the case and spaces in the search text.
+
+RTBBSの `HELP TALK` は `HELP CHAT` と同じ案内を表示します。`HELP SIGOP` はSIGOPまたは全体管理者向けです。
 
 管理者の案内は `HELP ADMINMEMBERS`、`HELP ADMINBOARDS`、`HELP ADMINFILES`、`HELP ADMINCONNECTIONS`、`HELP ADMINSTORAGE` から用途別に読めます。記事管理は `HELP CONTENT`。案内の閲覧と実行のどちらにも権限確認があります。
 

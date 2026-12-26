@@ -40,8 +40,25 @@ void session_rtbbs_count_notice(Session *, MessageId, uint32_t, uint32_t);
 void session_rtbbs_mail_prompt(Session *);
 int session_rtbbs_member_display(Session *, const OperationResult *, SessionResultView);
 void session_rtbbs_file_prompt(Session *, int input);
-int session_rtbbs_batch_display(Session *, const char *ids, int detailed);
+/**
+ * @brief Emit a batch summary or a full status list using the same ID formatting.
+ * @param s RTBBS session with the corresponding selection already installed.
+ * @param selected Original selection or MATCH receipt, including the reported count.
+ * @param detailed Include per-file download and copy receipts when nonzero.
+ * @return 0 for an unformattable ID list, 1 after handling the display or unavailable notice.
+ */
+int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed);
 void session_rtbbs_transfer_unavailable(Session *);
+/**
+ * @brief Submit a prepared RTBBS transfer command and disarm it if rejected.
+ * @param s Session with mode, file ID, protocol and argument prepared.
+ * @param request Borrowed command request. Preserve the caller's worker fields.
+ * @note Only for command entry, not the second step of a mail batch result.
+ */
+void session_rtbbs_submit_transfer(Session *s, OperationRequest *request);
+/** The default preserves the adapter setting. GAME uses its own list selection rule. */
+typedef enum { RTBBS_DEFAULT_REPLY, RTBBS_DISPLAY_REPLY, RTBBS_GAME_REPLY } RtbbsReplyMode;
+void session_rtbbs_submit_reply(Session *, BoardRequest *, RtbbsReplyMode);
 void session_rtbbs_submit_display(Session *, BoardRequest *);
 void session_rtbbs_queue_display(Session *, const char *, int paginate);
 int session_rtbbs_vault_display(Session *, const OperationPage *);
@@ -138,6 +155,11 @@ int session_impl_editor_mode_command(Session *s, char *line);
 int session_impl_draft_command(Session *s, char *line);
 int session_impl_buffer_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_board_editor_result(Session *s, const BoardResult *completion, uint64_t now);
+/** Start or retry at line one. Preserve pending prompts, contents and undo. */
+void session_editor_activate(SessionEditor *editor);
+/** End editing and dismiss upload and confirmation prompts. The caller owns
+ * cursor resets, draft cleanup, revision handling and undo lifetime. */
+void session_editor_deactivate(SessionEditor *editor);
 void session_impl_undo_clear(Session *s);
 EditorOutcome session_impl_edit_apply(Session *s, EditorOperation op, uint32_t first, uint32_t last,
                                       const char *text);
@@ -202,6 +224,9 @@ int session_impl_profile_walk_result(Session *s, const BoardResult *completion, 
 int session_impl_report_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_article_result(Session *, const BoardResult *, SessionResultView);
 int session_rtbbs_mail_scan_display(Session *, SessionResultView);
+/** Submit a fresh scan and retain the prepared request while pending. */
+void session_rtbbs_start_scan(Session *s, BoardRequest *request);
+/** Submit a scan without changing reader state, including a continuation in place. */
 void session_rtbbs_submit_scan(Session *, BoardRequest *);
 void session_rtbbs_scan_end(Session *);
 void session_impl_check_page(Session *s);
@@ -237,6 +262,24 @@ int session_impl_vault_command(Session *s, char *line);
  * @return 1 for a directory listing, 0 for other results.
  */
 int session_impl_vault_children_result(Session *s, const BoardResult *completion, uint64_t now);
+enum { WEB_BATCH_NONE, WEB_BATCH_MATCH, WEB_BATCH_COPY };
+
+/**
+ * @brief Replace the current selection from a validated MATCH receipt.
+ * @param batch Session selection whose remembered destination must survive.
+ * @param feedback Borrowed batch match result, already routed by the caller.
+ * @return Original IDs and count for strict response formatting, before capacity limiting.
+ */
+BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback);
+/**
+ * @brief Fill just the operation, action, file ID and destination of a batch copy.
+ * @param request Caller-owned request with any connector context already set.
+ * @param batch Selection with a destination validated by batch_copy_begin.
+ * @param next Nonzero file ID selected by batch_copy_begin or batch_copy_complete.
+ * @note Does not submit the request or advance the selection. The worker checks access.
+ */
+void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
+                                uint32_t next);
 /**
  * @brief Handle the current batch copy receipt and request the next item on success.
  * @param s Session owning the RTBBS interaction.
@@ -332,6 +375,15 @@ void session_impl_emit(Session *s, const char *text);
 void session_impl_show_menu(Session *s, int explicit_request);
 void session_impl_show_help(Session *s, const char *topic);
 int session_impl_number_arg(const char *p, uint32_t *number, const char **rest);
+/**
+ * @brief Read the positive continuation number preceding a list filter.
+ * @param text Borrowed command argument or NULL if absent.
+ * @param maximum Inclusive upper bound for this operation, within the content cursor range.
+ * @param[out] cursor Set only when the number and separator are valid.
+ * @return Borrowed suffix after one space, possibly empty, or NULL on a cursor error.
+ * The caller checks the suffix so a bad filter retains its own error response.
+ */
+const char *session_impl_page_filter(const char *text, uint32_t maximum, uint32_t *cursor);
 int session_impl_audit_number(const char *p, uint32_t *out);
 int session_impl_audit_arguments(const char *args, BoardRequest *q);
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size);

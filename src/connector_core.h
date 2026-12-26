@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "content_limits.h"
+#include "binary_v1.h"
 /* Per-session transport state. This API grants no authentication or store access. */
 enum {
     CONNECTOR_FILE_BLOCK_MAX = 90000,
@@ -34,7 +35,7 @@ int connector_block_expired(const ConnectorBlock *, uint64_t);
 typedef struct {
     size_t used, length;
     uint64_t deadline;
-    unsigned char bytes[CONNECTOR_FRAME_MAX + 5];
+    unsigned char bytes[CONNECTOR_FRAME_MAX + BINARY_V1_PREFIX_BYTES];
 } ConnectorReader;
 typedef struct {
     unsigned char kind;

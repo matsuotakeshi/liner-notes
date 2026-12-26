@@ -2,33 +2,124 @@
 #define _POSIX_C_SOURCE 200809L
 #include "vault_worker.c"
 #include <assert.h>
+#include <stdlib.h>
+
+/* No worker thread runs here. Keep the queue test linkable without section
+ * garbage collection, and fail if it ever enters the I/O path. */
+void board_completion_notify(void) {
+    abort();
+}
+
+void vault_bridge_guard(int (*guard_fn)(void *), void *context) {
+    (void)guard_fn;
+    (void)context;
+    abort();
+}
+
+void vault_bridge_execute(IdentityProvider identity, uint32_t user, uint32_t epoch, int operation,
+                          uint32_t id, const char *argument, BoardResult *response) {
+    (void)identity;
+    (void)user;
+    (void)epoch;
+    (void)operation;
+    (void)id;
+    (void)argument;
+    (void)response;
+    abort();
+}
+
+void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t epoch,
+                           const char *line, unsigned protocol, BoardResult *response) {
+    (void)identity;
+    (void)user;
+    (void)epoch;
+    (void)line;
+    (void)protocol;
+    (void)response;
+    abort();
+}
+
+void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
+                         BoardResult *response) {
+    (void)identity;
+    (void)input;
+    (void)response;
+    abort();
+}
 
 int main(void) {
     static BoardRequest request;
     static Principal principal;
     static BoardResult result;
+#ifdef _WIN32
+    InitializeCriticalSection(&worker.mutex);
+    InitializeConditionVariable(&worker.condition);
+#endif
     running = healthy = 1;
     request.user = request.user_epoch = 1;
+    request.op = 'Y';
+    request.action = VAULT_CMD_BOARDSIGOP;
+    request.session = 1;
+    vault_worker_session(0, 1, 1);
+    char target[] = "archive|legacy-member:3";
+    strcpy(request.body, "supplied");
+    strcpy(principal.subject, "legacy-member:1");
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    assert(vault_worker_submit(&request, &principal, target));
+    assert(!strcmp(request.body, "supplied"));
+    memset(target, 0, sizeof(target));
+    memset(request.body, 0, sizeof(request.body));
+    memset(principal.subject, 0, sizeof(principal.subject));
+    assert(jobs[0].state == 1 && !strcmp(jobs[0].request.body, "archive|legacy-member:3"));
+    assert(!strcmp(jobs[0].principal.subject, "legacy-member:1"));
+    jobs[0].state = 3;
+    assert(vault_worker_poll(&result));
+    assert(!jobs[0].state && !jobs[0].request.body[0] && !jobs[0].principal.subject[0]);
+    request.action = VAULT_CMD_OWNER;
+    static char oversized[sizeof(request.body) + 1];
+    memset(oversized, 'x', sizeof(request.body));
+    assert(!vault_worker_submit(&request, &principal, oversized));
+    assert(!jobs[0].state);
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    assert(vault_worker_submit(&request, &principal, "legacy-member:3"));
+    assert(!strcmp(jobs[0].request.body, "legacy-member:3"));
+    jobs[0].state = 3;
+    assert(vault_worker_poll(&result));
+    request.action = 0;
     request.op = '$';
+    strcpy(request.body, "transfer");
+    assert(!vault_worker_submit(&request, &principal, "unused"));
     for (int i = 0; i < ZMODEM_MAX; i++) {
         request.slot = i;
         request.session = request.zcontrol = i + 1;
         vault_worker_session(i, request.session, 1);
-        assert(vault_worker_submit(&request, &principal));
+        assert(vault_worker_submit(&request, &principal, NULL));
     }
-    assert(!vault_worker_submit(&request, &principal));
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    assert(!strcmp(jobs[ORDINARY_JOBS].request.body, "transfer"));
     request.zcontrol = 0;
     for (int i = 0; i < 16; i++) {
         request.slot = ZMODEM_MAX + i;
         request.session = request.slot + 1;
         vault_worker_session(request.slot, request.session, 1);
-        assert(vault_worker_submit(&request, &principal));
+        assert(vault_worker_submit(&request, &principal, NULL));
     }
-    assert(!vault_worker_submit(&request, &principal));
+    assert(!vault_worker_submit(&request, &principal, NULL));
     jobs[JOBS - 1].state = 3;
     assert(vault_worker_poll(&result));
-    assert(!vault_worker_submit(&request, &principal));
+    assert(!vault_worker_submit(&request, &principal, NULL));
     request.zcontrol = request.session;
-    assert(vault_worker_submit(&request, &principal));
+    assert(vault_worker_submit(&request, &principal, NULL));
+    /* Stop revokes an already admitted request and blocks the next one
+     * even if a dedicated slot is available and the session is current. */
+    assert(valid_locked(&jobs[JOBS - 1]));
+    ending = 1;
+    assert(!valid_locked(&jobs[JOBS - 1]));
+    jobs[JOBS - 1].state = JOB_FREE;
+    assert(!vault_worker_submit(&request, &principal, NULL));
+#ifdef _WIN32
+    DeleteCriticalSection(&worker.mutex);
+#endif
+    puts("PASS: vault queue owns resolved arguments and preserves transfer capacity");
     return 0;
 }

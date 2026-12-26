@@ -6,6 +6,29 @@
 
 設定を変える前に、実際の起動引数・実行ユーザー・保存先を確認します。FreeBSDはOS起動時と手動起動時の両方で、配布 `liner_notes.conf` の値より `/etc/rc.conf` やサービス固有の `rc.conf.d/liner_notes` の指定を優先します。LinuxのLINER_NOTES_OPTIONSはsystemdの環境値であり、シェルのコマンド置換は使えません。オプションは本体のポート番号より前へ置きます。
 
+値が必要な起動オプションは、その直後の引数を値として使います。値を省くと次のオプションが値として扱われることがあります。起動時にエラーが出たら、表示された項目とその直前の指定を確認してください。`--check-display-resources` は表示資源の確認が済むと終了します。掲示板データや待受ポートの確認には、別途通常起動時のログを使ってください。
+
+事前検査には `--display-dir` と `--display-local-dir` の少なくとも一方を指定し、ポート番号を付けません。
+通常起動時に標準の表示だけで復旧できる場合でも、事前検査は指定した構成をそのまま検査します。
+局固有の表示資源の読み込みや指定言語の確認に失敗すると終了値は 2 です。
+成功時は `display resources: OK` を表示して終了値 0 で終了します。
+
+For `--check-display-resources`, supply at least one of `--display-dir` and
+`--display-local-dir` and omit the port. The check validates the requested
+configuration even when normal startup could recover using standard resources.
+A catalog load failure or an unregistered language returns 2. Success prints
+`display resources: OK` and returns 0.
+
+たとえば `zh-Hant-TW` だけを追加登録すると、欠けた画面を `zh-Hant`、`zh`、英語の順で探します。
+このとき `LANG zh-Hant` で選択するには `zh-Hant` 自体の登録が必要です。
+通常起動時に指定の表示資源を読み込めず復旧する場合に限り、指定言語を選べなければ
+選択可能な親言語、最後に英語を使います。不正な形式の言語タグは復旧対象外です。
+
+Registering `zh-Hant-TW` lets missing screens inherit from `zh-Hant`, then `zh`,
+then English. Register `zh-Hant` separately to select it with `LANG`.
+Only startup recovery after a catalog load failure can substitute a selectable
+parent or English for an unavailable default language. Malformed tags still fail.
+
 以下は0.78リリース候補の設定例です。**設定例の値と、省略時にコードが採用する既定値は別**の場合があります。パス・ホスト名・会員番号・共有IDを実環境へ置き換えます。秘密情報を公開ファイルへ入れないでください。
 
 ## 局共通のログインID
@@ -26,13 +49,35 @@ Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` 
 
 承認待ち・退会済みの番号も数え、使用済みの名前を飛ばします。欠番は生じ得ます。会員数の上限は999999件で局の制限が優先します。受付方式（`--registration open|approval|closed`）と詳細申請（`--registration-form detailed`）は採番と独立しています。自由IDに戻すときは `free` に戻し、既存の会員データを維持します。
 
+例えば登録履歴が2件あり、以前の自由ID `ln00003` が退会済みなら、接頭辞 `ln`、最小幅5桁の次の候補は `ln00004` です。申請中の会員は、再起動後も承認されるまでログインできません。
+
+With two accounts on record, a retired login named `ln00003` still reserves that name. Automatic numbering with the prefix `ln` and five digits will try `ln00004` next. Pending applications still require approval after a restart.
+
+本体の起動引数で自動採番を選び、接頭辞と桁数を省略すると、接頭辞は `u`、桁数は6です。`--id-digits` には `1` から `8` までの数字を1文字で指定します。`05` のような指定はできません。
+
+When automatic IDs are enabled without explicit format options, the runtime uses the prefix `u` and a minimum width of six digits. Supply a single digit from `1` through `8` for `--id-digits`. Use `5` instead of `05`.
+
+起動引数の例では `--registration approval --registration-form detailed --id-mode auto` で詳細申請・承認制・自動採番を組み合わせます。値は小文字で正確に指定します。指定順に検査するため、誤った値の後に正しい値を追加しても起動できません。誤った指定を修正してください。
+
+For detailed applications with approval and automatic IDs, use `--registration approval --registration-form detailed --id-mode auto`. Values are case-sensitive. Startup stops at the first invalid value. Correct the original option instead of appending a second one.
+
 ## 日時・外部文書・機能選択
 
 本体のtimezone既定はUTC、設定例でAsia/Tokyoを選択できます。日付検索は設定TZの午前0時、時間帯挨拶と誕生日もそのTZです。Webの時間帯メッセージはweb.timezone（既定Asia/Tokyo）で独立します。保存の時刻値をローカル時刻に書き換える操作ではありません。
 
 従来の接続用banner.txt、welcome.txt、systemnews.txt、birthday.txt、greeting-00.txt〜greeting-23.txt、sysinfo.txt、goodbye.txtはUTF-8の外部ファイルです。欠落・空のバナーは通常起動を妨げません。時間帯挨拶は現在時刻以前で直近の非空ファイルを日付をまたいで選び、全て空なら表示しません。ログイン用文書は1ファイル4096バイトまでで本体再起動時に読み直します。
 
+従来の `--menu-dir` は日英の主メニューをそれぞれ4096バイトまで読み込みます。下位メニュー（例 `board-ja.txt`）を省略すると、作業ディレクトリの `menus/` に同名のファイルがあればそちらを使います。従来の `--help-dir` は1項目16384バイトまでです。メニューとHELPに空のファイルやBOMだけのファイルを置くと読み込みに失敗します。
+
 バナー・歓迎・ニュース・誕生日・切断・局案内には、配布ツリーの `common/ja/` と `common/en/` に同名の標準テンプレートがあります。明示した `--display-local-dir`・`--display-dir` の解決規則を先に適用し、該当する定義がなければ従来の局ファイル、そのファイルがなければ配布標準を使います。従来ファイルのマクロ記号はそのまま表示します。空のバナー・歓迎・ニュース・切断ファイルは表示を抑止し、空の誕生日・局案内ファイルは標準表示を選びます。誕生日の祝辞は該当会員のログイン時だけ表示します。
+
+従来の `welcome.txt`・`systemnews.txt`・`birthday.txt` を空にするときは0バイトで保存してください。UTF-8のBOMだけが残るとこの3ファイルは読み込みに失敗します。従来の `banner.txt` はBOMだけでも空として扱います。
+
+Save empty legacy welcome, news and birthday files as zero bytes. A file containing only a UTF-8 BOM fails to load for these three messages. The legacy banner treats a BOM alone as empty.
+
+**自動検出した標準画面の適用範囲**
+
+標準画面を自動検出する場合、共通ファイルがあっても、その案内を使うUIだけが読み込みます。例えば個人用ファイルの使用量はMMM・MASHに適用されます。対象UIに専用の定義があればそちらが優先され、定義がないときだけ共通ファイルで補われます。専用の定義に誤りがあると読み込みに失敗するので、表示を変更するときは `--display-dir` と `--display-local-dir` を実際の配置に合わせて `--check-display-resources` で確認してください。
 
 **RTBBSの時間帯別挨拶**
 
@@ -46,6 +91,14 @@ Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` 
 | `common/ja/greeting-20.txt` | `こんばんは、${USER_NAME} さん。` | 20時から翌朝06時台 |
 
 1件だけなら終日その挨拶です。RTBBS専用の `ui/rtbbs/ja/` に時間割があれば共通の時間割より優先します。英語は `ja` を `en` に置き換えます。変更後は `--check-display-resources` で検査し、本体を再起動してください。
+
+表示幅を指定するには、たとえば `${USER_NAME:L12}` と書きます。幅は端末上の1〜240桁です。
+`L` は左寄せ、`R` は右寄せ、`C` は中央寄せです。幅を超える文字列は表示可能な部分まで切り詰めます。
+数値は指定幅を超えても桁を落としません。ゼロ埋めは数値専用です。非表示の分岐も書式検査の対象です。
+
+テンプレート自体はUTF-8で保存してください。文字の途中で切れたファイルは検査に失敗します。
+一方、会員名などの差し込み値に不正なバイトがあれば、表示時に `?` で置き換えます。
+この置換で会員情報は書き換わりません。
 
 時刻は `00` から `23` の2桁です。空またはBOMだけのファイルは飛ばします。指定先の時間割が言語フォールバックでも見つからない場合は、従来の `--login-text-dir` の挨拶をそのまま使います。表示ディレクトリを指定しない局では、これまでどおり従来の挨拶がなければ何も表示しません。
 
@@ -221,8 +274,28 @@ connections=128
 transfers=24
 ```
 
+同時接続数が「connections」に達すると、新しい接続だけを閉じます。
+既存の利用者はそのまま操作できます。空きができたら、もう一度接続してください。
+
+At the `connections` limit the server closes new connections.
+Current users can continue working. Reconnect when a slot becomes available.
+
+「file_bytes」は保管庫への取り込み、複製、アップロード開始時の1ファイルの上限です。
+値を下げても既存ファイルの情報は参照できます。一括選択の件数は「batch_files」で制限します。
+ワイルドカードでまとめて選ぶときは、1ファイルの上限と合計容量「batch_bytes」も確認します。
+上限と同じ値は有効です。いずれかを超えると、その検索の一部だけを選択することはありません。
+
+The file_bytes limit applies to imports, copies and new uploads. Lowering it
+keeps existing file details available. The batch_files limit caps the number
+of selected files. Wildcard matches also check each file and the batch_bytes
+total. Exact limits are allowed. An over-limit match returns no partial list.
+
 
 ## 保管庫・添付quota
+
+保管庫ごとの `limits.conf` では、コメントの `#` を行頭に置きます。空行は無視します。コメントを含め、改行を除く本文は LF の場合に1行158バイト以内に収めてください。長すぎる行や同じ項目の重複があると保管庫を開けません。
+
+`max_files` は次に発行できるファイル番号の上限です。欠番は詰めません。索引にない番号付きの `.bin` や `.part` も採番に影響するので、空き件数だけで判断しないでください。ファイル名の数字は最低8桁で、9桁以上の番号もそのまま使います。
 
 ```text
 # Copy to PUBLIC_VAULT/limits.conf and/or MEMBERS_FILE.mailfiles/limits.conf.
@@ -240,6 +313,10 @@ max_bytes=17179869184
 `all`（ゲスト閲覧可）、`member`（会員）、`none`（拒否）、`u2,u5`（最大32会員ID）、`l3`（レベル3以上）、`l2+g1+g4`（レベル2以上かつグループ1と4）を指定します。グループは1〜100。ゲスト投稿は別途BOARDGUEST ONが必要です。保管庫はallでも会員向けです。親閲覧条件を満たしてから対象の投稿・登録条件を確認します。
 
 オンライン変更は元のcatalog設定より優先されます。元ファイルの編集だけでオンライン設定を戻さず、BOARDINFO / FILEBOARDINFOとオンライン変更命令で確認・修正します。
+
+例えば、親の保管庫の閲覧条件が `g32+g33`、子が `g100` の場合、一般会員が子を開くにはグループ32・33・100のすべてに所属している必要があります。親にパスワードを設定したときは親の解錠も必要です。メニューの表示順を変更しても、その位置に移った別の保管庫に解錠状態が引き継がれることはありません。
+
+For example, if a parent vault requires `g32+g33` and its child requires `g100`, an ordinary member needs all three groups to read the child. A password on the parent also requires unlocking it. Changing the menu order does not transfer access to a different vault.
 
 
 ```text
@@ -403,6 +480,10 @@ MMM系の共通表示には `notices/signed-in.txt`（会員名）、`notices/po
 
 MMM・MASHの pfile が表示する使用量と上限は、共通の notices/personal-file-usage.txt の ITEM_SIZE と LIST_SIZE_LIMIT です。NET-COCKの VERSION とVSの I・_ は、各UIの notices/runtime-version.txt で表示を変更できます。ITEM_TITLE で実行中の本体の版名を表示できます。
 
+MASH の `v` と `version`、WWIV の BBS メニューの `I` でも、各UIの `notices/runtime-version.txt` に `${ITEM_TITLE}` を指定します。WWIV は版名の後に `menus/terminal-summary.txt` で端末設定を表示します。
+
+巡回対象のボードを表示する行は、BIG-Model、NET-COCK、WANI-BBS では `lists/subscription-row.txt`、VS では `lists/news-target.txt` で変更できます。UI・言語ごとのファイルに `${ITEM_ID}` と書くとボード番号、`${ITEM_TITLE}` と書くとボード名が表示されます。VS ではツリーで `*` を入力すると確認できます。
+
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
 
 ## FreeBSD rc.dの省略時既定値
@@ -473,13 +554,65 @@ MMM・MASHの pfile が表示する使用量と上限は、共通の notices/per
 
 `runtime [オプション] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]]` の順です。`liner-notes` はインストール時の実行名です。全オプションはポートより前へ置きます。
 
+ポートの後に指定できるファイルは最大3つです。ファイル数が多すぎる場合や待受先のIPv4アドレスに誤りがある場合は、局のデータベースを開く前に起動を中止します。
+
+Up to three file arguments may follow the port. The server rejects excess arguments or an invalid IPv4 bind address before opening the site database.
+
+`--admins`、`--link-accounts`、`--vault-dir` または内蔵SSHの待ち受けを使う局では、ポートに続けて掲示板ファイルと会員ファイルの両方を指定してください。カタログファイルを指定する場合はその後に置きます。
+
+When using `--admins`, `--link-accounts`, `--vault-dir` or the built-in SSH listener, supply both the board file and the member file after the port. The optional catalog file comes last.
+
 端末UIも起動引数で設定できます。端末UIの登録枠は16、識別子は最大31文字、許可一覧の上限はカンマを含め511バイトです。起動引数には導入済みの識別子を指定します。選択範囲は `--ui-policy FIXED|MEMBERS|ALL`、接続時の既定は `--ui-default NAME`、許可一覧は `--ui-allow NAME,...` です。例は `--ui-policy MEMBERS --ui-default rtbbs --ui-allow rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv,erika-k`。[KTBBS風UI](personal-settings.md#ktbbs-ui)、[WANI-BBS風UI](personal-settings.md#wani-bbs-ui)、[NET-COCK風UI](personal-settings.md#net-cock-ui)、[VS風UI](personal-settings.md#vs-ui)、[WWIV風UI](ui-wwiv.md)、[絵理香K版風UI](ui-erika-k.md)を参照してください。
 
 WANI-BBS風UIの対応版では `layout 掲示板番号 flat|mnotes|inherit` で表示形式を設定します。ボード管理権限が必要です。管理者は `layout default flat|mnotes` で局の既定値を変更できます。初期値はマルチノーツです。
 
 `--admins`, `--banner`, `--bind`, `--chat-log`, `--database`, `--database-structured`, `--disable`, `--doors`, `--gather-count`, `--goodbye`, `--help-dir`, `--id-digits`, `--id-first`, `--id-mode`, `--id-prefix`, `--idle-seconds`, `--lang`, `--level-seconds`, `--limits`, `--link-accounts`, `--login-text-dir`, `--max-articles`, `--max-mail`, `--max-user-posts`, `--menu`, `--menu-dir`, `--registration`, `--registration-form`, `--rtbbs-member-policy`, `--sysinfo`, `--telnet`, `--time-grace`, `--time-warning`, `--timezone`, `--user-log`, `--userlog-keep`, `--userlog-public`, `--vault-dir`, `--zmodem-helper`
 
-`--disable chat` / `--disable mail` / `--disable vault` は繰り返し指定できます。`--max-articles` / `--max-mail` / `--max-user-posts` は0でquotaなし。`--idle-seconds` は0〜86400で0は無入力切断なし。`--level-seconds LEVEL:SECONDS` は0〜5のレベルごと、0秒は時間制限なし。警告と猶予は `--time-warning` / `--time-grace`。`--gather-count` は0〜1000で0は無効です。`--userlog-keep` の0は保持件数無制限。`--user-log -` / `--chat-log -` は該当ログを無効にします。
+`--disable chat` / `--disable mail` / `--disable vault` は繰り返し指定できます。機能名は小文字で指定します。不正な値があると、その項目で起動処理が止まります。
+メール添付のバイナリ転送開始を止めるには `--disable mail`、保管庫のバイナリ転送開始を止めるには `--disable vault` を指定します。
+個人用のバイナリ転送開始はこの二つの設定に連動しません。いずれの場合も本人確認は必要です。
+
+Use lowercase feature names with `--disable`. You can repeat the option. An invalid value stops startup at that option.
+
+`--max-articles` / `--max-mail` / `--max-user-posts` は0でquotaなし。各値は0〜2147483646の十進数で指定します。先頭のゼロは使えます。符号や空白は含めません。`--idle-seconds` は0〜86400で0は無入力切断なし。`--level-seconds LEVEL:SECONDS` は0〜5のレベルごと、0秒は時間制限なし。警告と猶予は `--time-warning` / `--time-grace`。`--gather-count` は0〜1000で0は無効です。`--userlog-keep` の0は保持件数無制限。`--user-log -` / `--chat-log -` は該当ログを無効にします。
+
+掲示板ファイルを指定して直接起動する場合、`--user-log` の省略時は会員ファイル名に
+`.userlog` を付けます。会員ファイルがなければ掲示板ファイル名に付けます。
+`--chat-log` の省略時は会員ファイル名に `.chatlog` を付けます。
+会員ファイルの指定がない場合、チャットの保存先は自動では決まりません。
+サービス設定からログ名が渡される場合はそちらが優先されます。
+起動時にログを開けない場合は、元ファイルを保全してからパス、権限、他のプロセスによる使用状況を確認してください。
+
+When starting with a board file, the default user log is the member filename plus
+`.userlog`, or the board filename plus `.userlog` if no member file was specified.
+Only a member filename supplies a default chat log (`.chatlog`). Explicit log paths
+from the service take precedence. If a log fails to open, preserve it and check
+the path, permissions and whether another process holds the file.
+
+サーバーが処理結果を待つ間とバイナリ転送・ZMODEM転送中は、無入力による切断を保留します。会員レベル別の接続時間制限は延長されません。
+
+While a server request is pending or a binary or ZMODEM transfer is active, the idle timeout is suspended. The session time limit for the member’s level still applies.
+
+Doorの利用中、転送中、パスワードなどの秘密入力中は接続時間の警告と猶予の案内が表示されません。案内が出なくても、猶予が終わると切断されます。
+
+Session warnings and grace notices are suppressed during a Door session, a transfer or a secret prompt. The connection still closes when the grace period ends.
+
+大量の出力を受け取る間、サーバーは新しい入力の読み取りを一時的に控えます。端末側で受信を止めている場合は、コマンドを繰り返す前に受信を再開してください。
+
+The server may pause new input while output is queued. If you paused reception on your terminal, resume it before repeating a command.
+
+無入力とレベル別の時間には、それぞれ0〜86400秒を指定できます。例えば
+`--idle-seconds 600 --level-seconds 5:86400` は無入力10分、レベル5の接続時間24時間です。
+どちらかを0にしても、もう一方の制限は変わりません。
+
+Both limits accept 0 to 86400 seconds. For example, `--idle-seconds 600 --level-seconds 5:86400`
+sets a ten-minute idle timeout and a 24-hour session limit for level 5.
+Setting either value to zero disables only that limit.
+
+本体を直接起動する場合、記事・メール・会員別投稿の件数上限は0〜2147483646、
+時間警告・猶予とUSERLOG保持は0〜1000000の半角数字で指定します。
+符号や空白は付けません。引数の読み取りは最初の不正な指定で止まります。
+同じ項目を後で正しい値に指定し直しても、その前のエラーは取り消せません。
 
 サービススクリプトと本体の両方の値検査に従います。FreeBSD rc.d経由の時間警告・猶予は86400秒以内、USERLOG保持は本体が1000000件以内、Gatherは1000件以内です。接続制限は管理者免除でも、転送コネクタの無通信制限は免除しません。
 
@@ -503,6 +636,20 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 全端末UIの接続中の案内は、局固有表示ディレクトリの `common/<言語>/notices/` に置けます。無入力の予告と切断は `idle-warning.txt` と `idle-closed.txt`、接続期限の予告と猶予は `time-warning.txt` と `time-grace.txt`、Doorの開始案内は `door-start.txt` です。RTBBS独自の戻り方の説明を変更する例は `ui/rtbbs/ja/notices/door-start.txt` です。これらの案内は色なしのテキストで表示します。MMM系エディタの番号付き追加入力は `common/<言語>/prompts/editor-next-line.txt` で編集できます。`${ROW_NUMBER}` は次の入力行番号です。UI選択結果は言語別の `messages.txt` の `GUIDE_UI_*` 項目で変更できます。
 
+端末のメニューで配色の候補は `THEME LIST`、通信文字コードの候補は `CHARSET LIST` で確認します。コマンド名の英字は大文字・小文字を区別しません。引数との間には半角空白を入れます。
+
+通信文字コードを調べるだけなら、ログイン前でも `CHARSET LIST` を使えます。一覧を見ても接続中の設定は変わりません。`CHARSET SAVE` は今の方式を次回用に保存し、`CHARSET RESET` は次回用の指定を解除します。どちらもログイン後に実行します。
+
+CP932、Shift_JIS、EUC-JPは局が利用できる方式だけを選べます。選んだ方式で表示できない文字は通信時に `?` になる場合があります。元のUTF-8データは変わりません。
+
+Use `CHARSET LIST` to check which Japanese encodings are available. An unrepresentable character may appear as `?` without changing the stored UTF-8 text.
+
+Use `CHARSET LIST` even before login to see available encodings without switching. After login, `CHARSET SAVE` stores the current encoding for future sessions and `CHARSET RESET` clears that saved choice.
+
+ログイン前に `CHARSET UTF-8` と明示すると、現在の方式がすでにUTF-8でも、その接続では保存済みの設定より優先されます。候補の一覧を表示したり、利用できない方式を入力したりしても、この優先順位は変わりません。
+
+Selecting `CHARSET UTF-8` before login overrides your saved choice for that connection even when UTF-8 is already active. Listing codecs or entering an unsupported one leaves this preference unchanged.
+
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
 
 RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
@@ -516,6 +663,14 @@ RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.
 RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者には `ui/rtbbs/<言語>/menus/login-admin.txt`、担当SIGOPには `menus/sigop-hint.txt` の案内を挿入します。印がない場合は末尾に表示します。旧形式のメニュー本文に書かれたマクロ風の文字列はそのまま表示されます。
 
 RTBBSの管理者用回線一覧は `common/<言語>/lists/admin-connections-heading.txt`、`admin-connection-row.txt`、`admin-connections-footer.txt` で編集できます。ボードの運用設定は `reader/board-options.txt` が担当します。対象番号、並び順、記事数・バイト数上限、ログ保持件数、ボード種別、パスワード設定の有無を表示できます。
+
+管理者用回線一覧と電報の宛先一覧は、見出し・全行・末尾を合わせて96 KiB未満、
+各テンプレートの展開結果は32 KiB未満に収めてください。一覧の途中で展開に失敗すると
+その一覧は送信されません。行の装飾を増やす際は、接続数が多い状態でも確認してください。
+
+For the administrator's connection list and the telegram roster, keep each rendered
+fragment below 32 KiB and the complete list below 96 KiB, including the heading and
+footer. If a fragment fails to render, the list is withheld. Test longer rows with a full roster.
 
 Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
 

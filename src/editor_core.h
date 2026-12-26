@@ -73,6 +73,15 @@ typedef struct {
 } EditorMatch;
 
 /**
+ * @brief Check the text of a draft or snapshot without borrowing mutable edit state.
+ * @param[in] title Borrowed buffer of at least EDITOR_TITLE + 1 bytes.
+ * @param[in] body Borrowed buffer of at least CONTENT_BODY + 1 bytes.
+ * @param[out] out Dimensions, zeroed on failure if supplied.
+ * @return EDITOR_OK for terminated text with CRLF framing, otherwise EDITOR_INVALID.
+ */
+EditorOutcome editor_inspect_text(const char *title, const char *body, EditorInfo *out);
+
+/**
  * @brief Check storage, bounded string termination and CRLF framing.
  * @param[in] document Borrowed draft. Snapshot contents are not inspected.
  * @param[out] out Dimensions, zeroed on failure if supplied.

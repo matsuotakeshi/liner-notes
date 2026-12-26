@@ -46,6 +46,17 @@ static void envelopes(void) {
     snprintf(line, sizeof(line), "CONNECTOR SYNC %s %s", token, nonce);
     line[80] = 'g';
     assert(connector_envelope(line, 112, token).kind == CONNECTOR_NONE);
+    /* A bounded frame may be followed immediately by the next frame. */
+    memcpy(line + 80, nonce, 32);
+    line[112] = 'a';
+    line[113] = 0;
+    assert(connector_envelope(line, 112, token).kind == CONNECTOR_SYNC);
+    line[111] = 0;
+    assert(connector_envelope(line, 112, token).kind == CONNECTOR_NONE);
+    snprintf(line, sizeof(line), "CONNECTOR OPEN %sx", token);
+    assert(connector_envelope(line, 79, token).kind == CONNECTOR_OPEN);
+    line[78] = (char)0xff;
+    assert(connector_envelope(line, 79, token).kind == CONNECTOR_NONE);
     assert(connector_envelope("", 0, NULL).kind == CONNECTOR_NONE);
 }
 static int parse(const char *input, LinkWireRequest *q, char *body, size_t cap) {
@@ -67,6 +78,8 @@ static void links(void) {
         assert(parse(commands[i], &q, body, sizeof(body)));
         assert(q.action == actions[i] && !*body);
     }
+    assert(parse("LINKSCAN 0002147483647", &q, body, sizeof(body)) && q.cursor == 2147483647u);
+    assert(!parse("LINKSCAN 12x", &q, body, sizeof(body)) && !q.cursor && !q.action);
     const char *bad[] = {"LINKSNAP 0",  "LINKSCAN 2147483648", "LINKPAGE -1", "LINKPAGE 1 ",
                          "LINKSNAP +1", "LINKLOOKUP a b c",    "LINKAPPLY x", "LINK"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
@@ -168,6 +181,15 @@ static void snapshot(void) {
     assert(connector_state_format(&q, nonce, out, sizeof(out)));
     assert(strstr(out, "\"auto_id\":1") &&
            strstr(out, "\"registration_status\":\"pending\",\"issued_id\":\"ln00042\""));
+    receipt.login[0] = 0;
+    assert(connector_state_format(&q, nonce, out, sizeof(out)));
+    assert(strstr(out, "\"issued_id\":\"\""));
+    strcpy(receipt.login, "abcdefghijklmnopqrstuvwxyz0123_-");
+    assert(connector_state_format(&q, nonce, out, sizeof(out)));
+    memset(receipt.login, 'a', sizeof(receipt.login));
+    assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
+    strcpy(receipt.login, "Upper");
+    assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
     receipt.login[0] = '"';
     assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
 }

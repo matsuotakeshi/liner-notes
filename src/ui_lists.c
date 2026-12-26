@@ -1,4 +1,5 @@
 #include "ui_format_internal.h"
+#include "display_line.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -370,7 +371,8 @@ static int list_body(Ui *u, const char *wire, UiOutput *t) {
     }
     p += 2;
     while (*p) {
-        size_t len = strcspn(p, "\r\n");
+        DisplayLine line = display_line_span(p);
+        size_t len = line.length;
         char row[2048];
         if (len >= sizeof(row)) {
             return 0;
@@ -386,13 +388,7 @@ static int list_body(Ui *u, const char *wire, UiOutput *t) {
         if (!list_row(u, row, t)) {
             return 0;
         }
-        p += len;
-        if (*p == '\r') {
-            p++;
-        }
-        if (*p == '\n') {
-            p++;
-        }
+        p += len + line.ending;
     }
 
     list_footer(u, t, rows);

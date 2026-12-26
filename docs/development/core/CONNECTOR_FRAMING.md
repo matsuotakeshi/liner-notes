@@ -3,6 +3,9 @@
 ## Responsibility and trust
 
 `connector_core.h/.c` owns bounded large-command assembly and binary-v1 framing.
+The reader checks the prefix and gathers a complete payload before decoding its kind.
+`binary_v1.h` defines byte offsets and unaligned network-order field access for
+both the connector and vault replies. It never dispatches requests or authorizes access.
 It has no Session, BoardRequest, UI, socket, OpenSSL, database or account dependency.
 It allocates only a declared command block, never a complete uploaded file.
 Session maps decoded events to existing BoardRequest operations and retains:

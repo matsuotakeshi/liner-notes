@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
+#include "utf8_scalar.h"
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "app_limits.h"
@@ -37,12 +38,6 @@ static void editor_error(Session *s, EditorOutcome result) {
                          : result == EDITOR_LIMIT
                              ? "ERR body limit 262144 bytes; cancel or finish\r\n"
                              : "ERR draft line\r\n");
-}
-
-static int editor_view_write(void *context, const char *text) {
-    Session *s = context;
-    session_impl_queue_text(s, text);
-    return s->core.active;
 }
 
 static int edit_draft(Session *s, const char *line) {
@@ -84,12 +79,12 @@ static int edit_draft(Session *s, const char *line) {
 }
 
 unsigned session_impl_editor_count(const Session *s) {
-    EditorDocument d = {
-        (char *)rtbbs_const(s)->editor.draft.title, (char *)rtbbs_const(s)->editor.draft.body,
-        (char *)rtbbs_const(s)->editor.undo_title, (char *)rtbbs_const(s)->editor.undo_body,
-        (int *)&rtbbs_const(s)->editor.undo_available};
+    const SessionEditor *editor = &rtbbs_const(s)->editor;
     EditorInfo info;
-    return editor_inspect(&d, &info) == EDITOR_OK ? info.lines : 0;
+    if (editor_inspect_text(editor->draft.title, editor->draft.body, &info) != EDITOR_OK) {
+        return 0;
+    }
+    return info.lines;
 }
 
 static void editor_notice(Session *s, DisplayScreen screen, const char *en, const char *ja) {
@@ -128,12 +123,21 @@ static void preview_attachments(Session *s) {
     }
 }
 
-static void finish_editing(Session *s) {
-    SessionEditor *editor = &rtbbs(s)->editor;
+void session_editor_activate(SessionEditor *editor) {
+    editor->editing = 1;
+    editor->editor_input = RT_EDITOR_IDLE;
+    editor->editor_at = 1;
+}
+
+void session_editor_deactivate(SessionEditor *editor) {
     editor->editing = 0;
     editor->editor_upload = 0;
     editor->editor_confirm = 0;
     editor->editor_upload_question = 0;
+}
+
+static void finish_editing(Session *s) {
+    session_editor_deactivate(&rtbbs(s)->editor);
     session_impl_undo_clear(s);
 }
 
@@ -176,9 +180,7 @@ int session_impl_buffer_result(Session *s, const BoardResult *completion, uint64
         rtbbs(s)->editor.draft.op = ')';
         rtbbs(s)->editor.draft.action = completion->service_number == 1 ? 'B' : 'C';
         strcpy(rtbbs(s)->editor.draft.body, completion->draft_body);
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        rtbbs(s)->editor.editor_at = 1;
+        session_editor_activate(&rtbbs(s)->editor);
     }
     if (completion->service_action == '9') {
         if (!rtbbs(s)->editor.editing ||
@@ -211,9 +213,7 @@ int session_impl_board_editor_result(Session *s, const BoardResult *completion, 
             completion->service_action == '4' ? completion->service_number : 0;
         strcpy(rtbbs(s)->editor.draft.body, completion->draft_body);
         strcpy(rtbbs(s)->editor.draft.title, completion->draft_title);
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        rtbbs(s)->editor.editor_at = 1;
+        session_editor_activate(&rtbbs(s)->editor);
     }
     if (completion->service_action == '5') {
         rtbbs(s)->editor.editing = !completion->service_number;
@@ -616,6 +616,16 @@ static void invalid_line(Session *s) {
     session_impl_emit(s, "ERR draft line\r\n");
 }
 
+/* A rejected write has already stopped the session. Do not send a second error. */
+static int editor_output_ok(Session *s, EditorViewResult result) {
+    if (result == EDITOR_VIEW_MEMORY) {
+        session_impl_emit(s, "ERR board busy\r\n");
+    } else if (result != EDITOR_VIEW_OK && result != EDITOR_VIEW_OUTPUT) {
+        invalid_line(s);
+    }
+    return result == EDITOR_VIEW_OK;
+}
+
 static void editor_search(Session *s, LineCommand request) {
     if (request.kind != LINE_SEARCH) {
         invalid_line(s);
@@ -637,18 +647,10 @@ static void editor_search(Session *s, LineCommand request) {
     }
     unsigned matches = 0;
     EditorDocument document = editor_document(s);
-    EditorViewResult result =
-        editor_view_search(&document, first, last, query, rtbbs(s)->editor.editor_numbers,
-                           rtbbs(s)->presentation.ui.enabled, editor_view_write, s, &matches);
-    if (result == EDITOR_VIEW_MEMORY) {
-        session_impl_emit(s, "ERR board busy\r\n");
-        return;
-    }
-    if (result == EDITOR_VIEW_OUTPUT) {
-        return;
-    }
-    if (result != EDITOR_VIEW_OK) {
-        invalid_line(s);
+    EditorViewResult result = editor_view_search(
+        &document, first, last, query, rtbbs(s)->editor.editor_numbers,
+        rtbbs(s)->presentation.ui.enabled, session_queue_text_callback, s, &matches);
+    if (!editor_output_ok(s, result)) {
         return;
     }
     const DisplayMenuView view = {.row_count = matches};
@@ -677,13 +679,8 @@ static void editor_start_line(Session *s, LineCommand request) {
             return;
         }
         char old[INPUT_LINE_MAX + 1];
-        size_t length = span.size - 2; /* editor_range includes the terminating CRLF. */
-        if (length > INPUT_LINE_MAX) {
-            length = INPUT_LINE_MAX;
-            while (length && ((unsigned char)span.text[length] & 0xc0) == 0x80) {
-                length--;
-            }
-        }
+        /* editor_range includes the terminating CRLF. */
+        size_t length = utf8_prefix_bytes(span.text, span.size - 2, INPUT_LINE_MAX);
         memcpy(old, span.text, length);
         old[length] = 0;
         const DisplayListRow row = {.number = first, .description = old};
@@ -698,21 +695,10 @@ static void editor_list_lines(Session *s, LineCommand request, unsigned count) {
         return;
     }
     EditorDocument document = editor_document(s);
-    char *out = malloc(CONTENT_DISPLAY);
-    if (!out) {
-        session_impl_emit(s, "ERR board busy\r\n");
-        return;
-    }
     EditorViewResult result =
-        editor_view_lines(&document, request.first, request.last, rtbbs(s)->editor.editor_numbers,
-                          out, CONTENT_DISPLAY);
-    if (result == EDITOR_VIEW_OK) {
-        session_impl_queue_text(s, out);
-    }
-    free(out);
-    if (result != EDITOR_VIEW_OK) {
-        invalid_line(s);
-    }
+        editor_view_write_lines(&document, request.first, request.last,
+                                rtbbs(s)->editor.editor_numbers, session_queue_text_callback, s);
+    (void)editor_output_ok(s, result);
 }
 
 static void editor_add_lines(Session *s, LineCommandKind kind, unsigned count) {

@@ -12,6 +12,7 @@ typedef struct {
     uint64_t created;
     char author[33], title[81];
 } ArticleMetadata;
+/* Reject zero and IDs above the current count before accessing the index. */
 int article_repository_find(uint32_t article, ArticleMetadata *out);
 /* -1 visibility/storage failure; otherwise 0 visible, 1 concealed. */
 int article_repository_unavailable(uint32_t article);

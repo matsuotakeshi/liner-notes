@@ -45,6 +45,7 @@ def run(binary, sqlite):
             a = stack.enter_context(closing(Client(server.port)))
             b = stack.enter_context(closing(Client(server.port)))
             guest = stack.enter_context(closing(Client(server.port)))
+            later = stack.enter_context(closing(Client(server.port)))
             auth(a, 'alice')
             auth(b, 'bob')
             for command in ('GATHER READ', 'USERLOG', 'USERTABLE', 'USERSTATS'):
@@ -96,14 +97,38 @@ def run(binary, sqlite):
             assert through(a, b'GATHER END') == snapshot
             connections = rows(a, 'CONNECTIONS', b'END CONNECTIONS')
             connection_id = int(guest.greeting.split()[1])
-            assert any(
-                x.startswith(f'CONNECTION {connection_id} guest '.encode()) for x in connections
-            )
+            guest_prefix = f'CONNECTION {connection_id} guest '.encode()
+            guest_rows = [line for line in connections if line.startswith(guest_prefix)]
+            assert len(guest_rows) == 1, connections
+            address, port = guest.sock.getsockname()
+            assert guest_rows[0].split()[5] == f'{address}:{port}'.encode(), guest_rows
             expect(a, 'ANNOUNCE activity-notice', b'ANNOUNCE SENT')
             expect(
                 a, f'DISCONNECT {connection_id} CONFIRM', f'DISCONNECTED {connection_id}'.encode()
             )
             assert not guest.sock.recv(1)
+            # A completed disconnect must not leave a second target or stale report row.
+            expect(a, f'DISCONNECT {connection_id} CONFIRM', b'ERR no connection')
+            current = rows(a, 'CONNECTIONS', b'END CONNECTIONS')
+            assert not any(x.startswith(f'CONNECTION {connection_id} '.encode()) for x in current)
+            other_id = int(b.greeting.split()[1])
+            assert any(x.startswith(f'CONNECTION {other_id} '.encode()) for x in current)
+            # The free slot must not end a sweep before the following live connection.
+            later_id = int(later.greeting.split()[1])
+            live = [int(line.split()[1]) for line in current if line.startswith(b'CONNECTION ')]
+            assert live == [int(a.greeting.split()[1]), other_id, later_id], current
+            # A hole in the poll set must not shift socket events to a different session.
+            expect(later, 'PING', b'PONG')
+            with closing(Client(server.port)) as replacement:
+                replacement_id = int(replacement.greeting.split()[1])
+                assert replacement_id not in live and replacement_id != connection_id
+                later.send(b'PING\n')
+                replacement.send(b'CONNECTIONS\n')
+                assert later.line() == b'PONG'
+                assert replacement.line() == b'ERR admin required'
+                expect(a, f'DISCONNECT {later_id} CONFIRM', f'DISCONNECTED {later_id}'.encode())
+                assert not later.sock.recv(1)
+                expect(replacement, 'PING', b'PONG')
             expect(a, 'DISCONNECT 999999 CONFIRM', b'ERR no connection')
             expect(a, 'SHUTDOWN 30 activity-test', b'SHUTDOWN SCHEDULED 30')
             expect(a, 'SHUTDOWN CANCEL', b'SHUTDOWN CANCELLED')

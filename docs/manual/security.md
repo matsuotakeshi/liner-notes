@@ -8,6 +8,23 @@ Telnetは平文です。インターネットからの利用にはHTTPS WebUIま
 
 端末UIを切り替えても会員の管理権限とパスワード変更の試行間隔は共通です。個別トークや電報は、相手がログインし直した場合に宛先を選び直してください。
 
+パスワード変更前のログイン結果が遅れて届いても、変更後の接続には使えません。別の端末が切断された場合は、新しいパスワードでログインし直してください。
+
+A delayed login result from before a password change cannot restore access. If another terminal was disconnected, sign in again with the new password.
+
+自分でパスワードを変更すると、変更した端末ではそのまま利用を続けられます。同じ会員IDで変更前から接続している他の端末は、ログインし直す必要があります。
+
+When you change your password, you can continue on the same connection. Sign in again on other terminals that used the previous password.
+
+内蔵SSHでは、ログイン処理中に接続が終了した場合や、応答が元の接続に対応しない場合、その応答で新しい接続にログインすることはできません。接続をやり直して認証してください。
+
+If the original SSH connection closes during sign-in, its pending login reply cannot sign you in on a new connection. Reconnect and authenticate again.
+
+BIG-Model・WANI-BBS・NET-COCK・WWIV・絵理香K版風UIでパスワードを変更するときは、
+現在のパスワード、新しいパスワード、確認用の再入力の順に進みます。
+途中で中止するには、パスワードの入力欄で `/CANCEL` を大文字で入力してください。
+確認用の入力が一致しなかった場合は、最初からやり直してください。
+
 Webアカウントは私有spoolと設定を必要範囲で読み書きしますが、BBS原本を直接読みません。Cookie/CSRF/Originを検査し、任意のOSコマンド・SQL実行画面はありません。Webリンク管理は限定されたローカルソケットを使い、操作を渡す直前に現在の会員と管理権限を確認します。Webアカウントにリンクの秘密鍵・DBへの読取権を与えません。
 
 共有リンクは接続相手と発信元を別に登録し、公開鍵の指紋を別経路で照合します。会員・私信・保管庫は共有しません。識別鍵を失うと同じBBSとして復旧できなくなるため、専用DBと合わせて保存します。

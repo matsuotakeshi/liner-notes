@@ -2,7 +2,6 @@
 #include "app_limits.h"
 #include "board_features.h"
 #include "list_navigation_protocol.h"
-#include "registration_policy.h"
 #include "session_internal.h"
 #include "session_display.h"
 #include "vault_commands.h"
@@ -23,12 +22,7 @@ int session_impl_door_command(Session *s, char *line) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        int structured = s->core.structured;
-        if (!q.number && rtbbs(s)->presentation.game_menu) {
-            s->core.structured = 1;
-        }
-        session_impl_submit(s, &q);
-        s->core.structured = structured;
+        session_rtbbs_submit_reply(s, &q, RTBBS_GAME_REPLY);
         return 1;
     }
 
@@ -62,11 +56,10 @@ static void selection_notice(Session *s, DisplayScreen notice, int interactive, 
     }
 }
 
-/* The selected adapter can change during session_ui_choose. Capture display settings first. */
+/* The selected adapter can change during session_ui_apply_choice. Capture display settings first. */
 static void choose_ui(Session *s, const char *line) {
     int en = rtbbs(s)->presentation.ui.language == LANGUAGE_EN;
     int interactive = session_rtbbs_display_available(s);
-    const SessionUiConfig *config = &s->ui_binding.config;
     if (!strcmp(line, "UI")) {
         session_ui_list_choices(s, rtbbs(s)->presentation.ui.enabled);
         session_impl_prompt(s);
@@ -82,9 +75,6 @@ static void choose_ui(Session *s, const char *line) {
     if (rtbbs(s)->presentation.ui.enabled && !reset) {
         input = session_ui_choice_name(s, input);
     }
-    if (reset) {
-        input = config->adapters[config->default_index]->name;
-    }
     size_t n = strlen(input);
     if (!n || n >= sizeof(name)) {
         session_impl_emit(s, "ERR UI\r\n");
@@ -94,16 +84,24 @@ static void choose_ui(Session *s, const char *line) {
     for (size_t i = 0; i <= n; i++) {
         name[i] = input[i] >= 'A' && input[i] <= 'Z' ? (char)(input[i] + 32) : input[i];
     }
-    SessionUiSelection result = session_ui_choose(s, name);
+    SessionUiChoice choice = session_ui_apply_choice(s, name, reset);
     DisplayScreen notice;
-    if (result == SESSION_UI_SELECTED || result == SESSION_UI_UNCHANGED) {
-        if (s->core.user && session_ui_save_choice(s, reset ? "" : name)) {
-            session_impl_prompt(s);
-            return;
-        }
-        notice = s->core.user ? DISPLAY_GUIDE_UI_SAVE_FAILED : DISPLAY_GUIDE_UI_SESSION_ONLY;
-    } else {
-        notice = result == SESSION_UI_BUSY ? DISPLAY_GUIDE_UI_BUSY : DISPLAY_GUIDE_UI_DENIED;
+    switch (choice) {
+    case UI_CHOICE_SAVE_PENDING:
+        session_impl_prompt(s);
+        return;
+    case UI_CHOICE_SAVE_FAILED:
+        notice = DISPLAY_GUIDE_UI_SAVE_FAILED;
+        break;
+    case UI_CHOICE_SESSION_ONLY:
+        notice = DISPLAY_GUIDE_UI_SESSION_ONLY;
+        break;
+    case UI_CHOICE_BUSY:
+        notice = DISPLAY_GUIDE_UI_BUSY;
+        break;
+    default:
+        notice = DISPLAY_GUIDE_UI_DENIED;
+        break;
     }
     selection_notice(s, notice, interactive, en);
     session_impl_prompt(s);
@@ -531,111 +529,6 @@ static void next_page(const Ui *ui, char *mapped, size_t capacity) {
     snprintf(mapped, capacity, "%s %u", command, ui->next);
 }
 
-static void login_key(Session *s, char key) {
-    if (s->core.user) {
-        session_impl_emit(s, "ERR logout first\r\n");
-    } else if (!s->core.member_mode) {
-        session_impl_emit(s, "ERR members disabled\r\n");
-    } else if (key == 'G' && (members_auto_ids() || members_registration_mode() == 2)) {
-        session_rtbbs_command(s, "REGISTER");
-        return;
-    } else {
-        rtbbs(s)->presentation.ui.input = key == 'L' ? UI_LOGIN : UI_REGISTER;
-    }
-    session_impl_prompt(s);
-}
-
-static void compose_key(Session *s, char key) {
-    if (key == 'R' && !s->core.current) {
-        session_impl_emit(s, "ERR no current article\r\n");
-    } else if (s->core.member_mode && !s->core.user) {
-        BoardRequest q = {0};
-        q.op = 'e';
-        q.action = '?';
-        q.number = key == 'R' ? s->core.current : 0;
-        session_impl_submit(s, &q);
-    } else {
-        rtbbs(s)->presentation.ui.input = key == 'W' ? UI_POST : UI_REPLY;
-    }
-    session_impl_prompt(s);
-}
-
-static const char *shortcut(char key) {
-    static const struct {
-        char key;
-        const char *command;
-    } shortcuts[] = {
-        {'E', "FILES"}, {'K', "UNREAD"},  {'J', "NEXTBOARD"}, {'B', "BOARDS"},
-        {'N', "LIST"},  {'U', "UNREAD"},  {'F', "NEW"},       {'P', "PARENT"},
-        {'C', "CHILD"}, {'>', "NEXT"},    {'<', "PREV"},      {'T', "TREE"},
-        {'S', "SEEN"},  {'I', "ACCOUNT"}, {'O', "LOGOUT"},    {'Q', "QUIT"},
-    };
-    for (size_t i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++) {
-        if (shortcuts[i].key == key) {
-            return shortcuts[i].command;
-        }
-    }
-    return NULL;
-}
-
-/* Both prepare helpers return zero when the interaction is finished.
- * On success an empty buffer passes the original input to the command chain. */
-static int prepare_key_command(Session *s, char key, char *mapped, size_t capacity) {
-    Ui *ui = &rtbbs(s)->presentation.ui;
-    if (key >= 'a' && key <= 'z') {
-        key -= 'a' - 'A';
-    }
-    const char *command = shortcut(key);
-    if (command) {
-        snprintf(mapped, capacity, "%s", command);
-        return 1;
-    }
-    switch (key) {
-    case 'H':
-        session_impl_show_help(s, "");
-        session_impl_prompt(s);
-        return 0;
-    case 'V':
-        if (ui->view == UI_AUDIT) {
-            session_impl_audit_command(ui, 0, mapped, capacity);
-        } else {
-            snprintf(mapped, capacity, "AUDIT");
-        }
-        break;
-    case 'A':
-        ui->next_after_seen = 1;
-        snprintf(mapped, capacity, "SEEN");
-        break;
-    case 'X':
-        ui->input = UI_SEARCH_INPUT;
-        session_impl_prompt(s);
-        return 0;
-    case 'G':
-    case 'L':
-        if (key == 'G' && s->core.user && ui->view == UI_ARTICLE && s->core.current) {
-            snprintf(mapped, capacity, "GET %u", s->core.current);
-            break;
-        }
-        login_key(s, key);
-        return 0;
-    case 'W':
-    case 'R':
-        compose_key(s, key);
-        return 0;
-    case '+':
-        if (!ui->next) {
-            session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_NO_PAGE, MSG_NO_PAGE);
-            session_impl_prompt(s);
-            return 0;
-        }
-        next_page(ui, mapped, capacity);
-        break;
-    default:
-        break;
-    }
-    return 1;
-}
-
 static void file_number_hint(Session *s) {
     const int where = rtbbs(s)->presentation.ui.view;
     if (where == UI_FILEAUDIT) {
@@ -705,20 +598,23 @@ static void main_menu_input(Session *s, char *line) {
         session_impl_queue_text(s, "\r\nRAW\r\n");
         return;
     }
-    if (!strcmp(line, "?")) {
-        rtbbs(s)->presentation.ui.view = UI_HOME;
-        rtbbs(s)->presentation.ui.next = 0;
-        session_impl_show_menu(s, 1);
-        session_impl_prompt(s);
-        return;
-    }
+    /* Classic dispatch owns letter keys and help, including unknown shortcuts.
+     * Only page and article navigation pass through as single-key commands. */
     char mapped[MENU_COMMAND_CAPACITY];
     mapped[0] = 0;
-    if (*line && !line[1] && !prepare_key_command(s, *line, mapped, sizeof(mapped))) {
-        return;
-    }
-    if (!*mapped && *line >= '0' && *line <= '9' &&
-        !prepare_number_command(s, line, mapped, sizeof(mapped))) {
+    if (!strcmp(line, "+")) {
+        if (!ui->next) {
+            session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_NO_PAGE, MSG_NO_PAGE);
+            session_impl_prompt(s);
+            return;
+        }
+        next_page(ui, mapped, sizeof(mapped));
+    } else if (!strcmp(line, ">")) {
+        strcpy(mapped, "NEXT");
+    } else if (!strcmp(line, "<")) {
+        strcpy(mapped, "PREV");
+    } else if (*line >= '0' && *line <= '9' &&
+               !prepare_number_command(s, line, mapped, sizeof(mapped))) {
         return;
     }
     session_rtbbs_command(s, *mapped ? mapped : line);

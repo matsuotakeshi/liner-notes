@@ -1,7 +1,204 @@
 #include "userlog.h"
+#include "runtime_userlog.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+static void render_page(int table, uint64_t now, char *out, size_t size) {
+    if (table) {
+        userlog_table(2, 0, 0, now, out, size);
+    } else {
+        userlog_report(2, 0, 0, 0, now, out, size);
+    }
+}
+
+/* A complete RAW page fits in exactly its byte count plus the terminator. */
+static void check_page_capacity(int table, uint64_t now, const char *expected) {
+    char buffer[8192];
+    const size_t required = strlen(expected) + 1;
+    assert(required < sizeof(buffer));
+    const char *header =
+        table ? "USERTABLE LOGIN LOGOUT SECONDS COUNT TRANSPORT\r\n" : "USERLOG\r\n";
+    const char *row = table ? "SESSIONROW " : "USERROW ";
+    assert(!strncmp(expected, header, strlen(header)));
+    const char *line = expected + strlen(header);
+    for (unsigned i = 0; i < 8; i++) {
+        assert(!strncmp(line, row, strlen(row)));
+        const char *end = strstr(line, "\r\n");
+        assert(end);
+        line = end + 2;
+    }
+    assert(!strncmp(line, "END NEXT ", 9));
+    memset(buffer, '!', sizeof(buffer));
+    render_page(table, now, buffer, required);
+    assert(!memcmp(buffer, expected, required) && buffer[required] == '!');
+    for (size_t size = 0; size < required; size++) {
+        memset(buffer, '!', required);
+        render_page(table, now, buffer, size);
+        assert(!size || !buffer[0]);
+        for (size_t i = size; i < required; i++) {
+            assert(buffer[i] == '!');
+        }
+    }
+}
+
+/** Compare the structured and RAW cursors, including errors after a successful page. */
+static void check_reports(uint64_t now) {
+    UserlogReport history;
+    UserlogSessionPage sessions;
+    char text[8192];
+    char marker[64];
+    assert(!userlog_snapshot(2, 0, 0, 0, now, &history));
+    assert(history.count == 8 && history.next);
+    userlog_report(2, 0, 0, 0, now, text, sizeof(text));
+    check_page_capacity(0, now, text);
+    snprintf(marker, sizeof(marker), "END NEXT %u\r\n", history.next);
+    assert(strstr(text, marker));
+    assert(!userlog_session_page(2, 0, 0, now, &sessions));
+    assert(sessions.next && sessions.next != history.next);
+    userlog_table(2, 0, 0, now, text, sizeof(text));
+    check_page_capacity(1, now, text);
+    snprintf(marker, sizeof(marker), "END NEXT %u\r\n", sessions.next);
+    assert(strstr(text, marker));
+
+    const char *error = userlog_snapshot(2, UINT32_MAX, 0, 0, now, &history);
+    assert(error && !history.next && !history.count);
+    userlog_report(2, UINT32_MAX, 0, 0, now, text, sizeof(text));
+    assert(!strcmp(text, error));
+    error = userlog_session_page(2, UINT32_MAX, 0, now, &sessions);
+    assert(error && !sessions.next && !sessions.count);
+    userlog_table(2, UINT32_MAX, 0, now, text, sizeof(text));
+    assert(!strcmp(text, error));
+
+    assert(!userlog_snapshot(2, 0, 0, 1, now, &history));
+    assert(!history.count && !history.next && history.logins == 12);
+    userlog_report(2, 0, 0, 1, now, text, sizeof(text));
+    assert(strstr(text, "END USERSTATS\r\n") && !strstr(text, "END NEXT"));
+}
+
+/* After reusing a slot, all three reports must still use the requested scope. */
+static void check_report_scope(uint64_t now) {
+    UserlogReport report;
+    UserlogSessionPage sessions;
+    assert(!userlog_snapshot(5, 0, 0, 1, now, &report));
+    assert(report.user == 5 && report.logins == 1 && report.seconds == 11);
+    assert(!userlog_snapshot(5, 0, 1, 1, now, &report));
+    assert(!report.user && report.logins == 15 && report.seconds == 115);
+    assert(!userlog_snapshot(5, 0, 0, 0, now, &report));
+    assert(report.count && !report.next);
+    for (unsigned i = 0; i < report.count; i++) {
+        assert(report.rows[i].user == 5);
+    }
+    assert(!userlog_session_page(5, 0, 1, now, &sessions));
+    assert(sessions.count == 8 && sessions.next);
+    assert(sessions.rows[0].user == 6 && sessions.rows[1].user == 6);
+    assert(sessions.rows[2].user == 5 && sessions.rows[3].user == 2);
+    assert(!userlog_session_page(5, sessions.next, 0, now, &sessions));
+    assert(!sessions.count && !sessions.next);
+}
+
+/* An unrelated service label or cursor cannot broaden the authorized scope. */
+static void check_runtime_reports(uint64_t now) {
+    static BoardResult result;
+    result.structured = 1;
+    result.service_number = 6;
+    result.service_next = UINT32_MAX;
+    strcpy(result.service_text, "ALL");
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_TABLE, .target = 5};
+    runtime_userlog_result(&result, now);
+    assert(!result.feedback.failed && result.page.kind == OPERATION_PAGE_USERTABLE);
+    assert(result.feedback.page_found && !result.feedback.page_next);
+    assert(result.page.data.usertable.count == 1 && result.page.data.usertable.rows[0].user == 5);
+
+    memset(&result, 0, sizeof(result));
+    result.structured = 1;
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_STATS, .target = 6};
+    runtime_userlog_result(&result, now);
+    assert(result.page.kind == OPERATION_PAGE_USERSTATS && !result.feedback.page_found);
+    assert(result.page.data.userlog.user == 6 && result.page.data.userlog.logins == 2);
+
+    memset(&result, 0, sizeof(result));
+    result.structured = 1;
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_HISTORY, .all = 1};
+    runtime_userlog_result(&result, now);
+    assert(result.page.kind == OPERATION_PAGE_USERLOG && result.feedback.page_found);
+    assert(result.feedback.page_next && result.feedback.page_next == result.page.data.userlog.next);
+
+    result.userlog_request.cursor = UINT32_MAX;
+    uint32_t previous = result.feedback.page_next;
+    runtime_userlog_result(&result, now);
+    assert(result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
+    assert(result.page.kind == OPERATION_PAGE_USERLOG && result.feedback.page_next == previous);
+
+    memset(&result, 0, sizeof(result));
+    result.userlog_request = (ActivityLogRequest){.kind = ACTIVITY_STATS, .target = 5};
+    runtime_userlog_result(&result, now);
+    assert(!result.page.kind && !result.feedback.page_found && !result.feedback.failed);
+    assert(strstr(result.text, "USERSTATS 5 LOGINS 1 SECONDS 11 "));
+    result.userlog_request.cursor = UINT32_MAX;
+    runtime_userlog_result(&result, now);
+    assert(!result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
+}
+
+/* Checkpoints consume the scan budget even though neither view displays them. */
+static void check_scan_limit(void) {
+    uint64_t now = 5000000;
+    assert(userlog_connect(3, "RAW", now));
+    assert(userlog_update(3, 7, now));
+    UserlogReport history;
+    UserlogSessionPage table;
+    assert(!userlog_snapshot(7, 0, 0, 0, now, &history));
+    assert(history.count == 1 && history.rows[0].kind == 'L');
+    uint32_t login = history.rows[0].id;
+
+    for (unsigned i = 0; i < 255; i++) {
+        now += 60000;
+        assert(userlog_update(3, 7, now));
+    }
+    assert(!userlog_snapshot(7, 0, 0, 0, now, &history));
+    assert(!userlog_session_page(7, 0, 0, now, &table));
+    assert(history.count == 1 && table.count == 1);
+    assert(history.next == login && table.next == login);
+
+    now += 60000;
+    assert(userlog_update(3, 7, now));
+    assert(!userlog_snapshot(7, 0, 0, 0, now, &history));
+    assert(!userlog_session_page(7, 0, 0, now, &table));
+    assert(!history.count && !table.count);
+    assert(history.next == login + 1 && table.next == login + 1);
+    assert(!userlog_snapshot(7, history.next, 0, 0, now, &history));
+    assert(!userlog_session_page(7, table.next, 0, now, &table));
+    assert(history.count == 1 && history.rows[0].id == login && !history.next);
+    assert(table.count == 1 && table.rows[0].ordinal == 1 && !table.next);
+    assert(table.rows[0].seconds == 256 * 60 && !table.rows[0].logout_at);
+    assert(userlog_disconnect(3, now));
+}
+
+/* A final account update can coincide with transport shutdown. */
+static void check_slot_reuse(const char *path) {
+    assert(userlog_connect(3, "RAW", 4000000));
+    assert(userlog_update(3, 5, 4001000));
+    assert(userlog_update(3, 6, 4012000));
+    assert(userlog_disconnect(3, 4012000));
+    assert(userlog_disconnect(3, 4013000));
+    assert(userlog_connect(3, "TELNET", 4014000));
+    assert(userlog_update(3, 6, 4015000));
+    assert(userlog_disconnect(3, 4022000));
+    userlog_close();
+    assert(userlog_open(path));
+
+    UserlogSessionPage page;
+    assert(!userlog_session_page(5, 0, 0, 4030000, &page));
+    assert(page.count == 1 && page.rows[0].seconds == 11 && page.rows[0].logout_at);
+    uint32_t first = page.rows[0].connection;
+    assert(!userlog_session_page(6, 0, 0, 4030000, &page));
+    assert(page.count == 2 && !page.next);
+    assert(page.rows[1].connection == first && page.rows[1].seconds == 0);
+    assert(page.rows[0].connection != first && page.rows[0].seconds == 7);
+    assert(page.rows[0].logout_at && page.rows[1].logout_at);
+    assert(!strcmp(page.rows[0].transport, "TELNET") && !strcmp(page.rows[1].transport, "RAW"));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char text[8192];
@@ -30,6 +227,27 @@ int main(int argc, char **argv) {
     assert(userlog_open(argv[1]));
     userlog_report(2, 0, 0, 1, 3000000, text, sizeof(text));
     assert(strstr(text, "LOGINS 3 SECONDS 88"));
+    /* Ordinals on the next page include earlier logins, even after a restart. */
+    for (int i = 0; i < 9; i++) {
+        assert(userlog_connect(3, "RAW", 3000000));
+        assert(userlog_update(3, 2, 3000000));
+        assert(userlog_disconnect(3, 3001000));
+    }
+    check_reports(3002000);
+    UserlogSessionPage page;
+    assert(!userlog_session_page(2, 0, 0, 3002000, &page));
+    assert(page.count == 8 && page.next);
+    assert(page.rows[0].ordinal == 12 && page.rows[7].ordinal == 5);
+    assert(!userlog_session_page(2, page.next, 0, 3002000, &page));
+    assert(page.count == 4 && !page.next);
+    assert(page.rows[0].ordinal == 4 && page.rows[3].ordinal == 1);
+    assert(page.rows[3].seconds == 65 && !strcmp(page.rows[3].transport, "TELNET"));
+    assert(userlog_session_page(2, UINT32_MAX, 0, 3002000, &page));
+    assert(!page.count && !page.next);
+    check_slot_reuse(argv[1]);
+    check_report_scope(4030000);
+    check_runtime_reports(4030000);
+    check_scan_limit();
     userlog_close();
     puts(
         "PASS: monotonic duration, checkpointed crash recovery, concurrent sessions and logout exclusion");

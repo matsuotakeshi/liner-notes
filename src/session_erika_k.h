@@ -43,10 +43,9 @@ typedef struct {
     char body[CONTENT_BODY + 3];
     unsigned scan_at, scan_count;
     uint32_t scan_boards[MMM_SCAN_MAX], scan_catalog_next, scan_index_next;
-    char old_password[129], new_password[129];
+    MmmPasswordChange change;
     ChatPresence connections;
-    unsigned long peer;
-    uint64_t peer_generation;
+    MmmTelegramTarget destination;
 } ErikaUi;
 
 static inline int erika_active(const Session *s) {
@@ -69,8 +68,9 @@ void erika_line(Session *, char *);
 int erika_secret(const Session *);
 int erika_ready(const Session *);
 void erika_password(Session *, char *);
-int erika_sysop_editor_send(Session *);
 int erika_automatic(const Session *);
+int erika_keep_board(const Session *);
+int erika_board_map(const Session *);
 void erika_stop(Session *);
 void erika_tick(Session *);
 void erika_result(Session *, MmmJob, const OperationResult *, SessionResultView);
@@ -79,7 +79,6 @@ void erika_telegram_result(Session *, int);
 const char *erika_date(uint64_t, char out[32]);
 
 int erika_board_line(Session *, ErikaCommand);
-void erika_boards(Session *, const ArticleBoardsPage *);
 void erika_board_ready(Session *);
 int erika_board_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 int erika_bookmark_line(Session *, ErikaCommand);

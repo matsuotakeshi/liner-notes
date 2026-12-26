@@ -1,0 +1,89 @@
+#ifndef LINER_COMMAND_WORD_H
+#define LINER_COMMAND_WORD_H
+
+/** @file
+ * @brief Locate a command and its arguments. Each UI interprets its own keys.
+ */
+#include <string.h>
+
+/** Fold only ASCII letters. Keep the remaining bytes independent of LC_CTYPE. */
+static inline unsigned char command_ascii_upper(unsigned char c) {
+    return c >= 'a' && c <= 'z' ? (unsigned char)(c - 'a' + 'A') : c;
+}
+
+static inline unsigned char command_ascii_lower(unsigned char c) {
+    return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
+}
+
+/** Fold exactly count bytes. The spans must be identical or disjoint.
+ * The caller decides whether the span includes the terminating NUL. */
+static inline void command_upper_bytes(char *dst, const char *src, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        dst[i] = (char)command_ascii_upper((unsigned char)src[i]);
+    }
+}
+
+/** Match an uppercase ASCII key at byte zero. Only literal spaces separate
+ * the borrowed argument. A bare key returns the terminator, a mismatch NULL.
+ * Unlike command_word_scan, this syntax accepts neither leading space nor tabs
+ * as separators. Do not fold the argument or trim trailing text. */
+static inline const char *command_space_argument(const char *line, const char *key) {
+    while (*key) {
+        if (command_ascii_upper((unsigned char)*line) != (unsigned char)*key) {
+            return NULL;
+        }
+        line++;
+        key++;
+    }
+    return !*line || *line == ' ' ? line + strspn(line, " ") : NULL;
+}
+
+/** The caller selects a writable NUL-terminated field, not the whole input line. */
+static inline void command_lowercase(char *field) {
+    for (unsigned char *p = (unsigned char *)field; *p; p++) {
+        *p = command_ascii_lower(*p);
+    }
+}
+
+typedef struct {
+    char *word;
+    size_t length;
+    char *argument;
+} CommandWord;
+
+/** Borrow spans of a NUL-terminated line. Only space and tab separate words.
+ * An absent word or argument points at the terminating NUL.
+ */
+static inline CommandWord command_word_scan(char *line) {
+    char *word = line + strspn(line, " \t");
+    size_t length = strcspn(word, " \t");
+    char *end = word + length;
+    return (CommandWord){word, length, end + strspn(end, " \t")};
+}
+
+/** Split a writable line in place, replacing only the first separator after
+ * the word. Both returned pointers borrow the original storage.
+ */
+static inline CommandWord command_word_split(char *line) {
+    CommandWord token = command_word_scan(line);
+    if (token.word[token.length]) {
+        token.word[token.length] = '\0';
+    }
+    return token;
+}
+
+/** Copy the ASCII-folded word into a separate zeroed key of at least two bytes.
+ * Keep the invalid-key marker for overlong words, never a valid prefix.
+ * Return the borrowed argument without changing any byte of the input.
+ */
+static inline char *command_word_upper(char *line, char *key, size_t capacity) {
+    CommandWord token = command_word_scan(line);
+    if (token.length >= capacity) {
+        key[0] = '\x01';
+        return token.argument;
+    }
+    command_upper_bytes(key, token.word, token.length);
+    return token.argument;
+}
+
+#endif

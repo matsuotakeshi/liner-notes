@@ -27,7 +27,8 @@ typedef struct {
     uint32_t reading_board, cursor, title_next, board_next, scan_page_next;
     uint32_t mail_id, target_id, log_next;
     uint32_t seen_article, seen_board; /* Last body awaiting transport drain. */
-    char password, old_password[129], new_password[129];
+    char password;
+    MmmPasswordChange change;
     int restore, quiet, ansi, title_list, mail_sent, sysop_mail, reading, all_pending;
     char article_page[CONTENT_BODY + 3];
     size_t page_offset;
@@ -35,10 +36,10 @@ typedef struct {
     char author[33], filter[81];
     uint32_t scan_boards[MMM_SCAN_MAX];
     unsigned scan_count, scan_index;
-    int pds_batch, disconnect_after, file_upload, file_next_is_dirs;
+    int pds_batch, file_upload, file_next_is_dirs;
     uint32_t dir_base, dir_selected, dir_next, file_next;
     unsigned dir_count;
-    uint32_t file_delete, file_sizes[BATCH_CAPACITY];
+    uint32_t file_delete;
     char dirs[8][49], labels[8][81], dir_label[81], pending_label[81];
     uint64_t file_since;
     uint32_t dir_pending;
@@ -62,19 +63,20 @@ int wwiv_setting(Session *, WwivCoreAction, const char *, unsigned);
 void wwiv_enter(Session *s);
 void wwiv_tick(Session *s);
 int wwiv_secret(const Session *);
+int wwiv_receipt_pending(const Session *);
 void wwiv_password(Session *, char *);
 int wwiv_ready(const Session *s);
 int wwiv_prompt(Session *s);
 void wwiv_menu(Session *s, int requested);
+/** Render editor help using the current attachment state. */
+void wwiv_editor_menu(Session *s);
 void wwiv_help(Session *s, const char *topic);
 void wwiv_line(Session *s, char *text);
 int wwiv_editor(Session *s, char *text);
-int wwiv_sysop_editor_send(Session *s);
 void wwiv_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void wwiv_board(Session *);
 void wwiv_refresh(Session *);
 int wwiv_keep_board(const Session *);
-void wwiv_transfer_finished(Session *, int ok);
 void wwiv_pds_line(Session *, WwivCommand);
 void wwiv_pds_menu(Session *);
 void wwiv_pds_result(Session *, MmmJob, const OperationResult *, SessionResultView);

@@ -1,10 +1,8 @@
 #include "vs_input.h"
+#include "command_word.h"
 #include <stddef.h>
 #include <string.h>
 
-static unsigned char ascii(unsigned char c) {
-    return c >= 'a' && c <= 'z' ? (unsigned char)(c - 'a' + 'A') : c;
-}
 static unsigned char letter(const unsigned char **text) {
     const unsigned char *p = *text;
     unsigned char c = *p++;
@@ -18,7 +16,7 @@ static unsigned char letter(const unsigned char **text) {
         }
     }
     *text = p;
-    return ascii(c);
+    return command_ascii_upper(c);
 }
 
 VsCommand vs_command(char *line) {
@@ -32,10 +30,52 @@ VsCommand vs_command(char *line) {
             out.argument = line;
             return out;
         }
-        out.key[n++] = (char)ascii(c);
+        out.key[n++] = (char)c;
     }
     out.argument = (char *)p + strspn((char *)p, " \t");
     return out;
+}
+
+typedef struct {
+    const char *key;
+    VsEditAction action;
+} EditKey;
+
+static VsEditAction edit_action(const EditKey *keys, const char *key) {
+    for (; keys->key; keys++) {
+        if (!strcmp(keys->key, key)) {
+            return keys->action;
+        }
+    }
+    return VS_EDIT_INVALID;
+}
+
+VsEditInput vs_edit_parse(char *line, int confirming) {
+    static const EditKey answers[] = {{"L", VS_EDIT_LIST},   {"A", VS_EDIT_APPEND},
+                                      {"Y", VS_EDIT_SAVE},   {"N", VS_EDIT_CANCEL},
+                                      {"Q", VS_EDIT_CANCEL}, {NULL, VS_EDIT_INVALID}};
+    static const EditKey commands[] = {
+        {"//", VS_EDIT_MENU},      {"/H", VS_EDIT_HELP},    {"/?", VS_EDIT_HELP},
+        {"/ES", VS_EDIT_SAVE},     {"/POST", VS_EDIT_SAVE}, {"/ABT", VS_EDIT_CANCEL},
+        {"/CAN", VS_EDIT_CANCEL},  {"/A", VS_EDIT_APPEND},  {"/TITLE", VS_EDIT_TITLE},
+        {"/CLR", VS_EDIT_CLEAR},   {"/NEW", VS_EDIT_CLEAR}, {"/L", VS_EDIT_LIST},
+        {"/LN", VS_EDIT_NUMBERED}, {"/I", VS_EDIT_INSERT},  {"/O", VS_EDIT_REPLACE},
+        {"/D", VS_EDIT_DELETE},    {NULL, VS_EDIT_INVALID}};
+    if (confirming) {
+        /* Only an empty line confirms. Whitespace and invalid keys do not. */
+        VsEditAction answer = *line ? edit_action(answers, vs_command(line).key) : VS_EDIT_SAVE;
+        return (VsEditInput){answer, NULL};
+    }
+    if (*line != '/') {
+        return (VsEditInput){VS_EDIT_TEXT, NULL};
+    }
+    char *parameter = strchr(line, ':');
+    if (parameter) {
+        *parameter++ = 0;
+    }
+    VsCommand command = vs_command(line);
+    return (VsEditInput){edit_action(commands, command.key),
+                         parameter ? parameter : command.argument};
 }
 
 static int token(const char **p, char *out, size_t capacity) {
@@ -84,13 +124,15 @@ VsDirect vs_direct(const char *line) {
         }
         if (!out.parent)
             return (VsDirect){0};
-        if (!(ascii((unsigned char)p[0]) == 'Y' && p[1] == 0) &&
-            !token(&p, out.title, sizeof(out.title)))
+        if (!(command_ascii_upper((unsigned char)p[0]) == 'Y' && p[1] == 0) &&
+            !token(&p, out.title, sizeof(out.title))) {
             return (VsDirect){0};
+        }
     } else if (!token(&p, out.title, sizeof(out.title)))
         return (VsDirect){0};
-    if (ascii((unsigned char)*p) != 'Y' || p[1])
+    if (command_ascii_upper((unsigned char)*p) != 'Y' || p[1]) {
         return (VsDirect){0};
+    }
     out.kind = key == 'W' ? VS_DIRECT_BASE : VS_DIRECT_REPLY;
     return out;
 }

@@ -2,7 +2,8 @@
 #include "catalog_group_repository.h"
 #include "members.h"
 #include "app_limits.h"
-#include "moderation.h"
+#include "group_epoch_internal.h"
+#include "group_bits.h"
 #include <string.h>
 static CatalogGroupOutcome authorize(const CatalogActor *actor) {
     switch (catalog_core_admin(actor)) {
@@ -35,8 +36,10 @@ CatalogGroupOutcome catalog_group_delegate(const CatalogActor *actor, uint32_t b
     CatalogGroupOutcome result = authorize(actor);
     if (result != GROUP_CORE_OK)
         return result;
-    if (!catalog_exists(board) || group > 100 || (group && !catalog_group(board, group)))
+    if (!catalog_exists(board) || group > GROUP_NUMBER_MAX ||
+        (group && !catalog_group(board, group))) {
         return GROUP_CORE_INVALID;
+    }
     return catalog_group_repository_delegate(actor->user, board, group)
                ? GROUP_CORE_OK
                : GROUP_CORE_SETTINGS_STORAGE;
@@ -49,19 +52,18 @@ CatalogGroupOutcome catalog_group_move(const CatalogActor *actor, uint32_t board
     CatalogGroupOutcome result = authorize(actor);
     if (result != GROUP_CORE_OK)
         return result;
-    if (!catalog_exists(board) || !from || from > 100 || !to || to > 100 || from == to ||
-        !catalog_group(board, from))
+    if (!catalog_exists(board) || !group_move_valid(from, to) || !catalog_group(board, from)) {
         return GROUP_CORE_INVALID;
+    }
     uint32_t total = members_count();
     if (total > MEMBER_MAX)
         return GROUP_CORE_MEMBER_STORAGE;
+    /* Recovery must never inherit an intent that requires truncating an ACL. */
+    if (!catalog_group_move_fits(board, from, to)) {
+        return GROUP_CORE_INVALID;
+    }
     if (!catalog_group_repository_move(actor->user, board, from, to))
         return GROUP_CORE_SETTINGS_STORAGE;
-    /* Preserve BOARDGROUP's inclusive slot invalidation, including vacant IDs.
-     * Unlike GROUPMOVE's named-account loop this intentionally visits all slots. */
-    for (uint32_t user = 1; user <= total; user++)
-        moderation_credentials_changed(user);
-    out->through = total;
-    out->actor_epoch = moderation_epoch(actor->user);
+    *out = group_epoch_advance(GROUP_EPOCH_ALL, total, actor->user);
     return GROUP_CORE_OK;
 }

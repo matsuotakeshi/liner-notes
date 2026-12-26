@@ -115,6 +115,12 @@ def run(binary):
             alice.until(NOTES)
             alice.cmd("/", MAIN)
 
+            assert b"Scanlist saved." in alice.cmd("scanlist SeT   @retro.g  #2", MAIN)
+            assert b"Invalid command or argument" in alice.cmd("scanlist ReSeT #2", MAIN)
+            assert b"Invalid command or argument" in alice.cmd("scanlist -D #2", MAIN)
+            assert b"#3 @retro.g" in alice.cmd("scanlist", MAIN)
+            assert b"Scanlist saved." in alice.cmd("scanlist ReSeT", MAIN)
+            assert b"default" in alice.cmd("scanlist", MAIN)
             assert b"Scanlist saved." in alice.cmd("scanlist set @retro.g #2", MAIN)
             assert b"unavailable" in alice.cmd("scanlist set @retro.g #3", MAIN)
             own = alice.cmd("scanlist", MAIN)

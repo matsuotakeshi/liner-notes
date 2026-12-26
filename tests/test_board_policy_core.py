@@ -115,7 +115,30 @@ def run(binary, sqlite):
             enter(member, 3, SECRET)
             guide = rows(member, 'INFO 3', b'END INFO')
             assert 'Managed guide 日本語'.encode() in guide, guide
+            # Another board's post must survive automatic and forced retention.
+            assert cmd(a, 'BOARD 4').startswith(b'BOARD 4')
+            outside = post(a, 'outside article', 'outside body')
+            log_path = Path(str(store) + '.boardaccess')
+            for _ in range(63):
+                assert read(member, article)[2] == 'original body\r\n'
+            if not sqlite:
+                assert log_path.stat().st_size == 8 + 66 * 4096
             assert read(member, article)[2] == 'original body\r\n'
+            if not sqlite:
+                assert log_path.stat().st_size == 8 + 3 * 4096
+            reads = [
+                row.split()
+                for row in rows(manager, 'BOARDACCESS 3')
+                if row.startswith(b'ACCESSROW ')
+            ]
+            assert [row[1:5] for row in reads] == [
+                [b'3', str(article).encode(), b'3', b'R'],
+                [b'2', str(article).encode(), b'3', b'R'],
+            ], reads
+            other = rows(a, 'BOARDACCESS 4')
+            assert len(other) == 3 and other[1].startswith(
+                f'ACCESSROW 1 {outside} 1 P '.encode()
+            ), other
             expect(manager, 'BOARDPASS 2 NONE CONFIRM', b'BOARD PASSWORD SAVED')
             expect(
                 manager,
@@ -130,6 +153,17 @@ def run(binary, sqlite):
             auth(manager, 'manager')
             for command in ('BOARDOPTIONS 3', 'BOARDPASS 2', 'INFOEDIT 3', 'BOARDACCESS 3'):
                 expect(manager, command, b'ERR admin required')
+            assert rows(a, 'BOARDACCESS 4') == other
+        with closing(start()) as server, closing(Client(server.port)) as admin:
+            auth(admin, 'admin')
+            assert rows(admin, 'BOARDACCESS 4') == other
+            assert rows(admin, 'BOARDACCESS 3') == [b'BOARDACCESS 3', b'END NEXT 0']
+            assert cmd(admin, 'BOARD 4').startswith(b'BOARD 4')
+            assert read(admin, outside)[2] == 'outside body\r\n'
+            after = rows(admin, 'BOARDACCESS 4')
+            assert after[1].startswith(f'ACCESSROW 2 {outside} 1 R '.encode()), after
+            assert after[2:] == other[1:], after
+        print(f'PASS: cross-board access retention at 63/64, reset and restart; SQLite={sqlite}')
         if not sqlite:
             assert SECRET.encode() not in Path(str(store) + '.boardpolicy').read_bytes()
     print(

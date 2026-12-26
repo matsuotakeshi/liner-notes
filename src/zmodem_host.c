@@ -61,10 +61,9 @@ int zhost_answer(ZHost *h, const char *s) {
     (void)s;
     return 0;
 }
-void zhost_receipt(ZHost *h, unsigned *i, uint64_t *s, int *r) {
-    (void)h;
-    *i = *s = 0;
-    *r = 0;
+ZHostReceipt zhost_receipt(const ZHost *host) {
+    (void)host;
+    return (ZHostReceipt){0};
 }
 void zhost_stop(ZHost *h) {
     (void)h;
@@ -90,6 +89,7 @@ int zhost_progress(ZHost *h, uint64_t *b, uint64_t *t) {
     return 0;
 }
 #else
+#include "hex_lower.h"
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -105,9 +105,9 @@ struct ZHost {
     int progress, wire_drained;
     uint64_t progress_bytes, progress_total, idle;
     pid_t pid;
-    int wire, control, waiting, done, eof, exited, status, recovery;
-    uint64_t started, size;
-    unsigned id;
+    int wire, control, waiting, done, eof, exited, status;
+    uint64_t started;
+    ZHostReceipt receipt;
     unsigned char input[8192];
     size_t input_size;
     char buffered[1100];
@@ -141,110 +141,157 @@ int zhost_supported(const char *path) {
 }
 void zhost_reap(uint64_t now) {
     clock_now = now;
-    for (int i = 0; i < ZMODEM_MAX; i++)
-        if (retired[i].pid) {
-            int status;
-            pid_t p = waitpid(retired[i].pid, &status, WNOHANG);
-            if (p == retired[i].pid || (p < 0 && errno == ECHILD)) {
-                retired[i].pid = 0;
-                if (active)
-                    active--;
-            } else if (now - retired[i].at > 2000)
-                kill(-retired[i].pid, SIGKILL);
+    for (int i = 0; i < ZMODEM_MAX; i++) {
+        pid_t child = retired[i].pid;
+        if (!child) {
+            continue;
         }
+        int status;
+        pid_t result = waitpid(child, &status, WNOHANG);
+        if (result == child || (result < 0 && errno == ECHILD)) {
+            retired[i].pid = 0;
+            if (active) {
+                active--;
+            }
+        } else if (now - retired[i].at > 2000) {
+            kill(-child, SIGKILL);
+        }
+    }
 }
-ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *user, const char *text,
-                   unsigned port, uint64_t now, unsigned protocol) {
-    zhost_reap(now);
-    if (active >= ln_limit("TRANSFERS", ZMODEM_MAX) || !zhost_supported(helper))
-        return NULL;
-    int personal = zhost_personal_receive(receive) || receive == ZHOST_SEND_BINARY;
-    if (personal && receive != ZHOST_RECEIVE_PERSONAL && protocol != 0)
-        return NULL;
-    ZHost *h = calloc(1, sizeof(*h) + (personal ? ZHOST_PERSONAL_MAX + 1u : 0));
-    if (!h)
-        return NULL;
-    h->personal = personal ? receive : 0;
-    if (personal)
-        h->payload = (char *)(h + 1);
+
+typedef struct {
+    int wire;
+    int control;
+} HelperChannels;
+
+/* Keep both child endpoints above stdio and descriptor 3, even with closed standard streams.
+ * On failure neither the host nor the caller owns an open descriptor. */
+static int open_channels(ZHost *h, HelperChannels *child) {
     int wire[2], control[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, wire)) {
-        free(h);
-        return NULL;
+        return 0;
     }
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, control)) {
         close(wire[0]);
         close(wire[1]);
-        free(h);
-        return NULL;
+        return 0;
     }
-    /* Duplicate child endpoints above stdio/control before fork. */
-    int wi = fcntl(wire[1], F_DUPFD, 4), ct = fcntl(control[1], F_DUPFD, 4);
+    child->wire = fcntl(wire[1], F_DUPFD, 4);
+    child->control = fcntl(control[1], F_DUPFD, 4);
     close(wire[1]);
     close(control[1]);
-    if (wi < 0 || ct < 0) {
-        if (wi >= 0)
-            close(wi);
-        if (ct >= 0)
-            close(ct);
+    if (child->wire < 0 || child->control < 0) {
+        if (child->wire >= 0) {
+            close(child->wire);
+        }
+        if (child->control >= 0) {
+            close(child->control);
+        }
         close(wire[0]);
         close(control[0]);
+        return 0;
+    }
+    h->wire = wire[0];
+    h->control = control[0];
+    return 1;
+}
+
+/* Match the action argument of scripts/zmodem_host.py. Protocol zero has no prefix. */
+static const char *helper_action(int mode, unsigned protocol, char *buffer, size_t capacity) {
+    static const char *const actions[] = {
+        [VAULT_DOWNLOAD] = "send",
+        [VAULT_UPLOAD] = "receive",
+        [VAULT_SEND_BATCH] = "batch",
+        [VAULT_UPLOAD_IN] = "receive-in",
+        [MAIL_UPLOAD] = "receive-mail",
+        [MAIL_DOWNLOAD] = "send-mail",
+        [VAULT_UPLOAD_BATCH] = "receive-many",
+        [VAULT_RESUME] = "receive-resume",
+        [MAIL_RESUME] = "receive-mail-resume",
+        [VAULT_RESUME_BATCH] = "receive-many-resume",
+        [MAIL_SEND_BATCH] = "batch-mail",
+        [MAIL_UPLOAD_BATCH] = "receive-mail-many",
+        [MAIL_RESUME_BATCH] = "receive-mail-many-resume",
+        [ZHOST_RECEIVE_PERSONAL] = "receive-pfile",
+        [ZHOST_RECEIVE_BINARY] = "receive-pfile-bin",
+        [ZHOST_SEND_BINARY] = "send-pfile-bin",
+    };
+    static const char codes[] = "zxygmtsk";
+    const char *action = "receive";
+    if (mode >= 0 && (size_t)mode < sizeof(actions) / sizeof(actions[0])) {
+        action = actions[mode];
+    }
+    if (!protocol) {
+        return action;
+    }
+    if (protocol >= sizeof(codes) - 1) {
+        return NULL;
+    }
+    int length = snprintf(buffer, capacity, "%c-%s", codes[protocol], action);
+    return length >= 0 && (size_t)length < capacity ? buffer : NULL;
+}
+
+static void child_descriptors(HelperChannels child, long maxfd) {
+    if (setpgid(0, 0) < 0 || dup2(child.wire, STDIN_FILENO) < 0 ||
+        dup2(child.wire, STDOUT_FILENO) < 0 || dup2(child.control, 3) < 0) {
+        _exit(126);
+    }
+    int nullfd = open("/dev/null", O_WRONLY);
+    if (nullfd < 0 || dup2(nullfd, STDERR_FILENO) < 0) {
+        _exit(126);
+    }
+    for (int fd = 4; fd < maxfd; fd++) {
+        close(fd);
+    }
+}
+
+ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *user, const char *text,
+                   unsigned port, uint64_t now, unsigned protocol) {
+    zhost_reap(now);
+    if (active >= ln_limit("TRANSFERS", ZMODEM_MAX) || !zhost_supported(helper)) {
+        return NULL;
+    }
+    int personal = zhost_personal_transfer(receive);
+    if (personal && receive != ZHOST_RECEIVE_PERSONAL && protocol != 0) {
+        return NULL;
+    }
+    ZHost *h = calloc(1, sizeof(*h) + (personal ? ZHOST_PERSONAL_MAX + 1u : 0));
+    if (!h) {
+        return NULL;
+    }
+    if (personal) {
+        h->personal = receive;
+        h->payload = (char *)(h + 1);
+    }
+    HelperChannels child;
+    if (!open_channels(h, &child)) {
         free(h);
         return NULL;
     }
-    char number[24], service[24];
+    /* Prepare strings in the parent. Keep invalid protocol failure after descriptor setup. */
+    char number[24], service[24], selected[48];
     snprintf(number, sizeof(number), "%u", id);
     snprintf(service, sizeof(service), "%u", port);
+    const char *action = helper_action(receive, protocol, selected, sizeof(selected));
     long maxfd = sysconf(_SC_OPEN_MAX);
-    if (maxfd < 0)
-        maxfd = 65536;
     pid_t pid = fork();
     if (!pid) {
-        if (setpgid(0, 0) < 0 || dup2(wi, STDIN_FILENO) < 0 || dup2(wi, STDOUT_FILENO) < 0 ||
-            dup2(ct, 3) < 0)
-            _exit(126);
-        int nullfd = open("/dev/null", O_WRONLY);
-        if (nullfd < 0 || dup2(nullfd, STDERR_FILENO) < 0)
-            _exit(126);
-        for (int fd = 4; fd < maxfd; fd++)
-            close(fd);
-        const char *action = receive == ZHOST_SEND_BINARY      ? "send-pfile-bin"
-                             : receive == ZHOST_RECEIVE_BINARY ? "receive-pfile-bin"
-                             : personal                        ? "receive-pfile"
-                             : receive == 12                   ? "receive-mail-many-resume"
-                             : receive == 11                   ? "receive-mail-many"
-                             : receive == 10                   ? "batch-mail"
-                             : receive == 9                    ? "receive-many-resume"
-                             : receive == 8                    ? "receive-mail-resume"
-                             : receive == 7                    ? "receive-resume"
-                             : receive == 6                    ? "receive-many"
-                             : receive == 5                    ? "send-mail"
-                             : receive == 4                    ? "receive-mail"
-                             : receive == 3                    ? "receive-in"
-                             : receive == 2                    ? "batch"
-                             : receive                         ? "receive"
-                                                               : "send";
-        const char *codes[] = {"z", "x", "y", "g", "m", "t", "s", "k"};
-        char selected[48];
-        if (protocol > 7)
-            _exit(127);
-        snprintf(selected, sizeof(selected), "%s-%s", codes[protocol], action);
-        execl(helper, helper, protocol ? selected : action, number, user, text, service,
-              (char *)NULL);
+        child_descriptors(child, maxfd < 0 ? 65536 : maxfd);
+        if (action) {
+            execl(helper, helper, action, number, user, text, service, (char *)NULL);
+        }
         _exit(127);
     }
-    close(wi);
-    close(ct);
+    close(child.wire);
+    close(child.control);
     if (pid < 0) {
-        close(wire[0]);
-        close(control[0]);
+        close(h->wire);
+        close(h->control);
         free(h);
         return NULL;
     }
     setpgid(pid, pid);
     h->pid = pid;
-    h->wire = wire[0];
-    h->control = control[0];
     h->started = now;
     active++;
     if (nonblock(h->wire) || nonblock(h->control)) {
@@ -253,6 +300,7 @@ ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *use
     }
     return h;
 }
+
 int zhost_room(ZHost *h) {
     return h->input_size < sizeof(h->input);
 }
@@ -289,13 +337,6 @@ int zhost_answer(ZHost *h, const char *text) {
     h->command_size = 0;
     return 1;
 }
-static int hex_digit(char ch) {
-    if (ch >= '0' && ch <= '9')
-        return ch - '0';
-    if (ch >= 'a' && ch <= 'f')
-        return ch - 'a' + 10;
-    return -1;
-}
 /* The helper can only pull successive chunks of this session's snapshot.
  * No file name, offset or member identifier is accepted from it. */
 int zhost_personal_source(ZHost *h, const char *data, size_t size) {
@@ -309,7 +350,8 @@ int zhost_personal_source(ZHost *h, const char *data, size_t size) {
 }
 
 static int personal_next(ZHost *h) {
-    static const char hex[] = "0123456789abcdef";
+    enum { CHUNK_BYTES = 500 };
+    _Static_assert(5 + 2 * CHUNK_BYTES + 1 <= sizeof(h->answer), "personal DATA frame");
     if (h->personal != ZHOST_SEND_BINARY || !h->source_ready || h->source_end || h->answer_size)
         return 0;
     if (h->sent == h->personal_size) {
@@ -319,11 +361,14 @@ static int personal_next(ZHost *h) {
     } else {
         memcpy(h->answer, "DATA ", 5);
         h->answer_size = 5;
-        for (unsigned i = 0; i < 500 && h->sent < h->personal_size; i++) {
-            unsigned char byte = (unsigned char)h->payload[h->sent++];
-            h->answer[h->answer_size++] = hex[byte >> 4];
-            h->answer[h->answer_size++] = hex[byte & 15];
+        if (h->sent < h->personal_size) {
+            size_t remaining = h->personal_size - h->sent;
+            size_t count = remaining < CHUNK_BYTES ? remaining : CHUNK_BYTES;
+            const unsigned char *bytes = (const unsigned char *)h->payload + h->sent;
+            h->answer_size += hex_lower_encode(h->answer + h->answer_size, bytes, count);
+            h->sent += count;
         }
+        /* The framing newline replaces the encoder's trailing NUL. */
         h->answer[h->answer_size++] = '\n';
     }
     h->command_size = 0;
@@ -335,13 +380,154 @@ static int personal_chunk(ZHost *h) {
         length / 2 > ZHOST_PERSONAL_MAX - h->personal_size)
         return 0;
     for (size_t i = 6; i < h->command_size; i += 2) {
-        int hi = hex_digit(h->command[i]), lo = hex_digit(h->command[i + 1]);
-        if (hi < 0 || lo < 0 || (h->personal == ZHOST_RECEIVE_PERSONAL && !(hi || lo)))
+        int byte = hex_lower_decode_byte(h->command + i);
+        if (byte < 0 || (h->personal == ZHOST_RECEIVE_PERSONAL && byte == 0)) {
             return 0;
-        h->payload[h->personal_size++] = (char)((hi << 4) | lo);
+        }
+        h->payload[h->personal_size++] = (char)byte;
     }
     return 1;
 }
+
+static void failed_receipt(ZHost *h) {
+    h->done = -1;
+    h->receipt.recovery = 0;
+    if (!strncmp(h->command, "DONE RECOVER ", 13)) {
+        h->receipt.recovery = 1;
+        fprintf(stderr, "ZMODEM recovery: %s\n", h->command + 13);
+        return;
+    }
+    if (strncmp(h->command, "DONE FAIL ", 10)) {
+        return;
+    }
+    /* The session maps these stable receipt codes to transfer messages. */
+    static const char *const reasons[] = {"NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"};
+    for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); i++) {
+        if (!strcmp(h->command + 10, reasons[i])) {
+            h->receipt.recovery = (int)i + 2;
+            fprintf(stderr, "ZMODEM failure: %s\n", reasons[i]);
+            return;
+        }
+    }
+}
+
+static int accept_receipt(ZHost *h) {
+    if (h->personal && strncmp(h->command, "DONE FAIL ", 10)) {
+        if (h->personal == ZHOST_SEND_BINARY && (!h->source_end || h->answer_size)) {
+            return 0;
+        }
+        h->receipt.size = h->personal_size;
+        char expected[64];
+        snprintf(expected, sizeof(expected), "DONE OK 0 %zu", h->personal_size);
+        if (strcmp(h->command, expected)) {
+            return 0;
+        }
+        h->command_size = 0;
+        h->done = 1;
+    } else if (sscanf(h->command, "DONE OK %u %" SCNu64, &h->receipt.id, &h->receipt.size) == 2) {
+        h->done = 1;
+    } else {
+        failed_receipt(h);
+    }
+    return 1;
+}
+
+typedef enum { CONTROL_ERROR, CONTROL_YIELD, CONTROL_CONTINUE } ControlStep;
+
+static ControlStep control_record(ZHost *h, uint64_t now) {
+    h->command[h->command_size] = 0;
+    if (!strcmp(h->command, "NEXT")) {
+        if (!personal_next(h)) {
+            return CONTROL_ERROR;
+        }
+        h->started = now;
+    } else if (!strncmp(h->command, "PFILE ", 6)) {
+        if (!personal_chunk(h)) {
+            return CONTROL_ERROR;
+        }
+        h->command_size = 0;
+        h->started = now;
+        return CONTROL_CONTINUE;
+    } else if (!strncmp(h->command, "PROGRESS ", 9)) {
+        char extra;
+        if (sscanf(h->command, "PROGRESS %" SCNu64 " %" SCNu64 " %c", &h->progress_bytes,
+                   &h->progress_total, &extra) != 2 ||
+            h->progress_bytes > h->progress_total || h->progress_total > 17179869184ULL) {
+            return CONTROL_ERROR;
+        }
+        h->progress = 1;
+        h->started = now;
+        h->command_size = 0;
+    } else if (!strncmp(h->command, "IDLE ", 5)) {
+        unsigned seconds;
+        char extra;
+        if (sscanf(h->command, "IDLE %u %c", &seconds, &extra) != 1 || seconds < 1 ||
+            seconds > 3600) {
+            return CONTROL_ERROR;
+        }
+        h->idle = (uint64_t)(seconds + 5) * 1000;
+        h->command_size = 0;
+    } else if (!strncmp(h->command, "DONE ", 5)) {
+        if (!accept_receipt(h)) {
+            return CONTROL_ERROR;
+        }
+    } else {
+        int admin = !strcmp(h->command, "ADMIN");
+        if (h->personal && !admin) {
+            return CONTROL_ERROR;
+        }
+        h->waiting = 1;
+        if (!admin) {
+            h->started = now;
+        }
+    }
+    return CONTROL_YIELD;
+}
+
+static ControlStep refill_control(ZHost *h) {
+    ssize_t n = read(h->control, h->buffered, sizeof(h->buffered));
+    if (n < 0) {
+        return again() ? CONTROL_YIELD : CONTROL_ERROR;
+    }
+    if (!n) {
+        h->control_eof = 1;
+        return CONTROL_YIELD;
+    }
+    h->cursor = 0;
+    h->available = (size_t)n;
+    return CONTROL_CONTINUE;
+}
+
+/* Process at most one command per turn, except consecutive personal chunks.
+ * Bound both by the same byte budget and retain partial lines across turns. */
+static int pump_control(ZHost *h, uint64_t now) {
+    for (size_t budget = 0; budget < sizeof(h->command); budget++) {
+        if (h->cursor == h->available) {
+            ControlStep step = refill_control(h);
+            if (step != CONTROL_CONTINUE) {
+                return step == CONTROL_YIELD;
+            }
+        }
+        char ch = h->buffered[h->cursor++];
+        if (h->done) {
+            return 0;
+        }
+        if (ch == '\n') {
+            ControlStep step = control_record(h, now);
+            if (step != CONTROL_CONTINUE) {
+                return step == CONTROL_YIELD;
+            }
+            continue;
+        }
+        if ((unsigned char)ch < 32 || (unsigned char)ch == 127 ||
+            h->command_size >= sizeof(h->command) - 1) {
+            return 0;
+        }
+        h->command[h->command_size++] = ch;
+    }
+    return 1;
+}
+
 int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_t), void *context,
                uint64_t now) {
     if (!h->exited) {
@@ -369,103 +555,11 @@ int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_
     else if (!again())
         return -1;
     h->wire_drained = n <= 0;
-    if (zhost_control_fd(h) >= 0) {
-        /* Keep one record per pump and preserve any following records. A
-         * split line still passes through the same size and byte checks. */
-        for (size_t budget = 0; budget < sizeof(h->command); budget++) {
-            if (h->cursor == h->available) {
-                ssize_t k = read(h->control, h->buffered, sizeof(h->buffered));
-                if (k < 0) {
-                    if (!again())
-                        return -1;
-                    break;
-                }
-                if (!k) {
-                    h->control_eof = 1;
-                    break;
-                }
-                h->cursor = 0;
-                h->available = (size_t)k;
-            }
-            char ch = h->buffered[h->cursor++];
-            if (h->done)
-                return -1;
-            if (ch == '\n') {
-                h->command[h->command_size] = 0;
-                if (!strcmp(h->command, "NEXT")) {
-                    if (!personal_next(h))
-                        return -1;
-                    h->started = now;
-                    break;
-                }
-                if (!strncmp(h->command, "PFILE ", 6)) {
-                    if (!personal_chunk(h))
-                        return -1;
-                    h->command_size = 0;
-                    h->started = now;
-                    continue;
-                }
-                if (!strncmp(h->command, "PROGRESS ", 9)) {
-                    char extra;
-                    if (sscanf(h->command, "PROGRESS %" SCNu64 " %" SCNu64 " %c",
-                               &h->progress_bytes, &h->progress_total, &extra) != 2 ||
-                        h->progress_bytes > h->progress_total || h->progress_total > 17179869184ULL)
-                        return -1;
-                    h->progress = 1;
-                    h->started = now;
-                    h->command_size = 0;
-                } else if (!strncmp(h->command, "IDLE ", 5)) {
-                    unsigned seconds;
-                    char extra;
-                    if (sscanf(h->command, "IDLE %u %c", &seconds, &extra) != 1 || seconds < 1 ||
-                        seconds > 3600)
-                        return -1;
-                    h->idle = (uint64_t)(seconds + 5) * 1000;
-                    h->command_size = 0;
-                } else if (!strncmp(h->command, "DONE ", 5)) {
-                    if (h->personal && strncmp(h->command, "DONE FAIL ", 10)) {
-                        if (h->personal == ZHOST_SEND_BINARY && (!h->source_end || h->answer_size))
-                            return -1;
-                        h->size = h->personal_size;
-                        char expected[64];
-                        snprintf(expected, sizeof(expected), "DONE OK 0 %zu", h->personal_size);
-                        if (strcmp(h->command, expected))
-                            return -1;
-                        h->done = 1;
-                        h->command_size = 0;
-                    } else if (sscanf(h->command, "DONE OK %u %" SCNu64, &h->id, &h->size) == 2)
-                        h->done = 1;
-                    else {
-                        h->done = -1;
-                        h->recovery = !strncmp(h->command, "DONE RECOVER ", 13);
-                        if (h->recovery)
-                            fprintf(stderr, "ZMODEM recovery: %s\n", h->command + 13);
-                        const char *reasons[] = {"NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"};
-                        for (int reason = 0; reason < 4; reason++)
-                            if (!strncmp(h->command, "DONE FAIL ", 10) &&
-                                !strcmp(h->command + 10, reasons[reason])) {
-                                h->recovery = reason + 2;
-                                fprintf(stderr, "ZMODEM failure: %s\n", reasons[reason]);
-                                break;
-                            }
-                    }
-                } else {
-                    if (h->personal && strcmp(h->command, "ADMIN"))
-                        return -1;
-                    h->waiting = 1;
-                    if (strcmp(h->command, "ADMIN"))
-                        h->started = now;
-                }
-                break;
-            }
-            if ((unsigned char)ch < 32 || (unsigned char)ch == 127 ||
-                h->command_size >= sizeof(h->command) - 1)
-                return -1;
-            h->command[h->command_size++] = ch;
-        }
+    if (zhost_control_fd(h) >= 0 && !pump_control(h, now)) {
+        return -1;
     }
     if (now - h->started > (h->idle > 600000 ? h->idle : 600000)) {
-        h->recovery = 5;
+        h->receipt.recovery = 5;
         return -1;
     }
     if (!h->exited || !h->eof)
@@ -485,10 +579,8 @@ const char *zhost_personal_payload(ZHost *h, size_t *size) {
     *size = h->personal_size;
     return h->personal_ok ? h->payload : NULL;
 }
-void zhost_receipt(ZHost *h, unsigned *id, uint64_t *size, int *recovery) {
-    *id = h->id;
-    *size = h->size;
-    *recovery = h->recovery;
+ZHostReceipt zhost_receipt(const ZHost *host) {
+    return host ? host->receipt : (ZHostReceipt){0};
 }
 int zhost_progress(ZHost *h, uint64_t *bytes, uint64_t *total) {
     if (!h || !h->progress || !h->wire_drained)

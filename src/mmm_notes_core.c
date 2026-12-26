@@ -158,53 +158,122 @@ static int lower_pattern(char *pattern) {
     return *pattern != 0;
 }
 
+/** Return the entry policy shared by saved targets, rules and explicit selection. */
+static ArticleOutcome enter_scan_board(const ArticleActor *actor, uint32_t board,
+                                       ArticleBoardEntry *entry) {
+    ArticleOutcome result = article_enter_board(actor, board, entry);
+    if (result == ARTICLE_OK && (entry->password_board || entry->menu)) {
+        return ARTICLE_BOARD_DENIED;
+    }
+    return result;
+}
+
+typedef enum { SCAN_FLAT, SCAN_NOTES, SCAN_RULE } ScanSource;
+
+/**
+ * @brief Skip newly inaccessible targets on read. Explicit saves must report denials instead.
+ * @note Only rule expansion retains the requested ID and mode. Flat profiles need no labels.
+ */
+static ArticleOutcome append_scan_board(const ArticleActor *actor, uint32_t board,
+                                        ScanSource source, MmmScanMode mode, MmmScanList *out) {
+    ArticleBoardEntry entry;
+    ArticleOutcome result = enter_scan_board(actor, board, &entry);
+    if (result == ARTICLE_BOARD_DENIED) {
+        return ARTICLE_OK;
+    }
+    if (result != ARTICLE_OK) {
+        return result;
+    }
+    if (out->count == MMM_SCAN_MAX) {
+        return ARTICLE_INVALID_QUERY;
+    }
+    MmmScanBoard *row = &out->rows[out->count];
+    uint32_t id = source == SCAN_RULE ? board : entry.id;
+    if (source != SCAN_FLAT && !mmm_notes_label_get(id, row->label)) {
+        return ARTICLE_SETTINGS_STORAGE;
+    }
+    row->board = id;
+    row->mode = mode;
+    strcpy(row->title, entry.title);
+    out->count++;
+    return ARTICLE_OK;
+}
+
+/** Keep a fully filtered personal list distinct from the default scan of all boards. */
+static ArticleOutcome saved_scan_boards(const ArticleActor *actor, const uint32_t *boards,
+                                        unsigned count, ScanSource source, MmmScanList *out) {
+    out->custom = count != 0;
+    for (unsigned i = 0; i < count; i++) {
+        ArticleOutcome result = append_scan_board(actor, boards[i], source, MMM_SCAN_NEW, out);
+        if (result != ARTICLE_OK) {
+            memset(out, 0, sizeof(*out));
+            return result;
+        }
+    }
+    return ARTICLE_OK;
+}
+
+typedef struct {
+    char labels[CATALOG_MAX + 1][MMM_LABEL_MAX + 1];
+    unsigned char used[CATALOG_MAX + 1];
+} ScanExpansion;
+
+/** Numeric targets and the universal pattern need no label lookup to select boards. */
+static ArticleOutcome load_rule_labels(const MmmScanTargets *rules, ScanExpansion *state) {
+    for (unsigned i = 0; i < rules->count; i++) {
+        const MmmBoardTarget *rule = &rules->targets[i];
+        if (rule->board || !strcmp(rule->label, "*")) {
+            continue;
+        }
+        for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
+            if (catalog_exists(id) && !mmm_notes_label_get(id, state->labels[id])) {
+                return ARTICLE_SETTINGS_STORAGE;
+            }
+        }
+        break;
+    }
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome apply_scan_rule(const ArticleActor *actor, const MmmBoardTarget *rule,
+                                      ScanExpansion *state, MmmScanList *out) {
+    uint32_t first = rule->board ? rule->board : 1;
+    uint32_t last = rule->board ? rule->board : CATALOG_MAX;
+    for (uint32_t id = first; id <= last; id++) {
+        if (state->used[id] || (!rule->board && !match_pattern(rule->label, state->labels[id]))) {
+            continue;
+        }
+        state->used[id] = 1;
+        if (rule->exclude) {
+            continue;
+        }
+        ArticleOutcome result = append_scan_board(actor, id, SCAN_RULE, rule->mode, out);
+        if (result != ARTICLE_OK) {
+            return result;
+        }
+    }
+    return ARTICLE_OK;
+}
+
+/** Exclude first, then let the first matching inclusion set the order and mode. */
 static ArticleOutcome expand_rules(const ArticleActor *actor, const MmmScanTargets *rules,
                                    MmmScanList *out) {
-    char labels[CATALOG_MAX + 1][MMM_LABEL_MAX + 1] = {0};
-    unsigned char used[CATALOG_MAX + 1] = {0};
-    int labelled = 0;
-    for (unsigned i = 0; i < rules->count; i++)
-        if (!rules->targets[i].board && strcmp(rules->targets[i].label, "*"))
-            labelled = 1;
-    if (labelled)
-        for (uint32_t id = 1; id <= CATALOG_MAX; id++)
-            if (catalog_exists(id) && !mmm_notes_label_get(id, labels[id]))
-                return ARTICLE_SETTINGS_STORAGE;
-
-    out->custom = 1;
-    for (unsigned i = 0; i < rules->count; i++) {
-        const MmmBoardTarget *rule = &rules->targets[i];
-        if (!rule->exclude)
-            continue;
-        for (uint32_t id = rule->board ? rule->board : 1;
-             id <= (rule->board ? rule->board : CATALOG_MAX); id++)
-            if (rule->board || match_pattern(rule->label, labels[id]))
-                used[id] = 1;
+    ScanExpansion state = {0};
+    ArticleOutcome result = load_rule_labels(rules, &state);
+    if (result != ARTICLE_OK) {
+        return result;
     }
-    for (unsigned i = 0; i < rules->count; i++) {
-        const MmmBoardTarget *rule = &rules->targets[i];
-        if (rule->exclude)
-            continue;
-        for (uint32_t id = rule->board ? rule->board : 1;
-             id <= (rule->board ? rule->board : CATALOG_MAX); id++) {
-            if (used[id] || (!rule->board && !match_pattern(rule->label, labels[id])))
+    out->custom = 1;
+    for (int exclude = 1; exclude >= 0; exclude--) {
+        for (unsigned i = 0; i < rules->count; i++) {
+            const MmmBoardTarget *rule = &rules->targets[i];
+            if (!!rule->exclude != exclude) {
                 continue;
-            used[id] = 1;
-            ArticleBoardEntry entry;
-            ArticleOutcome result = article_enter_board(actor, id, &entry);
-            if (result == ARTICLE_BOARD_DENIED ||
-                (result == ARTICLE_OK && (entry.password_board || entry.menu)))
-                continue;
-            if (result != ARTICLE_OK)
+            }
+            result = apply_scan_rule(actor, rule, &state, out);
+            if (result != ARTICLE_OK) {
                 return result;
-            if (out->count == MMM_SCAN_MAX)
-                return ARTICLE_INVALID_QUERY;
-            MmmScanBoard *row = &out->rows[out->count++];
-            if (!mmm_notes_label_get(id, row->label))
-                return ARTICLE_SETTINGS_STORAGE;
-            row->board = id;
-            row->mode = rule->mode;
-            strcpy(row->title, entry.title);
+            }
         }
     }
     return ARTICLE_OK;
@@ -228,37 +297,35 @@ ArticleOutcome mmm_note_scanlist(const ArticleActor *actor, MmmScanList *out) {
     unsigned count;
     if (!mmm_notes_scanlist_load(actor->user, boards, &count))
         return ARTICLE_SETTINGS_STORAGE;
-    out->custom = count != 0;
-    for (unsigned i = 0; i < count; i++) {
-        ArticleBoardEntry entry;
-        result = article_enter_board(actor, boards[i], &entry);
-        if (result == ARTICLE_BOARD_DENIED ||
-            (result == ARTICLE_OK && (entry.password_board || entry.menu)))
-            continue;
-        if (result != ARTICLE_OK)
-            break;
-        MmmScanBoard *row = &out->rows[out->count];
-        if (!mmm_notes_label_get(entry.id, row->label)) {
-            result = ARTICLE_SETTINGS_STORAGE;
-            break;
-        }
-        row->board = entry.id;
-        strcpy(row->title, entry.title);
-        out->count++;
-    }
-    if (result != ARTICLE_OK && result != ARTICLE_BOARD_DENIED) {
-        memset(out, 0, sizeof(*out));
+    return saved_scan_boards(actor, boards, count, SCAN_NOTES, out);
+}
+
+static ArticleOutcome validate_scan_targets(const ArticleActor *actor, const MmmScanTargets *list) {
+    ArticleOutcome result = authorize(actor);
+    if (result != ARTICLE_OK) {
         return result;
+    }
+    if (!list || list->count > MMM_SCAN_MAX) {
+        return ARTICLE_INVALID_QUERY;
     }
     return ARTICLE_OK;
 }
 
+/* Notes checks after resolving every target. Flat profiles check before board entry. */
+static int scan_board_repeated(const uint32_t *boards, unsigned count, uint32_t board) {
+    for (unsigned i = 0; i < count; i++) {
+        if (boards[i] == board) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTargets *list) {
-    ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    ArticleOutcome result = validate_scan_targets(actor, list);
+    if (result != ARTICLE_OK) {
         return result;
-    if (!list || list->count > MMM_SCAN_MAX)
-        return ARTICLE_INVALID_QUERY;
+    }
     uint32_t boards[MMM_SCAN_MAX];
     MmmScanTargets rules = *list;
     int enhanced = 0;
@@ -280,11 +347,10 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTa
             target->label[0] = 0;
         }
         ArticleBoardEntry entry;
-        result = article_enter_board(actor, board, &entry);
-        if (result != ARTICLE_OK)
+        result = enter_scan_board(actor, board, &entry);
+        if (result != ARTICLE_OK) {
             return result;
-        if (entry.password_board || entry.menu)
-            return ARTICLE_BOARD_DENIED;
+        }
         boards[i] = board;
     }
     if (enhanced) {
@@ -298,10 +364,11 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTa
                    ? ARTICLE_OK
                    : ARTICLE_SETTINGS_STORAGE;
     }
-    for (unsigned i = 0; i < list->count; i++)
-        for (unsigned j = 0; j < i; j++)
-            if (boards[j] == boards[i])
-                return ARTICLE_INVALID_QUERY;
+    for (unsigned i = 0; i < list->count; i++) {
+        if (scan_board_repeated(boards, i, boards[i])) {
+            return ARTICLE_INVALID_QUERY;
+        }
+    }
     return mmm_notes_scanlist_replace(actor->user, boards, list->count, NULL)
                ? ARTICLE_OK
                : ARTICLE_SETTINGS_STORAGE;
@@ -316,45 +383,28 @@ ArticleOutcome flat_scanlist(const ArticleActor *actor, FlatScanProfile profile,
     unsigned count;
     if (!flat_scanlist_load(profile, actor->user, boards, &count))
         return ARTICLE_SETTINGS_STORAGE;
-    out->custom = count != 0;
-    for (unsigned i = 0; i < count; i++) {
-        ArticleBoardEntry entry;
-        result = article_enter_board(actor, boards[i], &entry);
-        if (result == ARTICLE_BOARD_DENIED ||
-            (result == ARTICLE_OK && (entry.password_board || entry.menu)))
-            continue;
-        if (result != ARTICLE_OK) {
-            memset(out, 0, sizeof(*out));
-            return result;
-        }
-        MmmScanBoard *row = &out->rows[out->count++];
-        row->board = entry.id;
-        strcpy(row->title, entry.title);
-    }
-    return ARTICLE_OK;
+    return saved_scan_boards(actor, boards, count, SCAN_FLAT, out);
 }
 
 ArticleOutcome flat_scanlist_save(const ArticleActor *actor, FlatScanProfile profile,
                                   const MmmScanTargets *list) {
-    ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    ArticleOutcome result = validate_scan_targets(actor, list);
+    if (result != ARTICLE_OK) {
         return result;
-    if (!list || list->count > MMM_SCAN_MAX)
-        return ARTICLE_INVALID_QUERY;
+    }
     uint32_t boards[MMM_SCAN_MAX];
     for (unsigned i = 0; i < list->count; i++) {
         const MmmBoardTarget *target = &list->targets[i];
         if (!target->board || *target->label || target->exclude || target->mode != MMM_SCAN_NEW)
             return ARTICLE_INVALID_QUERY;
-        for (unsigned j = 0; j < i; j++)
-            if (boards[j] == target->board)
-                return ARTICLE_INVALID_QUERY;
+        if (scan_board_repeated(boards, i, target->board)) {
+            return ARTICLE_INVALID_QUERY;
+        }
         ArticleBoardEntry entry;
-        result = article_enter_board(actor, target->board, &entry);
-        if (result != ARTICLE_OK)
+        result = enter_scan_board(actor, target->board, &entry);
+        if (result != ARTICLE_OK) {
             return result;
-        if (entry.menu || entry.password_board)
-            return ARTICLE_BOARD_DENIED;
+        }
         boards[i] = target->board;
     }
     return flat_scanlist_replace(profile, actor->user, boards, list->count)

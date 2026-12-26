@@ -48,6 +48,34 @@ static const OperationRequest *expect_request(Session *s, const char *command, i
     return q;
 }
 
+static void test_vault_metadata(Session *s) {
+    const OperationRequest *q = expect_request(s, "FILECOPY 4 Docs/Old", 'Y', VAULT_CMD_COPY);
+    assert(q->number == 4 && !strcmp(q->body, "Docs/Old"));
+    q = expect_request(s, "FILECOPY 4 ", 'Y', VAULT_CMD_COPY);
+    assert(q->number == 4 && !*q->body);
+    q = expect_request(s, "FILEOWNER 4 29", 'Y', VAULT_CMD_OWNER);
+    assert(q->number == 4 && q->cursor == 29);
+    q = expect_request(s, "FILETYPE 4", 'Y', VAULT_CMD_TEXT);
+    assert(!q->cursor && !strcmp(q->body, "0"));
+    q = expect_request(s, "FILEBOARDNAME Docs|A Name", 'Y', VAULT_CMD_BOARDNAME);
+    assert(!strcmp(q->body, "Docs|A Name"));
+    q = expect_request(s, "FILEBOARDSIGOP Docs|17", 'Y', VAULT_CMD_BOARDSIGOP);
+    assert(!strcmp(q->title, "Docs") && q->cursor == 17);
+    q = expect_request(s, "FILEBOARDSIGOP Docs|NONE", 'Y', VAULT_CMD_BOARDSIGOP);
+    assert(!strcmp(q->title, "Docs") && !q->cursor);
+    q = expect_request(s, "FILEINFOEDIT Docs/Sub", 'Y', VAULT_CMD_BOARDEDIT);
+    assert(!strcmp(q->body, "Docs/Sub"));
+    expect_reply(s, "FILEOWNER", NULL);
+    expect_reply(s, "FILETYPEX 4", NULL);
+    expect_reply(s, "FILECOPY", NULL);
+    expect_reply(s, "FILECOPY ", "ERR file copy\r\n");
+    expect_reply(s, "FILEOWNER 4 29 extra", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEASCII 4 TRUE", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEBOARDNAME Docs", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEBOARDSIGOP Docs|NONE!", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEINFOEDIT ", "ERR vault syntax\r\n");
+}
+
 static void test_extended_vault(Session *s) {
     VaultNavigation *vault = &rtbbs(s)->files.vault;
     strcpy(vault->path, "local");
@@ -67,11 +95,39 @@ static void test_extended_vault(Session *s) {
     expect_reply(s, "FILETYPE 5 3 extra", "ERR vault syntax\r\n");
 }
 
+static void protocol_names_test(Session *s) {
+    static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
+                                        "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        char command[40] = "PROTOCOL ";
+        strcat(command, names[i]);
+        char response[48];
+        strcpy(response, command);
+        strcat(response, "\r\n");
+        expect_reply(s, command, response);
+        assert(s->connection.transfer_protocol == i);
+        expect_reply(s, "PROTOCOL M-LINK", "ERR command\r\n");
+        expect_reply(s, "PROTOCOL ", "ERR command\r\n");
+        expect_reply(s, "PROTOCOL", response);
+    }
+}
+
 static void test_extended_transfer(Session *s) {
+    protocol_names_test(s);
+    for (unsigned flags = 0; flags < 3; flags++) {
+        s->connection.binary_allowed = (flags & 1) != 0;
+        s->connection.zmodem_available = (flags & 2) != 0;
+        expect_reply(s, "ZMAILDOWNLOADALL 17", "ERR command or transfer unavailable\r\n");
+    }
+    s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    assert(expect_request(s, "ZMAILDOWNLOADALL 17", '}', 'B')->number == 17);
+    assert(expect_request(s, "DOWNLOAD 17", '@', 0)->number == 17);
+    assert(!s->connection.zmodem_start && s->connection.zmodem_id == 17);
     expect_reply(s, "PROTOCOL XMODEM", "PROTOCOL XMODEM\r\n");
     expect_reply(s, "PROTOCOL X", "ERR command\r\n");
     expect_reply(s, "PROTOCOL", "PROTOCOL XMODEM\r\n");
     expect_reply(s, "MAILUPLOADBATCH", "ERR this protocol transfers one file at a time\r\n");
+    expect_reply(s, "MAILDOWNLOADALL 17", "ERR this protocol transfers one file at a time\r\n");
     expect_reply(s, "MAILDOWNLOADALLX", NULL);
     expect_reply(s, "UPLOADBATCH item", "ERR vault syntax\r\n");
     expect_reply(s, "PROTOCOL YMODEM", "PROTOCOL YMODEM\r\n");
@@ -96,6 +152,9 @@ static void test_extended_members(Session *s) {
     expect_request(s, "APPLICATIONSET 4 CUSTOM note", '}', 'a');
     expect_request(s, "MEMBERPROFILE 4 location Tokyo", ')', 'A');
     expect_reply(s, "GROUPMOVE 1 2", "ERR profile text\r\n");
+    expect_reply(s, "PROFILEVIS location members", "ERR profile text\r\n");
+    q = expect_request(s, "PROFILEVIS birthday MONTHDAY", ')', 'V');
+    assert(q->number == 8 && q->cursor == 2);
     q = expect_request(s, "PROFILEVIS location MEMBERS", ')', 'V');
     assert(q->cursor == 1);
     expect_reply(s, "PROFILEFIND GROUP 101", "ERR profile text\r\n");
@@ -103,10 +162,20 @@ static void test_extended_members(Session *s) {
     assert(q->scope == 100 && q->number == 7);
     q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
     assert(q->scope == 100 && q->number == 7 && q->cursor == 2);
+    expect_reply(s, "PROFILESFROM 2*", "ERR extended syntax\r\n");
+    q = expect_request(s, "PROFILESFROM 003 Mixed", 'Z', 10);
+    assert(q->scope == 100 && q->number == 7 && q->cursor == 3 && !strcmp(q->title, "Mixed"));
     expect_reply(s, "PROFILES ", "ERR extended syntax\r\n");
     q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
     assert(!q->scope && !q->number);
+    assert(!strcmp(expect_request(s, "PROFILE Reader", 'Z', 7)->username, "Reader"));
+    assert(!strcmp(expect_request(s, "HANDLE Name", 'Z', 8)->title, "Name"));
+    assert(!strcmp(expect_request(s, "BIO Hello", 'Z', 9)->body, "Hello"));
     expect_request(s, "LOCATION Home", 'Z', 12);
+    expect_request(s, "OCCUPATION Engineer", 'Z', 13);
+    expect_request(s, "INTERESTS Reading", 'Z', 14);
+    expect_request(s, "WEBSITE", 'Z', 15);
+    assert(!strcmp(expect_request(s, "CONTACT Mail", 'Z', 16)->body, "Mail"));
     expect_reply(s, "LOCATIONX", NULL);
 }
 
@@ -125,9 +194,29 @@ static void test_extended_reading(Session *s) {
     assert(q->descending && q->cursor == UINT32_MAX && !rtbbs(s)->reading.reader.active);
     q = expect_request(s, "NEWSFROM 2 ALL 2024-02-29", 'Z', 11);
     assert(q->scope == 1 && q->cursor == 2);
+    assert(expect_request(s, "INFO 4", 'Z', 6)->number == 4);
+    assert(expect_request(s, "READGLOBAL 7", 'Z', 5)->number == 7);
+    q = expect_request(s, "FIND HERE * needle", 'Z', 3);
+    assert(!strcmp(q->title, "needle") && q->cursor == 1);
+    q = expect_request(s, "FINDFROM 19 SUBTREE alice Mixed Case", 'Z', 3);
+    assert(q->cursor == 19 && q->scope == 2 && !strcmp(q->username, "alice"));
+    assert(!strcmp(q->title, "Mixed Case"));
+    q = expect_request(s, "NEWS HERE 2024-02-29", 'Z', 11);
+    assert(q->cursor == 1 && !q->scope && !strcmp(q->title, "2024-02-29"));
+    q = expect_request(s, "SCAN ASC ALL * word", 'Z', 4);
+    assert(q->cursor == 1 && !q->descending && q->scope == 1);
+    q = expect_request(s, "RETITLE 3 New title", 'Z', 2);
+    assert(q->number == 3 && !q->cursor && !strcmp(q->title, "New title"));
+    expect_reply(s, "WITHDRAW 3 YES", "ERR extended syntax\r\n");
+    assert(!expect_request(s, "WITHDRAW 3", 'Z', 1)->cursor);
     assert(expect_request(s, "WITHDRAW 3 CONFIRM", 'Z', 1)->cursor == 1);
     s->core.board_enabled = 0;
     expect_reply(s, "NEWS 2023-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "FINDFROM 2HERE * word", "ERR extended syntax\r\n");
+    expect_reply(s, "NEWSFROM 2ALL 2024-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "FINDFROM 2", "ERR extended syntax\r\n");
+    expect_reply(s, "NEWSFROM ALL 2024-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "FINDFROM 19 ALL * word", "ERR no board\r\n");
     expect_reply(s, "INFO 4", "ERR no board\r\n");
     expect_reply(s, "INFOX", NULL);
 }
@@ -149,6 +238,7 @@ void session_extended_test(void) {
     /* Reject requests only after the adapter has observed the prepared arguments. */
     s->core.wake = 1;
     test_extended_vault(s);
+    test_vault_metadata(s);
     test_extended_transfer(s);
     test_extended_members(s);
     test_extended_reading(s);

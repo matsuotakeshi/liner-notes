@@ -104,9 +104,7 @@ void session_impl_load_mail_draft(Session *s, const OperationResult *completion)
     strcpy(rtbbs(s)->editor.draft.title, completion->draft_title);
     strcpy(rtbbs(s)->editor.draft.body, completion->draft_body);
     rtbbs(s)->mail_state.mail_revision = completion->mail_revision;
-    rtbbs(s)->editor.editing = 1;
-    rtbbs(s)->editor.editor_input = 0;
-    rtbbs(s)->editor.editor_at = 1;
+    session_editor_activate(&rtbbs(s)->editor);
     session_impl_undo_clear(s);
 }
 
@@ -213,33 +211,20 @@ static int render_mail(Session *s, SessionResultView result, int paginate) {
     if (!page) {
         return render_mail_message(s, result, paginate);
     }
-    char text[DISPLAY_OUTPUT_MAX];
-    int rendered;
-    if (page->kind == OPERATION_PAGE_MAIL) {
-        const MailPage *data = &page->data.mail;
-        const MailListing plan = mail_navigation_listing(&rtbbs(s)->mail_state.mail);
-        const DisplayListView view = {.query = plan.query,
-                                      .search = plan.filter == MAIL_LIST_SEARCH,
-                                      .unread_count = data->unread,
-                                      .mail_sent = plan.filter == MAIL_LIST_SENT,
-                                      .next = data->next,
-                                      .show_footer = 1};
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_mail_rows(data, rows);
-        rendered = session_display_render_list(s, DISPLAY_MAIL_ROWS, view, rows, data->count,
-                                               !paginate, text, sizeof(text));
-    } else if (page->kind == OPERATION_PAGE_MAIL_FILES) {
-        const MailFilePage *data = &page->data.mail_files;
-        const DisplayListView view = {.next = data->next, .show_footer = 1};
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_attachment_rows(data, rows);
-        rendered = session_display_render_list(s, DISPLAY_ATTACHMENT_ROWS, view, rows, data->count,
-                                               !paginate, text, sizeof(text));
-    } else if (page->kind == OPERATION_PAGE_MAIL_DRAFT) {
+    if (page->kind == OPERATION_PAGE_MAIL_DRAFT) {
         return render_mail_draft(s, &page->data.mail_draft);
-    } else {
-        return 0;
     }
+    MailListing plan;
+    DisplayListView view = {.show_footer = 1};
+    if (page->kind == OPERATION_PAGE_MAIL) {
+        plan = mail_navigation_listing(&rtbbs(s)->mail_state.mail);
+        view.query = plan.query;
+        view.search = plan.filter == MAIL_LIST_SEARCH;
+        view.unread_count = page->data.mail.unread;
+        view.mail_sent = plan.filter == MAIL_LIST_SENT;
+    }
+    char text[DISPLAY_OUTPUT_MAX];
+    int rendered = session_display_render_mail_list(s, page, view, !paginate, text, sizeof(text));
     if (rendered) {
         session_rtbbs_queue_display(s, text, paginate);
     }
@@ -262,19 +247,14 @@ static void apply_mail_draft(Session *s, const BoardResult *completion, MailSess
     case MAIL_DRAFT_SAVED:
     case MAIL_DRAFT_SENT:
         OPENSSL_cleanse(&editor->draft, sizeof(editor->draft));
-        editor->editing = 0;
-        editor->editor_upload = 0;
-        editor->editor_confirm = 0;
-        editor->editor_upload_question = 0;
+        session_editor_deactivate(editor);
         if (effect == MAIL_DRAFT_SAVED) {
             rtbbs(s)->mail_state.mail_revision = 0;
             session_impl_undo_clear(s);
         }
         break;
     case MAIL_DRAFT_RETRY:
-        editor->editing = 1;
-        editor->editor_input = 0;
-        editor->editor_at = 1;
+        session_editor_activate(editor);
         break;
     }
 }
@@ -375,11 +355,7 @@ static void mail_scan(Session *s, int descending) {
     q.descending = start.descending;
     q.cursor = start.cursor;
     q.scope = mail_scope(s);
-    session_rtbbs_submit_scan(s, &q);
-    if (s->core.pending) {
-        rtbbs(s)->reading.scan = q;
-        rtbbs(s)->reading.reader.active = 1;
-    }
+    session_rtbbs_start_scan(s, &q);
 }
 
 static void mail_confirm_delete(Session *s, const char *line) {
@@ -441,12 +417,10 @@ typedef enum { MAIL_UNHANDLED, MAIL_INVALID, MAIL_HANDLED, MAIL_SUBMIT } MailCom
 static MailCommandResult mail_filtered_list(Session *s, BoardRequest *q, MailListMode mode,
                                             const char *value, int with_cursor) {
     if (with_cursor) {
-        const char *tail;
-        if (!session_impl_number_arg(value, &q->cursor, &tail) || *tail != ' ' ||
-            q->cursor > CONTENT_ID_MAX) {
+        value = session_impl_page_filter(value, CONTENT_ID_MAX, &q->cursor);
+        if (!value) {
             return MAIL_INVALID;
         }
-        value = tail + 1;
     }
     uint64_t stamp;
     if (mode == MAIL_LIST_NEWS && !date_filter(value, &stamp)) {

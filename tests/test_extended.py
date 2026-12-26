@@ -295,17 +295,15 @@ def run(binary):
         )
         # Corrupt and truncated journals must fail closed without repair.
         original = extra.read_bytes()
-        for cut in [1, 511]:
-            extra.write_bytes(original[:-cut])
+        for damaged in [original[:-1], original[:-511], original[:7], b'RTMOD001' + original[8:]]:
+            extra.write_bytes(damaged)
             result = subprocess.run(
                 [binary, '0', str(data), str(users), str(cfg)], capture_output=True, timeout=10
             )
             assert (
-                result.returncode
-                and b'extras:' in result.stderr
-                and extra.read_bytes() == original[:-cut]
+                result.returncode and b'extras:' in result.stderr and extra.read_bytes() == damaged
             )
-        for offset, val in [(1, 1), (4, 9999), (8, 9999), (12, 9999), (16, 321)]:
+        for offset, val in [(1, 1), (4, 9999), (8, 9999), (12, 9999), (16, 321), (504, 1)]:
             bad = bytearray(original)
             row = bytearray(bad[8:520])
             struct.pack_into('<I', row, offset, val)

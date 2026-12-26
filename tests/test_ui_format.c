@@ -95,6 +95,10 @@ static void files_and_reports(Language language) {
     assert(ui_format(&ui, search, out, sizeof(out)));
     assert(ui.view == UI_FILES && ui.file_mode == 1 && ui.next == 42);
     assert(!strcmp(ui.file_query, "Example") && strstr(out, "File.txt"));
+    char mixed[2048];
+    const char *rows = "FILESEARCH Example\r\nFILEITEM 2 16 File.txt\rEND NEXT 42";
+    assert(ui_format(&ui, rows, mixed, sizeof(mixed)));
+    assert(ui.next == 42 && !strcmp(mixed, out));
     assert(ui_format(&ui, "FILE 2 16 abc\r\nNAME File.txt\r\nDESCRIPTION sample\r\n", out,
                      sizeof(out)));
     assert(ui.next == 42 && ui.file_mode == 1 && strstr(out, "sample"));
@@ -123,12 +127,31 @@ static void member_rows(Language language) {
     }
 }
 
+static void removal_messages(Language language) {
+    Ui ui = {.language = language};
+    const char *ja[] = {"申請を却下", "申請を削除", "退会", "削除しました", "削除しました"};
+    const char *en[] = {"application rejected", "application deleted", "membership retired",
+                        "deleted", "deleted"};
+    for (unsigned kind = 1; kind <= 5; kind++) {
+        char row[64];
+        char out[256];
+        snprintf(row, sizeof(row), "MEMBER REMOVED 9 KIND %u\r\n", kind);
+        assert(ui_format(&ui, row, out, sizeof(out)));
+        assert(strstr(out, "#9"));
+        assert(strstr(out, language == LANGUAGE_JA ? ja[kind - 1] : en[kind - 1]));
+    }
+}
+
 static void compatibility(Language language) {
     Ui ui = {.language = language, .view = UI_ARTICLE, .next = 3};
     char out[2048];
     assert(ui_format(&ui, "DRAFT LINES 1\r\nTITLE Example\r\nLINE MiXeD\r\nEND DRAFT\r\n", out,
                      sizeof(out)));
     assert(strstr(out, "Example") && strstr(out, "MiXeD"));
+    char mixed[2048];
+    const char *draft = "DRAFT LINES 1\r\nTITLE Example\rLINE MiXeD\nEND DRAFT";
+    assert(ui_format(&ui, draft, mixed, sizeof(mixed)));
+    assert(!strcmp(mixed, out));
     assert(!ui_format(&ui, "DRAFT LINES 1", out, sizeof(out)));
     assert(ui_format(&ui, "ERR vault storage\r\n", out, sizeof(out)));
     assert(strstr(out, ui_text(&ui, MSG_ERR_VAULT_STORAGE)));
@@ -159,13 +182,56 @@ static void role_hints(void) {
     assert(!ui_menu(&ui, 1, too_large));
 }
 
+static void login_documents(void) {
+    const char *dir = "tests/fixtures/ui-format/login";
+    assert(login_text_load(dir));
+    assert(login_text(0) && !*login_text(0));
+    assert(login_text(1) && !strcmp(login_text(1), "News\r\n"));
+    assert(!login_text(2));
+    assert(banner_load("tests/fixtures/ui-format/login/systemnews.txt"));
+    assert(banner_text() && !strcmp(banner_text(), login_text(1)));
+    assert(banner_load("tests/fixtures/ui-format/login/welcome.txt"));
+    assert(banner_text() && !*banner_text());
+    assert(banner_load("tests/fixtures/ui-format/login/missing.txt"));
+    assert(!banner_text());
+    assert(login_text_load("tests/fixtures/ui-format"));
+    assert(!login_text(0) && !login_text(1) && !login_text(2));
+}
+
+static void resource_loading(void) {
+    assert(menu_load("menus", 1));
+    const char *board = menu_section_text(LANGUAGE_EN, 0);
+    assert(board && *board);
+    char expected[8192];
+    strcpy(expected, board);
+    /* A custom main menu may omit the optional section files. */
+    assert(menu_load("tests/fixtures/ui-format", 1));
+    board = menu_section_text(LANGUAGE_EN, 0);
+    assert(board && !strcmp(board, expected));
+    assert(!menu_section_text(LANGUAGE_EN, 6));
+    assert(banner_load("tests/fixtures/ui-format/en.txt"));
+    assert(banner_text() && !strcmp(banner_text(), menu_text(LANGUAGE_EN)));
+    assert(help_load("help", 1) && help_explicit());
+    for (int language = 0; language < LANGUAGE_COUNT; language++) {
+        const char *index = help_text(language, "");
+        const char *talk = help_text(language, "TALK");
+        assert(index && !strcmp(index, help_text(language, "INDEX")));
+        assert(talk && !strcmp(talk, help_text(language, "CHAT")));
+    }
+    assert(help_load("tests/fixtures/ui-format", 0) && !help_explicit());
+    assert(!help_text(LANGUAGE_EN, "CHAT") && !help_text(LANGUAGE_JA, "INDEX"));
+}
+
 int main(void) {
+    login_documents();
+    resource_loading();
     role_hints();
     for (int language = 0; language < LANGUAGE_COUNT; language++) {
         article_and_preview(language);
         lists(language);
         files_and_reports(language);
         member_rows(language);
+        removal_messages(language);
         compatibility(language);
     }
     return 0;

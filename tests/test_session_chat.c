@@ -11,7 +11,7 @@ typedef struct {
     uint64_t generation;
     char body[CHAT_TEXT + 1];
     char output[1024];
-    unsigned prompts;
+    unsigned prompts, joins;
 } ChatTrace;
 
 static int write_text(void *context, const char *text, size_t length) {
@@ -155,9 +155,102 @@ static void private_targets(Session *s) {
     chat_disconnect(21);
 }
 
+/** Only a successful private delivery ends a one-shot TALK and returns to the editor. */
+static void one_shot_delivery(Session *s) {
+    static BoardResult result;
+    ChatPreferences settings = {0};
+    assert(chat_register(21, 1, "first", "First", notify, NULL, &settings));
+    assert(chat_register(23, 2, "second", "Second", notify, NULL, &settings));
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    const uint64_t generation = chat_target_generation(21, 23);
+    assert(generation);
+    ChatTrace trace = {0};
+    s->connection.io.context = &trace;
+    result.chat_action = 'D';
+    result.chat_target = 23;
+    strcpy(result.text, "Private");
+    for (int editor = 0; editor <= 1; editor++) {
+        *chat = (SessionConversation){.chatting = 1,
+                                      .outside_talk = editor,
+                                      .talk_once = 1,
+                                      .talk_return_editor = editor,
+                                      .talk_target = 23,
+                                      .talk_generation = generation,
+                                      .reply_target = 27};
+        MessageId message = MSG_COUNT;
+        result.chat_generation = generation - 1;
+        const uint64_t now = editor ? 60000 : 1000;
+        const char *error = session_impl_chat_delivery(s, &result, now, &message);
+        assert(error && !strcmp(error, "CHAT ERROR target\r\n") && message == MSG_TALK_GONE);
+        assert(chat->chatting && chat->talk_once && chat->talk_lost && chat->talk_target == 23);
+        assert(chat->talk_return_editor == editor && !trace.prompts);
+        result.chat_generation = generation;
+        assert(!session_impl_chat_delivery(s, &result, now, &message));
+        assert(!chat->talk_once && !chat->talk_target && !chat->talk_lost && !chat->talk_select);
+        assert(!chat->talk_return_editor && !chat->outside_talk && chat->chatting == !editor);
+        assert(chat->reply_target == 27 && chat->talk_generation == generation);
+        assert(trace.prompts == (unsigned)editor);
+        chat->status_pending = 1;
+        assert(session_impl_status_result(s, &result, now));
+        assert(!chat->status_pending && !session_impl_status_result(s, &result, now));
+        assert(trace.prompts == 2U * editor && !strcmp(trace.output, "Private"));
+        memset(&trace, 0, sizeof(trace));
+    }
+    s->connection.io.context = NULL;
+    chat_disconnect(23);
+    chat_disconnect(21);
+}
+
+static int observe_join(Session *s, const ChatEvent *event) {
+    ChatTrace *trace = s->connection.io.context;
+    if (event->kind == 'J') {
+        trace->joins++;
+    }
+    return 1;
+}
+
+static void conversation_entry(Session *s) {
+    BoardResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    ChatTrace trace = {0};
+    SessionRtbbsState *state = rtbbs(s);
+    SessionConversation *chat = &state->conversation;
+    s->connection.io.context = &trace;
+    strcpy(result->chat_login, "first");
+    strcpy(result->chat_name, "First");
+    for (unsigned step = 0; step < 3; step++) {
+        int outside = step == 0;
+        result->chat_action = outside ? 'V' : 'J';
+        chat->chat_pending = 1;
+        chat->talk_target = 23;
+        chat->talk_lost = 1;
+        chat->reply_target = 24;
+        state->reading.reader.active = 1;
+        state->presentation.page[0] = 'x';
+        state->presentation.page_offset = 1;
+        state->presentation.help_page = 1;
+        assert(session_impl_chat_result(s, result, 1000));
+        assert(!chat->chat_pending && !session_impl_chat_result(s, result, 1000));
+        assert(!state->reading.reader.active && !state->presentation.page[0]);
+        assert(!state->presentation.page_offset && !state->presentation.help_page);
+        assert(!chat->talk_lost && !chat->talk_target);
+        assert(chat->outside_talk == outside && chat->talk_select == outside);
+        assert(chat->reply_target == (outside ? 24u : 0u));
+        /* A second join of an occupied connection must fail after cleanup. */
+        assert(chat->chatting == (step < 2));
+        assert(trace.joins == (outside ? 0u : 1u));
+    }
+    assert(strstr(trace.output, "CHAT OPEN") && strstr(trace.output, "CHAT ERROR full"));
+    chat_disconnect(s->core.id);
+    s->connection.io.context = NULL;
+    free(result);
+}
+
 void session_chat_test(void) {
     static const SessionUiAdapter observer = {
-        .prepare_request = capture, .emit = emit, .prompt = prompt};
+        .prepare_request = capture, .emit = emit, .prompt = prompt, .chat_event = observe_join};
     Session *s = calloc(1, sizeof(*s));
     SessionRtbbsState *state = calloc(1, sizeof(*state));
     if (!s || !state) {
@@ -172,6 +265,8 @@ void session_chat_test(void) {
     s->core.wake = 1; /* Inspect requests without starting a worker. */
     commands(s);
     private_targets(s);
+    one_shot_delivery(s);
+    conversation_entry(s);
     free(state);
     free(s);
 }

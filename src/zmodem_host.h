@@ -2,15 +2,8 @@
 #define ZMODEM_HOST_H
 #include <stddef.h>
 #include <stdint.h>
-enum {
-    ZHOST_RECEIVE_PERSONAL = 13,
-    ZHOST_RECEIVE_BINARY,
-    ZHOST_SEND_BINARY,
-    ZHOST_PERSONAL_MAX = 10240
-};
-static inline int zhost_personal_receive(int mode) {
-    return mode == ZHOST_RECEIVE_PERSONAL || mode == ZHOST_RECEIVE_BINARY;
-}
+#include "transfer_mode.h"
+enum { ZHOST_PERSONAL_MAX = 10240 };
 typedef struct ZHost ZHost;
 /* Separate byte channel and restricted authenticated control channel. */
 int zhost_pending(void);
@@ -25,7 +18,15 @@ int zhost_pump(ZHost *, int (*write)(void *, const unsigned char *, size_t), voi
 const char *zhost_request(ZHost *);
 void zhost_submitted(ZHost *);
 int zhost_answer(ZHost *, const char *);
-void zhost_receipt(ZHost *, unsigned *id, uint64_t *size, int *recovery);
+typedef struct {
+    uint64_t size;
+    unsigned id;
+    int recovery;
+} ZHostReceipt;
+
+/** Copy helper metadata before stopping the helper. A failed start (NULL) has
+ * an empty receipt. Only the pump result determines helper success. */
+ZHostReceipt zhost_receipt(const ZHost *host);
 int zhost_personal_source(ZHost *, const char *, size_t);
 const char *zhost_personal_payload(ZHost *, size_t *size);
 int zhost_progress(ZHost *, uint64_t *, uint64_t *);

@@ -19,23 +19,66 @@ PRIVATE_HEADERS = {
     'board.h',
     'board_request.h',
     'board_mail.h',
+    'board_mail_pages.h',
     'board_article.h',
+    'board_article_pages.h',
     'board_traversal.h',
+    'board_subscriptions.h',
     'board_member.h',
+    'board_member_pages.h',
     'board_authentication.h',
     'board_chat.h',
+    'board_vault.h',
+    'board_conference.h',
+    'board_worker.h',
+    'board_dispatch.h',
+    'board_record.h',
+    'board_thread.h',
+    'board_journal.h',
+    'board_index.h',
+    'board_store.h',
+    'storage_health.h',
+    'member_display_name.h',
+    'group_epoch_internal.h',
+    'board_access.h',
+    'board_moves.h',
+    'board_management.h',
     'members.h',
+    'member_index.h',
+    'member_record.h',
     'catalog.h',
     'vault.h',
+    'vault_filter.h',
+    'vault_policy.h',
+    'vault_access.h',
+    'vault_board_view.h',
+    'vault_files.h',
+    'vault_payload.h',
+    'vault_staging.h',
+    'vault_disk_usage.h',
+    'vault_catalog.h',
+    'vault_file_state.h',
+    'vault_record.h',
     'userlog.h',
     'activity.h',
     'db_index.h',
     'storage_sqlite.h',
+    'journal_io.h',
     'sqlite3.h',
     'vault_bridge.h',
+    'vault_reply.h',
     'store_limits.h',
 } | {p.name for pattern in ('*_repository.h', '*_store.h') for p in SRC.glob(pattern)}
 LIFECYCLE = {'session.c', 'session_ui.c'}
+# The publication test includes vault.c directly but still links these file helpers.
+VAULT_FILE_TARGETS = (
+    'runtime',
+    'test-adapters',
+    'vaultctl',
+    'test-vault-core',
+    'test-upload-core',
+    'test-vault-publication',
+)
 
 
 def tokens(text):
@@ -169,11 +212,27 @@ class SessionBoundaries(unittest.TestCase):
                     'messages.h',
                     'board_request.h',
                     'board_mail.h',
+                    'board_mail_pages.h',
                     'board_article.h',
+                    'board_article_pages.h',
                     'board_traversal.h',
+                    'board_subscriptions.h',
                     'board_member.h',
+                    'board_member_pages.h',
                     'board_authentication.h',
                     'board_chat.h',
+                    'board_vault.h',
+                    'board_conference.h',
+                    'board_worker.h',
+                    'board_dispatch.h',
+                    'board_record.h',
+                    'board_thread.h',
+                    'board_journal.h',
+                    'board_index.h',
+                    'board_store.h',
+                    'board_access.h',
+                    'board_moves.h',
+                    'board_management.h',
                 ):
                     self.fail(' -> '.join(route))
 
@@ -205,10 +264,19 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('session_internal', (ROOT / 'src/session.h').read_text(encoding='utf-8'))
 
     def test_core_policy_has_no_adapter_or_io_dependencies(self):
-        for name in ('session_policy_core.c', 'session_policy_core.h'):
+        # The shared mode numbers are a leaf contract. Check the entire include
+        # set so neither they nor the policy can introduce adapter or I/O headers.
+        dependencies = {
+            'session_policy_core.c': {'session_policy_core.h', 'string.h'},
+            'session_policy_core.h': {'stddef.h'},
+        }
+        # The historical formatting fixture predates the shared mode contract.
+        if (ROOT / 'src' / 'transfer_mode.h').is_file():
+            dependencies['session_policy_core.c'].add('transfer_mode.h')
+            dependencies['transfer_mode.h'] = set()
+        for name, allowed in dependencies.items():
             text = (ROOT / 'src' / name).read_text(encoding='utf-8')
-            quoted = included_headers(text, quoted_only=True)
-            self.assertTrue(set(quoted) <= {'session_policy_core.h'}, name)
+            self.assertTrue(set(included_headers(text)) <= allowed, name)
             self.assertNotRegex(
                 code(text),
                 r'\b(?:Session|BoardRequest|Ui|socket|connect|fopen|sqlite3_open|board_submit)\b',
@@ -290,8 +358,35 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('session_impl_normalize_command', session)
         self.assertIn("tests/test_session_ui.c", compile_recipe("test-adapters"))
 
+    def test_runtime_sockets_do_not_depend_on_sessions_or_storage(self):
+        source = SRC / 'runtime_socket.c'
+        runtime = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_options.c').exists():  # Archived quality baseline.
+            self.assertIn('TCP_NODELAY', runtime)
+            return
+        self.assertEqual(compile_recipe('runtime').count('src/runtime_socket.c'), 1)
+        local = {name for name in reachable(source) if (SRC / name).is_file()}
+        self.assertEqual(local, {'runtime_socket.h'})
+        self.assertIn('runtime_socket_prepare_peer (', runtime)
+        self.assertIn('runtime_socket_listen (', runtime)
+        self.assertIn('runtime_socket_accept (', runtime)
+        self.assertIn('runtime_socket_format_peer (', runtime)
+        self.assertEqual(runtime.count('runtime_socket_endpoint ('), 2)
+        self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
+        self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
+
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
-        for name in ('runtime.c', 'session.c', 'session_ui.c'):
+        runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
+        if (SRC / 'runtime_options.c').exists():
+            self.assertEqual(compile_recipe('runtime').count('src/runtime_options.c'), 1)
+        if (SRC / 'runtime_presentation.c').exists():
+            self.assertEqual(compile_recipe('runtime').count('src/runtime_presentation.c'), 1)
+        if (SRC / 'runtime_userlog.c').exists():
+            for target in ('runtime', 'test-userlog'):
+                self.assertEqual(compile_recipe(target).count('src/runtime_userlog.c'), 1)
+        if (SRC / 'runtime_display.c').exists():
+            self.assertEqual(compile_recipe('runtime').count('src/runtime_display.c'), 1)
+        for name in runtime + ['session.c', 'session_ui.c']:
             text = code((ROOT / 'src' / name).read_text(encoding='utf-8'))
             self.assertNotRegex(text, r'\brtbbs(?:_const)?\s*\(', name)
             self.assertNotRegex(
@@ -306,6 +401,564 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotIn(", session_impl_chat_event , s ,", tokens(text))
             self.assertIn("session_chat_event , s ,", tokens(text))
 
+    def test_sqlite_tests_link_the_worker_repositories(self):
+        # The historical baseline included the repositories in both targets.
+        worker = reachable(SRC / 'board.c')
+        for target, module in (
+            ('catalog_group_store', 'catalog_group_store'),
+            ('board_subscriptions', 'board_subscriptions'),
+            ('board_feature_store', 'board_feature_store'),
+            ('board_vs', 'board_vs'),
+            ('board_vs', 'member_settings_store'),
+            ('member_settings_store', 'member_settings_store'),
+            ('member_settings_store', 'mmm_notes_store'),
+        ):
+            if not (SRC / (module + '.c')).is_file():
+                continue
+            recipe = compile_recipe('test-' + target.replace('_', '-'))
+            self.assertEqual(recipe.count('src/' + module + '.c'), 1)
+            test = includes(ROOT / f'tests/test_{target}.c')
+            legacy = {
+                'board_vs': 'vs_store.inc',
+                'board_feature_store': 'features64.inc',
+            }.get(module, module + '.inc')
+            for name in (legacy, module + '.c'):
+                self.assertNotIn(name, worker)
+                self.assertNotIn(name, test)
+
+    def test_traversal_requests_do_not_own_settings_sql(self):
+        if not (SRC / 'board_subscriptions.c').exists():  # Before the worker split.
+            return
+        for name in ('board_traversal.c', 'board_wani.c', 'board_net_cock.c'):
+            with self.subTest(source=name):
+                source = SRC / name
+                self.assertNotIn('board_feature_store.h', reachable(source))
+                code = tokens(source.read_text(encoding='utf-8'))
+                self.assertNotRegex(
+                    code, r'\b(?:sqlite3_\w+|feature_(?:ready_)?stmt|feature_exec) \('
+                )
+
+    def test_vault_failure_lines_stay_in_worker_adapters(self):
+        if not (SRC / 'board_mail.c').exists():  # The baseline predates the split.
+            return
+        for name, path in (
+            ('vault_bridge.c', 'VAULT_REPLY_COMMAND'),
+            ('board_mail.c', 'VAULT_REPLY_MAIL_CONTROL'),
+            ('transfer_line.c', 'VAULT_REPLY_TRANSFER'),
+        ):
+            source = SRC / name
+            self.assertIn('vault_reply.h', reachable(source), name)
+            body = tokens(source.read_text(encoding='utf-8'))
+            self.assertRegex(body, rf'vault_error_line \( \w+ , {path} \)', name)
+        for name in ('mail_core.c', 'vault.c', 'vault_management_core.c'):
+            self.assertNotIn('vault_reply.h', reachable(SRC / name), name)
+
+    def test_vault_filters_are_independent_of_storage_and_sessions(self):
+        source = SRC / 'vault_filter.c'
+        if not source.exists():  # The quality baseline keeps matching inside vault.c.
+            self.assertIn(
+                'static int wildcard_part (', tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            )
+            return
+        for target in (
+            'runtime',
+            'test-adapters',
+            'vaultctl',
+            'test-vault-core',
+            'test-upload-core',
+        ):
+            recipe = compile_recipe(target)
+            self.assertEqual(recipe.count('src/vault.c'), 1, target)
+            self.assertEqual(recipe.count('src/vault_filter.c'), 1, target)
+        forbidden = PRIVATE_HEADERS - {'vault_filter.h'}
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(
+                forbidden | {'session_internal.h', 'db_index.h', 'storage_sqlite.h'}
+            )
+        )
+        self.assertIn('vault_filter.h', reachable(SRC / 'vault.c'))
+
+    def test_member_field_rules_do_not_depend_on_profile_storage(self):
+        source = SRC / 'member_fields.c'
+        if not source.exists():  # Before the split, these validators lived in the store.
+            store = tokens((SRC / 'profile_store.c').read_text(encoding='utf-8'))
+            self.assertIn('int profile_text_valid (', store)
+            return
+        for target in ('runtime', 'test-adapters', 'test-member-core', 'test-member-fields'):
+            self.assertEqual(compile_recipe(target).count('src/member_fields.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertTrue(headers.isdisjoint(PRIVATE_HEADERS | {'session_internal.h'}))
+        for module in ('member_fields.c', 'chat_core.c', 'vault_policy.c'):
+            self.assertIn('utf8_plain.h', reachable(SRC / module))
+
+    def test_vault_record_codec_is_independent_of_repository_and_sessions(self):
+        source = SRC / 'vault_record.c'
+        if not source.exists():  # The baseline decodes inside vault.c.
+            vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            self.assertIn('static int decode (', vault)
+            return
+        for target in (
+            'runtime',
+            'test-adapters',
+            'vaultctl',
+            'test-vault-core',
+            'test-upload-core',
+        ):
+            self.assertEqual(compile_recipe(target).count('src/vault_record.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertIn('record_bytes.h', headers)
+        forbidden = PRIVATE_HEADERS - {'vault_record.h', 'vault_policy.h'}
+        self.assertTrue(headers.isdisjoint(forbidden | {'session_internal.h'}))
+        self.assertIn('vault_record.h', reachable(SRC / 'vault.c'))
+
+    def test_note_commands_share_the_adapter_request_boundary(self):
+        source = SRC / 'session_mmm_notes.c'
+        if not source.exists():  # Earlier revisions parse these commands in session_mmm.c.
+            self.assertIn(
+                'case MMM_RETITLE :', tokens((SRC / 'session_mmm.c').read_text(encoding='utf-8'))
+            )
+            return
+        self.assertEqual(list(session_units()).count(source), 1)
+        for target in ('runtime', 'test-adapters'):
+            self.assertEqual(compile_recipe(target).count('$(SESSION_SOURCES)'), 1, target)
+            self.assertNotIn('src/session_mmm_notes.c', compile_recipe(target))
+        self.assertTrue(set(reachable(source)).isdisjoint(PRIVATE_HEADERS))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertIn('mmm_scoped_request (', body)
+        self.assertNotIn('board_submit (', body)
+
+    def test_scan_cursor_uses_projected_boards_only(self):
+        source = SRC / 'mmm_scan_cursor.c'
+        if not source.exists():  # The baseline advances board positions in the adapter.
+            self.assertIn(
+                'scan_custom', tokens((SRC / 'session_mmm.c').read_text(encoding='utf-8'))
+            )
+            return
+        for target in ('runtime', 'test-adapters', 'test-traversal-core'):
+            self.assertEqual(compile_recipe(target).count('src/mmm_scan_cursor.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertIn('mmm_notes.h', headers)
+        self.assertTrue(headers.isdisjoint(PRIVATE_HEADERS))
+        self.assertFalse(any(name.startswith('session') for name in headers))
+        self.assertIn('mmm_scan_cursor.h', reachable(SRC / 'session_big_model.c'))
+
+    def test_member_indexes_are_private_to_storage(self):
+        source = SRC / 'member_index.c'
+        store = tokens((SRC / 'members.c').read_text(encoding='utf-8'))
+        if not source.exists():  # Original baseline owns the two indexes in members.c.
+            self.assertIn('DbIndex account_db , seen_db', store)
+            return
+        for target in ('runtime', 'test-adapters', 'memberctl'):
+            self.assertEqual(compile_recipe(target).count('src/member_index.c'), 1, target)
+        allowed = {
+            'member_index.h',
+            'member_record.h',
+            'db_index.h',
+            'storage_sqlite.h',
+            'sqlite3.h',
+        }
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertNotIn('db_index.h', reachable(SRC / 'members.c'))
+        self.assertNotIn('sqlite3_', store)
+        self.assertIn('member_index_open (', store)
+
+    def test_fixed_member_records_do_not_depend_on_the_live_store(self):
+        source = SRC / 'member_record.c'
+        if not source.exists():  # The baseline encodes these rows inside members.c.
+            self.assertIn('members_mark (', tokens((SRC / 'members.c').read_text(encoding='utf-8')))
+            return
+        for target in ('runtime', 'test-adapters', 'memberctl', 'test-record-bytes'):
+            self.assertEqual(compile_recipe(target).count('src/member_record.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertIn('record_bytes.h', headers)
+        self.assertTrue(
+            headers.isdisjoint((PRIVATE_HEADERS - {'member_record.h'}) | {'session_internal.h'})
+        )
+        self.assertIn('member_record.h', reachable(SRC / 'members.c'))
+        store = tokens((SRC / 'members.c').read_text(encoding='utf-8'))
+        self.assertIn('member_record_seal (', store)
+        self.assertIn('member_record_checked_key (', store)
+        self.assertNotIn('record_fnv1a (', store)
+
+    def test_vault_file_transitions_only_use_decoded_values(self):
+        source = SRC / 'vault_file_state.c'
+        if not source.exists():  # The quality baseline keeps file state inside vault.c.
+            self.assertIn('FileState', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
+            return
+        for target in VAULT_FILE_TARGETS:
+            self.assertEqual(compile_recipe(target).count('src/vault_file_state.c'), 1, target)
+        forbidden = PRIVATE_HEADERS - {'vault_file_state.h', 'vault_policy.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h'}))
+        self.assertIn('vault_file_state.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_file_selection_has_no_session_or_catalog_dependency(self):
+        source = SRC / 'vault_files.c'
+        if not source.exists():  # The baseline selects files inside the journal.
+            self.assertIn(
+                'static int regular_open (', tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            )
+            return
+        for target in VAULT_FILE_TARGETS:
+            self.assertEqual(compile_recipe(target).count('src/vault_files.c'), 1, target)
+        allowed = {'vault_files.h', 'storage_sqlite.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_files.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_payload_streams_borrow_descriptors_without_index_access(self):
+        source = SRC / 'vault_payload.c'
+        journal = SRC / 'vault.c'
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('EVP_DigestUpdate (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        self.assertNotIn('EVP_DigestUpdate (', tokens(journal.read_text(encoding='utf-8')))
+        self.assertTrue(source.is_file())
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_payload.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_payload.c'), 1)
+        allowed = {'vault_payload.h', 'storage_sqlite.h', 'journal_io.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_payload.h', reachable(journal))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(
+            body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \('
+        )
+
+    def test_vault_staging_keeps_index_and_authorization_in_the_caller(self):
+        source = SRC / 'vault_staging.c'
+        journal = SRC / 'vault.c'
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('vault_upload_finish (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        self.assertTrue(source.is_file())
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_staging.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_staging.c'), 1)
+        allowed = {'vault_staging.h', 'vault_files.h', 'vault_payload.h', 'storage_sqlite.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_staging.h', reachable(journal))
+        body = tokens(journal.read_text(encoding='utf-8'))
+        for operation in (
+            'vault_create_payload',
+            'vault_link_upload',
+            'vault_payload_resume',
+            'vault_remove_payload',
+        ):
+            self.assertNotIn(operation + ' (', body)
+
+    def test_vault_disk_usage_has_no_journal_or_session_state(self):
+        source = SRC / 'vault_disk_usage.c'
+        journal = SRC / 'vault.c'
+        if not source.exists():
+            self.assertIn('opendir (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        for target in VAULT_FILE_TARGETS:
+            self.assertEqual(compile_recipe(target).count('src/vault_disk_usage.c'), 1, target)
+        allowed = {'vault_disk_usage.h', 'vault_files.h', 'vault_policy.h'}
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_disk_usage.h', reachable(journal))
+        self.assertNotIn('opendir (', tokens(journal.read_text(encoding='utf-8')))
+
+    def test_vault_access_only_reads_catalog_and_principal(self):
+        source = SRC / 'vault_access.c'
+        if not source.exists():  # The quality baseline checks grants inside the journal.
+            vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            self.assertIn('static int allowed (', vault)
+            return
+        targets = ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core')
+        for target in targets:
+            self.assertEqual(compile_recipe(target).count('src/vault_access.c'), 1, target)
+        permitted = {'vault_access.h', 'vault_catalog.h', 'vault_policy.h', 'vault_record.h'}
+        forbidden = (PRIVATE_HEADERS - permitted) | {'session_internal.h', 'db_index.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertIn('vault_access.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_board_views_use_catalog_grants_without_storage_or_sessions(self):
+        source = SRC / 'vault_board_view.c'
+        journal = SRC / 'vault.c'
+        if not source.exists():  # The baseline constructs results under the journal lock.
+            self.assertIn('VaultResult vault_boards (', tokens(journal.read_text(encoding='utf-8')))
+            return
+        for target in VAULT_FILE_TARGETS:
+            self.assertEqual(compile_recipe(target).count('src/vault_board_view.c'), 1, target)
+        allowed = {
+            'vault_board_view.h',
+            'vault_access.h',
+            'vault_catalog.h',
+            'vault_policy.h',
+            'vault_record.h',
+        }
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        headers = set(reachable(source))
+        self.assertTrue(headers.isdisjoint(forbidden))
+        self.assertIn('vault_access.h', headers)
+        self.assertIn('vault_board_view.h', reachable(journal))
+
+    def test_vault_catalog_has_no_storage_or_session_dependency(self):
+        source = SRC / 'vault_catalog.c'
+        if not source.exists():  # The quality baseline keeps its index inside vault.c.
+            self.assertIn('board_index (', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
+            return
+        for target in (
+            'runtime',
+            'test-adapters',
+            'vaultctl',
+            'test-vault-core',
+            'test-upload-core',
+        ):
+            self.assertEqual(compile_recipe(target).count('src/vault_catalog.c'), 1, target)
+        forbidden = PRIVATE_HEADERS - {'vault_catalog.h', 'vault_policy.h', 'vault_record.h'}
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(forbidden | {'session_internal.h', 'db_index.h'})
+        )
+        self.assertIn('vault_catalog.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_policy_only_reads_values(self):
+        source = SRC / 'vault_policy.c'
+        if not source.exists():  # The baseline parses ACLs inside the journal.
+            vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            self.assertIn('static int acl_parse (', vault)
+            return
+        targets = ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core')
+        for target in targets:
+            self.assertEqual(compile_recipe(target).count('src/vault_policy.c'), 1, target)
+        forbidden = PRIVATE_HEADERS - {'vault_policy.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h'}))
+        self.assertIn('vault_policy.h', reachable(SRC / 'vault.c'))
+        self.assertIn('utf8_scalar.h', reachable(source))
+
+    def test_mail_pages_only_format_authorized_results(self):
+        source = SRC / 'board_mail_pages.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        recipe = compile_recipe('test-board-mail-pages')
+        for name in ('src/board_mail_pages.c', 'src/messages.c'):
+            self.assertEqual(recipe.count(name), 1)
+        self.assertTrue(set(reachable(source)).isdisjoint({'mailbox.h', 'mail_repository.h'}))
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\b(?:mail_core_\w+|mailbox_\w+|mail_files_\w+) \(')
+
+    def test_member_requests_delegate_article_and_profile_storage(self):
+        source = SRC / 'board_member.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(
+                {'article_repository.h', 'board_store.h', 'profile_store.h', 'members.h'}
+            )
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(
+            code, r'\b(?:article_repository_\w+|catalog_read|article_mark_seen|profile_set) \('
+        )
+        self.assertIn('article_profile_author (', code)
+        self.assertIn('member_core_profile_line_set (', code)
+
+    def test_member_pages_only_format_authorized_results(self):
+        source = SRC / 'board_member_pages.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        recipe = compile_recipe('test-board-member-pages')
+        for name in ('src/board_member_pages.c', 'src/board_request.c'):
+            self.assertEqual(recipe.count(name), 1)
+        self.assertTrue(
+            set(reachable(source)).isdisjoint({'profile_store.h', 'members.h', 'moderation.h'})
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(
+            code, r'\b(?:member_core_\w+|members_\w+|profile_visible|profile_value) \('
+        )
+
+    def test_group_publication_uses_the_committed_range(self):
+        if not (SRC / 'group_epoch.c').exists():  # The baseline predates the split.
+            return
+        for name in ('board_member.c', 'board_management.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('board_vault_publish_group_move ( r , change )', body, name)
+            self.assertNotRegex(body, r'\bGROUP_EPOCH_(?:ALL|NAMED)\b', name)
+        for name in ('member_core.c', 'catalog_group_core.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('group_epoch_advance (', body, name)
+        vault = tokens((SRC / 'board_vault.c').read_text(encoding='utf-8'))
+        self.assertIn('group_epoch_next (', vault)
+        self.assertNotIn('members_name (', vault)
+
+    def check_topic_receipt(self, adapter, job, shared, body):
+        self.assertNotIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
+        if adapter == 'wani_bbs' or 'void mmm_topic_result (' not in shared:
+            self.assertNotIn('mmm_topic_result (', body, adapter)
+            jobs = re.findall(r'\bmmm_topic_request \( s , (\w+) ,', body)
+            self.assertEqual(set(jobs), {job}, adapter)
+            self.assertEqual(len(jobs), body.count('mmm_topic_request ('), adapter)
+            self.assertIn(f'mmm_topic_request ( s , {job} , TOPIC_SEEN ,', body, adapter)
+            if adapter != 'wani_bbs' and 'mmm_topic_command (' in shared:
+                self.assertEqual(jobs, [job], adapter)
+            return
+
+        self.assertNotIn('mmm_topic_request (', body, adapter)
+        self.assertEqual(body.count('mmm_topic_result ('), 1, adapter)
+        self.assertIn(f'mmm_topic_result ( s , {job} , & u -> topic ,', body, adapter)
+        route = shared.split('void mmm_topic_result (', 1)[1].split('static int submit (', 1)[0]
+        self.assertNotIn('JOB_', route)
+        self.assertEqual(route.count('mmm_topic_request ('), 1)
+        self.assertIn('session_display_topic_rows (', route)
+        receipt = (
+            'if ( session_topic_can_mark ( s , reply ) ) { '
+            'mmm_topic_request ( s , job , TOPIC_SEEN , reply -> position , NULL )'
+        )
+        self.assertIn(receipt, route)
+        self.assertLess(route.index('session_display_topic_rows ('), route.index(receipt))
+
+    def test_topic_requests_keep_their_ui_result_route(self):
+        shared = tokens((SRC / 'session_mmm_conference.c').read_text(encoding='utf-8'))
+        for adapter, job in (
+            ('wani_bbs', 'JOB_WANI_TOPIC'),
+            ('net_cock', 'JOB_NET_TOPIC'),
+            ('vs', 'JOB_VS_TOPIC'),
+        ):
+            body = tokens((SRC / f'session_{adapter}.c').read_text(encoding='utf-8'))
+            results = SRC / 'session_vs_results.c'
+            if adapter == 'vs' and results.exists():
+                self.assertEqual(list(session_units()).count(results), 1)
+                self.assertTrue(set(reachable(results)).isdisjoint(PRIVATE_HEADERS))
+                self.assertNotIn('void vs_result (', body)
+                completion = tokens(results.read_text(encoding='utf-8'))
+                self.assertIn('void vs_result (', completion)
+                self.assertIn('case JOB_VS_TOPIC :', completion)
+                self.assertNotIn('mmm_topic_request (', body)
+                body += ' ' + completion
+            self.assertRegex(body, rf'\b(?:case {job} :|job == {job}\b)', adapter)
+            topic = SRC / 'session_wani_bbs_topic.c'
+            if adapter == 'wani_bbs' and topic.exists():
+                self.assertIn('wani_topic_result (', body, adapter)
+                self.assertNotIn('mmm_topic_request (', body, adapter)
+                body += ' ' + tokens(topic.read_text(encoding='utf-8'))
+            if 'mmm_topic_request (' not in shared:  # Pre-extraction baseline.
+                self.assertIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
+                self.assertIn(f'mmm_submit ( s , q , {job} )', body, adapter)
+                continue
+            self.check_topic_receipt(adapter, job, shared, body)
+            actions = ('TOPIC_POST', 'TOPIC_DELETE', 'TOPIC_UNREAD', 'TOPIC_HISTORY')
+            if adapter == 'wani_bbs' or 'mmm_topic_command (' not in shared:
+                self.assertNotIn('mmm_topic_command (', body, adapter)
+                for action in actions:
+                    self.assertIn(f'mmm_topic_request ( s , {job} , {action} ,', body, adapter)
+                continue
+            self.assertEqual(body.count('mmm_topic_command ('), 1, adapter)
+            self.assertIn(f'mmm_topic_command ( s , {job} ,', body, adapter)
+            route = shared.split('int mmm_topic_command (', 1)[1].split(
+                'int mmm_topic_begin_page (', 1
+            )[0]
+            self.assertEqual(route.count('mmm_topic_request ('), len(actions) + 1)
+            for action in (*actions, 'cursor -> action'):
+                self.assertIn(f'mmm_topic_request ( s , job , {action} ,', route)
+            request = shared.split('void mmm_topic_request (', 1)[1].split(
+                'int mmm_topic_command (', 1
+            )[0]
+            self.assertIn('mmm_submit ( s , q , job )', request)
+
+    def test_preference_mapping_is_shared(self):
+        if not (SRC / 'preference_protocol.h').exists():  # The baseline predates the split.
+            return
+        for name in ('session_settings.c', 'session_mmm_services.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('preference_encode_fields (', body, name)
+        worker = tokens((SRC / 'board_member.c').read_text(encoding='utf-8'))
+        self.assertIn('preference_decode_fields (', worker)
+        protocol = SRC / 'preference_protocol.h'
+        self.assertTrue(
+            set(reachable(protocol)).isdisjoint(
+                {'members.h', 'member_settings_repository.h', 'session_internal.h', 'ui.h'}
+            )
+        )
+
+    def test_login_display_policy_stays_in_member_core(self):
+        source = SRC / 'board_authentication.c'
+        if not source.exists():  # The baseline predates the split.
+            return
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertIn('member_core_login_display (', body)
+        self.assertNotRegex(body, r'\bmember_core_(?:ui|language|theme|charset)_get \(')
+        self.assertNotIn('member_settings_repository.h', reachable(source))
+
+    def test_worker_display_names_are_owned(self):
+        if not (SRC / 'member_display_name.c').exists():  # The baseline predates the split.
+            return
+        for name in ('authentication_core.c', 'board_chat.c', 'board_conference.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('member_display_name (', body, name)
+            if name != 'authentication_core.c':  # Authentication still reads birthday.
+                self.assertNotIn('profile_store.h', reachable(SRC / name), name)
+                self.assertNotRegex(body, r'\b(?:members_name|profile_value) \(', name)
+        self.assertIn('src/member_display_name.c', compile_recipe('test-authentication-core'))
+
+    def test_worker_and_cores_share_member_revocation(self):
+        if not (SRC / 'board_dispatch.c').exists():  # The baseline predates the split.
+            return
+        for name in (
+            'board_dispatch.c',
+            'board_wani.c',
+            'activity_core.c',
+            'article_core.c',
+            'catalog_core.c',
+            'identity_legacy.c',
+            'link_core.c',
+            'mail_core.c',
+            'member_core.c',
+        ):
+            source = SRC / name
+            self.assertIn('moderation.h', reachable(source), name)
+            body = tokens(source.read_text(encoding='utf-8'))
+            self.assertIn('moderation_session_revoked (', body, name)
+            self.assertNotRegex(body, r'moderation_epoch \([^()]*\) (?:==|!=)', name)
+            self.assertNotRegex(body, r'(?:==|!=) moderation_epoch \(', name)
+
+    def test_storage_admission_is_shared(self):
+        if not (SRC / 'storage_health.c').exists():  # The baseline predates the split.
+            return
+        for name in ('board_dispatch.c', 'authentication_core.c', 'board_link.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('storage_health (', body, name)
+            self.assertNotRegex(
+                body, r'\b(?:profile_store_broken|members_broken|extras_broken) \(', name
+            )
+        self.assertIn('src/storage_health.c', compile_recipe('test-authentication-core'))
+
+    def test_article_dispatch_delegates_target_checks(self):
+        source = SRC / 'board_article.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(
+                {'article_repository.h', 'board_store.h', 'board_policy.h', 'catalog.h'}
+            )
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\b(?:article_repository_\w+|catalog_read|policy_context) \(')
+        for operation in ('article_check_selection', 'article_direct_board', 'article_read'):
+            self.assertIn(operation + ' (', code)
+
+    def test_article_pages_only_format_authorized_results(self):
+        source = SRC / 'board_article_pages.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        recipe = compile_recipe('test-board-article-pages')
+        for name in ('src/board_article_pages.c', 'src/board_request.c'):
+            self.assertEqual(recipe.count(name), 1)
+        self.assertTrue(
+            set(reachable(source)).isdisjoint({'article_repository.h', 'board_store.h'})
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\b(?:article_repository_\w+|article_mark_seen|catalog_read) \(')
+
     def test_worker_audit_does_not_infer_events_from_display(self):
         # The quality baseline predates the split. Policy journal records also
         # have a text field, but are storage inputs, not worker completions.
@@ -319,25 +972,62 @@ class SessionBoundaries(unittest.TestCase):
         for module in (
             'board_request.c',
             'board_mail.c',
+            'board_mail_pages.c',
             'board_article.c',
+            'board_article_pages.c',
             'board_traversal.c',
+            'board_feature_store.c',
+            'board_vs.c',
+            'board_wani.c',
+            'board_net_cock.c',
+            'board_subscriptions.c',
             'board_member.c',
+            'board_member_pages.c',
             'board_authentication.c',
             'board_chat.c',
+            'board_vault.c',
+            'board_conference.c',
+            'board_worker.c',
+            'board_completion.c',
+            'board_dispatch.c',
+            'storage_health.c',
+            'member_display_name.c',
+            'group_epoch.c',
+            'board_record.c',
+            'board_thread.c',
+            'board_journal.c',
+            'board_index.c',
+            'board_store.c',
+            'board_job.c',
+            'board_access.c',
+            'board_moves.c',
+            'board_management.c',
+            'link_adapter.c',
+            'board_link.c',
+            'board_deletions.c',
+            'catalog_group_store.c',
+            'application_store.c',
+            'member_settings_store.c',
+            'mmm_notes_store.c',
         ):
             if (SRC / module).is_file():
                 expected.add('src/' + module)
         if sources or len(expected) > 1:
             self.assertTrue(expected.issubset(sources))
+            self.assertEqual(len(sources), len(set(sources)))
             for target in ('runtime', 'test-adapters'):
                 self.assertIn('$(BOARD_WORKER_SOURCES)', compile_recipe(target))
         for path in sorted({ROOT / name for name in sources} | {SRC / 'board.c'}):
             worker = tokens(path.read_text(encoding='utf-8'))
             self.assertNotRegex(worker, r"\b(?:strn?cmp|strstr|sscanf) \( \w+ -> text\b", path.name)
-        worker = tokens((SRC / 'board.c').read_text(encoding='utf-8'))
+        # Also run against the historical, unsplit quality baseline.
+        split = (SRC / 'board_job.c').is_file()
+        job = SRC / ('board_job.c' if split else 'board.c')
+        worker = tokens(job.read_text(encoding='utf-8'))
+        record = 'board_access_record' if split else 'access_record'
         self.assertRegex(
             worker,
-            r"\baccess_record \( (\w+) -> feedback \. article_access , "
+            rf"\b{record} \( (\w+) -> feedback \. article_access , "
             r"\1 -> feedback \. article_access_id , \w+ -> user \)",
         )
 

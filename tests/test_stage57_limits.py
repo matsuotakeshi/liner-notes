@@ -99,6 +99,20 @@ def run(binary, ctl):
             clients[-1].expect(b'WHO 129')
             with socket.create_connection(('127.0.0.1', s.port), timeout=2) as excess:
                 assert excess.recv(1) == b''
+            # A refused socket never owns a slot or consumes a session ID.
+            last_id = int(clients[-1].greeting.split()[1])
+            clients[0].send(b'PING\nWHO\n')
+            clients[0].expect(b'PONG')
+            clients[0].expect(b'WHO 129')
+            clients[-1].send(b'QUIT\n')
+            clients[-1].expect(b'BYE')
+            assert not clients[-1].buf and clients[-1].sock.recv(1) == b''
+            clients.append(Client(s.port))
+            assert clients[-1].greeting == f'RTBBS-PROBE {last_id + 1}'.encode()
+            clients[-1].send(b'WHO\n')
+            clients[-1].expect(b'WHO 129')
+            clients[0].send(b'PING\n')
+            clients[0].expect(b'PONG')
         finally:
             for c in clients:
                 c.close()

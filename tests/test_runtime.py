@@ -6,6 +6,7 @@ import pathlib
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import threading
 
@@ -45,7 +46,396 @@ class Client:
         self.sock.close()
 
 
+def pipelined_echo(port):
+    """Keep every reply intact as CRLF crosses receive windows and a peer quits."""
+    client = Client(port)
+    try:
+        # Include CRLF in each wire length. TCP may split the stream anywhere.
+        sizes = (511, 512, 513, 1023, 1024, 1025)
+        payloads = [bytes([letter]) * (size - 7) for letter, size in enumerate(sizes, 65)]
+        commands = b''.join(b'ECHO ' + payload + b'\r\n' for payload in payloads)
+        client.send(commands + b'PING\r\nQUIT\r\n')
+        for payload in payloads:
+            client.expect(payload)
+        client.expect(b'PONG')
+        client.expect(b'BYE')
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: pipelined echo boundaries and reply ordering')
+
+
+def duplex_replies(port):
+    """Keep sending new lines before reading the last replies of each batch."""
+    client = Client(port)
+    try:
+        pending = []
+        for batch in range(8):
+            # Vary the line boundary relative to the transport's 512-byte receive window.
+            lines = [f'{batch}-{i}:'.encode() + b'x' * (508 + i) for i in range(6)]
+            client.send(b''.join(b'ECHO ' + line + b'\r\n' for line in lines))
+            pending.extend(lines)
+            for reply in pending[:-2]:
+                client.expect(reply)
+            pending = pending[-2:]
+        client.send(b'PING\r\nQUIT\r\n')
+        for reply in pending:
+            client.expect(reply)
+        client.expect(b'PONG')
+        client.expect(b'BYE')
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: duplex traffic preserves reply order through graceful close')
+
+
+def pipelined_suffix(port):
+    """Keep an unfinished line intact while consuming many shorter ones."""
+    client = Client(port)
+    try:
+        # Leave the final line open until all complete replies have drained.
+        items = [f'line-{i}'.encode() for i in range(48)]
+        prefix = b'x' * 509
+        client.send(b''.join(b'ECHO ' + item + b'\r\n' for item in items) + b'ECHO ' + prefix)
+        for item in items:
+            client.expect(item)
+        client.send(b'-end\r\nPING\r\nQUIT\r\n')
+        client.expect(prefix + b'-end')
+        client.expect(b'PONG')
+        client.expect(b'BYE')
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: an unfinished input suffix survives earlier commands')
+
+
+def pipelined_timers(port):
+    """A timer must wake on an idle socket and between buffered commands."""
+    client = Client(port)
+    try:
+        client.send(b'WAIT 20\r\n')
+        client.expect(b'WAITING')
+        client.expect(b'AWAKE')
+        payload = b'x' * 510
+        client.send(b'WAIT 20\r\nECHO ' + payload + b'\r\nWAIT 20\r\nPING\r\nQUIT\r\n')
+        for reply in (b'WAITING', b'AWAKE', payload, b'WAITING', b'AWAKE', b'PONG', b'BYE'):
+            client.expect(reply)
+        assert not client.buf and client.sock.recv(1) == b''
+    finally:
+        client.close()
+    print('PASS: idle and buffered timers, ordered replies and drained quit')
+
+
+def changing_peers(port):
+    """An existing socket keeps its line as other slots disappear and rejoin."""
+    anchor = Client(port)
+    try:
+        for number in range(4):
+            prefix = f'anchor-{number}'.encode()
+            anchor.send(b'PING\r\nECHO ' + prefix)
+            anchor.expect(b'PONG')
+            peer = Client(port)
+            try:
+                assert peer.greeting != anchor.greeting
+                peer.send(b'ECHO peer\r\nQUIT\r\n')
+                anchor.send(b'-done\r\n')
+                peer.expect(b'peer')
+                peer.expect(b'BYE')
+                assert not peer.buf and peer.sock.recv(1) == b''
+                anchor.expect(prefix + b'-done')
+            finally:
+                peer.close()
+        anchor.send(b'QUIT\r\n')
+        anchor.expect(b'BYE')
+        assert not anchor.buf and anchor.sock.recv(1) == b''
+    finally:
+        anchor.close()
+    print('PASS: client input and replies stay separate across changing peers')
+
+
+def pipelined_reconnect(port):
+    """A quit must drain prior replies before its slot can serve a new client."""
+    previous = None
+    for sequence in range(3):
+        c = Client(port)
+        try:
+            assert c.greeting != previous
+            previous = c.greeting
+            payload = str(sequence).encode() + b'x' * 1018
+            c.send(b'ECHO ' + payload + b'\r\nPING\r\nQUIT\r\n')
+            c.expect(payload)
+            c.expect(b'PONG')
+            c.expect(b'BYE')
+            assert not c.buf and c.sock.recv(1) == b''
+        finally:
+            c.close()
+    print('PASS: multi-read input, ordered replies and fresh identity after pipelined quit')
+
+
+def startup_options(binary):
+    """Reject the first invalid argument, before opening any listeners or stores."""
+    limits = [
+        '--max-articles',
+        '2147483646',
+        '--max-mail',
+        '0',
+        '--max-user-posts',
+        '1',
+        '--gather-count',
+        '1000',
+        '--level-seconds',
+        '5:86400',
+        '--idle-seconds',
+        '86400',
+        '--ssh-attempts',
+        '65535',
+        '--userlog-keep',
+        '1000000',
+        '--time-warning',
+        '0',
+        '--time-grace',
+        '1000000',
+        '--id-digits',
+        '8',
+    ]
+    cases = [
+        (['--max-articles', '2147483647', '--id-mode', 'bad'], b'invalid count limit'),
+        (['--menu', '--max-mail', '+1'], b'invalid count limit'),
+        (['--max-user-posts', '2147483647'], b'invalid count limit'),
+        (['--max-articles', '0', '--max-articles', ' 1'], b'invalid count limit'),
+        (['--max-mail', '0002147483646', '--id-mode', 'bad'], b'id-mode:'),
+        (['--max-mail', '4294967297'], b'invalid count limit'),
+        (['--max-user-posts', ''], b'invalid count limit'),
+        (['--gather-count', '0001000', '--registration', 'bad'], b'registration:'),
+        (['--gather-count', '1 '], b'gather-count:'),
+        (['--ssh-timeout', '0' * 80 + '65535', '--registration', 'bad'], b'registration:'),
+        (['--time-grace', '9' * 80, '--registration', 'bad'], b''),
+        (['--level-seconds', '1:20x'], b''),
+        (['--idle-seconds', '86401'], b'idle-seconds:'),
+        (['--idle-seconds', '4294967296', '--id-mode', 'bad'], b'idle-seconds:'),
+        (['--idle-seconds', '0', '--level-seconds', '0:0', '--id-mode', 'bad'], b'id-mode:'),
+        (['--ssh-attempts', '65536', '--gather-count', 'bad'], b''),
+        (['--userlog-keep', '1000001'], b''),
+        (['--time-warning', '+1'], b''),
+        (
+            ['--idle-seconds', ' 30', '--level-seconds', '1: 20', '--max-mail', 'bad'],
+            b'invalid count limit',
+        ),
+        (['--time-warning', '0', '--gather-count', '1001'], b'gather-count:'),
+        (['--level-seconds', '6:0'], b''),
+        (['--level-seconds', '5:86401'], b''),
+        (['--time-grace', '1000001'], b''),
+        (['--ssh-port', '65536'], b''),
+        (['--ssh-timeout', '1x'], b''),
+        (['--id-digits', '01'], b''),
+        (['--id-digits', '0', '--id-mode', 'bad'], b''),
+        (['--id-digits', '9', '--id-mode', 'bad'], b''),
+        (['--id-digits', '1', '--id-digits', '8', '--id-mode', 'bad'], b'id-mode:'),
+        (['--id-mode', 'bad'], b'id-mode:'),
+        (['--registration-form', 'Simple'], b'registration-form: simple|detailed required'),
+        (['--registration-form', 'detailed', '--registration-form', ''], b'registration-form:'),
+        (['--registration', 'Open', '--id-mode', 'bad'], b'registration: open|approval|closed'),
+        (['--id-mode', 'AUTO', '--registration', 'bad'], b'id-mode: free|auto required'),
+        (['--registration', 'approval ', '--registration-form', 'simple'], b'registration:'),
+        (
+            [
+                '--registration',
+                'closed',
+                '--registration-form',
+                'detailed',
+                '--registration',
+                'approval',
+                '--registration-form',
+                'simple',
+                '--registration',
+                'open',
+                '--max-mail',
+                'bad',
+            ],
+            b'invalid count limit',
+        ),
+        (['--telnet', '--idle-seconds', '+1'], b'idle-seconds:'),
+        (['--disable', 'chat', '--disable', 'mail', '--disable', 'x'], b'disable:'),
+        (['--disable', 'vault', '--display-theme', ''], b'invalid --display-theme'),
+        (['--disable', '--display-ansi', '--charset', 'bad'], b'disable:'),
+        (['--display-theme', 'CONTRAST', '--charset', 'invalid'], b'invalid --charset:'),
+        (['--charset', 'utf-8', '--disable', 'Mail'], b'disable:'),
+        (['--door-isolation-socket', 'relative', '--disable', 'bad'], b'Door isolation'),
+        (['--areapc88-isolation-socket', 'relative', '--disable', 'bad'], b'AREA-PC88'),
+        (['--ssh-host-key', '--menu', '--id-mode', 'bad'], b'id-mode:'),
+        (['--zmodem-helper', '--idle-seconds', '--registration', 'bad'], b'registration:'),
+        (['--telnet', '--charset', 'UTF-8', '--charset', 'unknown'], b'invalid --charset:'),
+        (['--charset', 'invalid', '--display-theme', 'unknown'], b'invalid --charset:'),
+        (['--idle-seconds', '0', '--idle-seconds', '-1'], b'idle-seconds:'),
+        (['--display-ansi', '--userlog-public', '--menu', '--level-seconds', '6:5'], b''),
+        (['--display-theme'], b'invalid option;'),
+        (['--display-dir'], b'invalid option;'),
+        (['--banner', '--menu', '--unknown'], b'invalid option;'),
+        (
+            [*limits, '--id-mode', 'auto', '--id-mode', 'free', '--registration', 'bad'],
+            b'registration:',
+        ),
+    ]
+    for args, reason in cases:
+        result = subprocess.run(
+            [str(pathlib.Path(binary).resolve()), *args], capture_output=True, timeout=10
+        )
+        assert result.returncode == 2 and not result.stdout, (args, result)
+        assert result.stderr.startswith(reason) if reason else not result.stderr, (args, result)
+    print('PASS: startup option bounds, flag consumption and first rejection')
+
+
+def endpoint_before_storage(binary):
+    """Validate the argument count and bind address before creating any site files."""
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        args = [executable, '--bind', 'invalid', '--database', str(root / 'site.db')]
+        files = [str(root / name) for name in ('board', 'members', 'catalog', 'extra')]
+        # A valid positional port reaches address validation, even with an empty
+        # file name. Keep the historical decimal strtol syntax for this port.
+        invalid_bind = b'invalid --bind address:'
+        usage = b'usage: runtime '
+        cases = [(['0', *files[:n]], invalid_bind if n <= 3 else usage) for n in range(5)]
+        cases.extend(
+            [
+                (['65535', '', '', ''], invalid_bind),
+                ([' +0023'], invalid_bind),
+                (['-0'], invalid_bind),
+                ([], usage),
+                ([''], usage),
+                (['23 '], usage),
+                (['0x10'], usage),
+                (['-1'], usage),
+                (['65536'], usage),
+                (['9' * 32], usage),
+            ]
+        )
+        for positional, reason in cases:
+            result = subprocess.run([*args, *positional], capture_output=True, timeout=10)
+            assert result.returncode == 2 and not result.stdout, (positional, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (positional, result)
+            assert not list(root.iterdir()), (positional, list(root.iterdir()))
+        ssh_error = b'SSH requires members, a host key and numeric IPv4 bind'
+        for address in ('localhost', '::1', '256.0.0.1', '127.0.0.1:23'):
+            ssh = ['--ssh-port', '2222', '--ssh-host-key', files[3], '--ssh-bind', address]
+            for bind, reason in ((address, invalid_bind), ('127.0.0.1', ssh_error)):
+                command = [executable, '--bind', bind, *ssh, '0', *files[:2]]
+                result = subprocess.run(command, capture_output=True, timeout=10)
+                assert result.returncode == 2 and not result.stdout, (command, result)
+                assert result.stderr.splitlines()[-1].startswith(reason), (command, result)
+                assert not list(root.iterdir()), (command, list(root.iterdir()))
+    print('PASS: endpoint validation precedes database and positional file setup')
+
+
+def site_display_failures(binary):
+    """Legacy screens load in two phases. Neither should open a board on failure."""
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        (root / 'bad').write_bytes(b'\xff')
+        login = root / 'login'
+        login.mkdir()
+        (login / 'welcome.txt').write_bytes(b'\xff')
+        menu = ['--menu-dir', 'missing-menus']
+        help_dir = ['--help-dir', 'missing-help']
+        bad_id = ['--id-prefix', '!']
+        bad_zone = ['--timezone', 'LinerNotes/UnknownZone']
+        banner = ['--banner', 'bad']
+        welcome = ['--login-text-dir', 'login', *banner]
+        site = ['--sysinfo', 'bad', *welcome]
+        cases = [
+            ([*bad_id, *help_dir, *menu], b'menus: cannot read'),
+            ([*bad_id, *help_dir], b'help: cannot read'),
+            ([*site, *bad_zone, *bad_id], b'invalid ID format'),
+            ([*site, *bad_zone], b'timezone: unknown IANA zone'),
+            (site, b'site messages: invalid UTF-8'),
+            (['--goodbye', 'bad', *welcome], b'site messages: invalid UTF-8'),
+            (welcome, b'invalid login text files'),
+            (banner, b'banner: invalid UTF-8'),
+            ([], b'vault: requires initialized directory'),
+        ]
+        for args, reason in cases:
+            result = subprocess.run(
+                [executable, '--vault-dir', 'vault', *args, '0', 'board'],
+                cwd=root,
+                capture_output=True,
+                timeout=10,
+            )
+            assert result.returncode == 2 and not result.stdout, (args, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (args, result)
+            assert not (root / 'board').exists() and not (root / 'vault').exists()
+    print('PASS: legacy menus, identity, timezone and station messages before service startup')
+
+
+def missing_member_file(binary):
+    """Reject member-only settings before opening the board or any listener."""
+    cases = [
+        (['--admins', 'admins'], b'admins: requires board and member files'),
+        (['--link-accounts', 'links'], b'link: invalid board/account allowlist'),
+        (
+            ['--ssh-port', '2222', '--ssh-host-key', 'host-key'],
+            b'SSH requires members, a host key and numeric IPv4 bind',
+        ),
+        (['--ssh-port', '2222', '--admins', 'admins'], b'admins: requires board and member files'),
+        (
+            ['--admins', 'admins', '--vault-dir', 'vault'],
+            b'vault: requires initialized directory and board/member files',
+        ),
+    ]
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory:
+        board = pathlib.Path(directory) / 'board'
+        for args, reason in cases:
+            for files in ([], [str(board)]):
+                result = subprocess.run(
+                    [executable, *args, '0', *files], capture_output=True, timeout=10
+                )
+                assert result.returncode == 2 and not result.stdout, (args, files, result)
+                assert result.stderr.splitlines()[-1:] == [reason], (args, files, result)
+                assert not board.exists()
+    print('PASS: member file requirement and service startup order with and without a board')
+
+
+def startup_log_failures(binary):
+    """Check which journal is opened first without reaching the listener."""
+    cases = [
+        ([], ['board'], 'board.userlog', b'userlog'),
+        ([], ['board', 'members'], 'members.userlog', b'userlog'),
+        (['--user-log', 'other'], ['board', 'members'], 'other', b'userlog'),
+        (['--user-log', '-'], ['board', 'members'], 'members.chatlog', b'chat log'),
+        (['--user-log', '-', '--chat-log', 'other'], ['board'], 'other', b'chat log'),
+        (['--chat-log', 'other'], [], 'other', b'chat log'),
+    ]
+    executable = str(pathlib.Path(binary).resolve())
+    for args, files, name, label in cases:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            log = root / name
+            log.write_bytes(b'bad')
+            options = [str(log) if arg == 'other' else arg for arg in args]
+            paths = [str(root / path) for path in files]
+            result = subprocess.run(
+                [executable, *options, '0', *paths], capture_output=True, timeout=15
+            )
+            assert result.returncode == 1 and not result.stdout, (args, files, result)
+            expected = label + b': cannot open/lock/validate'
+            assert result.stderr.splitlines()[-1:] == [expected], (args, files, result)
+            assert log.read_bytes() == b'bad'
+            assert not (root / 'board.chatlog').exists()
+            if label == b'userlog':
+                assert not (root / 'members.chatlog').exists()
+            else:
+                assert not list(root.glob('*.userlog*'))
+    print('PASS: startup log paths, disabled user log and journal failure order')
+
+
 def run(binary):
+    startup_options(binary)
+    endpoint_before_storage(binary)
+    site_display_failures(binary)
+    missing_member_file(binary)
+    startup_log_failures(binary)
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), '0'],
         stdout=subprocess.PIPE,
@@ -139,6 +529,12 @@ def run(binary):
         b.expect(b'BYE')
         assert b.sock.recv(1) == b''
         print('PASS: graceful quit drains output')
+        pipelined_echo(port)
+        duplex_replies(port)
+        pipelined_suffix(port)
+        pipelined_timers(port)
+        changing_peers(port)
+        pipelined_reconnect(port)
     finally:
         for c in clients:
             c.close()

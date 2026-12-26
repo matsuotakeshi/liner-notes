@@ -6,6 +6,7 @@
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
+#include "command_word.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
 #include "runtime_limits.h"
@@ -68,16 +69,27 @@ static void queue_list_page(Session *s, const char *text) {
 }
 
 int session_rtbbs_display_available(const Session *s) {
-    return rtbbs_const(s)->presentation.ui.enabled && !s->connection.legacy_connector &&
-           !*s->connection.connector_token;
+    return rtbbs_const(s)->presentation.ui.enabled && !session_uses_connector(s);
+}
+
+/** Keep the chosen format visible through adapter preparation and synchronous submission.
+ * The queue copies accepted requests before return, including the GAME list. */
+void session_rtbbs_submit_reply(Session *s, BoardRequest *request, RtbbsReplyMode mode) {
+    if (mode == RTBBS_DEFAULT_REPLY) {
+        session_impl_submit(s, request);
+        return;
+    }
+    const int saved = s->core.structured;
+    if ((mode == RTBBS_DISPLAY_REPLY && session_rtbbs_display_available(s)) ||
+        (mode == RTBBS_GAME_REPLY && !request->number && rtbbs(s)->presentation.game_menu)) {
+        s->core.structured = 1;
+    }
+    session_impl_submit(s, request);
+    s->core.structured = saved;
 }
 
 void session_rtbbs_submit_display(Session *s, BoardRequest *request) {
-    int structured = s->core.structured;
-    if (session_rtbbs_display_available(s))
-        s->core.structured = 1;
-    session_impl_submit(s, request);
-    s->core.structured = structured;
+    session_rtbbs_submit_reply(s, request, RTBBS_DISPLAY_REPLY);
 }
 
 void session_rtbbs_queue_display(Session *s, const char *text, int paginate) {
@@ -92,37 +104,50 @@ static const char *tree_indent(unsigned depth) {
     return spaces + sizeof(spaces) - 1 - 2 * (depth > 12 ? 12 : depth);
 }
 
-int session_rtbbs_catalog_display(Session *s, const OperationPage *page) {
-    if (!session_rtbbs_display_available(s))
+static int catalog_header(const OperationPage *page, DisplayListKind *kind, DisplayListView *view,
+                          unsigned *count) {
+    switch (page->kind) {
+    case OPERATION_PAGE_MEMBERS:
+        *kind = DISPLAY_MEMBER_ROWS;
+        view->next = page->data.members.next;
+        *count = page->data.members.count;
+        break;
+    case OPERATION_PAGE_ARTICLE_AUDIT:
+        *kind = DISPLAY_AUDIT_ROWS;
+        view->next = page->data.article_audit.next;
+        view->parent = page->data.article_audit.article;
+        view->audit_actor = page->data.article_audit.actor;
+        *count = page->data.article_audit.count;
+        break;
+    case OPERATION_PAGE_BOARDS:
+        *kind = DISPLAY_BOARD_ROWS;
+        view->next = page->data.boards.next;
+        *count = page->data.boards.count;
+        break;
+    case OPERATION_PAGE_TREE:
+        *kind = DISPLAY_TREE_ROWS;
+        view->next = page->data.tree.next;
+        view->parent = page->data.tree.root;
+        *count = page->data.tree.count;
+        break;
+    default:
         return 0;
-    DisplayListKind kind;
-    DisplayListView view = {.show_footer = 1};
-    DisplayListRow rows[DISPLAY_LIST_MAX];
-    unsigned count;
-    Ui *ui = &rtbbs(s)->presentation.ui;
-    char dates[DISPLAY_LIST_MAX][40];
-    if (page->kind == OPERATION_PAGE_MEMBERS) {
-        const MemberPage *members = &page->data.members;
-        kind = DISPLAY_MEMBER_ROWS;
-        view.next = members->next;
-        count = members->count;
-        if (count > DISPLAY_LIST_MAX)
-            goto unavailable;
-        for (unsigned i = 0; i < count; i++) {
-            const MemberSummary *member = &members->rows[i];
+    }
+    return 1;
+}
+
+/* Rows borrow both the operation page and the caller's audit date buffers until rendering. */
+static int catalog_rows(const OperationPage *page, unsigned count, DisplayListRow *rows,
+                        char dates[][40]) {
+    if (count > DISPLAY_LIST_MAX) {
+        return 0;
+    }
+    for (unsigned i = 0; i < count; i++) {
+        if (page->kind == OPERATION_PAGE_MEMBERS) {
+            const MemberSummary *member = &page->data.members.rows[i];
             rows[i] = (DisplayListRow){.id = member->id, .author = member->name, .member = member};
-        }
-    } else if (page->kind == OPERATION_PAGE_ARTICLE_AUDIT) {
-        const ArticleAuditPage *audit = &page->data.article_audit;
-        kind = DISPLAY_AUDIT_ROWS;
-        count = audit->count;
-        view.next = audit->next;
-        view.parent = audit->article;
-        view.audit_actor = audit->actor;
-        if (count > DISPLAY_LIST_MAX)
-            goto unavailable;
-        for (unsigned i = 0; i < count; i++) {
-            const ArticleAuditRow *event = &audit->rows[i];
+        } else if (page->kind == OPERATION_PAGE_ARTICLE_AUDIT) {
+            const ArticleAuditRow *event = &page->data.article_audit.rows[i];
             rows[i] = (DisplayListRow){
                 .audit = event,
                 .id = event->target,
@@ -130,54 +155,55 @@ int session_rtbbs_catalog_display(Session *s, const OperationPage *page) {
                 .author = event->actor_name,
                 .date =
                     date_display_local(event->time, dates[i], sizeof(dates[i])) ? dates[i] : NULL};
-        }
-    } else if (page->kind == OPERATION_PAGE_BOARDS) {
-        const ArticleBoardsPage *boards = &page->data.boards;
-        kind = DISPLAY_BOARD_ROWS;
-        view.next = boards->next;
-        count = boards->count;
-        if (count > DISPLAY_LIST_MAX)
-            return 0;
-        for (unsigned i = 0; i < count; i++)
-            rows[i] = (DisplayListRow){.board = &boards->rows[i],
+        } else if (page->kind == OPERATION_PAGE_BOARDS) {
+            rows[i] = (DisplayListRow){.board = &page->data.boards.rows[i],
                                        .number = i + 1,
-                                       .indent = tree_indent(boards->rows[i].depth)};
-    } else if (page->kind == OPERATION_PAGE_TREE) {
-        const ArticleTreePage *tree = &page->data.tree;
-        kind = DISPLAY_TREE_ROWS;
-        view.next = tree->next;
-        view.parent = tree->root;
-        count = tree->count;
-        if (count > DISPLAY_LIST_MAX)
-            return 0;
-        for (unsigned i = 0; i < count; i++)
+                                       .indent = tree_indent(page->data.boards.rows[i].depth)};
+        } else if (page->kind == OPERATION_PAGE_TREE) {
+            const ArticleTreePage *tree = &page->data.tree;
             rows[i] = (DisplayListRow){.article = &tree->rows[i].summary,
                                        .depth = tree->rows[i].depth,
                                        .indent = tree_indent(tree->rows[i].depth)};
-    } else
-        return 0;
-    char text[CONTENT_DISPLAY];
-    int paginate = page_lists(s);
-    if (!session_display_render_list(s, kind, view, rows, count, !paginate, text, sizeof(text))) {
-        if (kind == DISPLAY_MEMBER_ROWS || kind == DISPLAY_AUDIT_ROWS)
-            goto unavailable;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int session_rtbbs_catalog_display(Session *s, const OperationPage *page) {
+    DisplayListKind kind;
+    DisplayListView view = {.show_footer = 1};
+    unsigned count;
+    if (!session_rtbbs_display_available(s) || !catalog_header(page, &kind, &view, &count)) {
         return 0;
     }
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][40];
+    char text[CONTENT_DISPLAY];
+    int paginate = page_lists(s);
+    if (!catalog_rows(page, count, rows, dates) ||
+        !session_display_render_list(s, kind, view, rows, count, !paginate, text, sizeof(text))) {
+        /* Boards and trees can fall back to the original response. */
+        if (kind == DISPLAY_BOARD_ROWS || kind == DISPLAY_TREE_ROWS) {
+            return 0;
+        }
+        session_display_unavailable(s);
+        return 1;
+    }
+    Ui *ui = &rtbbs(s)->presentation.ui;
     ui->next = view.next;
     if (kind == DISPLAY_AUDIT_ROWS) {
         ui->view = UI_AUDIT;
         ui->audit_article = view.parent;
         ui->audit_actor = view.audit_actor;
-    } else if (kind == DISPLAY_MEMBER_ROWS)
-        ui->view = UI_MEMBERS;
-    else
-        ui->view = kind == DISPLAY_TREE_ROWS ? UI_TREE : UI_BOARDS;
-    if (kind == DISPLAY_TREE_ROWS)
+    } else if (kind == DISPLAY_TREE_ROWS) {
+        ui->view = UI_TREE;
         ui->tree = view.parent;
+    } else {
+        ui->view = kind == DISPLAY_MEMBER_ROWS ? UI_MEMBERS : UI_BOARDS;
+    }
     session_rtbbs_queue_display(s, text, paginate);
-    return 1;
-unavailable:
-    session_display_unavailable(s);
     return 1;
 }
 
@@ -355,90 +381,91 @@ int session_display_activity_page(Session *s, const OperationPage *page) {
     return 1;
 }
 
+/* Only complete replies that do not update the legacy UI view belong here. */
+static int emit_stateless_reply(Session *s, const char *text) {
+    typedef struct {
+        const char *reply;
+        DisplayScreen screen;
+    } ReplyScreen;
+    static const ReplyScreen messages[] = {
+        {"ERR vault disabled\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED},
+        {"ERR vault client\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT},
+        {"ERR vault limit\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT},
+        {"ERR audit cursor\r\n", DISPLAY_GUIDE_RT_ERR_AUDIT_CURSOR},
+        {"ERR audit filter\r\n", DISPLAY_GUIDE_RT_ERR_AUDIT_FILTER},
+        {"ERR member number\r\n", DISPLAY_GUIDE_RT_ERR_MEMBER_NUMBER},
+        {"ERR vault denied\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_DENIED},
+        {"ERR no file\r\n", DISPLAY_GUIDE_RT_ERR_NO_FILE},
+        {"ERR vault busy\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_BUSY},
+        {"ERR vault storage\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE},
+        {"ERR vault log storage\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_LOG_STORAGE},
+        {"ERR vault syntax\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX},
+        {"ERR command\r\n", DISPLAY_ERROR_COMMAND},
+        {"ERR login required\r\n", DISPLAY_ERROR_LOGIN},
+        {"ERR admin required\r\n", DISPLAY_ERROR_ADMIN},
+        {"ERR feature disabled\r\n", DISPLAY_ERROR_FEATURE},
+        {"PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_ENTER},
+        {"CURRENT PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_CURRENT},
+        {"NEW PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_NEW},
+        {"CONFIRM PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_CONFIRM},
+        {"BOARD PASSWORD\r\n", DISPLAY_AUTH_BOARD_PASSWORD},
+        {"ERR authentication\r\n", DISPLAY_AUTH_FAILED},
+        {"ERR password 8..128 bytes\r\n", DISPLAY_AUTH_PASSWORD_LENGTH},
+        {"ERR password mismatch\r\n", DISPLAY_AUTH_PASSWORD_MISMATCH},
+        {"ERR password unchanged\r\n", DISPLAY_AUTH_PASSWORD_UNCHANGED},
+        {"ERR password change\r\n", DISPLAY_AUTH_PASSWORD_CHANGE_FAILED},
+        {"PASSWORD CHANGED\r\n", DISPLAY_AUTH_PASSWORD_CHANGED},
+        {"CANCELLED\r\n", DISPLAY_OPERATION_CANCELLED},
+    };
+    static const ReplyScreen notices[] = {
+        {"SCAN END\r\n", DISPLAY_GUIDE_RT_SCAN_END},
+        {"NO UNREAD\r\n", DISPLAY_GUIDE_RT_NO_UNREAD},
+        {"NEXTBOARD NONE\r\n", DISPLAY_GUIDE_RT_NEXTBOARD_NONE},
+        {"BOARD OPTIONS SAVED\r\n", DISPLAY_BOARD_OPTIONS_SAVED},
+        {"BOARD PASSWORD SAVED\r\n", DISPLAY_BOARD_PASSWORD_SAVED},
+        {"BOARD INFO SAVED\r\n", DISPLAY_BOARD_INFO_SAVED},
+        {"BOARD DELETED\r\n", DISPLAY_BOARD_DELETED},
+        {"BOARD TREE DELETED\r\n", DISPLAY_BOARD_TREE_DELETED},
+    };
+    /* Notices provide their own unavailable message. Other replies fall back to ui_format. */
+    for (size_t i = 0; i < sizeof(notices) / sizeof(*notices); i++) {
+        if (strcmp(text, notices[i].reply)) {
+            continue;
+        }
+        if (notices[i].screen == DISPLAY_GUIDE_RT_NO_UNREAD) {
+            session_impl_queue_text(s, "\r\n");
+        }
+        session_display_menu_or_notice(s, notices[i].screen, NULL);
+        return 1;
+    }
+    for (size_t i = 0; i < sizeof(messages) / sizeof(*messages); i++) {
+        if (!strcmp(text, messages[i].reply)) {
+            return session_display_emit(s, messages[i].screen);
+        }
+    }
+    return 0;
+}
+
 void session_rtbbs_emit(Session *s, const char *text) {
-    char formatted[CONTENT_DISPLAY];
-    if (rtbbs(s)->presentation.ui.enabled) {
-        if (session_rtbbs_display_available(s)) {
-            if (!strcmp(text, "SCAN END\r\n") || !strcmp(text, "NO UNREAD\r\n")) {
-                const int end = !strcmp(text, "SCAN END\r\n");
-                if (!end)
-                    session_impl_queue_text(s, "\r\n");
-                session_display_menu_or_notice(
-                    s, end ? DISPLAY_GUIDE_RT_SCAN_END : DISPLAY_GUIDE_RT_NO_UNREAD, NULL);
-                return;
-            }
-            if (!strcmp(text, "NEXTBOARD NONE\r\n")) {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_RT_NEXTBOARD_NONE, NULL);
-                return;
-            }
-            /* These complete stateless replies do not update the legacy UI view. */
-            static const struct {
-                const char *reply;
-                DisplayScreen screen;
-            } messages[] = {
-                {"ERR vault disabled\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED},
-                {"ERR vault client\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT},
-                {"ERR vault limit\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT},
-                {"ERR audit cursor\r\n", DISPLAY_GUIDE_RT_ERR_AUDIT_CURSOR},
-                {"ERR audit filter\r\n", DISPLAY_GUIDE_RT_ERR_AUDIT_FILTER},
-                {"ERR member number\r\n", DISPLAY_GUIDE_RT_ERR_MEMBER_NUMBER},
-                {"ERR vault denied\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_DENIED},
-                {"ERR no file\r\n", DISPLAY_GUIDE_RT_ERR_NO_FILE},
-                {"ERR vault busy\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_BUSY},
-                {"ERR vault storage\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE},
-                {"ERR vault log storage\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_LOG_STORAGE},
-                {"ERR vault syntax\r\n", DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX},
-                {"ERR command\r\n", DISPLAY_ERROR_COMMAND},
-                {"ERR login required\r\n", DISPLAY_ERROR_LOGIN},
-                {"ERR admin required\r\n", DISPLAY_ERROR_ADMIN},
-                {"ERR feature disabled\r\n", DISPLAY_ERROR_FEATURE},
-                {"PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_ENTER},
-                {"CURRENT PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_CURRENT},
-                {"NEW PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_NEW},
-                {"CONFIRM PASSWORD\r\n", DISPLAY_AUTH_PASSWORD_CONFIRM},
-                {"BOARD PASSWORD\r\n", DISPLAY_AUTH_BOARD_PASSWORD},
-                {"ERR authentication\r\n", DISPLAY_AUTH_FAILED},
-                {"ERR password 8..128 bytes\r\n", DISPLAY_AUTH_PASSWORD_LENGTH},
-                {"ERR password mismatch\r\n", DISPLAY_AUTH_PASSWORD_MISMATCH},
-                {"ERR password unchanged\r\n", DISPLAY_AUTH_PASSWORD_UNCHANGED},
-                {"ERR password change\r\n", DISPLAY_AUTH_PASSWORD_CHANGE_FAILED},
-                {"PASSWORD CHANGED\r\n", DISPLAY_AUTH_PASSWORD_CHANGED},
-                {"CANCELLED\r\n", DISPLAY_OPERATION_CANCELLED},
-            };
-            for (size_t i = 0; i < sizeof(messages) / sizeof(*messages); i++)
-                if (!strcmp(text, messages[i].reply) && session_display_emit(s, messages[i].screen))
-                    return;
-            static const struct {
-                const char *reply;
-                DisplayScreen screen;
-            } board_changes[] = {
-                {"BOARD OPTIONS SAVED\r\n", DISPLAY_BOARD_OPTIONS_SAVED},
-                {"BOARD PASSWORD SAVED\r\n", DISPLAY_BOARD_PASSWORD_SAVED},
-                {"BOARD INFO SAVED\r\n", DISPLAY_BOARD_INFO_SAVED},
-                {"BOARD DELETED\r\n", DISPLAY_BOARD_DELETED},
-                {"BOARD TREE DELETED\r\n", DISPLAY_BOARD_TREE_DELETED},
-            };
-            for (size_t i = 0; i < sizeof(board_changes) / sizeof(*board_changes); i++)
-                if (!strcmp(text, board_changes[i].reply)) {
-                    session_display_menu_or_notice(s, board_changes[i].screen, NULL);
-                    return;
-                }
-        }
-        UiReplyRenderer renderer = NULL;
-        if (session_rtbbs_display_available(s) && !s->connection.door && !s->connection.zmodem &&
-            !s->connection.binary)
-            renderer = session_display_rtbbs_reply;
-        if (!ui_format_with_renderer(&rtbbs(s)->presentation.ui, text, formatted, sizeof(formatted),
-                                     renderer, s)) {
-            session_abort(s);
-            return;
-        }
-        if (page_lists(s) && terminal_pager_response(text))
-            queue_list_page(s, formatted);
-        else
-            session_impl_queue_text(s, formatted);
-    } else
+    if (!rtbbs(s)->presentation.ui.enabled) {
         session_impl_queue_text(s, text);
+        return;
+    }
+    if (session_rtbbs_display_available(s) && emit_stateless_reply(s, text)) {
+        return;
+    }
+    UiReplyRenderer renderer = NULL;
+    if (session_rtbbs_display_available(s) && !s->connection.door && !s->connection.zmodem &&
+        !s->connection.binary) {
+        renderer = session_display_rtbbs_reply;
+    }
+    char formatted[CONTENT_DISPLAY];
+    if (!ui_format_with_renderer(&rtbbs(s)->presentation.ui, text, formatted, sizeof(formatted),
+                                 renderer, s)) {
+        session_abort(s);
+        return;
+    }
+    session_rtbbs_queue_display(s, formatted, page_lists(s) && terminal_pager_response(text));
 }
 
 static const char *legacy_menu(Session *s) {
@@ -517,6 +544,23 @@ void session_rtbbs_file_prompt(Session *s, int input) {
     session_display_menu_or_notice(s, prompts[input], NULL);
 }
 
+static const char *prompt_area(const SessionRtbbsState *state) {
+    switch (state->presentation.classic_area) {
+    case CM_BOARD:
+        return state->presentation.ui.view == UI_ARTICLE ? "READ" : "BOARD";
+    case CM_SETTINGS:
+        return "INSTALL";
+    case CM_PROFILE:
+        return "PROFILE";
+    default:
+        return "MAIN";
+    }
+}
+
+static int at_command_prompt(const SessionRtbbsState *state) {
+    return !state->editor.editing && !state->auth.password_mode && !state->presentation.ui.input;
+}
+
 static void rtbbs_terminal_input_prompt(Session *s) {
     const SessionRtbbsState *state = rtbbs_const(s);
     const Ui *ui = &state->presentation.ui;
@@ -532,14 +576,7 @@ static void rtbbs_terminal_input_prompt(Session *s) {
     else if (ui->input == UI_POST || ui->input == UI_REPLY)
         screen = ui->input == UI_REPLY ? DISPLAY_RT_INPUT_REPLY : DISPLAY_RT_INPUT_POST;
     else {
-        const char *area = "MAIN";
-        if (state->presentation.classic_area == CM_BOARD)
-            area = ui->view == UI_ARTICLE ? "READ" : "BOARD";
-        else if (state->presentation.classic_area == CM_SETTINGS)
-            area = "INSTALL";
-        else if (state->presentation.classic_area == CM_PROFILE)
-            area = "PROFILE";
-        const DisplayMenuView view = {.prompt_area = ui->input ? NULL : area,
+        const DisplayMenuView view = {.prompt_area = ui->input ? NULL : prompt_area(state),
                                       .prompt_user =
                                           s->core.user ? s->core.username : s->core.guest_handle,
                                       .prompt_board = ui->board_title,
@@ -558,113 +595,133 @@ static void rtbbs_terminal_input_prompt(Session *s) {
     }
 }
 
-void session_rtbbs_prompt(Session *s) {
-    if (rtbbs(s)->reading.reader.automatic || s->connection.door ||
-        rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step ||
-        (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input == RT_EDITOR_QUERY))
+static void legacy_input_prompt(Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    const Ui *ui = &state->presentation.ui;
+    char text[512];
+    size_t prefix = 0;
+    if (at_command_prompt(state)) {
+        const char *area = prompt_area(state);
+        int written = snprintf(text, sizeof(text), "%s ", area);
+        if (written < 0 || (size_t)written >= sizeof(text)) {
+            session_display_unavailable(s);
+            return;
+        }
+        prefix = (size_t)written;
+    }
+    if (state->auth.password_mode && session_display_emit(s, DISPLAY_AUTH_PASSWORD_PROMPT)) {
         return;
-    if (!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary &&
-        rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending &&
-        !s->core.closing && !s->core.wake && !rtbbs(s)->presentation.page[0]) {
-        if (rtbbs(s)->presentation.game_menu && !rtbbs(s)->editor.editing &&
-            !rtbbs(s)->auth.password_mode) {
-            session_display_menu_or_notice(s, DISPLAY_GAME_PROMPT, NULL);
-            return;
-        }
-        if (rtbbs(s)->conversation.gather.mode) {
-            session_display_menu_or_notice(
-                s,
-                rtbbs(s)->conversation.gather.cursor ? DISPLAY_GATHER_MORE : DISPLAY_GATHER_PROMPT,
-                NULL);
-            return;
-        }
-        if (rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing &&
-            !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input &&
-            (!rtbbs(s)->presentation.classic_input ||
-             rtbbs(s)->presentation.classic_input == CI_FILE_ACTION ||
-             rtbbs(s)->presentation.classic_input == CI_BATCH)) {
-            if (rtbbs(s)->files.batch_screen) {
-                session_rtbbs_file_prompt(s, CI_BATCH);
-                return;
-            }
-            if (rtbbs(s)->files.file_selected) {
-                session_rtbbs_file_prompt(s, CI_FILE_ACTION);
-                return;
-            }
-        }
-        if (rtbbs(s)->presentation.classic_input ||
-            (rtbbs(s)->editor.editing &&
-             (rtbbs(s)->editor.editor_confirm || rtbbs(s)->editor.editor_upload_question)))
-            return;
-        if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line &&
-            !rtbbs(s)->editor.editor_input) {
-            session_rtbbs_simple_notice(s, DISPLAY_EDITOR_PROMPT, MSG_EDITOR_PROMPT);
-            return;
-        }
-        if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) {
-            unsigned next = rtbbs(s)->editor.editor_line ? rtbbs(s)->editor.editor_at
-                                                         : session_impl_editor_count(s) + 1;
-            if (session_rtbbs_display_available(s)) {
-                const DisplayListRow row = {.number = next};
-                session_display_menu_or_notice(s, DISPLAY_EDITOR_NEXT_LINE,
-                                               &(DisplayMenuView){.row = &row});
-            } else {
-                char number[40];
-                snprintf(number, sizeof(number), "%u ", next);
-                session_impl_queue_text(s, number);
-            }
-        }
-        if (rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing &&
-            !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) {
-            session_display_menu_or_notice(s, DISPLAY_VAULT_PROMPT, NULL);
-            return;
-        }
-        if (rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id ||
-            (rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->editor.editing &&
-             !rtbbs(s)->auth.password_mode)) {
-            session_rtbbs_mail_prompt(s);
-            return;
-        }
-        if (rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic)
-            session_rtbbs_simple_notice(s, DISPLAY_SCAN_CONTINUE, MSG_SCAN_HINT);
-        if (!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode &&
-            !rtbbs(s)->presentation.ui.input && !rtbbs(s)->reading.reader.active &&
-            rtbbs(s)->presentation.ui.view == UI_HOME)
-            session_impl_show_menu(s, 0);
-        if (session_rtbbs_display_available(s)) {
-            rtbbs_terminal_input_prompt(s);
-            return;
-        }
-        char text[512];
-        size_t prefix = 0;
-        if (!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode &&
-            !rtbbs(s)->presentation.ui.input)
-            prefix = (size_t)snprintf(
-                text, sizeof(text), "%s",
-                rtbbs(s)->presentation.classic_area == CM_BOARD
-                    ? (rtbbs(s)->presentation.ui.view == UI_ARTICLE ? "READ " : "BOARD ")
-                : rtbbs(s)->presentation.classic_area == CM_SETTINGS ? "INSTALL "
-                : rtbbs(s)->presentation.classic_area == CM_PROFILE  ? "PROFILE "
-                                                                     : "MAIN ");
-        if (rtbbs(s)->auth.password_mode && session_display_emit(s, DISPLAY_AUTH_PASSWORD_PROMPT))
-            return;
-        /* One write: asynchronous notices redraw pending terminal input once. */
-        ui_prompt(&rtbbs(s)->presentation.ui, s->core.board, s->core.current,
-                  s->core.user            ? s->core.username
-                  : *s->core.guest_handle ? s->core.guest_handle
-                                          : ui_text(&rtbbs(s)->presentation.ui, MSG_GUEST),
-                  rtbbs(s)->editor.editing, rtbbs(s)->auth.password_mode, text + prefix,
-                  sizeof(text) - prefix);
-        session_impl_queue_text(s, text);
+    }
+    const char *name = s->core.user ? s->core.username : s->core.guest_handle;
+    if (!s->core.user && !*name) {
+        name = ui_text(ui, MSG_GUEST);
+    }
+    /* One write: asynchronous notices redraw pending terminal input once. */
+    ui_prompt(ui, s->core.board, s->core.current, name, state->editor.editing,
+              state->auth.password_mode, text + prefix, sizeof(text) - prefix);
+    session_impl_queue_text(s, text);
+}
+
+static int prompt_ready(const Session *s, const SessionRtbbsState *state) {
+    if (state->reading.reader.automatic || session_binary_output(s) ||
+        state->conversation.memo_input || state->auth.application.step ||
+        (state->editor.editing && state->editor.editor_input == RT_EDITOR_QUERY)) {
+        return 0;
+    }
+    return !state->conversation.chatting && state->presentation.ui.enabled && s->core.active &&
+           !s->core.pending && !s->core.closing && !s->core.wake && !state->presentation.page[0];
+}
+
+/* These screens can redraw an outstanding selection even while classic input is active. */
+static int selection_prompt(Session *s, const SessionRtbbsState *state) {
+    if (state->presentation.game_menu && !state->editor.editing && !state->auth.password_mode) {
+        session_display_menu_or_notice(s, DISPLAY_GAME_PROMPT, NULL);
+        return 1;
+    }
+    if (state->conversation.gather.mode) {
+        session_display_menu_or_notice(
+            s, state->conversation.gather.cursor ? DISPLAY_GATHER_MORE : DISPLAY_GATHER_PROMPT,
+            NULL);
+        return 1;
+    }
+    int input = state->presentation.classic_input;
+    if (!state->files.vault_mode || !at_command_prompt(state) ||
+        (input && input != CI_FILE_ACTION && input != CI_BATCH)) {
+        return 0;
+    }
+    if (!state->files.batch_screen && !state->files.file_selected) {
+        return 0;
+    }
+    session_rtbbs_file_prompt(s, state->files.batch_screen ? CI_BATCH : CI_FILE_ACTION);
+    return 1;
+}
+
+/* A line number prefixes the normal body prompt, unlike a complete editor question. */
+static int editor_prompt(Session *s, const SessionRtbbsState *state) {
+    if (state->editor.editor_confirm || state->editor.editor_upload_question) {
+        return 1;
+    }
+    if (state->editor.editor_line && !state->editor.editor_input) {
+        session_rtbbs_simple_notice(s, DISPLAY_EDITOR_PROMPT, MSG_EDITOR_PROMPT);
+        return 1;
+    }
+    if (!state->editor.editor_numbers) {
+        return 0;
+    }
+    unsigned next =
+        state->editor.editor_line ? state->editor.editor_at : session_impl_editor_count(s) + 1;
+    if (session_rtbbs_display_available(s)) {
+        const DisplayListRow row = {.number = next};
+        session_display_menu_or_notice(s, DISPLAY_EDITOR_NEXT_LINE,
+                                       &(DisplayMenuView){.row = &row});
+    } else {
+        char number[40];
+        snprintf(number, sizeof(number), "%u ", next);
+        session_impl_queue_text(s, number);
+    }
+    return 0;
+}
+
+void session_rtbbs_prompt(Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    if (!prompt_ready(s, state) || selection_prompt(s, state) ||
+        state->presentation.classic_input) {
+        return;
+    }
+    if (state->editor.editing && editor_prompt(s, state)) {
+        return;
+    }
+    if (state->files.vault_mode && at_command_prompt(state)) {
+        session_display_menu_or_notice(s, DISPLAY_VAULT_PROMPT, NULL);
+        return;
+    }
+    if (state->mail_state.mail_input || state->mail_state.mail.delete_id ||
+        (state->mail_state.mail_mode && !state->editor.editing && !state->auth.password_mode)) {
+        session_rtbbs_mail_prompt(s);
+        return;
+    }
+    if (state->reading.reader.active && !state->reading.reader.automatic) {
+        session_rtbbs_simple_notice(s, DISPLAY_SCAN_CONTINUE, MSG_SCAN_HINT);
+    }
+    if (at_command_prompt(state) && !state->reading.reader.active &&
+        state->presentation.ui.view == UI_HOME) {
+        session_impl_show_menu(s, 0);
+    }
+    if (session_rtbbs_display_available(s)) {
+        rtbbs_terminal_input_prompt(s);
+    } else {
+        legacy_input_prompt(s);
     }
 }
 
-static void show_rtbbs_help(Session *s, const char *topic, int page, int raw_end) {
-    static const struct {
-        const char *name;
-        MessageId message;
-        DisplayScreen screen;
-    } topics[] = {
+typedef struct {
+    const char *name;
+    MessageId message;
+    DisplayScreen screen;
+} HelpTopic;
+
+static const HelpTopic *help_topic(const char *key) {
+    static const HelpTopic topics[] = {
         {"INDEX", MSG_HELP_INDEX, DISPLAY_HELP_INDEX},
         {"READ", MSG_HELP_READ, DISPLAY_HELP_READ},
         {"UNREAD", MSG_HELP_UNREAD, DISPLAY_HELP_UNREAD},
@@ -688,84 +745,106 @@ static void show_rtbbs_help(Session *s, const char *topic, int page, int raw_end
         {"ADMINCONNECTIONS", MSG_HELP_ADMINCONNECTIONS, DISPLAY_HELP_ADMIN_CONNECTIONS},
         {"ADMINSTORAGE", MSG_HELP_ADMINSTORAGE, DISPLAY_HELP_ADMIN_STORAGE},
     };
-    char key[32];
-    size_t n = strlen(topic);
-    MessageId id = MSG_HELP_UNKNOWN;
-    DisplayScreen screen = DISPLAY_RTBBS_HELP_UNKNOWN;
-    const char *legacy = NULL;
-    if (n < sizeof(key)) {
-        for (size_t i = 0; i <= n; i++)
-            key[i] = topic[i] >= 'a' && topic[i] <= 'z' ? topic[i] - 32 : topic[i];
-        if (!*key)
-            strcpy(key, "INDEX");
-        if (!strcmp(key, "TALK"))
-            strcpy(key, "CHAT");
+    static const HelpTopic unknown = {NULL, MSG_HELP_UNKNOWN, DISPLAY_RTBBS_HELP_UNKNOWN};
+    if (key) {
         for (size_t i = 0; i < sizeof(topics) / sizeof(*topics); i++) {
-            if (strcmp(key, topics[i].name))
-                continue;
-            id = topics[i].message;
-            screen = topics[i].screen;
-            break;
+            if (!strcmp(key, topics[i].name)) {
+                return &topics[i];
+            }
         }
-        if ((!strncmp(key, "ADMIN", 5) && !s->core.admin) ||
-            (id == MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) {
-            session_impl_emit(s, "ERR admin required\r\n");
-            if (raw_end && !rtbbs(s)->presentation.ui.enabled)
-                session_impl_queue_text(s, "END HELP\r\n");
-            return;
-        }
-        legacy = help_text(rtbbs(s)->presentation.ui.language, key);
     }
-    const char *text = legacy;
-    char resource[DISPLAY_OUTPUT_MAX];
-    const int paginate = page && n < sizeof(key) && rtbbs(s)->presentation.pager_enabled;
+    return &unknown;
+}
+
+/* An oversized topic still gets the unknown-topic response, without paging or file lookup. */
+static const char *help_key(const char *topic, char *key, size_t capacity) {
+    size_t n = strlen(topic);
+    if (n >= capacity) {
+        return NULL;
+    }
+    if (!n) {
+        return "INDEX";
+    }
+    command_upper_bytes(key, topic, n + 1);
+    return !strcmp(key, "TALK") ? "CHAT" : key;
+}
+
+static void omit_admin_link(char *index) {
+    char *entry = strstr(index, "HELP ADMIN");
+    if (!entry) {
+        return;
+    }
+    char *end = strstr(entry, "\r\n");
+    if (end) {
+        memmove(entry, end + 2, strlen(end + 2) + 1);
+    } else {
+        *entry = 0;
+    }
+}
+
+static int help_index(Session *s, const char *text, int paginate, char *out, size_t capacity) {
+    snprintf(out, capacity, "%s", text);
+    if (!s->core.admin) {
+        omit_admin_link(out);
+        if (!s->core.sigop) {
+            return 1;
+        }
+    }
+    size_t have = strlen(out);
     if (session_rtbbs_display_available(s)) {
-        if (session_display_render_help(s, screen, legacy != NULL, help_explicit(), !paginate,
-                                        resource, sizeof(resource)))
+        return session_display_render(s, DISPLAY_GUIDE_RT_SIGOP_HELP_LINK, !paginate, out + have,
+                                      capacity - have);
+    }
+    snprintf(out + have, capacity - have, "%s",
+             ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_SIGOP_LINK));
+    return 1;
+}
+
+static void help_end(Session *s, int raw_end) {
+    if (raw_end && !rtbbs(s)->presentation.ui.enabled) {
+        session_impl_queue_text(s, "END HELP\r\n");
+    }
+}
+
+static void show_rtbbs_help(Session *s, const char *topic, int page, int raw_end) {
+    char buffer[32];
+    const char *key = help_key(topic, buffer, sizeof(buffer));
+    const HelpTopic *entry = help_topic(key);
+    if ((key && !strncmp(key, "ADMIN", 5) && !s->core.admin) ||
+        (entry->message == MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) {
+        session_impl_emit(s, "ERR admin required\r\n");
+        help_end(s, raw_end);
+        return;
+    }
+    const Ui *ui = &rtbbs(s)->presentation.ui;
+    const char *text = key ? help_text(ui->language, key) : NULL;
+    const int paginate = page && key && rtbbs(s)->presentation.pager_enabled;
+    char resource[DISPLAY_OUTPUT_MAX];
+    if (session_rtbbs_display_available(s)) {
+        if (session_display_render_help(s, entry->screen, text != NULL, help_explicit(), !paginate,
+                                        resource, sizeof(resource))) {
             text = resource;
-        else if (!text) {
+        } else if (!text) {
             session_display_unavailable(s);
             return;
         }
-    } else if (!text)
-        text = ui_text(&rtbbs(s)->presentation.ui, id);
+    } else if (!text) {
+        text = ui_text(ui, entry->message);
+    }
     char filtered[CONTENT_DISPLAY];
-    if (id == MSG_HELP_INDEX && !s->core.admin) {
-        snprintf(filtered, sizeof(filtered), "%s", text);
-        char *entry = strstr(filtered, "HELP ADMIN");
-        if (entry) {
-            char *end = strstr(entry, "\r\n");
-            if (end)
-                memmove(entry, end + 2, strlen(end + 2) + 1);
-            else
-                *entry = 0;
+    if (entry->message == MSG_HELP_INDEX) {
+        if (!help_index(s, text, paginate, filtered, sizeof(filtered))) {
+            session_display_unavailable(s);
+            return;
         }
         text = filtered;
     }
-    if (id == MSG_HELP_INDEX && (s->core.admin || s->core.sigop)) {
-        if (text != filtered)
-            snprintf(filtered, sizeof(filtered), "%s", text);
-        size_t have = strlen(filtered);
-        if (session_rtbbs_display_available(s)) {
-            if (!session_display_render(s, DISPLAY_GUIDE_RT_SIGOP_HELP_LINK, !paginate,
-                                        filtered + have, sizeof(filtered) - have)) {
-                session_display_unavailable(s);
-                return;
-            }
-        } else
-            snprintf(filtered + have, sizeof(filtered) - have, "%s",
-                     ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_SIGOP_LINK));
-        text = filtered;
-    }
-    if (rtbbs(s)->presentation.ui.enabled && paginate) {
-        snprintf(rtbbs(s)->presentation.page, sizeof(rtbbs(s)->presentation.page), "%s", text);
-        rtbbs(s)->presentation.page_offset = 0;
+    if (ui->enabled && paginate) {
         rtbbs(s)->presentation.help_page = 1;
-        session_impl_page_next(s);
+        queue_list_page(s, text);
     } else {
         session_impl_queue_text(s, text);
-        if (raw_end && !rtbbs(s)->presentation.ui.enabled)
-            session_impl_queue_text(s, "END HELP\r\n");
+        help_end(s, raw_end);
     }
 }
 

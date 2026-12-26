@@ -1,19 +1,12 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ui_format_internal.h"
-#include "date_filter.h"
+#include "date_display.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 static void report_stamp(unsigned long long value, char out[40]) {
-    time_t at = (time_t)value;
-    struct tm tm;
-#ifdef _WIN32
-    int ok = value && !localtime_s(&tm, &at);
-#else
-    int ok = value && localtime_r(&at, &tm) != NULL;
-#endif
-    if (!ok || !strftime(out, 40, date_pattern(), &tm)) {
+    if (!date_display_local(value, out, 40)) {
         strcpy(out, "-");
     }
 }

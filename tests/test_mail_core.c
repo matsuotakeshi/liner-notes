@@ -184,6 +184,9 @@ const char *mailbox_body(const MailMessage *message) {
     body_reads++;
     if (body_override)
         return body_override;
+    if (body_failure == 2) {
+        return NULL;
+    }
     if (body_failure || (body_fail_id && message->id == body_fail_id))
         mail_error = 1;
     for (unsigned i = 0; i < 32; i++)
@@ -448,6 +451,27 @@ static void draft_failures(void) {
     assert(mail_core_draft_get(&alice, 1, &out, NULL, 0) == MAIL_CORE_UNAVAILABLE);
     puts("PASS partial draft-body errors and buffer bounds clear whole output");
 }
+static void draft_and_delivery_gates(void) {
+    reset();
+    input.attachments = (MailAttachments){.count = 1, .ids = {101}};
+    assert(mail_core_send(&alice, &input, NULL) == MAIL_CORE_UNAVAILABLE);
+    assert(mail_core_draft_save(&alice, &input, NULL) == MAIL_CORE_UNAVAILABLE);
+    assert(!writes && !ownership_checks && !cleanup);
+
+    /* The recipient can be suspended while a draft is being edited. */
+    blocked[2] = 1;
+    uint32_t id = 99;
+    assert(mail_core_draft_save(&alice, &input, &id) == MAIL_CORE_OK && id == 41);
+    input.revision = id;
+    assert(mail_core_send(&alice, &input, &id) == MAIL_CORE_UNAVAILABLE && !id);
+    assert(writes == 1 && ownership_checks == 2 && cleanup == 1 && drafts[1].id == 41);
+
+    blocked[2] = 0;
+    assert(mail_core_send(&alice, &input, &id) == MAIL_CORE_OK && id == 21);
+    assert(writes == 2 && ownership_checks == 3 && cleanup == 2 && !drafts[1].id);
+    assert(last_recipient == 2 && last_revision == 41 && committed_attachments.ids[0] == 101);
+}
+
 static void lifecycle(void) {
     reset();
     uint32_t revision = 0, id = 0;
@@ -1168,6 +1192,41 @@ static void search_lookahead(void) {
         "PASS search lookahead crosses deleted and nonmatching mail without publishing partial rows");
 }
 
+static void missing_message_body(void) {
+    read_fixture();
+    MailPage page;
+    MailRead out;
+    char body[9];
+    MailQuery query = {.mode = MAIL_LIST_SEARCH, .query = "subject0"};
+    body_failure = 2;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_BODY_STORAGE);
+    assert(!mail_error && body_reads == 1 && !marks && zero(&page, sizeof(page)));
+    assert(mail_core_import(&alice, 2) == MAIL_CORE_BODY_STORAGE);
+    assert(body_reads == 2 && !buffer_writes && !marks);
+    memset(body, 1, sizeof(body));
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, sizeof(body)) ==
+           MAIL_CORE_BODY_STORAGE);
+    assert(body_reads == 3 && marks == 1 && letters[0].read);
+    assert(zero(&out, sizeof(out)) && zero(body, sizeof(body)));
+
+    read_fixture();
+    letter_bodies[0][0] = 0;
+    body_failure = 1;
+    assert(mail_core_import(&alice, 2) == MAIL_CORE_BODY_STORAGE);
+    assert(mail_error && body_reads == 1 && !buffer_writes);
+    body_failure = mail_error = 0;
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, sizeof(body)) == MAIL_CORE_OK);
+    assert(body_reads == 2 && marks == 1 && out.message.read && !*body);
+
+    reset();
+    seed();
+    MailDraft draft;
+    body_failure = 2;
+    assert(mail_core_draft_get(&alice, 1, &draft, body, sizeof(body)) == MAIL_CORE_UNAVAILABLE);
+    assert(body_reads == 1 && zero(&draft, sizeof(draft)) && zero(body, sizeof(body)));
+    puts("PASS missing body without mailbox failure preserves message and draft outcomes");
+}
+
 static void read_commit_boundary(void) {
     read_fixture();
     MailRead out;
@@ -1194,12 +1253,14 @@ static void read_commit_boundary(void) {
 int main(void) {
     retraction_rules();
     search_lookahead();
+    missing_message_body();
     read_commit_boundary();
     authority();
     health();
     prepare();
     draft_views();
     draft_failures();
+    draft_and_delivery_gates();
     lifecycle();
     attachment_selection();
     attachment_writes();

@@ -1,24 +1,47 @@
 #include "wani_bbs_input.h"
-#include <string.h>
-
-static unsigned char fold(unsigned char c) {
-    return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
-}
+#include "decimal_input.h"
+#include "command_word.h"
+#include <stddef.h>
 
 WaniCommand wani_command(char *line) {
-    line += strspn(line, " \t");
-    char *end = line + strcspn(line, " \t");
-    if (*end)
-        *end++ = 0;
-    return (WaniCommand){line, end + strspn(end, " \t")};
+    CommandWord token = command_word_split(line);
+    return (WaniCommand){token.word, token.argument};
 }
 
 int wani_equal(const char *a, const char *b) {
-    while (*a && fold((unsigned char)*a) == fold((unsigned char)*b)) {
+    while (*a && command_ascii_lower((unsigned char)*a) == command_ascii_lower((unsigned char)*b)) {
         a++;
         b++;
     }
     return !*a && !*b;
+}
+
+typedef struct {
+    const char *key, *command;
+} WaniAlias;
+
+static const char *directory_alias(const char *word, const WaniAlias *aliases) {
+    for (; aliases->key; aliases++) {
+        if (wani_equal(word, aliases->key)) {
+            return aliases->command;
+        }
+    }
+    return word;
+}
+
+const char *wani_mail_alias(const char *word) {
+    static const WaniAlias aliases[] = {
+        {"l", "inbox"}, {"m", "send"}, {"r", "read"}, {"d", "delete"}, {NULL, NULL}};
+    if (word[0] == 'K' && !word[1]) {
+        return "killmail";
+    }
+    return directory_alias(word, aliases);
+}
+
+const char *wani_file_alias(const char *word) {
+    static const WaniAlias aliases[] = {{"l", "list"}, {"r", "info"}, {"w", "put"},
+                                        {"x", "get"},  {"f", "find"}, {NULL, NULL}};
+    return directory_alias(word, aliases);
 }
 
 int wani_match(const char *pattern, const char *name) {
@@ -27,7 +50,8 @@ int wani_match(const char *pattern, const char *name) {
         if (*pattern == '*') {
             retry = ++pattern;
             start = name;
-        } else if (*pattern == '?' || fold((unsigned char)*pattern) == fold((unsigned char)*name)) {
+        } else if (*pattern == '?' || command_ascii_lower((unsigned char)*pattern) ==
+                                          command_ascii_lower((unsigned char)*name)) {
             pattern++;
             name++;
         } else if (retry) {
@@ -48,19 +72,12 @@ static int endpoint(const char **text, uint32_t current, uint32_t last, uint32_t
         *text = s + 1;
         return *value != 0;
     }
-    uint32_t n = 0;
-    if (*s < '0' || *s > '9')
+    const char *end = decimal_prefix(s, 0, UINT32_MAX, value);
+    if (!end) {
         return 0;
-    do {
-        unsigned digit = (unsigned)(*s - '0');
-        if (n > (UINT32_MAX - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-        s++;
-    } while (*s >= '0' && *s <= '9');
-    *text = s;
-    *value = n;
-    return n != 0;
+    }
+    *text = end;
+    return *value != 0;
 }
 
 int wani_range(const char *text, uint32_t current, uint32_t last, uint32_t *first, uint32_t *end) {

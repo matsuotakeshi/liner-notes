@@ -150,6 +150,9 @@ def run(binary, vaultctl, dbconvert):
             bob.cmd("/", b"MAIN>> ")
             switch(bob, "wani-bbs", b"/> ")
             bob.cmd("b #1", b"/board/1> ")
+            for _ in range(2):
+                assert b"Setting saved" in bob.cmd("S", b"/board/1> ")
+            assert bob.cmd("subscriptions", b"/board/1> ").count(b"#1  Free") == 1
             bob.cmd("2", b"/board/1 read> ")
             assert b"Page 2  #5" in bob.cmd(".", b"/board/1 pages> ")
             bob.cmd("cd /", b"/> ")
@@ -159,6 +162,9 @@ def run(binary, vaultctl, dbconvert):
             assert b"MASH nested" in bob.cmd("R", b"LIST> ")
             bob.cmd("/", b"BIG> ")
             switch(bob, "net-cock", MENU)
+            assert b"#1  Free" not in bob.cmd("BSET LIST", MENU)
+            bob.cmd("BSET 2 Y", MENU)
+            assert b"#2  Lab" in bob.cmd("BSET LIST", MENU)
             assert b"MASH nested" in alice.cmd("5", READ)
             assert b"Reply to two" in alice.cmd("U", READ)
             assert b"MASH nested" in alice.cmd("I", READ)
@@ -166,7 +172,10 @@ def run(binary, vaultctl, dbconvert):
 
             alice.cmd("Q", MENU)
             assert b"Mode saved" in alice.cmd("MODE COMMAND", COMMAND)
-            alice.cmd("BSET 1 Y", COMMAND)
+            for _ in range(2):
+                alice.cmd("BSET 1 Y", COMMAND)
+            saved = alice.cmd("BSET LIST", COMMAND)
+            assert saved.count(b"#1  Free") == 1 and b"#2  Lab" not in saved, saved
             alice.cmd("PMOVE T", COMMAND)
             assert b"Body one" in alice.cmd("RALL", READ)
             alice.cmd("Q", COMMAND)
@@ -235,6 +244,18 @@ def run(binary, vaultctl, dbconvert):
             alice = login(stack, server, "alice", COMMAND)
             assert b"#1  Free" in alice.cmd("BSET LIST", COMMAND)
             assert b"No more new messages" in alice.cmd("RNALL", COMMAND)
+            bob = login(stack, server, "bob")
+            saved = bob.cmd("BSET LIST", MENU)
+            assert b"#2  Lab" in saved and b"#1  Free" not in saved, saved
+            bob.cmd("BSET 2 N", MENU)
+            assert b"#2  Lab" not in bob.cmd("BSET LIST", MENU)
+            switch(bob, "wani-bbs", b"/> ")
+            bob.cmd("b #1", b"/board/1> ")
+            saved = bob.cmd("subscriptions", b"/board/1> ")
+            assert b"#1  Free" in saved and b"#2  Lab" not in saved, saved
+            bob.cmd("cd /", b"/> ")
+            switch(bob, "net-cock", MENU)
+        print("PASS: WANI and NET-COCK subscriptions remain independent across members and restart")
         local = root / "display-local"
         localized = local / "ui" / "net-cock" / "en" / "menus"
         localized.mkdir(parents=True)

@@ -2,6 +2,12 @@
 
 ## 中断データの管理
 
+転送後はメニューや入力案内に戻るまで次のコマンドを待ってください。
+転送補助プロセスの終了処理では、後続の受信データを破棄し、500ミリ秒間入力が途切れるのを待ちます。
+終了処理の開始から2秒を超えた時点で直近500ミリ秒以内にも入力が続いている場合、接続を切断します。
+
+Wait for the terminal prompt before entering another command. During transfer cleanup the server discards trailing input and waits for 500 ms of silence. If more than two seconds have elapsed and the quiet interval is still incomplete, the server disconnects.
+
 サービス所有者または管理者が、外部管理ツールで実行します。公開ファイル・添付の本体には触れず、転送用spoolだけを対象にします。
 
 ```sh

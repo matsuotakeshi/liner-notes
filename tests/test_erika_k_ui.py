@@ -206,6 +206,12 @@ def run(binary, vaultctl, output=None, door=True):
             display = alice.cmd("BR 1 9", APPEND)
             assert b"--- APPEND #9" in display and b"--- APPEND #13" in display
             assert b"Base from Erika" not in display
+            # Page continuation and an explicit start at #9 must reach the same tail.
+            for advance in ("MORE", ""):
+                assert b"--- APPEND #8" in alice.cmd("BR 1", MORE)
+                tail = alice.cmd(advance, APPEND)
+                assert b"--- APPEND #9" in tail and b"--- APPEND #13" in tail, tail
+                assert b"--- APPEND #8" not in tail and b"Base from Erika" not in tail
             assert b"Saved #14" in compose(
                 alice, "APPEND", "Erika response", "Reply from Erika", APPEND
             )
@@ -245,6 +251,7 @@ def run(binary, vaultctl, output=None, door=True):
 
             alice.cmd("/", MAIN)
             assert b"Scan order saved" in alice.cmd("ASET 2", MAIN)
+            assert b"#2  Shared" in alice.cmd("ASET", MAIN)
             bob.cmd("ASET 2", MAIN)
             output_scan = bob.cmd("A", MORE)
             assert b"Base from Erika" in output_scan
@@ -277,13 +284,19 @@ def run(binary, vaultctl, output=None, door=True):
             bob.cmd("B", CALL)
             page = alice.cmd("4", CALL)
             dest = peer_id(page, "bob")
-            alice.cmd(dest, b"Telegram> ")
+            # A large line number must never wrap back to a displayed peer.
+            for invalid in (str((1 << 32) + int(dest)), dest + " extra"):
+                assert b"Line unavailable" in alice.cmd(invalid, CALL)
+            alice.cmd("#" + dest, b"Telegram> ")
             assert b"Telegram delivered" in alice.cmd("Testing bell", CALL)
             assert b"Testing bell\a" in bob.until(CALL)
             alice.cmd(dest, b"Telegram> ")
             assert b"Receiving telegrams: OFF" in bob.cmd("S OFF", CALL)
+            for malformed in ("S ON extra", "S other"):
+                assert b"Invalid command or argument" in bob.cmd(malformed, CALL)
+            assert b"Receiving telegrams: OFF" in bob.cmd("S", CALL)
             assert b"Telegram refused" in alice.cmd("Blocked payload", CALL)
-            bob.cmd("S ON", CALL)
+            assert b"Receiving telegrams: ON" in bob.cmd("S ON", CALL)
             with closing(Client(server.port)) as temporary:
                 login(temporary, "guestview")
                 target = peer_id(alice.cmd("", CALL), "guestview")

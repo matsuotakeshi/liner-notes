@@ -99,6 +99,8 @@ int main(void) {
     exchange("OK\n", master, 2, "isolation-fd-count", slave);
     exchange("BAD", master, 1, "isolation-rejected", slave);
     exchange("OK", master, 1, "isolation-receive", slave);
+    exchange("OK", master, 2, "isolation-receive", slave);
+    exchange("BAD", plain, 2, "isolation-rejected", slave);
     exchange("OK\n", plain, 1, "isolation-pty", slave);
     exchange("OK\n", master, 6, "isolation-fd-count", slave);
     close(plain);

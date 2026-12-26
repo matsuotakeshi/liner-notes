@@ -14,13 +14,10 @@ static void enter(Session *s, int initial, int menu, Language language) {
         rtbbs(s)->presentation.menu_mode = 1;
         rtbbs(s)->reading.check.automatic = menu;
         rtbbs(s)->presentation.ui.language = language;
-        char greeting[128];
-        snprintf(greeting, sizeof(greeting), "RTBBS-PROBE %lu\r\n", s->core.id);
-        session_impl_queue_text(s, greeting);
+        session_send_probe(s);
         rtbbs(s)->presentation.ui.enabled = menu != 0;
         if (menu) {
-            session_display_station(s, DISPLAY_BANNER, banner_text());
-            session_display_station(s, DISPLAY_WELCOME, login_text(0));
+            session_display_welcome(s, banner_text(), login_text(0));
             session_display_station(s, DISPLAY_SYSTEM_NEWS, login_text(1));
         }
     } else {
@@ -193,25 +190,19 @@ const SessionUiAdapter *session_ui_rtbbs(void) {
 }
 
 static NotificationAudience notification_audience(const Session *s) {
-    unsigned blocked =
-        (s->connection.door ? NOTICE_DOOR : 0) | (s->connection.binary ? NOTICE_BINARY : 0) |
-        (s->connection.zmodem ? NOTICE_TRANSFER : 0) |
-        (rtbbs_const(s)->auth.password_mode ? NOTICE_SECRET : 0) |
-        (s->core.pending ? NOTICE_PENDING : 0) |
-        (rtbbs_const(s)->presentation.page[0] ? NOTICE_PAGE : 0) |
-        (rtbbs_const(s)->editor.editing ? NOTICE_EDITOR : 0) | (s->core.wake ? NOTICE_TIMER : 0) |
-        ((rtbbs_const(s)->presentation.ui.input || rtbbs_const(s)->presentation.classic_input ||
-          rtbbs_const(s)->mail_state.mail_input || rtbbs_const(s)->mail_state.mail.delete_id)
-             ? NOTICE_INPUT
-             : 0) |
-        (rtbbs_const(s)->conversation.chatting ? NOTICE_CHAT : 0) |
-        (rtbbs_const(s)->reading.reader.active ? NOTICE_SCAN : 0);
-    return (NotificationAudience){s->core.user,
-                                  blocked,
-                                  s->core.active,
-                                  s->core.closing,
-                                  rtbbs_const(s)->presentation.ui.enabled,
-                                  s->connection.binary_menu};
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    NotificationAudience audience = session_notification_audience(s);
+    int awaiting_input = ui->presentation.ui.input || ui->presentation.classic_input ||
+                         ui->mail_state.mail_input || ui->mail_state.mail.delete_id;
+    audience.interactive = ui->presentation.ui.enabled;
+    audience.restore_interactive = s->connection.binary_menu;
+    audience.blocked |= (ui->auth.password_mode ? NOTICE_SECRET : 0) |
+                        (ui->presentation.page[0] ? NOTICE_PAGE : 0) |
+                        (ui->editor.editing ? NOTICE_EDITOR : 0) |
+                        (s->core.wake ? NOTICE_TIMER : 0) | (awaiting_input ? NOTICE_INPUT : 0) |
+                        (ui->conversation.chatting ? NOTICE_CHAT : 0) |
+                        (ui->reading.reader.active ? NOTICE_SCAN : 0);
+    return audience;
 }
 
 void session_rtbbs_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision) {
@@ -271,7 +262,7 @@ void session_rtbbs_count_notice(Session *s, MessageId id, uint32_t count, uint32
 void session_rtbbs_tick(Session *s, uint64_t now) {
     if (check_traversal_auto_ready(&rtbbs(s)->reading.check, rtbbs(s)->presentation.page[0] != 0,
                                    s->core.pending, s->core.closing, 1) &&
-        (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context))) {
+        session_output_drained(s)) {
         session_impl_extended_command(s, "CHECK DONE");
         return;
     }
@@ -341,8 +332,9 @@ void session_impl_selection_reset(Session *s) {
 }
 
 void session_rtbbs_prepare_request(Session *s, OperationRequest *q) {
-    if (q->op == 'V')
+    if (q->op == BOARD_PREFERENCES) {
         session_impl_preferences_request(s, q);
+    }
     if (q != &rtbbs(s)->reading.scan)
         q->board = s->core.board;
     if (q->op == 'Z' && q->until && rtbbs(s)->reading.check.active == 1)

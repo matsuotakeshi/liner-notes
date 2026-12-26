@@ -2,166 +2,187 @@
 #include "vault_query_core.h"
 #include "vault.h"
 #include "runtime_limits.h"
+#include "vault_core_result.h"
 #include <string.h>
 
-static VaultResult finish(VaultResult r, void *out, size_t size) {
-    if (r != VAULT_OK)
-        memset(out, 0, size);
-    return r;
+/* Keep the repository cursor even if the entire page is newer than the cutoff. */
+static void apply_news_cutoff(VaultQueryFiles *out, uint64_t until) {
+    size_t kept = 0;
+    for (size_t i = 0; i < out->count; i++) {
+        if (out->rows[i].created <= until) {
+            out->rows[kept++] = out->rows[i];
+        }
+    }
+    memset(out->rows + kept, 0, sizeof(out->rows) - kept * sizeof(out->rows[0]));
+    out->count = kept;
 }
-/* Keep operation-specific admission in vault.c, including audit's manage
- * capability. A trusted resolved Principal is not a cached board grant. */
-static VaultResult access_check(Vault *v, const Principal *p) {
-    return !v ? VAULT_STORAGE : !p ? VAULT_DENIED : VAULT_OK;
+
+/** A failed scope lookup is indistinguishable from a board the reader cannot access. */
+static int scope_visible(Vault *v, const Principal *p, const char *name) {
+    VaultBoard board;
+    return vault_board_get(v, p, name, &board) == VAULT_OK;
 }
+
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
-    if (r != VAULT_OK)
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
+    if (r != VAULT_OK) {
         return r;
-    if (!q)
+    }
+    if (!q) {
         return VAULT_INVALID;
+    }
     if (q->check_scope) {
-        if (!q->scope)
+        if (!q->scope) {
             return VAULT_INVALID;
-        VaultBoard board;
-        if (vault_board_get(v, p, q->scope, &board) != VAULT_OK)
+        }
+        if (!scope_visible(v, p, q->scope)) {
             return VAULT_DENIED;
+        }
     }
     if (q->news) {
-        if (!q->date_valid)
+        if (!q->date_valid) {
             return VAULT_INVALID;
+        }
         r = vault_news_in(v, p, q->cursor, q->since, q->scope, out->rows, &out->count, &out->next);
         if (r == VAULT_OK && q->has_until) {
-            size_t kept = 0;
-            for (size_t i = 0; i < out->count; i++)
-                if (out->rows[i].created <= q->until)
-                    out->rows[kept++] = out->rows[i];
-            memset(out->rows + kept, 0, (8 - kept) * sizeof(out->rows[0]));
-            out->count = kept;
+            apply_news_cutoff(out, q->until);
         }
     } else {
-        if (!q->pattern)
+        if (!q->pattern) {
             return VAULT_INVALID;
+        }
         r = vault_search_field(v, p, q->cursor, q->pattern, q->scope, q->field, out->rows,
                                &out->count, &out->next);
     }
-    return finish(r, out, sizeof(*out));
+    return vault_core_finish(r, out, sizeof(*out));
 }
+typedef struct {
+    uint64_t files;
+    uint64_t file_bytes;
+    uint64_t batch_bytes;
+} MatchLimits;
+
+/** Filter one successful repository page before charging any of its entries. */
+static VaultResult match_page(VaultQueryMatch *out, const VaultEntry *rows, size_t count,
+                              const char *scope, const MatchLimits *limits) {
+    for (size_t i = 0; i < count; i++) {
+        const VaultEntry *entry = &rows[i];
+        if (scope && strcmp(entry->category, scope)) {
+            continue;
+        }
+        if (out->count >= limits->files || entry->size > limits->file_bytes ||
+            out->bytes + entry->size > limits->batch_bytes) {
+            return VAULT_LIMIT;
+        }
+        out->ids[out->count++] = entry->id;
+        out->bytes += entry->size;
+    }
+    return VAULT_OK;
+}
+
 VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern, const char *scope,
                               VaultQueryMatch *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
-    if (r != VAULT_OK)
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
+    if (r != VAULT_OK) {
         return r;
-    if (!pattern)
+    }
+    if (!pattern) {
         return VAULT_INVALID;
+    }
+    const MatchLimits limits = {.files = ln_batch_file_limit(),
+                                .file_bytes = ln_file_byte_limit(),
+                                .batch_bytes = ln_batch_byte_limit()};
     uint32_t cursor = 0;
     do {
-        VaultEntry rows[8];
-        size_t n;
-        r = vault_search(v, p, cursor, pattern, scope, rows, &n, &cursor);
-        if (r != VAULT_OK)
-            break;
-        for (size_t i = 0; i < n; i++) {
-            if (scope && strcmp(rows[i].category, scope))
-                continue;
-            if (out->count >= ln_limit("BATCH_FILES", 16) ||
-                rows[i].size > ln_limit("FILE", 1073741824u) ||
-                out->bytes + rows[i].size > ln_limit("BATCH_BYTES", VAULT_BATCH_BYTES)) {
-                r = VAULT_LIMIT;
-                break;
-            }
-            out->ids[out->count++] = rows[i].id;
-            out->bytes += rows[i].size;
+        VaultEntry rows[VAULT_PAGE_ENTRIES];
+        size_t count;
+        r = vault_search(v, p, cursor, pattern, scope, rows, &count, &cursor);
+        if (r == VAULT_OK) {
+            r = match_page(out, rows, count, scope, &limits);
         }
-        if (r != VAULT_OK)
-            break;
-    } while (cursor);
-    return finish(r, out, sizeof(*out));
+    } while (r == VAULT_OK && cursor);
+    return vault_core_finish(r, out, sizeof(*out));
 }
+
+/** Keep the full path for navigation and use the leaf name only as a missing label. */
+static void append_direct_child(VaultQueryChildren *out, const VaultBoard *board,
+                                const char *parent, size_t length) {
+    const char *name = board->name;
+    if (!*name || (length && (strncmp(name, parent, length) || name[length] != '/'))) {
+        return;
+    }
+    const char *leaf = length ? name + length + 1 : name;
+    if (strchr(leaf, '/')) {
+        return;
+    }
+    VaultQueryChild *row = &out->rows[out->count++];
+    strcpy(row->name, name);
+    strcpy(row->display, *board->display ? board->display : leaf);
+}
+
 VaultResult vault_query_children(Vault *v, const Principal *p, const char *parent, uint32_t cursor,
                                  VaultQueryChildren *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
-    if (r != VAULT_OK)
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
+    if (r != VAULT_OK) {
         return r;
-    if (!parent || strlen(parent) > 48)
+    }
+    if (!parent) {
         return VAULT_INVALID;
-    size_t plen = strlen(parent);
-    if (plen) {
-        VaultBoard board;
-        if (vault_board_get(v, p, parent, &board) != VAULT_OK)
-            return VAULT_DENIED;
+    }
+    size_t length = strlen(parent);
+    if (length > VAULT_CATEGORY_BYTES) {
+        return VAULT_INVALID;
+    }
+    /* Root navigation does not require a registered root board. */
+    if (length && !scope_visible(v, p, parent)) {
+        return VAULT_DENIED;
     }
     do {
-        VaultBoard boards[8];
-        size_t n;
-        r = vault_boards(v, p, cursor, boards, &n, &cursor);
-        if (r != VAULT_OK)
+        VaultBoard boards[VAULT_PAGE_ENTRIES];
+        size_t count;
+        r = vault_boards(v, p, cursor, boards, &count, &cursor);
+        if (r != VAULT_OK) {
             break;
-        for (size_t i = 0; i < n; i++) {
-            const char *name = boards[i].name;
-            if (!*name || (plen && (strncmp(name, parent, plen) || name[plen] != '/')))
-                continue;
-            const char *child = name + (plen ? plen + 1 : 0);
-            if (strchr(child, '/'))
-                continue;
-            VaultQueryChild *row = &out->rows[out->count++];
-            strcpy(row->name, name);
-            strcpy(row->display, *boards[i].display ? boards[i].display : child);
         }
-    } while (cursor && out->count < 8);
+        /* The cursor points past the entire page, so never stop inside it. */
+        for (size_t i = 0; i < count; i++) {
+            append_direct_child(out, &boards[i], parent, length);
+        }
+    } while (cursor && out->count < VAULT_PAGE_ENTRIES);
     out->next = cursor;
-    return finish(r, out, sizeof(*out));
+    return vault_core_finish(r, out, sizeof(*out));
 }
+
 VaultResult vault_query_detail(Vault *v, const Principal *p, uint32_t id, VaultQueryDetail *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
     if (r != VAULT_OK)
         return r;
     r = vault_info(v, p, id, &out->entry);
     if (r == VAULT_OK && vault_protocol(v, p, id, out->protocol) != VAULT_OK)
         r = VAULT_STORAGE;
-    return finish(r, out, sizeof(*out));
+    return vault_core_finish(r, out, sizeof(*out));
 }
 VaultResult vault_query_boards(Vault *v, const Principal *p, uint32_t cursor,
                                VaultQueryBoards *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
     if (r != VAULT_OK)
         return r;
-    return finish(vault_boards(v, p, cursor, out->rows, &out->count, &out->next), out,
-                  sizeof(*out));
+    return vault_core_finish(vault_boards(v, p, cursor, out->rows, &out->count, &out->next), out,
+                             sizeof(*out));
 }
 VaultResult vault_query_categories(Vault *v, const Principal *p, uint32_t cursor,
                                    VaultQueryCategories *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
     if (r != VAULT_OK)
         return r;
-    return finish(vault_categories(v, p, cursor, out->rows, &out->count, &out->next), out,
-                  sizeof(*out));
+    return vault_core_finish(vault_categories(v, p, cursor, out->rows, &out->count, &out->next),
+                             out, sizeof(*out));
 }
 VaultResult vault_query_audit(Vault *v, const Principal *p, uint32_t cursor, VaultQueryAudit *out) {
-    if (!out)
-        return VAULT_INVALID;
-    memset(out, 0, sizeof(*out));
-    VaultResult r = access_check(v, p);
+    VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
     if (r != VAULT_OK)
         return r;
-    return finish(vault_audit(v, p, cursor, out->rows, &out->count, &out->next), out, sizeof(*out));
+    return vault_core_finish(vault_audit(v, p, cursor, out->rows, &out->count, &out->next), out,
+                             sizeof(*out));
 }

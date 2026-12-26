@@ -56,43 +56,55 @@ static Store *lookup(int fd) {
 int storage_lock(int fd, struct flock *lock) {
     return lookup(fd) ? 0 : fcntl(fd, F_SETLK, lock);
 }
-static int key_for(const char *path, char out[PATH_MAX]) {
-    char full[PATH_MAX];
+static int absolute_path(const char *path, char full[PATH_MAX]) {
     if (*path == '/') {
-        if (strlen(path) >= sizeof(full))
+        if (strlen(path) >= PATH_MAX) {
             return 0;
+        }
         strcpy(full, path);
     } else {
-        if (!getcwd(full, sizeof(full)))
+        if (!getcwd(full, PATH_MAX)) {
             return 0;
+        }
         size_t n = strlen(full);
-        if (snprintf(full + n, sizeof(full) - n, "/%s", path) >= (int)(sizeof(full) - n))
+        if (snprintf(full + n, PATH_MAX - n, "/%s", path) >= (int)(PATH_MAX - n)) {
             return 0;
+        }
+    }
+    return 1;
+}
+static int key_for(const char *path, char out[PATH_MAX]) {
+    char full[PATH_MAX];
+    if (!absolute_path(path, full)) {
+        return 0;
     }
     /* Normalize components without following symlinks or requiring a new file. */
-    char normalized[PATH_MAX] = "", copy[PATH_MAX];
-    strcpy(copy, full);
+    char normalized[PATH_MAX] = "";
     char *save = NULL;
-    for (char *p = strtok_r(copy, "/", &save); p; p = strtok_r(NULL, "/", &save)) {
-        if (!strcmp(p, "."))
+    for (char *p = strtok_r(full, "/", &save); p; p = strtok_r(NULL, "/", &save)) {
+        if (!strcmp(p, ".")) {
             continue;
+        }
         if (!strcmp(p, "..")) {
             char *last = strrchr(normalized, '/');
-            if (!last)
+            if (!last) {
                 return 0;
+            }
             *last = 0;
             continue;
         }
         size_t n = strlen(normalized);
         if (snprintf(normalized + n, sizeof(normalized) - n, "/%s", p) >=
-            (int)(sizeof(normalized) - n))
+            (int)(sizeof(normalized) - n)) {
             return 0;
+        }
     }
     size_t n = strlen(directory);
-    if (!strncmp(normalized, directory, n) && normalized[n] == '/')
+    if (!strncmp(normalized, directory, n) && normalized[n] == '/') {
         strcpy(out, normalized + n + 1);
-    else if (snprintf(out, PATH_MAX, "external%s", normalized) >= PATH_MAX)
+    } else if (snprintf(out, PATH_MAX, "external%s", normalized) >= PATH_MAX) {
         return 0;
+    }
     return 1;
 }
 int storage_init_structured(const char *path) {
@@ -101,40 +113,30 @@ int storage_init_structured(const char *path) {
     structured_requested = 0;
     return ok;
 }
-int storage_init(const char *path) {
-    if (owner >= 0 || !path || !*path)
+static int database_paths(const char *path) {
+    char full[PATH_MAX];
+    if (!absolute_path(path, full)) {
         return 0;
-    struct stat st;
-    if (!lstat(path, &st) && (!S_ISREG(st.st_mode) || st.st_nlink != 1))
-        return 0;
-    char absolute[PATH_MAX];
-    if (*path == '/') {
-        if (strlen(path) >= sizeof(absolute))
-            return 0;
-        strcpy(absolute, path);
-    } else {
-        if (!getcwd(absolute, sizeof(absolute)))
-            return 0;
-        size_t n = strlen(absolute);
-        if (snprintf(absolute + n, sizeof(absolute) - n, "/%s", path) >=
-            (int)(sizeof(absolute) - n))
-            return 0;
     }
-    strcpy(directory, absolute);
+    strcpy(directory, full);
     char *slash = strrchr(directory, '/');
-    if (!slash)
+    if (!slash) {
         return 0;
+    }
     char filename[PATH_MAX];
     strcpy(filename, slash + 1);
-    if (!*filename)
+    if (!*filename) {
         return 0;
-    if (slash == directory)
+    }
+    if (slash == directory) {
         slash[1] = 0;
-    else
+    } else {
         *slash = 0;
+    }
     char *canonical = realpath(directory, NULL);
-    if (!canonical)
+    if (!canonical) {
         return 0;
+    }
     if (strlen(canonical) >= sizeof(directory)) {
         free(canonical);
         return 0;
@@ -142,14 +144,21 @@ int storage_init(const char *path) {
     strcpy(directory, canonical);
     free(canonical);
     if (snprintf(database, sizeof(database), "%s/%s", !strcmp(directory, "/") ? "" : directory,
-                 filename) >= (int)sizeof(database))
+                 filename) >= (int)sizeof(database)) {
         return 0;
+    }
+    return 1;
+}
+static int acquire_owner(void) {
+    struct stat st;
     char lock[PATH_MAX];
-    if (snprintf(lock, sizeof(lock), "%s.lock", database) >= (int)sizeof(lock))
+    if (snprintf(lock, sizeof(lock), "%s.lock", database) >= (int)sizeof(lock)) {
         return 0;
+    }
     owner = open(lock, O_RDWR | O_CREAT | O_NOFOLLOW, 0600);
-    if (owner < 0)
+    if (owner < 0) {
         return 0;
+    }
     struct flock instance_lock = {0};
     instance_lock.l_type = F_WRLCK;
     instance_lock.l_whence = SEEK_SET;
@@ -159,24 +168,27 @@ int storage_init(const char *path) {
         owner = -1;
         return 0;
     }
-    int is_new = lstat(database, &st) != 0;
+    return 1;
+}
+static int prepare_database_file(void) {
     int initial = open(database, O_RDWR | O_CREAT | O_NOFOLLOW, 0600);
-    if (initial < 0 || fchmod(initial, 0600)) {
-        if (initial >= 0)
-            close(initial);
-        close(owner);
-        owner = -1;
+    if (initial < 0) {
         return 0;
     }
+    int ok = fchmod(initial, 0600) == 0;
     close(initial);
+    return ok;
+}
+static int initialize_schema(int is_new) {
     sqlite3 *db = NULL;
     int ok =
         connection(&db) &&
         sql(db,
             "PRAGMA journal_mode=WAL;BEGIN IMMEDIATE;CREATE TABLE IF NOT EXISTS storage_meta(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,uuid BLOB NOT NULL);INSERT OR IGNORE INTO storage_meta VALUES(1,1,randomblob(16));CREATE TABLE IF NOT EXISTS streams(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,length INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS blocks(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,number INTEGER NOT NULL,value BLOB NOT NULL CHECK(length(value)=4096),PRIMARY KEY(stream,number)) WITHOUT ROWID;COMMIT;");
     int creating = ok && structured_requested && is_new;
-    if (creating)
+    if (creating) {
         ok = sql(db, "BEGIN IMMEDIATE;UPDATE storage_meta SET version=5 WHERE id=1");
+    }
     sqlite3_stmt *q = NULL;
     if (ok) {
         ok = sqlite3_prepare_v2(db, "SELECT version FROM storage_meta WHERE id=1", -1, &q, NULL) ==
@@ -189,24 +201,50 @@ int storage_init(const char *path) {
         }
     }
     sqlite3_finalize(q);
-    if (ok && storage_version >= 2)
+    if (ok && storage_version >= 2) {
         ok = row_schema(db);
-    if (creating) {
-        if (ok)
-            ok = sql(db, "COMMIT");
-        if (!ok)
-            sql(db, "ROLLBACK");
     }
-    if (db)
-        sqlite3_close(db);
-    if (ok && chmod(database, 0600) == 0) {
-        int dirfd = open(directory, O_RDONLY);
-        if (dirfd >= 0) {
-            int synced = fsync(dirfd);
-            close(dirfd);
-            if (!synced)
-                return 1;
+    if (creating) {
+        if (ok) {
+            ok = sql(db, "COMMIT");
         }
+        if (!ok) {
+            sql(db, "ROLLBACK");
+        }
+    }
+    if (db) {
+        sqlite3_close(db);
+    }
+    return ok;
+}
+static int sync_database_directory(void) {
+    int dirfd = open(directory, O_RDONLY);
+    if (dirfd < 0) {
+        return 0;
+    }
+    int synced = fsync(dirfd);
+    close(dirfd);
+    return synced == 0;
+}
+int storage_init(const char *path) {
+    if (owner >= 0 || !path || !*path) {
+        return 0;
+    }
+    struct stat st;
+    if (!lstat(path, &st) && (!S_ISREG(st.st_mode) || st.st_nlink != 1)) {
+        return 0;
+    }
+    if (!database_paths(path) || !acquire_owner()) {
+        return 0;
+    }
+    int is_new = lstat(database, &st) != 0;
+    if (!prepare_database_file()) {
+        close(owner);
+        owner = -1;
+        return 0;
+    }
+    if (initialize_schema(is_new) && chmod(database, 0600) == 0 && sync_database_directory()) {
+        return 1;
     }
     close(owner);
     owner = -1;
@@ -402,45 +440,40 @@ int storage_fstat(int fd, struct stat *st) {
     st->st_size = (off_t)s->length;
     return 0;
 }
-int storage_close(int fd) {
-    pthread_mutex_lock(&registry);
-    Store **p = &handles;
-    while (*p && (*p)->fd != fd)
-        p = &(*p)->next;
-    Store *s = *p;
-    if (s)
-        *p = s->next;
-    pthread_mutex_unlock(&registry);
-    if (!s)
-        return close(fd);
-    if (s->dirty)
-        sql(s->db, "ROLLBACK");
+static void release_stream_buffers(Store *s) {
     sqlite3_finalize(s->get_block);
     sqlite3_finalize(s->put_block);
     sqlite3_finalize(s->get_length);
     free(s->row_cache);
+}
+int storage_close(int fd) {
+    pthread_mutex_lock(&registry);
+    Store **p = &handles;
+    while (*p && (*p)->fd != fd) {
+        p = &(*p)->next;
+    }
+    Store *s = *p;
+    if (s) {
+        *p = s->next;
+    }
+    pthread_mutex_unlock(&registry);
+    if (!s) {
+        return close(fd);
+    }
+    if (s->dirty) {
+        sql(s->db, "ROLLBACK");
+    }
+    release_stream_buffers(s);
     sqlite3_close(s->db);
     free(s);
     return close(fd);
 }
-int storage_open(const char *path, int flags, mode_t mode) {
-    if (owner < 0 || strstr(path, ".retaining-"))
-        return open(path, flags, mode);
-    char key[PATH_MAX];
-    if (!key_for(path, key)) {
-        errno = EINVAL;
-        return -1;
-    }
-    Store *s = calloc(1, sizeof(*s));
-    if (!s)
-        return -1;
-    s->fd = -1;
-    if (!connection(&s->db))
-        goto fail;
+static int load_stream(Store *s, const char *key, int flags) {
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(s->db, "SELECT id,length FROM streams WHERE name=?", -1, &q, NULL) !=
-        SQLITE_OK)
-        goto fail;
+        SQLITE_OK) {
+        return 0;
+    }
     sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
     int rc = sqlite3_step(q);
     if (rc == SQLITE_ROW) {
@@ -448,100 +481,124 @@ int storage_open(const char *path, int flags, mode_t mode) {
         s->length = sqlite3_column_int64(q, 1);
     }
     sqlite3_finalize(q);
-    q = NULL;
-    if (rc != SQLITE_ROW && rc != SQLITE_DONE)
-        goto fail;
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+        return 0;
+    }
     s->kind = row_kind(s);
-    if (s->kind < 0)
-        goto fail;
+    if (s->kind < 0) {
+        return 0;
+    }
     s->committed = s->length;
     if (s->id && s->length) {
         unsigned char boundary[BLOCK];
         if (s->length < 0 || !block_read(s, 0, boundary) ||
-            !block_read(s, (s->length - 1) / BLOCK, boundary))
-            goto fail;
+            !block_read(s, (s->length - 1) / BLOCK, boundary)) {
+            return 0;
+        }
     }
     if (s->id && (flags & O_EXCL) && (flags & O_CREAT)) {
         errno = EEXIST;
+        return 0;
+    }
+    return 1;
+}
+/* vaultctl init supplies only an empty index header on new installs.
+ * Never import an existing populated store into structured mode. */
+static int empty_vault_index(int fd, const char *path) {
+    unsigned char header[8];
+    size_t len = strlen(path);
+    struct stat st;
+    return !fstat(fd, &st) && st.st_size == 8 && len >= 10 &&
+           !strcmp(path + len - 10, "/index.dat") && pread(fd, header, 8, 0) == 8 &&
+           !memcmp(header, "LNVLT001", 8);
+}
+/* On success the caller owns the locked source, or -1 for a new stream. */
+static int open_import_source(const char *path, int flags, int *original) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) {
+        return (flags & O_CREAT) && errno == ENOENT;
+    }
+    struct stat st;
+    struct flock lock = {0};
+    lock.l_type = F_RDLCK;
+    lock.l_whence = SEEK_SET;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 || fcntl(fd, F_SETLK, &lock)) {
+        close(fd);
+        return 0;
+    }
+    if (storage_version >= 2 && !empty_vault_index(fd, path)) {
+        close(fd);
+        errno = EINVAL;
+        return 0;
+    }
+    if ((flags & O_EXCL) && (flags & O_CREAT)) {
+        close(fd);
+        errno = EEXIST;
+        return 0;
+    }
+    *original = fd;
+    return 1;
+}
+static int create_stream(Store *s, const char *key) {
+    sqlite3_stmt *q = NULL;
+    if (!sql(s->db, "BEGIN IMMEDIATE") ||
+        sqlite3_prepare_v2(s->db, "INSERT INTO streams(name) VALUES(?)", -1, &q, NULL) !=
+            SQLITE_OK) {
+        return 0;
+    }
+    sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
+    int ok = sqlite3_step(q) == SQLITE_DONE;
+    sqlite3_finalize(q);
+    if (!ok) {
+        return 0;
+    }
+    s->id = sqlite3_last_insert_rowid(s->db);
+    s->dirty = 1;
+    return 1;
+}
+static int copy_into_stream(int input, int fd) {
+    unsigned char buffer[65536];
+    ssize_t n;
+    while ((n = read(input, buffer, sizeof(buffer))) > 0) {
+        if (storage_write(fd, buffer, (size_t)n) != n) {
+            return 0;
+        }
+    }
+    return n == 0;
+}
+int storage_open(const char *path, int flags, mode_t mode) {
+    if (owner < 0 || strstr(path, ".retaining-")) {
+        return open(path, flags, mode);
+    }
+    char key[PATH_MAX];
+    if (!key_for(path, key)) {
+        errno = EINVAL;
+        return -1;
+    }
+    Store *s = calloc(1, sizeof(*s));
+    if (!s) {
+        return -1;
+    }
+    s->fd = -1;
+    int original = -1;
+    if (!connection(&s->db) || !load_stream(s, key, flags)) {
         goto fail;
     }
-    int original = -1;
-    if (!s->id) {
-        original = open(path, O_RDONLY | O_NOFOLLOW);
-        struct stat st;
-        if (original >= 0 && (fstat(original, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1)) {
-            close(original);
-            goto fail;
-        }
-        if (original >= 0) {
-            struct flock lock = {0};
-            lock.l_type = F_RDLCK;
-            lock.l_whence = SEEK_SET;
-            if (fcntl(original, F_SETLK, &lock)) {
-                close(original);
-                goto fail;
-            }
-        }
-        if (original >= 0 && storage_version >= 2) {
-            /* vaultctl init supplies only an empty index header on new installs.
-             * Never import an existing populated store into structured mode. */
-            unsigned char header[8];
-            size_t len = strlen(path);
-            if (fstat(original, &st) || st.st_size != 8 || len < 10 ||
-                strcmp(path + len - 10, "/index.dat") || pread(original, header, 8, 0) != 8 ||
-                memcmp(header, "LNVLT001", 8)) {
-                close(original);
-                errno = EINVAL;
-                goto fail;
-            }
-        }
-        if (original < 0 && (!(flags & O_CREAT) || errno != ENOENT))
-            goto fail;
-        if (original >= 0 && (flags & O_EXCL) && (flags & O_CREAT)) {
-            close(original);
-            errno = EEXIST;
-            goto fail;
-        }
-        if (!sql(s->db, "BEGIN IMMEDIATE") ||
-            sqlite3_prepare_v2(s->db, "INSERT INTO streams(name) VALUES(?)", -1, &q, NULL) !=
-                SQLITE_OK) {
-            if (original >= 0)
-                close(original);
-            goto fail;
-        }
-        sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
-        int ok = sqlite3_step(q) == SQLITE_DONE;
-        sqlite3_finalize(q);
-        q = NULL;
-        if (!ok) {
-            if (original >= 0)
-                close(original);
-            goto fail;
-        }
-        s->id = sqlite3_last_insert_rowid(s->db);
-        s->dirty = 1;
+    if (!s->id && (!open_import_source(path, flags, &original) || !create_stream(s, key))) {
+        goto fail;
     }
     s->fd = open("/dev/null", O_RDWR | O_CLOEXEC);
     if (s->fd < 0) {
-        if (original >= 0)
-            close(original);
         goto fail;
     }
+    /* Import uses storage_write. From registration onward storage_close
+     * owns rollback, removal from the registry and descriptor cleanup. */
     pthread_mutex_lock(&registry);
     s->next = handles;
     handles = s;
     pthread_mutex_unlock(&registry);
     if (original >= 0) {
-        unsigned char buffer[65536];
-        ssize_t n;
-        int ok = 1;
-        while ((n = read(original, buffer, sizeof(buffer))) > 0)
-            if (storage_write(s->fd, buffer, (size_t)n) != n) {
-                ok = 0;
-                break;
-            }
-        if (n < 0)
-            ok = 0;
+        int ok = copy_into_stream(original, s->fd);
         close(original);
         if (!ok) {
             storage_close(s->fd);
@@ -556,10 +613,10 @@ int storage_open(const char *path, int flags, mode_t mode) {
     s->position = flags & O_APPEND ? s->length : 0;
     return s->fd;
 fail:
-    sqlite3_finalize(s->get_block);
-    sqlite3_finalize(s->put_block);
-    sqlite3_finalize(s->get_length);
-    free(s->row_cache);
+    if (original >= 0) {
+        close(original);
+    }
+    release_stream_buffers(s);
     if (s->db) {
         sql(s->db, "ROLLBACK");
         sqlite3_close(s->db);
@@ -613,6 +670,23 @@ int storage_signature(int fd, unsigned char digest[32]) {
     sqlite3_finalize(q);
     return ok ? 1 : -1;
 }
+
+/** Discard the current stream's blocks inside the caller's transaction.
+ * Replacement removes old data before copying. Structured flush removes
+ * staging blocks only after every normalized row has been written.
+ */
+static int delete_stream_blocks(Store *s) {
+    sqlite3_stmt *q = NULL;
+    int ok =
+        sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(q, 1, s->id);
+        ok = sqlite3_step(q) == SQLITE_DONE;
+    }
+    sqlite3_finalize(q);
+    return ok;
+}
+
 int storage_rename(const char *from, const char *to) {
     if (owner < 0)
         return rename(from, to);
@@ -629,17 +703,10 @@ int storage_rename(const char *from, const char *to) {
     }
     Store *s = lookup(fd);
     int ok = sql(s->db, "BEGIN IMMEDIATE");
-    if (ok)
-        s->dirty = 1;
-    sqlite3_stmt *q = NULL;
-    if (ok)
-        ok = sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) ==
-             SQLITE_OK;
     if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        ok = sqlite3_step(q) == SQLITE_DONE;
+        s->dirty = 1;
+        ok = delete_stream_blocks(s);
     }
-    sqlite3_finalize(q);
     if (ok && s->kind) {
         char query[160];
         snprintf(query, sizeof(query),
@@ -650,44 +717,42 @@ int storage_rename(const char *from, const char *to) {
     s->kind = 0;
     s->row_bytes = 0;
     s->committed = s->length = s->position = 0;
-    unsigned char data[65536];
-    ssize_t n = 0;
-    while (ok && (n = read(input, data, sizeof(data))) > 0)
-        ok = storage_write(fd, data, (size_t)n) == n;
-    if (n < 0)
-        ok = 0;
-    if (ok)
+    if (ok) {
+        ok = copy_into_stream(input, fd);
+    }
+    if (ok) {
         ok = storage_sync(fd) == 0;
+    }
     close(input);
     storage_close(fd);
     if (ok)
         unlink(from);
     return ok ? 0 : -1;
 }
-static int rows_flush(Store *s) {
-    if (storage_version < 2 || s->length < 8)
+/* These kind numbers are persisted in record_streams. */
+static int stream_kind(const unsigned char magic[8], int version) {
+    if (!memcmp(magic, "RTBOARD4", 8) || !memcmp(magic, "RTBOARD5", 8)) {
         return 1;
-    sqlite3_int64 saved = s->position;
-    s->position = 0;
-    unsigned char magic[8];
-    int ok = storage_read(s->fd, magic, 8) == 8;
-    s->position = saved;
-    if (!ok)
-        return 0;
-    int kind = !memcmp(magic, "RTBOARD4", 8) || !memcmp(magic, "RTBOARD5", 8) ? 1
-               : !memcmp(magic, "LNMAIL01", 8)                                ? 2
-               : !memcmp(magic, "RTMEMB01", 8)                                ? 3
-                                                                              : 0;
-    if (!kind && storage_version >= 3)
-        for (unsigned i = 0; i < 13; i++)
+    }
+    if (!memcmp(magic, "LNMAIL01", 8)) {
+        return 2;
+    }
+    if (!memcmp(magic, "RTMEMB01", 8)) {
+        return 3;
+    }
+    if (version >= 3) {
+        for (size_t i = 0; i < sizeof(event_magics) / sizeof(event_magics[0]); i++) {
             if (!memcmp(magic, event_magics[i], 8)) {
-                kind = (int)i + 4;
-                break;
+                return (int)i + 4;
             }
-    if (!kind && storage_version >= 5 && !memcmp(magic, "LNVLT001", 8))
-        kind = 17;
-    if (!kind)
-        return !s->kind;
+        }
+    }
+    if (version >= 5 && !memcmp(magic, "LNVLT001", 8)) {
+        return 17;
+    }
+    return 0;
+}
+static int register_stream_header(Store *s, int kind, const unsigned char magic[8]) {
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(
             s->db,
@@ -697,14 +762,17 @@ static int rows_flush(Store *s) {
     sqlite3_bind_int64(q, 1, s->id);
     sqlite3_bind_int(q, 2, kind);
     sqlite3_bind_blob(q, 3, magic, 8, SQLITE_STATIC);
-    ok = sqlite3_step(q) == SQLITE_DONE;
+    int ok = sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
-    if (!ok)
+    if (!ok) {
         return 0;
+    }
     s->kind = kind;
-    unsigned char *r = malloc(ROW_MAX);
-    if (!r)
-        return 0;
+    return 1;
+}
+static int insert_pending_rows(Store *s, unsigned char *r) {
+    int kind = s->kind;
+    int ok = 1;
     sqlite3_int64 at = s->committed < 8 ? 8 : s->committed;
     while (ok && at < s->length) {
         size_t head = kind == 15 ? 32 : 128;
@@ -715,26 +783,44 @@ static int rows_flush(Store *s) {
             ok = 0;
             break;
         }
-        if (n > head)
+        if (n > head) {
             ok = storage_read(s->fd, r + head, n - head) == (ssize_t)(n - head);
-        if (ok)
+        }
+        if (ok) {
             ok = row_insert(s, at, r, n);
+        }
         at += (sqlite3_int64)n;
     }
+    return ok;
+}
+static int rows_flush(Store *s) {
+    if (storage_version < 2 || s->length < 8) {
+        return 1;
+    }
+    sqlite3_int64 saved = s->position;
+    s->position = 0;
+    unsigned char magic[8];
+    int ok = storage_read(s->fd, magic, 8) == 8;
+    s->position = saved;
+    if (!ok) {
+        return 0;
+    }
+    int kind = stream_kind(magic, storage_version);
+    if (!kind) {
+        return !s->kind;
+    }
+    if (!register_stream_header(s, kind, magic)) {
+        return 0;
+    }
+    unsigned char *r = malloc(ROW_MAX);
+    if (!r) {
+        return 0;
+    }
+    ok = insert_pending_rows(s, r);
     free(r);
     s->position = saved;
     s->row_bytes = 0;
-    if (ok) {
-        q = NULL;
-        ok = sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) ==
-             SQLITE_OK;
-        if (ok) {
-            sqlite3_bind_int64(q, 1, s->id);
-            ok = sqlite3_step(q) == SQLITE_DONE;
-        }
-        sqlite3_finalize(q);
-    }
-    return ok;
+    return ok && delete_stream_blocks(s);
 }
 void storage_shutdown(void) {
     while (handles)

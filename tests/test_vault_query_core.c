@@ -191,6 +191,11 @@ static void date_window(void) {
     assert(vault_query_files(v, &member, &q, &out) == VAULT_OK && out.count == 3 && out.next == 9);
     assert(last_since == 99 && !strcmp(last_scope, "pub"));
     zero(out.rows + 3, 5 * sizeof(out.rows[0]));
+    files[1].created = 200;
+    files[6].created = 102;
+    assert(vault_query_files(v, &member, &q, &out) == VAULT_OK && out.count == 3 && out.next == 9);
+    assert(out.rows[0].id == 1 && out.rows[1].id == 3 && out.rows[2].id == 7);
+    zero(out.rows + 3, 5 * sizeof(out.rows[0]));
     q.until = 1;
     assert(vault_query_files(v, &member, &q, &out) == VAULT_OK && !out.count && out.next == 9);
     zero(out.rows, sizeof(out.rows));
@@ -227,6 +232,8 @@ static void matching(void) {
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_LIMIT);
     zero(&out, sizeof(out));
     limit("LINER_LIMIT_BATCH_BYTES", "100");
+    limit("LINER_LIMIT_BATCH_FILES", "10");
+    limit("LINER_LIMIT_FILE", "10");
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_OK);
     limit("LINER_LIMIT_FILE", "9");
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_LIMIT);
@@ -242,6 +249,38 @@ static void matching(void) {
     zero(&out, sizeof(out));
     assert(vault_query_match(v, NULL, "*", NULL, &out) == VAULT_DENIED);
 }
+/** Excluded rows never count against a quota. A failed page takes precedence over its rows. */
+static void scoped_match_limits(void) {
+    reset();
+    fill(17);
+    for (size_t i = 0; i < file_count; i++) {
+        if (i != 8 && i != 15 && i != 16) {
+            strcpy(files[i].category, "pub/child");
+            files[i].size = UINT32_MAX;
+        }
+    }
+    limit("LINER_LIMIT_FILE", "10");
+    limit("LINER_LIMIT_BATCH_FILES", "2");
+    limit("LINER_LIMIT_BATCH_BYTES", "20");
+    VaultQueryMatch out;
+    fail_cursor = 17;
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_STORAGE);
+    assert(calls == 3 && last_cursor == 17);
+    zero(&out, sizeof(out));
+    fail_cursor = UINT32_MAX;
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_LIMIT);
+    zero(&out, sizeof(out));
+    strcpy(files[16].category, "other");
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_OK);
+    assert(out.count == 2 && out.bytes == 20 && out.ids[0] == 9 && out.ids[1] == 16);
+    files[8].size++;
+    fail_cursor = 17;
+    calls = 0;
+    assert(vault_query_match(v, &member, "*", "pub", &out) == VAULT_LIMIT);
+    assert(calls == 2 && last_cursor == 9);
+    zero(&out, sizeof(out));
+}
+
 static void children(void) {
     reset();
     board_count = 18;
@@ -271,6 +310,67 @@ static void children(void) {
     assert(vault_query_children(v, &member, "123456789012345678901234567890123456789012345678901",
                                 0, &out) == VAULT_INVALID);
 }
+/** Keep every direct child from the last page, including the fifteenth row. */
+static void child_page_boundaries(void) {
+    for (unsigned first = 0; first < 8; first++) {
+        for (unsigned second = 0; second <= 8; second++) {
+            reset();
+            board_count = 17;
+            for (unsigned i = 0; i < 16; i++) {
+                int child = i < first || (i >= 8 && i - 8 < second);
+                const char *prefix = child ? "pub/" : "pub/sub/";
+                snprintf(boards[i].name, sizeof(boards[i].name), "%sf%u", prefix, i);
+            }
+            strcpy(boards[16].name, "pub/last");
+            VaultQueryChildren out;
+            assert(vault_query_children(v, &member, "pub", 0, &out) == VAULT_OK);
+            unsigned collected = first + second;
+            assert(out.count == collected + (collected < 8));
+            assert(selected == 1 && calls == (collected < 8 ? 3u : 2u));
+            assert(out.next == (collected < 8 ? 0u : 17u));
+            for (unsigned i = 0; i < collected; i++) {
+                unsigned index = i < first ? i : 8 + i - first;
+                assert(!strcmp(out.rows[i].name, boards[index].name));
+                assert(!strcmp(out.rows[i].display, boards[index].name + 4));
+            }
+            if (out.next) {
+                assert(vault_query_children(v, &member, "pub", out.next, &out) == VAULT_OK);
+                assert(out.count == 1 && !out.next && selected == 2);
+            }
+            assert(!strcmp(out.rows[out.count - 1].display, "last"));
+        }
+    }
+}
+
+/** A prefix, ancestor or grandchild must not become a selectable direct child. */
+static void nested_children(void) {
+    reset();
+    const char *names[] = {"",
+                           "pub",
+                           "pub/docs",
+                           "pub/docs2/other",
+                           "pub/docs/sub/deep",
+                           "pub/docs/sub",
+                           "pub/docs/readme",
+                           "pub/other/docs"};
+    board_count = sizeof(names) / sizeof(*names);
+    for (size_t i = 0; i < board_count; i++) {
+        strcpy(boards[i].name, names[i]);
+    }
+    strcpy(boards[5].display, "Subdirectory");
+    VaultQueryChildren out;
+    assert(vault_query_children(v, &member, "pub/docs", 0, &out) == VAULT_OK);
+    assert(out.count == 2 && !out.next && calls == 1 && selected == 1);
+    assert(!strcmp(out.rows[0].name, names[5]) && !strcmp(out.rows[0].display, "Subdirectory"));
+    assert(!strcmp(out.rows[1].name, names[6]) && !strcmp(out.rows[1].display, "readme"));
+    selection = VAULT_NOT_FOUND;
+    assert(vault_query_children(v, &member, "pub/docs", 0, &out) == VAULT_DENIED);
+    assert(calls == 1 && selected == 2);
+    zero(&out, sizeof(out));
+    assert(vault_query_children(v, &member, "", 0, &out) == VAULT_OK);
+    assert(calls == 2 && selected == 2 && out.count == 1 && !strcmp(out.rows[0].name, "pub"));
+}
+
 static void detail(void) {
     reset();
     fill(1);
@@ -288,6 +388,14 @@ static void detail(void) {
 }
 static void reports(void) {
     reset();
+    VaultQueryDetail detail_out;
+    assert(vault_query_detail(NULL, NULL, 1, NULL) == VAULT_INVALID);
+    memset(&detail_out, 0xff, sizeof(detail_out));
+    assert(vault_query_detail(NULL, NULL, 1, &detail_out) == VAULT_STORAGE);
+    zero(&detail_out, sizeof(detail_out));
+    memset(&detail_out, 0xff, sizeof(detail_out));
+    assert(vault_query_detail(v, NULL, 1, &detail_out) == VAULT_DENIED);
+    zero(&detail_out, sizeof(detail_out));
     VaultQueryBoards b;
     VaultQueryCategories c;
     VaultQueryAudit a;
@@ -315,7 +423,10 @@ int main(void) {
     query_scope();
     date_window();
     matching();
+    scoped_match_limits();
     children();
+    child_page_boundaries();
+    nested_children();
     detail();
     reports();
     puts(

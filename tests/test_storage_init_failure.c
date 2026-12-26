@@ -24,6 +24,161 @@ static int test_sync(int fd) {
 #undef fsync
 #include "db_index.h"
 
+static void reopen_body(const char *path) {
+    assert(storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600) < 0);
+    int stream = storage_open(path, O_RDWR | O_APPEND, 0);
+    assert(stream >= 0 && storage_seek(stream, 0, SEEK_CUR) == 4);
+    assert(storage_write(stream, "!", 1) == 1 && !storage_sync(stream));
+    assert(storage_write(stream, "discard", 7) == 7);
+    assert(!storage_close(stream));
+    stream = storage_open(path, O_RDONLY, 0);
+    char body[8];
+    assert(stream >= 0 && storage_read(stream, body, sizeof(body)) == 5);
+    assert(!memcmp(body, "body!", 5));
+    assert(storage_write(stream, "?", 1) < 0);
+    assert(!storage_close(stream));
+}
+
+/* Fail the row deletion inside the caller's transaction, not the initial open. */
+static void reject_block_delete(int reject) {
+    sqlite3 *db = NULL;
+    assert(connection(&db));
+    const char *statement = reject ? "CREATE TRIGGER reject_blocks BEFORE DELETE ON blocks "
+                                     "BEGIN SELECT RAISE(ABORT,'retain blocks'); END"
+                                   : "DROP TRIGGER reject_blocks";
+    assert(sql(db, statement));
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
+static void import_and_replace(const char *path) {
+    static unsigned char payload[65539], copy[sizeof(payload)];
+    for (size_t i = 0; i < sizeof(payload); i++) {
+        payload[i] = (unsigned char)(i * 17);
+    }
+    int source = open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(source >= 0 && write(source, payload, sizeof(payload)) == (ssize_t)sizeof(payload));
+    assert(!close(source));
+    assert(storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600) < 0);
+    assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(payload, copy, sizeof(copy)));
+    source = open(path, O_WRONLY | O_TRUNC, 0);
+    assert(source >= 0 && write(source, "next", 4) == 4 && !close(source));
+    char target[PATH_MAX];
+    int n = snprintf(target, sizeof(target), "%s-replaced", path);
+    assert(n > 0 && n < (int)sizeof(target));
+    assert(!storage_rename(path, target));
+    assert(access(path, F_OK) < 0 && errno == ENOENT);
+    assert(storage_probe(target, copy, 4) && !memcmp(copy, "next", 4));
+    assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(payload, copy, sizeof(copy)));
+
+    source = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(source >= 0 && write(source, "retry", 5) == 5 && !close(source));
+    reject_block_delete(1);
+    assert(storage_rename(path, target) < 0);
+    assert(access(path, F_OK) == 0);
+    assert(storage_probe(target, copy, 4) && !memcmp(copy, "next", 4));
+    reject_block_delete(0);
+    assert(!storage_rename(path, target));
+    assert(access(path, F_OK) < 0 && errno == ENOENT);
+    assert(storage_probe(target, copy, 5) && !memcmp(copy, "retry", 5));
+}
+
+/* Exercise version gates on a current schema without creating legacy databases. */
+static void structured_headers(const char *database_path) {
+    static const struct {
+        const char *magic;
+        int version;
+        int kind;
+    } cases[] = {
+        {"RTBOARD4", 2, 1},  {"RTBOARD5", 2, 1},  {"LNMAIL01", 2, 2},  {"RTMEMB01", 2, 3},
+        {"LNPROF01", 3, 4},  {"LNBACC01", 3, 5},  {"LNDOWN01", 3, 6},  {"LNUSER01", 3, 7},
+        {"LNCHAT01", 3, 8},  {"LNACTV01", 3, 9},  {"LNBDP001", 3, 10}, {"LNCAT001", 3, 11},
+        {"LNSIG001", 3, 12}, {"LNBMOV01", 3, 13}, {"LNULOCK1", 3, 14}, {"RTMOD001", 3, 15},
+        {"RTEXTRA1", 3, 16}, {"LNVLT001", 5, 17}, {"LNVLT002", 5, 0},
+    };
+    int current = storage_version;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (int v = cases[i].version - 1; v <= cases[i].version; v++) {
+            char path[PATH_MAX];
+            int n = snprintf(path, sizeof(path), "%s-header-%zu-%d", database_path, i, v);
+            assert(n > 0 && n < (int)sizeof(path));
+            int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+            assert(fd >= 0 && storage_write(fd, cases[i].magic, 8) == 8);
+            assert(storage_seek(fd, 3, SEEK_SET) == 3);
+            storage_version = v;
+            assert(!storage_sync(fd));
+            storage_version = current;
+            assert(lookup(fd)->kind == (v == cases[i].version ? cases[i].kind : 0));
+            assert(storage_seek(fd, 0, SEEK_CUR) == 3);
+            assert(!storage_close(fd));
+            char header[8];
+            assert(storage_probe(path, header, 8) && !memcmp(header, cases[i].magic, 8));
+        }
+    }
+}
+
+static void verify_pending_rows(const char *database_path) {
+    static const struct {
+        const char *magic;
+        size_t bytes;
+    } samples[] = {{"RTMOD001", 32}, {"RTEXTRA1", 512}, {"LNPROF01", 4096}};
+    for (size_t i = 0; i < 3; i++) {
+        char path[PATH_MAX];
+        int n = snprintf(path, sizeof(path), "%s-event-%zu", database_path, i);
+        assert(n > 0 && n < (int)sizeof(path));
+        int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+        assert(fd >= 0 && storage_write(fd, samples[i].magic, 8) == 8);
+        unsigned char row[4096] = {1};
+        size_t bytes = samples[i].bytes;
+        record_put32(row + bytes - 4, event_sum(row, bytes));
+        assert(storage_write(fd, row, bytes) == (ssize_t)bytes);
+        assert(!storage_sync(fd));
+        for (int k = 0; k < 2; k++) {
+            assert(storage_write(fd, row, bytes) == (ssize_t)bytes);
+        }
+        assert(!storage_sync(fd));
+        assert(storage_write(fd, row, bytes) == (ssize_t)bytes);
+        assert(storage_write(fd, row, bytes - 1) == (ssize_t)bytes - 1);
+        assert(storage_sync(fd) < 0);
+        storage_close(fd);
+        fd = storage_open(path, O_RDONLY, 0);
+        assert(fd >= 0 && storage_seek(fd, 8, SEEK_SET) == 8);
+        unsigned char copy[4096];
+        for (int k = 0; k < 3; k++) {
+            assert(storage_read(fd, copy, bytes) == (ssize_t)bytes);
+            assert(!memcmp(copy, row, bytes));
+        }
+        assert(storage_read(fd, copy, 1) == 0);
+        assert(!storage_close(fd));
+    }
+}
+
+static void structured_import(const char *database_path) {
+    assert(!storage_init_structured(database_path));
+    assert(!storage_database());
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s-structured", database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    assert(storage_init_structured(path));
+    structured_headers(database_path);
+    verify_pending_rows(database_path);
+    const char *slash = strrchr(database_path, '/');
+    assert(slash);
+    n = snprintf(path, sizeof(path), "%.*s/index.dat", (int)(slash - database_path), database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    int index_fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(index_fd >= 0 && write(index_fd, "LNVLT001x", 9) == 9 && !close(index_fd));
+    assert(storage_open(path, O_RDONLY, 0) < 0);
+    index_fd = open(path, O_WRONLY | O_TRUNC, 0);
+    assert(index_fd >= 0 && write(index_fd, "LNVLT001", 8) == 8 && !close(index_fd));
+    reject_block_delete(1);
+    assert(storage_open(path, O_RDONLY, 0) < 0);
+    assert(access(path, F_OK) == 0);
+    reject_block_delete(0);
+    char header[8];
+    assert(storage_probe(path, header, sizeof(header)) && !memcmp(header, "LNVLT001", 8));
+    storage_shutdown();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     fail_directory_sync = 1;
@@ -44,7 +199,12 @@ int main(int argc, char **argv) {
     assert(!db_read_text(stream, UINT64_MAX, 1, body, sizeof(body)) && !body[0]);
     assert(!db_read_text(stream, 1, 4, body, sizeof(body)) && !body[0]);
     assert(!storage_close(stream));
+    reopen_body(path);
+    written = snprintf(path, sizeof(path), "%s-import", argv[1]);
+    assert(written > 0 && written < (int)sizeof(path));
+    import_and_replace(path);
     storage_shutdown();
     assert(storage_database() == NULL);
+    structured_import(argv[1]);
     return 0;
 }

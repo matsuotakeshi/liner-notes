@@ -1,19 +1,21 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_policy.h"
+#include "utf8_scalar.h"
 #include "catalog.h"
 #include "members.h"
 #include "durable.h"
 #include "store_limits.h"
-#include <openssl/evp.h>
-#include <openssl/rand.h>
+#include "board_password.h"
+#include "hex_lower.h"
 #include <openssl/crypto.h>
+#include <string.h>
 #include <inttypes.h>
 #include <stdlib.h>
 typedef struct {
     int deleted, menu;
     uint32_t order, max_articles, keep, revision;
     uint64_t max_bytes;
-    unsigned char salt[16], hash[32];
+    unsigned char salt[BOARD_PASSWORD_SALT], hash[BOARD_PASSWORD_HASH];
     char info[BOARD_INFO_MAX + 1];
 } Policy;
 static Policy boards[CATALOG_MAX + 1];
@@ -40,23 +42,6 @@ static int parse_options(const char *text, Policy *p) {
     p->max_articles = articles;
     p->max_bytes = bytes;
     p->keep = keep;
-    return 1;
-}
-static int hex(const char *s, unsigned char *out, size_t size) {
-    for (size_t i = 0; i < size; i++) {
-        unsigned x = 0;
-        for (unsigned j = 0; j < 2; j++) {
-            unsigned c = (unsigned char)s[i * 2 + j];
-            if (c >= '0' && c <= '9')
-                c -= '0';
-            else if (c >= 'a' && c <= 'f')
-                c = c - 'a' + 10;
-            else
-                return 0;
-            x = x * 16 + c;
-        }
-        out[i] = (unsigned char)x;
-    }
     return 1;
 }
 static int information_valid(const char *s) {
@@ -110,13 +95,16 @@ static int apply(void *unused, const DurableRow *r) {
     if (r->kind == 'P') {
         if (!*r->text) {
             p->revision = 0;
-            OPENSSL_cleanse(p->salt, 16);
-            OPENSSL_cleanse(p->hash, 32);
+            OPENSSL_cleanse(p->salt, sizeof(p->salt));
+            OPENSSL_cleanse(p->hash, sizeof(p->hash));
             return 1;
         }
-        if (strlen(r->text) != 97 || r->text[32] != ' ' || !hex(r->text, p->salt, 16) ||
-            !hex(r->text + 33, p->hash, 32))
+        const size_t split = 2 * sizeof(p->salt);
+        if (strlen(r->text) != BOARD_PASSWORD_TEXT || r->text[split] != ' ' ||
+            !hex_lower_decode_span(r->text, split, p->salt, sizeof(p->salt)) ||
+            !hex_lower_decode(r->text + split + 1, p->hash, sizeof(p->hash))) {
             return 0;
+        }
         p->revision = r->sequence;
         return 1;
     }
@@ -198,35 +186,26 @@ int policy_options(uint32_t b, uint32_t actor, const char *text) {
     return append(b, actor, 'O', text);
 }
 int policy_password(uint32_t b, uint32_t actor, const char *password) {
-    if (!*password)
+    if (!*password) {
         return append(b, actor, 'P', "");
-    size_t n = strlen(password);
-    unsigned char salt[16], hash[32];
-    char text[100];
-    if (n < 8 || n > 128 || RAND_bytes(salt, 16) != 1 ||
-        PKCS5_PBKDF2_HMAC(password, (int)n, salt, 16, 600000, EVP_sha256(), 32, hash) != 1)
+    }
+    char text[BOARD_PASSWORD_TEXT + 1];
+    if (board_password_create(password, text) != BOARD_PASSWORD_OK) {
         return 0;
-    for (unsigned i = 0; i < 16; i++)
-        snprintf(text + i * 2, 3, "%02x", salt[i]);
-    text[32] = ' ';
-    for (unsigned i = 0; i < 32; i++)
-        snprintf(text + 33 + i * 2, 3, "%02x", hash[i]);
+    }
     int ok = append(b, actor, 'P', text);
-    OPENSSL_cleanse(hash, sizeof(hash));
     OPENSSL_cleanse(text, sizeof(text));
     return ok;
 }
+
 uint32_t policy_unlock(uint32_t b, const char *password) {
-    if (!b || b > CATALOG_MAX || !boards[b].revision || strlen(password) > 128)
+    if (!b || b > CATALOG_MAX || !boards[b].revision) {
         return 0;
-    unsigned char hash[32];
-    Policy *p = &boards[b];
-    int ok = PKCS5_PBKDF2_HMAC(password, (int)strlen(password), p->salt, 16, 600000, EVP_sha256(),
-                               32, hash) == 1 &&
-             !CRYPTO_memcmp(hash, p->hash, 32);
-    OPENSSL_cleanse(hash, sizeof(hash));
-    return ok ? p->revision : 0;
+    }
+    const Policy *p = &boards[b];
+    return board_password_check(password, p->salt, p->hash) == BOARD_PASSWORD_OK ? p->revision : 0;
 }
+
 int policy_information(uint32_t b, uint32_t actor, const char *body) {
     size_t n = strlen(body);
     if (n > BOARD_INFO_MAX || !information_valid(body))
@@ -237,16 +216,7 @@ int policy_information(uint32_t b, uint32_t actor, const char *body) {
         return 0;
     for (size_t pos = 0; pos < n;) {
         char chunk[DJ_TEXT + 1];
-        size_t len = n - pos;
-        if (len > DJ_TEXT) {
-            len = DJ_TEXT;
-            while (len && ((unsigned char)body[pos + len] & 0xc0) == 0x80)
-                len--;
-            if (!len)
-                len = DJ_TEXT;
-        }
-        memcpy(chunk, body + pos, len);
-        chunk[len] = 0;
+        size_t len = utf8_copy_chunk(chunk, sizeof(chunk), body + pos, n - pos);
         if (!append(b, actor, 'J', chunk))
             return 0;
         pos += len;

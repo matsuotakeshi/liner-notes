@@ -41,9 +41,18 @@ actor epoch. UI code does not close sockets here.
 
 All outputs own their storage, clear on failure and retain no caller pointers;
 input and output buffers must not overlap. The service remains worker-owned.
-RIGHTS text formatting stays in board.c, with its existing numeric group list,
-status text and error responses. The unrelated GROUP/UNGROUP SIGOP authority
-and credential-change path remain unchanged.
+In v0.79, board_member.c maps the operation and resolves the default target.
+member_core_manage_rights returns MemberRights together with the optional
+MemberChange. Only the authorized operation reads the snapshot. A changed
+self-update has already advanced the caller's epoch, and a delegated SIGOP
+may perform an update without permission to query the target separately.
+The target remains explicit even if a no-op produces no change notification.
+
+The standard query retains its store and level checks. The legacy adapter's
+fallback lookup still requires a global administrator, even for self.
+The worker checks availability and session revocation before dispatch.
+The reply formatter in board_member_pages.c retains the numeric group list
+and status text. An error must not publish rights or an epoch.
 
 ## Validation and limitations
 

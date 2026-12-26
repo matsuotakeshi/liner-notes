@@ -51,9 +51,6 @@ char *connector_block_take(ConnectorBlock *block, ConnectorBlockKind *kind) {
 int connector_block_expired(const ConnectorBlock *block, uint64_t now) {
     return block->data && now >= block->deadline;
 }
-static uint32_t big(const unsigned char *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
 void connector_reader_touch(ConnectorReader *reader, uint64_t now) {
     reader->deadline = now + 60000;
 }
@@ -64,60 +61,79 @@ void connector_reader_enter(ConnectorReader *reader, uint64_t now) {
 int connector_reader_expired(const ConnectorReader *reader, uint64_t now) {
     return now >= reader->deadline;
 }
+
+/* Decode only a complete, nonempty payload. A successful frame borrows the
+ * reader's bytes until the next feed. Never publish a partially decoded ID. */
+static int decode_payload(const unsigned char *p, size_t n, ConnectorFrame *frame) {
+    if (*p == 'Q' && n == 1) {
+        frame->kind = 'Q';
+    } else if (*p == 'L' && n > 1 && !memchr(p + 1, 0, n - 1) && !memchr(p + 1, '\r', n - 1) &&
+               !memchr(p + 1, '\n', n - 1)) {
+        frame->kind = 'L';
+        frame->data = p + 1;
+        frame->size = n - 1;
+    } else if ((*p == 'R' && n == BINARY_V1_FILE_HEADER) ||
+               (*p == 'W' && n > BINARY_V1_FILE_HEADER &&
+                n <= BINARY_V1_FILE_HEADER + CONNECTOR_WRITE_MAX)) {
+        frame->kind = *p;
+        frame->id = binary_v1_read_u32(p + BINARY_V1_ID_AT);
+        frame->offset = binary_v1_read_u32(p + BINARY_V1_OFFSET_AT);
+        frame->data = p + BINARY_V1_FILE_HEADER;
+        frame->size = n - BINARY_V1_FILE_HEADER;
+    } else {
+        return -1;
+    }
+    return 1;
+}
+
 int connector_reader_feed(ConnectorReader *reader, unsigned char byte, uint64_t now,
                           ConnectorFrame *frame) {
     memset(frame, 0, sizeof(*frame));
     if (!reader->used) {
-        if (byte != '~')
+        if (byte != '~') {
             return -1;
+        }
         reader->deadline = now + 15000;
     }
-    if (reader->used >= sizeof(reader->bytes))
+    if (reader->used >= sizeof(reader->bytes)) {
         return -1;
-    reader->bytes[reader->used++] = byte;
-    if (reader->used == 5) {
-        reader->length = big(reader->bytes + 1);
-        if (!reader->length || reader->length > CONNECTOR_FRAME_MAX)
-            return -1;
     }
-    if (reader->used < 5 || reader->used < 5 + reader->length)
+    reader->bytes[reader->used++] = byte;
+    if (reader->used == BINARY_V1_PREFIX_BYTES) {
+        reader->length = binary_v1_read_u32(reader->bytes + 1);
+        if (!reader->length || reader->length > CONNECTOR_FRAME_MAX) {
+            return -1;
+        }
+    }
+    if (reader->used < BINARY_V1_PREFIX_BYTES ||
+        reader->used < BINARY_V1_PREFIX_BYTES + reader->length) {
         return 0;
-    const unsigned char *p = reader->bytes + 5;
-    size_t n = reader->length;
+    }
     reader->used = 0;
     connector_reader_touch(reader, now);
-    if (*p == 'Q' && n == 1)
-        frame->kind = 'Q';
-    else if (*p == 'L' && n > 1 && !memchr(p + 1, 0, n - 1) && !memchr(p + 1, '\r', n - 1) &&
-             !memchr(p + 1, '\n', n - 1)) {
-        frame->kind = 'L';
-        frame->data = p + 1;
-        frame->size = n - 1;
-    } else if ((*p == 'R' && n == 9) || (*p == 'W' && n > 9 && n <= 9 + CONNECTOR_WRITE_MAX)) {
-        frame->kind = *p;
-        frame->id = big(p + 1);
-        frame->offset = big(p + 5);
-        frame->data = p + 9;
-        frame->size = n - 9;
-    } else
-        return -1;
-    return 1;
+    return decode_payload(reader->bytes + BINARY_V1_PREFIX_BYTES, reader->length, frame);
 }
+
 int connector_frame_encode(unsigned char kind, const void *data, size_t size, size_t maximum,
                            unsigned char *out, size_t capacity, size_t *written) {
     *written = 0;
-    if (size > UINT32_MAX - (kind ? 1u : 0u))
+    size_t tag = kind ? 1 : 0;
+    if (size > UINT32_MAX - tag) {
         return 0;
-    size_t length = size + (kind ? 1u : 0u);
-    if (!length || length > maximum || capacity < 5 || length > capacity - 5)
+    }
+    size_t length = size + tag;
+    if (!length || length > maximum || capacity < BINARY_V1_PREFIX_BYTES ||
+        length > capacity - BINARY_V1_PREFIX_BYTES) {
         return 0;
+    }
     out[0] = '~';
-    for (unsigned i = 0; i < 4; i++)
-        out[1 + i] = (unsigned char)(length >> (24 - i * 8));
-    if (kind)
-        out[5] = kind;
-    if (size)
-        memcpy(out + 5 + (kind ? 1 : 0), data, size);
-    *written = length + 5;
+    binary_v1_write_u32(out + 1, (uint32_t)length);
+    if (kind) {
+        out[BINARY_V1_PREFIX_BYTES] = kind;
+    }
+    if (size) {
+        memcpy(out + BINARY_V1_PREFIX_BYTES + tag, data, size);
+    }
+    *written = length + BINARY_V1_PREFIX_BYTES;
     return 1;
 }

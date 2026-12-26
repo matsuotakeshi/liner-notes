@@ -1,31 +1,11 @@
 #include "connector_protocol.h"
-#include "store_limits.h"
+#include "decimal_input.h"
+#include "hex_lower.h"
+#include "member_login.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <openssl/evp.h>
-static int wire_hex(const char *text, size_t size) {
-    for (size_t i = 0; i < size; i++)
-        if (!((text[i] >= '0' && text[i] <= '9') || (text[i] >= 'a' && text[i] <= 'f')))
-            return 0;
-    return 1;
-}
-static int wire_number(const char *p, uint32_t *number, const char **rest) {
-    if (*p < '0' || *p > '9')
-        return 0;
-    uint32_t n = 0;
-    while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (CONTENT_ID_MAX + 1 - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return 0;
-    *number = n;
-    *rest = p;
-    return 1;
-}
 
 static int wire_safe_text(const char *p) {
     for (; *p; p++)
@@ -62,14 +42,14 @@ ConnectorEnvelope connector_envelope(const char *line, size_t size, const char *
             return result;
         }
         if (size == 112 && !memcmp(line, "CONNECTOR SYNC ", 15) && !memcmp(line + 15, token, 64) &&
-            line[79] == ' ' && wire_hex(line + 80, 32)) {
+            line[79] == ' ' && hex_lower_valid_span(line + 80, 32)) {
             result.kind = CONNECTOR_SYNC;
             result.payload = line + 80;
             result.size = 32;
             return result;
         }
     }
-    if (size == 79 && !memcmp(line, "CONNECTOR OPEN ", 15) && wire_hex(line + 15, 64)) {
+    if (size == 79 && !memcmp(line, "CONNECTOR OPEN ", 15) && hex_lower_valid_span(line + 15, 64)) {
         result.kind = CONNECTOR_OPEN;
         result.payload = line + 15;
         result.size = 64;
@@ -116,8 +96,9 @@ int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacit
     if (!strncmp(line, "LINKSNAP ", 9) || !strncmp(line, "LINKSCAN ", 9) ||
         !strncmp(line, "LINKPAGE ", 9)) {
         const char *end;
-        if (!wire_number(line + 9, &q->cursor, &end) || *end)
+        if (!decimal_content_prefix(line + 9, &q->cursor, &end) || *end) {
             goto bad;
+        }
         q->action = line[4] == 'P' ? 'B' : line[5] == 'N' ? 'S' : 'M';
     } else if (!strncmp(line, "LINKLOOKUP ", 11)) {
         char extra;
@@ -135,15 +116,18 @@ int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacit
             at = space;
         }
         if (count != 9 || at || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
-            !wire_hex(fields[0], 64) || !wire_hex(fields[1], 64))
+            !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64))
             goto bad;
         strcpy(q->origin, fields[0]);
         strcpy(q->article, fields[1]);
         const char *end;
-        if (!wire_number(fields[2], &q->cursor, &end) || *end)
+        if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
             goto bad;
-        if (strcmp(fields[3], "0") && (!wire_number(fields[3], &q->parent, &end) || *end))
+        }
+        if (strcmp(fields[3], "0") &&
+            (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
             goto bad;
+        }
         if (!*fields[4] || strlen(fields[4]) > 12)
             goto bad;
         for (const char *p = fields[4]; *p; p++)
@@ -184,7 +168,7 @@ static int registration_json(const ConnectorState *q, char *out, size_t capacity
     }
     if ((unsigned)receipt->status >= sizeof(names) / sizeof(*names) ||
         !memchr(receipt->login, 0, sizeof(receipt->login)) ||
-        receipt->login[strspn(receipt->login, "abcdefghijklmnopqrstuvwxyz0123456789_-")])
+        !member_login_characters(receipt->login))
         return 0;
     int n = snprintf(out, capacity,
                      ",\"auto_id\":%d,\"registration_closed\":%d,\"registration_detailed\":%d"

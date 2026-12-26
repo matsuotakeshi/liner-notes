@@ -1,18 +1,60 @@
 """Small positive and negative fixtures for the v0.79 baseline gate."""
 
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import audit
+import check_behavior
 from c_metrics import measure, new_parser
 from formatting import measure_format
 from scope import classify, inventory
 
 
 class BaselineTests(unittest.TestCase):
+    def test_observation_clock(self):
+        # Start just before every UTC hour, including the reported 17:59 -> 18:00.
+        # Use a child as in the capture driver so the parent timezone stays intact.
+        for hour in range(24):
+            start = 1797811200 + hour * 3600 + 3599  # 2026-12-21 UTC
+            zone = check_behavior.observation_timezone(start)
+            with self.subTest(hour=hour, zone=zone):
+                actual = subprocess.check_output(
+                    [
+                        sys.executable,
+                        "-c",
+                        "import time,sys; print(*(time.localtime(int(t)).tm_hour for t in sys.argv[1:]))",
+                        str(start),
+                        str(start + 60),
+                        str(start + 1200),
+                    ],
+                    env={**os.environ, "TZ": zone},
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(actual.strip(), "13 14 14")
+
+    def test_same_clock_for_both_captures(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(check_behavior, "reference"),
+            patch.object(check_behavior, "inventory"),
+            patch.object(check_behavior, "build"),
+            patch.object(check_behavior, "reject_numeric_mutation"),
+            patch.object(check_behavior, "manifest", return_value={"seed": "hash"}),
+            patch.object(check_behavior, "run") as run,
+            patch.object(check_behavior, "observe", return_value={"sample": "same"}) as observe,
+        ):
+            report = {}
+            check_behavior.check_pair(Path(folder), report)
+            zone = report["observation_timezone"]
+            self.assertEqual(run.call_args.kwargs["zone"], zone)
+            self.assertEqual([call.kwargs["zone"] for call in observe.call_args_list], [zone, zone])
+
     def test_scope(self):
         self.assertEqual(classify(Path("src/manual.inc"), b""), "fragment")
         self.assertEqual(classify(Path("src/display_guides.def"), b""), "definitions")

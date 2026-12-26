@@ -1,73 +1,12 @@
 #include "chat_core.h"
+#include "utf8_plain.h"
 #include <string.h>
 
 enum { CHAT_SEND_INTERVAL_MS = 500, CHAT_CALL_INTERVAL_MS = 30000 };
 
-/**
- * @brief Decode the next non-ASCII scalar without reading past the input.
- * @param[in] bytes Borrowed prefix starting with a non-ASCII byte.
- * @param[in] remaining Available bytes, at least one.
- * @param[out] scalar Set only for a complete, shortest-form UTF-8 sequence.
- * @return Bytes consumed, or zero for malformed input.
- */
-static size_t decode_multibyte(const unsigned char *bytes, size_t remaining, uint32_t *scalar) {
-    const unsigned lead = bytes[0];
-    size_t width;
-    uint32_t value;
-    uint32_t minimum;
-    if (lead >= 0xc2 && lead <= 0xdf) {
-        width = 2;
-        value = lead & 0x1f;
-        minimum = 0x80;
-    } else if (lead >= 0xe0 && lead <= 0xef) {
-        width = 3;
-        value = lead & 0x0f;
-        minimum = 0x800;
-    } else if (lead >= 0xf0 && lead <= 0xf4) {
-        width = 4;
-        value = lead & 0x07;
-        minimum = 0x10000;
-    } else {
-        return 0;
-    }
-    if (width > remaining) {
-        return 0;
-    }
-    for (size_t i = 1; i < width; i++) {
-        if ((bytes[i] & 0xc0) != 0x80) {
-            return 0;
-        }
-        value = (value << 6) | (bytes[i] & 0x3f);
-    }
-    if (value < minimum || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
-        return 0;
-    }
-    *scalar = value;
-    return width;
-}
-
 int chat_core_text_valid(const char *text) {
-    const size_t size = strlen(text);
-    if (!size || size > CHAT_TEXT) {
-        return 0;
-    }
-    const unsigned char *bytes = (const unsigned char *)text;
-    size_t offset = 0;
-    while (offset < size) {
-        uint32_t scalar = bytes[offset];
-        size_t width = 1;
-        if (scalar >= 0x80) {
-            width = decode_multibyte(bytes + offset, size - offset, &scalar);
-            if (!width) {
-                return 0;
-            }
-        }
-        if (scalar < 0x20 || (scalar >= 0x7f && scalar <= 0x9f)) {
-            return 0;
-        }
-        offset += width;
-    }
-    return 1;
+    size_t size = strlen(text);
+    return size && size <= CHAT_TEXT && utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
 }
 
 static ChatPeer *find_peer(ChatCore *core, unsigned long id) {
@@ -79,13 +18,19 @@ static ChatPeer *find_peer(ChatCore *core, unsigned long id) {
     return NULL;
 }
 
-static int is_muted(const ChatPeer *peer, const char *login) {
-    for (size_t i = 0; i < sizeof(peer->muted) / sizeof(peer->muted[0]); i++) {
-        if (!strcmp(peer->muted[i], login)) {
-            return 1;
+/* Live settings use the first match. An empty login looks up the first
+ * free slot. The member journal has its own replay order for numeric IDs. */
+static int mute_index(const ChatPreferences *prefs, const char *login) {
+    for (int i = 0; i < CHAT_MUTE_CAPACITY; i++) {
+        if (!strcmp(prefs->muted[i], login)) {
+            return i;
         }
     }
-    return 0;
+    return -1;
+}
+
+static int accepts_private(const ChatPeer *recipient, const char *login) {
+    return !recipient->prefs.deny && mute_index(&recipient->prefs, login) < 0;
 }
 
 int chat_core_receive(ChatCore *core, unsigned long id, int enabled) {
@@ -93,42 +38,46 @@ int chat_core_receive(ChatCore *core, unsigned long id, int enabled) {
     if (!peer) {
         return 0;
     }
-    peer->deny = !enabled;
+    peer->prefs.deny = !enabled;
     return 1;
 }
 
-int chat_core_mute(ChatCore *core, unsigned long id, const char *login, int enabled) {
-    ChatPeer *peer = find_peer(core, id);
-    if (!peer || !*login || strlen(login) > 32 || !strcmp(login, peer->identity.login)) {
-        return 0;
-    }
-    for (size_t i = 0; i < sizeof(peer->muted) / sizeof(peer->muted[0]); i++) {
-        if (!strcmp(peer->muted[i], login)) {
-            if (!enabled) {
-                peer->muted[i][0] = 0;
-            }
-            return 1;
-        }
-    }
-    if (!enabled) {
-        return 1;
-    }
-    int known = 0;
+static int registered_login(const ChatCore *core, const char *login) {
     for (int i = 0; i < CONNECTION_MAX; i++) {
         if (core->peers[i].used && !strcmp(core->peers[i].identity.login, login)) {
-            known = 1;
-        }
-    }
-    if (!known) {
-        return 0;
-    }
-    for (size_t i = 0; i < sizeof(peer->muted) / sizeof(peer->muted[0]); i++) {
-        if (!peer->muted[i][0]) {
-            strcpy(peer->muted[i], login);
             return 1;
         }
     }
     return 0;
+}
+
+int chat_core_mute(ChatCore *core, unsigned long id, const char *login, int enabled) {
+    ChatPeer *peer = find_peer(core, id);
+    if (!peer || !*login || strlen(login) >= sizeof(peer->prefs.muted[0]) ||
+        !strcmp(login, peer->identity.login)) {
+        return 0;
+    }
+    ChatPreferences *prefs = &peer->prefs;
+    int index = mute_index(prefs, login);
+    if (index >= 0) {
+        if (!enabled) {
+            prefs->muted[index][0] = 0;
+        }
+        return 1;
+    }
+    if (!enabled) {
+        return 1;
+    }
+    /* Only new entries require a currently registered target. */
+    if (!registered_login(core, login)) {
+        return 0;
+    }
+    int empty = mute_index(prefs, "");
+    if (empty < 0) {
+        return 0;
+    }
+    strcpy(prefs->muted[empty], login);
+    return 1;
 }
 
 void chat_core_settings(ChatCore *core, unsigned long id) {
@@ -139,12 +88,12 @@ void chat_core_settings(ChatCore *core, unsigned long id) {
     ChatEvent event = {0};
     event.kind = 'A';
     event.replay = 1;
-    strcpy(event.text, peer->deny ? "OFF" : "ON");
+    strcpy(event.text, peer->prefs.deny ? "OFF" : "ON");
     peer->notify(peer->context, &event);
-    for (size_t i = 0; i < sizeof(peer->muted) / sizeof(peer->muted[0]); i++) {
-        if (peer->muted[i][0]) {
+    for (size_t i = 0; i < CHAT_MUTE_CAPACITY; i++) {
+        if (peer->prefs.muted[i][0]) {
             event.kind = 'M';
-            strcpy(event.login, peer->muted[i]);
+            strcpy(event.login, peer->prefs.muted[i]);
             peer->notify(peer->context, &event);
         }
     }
@@ -163,7 +112,7 @@ static void reserve_history_slot(ChatCore *core) {
 
 /** @brief Presence events are never filtered by a speaker mute. */
 static int hides_speech(const ChatPeer *peer, const ChatEvent *event) {
-    return event->kind == 'S' && is_muted(peer, event->login);
+    return event->kind == 'S' && mute_index(&peer->prefs, event->login) >= 0;
 }
 
 static void broadcast(ChatCore *core, const ChatEvent *event) {
@@ -180,17 +129,12 @@ static void broadcast(ChatCore *core, const ChatEvent *event) {
     }
 }
 
-static void copy_preferences(ChatPeer *peer, const ChatPreferences *settings) {
-    peer->revision = settings->revision;
-    peer->deny = settings->deny;
-    memcpy(peer->muted, settings->muted, sizeof(peer->muted));
-}
-
 void chat_core_apply_preferences(ChatCore *core, uint32_t user, const ChatPreferences *settings) {
     for (int i = 0; i < CONNECTION_MAX; i++) {
         ChatPeer *peer = &core->peers[i];
-        if (peer->used && peer->identity.user == user && peer->revision <= settings->revision) {
-            copy_preferences(peer, settings);
+        if (peer->used && peer->identity.user == user &&
+            peer->prefs.revision <= settings->revision) {
+            peer->prefs = *settings;
         }
     }
 }
@@ -235,14 +179,13 @@ int chat_core_register(ChatCore *core, unsigned long id, uint32_t user, const ch
     peer->identity.connection = id;
     strcpy(peer->identity.login, login);
     strcpy(peer->identity.name, name);
-    copy_preferences(peer, settings);
+    peer->prefs = *settings;
     /* Only a strictly newer active snapshot supersedes the supplied revision. */
     for (int i = 0; i < CONNECTION_MAX; i++) {
-        if (core->peers[i].used && core->peers[i].identity.user == user &&
-            core->peers[i].revision > peer->revision) {
-            peer->revision = core->peers[i].revision;
-            peer->deny = core->peers[i].deny;
-            memcpy(peer->muted, core->peers[i].muted, sizeof(peer->muted));
+        const ChatPeer *other = &core->peers[i];
+        if (other->used && other->identity.user == user &&
+            other->prefs.revision > peer->prefs.revision) {
+            peer->prefs = other->prefs;
         }
     }
     return 1;
@@ -387,7 +330,7 @@ int chat_core_presence(ChatCore *core, unsigned long id, uint32_t user, int room
         ChatPresenceRow *row = &out->rows[out->count++];
         row->connection = peer->identity.connection;
         row->generation = peer->generation;
-        row->accepts_telegram = !peer->deny && !is_muted(peer, actor->identity.login);
+        row->accepts_telegram = accepts_private(peer, actor->identity.login);
         row->in_chat = peer->room;
         strcpy(row->login, peer->identity.login);
         strcpy(row->name, peer->identity.name);
@@ -472,7 +415,7 @@ int chat_core_private_scoped(ChatCore *core, unsigned long from, unsigned long t
     if (!sender || !receiver || from == to || receiver->generation != generation) {
         return -2;
     }
-    if (receiver->deny || is_muted(receiver, sender->identity.login)) {
+    if (!accepts_private(receiver, sender->identity.login)) {
         return -3;
     }
     if (!chat_core_text_valid(text)) {

@@ -1,5 +1,6 @@
 #ifndef MEMBER_KEYS_H
 #define MEMBER_KEYS_H
+#include "hex_lower.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,7 +59,7 @@ static int member_key_allowed(const char *path, uint32_t id, const char *hash) {
         while (*p == ' ' || *p == '\t')
             p++;
         size_t len = strcspn(p, " \t\r\n");
-        if (len != 64 || strspn(p, "0123456789abcdef") != 64) {
+        if (len != 64 || !hex_lower_valid_span(p, len)) {
             valid = 0;
             break;
         }

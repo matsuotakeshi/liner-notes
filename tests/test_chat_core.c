@@ -243,6 +243,9 @@ static void text_boundaries(void) {
                                         "\xf4\x8f\xbf\xbf",
                                         "a日本語"};
     static const char *const invalid[] = {"",
+                                          "a\tb",
+                                          "a\rb",
+                                          "a\nb",
                                           "\x1f",
                                           "\x7f",
                                           "\xc2\x80",
@@ -275,6 +278,70 @@ static void text_boundaries(void) {
     text[CHAT_TEXT] = 'b';
     text[CHAT_TEXT + 1] = 0;
     assert(!chat_core_text_valid(text));
+}
+
+/* Full selections allow an existing mute even after the target disconnects.
+ * New local mutes use the first hole, independently of journal replay order. */
+static void mute_capacity(void) {
+    reset();
+    ChatPreferences prefs = {0};
+    assert(sizeof(prefs.muted) / sizeof(prefs.muted[0]) == 32);
+    for (unsigned i = 0; i < 32; i++) {
+        snprintf(prefs.muted[i], sizeof(prefs.muted[i]), "offline%u", i);
+    }
+    assert(chat_core_register(&first, 1, 1, "alice", "Alice", notify, &alice, &prefs));
+    assert(chat_core_register(&first, 2, 2, "bob", "Bob", notify, &bob, &(ChatPreferences){0}));
+    assert(!chat_core_mute(&first, 1, "bob", 1));
+    assert(chat_core_mute(&first, 1, "offline31", 1));
+    assert(chat_core_mute(&first, 1, "offline17", 0));
+    assert(chat_core_mute(&first, 1, "offline0", 0));
+    assert(!chat_core_mute(&first, 1, "offline0", 1));
+    assert(!chat_core_mute(&first, 1, "alice", 1));
+    assert(!chat_core_mute(&first, 1, "", 1));
+    assert(chat_core_mute(&first, 1, "bob", 1));
+    assert(chat_core_mute(&first, 1, "bob", 1));
+    chat_core_settings(&first, 1);
+    assert(alice.count == 33 && alice.events[0].kind == 'A');
+    assert(alice.events[1].kind == 'M' && !strcmp(alice.events[1].login, "bob"));
+    assert(!strcmp(alice.events[31].login, "offline31") && alice.events[32].kind == 'E');
+    chat_core_disconnect(&first, 2);
+    assert(chat_core_mute(&first, 1, "bob", 1));
+    assert(chat_core_mute(&first, 1, "bob", 0));
+    assert(chat_core_mute(&first, 1, "bob", 0));
+    assert(!chat_core_mute(&first, 1, "bob", 1));
+}
+
+/* Registration inherits only newer settings. Applying an equal revision
+ * explicitly refreshes all sessions, including locally edited preferences. */
+static void mute_revisions(void) {
+    reset();
+    static ChatPresence peers;
+    ChatPreferences prefs = {.revision = 4};
+    strcpy(prefs.muted[31], "alice");
+    assert(
+        chat_core_register(&first, 1, 1, "alice", "Alice", notify, &alice, &(ChatPreferences){0}));
+    assert(chat_core_register(&first, 2, 2, "bob", "Bob", notify, &bob, &prefs));
+    prefs.muted[31][0] = 0;
+    prefs.revision = 3;
+    assert(chat_core_register(&first, 3, 2, "bob", "Bob", notify, &carol, &prefs));
+    chat_core_apply_preferences(&first, 2, &prefs);
+    assert(chat_core_presence(&first, 1, 1, 0, &peers) && peers.count == 3);
+    assert(!peers.rows[1].accepts_telegram && !peers.rows[2].accepts_telegram);
+    assert(chat_core_private(&first, 1, 3, "blocked", 1000) == -3);
+    assert(chat_core_mute(&first, 3, "alice", 0));
+    assert(chat_core_presence(&first, 1, 1, 0, &peers));
+    assert(!peers.rows[1].accepts_telegram && peers.rows[2].accepts_telegram);
+    prefs.revision = 4;
+    chat_core_apply_preferences(&first, 2, &prefs);
+    assert(chat_core_presence(&first, 1, 1, 0, &peers));
+    assert(peers.rows[1].accepts_telegram && peers.rows[2].accepts_telegram);
+    assert(chat_core_private(&first, 1, 2, "accepted", 1000) == 1);
+    chat_core_disconnect(&first, 3);
+    prefs.deny = 1;
+    assert(chat_core_register(&first, 3, 2, "bob", "Bob", notify, &carol, &prefs));
+    assert(chat_core_presence(&first, 1, 1, 0, &peers) && peers.count == 3);
+    assert(peers.rows[1].accepts_telegram && !peers.rows[2].accepts_telegram);
+    assert(chat_core_private(&first, 1, 3, "denied", 2000) == -3);
 }
 
 static void last_leave_and_replay(void) {
@@ -353,6 +420,8 @@ static void delivery_precedence(void) {
 
 int main(void) {
     text_boundaries();
+    mute_capacity();
+    mute_revisions();
     last_leave_and_replay();
     live_history_capacity();
     delivery_precedence();

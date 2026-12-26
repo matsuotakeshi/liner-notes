@@ -24,6 +24,51 @@ static int fixture_dup2(int oldfd, int newfd) {
 #define dup2 fixture_dup2
 #include "../src/zmodem_host.c"
 #undef dup2
+
+/* A private transfer may span several requests. Do not advance while a
+ * response is pending, and terminate once, even for an empty snapshot. */
+static void personal_frames(void) {
+    char payload[501];
+    char bytes[501] = {0};
+    bytes[499] = (char)0xff;
+    bytes[500] = (char)0x8a;
+    ZHost h = {.payload = payload, .personal = ZHOST_SEND_BINARY};
+    assert(zhost_personal_source(&h, bytes, sizeof(bytes)));
+    assert(personal_next(&h) && h.sent == 500 && h.answer_size == 1006);
+    assert(!memcmp(h.answer, "DATA 00", 7) && !memcmp(h.answer + 1003, "ff\n", 3));
+    assert(!personal_next(&h) && h.sent == 500);
+    h.answer_size = 0;
+    assert(personal_next(&h) && h.sent == 501 && h.answer_size == 8);
+    assert(!memcmp(h.answer, "DATA 8a\n", 8));
+    h.answer_size = 0;
+    assert(personal_next(&h) && h.answer_size == 4 && !memcmp(h.answer, "END\n", 4));
+    h.answer_size = 0;
+    assert(!personal_next(&h));
+
+    h = (ZHost){.payload = payload, .personal = ZHOST_SEND_BINARY};
+    assert(zhost_personal_source(&h, bytes, 0));
+    assert(personal_next(&h) && h.answer_size == 4 && !memcmp(h.answer, "END\n", 4));
+    h.answer_size = 0;
+    assert(!personal_next(&h));
+}
+
+/* Reject malformed digits without losing an already decoded prefix. Only
+ * binary receipts may contain an embedded zero. */
+static void personal_digits(void) {
+    char payload[4];
+    ZHost h = {.payload = payload, .personal = ZHOST_RECEIVE_PERSONAL};
+    memcpy(h.command, "PFILE ff00", 10);
+    h.command_size = 10;
+    assert(!personal_chunk(&h) && h.personal_size == 1 && (unsigned char)payload[0] == 255);
+    h.personal_size = 0;
+    h.personal = ZHOST_RECEIVE_BINARY;
+    assert(personal_chunk(&h) && h.personal_size == 2 && !payload[1]);
+    h.command[9] = 'A';
+    assert(!personal_chunk(&h) && h.personal_size == 3 && (unsigned char)payload[2] == 255);
+    h.command_size--;
+    assert(!personal_chunk(&h) && h.personal_size == 3);
+}
+
 static uint64_t now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -59,6 +104,14 @@ static void personal(const char *path, const char *body, int expected) {
         zhost_reap(now());
     assert(!zhost_pending());
 }
+static void wait_for_helper(ZHost *host) {
+    pid_t child;
+    do {
+        child = waitpid(host->pid, &host->status, 0);
+    } while (child < 0 && errno == EINTR);
+    assert(child == host->pid);
+    host->exited = 1;
+}
 /* A helper can exit with multiple unread records in its control socket.
  * Reap it before pumping to exercise that ordering without a scheduling race. */
 static void queued_receipt(const char *path, const char *last, int exit_code, int expected,
@@ -70,23 +123,17 @@ static void queued_receipt(const char *path, const char *last, int exit_code, in
     assert(!fclose(script));
     ZHost *host = zhost_start(path, 1, 0, "alice", "", 1, now(), 0);
     assert(host);
-    pid_t child;
-    do {
-        child = waitpid(host->pid, &host->status, 0);
-    } while (child < 0 && errno == EINTR);
-    assert(child == host->pid);
-    host->exited = 1;
+    wait_for_helper(host);
     assert(zhost_pump(host, sink, NULL, now()) == 0);
     uint64_t bytes, total;
     assert(zhost_progress(host, &bytes, &total));
     assert(bytes == UINT64_C(2147483648) && total == UINT64_C(4294967296));
     assert(zhost_pump(host, sink, NULL, now()) == expected);
-    unsigned id;
-    int reason;
-    zhost_receipt(host, &id, &bytes, &reason);
-    assert(reason == recovery);
-    if (expected == 1)
-        assert(id == 41 && bytes == UINT64_C(4294967296));
+    ZHostReceipt receipt = zhost_receipt(host);
+    assert(receipt.recovery == recovery);
+    if (expected == 1) {
+        assert(receipt.id == 41 && receipt.size == UINT64_C(4294967296));
+    }
     zhost_stop(host);
     assert(!zhost_pending());
 }
@@ -121,15 +168,99 @@ static void control_chunks(void) {
     close(wire[1]);
 }
 
-int main(void) {
-    control_chunks();
-    char path[] = "/tmp/liner-zhost-XXXXXX";
-    int fd = mkstemp(path);
-    assert(fd >= 0);
-    const char code[] = "#!/bin/sh\nexec sleep 30\n";
-    assert(write(fd, code, sizeof(code) - 1) == sizeof(code) - 1);
-    assert(!fchmod(fd, 0700));
-    close(fd);
+/* The control channel can be ahead of the wire. Reading progress does not prove success. */
+static void control_order(void) {
+    int wire[2], control[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, wire));
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, control));
+    assert(!nonblock(wire[0]) && !nonblock(control[0]));
+    ZHost h = {.wire = wire[0], .control = control[0], .exited = 1, .started = 50};
+    const char records[] = "IDLE 3600\nPROGRESS 1 1\nDONE OK 7 1\n";
+    assert(write(control[1], records, sizeof(records) - 1) == (ssize_t)sizeof(records) - 1);
+    assert(!zhost_pump(&h, sink, NULL, 100));
+    assert(h.idle == 3605000 && h.started == 50 && !h.progress && !h.done);
+    assert(write(wire[1], "a", 1) == 1);
+    assert(!zhost_pump(&h, sink, NULL, 200));
+    uint64_t bytes, total;
+    assert(h.progress && !h.done && !zhost_progress(&h, &bytes, &total));
+    assert(!zhost_pump(&h, sink, NULL, 300));
+    ZHostReceipt receipt = zhost_receipt(&h);
+    assert(h.done == 1 && receipt.id == 7 && receipt.size == 1 && h.started == 200);
+    assert(zhost_progress(&h, &bytes, &total) && bytes == 1 && total == 1);
+    assert(!zhost_progress(&h, &bytes, &total));
+    assert(!close(wire[1]));
+    assert(zhost_pump(&h, sink, NULL, 400) == 1);
+    close(wire[0]);
+    close(control[0]);
+    close(control[1]);
+}
+
+static void control_limits(void) {
+    static const char *const rejected[] = {"IDLE 0\n",
+                                           "IDLE 3601\n",
+                                           "IDLE 1 extra\n",
+                                           "PROGRESS 2 1\n",
+                                           "PROGRESS 0 17179869185\n",
+                                           "PROGRESS 0 1 extra\n",
+                                           "PFILE 61\n",
+                                           "NEXT\n"};
+    int wire[2], control[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, wire));
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, control));
+    assert(!nonblock(wire[0]) && !nonblock(control[0]));
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++) {
+        ZHost h = {.wire = wire[0], .control = control[0], .exited = 1};
+        size_t size = strlen(rejected[i]);
+        assert(write(control[1], rejected[i], size) == (ssize_t)size);
+        assert(zhost_pump(&h, sink, NULL, 1) == -1);
+        assert(!h.done && !h.waiting && !h.progress);
+    }
+    close(wire[0]);
+    close(wire[1]);
+    close(control[0]);
+    close(control[1]);
+}
+
+/* Verify the executable's arguments at the process boundary, including protocol prefixes. */
+static void helper_arguments(const char *path) {
+    static const struct {
+        int mode;
+        unsigned protocol;
+        const char *action;
+    } cases[] = {{0, 0, "send"},
+                 {10, 0, "batch-mail"},
+                 {12, 0, "receive-mail-many-resume"},
+                 {3, 1, "x-receive-in"},
+                 {0, 7, "k-send"}};
+    FILE *file = fopen(path, "w");
+    assert(file);
+    assert(fputs("#!/bin/sh\n"
+                 "[ \"$#\" = 5 ] && [ \"$1\" = \"$4\" ] && [ \"$2\" = 42 ] && "
+                 "[ \"$3\" = alice ] && [ \"$5\" = 1234 ] || exit 1\n",
+                 file) >= 0);
+    assert(!fclose(file));
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ZHost *h = zhost_start(path, cases[i].mode, 42, "alice", cases[i].action, 1234, now(),
+                               cases[i].protocol);
+        assert(h);
+        wait_for_helper(h);
+        assert(WIFEXITED(h->status) && !WEXITSTATUS(h->status));
+        zhost_stop(h);
+        assert(!zhost_pending());
+    }
+}
+
+static void wait_for_slots(void) {
+    uint64_t limit = now() + 5000;
+    while (zhost_pending() && now() < limit) {
+        zhost_reap(now());
+        struct timespec pause = {0, 10000000};
+        nanosleep(&pause, NULL);
+    }
+    assert(!zhost_pending());
+}
+
+static void transfer_capacity(const char *path) {
     for (int round = 0; round < 2; round++) {
         ZHost *hosts[ZMODEM_MAX];
         for (int i = 0; i < ZMODEM_MAX; i++) {
@@ -139,22 +270,39 @@ int main(void) {
         assert(!zhost_start(path, 1, 0, "alice", "", 1, now(), 0));
         for (int i = 0; i < ZMODEM_MAX; i++)
             zhost_stop(hosts[i]);
-        uint64_t limit = now() + 5000;
-        while (zhost_pending() && now() < limit) {
-            zhost_reap(now());
-            struct timespec pause = {0, 10000000};
-            nanosleep(&pause, NULL);
-        }
-        assert(!zhost_pending());
+        wait_for_slots();
     }
-    queued_receipt(path, "DONE OK 41 4294967296\\n", 0, 1, 0);
-    queued_receipt(path, "DONE FAIL TIMEOUT\\n", 0, -1, 5);
-    queued_receipt(path, "ADMIN\\n", 0, -1, 0);
-    queued_receipt(path, "", 0, -1, 0);
-    queued_receipt(path, "DONE OK 41 4294967296", 0, -1, 0);
-    queued_receipt(path, "DONE OK 41 4294967296\\n", 1, -1, 0);
-    puts(
-        "PASS: queued progress and final receipt after helper exit, missing receipts and unsuccessful exit");
+}
+
+/* The terminal may resume after the helper and its control buffer are gone. */
+static void saved_receipts(void) {
+    static const struct {
+        const char *command;
+        unsigned id;
+        uint64_t bytes;
+        int recovery;
+    } cases[] = {
+        {"DONE OK 0 0", 0, 0, 0},          {"DONE OK 27 4294967297", 27, UINT64_C(4294967297), 0},
+        {"DONE RECOVER partial", 0, 0, 1}, {"DONE FAIL NO_PENDING", 0, 0, 2},
+        {"DONE FAIL MISMATCH", 0, 0, 3},   {"DONE FAIL RECEIVER", 0, 0, 4},
+        {"DONE FAIL TIMEOUT", 0, 0, 5},    {"DONE FAIL OTHER", 0, 0, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ZHost host = {0};
+        strcpy(host.command, cases[i].command);
+        assert(accept_receipt(&host));
+        assert(host.done == (i < 2 ? 1 : -1));
+        ZHostReceipt receipt = zhost_receipt(&host);
+        memset(&host, 0, sizeof(host));
+        assert(receipt.id == cases[i].id);
+        assert(receipt.size == cases[i].bytes);
+        assert(receipt.recovery == cases[i].recovery);
+    }
+    ZHostReceipt missing = zhost_receipt(NULL);
+    assert(!missing.id && !missing.size && !missing.recovery);
+}
+
+static void large_receipt(const char *path) {
     FILE *f = fopen(path, "w");
     assert(f);
     assert(fputs("#!/bin/sh\nprintf 'DONE OK 16 17179869184\\n' >&3\n", f) >= 0);
@@ -169,36 +317,58 @@ int main(void) {
         nanosleep(&pause, NULL);
     }
     assert(done == 1);
-    unsigned id = 0;
-    uint64_t bytes = 0;
-    int recovery = 1;
-    zhost_receipt(h, &id, &bytes, &recovery);
-    assert(id == 16 && bytes == UINT64_C(17179869184) && !recovery);
+    ZHostReceipt receipt = zhost_receipt(h);
+    assert(receipt.id == 16 && receipt.size == UINT64_C(17179869184) && !receipt.recovery);
     zhost_stop(h);
     puts("PASS: 16GiB receipt preserved across helper control channel");
-    f = fopen(path, "w");
+}
+
+static void watchdog(const char *path) {
+    FILE *f = fopen(path, "w");
     assert(f);
     assert(fputs("#!/bin/sh\nexec sleep 30\n", f) >= 0);
     assert(!fclose(f));
-    h = zhost_start(path, 1, 0, "alice", "", 1, 0, 0);
+    ZHost *h = zhost_start(path, 1, 0, "alice", "", 1, 0, 0);
     assert(h);
     assert(zhost_input(h, 'a'));
     assert(zhost_pump(h, sink, NULL, 500000) == 0);
     assert(zhost_input(h, 'b'));
     assert(zhost_pump(h, sink, NULL, 1000000) == 0);
     assert(zhost_pump(h, sink, NULL, 1600001) == -1);
-    zhost_receipt(h, &id, &bytes, &recovery);
-    assert(recovery == 5);
+    assert(zhost_receipt(h).recovery == 5);
     zhost_stop(h);
-    limit = now() + 5000;
-    while (zhost_pending() && now() < limit) {
-        zhost_reap(now());
-        struct timespec pause = {0, 10000000};
-        nanosleep(&pause, NULL);
-    }
-    assert(!zhost_pending());
+    wait_for_slots();
     puts(
         "PASS: host watchdog permits continuing activity beyond ten minutes and terminates an idle helper");
+}
+
+int main(void) {
+    saved_receipts();
+    personal_frames();
+    personal_digits();
+    control_chunks();
+    control_order();
+    control_limits();
+    char path[] = "/tmp/liner-zhost-XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0);
+    const char code[] = "#!/bin/sh\nexec sleep 30\n";
+    assert(write(fd, code, sizeof(code) - 1) == sizeof(code) - 1);
+    assert(!fchmod(fd, 0700));
+    close(fd);
+    transfer_capacity(path);
+    helper_arguments(path);
+    puts("PASS: helper arguments, control limits and delayed progress until wire drain");
+    queued_receipt(path, "DONE OK 41 4294967296\\n", 0, 1, 0);
+    queued_receipt(path, "DONE FAIL TIMEOUT\\n", 0, -1, 5);
+    queued_receipt(path, "ADMIN\\n", 0, -1, 0);
+    queued_receipt(path, "", 0, -1, 0);
+    queued_receipt(path, "DONE OK 41 4294967296", 0, -1, 0);
+    queued_receipt(path, "DONE OK 41 4294967296\\n", 1, -1, 0);
+    puts(
+        "PASS: queued progress and final receipt after helper exit, missing receipts and unsuccessful exit");
+    large_receipt(path);
+    watchdog(path);
     const char valid[] = "printf 'PFILE 610d0a\\nDONE OK 0 3\\n' >&3\n";
     reject_stderr = 1;
     personal(path, valid, -1);

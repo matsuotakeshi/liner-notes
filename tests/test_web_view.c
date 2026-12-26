@@ -92,6 +92,35 @@ static void file_pages(OperationResult *result) {
                  "\"file_text\":{\"id\":5,\"body\":\"a\\u0000\\u000ab\"}}}\r\n");
 }
 
+static void report_frames(OperationResult *result) {
+    OperationPage *page = &result->page;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_USERSTATS;
+    page->data.userlog.user = 7;
+    page->data.userlog.seconds = UINT64_C(4294967301);
+    expect_frame(result, view, 1,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+                 "\"kind\":\"table\",\"title\":\"USERSTATS\",\"columns\":["
+                 "\"user\",\"logins\",\"seconds\",\"timestamp\"],"
+                 "\"rows\":[[\"7\",\"0\",\"4294967301\",\"0\"]],\"next\":0},"
+                 "\"check\":{\"active\":true,\"finished\":false}}}\r\n");
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_CONNECTIONS;
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+                 "\"kind\":\"table\",\"title\":\"CONNECTIONS\",\"columns\":["
+                 "\"connection\",\"login\",\"state\",\"transport\",\"peer\",\"seconds\",\"idle\","
+                 "\"received\",\"sent\",\"queued\",\"columns\",\"rows\"],"
+                 "\"rows\":[],\"next\":0}}}\r\n");
+    /* No fields from unsupported pages, even with a traversal in progress. */
+    page->kind = OPERATION_PAGE_BOARD_SETTINGS;
+    expect_frame(result, view, 0, "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{}}\r\n");
+    expect_frame(result, view, 1,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{"
+                 "\"check\":{\"active\":true,\"finished\":false}}}\r\n");
+}
+
 static void content_frames(OperationResult *result) {
     OperationContent *content = &result->content;
     SessionResultView view = {
@@ -173,6 +202,7 @@ void web_view_test(void) {
     }
     board_pages(result);
     file_pages(result);
+    report_frames(result);
     memset(result, 0, sizeof(*result));
     content_frames(result);
     memset(result, 0, sizeof(*result));

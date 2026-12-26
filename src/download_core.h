@@ -1,6 +1,7 @@
 #ifndef DOWNLOAD_CORE_H
 #define DOWNLOAD_CORE_H
 #include "vault_types.h"
+#include "download_protocol.h"
 /** @file
  * Public vault downloads. Principal must be resolved by the trusted identity
  * provider for EACH request; never accept client-supplied capability bits.
@@ -18,18 +19,6 @@ typedef enum {
     DOWNLOAD_STORAGE,
     DOWNLOAD_TICKET
 } DownloadOutcome;
-
-typedef enum {
-    DOWNLOAD_LINE,
-    DOWNLOAD_ZMODEM,
-    DOWNLOAD_XMODEM,
-    DOWNLOAD_YMODEM,
-    DOWNLOAD_YMODEM_G,
-    DOWNLOAD_MLINK,
-    DOWNLOAD_TEXT,
-    DOWNLOAD_XMODEM_SUM,
-    DOWNLOAD_XMODEM_1K
-} DownloadProtocol;
 
 typedef struct {
     char token[33];

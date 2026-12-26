@@ -23,13 +23,13 @@ typedef struct {
 
 /** @brief Connection state. The core owns all inline copies, never the callback context. */
 typedef struct {
-    uint32_t revision;   /**< Most recent preference snapshot applied. */
+    /** Owned copy. Local receive and mute changes affect only this connection. */
+    ChatPreferences prefs;
+
     int used;            /**< Slot is registered. */
     int room;            /**< Participating in public chat. */
     int resident;        /**< Registration survives leaving the room. */
     int said;            /**< A send has consumed the shared interval. */
-    int deny;            /**< Refuse incoming private messages. */
-    char muted[32][33];  /**< Muted logins, empty slots start with NUL. */
     uint64_t last;       /**< Last rate-limited public or private send, in milliseconds. */
     uint64_t called_at;  /**< Last accepted call attempt, in milliseconds. */
     uint64_t generation; /**< Nonzero registration generation, unchanged on room entry. */

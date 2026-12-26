@@ -1,5 +1,6 @@
 /* Inspect the prepared request before the busy Session Core rejects submission. */
 #include "session_internal.h"
+#include "session_display.h"
 #include "vault_commands.h"
 #include "vault_types.h"
 #include <assert.h>
@@ -156,6 +157,44 @@ static void rejection(Session *s) {
     s->connection.binary_allowed = 1;
 }
 
+static void transfer_capabilities(Session *s) {
+    const char *unavailable = ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE);
+    for (unsigned flags = 0; flags < 4; flags++) {
+        s->connection.binary_allowed = (flags & 1) != 0;
+        s->connection.zmodem_available = (flags & 2) != 0;
+        TransferTrace upload = run_command(s, "ZUPLOAD", ROUTE_TRANSFER);
+        if (flags == 3) {
+            assert(upload.op == '@');
+        } else {
+            assert(!upload.op && !strcmp(upload.output, unavailable));
+        }
+        TransferTrace frame = run_command(s, "TRANSFER BINARY", ROUTE_TRANSFER);
+        if (s->connection.binary_allowed) {
+            assert(frame.op == '@');
+        } else {
+            assert(!frame.op && !strcmp(frame.output, "ERR binary negotiation\r\n"));
+        }
+    }
+}
+
+static void copy_request(void) {
+    BatchSelection batch = {0};
+    assert(batch_add(&batch, 7, 2) && batch_add(&batch, 9, 2));
+    uint32_t next;
+    assert(batch_copy_begin(&batch, "dest/sub", &next) == 1);
+    next = batch_copy_complete(&batch);
+    assert(next == 9);
+    static OperationRequest request;
+    request.board = 42;
+    strcpy(request.body, "old");
+    session_batch_copy_request(&request, &batch, next);
+    assert(request.op == 'Y' && request.action == VAULT_CMD_COPY);
+    assert(request.board == 42 && request.number == 9 && !strcmp(request.body, "dest/sub"));
+    assert(batch.copy_at == 1 && batch.copied[0] && !batch.copied[1]);
+    batch_reset(&batch);
+    assert(!strcmp(request.body, "dest/sub"));
+}
+
 static void batch_commands(Session *s) {
     BatchSelection *batch = &rtbbs(s)->files.batch;
     TransferTrace trace = run_command(s, "BATCH ADD 7", ROUTE_TRANSFER);
@@ -169,6 +208,10 @@ static void batch_commands(Session *s) {
     trace = run_command(s, "BATCH COPY other", ROUTE_TRANSFER);
     assert(trace.op == 'Y' && trace.action == VAULT_CMD_COPY && trace.number == 7);
     assert(!rtbbs(s)->files.batch_copying && !strcmp(trace.body, "other"));
+    assert(batch_copy_complete(batch) == 3);
+    trace = run_command(s, "BATCH LIST", ROUTE_TRANSFER);
+    assert(!strcmp(trace.output, "BATCH 2 7,3\r\nBATCH FILE 7 DONE\r\nBATCH COPY 7 DONE\r\n"
+                                 "BATCH FILE 3 PENDING\r\n"));
     s->connection.transfer_protocol = 1;
     assert(!run_command(s, "BATCH SEND", ROUTE_TRANSFER).op);
     s->connection.transfer_protocol = 2;
@@ -177,6 +220,7 @@ static void batch_commands(Session *s) {
     assert(s->connection.zmodem_id == 1 && !strcmp(s->connection.zmodem_text, "3"));
     batch_downloaded(batch, 3);
     assert(!strcmp(run_command(s, "BATCH SEND", ROUTE_TRANSFER).output, "BATCH COMPLETE\r\n"));
+    assert(!*s->connection.zmodem_text);
     run_command(s, "BATCH REMOVE 7", ROUTE_TRANSFER);
     assert(batch->count == 1 && batch->ids[0] == 3 && batch->done[0]);
     assert(!strcmp(run_command(s, "BATCH CLEAR", ROUTE_TRANSFER).output, "BATCH 0 -\r\n"));
@@ -186,6 +230,25 @@ static void raw_commands(Session *s) {
     assert(run_command(s, "TRANSFER BINARY", ROUTE_TRANSFER).op == '@');
     TransferTrace trace = run_command(s, "FILEGET 4", ROUTE_TRANSFER);
     assert(trace.op == '$' && !strcmp(trace.body, "FILEGET 4"));
+    trace = run_command(s, "FILEPUTBLOCK 3 0 MixedCase", ROUTE_TRANSFER);
+    assert(trace.op == '$' && !strcmp(trace.body, "FILEPUTBLOCK 3 0 MixedCase"));
+    trace = run_command(s, "MFILEPUTBLOCK 3 0 MixedCase", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEPUTBLOCK 3 0 MixedCase"));
+    /* The raw adapter delegates the entire MFILE family to the mail worker.
+     * The connector has a separate syntax gate before submitting anything. */
+    trace = run_command(s, "MFILE  +007", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILE  +007"));
+    trace = run_command(s, "MFILE 0", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILE 0"));
+    run_command(s, "FILE 7", ROUTE_UNHANDLED);
+    /* Metadata and administrative helper queries are not raw transfer verbs. */
+    assert(!session_transfer_line("ADMIN").op);
+    assert(!session_transfer_line("FILE 7").op);
+    assert(!session_transfer_line("FILEGETTING 1").op);
+    trace = run_command(s, "MFILEGETTING 1", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGETTING 1"));
+    run_command(s, "FILEGETTING 1", ROUTE_UNHANDLED);
+    run_command(s, "FILEGET\t1", ROUTE_UNHANDLED);
     s->core.board_enabled = 0;
     trace = run_command(s, "MFILEGET 4", ROUTE_TRANSFER);
     assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGET 4"));
@@ -194,7 +257,150 @@ static void raw_commands(Session *s) {
     assert(!strcmp(run_command(s, "MFILEGET 4", ROUTE_TRANSFER).output, "ERR vault client\r\n"));
 }
 
+static void request_categories(void) {
+    const TransferMode modes[] = {
+        VAULT_DOWNLOAD,    VAULT_UPLOAD,           VAULT_SEND_BATCH,     VAULT_UPLOAD_IN,
+        MAIL_UPLOAD,       MAIL_DOWNLOAD,          VAULT_UPLOAD_BATCH,   VAULT_RESUME,
+        MAIL_RESUME,       VAULT_RESUME_BATCH,     MAIL_SEND_BATCH,      MAIL_UPLOAD_BATCH,
+        MAIL_RESUME_BATCH, ZHOST_RECEIVE_PERSONAL, ZHOST_RECEIVE_BINARY, ZHOST_SEND_BINARY};
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(*modes); i++) {
+        assert((unsigned)modes[i] == i);
+        int mail = i == 4 || i == 5 || i == 8 || (i >= 10 && i <= 12);
+        int expected = i >= 13 ? BOARD_BINARY_PERSONAL
+                       : mail  ? BOARD_BINARY_MAIL
+                               : BOARD_BINARY_VAULT;
+        assert(session_transfer_action(modes[i]) == expected);
+    }
+}
+
+/* A connector token suppresses the external menu renderer for this fixture.
+ * Check the existing fallback and page state after the worker accepts a start. */
+static void transfer_ready_test(Session *s) {
+    static const struct {
+        TransferMode mode;
+        MessageId ready;
+    } cases[] = {
+        {VAULT_DOWNLOAD, MSG_ZMODEM_READY},
+        {VAULT_SEND_BATCH, MSG_ZMODEM_BATCH_READY},
+        {MAIL_SEND_BATCH, MSG_ZMODEM_BATCH_READY},
+        {VAULT_UPLOAD_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+        {VAULT_RESUME_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+        {MAIL_UPLOAD_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+        {MAIL_RESUME_BATCH, MSG_ZMODEM_BATCH_UPLOAD_READY},
+    };
+    BoardResult *completion = calloc(1, sizeof(*completion));
+    assert(completion);
+    completion->binary_enter = 1;
+    s->connection.connector_token[0] = 'a';
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        TransferTrace trace = {0};
+        s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+        rtbbs(s)->reading.reader.active = 1;
+        rtbbs(s)->presentation.page_offset = 2;
+        s->connection.zmodem_protocol = 0;
+        s->connection.zmodem_receive = cases[i].mode;
+        s->connection.zmodem_start = 1;
+        assert(session_impl_transfer_result(s, completion, 0));
+        assert(s->connection.zmodem && !s->connection.zmodem_start);
+        assert(!rtbbs(s)->reading.reader.active && !rtbbs(s)->presentation.page_offset);
+        assert(!strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, cases[i].ready)));
+        assert(!session_impl_transfer_result(s, completion, 0));
+        s->connection.zmodem = 0;
+        s->connection.io = (SessionIO){0};
+    }
+    free(completion);
+}
+
+static void transfer_prompt_test(void) {
+    static const struct {
+        TransferMode mode;
+        DisplayScreen screen;
+    } personal[] = {
+        {ZHOST_RECEIVE_PERSONAL, DISPLAY_TRANSFER_PERSONAL_READY},
+        {ZHOST_RECEIVE_BINARY, DISPLAY_GUIDE_PERSONAL_BINARY_READY},
+        {ZHOST_SEND_BINARY, DISPLAY_GUIDE_PERSONAL_SEND_READY},
+    };
+    for (size_t i = 0; i < sizeof(personal) / sizeof(*personal); i++) {
+        for (unsigned protocol = 0; protocol < 8; protocol++) {
+            assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, personal[i].mode,
+                                                  protocol) == personal[i].screen);
+        }
+    }
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, VAULT_RESUME_BATCH, 0) ==
+           DISPLAY_TRANSFER_ZMODEM_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_CLASSIC, VAULT_RESUME_BATCH, 0) ==
+           DISPLAY_TRANSFER_BATCH_RECEIVE_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, MAIL_RESUME_BATCH, 0) ==
+           DISPLAY_TRANSFER_BATCH_RECEIVE_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, VAULT_SEND_BATCH, 0) ==
+           DISPLAY_TRANSFER_BATCH_SEND_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_CLASSIC, MAIL_SEND_BATCH, 2) ==
+           DISPLAY_TRANSFER_READY);
+}
+
+static void mail_batch_start(Session *s) {
+    BoardResult *completion = calloc(1, sizeof(*completion));
+    assert(completion);
+    TransferTrace trace = {0};
+    s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+    completion->feedback.mail_batch = 1;
+    strcpy(s->connection.zmodem_text, "previous");
+    assert(session_impl_mail_batch_result(s, completion, 0));
+    assert(!trace.op && !strcmp(s->connection.zmodem_text, "previous"));
+    completion->feedback.count = BATCH_CAPACITY + 1;
+    assert(session_impl_mail_batch_result(s, completion, 0));
+    assert(!trace.op && !*s->connection.zmodem_text);
+    completion->feedback.count = 2;
+    completion->feedback.ids[0] = 7;
+    completion->feedback.ids[1] = 3;
+    rtbbs(s)->mail_state.mail_batch_protocol = 3;
+    assert(session_impl_mail_batch_result(s, completion, 0));
+    assert(trace.op == '@' && trace.action == BOARD_BINARY_MAIL);
+    assert(s->connection.zmodem_receive == 10 && s->connection.zmodem_protocol == 3);
+    assert(!s->connection.zmodem_id && !strcmp(s->connection.zmodem_text, "7,3"));
+    s->connection.io = (SessionIO){0};
+    free(completion);
+}
+
+/* Helper lines share the actor, but not the session's board grants or reply mode. */
+static void helper_requests(void) {
+    Session *s = calloc(1, sizeof(*s));
+    BoardRequest *q = malloc(sizeof(*q));
+    assert(s && q);
+    session_core_init(&s->core, 81, 7, 1, 1);
+    s->core.user = 21;
+    s->core.user_epoch = 6;
+    s->core.structured = 1;
+    s->core.board_grants[1] = 17;
+    s->core.vault_grants[1024] = 13;
+    s->connection.zmodem_protocol = 2;
+
+    memset(q, 0x55, sizeof(*q));
+    assert(session_transfer_helper_request(s, 42, "FILE  +007", q));
+    assert(q->op == 'Y' && q->action == VAULT_CMD_INFO && q->number == 7 && !*q->body);
+    assert(q->session == 81 && q->slot == 7 && q->user == 21 && q->user_epoch == 6);
+    assert(q->zcontrol == 42 && q->scope == 3 && !q->structured);
+    assert(!q->board_grants[1] && !q->vault_grants[1] && q->vault_grants[1024] == 13);
+
+    s->core.vault_grants[1024] = 0;
+    s->core.user_epoch++;
+    assert(session_transfer_helper_request(s, 43, "ADMIN", q));
+    assert(q->op == 'z' && !q->action && !q->number && q->user_epoch == 7);
+    assert(q->zcontrol == 43 && !q->vault_grants[1024]);
+    assert(session_transfer_helper_request(s, 43, "MFILEGET 9", q));
+    assert(q->op == BOARD_MAIL_TRANSFER && !strcmp(q->body, "FILEGET 9"));
+    assert(session_transfer_helper_request(s, 43, "FILEGET 2", q));
+    assert(q->op == '$' && !strcmp(q->body, "FILEGET 2"));
+    assert(!session_transfer_helper_request(s, 43, "ADMIN ", q));
+    assert(!session_transfer_helper_request(s, 43, "FILE 0", q));
+    assert(!session_transfer_helper_request(s, 43, "FILE 7x", q));
+    assert(!s->core.pending && s->core.board_grants[1] == 17);
+    free(q);
+    free(s);
+}
+
 void session_transfer_test(void) {
+    helper_requests();
     static const SessionUiAdapter observer = {.prepare_request = observe_request,
                                               .emit = emit_transfer};
     Session *s = calloc(1, sizeof(*s));
@@ -214,8 +420,14 @@ void session_transfer_test(void) {
     start_commands(s);
     argument_limits(s);
     rejection(s);
+    transfer_capabilities(s);
+    copy_request();
     batch_commands(s);
     raw_commands(s);
+    request_categories();
+    transfer_ready_test(s);
+    transfer_prompt_test();
+    mail_batch_start(s);
     free(ui);
     free(s);
 }

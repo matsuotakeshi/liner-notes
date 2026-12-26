@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "content_limits.h"
+#include "decimal_input.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -22,93 +23,101 @@
 #include <openssl/crypto.h>
 
 int session_impl_number_arg(const char *p, uint32_t *number, const char **rest) {
-    if (*p < '0' || *p > '9')
-        return 0;
-    uint32_t n = 0;
-    while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (CONTENT_ID_MAX + 1 - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
+    return decimal_content_prefix(p, number, rest);
+}
+
+const char *session_impl_page_filter(const char *text, uint32_t maximum, uint32_t *cursor) {
+    const char *tail;
+    uint32_t value;
+    if (!text || !session_impl_number_arg(text, &value, &tail) || *tail != ' ' || value > maximum) {
+        return NULL;
     }
-    if (!n)
-        return 0;
-    *number = n;
-    *rest = p;
-    return 1;
+    *cursor = value;
+    return tail + 1;
 }
 
 int session_impl_audit_number(const char *p, uint32_t *out) {
-    if (!*p)
-        return 0;
-    uint32_t n = 0;
-    for (; *p; p++) {
-        if (*p < '0' || *p > '9')
+    return decimal_field(p, 1, out);
+}
+
+/* Keep the original strict single-space grammar, including the final
+ * separator check. No request fields change if tokenization fails. */
+static unsigned audit_tokens(char *text, char **tokens, unsigned capacity) {
+    unsigned count = 0;
+    for (;;) {
+        if (count == capacity || !*text || *text == ' ') {
             return 0;
-        unsigned digit = (unsigned)(*p - '0');
-        if (n > (UINT32_MAX - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
+        }
+        tokens[count++] = text;
+        char *separator = strchr(text, ' ');
+        if (!separator) {
+            return count;
+        }
+        *separator = 0;
+        text = separator + 1;
     }
-    if (!n)
+}
+
+static int audit_actor_name(const char *name) {
+    if (strlen(name) > 32) {
         return 0;
-    *out = n;
+    }
+    for (const unsigned char *v = (const unsigned char *)name; *v; v++) {
+        if (*v < 33 || *v > 126) {
+            return 0;
+        }
+    }
     return 1;
 }
 
 int session_impl_audit_arguments(const char *args, BoardRequest *q) {
-    if (!strcmp(args, "ALL"))
+    if (!strcmp(args, "ALL")) {
         return 1;
-    char copy[256];
-    if (!*args || strlen(args) >= sizeof(copy))
-        return 0;
-    strcpy(copy, args);
-    char *tokens[8], *p = copy;
-    unsigned count = 0;
-    while (*p) {
-        if (count == 8 || *p == ' ')
-            return 0;
-        tokens[count++] = p;
-        while (*p && *p != ' ')
-            p++;
-        if (*p) {
-            *p++ = 0;
-            if (!*p)
-                return 0;
-        }
     }
-    if (!count)
+    char copy[256];
+    if (strlen(args) >= sizeof(copy)) {
         return 0;
+    }
+    strcpy(copy, args);
+    char *tokens[8];
+    unsigned count = audit_tokens(copy, tokens, sizeof(tokens) / sizeof(tokens[0]));
+    if (!count) {
+        return 0;
+    }
     unsigned i = 0;
-    int actor_set = 0;
     if (strcmp(tokens[0], "ARTICLE") && strcmp(tokens[0], "ACTOR") &&
         strcmp(tokens[0], "ACTORID")) {
-        if (!session_impl_audit_number(tokens[0], &q->number))
+        if (!session_impl_audit_number(tokens[0], &q->number)) {
             return 0;
+        }
         i++;
     }
-    while (i < count) {
-        const char *key = tokens[i++];
-        if (i == count)
+    int actor_set = 0;
+    for (; i < count; i += 2) {
+        if (i + 1 == count) {
             return 0;
-        const char *value = tokens[i++];
+        }
+        const char *key = tokens[i], *value = tokens[i + 1];
         if (!strcmp(key, "ARTICLE")) {
             if (q->audit_article || !session_impl_audit_number(value, &q->audit_article) ||
-                q->audit_article > CONTENT_ID_MAX)
+                q->audit_article > CONTENT_ID_MAX) {
                 return 0;
+            }
         } else if (!strcmp(key, "ACTORID")) {
-            if (actor_set++ || !session_impl_audit_number(value, &q->audit_actor) ||
-                q->audit_actor > MEMBER_MAX)
+            if (actor_set || !session_impl_audit_number(value, &q->audit_actor) ||
+                q->audit_actor > MEMBER_MAX) {
                 return 0;
+            }
+            actor_set = 1;
         } else if (!strcmp(key, "ACTOR")) {
-            if (actor_set++ || strlen(value) > 32)
+            if (actor_set || !audit_actor_name(value)) {
                 return 0;
-            for (const unsigned char *v = (const unsigned char *)value; *v; v++)
-                if (*v < 33 || *v > 126)
-                    return 0;
+            }
             strcpy(q->title, value);
-        } else
+            actor_set = 1;
+        } else {
             return 0;
+        }
     }
     return 1;
 }

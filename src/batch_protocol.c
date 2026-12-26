@@ -1,44 +1,31 @@
 #include "batch_protocol.h"
-#include "store_limits.h"
+#include "decimal_input.h"
 #include <stdio.h>
-static int id_number(const char *p, uint32_t *number, const char **rest) {
-    if (*p < '0' || *p > '9')
-        return 0;
-    uint32_t n = 0;
-    while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (CONTENT_ID_MAX + 1 - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return 0;
-    *number = n;
-    *rest = p;
-    return 1;
-}
 
 BatchIds batch_response_ids(const char *p) {
     BatchIds ids = {0};
     while (*p == ' ' && ids.count < BATCH_CAPACITY) {
         const char *tail;
         uint32_t id;
-        if (!id_number(++p, &id, &tail))
+        if (!decimal_content_prefix(++p, &id, &tail)) {
             break;
+        }
         ids.ids[ids.count++] = id;
         p = tail;
     }
     return ids;
 }
-int batch_format_ids(const BatchIds *ids, char *out, size_t size) {
-    if (!size)
+static int format_ids(const uint32_t *ids, unsigned count, char *out, size_t size) {
+    if (!size) {
         return 0;
+    }
     out[0] = 0;
-    if (ids->count > BATCH_CAPACITY)
+    if (count > BATCH_CAPACITY) {
         return 0;
+    }
     size_t used = 0;
-    for (unsigned i = 0; i < ids->count; i++) {
-        int n = snprintf(out + used, size - used, "%s%u", i ? "," : "", ids->ids[i]);
+    for (unsigned i = 0; i < count; i++) {
+        int n = snprintf(out + used, size - used, "%s%u", i ? "," : "", ids[i]);
         if (n < 0 || (size_t)n >= size - used) {
             out[0] = 0;
             return 0;
@@ -47,6 +34,22 @@ int batch_format_ids(const BatchIds *ids, char *out, size_t size) {
     }
     return 1;
 }
+
+int batch_format_ids(const BatchIds *ids, char *out, size_t size) {
+    return format_ids(ids->ids, ids->count, out, size);
+}
+
+int batch_format_pending(const BatchSelection *batch, char *out, size_t size, unsigned *count) {
+    BatchIds pending = batch_ids(batch, 1);
+    int ok = batch_format_ids(&pending, out, size);
+    *count = ok ? pending.count : 0;
+    return ok;
+}
+
+int batch_format_attachments(const uint32_t *ids, unsigned count, char *out, size_t size) {
+    return count && format_ids(ids, count, out, size);
+}
+
 int batch_download_receipt(const char *text, uint32_t *id) {
     unsigned value = 0;
     *id = 0;

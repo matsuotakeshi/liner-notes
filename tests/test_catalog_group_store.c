@@ -1,12 +1,14 @@
-/* Real SQLite against the exact repository included in the board worker.
+/* Link the production repository against an in-memory SQLite connection.
  * ACL/member journals are stubbed to isolate intent/transaction/replay order. */
+#include "catalog_group_repository.h"
+#include "catalog.h"
+#include "members.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <sqlite3.h>
-static sqlite3 *features_db;
-static int features_broken;
-#include "catalog_group_store.inc"
+#include "board_feature_fixture.inc"
+
 static int acl_failure, member_failure, acl_done, member_done;
 static unsigned acl_calls, member_calls, acl_changes, member_changes;
 static void sql(const char *text) {
@@ -66,6 +68,51 @@ static void complete(void) {
     assert(scalar("SELECT count(*) FROM delegated WHERE board=3 AND gid=10") == 1);
     assert(sqlite3_get_autocommit(features_db));
 }
+/* Allow the intent to commit. Only the final SQLite transaction fails. */
+static int reject_completion(void *unused) {
+    (void)unused;
+    return member_done;
+}
+
+static void interrupted_delegation(void) {
+    static const char *const failures[] = {
+        "CREATE TRIGGER interrupt_move BEFORE INSERT ON delegated BEGIN "
+        "SELECT RAISE(ABORT,'test insert');END;",
+        "CREATE TRIGGER interrupt_move BEFORE DELETE ON delegated BEGIN "
+        "SELECT RAISE(ABORT,'test delete');END;",
+        NULL,
+    };
+    for (size_t i = 0; i < sizeof(failures) / sizeof(*failures); i++) {
+        reset();
+        source();
+        if (failures[i]) {
+            sql(failures[i]);
+        } else {
+            sqlite3_commit_hook(features_db, reject_completion, NULL);
+        }
+        assert(!catalog_group_repository_move(1, 2, 10, 11));
+        assert(features_broken && acl_done && member_done);
+        assert(sqlite3_get_autocommit(features_db) && !sqlite3_next_stmt(features_db, NULL));
+        assert(scalar("SELECT done FROM group_moves WHERE board=2") == 0);
+        assert(scalar("SELECT count(*) FROM delegated WHERE board=2 AND gid=10") == 1);
+        assert(scalar("SELECT count(*) FROM delegated WHERE board=2 AND gid=11") == 0);
+        assert(!catalog_group_repository_move(1, 2, 12, 13));
+        assert(!catalog_group_repository_recover());
+        assert(acl_calls == 1 && member_calls == 1);
+
+        sqlite3_commit_hook(features_db, NULL, NULL);
+        sql("DROP TRIGGER IF EXISTS interrupt_move");
+        features_broken = 0;
+        assert(catalog_group_repository_recover());
+        complete();
+        assert(catalog_group_repository_recover());
+        assert(acl_calls == 2 && member_calls == 2 && acl_changes == 1 && member_changes == 1);
+        assert(!sqlite3_next_stmt(features_db, NULL));
+    }
+    puts(
+        "PASS: group delegation insert, delete and commit failures preserve the intent for replay");
+}
+
 int main(void) {
     assert(!catalog_group_repository_ready());
     reset();
@@ -145,6 +192,8 @@ int main(void) {
     assert(acl_changes == 1 && member_changes == 1);
     puts(
         "PASS: completion failure rolls back delegation plus done marker, retaining external progress");
+
+    interrupted_delegation();
 
     reset();
     source();

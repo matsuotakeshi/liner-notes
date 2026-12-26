@@ -6,8 +6,6 @@
 #include "mmm_input.h"
 #include "session_policy_core.h"
 #include "terminal_pager.h"
-#include <ctype.h>
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,27 +28,29 @@ int big_model_secret(const Session *s) {
 
 int big_model_prompt(Session *s) {
     const BigModelUi *ui = big_view(s);
-    if (ui->shared.input != INPUT_NONE)
+    if (ui->shared.input != INPUT_NONE) {
         return 0;
-    if (!s->core.user)
+    }
+    if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_ID_PROMPT, NULL);
-    else if (ui->input == BIG_MODEL_DESTINATION)
+    } else if (ui->input == BIG_MODEL_DESTINATION) {
         session_display_menu_or_notice(s, DISPLAY_BIG_TELEGRAM_RECIPIENT, NULL);
-    else if (ui->input == BIG_MODEL_TELEGRAM)
+    } else if (ui->input == BIG_MODEL_TELEGRAM) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_TELEGRAM_TEXT, NULL);
-    else if (ui->input == BIG_MODEL_OLD_PASSWORD)
+    } else if (ui->input == BIG_MODEL_OLD_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CURRENT, NULL);
-    else if (ui->input == BIG_MODEL_NEW_PASSWORD)
+    } else if (ui->input == BIG_MODEL_NEW_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_NEW, NULL);
-    else if (ui->input == BIG_MODEL_CONFIRM_PASSWORD)
+    } else if (ui->input == BIG_MODEL_CONFIRM_PASSWORD) {
         session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CONFIRM, NULL);
-    else if (ui->input == BIG_MODEL_TERM_DATE)
+    } else if (ui->input == BIG_MODEL_TERM_DATE) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_NEWS_DATE, NULL);
-    else if (ui->page_body)
+    } else if (ui->page.body) {
         session_display_menu_or_notice(s, DISPLAY_READER_MORE, NULL);
-    else {
-        if (ui->shared.screen == TALK_SCREEN)
+    } else {
+        if (ui->shared.screen == TALK_SCREEN) {
             return 0;
+        }
         mmm_area_prompt(s, ui->shared.screen);
     }
     return 1;
@@ -67,67 +67,87 @@ static void big_model_rule(Session *s, unsigned width) {
     session_impl_queue_text(s, rule);
 }
 
+static unsigned frame_entry(Session *s, const SessionMenuItem *item, int wrap) {
+    char entry[256];
+    snprintf(entry, sizeof(entry), "[%s] %s", item->key, item->en);
+    if (wrap) {
+        session_menu_wrap(s, entry);
+        return 0;
+    }
+    session_impl_queue_text(s, entry);
+    return terminal_text_width(entry);
+}
+
+static void frame_cell(Session *s, const SessionMenuItem *item, unsigned space) {
+    unsigned cells = item ? frame_entry(s, item, 0) : 0;
+    char padding[75];
+    memset(padding, ' ', space - cells);
+    padding[space - cells] = 0;
+    session_impl_queue_text(s, padding);
+}
+
+static void frame_columns(Session *s, const SessionMenuItem *const *items, size_t count,
+                          unsigned frame, unsigned widest) {
+    unsigned columns = 3;
+    while (columns > 1 && (frame - 4 - 2 * (columns - 1)) / columns < widest) {
+        columns--;
+    }
+    unsigned stride = (frame - 4 - 2 * (columns - 1)) / columns + 2;
+    size_t height = (count + columns - 1) / columns;
+    for (size_t row = 0; row < height; row++) {
+        unsigned used = 2;
+        session_impl_queue_text(s, "| ");
+        for (unsigned col = 0; col < columns; col++) {
+            size_t index = col * height + row;
+            unsigned space = col + 1 < columns ? stride : frame - 1 - used;
+            frame_cell(s, index < count ? items[index] : NULL, space);
+            used += space;
+        }
+        session_impl_queue_text(s, "|\r\n");
+    }
+}
+
 /* keys and translated labels have already passed the panel bounds check.
  * Use measured cells for layout and emit each item separately so combining
  * characters cannot overflow a byte buffer sized in display columns. */
 static void big_model_frame(Session *s, DisplayScreen screen) {
-    char text[8192], *title = NULL;
+    char text[8192];
+    char *title = NULL;
     SessionPanelRow rows[48] = {0};
     const SessionMenuItem *items[96];
-    size_t count = 0, nrows = 0;
+    size_t count = 0;
+    size_t nrows = 0;
     if (!session_display_render_menu(s, screen, NULL, 0, text, sizeof(text)) ||
         !session_menu_panel_rows(text, rows, &nrows, 48, &title)) {
         session_impl_queue_text(s, message_text(mmm_view(s)->language, MSG_MENU_UNAVAILABLE));
         return;
     }
     unsigned frame = big_model_width(s);
-    if (frame > 74)
+    if (frame > 74) {
         frame = 74;
+    }
     unsigned widest = 0;
-    for (size_t i = 0; i < nrows; i++)
+    for (size_t i = 0; i < nrows; i++) {
         for (unsigned col = 0; col < 2; col++) {
             const SessionMenuItem *item = &rows[i].items[col];
-            if (!item->key)
+            if (!item->key) {
                 continue;
+            }
             items[count++] = item;
             unsigned cells = 3 + terminal_text_width(item->key) + terminal_text_width(item->en);
-            if (cells > widest)
+            if (cells > widest) {
                 widest = cells;
+            }
         }
+    }
     session_menu_wrap(s, title);
     big_model_rule(s, frame);
     if (widest > frame - 4) {
         for (size_t i = 0; i < count; i++) {
-            char entry[256];
-            snprintf(entry, sizeof(entry), "[%s] %s", items[i]->key, items[i]->en);
-            session_menu_wrap(s, entry);
+            frame_entry(s, items[i], 1);
         }
     } else {
-        unsigned columns = 3;
-        while (columns > 1 && (frame - 4 - 2 * (columns - 1)) / columns < widest)
-            columns--;
-        unsigned stride = (frame - 4 - 2 * (columns - 1)) / columns + 2;
-        size_t height = (count + columns - 1) / columns;
-        for (size_t row = 0; row < height; row++) {
-            unsigned used = 2;
-            session_impl_queue_text(s, "| ");
-            for (unsigned col = 0; col < columns; col++) {
-                size_t index = col * height + row;
-                unsigned space = col + 1 < columns ? stride : frame - 1 - used, cells = 0;
-                if (index < count) {
-                    char entry[256];
-                    snprintf(entry, sizeof(entry), "[%s] %s", items[index]->key, items[index]->en);
-                    session_impl_queue_text(s, entry);
-                    cells = terminal_text_width(entry);
-                }
-                char padding[75];
-                memset(padding, ' ', space - cells);
-                padding[space - cells] = 0;
-                session_impl_queue_text(s, padding);
-                used += space;
-            }
-            session_impl_queue_text(s, "|\r\n");
-        }
+        frame_columns(s, items, count, frame, widest);
     }
     big_model_rule(s, frame);
 }
@@ -167,10 +187,8 @@ void big_model_menu(Session *s, int requested) {
         session_impl_queue_text(s, message_text(mmm_view(s)->language, MSG_MENU_UNAVAILABLE));
         break;
     case MANAGE_SCREEN:
-        mmm_manage_menu(s);
-        break;
     case TALK_SCREEN:
-        mmm_conference_menu(s);
+        mmm_service_menu(s);
         break;
     case BIG_MODEL_EXT_SCREEN:
         session_display_menu_or_notice(s, DISPLAY_EXTENSIONS_MENU, NULL);
@@ -265,15 +283,25 @@ void big_model_header(Session *s, uint32_t id, uint64_t timestamp, const char *a
 
 static void read_article(Session *s, uint32_t id) {
     BigModelUi *ui = big(s);
-    if (ui->shared.screen != OPEN_SCREEN)
+    if (ui->shared.screen != OPEN_SCREEN) {
         ui->article_return = ui->shared.screen;
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (!q)
-        return;
-    q->action = 5;
-    q->number = id;
-    q->scope = ui->article_return == NEW_SCREEN ? 0 : 1;
-    mmm_submit(s, q, JOB_READ);
+    }
+    if (ui->article_return == NEW_SCREEN) {
+        mmm_read_global_article(s, id, JOB_READ);
+    } else {
+        mmm_read_board_article(s, id, 0, JOB_READ);
+    }
+}
+
+/* Empty results and explicit paging visit boards in the same order. A
+ * rejected request is still handled here so the caller does not emit a
+ * second message or replace the current page. */
+static int continue_news(Session *s, uint32_t next) {
+    if (!next && !mmm_scan_advance(&big(s)->shared.scan)) {
+        return 0;
+    }
+    list_page(s, next);
+    return 1;
 }
 
 void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
@@ -286,19 +314,11 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
             session_display_menu_or_notice(s, DISPLAY_BIG_READ_LAST, NULL);
         return;
     }
-    if (ui->list == BIG_MODEL_NEWS && !page->count) {
-        if (page->next) {
-            list_page(s, page->next);
-            return;
-        }
-        if (m->scan_custom && m->scan_at + 1 < m->scan_count) {
-            m->scan_at++;
-            list_page(s, 0);
-            return;
-        }
+    if (ui->list == BIG_MODEL_NEWS && !page->count && continue_news(s, page->next)) {
+        return;
     }
     m->screen = ui->list == BIG_MODEL_NEWS ? NEW_SCREEN : INDEX_SCREEN;
-    m->row_count = page->count;
+    mmm_map_article_page(m, page, NULL);
     m->next = page->next;
     m->stream_at = 0;
     unsigned digits = 5;
@@ -306,16 +326,15 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
         unsigned needed = big_model_number_width(page->rows[i].id);
         if (needed > digits)
             digits = needed;
-        m->rows[i] = page->rows[i].id;
     }
     DisplayListView view = article_layout(s, digits);
     view.scan = ui->list == BIG_MODEL_NEWS;
     view.unread_only = ui->unread;
     view.scan_all = ui->scope == ARTICLE_ALL;
     view.scan_subtree = ui->scope == ARTICLE_SUBTREE;
-    view.scan_position = m->scan_at + 1;
-    view.scan_total = m->scan_custom ? m->scan_count : 0;
-    view.next = page->next || (view.scan && m->scan_custom && m->scan_at + 1 < m->scan_count);
+    view.scan_position = m->scan.at + 1;
+    view.scan_total = m->scan.custom ? m->scan.count : 0;
+    view.next = page->next || (view.scan && mmm_scan_has_next(&m->scan));
     view.show_footer = 1;
     DisplayListRow rows[DISPLAY_LIST_MAX];
     BigArticleFields fields[DISPLAY_LIST_MAX];
@@ -331,67 +350,54 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
 static void list_page(Session *s, uint32_t cursor) {
     BigModelUi *ui = big(s);
     if (ui->list == BIG_MODEL_BOARD) {
-        mmm_ui_browse(s, BROWSE_FLAT_LIST, 0, cursor, 0, 0);
+        mmm_ui_browse(s, BROWSE_FLAT_LIST, (MmmBrowseRange){.start = cursor});
         return;
     }
-    OperationRequest *q = mmm_request(s, ui->list == BIG_MODEL_FIND ? 'Z' : BOARD_NOTE_VIEW);
-    if (!q)
-        return;
-    q->cursor = cursor;
     if (ui->list == BIG_MODEL_FIND) {
-        q->action = 3;
-        q->scope = ARTICLE_HERE;
-        strcpy(q->username, "*");
-        strcpy(q->title, ui->query);
-    } else {
-        const MmmUi *m = &ui->shared;
-        q->action = 'n';
-        q->scope = ui->scope;
-        q->board = ui->news_board;
-        q->since = ui->since;
-        q->until = ui->until;
-        q->notes_unread = ui->unread;
-        if (m->scan_custom && m->scan_at < m->scan_count) {
-            q->board = m->scan_boards[m->scan_at];
-            q->scope = ARTICLE_HERE;
-            q->number = 1;
-        }
+        mmm_find_board_articles(s, MMM_FIND_TEXT, ui->query, cursor, JOB_BIG_MODEL_PAGE);
+        return;
     }
-    if (mmm_submit(s, q, JOB_BIG_MODEL_PAGE) && ui->list == BIG_MODEL_NEWS)
+    const MmmScanEntry *entry = mmm_scan_current(&ui->shared.scan);
+    const MmmNewsPage page = {
+        .board = entry ? entry->board : ui->news_board,
+        .cursor = cursor,
+        .scope = entry ? ARTICLE_HERE : ui->scope,
+        .since = ui->since,
+        .until = ui->until,
+        .unread = ui->unread,
+        .skip_denied = entry != NULL,
+    };
+    OperationRequest *q = mmm_news_request(s, MMM_FILTERED_NEWS, page);
+    if (mmm_submit(s, q, JOB_BIG_MODEL_PAGE) && ui->list == BIG_MODEL_NEWS) {
         ui->news_cursor = cursor;
+    }
 }
 
-void big_model_scanlist(Session *s, const MmmScanList *list) {
+static void big_model_scanlist(Session *s, const MmmScanList *list) {
     if (!list->custom) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_DEFAULT, NULL);
         return;
     }
-    for (unsigned i = 0; i < list->count; i++) {
-        const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
-        session_display_menu_or_notice(s, DISPLAY_SUBSCRIPTION_ROW,
-                                       &(DisplayMenuView){.row = &row});
-    }
-    if (!list->count)
+    session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list, SCAN_ROWS_MENU);
+    if (!list->count) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_EMPTY, NULL);
+    }
 }
 
-void big_model_window(Session *s, uint64_t since, uint64_t until, const MmmScanList *list) {
+static void big_model_window(Session *s, uint64_t since, uint64_t until, const MmmScanList *list) {
     BigModelUi *ui = big(s);
     MmmUi *m = &ui->shared;
     ui->since = ui->override_date        ? ui->override_since
                 : s->core.previous_login ? s->core.previous_login
                                          : since;
     ui->until = until;
-    m->scan_at = 0;
-    m->scan_count = list ? list->count : 0;
-    m->scan_custom = list && list->custom;
-    for (unsigned i = 0; i < m->scan_count; i++)
-        m->scan_boards[i] = list->rows[i].board;
-    if (m->scan_custom && !m->scan_count) {
+    mmm_scan_begin(&m->scan, list);
+    if (m->scan.custom && !m->scan.count) {
         ArticlePage empty = {0};
         big_model_articles(s, &empty, 0);
-    } else
+    } else {
         list_page(s, 0);
+    }
 }
 
 static void news(Session *s, ArticleScope scope, int unread, int use_list) {
@@ -411,85 +417,94 @@ static void news(Session *s, ArticleScope scope, int unread, int use_list) {
     }
 }
 
-void big_model_clear_page(Session *s) {
-    BigModelUi *ui = big(s);
-    if (ui->page_body) {
-        OPENSSL_cleanse(ui->page_body, strlen(ui->page_body));
-        free(ui->page_body);
-    }
-    ui->page_body = NULL;
-    ui->page_offset = 0;
-    ui->page_id = ui->page_board = 0;
-}
-
-static void body_page(Session *s) {
-    BigModelUi *ui = big(s);
-    char output[8192];
-    int more = terminal_pager_render(ui->page_body, &ui->page_offset, s->connection.columns,
-                                     s->connection.rows, output, sizeof(output));
-    if (more >= 0)
-        session_impl_queue_text(s, output);
-    if (more > 0)
-        return;
-    uint32_t id = ui->page_id, board = ui->page_board;
-    big_model_clear_page(s);
-    OperationRequest *q = more == 0 ? mmm_request(s, 's') : NULL;
-    if (q) {
-        q->board = board;
-        q->number = id;
-        mmm_submit(s, q, JOB_SEEN);
-    }
-}
-
-int big_model_article_body(Session *s, const OperationContent *article, const char *body) {
-    BigModelUi *ui = big(s);
-    if (!ui->shared.pager)
-        return 0;
-    big_model_clear_page(s);
-    size_t length = strlen(body);
-    ui->page_body = malloc(length + 1);
-    if (!ui->page_body) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE, NULL);
-        return 1;
-    }
-    memcpy(ui->page_body, body, length + 1);
-    ui->page_id = article->id;
-    ui->page_board = article->board;
-    body_page(s);
-    return 1;
-}
-
 int big_model_keys(const Session *s) {
-    return big_view(s)->page_body != NULL;
+    return big_view(s)->page.body != NULL;
 }
 
 void big_model_key(Session *s, unsigned char ch) {
-    if (ch == ' ' || ch == '\r')
-        body_page(s);
-    else if (ch == 'Q' || ch == 'q' || ch == 3)
-        big_model_clear_page(s);
+    if (ch == ' ' || ch == '\r') {
+        mmm_next_article_page(s);
+    } else if (ch == 'Q' || ch == 'q' || ch == 3) {
+        mmm_clear_article_page(s);
+    }
     mmm_prompt(s);
 }
 
-void big_model_destinations(Session *s) {
-    BigModelUi *ui = big(s);
-    ChatPresence peers;
+void big_model_index_recipients(BigModelUi *ui, const ChatPresence *peers,
+                                unsigned numbers[CONNECTION_MAX]) {
     ui->recipient_count = 0;
-    unsigned visible = 0;
-    if (chat_presence(s->core.id, s->core.user, 0, &peers)) {
-        for (unsigned i = 0; i < peers.count; i++) {
-            const ChatPresenceRow *peer = &peers.rows[i];
-            if (peer->connection == s->core.id || !*peer->login)
-                continue;
-            if (peer->accepts_telegram)
-                ui->recipients[ui->recipient_count++] = *peer;
-            peers.rows[visible++] = *peer;
+    for (unsigned i = 0; i < peers->count; i++) {
+        const ChatPresenceRow *peer = &peers->rows[i];
+        if (peer->accepts_telegram) {
+            ui->recipients[ui->recipient_count++] = mmm_telegram_target(peer);
+            numbers[i] = ui->recipient_count;
+        } else {
+            numbers[i] = 0;
         }
     }
-    if (ui->recipient_count)
+}
+
+static void big_model_destinations(Session *s) {
+    BigModelUi *ui = big(s);
+    ChatPresence peers;
+    unsigned numbers[CONNECTION_MAX];
+    /* BIG-Model also shows the empty list when the query was rejected. */
+    mmm_collect_peers(s, &peers);
+    big_model_index_recipients(ui, &peers, numbers);
+    if (ui->recipient_count) {
         ui->input = BIG_MODEL_DESTINATION;
-    if (!session_display_emit_peers(s, peers.rows, visible, 1))
+    }
+    if (!session_display_emit_peers(s, peers.rows, peers.count, numbers)) {
         session_impl_queue_text(s, message_text(ui->shared.language, MSG_MENU_UNAVAILABLE));
+    }
+}
+
+void big_model_set_menu_mode(Session *s, uint32_t mode) {
+    big(s)->quiet = mode == MEMBER_MENU_EXPERT;
+}
+
+int big_model_catalog_result(Session *s, MmmJob job, const OperationResult *r,
+                             const OperationPage *page) {
+    switch (job) {
+    case JOB_BIG_MODEL_DESTINATIONS:
+        big_model_destinations(s);
+        break;
+    case JOB_BIG_MODEL_WINDOW:
+        big_model_window(
+            s, r->since, r->until,
+            page && page->kind == OPERATION_PAGE_MMM_SCANLIST ? &page->data.mmm_scanlist : NULL);
+        break;
+    case JOB_BIG_MODEL_LIST:
+        if (page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
+            big_model_scanlist(s, &page->data.mmm_scanlist);
+        }
+        break;
+    case JOB_BIG_MODEL_LIST_SAVE:
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_EXPLORATION_SAVED, NULL);
+        break;
+    case JOB_BIG_MODEL_MENU:
+        big_model_set_menu_mode(s, r->service_number);
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_MENU_MODE_SAVED, NULL);
+        break;
+    case JOB_BIG_MODEL_PASSWORD:
+        session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_CHANGED, NULL);
+        break;
+    case JOB_BIG_MODEL_PAGE:
+        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
+            big_model_articles(s, &page->data.articles, 0);
+        }
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+/** Leave an input prompt without changing the current menu. */
+static void finish_input(BigModelUi *ui) {
+    ui->input = BIG_MODEL_READY;
+    ui->recipient_count = 0;
+    ui->destination = (MmmTelegramTarget){0};
 }
 
 static void password_line(Session *s, char *line) {
@@ -497,31 +512,14 @@ static void password_line(Session *s, char *line) {
     int mode = ui->input == BIG_MODEL_OLD_PASSWORD   ? 'o'
                : ui->input == BIG_MODEL_NEW_PASSWORD ? 'p'
                                                      : 'c';
-    size_t length = strlen(line);
-    PasswordAction action =
-        password_flow_action(mode, 1, !strcmp(line, "/CANCEL"), length,
-                             !strcmp(line, ui->old_password), !strcmp(line, ui->new_password));
-    if (action == PASSWORD_STORE_OLD) {
-        memcpy(ui->old_password, line, length + 1);
-        ui->input = BIG_MODEL_NEW_PASSWORD;
-    } else if (action == PASSWORD_STORE_NEW) {
-        memcpy(ui->new_password, line, length + 1);
-        ui->input = BIG_MODEL_CONFIRM_PASSWORD;
-    } else {
-        if (action == PASSWORD_CHANGE) {
-            OperationRequest *q = mmm_request(s, 'k');
-            if (q) {
-                strcpy(q->password, ui->old_password);
-                strcpy(q->new_password, ui->new_password);
-                mmm_submit(s, q, JOB_BIG_MODEL_PASSWORD);
-            }
-        } else if (action != PASSWORD_CANCEL)
-            session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGE_FAILED, NULL);
-        ui->input = BIG_MODEL_READY;
-        OPENSSL_cleanse(ui->old_password, sizeof(ui->old_password));
-        OPENSSL_cleanse(ui->new_password, sizeof(ui->new_password));
-    }
-    OPENSSL_cleanse(line, length);
+    const MmmPasswordStep step = {.mode = mode,
+                                  .cancel = !strcmp(line, "/CANCEL"),
+                                  .job = JOB_BIG_MODEL_PASSWORD,
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,
+                                  .new_prompt = BIG_MODEL_NEW_PASSWORD,
+                                  .confirm_prompt = BIG_MODEL_CONFIRM_PASSWORD,
+                                  .done_prompt = BIG_MODEL_READY};
+    ui->input = mmm_password_step(s, &ui->change, line, step);
 }
 
 static int input_line(Session *s, char *line) {
@@ -533,9 +531,7 @@ static int input_line(Session *s, char *line) {
         return 1;
     }
     if (!strcmp(line, "/CANCEL") || (ui->input == BIG_MODEL_DESTINATION && !strcmp(line, "0"))) {
-        ui->input = BIG_MODEL_READY;
-        ui->recipient_count = 0;
-        memset(&ui->destination, 0, sizeof(ui->destination));
+        finish_input(ui);
         return 1;
     }
     uint32_t number;
@@ -549,17 +545,8 @@ static int input_line(Session *s, char *line) {
         break;
     case BIG_MODEL_TELEGRAM:
         if (big_model_telegram_valid(line)) {
-            OperationRequest *q = mmm_request(s, '&');
-            if (q) {
-                q->action = 'D';
-                q->chat_target = ui->destination.connection;
-                q->chat_generation = ui->destination.generation;
-                strcpy(q->body, line);
-                mmm_submit(s, q, JOB_CHAT);
-            }
-            ui->input = BIG_MODEL_READY;
-            ui->recipient_count = 0;
-            memset(&ui->destination, 0, sizeof(ui->destination));
+            mmm_telegram_send(s, ui->destination, line);
+            finish_input(ui);
         } else
             session_display_menu_or_notice(s, DISPLAY_BIG_TELEGRAM_LIMIT, NULL);
         break;
@@ -586,7 +573,8 @@ static void move_article(Session *s, int previous) {
         session_display_menu_or_notice(s, DISPLAY_BIG_READ_FIRST, NULL);
         return;
     }
-    mmm_ui_browse(s, BROWSE_FLAT_BODY, 0, previous ? id - 1 : id + 1, previous, 0);
+    mmm_ui_browse(s, BROWSE_FLAT_BODY,
+                  (MmmBrowseRange){.start = previous ? id - 1 : id + 1, .descending = previous});
 }
 
 static void board_line(Session *s, const char *line, int key, char *arg) {
@@ -628,7 +616,7 @@ static void board_line(Session *s, const char *line, int key, char *arg) {
         strcpy(ui->query, arg);
         list_page(s, 0);
     } else if (big_model_date(line, &ui->since)) {
-        m->scan_custom = 0;
+        m->scan.custom = 0;
         ui->news_suspended = 0;
         ui->news_return = BOARD_SCREEN;
         ui->news_board = s->core.board;
@@ -645,157 +633,288 @@ static void sig_line(Session *s, const char *line, int key) {
     MmmUi *m = mmm_state(s);
     uint32_t index;
     if (!strcmp(line, "0")) {
-        if (m->depth) {
-            m->parent = m->ancestors[--m->depth];
+        if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else
             main_menu(s);
     } else if (key == 'L' && m->next)
         mmm_ui_boards(s, m->next);
     else if (mmm_number(line, &index) && index <= m->row_count) {
-        char id[16];
-        snprintf(id, sizeof(id), "#%u", m->rows[index - 1]);
-        mmm_ui_enter_board(s, id, OPEN_BOARD_MENU);
+        mmm_ui_board_menu(s, m->rows[index - 1]);
     } else
         mmm_bad_service_command(s);
 }
 
-static int save_scanlist(Session *s, char *arg) {
-    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
+static int named_service(Session *s, char *line) {
+    char *argument = mmm_split_verb(line);
+    return mmm_named_service(s, mmm_view(s)->screen, line, argument);
+}
+
+static int settings_line(Session *s, char *line, int key, char *arg) {
+    if (!strcmp(line, "1")) {
+        mmm_simple_operation(s, '}', 'v', big(s)->quiet ? MEMBER_MENU_STANDARD : MEMBER_MENU_EXPERT,
+                             JOB_BIG_MODEL_MENU);
         return 1;
-    q->action = 'w';
-    int valid = !strcasecmp(arg, "reset") || (*arg && mmm_scanlist_parse(arg, &q->mmm_scanlist));
-    if (valid)
-        mmm_submit(s, q, JOB_BIG_MODEL_LIST_SAVE);
-    else
-        free(q);
-    return valid;
+    }
+    if (!strcmp(line, "2")) {
+        big(s)->input = BIG_MODEL_OLD_PASSWORD;
+        return 1;
+    }
+    if (!strcmp(line, "3")) {
+        mmm_profile(s, "");
+        return 1;
+    }
+    if (!strcmp(line, "4")) {
+        return mmm_profile_start(s, 0, "", 0);
+    }
+    if (!strcmp(line, "5")) {
+        big(s)->input = BIG_MODEL_TERM_DATE;
+        return 1;
+    }
+    if (key == '6' && *arg) {
+        return mmm_save_scanlist(s, arg, JOB_BIG_MODEL_LIST_SAVE);
+    }
+    if (!strcmp(line, "7")) {
+        mmm_simple_operation(s, BOARD_NOTE_VIEW, 'd', 0, JOB_BIG_MODEL_LIST);
+        return 1;
+    }
+    if (!strcmp(line, "8")) {
+        MmmScanList defaults = {0};
+        big_model_scanlist(s, &defaults);
+        return 1;
+    }
+    if (!strncasecmp(line, "9 ", 2)) {
+        const char *mode = line + 2;
+        if (strcasecmp(mode, "ON") && strcasecmp(mode, "OFF")) {
+            return 0;
+        }
+        mmm_chat_control(s, !strcasecmp(mode, "ON") ? MMM_CHAT_TALK_ON : MMM_CHAT_TALK_OFF);
+        return 1;
+    }
+    if (!strncmp(line, "10 ", 3)) {
+        return mmm_ui_transfer_protocol(s, line + 3);
+    }
+    return named_service(s, line);
 }
 
 static int service(Session *s, char *line, int key, char *arg) {
     MmmUi *m = mmm_state(s);
     if (m->screen == MAIL_SCREEN) {
-        if (key == 'R')
-            return mmm_ui_mail_command(s, *arg ? "read" : "inbox", arg);
-        if (key == 'W')
-            return mmm_ui_mail_command(s, "send", arg);
-        if (key == 'N')
-            return mmm_ui_mail_command(s, "unread", arg);
-        if (key == 'A')
+        if (key == 'N' || (key == 'R' && !*arg)) {
+            mmm_mail_list(s, key == 'N' ? MAIL_LIST_UNREAD : MAIL_LIST_INBOX, 0);
+            return 1;
+        }
+        if (key == 'R') {
+            return mmm_ui_mail_command(s, "read", arg);
+        }
+        if (key == 'W') {
+            return mmm_mail_begin(s, arg);
+        }
+        if (key == 'A') {
             return mmm_ui_mail_command(s, "reply", arg);
-        if (key == 'K')
+        }
+        if (key == 'K') {
             return mmm_ui_mail_command(s, "delete", arg);
-        if (key == 'L')
-            return mmm_ui_mail_command(s, "more", arg);
+        }
+        if (key == 'L') {
+            return mmm_mail_more(s);
+        }
     } else if (m->screen == FILER_SCREEN) {
-        if (key == 'L')
+        if (key == 'L') {
             return mmm_ui_filer_command(s, "list", arg);
-        if (key == 'S')
+        }
+        if (key == 'S') {
             return mmm_ui_filer_command(s, "find", arg);
-        if (key == 'I')
+        }
+        if (key == 'I') {
             return mmm_ui_filer_command(s, "info", arg);
-        if (key == 'D')
+        }
+        if (key == 'D') {
             return mmm_ui_filer_command(s, "get", arg);
-        if (key == 'U')
+        }
+        if (key == 'U') {
             return mmm_ui_filer_command(s, "put", arg);
-        if (key == 'R')
+        }
+        if (key == 'R') {
             return mmm_ui_filer_command(s, "resume", arg);
+        }
     } else if (m->screen == TERM_SCREEN) {
-        if (!strcmp(line, "1")) {
-            mmm_simple_operation(s, '}', 'v',
-                                 big(s)->quiet ? MEMBER_MENU_STANDARD : MEMBER_MENU_EXPERT,
-                                 JOB_BIG_MODEL_MENU);
-            return 1;
-        }
-        if (!strcmp(line, "2")) {
-            big(s)->input = BIG_MODEL_OLD_PASSWORD;
-            return 1;
-        }
-        if (!strcmp(line, "3")) {
-            mmm_profile(s, "");
-            return 1;
-        }
-        if (!strcmp(line, "4")) {
-            m->profile_scope = m->profile_group = 0;
-            m->profile_filter[0] = 0;
-            mmm_ui_profile_search(s, 0);
-            return 1;
-        }
-        if (!strcmp(line, "5")) {
-            big(s)->input = BIG_MODEL_TERM_DATE;
-            return 1;
-        }
-        if (key == '6' && *arg)
-            return save_scanlist(s, arg);
-        if (!strcmp(line, "7")) {
-            mmm_simple_operation(s, BOARD_NOTE_VIEW, 'd', 0, JOB_BIG_MODEL_LIST);
-            return 1;
-        }
-        if (!strcmp(line, "8")) {
-            MmmScanList defaults = {0};
-            big_model_scanlist(s, &defaults);
-            return 1;
-        }
-        if (!strncasecmp(line, "9 ", 2)) {
-            const char *mode = line + 2;
-            if (strcasecmp(mode, "ON") && strcasecmp(mode, "OFF"))
-                return 0;
-            mmm_chat_request(s, 'P', 0, !strcasecmp(mode, "ON") ? "/TALK ON" : "/TALK OFF");
-            return 1;
-        }
-        if (!strncmp(line, "10 ", 3))
-            return mmm_ui_transfer_protocol(s, line + 3);
+        return settings_line(s, line, key, arg);
     }
-    char *end = line + strcspn(line, " \t");
-    int split = *end != 0;
-    if (split)
-        *end = 0;
-    for (char *p = line; *p; p++)
-        *p = (char)tolower((unsigned char)*p);
-    char *value = split ? end + 1 : end;
-    value += strspn(value, " \t");
-    int ok = 0;
-    if ((m->screen == MAIL_SCREEN || m->screen == FILER_SCREEN) && !strcmp(line, "protocol"))
-        return mmm_ui_transfer_protocol(s, value);
-    if (m->screen == MAIL_SCREEN)
-        ok = mmm_ui_mail_command(s, line, value);
-    if (m->screen == FILER_SCREEN)
-        ok = mmm_ui_filer_command(s, line, value);
-    if (m->screen == TERM_SCREEN)
-        ok = mmm_ui_term_command(s, line, value);
-    if (m->screen == MANAGE_SCREEN)
-        ok = mmm_ui_manage_command(s, line, value);
-    return ok;
+    return named_service(s, line);
 }
 
 static void friends(Session *s) {
     mmm_simple_operation(s, '&', 'O', 0, JOB_BIG_MODEL_DESTINATIONS);
 }
 
+static void sign_in_line(Session *s, char *line) {
+    if (!*line || !strcmp(line, "?")) {
+        big_model_menu(s, 1);
+    } else if (!strcasecmp(line, "register") && members_auto_ids()) {
+        mmm_ui_auth_start(s, "", AUTH_REGISTER);
+    } else if (!strncasecmp(line, "register ", 9)) {
+        mmm_ui_auth_start(s, line + 9, AUTH_REGISTER);
+    } else if (!strncasecmp(line, "login ", 6)) {
+        mmm_ui_auth_start(s, line + 6, AUTH_LOGIN);
+    } else {
+        mmm_ui_auth_start(s, line, AUTH_LOGIN);
+    }
+}
+
+static void chat_line(Session *s, char *line) {
+    if (!strcmp(line, "/leave")) {
+        mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
+        main_menu(s);
+    } else if (!strcmp(line, "/who")) {
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
+    } else if (!mmm_chat_message(s, MMM_CHAT_SAY, line)) {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void extension_menu(Session *s) {
+    big(s)->shared.screen = BIG_MODEL_EXT_SCREEN;
+    big_model_menu(s, 1);
+}
+
+static int return_command(Session *s, const char *line) {
+    BigModelUi *ui = big(s);
+    MmmUi *m = &ui->shared;
+    if (m->screen == NEW_SCREEN && !strcasecmp(line, "q")) {
+        ui->news_suspended = 1;
+        main_menu(s);
+        return 1;
+    }
+    if ((m->screen == GAMES_SCREEN || m->screen == MANAGE_SCREEN || m->screen == TALK_SCREEN) &&
+        !strcmp(line, "0")) {
+        extension_menu(s);
+        return 1;
+    }
+    if (m->screen == NEW_SCREEN && !strcmp(line, "0") && ui->news_return == BOARD_SCREEN) {
+        mmm_ui_board_menu(s, ui->news_board);
+        return 1;
+    }
+    if (!strcmp(line, "/") ||
+        (!strcmp(line, "0") && m->screen != NOTES_SCREEN && m->screen != BOARD_SCREEN &&
+         m->screen != INDEX_SCREEN && m->screen != OPEN_SCREEN)) {
+        main_menu(s);
+        return 1;
+    }
+    return 0;
+}
+
+static void main_line(Session *s, int key, char *arg) {
+    BigModelUi *ui = big(s);
+    MmmUi *m = &ui->shared;
+    switch (key) {
+    case 'B':
+        mmm_ui_boards(s, 0);
+        return;
+    case 'C':
+        mmm_chat_control(s, MMM_CHAT_JOIN);
+        return;
+    case 'E':
+        mmm_off(s, 1);
+        return;
+    case 'H':
+        big_model_help(s, "");
+        return;
+    case 'M':
+        m->screen = MAIL_SCREEN;
+        big_model_menu(s, 1);
+        return;
+    case 'N':
+    case 'O':
+    case 'X':
+        if (key == 'N' && ui->news_suspended && !strcasecmp(arg, "resume")) {
+            ui->news_suspended = 0;
+            ui->list = BIG_MODEL_NEWS;
+            list_page(s, ui->news_cursor);
+        } else if (!*arg) {
+            news(s, ARTICLE_ALL, key != 'O', key != 'X');
+        } else {
+            mmm_bad_service_command(s);
+        }
+        return;
+    case 'P':
+        m->screen = FILER_SCREEN;
+        mmm_file_enter(s, "");
+        return;
+    case 'T':
+        friends(s);
+        return;
+    case 'U':
+        mmm_ui_open_setup(s);
+        return;
+    case 'W':
+        mmm_chat_control(s, MMM_CHAT_ONLINE);
+        return;
+    case '+':
+        extension_menu(s);
+        return;
+    case 'A':
+    case 'D':
+    case 'L':
+    case 'Q':
+    case 'Z':
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_BIG_RESERVED, NULL);
+        return;
+    default:
+        mmm_bad_service_command(s);
+        break;
+    }
+}
+
+static void news_line(Session *s, const char *line, int key, const char *arg) {
+    MmmUi *m = &big(s)->shared;
+    uint32_t id;
+    if (mmm_number(line, &id) || (key == 'R' && mmm_number(arg, &id))) {
+        for (unsigned i = 0; i < m->row_count; i++) {
+            if (m->rows[i] == id) {
+                read_article(s, id);
+                return;
+            }
+        }
+    } else if (!*line && m->stream_at < m->row_count) {
+        read_article(s, m->rows[m->stream_at++]);
+        return;
+    } else if ((key == 'L' || !*line) && continue_news(s, m->next)) {
+        return;
+    }
+    mmm_bad_service_command(s);
+}
+
+static void extension_line(Session *s, char *line) {
+    if (!strcasecmp(line, "games")) {
+        mmm_games(s, 0);
+    } else if (!strcasecmp(line, "talk")) {
+        mmm_conference_enter(s, "");
+    } else if (!strcasecmp(line, "manage")) {
+        mmm_ui_open_management(s);
+    } else if (!strncasecmp(line, "draft", 5) && (!line[5] || line[5] == ' ')) {
+        mmm_ui_note_draft_command(s, line + 5 + strspn(line + 5, " "));
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
 void big_model_line(Session *s, char *line) {
     BigModelUi *ui = big(s);
     MmmUi *m = &ui->shared;
-    if (input_line(s, line))
+    if (input_line(s, line)) {
         return;
-    if (m->screen != CHAT_SCREEN)
+    }
+    if (m->screen != CHAT_SCREEN) {
         line += strspn(line, " \t");
+    }
     if ((m->screen == MAIN_SCREEN || !s->core.user) && !strncasecmp(line, "ui", 2) &&
         (!line[2] || line[2] == ' ' || line[2] == '\t')) {
         mmm_ui_choose_profile(s, line + 2 + strspn(line + 2, " \t"));
         return;
     }
     if (!s->core.user) {
-        if (!*line || !strcmp(line, "?"))
-            big_model_menu(s, 1);
-        else if (!strcasecmp(line, "register") && members_auto_ids())
-            mmm_ui_auth_start(s, "", AUTH_REGISTER);
-        else if (!strncasecmp(line, "register ", 9))
-            mmm_ui_auth_start(s, line + 9, AUTH_REGISTER);
-        else if (!strncasecmp(line, "login ", 6))
-            mmm_ui_auth_start(s, line + 6, AUTH_LOGIN);
-        else
-            mmm_ui_auth_start(s, line, AUTH_LOGIN);
+        sign_in_line(s, line);
         return;
     }
     if (!strcmp(line, "?")) {
@@ -809,157 +928,42 @@ void big_model_line(Session *s, char *line) {
         return;
     }
     if (m->screen == CHAT_SCREEN) {
-        if (!strcmp(line, "/leave")) {
-            chat_leave(s->core.id);
-            m->chatting = 0;
-            main_menu(s);
-        } else if (!strcmp(line, "/who"))
-            mmm_chat_request(s, 'O', 0, "");
-        else if (chat_text_valid(line))
-            mmm_chat_request(s, 'S', 0, line);
-        else
-            mmm_bad_service_command(s);
+        chat_line(s, line);
         return;
     }
     if (m->screen == TALK_SCREEN && strcmp(line, "0")) {
         mmm_conference_line(s, line);
         return;
     }
-    if (m->screen == NEW_SCREEN && !strcasecmp(line, "q")) {
-        ui->news_suspended = 1;
-        main_menu(s);
-        return;
-    }
-    if ((m->screen == GAMES_SCREEN || m->screen == MANAGE_SCREEN || m->screen == TALK_SCREEN) &&
-        !strcmp(line, "0")) {
-        m->screen = BIG_MODEL_EXT_SCREEN;
-        big_model_menu(s, 1);
-        return;
-    }
-    if (m->screen == NEW_SCREEN && !strcmp(line, "0") && ui->news_return == BOARD_SCREEN) {
-        char name[16];
-        snprintf(name, sizeof(name), "#%u", ui->news_board);
-        mmm_ui_enter_board(s, name, OPEN_BOARD_MENU);
-        return;
-    }
-    if (!strcmp(line, "/") ||
-        (!strcmp(line, "0") && m->screen != NOTES_SCREEN && m->screen != BOARD_SCREEN &&
-         m->screen != INDEX_SCREEN && m->screen != OPEN_SCREEN)) {
-        main_menu(s);
+    if (return_command(s, line)) {
         return;
     }
     BigModelCommand command = big_model_command(line);
-    char *arg = command.argument;
-    int key = command.key;
-    uint32_t id;
-    if (m->screen == MAIN_SCREEN) {
-        switch (key) {
-        case 'B':
-            mmm_ui_boards(s, 0);
-            return;
-        case 'C':
-            mmm_chat_request(s, 'J', 0, "");
-            return;
-        case 'E':
-            mmm_off(s, 1);
-            return;
-        case 'H':
-            big_model_help(s, "");
-            return;
-        case 'M':
-            m->screen = MAIL_SCREEN;
-            big_model_menu(s, 1);
-            return;
-        case 'N':
-        case 'O':
-        case 'X':
-            if (key == 'N' && ui->news_suspended && !strcasecmp(arg, "resume")) {
-                ui->news_suspended = 0;
-                ui->list = BIG_MODEL_NEWS;
-                list_page(s, ui->news_cursor);
-            } else if (!*arg)
-                news(s, ARTICLE_ALL, key != 'O', key != 'X');
-            else
-                mmm_bad_service_command(s);
-            return;
-        case 'P':
-            m->screen = FILER_SCREEN;
-            mmm_file_enter(s, "");
-            return;
-        case 'T':
-            friends(s);
-            return;
-        case 'U':
-            mmm_ui_open_setup(s);
-            return;
-        case 'W':
-            mmm_chat_request(s, 'O', 0, "");
-            return;
-        case '+':
-            m->screen = BIG_MODEL_EXT_SCREEN;
-            big_model_menu(s, 1);
-            return;
-        case 'A':
-        case 'D':
-        case 'L':
-        case 'Q':
-        case 'Z':
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_BIG_RESERVED, NULL);
-            return;
-        default:
-            break;
+    switch (m->screen) {
+    case MAIN_SCREEN:
+        main_line(s, command.key, command.argument);
+        break;
+    case NOTES_SCREEN:
+        sig_line(s, line, command.key);
+        break;
+    case BOARD_SCREEN:
+    case INDEX_SCREEN:
+    case OPEN_SCREEN:
+        board_line(s, line, command.key, command.argument);
+        break;
+    case NEW_SCREEN:
+        news_line(s, line, command.key, command.argument);
+        break;
+    case GAMES_SCREEN:
+        mmm_game_selection(s, line);
+        break;
+    case BIG_MODEL_EXT_SCREEN:
+        extension_line(s, line);
+        break;
+    default:
+        if (!service(s, line, command.key, command.argument)) {
+            mmm_bad_service_command(s);
         }
-    } else if (m->screen == NOTES_SCREEN) {
-        sig_line(s, line, key);
-        return;
-    } else if (m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN) {
-        board_line(s, line, key, arg);
-        return;
-    } else if (m->screen == NEW_SCREEN) {
-        if (mmm_number(line, &id) || (key == 'R' && mmm_number(arg, &id))) {
-            for (unsigned i = 0; i < m->row_count; i++)
-                if (m->rows[i] == id) {
-                    read_article(s, id);
-                    return;
-                }
-        } else if (!*line && m->stream_at < m->row_count) {
-            read_article(s, m->rows[m->stream_at++]);
-            return;
-        } else if (key == 'L' || !*line) {
-            if (m->next) {
-                list_page(s, m->next);
-                return;
-            }
-            if (m->scan_custom && m->scan_at + 1 < m->scan_count) {
-                m->scan_at++;
-                list_page(s, 0);
-                return;
-            }
-        }
-    } else if (m->screen == GAMES_SCREEN) {
-        if (mmm_number(line, &id) || !*line) {
-            mmm_games(s, *line ? id : 0);
-            return;
-        }
-    } else if (m->screen == BIG_MODEL_EXT_SCREEN) {
-        if (!strcasecmp(line, "games")) {
-            mmm_games(s, 0);
-            return;
-        }
-        if (!strcasecmp(line, "talk")) {
-            mmm_conference_enter(s, "");
-            return;
-        }
-        if (!strcasecmp(line, "manage")) {
-            m->screen = MANAGE_SCREEN;
-            mmm_manage_menu(s);
-            return;
-        }
-        if (!strncasecmp(line, "draft", 5) && (!line[5] || line[5] == ' ')) {
-            mmm_ui_note_draft_command(s, line + 5 + strspn(line + 5, " "));
-            return;
-        }
-    } else if (service(s, line, key, arg))
-        return;
-    mmm_bad_service_command(s);
+        break;
+    }
 }

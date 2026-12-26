@@ -10,7 +10,10 @@ import sys
 import tempfile
 
 from test_board import Server
+from test_members import auth
 from test_mmm_ui import GATE, MAIN, NOTES, PASSWORD, post
+from test_moderation import expect
+from test_runtime import Client as RawClient
 from test_telnet import Client, disconnected
 
 MAIL = b"MAIL>> "
@@ -28,8 +31,107 @@ def login(client, name, register=False):
     assert ("Logged in: " + name).encode() in client.cmd(SECRET, MAIN)
 
 
+def check_personal_file(client):
+    """Editing replaces the saved mail copy only on write, and clearing needs confirmation."""
+    assert b"private text" in client.cmd("pfile -t", MAIN)
+    for protocol in ("xmodem", "xmodem-sum", "xmodem-1k", "text", "ymodem", "zmodem"):
+        client.cmd("mail", MAIL)
+        assert f"Protocol: {protocol}".encode() in client.cmd(f"protocol {protocol}", MAIL)
+        if protocol != "zmodem":
+            assert b"requires ZMODEM" in client.cmd("resumebatch test", MAIL)
+        if protocol.startswith("xmodem") or protocol == "text":
+            assert b"one file" in client.cmd("uploadbatch test", MAIL)
+        client.cmd(".", MAIN)
+        if protocol.startswith("xmodem"):
+            for line in ("pfile -b", "pfile -b 10241"):
+                assert b"0 to 10240" in client.cmd(line, MAIN)
+            assert b"Invalid command or argument" in client.cmd("pfile -b 1x", MAIN)
+        elif protocol == "text":
+            assert b"cannot receive a personal file" in client.cmd("pfile -b 1", MAIN)
+        else:
+            assert b"Invalid command or argument" in client.cmd("pfile -b 1", MAIN)
+    assert b"private text" in client.cmd("pfile -t", MAIN)
+    for command, extra in (("q", "discarded edit"), ("w", "kept edit")):
+        client.cmd("pfile -e", b"Editor>> ")
+        client.cmd("a", b"Text> ")
+        client.cmd(extra, b"Text> ")
+        client.cmd(".", b"Editor>> ")
+        client.cmd(command, MAIN)
+        text = client.cmd("pfile -t", MAIN)
+        assert text.count(b"private text") == 1 and b"discarded edit" not in text
+        assert (b"kept edit" in text) == (command == "w")
+    client.cmd("pfile -d", MAIN)
+    assert b"kept edit" in client.cmd("pfile -t", MAIN)
+    client.cmd("pfile -d confirm", MAIN)
+    cleared = client.cmd("pfile -t", MAIN)
+    assert b"private text" not in cleared and b"kept edit" not in cleared
+
+
+def check_terminal_preferences(binary, profile):
+    """Cross-check TERM against the stored RTBBS values, including unequal flag pairs."""
+    cases = (
+        ("alice", "ja", "ON"),
+        ("bob", "en", "OFF"),
+        ("carol", "ja", "OFF"),
+        ("dan", "en", "ON"),
+    )
+    with tempfile.TemporaryDirectory(prefix="ln-mmm-term-") as tmp:
+        root = Path(tmp)
+
+        def start(terminal=False):
+            options = ["--database", str(root / "bbs.sqlite")]
+            if terminal:
+                options.extend(["--ui-default", profile, "--ui-allow", "rtbbs," + profile])
+            return Server(
+                binary,
+                root / "notes",
+                members=root / "members",
+                language="en",
+                telnet=terminal,
+                menu=terminal,
+                options=options,
+            )
+
+        # TERM preserves the pager inherited from another UI.
+        with closing(start()) as server:
+            for name, _, pager in cases:
+                with closing(RawClient(server.port)) as client:
+                    auth(client, name, create=True, password=SECRET)
+                    expect(client, "PAGER " + pager, "PAGER " + pager)
+                    expect(client, "PREFS SAVE", "PREFS SAVED en " + pager)
+
+        with closing(start(terminal=True)) as server:
+            for name, language, _ in cases:
+                with closing(Client(server.port)) as client:
+                    login(client, name)
+                    client.cmd("term", TERM)
+                    client.cmd("lang " + language, TERM)
+                    client.cmd("size 100 30", TERM)
+                    # Unlike a terminal report, an explicit size must be valid on both axes.
+                    for invalid in ("19 31", "241 31", "101 4", "101 101"):
+                        client.cmd("size " + invalid, TERM)
+                    expected = f"LANG {language}  SIZE 100 30".encode()
+                    assert expected in client.cmd("save", TERM)
+                    client.cmd("lang en" if language == "ja" else "lang ja", TERM)
+                    client.cmd("size 80 24", TERM)
+                    assert expected in client.cmd("load", TERM), (profile, name, language)
+                    client.cmd(".", MAIN)
+                    client.send(b"off\r\n")
+                    disconnected(client)
+
+        # SAVE echoes the current connection. Only a fresh reader proves persistence.
+        with closing(start()) as server:
+            for name, language, pager in cases:
+                with closing(RawClient(server.port)) as client:
+                    auth(client, name, password=SECRET)
+                    expect(client, "PREFS", f"PREFS STORED {language} {pager}")
+                    expect(client, "PAGER", "PAGER " + pager)
+        print(f"PASS: {profile} TERM save/load and restart, ja/en x pager ON/OFF")
+
+
 def run(binary, vaultctl, profile="mmm"):
     binary, vaultctl = (str(Path(path).resolve()) for path in (binary, vaultctl))
+    check_terminal_preferences(binary, profile)
     with tempfile.TemporaryDirectory(prefix="ln-mmm-services-") as tmp:
         root = Path(tmp)
         vault = root / "vault"
@@ -117,6 +219,7 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"MMM mail" in bob.cmd("find private text", MAIL)
                 assert b"MMM mail" in bob.cmd("news 2000-01-01", MAIL)
                 assert b"unavailable" in bob.cmd("killmail 1 confirm", MAIL)
+                assert b"Invalid command or argument" in bob.cmd("delete 1", MAIL)
                 delivered = bob.cmd("read 1", MAIL)
                 assert b"private text" in delivered and b"Alice signature" in delivered
                 assert b"personal file" in bob.cmd("save 1", MAIL)
@@ -128,14 +231,19 @@ def run(binary, vaultctl, profile="mmm"):
                 alice.cmd("not seen", b"Text> ")
                 alice.cmd(".", b"Editor>> ")
                 assert b"Mail sent" in alice.cmd("w", MAIL)
+                assert b"Invalid command or argument" in alice.cmd("killmail 2", MAIL)
                 assert b"retracted" in alice.cmd("killmail 2 confirm", MAIL)
                 assert b"retractable" not in bob.cmd("inbox", MAIL)
                 alice.cmd(".", MAIN)
                 bob.cmd(".", MAIN)
 
+                check_personal_file(bob)
+
                 alice.cmd("filer", FILER)
                 assert b"Manual.txt" in alice.cmd("list", FILER)
                 assert b"Manual.txt" in alice.cmd("find *.txt", FILER)
+                for invalid in ("cd a|b", "find a|b", "add 1x", "get 1 2", "putbatch a|b"):
+                    assert b"Invalid command or argument" in alice.cmd(invalid, FILER)
                 assert b"fixture" in alice.cmd("info 1", FILER)
                 assert b"File selected" in alice.cmd("add 1", FILER)
                 if os.name == "posix":
@@ -148,6 +256,8 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"one file" in alice.cmd("batch", FILER)
                 assert b"requires ZMODEM" in alice.cmd("resume", FILER)
                 alice.cmd("protocol zmodem", FILER)
+                assert b"Protocol: xmodem-1k" in alice.cmd("PrOtOcOl   xmodem-1k", FILER)
+                assert b"Protocol: zmodem" in alice.cmd("protocol zmodem", FILER)
                 alice.cmd(".", MAIN)
 
                 alice.cmd("chat", CHAT)
@@ -172,6 +282,7 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"Alice-synth" in alice.cmd("findfield handle Alice-synth", TERM)
                 assert b"Profile saved" in alice.cmd("set interests PrivateHobby", TERM)
                 assert b"Profile saved" in alice.cmd("privacy interests private", TERM)
+                assert b"Invalid command or argument" in alice.cmd("privacy interests MEMBERS", TERM)
                 bob.cmd("term", TERM)
                 assert b"PrivateHobby" not in bob.cmd("profile alice", TERM)
                 assert b"No matching profiles" in bob.cmd("find PrivateHobby", TERM)

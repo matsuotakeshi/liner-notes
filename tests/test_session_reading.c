@@ -7,6 +7,7 @@
 typedef struct {
     int op;
     int action;
+    int structured;
     int scope;
     int unread;
     uint32_t number;
@@ -26,6 +27,7 @@ static void capture(Session *s, OperationRequest *request) {
     ReadingTrace *trace = s->connection.io.context;
     assert(!trace->op);
     trace->op = request->op;
+    trace->structured = s->core.structured;
     trace->action = request->action;
     trace->scope = request->scope;
     trace->unread = request->notes_unread;
@@ -107,6 +109,12 @@ static void requests(Session *s) {
     ReadingTrace trace = enter(s, "SEARCHFROM 9 MiXeD Text", 1);
     assert(trace.op == 'f' && trace.cursor == 9 && !strcmp(trace.title, "MiXeD Text"));
     assert(!enter(s, "SEARCHFROM 9", 1).op && !enter(s, "SEARCH a\tb", 1).op);
+    assert(!strcmp(enter(s, "SEARCHFROM", 1).output, "ERR search cursor\r\n"));
+    assert(!strcmp(enter(s, "SEARCHFROM 0 x", 1).output, "ERR search cursor\r\n"));
+    assert(!strcmp(enter(s, "SEARCHFROM 2 ", 1).output, "ERR search query\r\n"));
+    trace = enter(s, "SEARCHFROM 2147483647  leading", 1);
+    assert(trace.cursor == 2147483647u && !strcmp(trace.title, " leading"));
+    assert(!enter(s, "SEARCHFROM 2147483648 words", 1).op);
     assert(!enter(s, "SEARCHFROMX", 0).op);
     trace = enter(s, "AUDIT 10 ARTICLE 4", 1);
     assert(trace.op == 'A' && trace.number == 10 && trace.article == 4);
@@ -125,6 +133,46 @@ static void requests(Session *s) {
     assert(!strcmp(enter(s, "RESPOND Title", 1).output, "ERR no current article\r\n"));
 }
 
+/** Rejected starts must not activate reading or replace an earlier scan. */
+static void rejected_scans(Session *s) {
+    SessionRtbbsState *ui = rtbbs(s);
+    ui->presentation.ui.enabled = 1;
+    ui->presentation.ui.language = LANGUAGE_EN;
+    ui->presentation.ui.view = UI_ARTICLE;
+    ui->presentation.classic_area = CM_BOARD;
+    s->core.current = 11;
+    ui->reading.scan.board = 3;
+    ui->reading.scan.cursor = 71;
+    strcpy(ui->reading.scan.title, "saved");
+    char board[] = "SCAN DESC ALL * needle";
+    char mail[] = "MAIL SCAN ASC";
+    for (int route = 0; route < 4; route++) {
+        ReadingTrace trace = {0};
+        s->connection.io.context = &trace;
+        if (route == 0) {
+            assert(session_impl_extended_command(s, board));
+            assert(trace.cursor == UINT32_MAX && !strcmp(trace.title, "needle"));
+        } else if (route == 1) {
+            assert(session_impl_classic_commands(s, "P"));
+            assert(trace.cursor == 10 && ui->presentation.classic_direction == 1);
+        } else if (route == 2) {
+            assert(session_impl_mail_command(s, mail));
+            assert(trace.cursor == 1);
+        } else {
+            ui->mail_state.mail.reading = 1;
+            ui->mail_state.mail.current = 9;
+            assert(session_impl_classic_commands(s, "+1"));
+            assert(trace.cursor == 10 && ui->presentation.classic_direction == 0);
+        }
+        assert(trace.op == (route < 2 ? 'Z' : 'm'));
+        assert(trace.structured == (route >= 2) && !s->core.structured);
+        assert(!strcmp(trace.output, "ERR board busy\r\n") && !s->core.pending);
+        assert(!ui->reading.reader.active && ui->reading.scan.board == 3);
+        assert(ui->reading.scan.cursor == 71 && !strcmp(ui->reading.scan.title, "saved"));
+        s->connection.io.context = NULL;
+    }
+}
+
 void session_reading_test(void) {
     static const SessionUiAdapter observer = {
         .prepare_request = capture, .emit = emit, .help = emit};
@@ -140,6 +188,7 @@ void session_reading_test(void) {
     routing(s);
     navigation(s);
     requests(s);
+    rejected_scans(s);
     free(state);
     free(s);
 }

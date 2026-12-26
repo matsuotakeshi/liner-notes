@@ -2,6 +2,10 @@
 
 <a id="doors-setup"></a>
 
+WANI-BBSの `g`、NET-COCKの `GAMES` は番号を省くと一覧を開きます。たとえば登録番号7を選ぶには `g 7` または `GAMES 7` を使います。BIG-Modelではゲーム一覧で番号を入力し、空行で一覧を再表示します。`0` で拡張メニューへ戻ります。
+
+Use `g` in WANI-BBS or `GAMES` in NET-COCK to list games. Add a number to select a game. In the BIG-Model game list, enter a game number, press Enter to refresh the list, or enter `0` to return to extensions.
+
 初回設定と既存StarRoute/Clansを保持した追加手順は [詳細導入マニュアルのゲーム設定](external-games.md#doors-setup)を参照してください。この文書は設定形式・動作・ゲーム別の補足です。
 
 `--doors /絶対パス/doors.conf`、rc.dでは `liner_notes_doors` で設定ファイルを指定します。省略時は登録ゲームなしです。変更は再起動で反映します。
@@ -15,9 +19,18 @@
 
 番号の重複、形式の不正、実行できないファイル、存在しない作業ディレクトリがある場合は、設定全体をエラーとして起動を中止します。不正な行だけを読み飛ばして一部のゲームを有効にする動作ではありません。
 
+ゲーム番号は数値で照合するため、たとえば `26` と `026` は重複します。
+AREA-PC88ロビーの専用経路は番号に加えて `route=areapc88` の指定が必要です。
+専用経路や一般Doorの隔離サービスで起動に失敗した場合は、そのサービスの設定と
+稼働状態を確認してください。BBSと同じ権限での再起動は行いません。
+
 メニュー表示中の `GAME` / `GAMES` で専用ゲームメニューに移り、利用可能なゲームを表示します。番号だけで起動し、終了・制限時間・Ctrl-]で同じゲーム一覧へ戻ります。Enter / L / ? は一覧再表示、0 / EXIT / MENU は主画面へ戻ります。ゲーム番号が記事番号として扱われることはありません。満員の場合はその旨を表示します。登録なし・会員レベル不足で一覧が空の場合も案内を表示します。
 
-`DOOR 番号` による直接起動も維持し、この場合は元のBBS画面へ戻ります。RAWとWebコネクタの `GAMES` は従来どおり機械向け一覧だけを返し、ゲームメニューへは移りません。Telnetクライアント自身がCtrl-]を捕捉する場合は、そのクライアントの送信機能を使ってください。接続切断や権限剥奪ではゲームのプロセス群を終了します。CONNECTIONSにはDOORと表示します。
+RTBBSでゲーム一覧を開いても、保管庫や会員一覧の表示設定は変わりません。
+
+In RTBBS, opening the game list leaves the display settings for files and members unchanged.
+
+`DOOR 番号` による直接起動も維持し、この場合は元のBBS画面へ戻ります。RAWとWebコネクタの `GAMES` は従来どおり機械向け一覧だけを返し、ゲームメニューへは移りません。一覧は空き枠の予約を兼ねません。RAWで `ERR game busy` が返ったときは、時間を置いて再度起動してください。Telnetクライアント自身がCtrl-]を捕捉する場合は、そのクライアントの送信機能を使ってください。接続切断や権限剥奪ではゲームのプロセス群を終了します。CONNECTIONSにはDOORと表示します。
 
 実行は登録済みのファイルだけです。利用者の文字列をシェルコマンドへ展開しません。引数が必要なゲームは設置者が固定引数のラッパーを用意してください。rootで動くruntimeからのゲーム起動は拒否します。
 
@@ -32,6 +45,15 @@
 - `LINER_DOOR_DROP_DIR`: 起動ごとの非公開ドロップファイル用ディレクトリの絶対パス。ドロップファイルを使わない場合は空
 
 TelnetのNAWS通知によるサイズ変更は、Door実行中もPTYへ反映します。
+端末を29列や29行に変更しても、サイズ通知に含まれる数値を復帰キーとして扱うことはありません。
+
+Resizing the terminal to 29 columns or rows does not exit a Door. The size report is separate from the Ctrl-] keystroke.
+
+ゲームへの切り替え時と終了時には、BBSの入力バッファに残った先行入力を破棄します。
+次のコマンドは戻り先の画面を確認してから送ってください。後から回線に届く入力は別に処理されます。
+
+At game entry and exit, the BBS discards typeahead in its current input buffer.
+Wait for the return screen before sending a command. Bytes arriving later are processed separately.
 
 <a id="shared-door-isolation"></a>
 
@@ -78,6 +100,7 @@ BBSと同じ幅20〜240列・高さ5〜100行を使い、範囲外（0を含む�
 不完全な通知は完結するまで反映せず、長さの不正な通知や交渉されていない通知は無視します。
 NAWSの取り消し（WONT）で値が0に戻った場合もBBSと同じ既定サイズへ戻します。
 同一サイズへの変更でTIOCSWINSZを繰り返さず、PTYの現在値と異なる場合だけ更新します。
+たとえば241列・37行の通知では80列・37行になります。幅と高さのうち範囲内の値はそのまま使います。
 内蔵SSHでも、クライアントから端末サイズの変更とキー入力を続けて受信した場合は、変更をPTYに反映してからその入力をゲームに渡します。連続してサイズが変わった場合は、入力に先行する変更を処理するまで、その入力は接続内で保留されます。
 
 `COLUMNS`と`LINES`は起動時の値で、実行中には更新されません。Door側は

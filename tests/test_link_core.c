@@ -15,6 +15,7 @@ static LinkOutcome health, post_failure;
 static int enabled, readable, writable, suspended, menu, version, done, removed, on_board, match;
 static int lookup_ok, intent_ok, recover_ok, commit_ok, next_fail, body_ok, failures;
 static unsigned lookups, intents, posts, recovers, body_reads, next_reads;
+static unsigned epoch_reads, enabled_reads;
 static LinkReference stored;
 static LinkItem items[40];
 static unsigned item_count;
@@ -40,6 +41,7 @@ static void reset(void) {
     version = 4;
     suspended = menu = removed = next_fail = failures = 0;
     lookups = intents = posts = recovers = body_reads = next_reads = item_count = 0;
+    epoch_reads = enabled_reads = 0;
     stored = (LinkReference){0};
     memset(items, 0, sizeof(items));
     saved_body[0] = saved_title[0] = saved_alias[0] = 0;
@@ -49,6 +51,7 @@ LinkOutcome link_repository_health(void) {
     return health;
 }
 int link_repository_enabled(uint32_t board, uint32_t user) {
+    enabled_reads++;
     return enabled && board == 1 && user == 7;
 }
 int link_repository_version(void) {
@@ -66,6 +69,7 @@ int moderation_suspended(uint32_t user) {
 }
 uint32_t moderation_epoch(uint32_t user) {
     (void)user;
+    epoch_reads++;
     return 3;
 }
 const char *members_name(uint32_t user) {
@@ -160,15 +164,19 @@ static void admission(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_BOARD_STORAGE);
     zero(&out, sizeof(out));
     assert(!lookups);
+    assert(!epoch_reads && !enabled_reads);
     health = LINK_OK;
     suspended = 1;
     assert(link_core_apply(&actor, &event, &out) == LINK_REVOKED);
+    assert(!epoch_reads && !enabled_reads);
     suspended = 0;
     actor.epoch = 2;
     assert(link_core_apply(&actor, &event, &out) == LINK_REVOKED);
+    assert(epoch_reads == 1 && !enabled_reads);
     actor.epoch = 3;
     enabled = 0;
     assert(link_core_apply(&actor, &event, &out) == LINK_DENIED);
+    assert(epoch_reads == 2 && enabled_reads == 1);
     enabled = 1;
     readable = 0;
     assert(link_core_apply(&actor, &event, &out) == LINK_DENIED);
@@ -185,8 +193,11 @@ static void admission(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_POSTING_DENIED);
     menu = 0;
     actor.user = 0;
+    epoch_reads = enabled_reads = 0;
     assert(link_core_apply(&actor, &event, &out) == LINK_DENIED);
     assert(link_core_apply(NULL, &event, &out) == LINK_DENIED);
+    assert(!epoch_reads && enabled_reads == 1);
+    puts("PASS: link health and revocation precede board checks without changing guest denial");
     zero(&out, sizeof(out));
 }
 static void lookup_and_failure(void) {
@@ -196,6 +207,17 @@ static void lookup_and_failure(void) {
     assert(link_core_lookup(&actor, 1, origin, key, &ref) == LINK_OK && ref.id == 42 &&
            ref.revision == 5);
     assert(link_core_lookup(&actor, 1, "bad", key, &ref) == LINK_IDENTITY);
+    assert(link_core_lookup(&actor, 1, NULL, key, &ref) == LINK_IDENTITY);
+    assert(link_core_lookup(&actor, 1, origin, NULL, &ref) == LINK_IDENTITY);
+    char invalid[66];
+    memcpy(invalid, key, 64);
+    invalid[64] = 'f';
+    invalid[65] = 0;
+    assert(link_core_lookup(&actor, 1, origin, invalid, &ref) == LINK_IDENTITY);
+    invalid[64] = 0;
+    invalid[63] = 'F';
+    assert(link_core_lookup(&actor, 1, invalid, key, &ref) == LINK_IDENTITY);
+    assert(lookups == 1);
     zero(&ref, sizeof(ref));
     done = 0;
     assert(link_core_lookup(&actor, 1, origin, key, &ref) == LINK_STORAGE);
@@ -283,6 +305,50 @@ static void revisions_and_immutability(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.reference.revision == 8 &&
            !out.created && !posts);
 }
+static void alias_boundaries(void) {
+    static const struct {
+        const char *author;
+        const char *alias;
+    } cases[] = {
+        {"1234567890123456789012x", "@aaaaaaaa:1234567890123456789012"},
+        {"12345678901234567890éx", "@aaaaaaaa:12345678901234567890é"},
+        {"123456789012345678901é", "@aaaaaaaa:123456789012345678901"},
+        {"123456789012345678𠮷x", "@aaaaaaaa:123456789012345678𠮷"},
+        {"1234567890123456789𠮷", "@aaaaaaaa:1234567890123456789"},
+        {"12345678901234567890𠮷", "@aaaaaaaa:12345678901234567890"},
+        {"123456789012345678901𠮷", "@aaaaaaaa:123456789012345678901"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reset();
+        LinkApplied out;
+        event.author = cases[i].author;
+        assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.created);
+        assert(!strcmp(saved_alias, cases[i].alias));
+    }
+}
+
+static void replay_and_alias(void) {
+    reset();
+    LinkApplied out;
+    event.author = "123456789012345678901あ";
+    assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.created);
+    assert(!strcmp(saved_alias, "@aaaaaaaa:123456789012345678901"));
+    writable = 0;
+    assert(link_core_apply(&actor, &event, &out) == LINK_POSTING_DENIED);
+    zero(&out, sizeof(out));
+    writable = 1;
+    assert(link_core_apply(&actor, &event, &out) == LINK_OK && !out.created);
+    assert(out.reference.id == 42 && out.reference.revision == 1);
+    assert(posts == 2 && intents == 1 && recovers == 1);
+    event.kind = 'T';
+    event.revision++;
+    event.author = "1234567890123456789あい";
+    assert(link_core_apply(&actor, &event, &out) == LINK_OK && !out.created);
+    assert(!strcmp(saved_alias, "@aaaaaaaa:1234567890123456789あ"));
+    assert(posts == 2 && intents == 2 && recovers == 2);
+    puts("PASS: link replay rechecks posting access and author aliases preserve UTF-8 boundaries");
+}
+
 static void create_and_tombstone(void) {
     reset();
     LinkApplied out;
@@ -349,6 +415,8 @@ int main(void) {
     lookup_and_failure();
     visibility_and_pages();
     revisions_and_immutability();
+    alias_boundaries();
+    replay_and_alias();
     create_and_tombstone();
     durable_failures_and_validation();
     puts(
