@@ -356,6 +356,19 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('session_impl_normalize_command', session)
         self.assertIn("tests/test_session_ui.c", compile_recipe("test-adapters"))
 
+    def test_runtime_sockets_do_not_depend_on_sessions_or_storage(self):
+        source = SRC / 'runtime_socket.c'
+        runtime = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_options.c').exists():  # Archived quality baseline.
+            self.assertIn('TCP_NODELAY', runtime)
+            return
+        self.assertEqual(compile_recipe('runtime').count('src/runtime_socket.c'), 1)
+        local = {name for name in reachable(source) if (SRC / name).is_file()}
+        self.assertEqual(local, {'runtime_socket.h'})
+        self.assertIn('runtime_socket_prepare_peer (', runtime)
+        self.assertIn('runtime_socket_listen (', runtime)
+        self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen) \(')
+
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
         runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
         if (SRC / 'runtime_options.c').exists():

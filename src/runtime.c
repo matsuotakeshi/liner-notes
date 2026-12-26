@@ -35,50 +35,20 @@
 #include "member_login.h"
 #include <limits.h>
 #include <openssl/crypto.h>
+#include "runtime_socket.h"
 #ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
-typedef SOCKET socket_t;
 typedef WSAPOLLFD pollfd_t;
-#define INVALID INVALID_SOCKET
-#define close_socket closesocket
 #define poll_sockets WSAPoll
-static int retryable(void) {
-    int e = WSAGetLastError();
-    return e == WSAEWOULDBLOCK || e == WSAEINTR;
-}
-static int nonblock(socket_t s) {
-    u_long one = 1;
-    return ioctlsocket(s, FIONBIO, &one);
-}
 static uint64_t now_ms(void) {
     return GetTickCount64();
 }
 #else
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <arpa/inet.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <errno.h>
 #include <poll.h>
 #include <time.h>
-typedef int socket_t;
 typedef struct pollfd pollfd_t;
-#define INVALID (-1)
-#define close_socket close
 #define poll_sockets poll
-static int retryable(void) {
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
-}
-static int nonblock(socket_t s) {
-    int flags = fcntl(s, F_GETFL);
-    if (flags < 0 || fcntl(s, F_SETFD, FD_CLOEXEC) < 0)
-        return -1;
-    return fcntl(s, F_SETFL, flags | O_NONBLOCK);
-}
 static uint64_t now_ms(void) {
     struct timespec t;
     if (clock_gettime(CLOCK_MONOTONIC, &t)) {
@@ -89,28 +59,13 @@ static uint64_t now_ms(void) {
 }
 #endif
 
-static int listener_error(socket_t listener, const char *operation, const char *address,
-                          unsigned port) {
-#ifdef _WIN32
-    int error = WSAGetLastError();
-    fprintf(stderr, "listen setup failed: %s %s:%u: Winsock error %d\n", operation, address, port,
-            error);
-#else
-    int error = errno;
-    fprintf(stderr, "listen setup failed: %s %s:%u: %s (errno=%d)\n", operation, address, port,
-            strerror(error), error);
-#endif
-    if (listener != INVALID)
-        close_socket(listener);
-    return 1;
-}
-
 #define SLOTS slot_capacity
 #define CAP (INPUT_LINE_MAX + 4096)
 #define OUT_CAP (CONTENT_DISPLAY * 2)
+_Static_assert(CAP <= INT_MAX && OUT_CAP <= INT_MAX, "socket transfer count must fit int");
 #include <stddef.h>
 typedef struct {
-    socket_t fd;
+    RuntimeSocket fd;
     char peer[64];
     uint64_t rx_bytes, tx_bytes;
     int userlog_registered;
@@ -177,7 +132,7 @@ static int save_disconnect_preferences(const Session *s) {
 /* The final account change must precede the end record. A failed update
  * leaves the journal for recovery rather than appending a misleading end. */
 static int finish_userlog(const Connection *c) {
-    if (c->fd == INVALID || !c->userlog_registered) {
+    if (c->fd == RUNTIME_SOCKET_INVALID || !c->userlog_registered) {
         return 1;
     }
     int slot = c->app.core.slot;
@@ -211,7 +166,7 @@ static void discard_output(Connection *c) {
 }
 
 static void drop(Connection *c) {
-    if (c->fd == INVALID) {
+    if (c->fd == RUNTIME_SOCKET_INVALID) {
         return; /* Unused slots contain no live secrets/resources. */
     }
     if (c->app.core.id) {
@@ -230,8 +185,9 @@ static void drop(Connection *c) {
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
     ln_ssh_free(c->ssh);
     c->ssh = NULL;
-    if (c->fd != INVALID)
-        close_socket(c->fd);
+    if (c->fd != RUNTIME_SOCKET_INVALID) {
+        runtime_socket_close(c->fd);
+    }
     session_dispose(&c->app);
     terminal_dispose(&c->terminal);
     /* Only output bytes ever written can contain data. Avoid touching several
@@ -241,7 +197,7 @@ static void drop(Connection *c) {
     OPENSSL_cleanse(c, offsetof(Connection, app));
     OPENSSL_cleanse((char *)c + offsetof(Connection, used),
                     sizeof(*c) - offsetof(Connection, used));
-    c->fd = INVALID;
+    c->fd = RUNTIME_SOCKET_INVALID;
 }
 static ConnectionState connection_state(Connection *c) {
     Session *s = &c->app;
@@ -317,7 +273,7 @@ static int advance_cursor(ConnectionCursor *cursor) {
     while (cursor->next < SLOTS) {
         int slot = cursor->next++;
         Connection *c = &connections[slot];
-        if (c->fd != INVALID) {
+        if (c->fd != RUNTIME_SOCKET_INVALID) {
             cursor->slot = slot;
             cursor->current = c;
             return 1;
@@ -355,7 +311,7 @@ static Connection *completion_slot(const BoardResult *r) {
 }
 
 static int live_transport_matches(const Connection *c, const BoardResult *r) {
-    return c->fd != INVALID && c->app.core.id == r->session;
+    return c->fd != RUNTIME_SOCKET_INVALID && c->app.core.id == r->session;
 }
 
 /* The typed page and RAW reply must describe the same filtered catalog. */
@@ -1095,20 +1051,11 @@ static size_t receive_window(const Connection *c) {
     return connection_receive_window(c->used, CAP);
 }
 
-/* Match the SSH channel contract: zero means try later, negative means
- * disconnect. A zero from the socket itself means EOF, never a retry. */
-static int plain_progress(int count) {
-    if (count > 0) {
-        return count;
-    }
-    return count < 0 && retryable() ? 0 : -1;
-}
-
 static int write_pending(Connection *c) {
     const unsigned char *data = c->output + c->pending.head;
     size_t size = c->pending.queued;
     int written = c->ssh ? ln_ssh_write(c->ssh, data, size)
-                         : plain_progress((int)send(c->fd, (const char *)data, (int)size, 0));
+                         : runtime_socket_write(c->fd, data, size);
     if (written <= 0) {
         return written == 0;
     }
@@ -1122,7 +1069,7 @@ static int write_pending(Connection *c) {
 static int read_available(Connection *c, size_t size) {
     unsigned char *data = c->input + c->used;
     int received = c->ssh ? ln_ssh_read(c->ssh, data, size)
-                          : plain_progress((int)recv(c->fd, (char *)data, (int)size, 0));
+                          : runtime_socket_read(c->fd, data, size);
     if (received < 0) {
         return 0;
     }
@@ -1180,7 +1127,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     } else {
         advance(c, now, 1);
     }
-    if (c->fd == INVALID) {
+    if (c->fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
     ConnectionState state = connection_state(c);
@@ -1198,20 +1145,16 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
 
 /* Accepted sockets belong to the caller until the slot takes ownership.
  * Keep the raw descriptor open only if it can be attached immediately. */
-static int prepare_accepted_socket(socket_t fd) {
+static int prepare_accepted_socket(RuntimeSocket fd) {
     int slot = -1;
     for (int i = 0; i < SLOTS; i++) {
-        if (connections[i].fd == INVALID) {
+        if (connections[i].fd == RUNTIME_SOCKET_INVALID) {
             slot = i;
             break;
         }
     }
-    if (slot < 0 || shutdown_state.drain || next_id > CONTENT_ID_MAX || nonblock(fd)) {
-        return -1;
-    }
-    /* Interactive commands and connector receipts must not wait for a delayed ACK. */
-    int no_delay = 1;
-    if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&no_delay, sizeof(no_delay))) {
+    if (slot < 0 || shutdown_state.drain || next_id > CONTENT_ID_MAX ||
+        !runtime_socket_prepare_peer(fd)) {
         return -1;
     }
     return slot;
@@ -1269,16 +1212,16 @@ static ConnectionStart start_connection(int slot, LnSshServer *ssh, const Sessio
     return START_READY;
 }
 
-static int accept_connection(socket_t listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
     struct sockaddr_in peer;
     socklen_t peer_size = sizeof(peer);
-    socket_t fd = accept(listener, (struct sockaddr *)&peer, &peer_size);
-    if (fd == INVALID) {
+    RuntimeSocket fd = accept(listener, (struct sockaddr *)&peer, &peer_size);
+    if (fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
     int slot = prepare_accepted_socket(fd);
     if (slot < 0) {
-        close_socket(fd);
+        runtime_socket_close(fd);
         return 1;
     }
     Connection *c = &connections[slot];
@@ -1311,7 +1254,7 @@ typedef struct {
     int timeout;
 } RuntimePoll;
 
-static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot) {
+static void watch_socket(RuntimePoll *poll, RuntimeSocket fd, short events, int slot) {
     unsigned index = poll->count++;
     /* Initialize the whole active entry, including revents, on each pass. */
     poll->fds[index] = (pollfd_t){.fd = fd, .events = events};
@@ -1354,7 +1297,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     watch_socket(poll, c->fd, socket_interests(c, plan), slot);
 }
 
-static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) {
+static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh) {
     poll->count = 0;
     watch_socket(poll, listener, POLLIN, WAKE_LISTENER);
     if (ssh) {
@@ -1378,7 +1321,7 @@ static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) 
             continue;
         }
         /* A command may have closed this session during the advance. */
-        if (c->fd == INVALID) {
+        if (c->fd == RUNTIME_SOCKET_INVALID) {
             continue;
         }
         if (!userlog_update(cursor.slot, c->app.core.user, now)) {
@@ -1424,7 +1367,7 @@ static void drain_sessions(uint64_t clock) {
 
 /* Finish existing sockets before reusing a slot, regardless of where the
  * listeners appear in the poll array. Plain accepts still precede SSH. */
-static int dispatch_poll(const RuntimePoll *poll, socket_t listener, LnSshServer *ssh,
+static int dispatch_poll(const RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh,
                          const SessionUiConfig *ui) {
     int plain_ready = 0;
     int ssh_ready = 0;
@@ -1443,14 +1386,14 @@ static int dispatch_poll(const RuntimePoll *poll, socket_t listener, LnSshServer
         return 0;
     }
     if (ssh && ssh_ready) {
-        return accept_connection((socket_t)ln_ssh_listener(ssh), ssh, ui);
+        return accept_connection((RuntimeSocket)ln_ssh_listener(ssh), ssh, ui);
     }
     return 1;
 }
 
 /* Finish the prepared part of the poll cycle on a log failure. Existing
  * sockets are serviced before accepting either listener into a free slot. */
-static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
     int result = 0;
     while (!stopping) {
         uint64_t clock = now_ms();
@@ -1471,7 +1414,7 @@ static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiCo
             stopping = 1;
         }
         if (poll_sockets(events.fds, events.count, events.timeout) < 0) {
-            if (retryable()) {
+            if (runtime_socket_retryable()) {
                 continue;
             }
             return 1;
@@ -1697,51 +1640,20 @@ static int start_board_services(RuntimeOptions *options) {
     return 0;
 }
 
-/* Publish the descriptor only after all setup steps succeed. listener_error
- * captures the OS error before closing a partially configured socket. */
-static int open_listener(struct sockaddr_in addr, const char *bind_address, socket_t *out) {
+/* Slots start empty. Announce the bound port only after socket setup succeeds. */
+static int open_listener(struct sockaddr_in addr, const char *bind_address, RuntimeSocket *out) {
     for (int i = 0; i < SLOTS; i++) {
-        connections[i].fd = INVALID;
+        connections[i].fd = RUNTIME_SOCKET_INVALID;
     }
-    socket_t listener = socket(AF_INET, SOCK_STREAM, 0);
-    unsigned requested_port = (unsigned)ntohs(addr.sin_port);
-    if (listener == INVALID) {
-        return listener_error(listener, "socket", bind_address, requested_port);
+    if (runtime_socket_listen(addr, bind_address, SLOTS, out, &service_port)) {
+        return 1;
     }
-#ifndef _WIN32
-    /* Rebind after our closed connections enter TIME_WAIT. Do not use
-     * SO_REUSEPORT: a second live server must still fail to bind. Winsock's
-     * SO_REUSEADDR has different exclusivity semantics, so leave it unchanged. */
-    int reuse_address = 1;
-    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse_address, sizeof(reuse_address))) {
-        return listener_error(listener, "setsockopt(SO_REUSEADDR)", bind_address, requested_port);
-    }
-#endif
-    if (nonblock(listener)) {
-        return listener_error(listener, "nonblock", bind_address, requested_port);
-    }
-    if (bind(listener, (struct sockaddr *)&addr, sizeof(addr))) {
-        return listener_error(listener, "bind", bind_address, requested_port);
-    }
-    if (listen(listener, SLOTS)) {
-        return listener_error(listener, "listen", bind_address, requested_port);
-    }
-#ifdef _WIN32
-    int addrlen = sizeof(addr);
-#else
-    socklen_t addrlen = sizeof(addr);
-#endif
-    if (getsockname(listener, (struct sockaddr *)&addr, &addrlen)) {
-        return listener_error(listener, "getsockname", bind_address, requested_port);
-    }
-    service_port = (unsigned)ntohs(addr.sin_port);
     printf("LISTEN %s %u\n", bind_address, service_port);
     fflush(stdout);
-    *out = listener;
     return 0;
 }
 
-static void stop_services(socket_t listener, LnSshServer *ssh_server) {
+static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
     ConnectionCursor cursor = {0};
     while (advance_cursor(&cursor)) {
         drop(cursor.current);
@@ -1756,7 +1668,7 @@ static void stop_services(socket_t listener, LnSshServer *ssh_server) {
     }
 #endif
     ln_ssh_server_free(ssh_server);
-    close_socket(listener);
+    runtime_socket_close(listener);
     userlog_close();
     board_stop();
     vault_bridge_close();
@@ -1792,7 +1704,7 @@ static int initialize_site(RuntimeOptions *options, int argc, char **argv) {
 static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
                  struct sockaddr_in addr) {
     LnSshServer *ssh_server = NULL;
-    socket_t listener = INVALID;
+    RuntimeSocket listener = RUNTIME_SOCKET_INVALID;
     int result = start_ssh(options, ssh_config, &ssh_server);
     if (result) {
         return result;
