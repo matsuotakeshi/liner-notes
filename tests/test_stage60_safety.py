@@ -41,16 +41,47 @@ def invalid_text_edits(profile):
         yield 'noncanonical mode', [event('V', '1 01')]
 
 
+def invalid_board_ids(moves):
+    """Valid row framing, invalid positive IDs or move boundaries."""
+    if moves:
+        cases = (
+            ('M', '03 4 1'),
+            ('M', '3 +4 1'),
+            ('S', '3 4 01'),
+            ('M', '3  4 1'),
+            ('S', '3 4 1 '),
+            ('M', '3 4 0'),
+            ('S', '3 4 2147483647'),
+            ('M', '3 4 4294967297'),
+        )
+    else:
+        cases = (('R', '0'), ('P', '03'), ('R', '+3'), ('P', '3 '), ('R', '4294967299'))
+    for kind, text in cases:
+        yield repr(text), [dict(kind=kind, actor=1, target=1, time=1, text=text)]
+
+
 def reject_invalid_edits(binary, board, users, retention):
     """Exercise the real loaders with checksums and consecutive sequence IDs."""
-    for path, magic, diagnostic in (
-        (board.with_suffix('.boardpolicy'), b'LNBDP001', b'board policy:'),
-        (users.with_suffix('.profile'), b'LNPROF01', b'profile:'),
+    for path, magic, diagnostic, cases in (
+        (
+            board.with_suffix('.boardpolicy'),
+            b'LNBDP001',
+            b'board policy:',
+            invalid_text_edits(False),
+        ),
+        (users.with_suffix('.profile'), b'LNPROF01', b'profile:', invalid_text_edits(True)),
+        (board.with_suffix('.boardmoves'), b'LNBMOV01', b'board policy:', invalid_board_ids(True)),
+        (
+            board.with_suffix('.boardaccess'),
+            b'LNBACC01',
+            b'board access: cannot open',
+            invalid_board_ids(False),
+        ),
     ):
         original = path.read_bytes()
         assert original.startswith(magic)
         try:
-            for reason, events in invalid_text_edits(magic == b'LNPROF01'):
+            for reason, events in cases:
                 damaged = retention.encode(magic, events)
                 path.write_bytes(damaged)
                 result = subprocess.run(

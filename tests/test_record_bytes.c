@@ -336,6 +336,14 @@ static void journal_numbers(void) {
     assert(cursor == last && value == UINT64_MAX);
     assert(journal_number64(&cursor, 100001, '\0', &value) && value == 100001);
     assert(!*cursor);
+    uint32_t field = 0;
+    cursor = "4294967295 4294967296";
+    assert(journal_number32(&cursor, UINT32_MAX, ' ', &field) && field == UINT32_MAX);
+    last = cursor;
+    assert(!journal_number32(&cursor, UINT32_MAX, '\0', &field));
+    assert(cursor == last && field == UINT32_MAX);
+    cursor = "0";
+    assert(journal_number32(&cursor, 0, '\0', &field) && !field && !*cursor);
     puts("PASS: canonical journal numbers, overflow and cursor boundaries");
 }
 
