@@ -251,60 +251,79 @@ int storage_init(const char *path) {
     database[0] = directory[0] = 0;
     return 0;
 }
+/* Each slot belongs to this open stream and is finalized by release_stream_buffers.
+ * A failed lookup or update must return to the caller's transaction handler. */
+static sqlite3_stmt *stream_statement(Store *s, sqlite3_stmt **slot, const char *query) {
+    if (!*slot && sqlite3_prepare_v2(s->db, query, -1, slot, NULL) != SQLITE_OK) {
+        return NULL;
+    }
+    if (sqlite3_bind_int64(*slot, 1, s->id) != SQLITE_OK) {
+        sqlite3_finalize(*slot);
+        *slot = NULL;
+        return NULL;
+    }
+    return *slot;
+}
+
+static int reset_stream_statement(sqlite3_stmt *q) {
+    /* Even a failed step may still hold the caller's SQLITE_STATIC block. */
+    int reset = sqlite3_reset(q);
+    int cleared = sqlite3_clear_bindings(q);
+    return reset == SQLITE_OK && cleared == SQLITE_OK;
+}
+
 static int length_refresh(Store *s) {
-    if (!s->get_length && sqlite3_prepare_v2(s->db, "SELECT length FROM streams WHERE id=?", -1,
-                                             &s->get_length, NULL) != SQLITE_OK)
+    sqlite3_stmt *q = stream_statement(s, &s->get_length, "SELECT length FROM streams WHERE id=?");
+    if (!q) {
         return 0;
-    sqlite3_stmt *q = s->get_length;
-    int ok = 1;
-    if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        ok = sqlite3_step(q) == SQLITE_ROW;
-        if (ok)
-            s->length = sqlite3_column_int64(q, 0);
     }
-    sqlite3_reset(q);
-    sqlite3_clear_bindings(q);
-    return ok;
+    int found = sqlite3_step(q) == SQLITE_ROW;
+    if (found) {
+        s->length = sqlite3_column_int64(q, 0);
+    }
+    return reset_stream_statement(q) && found;
 }
+
 static int block_read(Store *s, sqlite3_int64 number, unsigned char data[BLOCK]) {
-    if (!s->get_block &&
-        sqlite3_prepare_v2(s->db, "SELECT value FROM blocks WHERE stream=? AND number=?", -1,
-                           &s->get_block, NULL) != SQLITE_OK)
+    const char *query = "SELECT value FROM blocks WHERE stream=? AND number=?";
+    sqlite3_stmt *q = stream_statement(s, &s->get_block, query);
+    if (!q) {
         return 0;
-    sqlite3_stmt *q = s->get_block;
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, number);
-    int rc = sqlite3_step(q);
-    int ok = rc == SQLITE_ROW && sqlite3_column_bytes(q, 0) == BLOCK;
-    if (ok)
-        memcpy(data, sqlite3_column_blob(q, 0), BLOCK);
-    sqlite3_reset(q);
-    sqlite3_clear_bindings(q);
-    if (rc == SQLITE_DONE) {
-        if (s->kind)
-            return row_block(s, number, data);
-        memset(data, 0, BLOCK);
-        ok = number * BLOCK >= s->length;
     }
-    return ok;
-}
-static int block_write(Store *s, sqlite3_int64 number, const unsigned char data[BLOCK]) {
-    if (!s->put_block &&
-        sqlite3_prepare_v2(
-            s->db,
-            "INSERT INTO blocks VALUES(?,?,?) ON CONFLICT(stream,number) DO UPDATE SET value=excluded.value",
-            -1, &s->put_block, NULL) != SQLITE_OK)
+    int rc = sqlite3_bind_int64(q, 2, number);
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_step(q);
+    }
+    int valid = rc == SQLITE_ROW && sqlite3_column_bytes(q, 0) == BLOCK;
+    if (valid) {
+        memcpy(data, sqlite3_column_blob(q, 0), BLOCK);
+    }
+    if (!reset_stream_statement(q)) {
         return 0;
-    sqlite3_stmt *q = s->put_block;
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int64(q, 2, number);
-    sqlite3_bind_blob(q, 3, data, BLOCK, SQLITE_STATIC);
-    int ok = sqlite3_step(q) == SQLITE_DONE;
-    sqlite3_reset(q);
-    sqlite3_clear_bindings(q);
-    return ok;
+    }
+    if (rc != SQLITE_DONE) {
+        return valid;
+    }
+    if (s->kind) {
+        return row_block(s, number, data);
+    }
+    memset(data, 0, BLOCK);
+    return number * BLOCK >= s->length;
 }
+
+static int block_write(Store *s, sqlite3_int64 number, const unsigned char data[BLOCK]) {
+    const char *query = "INSERT INTO blocks VALUES(?,?,?) ON CONFLICT(stream,number) "
+                        "DO UPDATE SET value=excluded.value";
+    sqlite3_stmt *q = stream_statement(s, &s->put_block, query);
+    if (!q) {
+        return 0;
+    }
+    int ok = sqlite3_bind_int64(q, 2, number) == SQLITE_OK &&
+             sqlite3_bind_blob(q, 3, data, BLOCK, SQLITE_STATIC) == SQLITE_OK &&
+             sqlite3_step(q) == SQLITE_DONE;
+    return reset_stream_statement(q) && ok;
+}
+
 ssize_t storage_write(int fd, const void *data, size_t bytes) {
     Store *s = lookup(fd);
     if (!s)
