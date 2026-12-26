@@ -206,6 +206,62 @@ static int allow_until(void *context) {
     return 1;
 }
 
+typedef struct {
+    Vault *vault;
+    unsigned remaining;
+    unsigned calls;
+} GuardSwitch;
+
+static int change_guard(void *context) {
+    GuardSwitch *next = context;
+    next->calls++;
+    vault_set_guard(next->vault, allow_until, &next->remaining);
+    return 1;
+}
+
+/* Copies and restores must consult the current guard for every 8 KiB
+ * block. Import checks only the journal write. A failed last block must
+ * neither retain a partial copy nor make a hidden file visible. */
+static void guarded_blocks(const char *root) {
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    char dir[3500], path[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/guarded-blocks", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    n = snprintf(path, sizeof(path), "%s/block-input", root);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    unsigned char data[8193] = {0};
+    data[8192] = 1;
+    FILE *file = fopen(path, "wb");
+    assert(file && fwrite(data, 1, sizeof(data), file) == sizeof(data) && !fclose(file));
+
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    unsigned remaining = 1;
+    vault_set_guard(v, allow_until, &remaining);
+    VaultEntry original, copy = {.id = 99};
+    assert(vault_import(v, &manager, path, "blocks", "", &original) == VAULT_OK && !remaining);
+    GuardSwitch next = {.vault = v};
+    vault_set_guard(v, change_guard, &next);
+    assert(vault_copy(v, &manager, 1, "", &copy) == VAULT_STORAGE);
+    assert(next.calls == 1 && copy.id == 99 && vault_last_id(v) == 1);
+    assert(vault_open_payload(dir, 2, NULL) < 0 && errno == ENOENT);
+    vault_set_guard(v, allow_until, &remaining);
+    remaining = 4;
+    assert(vault_copy(v, &manager, 1, "", &copy) == VAULT_OK && !remaining && copy.id == 2);
+    assert(copy.size == sizeof(data) && !memcmp(copy.sha256, original.sha256, sizeof(copy.sha256)));
+
+    remaining = 1;
+    assert(vault_hide(v, &manager, 1) == VAULT_OK && !remaining);
+    vault_set_guard(v, change_guard, &next);
+    assert(vault_restore(v, &manager, 1) == VAULT_STORAGE && next.calls == 2);
+    assert(vault_info(v, &manager, 1, &copy) == VAULT_NOT_FOUND);
+    vault_set_guard(v, allow_until, &remaining);
+    remaining = 3;
+    assert(vault_restore(v, &manager, 1) == VAULT_OK && !remaining);
+    assert(vault_info(v, &manager, 1, &copy) == VAULT_OK);
+    vault_close(v);
+}
+
 /* Import and an upload reservation both allocate the next ID. Only the
  * reservation needs a second event slot for its eventual outcome. */
 static void new_entry_order(const char *root, const char *source) {
@@ -1471,6 +1527,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
     payload_before_index(argv[1], source);
     payload_measurement(argv[1]);
