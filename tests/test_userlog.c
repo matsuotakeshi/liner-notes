@@ -336,11 +336,51 @@ static void check_interleaved_slots(const char *base) {
     userlog_close();
 }
 
+/* A busy second connection can fill the entire window of a personal
+ * request. Its events consume the budget but cannot fill the first page. */
+static void check_personal_window(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.window", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    assert(userlog_open(path));
+    assert(userlog_connect(1, "TELNET", 1000));
+    assert(userlog_update(1, 41, 1000));
+    assert(userlog_connect(2, "RAW", 2000));
+    for (unsigned i = 0; i < 128; i++) {
+        assert(userlog_update(2, 42 + i % 2, 2000 + i * 1000));
+    }
+
+    UserlogReport history;
+    UserlogSessionPage table;
+    assert(!userlog_snapshot(41, 0, 0, 0, 130000, &history));
+    assert(!userlog_session_page(41, 0, 0, 130000, &table));
+    assert(!history.count && history.next == 3);
+    assert(!table.count && table.next == 3);
+    assert(!userlog_snapshot(41, history.next, 0, 0, 130000, &history));
+    assert(!userlog_session_page(41, table.next, 0, 130000, &table));
+    assert(history.count == 1 && !history.next && history.rows[0].user == 41);
+    assert(table.count == 1 && !table.next && table.rows[0].seconds == 129);
+
+    assert(!userlog_snapshot(0, 0, 0, 0, 130000, &history));
+    assert(history.count == 1 && history.rows[0].kind == 'C' && history.next == 3);
+    assert(!userlog_session_page(0, 0, 0, 130000, &table));
+    assert(!table.count && table.next == 3);
+    assert(!userlog_session_page(41, 0, 1, 130000, &table));
+    assert(table.count == 8 && table.next == 244);
+    assert(table.rows[0].user == 43 && table.rows[7].user == 42);
+    assert(!userlog_session_page(41, table.next, 1, 130000, &table));
+    assert(table.count == 8 && table.rows[0].ordinal == 60);
+    assert(userlog_disconnect(2, 130000));
+    assert(userlog_disconnect(1, 130000));
+    userlog_close();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     check_live_stats(argv[1]);
     check_interleaved_slots(argv[1]);
     check_mixed_ordinals(argv[1]);
+    check_personal_window(argv[1]);
     char text[8192];
     assert(userlog_open(argv[1]));
     assert(userlog_connect(7, "TELNET", 1000));
