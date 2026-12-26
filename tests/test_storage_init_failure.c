@@ -72,6 +72,50 @@ static void cached_block_queries(void) {
     assert(sqlite3_close(s.db) == SQLITE_OK);
 }
 
+/* Exercise a partial first block, a whole middle block and a growing tail. */
+static void overwrite_blocks(int fd, unsigned char *expected) {
+    unsigned char patch[BLOCK + 6];
+    for (size_t i = 0; i < sizeof(patch); i++) {
+        patch[i] = (unsigned char)(i * 23 + 1);
+    }
+    memset(expected, 0x5a, 2 * BLOCK + 1);
+    assert(storage_write(fd, expected, 2 * BLOCK + 1) == 2 * BLOCK + 1);
+    assert(!storage_sync(fd));
+    assert(storage_seek(fd, BLOCK - 3, SEEK_SET) == BLOCK - 3);
+    assert(storage_write(fd, patch, sizeof(patch)) == (ssize_t)sizeof(patch));
+    memcpy(expected + BLOCK - 3, patch, sizeof(patch));
+    memset(patch, 0, sizeof(patch));
+    assert(storage_seek(fd, 0, SEEK_CUR) == 2 * BLOCK + 3);
+    assert(!storage_sync(fd));
+    assert(storage_seek(fd, 0, SEEK_END) == 2 * BLOCK + 3);
+    assert(storage_seek(fd, BLOCK - 2, SEEK_SET) == BLOCK - 2);
+    assert(storage_read(fd, patch, sizeof(patch)) == (ssize_t)sizeof(patch) - 1);
+    assert(!memcmp(patch, expected + BLOCK - 2, sizeof(patch) - 1));
+    assert(storage_read(fd, patch, 1) == 0);
+
+    Store *s = lookup(fd);
+    assert(sql(s->db, "CREATE TEMP TRIGGER stop_block BEFORE INSERT ON blocks "
+                      "WHEN NEW.number=1 BEGIN SELECT RAISE(ABORT,'second block'); END"));
+    assert(storage_seek(fd, BLOCK - 1, SEEK_SET) == BLOCK - 1);
+    assert(storage_write(fd, "XY", 2) < 0 && errno == EIO);
+    assert(s->position == BLOCK && s->dirty && s->broken);
+    idle_statements(s->db);
+    assert(storage_sync(fd) < 0 && errno == EIO);
+    assert(storage_read(fd, patch, 1) < 0 && errno == EIO);
+}
+
+static void verify_block_rollback(const char *path) {
+    unsigned char expected[2 * BLOCK + 3];
+    unsigned char copy[sizeof(expected)];
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0);
+    overwrite_blocks(fd, expected);
+    assert(!storage_close(fd));
+    assert(storage_probe(path, copy, sizeof(copy)));
+    assert(!memcmp(copy, expected, sizeof(copy)));
+    puts("PASS: cross-block overwrite, short final read and rollback on the second block");
+}
+
 static void reopen_body(const char *path) {
     assert(storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600) < 0);
     int stream = storage_open(path, O_RDWR | O_APPEND, 0);
@@ -249,6 +293,9 @@ int main(int argc, char **argv) {
     assert(!db_read_text(stream, 1, 4, body, sizeof(body)) && !body[0]);
     assert(!storage_close(stream));
     reopen_body(path);
+    written = snprintf(path, sizeof(path), "%s-blocks", argv[1]);
+    assert(written > 0 && written < (int)sizeof(path));
+    verify_block_rollback(path);
     written = snprintf(path, sizeof(path), "%s-import", argv[1]);
     assert(written > 0 && written < (int)sizeof(path));
     import_and_replace(path);
