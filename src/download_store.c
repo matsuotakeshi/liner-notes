@@ -34,7 +34,8 @@ static int prepare_receipt(const DurableRow *row, Receipt *out) {
              ? sscanf(row->text, "%79s %32s %u%n", r.subject, r.token, &r.size, &n) != 3
              : sscanf(row->text, "%79s %32s %u %11s%n", r.subject, r.token, &r.size, r.protocol,
                       &n) != 4) ||
-        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES || !reserve_receipt()) {
+        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES ||
+        !reserve_receipt()) {
         return 0;
     }
     if (row->kind == 'D')
