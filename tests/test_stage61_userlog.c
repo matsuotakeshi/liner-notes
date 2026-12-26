@@ -53,6 +53,32 @@ static void retain_sparse_slots(const char *path) {
     check_retained_pair(280000, 1);
 }
 
+/* A valid first event must still be refused in a header-only lock file. */
+static void check_lock_contents(const char *base) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s.userlog", base);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    unsigned char event[4096];
+    FILE *journal = fopen(path, "rb");
+    assert(journal && !fseek(journal, 8, SEEK_SET));
+    assert(fread(event, 1, sizeof(event), journal) == sizeof(event));
+    assert(!fclose(journal));
+
+    n = snprintf(path, sizeof(path), "%s.userlog.lock", base);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    FILE *lock = fopen(path, "ab");
+    assert(lock && fwrite(event, 1, sizeof(event), lock) == sizeof(event));
+    assert(!fclose(lock));
+    assert(!userlog_open(base));
+    userlog_close();
+    lock = fopen(path, "rb");
+    assert(lock && !fseek(lock, 0, SEEK_END) && ftell(lock) == 8 + (long)sizeof(event));
+    assert(!fclose(lock));
+    assert(!remove(path));
+    assert(userlog_open(base));
+    userlog_close();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -105,6 +131,7 @@ int main(int argc, char **argv) {
     assert(strstr(after, "LOGINS 1 SECONDS 12 "));
     retain_sparse_slots(argv[1]);
     userlog_close();
+    check_lock_contents(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
