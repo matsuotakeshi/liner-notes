@@ -685,6 +685,7 @@
       "chapter": 3,
       "sources": [
         "src/session_net_cock.c",
+        "src/session_net_cock_reader.c",
         "src/session_net_cock_display.c",
         "src/board_net_cock.c",
         "src/board_article_pages.c",

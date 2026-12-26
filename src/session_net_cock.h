@@ -3,6 +3,7 @@
 
 #include "session_mmm_internal.h"
 #include "net_cock_input.h"
+#include "net_cock_core.h"
 
 typedef enum {
     NC_IDLE,
@@ -80,6 +81,25 @@ int net_cock_secret(const Session *);
 int net_cock_ready(const Session *);
 int net_cock_editor(Session *, char *);
 void net_cock_write_menu(Session *);
+/** Submit a typed service action. Only a queued header can stage a history change. */
+int net_cock_operation(Session *s, NetCockOperation action, uint32_t id, int scope);
+/** Share explicit Y/N subscription answers across BSET, its prompt and the reader. */
+void net_cock_subscription(Session *s, uint32_t board, const char *answer);
+/** Reset the active service and render the main menu, including at scan end. */
+void net_cock_home(Session *s);
+/** Use the normal board selector for both a menu choice and a scan step. */
+void net_cock_choose_board_id(Session *s, uint32_t id);
+
+/** Copy a borrowed scan window before advancing to its first board. */
+void net_cock_scan_window(Session *s, const MmmScanList *list, uint64_t since, uint64_t until);
+/** Continue from the current selection; the caller controls receipt and drain timing. */
+void net_cock_next_article(Session *s);
+/** Interpret reader keys after the shared exit, reply, search and draft routes. */
+void net_cock_read_line(Session *s, NetInput command);
+/** Consume borrowed results synchronously. Failed jobs are handled by the dispatcher. */
+void net_cock_reader_page(Session *s, const OperationPage *result, int search);
+void net_cock_reader_header(Session *s, const OperationContent *content);
+void net_cock_reader_body(Session *s, SessionResultView result);
 void net_cock_board(Session *);
 void net_cock_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void net_cock_login(Session *, const OperationResult *);

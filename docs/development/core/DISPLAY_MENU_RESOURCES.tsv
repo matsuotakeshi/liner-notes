@@ -327,7 +327,7 @@ DISPLAY_CHAT_PROMPT	menus/chat-prompt.txt	session_chat.c, session_mmm_menu.c	UI	
 DISPLAY_DIALOG_CHAT_ROOM	menus/chat-room-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_CHAT_ROOM_MENU	menus/chat-room.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_CHAT_MENU	menus/chat.txt	session_chat.c, session_erika_k.c, session_mmm_menu.c, session_wani_bbs_display.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
-DISPLAY_NET_CHILD_BOARDS	menus/child-boards.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_CHILD_BOARDS	menus/child-boards.txt	session_net_cock_reader.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_MASH_COMMAND_LIST	menus/command-list.txt	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_COMMAND_PROMPT	menus/command-prompt.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_DELETE_CONFIRM	menus/delete-confirm.txt	session_erika_k.c, session_net_cock_display.c, session_vs_display.c, session_wwiv_display.c	―	―	―	―	―	―	UI	UI	UI	UI
@@ -1012,7 +1012,7 @@ DISPLAY_NET_UNAVAILABLE	notices/net-unavailable.txt	session_net_cock.c	―	―	�
 DISPLAY_NET_WITHDRAWN	notices/net-withdrawn.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NEWS_COMPLETE	notices/news-complete.txt	session_vs_results.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
 DISPLAY_KT_DATE_FORMAT	notices/news-date-format.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_NET_SCAN_END	notices/news-end.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_SCAN_END	notices/news-end.txt	session_net_cock_reader.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_VS_ORDER_SAVED	notices/news-order-saved.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_VS_POINTER_VALUE	notices/news-pointer.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_DIALOG_OPERATION_UNAVAILABLE	notices/operation-unavailable.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1041,8 +1041,8 @@ DISPLAY_TALK_END	notices/private-talk-end.txt	session_chat.c	UI	―	―	―	―	
 DISPLAY_TALK_OPEN	notices/private-talk-open.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_TALK_OUTSIDE_END	notices/private-talk-return.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MMM_PROTOCOL_SELECTED	notices/protocol-selected.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_NET_READ_END	notices/read-end.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_NET_READ_UNAVAILABLE	notices/read-unavailable.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_READ_END	notices/read-end.txt	session_net_cock_reader.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_READ_UNAVAILABLE	notices/read-unavailable.txt	session_net_cock_reader.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_DIALOG_REQUEST_UNAVAILABLE	notices/request-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_display.c	UI	―	UI	UI	―	―	UI	UI	UI	―
@@ -1186,7 +1186,7 @@ DISPLAY_RTBBS_MAIL_DRAFT_DETAIL	reader/mail-draft-detail.txt	session_display.c, 
 DISPLAY_MAIL_MESSAGE_END	reader/mail-end.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MAIL_MESSAGE_HEADING	reader/mail-heading.txt	session_mail.c, session_mmm_mail.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
 DISPLAY_MAIL_SCAN_END	reader/mail-scan-end.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_NET_SCAN_BOARD	reader/news-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_SCAN_BOARD	reader/news-board.txt	session_net_cock_reader.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NOTE_CONTENT_HEADING	reader/note-header.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_NOTE_PARENT_HINT	reader/parent-hint.txt	session_mmm_results.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_RT_PREVIEW_END_TEXT	reader/preview-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―

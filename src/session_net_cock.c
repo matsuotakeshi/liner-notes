@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_net_cock.h"
-#include "net_cock_core.h"
 #include "command_word.h"
 #include "date_filter.h"
 #include "editor_core.h"
@@ -24,7 +23,7 @@ static void invalid(Session *s) {
     mmm_bad_service_command(s);
 }
 
-static int operation(Session *s, NetCockOperation action, uint32_t id, int scope) {
+int net_cock_operation(Session *s, NetCockOperation action, uint32_t id, int scope) {
     OperationRequest *q = mmm_scoped_request(s, BOARD_NET_COCK, action, id, scope);
     return mmm_submit(s, q, action == NET_HEADER ? JOB_NET_HEADER : JOB_NET_OPERATION);
 }
@@ -47,49 +46,13 @@ void net_cock_login(Session *s, const OperationResult *r) {
     net_cock_enter(s);
 }
 
-static void home(Session *s) {
+void net_cock_home(Session *s) {
     NetCockUi *u = nc(s);
     u->common.screen = MAIN_SCREEN;
     u->menu = NC_MAIN_MENU;
     u->input = NC_IDLE;
     u->scanning = u->continuous = u->in_batch = u->common.close_after_batch = 0;
     net_cock_menu(s, 0);
-}
-
-static void flat_page(Session *s, uint32_t cursor, int descending, NetCockPage page) {
-    NetCockUi *u = nc(s);
-    OperationRequest *q;
-    if (u->scanning) {
-        const MmmNewsPage news = {
-            .board = s->core.board,
-            .cursor = cursor,
-            .scope = ARTICLE_HERE,
-            .since = u->since,
-            .until = u->until,
-            .descending = descending,
-        };
-        q = mmm_news_request(s, MMM_FILTERED_NEWS, news);
-    } else {
-        const MmmBrowseRange range = {.start = cursor, .descending = descending};
-        q = mmm_browse_request(s, BROWSE_FLAT_LIST, range);
-    }
-    if (mmm_submit(s, q, JOB_NET_PAGE)) {
-        u->page = page;
-        u->direction = descending;
-    }
-}
-
-static void header(Session *s, uint32_t id) {
-    operation(s, NET_HEADER, id, 0);
-}
-
-static void body(Session *s) {
-    NetCockUi *u = nc(s);
-    if (!u->selected) {
-        invalid(s);
-        return;
-    }
-    mmm_read_board_article(s, u->selected, 0, JOB_NET_BODY);
 }
 
 static void lookup_board(Session *s, const char *name) {
@@ -100,7 +63,7 @@ static void lookup_board(Session *s, const char *name) {
     }
 }
 
-static void choose_board_id(Session *s, uint32_t id) {
+void net_cock_choose_board_id(Session *s, uint32_t id) {
     if (!id) {
         lookup_board(s, "#0");
         return;
@@ -119,147 +82,10 @@ static void choose_board(Session *s, const char *arg, int write) {
     }
     uint32_t id;
     if (mmm_board_number(arg, &id)) {
-        choose_board_id(s, id);
+        net_cock_choose_board_id(s, id);
     } else {
         lookup_board(s, arg);
     }
-}
-
-static void scan_board(Session *s) {
-    NetCockUi *u = nc(s);
-    if (u->scan_index >= u->scan_count) {
-        if (u->scan_count && u->until) {
-            OperationRequest *q =
-                mmm_sequence_request(s, BOARD_NET_COCK, NET_SCAN_COMMIT, u->until);
-            mmm_submit(s, q, JOB_NET_OPERATION);
-        }
-        u->scanning = u->continuous = 0;
-        session_display_menu_or_notice(s, DISPLAY_NET_SCAN_END, NULL);
-        home(s);
-        return;
-    }
-    const DisplayListRow row = {.id = u->scan_boards[u->scan_index++]};
-    const DisplayMenuView scan = {
-        .row = &row, .list = {.scan_position = u->scan_index, .scan_total = u->scan_count}};
-    session_display_menu_or_notice(s, DISPLAY_NET_SCAN_BOARD, &scan);
-    u->write_board = 0;
-    choose_board_id(s, row.id);
-}
-
-void net_cock_board(Session *s) {
-    NetCockUi *u = nc(s);
-    u->selected = u->parent = u->last_read = u->list_cursor = 0;
-    u->history_count = 0;
-    u->common.screen = OPEN_SCREEN;
-    if (u->write_board) {
-        u->write_board = 0;
-        mmm_ui_prepare_post(s, 0);
-    } else {
-        if (!u->scanning && u->common.board_has_children)
-            session_display_menu_or_notice(s, DISPLAY_NET_CHILD_BOARDS, NULL);
-        flat_page(s, 0, 0, u->scanning ? NC_HEADER_BODY : NC_HEADERS);
-    }
-}
-
-static void show_page(Session *s, const ArticlePage *page) {
-    NetCockUi *u = nc(s);
-    u->common.screen = OPEN_SCREEN;
-    if (!page->count) {
-        if (page->next)
-            flat_page(s, page->next, u->direction, u->page);
-        else if (u->scanning)
-            scan_board(s);
-        else {
-            u->continuous = 0;
-            session_display_menu_or_notice(s, DISPLAY_NET_READ_END, NULL);
-        }
-        return;
-    }
-    if (u->page == NC_HEADERS || u->page == NC_HEADER_BODY) {
-        header(s, page->rows[0].id);
-        return;
-    }
-    u->list_cursor = page->next;
-    net_cock_article_list(s, page);
-}
-
-static void next_article(Session *s) {
-    NetCockUi *u = nc(s);
-    flat_page(s, u->selected ? u->selected + 1 : 0, 0, u->continuous ? NC_HEADER_BODY : NC_HEADERS);
-}
-
-static int navigate_list(Session *s, const char *word) {
-    NetCockUi *u = nc(s);
-    if (same(word, "MORE")) {
-        if (!u->list_cursor) {
-            invalid(s);
-        } else {
-            flat_page(s, u->list_cursor, 0, u->page);
-        }
-        return 1;
-    }
-    if (same(word, "A") || same(word, "L")) {
-        flat_page(s, 0, 0, same(word, "A") ? NC_LIST_NAMES : NC_LIST_IDS);
-        return 1;
-    }
-    if (same(word, "N")) {
-        next_article(s);
-        return 1;
-    }
-    if (same(word, "B")) {
-        if (u->selected > 1) {
-            flat_page(s, u->selected - 1, 1, NC_HEADERS);
-        } else {
-            invalid(s);
-        }
-        return 1;
-    }
-    if (same(word, "T") || same(word, "E")) {
-        flat_page(s, 0, same(word, "E"), NC_HEADERS);
-        return 1;
-    }
-    return 0;
-}
-
-/* U and I request a header first. Keep the stack intact until the worker
- * returns a visible header, even when the request cannot be queued. */
-static int navigate_history(Session *s, const char *word) {
-    NetCockUi *u = nc(s);
-    NetCockHistoryAction action;
-    uint32_t target;
-    if (same(word, "U")) {
-        if (!u->parent || u->history_count >= NC_HISTORY_LIMIT) {
-            invalid(s);
-            return 1;
-        }
-        action = NC_HISTORY_PARENT;
-        target = u->parent;
-    } else if (same(word, "I")) {
-        if (!u->history_count) {
-            invalid(s);
-            return 1;
-        }
-        action = NC_HISTORY_RETURN;
-        target = u->history[u->history_count - 1];
-    } else {
-        return 0;
-    }
-    if (operation(s, NET_HEADER, target, 0)) {
-        u->back_action = action;
-        if (action == NC_HISTORY_PARENT) {
-            u->pending_history = u->selected;
-        }
-    }
-    return 1;
-}
-
-static void commit_history(NetCockUi *u) {
-    if (u->back_action == NC_HISTORY_PARENT && u->history_count < NC_HISTORY_LIMIT) {
-        u->history[u->history_count++] = u->pending_history;
-    } else if (u->back_action == NC_HISTORY_RETURN && u->history_count) {
-        u->history_count--;
-    }
-    u->back_action = NC_HISTORY_NONE;
 }
 
 /* P follows the selection, F the last body displayed. A missing target
@@ -284,62 +110,6 @@ static int reply_command(Session *s, const char *word) {
     return 1;
 }
 
-static void read_line(Session *s, NetInput c) {
-    NetCockUi *u = nc(s);
-    uint32_t id;
-    if (same(c.word, "GROUP") && !*c.argument) {
-        mmm_ui_subboards(s, s->core.board);
-        if (u->common.screen == NOTES_SCREEN) {
-            u->input = NC_BOARD_SELECT;
-        }
-        return;
-    }
-    if (!*c.word || same(c.word, "R")) {
-        body(s);
-        return;
-    }
-    if (same(c.word, "V")) {
-        u->continuous = 1;
-        body(s);
-        return;
-    }
-    if (back_key(c.word)) {
-        home(s);
-        return;
-    }
-    if (navigate_list(s, c.word)) {
-        return;
-    }
-    if (same(c.word, "W")) {
-        mmm_ui_prepare_post(s, 0);
-        return;
-    }
-    if (reply_command(s, c.word)) {
-        return;
-    }
-    if (navigate_history(s, c.word)) {
-        return;
-    }
-    if (same(c.word, "D") && u->selected) {
-        u->input = NC_DELETE;
-        return;
-    }
-    if (!strcmp(c.word, "!") && !*c.argument) {
-        mmm_ui_open_management(s);
-        return;
-    }
-    if (!strcmp(c.word, "$") && u->selected && (same(c.argument, "Y") || same(c.argument, "N"))) {
-        operation(s, NET_SUBSCRIBE, s->core.board, same(c.argument, "Y"));
-        return;
-    }
-    if (mmm_number(c.word, &id) && !*c.argument) {
-        u->page = NC_HEADERS;
-        header(s, id);
-        return;
-    }
-    invalid(s);
-}
-
 static void select_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
@@ -348,7 +118,7 @@ static void select_line(Session *s, NetInput c) {
         if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else
-            home(s);
+            net_cock_home(s);
     } else if (!strcmp(c.word, "?") || !strcmp(c.word, ".") || !*c.word)
         mmm_ui_boards(s, 0);
     else if (same(c.word, "MORE") && m->next)
@@ -363,7 +133,7 @@ static void select_line(Session *s, NetInput c) {
         else
             invalid(s);
     } else if (mmm_number(c.word, &id) && !*c.argument && id <= m->row_count) {
-        choose_board_id(s, m->rows[id - 1]);
+        net_cock_choose_board_id(s, m->rows[id - 1]);
     } else if (!*c.argument)
         choose_board(s, c.word, u->write_board);
     else
@@ -447,21 +217,31 @@ static void move_pointer(Session *s, char *arg) {
     mmm_submit(s, q, JOB_NET_OPERATION);
 }
 
+void net_cock_subscription(Session *s, uint32_t board, const char *answer) {
+    int enable = same(answer, "Y");
+    if (enable || same(answer, "N")) {
+        net_cock_operation(s, NET_SUBSCRIBE, board, enable);
+    } else {
+        invalid(s);
+    }
+}
+
 static void subscribe(Session *s, char *arg) {
     if (!*arg) {
-        operation(s, NET_SUBSCRIPTION_NEXT, 0, 0);
+        net_cock_operation(s, NET_SUBSCRIPTION_NEXT, 0, 0);
         return;
     }
     if (same(arg, "LIST")) {
-        operation(s, NET_SCANLIST, 0, 0);
+        net_cock_operation(s, NET_SCANLIST, 0, 0);
         return;
     }
     NetInput c = net_cock_split(arg);
     uint32_t id;
-    if (mmm_number(c.word, &id) && (same(c.argument, "Y") || same(c.argument, "N")))
-        operation(s, NET_SUBSCRIBE, id, same(c.argument, "Y"));
-    else
+    if (mmm_number(c.word, &id)) {
+        net_cock_subscription(s, id, c.argument);
+    } else {
         invalid(s);
+    }
 }
 
 static void batch_line(Session *s, NetInput c) {
@@ -487,7 +267,7 @@ static void vault_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
     if (back_key(c.word)) {
-        home(s);
+        net_cock_home(s);
         return;
     }
     if (same(c.word, "W") && !*c.argument) {
@@ -537,7 +317,7 @@ static void private_line(Session *s, char *arg) {
 
 static void leave_chat(Session *s) {
     mmm_chat_leave(s, MMM_CHAT_NOTIFY_FIRST);
-    home(s);
+    net_cock_home(s);
 }
 
 static void chat_line(Session *s, char *line) {
@@ -624,7 +404,7 @@ static int board_command(Session *s, NetCommand cmd, char *arg) {
             invalid(s);
             break;
         }
-        if (operation(s, NET_SCAN_WINDOW, 0, 0)) {
+        if (net_cock_operation(s, NET_SCAN_WINDOW, 0, 0)) {
             u->scanning = 1;
             u->continuous = cmd == NC_RNALL;
             u->scan_index = 0;
@@ -659,7 +439,7 @@ static int member_command(Session *s, NetCommand cmd, char *arg) {
     switch (cmd) {
     case NC_MODE:
         if (same(arg, "MENU") || same(arg, "COMMAND")) {
-            operation(s, NET_SET_MODE, same(arg, "COMMAND"), 0);
+            net_cock_operation(s, NET_SET_MODE, same(arg, "COMMAND"), 0);
         } else if (!*arg) {
             session_display_menu_or_notice(s, DISPLAY_NET_MODE_USAGE, NULL);
         } else {
@@ -853,11 +633,9 @@ static int finish_input(Session *s, char *line) {
         if (same(line, "Q") || same(line, "/CANCEL")) {
             u->input = NC_IDLE;
         } else if (!*line) {
-            operation(s, NET_SUBSCRIPTION_NEXT, u->subscription_board, 0);
-        } else if (same(line, "Y") || same(line, "N")) {
-            operation(s, NET_SUBSCRIBE, u->subscription_board, same(line, "Y"));
+            net_cock_operation(s, NET_SUBSCRIPTION_NEXT, u->subscription_board, 0);
         } else {
-            invalid(s);
+            net_cock_subscription(s, u->subscription_board, line);
         }
         return 1;
     }
@@ -926,7 +704,7 @@ static int category_command(NetCockUi *u, NetCommand cmd) {
 static void menu_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     if (!strcmp(c.word, "0")) {
-        home(s);
+        net_cock_home(s);
         return;
     }
     uint32_t number;
@@ -972,19 +750,19 @@ static void service_line(Session *s, NetInput c) {
     switch (u->common.screen) {
     case OPEN_SCREEN:
     case INDEX_SCREEN:
-        if (same(c.word, "FIND")) {
+    case MAIL_SCREEN:
+        if (back_key(c.word)) {
+            net_cock_home(s);
+        } else if (reply_command(s, c.word)) {
+            return;
+        } else if (u->common.screen == MAIL_SCREEN) {
+            net_cock_mail_line(s, c);
+        } else if (same(c.word, "FIND")) {
             dispatch(s, NC_FIND, c.argument);
         } else if (same(c.word, "DRAFT")) {
             dispatch(s, NC_DRAFT, c.argument);
         } else {
-            read_line(s, c);
-        }
-        break;
-    case MAIL_SCREEN:
-        if (back_key(c.word)) {
-            home(s);
-        } else if (!reply_command(s, c.word)) {
-            net_cock_mail_line(s, c);
+            net_cock_read_line(s, c);
         }
         break;
     case FILER_SCREEN:
@@ -992,7 +770,7 @@ static void service_line(Session *s, NetInput c) {
         break;
     case MANAGE_SCREEN: {
         if (back_key(c.word)) {
-            home(s);
+            net_cock_home(s);
             break;
         }
         NetCommand cmd = net_cock_command(c.word);
@@ -1005,7 +783,7 @@ static void service_line(Session *s, NetInput c) {
     }
     case GAMES_SCREEN:
         if (back_key(c.word)) {
-            home(s);
+            net_cock_home(s);
         } else if (mmm_number(c.word, &number) && !*c.argument) {
             mmm_games(s, number);
         } else {
@@ -1030,7 +808,7 @@ void net_cock_line(Session *s, char *line) {
     }
     if (m->screen == TALK_SCREEN) {
         if (back_key(line)) {
-            home(s);
+            net_cock_home(s);
         } else {
             mmm_conference_line(s, line);
         }
@@ -1054,7 +832,7 @@ void net_cock_line(Session *s, char *line) {
         return;
     }
     if (*c.word == '\\' && !*c.argument) {
-        home(s);
+        net_cock_home(s);
         choose_board(s, c.word + 1, 0);
         return;
     }
@@ -1070,19 +848,12 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
             session_display_menu_or_notice(s, DISPLAY_NET_MODE_SAVED, NULL);
         net_cock_menu(s, 0);
     } else if (r->service_action == NET_LOOKUP && r->service_number) {
-        choose_board_id(s, r->service_number);
+        net_cock_choose_board_id(s, r->service_number);
     } else if ((r->service_action == NET_SCANLIST || r->service_action == NET_SCAN_WINDOW) &&
                page && page->kind == OPERATION_PAGE_MMM_SCANLIST) {
         const MmmScanList *list = &page->data.mmm_scanlist;
         if (r->service_action == NET_SCAN_WINDOW) {
-            u->since = r->since;
-            u->until = r->until;
-            u->scan_index = 0;
-            u->scan_count = list->count;
-            for (unsigned i = 0; i < list->count; i++) {
-                u->scan_boards[i] = list->rows[i].board;
-            }
-            scan_board(s);
+            net_cock_scan_window(s, list, r->since, r->until);
         } else {
             session_display_menu_or_notice(s, DISPLAY_NET_SUBSCRIBE_HEADING, NULL);
             session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list, SCAN_ROWS_MENU);
@@ -1100,46 +871,12 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
             u->input = NC_SUBSCRIPTION;
         }
     } else if (r->service_action == NET_SUBSCRIBE && u->input == NC_SUBSCRIPTION) {
-        operation(s, NET_SUBSCRIPTION_NEXT, u->subscription_board, 0);
+        net_cock_operation(s, NET_SUBSCRIPTION_NEXT, u->subscription_board, 0);
     } else if (r->service_action == NET_WITHDRAW) {
         session_display_menu_or_notice(s, DISPLAY_NET_WITHDRAWN, NULL);
-        next_article(s);
+        net_cock_next_article(s);
     } else
         session_display_menu_or_notice(s, DISPLAY_NET_SETTING_SAVED, NULL);
-}
-
-static void header_result(Session *s, const OperationContent *content) {
-    NetCockUi *u = nc(s);
-    if (!content || content->state != ARTICLE_VISIBLE) {
-        return;
-    }
-    commit_history(u);
-    u->selected = content->id;
-    u->parent = content->parent;
-    net_cock_article_header(s, content);
-    if (u->page == NC_HEADER_BODY) {
-        body(s);
-    }
-}
-
-static void body_result(Session *s, SessionResultView result) {
-    NetCockUi *u = nc(s);
-    const OperationContent *content = result.content;
-    if (!content || content->state != ARTICLE_VISIBLE || !result.body) {
-        u->continuous = u->scanning = 0;
-        session_display_menu_or_notice(s, DISPLAY_NET_READ_UNAVAILABLE, NULL);
-        return;
-    }
-    session_impl_queue_text(s, result.body);
-    session_impl_queue_text(s, "\r\n");
-    u->last_read = content->id;
-    if (!session_core_live(&s->core)) {
-        return;
-    }
-    const MmmReadReceipt receipt = {.board = s->core.board, .article = content->id};
-    if (!mmm_submit(s, mmm_seen_request(s, receipt), JOB_NET_SEEN)) {
-        u->continuous = u->scanning = 0;
-    }
 }
 
 static void failed_job(NetCockUi *u, MmmJob job) {
@@ -1174,22 +911,17 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
     switch (job) {
     case JOB_NET_PAGE:
     case JOB_NET_FIND:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            if (job == JOB_NET_FIND) {
-                u->page = NC_LIST_NAMES;
-            }
-            show_page(s, &page->data.articles);
-        }
+        net_cock_reader_page(s, page, job == JOB_NET_FIND);
         break;
     case JOB_NET_HEADER:
-        header_result(s, content);
+        net_cock_reader_header(s, content);
         break;
     case JOB_NET_BODY:
-        body_result(s, result);
+        net_cock_reader_body(s, result);
         break;
     case JOB_NET_SEEN:
         if (!u->continuous) {
-            next_article(s);
+            net_cock_next_article(s);
         }
         break;
     case JOB_NET_OPERATION:
@@ -1238,10 +970,10 @@ void net_cock_tick(Session *s) {
     NetCockUi *u = nc(s);
     if (u->restore_mode) {
         u->restore_mode = 0;
-        if (!operation(s, NET_MODE, 0, 0))
+        if (!net_cock_operation(s, NET_MODE, 0, 0))
             mmm_prompt(s);
     } else if (u->continuous && u->common.screen == OPEN_SCREEN && session_output_drained(s)) {
-        next_article(s);
+        net_cock_next_article(s);
     }
 }
 
@@ -1252,7 +984,7 @@ int net_cock_keys(const Session *s) {
 
 void net_cock_key(Session *s, unsigned char key) {
     if (key == 'Q' || key == 'q' || key == 3) {
-        home(s);
+        net_cock_home(s);
         mmm_prompt(s);
     }
 }
