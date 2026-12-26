@@ -223,6 +223,29 @@ static void interrupted_selection(const char *directory) {
     }
 }
 
+/* Probe the common snapshot writer without publishing an artificial journal. */
+static void check_snapshot_limits(const char *path) {
+    Durable next = {.fd = DJ_OPEN(path), .sequence = UINT32_MAX - 1};
+    assert(next.fd >= 0);
+    char text[DJ_TEXT + 2];
+    memset(text, 'a', sizeof(text) - 1);
+    text[DJ_TEXT + 1] = 0;
+    assert(!dj_snapshot(&next, 'S', 1, 2, UINT64_MAX, text));
+    assert(next.sequence == UINT32_MAX - 1 && DJ_SEEK(next.fd, 0, SEEK_CUR) == 0);
+    text[DJ_TEXT] = 0;
+    assert(dj_snapshot(&next, 'S', 1, 2, UINT64_MAX, text));
+    assert(next.sequence == UINT32_MAX);
+    assert(!dj_snapshot(&next, 'L', 3, 4, 0, ""));
+    assert(next.sequence == UINT32_MAX && DJ_SEEK(next.fd, 0, SEEK_END) == DJ_ROW);
+
+    unsigned char actual[DJ_ROW];
+    assert(DJ_SEEK(next.fd, 0, SEEK_SET) == 0);
+    assert(dj_io(next.fd, actual, sizeof(actual), 0) == DJ_ROW);
+    assert(record_get32(actual + 4) == UINT32_MAX && record_get64(actual + 16) == UINT64_MAX);
+    assert(record_get32(actual + 24) == DJ_TEXT && !memcmp(actual + 28, text, DJ_TEXT));
+    dj_close(&next);
+}
+
 /** Preparation leaves the descriptor with the caller, including on sync failure. */
 static void check_journal_prepare(const char *path) {
     int fd = DJ_OPEN(path);
@@ -260,6 +283,8 @@ int main(int argc, char **argv) {
         char probe[4096];
         int n = snprintf(probe, sizeof(probe), "%s/prepare.dat", argv[1]);
         assert(n > 0 && (size_t)n < sizeof(probe));
+        check_snapshot_limits(probe);
+        assert(!remove(probe));
         check_journal_prepare(probe);
         assert(!remove(probe));
     }
