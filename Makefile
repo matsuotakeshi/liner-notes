@@ -880,7 +880,7 @@ memberctl: src/registration_policy.h
 test-transfer-connector: src/vault_commands.h
 runtime test-adapters test-transfer-connector test-vault-bridge: src/vault_reply.h src/vault_types.h src/app_limits.h
 runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
-runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog: src/reply_text.h
+runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
 vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector test-vault-publication: src/vault_types.h src/app_limits.h
 
