@@ -516,12 +516,16 @@ typedef struct {
     TopicRowPolicy policy;
 } MmmTopicDisplay;
 
-/** Render a full TOPIC page. Return a borrowed reply only if the caller
- * should acknowledge its position through the originating adapter's job.
- * DISPLAY_SCREEN_COUNT suppresses the empty-page notice.
+/**
+ * @brief Render a TOPIC page and submit any read receipt before the borrow ends.
+ * @param s Session receiving the result. Recheck liveness after rendering.
+ * @param job Originating adapter's result route for the receipt.
+ * @param cursor Session-owned continuation, updated before displaying rows.
+ * @param page Borrowed for this call. Ignore absent or unrelated pages.
+ * @param display Borrowed row policy and notices. DISPLAY_SCREEN_COUNT omits the empty notice.
  */
-const ConferenceReply *mmm_topic_display(Session *s, MmmTopicCursor *cursor,
-                                         const OperationPage *page, const MmmTopicDisplay *display);
+void mmm_topic_result(Session *s, MmmJob job, MmmTopicCursor *cursor, const OperationPage *page,
+                      const MmmTopicDisplay *display);
 /** Submit a TOPIC command. The job selects the originating UI's result handler. */
 void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t cursor,
                        const char *text);

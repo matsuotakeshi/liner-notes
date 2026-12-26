@@ -333,10 +333,7 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
             .empty = DISPLAY_SCREEN_COUNT,
             .policy = TOPIC_REQUIRE_ROWS,
         };
-        const ConferenceReply *receipt = mmm_topic_display(s, &u->topic, p, &display);
-        if (receipt) {
-            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, receipt->position, NULL);
-        }
+        mmm_topic_result(s, JOB_VS_TOPIC, &u->topic, p, &display);
         break;
     }
     default:

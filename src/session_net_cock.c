@@ -935,10 +935,7 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
             .empty = DISPLAY_NET_TOPIC_EMPTY,
             .policy = TOPIC_NOTICE_PER_ROW,
         };
-        const ConferenceReply *receipt = mmm_topic_display(s, &u->topic, page, &display);
-        if (receipt) {
-            mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, receipt->position, NULL);
-        }
+        mmm_topic_result(s, JOB_NET_TOPIC, &u->topic, page, &display);
         break;
     }
     case JOB_NET_DRAFT:

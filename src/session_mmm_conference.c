@@ -70,23 +70,24 @@ int mmm_topic_begin_page(Session *s, MmmTopicCursor *cursor, const ConferenceRep
 
 /* Save MORE before rendering, but decide on a read receipt only afterwards.
  * WANI-BBS has a different latest-entry mode and position rule. */
-const ConferenceReply *mmm_topic_display(Session *s, MmmTopicCursor *cursor,
-                                         const OperationPage *page,
-                                         const MmmTopicDisplay *display) {
+void mmm_topic_result(Session *s, MmmJob job, MmmTopicCursor *cursor, const OperationPage *page,
+                      const MmmTopicDisplay *display) {
     if (!page || page->kind != OPERATION_PAGE_CONFERENCE) {
-        return NULL;
+        return;
     }
     const ConferenceReply *reply = &page->data.conference;
     if (!mmm_topic_begin_page(s, cursor, reply, display->posted, display->deleted)) {
-        return NULL;
+        return;
     }
     if (!session_display_topic_rows(s, reply, display->row, display->policy)) {
-        return NULL;
+        return;
     }
     if (!reply->count && display->empty != DISPLAY_SCREEN_COUNT) {
         session_display_menu_or_notice(s, display->empty, NULL);
     }
-    return session_topic_can_mark(s, reply) ? reply : NULL;
+    if (session_topic_can_mark(s, reply)) {
+        mmm_topic_request(s, job, TOPIC_SEEN, reply->position, NULL);
+    }
 }
 
 static int submit(Session *s, ConferenceAction action, uint32_t room, uint32_t cursor,
