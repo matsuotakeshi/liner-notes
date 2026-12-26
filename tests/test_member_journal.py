@@ -486,6 +486,27 @@ def rejected(binary, source):
     compact(binary, source, valid[:100])
 
 
+def live_removals(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        rows = [account(i, f'user{i}'.encode(), i in (1, 2, 5)) for i in range(1, 161)]
+        original = journal(rows)
+        source.write_bytes(original)
+        subprocess.run([binary, source, 'remove'], check=True)
+        saved = source.read_bytes()
+        for pos, (user, kind) in enumerate(((1, 1), (2, 2), (3, 3), (4, 4), (160, 3))):
+            event = row('X', user, values=[(8, kind), (12, 160)])
+            offset = len(original) + pos * 128
+            event[16:24] = saved[offset + 16 : offset + 24]
+            rows.append(event)
+        assert saved == journal(rows)
+        reopened = Path(tmp) / 'replay'
+        reopened.write_bytes(saved)
+        subprocess.run([binary, reopened, 'removed'], check=True)
+        assert reopened.read_bytes() == saved
+        print('PASS: application and member removals, retired actor and independent replay')
+
+
 def live_notifications(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -727,6 +748,7 @@ if __name__ == '__main__':
         live_notifications(Path(sys.argv[2]).resolve())
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
+        live_removals(Path(sys.argv[3]).resolve())
         live_seen(Path(sys.argv[3]).resolve())
         live_preferences(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())

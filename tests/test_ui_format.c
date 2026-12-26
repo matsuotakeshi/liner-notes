@@ -127,6 +127,21 @@ static void member_rows(Language language) {
     }
 }
 
+static void removal_messages(Language language) {
+    Ui ui = {.language = language};
+    const char *ja[] = {"申請を却下", "申請を削除", "退会", "削除しました", "削除しました"};
+    const char *en[] = {"application rejected", "application deleted", "membership retired",
+                        "deleted", "deleted"};
+    for (unsigned kind = 1; kind <= 5; kind++) {
+        char row[64];
+        char out[256];
+        snprintf(row, sizeof(row), "MEMBER REMOVED 9 KIND %u\r\n", kind);
+        assert(ui_format(&ui, row, out, sizeof(out)));
+        assert(strstr(out, "#9"));
+        assert(strstr(out, language == LANGUAGE_JA ? ja[kind - 1] : en[kind - 1]));
+    }
+}
+
 static void compatibility(Language language) {
     Ui ui = {.language = language, .view = UI_ARTICLE, .next = 3};
     char out[2048];
@@ -216,6 +231,7 @@ int main(void) {
         lists(language);
         files_and_reports(language);
         member_rows(language);
+        removal_messages(language);
         compatibility(language);
     }
     return 0;

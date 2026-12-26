@@ -80,6 +80,28 @@ static void check_accounts(void) {
     assert(!members_auth("ln00004", "third-account", 0));
 }
 
+/** IDs 1 and 2 are pending. Actor 160 is outside the first cache window. */
+static void check_removals(int replay) {
+    if (!replay) {
+        assert(!members_remove(1, 160, 0));
+        assert(!members_remove(3, 160, 5));
+        assert(!members_remove(3, 161, 4));
+        for (unsigned kind = 1; kind <= 4; kind++) {
+            assert(!members_remove(kind <= 2 ? 3 : 5, 160, kind));
+            assert(members_remove(kind, 160, kind) == 1);
+            assert(!members_remove(kind, 160, kind));
+            assert(!members_remove(6, kind, 4));
+        }
+        assert(members_remove(160, 160, 3) == 1);
+    }
+    for (unsigned id = 1; id <= 4; id++) {
+        assert(!members_active(id) && members_deleted(id) == (int)id);
+    }
+    assert(members_pending(5) && members_active(6));
+    assert(!members_active(160) && members_deleted(160) == 3);
+    assert(!members_broken());
+}
+
 static void check_draft(uint32_t revision, const MemberDraft *expected) {
     static MemberDraft saved;
     memset(&saved, 0xaa, sizeof(saved));
@@ -303,6 +325,8 @@ int main(int argc, char **argv) {
         write_drafts(argv[3]);
     } else if (!strcmp(argv[2], "change") || !strcmp(argv[2], "verify-change")) {
         password_changes(!strcmp(argv[2], "verify-change"));
+    } else if (!strcmp(argv[2], "remove") || !strcmp(argv[2], "removed")) {
+        check_removals(!strcmp(argv[2], "removed"));
     } else if (!strcmp(argv[2], "erase") || !strcmp(argv[2], "replace")) {
         replace_draft(!strcmp(argv[2], "replace"));
     } else if (!strcmp(argv[2], "mark") || !strcmp(argv[2], "seen")) {
