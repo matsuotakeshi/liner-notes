@@ -127,8 +127,8 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
     /* Events without a group mask must still reject any unexpected child. */
     unsigned maximum = event == 'L' ? 32 : event == 'G' ? GROUP_NUMBER_MAX : 0;
     unsigned char *words = a + (event == 'L' ? 12 : 8);
-    int ok = writing ? write_member_groups(q, words, maximum)
-                     : read_member_groups(q, words, maximum);
+    int ok =
+        writing ? write_member_groups(q, words, maximum) : read_member_groups(q, words, maximum);
     sqlite3_finalize(q);
     return ok;
 }
