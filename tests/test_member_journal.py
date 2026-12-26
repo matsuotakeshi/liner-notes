@@ -139,6 +139,21 @@ def draft_lengths(binary, source):
     compact(binary, source, journal([owner, record, drop]), journal([owner, level]))
 
 
+def damaged_records(binary, source):
+    # Keep the fields valid. Only the checksum distinguishes an edited name or title.
+    owner = account(1, b'owner')
+    samples = [(journal([owner]), len(HEADER) + 8)]
+    for kind, length in (('D', 2), ('d', 12), ('d', 13), ('d', 1025)):
+        event = draft(kind, 1, b'b' * (length - 2) + b'\r\n')
+        samples.append((journal([owner, event]), len(HEADER) + 128 + 32))
+    for raw, field in samples:
+        for offset in (field, -4, -1):
+            damaged = bytearray(raw)
+            damaged[offset] ^= 1
+            compact(binary, source, bytes(damaged))
+        compact(binary, source, raw[:-1])
+
+
 def draft_replacement(binary, source):
     accounts = [account(1, b'owner'), account(2, b'other')]
     body = b'a' * (262144 - 2) + b'\r\n'
@@ -732,6 +747,7 @@ def run(binary):
         notification_changes(binary, source)
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
+        damaged_records(binary, source)
         draft_replacement(binary, source)
         draft_fields(binary, source)
         read_pages(binary, source)
