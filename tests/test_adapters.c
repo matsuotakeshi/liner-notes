@@ -4542,6 +4542,72 @@ static void busy_board_catalog(void) {
     }
 }
 
+/* Each UI borrows the authorized scan result only for the callback.
+ * Preserve its order when another request is already pending. */
+static void scan_board_ids(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    s.ui_binding.config = session_ui_default();
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    result.page.kind = OPERATION_PAGE_MMM_SCANLIST;
+    MmmScanList *list = &result.page.data.mmm_scanlist;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    const SessionUiAdapter *profiles[] = {session_ui_net_cock(), session_ui_wani_bbs(),
+                                          session_ui_vs(), session_ui_erika_k(), session_ui_wwiv()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        reset(&output);
+        s.core.active = s.core.user = s.core.pending = 1;
+        s.core.board = 7;
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        mmm_state(&s)->job = JOB_MAIL;
+        list->custom = 1;
+        list->count = MMM_SCAN_MAX;
+        for (unsigned j = 0; j < list->count; j++) {
+            list->rows[j].board = 400 - 3 * j;
+        }
+        const uint32_t *ids;
+        if (net_cock_active(&s)) {
+            result.service_action = NET_SCAN_WINDOW;
+            net_cock_result(&s, JOB_NET_OPERATION, &result, view);
+            assert(nc(&s)->scan_count == MMM_SCAN_MAX && nc(&s)->scan_index == 1);
+            ids = nc(&s)->scan_boards;
+        } else if (wani_active(&s)) {
+            wani(&s)->traversal = 1;
+            wani_result(&s, JOB_WANI_SCAN, &result, view);
+            assert(wani(&s)->scan_count == MMM_SCAN_MAX && !wani(&s)->scan_at);
+            ids = wani(&s)->scan;
+        } else if (vs_active(&s)) {
+            result.service_action = VS_TARGETS;
+            vs_result(&s, JOB_VS_SETTING, &result, view);
+            assert(vs(&s)->board_count == MMM_SCAN_MAX && vs(&s)->board_at == 1);
+            ids = vs(&s)->boards;
+        } else if (wwiv_active(&s)) {
+            result.service_action = WWIV_SCANLIST_GET;
+            wwiv_state(&s)->scan_selected = 1;
+            wwiv_result(&s, JOB_WWIV_SETTING, &result, view);
+            assert(wwiv_state(&s)->scan_count == MMM_SCAN_MAX && wwiv_state(&s)->scan_index == 1);
+            ids = wwiv_state(&s)->scan_boards;
+        } else {
+            result.service_action = ERIKA_SCAN_LOAD;
+            assert(erika_board_result(&s, JOB_ERIKA_SETTINGS, &result, view));
+            assert(erika_state(&s)->scan_count == MMM_SCAN_MAX && !erika_state(&s)->scan_at);
+            ids = erika_state(&s)->scan_boards;
+        }
+        memset(list, 0, sizeof(*list));
+        for (unsigned j = 0; j < MMM_SCAN_MAX; j++) {
+            assert(ids[j] == 400 - 3 * j);
+        }
+        assert(s.core.pending && mmm_state(&s)->job == JOB_MAIL);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: ordered scan IDs outlive the borrowed page in five adapters");
+}
+
 /** Showing configured boards must not start a scan or change the current board. */
 static void scan_rows(void) {
     static Session s;
@@ -6403,6 +6469,7 @@ int main(int argc, char **argv) {
     busy_board_catalog();
     busy_board_choice();
     board_lookup_fields();
+    scan_board_ids();
     scan_rows();
     exhausted_scan_targets();
     news_page_fields();
