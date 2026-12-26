@@ -6,6 +6,7 @@
 #include "durable.h"
 #include "journal_lock.h"
 #include "journal_retention.h"
+#include "store_limits.h"
 #include <stdlib.h>
 #include <inttypes.h>
 unsigned userlog_keep = 1000;
@@ -33,17 +34,12 @@ static Stats totals[MEMBER_MAX + 1];
 static Event *events;
 static size_t count, capacity;
 static int enabled;
-static int reserve(void) {
-    if (count < capacity)
-        return 1;
-    size_t next = capacity ? capacity * 2 : 256;
-    if (next < capacity || next > SIZE_MAX / sizeof(*events))
+static int reserve_event(void) {
+    Event *grown = store_reserve_append(events, count, &capacity, 256, sizeof(*events));
+    if (!grown) {
         return 0;
-    Event *p = realloc(events, next * sizeof(*p));
-    if (!p)
-        return 0;
-    events = p;
-    capacity = next;
+    }
+    events = grown;
     return 1;
 }
 static Live *connection(uint32_t id) {
@@ -117,7 +113,7 @@ static int apply(void *unused, const DurableRow *r) {
     if (r->kind == 'S') {
         return apply_summary(r);
     }
-    if (!reserve()) {
+    if (!reserve_event()) {
         return 0;
     }
     Live *l = NULL;
@@ -167,8 +163,9 @@ static int apply(void *unused, const DurableRow *r) {
     return 1;
 }
 static int append(char kind, Live *l, uint64_t elapsed, const char *text, uint32_t user) {
-    if (!reserve())
+    if (!reserve_event()) {
         return 0;
+    }
     DurableRow row = {0};
     row.kind = kind;
     row.target = l ? l->id : 0;

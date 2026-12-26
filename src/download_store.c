@@ -15,17 +15,12 @@ static Receipt *receipts;
 static size_t count, capacity;
 static uint64_t *totals;
 static size_t total_capacity;
-static int reserve(void) {
-    if (count < capacity)
-        return 1;
-    size_t next = capacity ? capacity * 2 : 128;
-    if (next < capacity || next > SIZE_MAX / sizeof(*receipts))
+static int reserve_receipt(void) {
+    Receipt *grown = store_reserve_append(receipts, count, &capacity, 128, sizeof(*receipts));
+    if (!grown) {
         return 0;
-    Receipt *p = realloc(receipts, next * sizeof(*p));
-    if (!p)
-        return 0;
-    receipts = p;
-    capacity = next;
+    }
+    receipts = grown;
     return 1;
 }
 /* Validate and reserve before append. Publishing a synced record must not
@@ -39,8 +34,9 @@ static int prepare_receipt(const DurableRow *row, Receipt *out) {
              ? sscanf(row->text, "%79s %32s %u%n", r.subject, r.token, &r.size, &n) != 3
              : sscanf(row->text, "%79s %32s %u %11s%n", r.subject, r.token, &r.size, r.protocol,
                       &n) != 4) ||
-        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES || !reserve())
+        row->text[n] || !download_token_valid(r.token) || r.size > VAULT_MAX_BYTES || !reserve_receipt()) {
         return 0;
+    }
     if (row->kind == 'D')
         strcpy(r.protocol, "UNKNOWN");
     if (strcmp(r.protocol, "UNKNOWN") &&

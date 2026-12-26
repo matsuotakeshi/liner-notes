@@ -5,6 +5,35 @@
 #include <string.h>
 #include "content_limits.h"
 extern uint32_t limit_articles, limit_mail, limit_user_posts;
+
+/** Reserve one entry for an append-only array before committing a journal row.
+ * Unlike sparse indexes, every new slot is fully assigned before it is read.
+ * @param entries Owned allocation, or NULL when empty.
+ * @param count Number of initialized entries.
+ * @param capacity Allocated slots. Updated only on successful growth.
+ * @param initial First allocation in slots.
+ * @param width Bytes per entry.
+ * @return Current or resized array. On NULL the caller still owns the original.
+ */
+static inline void *store_reserve_append(void *entries, size_t count, size_t *capacity,
+                                         size_t initial, size_t width) {
+    if (count < *capacity) {
+        return entries;
+    }
+    if (count != *capacity || *capacity > SIZE_MAX / 2) {
+        return NULL;
+    }
+    size_t next = *capacity ? *capacity * 2 : initial;
+    if (!next || !width || next > SIZE_MAX / width) {
+        return NULL;
+    }
+    void *grown = realloc(entries, next * width);
+    if (grown) {
+        *capacity = next;
+    }
+    return grown;
+}
+
 /* Grow before writing journals, with checked arithmetic and zeroed new slots. */
 static inline int store_reserve(void **data, size_t *capacity, size_t need, size_t width) {
     if (need <= *capacity)
