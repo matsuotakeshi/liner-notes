@@ -226,7 +226,7 @@ test-posix-locks:
 
 .PHONY: test-maintenance
 MEMBER_JOURNAL_SOURCES = src/members.c src/member_index.c src/member_record.c src/storage_sqlite.c
-MEMBER_JOURNAL_HEADERS = src/member_index.h src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
+MEMBER_JOURNAL_HEADERS = src/journal_retention.h src/member_index.h src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
 
 test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
@@ -764,7 +764,7 @@ runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input tes
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
 runtime test-adapters test-connector-protocol test-member-core memberctl: src/member_login.h
 test-adapters memberctl: src/member_keys.h
-memberctl: src/hex_lower.h
+memberctl: src/hex_lower.h src/journal_retention.h
 vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 
