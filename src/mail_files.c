@@ -35,34 +35,50 @@ void mail_files_cleanup(void) {
     if (!files || mailbox_broken()) {
         return;
     }
-    if (!store_reserve_flags(&reclaimed, &reclaimed_capacity,
-                             (size_t)mailbox_attachment_last() + 1)) {
+    /* The serialized worker owns the index throughout this pass. */
+    uint32_t last = mailbox_attachment_last();
+    if (!store_reserve_flags(&reclaimed, &reclaimed_capacity, (size_t)last + 1)) {
         return;
     }
-    Principal system = {"mail-reclaim", CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
-    for (uint32_t id = 1; id <= mailbox_attachment_last(); id++)
-        if (!reclaimed[id] && mailbox_attachment_used(id) && !mailbox_attachment_referenced(id)) {
-            VaultResult result = vault_reclaim(files, &system, id);
-            if (result == VAULT_OK || result == VAULT_NOT_FOUND)
-                reclaimed[id] = 1;
-            else
-                fprintf(stderr, "mail attachment reclamation deferred: %u\n", id);
+    const Principal actor = {.subject = "mail-reclaim", .capabilities = CAP_VAULT_MANAGE};
+    for (uint32_t id = 1; id <= last; id++) {
+        if (reclaimed[id] || !mailbox_attachment_used(id) || mailbox_attachment_referenced(id)) {
+            continue;
         }
+        VaultResult result = vault_reclaim(files, &actor, id);
+        if (result == VAULT_OK || result == VAULT_NOT_FOUND) {
+            reclaimed[id] = 1;
+        } else {
+            fprintf(stderr, "mail attachment reclamation deferred: %u\n", id);
+        }
+    }
 }
-static int ready(void) {
-    if (mailbox_broken() || !*directory)
-        return 0;
-    if (files)
-        return 1;
-    int known = 0;
-    for (uint32_t id = 1; id <= mailbox_attachment_last(); id++)
+
+/** Even a deleted message may have consumed an ID in the private store. */
+static int has_attachment_history(void) {
+    uint32_t last = mailbox_attachment_last();
+    for (uint32_t id = 1; id <= last; id++) {
         if (mailbox_attachment_used(id)) {
-            known = 1;
-            break;
+            return 1;
         }
-    /* Never recreate a missing store whose IDs are already referenced by mail. */
-    if ((!known && vault_init(directory) != VAULT_OK) || vault_open(directory, &files) != VAULT_OK)
+    }
+    return 0;
+}
+
+/** Open the private store once. Never recreate it when mail has recorded IDs. */
+static int ready(void) {
+    if (mailbox_broken() || !*directory) {
         return 0;
+    }
+    if (files) {
+        return 1;
+    }
+    if (!has_attachment_history() && vault_init(directory) != VAULT_OK) {
+        return 0;
+    }
+    if (vault_open(directory, &files) != VAULT_OK) {
+        return 0;
+    }
     mail_files_cleanup();
     return 1;
 }
