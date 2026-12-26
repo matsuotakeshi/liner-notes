@@ -103,6 +103,35 @@ static DownloadReceipt receipt(unsigned number, uint32_t file, const char *proto
     strcpy(r.protocol, protocol);
     return r;
 }
+/* Cross the first receipt allocation during both live append and replay. */
+static void check_receipt_growth(const char *directory) {
+    assert(download_repository_open(directory));
+    size_t start = download_repository_count();
+    uint64_t total = downloads_count(1);
+    for (unsigned i = 0; i < 129; i++) {
+        DownloadReceipt item = receipt(1000 + i, 1, "TEXT");
+        assert(download_repository_append(&item));
+    }
+    for (unsigned pass = 0; pass < 2; pass++) {
+        if (pass) {
+            download_repository_close();
+            assert(download_repository_open(directory));
+        }
+        assert(downloads_count(1) == total + 129);
+        assert(download_repository_count() == start + 129);
+        for (unsigned i = 0; i < 129; i++) {
+            DownloadReceipt item;
+            DownloadReceipt expected = receipt(1000 + i, 1, "TEXT");
+            assert(download_repository_get(start + i, &item));
+            assert(item.file == expected.file && item.size == expected.size);
+            assert(!strcmp(item.token, expected.token) &&
+                   !strcmp(item.protocol, expected.protocol));
+        }
+    }
+    download_repository_close();
+    puts("PASS: receipt order and totals across growth and reopen");
+}
+
 /* Check the stored bytes independently of the replay decoder. */
 static void check_legacy_record(const char *path, const DurableRow *item) {
     int fd = DJ_OPEN(path);
@@ -265,6 +294,7 @@ int main(int argc, char **argv) {
     download_repository_close();
     retry_completion(argv[1], 0);
     retry_completion(argv[1], 1);
+    check_receipt_growth(argv[1]);
     puts("PASS: failed retention, live retry, restart and replay count the same receipt once");
     int fd = DJ_OPEN(path);
     assert(fd >= 0);
