@@ -8,6 +8,7 @@
 #include "chat_preferences.h"
 #include "member_fields.h"
 #include "group_epoch.h"
+#include "member_removal.h"
 
 /** @file
  * @brief Internal, worker-owned account service. Trusted session supplies its
@@ -159,13 +160,6 @@ MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, un
  * Protected accounts cannot be removed; admins cannot delete themselves via
  * non-retirement operations. Store validates pending/nonpending state.
  * Successful completion advances one epoch and returns its notification. */
-typedef enum {
-    MEMBER_REJECT = 1,
-    MEMBER_DELETE_APPLICATION = 2,
-    MEMBER_RETIRE = 3,
-    MEMBER_DELETE = 4
-} MemberRemoval;
-/** Apply a terminal transition. Retirement always targets the actor. */
 MemberOutcome member_core_remove(const MemberActor *actor, uint32_t target, unsigned kind,
                                  MemberChange *out);
 /** Reset prompt authorization is read-only, and is repeated on commit. Existing

@@ -1,5 +1,6 @@
 #include "session_display.h"
 #include "registration_policy.h"
+#include "member_removal.h"
 #include "session_io.h"
 #include "session.h"
 #include <stdio.h>
@@ -283,7 +284,7 @@ static int role_allows_menu(const Session *s, DisplayScreen screen, const Displa
         return admin;
     case DISPLAY_RTBBS_MEMBER_REMOVED:
         /* Self-retirement shares the result screen with administrator actions. */
-        return admin || (menu && menu->member_removal == 3);
+        return admin || (menu && menu->member_removal == MEMBER_RETIRE);
     case DISPLAY_SIGOP_MENU:
     case DISPLAY_RT_MENU_SIGOP_HINT:
         return sigop;

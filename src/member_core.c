@@ -447,7 +447,7 @@ MemberOutcome member_core_remove(const MemberActor *actor, uint32_t target, unsi
     if (moderation_protected(target) || (target == user && kind != MEMBER_RETIRE)) {
         return MEMBER_CORE_PROTECTED;
     }
-    if (kind < MEMBER_REJECT || kind > MEMBER_DELETE) {
+    if (!member_removal_valid(kind)) {
         return MEMBER_CORE_STATE;
     }
     int saved = members_remove(target, user, kind);

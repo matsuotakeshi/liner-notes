@@ -1,4 +1,5 @@
 #include "member_record.h"
+#include "member_removal.h"
 #include "content_limits.h"
 #include "record_bytes.h"
 #include "terminal_limits.h"
@@ -166,7 +167,7 @@ static int valid_time_tail(const unsigned char *row, size_t time_offset) {
 }
 
 int member_record_read_removal(const unsigned char *row, MemberRemovalRecord *out) {
-    if (row[0] != 'X' || row[8] < 1 || row[8] > 4 || !record_zero_range(row, 1, 4) ||
+    if (row[0] != 'X' || !member_removal_valid(row[8]) || !record_zero_range(row, 1, 4) ||
         !record_zero_range(row, 9, 12) || !valid_time_tail(row, 16)) {
         return 0;
     }

@@ -4,6 +4,7 @@
 #include "group_bits.h"
 #include "runtime_limits.h"
 #include "member_record.h"
+#include "member_removal.h"
 #include "member_index.h"
 #include "member_login.h"
 #include "app_limits.h"
@@ -267,6 +268,12 @@ static int replay_group_move(const unsigned char *row) {
     return 1;
 }
 
+/** Both paths check the kind first. Actor eligibility differs during replay. */
+static int removal_matches(const User *user, unsigned kind) {
+    int application = kind == MEMBER_REJECT || kind == MEMBER_DELETE_APPLICATION;
+    return application == !!user->pending;
+}
+
 static void apply_removal(User *user, unsigned kind, uint32_t actor, uint64_t when) {
     user->deleted = (int)kind;
     user->removed_actor = actor;
@@ -279,8 +286,7 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
     User *user = member_index_user(id - 1);
     MemberRemovalRecord removal;
     if (user->deleted || !member_record_read_removal(row, &removal) ||
-        !allocated_id(removal.actor) || (removal.kind <= 2 && !user->pending) ||
-        (removal.kind >= 3 && user->pending)) {
+        !allocated_id(removal.actor) || !removal_matches(user, removal.kind)) {
         return 0;
     }
     apply_removal(user, removal.kind, removal.actor, removal.when);
@@ -553,15 +559,21 @@ int members_deleted(uint32_t id) {
     return user ? user->deleted : 0;
 }
 int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
-    if (!members_active(id) || !members_active(actor) || kind < 1 || kind > 4 ||
-        (kind <= 2 ? !member_index_user(id - 1)->pending : member_index_user(id - 1)->pending))
+    if (!members_active(id) || !members_active(actor) || !member_removal_valid(kind)) {
         return 0;
+    }
+    /* The actor lookup can evict the target. Borrow it again through publication. */
+    User *target = member_index_user(id - 1);
+    if (!removal_matches(target, kind)) {
+        return 0;
+    }
     unsigned char row[128];
     uint64_t now = (uint64_t)time(NULL);
     member_record_removal(row, id, kind, actor, now);
-    if (!append(row))
+    if (!append(row)) {
         return -1;
-    apply_removal(member_index_user(id - 1), kind, actor, now);
+    }
+    apply_removal(target, kind, actor, now);
     return 1;
 }
 const char *members_name(uint32_t id) {

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ui_format_internal.h"
+#include "member_removal.h"
 #include "display_line.h"
 #include "ui.h"
 #include "content_limits.h"
@@ -416,6 +417,20 @@ static int format_service(const Ui *u, const char *first, const char *wire, UiOu
     return 0;
 }
 
+/** The legacy wire formatter also labels unknown kinds as deletions. */
+static const char *removal_description(Language language, unsigned kind) {
+    switch (kind) {
+    case MEMBER_REJECT:
+        return language == LANGUAGE_JA ? "申請を却下しました" : "application rejected";
+    case MEMBER_DELETE_APPLICATION:
+        return language == LANGUAGE_JA ? "申請を削除しました" : "application deleted";
+    case MEMBER_RETIRE:
+        return language == LANGUAGE_JA ? "退会しました" : "membership retired";
+    default:
+        return language == LANGUAGE_JA ? "削除しました" : "deleted";
+    }
+}
+
 static int format_member(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned removed_member, removed_kind;
     if (sscanf(first, "MEMBER REMOVED %u KIND %u", &removed_member, &removed_kind) == 2) {
@@ -423,15 +438,7 @@ static int format_member(const Ui *u, const char *first, const char *wire, UiOut
                   u->language == LANGUAGE_JA
                       ? "会員 #%u: %s。ID・ログイン名は再利用しません。\r\n"
                       : "Member #%u: %s. ID and login name remain reserved.\r\n",
-                  removed_member,
-                  u->language == LANGUAGE_JA ? (removed_kind == 1   ? "申請を却下しました"
-                                                : removed_kind == 2 ? "申請を削除しました"
-                                                : removed_kind == 3 ? "退会しました"
-                                                                    : "削除しました")
-                                             : (removed_kind == 1   ? "application rejected"
-                                                : removed_kind == 2 ? "application deleted"
-                                                : removed_kind == 3 ? "membership retired"
-                                                                    : "deleted"));
+                  removed_member, removal_description(u->language, removed_kind));
         return 1;
     }
     if (!strcmp(first, "APPLICATION SAVED")) {

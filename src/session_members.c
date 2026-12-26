@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "session_display.h"
 #include "member_fields.h"
+#include "member_removal.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -203,7 +204,7 @@ static void retire_command(Session *s, const char *line) {
     if (!strcmp(line, "RETIRE CONFIRM")) {
         BoardRequest q = {0};
         q.op = BOARD_MEMBER_LIFECYCLE;
-        q.action = 3;
+        q.action = MEMBER_RETIRE;
         session_impl_submit(s, &q);
         return;
     }
@@ -276,11 +277,12 @@ int session_impl_member_rights_command(Session *s, char *line) {
     if (!strncmp(line, "RETIRE", 6)) {
         retire_command(s, line);
     } else if (!strncmp(line, "REJECT ", 7)) {
-        member_lifecycle_command(s, line + 7, 1, DISPLAY_ADMIN_MEMBER_REJECT);
+        member_lifecycle_command(s, line + 7, MEMBER_REJECT, DISPLAY_ADMIN_MEMBER_REJECT);
     } else if (!strncmp(line, "DELETEAPPLICATION ", 18)) {
-        member_lifecycle_command(s, line + 18, 2, DISPLAY_ADMIN_APPLICATION_DELETE);
+        member_lifecycle_command(s, line + 18, MEMBER_DELETE_APPLICATION,
+                                 DISPLAY_ADMIN_APPLICATION_DELETE);
     } else if (!strncmp(line, "DELETEUSER ", 11)) {
-        member_lifecycle_command(s, line + 11, 4, DISPLAY_ADMIN_MEMBER_DELETE);
+        member_lifecycle_command(s, line + 11, MEMBER_DELETE, DISPLAY_ADMIN_MEMBER_DELETE);
     } else if (!strcmp(line, "RIGHTS") || !strncmp(line, "RIGHTS ", 7)) {
         rights_command(s, 0, line[6] ? line + 7 : NULL);
     } else if (!strcmp(line, "APPLICATIONS") || !strncmp(line, "APPLICATIONS ", 13)) {

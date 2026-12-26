@@ -802,6 +802,13 @@ check: test-traversal-core
 
 runtime test-adapters memberctl: src/member_index.h
 runtime test-adapters memberctl test-record-bytes: src/member_record.h src/content_limits.h
+runtime test-adapters test-session-ui-lifecycle test-ui-format test-display-catalog: src/member_removal.h
+memberctl test-record-bytes test-member-accounts test-member-mutes test-member-core: src/member_removal.h
+test-board-member-pages test-board-vs test-board-wani test-member-settings-store: src/member_removal.h
+test-authentication-core test-session-core test-session-conference test-userlog: src/member_removal.h
+test-board-article-pages test-board-mail-pages test-board-request test-board-job: src/member_removal.h
+test-board-feature-store test-board-management test-board-subscriptions: src/member_removal.h
+test-board-vault test-vault-queue test-vault-bridge test-worker-lifecycle test-link-adapter: src/member_removal.h
 runtime test-adapters memberctl test-record-bytes test-session-core test-session-ui-lifecycle test-preference-core: src/preference_record.h
 runtime test-adapters test-session-core test-session-ui-lifecycle: src/preference_core.h
 .PHONY: test-preference-core

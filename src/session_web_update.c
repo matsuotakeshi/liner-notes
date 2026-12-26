@@ -5,6 +5,7 @@
 #include "utf8_scalar.h"
 #include "chat.h"
 #include "member_fields.h"
+#include "member_removal.h"
 #include "member_login.h"
 #include "runtime_limits.h"
 #include "terminal_limits.h"
@@ -191,9 +192,9 @@ static const WebAction actions[] = {
     {"admin.group", '%', 'G', 0, 1, 0},
     {"admin.ungroup", '%', 'D', 1, 1, 0},
     {"admin.group_move", ')', 'G', 1, 1, 0},
-    {"admin.reject", BOARD_MEMBER_LIFECYCLE, 1, 1, 0, 0},
-    {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, 2, 1, 0, 0},
-    {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, 4, 1, 0, 0},
+    {"admin.reject", BOARD_MEMBER_LIFECYCLE, MEMBER_REJECT, 1, 0, 0},
+    {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, MEMBER_DELETE_APPLICATION, 1, 0, 0},
+    {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, MEMBER_DELETE, 1, 0, 0},
     {"admin.suspend", 'x', 0, 1, 0, 0},
     {"admin.resume", 'y', 0, 1, 0, 0},
     {"mail.delete", 'm', 'D', 1, 0, 0},

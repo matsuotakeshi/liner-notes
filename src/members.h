@@ -76,7 +76,9 @@ int members_save_ui_preferences(uint32_t user, int language, int pager, int edit
 int members_pending(uint32_t user);
 int members_active(uint32_t);
 int members_deleted(uint32_t);
-int members_remove(uint32_t, uint32_t, unsigned);
+/** Append a removal for a compatible application or membership after Core authorization.
+ * Return 1 after sync, 0 for an invalid account or transition, -1 on append failure. */
+int members_remove(uint32_t id, uint32_t actor, unsigned kind);
 int members_compact(const char *output);
 /* Durable rights updates: 1 changed, 2 unchanged, 0 invalid, -1 storage. */
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups);
