@@ -67,7 +67,7 @@
   "src/transfer_line.c": "95be7d4a75ed9c5744ff6afaf19364c4401542d818aa69b02229edf991192398",
   "src/ui.c": "9788b6d375a5ddfae64dd57cd7af56abd30d73f359725639372654460648ec2e",
   "src/userlog.c": "cfa4a07885d87986b79c65578aadabf7a9149cbad25fc08a003f3080c7440cb0",
-  "src/vault.c": "749483adb7183b6ef0473be85c2056c7efd03be9bd2ec32ceec646d7aeb90a29",
+  "src/vault.c": "c2460355f9d28acbb5b0e9137c08ba42f9636f8ea8349ff9437b26dce92bec5a",
   "src/vault.h": "21a5c51690a3216e101cc3528e892e0b289da819fa60104978590dda9fb1628e",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -686,7 +686,7 @@
   "src/session_wwiv_pds.c": "b9edd8a76b308863325bf2ca8f1bfd635ca1c7800fa9590b4c14ef468b754db9",
   "src/vault_types.h": "32a272d4ab3baa20249140626b6d7178ce0bc96d493ad239ef2f11a9f02bd2ba",
   "tests/test_chat.c": "f0e6aa37e863e0434d150ad997668adf9875a41a2f8233f94c3d334b1b01cea1",
-  "tests/test_vault_publication.c": "bc032de845881c24ed6ec930beb49756af3f25559622680efa57aa5959f93f31",
+  "tests/test_vault_publication.c": "b3fb00bf7fe6fa34b5d5dc021b4763e87ccbc45d217cf9222586ffa15a208be3",
   "src/vault_files.c": "5bb2d9ad2622039a96a148c93a098e025df8b401a51b47ebe222d93cbaabfa49",
   "src/vault_files.h": "bb1c712d16d935d38395abc98773ea35f48fc54bbf8f8d0102da9521a23ef74a",
   "src/runtime_options.c": "7585054e73cac9d301c28924b486f49cc9def65c9ee0936e87a6f44b6449a0a5",
@@ -708,6 +708,6 @@
   "src/runtime_userlog.h": "cf74c65ba8e2f8d99aa559ff85e724bfb7380ee30ee4bdb568202c00ca1903e4",
   "src/session_mmm_notes.c": "8cd497da4da410b02808230071ed15231e05dcfe973fe91faf6a3454e65627a8",
   "src/session_vs_results.c": "b0226632faadd9929fbc366dec2f4e7ab14712a7fdac9f1a01044dd8f0f1070e",
-  "src/vault_payload.c": "f88433de93e0a62d9864b22d7d02de72032b4ff11e7f3225dfe11e946c92b1f6",
-  "src/vault_payload.h": "b8c91cb285449f0755b6308069e9a120e264a884bac702f34b114d1e21e46aff"
+  "src/vault_payload.c": "afd6eae3ded6a32ef95a903d73dc2083e935ecf82fea698bb7887b525d0bec0d",
+  "src/vault_payload.h": "2184efc3739eb38d374d1f7c285f9e5f7c0937a0b4ac4a45cc9462b79ac5f211"
 }
