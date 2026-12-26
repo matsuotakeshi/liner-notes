@@ -23,17 +23,28 @@ int member_settings_repository_now(uint64_t *stamp) {
     return 1;
 }
 
+/* Every setting uses the member number as the first SQL parameter. The caller
+ * owns the returned statement, including on failure to bind later values. */
+static sqlite3_stmt *setting_statement(uint32_t user, const char *sql) {
+    if (!user) {
+        return NULL;
+    }
+    sqlite3_stmt *s = feature_ready_stmt(sql);
+    if (s && sqlite3_bind_int64(s, 1, user) != SQLITE_OK) {
+        sqlite3_finalize(s);
+        return NULL;
+    }
+    return s;
+}
+
 /** The caller publishes the value only after successful finalization. A missing
  * row retains the setting-specific default (menu 1, theme 0, charset -1). */
 static int read_choice(uint32_t user, const char *sql, int first, int limit, int *value) {
-    if (!user) {
-        return 0;
-    }
-    sqlite3_stmt *s = feature_ready_stmt(sql);
+    sqlite3_stmt *s = setting_statement(user, sql);
     if (!s) {
         return 0;
     }
-    int status = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int status = sqlite3_step(s);
     int ok = status == SQLITE_DONE;
     if (status == SQLITE_ROW) {
         sqlite3_int64 n = sqlite3_column_int64(s, 0);
@@ -64,18 +75,28 @@ static int finish_settings_write(sqlite3_stmt *s, int bound) {
     return sqlite3_finalize(s) == SQLITE_OK && done;
 }
 
-int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
-    if (!user || mode > 2) {
-        return 0;
-    }
-    sqlite3_stmt *s = feature_ready_stmt(
-        "INSERT INTO menu_preferences VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value");
+static int remove_setting(uint32_t user, const char *sql) {
+    sqlite3_stmt *s = setting_statement(user, sql);
+    return s && finish_settings_write(s, 1);
+}
+
+static int write_choice(uint32_t user, const char *sql, int value) {
+    sqlite3_stmt *s = setting_statement(user, sql);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, (int)mode) == SQLITE_OK;
-    return finish_settings_write(s, ok);
+    int bound = sqlite3_bind_int(s, 2, value) == SQLITE_OK;
+    return finish_settings_write(s, bound);
+}
+
+int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
+    if (mode > 2) {
+        return 0;
+    }
+    return write_choice(
+        user,
+        "INSERT INTO menu_preferences VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+        (int)mode);
 }
 
 /* Missing rows have an empty value. Reject malformed text, including embedded NUL. */
@@ -85,14 +106,11 @@ static int read_text_setting(uint32_t user, const char *sql, int (*valid)(const 
         return 0;
     }
     *out = 0;
-    if (!user) {
-        return 0;
-    }
-    sqlite3_stmt *s = feature_ready_stmt(sql);
+    sqlite3_stmt *s = setting_statement(user, sql);
     if (!s) {
         return 0;
     }
-    int status = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int status = sqlite3_step(s);
     int ok = status == SQLITE_DONE;
     if (status == SQLITE_ROW) {
         const char *text = (const char *)sqlite3_column_text(s, 0);
@@ -112,6 +130,15 @@ static int read_text_setting(uint32_t user, const char *sql, int (*valid)(const 
     return ok;
 }
 
+static int write_text_setting(uint32_t user, const char *sql, const char *value) {
+    sqlite3_stmt *s = setting_statement(user, sql);
+    if (!s) {
+        return 0;
+    }
+    int bound = sqlite3_bind_text(s, 2, value, -1, SQLITE_TRANSIENT) == SQLITE_OK;
+    return finish_settings_write(s, bound);
+}
+
 int member_settings_repository_ui_get(uint32_t user, char out[32]) {
     return read_text_setting(user, "SELECT profile FROM ui_preferences WHERE user=?",
                              ui_profile_valid, out, 32);
@@ -121,18 +148,13 @@ int member_settings_repository_ui_save(uint32_t user, const char *name) {
     if (!user || !name || (*name && !ui_profile_valid(name))) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt(
-        *name
-            ? "INSERT INTO ui_preferences VALUES(?,?) ON CONFLICT(user) DO UPDATE SET profile=excluded.profile"
-            : "DELETE FROM ui_preferences WHERE user=?");
-    if (!s) {
-        return 0;
+    if (!*name) {
+        return remove_setting(user, "DELETE FROM ui_preferences WHERE user=?");
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    if (ok && *name) {
-        ok = sqlite3_bind_text(s, 2, name, -1, SQLITE_TRANSIENT) == SQLITE_OK;
-    }
-    return finish_settings_write(s, ok);
+    return write_text_setting(
+        user,
+        "INSERT INTO ui_preferences VALUES(?,?) ON CONFLICT(user) DO UPDATE SET profile=excluded.profile",
+        name);
 }
 
 int member_settings_repository_language_get(uint32_t user, char out[LOCALE_TAG_SIZE]) {
@@ -144,27 +166,10 @@ int member_settings_repository_language_save(uint32_t user, const char *tag) {
     if (!user || !locale_tag_valid(tag)) {
         return 0;
     }
-    sqlite3_stmt *s = feature_ready_stmt(
-        "INSERT INTO display_languages(user,tag) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET tag=excluded.tag");
-    if (!s) {
-        return 0;
-    }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_text(s, 2, tag, -1, SQLITE_TRANSIENT) == SQLITE_OK;
-    return finish_settings_write(s, ok);
-}
-
-static int write_choice(uint32_t user, int value, int unset, const char *remove_sql,
-                        const char *save_sql) {
-    sqlite3_stmt *s = feature_ready_stmt(value == unset ? remove_sql : save_sql);
-    if (!s) {
-        return 0;
-    }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    if (ok && value != unset) {
-        ok = sqlite3_bind_int(s, 2, value) == SQLITE_OK;
-    }
-    return finish_settings_write(s, ok);
+    return write_text_setting(
+        user,
+        "INSERT INTO display_languages(user,tag) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET tag=excluded.tag",
+        tag);
 }
 
 int member_settings_repository_theme_get(uint32_t user, DisplayTheme *out) {
@@ -179,12 +184,16 @@ int member_settings_repository_theme_get(uint32_t user, DisplayTheme *out) {
 }
 
 int member_settings_repository_theme_save(uint32_t user, DisplayTheme theme) {
-    if (!user || (theme != DISPLAY_THEME_UNSET && !display_theme_valid(theme))) {
+    if (theme != DISPLAY_THEME_UNSET && !display_theme_valid(theme)) {
         return 0;
     }
+    if (theme == DISPLAY_THEME_UNSET) {
+        return remove_setting(user, "DELETE FROM display_themes WHERE user=?");
+    }
     return write_choice(
-        user, theme, DISPLAY_THEME_UNSET, "DELETE FROM display_themes WHERE user=?",
-        "INSERT INTO display_themes(user,theme) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET theme=excluded.theme");
+        user,
+        "INSERT INTO display_themes(user,theme) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET theme=excluded.theme",
+        theme);
 }
 
 int member_settings_repository_charset_get(uint32_t user, TerminalEncoding *out) {
@@ -199,12 +208,16 @@ int member_settings_repository_charset_get(uint32_t user, TerminalEncoding *out)
 }
 
 int member_settings_repository_charset_save(uint32_t user, TerminalEncoding encoding) {
-    if (!user || (encoding != CHARSET_UNSET && !terminal_encoding_valid(encoding))) {
+    if (encoding != CHARSET_UNSET && !terminal_encoding_valid(encoding)) {
         return 0;
     }
+    if (encoding == CHARSET_UNSET) {
+        return remove_setting(user, "DELETE FROM terminal_charsets WHERE user=?");
+    }
     return write_choice(
-        user, encoding, CHARSET_UNSET, "DELETE FROM terminal_charsets WHERE user=?",
-        "INSERT INTO terminal_charsets(user,encoding) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET encoding=excluded.encoding");
+        user,
+        "INSERT INTO terminal_charsets(user,encoding) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET encoding=excluded.encoding",
+        encoding);
 }
 
 int member_settings_repository_check_get(uint32_t user, unsigned kind, const char *scope,
