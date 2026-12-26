@@ -104,6 +104,52 @@ static DownloadReceipt receipt(unsigned number, uint32_t file, const char *proto
     strcpy(r.protocol, protocol);
     return r;
 }
+/* Force publication to fail after syncing a complete candidate. The original
+ * three receipts must still be usable when the application reopens the log. */
+static void blocked_replacement(const char *directory) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s/downloads.dat", directory);
+    assert(n > 0 && (size_t)n < sizeof(path));
+    assert(download_repository_open(directory));
+    for (unsigned i = 1; i <= 3; i++) {
+        DownloadReceipt row = receipt(i, 1, "LINE");
+        assert(download_repository_append(&row));
+    }
+#ifdef _WIN32
+    /* A second CRT descriptor denies delete sharing across MoveFileEx. */
+    int held = _open(path, _O_RDONLY | _O_BINARY);
+    assert(held >= 0);
+#else
+    /* Keep the live descriptor open, but put a directory at the target. */
+    char saved[4096];
+    n = snprintf(saved, sizeof(saved), "%s/old.dat", directory);
+    assert(n > 0 && (size_t)n < sizeof(saved));
+    assert(!rename(path, saved));
+    assert(!mkdir(path, 0700));
+#endif
+    keep_limit = 1;
+    assert(!downloads_prune(NULL));
+    assert(!download_repository_ready());
+    DownloadReceipt extra = receipt(4, 1, "LINE");
+    assert(!download_repository_append(&extra));
+    download_repository_close();
+#ifdef _WIN32
+    assert(!_close(held));
+#else
+    assert(!rmdir(path));
+    assert(!rename(saved, path));
+#endif
+    assert(download_repository_open(directory));
+    assert(download_repository_count() == 3 && downloads_count(1) == 3);
+    for (unsigned i = 0; i < 3; i++) {
+        DownloadReceipt actual;
+        DownloadReceipt expected = receipt(i + 1, 1, "LINE");
+        assert(download_repository_get(i, &actual) && !strcmp(actual.token, expected.token));
+    }
+    download_repository_close();
+    puts("PASS: failed replacement blocks appends and preserves the original receipts");
+}
+
 /* Reject impossible sizes before realloc, leaving the allocation and capacity intact. */
 static void check_append_limits(void) {
     size_t capacity = 0;
@@ -272,6 +318,10 @@ static void check_journal_prepare(const char *path) {
 
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
+    if (argc == 3 && !strcmp(argv[2], "--blocked-replacement")) {
+        blocked_replacement(argv[1]);
+        return 0;
+    }
     check_append_limits();
 #ifndef _WIN32
     if (argc == 3)
