@@ -49,6 +49,24 @@ void wani_topic_result(Session *s, const ConferenceReply *reply);
 void wani_topic_help(Session *s);
 void wani_help(Session *, const char *);
 void wani_line(Session *, char *);
+/** Submit a scoped operation. No reader state is changed on behalf of the caller. */
+int wani_request(Session *s, int action, uint32_t number, int scope, MmmJob job);
+/** Share mail selection and personal file commands with the directory dispatcher. */
+void wani_open_mail(Session *s, char *recipient);
+void wani_save_personal(Session *s, uint32_t id, int mail);
+/** Parse a mutable scan command. Return zero for invalid options. */
+int wani_start_scan(Session *s, char *args, int mode);
+/** Dispatch board keys only after global commands have declined the line. */
+void wani_board_key(Session *s, const char *word, char *arg);
+/** Apply typed results to the current reader. No result pointers are retained. */
+void wani_reader_mode(Session *s, uint32_t mode);
+void wani_reader_page(Session *s, const ArticlePage *page);
+void wani_reader_window(Session *s, uint64_t since, uint64_t until);
+void wani_reader_scan(Session *s, const MmmScanList *list);
+/** Render only the mapped prefix of the borrowed page, or its read-first heading. */
+void wani_article_list(Session *s, const ArticlePage *page, int continuation);
+void wani_article_header(Session *s, const OperationContent *entry);
+void wani_reply_heading(Session *s);
 int wani_board_enter(Session *);
 void wani_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void wani_render_article(Session *, const OperationContent *);

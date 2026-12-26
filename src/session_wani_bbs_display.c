@@ -14,6 +14,55 @@ void wani_date(uint64_t timestamp, char date[21]) {
     }
 }
 
+void wani_article_list(Session *s, const ArticlePage *page, int continuation) {
+    const WaniUi *u = wani_view(s);
+    const MmmUi *m = &u->common;
+    DisplayListView list = {.parent = u->view == WANI_PAGES ? u->root : 0,
+                            .next = m->next,
+                            .unread_only = u->unread,
+                            .flat = u->mode == WANI_VIEW_FLAT};
+    if (u->read_first) {
+        list.continuation = continuation;
+        const DisplayMenuView heading = {.list = list, .row_count = u->row_count};
+        session_display_menu_or_notice(s, DISPLAY_ARTICLE_LIST_HEADING, &heading);
+        return;
+    }
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][21];
+    for (unsigned i = 0; i < u->row_count; i++) {
+        const ArticleSummary *article = &page->rows[i];
+        wani_date(article->created, dates[i]);
+        rows[i] = (DisplayListRow){.article = article,
+                                   .number = u->page_ordinal + i,
+                                   .author = article->author,
+                                   .date = dates[i]};
+    }
+    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, list, rows, u->row_count)) {
+        session_impl_queue_text(s, message_text(m->language, MSG_MENU_UNAVAILABLE));
+    }
+}
+
+void wani_article_header(Session *s, const OperationContent *entry) {
+    const WaniUi *u = wani_view(s);
+    char date[21];
+    wani_date(entry->at, date);
+    DisplayListRow row = {
+        .id = entry->id, .title = entry->title, .author = entry->author, .date = date};
+    DisplayMenuView view = {
+        .row = &row,
+        .reading = {.flat = u->mode == WANI_VIEW_FLAT, .pages = entry->id != entry->root},
+        .list = {.parent = entry->root}};
+    session_display_menu_or_notice(s, DISPLAY_READER_HEADING, &view);
+}
+
+void wani_reply_heading(Session *s) {
+    const WaniUi *u = wani_view(s);
+    const DisplayListRow suggested = {.title = u->reply_title};
+    const DisplayMenuView menu = {.row = &suggested,
+                                  .reading = {.flat = u->mode == WANI_VIEW_FLAT}};
+    session_display_menu_or_notice(s, DISPLAY_WANI_REPLY_TITLE, &menu);
+}
+
 static void directory_prompt(Session *s, const WaniUi *u) {
     const MmmUi *m = &u->common;
     char path[128];

@@ -213,7 +213,7 @@ DISPLAY_RTBBS_APPLICATIONS_FOOTER	lists/applications-footer.txt	session_display.
 DISPLAY_RTBBS_APPLICATIONS_HEADING	lists/applications-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ARTICLE_LIST_ROW	lists/article-row.txt	session_display_lists.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_ARTICLE_LIST_FOOTER	lists/articles-footer.txt	session_display_lists.c	共通	共通	共通	共通	UI	UI	UI	UI	UI	共通
-DISPLAY_ARTICLE_LIST_HEADING	lists/articles-heading.txt	session_display_lists.c, session_wani_bbs.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_ARTICLE_LIST_HEADING	lists/articles-heading.txt	session_display_lists.c, session_wani_bbs_display.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_MAIL_FILES_ROW	lists/attachment-row.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display_lists.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -271,7 +271,7 @@ DISPLAY_ERIKA_SCAN_ROW	lists/scan-order-row.txt	session_erika_k_board.c	―	―	
 DISPLAY_SCAN_ROW	lists/scan-row.txt	session_display_lists.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SCAN_BOARD_TARGET	lists/scan-target.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
 DISPLAY_NET_SUBSCRIBE_CURRENT	lists/subscription-current.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_SUBSCRIPTION_ROW	lists/subscription-row.txt	session_big_model.c, session_net_cock.c, session_wani_bbs.c	―	―	―	―	UI	UI	UI	―	―	―
+DISPLAY_SUBSCRIPTION_ROW	lists/subscription-row.txt	session_big_model.c, session_net_cock.c, session_wani_bbs_reader.c	―	―	―	―	UI	UI	UI	―	―	―
 DISPLAY_NET_SUBSCRIBE_HEADING	lists/subscriptions-heading.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_WANI_TOPIC_EMPTY	lists/topic-empty.txt	session_wani_bbs_topic.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_TOPIC_ENTRY	lists/topic-entry.txt	session_conference.c, session_vs_results.c	共通	共通	共通	共通	共通	共通	共通	UI	共通	共通
@@ -1172,13 +1172,13 @@ DISPLAY_RTBBS_APPLICATION_DETAIL	reader/application-heading.txt	session_display.
 DISPLAY_RT_ARTICLE_END_TEXT	reader/article-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_READER_END	reader/article-end.txt	session_vs_results.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs_results.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
-DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock_display.c, session_wani_bbs.c	UI	―	―	―	―	UI	UI	―	―	―
+DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock_display.c, session_wani_bbs_display.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RT_ARTICLE_TEXT	reader/article-heading.txt	session_display.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_BOARD_INFO	reader/board-settings.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_WANI_CHANGE_USAGE	reader/change-usage.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_CHANGE_USAGE	reader/change-usage.txt	session_wani_bbs_reader.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_RT_WITHDRAW_CONFIRM_TEXT	reader/confirm-withdrawal.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_WANI_INDEX_END	reader/index-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_INDEX_END	reader/index-end.txt	session_wani_bbs_reader.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING	reader/mail-attachment-missing.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MAIL_MESSAGE_ATTACHMENT	reader/mail-attachment.txt	session_mail.c, session_mmm_mail.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT	reader/mail-draft-attachment.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
@@ -1191,9 +1191,9 @@ DISPLAY_NOTE_CONTENT_HEADING	reader/note-header.txt	session_mmm_results.c	共通
 DISPLAY_NOTE_PARENT_HINT	reader/parent-hint.txt	session_mmm_results.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_RT_PREVIEW_END_TEXT	reader/preview-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_PREVIEW_TEXT	reader/preview-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_WANI_REPLY_TITLE	reader/reply-title.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_SEQUENCE_POSITION	reader/sequence-position.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_WANI_TRAVERSAL_END	reader/traversal-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_REPLY_TITLE	reader/reply-title.txt	session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SEQUENCE_POSITION	reader/sequence-position.txt	session_wani_bbs_reader.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TRAVERSAL_END	reader/traversal-end.txt	session_wani_bbs_reader.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_RT_AUDIT_FOOTER	reports/audit-footer.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_AUDIT_HEADING	reports/audit-heading.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_AUDIT_ROW	reports/audit-row.txt	session_display_lists.c	UI	―	―	―	―	―	―	―	―	―
