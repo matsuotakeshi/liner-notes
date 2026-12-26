@@ -3963,6 +3963,64 @@ static void busy_sequence_updates(void) {
     }
 }
 
+/** The index maps displayed ordinals to persistent IDs. A continuation
+ * outside a requested range must not offer the next page. */
+static void wani_reader_pages(void) {
+    static Session s;
+    static Memory output;
+    static WaniUi u;
+    static OperationResult r;
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.ui_binding.active = session_ui_wani_bbs();
+    s.ui_binding.state = &u;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.core.board = 7;
+    u.common.language = LANGUAGE_EN;
+    u.common.job = JOB_MAIL;
+    u.mode = WANI_VIEW_MNOTES;
+    u.view = WANI_PAGES;
+    u.root = 4;
+    u.page_ordinal = 9;
+    u.range_active = 1;
+    u.range_end = 17;
+    r.page.kind = OPERATION_PAGE_ARTICLES;
+    ArticlePage *page = &r.page.data.articles;
+    page->next = 40;
+    page->count = 3;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &r.page};
+    for (int down = 0; down <= 1; down++) {
+        u.descending = down;
+        page->rows[0] = (ArticleSummary){.id = down ? 39 : 7, .title = "Inside"};
+        page->rows[1] = (ArticleSummary){.id = 17, .title = "Boundary"};
+        page->rows[2] = (ArticleSummary){.id = down ? 7 : 39, .title = "Outside"};
+        reset(&output);
+        wani_result(&s, JOB_WANI_PAGE, &r, view);
+        assert(u.common.screen == INDEX_SCREEN && !u.common.next && u.page_ordinal == 9);
+        assert(u.row_count == 2 && u.row_ids[0] == page->rows[0].id && u.row_ids[1] == 17);
+        assert(strstr((char *)output.data, "Inside") && strstr((char *)output.data, "Boundary"));
+        assert(!strstr((char *)output.data, "Outside"));
+        reset(&output);
+        wani_line(&s, (char[]){"10"});
+        assert(strstr((char *)output.data, "Request unavailable"));
+        reset(&output);
+        wani_line(&s, (char[]){"11"});
+        assert(strstr((char *)output.data, "Invalid command"));
+    }
+    u.range_active = 0;
+    wani_result(&s, JOB_WANI_PAGE, &r, view);
+    assert(u.row_count == 3 && u.common.next == 40);
+    u.read_first = 1;
+    reset(&output);
+    wani_result(&s, JOB_WANI_PAGE, &r, view);
+    assert(!u.row_count && u.view == WANI_PAGES && u.root == 4);
+    assert(s.core.pending && u.common.job == JOB_MAIL);
+    assert(strstr((char *)output.data, "Request unavailable"));
+    puts("PASS: WANI-BBS ordinal mapping, bidirectional ranges and busy first-page read");
+}
+
 /** A pending operation must not collapse the four case-sensitive scan exits. */
 static void wani_scan_exits(void) {
     static Session s;
@@ -6334,6 +6392,7 @@ int main(int argc, char **argv) {
     wani_service_shortcuts();
     busy_sequence_updates();
     wani_scan_exits();
+    wani_reader_pages();
     busy_board_root();
     board_parent_commands();
     board_pages();
