@@ -201,11 +201,11 @@ static void settings_result(Session *s, const OperationResult *r, const Operatio
                 u->manual_list = 0;
             }
         } else {
-            u->board_count = list->count;
-            u->board_at = 0;
-            for (unsigned i = 0; i < list->count; i++) {
-                u->boards[i] = list->rows[i].board;
+            if (!mmm_scan_copy_ids(u->boards, 0, list, &u->board_count)) {
+                mmm_bad_service_command(s);
+                return;
             }
+            u->board_at = 0;
             vs_next_board(s);
         }
     } else if (r->service_action == VS_WINDOW) {

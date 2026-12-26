@@ -436,12 +436,12 @@ static void scan_settings(Session *s, const MmmScanList *list) {
         }
         session_display_scan_rows(s, DISPLAY_ERIKA_SCAN_ROW, list, SCAN_ROWS_WRAPPED);
     } else {
-        u->scan_at = u->scan_index_next = 0;
-        u->scan_count = list->count;
-        u->scan_catalog_next = list->custom ? 0 : UINT32_MAX;
-        for (unsigned i = 0; i < list->count; i++) {
-            u->scan_boards[i] = list->rows[i].board;
+        if (!mmm_scan_copy_ids(u->scan_boards, 0, list, &u->scan_count)) {
+            mmm_bad_service_command(s);
+            return;
         }
+        u->scan_at = u->scan_index_next = 0;
+        u->scan_catalog_next = list->custom ? 0 : UINT32_MAX;
         scan_continue(s);
     }
 }

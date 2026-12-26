@@ -746,11 +746,12 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
 static void scan_targets(Session *s, const MmmScanList *list) {
     WwivUi *u = wwiv_state(s);
     if (u->scan_selected) {
+        if (!mmm_scan_copy_ids(u->scan_boards, u->scan_count, list, &u->scan_count)) {
+            mmm_bad_service_command(s);
+            return;
+        }
         u->scan_selected = 0;
         u->scan_custom = list->custom;
-        for (unsigned i = 0; i < list->count; i++) {
-            u->scan_boards[u->scan_count++] = list->rows[i].board;
-        }
         if (u->scan_custom) {
             scan_next_board(s);
         } else {

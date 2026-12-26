@@ -63,13 +63,13 @@ static void scan_board(Session *s) {
 
 void net_cock_scan_window(Session *s, const MmmScanList *list, uint64_t since, uint64_t until) {
     NetCockUi *u = nc(s);
+    if (!mmm_scan_copy_ids(u->scan_boards, 0, list, &u->scan_count)) {
+        mmm_bad_service_command(s);
+        return;
+    }
     u->since = since;
     u->until = until;
     u->scan_index = 0;
-    u->scan_count = list->count;
-    for (unsigned i = 0; i < list->count; i++) {
-        u->scan_boards[i] = list->rows[i].board;
-    }
     scan_board(s);
 }
 

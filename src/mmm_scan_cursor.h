@@ -20,6 +20,17 @@ typedef struct {
     MmmScanEntry entries[MMM_SCAN_MAX];
 } MmmScanCursor;
 
+/**
+ * @brief Copy ordered board IDs before the borrowed scan page expires.
+ * @param boards Session-owned array with MMM_SCAN_MAX entries.
+ * @param start Number of IDs to keep. Zero replaces the selection.
+ * @param list Worker-projected rows. The caller handles default traversal.
+ * @param count Receives the total including the prefix, even for an empty page.
+ * @return Zero for invalid arguments or insufficient room, leaving both outputs intact.
+ */
+int mmm_scan_copy_ids(uint32_t boards[MMM_SCAN_MAX], unsigned start, const MmmScanList *list,
+                      unsigned *count);
+
 /** Copy only IDs and modes. NULL selects the default traversal. */
 void mmm_scan_begin(MmmScanCursor *scan, const MmmScanList *list);
 /** Returns NULL for a default or exhausted list. */

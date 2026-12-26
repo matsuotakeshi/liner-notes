@@ -166,7 +166,28 @@ static void ordered_scans(void) {
     assert(!mmm_scan_continuation(&scan, 0) && scan.at == MMM_SCAN_MAX);
 }
 
+static void copy_board_ids(void) {
+    MmmScanList list = {.count = 2};
+    list.rows[0].board = 19;
+    list.rows[1].board = 3;
+    uint32_t boards[MMM_SCAN_MAX] = {42};
+    unsigned count = 1;
+    assert(mmm_scan_copy_ids(boards, count, &list, &count));
+    assert(count == 3 && boards[0] == 42 && boards[1] == 19 && boards[2] == 3);
+    assert(!mmm_scan_copy_ids(boards, MMM_SCAN_MAX - 1, &list, &count));
+    assert(count == 3 && !boards[MMM_SCAN_MAX - 1]);
+    list.count = MMM_SCAN_MAX + 1;
+    assert(!mmm_scan_copy_ids(boards, 0, &list, &count));
+    assert(count == 3 && boards[0] == 42);
+    list.count = 0;
+    assert(!mmm_scan_copy_ids(boards, MMM_SCAN_MAX + 1, &list, &count));
+    assert(count == 3);
+    assert(mmm_scan_copy_ids(boards, MMM_SCAN_MAX, &list, &count) && count == MMM_SCAN_MAX);
+    assert(mmm_scan_copy_ids(boards, 0, &list, &count) && !count);
+}
+
 int main(void) {
+    copy_board_ids();
     ordered_scans();
     navigation();
     checkpoints();

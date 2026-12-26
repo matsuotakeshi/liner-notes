@@ -1,5 +1,17 @@
 #include "mmm_scan_cursor.h"
 
+int mmm_scan_copy_ids(uint32_t boards[MMM_SCAN_MAX], unsigned start, const MmmScanList *list,
+                      unsigned *count) {
+    if (!boards || !list || !count || start > MMM_SCAN_MAX || list->count > MMM_SCAN_MAX - start) {
+        return 0;
+    }
+    for (unsigned i = 0; i < list->count; i++) {
+        boards[start + i] = list->rows[i].board;
+    }
+    *count = start + list->count;
+    return 1;
+}
+
 void mmm_scan_begin(MmmScanCursor *scan, const MmmScanList *list) {
     *scan = (MmmScanCursor){0};
     if (!list) {

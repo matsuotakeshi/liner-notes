@@ -253,11 +253,11 @@ void wani_reader_scan(Session *s, const MmmScanList *list) {
         session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list, SCAN_ROWS_MENU);
         return;
     }
-    u->scan_count = list->count;
-    u->scan_at = 0;
-    for (unsigned i = 0; i < list->count; i++) {
-        u->scan[i] = list->rows[i].board;
+    if (!mmm_scan_copy_ids(u->scan, 0, list, &u->scan_count)) {
+        mmm_bad_service_command(s);
+        return;
     }
+    u->scan_at = 0;
     wani_request(s, WANI_SEQUENCE_GET, 0, 0, JOB_WANI_WINDOW);
 }
 
