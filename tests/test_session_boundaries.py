@@ -44,6 +44,7 @@ PRIVATE_HEADERS = {
     'board_moves.h',
     'board_management.h',
     'members.h',
+    'member_index.h',
     'member_record.h',
     'catalog.h',
     'vault.h',
@@ -535,6 +536,23 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(headers.isdisjoint(PRIVATE_HEADERS))
         self.assertFalse(any(name.startswith('session') for name in headers))
         self.assertIn('mmm_scan_cursor.h', reachable(SRC / 'session_big_model.c'))
+
+    def test_member_indexes_are_private_to_storage(self):
+        source = SRC / 'member_index.c'
+        store = tokens((SRC / 'members.c').read_text(encoding='utf-8'))
+        if not source.exists():  # Original baseline owns the two indexes in members.c.
+            self.assertIn('DbIndex account_db , seen_db', store)
+            return
+        for target in ('runtime', 'test-adapters', 'memberctl'):
+            self.assertEqual(compile_recipe(target).count('src/member_index.c'), 1, target)
+        allowed = {
+            'member_index.h', 'member_record.h', 'db_index.h', 'storage_sqlite.h', 'sqlite3.h'
+        }
+        forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
+        self.assertNotIn('db_index.h', reachable(SRC / 'members.c'))
+        self.assertNotIn('sqlite3_', store)
+        self.assertIn('member_index_open (', store)
 
     def test_fixed_member_records_do_not_depend_on_the_live_store(self):
         source = SRC / 'member_record.c'

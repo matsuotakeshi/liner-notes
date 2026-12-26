@@ -4,6 +4,7 @@
 #include "group_bits.h"
 #include "runtime_limits.h"
 #include "member_record.h"
+#include "member_index.h"
 #include "member_login.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
@@ -42,40 +43,6 @@ int members_rtbbs_policy;
 #define SEEK storage_seek
 #endif
 #define USERS MEMBER_MAX
-typedef struct {
-    uint32_t board, parent, revision, length;
-    uint64_t offset;
-    char title[81];
-} DraftIndex;
-typedef struct {
-    DraftIndex draft;
-    int level, pending, deleted;
-    uint32_t removed_actor;
-    uint64_t removed_time;
-    uint32_t groups, group_high[3];
-    unsigned columns, rows, aux;
-    int editor;
-    uint32_t mail_notify_revision;
-    uint32_t chat_revision;
-    uint32_t muted[CHAT_MUTE_CAPACITY];
-    int mail_notify_deny, chat_deny;
-    int preferences, language, pager;
-    char name[33];
-    unsigned char salt[MEMBER_SALT_BYTES], hash[MEMBER_HASH_BYTES];
-    uint32_t last_seen;
-} User;
-#include "db_index.h"
-static DbIndex account_db, seen_db;
-static User *user_at(uint64_t i) {
-    return db_at(&account_db, i);
-}
-/* The read index stores 4096 article flags in each 512-byte cache entry. */
-enum { SEEN_PAGE_BYTES = 512, SEEN_PAGE_ARTICLES = SEEN_PAGE_BYTES * 8 };
-
-static unsigned char *seen_page(uint32_t u, uint32_t article) {
-    return db_at(&seen_db, ((uint64_t)u << 32) | (article / SEEN_PAGE_ARTICLES));
-}
-
 static char first_id[33];
 static uint32_t count;
 static int automatic_ids, detailed_form;
@@ -103,30 +70,7 @@ int members_auto_ids(void) {
     return automatic_ids;
 }
 uint32_t members_find(const char *name) {
-    if (!account_db.sql)
-        return 0;
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(account_db.sql, "SELECT id FROM names WHERE name=?", -1, &q, NULL) !=
-        SQLITE_OK)
-        db_die(&account_db);
-    sqlite3_bind_text(q, 1, name, -1, SQLITE_STATIC);
-    int rc = sqlite3_step(q);
-    uint32_t id = rc == SQLITE_ROW ? (uint32_t)sqlite3_column_int(q, 0) : 0;
-    if (rc != SQLITE_ROW && rc != SQLITE_DONE)
-        db_die(&account_db);
-    sqlite3_finalize(q);
-    return id;
-}
-static void remember_name(const char *name, uint32_t id) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(account_db.sql, "INSERT INTO names VALUES(?,?)", -1, &q, NULL) !=
-        SQLITE_OK)
-        db_die(&account_db);
-    sqlite3_bind_text(q, 1, name, -1, SQLITE_STATIC);
-    sqlite3_bind_int(q, 2, (int)id);
-    if (sqlite3_step(q) != SQLITE_DONE)
-        db_die(&account_db);
-    sqlite3_finalize(q);
+    return member_index_find(name);
 }
 static int fd = -1, broken, registration, profile_required;
 int members_registration_mode(void) {
@@ -203,7 +147,7 @@ static int replay_draft(unsigned char *row) {
         !member_record_draft_header(row, &revision)) {
         return 0;
     }
-    DraftIndex *draft = &user_at(id - 1)->draft;
+    DraftIndex *draft = &member_index_user(id - 1)->draft;
     MemberDraftRecord value;
     if (draft->revision == UINT32_MAX || revision != draft->revision + 1 ||
         !member_record_read_draft(row, size, &value)) {
@@ -222,7 +166,7 @@ static int allocated_id(uint32_t id) {
  * Do not keep this pointer across another account lookup (index eviction).
  */
 static const User *allocated_user(uint32_t id) {
-    return allocated_id(id) ? user_at(id - 1) : NULL;
+    return allocated_id(id) ? member_index_user(id - 1) : NULL;
 }
 
 static const User *active_user(uint32_t id) {
@@ -251,8 +195,8 @@ static int replay_account(const unsigned char *row, uint32_t id) {
         !member_login_valid(account.name) || members_find(account.name)) {
         return 0;
     }
-    remember_name(account.name, id);
-    apply_account(user_at(count), account.name, account.pending, row);
+    member_index_remember(account.name, id);
+    apply_account(member_index_user(count), account.name, account.pending, row);
     count++;
     return 1;
 }
@@ -270,7 +214,7 @@ static int replay_rights(const unsigned char *row, uint32_t id) {
     if (!member_record_read_rights(row, &rights) || !allocated_id(rights.actor)) {
         return 0;
     }
-    User *user = user_at(id - 1);
+    User *user = member_index_user(id - 1);
     if (row[0] == 'V') {
         if (!user->pending) {
             return 0;
@@ -292,7 +236,7 @@ static int replay_groups(const unsigned char *row, uint32_t id) {
     if (!member_record_read_groups(row, &groups) || !allocated_id(groups.actor)) {
         return 0;
     }
-    apply_groups(user_at(id - 1), groups.words);
+    apply_groups(member_index_user(id - 1), groups.words);
     return 1;
 }
 
@@ -303,7 +247,7 @@ static void move_groups(unsigned from, unsigned to) {
     GroupBit old = group_bit(from);
     GroupBit next = group_bit(to);
     for (uint32_t i = 0; i < count; i++) {
-        User *user = user_at(i);
+        User *user = member_index_user(i);
         uint32_t *source = old.word ? &user->group_high[old.word - 1] : &user->groups;
         uint32_t *target = next.word ? &user->group_high[next.word - 1] : &user->groups;
         if (*source & old.mask) {
@@ -332,7 +276,7 @@ static void apply_removal(User *user, unsigned kind, uint32_t actor, uint64_t wh
 }
 
 static int replay_removal(const unsigned char *row, uint32_t id) {
-    User *user = user_at(id - 1);
+    User *user = member_index_user(id - 1);
     MemberRemovalRecord removal;
     if (user->deleted || !member_record_read_removal(row, &removal) ||
         !allocated_id(removal.actor) || (removal.kind <= 2 && !user->pending) ||
@@ -348,7 +292,7 @@ static int replay_password(const unsigned char *row, uint32_t id) {
     if (!member_record_read_password_actor(row, &actor) || (actor && !allocated_id(actor))) {
         return 0;
     }
-    copy_credentials(user_at(id - 1), row);
+    copy_credentials(member_index_user(id - 1), row);
     return 1;
 }
 
@@ -370,7 +314,7 @@ static int replay_preferences(const unsigned char *row, uint32_t id) {
     if (!member_record_read_preferences(row, &value)) {
         return 0;
     }
-    apply_preferences(user_at(id - 1), &value);
+    apply_preferences(member_index_user(id - 1), &value);
     return 1;
 }
 
@@ -420,7 +364,7 @@ static NotificationChange plan_notification(const User *owner, uint32_t id,
  * Return 1 for acceptance, 0 for invalid targets or capacity, -1 for storage or overflow.
  */
 static int change_notification(uint32_t id, NotificationRecord event, NotificationSource source) {
-    User *owner = user_at(id - 1);
+    User *owner = member_index_user(id - 1);
     int slot;
     NotificationChange change = plan_notification(owner, id, event, &slot);
     if (change == NOTICE_INVALID) {
@@ -467,12 +411,12 @@ static unsigned char seen_mask(uint32_t article) {
 
 /** Borrowed until the next read-index lookup. */
 static unsigned char *seen_byte(uint32_t id, uint32_t article) {
-    return seen_page(id, article) + (article % SEEN_PAGE_ARTICLES) / 8;
+    return member_index_page(id, article) + (article % SEEN_PAGE_ARTICLES) / 8;
 }
 
 /** Both live marking and replay track the highest article even when clearing a bit. */
 static void note_seen_article(uint32_t id, uint32_t article) {
-    User *user = user_at(id - 1);
+    User *user = member_index_user(id - 1);
     if (article > user->last_seen) {
         user->last_seen = article;
     }
@@ -544,27 +488,7 @@ static int replay_fixed(const unsigned char *row) {
     }
 }
 
-/** Both checkpoints must describe this journal and agree on member metadata. */
-static int load_member_indexes(const char *path) {
-    db_open_cached(&account_db, path, "accounts-index", sizeof(User));
-    db_open_cached(&seen_db, path, "read-index", SEEN_PAGE_BYTES);
-    uint32_t meta[2], other[2];
-    if (db_cache_load(&account_db, &fd, 1, meta, sizeof(meta)) &&
-        db_cache_load(&seen_db, &fd, 1, other, sizeof(other)) &&
-        !memcmp(meta, other, sizeof(meta))) {
-        count = meta[0];
-        profile_required = (int)meta[1];
-        return 1;
-    }
-    return 0;
-}
-
 static int replay_member_journal(void) {
-    db_reset(&account_db);
-    db_reset(&seen_db);
-    db_exec(
-        &account_db,
-        "DROP TABLE IF EXISTS names;CREATE TABLE names(name TEXT PRIMARY KEY,id INTEGER UNIQUE);");
     unsigned char row[CONTENT_BODY + 128];
     /* Unlike draft continuations, headers and 128-byte prefixes require
      * a single complete transfer. Do not complete a short read here. */
@@ -595,7 +519,7 @@ int members_open(const char *path) {
     }
     /* Keep the journal locked through index recovery and subsequent writes. */
     if (journal_lock_and_sync_parent(fd, path) &&
-        (load_member_indexes(path) || replay_member_journal())) {
+        (member_index_open(path, fd, &count, &profile_required) || replay_member_journal())) {
         return 1;
     }
     CLOSE(fd);
@@ -611,12 +535,9 @@ int members_enabled(void) {
 }
 void members_close(void) {
     if (fd >= 0 && !broken) {
-        uint32_t meta[] = {count, (uint32_t)profile_required};
-        db_cache_store(&account_db, &fd, 1, meta, sizeof(meta));
-        db_cache_store(&seen_db, &fd, 1, meta, sizeof(meta));
+        member_index_checkpoint(fd, count, profile_required);
     }
-    db_close(&account_db);
-    db_close(&seen_db);
+    member_index_close();
     if (fd >= 0)
         CLOSE(fd);
     fd = -1;
@@ -633,14 +554,14 @@ int members_deleted(uint32_t id) {
 }
 int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     if (!members_active(id) || !members_active(actor) || kind < 1 || kind > 4 ||
-        (kind <= 2 ? !(*user_at(id - 1)).pending : (*user_at(id - 1)).pending))
+        (kind <= 2 ? !member_index_user(id - 1)->pending : member_index_user(id - 1)->pending))
         return 0;
     unsigned char row[128];
     uint64_t now = (uint64_t)time(NULL);
     member_record_removal(row, id, kind, actor, now);
     if (!append(row))
         return -1;
-    apply_removal(user_at(id - 1), kind, actor, now);
+    apply_removal(member_index_user(id - 1), kind, actor, now);
     return 1;
 }
 const char *members_name(uint32_t id) {
@@ -672,8 +593,8 @@ static int store_new_account(const char *name, const unsigned char salt[MEMBER_S
     member_record_account(row, count + 1, pending, name, salt, hash);
     int stored = append(row);
     if (stored) {
-        apply_account(user_at(count), name, pending, row);
-        remember_name(name, count + 1);
+        apply_account(member_index_user(count), name, pending, row);
+        member_index_remember(name, count + 1);
         count++;
     }
     OPENSSL_cleanse(row, sizeof(row));
@@ -711,7 +632,7 @@ int members_auth(const char *name, const char *password, int create) {
             return 0;
         }
     } else if (id) {
-        account = user_at(id - 1);
+        account = member_index_user(id - 1);
         memcpy(salt, account->salt, sizeof(salt));
     }
     /* No further index lookup before comparison. Unknown logins still derive a hash. */
@@ -781,7 +702,7 @@ static int store_password_change(uint32_t user, uint32_t reset_actor, const char
         goto cleanup;
     }
     if (append(row)) {
-        copy_credentials(user_at(user - 1), row);
+        copy_credentials(member_index_user(user - 1), row);
         result = 1;
     }
 cleanup:
@@ -841,8 +762,8 @@ static int store_preferences(uint32_t id, const PreferenceRecord *value, int ful
     if (!members_name(id) || !member_record_preferences_valid(value, full)) {
         return 0;
     }
-    /* append does not touch account_db, so this cache slot stays valid until publication. */
-    User *user = user_at(id - 1);
+    /* append does not touch the account index, so this cache slot stays valid until publication. */
+    User *user = member_index_user(id - 1);
     if (same_preferences(user, value, full)) {
         return 1;
     }
@@ -885,10 +806,9 @@ int members_save_preferences(uint32_t user, int language, int pager) {
 int members_draft(uint32_t user, MemberDraft *draft) {
     if (!members_name(user))
         return 0;
-    DraftIndex *d = &(*user_at(user - 1)).draft;
+    DraftIndex *d = &member_index_user(user - 1)->draft;
     memset(draft, 0, sizeof(*draft));
-    if (!memchr(d->title, 0, sizeof(d->title)) ||
-        (d->board && !db_read_text(fd, d->offset, d->length, draft->body, sizeof(draft->body)))) {
+    if (!member_index_read_draft(fd, d, draft->body, sizeof(draft->body))) {
         broken = 1;
         return 0;
     }
@@ -914,7 +834,7 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
                         uint32_t *revision) {
     if (fd < 0 || broken || !members_name(user))
         return -1;
-    DraftIndex *current = &(*user_at(user - 1)).draft;
+    DraftIndex *current = &member_index_user(user - 1)->draft;
     if (expected != current->revision && !(expected == 0 && !current->board && !remove))
         return 0;
     if (remove && !current->board)
@@ -1026,7 +946,7 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     if (!members_name(user) || !members_name(actor) || level < 0 || level > 5) {
         return 0;
     }
-    User *member = user_at(user - 1);
+    User *member = member_index_user(user - 1);
     if (member->level == level && member->groups == groups) {
         return 2;
     }
@@ -1046,7 +966,7 @@ int members_approve(uint32_t user, uint32_t actor) {
     member_record_approval(row, user, actor, rights_time());
     if (!append(row))
         return -1;
-    (*user_at(user - 1)).pending = 0;
+    member_index_user(user - 1)->pending = 0;
     return 1;
 }
 
@@ -1076,7 +996,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
         return 0;
     }
     /* Resolve the member after actor lookup. No index lookup occurs during append. */
-    User *member = user_at(user - 1);
+    User *member = member_index_user(user - 1);
     uint32_t words[4];
     group_words(member, words);
     GroupBit bit = group_bit(group);
@@ -1206,12 +1126,12 @@ static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t
 }
 
 /** Visit each 4096-article bitmap once and emit set bits in article order.
- * The borrowed page is used only until the next seen_page lookup.
+ * The borrowed page is used only until the next read page lookup.
  */
 static int snapshot_seen(int out, unsigned char *row, uint32_t id, uint32_t last_seen) {
     size_t bytes = (size_t)last_seen / 8 + 1;
     for (size_t offset = 0; offset < bytes; offset += SEEN_PAGE_BYTES) {
-        const unsigned char *page = seen_page(id, (uint32_t)(offset * 8));
+        const unsigned char *page = member_index_page(id, (uint32_t)(offset * 8));
         for (size_t i = 0; i < SEEN_PAGE_BYTES && offset + i < bytes; i++) {
             if (page[i] &&
                 !snapshot_seen_byte(out, row, id, (uint32_t)((offset + i) * 8), page[i])) {
@@ -1236,7 +1156,7 @@ static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
 }
 
 static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
-    const User *user = user_at(id - 1);
+    const User *user = member_index_user(id - 1);
     if (user->deleted) {
         member_record_removal(row, id, user->deleted, user->removed_actor, user->removed_time);
         return write_member_row(out, row, 128);
@@ -1263,7 +1183,7 @@ int members_compact(const char *output) {
     unsigned char row[CONTENT_BODY + 128];
     /* Actors and muted targets may have larger IDs than the member referring to them. */
     for (uint32_t id = 1; ok && id <= count; id++) {
-        ok = snapshot_account(out, row, id, user_at(id - 1));
+        ok = snapshot_account(out, row, id, member_index_user(id - 1));
     }
     for (uint32_t id = 1; ok && id <= count; id++) {
         ok = snapshot_member_state(out, row, id);
