@@ -49,7 +49,7 @@ static Extra *extra_at(uint32_t id) {
 }
 static size_t extra_capacity;
 typedef struct {
-    char handle[81], bio[321], fields[5][321];
+    char handle[81], bio[EXTRA_TEXT_MAX + 1], fields[5][EXTRA_TEXT_MAX + 1];
 } LegacyProfile;
 static DbIndex legacy_db;
 static LegacyProfile *legacy(uint32_t u) {
@@ -122,10 +122,10 @@ static int valid(char kind, uint32_t id, uint32_t actor, const char *text, uint3
                (kind == 'D' ? n == 0 : (n > 0 && n <= 80 && !extras_removed(id)));
     }
     if (kind && strchr(field_keys, kind) && id == actor && members_name(id)) {
-        return n <= 320;
+        return n <= EXTRA_TEXT_MAX;
     }
     if ((kind == 'H' || kind == 'B') && id == actor && members_name(id)) {
-        return n <= (kind == 'H' ? 80 : 320);
+        return n <= (kind == 'H' ? 80 : EXTRA_TEXT_MAX);
     }
     return 0;
 }
@@ -244,11 +244,34 @@ fail:
     extras_close();
     return 0;
 }
+
+/** Append and sync one validated change. Keep profile fields untagged, even
+ * when moderation records exist. The worker publishes indexes only on success. */
+static int append_extra(char kind, uint32_t id, uint32_t actor, const char *text, uint32_t anchor) {
+    unsigned char row[EXTRA_ROW_BYTES] = {0};
+    row[0] = (unsigned char)kind;
+    if (article_event(kind)) {
+        time_t now = time(NULL);
+        row[1] = 1;
+        record_put64(row + EXTRA_TIME_OFFSET, now > 0 ? (uint64_t)now : 0);
+        record_put32(row + EXTRA_ANCHOR_OFFSET, anchor);
+    }
+    size_t length = strlen(text);
+    record_put32(row + 4, sequence + 1);
+    record_put32(row + 8, id);
+    record_put32(row + 12, actor);
+    record_put32(row + 16, (uint32_t)length);
+    memcpy(row + EXTRA_TEXT_OFFSET, text, length);
+    record_put32(row + EXTRA_CHECKSUM_OFFSET, record_fnv1a(row, EXTRA_CHECKSUM_OFFSET));
+    return dj_append_bytes(fd, row, sizeof(row));
+}
+
 int extras_set(char kind, uint32_t id, uint32_t actor, const char *text) {
     if (fd < 0 || broken || !valid(kind, id, actor, text, CONTENT_ID_MAX)) {
         return 0;
     }
-    if ((kind == 'D' || kind == 'T' || kind == 'A') && extra_capacity <= (size_t)id) {
+    int event = article_event(kind);
+    if (event && extra_capacity <= (size_t)id) {
         extra_capacity = (size_t)id + 1;
     }
     if (kind == 'D' && (*extra_at(id)).removed) {
@@ -258,35 +281,18 @@ int extras_set(char kind, uint32_t id, uint32_t actor, const char *text) {
         broken = 1;
         return 0;
     }
-    int event = kind == 'D' || kind == 'T' || kind == 'A';
-    if (event && audit_count >= UINT32_MAX - moderation_count()) {
-        broken = 1;
-        return 0;
-    }
-    unsigned char row[512] = {0};
-    row[0] = (unsigned char)kind;
-    if (event) {
-        time_t now = time(NULL);
-        uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-        row[1] = 1;
-        record_put64(row + 340, stamp);
-        record_put32(row + 348, moderation_count());
-    }
-    record_put32(row + 4, sequence + 1);
-    record_put32(row + 8, id);
-    record_put32(row + 12, actor);
-    record_put32(row + 16, (uint32_t)strlen(text));
-    memcpy(row + 20, text, strlen(text));
-    record_put32(row + 508, record_fnv1a(row, 508));
-    if (!dj_append_bytes(fd, row, sizeof(row))) {
+    /* The board worker serializes both journals. Use one anchor for the
+     * capacity check, the durable row and its combined history number. */
+    uint32_t anchor = event ? moderation_count() : 0;
+    if ((event && audit_count >= UINT32_MAX - anchor) ||
+        !append_extra(kind, id, actor, text, anchor)) {
         broken = 1;
         return 0;
     }
     apply(kind, id, text);
     sequence++;
     if (event) {
-        (*audit_at(audit_count)) = (AuditIndex){moderation_count() + audit_count + 1, sequence};
-        audit_count++;
+        index_event(anchor, sequence);
     }
     return 1;
 }

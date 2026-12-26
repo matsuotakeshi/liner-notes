@@ -19,8 +19,15 @@ const char *extras_title(uint32_t id);
 const char *extras_author(uint32_t id);
 const char *extras_handle(uint32_t user);
 const char *extras_bio(uint32_t user);
-/* Worker-only append journal; acknowledge only after sync. */
 const char *extras_field(uint32_t user, unsigned field);
 int extras_profile_match(uint32_t user, const char *query);
+/** Apply a change on the board worker after authorization by the caller.
+ * @param kind Article action or legacy profile field code.
+ * @param id Article or profile owner number.
+ * @param actor Member recording the change.
+ * @param text Borrowed NUL-terminated value, empty for withdrawal.
+ * @return One after sync or for a repeated withdrawal. On journal failure
+ * return zero and mark the store broken without publishing the event.
+ */
 int extras_set(char kind, uint32_t id, uint32_t actor, const char *text);
 #endif
