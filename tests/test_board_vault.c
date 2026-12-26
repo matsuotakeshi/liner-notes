@@ -106,7 +106,8 @@ static void expect_submission(const char *body) {
     assert(!strcmp(request.body, "supplied") && !strcmp(submitted.body, body));
     assert(submitted.cursor == request.cursor && submitted.action == request.action);
     assert(!strcmp(principal.subject, "legacy-member:1") && principal.level == 1);
-    assert(principal.groups == 2 && principal.group_high[2] == 4);
+    assert(principal.groups == 2 && principal.group_high[0] == 2);
+    assert(principal.group_high[1] == 3 && principal.group_high[2] == 4);
     assert(principal.capabilities & CAP_VAULT_MANAGE);
     assert(!memcmp(principal.vault_grants, request.vault_grants, sizeof(request.vault_grants)));
 }

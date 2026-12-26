@@ -1214,6 +1214,22 @@ static void application_denials(void) {
     puts(
         "PASS: application/approval authorization, failed writes and no epoch notification on failure");
 }
+/* A single membership must not bleed into another position or member. */
+static void individual_rights(void) {
+    MemberActor actor = reset();
+    MemberRights rights;
+    for (unsigned i = 0; i < 100; i++) {
+        memset(group_words[2], 0, sizeof(group_words[2]));
+        group_words[2][i / 32] = UINT32_C(1) << (i % 32);
+        assert(member_core_rights(&actor, 2, &rights) == MEMBER_CORE_OK);
+        for (unsigned j = 0; j < 100; j++) {
+            assert(rights.groups[j] == (i == j));
+        }
+        assert(member_core_rights(&actor, 1, &rights) == MEMBER_CORE_OK);
+        cleared(rights.groups, sizeof(rights.groups));
+    }
+}
+
 static void rights_queries(void) {
     MemberActor actor = reset();
     MemberRights rights;
@@ -3599,6 +3615,7 @@ int main(void) {
     approval_tests();
     admin_change_precedence();
     application_denials();
+    individual_rights();
     rights_queries();
     rights_results();
     delegated_rights_results();

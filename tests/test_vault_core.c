@@ -173,6 +173,17 @@ static void board_group_access(Vault *v, const Principal *manager, const Princip
     assert(vault_board_set(v, manager, "Docs", groups, "none") == VAULT_OK);
     assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_OK);
     assert(vault_board_get(v, reader, "Docs/sub", &board) == VAULT_DENIED);
+    /* One missing group in any word denies access even with unrelated extra groups. */
+    member.groups |= 1;
+    assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_OK);
+    member.groups &= 1;
+    assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_DENIED);
+    member.groups |= UINT32_C(0x80000000);
+    for (unsigned i = 0; i < 3; i++) {
+        member.group_high[i] &= ~UINT32_C(1);
+        assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_DENIED);
+        member.group_high[i] |= 1;
+    }
     member.group_high[2] = 1;
     const char *invalid[] = {"g0", "g101", "g0033", "g33+g033", "g100+g100"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
