@@ -100,77 +100,68 @@ static int apply_duration(Live *l, const DurableRow *r) {
     return 1;
 }
 
-static int apply(void *unused, const DurableRow *r) {
-    (void)unused;
-    if (r->actor > MEMBER_MAX) {
+/** Apply one event to a reserved entry and the selected connection.
+ * The live writer supplies its slot. Replay resolves the recorded connection
+ * number instead, because runtime slot numbers are never stored on disk. */
+static int apply_event(void *context, const DurableRow *row) {
+    Live *slot = context;
+    if (!slot || slot->id != row->target || row->actor > MEMBER_MAX) {
         return 0;
     }
-    if (r->kind == 'S') {
-        return apply_summary(r);
-    }
-    if (!reserve_event()) {
-        return 0;
-    }
-    Live *l = NULL;
-    uint64_t elapsed = 0;
-    if (r->kind == 'C') {
-        if (r->actor || r->target || (strcmp(r->text, "TELNET") && strcmp(r->text, "RAW"))) {
+    Event event = {.id = row->sequence, .user = row->actor, .kind = row->kind, .at = row->time};
+    if (row->kind == 'C') {
+        if (row->actor || row->target ||
+            (strcmp(row->text, "TELNET") && strcmp(row->text, "RAW"))) {
             return 0;
         }
-        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-            if (!live[i].id) {
-                l = &live[i];
-                break;
-            }
-        }
-        if (!l) {
+        slot->id = row->sequence;
+        snprintf(event.transport, sizeof(event.transport), "%.7s", row->text);
+    } else if (row->kind == 'L') {
+        if (!apply_login(slot, row)) {
             return 0;
         }
-        l->id = r->sequence;
     } else {
-        l = connection(r->target);
-        if (!l) {
+        if (!apply_duration(slot, row)) {
             return 0;
         }
-        if (r->kind == 'L') {
-            if (!apply_login(l, r)) {
-                return 0;
-            }
-        } else {
-            if (!apply_duration(l, r)) {
-                return 0;
-            }
-            elapsed = l->elapsed;
-        }
+        event.elapsed = slot->elapsed;
     }
-    Event e = {r->sequence, r->actor, r->kind == 'C' ? r->sequence : r->target, r->kind, r->time,
-               elapsed,     {0}};
-    if (r->kind == 'C') {
-        snprintf(e.transport, sizeof(e.transport), "%.7s", r->text);
-    }
-    events[count++] = e;
-    if (r->kind == 'E' || r->kind == 'X') {
-        memset(l, 0, sizeof(*l));
-    } else if (r->kind == 'O') {
-        l->user = 0;
-        l->elapsed = l->start = l->checkpoint = 0;
+    event.connection = slot->id;
+    events[count++] = event;
+    if (row->kind == 'E' || row->kind == 'X') {
+        memset(slot, 0, sizeof(*slot));
+    } else if (row->kind == 'O') {
+        slot->user = 0;
+        slot->elapsed = slot->start = slot->checkpoint = 0;
     }
     return 1;
 }
-static int append(char kind, Live *l, uint64_t elapsed, const char *text, uint32_t user) {
+
+static int replay(void *unused, const DurableRow *row) {
+    (void)unused;
+    if (row->actor > MEMBER_MAX) {
+        return 0;
+    }
+    if (row->kind == 'S') {
+        return apply_summary(row);
+    }
+    /* A connection start targets zero, selecting the first vacant slot. */
+    return reserve_event() && apply_event(connection(row->target), row);
+}
+
+static int append(char kind, Live *slot, uint64_t elapsed, const char *text, uint32_t user) {
     if (!reserve_event()) {
         return 0;
     }
-    DurableRow row = {0};
-    row.kind = kind;
-    row.target = l ? l->id : 0;
-    row.actor = user;
-    if (text)
+    DurableRow row = {.kind = kind, .target = slot->id, .actor = user};
+    if (text) {
         snprintf(row.text, sizeof(row.text), "%s", text);
-    else
+    } else {
         snprintf(row.text, sizeof(row.text), "%" PRIu64, elapsed);
-    return dj_append_apply(&journal, &row, apply, NULL);
+    }
+    return dj_append_apply(&journal, &row, apply_event, slot);
 }
+
 int userlog_open(const char *base) {
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s.userlog", base);
@@ -187,7 +178,7 @@ int userlog_open_file(const char *path) {
     if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", NULL, NULL)) {
         return 0;
     }
-    if (!dj_open(&journal, path, "LNUSER01", apply, NULL)) {
+    if (!dj_open(&journal, path, "LNUSER01", replay, NULL)) {
         return 0;
     }
     /* A crash has no reliable end time. Keep only checkpointed duration. */
@@ -212,21 +203,20 @@ void userlog_close(void) {
     checked_count = 0;
 }
 int userlog_connect(int slot, const char *transport, uint64_t now) {
-    if (!enabled)
+    if (!enabled) {
         return 1;
-    if (slot < 0 || slot >= CONNECTION_MAX || live[slot].id)
-        return 0;
-    if (!append('C', NULL, 0, transport, 0))
-        return 0;
-    /* Replay uses the first free slot; runtime slots can have different holes. */
-    Live *l = connection(journal.sequence);
-    if (l != &live[slot]) {
-        live[slot] = *l;
-        memset(l, 0, sizeof(*l));
     }
-    live[slot].start = live[slot].checkpoint = now;
+    if (slot < 0 || slot >= CONNECTION_MAX || live[slot].id) {
+        return 0;
+    }
+    Live *entry = &live[slot];
+    if (!append('C', entry, 0, transport, 0)) {
+        return 0;
+    }
+    entry->start = entry->checkpoint = now;
     return 1;
 }
+
 int userlog_update(int slot, uint32_t user, uint64_t now) {
     if (!enabled)
         return 1;
@@ -536,7 +526,7 @@ int userlog_maintain(void) {
     count = 0;
     memset(live, 0, sizeof(live));
     memset(totals, 0, sizeof(totals));
-    if (!dj_open(&journal, journal_path, "LNUSER01", apply, NULL)) {
+    if (!dj_open(&journal, journal_path, "LNUSER01", replay, NULL)) {
         journal.broken = 1;
         return 0;
     }
