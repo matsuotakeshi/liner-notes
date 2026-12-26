@@ -80,6 +80,25 @@ static void member_group_numbers(void) {
     assert(sqlite3_finalize(q) == SQLITE_OK);
 }
 
+/* Stop after three groups, then let save() retry the same member event. */
+static void interrupted_groups(Store *s, unsigned char *r, size_t n) {
+    record_put32(r + n - 4, event_sum(r, n));
+    assert(sql(db, "BEGIN IMMEDIATE;"
+                   "CREATE TRIGGER stop_group BEFORE INSERT ON member_event_groups "
+                   "WHEN NEW.group_id=96 BEGIN SELECT RAISE(ABORT,'group 96'); END"));
+    assert(!row_insert(s, s->length, r, n));
+    assert(!sqlite3_next_stmt(db, NULL));
+    sqlite3_stmt *q = NULL;
+    const char *count = "SELECT count(*) FROM member_event_groups WHERE stream=3 AND offset=?";
+    assert(sqlite3_prepare_v2(db, count, -1, &q, NULL) == SQLITE_OK);
+    assert(sqlite3_bind_int64(q, 1, s->length) == SQLITE_OK);
+    assert(sqlite3_step(q) == SQLITE_ROW && sqlite3_column_int(q, 0) == 3);
+    assert(sqlite3_reset(q) == SQLITE_OK);
+    assert(sql(db, "ROLLBACK"));
+    assert(sqlite3_step(q) == SQLITE_ROW && sqlite3_column_int(q, 0) == 0);
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -120,6 +139,7 @@ static void member_fixtures(void) {
             record_put32(r + 20, 8);
             record_put32(r + 24, 1);
             record_put32(r + 28, 1720000000);
+            interrupted_groups(&s, r, n);
             break;
         case 'g':
             record_put32(r + 8, 100);

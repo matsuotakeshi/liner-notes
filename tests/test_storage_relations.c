@@ -122,6 +122,38 @@ static void event_layouts(sqlite3 *db) {
 }
 
 static const char *output_prefix;
+/* The next normal insert reuses this offset and verifies every file ID. */
+static void interrupted_attachments(Store *store, sqlite3_int64 at, const unsigned char *r,
+                                    size_t n) {
+    sqlite3 *db = store->db;
+    int before = scalar(db, "SELECT count(*) FROM mail_attachments");
+    assert(sql(db, "BEGIN IMMEDIATE;"
+                   "CREATE TRIGGER last_file BEFORE INSERT ON mail_attachments "
+                   "WHEN NEW.ordinal=15 BEGIN SELECT RAISE(ABORT,'last file'); END"));
+    assert(!row_insert(store, at, r, n));
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(scalar(db, "SELECT count(*) FROM mail_attachments") == before + 15);
+    assert(sql(db, "ROLLBACK"));
+    assert(scalar(db, "SELECT count(*) FROM mail_attachments") == before);
+    assert(scalar(db, "SELECT count(*) FROM mail_records WHERE record_id=116") == 0);
+}
+
+/* Both low words match an existing record at stream 1, offset 8. */
+static void wide_attachment_key(sqlite3 *db, const unsigned char *r, size_t n) {
+    Store other = {.db = db, .id = INT64_C(4294967297), .kind = 2};
+    const sqlite3_int64 at = INT64_C(4294967304);
+    assert(sql(db, "BEGIN IMMEDIATE;INSERT INTO streams VALUES(4294967297);"
+                   "INSERT INTO record_streams VALUES(4294967297,2,x'4c4e4d41494c3031')"));
+    assert(row_insert(&other, at, r, n));
+    assert(scalar(db, "SELECT count(*) FROM mail_attachments "
+                      "WHERE stream=4294967297 AND offset=4294967304") == 16);
+    assert(row_load(&other, at + (sqlite3_int64)n - 1));
+    assert(other.row_at == at && other.row_bytes == n && !memcmp(other.row_cache, r, n));
+    assert(!sqlite3_next_stmt(db, NULL));
+    free(other.row_cache);
+    assert(sql(db, "ROLLBACK"));
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -157,6 +189,17 @@ static void exercise(int version) {
             record_put32(r + 129 + 4 * i, 200 + i);
         record_put32(r + n - 4, event_sum(r, n));
         assert(row_size(2, r) == n);
+        if (version >= 4 && count == 16) {
+            wide_attachment_key(db, r, n);
+            interrupted_attachments(&store, at, r, n);
+        }
+        if (version >= 4 && count == 0) {
+            /* Even an empty list needs a usable relation. */
+            assert(sql(db, "BEGIN IMMEDIATE;DROP TABLE mail_attachments"));
+            assert(!row_insert(&store, at, r, n));
+            assert(!sqlite3_next_stmt(db, NULL));
+            assert(sql(db, "ROLLBACK"));
+        }
         assert(sql(db, "BEGIN IMMEDIATE"));
         assert(row_insert(&store, at, r, n));
         assert(sql(db, "COMMIT"));
