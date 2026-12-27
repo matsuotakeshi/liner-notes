@@ -499,27 +499,42 @@ int catalog_decode(const char *specification, CatalogConfig *out) {
 uint32_t catalog_change_count(void) {
     return changes.sequence;
 }
-int catalog_change_get(uint32_t sequence, CatalogChange *out) {
-    if (!out)
-        return 0;
-    memset(out, 0, sizeof(*out));
-    if (catalog_storage_broken() || !sequence || sequence > changes.sequence)
-        return 0;
-    unsigned char bytes[DJ_ROW];
-    if (DJ_SEEK(changes.fd, 8 + (int64_t)(sequence - 1) * DJ_ROW, SEEK_SET) < 0 ||
-        dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
-        dj_sum(bytes) != record_get32(bytes + DJ_ROW - 4) || record_get32(bytes + 4) != sequence ||
-        record_get32(bytes + 24) >= CATALOG_SPEC_CAPACITY || bytes[0] != 'B') {
-        changes.broken = 1;
+
+/* A history lookup checks the requested sequence and board-specific payload.
+ * Replay also checks the journal envelope and applies the live hierarchy. */
+static int decode_history_row(const unsigned char bytes[DJ_ROW], uint32_t sequence,
+                              CatalogChange *out) {
+    uint32_t length = record_get32(bytes + DJ_TEXT_OFFSET - 4);
+    if (dj_sum(bytes) != record_get32(bytes + DJ_CHECKSUM_OFFSET) ||
+        record_get32(bytes + 4) != sequence || length >= sizeof(out->specification) ||
+        bytes[0] != 'B') {
         return 0;
     }
     out->sequence = sequence;
-    out->actor = record_get32(bytes + 8);
-    out->board = record_get32(bytes + 12);
-    out->time = record_get64(bytes + 16);
-    uint32_t len = record_get32(bytes + 24);
-    memcpy(out->specification, bytes + 28, len);
-    out->specification[len] = 0;
+    out->actor = record_get32(bytes + DJ_ACTOR_OFFSET);
+    out->board = record_get32(bytes + DJ_TARGET_OFFSET);
+    out->time = record_get64(bytes + DJ_TIME_OFFSET);
+    memcpy(out->specification, bytes + DJ_TEXT_OFFSET, length);
+    out->specification[length] = 0;
+    return 1;
+}
+
+int catalog_change_get(uint32_t sequence, CatalogChange *out) {
+    if (!out) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    if (catalog_storage_broken() || !sequence || sequence > changes.sequence) {
+        return 0;
+    }
+    unsigned char bytes[DJ_ROW];
+    int64_t offset = 8 + (int64_t)(sequence - 1) * DJ_ROW;
+    if (DJ_SEEK(changes.fd, offset, SEEK_SET) < 0 ||
+        dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
+        !decode_history_row(bytes, sequence, out)) {
+        changes.broken = 1;
+        return 0;
+    }
     return 1;
 }
 
