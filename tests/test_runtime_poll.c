@@ -71,6 +71,36 @@ static void interleaved_listeners(void) {
     assert(ready.ssh_ready && !ready.plain_ready && ready.next == 3);
 }
 
+static void shorter_pass(void) {
+    RuntimePoll batch = {0};
+    add_event(&batch, RUNTIME_POLL_LISTENER, POLLIN);
+    add_event(&batch, RUNTIME_POLL_SSH, POLLIN);
+    add_event(&batch, RUNTIME_POLL_WAKE, POLLERR);
+    add_event(&batch, 7, POLLHUP);
+    RuntimeReady ready = {.remaining = 4};
+    assert(runtime_poll_next(&batch, &ready) && ready.slot == 7);
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.plain_ready && ready.ssh_ready && ready.remaining == 0);
+
+    /* Rebuild a shorter batch without an SSH listener. No old flags survive. */
+    batch.count = 0;
+    batch.timeout_ms = 50;
+    assert(runtime_poll_watch(&batch, 8, POLLIN, RUNTIME_POLL_LISTENER));
+    assert(runtime_poll_watch(&batch, 0, POLLIN, RUNTIME_POLL_WAKE));
+    add_event(&batch, 2, POLLIN);
+    assert(batch.count == 3 && batch.timeout_ms == 50);
+    assert(batch.fds[0].fd == 8 && batch.slots[0] == RUNTIME_POLL_LISTENER);
+    assert(batch.fds[1].fd == 0 && batch.slots[1] == RUNTIME_POLL_WAKE);
+    for (unsigned i = 0; i < 2; ++i) {
+        assert(batch.fds[i].events == POLLIN && !batch.fds[i].revents);
+    }
+    ready = (RuntimeReady){.remaining = 1};
+    assert(runtime_poll_next(&batch, &ready) && ready.slot == 2);
+    assert(ready.events == POLLIN && ready.remaining == 0);
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(!ready.plain_ready && !ready.ssh_ready);
+}
+
 static void capacity(void) {
     RuntimePoll batch = {0};
     assert(!runtime_poll_watch(&batch, 1, POLLIN, CONNECTION_MAX));
@@ -100,6 +130,7 @@ static void capacity(void) {
 int main(void) {
     mixed_events();
     interleaved_listeners();
+    shorter_pass();
     capacity();
     puts("PASS: poll wakeups, listener readiness, slot order and bounded descriptor reuse");
     return 0;
