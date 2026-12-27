@@ -2,6 +2,84 @@
 #include "db_index.h"
 #include <assert.h>
 
+/* The standalone index test has no storage backend. Use real file I/O for
+ * ordinary descriptors and a controlled revision for a stored source. */
+static int stored_fd = -1;
+static int revision;
+
+int storage_signature(int fd, unsigned char digest[32]) {
+    if (fd != stored_fd) {
+        return 0;
+    }
+    if (revision < 0) {
+        return -1;
+    }
+    memset(digest, revision, 32);
+    return 1;
+}
+
+#ifdef _WIN32
+#define TEST_FILENO _fileno
+#define TEST_SEEK _lseeki64
+#else
+#define TEST_FILENO fileno
+#define TEST_SEEK lseek
+off_t storage_seek(int fd, off_t offset, int origin) {
+    return lseek(fd, offset, origin);
+}
+
+ssize_t storage_read(int fd, void *buffer, size_t size) {
+    return read(fd, buffer, size);
+}
+#endif
+
+static void check_source_signatures(void) {
+    FILE *a = tmpfile();
+    FILE *b = tmpfile();
+    assert(a && b);
+    static const unsigned char block[65536] = {1};
+    assert(fwrite(block, 1, sizeof(block), a) == sizeof(block));
+    assert(fputs("tail", a) >= 0 && !fflush(a));
+    int fds[] = {TEST_FILENO(a), TEST_FILENO(b)};
+    assert(fds[0] >= 0 && fds[1] >= 0);
+    assert(TEST_SEEK(fds[0], 45, SEEK_SET) == 45);
+    DbCheckpointSignature before = db_checkpoint_signature(fds, 2);
+    assert(before.valid && TEST_SEEK(fds[0], 0, SEEK_CUR) == 45);
+    assert(TEST_SEEK(fds[1], 0, SEEK_CUR) == 0);
+
+    char text[6];
+    assert(db_read_text(fds[0], sizeof(block), 4, text, sizeof(text)));
+    assert(!strcmp(text, "tail"));
+    assert(!db_read_text(fds[0], sizeof(block), 5, text, sizeof(text)));
+    assert(!memcmp(text, "\0\0\0\0", 4));
+    DbCheckpointSignature again = db_checkpoint_signature(fds, 2);
+    assert(again.valid && !memcmp(before.digest, again.digest, sizeof(before.digest)));
+    assert(TEST_SEEK(fds[0], 0, SEEK_CUR) == (int64_t)sizeof(block) + 4);
+    assert(!fseek(a, (long)sizeof(block), SEEK_SET));
+    assert(fputs("TAIL", a) >= 0 && !fflush(a));
+    again = db_checkpoint_signature(fds, 2);
+    assert(again.valid && memcmp(before.digest, again.digest, sizeof(before.digest)));
+    before = again;
+    int reversed[] = {fds[1], fds[0]};
+    again = db_checkpoint_signature(reversed, 2);
+    assert(again.valid && memcmp(before.digest, again.digest, sizeof(before.digest)));
+
+    stored_fd = fds[1];
+    revision = 1;
+    before = db_checkpoint_signature(fds, 2);
+    assert(before.valid);
+    revision = 2;
+    again = db_checkpoint_signature(fds, 2);
+    assert(again.valid && memcmp(before.digest, again.digest, sizeof(before.digest)));
+    revision = -1;
+    assert(!db_checkpoint_signature(fds, 2).valid);
+    assert(TEST_SEEK(fds[0], 0, SEEK_CUR) == (int64_t)sizeof(block) + 4);
+    stored_fd = -1;
+    assert(!fclose(b));
+    assert(!fclose(a));
+    puts("PASS: checkpoint file positions, short body, source order and revision errors");
+}
+
 static void check_changes(DbIndex *index) {
     char title[] = "quoted \"title\"";
     char body[] = "sample tail";
@@ -139,6 +217,7 @@ static void check_checkpoint_group(void) {
 }
 
 int main(void) {
+    check_source_signatures();
     check_checkpoint_group();
     check_checkpoint();
     check_cells();
