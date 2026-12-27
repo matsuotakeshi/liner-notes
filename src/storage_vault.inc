@@ -124,7 +124,7 @@ static int decode_vault_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
 }
 
 /** Bind unused columns as empty text without reading another layout's length.
- * The caller retains the record until the statement is finalized. */
+ * The caller retains the record until the bindings are cleared. */
 static int bind_vault_text(sqlite3_stmt *q, const unsigned char *r, int entry) {
     for (size_t i = 0; i < sizeof(vault_text_fields) / sizeof(*vault_text_fields); i++) {
         const VaultTextField *field = &vault_text_fields[i];
@@ -136,7 +136,8 @@ static int bind_vault_text(sqlite3_stmt *q, const unsigned char *r, int entry) {
     return 1;
 }
 
-static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t bytes) {
+static int vault_row_insert(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
+                            size_t bytes) {
     if (bytes != 640) {
         return 0;
     }
@@ -146,8 +147,7 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
     if (stamp > INT64_MAX) {
         return 0;
     }
-    const char *query = "INSERT INTO vault_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    sqlite3_stmt *q = begin_record_insert(writer, offset, "?,?,?,?,?,?,?,?,?,?,?,?,?,?");
     if (!q) {
         return 0;
     }
@@ -157,15 +157,13 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
              sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp) == SQLITE_OK &&
              sqlite3_bind_blob(q, 7, r + 20, entry ? 32 : 0, SQLITE_STATIC) == SQLITE_OK &&
              bind_vault_text(q, r, entry) &&
-             sqlite3_bind_blob(q, 14, r + 608, 32, SQLITE_STATIC) == SQLITE_OK &&
-             sqlite3_step(q) == SQLITE_DONE;
-    sqlite3_finalize(q);
-    if (!ok) {
+             sqlite3_bind_blob(q, 14, r + 608, 32, SQLITE_STATIC) == SQLITE_OK;
+    if (!finish_record_insert(writer, ok)) {
         return 0;
     }
     /* Reject unrepresented bytes, corrupt checksums and noncanonical layouts. */
     unsigned char canonical[640];
-    Store check = *s;
+    Store check = *writer->store;
     check.row_cache = canonical;
     check.row_bytes = 0;
     return row_load(&check, offset) && !memcmp(canonical, r, 640);

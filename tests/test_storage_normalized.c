@@ -7,18 +7,8 @@
 #include <string.h>
 #include <sqlite3.h>
 #include <openssl/evp.h>
-typedef struct Store {
-    sqlite3 *db;
-    sqlite3_int64 id, row_at, length;
-    int kind;
-    size_t row_bytes;
-    unsigned char *row_cache;
-} Store;
-static int sql(sqlite3 *db, const char *s) {
-    return sqlite3_exec(db, s, NULL, NULL, NULL) == SQLITE_OK;
-}
-#define BLOCK 4096
-#include "storage_records.inc"
+#include "storage_codec_fixture.h"
+
 static sqlite3 *db;
 static const char *prefix;
 static void save(Store *s, unsigned char *r, size_t n, FILE *raw) {

@@ -59,17 +59,37 @@ static uint32_t event_sum(const unsigned char *r, size_t n) {
     return record_fnv1a(r, n - 4);
 }
 
-/* Parameter 1 is always the full stream ID. Callers own successful statements. */
+/* Parameter 1 is always the full stream ID. The caller owns the statement
+ * slot and uses it for a single query until its stream or batch closes. */
+static sqlite3_stmt *stream_statement(const Store *s, sqlite3_stmt **slot, const char *query) {
+    if (!*slot && sqlite3_prepare_v2(s->db, query, -1, slot, NULL) != SQLITE_OK) {
+        return NULL;
+    }
+    if (sqlite3_bind_int64(*slot, 1, s->id) != SQLITE_OK) {
+        sqlite3_finalize(*slot);
+        *slot = NULL;
+        return NULL;
+    }
+    return *slot;
+}
+
+static int reset_stream_statement(sqlite3_stmt *q) {
+    /* A failed step can retain the caller's SQLITE_STATIC buffers. */
+    int reset = sqlite3_reset(q);
+    int cleared = sqlite3_clear_bindings(q);
+    return reset == SQLITE_OK && cleared == SQLITE_OK;
+}
+
+/* Release bindings even when a later parameter or the write itself fails.
+ * The caller owns the transaction and decides whether to roll it back. */
+static int finish_stream_write(sqlite3_stmt *q, int bound) {
+    int done = bound && sqlite3_step(q) == SQLITE_DONE;
+    return reset_stream_statement(q) && done;
+}
+
 static sqlite3_stmt *prepare_record_stream(const Store *s, const char *query) {
     sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
-        return NULL;
-    }
-    if (sqlite3_bind_int64(q, 1, s->id) != SQLITE_OK) {
-        sqlite3_finalize(q);
-        return NULL;
-    }
-    return q;
+    return stream_statement(s, &q, query);
 }
 
 /* Reset retains the stream ID. Always replace the exact or upper-bound
@@ -87,10 +107,51 @@ static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const c
     return q;
 }
 
-/* Callers check each field's journal limit and keep its buffer alive until finalize.
+/* Callers check each field's journal limit and retain its buffer until bindings are cleared.
  * Even empty fields use a non-NULL pointer and an explicit byte count. */
 static int bind_record_text(sqlite3_stmt *q, int column, const unsigned char *text, size_t bytes) {
     return sqlite3_bind_text(q, column, (const char *)text, (int)bytes, SQLITE_STATIC) == SQLITE_OK;
+}
+
+/* One flush has a single stream, table and parent layout. The store and
+ * input rows are borrowed. Finalize before releasing the scratch row,
+ * including when a partial bind or insert aborts the transaction. */
+typedef struct {
+    Store *store;
+    sqlite3_stmt *parent;
+} RecordWriter;
+
+static void close_record_writer(RecordWriter *writer) {
+    sqlite3_finalize(writer->parent);
+}
+
+/** Bind both keys for this row. Only the first row builds the INSERT.
+ * The caller must finish the write before changing any borrowed buffers.
+ */
+static sqlite3_stmt *begin_record_insert(RecordWriter *writer, sqlite3_int64 offset,
+                                         const char *values) {
+    Store *s = writer->store;
+    char query[160] = "";
+    if (!writer->parent) {
+        int n = snprintf(query, sizeof(query), "INSERT INTO %s VALUES(%s)",
+                         record_kinds[s->kind].table, values);
+        if (n <= 0 || (size_t)n >= sizeof(query)) {
+            return NULL;
+        }
+    }
+    sqlite3_stmt *q = stream_statement(s, &writer->parent, query);
+    return bind_record_offset(q, offset) ? q : NULL;
+}
+
+/* Attributes can live on the caller's stack. Even if clearing bindings
+ * fails, no statement may borrow them when the caller returns. */
+static int finish_record_insert(RecordWriter *writer, int bound) {
+    if (!finish_stream_write(writer->parent, bound)) {
+        sqlite3_finalize(writer->parent);
+        writer->parent = NULL;
+        return 0;
+    }
+    return 1;
 }
 
 /* A child list uses one statement for exactly one parent. Reset retains its
@@ -345,7 +406,9 @@ static int event_padding_valid(int kind, const unsigned char *r, size_t n, Event
     return 1;
 }
 
-static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
+static int insert_event_row(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
+                            size_t n) {
+    Store *s = writer->store;
     const EventRowLayout layout = event_row_layout(s->kind);
     const unsigned text_size = layout.text ? record_get32(r + layout.text - 4) : 0;
     if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (layout.context ? 1 : 0) ||
@@ -354,10 +417,7 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
         !event_padding_valid(s->kind, r, n, layout, text_size)) {
         return 0;
     }
-    char query[240];
-    snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-             record_kinds[s->kind].table);
-    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    sqlite3_stmt *q = begin_record_insert(writer, offset, "?,?,?,?,?,?,?,?,?,?,?");
     if (!q) {
         return 0;
     }
@@ -371,9 +431,8 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
              bind_record_text(q, 8, r + layout.text, text_size) &&
              sqlite3_bind_int64(q, 9, record_get32(r + n - 4)) == SQLITE_OK &&
              sqlite3_bind_int(q, 10, r[1]) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 11, context) == SQLITE_OK && sqlite3_step(q) == SQLITE_DONE;
-    sqlite3_finalize(q);
-    return ok;
+             sqlite3_bind_int64(q, 11, context) == SQLITE_OK;
+    return finish_record_insert(writer, ok);
 }
 
 /* Text is borrowed from the current SQLite row or the caller's journal buffer.
@@ -804,14 +863,11 @@ static int bind_record_payload(sqlite3_stmt *q, const Store *s, const unsigned c
            sqlite3_bind_blob(q, 14, fields->attributes, inline_bytes, SQLITE_STATIC) == SQLITE_OK;
 }
 
-/* All SQLITE_STATIC arguments are borrowed until this statement is finalized.
- * An absent value is a non-NULL, zero-length field in the existing schema. */
-static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n,
-                                 const RecordColumns *fields) {
-    char query[300];
-    snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-             record_kinds[s->kind].table);
-    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+/* An absent value is a non-NULL, zero-length field in the existing schema. */
+static int insert_record_columns(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
+                                 size_t n, const RecordColumns *fields) {
+    Store *s = writer->store;
+    sqlite3_stmt *q = begin_record_insert(writer, offset, "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?");
     if (!q) {
         return 0;
     }
@@ -823,10 +879,8 @@ static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned 
              sqlite3_bind_int64(q, 8, (sqlite3_int64)fields->created) == SQLITE_OK &&
              bind_record_payload(q, s, r, fields) &&
              sqlite3_bind_int(q, 15, s->kind == 1 ? 0 : r[0]) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 16, fields->sender) == SQLITE_OK &&
-             sqlite3_step(q) == SQLITE_DONE;
-    sqlite3_finalize(q);
-    return ok;
+             sqlite3_bind_int64(q, 16, fields->sender) == SQLITE_OK;
+    return finish_record_insert(writer, ok);
 }
 
 static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigned char *r,
@@ -862,16 +916,18 @@ static int verify_inserted_record(const Store *s, sqlite3_int64 offset, const un
     return ok;
 }
 
-static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
+static int write_record(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
+                        size_t n) {
+    Store *s = writer->store;
     if (s->kind == 17) {
-        return vault_row_insert(s, offset, r, n);
+        return vault_row_insert(writer, offset, r, n);
     }
     if (n < 32 || n > ROW_MAX ||
         (s->kind <= 3 && (n < 128 || row_size((unsigned)s->kind, r) != n))) {
         return 0;
     }
     if (s->kind >= 4) {
-        return insert_event_row(s, offset, r, n);
+        return insert_event_row(writer, offset, r, n);
     }
     RecordColumns fields = {.title = r, .body = r, .login = r};
     if (s->kind == 1) {
@@ -884,7 +940,7 @@ static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, si
     if (!record_text_fits(&fields)) {
         return 0;
     }
-    if (!insert_record_columns(s, offset, r, n, &fields)) {
+    if (!insert_record_columns(writer, offset, r, n, &fields)) {
         return 0;
     }
     if (storage_version >= 5 && !write_normal_fields(s, offset, s->kind == 1 ? 0 : r[0],

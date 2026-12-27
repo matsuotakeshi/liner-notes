@@ -252,26 +252,6 @@ int storage_init(const char *path) {
     database[0] = directory[0] = 0;
     return 0;
 }
-/* Each slot belongs to this open stream and is finalized by release_stream_buffers.
- * A failed lookup or update must return to the caller's transaction handler. */
-static sqlite3_stmt *stream_statement(Store *s, sqlite3_stmt **slot, const char *query) {
-    if (!*slot && sqlite3_prepare_v2(s->db, query, -1, slot, NULL) != SQLITE_OK) {
-        return NULL;
-    }
-    if (sqlite3_bind_int64(*slot, 1, s->id) != SQLITE_OK) {
-        sqlite3_finalize(*slot);
-        *slot = NULL;
-        return NULL;
-    }
-    return *slot;
-}
-
-static int reset_stream_statement(sqlite3_stmt *q) {
-    /* A failed step can retain the caller's SQLITE_STATIC block or header. */
-    int reset = sqlite3_reset(q);
-    int cleared = sqlite3_clear_bindings(q);
-    return reset == SQLITE_OK && cleared == SQLITE_OK;
-}
 
 static int length_refresh(Store *s) {
     sqlite3_stmt *q = stream_statement(s, &s->get_length, "SELECT length FROM streams WHERE id=?");
@@ -310,13 +290,6 @@ static int block_read(Store *s, sqlite3_int64 number, unsigned char data[BLOCK])
     }
     memset(data, 0, BLOCK);
     return number * BLOCK >= s->length;
-}
-
-/* Release bindings even when a later parameter or the write itself fails.
- * The caller owns the transaction and decides whether to roll it back. */
-static int finish_stream_write(sqlite3_stmt *q, int bound) {
-    int done = bound && sqlite3_step(q) == SQLITE_DONE;
-    return reset_stream_statement(q) && done;
 }
 
 static int block_write(Store *s, sqlite3_int64 number, const unsigned char data[BLOCK]) {
@@ -881,7 +854,8 @@ static int register_stream_header(Store *s, int kind, const unsigned char magic[
 /** Decode the uncommitted suffix without moving the caller's file position.
  * The caller owns the ROW_MAX scratch buffer and rolls back on any failure.
  */
-static int insert_pending_rows(Store *s, BlockReader *reader, unsigned char *row) {
+static int insert_pending_rows(RecordWriter *writer, BlockReader *reader, unsigned char *row) {
+    Store *s = writer->store;
     size_t head = s->kind == 15 ? 32 : 128;
     reader->position = s->committed < 8 ? 8 : s->committed;
     while (reader->position < s->length) {
@@ -896,7 +870,7 @@ static int insert_pending_rows(Store *s, BlockReader *reader, unsigned char *row
         if (n > head && read_blocks(s, reader, row + head, n - head) != (ssize_t)(n - head)) {
             return 0;
         }
-        if (!row_insert(s, at, row, n)) {
+        if (!write_record(writer, at, row, n)) {
             return 0;
         }
     }
@@ -925,7 +899,9 @@ static int rows_flush(Store *s) {
     if (!r) {
         return 0;
     }
-    int ok = insert_pending_rows(s, &reader, r);
+    RecordWriter writer = {.store = s};
+    int ok = insert_pending_rows(&writer, &reader, r);
+    close_record_writer(&writer);
     free(r);
     s->row_bytes = 0;
     return ok && delete_stream_blocks(s);
