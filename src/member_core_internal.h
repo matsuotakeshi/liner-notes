@@ -1,6 +1,7 @@
 #ifndef LINER_MEMBER_CORE_INTERNAL_H
 #define LINER_MEMBER_CORE_INTERNAL_H
 #include "member_core.h"
+#include "bounded_text.h"
 
 enum { MEMBER_LOGIN_MAX_BYTES = 32 };
 
@@ -10,13 +11,7 @@ enum { MEMBER_LOGIN_MAX_BYTES = 32 };
  *         The caller maps invalid names to its operation-specific result.
  */
 static inline size_t member_login_length(const char *login) {
-    if (!login) {
-        return 0;
-    }
-    size_t length = 0;
-    while (length <= MEMBER_LOGIN_MAX_BYTES && login[length]) {
-        length++;
-    }
+    size_t length = bounded_text_length(login, MEMBER_LOGIN_MAX_BYTES + 1);
     return length <= MEMBER_LOGIN_MAX_BYTES ? length : 0;
 }
 

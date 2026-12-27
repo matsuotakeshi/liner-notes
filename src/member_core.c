@@ -80,15 +80,10 @@ static MemberOutcome read_summary(uint32_t id, const char *name, DirectoryMode m
     if (!name) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    size_t length = 0;
-    while (length < sizeof(out->name) && name[length]) {
-        length++;
-    }
-    if (length == sizeof(out->name)) {
+    if (!bounded_text_copy(out->name, sizeof(out->name), name)) {
         return MEMBER_CORE_STORAGE;
     }
     out->id = id;
-    memcpy(out->name, name, length + 1);
     out->state = mode == DIRECTORY_PENDING ? MEMBER_STATE_PENDING : account_state(id);
     return member_account_health();
 }
