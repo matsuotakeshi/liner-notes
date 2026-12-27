@@ -62,6 +62,38 @@ static void final_partial_block(void) {
     assert(!memcmp(out, cached, sizeof(cached)) && out[BLOCK - 1] == 0);
 }
 
+/* Lower the real connection limit for a single write. The caller checks that
+ * the original bytes can subsequently be stored at the same offset. */
+static void reject_long_text(Store *store, const unsigned char *record, size_t bytes) {
+    sqlite3 *db = store->db;
+    int limit = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 256);
+    assert(limit >= 4096);
+    int before = sqlite3_total_changes(db);
+    assert(!row_insert(store, 8, record, bytes));
+    assert(sqlite3_total_changes(db) == before);
+    assert(!sqlite3_next_stmt(db, NULL));
+    sqlite3_limit(db, SQLITE_LIMIT_LENGTH, limit);
+}
+
+static void mail_text_retry(Store *store) {
+    enum { BODY_BYTES = 512 };
+    unsigned char record[128 + BODY_BYTES] = {'s'};
+    record_put32(record + 8, 1);
+    record_put32(record + 12, 2);
+    record_put32(record + 16, 2);
+    record_put32(record + 20, 3);
+    record_put32(record + 32, BODY_BYTES);
+    memset(record + 124, 'm', BODY_BYTES);
+    record_put32(record + sizeof(record) - 4, event_sum(record, sizeof(record)));
+    assert(sql(store->db, "SAVEPOINT mail_text"));
+    reject_long_text(store, record, sizeof(record));
+    assert(row_insert(store, 8, record, sizeof(record)));
+    assert(row_load(store, 8));
+    assert(store->row_bytes == sizeof(record) && !memcmp(store->row_cache, record, sizeof(record)));
+    assert(sql(store->db, "ROLLBACK TO mail_text;RELEASE mail_text"));
+    store->row_bytes = 0;
+}
+
 /* Independent wire offsets. A symmetric load/insert mistake can still round-trip. */
 static void event_layouts(sqlite3 *db) {
     static const struct {
@@ -97,6 +129,9 @@ static void event_layouts(sqlite3 *db) {
             memset(r + layouts[i].text, 'x', layouts[i].limit);
         }
         record_put32(r + n - 4, event_sum(r, n));
+        if (layouts[i].text) {
+            reject_long_text(&store, r, n);
+        }
         assert(row_insert(&store, 8, r, n));
         char query[256];
         snprintf(query, sizeof(query),
@@ -189,6 +224,24 @@ static void wide_attachment_key(sqlite3 *db, const unsigned char *r, size_t n) {
     assert(sql(db, "ROLLBACK"));
 }
 
+/* A stream without metadata uses the legacy representation. A failed lookup
+ * must remain distinguishable from that case, including for wide stream IDs. */
+static void stream_lookup(sqlite3 *db) {
+    Store store = {.db = db, .id = INT64_C(4294967297), .length = 8};
+    unsigned char out[BLOCK];
+    assert(sql(db, "SAVEPOINT lookup;INSERT INTO streams VALUES(4294967297)"));
+    assert(row_kind(&store) == 0);
+    assert(!row_block(&store, 0, out));
+    assert(sql(db, "INSERT INTO record_streams VALUES(4294967297,1,CAST('LNWIDE01' AS BLOB))"));
+    assert(row_kind(&store) == 1);
+    assert(row_block(&store, 0, out) && !memcmp(out, "LNWIDE01", 8));
+    assert(sql(db, "DROP TABLE record_streams"));
+    assert(row_kind(&store) == -1);
+    assert(!row_block(&store, 0, out));
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(sql(db, "ROLLBACK TO lookup;RELEASE lookup"));
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -204,7 +257,9 @@ static void exercise(int version) {
     }
     assert(sql(db, "INSERT INTO record_streams VALUES(1,2,x'4c4e4d41494c3031');"));
     Store store = {.db = db, .id = 1, .kind = 2};
+    stream_lookup(db);
     assert(row_kind(&store) == 2);
+    mail_text_retry(&store);
     sqlite3_int64 at = 8;
     for (unsigned count = 0; count <= 16; count++) {
         unsigned char r[256] = {0};
@@ -328,6 +383,7 @@ int main(int argc, char **argv) {
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: mail and event text limit rejection and retry at the same offset");
     puts("PASS: event block recovery after mid-block corruption and split record read");
     puts(
         "PASS schema 2/3/4/5 mail codec: 0..16 attachments, byte-exact roundtrip, constraints, rollback, corruption, cascade");
