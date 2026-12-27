@@ -46,8 +46,13 @@ def run(binary, sqlite):
                 options=['--database', str(database)] if sqlite else [],
             )
 
+        # sqlite3's transaction context does not close a connection. Release
+        # every handle before reopening the server or deleting the fixture.
+        def inspect_features():
+            return closing(sqlite3.connect(features.as_uri() + '?mode=ro', uri=True))
+
         def delegation():
-            with sqlite3.connect(features.as_uri() + '?mode=ro', uri=True) as db:
+            with inspect_features() as db:
                 return db.execute('SELECT board,gid FROM delegated ORDER BY board,gid').fetchall()
 
         with closing(start()) as server:
@@ -131,7 +136,7 @@ def run(binary, sqlite):
             assert delegation() == [(3, 11), (4, 10)]
         # Simulate a committed migration intent left before journal application.
         # Only this stopped private fixture is edited, never running/BBS data.
-        with sqlite3.connect(features) as db:
+        with closing(sqlite3.connect(features)) as db, db:
             db.execute('UPDATE group_moves SET source=11,destination=12,done=0 WHERE board=3')
             assert db.execute('SELECT changes()').fetchone() == (1,)
         for _ in range(2):
@@ -150,7 +155,7 @@ def run(binary, sqlite):
                 assert read(m, article)[2] == 'unchanged body\r\n'
                 expect(m, 'BOARD 4', b'ERR board unavailable')
                 assert delegation() == [(3, 12), (4, 10)]
-            with sqlite3.connect(features.as_uri() + '?mode=ro', uri=True) as db:
+            with inspect_features() as db:
                 assert db.execute('SELECT count(*) FROM group_moves WHERE done=0').fetchone() == (
                     0,
                 )
@@ -165,7 +170,7 @@ def run(binary, sqlite):
                 expect(a, 'BOARDSET ' + spec, f'BOARD UPDATED {board}'.encode())
                 expect(a, f'BOARDGROUP {board} 9 100 CONFIRM', b'ERR command')
                 assert cmd(a, f'BOARDINFO {board}').startswith(('BOARDSETTING ' + spec).encode())
-            with sqlite3.connect(features.as_uri() + '?mode=ro', uri=True) as db:
+            with inspect_features() as db:
                 assert (
                     db.execute('SELECT board FROM group_moves WHERE board IN (6,7)').fetchall()
                     == []
