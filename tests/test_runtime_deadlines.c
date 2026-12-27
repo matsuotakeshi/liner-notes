@@ -97,6 +97,47 @@ static void activity_between_checks(void) {
     assert(!runtime_check_session_time(&peer, &policy, 42000));
 }
 
+static void idle_boundaries(void) {
+    reset();
+    policy.idle_seconds = 0;
+    assert(runtime_check_idle_time(&peer, &policy, UINT64_MAX));
+    assert(!renders && !peer.clock.idle_close && !peer.clock.idle_warned);
+
+    static const struct {
+        uint32_t seconds;
+        uint64_t warning_ms;
+    } limits[] = {{1, 500}, {120, 60000}, {121, 61000}};
+    for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); ++i) {
+        reset();
+        policy.idle_seconds = limits[i].seconds;
+        uint64_t warning = peer.clock.last_input + limits[i].warning_ms;
+        uint64_t close_at = peer.clock.last_input + (uint64_t)policy.idle_seconds * 1000;
+        assert(runtime_check_idle_time(&peer, &policy, peer.clock.last_input - 1));
+        assert(runtime_check_idle_time(&peer, &policy, warning - 1));
+        assert(!renders && !peer.clock.idle_warned);
+
+        /* A suppressed warning is still due after leaving the secret prompt. */
+        secret = 1;
+        assert(runtime_check_idle_time(&peer, &policy, warning));
+        assert(!renders && !peer.clock.idle_warned);
+        secret = 0;
+        expected = SESSION_NOTICE_IDLE_WARNING;
+        assert(runtime_check_idle_time(&peer, &policy, warning));
+        assert(renders == 1 && writes == 1 && peer.clock.idle_warned);
+        assert(runtime_check_idle_time(&peer, &policy, close_at - 1));
+        assert(renders == 1 && !peer.clock.idle_close);
+
+        expected = SESSION_NOTICE_IDLE_CLOSED;
+        peer.app.core.admin = 1;
+        assert(runtime_check_idle_time(&peer, &policy, close_at));
+        assert(!peer.clock.idle_close && !peer.app.core.closing);
+        peer.app.core.admin = 0;
+        assert(runtime_check_idle_time(&peer, &policy, close_at));
+        assert(peer.clock.idle_close == close_at + 1000 && peer.app.core.closing);
+        assert(renders == 2 && writes == 2);
+    }
+}
+
 static void failed_delivery(void) {
     for (int render = 0; render <= 1; ++render) {
         reset();
@@ -120,6 +161,7 @@ static void failed_delivery(void) {
 int main(void) {
     session_deadline();
     activity_between_checks();
+    idle_boundaries();
     failed_delivery();
     puts("PASS: runtime time notices, activity snapshots, queue failures and final drain");
     return 0;
