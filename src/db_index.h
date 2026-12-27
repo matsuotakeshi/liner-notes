@@ -2,7 +2,7 @@
 #ifndef LN_DB_INDEX_H
 #define LN_DB_INDEX_H
 /* Rebuildable SQLite working indexes. Durable journals remain authoritative.
- * Each cache has one owner. Returned cells survive the next 128 distinct gets.
+ * Each cache has one owner. A borrowed cell may be reused after 128 other keys.
  * Index errors fail closed; no fall back to incomplete authorization state. */
 #include <sqlite3.h>
 #include <errno.h>
@@ -40,6 +40,7 @@ typedef struct {
     sqlite3_stmt *search[DB_SEARCH_OPERATIONS];
     size_t size;
     uint64_t clock;
+    unsigned recent;
     DbCell cells[DB_CELLS];
 } DbIndex;
 /* Rebuildable cells carry offsets and byte counts. Validate them at the file
@@ -122,11 +123,16 @@ static inline void db_open(DbIndex *d, const char *base, const char *suffix, siz
 static inline void db_open_cached(DbIndex *d, const char *base, const char *suffix, size_t size) {
     db_open_mode(d, base, suffix, size, 1);
 }
-static inline void db_reset(DbIndex *d) {
+static inline void db_free_cells(DbIndex *d) {
     for (unsigned i = 0; i < DB_CELLS; i++) {
         free(d->cells[i].data);
-        memset(&d->cells[i], 0, sizeof(d->cells[i]));
     }
+}
+
+static inline void db_reset(DbIndex *d) {
+    db_free_cells(d);
+    memset(d->cells, 0, sizeof(d->cells));
+    d->recent = 0;
     db_exec(d, "DELETE FROM cells;DELETE FROM checkpoint;");
 }
 /* Hash already locked descriptors. Opening/closing another descriptor here would
@@ -260,48 +266,75 @@ static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *
 }
 
 static inline void db_save(DbIndex *d, DbCell *c) {
-    if (!c->used)
+    if (!c->used) {
         return;
+    }
     sqlite3_bind_int64(d->put, 1, (sqlite3_int64)c->id);
     sqlite3_bind_blob(d->put, 2, c->data, (int)d->size, SQLITE_STATIC);
-    if (sqlite3_step(d->put) != SQLITE_DONE)
+    if (sqlite3_step(d->put) != SQLITE_DONE) {
         db_die(d);
+    }
     sqlite3_reset(d->put);
     sqlite3_clear_bindings(d->put);
 }
-static inline void *db_at(DbIndex *d, uint64_t id) {
-    if (!d->sql)
-        db_die(d);
-    DbCell *c = &d->cells[0];
-    for (unsigned i = 0; i < DB_CELLS; i++) {
-        DbCell *p = &d->cells[i];
-        if (p->used && p->id == id) {
-            p->age = ++d->clock;
-            return p->data;
-        }
-        if (!p->used || (c->used && p->age < c->age))
-            c = p;
+
+/* On a miss prefer the last unused cell, then the first with the oldest age. */
+static inline unsigned db_cell_slot(const DbIndex *d, uint64_t id) {
+    const DbCell *last = &d->cells[d->recent];
+    if (last->used && last->id == id) {
+        return d->recent;
     }
-    db_save(d, c);
-    if (!c->data)
-        c->data = malloc(d->size);
-    if (!c->data)
-        db_die(d);
-    memset(c->data, 0, d->size);
+    unsigned slot = 0;
+    for (unsigned i = 0; i < DB_CELLS; i++) {
+        const DbCell *cell = &d->cells[i];
+        if (cell->used && cell->id == id) {
+            return i;
+        }
+        if (!cell->used || (d->cells[slot].used && cell->age < d->cells[slot].age)) {
+            slot = i;
+        }
+    }
+    return slot;
+}
+
+static inline void db_replace_cell(DbIndex *d, DbCell *cell, uint64_t id) {
+    db_save(d, cell);
+    if (!cell->data) {
+        cell->data = malloc(d->size);
+        if (!cell->data) {
+            db_die(d);
+        }
+    }
     sqlite3_bind_int64(d->get, 1, (sqlite3_int64)id);
     int rc = sqlite3_step(d->get);
     if (rc == SQLITE_ROW) {
-        if (sqlite3_column_bytes(d->get, 0) != (int)d->size)
+        if (sqlite3_column_bytes(d->get, 0) != (int)d->size) {
             db_die(d);
-        memcpy(c->data, sqlite3_column_blob(d->get, 0), d->size);
-    } else if (rc != SQLITE_DONE)
+        }
+        memcpy(cell->data, sqlite3_column_blob(d->get, 0), d->size);
+    } else if (rc == SQLITE_DONE) {
+        memset(cell->data, 0, d->size);
+    } else {
         db_die(d);
+    }
     sqlite3_reset(d->get);
-    c->id = id;
-    c->used = 1;
-    c->age = ++d->clock;
-    return c->data;
+    cell->id = id;
+    cell->used = 1;
 }
+
+static inline void *db_at(DbIndex *d, uint64_t id) {
+    if (!d->sql) {
+        db_die(d);
+    }
+    d->recent = db_cell_slot(d, id);
+    DbCell *cell = &d->cells[d->recent];
+    if (!cell->used || cell->id != id) {
+        db_replace_cell(d, cell, id);
+    }
+    cell->age = ++d->clock;
+    return cell->data;
+}
+
 static inline void db_flush(DbIndex *d) {
     if (!d->sql)
         return;
@@ -356,8 +389,7 @@ static inline void db_close(DbIndex *d) {
     sqlite3_finalize(d->get);
     sqlite3_finalize(d->put);
     sqlite3_close(d->sql);
-    for (unsigned i = 0; i < DB_CELLS; i++)
-        free(d->cells[i].data);
+    db_free_cells(d);
     memset(d, 0, sizeof(*d));
 }
 
