@@ -587,8 +587,8 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
     }
     /* All transfers share one generation sequence and the actual plain port. */
     defaults = options->session;
-    launcher = (RuntimeTransferLauncher){
-        .helper = options->zhelper, .port = port, .next_generation = 1};
+    launcher =
+        (RuntimeTransferLauncher){.helper = options->zhelper, .port = port, .next_generation = 1};
     printf("LISTEN %s %u\n", options->bind_address, port);
     fflush(stdout);
     if (ssh_server) {

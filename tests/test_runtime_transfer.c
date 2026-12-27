@@ -235,7 +235,8 @@ static void last_generation(void) {
     session.connection.zmodem_receive = VAULT_DOWNLOAD;
     RuntimeTransferLauncher launcher = make_launcher(INT_MAX - 2);
     launch_ok = 0;
-    assert(ensure(&launcher) == RUNTIME_TRANSFER_DRAINING && launcher.next_generation == INT_MAX - 1);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_DRAINING &&
+           launcher.next_generation == INT_MAX - 1);
     assert(transfer.generation == INT_MAX - 2);
     assert(drain(1500, 0) && finished == 0);
     expect("LRTF");
@@ -267,8 +268,7 @@ static void shared_generation(void) {
     RuntimeTransferLauncher launcher = make_launcher(1);
     session.connection.zmodem_receive = VAULT_DOWNLOAD;
     launch_ok = 0;
-    assert(runtime_transfer_ensure(&first, &session, &launcher, 1000) ==
-           RUNTIME_TRANSFER_DRAINING);
+    assert(runtime_transfer_ensure(&first, &session, &launcher, 1000) == RUNTIME_TRANSFER_DRAINING);
     assert(!first.host && first.generation == 1 && launcher.next_generation == 2);
     expect("LR");
 
