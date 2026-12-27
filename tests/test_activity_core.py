@@ -126,6 +126,19 @@ def run(binary, sqlite):
                 replacement.send(b'CONNECTIONS\n')
                 assert later.line() == b'PONG'
                 assert replacement.line() == b'ERR admin required'
+                # Reuse the hole in slot order. Do not sort by ID or retain the old peer.
+                reused = rows(a, 'CONNECTIONS', b'END CONNECTIONS')
+                assert reused[0] == b'CONNECTIONS' and reused[-1] == b'END CONNECTIONS'
+                fields = [row.split() for row in reused[1:-1]]
+                assert [int(row[1]) for row in fields] == [
+                    live[0],
+                    other_id,
+                    replacement_id,
+                    later_id,
+                ], reused
+                address, port = replacement.sock.getsockname()
+                assert fields[2][2:6] == [b'guest', b'BBS', b'RAW', f'{address}:{port}'.encode()]
+                assert len(fields[2]) == 13 and all(x.isdigit() for x in fields[2][6:])
                 expect(a, f'DISCONNECT {later_id} CONFIRM', f'DISCONNECTED {later_id}'.encode())
                 assert not later.sock.recv(1)
                 expect(replacement, 'PING', b'PONG')
