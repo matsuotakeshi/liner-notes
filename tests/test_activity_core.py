@@ -16,6 +16,51 @@ def expect(c, command, expected):
     assert got == expected, (command, got, expected)
 
 
+def member_events(admin):
+    """Journal connection numbers are independent of runtime slots and session IDs."""
+    result = rows(admin, 'USERLOG 2')
+    assert result[0] == b'USERLOG' and result[-1].startswith(b'END NEXT '), result
+    events = []
+    for row in result[1:-1]:
+        marker, _, connection, member, kind, _, _ = row.split()
+        assert marker == b'USERROW' and member == b'2', row
+        if kind != b'T':  # Elapsed time checkpoints are independent of login and logout.
+            events.append((connection, kind))
+    return events
+
+
+def check_shared_account(server, admin):
+    """Close each login differently while reusing the earlier slot."""
+    with closing(Client(server.port)) as first, closing(Client(server.port)) as last:
+        auth(first, 'bob')
+        first_id, kind = member_events(admin)[0]
+        assert kind == b'L'
+        auth(last, 'bob')
+        last_id, kind = member_events(admin)[0]
+        assert kind == b'L' and last_id != first_id
+        expect(first, 'LOGOUT', b'LOGGED OUT')
+        first.quit()
+        with closing(Client(server.port)) as replacement:
+            auth(replacement, 'bob')
+            new_id, kind = member_events(admin)[0]
+            assert kind == b'L' and new_id not in (first_id, last_id)
+            target = int(last.greeting.split()[1])
+            expect(admin, f'DISCONNECT {target} CONFIRM', f'DISCONNECTED {target}'.encode())
+            assert not last.sock.recv(1)
+            expect(replacement, 'PING', b'PONG')
+            replacement.quit()
+    expected = [
+        (new_id, b'E'),
+        (last_id, b'E'),
+        (new_id, b'L'),
+        (first_id, b'O'),
+        (last_id, b'L'),
+        (first_id, b'L'),
+    ]
+    assert member_events(admin)[: len(expected)] == expected
+    return expected
+
+
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='activity-core-') as directory:
         root = Path(directory)
@@ -202,6 +247,10 @@ def run(binary, sqlite):
             history = rows(a, 'USERLOG 2')
             assert history[1].split()[2:5] == [last_login[2], b'2', b'E'], history
             assert history[2].split() == last_login, history
+            expected = check_shared_account(server, a)
+        with closing(start()) as server, closing(Client(server.port)) as a:
+            auth(a, 'alice')
+            assert member_events(a)[: len(expected)] == expected
     print(
         'PASS: activity commands, retained Gather/restart, USERLOG policies, runtime controls; '
         + ('SQLite' if sqlite else 'journals')
