@@ -514,6 +514,7 @@ int storage_close(int fd) {
     free(s);
     return close(fd);
 }
+
 /* A failed name binding would otherwise look like a missing stream. The
  * caller keeps the key alive until the statement is finalized. */
 static sqlite3_stmt *prepare_named_stream(const Store *s, const char *query, const char *key) {
@@ -598,6 +599,7 @@ static int open_import_source(const char *path, int flags, int *original) {
     *original = fd;
     return 1;
 }
+
 /* storage_open owns rollback until the stream is registered. */
 static int create_stream(Store *s, const char *key) {
     if (!sql(s->db, "BEGIN IMMEDIATE")) {
@@ -617,6 +619,7 @@ static int create_stream(Store *s, const char *key) {
     s->dirty = 1;
     return 1;
 }
+
 static int copy_into_stream(int input, int fd) {
     unsigned char buffer[65536];
     ssize_t n;
@@ -703,6 +706,7 @@ int storage_probe(const char *path, void *out, size_t n) {
     storage_close(fd);
     return ok;
 }
+
 int storage_signature(int fd, unsigned char digest[32]) {
     Store *s = lookup(fd);
     if (!s || s->dirty) {
@@ -716,18 +720,21 @@ int storage_signature(int fd, unsigned char digest[32]) {
     }
     int ok = sqlite3_step(q) == SQLITE_ROW;
     EVP_MD_CTX *h = EVP_MD_CTX_new();
-    if (!h)
+    if (!h) {
         ok = 0;
-    if (ok)
+    }
+    if (ok) {
         ok = EVP_DigestInit_ex(h, EVP_sha256(), NULL);
+    }
     for (int i = 0; ok && i < 4; i++) {
         const void *v = sqlite3_column_blob(q, i);
         int n = sqlite3_column_bytes(q, i);
         ok = EVP_DigestUpdate(h, v, (size_t)n);
     }
     unsigned n = 0;
-    if (ok)
+    if (ok) {
         ok = EVP_DigestFinal_ex(h, digest, &n) && n == 32;
+    }
     EVP_MD_CTX_free(h);
     sqlite3_finalize(q);
     return ok ? 1 : -1;
