@@ -7,6 +7,7 @@
 #include "runtime_transfer.h"
 #include "connection_core.h"
 #include <stdio.h>
+#include <openssl/crypto.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <signal.h>
@@ -141,11 +142,18 @@ static int advance_application(Connection *c, uint64_t now, int allow_input,
  * must reach their recipients before the originating session sees the reply. */
 static void drain_board_results(const RuntimeServices *services) {
     static SessionAccountEpochs account_epochs;
-    BoardResult completion;
+    /* The sole runtime thread drains replies synchronously and never re-enters
+     * this pump. Keep the large reply off the stack alongside the epoch table.
+     * Both workers overwrite the entire reply on each successful poll. */
+    static BoardResult completion;
     board_completion_drain();
-    while (board_poll(&completion)) {
-        runtime_complete_result(services, &account_epochs, &completion);
+    if (!board_poll(&completion)) {
+        return;
     }
+    do {
+        runtime_complete_result(services, &account_epochs, &completion);
+    } while (board_poll(&completion));
+    OPENSSL_cleanse(&completion, sizeof(completion));
 }
 
 static int advance_connection(Connection *c, uint64_t now, int *timeout,
