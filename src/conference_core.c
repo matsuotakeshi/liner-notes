@@ -80,34 +80,74 @@ static int copy_text(sqlite3_stmt *stmt, int index, char *out, size_t size) {
     return 1;
 }
 
+typedef enum { ROOM_PAGE, LINE_PAGE, TOPIC_PAGE } PageKind;
+
+static int copy_page_row(sqlite3_stmt *stmt, PageKind kind, uint32_t id, ConferenceReply *reply) {
+    if (kind == ROOM_PAGE) {
+        ConferenceRoom *room = &reply->rows.rooms[reply->count];
+        room->id = id;
+        return copy_text(stmt, 1, room->title, sizeof(room->title));
+    }
+
+    ConferenceLine *line = &reply->rows.lines[reply->count];
+    line->id = id;
+    int author = 1;
+    if (kind == LINE_PAGE) {
+        line->room = (uint32_t)sqlite3_column_int64(stmt, 1);
+        author++;
+    }
+    line->user = (uint32_t)sqlite3_column_int64(stmt, author);
+    line->time = (uint64_t)sqlite3_column_int64(stmt, author + 1);
+    return copy_text(stmt, author + 2, line->name, sizeof(line->name)) &&
+           copy_text(stmt, author + 3, line->text, sizeof(line->text));
+}
+
+/**
+ * @brief Consume a bound query, finalizing it on every path.
+ * @param[in] stmt Owned statement. The first column is the row ID in retrieval order.
+ * @param[in] bound Whether every required binding succeeded.
+ * @param[in] kind Select the room, conference line or TOPIC column layout.
+ * @param[in,out] reply Initially empty. The caller clears partial rows on failure.
+ * @return CONFERENCE_OK for a complete page or CONFERENCE_STORAGE on failure.
+ * @note Lookahead only signals continuation. Room IDs never become read positions.
+ */
+static ConferenceStatus read_page(sqlite3_stmt *stmt, int bound, PageKind kind,
+                                  ConferenceReply *reply) {
+    if (!bound) {
+        return finish_read(stmt, SQLITE_ERROR);
+    }
+    uint32_t last = 0;
+    int result;
+    for (;;) {
+        result = sqlite3_step(stmt);
+        if (result != SQLITE_ROW) {
+            break;
+        }
+        if (reply->count == CONFERENCE_PAGE) {
+            reply->next = last;
+            break;
+        }
+        last = (uint32_t)sqlite3_column_int64(stmt, 0);
+        if (!copy_page_row(stmt, kind, last, reply)) {
+            result = SQLITE_CORRUPT;
+            break;
+        }
+        reply->count++;
+    }
+    if (kind != ROOM_PAGE) {
+        reply->position = last;
+    }
+    return finish_read(stmt, result);
+}
+
 static ConferenceStatus list_rooms(sqlite3 *db, uint32_t cursor, ConferenceReply *reply) {
     sqlite3_stmt *stmt = prepare_statement(
         db, "SELECT id,title FROM conference_rooms WHERE id>? ORDER BY id LIMIT 9");
     if (!stmt) {
         return CONFERENCE_STORAGE;
     }
-    int result = sqlite3_bind_int64(stmt, 1, cursor);
-    if (result != SQLITE_OK) {
-        return finish_read(stmt, result);
-    }
-    while (1) {
-        result = sqlite3_step(stmt);
-        if (result != SQLITE_ROW) {
-            break;
-        }
-        if (reply->count == CONFERENCE_PAGE) {
-            reply->next = reply->rows.rooms[reply->count - 1].id;
-            break;
-        }
-        ConferenceRoom *row = &reply->rows.rooms[reply->count];
-        row->id = (uint32_t)sqlite3_column_int64(stmt, 0);
-        if (!copy_text(stmt, 1, row->title, sizeof(row->title))) {
-            result = SQLITE_CORRUPT;
-            break;
-        }
-        reply->count++;
-    }
-    return finish_read(stmt, result);
+    int bound = sqlite3_bind_int64(stmt, 1, cursor) == SQLITE_OK;
+    return read_page(stmt, bound, ROOM_PAGE, reply);
 }
 
 static ConferenceStatus room_exists(sqlite3 *db, uint32_t room) {
@@ -120,50 +160,6 @@ static ConferenceStatus room_exists(sqlite3 *db, uint32_t room) {
         result = sqlite3_step(stmt);
     }
     return finish_lookup(stmt, result);
-}
-
-/**
- * @brief Consume the line query and return at most one page.
- * @param[in] stmt Owned statement, finalized on every path.
- * @param[in] bound Whether every required binding succeeded.
- * @param[in] has_room Conference rows include a room after the ID. TOPIC rows omit it.
- * @param[in,out] reply Initially empty. The caller clears all rows on failure.
- * @return CONFERENCE_OK on a full or partial page, CONFERENCE_STORAGE on an error.
- * @note The extra row only signals continuation. Both sort directions resume strictly
- * beyond the last returned ID. Listing never moves a saved read marker.
- */
-static ConferenceStatus read_line_page(sqlite3_stmt *stmt, int bound, int has_room,
-                                       ConferenceReply *reply) {
-    if (!bound) {
-        return finish_read(stmt, SQLITE_ERROR);
-    }
-    const int author_column = has_room ? 2 : 1;
-    int result;
-    while (1) {
-        result = sqlite3_step(stmt);
-        if (result != SQLITE_ROW) {
-            break;
-        }
-        if (reply->count == CONFERENCE_PAGE) {
-            reply->next = reply->position;
-            break;
-        }
-        ConferenceLine *row = &reply->rows.lines[reply->count];
-        row->id = (uint32_t)sqlite3_column_int64(stmt, 0);
-        if (has_room) {
-            row->room = (uint32_t)sqlite3_column_int64(stmt, 1);
-        }
-        row->user = (uint32_t)sqlite3_column_int64(stmt, author_column);
-        row->time = (uint64_t)sqlite3_column_int64(stmt, author_column + 1);
-        if (!copy_text(stmt, author_column + 2, row->name, sizeof(row->name)) ||
-            !copy_text(stmt, author_column + 3, row->text, sizeof(row->text))) {
-            result = SQLITE_CORRUPT;
-            break;
-        }
-        reply->position = row->id;
-        reply->count++;
-    }
-    return finish_read(stmt, result);
 }
 
 static ConferenceStatus list_lines(sqlite3 *db, uint32_t user, const ConferenceRequest *request,
@@ -180,7 +176,7 @@ static ConferenceStatus list_lines(sqlite3 *db, uint32_t user, const ConferenceR
                 sqlite3_bind_int64(stmt, 2, request->cursor) == SQLITE_OK &&
                 sqlite3_bind_int64(stmt, 3, request->room) == SQLITE_OK &&
                 sqlite3_bind_int(stmt, 4, request->action == CONFERENCE_UNREAD) == SQLITE_OK;
-    return read_line_page(stmt, bound, 1, reply);
+    return read_page(stmt, bound, LINE_PAGE, reply);
 }
 
 /**
@@ -321,7 +317,7 @@ static ConferenceStatus topic_list(sqlite3 *db, uint32_t user, const ConferenceR
         bound = bound && sqlite3_bind_int64(stmt, 1, user) == SQLITE_OK &&
                 sqlite3_bind_int(stmt, 3, request->action == TOPIC_UNREAD) == SQLITE_OK;
     }
-    return read_line_page(stmt, bound, 0, reply);
+    return read_page(stmt, bound, TOPIC_PAGE, reply);
 }
 
 static ConferenceStatus topic_write(sqlite3 *db, uint32_t user, const ConferenceIdentity *who,
