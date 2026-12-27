@@ -5,10 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int runtime_records_start(Connection *c, int slot, uint64_t now) {
+int runtime_records_start(Connection *c, uint64_t now) {
     /* SSH retains its historical RAW log label. */
     const char *transport = c->terminal.mode == TERMINAL_TELNET ? "TELNET" : "RAW";
-    if (!userlog_connect(slot, transport, now)) {
+    if (!userlog_connect(c->app.core.slot, transport, now)) {
         fprintf(stderr, "userlog: connection write failed\n");
         return 0;
     }
@@ -16,8 +16,8 @@ int runtime_records_start(Connection *c, int slot, uint64_t now) {
     return 1;
 }
 
-int runtime_records_update(const ConnectionCursor *cursor, uint64_t now, RuntimeRecordPhase phase) {
-    int updated = userlog_update(cursor->slot, cursor->current->app.core.user, now);
+int runtime_records_update(const SessionCore *core, uint64_t now, RuntimeRecordPhase phase) {
+    int updated = userlog_update(core->slot, core->user, now);
     if (phase == RUNTIME_RECORDS_AFTER) {
         return updated;
     }

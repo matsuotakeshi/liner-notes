@@ -14,16 +14,17 @@ typedef enum {
 
 typedef enum { RUNTIME_RECORDS_BEFORE, RUNTIME_RECORDS_AFTER } RuntimeRecordPhase;
 
-/** Register a newly initialized session. Mark it registered only on success.
+/** Use the slot assigned by Session Core through the final journal update.
+ * Register only after successful initialization. Set the flag only on success.
  * @return Zero on journal failure. The event loop still owns the partial session.
  */
-int runtime_records_start(Connection *connection, int slot, uint64_t now);
+int runtime_records_start(Connection *c, uint64_t now);
 
 /** Record the identity on both sides of dispatch using this pass's timestamp.
  * Run maintenance only before dispatch, after a successful update.
  * @return Zero to stop preparing the current poll batch.
  */
-int runtime_records_update(const ConnectionCursor *cursor, uint64_t now, RuntimeRecordPhase phase);
+int runtime_records_update(const SessionCore *core, uint64_t now, RuntimeRecordPhase phase);
 
 /** Called once per attached slot, before disposing any of its state.
  * Each final journal operation samples the monotonic clock separately.

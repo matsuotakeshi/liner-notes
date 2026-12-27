@@ -88,7 +88,7 @@ static void partial_start(void) {
     expect("?");
     peer.app.core.id = 8;
     fail_open = 1;
-    assert(!runtime_records_start(&peer, expected_slot, 10));
+    assert(!runtime_records_start(&peer, 10));
     assert(!peer.userlog_registered);
     assert(runtime_records_finish(&peer, clock_ms) == RUNTIME_RECORDS_OK);
     expect("CB?");
@@ -99,19 +99,18 @@ static void active_session(void) {
     reset();
     peer.app.core.id = 8;
     peer.terminal.mode = TERMINAL_TELNET;
-    assert(runtime_records_start(&peer, expected_slot, 10));
+    assert(runtime_records_start(&peer, 10));
     assert(peer.userlog_registered);
-    ConnectionCursor cursor = {.slot = expected_slot, .current = &peer};
-    assert(runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_BEFORE));
+    assert(runtime_records_update(&peer.app.core, ticks, RUNTIME_RECORDS_BEFORE));
     peer.app.core.user = 9;
-    assert(runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_AFTER));
+    assert(runtime_records_update(&peer.app.core, ticks, RUNTIME_RECORDS_AFTER));
     expect("CGMU");
     fail_maintenance = 1;
-    assert(!runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_BEFORE));
+    assert(!runtime_records_update(&peer.app.core, ticks, RUNTIME_RECORDS_BEFORE));
     expect("UM");
     fail_update = 1;
-    assert(!runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_BEFORE));
-    assert(!runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_AFTER));
+    assert(!runtime_records_update(&peer.app.core, ticks, RUNTIME_RECORDS_BEFORE));
+    assert(!runtime_records_update(&peer.app.core, ticks, RUNTIME_RECORDS_AFTER));
     expect("UU");
 }
 
@@ -124,7 +123,7 @@ static void disconnect(void) {
         refuse = i & 1;
         fail_update = i & 2;
         fail_close = i & 4;
-        assert(runtime_records_start(&peer, expected_slot, 10));
+        assert(runtime_records_start(&peer, 10));
         RuntimeRecordResult result = runtime_records_finish(&peer, clock_ms);
         expect(fail_update ? "CB?PQU" : "CB?PQUD");
         assert(ticks == (fail_update ? 21u : 22u));
@@ -146,7 +145,7 @@ int main(void) {
     active_session();
     reset();
     peer.app.core.id = 12;
-    assert(runtime_records_start(&peer, expected_slot, 10));
+    assert(runtime_records_start(&peer, 10));
     assert(runtime_records_finish(&peer, clock_ms) == RUNTIME_RECORDS_OK);
     expect("CB?GD");
     puts("PASS: slot journal registration, identity transitions and disconnect failures");

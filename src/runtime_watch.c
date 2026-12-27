@@ -45,14 +45,14 @@ RuntimeWatch runtime_watch_session(RuntimePoll *poll, const ConnectionCursor *cu
                                    RuntimeTransferLauncher *launcher) {
     Connection *c = cursor->current;
     Session *s = &c->app;
-    if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_BEFORE)) {
+    if (!runtime_records_update(&s->core, now, RUNTIME_RECORDS_BEFORE)) {
         return RUNTIME_WATCH_FAILED;
     }
     if (!advance_connection(c, now, &poll->timeout_ms, policy, launcher)) {
         return RUNTIME_WATCH_DROP;
     }
     /* Login or logout may have changed the recorded identity in this pass. */
-    if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_AFTER)) {
+    if (!runtime_records_update(&s->core, now, RUNTIME_RECORDS_AFTER)) {
         return RUNTIME_WATCH_FAILED;
     }
 

@@ -34,8 +34,8 @@ static int mark(char event) {
     return fail_at != event;
 }
 
-int runtime_records_update(const ConnectionCursor *cursor, uint64_t now, RuntimeRecordPhase phase) {
-    assert(cursor == &position && now == 800);
+int runtime_records_update(const SessionCore *core, uint64_t now, RuntimeRecordPhase phase) {
+    assert(core == &position.current->app.core && core->slot == position.slot && now == 800);
     if (phase == RUNTIME_RECORDS_BEFORE) {
         assert(!peer.app.core.user);
         return mark('B');
@@ -122,6 +122,7 @@ short runtime_channel_interests(const Connection *c, ConnectionPollPlan plan) {
 static void reset_pass(void) {
     assert(runtime_poll_begin(&batch, 11));
     peer.fd = 12;
+    peer.app.core.slot = position.slot;
     peer.app.core.user = 0;
     peer.app.core.wake = 808;
     peer.app.connection.door = 0;

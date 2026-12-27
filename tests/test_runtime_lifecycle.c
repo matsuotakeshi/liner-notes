@@ -86,8 +86,8 @@ int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int bo
     return !s->core.active;
 }
 
-int runtime_records_start(Connection *c, int slot, uint64_t now) {
-    assert(c == peer && slot == expected_slot && now == 1u + secure);
+int runtime_records_start(Connection *c, uint64_t now) {
+    assert(c == peer && c->app.core.slot == expected_slot && now == 1u + secure);
     record('L');
     c->userlog_registered = stage != STAGE_LOG_ERROR;
     return c->userlog_registered;

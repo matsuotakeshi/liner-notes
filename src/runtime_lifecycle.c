@@ -26,7 +26,7 @@ RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
     if (!c->app.core.active) {
         return RUNTIME_START_REJECTED;
     }
-    if (!runtime_records_start(c, slot, now_ms())) {
+    if (!runtime_records_start(c, now_ms())) {
         return RUNTIME_START_LOG_FAILED;
     }
     c->clock.started = c->clock.last_input = now_ms();
@@ -37,7 +37,7 @@ RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
         unsigned remaining = connection_shutdown_remaining(schedule, now_ms());
         session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, schedule->reason);
     }
-    vault_worker_session(slot, c->app.core.id, 1);
+    vault_worker_session(c->app.core.slot, c->app.core.id, 1);
     return RUNTIME_START_READY;
 }
 
