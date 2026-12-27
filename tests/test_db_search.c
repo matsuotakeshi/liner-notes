@@ -136,6 +136,31 @@ static void check_changes(DbIndex *index) {
     assert(db_search_next(index, 1, "別の記事", 0) == 0);
 }
 
+static void check_partial_cache(void) {
+    DbIndex index = {0};
+    db_open(&index, NULL, "", sizeof(uint64_t));
+    for (unsigned pass = 0; pass < 2; pass++) {
+        for (unsigned i = 0; i < DB_CELLS; i++) {
+            uint64_t *value = db_at(&index, i);
+            assert(index.recent == DB_CELLS - 1 - i && !*value);
+            *value = i + 1;
+            assert(*(uint64_t *)db_at(&index, i / 2) == i / 2 + 1);
+            assert(db_at(&index, i) == value);
+        }
+
+        /* The lower slot wins an age tie, even when slot zero is the most recent. */
+        for (unsigned i = 0; i < DB_CELLS; i++) {
+            index.cells[i].age = 1;
+        }
+        assert(!*(uint64_t *)db_at(&index, DB_CELLS) && index.recent == 0);
+        assert(*(uint64_t *)db_at(&index, DB_CELLS - 1) == DB_CELLS);
+        assert(index.recent == 1);
+        db_reset(&index);
+    }
+    db_close(&index);
+    puts("PASS: partial cache hits, reset, allocation order and oldest slot ties");
+}
+
 static void check_cells(void) {
     DbIndex index = {0};
     DbIndex other = {0};
@@ -249,6 +274,7 @@ int main(void) {
     check_source_signatures();
     check_checkpoint_group();
     check_checkpoint();
+    check_partial_cache();
     check_cells();
     check_search_phrases();
     DbIndex articles = {0};
