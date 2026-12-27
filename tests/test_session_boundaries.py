@@ -375,6 +375,23 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
         self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
 
+    def test_site_startup_does_not_own_listener_or_connection_state(self):
+        runtime = SRC / 'runtime.c'
+        site = SRC / 'runtime_site.c'
+        if not site.exists():  # The archived baseline opened the board in main.
+            self.assertIn('board_start_config (', tokens(runtime.read_text(encoding='utf-8')))
+            return
+        self.assertEqual(compile_recipe('runtime').count('src/runtime_site.c'), 1)
+        self.assertNotIn('runtime_socket.h', reachable(site))
+        self.assertNotIn('storage_sqlite.h', includes(runtime))
+        self.assertNotIn('vault_bridge.h', includes(runtime))
+        loop = tokens(runtime.read_text(encoding='utf-8'))
+        services = tokens(site.read_text(encoding='utf-8'))
+        self.assertNotRegex(services, r'\b(?:peers|ConnectionCursor|ln_ssh_server)\b')
+        for call in ('storage_init', 'storage_init_structured', 'board_start_config', 'chat_log_open'):
+            self.assertIn(call + ' (', services)
+            self.assertNotIn(call + ' (', loop)
+
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
         runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
         if (SRC / 'runtime_options.c').exists():
