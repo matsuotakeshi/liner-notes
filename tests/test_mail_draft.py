@@ -6,7 +6,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from test_talk import command
-from test_mail import read, send
+from test_mail import check_mail_records, read, send
 
 
 def info(c):
@@ -116,6 +116,7 @@ def run(binary):
                 a.close()
                 s.close()
         raw = (p / 'members.mail').read_bytes()
+        assert set(b'WCRD') <= check_mail_records(raw)
         if os.name == 'posix':
             import fault_io as resource
 

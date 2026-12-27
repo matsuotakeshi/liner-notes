@@ -42,6 +42,52 @@ def read(c, n):
             return b'\n'.join(rows)
 
 
+def mail_checksum(data):
+    value = 2166136261
+    for byte in data:
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return value
+
+
+def check_mail_records(raw):
+    """Check records emitted by the live writer before restart or compaction."""
+    assert raw[:8] == b'LNMAIL01'
+    tags = set()
+    offset = 8
+    sequence = 0
+    while offset < len(raw):
+        sequence += 1
+        tag = raw[offset]
+        tags.add(tag)
+        assert struct.unpack_from('<I', raw, offset + 4)[0] == sequence
+        assert raw[offset + 3] == 0
+        title, body = struct.unpack_from('<II', raw, offset + 28)
+        assert title <= 80 and body <= 262144
+        if tag in b'ux':
+            attachments = raw[offset + 2]
+            assert 2 <= attachments <= 16
+        else:
+            assert raw[offset + 2] == 0
+            attachments = int(tag in b'tv')
+        size = 128 + body + 4 * attachments if tag in b'sgwtxuv' else 1152
+        row = raw[offset : offset + size]
+        assert len(row) == size
+        assert mail_checksum(row[:-4]) == struct.unpack_from('<I', row, size - 4)[0]
+        if tag in b'RDC':
+            assert not any(row[16:-4])
+        else:
+            assert tag in b'SGWsgwtxuv'
+            assert not any(row[44 + title : 124])
+            assert body <= size - 128
+            assert not any(row[124 + body + 4 * attachments : -4])
+            if body:
+                assert row[124 : 124 + body].endswith(b'\r\n')
+            else:
+                assert tag in b'Wvx'
+        offset += size
+    return tags
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='mail-') as d:
@@ -110,6 +156,7 @@ def run(binary):
             s.close()
         journal = p / 'members.mail'
         raw = journal.read_bytes()
+        assert set(b'SRD') <= check_mail_records(raw)
         # A stale checkpoint in any one index invalidates the entire group.
         # Damage the derived unread flags only, leaving the journal untouched.
         for index in ('draft', 'attachment', 'mail'):
@@ -133,17 +180,24 @@ def run(binary):
                 s.close()
             assert journal.read_bytes() == raw
 
-        def changed_recipient(offset, recipient):
+        def changed_row(offset, field, data):
             # All rows in this fixture use the original fixed-size mail record.
             changed = bytearray(raw)
-            struct.pack_into('<I', changed, offset + 20, recipient)
-            h = 2166136261
-            for v in changed[offset : offset + 1148]:
-                h = ((h ^ v) * 16777619) & 0xFFFFFFFF
-            struct.pack_into('<I', changed, offset + 1148, h)
+            changed[offset + field : offset + field + len(data)] = data
+            checksum = mail_checksum(changed[offset : offset + 1148])
+            struct.pack_into('<I', changed, offset + 1148, checksum)
             return changed
 
-        bad = changed_recipient(8, 999)
+        bad = changed_row(8, 20, struct.pack('<I', 999))
+        read_offset = next(pos for pos in range(8, len(raw), 1152) if raw[pos] == ord('R'))
+        body_size = struct.unpack_from('<I', raw, 8 + 32)[0]
+        invalid_fields = [
+            changed_row(read_offset, 1147, b'!'),
+            changed_row(8, 123, b'!'),
+            changed_row(8, 124 + body_size, b'!'),
+            changed_row(8, 124, b'\0'),
+            changed_row(8, 124 + body_size - 1, b'!'),
+        ]
         reply = next(
             pos
             for pos in range(8, len(raw), 1152)
@@ -151,11 +205,12 @@ def run(binary):
         )
         assert struct.unpack_from('<III', raw, reply + 16) == (2, 1, 1)
         # Carol exists but did not send the parent. Stop here to isolate reply validation.
-        misdirected = changed_recipient(reply, 3)[: reply + 1152]
+        misdirected = changed_row(reply, 20, struct.pack('<I', 3))[: reply + 1152]
         checksum_error = bytearray(raw)
         checksum_error[-1] ^= 1
         excessive = raw[:8] + b'u\0\xff' + raw[11:]
-        for damaged in [bad, misdirected, raw[:-1], raw[:11], checksum_error, excessive]:
+        invalid_rows = [bad, misdirected, raw[:-1], raw[:11], checksum_error, excessive]
+        for damaged in invalid_rows + invalid_fields:
             journal.write_bytes(damaged)
             r = subprocess.run(
                 [binary, '0', str(data), str(members)], capture_output=True, timeout=10
