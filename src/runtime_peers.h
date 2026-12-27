@@ -55,6 +55,13 @@ void runtime_peers_dispose(RuntimePeers *peers);
  */
 Connection *runtime_peers_at(const RuntimePeers *peers, int slot);
 
+/** Door and transfer replies require the original socket session after slot
+ * lookup. Session Core separately checks ordinary replies and password changes.
+ */
+static inline int runtime_peer_transport_matches(const Connection *c, unsigned long session) {
+    return c->fd != RUNTIME_SOCKET_INVALID && c->app.core.id == session;
+}
+
 /** Return the lowest free index or -1. No reservation is made. */
 int runtime_peers_first_free(const RuntimePeers *peers);
 

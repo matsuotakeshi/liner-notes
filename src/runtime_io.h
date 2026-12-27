@@ -22,6 +22,11 @@ typedef struct {
     unsigned char output[CONTENT_DISPLAY * 2];
 } RuntimeIo;
 
+/** Use the same producer threshold for UI output, Door and transfer pumps. */
+static inline int runtime_io_output_ready(const RuntimeIo *io) {
+    return connection_output_ready(io->pending.queued, sizeof(io->output));
+}
+
 /** Terminal sink. Context is a RuntimeIo. Copy all bytes or none.
  * @return Zero if there is insufficient room, nonzero on success.
  */

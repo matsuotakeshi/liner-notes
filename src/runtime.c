@@ -24,8 +24,6 @@
 #include "session_io.h"
 #include "ssh_transport.h"
 #include "doors.h"
-#include "door_protocol.h"
-#include "door_diagnostics.h"
 #include "door_lock.h"
 #include "vault_worker.h"
 #include "terminal.h"
@@ -40,6 +38,7 @@
 #include "runtime_report.h"
 #include "runtime_effects.h"
 #include "runtime_stream.h"
+#include "runtime_door.h"
 #ifdef _WIN32
 #include <windows.h>
 static uint64_t now_ms(void) {
@@ -71,11 +70,6 @@ static void stop(int sig) {
     (void)sig;
     stopping = 1;
 }
-static void stop_door(Connection *c) {
-    door_stop(c->door);
-    c->door = NULL;
-}
-
 /* Probe before allocating a full request. The worker copies it on enqueue. */
 static int save_disconnect_preferences(const Session *s) {
     if (!session_disconnect_preferences(s, NULL)) {
@@ -120,7 +114,7 @@ static void drop(Connection *c) {
         log_failed = 1;
         stopping = 1;
     }
-    stop_door(c);
+    runtime_door_stop(c);
     runtime_transfer_stop(&c->transfer);
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
     ln_ssh_free(c->ssh);
@@ -132,10 +126,6 @@ static void drop(Connection *c) {
     terminal_dispose(&c->terminal);
     runtime_io_dispose(&c->io);
     runtime_peers_release(&peers, c);
-}
-
-static int output_ready(const Connection *c) {
-    return connection_output_ready(c->io.pending.queued, sizeof(c->io.output));
 }
 
 static int app_drained(void *context) {
@@ -186,66 +176,6 @@ static void notify_all(MessageId id, uint32_t number, const char *body) {
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
         session_notify(&cursor.current->app, id, number, body);
-    }
-}
-
-/* Slot lookup only. A reused slot does not establish ownership of a reply.
- * Session Core checks ordinary completions and password changes. Door and
- * transfer completions also require the original transport to be live. */
-static Connection *completion_slot(const BoardResult *r) {
-    return runtime_peers_at(&peers, r->slot);
-}
-
-static int live_transport_matches(const Connection *c, const BoardResult *r) {
-    return c->fd != RUNTIME_SOCKET_INVALID && c->app.core.id == r->session;
-}
-
-/* The typed page and RAW reply must describe the same filtered catalog. */
-static void door_list_result(BoardResult *r) {
-    DoorListing listing = {0};
-    doors_listing(r->service_next, &listing);
-    if (r->structured) {
-        OPERATION_PAGE(r, DOORS, doors, listing);
-    }
-    door_protocol_list(&listing, r->text, sizeof(r->text));
-}
-
-static void reject_door_launch(BoardResult *r, DoorRequestError error) {
-    r->feedback.door_error = error;
-    r->feedback.failed = 1;
-    strcpy(r->text, door_protocol_launch_error(error));
-}
-
-static void door_result(BoardResult *r) {
-    if (!r->service_number) {
-        door_list_result(r);
-        return;
-    }
-    Connection *c = completion_slot(r);
-    if (!c) {
-        return;
-    }
-    Session *s = &c->app;
-    if (!live_transport_matches(c, r) || !s->core.user || s->core.closing ||
-        !s->connection.binary_allowed || c->door) {
-        door_launch_diagnostic("session-admission", 0);
-        reject_door_launch(r, DOOR_REQUEST_DENIED);
-        return;
-    }
-    int terminal_select =
-        c->terminal.mode == TERMINAL_TELNET && !c->ssh && !session_uses_connector(s);
-    c->door = door_start(r->service_number, r->service_next, s->core.user, s->core.username,
-                         s->connection.columns, s->connection.rows, now_ms(), s->core.id,
-                         s->core.user_epoch, terminal_select, &r->feedback.door_error);
-    if (!c->door) {
-        reject_door_launch(r, r->feedback.door_error);
-        return;
-    }
-    s->connection.door = 1;
-    runtime_stream_discard_typeahead(c);
-    session_scan_pause(s);
-    if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text))) {
-        session_abort(s);
     }
 }
 
@@ -316,7 +246,7 @@ static void refresh_sessions(void (*refresh)(Session *)) {
 
 static void service_result(BoardResult *r) {
     if (r->service_action == 'J') {
-        door_result(r);
+        runtime_door_result(&peers, r, now_ms);
         return;
     }
     if (r->all_accounts_changed) {
@@ -368,7 +298,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
             return 1; /* Failed launch: begin discarding on the next pass. */
         }
     }
-    if (output_ready(c)) {
+    if (runtime_io_output_ready(&c->io)) {
         RuntimeTransferStep step =
             runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
         if (step == RUNTIME_TRANSFER_DISCONNECT) {
@@ -385,31 +315,6 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
     }
     return runtime_stream_forward(c, RUNTIME_STREAM_TRANSFER, now, allow_input) !=
            RUNTIME_STREAM_DISCONNECT;
-}
-
-static int door_advance(Connection *c, uint64_t now, int allow_input) {
-    Session *s = &c->app;
-    if (!runtime_stream_prepare(c)) {
-        return 0;
-    }
-    TerminalWindow before = terminal_window(&c->terminal);
-    RuntimeStreamResult result = runtime_stream_forward(c, RUNTIME_STREAM_DOOR, now, allow_input);
-    if (result == RUNTIME_STREAM_DISCONNECT) {
-        return 0;
-    }
-    int done = result == RUNTIME_STREAM_RETURN_TO_BBS;
-    runtime_stream_naws(c, done ? NULL : c->door, before);
-    if (!done && output_ready(c)) {
-        done = door_pump(c->door, runtime_stream_write, c, now);
-    }
-    if (done) {
-        stop_door(c);
-        s->connection.door = 0;
-        runtime_stream_discard_typeahead(c);
-        terminal_set_binary(&c->terminal, 0);
-        session_door_finish(s);
-    }
-    return 1;
 }
 
 static void restore_charset(void *context, TerminalEncoding saved) {
@@ -498,7 +403,7 @@ static InputStep receive_text_byte(Connection *c, unsigned char input, uint64_t 
 /* Test output space before asking the UI about a pending input hold.
  * Polling and decoding must agree, even after a tick produces new output. */
 static int can_process_input(const Connection *c) {
-    return output_ready(c) && session_ready(&c->app);
+    return runtime_io_output_ready(&c->io) && session_ready(&c->app);
 }
 
 /* A buffered stop key takes priority over starting the next article. */
@@ -509,7 +414,7 @@ static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
     }
     /* The stop key may have ended the scan. Only a stalled scan needs
      * the deadline-only path, and it still has to observe that change. */
-    int blocked = (!allow_input && c->io.used) || !output_ready(c);
+    int blocked = (!allow_input && c->io.used) || !runtime_io_output_ready(&c->io);
     if (blocked && session_auto_read(s)) {
         session_tick_deadlines(s, now);
     } else {
@@ -552,7 +457,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     int keep;
     if (s->connection.door) {
-        keep = door_advance(c, now, allow_input);
+        keep = runtime_door_advance(c, now, allow_input);
     } else if (s->connection.zmodem) {
         connection_input(&c->clock, now);
         keep = zadvance(c, now, allow_input);
@@ -566,11 +471,11 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
 
 /* A transfer reply belongs to both a specific connection and a ZMODEM generation. */
 static void complete_transfer(const BoardResult *r) {
-    Connection *c = completion_slot(r);
+    Connection *c = runtime_peers_at(&peers, r->slot);
     if (!c) {
         return;
     }
-    if (live_transport_matches(c, r) && !runtime_transfer_reply(&c->transfer, &c->app, r)) {
+    if (runtime_peer_transport_matches(c, r->session) && !runtime_transfer_reply(&c->transfer, &c->app, r)) {
         drop(c);
     }
 }
@@ -596,7 +501,7 @@ static void finish_ssh_auth(Connection *c, const BoardResult *r) {
 }
 
 static void complete_session(BoardResult *r) {
-    Connection *c = completion_slot(r);
+    Connection *c = runtime_peers_at(&peers, r->slot);
     if (!c) {
         return;
     }

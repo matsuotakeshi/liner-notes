@@ -71,9 +71,15 @@ static void trim_during_scan(RuntimePeers *peers) {
     assert(first && last);
     ConnectionCursor cursor = {0};
     assert(runtime_peers_next(peers, &cursor) && cursor.current == first);
+    last->app.core.id = 55;
+    assert(runtime_peer_transport_matches(last, 55));
     runtime_peers_release(peers, last);
+    assert(!runtime_peer_transport_matches(last, 55));
     assert(peers->scan_end == 1 && !runtime_peers_next(peers, &cursor));
     assert(runtime_peers_attach(peers, 4, 4) == last);
+    last->app.core.id = 56;
+    assert(!runtime_peer_transport_matches(last, 55));
+    assert(runtime_peer_transport_matches(last, 56));
     assert(runtime_peers_next(peers, &cursor) && cursor.current == last);
     runtime_peers_release(peers, last);
     runtime_peers_release(peers, first);

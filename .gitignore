@@ -18,6 +18,8 @@
 /test-runtime-effects.exe
 /test-runtime-stream
 /test-runtime-stream.exe
+/test-runtime-door
+/test-runtime-door.exe
 /vaultctl
 /memberctl
 /generate-scale
