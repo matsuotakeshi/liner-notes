@@ -145,12 +145,23 @@ def run(binary, sqlite):
                 expect(a, f'DISCONNECT {later_id} CONFIRM', f'DISCONNECTED {later_id}'.encode())
                 assert not later.sock.recv(1)
                 expect(replacement, 'PING', b'PONG')
+            # The journal's connection number is independent of the runtime ID.
+            login = rows(a, 'USERLOG 2')[1].split()
+            assert login[0] == b'USERROW' and login[3:5] == [b'2', b'L'], login
+            expect(a, f'DISCONNECT {other_id} CONFIRM', f'DISCONNECTED {other_id}'.encode())
+            assert not b.sock.recv(1)
+            closed = rows(a, 'USERLOG 2')
+            ended = closed[1].split()
+            assert ended[0] == b'USERROW' and ended[2:5] == [login[2], b'2', b'E'], closed
+            assert closed[2].split() == login, closed
             expect(a, 'DISCONNECT 999999 CONFIRM', b'ERR no connection')
             expect(a, 'SHUTDOWN 30 activity-test', b'SHUTDOWN SCHEDULED 30')
             expect(a, 'SHUTDOWN CANCEL', b'SHUTDOWN CANCELLED')
         # Reload uses the same retained bodies/order and account identity.
         with closing(start()) as server, closing(Client(server.port)) as a:
             auth(a, 'alice')
+            # A clean disconnect must survive replay without a crash recovery row.
+            assert rows(a, 'USERLOG 2')[1:3] == closed[1:3]
             a.send(b'GATHER READ\n')
             assert through(a, b'GATHER END') == snapshot
         # Public and legacy compatibility modes admit all three report kinds,
