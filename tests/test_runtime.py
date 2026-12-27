@@ -159,6 +159,39 @@ def slot_counts(port, anchor):
     print('PASS: online count across slot reuse, peer EOF and drained quit')
 
 
+def sparse_peers(port):
+    """A few active sockets must keep their own replies among idle peers."""
+    peers = []
+    try:
+        for _ in range(8):
+            peers.append(Client(port))
+        for index in (0, 3, 7):
+            peers[index].send(f'ECHO peer-{index}'.encode())
+        for index in (7, 0, 3):
+            peers[index].send(b'-done\nPING\n')
+        for index in (3, 0, 7):
+            peers[index].expect(f'peer-{index}-done'.encode())
+            peers[index].expect(b'PONG')
+
+        peers[3].send(b'QUIT\n')
+        peers[3].expect(b'BYE')
+        assert not peers[3].buf and peers[3].sock.recv(1) == b''
+        peers[7].send(b'WAIT 20\nECHO tail\n')
+        peers[7].expect(b'WAITING')
+        peers.append(Client(port))
+        peers[-1].send(b'PING\n')
+        peers[-1].expect(b'PONG')
+        peers[7].expect(b'AWAKE')
+        peers[7].expect(b'tail')
+        for index in (1, 2, 4, 5, 6):
+            peers[index].send(b'PING\n')
+            peers[index].expect(b'PONG')
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: sparse socket activity, timer and listener across a gap')
+
+
 def changing_peers(port):
     """An existing socket keeps its line as other slots disappear and rejoin."""
     anchor = Client(port)
@@ -569,6 +602,7 @@ def run(binary):
         pipelined_suffix(port)
         pipelined_timers(port)
         changing_peers(port)
+        sparse_peers(port)
         pipelined_reconnect(port)
     finally:
         for c in clients:
