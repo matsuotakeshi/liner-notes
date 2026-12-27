@@ -163,8 +163,8 @@ static int vault_row_insert(RecordWriter *writer, sqlite3_int64 offset, const un
     }
     /* Reject unrepresented bytes, corrupt checksums and noncanonical layouts. */
     unsigned char canonical[640];
-    Store check = *writer->store;
-    check.row_cache = canonical;
-    check.row_bytes = 0;
-    return row_load(&check, offset) && !memcmp(canonical, r, 640);
+    writer->check.row_cache = canonical;
+    int verified = verify_inserted_record(writer, offset, r, sizeof(canonical));
+    writer->check.row_cache = NULL;
+    return verified;
 }

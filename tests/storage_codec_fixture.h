@@ -19,6 +19,13 @@ static int sql(sqlite3 *db, const char *text) {
 #define BLOCK 4096
 #include "storage_records.inc"
 
+static int row_load(Store *s, sqlite3_int64 at) {
+    RecordReader reader = {.store = s};
+    int ok = read_row_at(&reader, at);
+    close_record_reader(&reader);
+    return ok;
+}
+
 static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *row, size_t bytes) {
     RecordWriter writer = {.store = s};
     int ok = write_record(&writer, offset, row, bytes);

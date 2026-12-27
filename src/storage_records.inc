@@ -127,6 +127,19 @@ static sqlite3_stmt *record_children_at(Store *s, RecordRelations *relations, sq
     return bind_record_offset(relations->children, offset) ? relations->children : NULL;
 }
 
+/* One reader belongs to one block read or flush. A child query must
+ * not reset the parent while decoded text still borrows its SQLite buffers. */
+typedef struct {
+    Store *store;
+    sqlite3_stmt *parent;
+    RecordRelations relations;
+} RecordReader;
+
+static void close_record_reader(RecordReader *reader) {
+    close_record_relations(&reader->relations);
+    sqlite3_finalize(reader->parent);
+}
+
 /* One flush has a single stream, table and parent layout. The store and
  * input rows are borrowed. Finalize before releasing the scratch row,
  * including when a partial bind or insert aborts the transaction. */
@@ -134,9 +147,13 @@ typedef struct {
     Store *store;
     sqlite3_stmt *parent;
     RecordRelations relations;
+    Store check;
+    RecordReader verifier;
 } RecordWriter;
 
 static void close_record_writer(RecordWriter *writer) {
+    close_record_reader(&writer->verifier);
+    free(writer->check.row_cache);
     close_record_relations(&writer->relations);
     sqlite3_finalize(writer->parent);
 }
@@ -176,23 +193,9 @@ static int insert_record_child(sqlite3_stmt *q) {
     return sqlite3_step(q) == SQLITE_DONE && sqlite3_reset(q) == SQLITE_OK;
 }
 
-/* One reader belongs to one row_load or row_block call. A child query must
- * not reset the parent while decoded text still borrows its SQLite buffers. */
-typedef struct {
-    Store *store;
-    sqlite3_stmt *parent;
-    RecordRelations relations;
-} RecordReader;
-
-static void close_record_reader(RecordReader *reader) {
-    close_record_relations(&reader->relations);
-    sqlite3_finalize(reader->parent);
-}
-
-/* Vault insert verification uses a private row buffer and the same reader. */
-static int row_load(Store *s, sqlite3_int64 at);
-
 #include "storage_normalized.inc"
+static int verify_inserted_record(RecordWriter *writer, sqlite3_int64 offset,
+                                  const unsigned char *r, size_t n);
 #include "storage_vault.inc"
 
 /* Only fixed identifiers and column definitions enter this SQL. Event and
@@ -736,13 +739,6 @@ static int read_row_at(RecordReader *reader, sqlite3_int64 at) {
     return 1;
 }
 
-static int row_load(Store *s, sqlite3_int64 at) {
-    RecordReader reader = {.store = s};
-    int ok = read_row_at(&reader, at);
-    close_record_reader(&reader);
-    return ok;
-}
-
 static int read_record_magic(const Store *s, unsigned char *out) {
     sqlite3_stmt *q = prepare_record_stream(s, "SELECT magic FROM record_streams WHERE stream=?");
     if (!q) {
@@ -907,15 +903,22 @@ static int insert_mail_attachments(RecordWriter *writer, sqlite3_int64 offset,
     return ok;
 }
 
-/* Replay inside the caller's transaction with an independent, initially empty cache. */
-static int verify_inserted_record(const Store *s, sqlite3_int64 offset, const unsigned char *r,
-                                  size_t n) {
-    Store check = *s;
-    check.row_cache = NULL;
-    check.row_bytes = 0;
-    int ok = row_load(&check, offset) && check.row_bytes == n && !memcmp(check.row_cache, r, n);
-    free(check.row_cache);
-    return ok;
+/** Read the inserted row inside the writer's transaction. Reuse statements
+ * and scratch space, never the decoded bytes or the caller's cache.
+ * Only the connection and stream identity are borrowed from the open handle.
+ */
+static int verify_inserted_record(RecordWriter *writer, sqlite3_int64 offset,
+                                  const unsigned char *r, size_t n) {
+    Store *check = &writer->check;
+    if (!writer->verifier.store) {
+        check->db = writer->store->db;
+        check->id = writer->store->id;
+        check->kind = writer->store->kind;
+        writer->verifier.store = check;
+    }
+    check->row_bytes = 0;
+    return read_row_at(&writer->verifier, offset) && check->row_bytes == n &&
+           !memcmp(check->row_cache, r, n);
 }
 
 static int write_record(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
@@ -952,5 +955,5 @@ static int write_record(RecordWriter *writer, sqlite3_int64 offset, const unsign
     if (storage_version >= 4 && s->kind == 2 && !insert_mail_attachments(writer, offset, r, n)) {
         return 0;
     }
-    return storage_version < 5 || verify_inserted_record(s, offset, r, n);
+    return storage_version < 5 || verify_inserted_record(writer, offset, r, n);
 }
