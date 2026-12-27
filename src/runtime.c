@@ -27,7 +27,6 @@
 #include "door_protocol.h"
 #include "door_diagnostics.h"
 #include "door_lock.h"
-#include "chat.h"
 #include "vault_worker.h"
 #include "terminal.h"
 #include "zmodem_host.h"
@@ -39,6 +38,7 @@
 #include "runtime_poll.h"
 #include "runtime_peers.h"
 #include "runtime_report.h"
+#include "runtime_effects.h"
 #ifdef _WIN32
 #include <windows.h>
 static uint64_t now_ms(void) {
@@ -637,71 +637,6 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
     }
 }
 
-static void discard_pending_input(Connection *c) {
-    runtime_io_discard(&c->io);
-    terminal_clear(&c->terminal);
-}
-
-static void revoke_connection(Connection *c) {
-    discard_pending_input(c);
-    session_revoke(&c->app);
-}
-
-/* A delayed completion cannot lower the epoch or revive an earlier login.
- * Also check the live connections when the watermark is already current. */
-static void apply_account_epoch(uint32_t user, uint32_t epoch) {
-    if (!session_core_observe_epoch(&account_epochs, user, epoch)) {
-        return;
-    }
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        Connection *c = cursor.current;
-        if (session_core_account_stale(&account_epochs, &c->app.core, user)) {
-            revoke_connection(c);
-        }
-    }
-}
-
-/* Apply the secondary account first. A password change can retain only the
- * initiating session, validated by Session Core before we revoke its peers. */
-static void apply_account_changes(const BoardResult *r) {
-    apply_account_epoch(r->account_user2, r->account_epoch2);
-    Connection *owner = completion_slot(r);
-    if (owner) {
-        session_core_retain_password_owner(&owner->app.core, r);
-    }
-    apply_account_epoch(r->account_user, r->account_epoch);
-}
-
-/* Update notification settings on all connections before announcing delivery. */
-static void apply_mail_changes(const BoardResult *r) {
-    if (r->mail_notify_user) {
-        ConnectionCursor cursor = {0};
-        while (runtime_peers_next(&peers, &cursor)) {
-            session_mail_notify_result(&cursor.current->app, r);
-        }
-    }
-    if (r->mail_delivery) {
-        ConnectionCursor cursor = {0};
-        while (runtime_peers_next(&peers, &cursor)) {
-            session_mail_arrived(&cursor.current->app, r->mail_delivery);
-        }
-    }
-}
-
-static void kick_chat_sessions(BoardResult *r) {
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        Connection *c = cursor.current;
-        Session *s = &c->app;
-        if (session_chat_kick_target(s, r->chat_kick_user)) {
-            discard_pending_input(c);
-            session_chat_kick(s);
-            r->chat_kick_count++;
-        }
-    }
-}
-
 /* A transfer reply belongs to both a specific connection and a ZMODEM generation. */
 static void complete_transfer(const BoardResult *r) {
     Connection *c = completion_slot(r);
@@ -716,7 +651,7 @@ static void complete_transfer(const BoardResult *r) {
 static void apply_session_reply(Connection *c, BoardResult *r) {
     SessionLoginCheck login = session_core_check_login(&account_epochs, &c->app.core, r);
     if (login.revoke) {
-        revoke_connection(c);
+        runtime_revoke_connection(c);
         return;
     }
     if (login.history_user) {
@@ -761,14 +696,7 @@ static void drain_board_results(void) {
             complete_transfer(&completion);
             continue;
         }
-        apply_mail_changes(&completion);
-        if (completion.chat_kick_user) {
-            kick_chat_sessions(&completion);
-        }
-        if (completion.chat_user) {
-            chat_apply_preferences(completion.chat_user, &completion.chat_preferences);
-        }
-        apply_account_changes(&completion);
+        runtime_apply_effects(&peers, &account_epochs, &completion);
         complete_session(&completion);
     }
 }
