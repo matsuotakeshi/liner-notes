@@ -81,6 +81,39 @@ static Connection *attach(int slot, uint32_t user, unsigned long id) {
     return c;
 }
 
+/* Account targets are independent. A zero epoch still rechecks older logins
+ * against changes that arrived before this completion. */
+static void single_account_changes(void) {
+    Connection *requester = attach(1, 4, 40);
+    Connection *other = attach(3, 5, 41);
+    epochs.latest[5] = 12;
+    memset(&result, 0, sizeof(result));
+    result.slot = 1;
+    result.session = 40;
+    result.mail_delivery = 4;
+    runtime_apply_effects(&peers, &epochs, &result);
+    expect_events("M1M3");
+    assert(requester->app.core.user == 4 && other->app.core.user == 5);
+
+    result.mail_delivery = 0;
+    result.account_user2 = 5;
+    runtime_apply_effects(&peers, &epochs, &result);
+    expect_events("R3");
+    assert(!other->app.core.user && epochs.latest[5] == 12);
+
+    /* A matching slot alone does not preserve the initiating login. */
+    result.account_user2 = 0;
+    result.account_user = 4;
+    result.account_epoch = 11;
+    runtime_apply_effects(&peers, &epochs, &result);
+    expect_events("R1");
+    assert(!requester->app.core.user && epochs.latest[4] == 11);
+    runtime_peers_release(requester);
+    runtime_peers_release(other);
+    epochs.latest[4] = epochs.latest[5] = 0;
+    memset(&result, 0, sizeof(result));
+}
+
 static void committed_changes(void) {
     Connection *peer = attach(0, 1, 7);
     Connection *owner = attach(2, 1, 8);
@@ -316,6 +349,7 @@ static void transfer_completions(void) {
 
 int main(void) {
     assert(runtime_peers_init(&peers, 5));
+    single_account_changes();
     committed_changes();
     late_changes();
     pending_login();
