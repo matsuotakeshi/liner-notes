@@ -22,7 +22,8 @@ typedef struct Store {
     sqlite3_int64 committed, row_at;
     size_t row_bytes;
     unsigned char *row_cache;
-    sqlite3_stmt *get_block, *put_block, *get_length, *put_length, *delete_blocks;
+    sqlite3_stmt *get_block, *put_block, *delete_blocks;
+    sqlite3_stmt *get_length, *put_length, *put_header;
     struct Store *next;
 } Store;
 static char database[PATH_MAX], directory[PATH_MAX];
@@ -266,7 +267,7 @@ static sqlite3_stmt *stream_statement(Store *s, sqlite3_stmt **slot, const char 
 }
 
 static int reset_stream_statement(sqlite3_stmt *q) {
-    /* Even a failed step may still hold the caller's SQLITE_STATIC block. */
+    /* A failed step can retain the caller's SQLITE_STATIC block or header. */
     int reset = sqlite3_reset(q);
     int cleared = sqlite3_clear_bindings(q);
     return reset == SQLITE_OK && cleared == SQLITE_OK;
@@ -488,6 +489,7 @@ static void release_stream_buffers(Store *s) {
     sqlite3_finalize(s->get_length);
     sqlite3_finalize(s->put_length);
     sqlite3_finalize(s->delete_blocks);
+    sqlite3_finalize(s->put_header);
     free(s->row_cache);
 }
 int storage_close(int fd) {
@@ -790,18 +792,15 @@ static int stream_kind(const unsigned char magic[8], int version) {
     return 0;
 }
 static int register_stream_header(Store *s, int kind, const unsigned char magic[8]) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(
-            s->db,
-            "INSERT INTO record_streams VALUES(?,?,?) ON CONFLICT(stream) DO UPDATE SET magic=excluded.magic",
-            -1, &q, NULL) != SQLITE_OK)
+    const char *query = "INSERT INTO record_streams VALUES(?,?,?) "
+                        "ON CONFLICT(stream) DO UPDATE SET magic=excluded.magic";
+    sqlite3_stmt *q = stream_statement(s, &s->put_header, query);
+    if (!q) {
         return 0;
-    sqlite3_bind_int64(q, 1, s->id);
-    sqlite3_bind_int(q, 2, kind);
-    sqlite3_bind_blob(q, 3, magic, 8, SQLITE_STATIC);
-    int ok = sqlite3_step(q) == SQLITE_DONE;
-    sqlite3_finalize(q);
-    if (!ok) {
+    }
+    int bound = sqlite3_bind_int(q, 2, kind) == SQLITE_OK &&
+                sqlite3_bind_blob(q, 3, magic, 8, SQLITE_STATIC) == SQLITE_OK;
+    if (!finish_stream_write(q, bound)) {
         return 0;
     }
     s->kind = kind;
