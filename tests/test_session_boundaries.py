@@ -474,6 +474,36 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(loop.count('runtime_connection_start ('), 1)
         self.assertEqual(loop.count('runtime_connection_dispose ('), 1)
 
+    def test_runtime_uses_one_worker_queue_and_one_delivery_path(self):
+        if not (SRC / 'runtime_completion.c').exists():  # Archived monolithic runtime.
+            loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+            self.assertIn('board_poll (', loop)
+            return
+        sources = [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]
+        calls = {}
+        for path in sources:
+            body = tokens(path.read_text(encoding='utf-8'))
+            for callback in re.findall(
+                r'\b(board_completion_fd|board_completion_drain|board_poll|board_submit|'
+                r'session_transfer_helper_request|runtime_complete_result) \(',
+                body,
+            ):
+                if callback == 'runtime_complete_result' and path.name == 'runtime_completion.c':
+                    continue  # Definition, checked separately from the sole caller.
+                calls.setdefault(callback, []).append(path.name)
+        owner = 'runtime_queue.c' if (SRC / 'runtime_queue.c').exists() else 'runtime.c'
+        self.assertEqual(
+            calls,
+            {
+                'board_completion_fd': [owner],
+                'board_completion_drain': [owner],
+                'board_poll': [owner, owner],
+                'board_submit': [owner],
+                'session_transfer_helper_request': [owner],
+                'runtime_complete_result': [owner],
+            },
+        )
+
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
         source = SRC / 'runtime_completion.c'
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
