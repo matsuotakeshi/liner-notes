@@ -284,6 +284,28 @@ static void session_lifetime(void) {
     }
 }
 
+/* A helper buffer can be reused by a different connection, even in the same slot. */
+static void transfer_request_reuse(BoardRequest *request) {
+    SessionCore first = {.id = 72, .slot = 4, .user = 2, .user_epoch = 10};
+    first.vault_grants[1024] = 9;
+    session_core_init_transfer(&first, request);
+    assert(request->session == 72 && request->vault_grants[1024] == 9);
+    request->zcontrol = 48;
+    request->op = '$';
+    strcpy(request->body, "FILEGET 4");
+
+    SessionCore next = {
+        .id = 73, .slot = 4, .user = 5, .user_epoch = 3, .structured = 1, .pending = 1};
+    next.board_grants[1] = 19;
+    next.vault_grants[1] = 6;
+    session_core_init_transfer(&next, request);
+    assert(request->session == 73 && request->slot == 4 && request->user == 5);
+    assert(request->user_epoch == 3 && !request->structured && !request->board_grants[1]);
+    assert(request->vault_grants[1] == 6 && !request->vault_grants[1024]);
+    assert(!request->op && !request->zcontrol && !request->body[0]);
+    assert(next.pending && next.structured && next.board_grants[1] == 19);
+}
+
 int main(void) {
     session_lifetime();
     password_owner();
@@ -292,6 +314,7 @@ int main(void) {
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
     submission_format();
+    transfer_request_reuse(q);
     account_epochs(r);
     password_notices(r);
     login_routing(r);
