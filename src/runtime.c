@@ -112,11 +112,6 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
     return session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED;
 }
 
-static unsigned online(void *context) {
-    const Connection *c = context;
-    return c->owner->occupied;
-}
-
 static RuntimeZmodemRoute zroute_request(const Session *session, int generation, const char *line) {
     /* The event loop routes one helper line at a time. Session rebuilds the
      * request on every retry. The worker queue copies it before returning. */
@@ -203,10 +198,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     if (!id) {
         return START_REJECTED;
     }
-    SessionIO io = {.context = c,
-                    .write = runtime_interactive_write,
-                    .online = online,
-                    .drained = runtime_interactive_drained};
+    SessionIO io = runtime_interactive_io(c);
     (void)session_init_ui(&c->app, io, id, slot, defaults->board_enabled, defaults->member_mode,
                           defaults->menu_mode, defaults->language, sessions->ui);
     if (!c->app.core.active) {

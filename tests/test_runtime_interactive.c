@@ -209,46 +209,53 @@ static void frame_boundary(Connection *c) {
 }
 
 static void output_redraw(Connection *c) {
+    RuntimePeers owner = {.occupied = 3};
+    c->owner = &owner;
+    SessionIO callbacks = runtime_interactive_io(c);
+    assert(callbacks.context == c && callbacks.online(callbacks.context) == 3);
+    owner.occupied--;
+    assert(callbacks.online(callbacks.context) == 2);
     Terminal *t = &c->terminal;
     RuntimeIo *io = &c->io;
     assert(terminal_init(t, TERMINAL_PLAIN, runtime_io_queue, io));
-    assert(runtime_interactive_drained(c));
+    assert(callbacks.drained(callbacks.context));
     terminal_set_text_encoding(t, 1);
     const char draft[] = "ECHO \xe6\x97\xa5";
     memcpy(t->line, draft, sizeof(draft));
     t->size = sizeof(draft) - 1;
     view.redraw = 1;
     snapshots = 0;
-    assert(runtime_interactive_write(c, "> ", 2));
-    assert(snapshots == 1 && !runtime_interactive_drained(c));
+    assert(callbacks.write(callbacks.context, "> ", 2));
+    assert(snapshots == 1 && !callbacks.drained(callbacks.context));
     assert(io->pending.queued == 2 + t->size);
     assert(!memcmp(io->output, "> ", 2));
     assert(!memcmp(io->output + 2, draft, sizeof(draft) - 1));
     assert(connection_output_consume(&io->pending, io->pending.queued));
-    assert(runtime_interactive_drained(c));
+    assert(callbacks.drained(callbacks.context));
 
     /* An adapter can withhold redraw while keeping its partially edited line. */
     view.redraw = 0;
-    assert(runtime_interactive_write(c, "notice", 6));
+    assert(callbacks.write(callbacks.context, "notice", 6));
     assert(snapshots == 2 && io->pending.queued == 6 && t->size == sizeof(draft) - 1);
     runtime_io_discard_output(io);
 
     /* A successful prompt does not imply room for the pending line. */
     view.redraw = 1;
     io->pending.highwater = io->pending.queued = sizeof(io->output) - 1;
-    assert(!runtime_interactive_write(c, ">", 1));
+    assert(!callbacks.write(callbacks.context, ">", 1));
     assert(io->pending.queued == sizeof(io->output));
     assert(io->output[sizeof(io->output) - 1] == '>');
-    assert(!runtime_interactive_write(c, "!", 1));
+    assert(!callbacks.write(callbacks.context, "!", 1));
     assert(io->output[sizeof(io->output) - 1] == '>');
     runtime_io_discard_output(io);
 
     /* A change of text policy clears the draft before it could be copied. */
     view.menu = 0;
-    assert(runtime_interactive_write(c, "x", 1));
+    assert(callbacks.write(callbacks.context, "x", 1));
     assert(!t->text_encoding && !t->size && io->pending.queued == 1);
     terminal_dispose(t);
     runtime_io_dispose(io);
+    c->owner = NULL;
 }
 
 static void output_protocols(Connection *c) {

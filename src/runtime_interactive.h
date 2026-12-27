@@ -13,10 +13,11 @@
  */
 void runtime_interactive_restore(void *context, TerminalEncoding saved);
 
-/** SessionIO callback. An empty output queue does not confirm remote receipt.
- * @param context Live Connection borrowed for this call.
+/** Bind session callbacks to an attached slot until release.
+ * The online count follows the live owner table. An empty output queue
+ * does not confirm remote receipt.
  */
-int runtime_interactive_drained(void *context);
+SessionIO runtime_interactive_io(Connection *connection);
 
 /** Queue session output, then redraw the pending line if requested by the UI.
  * @param context Live Connection borrowed for this call.

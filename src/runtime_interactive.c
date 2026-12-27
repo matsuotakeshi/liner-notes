@@ -10,8 +10,19 @@ void runtime_interactive_restore(void *context, TerminalEncoding saved) {
     }
 }
 
-int runtime_interactive_drained(void *context) {
-    return ((Connection *)context)->io.pending.queued == 0;
+static unsigned online(void *context) {
+    const Connection *c = context;
+    return c->owner->occupied;
+}
+
+static int drained(void *context) {
+    const Connection *c = context;
+    return c->io.pending.queued == 0;
+}
+
+SessionIO runtime_interactive_io(Connection *c) {
+    return (SessionIO){
+        .context = c, .write = runtime_interactive_write, .online = online, .drained = drained};
 }
 
 int runtime_interactive_write(void *context, const char *data, size_t size) {
