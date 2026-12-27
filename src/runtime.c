@@ -61,6 +61,11 @@ typedef struct {
     ConnectionShutdown shutdown;
 } RuntimeSessions;
 
+typedef struct {
+    RuntimeSocket plain;
+    LnSshServer *ssh;
+} RuntimeListeners;
+
 static volatile sig_atomic_t stopping;
 static int record_failed;
 static void stop(int sig) {
@@ -358,12 +363,13 @@ static SessionWatch watch_session(RuntimePoll *poll, const ConnectionCursor *cur
     return WATCH_READY;
 }
 
-static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh,
+static int prepare_poll(RuntimePoll *poll, const RuntimeListeners *listeners,
                         RuntimeSessions *sessions) {
-    if (!runtime_poll_begin(poll, listener)) {
+    if (!runtime_poll_begin(poll, listeners->plain)) {
         return 0;
     }
-    if (ssh && !runtime_poll_watch(poll, ln_ssh_listener(ssh), POLLIN, RUNTIME_POLL_SSH)) {
+    if (listeners->ssh &&
+        !runtime_poll_watch(poll, ln_ssh_listener(listeners->ssh), POLLIN, RUNTIME_POLL_SSH)) {
         return 0;
     }
     if (!runtime_poll_wakeup(poll, board_completion_fd())) {
@@ -407,7 +413,7 @@ static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServ
 
 /* Even on failure, service descriptors already registered for this pass. Existing
  * sockets are serviced before accepting either listener into a free slot. */
-static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, RuntimeSessions *sessions) {
+static int run_event_loop(const RuntimeListeners *listeners, RuntimeSessions *sessions) {
     const RuntimeServices services = {.peers = sessions->peers,
                                       .shutdown = &sessions->shutdown,
                                       .now_ms = now_ms,
@@ -428,7 +434,7 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, RuntimeSessi
         drain_board_results(&services);
         doors_reap();
         RuntimePoll events;
-        if (!prepare_poll(&events, listener, ssh, sessions)) {
+        if (!prepare_poll(&events, listeners, sessions)) {
             result = 1;
             stopping = 1;
         }
@@ -440,7 +446,7 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, RuntimeSessi
         if (status == RUNTIME_POLL_FAILED) {
             return 1;
         }
-        if (!dispatch_poll(&events, &ready, ssh, sessions)) {
+        if (!dispatch_poll(&events, &ready, listeners->ssh, sessions)) {
             result = 1;
             stopping = 1;
             break;
@@ -492,11 +498,6 @@ static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServe
     }
     return 0;
 }
-
-typedef struct {
-    RuntimeSocket plain;
-    LnSshServer *ssh;
-} RuntimeListeners;
 
 /** Each setup routine publishes its handle only after a successful bind. */
 static void close_listeners(const RuntimeListeners *listeners) {
@@ -575,7 +576,7 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
         printf("SSH LISTEN %s %u\n", ssh_config->bind, ssh_config->port);
         fflush(stdout);
     }
-    result = run_event_loop(listeners.plain, listeners.ssh, &sessions);
+    result = run_event_loop(&listeners, &sessions);
     stop_services(&listeners, &peers);
     return result || record_failed;
 
