@@ -2,6 +2,9 @@
 #include "runtime_poll.h"
 #include <assert.h>
 #include <stdio.h>
+#ifndef _WIN32
+#include <signal.h>
+#endif
 
 /* Inject native flags without waiting on real descriptors or relying on
  * a particular kernel's scheduling of simultaneous connection requests. */
@@ -131,9 +134,10 @@ static void capacity(void) {
 
 /* Exercise the native wait as well as the injected event combinations. */
 static void listener_wait(void) {
-#ifdef _WIN32
-    WSADATA data;
-    assert(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+    assert(runtime_socket_startup());
+#ifndef _WIN32
+    struct sigaction action;
+    assert(!sigaction(SIGPIPE, NULL, &action) && action.sa_handler == SIG_IGN);
 #endif
     const char *address = "127.0.0.1";
     struct sockaddr_in addr;
@@ -180,9 +184,7 @@ static void listener_wait(void) {
     assert(runtime_socket_read(accepted, &byte, 1) == -1);
     runtime_socket_close(accepted);
     runtime_socket_close(listener);
-#ifdef _WIN32
-    assert(!WSACleanup());
-#endif
+    assert(runtime_socket_cleanup());
 }
 
 int main(void) {

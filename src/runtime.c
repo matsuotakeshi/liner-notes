@@ -483,14 +483,9 @@ static int prepare_endpoint(RuntimeOptions *options, const char *program, int ar
     if (port < 0) {
         return 2;
     }
-#ifdef _WIN32
-    WSADATA data;
-    if (WSAStartup(MAKEWORD(2, 2), &data)) {
+    if (!runtime_socket_startup()) {
         return 1;
     }
-#else
-    signal(SIGPIPE, SIG_IGN);
-#endif
     if (!runtime_socket_endpoint(options->bind_address, (unsigned short)port, addr)) {
         fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
         return 2;
@@ -535,9 +530,7 @@ static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
     ln_ssh_server_free(ssh_server);
     runtime_socket_close(listener);
     runtime_site_close();
-#ifdef _WIN32
-    WSACleanup();
-#endif
+    (void)runtime_socket_cleanup();
 }
 
 /** Slot allocation needs the configured capacity, but must precede site text and signals. */

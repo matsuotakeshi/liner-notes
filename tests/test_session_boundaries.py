@@ -367,6 +367,9 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(compile_recipe('runtime').count('src/runtime_socket.c'), 1)
         local = {name for name in reachable(source) if (SRC / name).is_file()}
         self.assertEqual(local, {'runtime_socket.h'})
+        self.assertEqual(runtime.count('runtime_socket_startup ('), 1)
+        self.assertEqual(runtime.count('runtime_socket_cleanup ('), 1)
+        self.assertNotRegex(runtime, r'\b(?:WSAStartup|WSACleanup|runtime_socket_retryable) \(')
         self.assertIn('runtime_socket_prepare_peer (', runtime)
         self.assertIn('runtime_socket_listen (', runtime)
         self.assertIn('runtime_socket_accept (', runtime)
