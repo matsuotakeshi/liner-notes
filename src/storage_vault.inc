@@ -71,24 +71,31 @@ static int restore_vault_text(sqlite3_stmt *q, unsigned char *r, int entry) {
 
 static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
     memset(r, 0, 640);
-    for (int i = 0; i < 4; i++)
-        if (sqlite3_column_type(q, i) != SQLITE_INTEGER || sqlite3_column_int64(q, i) < 0)
+    for (int i = 0; i < 4; i++) {
+        if (sqlite3_column_type(q, i) != SQLITE_INTEGER || sqlite3_column_int64(q, i) < 0) {
             return 0;
-    sqlite3_int64 event = sqlite3_column_int64(q, 0), id = sqlite3_column_int64(q, 1),
-                  size = sqlite3_column_int64(q, 2), stamp = sqlite3_column_int64(q, 3);
-    if (event < 1 || event > 255 || id > 2147483647 || size > UINT32_MAX)
+        }
+    }
+    sqlite3_int64 event = sqlite3_column_int64(q, 0);
+    sqlite3_int64 id = sqlite3_column_int64(q, 1);
+    sqlite3_int64 size = sqlite3_column_int64(q, 2);
+    sqlite3_int64 stamp = sqlite3_column_int64(q, 3);
+    if (event < 1 || event > 255 || id > 2147483647 || size > UINT32_MAX) {
         return 0;
+    }
     r[0] = (unsigned char)event;
     record_put32(r + 4, (uint32_t)id);
     int entry = vault_entry_event((int)event);
-    if (!entry && !strchr("BnoijkpvCHPXESFOTNQ", (int)event))
+    if (!entry && !strchr("BnoijkpvCHPXESFOTNQ", (int)event)) {
         return 0;
+    }
     unsigned at = entry ? 12 : 8;
     record_put64(r + at, stamp);
     if (sqlite3_column_type(q, 4) != SQLITE_BLOB ||
         sqlite3_column_bytes(q, 4) != (entry ? 32 : 0) ||
-        sqlite3_column_type(q, 11) != SQLITE_BLOB || sqlite3_column_bytes(q, 11) != 32)
+        sqlite3_column_type(q, 11) != SQLITE_BLOB || sqlite3_column_bytes(q, 11) != 32) {
         return 0;
+    }
     if (entry) {
         record_put32(r + 8, (uint32_t)size);
         memcpy(r + 20, sqlite3_column_blob(q, 4), 32);
@@ -132,13 +139,15 @@ static int bind_vault_text(sqlite3_stmt *q, const unsigned char *r, int entry) {
 }
 
 static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t bytes) {
-    if (bytes != 640)
+    if (bytes != 640) {
         return 0;
+    }
     int entry = vault_entry_event(r[0]);
     unsigned stamp_at = entry ? 12 : 8;
     uint64_t stamp = record_get64(r + stamp_at);
-    if (stamp > INT64_MAX)
+    if (stamp > INT64_MAX) {
         return 0;
+    }
     const char *query = "INSERT INTO vault_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     sqlite3_stmt *q = prepare_record_at(s, offset, query);
     if (!q) {
