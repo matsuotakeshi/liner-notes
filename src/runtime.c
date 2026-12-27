@@ -54,13 +54,13 @@ static uint64_t now_ms(void) {
 /* Owned by serve for one event loop. Both listeners use the same station
  * defaults, UI registry, shutdown schedule and transfer sequence. */
 typedef struct {
+    RuntimePeers *peers;
     const RuntimeSessionDefaults defaults;
     const SessionUiConfig *ui;
     RuntimeTransferLauncher launcher;
     ConnectionShutdown shutdown;
 } RuntimeSessions;
 
-static RuntimePeers peers;
 static volatile sig_atomic_t stopping;
 static int record_failed;
 static void stop(int sig) {
@@ -246,9 +246,9 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout,
 
 /* Accepted sockets belong to the caller until the slot takes ownership.
  * Keep the raw descriptor open only if it can be attached immediately. */
-static int prepare_accepted_socket(RuntimeSocket fd, const ConnectionShutdown *schedule) {
-    int slot = runtime_peers_first_free(&peers);
-    if (slot < 0 || schedule->drain || !runtime_peers_session_available(&peers) ||
+static int prepare_accepted_socket(RuntimeSocket fd, const RuntimeSessions *sessions) {
+    int slot = runtime_peers_first_free(sessions->peers);
+    if (slot < 0 || sessions->shutdown.drain || !runtime_peers_session_available(sessions->peers) ||
         !runtime_socket_prepare_peer(fd)) {
         return -1;
     }
@@ -266,7 +266,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
         return START_REJECTED;
     }
 
-    unsigned long id = runtime_peers_take_session_id(&peers);
+    unsigned long id = runtime_peers_take_session_id(c->owner);
     if (!id) {
         return START_REJECTED;
     }
@@ -305,8 +305,8 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
     if (fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
-    int slot = prepare_accepted_socket(fd, &sessions->shutdown);
-    Connection *c = runtime_peers_attach(&peers, slot, fd);
+    int slot = prepare_accepted_socket(fd, sessions);
+    Connection *c = runtime_peers_attach(sessions->peers, slot, fd);
     if (!c) {
         runtime_socket_close(fd);
         return 1;
@@ -371,7 +371,7 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
     }
     uint64_t now = now_ms();
     ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
+    while (runtime_peers_next(sessions->peers, &cursor)) {
         SessionWatch result = watch_session(poll, &cursor, now, sessions);
         if (result == WATCH_FAILED) {
             return 0;
@@ -388,7 +388,7 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
 static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServer *ssh,
                          const RuntimeSessions *sessions) {
     while (runtime_poll_next(poll, ready)) {
-        Connection *c = runtime_peers_at(&peers, ready->slot);
+        Connection *c = runtime_peers_at(sessions->peers, ready->slot);
         if (!c) {
             return 0;
         }
@@ -408,7 +408,7 @@ static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServ
 /* Even on failure, service descriptors already registered for this pass. Existing
  * sockets are serviced before accepting either listener into a free slot. */
 static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, RuntimeSessions *sessions) {
-    const RuntimeServices services = {.peers = &peers,
+    const RuntimeServices services = {.peers = sessions->peers,
                                       .shutdown = &sessions->shutdown,
                                       .now_ms = now_ms,
                                       .drop = drop,
@@ -493,12 +493,12 @@ static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServe
     return 0;
 }
 
-static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
+static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server, RuntimePeers *peers) {
     ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
+    while (runtime_peers_next(peers, &cursor)) {
         drop(cursor.current);
     }
-    runtime_peers_dispose(&peers);
+    runtime_peers_dispose(peers);
 #ifndef _WIN32
     for (int i = 0; i < 25 && (zhost_pending() || doors_pending()); i++) {
         zhost_reap(now_ms());
@@ -514,38 +514,45 @@ static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
 }
 
 /** Slot allocation needs the configured capacity, but must precede site text and signals. */
-static int initialize_site(const RuntimeOptions *options) {
+static int initialize_site(const RuntimeOptions *options, RuntimePeers *peers) {
     int result = runtime_site_prepare(options);
     if (result) {
         return result;
     }
     int capacity = (int)ln_limit_default("CONNECTIONS", CONNECTION_MAX, CONNECTION_DEFAULT);
-    if (!runtime_peers_init(&peers, capacity)) {
+    if (!runtime_peers_init(peers, capacity)) {
         fprintf(stderr, "cannot allocate connection slots\n");
         return 1;
     }
     return runtime_site_load(options, stop);
 }
 
-/** Own both listener handles from startup through event-loop shutdown. */
+/** Own the slot table and both listeners through event-loop shutdown. */
 static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
                  struct sockaddr_in addr) {
+    RuntimePeers peers = {0};
+    int result = initialize_site(options, &peers);
+    if (result) {
+        goto startup_failed;
+    }
     LnSshServer *ssh_server = NULL;
     RuntimeSocket listener = RUNTIME_SOCKET_INVALID;
-    int result = start_ssh(options, ssh_config, &ssh_server);
+    result = start_ssh(options, ssh_config, &ssh_server);
     if (result) {
-        return result;
+        goto startup_failed;
     }
     result = runtime_site_start_board(options);
     if (result) {
-        return result;
+        goto startup_failed;
     }
     unsigned port;
     if (runtime_socket_listen(addr, options->bind_address, peers.capacity, &listener, &port)) {
-        return 1;
+        result = 1;
+        goto startup_failed;
     }
     /* All transfers share one generation sequence and the actual plain port. */
     RuntimeSessions sessions = {
+        .peers = &peers,
         .defaults = options->session,
         .ui = ui_config,
         .launcher = {.helper = options->zhelper, .port = port, .next_generation = 1},
@@ -557,8 +564,13 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
         fflush(stdout);
     }
     result = run_event_loop(listener, ssh_server, &sessions);
-    stop_services(listener, ssh_server);
+    stop_services(listener, ssh_server, &peers);
     return result || record_failed;
+
+startup_failed:
+    /* No session can hold a slot before the first event-loop pass. */
+    runtime_peers_dispose(&peers);
+    return result;
 }
 
 int main(int argc, char **argv) {
@@ -578,10 +590,6 @@ int main(int argc, char **argv) {
     }
     struct sockaddr_in addr;
     result = prepare_endpoint(&options, program, argc, argv, &addr);
-    if (result) {
-        return result;
-    }
-    result = initialize_site(&options);
     if (result) {
         return result;
     }
