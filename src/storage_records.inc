@@ -98,38 +98,55 @@ static int row_load(Store *s, sqlite3_int64 at);
 
 #include "storage_normalized.inc"
 #include "storage_vault.inc"
+
+/* Only fixed identifiers and column definitions enter this SQL. Event and
+ * domain tables share their key, foreign key and actor index. */
+static int create_record_table(sqlite3 *db, int kind) {
+    static const char event_columns[] =
+        "event_type INTEGER NOT NULL,sequence INTEGER NOT NULL,actor_id INTEGER NOT NULL,"
+        "target_id INTEGER NOT NULL,created_at INTEGER NOT NULL,text TEXT NOT NULL,"
+        "checksum INTEGER NOT NULL,flags INTEGER NOT NULL,context_id INTEGER NOT NULL";
+    static const char domain_columns[] =
+        "length INTEGER NOT NULL CHECK(length BETWEEN 128 AND 262400),record_id INTEGER NOT NULL,"
+        "parent_id INTEGER NOT NULL,actor_id INTEGER NOT NULL,recipient_id INTEGER NOT NULL,"
+        "created_at INTEGER NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,login TEXT NOT NULL,"
+        "salt BLOB NOT NULL,password_hash BLOB NOT NULL,attributes BLOB NOT NULL,"
+        "event_type INTEGER NOT NULL,sender_id INTEGER NOT NULL";
+    const char *table = record_kinds[kind].table;
+    const int event = kind >= 4;
+    char query[4096];
+    int bytes = snprintf(
+        query, sizeof(query),
+        "CREATE TABLE IF NOT EXISTS %s(stream INTEGER NOT NULL REFERENCES streams(id) "
+        "ON DELETE CASCADE,offset INTEGER NOT NULL,%s,PRIMARY KEY(stream,offset)) WITHOUT ROWID;"
+        "CREATE INDEX IF NOT EXISTS %s_%s ON %s(stream,%s);"
+        "CREATE INDEX IF NOT EXISTS %s_actor ON %s(stream,actor_id,created_at);",
+        table, event ? event_columns : domain_columns, table, event ? "target" : "identity", table,
+        event ? "target_id,created_at" : "record_id", table, table);
+    return bytes > 0 && (size_t)bytes < sizeof(query) && sql(db, query);
+}
+
 static int row_schema(sqlite3 *db) {
+    const int last = last_record_kind(storage_version);
     char schema[512];
-    snprintf(
-        schema, sizeof(schema),
-        "CREATE TABLE IF NOT EXISTS record_streams(stream INTEGER PRIMARY KEY REFERENCES streams(id) ON DELETE CASCADE,kind INTEGER NOT NULL CHECK(kind BETWEEN 1 AND %d),magic BLOB NOT NULL CHECK(length(magic)=8));",
-        last_record_kind(storage_version));
-    if (!sql(db, schema))
+    int bytes = snprintf(schema, sizeof(schema),
+                         "CREATE TABLE IF NOT EXISTS record_streams(stream INTEGER PRIMARY KEY "
+                         "REFERENCES streams(id) ON DELETE CASCADE,kind INTEGER NOT NULL "
+                         "CHECK(kind BETWEEN 1 AND %d),magic BLOB NOT NULL CHECK(length(magic)=8));",
+                         last);
+    if (bytes <= 0 || (size_t)bytes >= sizeof(schema) || !sql(db, schema)) {
         return 0;
-    if (storage_version >= 3)
-        for (unsigned i = 4; i < 17; i++) {
-            const char *table = record_kinds[i].table;
-            char query[2048];
-            snprintf(
-                query, sizeof(query),
-                "CREATE TABLE IF NOT EXISTS %s(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,offset INTEGER NOT NULL,event_type INTEGER NOT NULL,sequence INTEGER NOT NULL,actor_id INTEGER NOT NULL,target_id INTEGER NOT NULL,created_at INTEGER NOT NULL,text TEXT NOT NULL,checksum INTEGER NOT NULL,flags INTEGER NOT NULL,context_id INTEGER NOT NULL,PRIMARY KEY(stream,offset)) WITHOUT ROWID;"
-                "CREATE INDEX IF NOT EXISTS %s_target ON %s(stream,target_id,created_at);"
-                "CREATE INDEX IF NOT EXISTS %s_actor ON %s(stream,actor_id,created_at);",
-                table, table, table, table, table);
-            if (!sql(db, query))
-                return 0;
-        }
-    for (unsigned i = 1; i <= 3; i++) {
-        const char *table = record_kinds[i].table;
-        char query[4096];
-        snprintf(
-            query, sizeof(query),
-            "CREATE TABLE IF NOT EXISTS %s(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,offset INTEGER NOT NULL,length INTEGER NOT NULL CHECK(length BETWEEN 128 AND 262400),record_id INTEGER NOT NULL,parent_id INTEGER NOT NULL,actor_id INTEGER NOT NULL,recipient_id INTEGER NOT NULL,created_at INTEGER NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,login TEXT NOT NULL,salt BLOB NOT NULL,password_hash BLOB NOT NULL,attributes BLOB NOT NULL,event_type INTEGER NOT NULL,sender_id INTEGER NOT NULL,PRIMARY KEY(stream,offset)) WITHOUT ROWID;"
-            "CREATE INDEX IF NOT EXISTS %s_identity ON %s(stream,record_id);"
-            "CREATE INDEX IF NOT EXISTS %s_actor ON %s(stream,actor_id,created_at);",
-            table, table, table, table, table);
-        if (!sql(db, query))
+    }
+    /* Preserve the original creation order, including SQLite root page assignments. */
+    for (int kind = 4; kind <= 16 && kind <= last; kind++) {
+        if (!create_record_table(db, kind)) {
             return 0;
+        }
+    }
+    for (int kind = 1; kind <= 3; kind++) {
+        if (!create_record_table(db, kind)) {
+            return 0;
+        }
     }
     if (storage_version >= 4 &&
         !sql(
