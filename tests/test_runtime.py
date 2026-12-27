@@ -1,5 +1,6 @@
 """Black-box socket checks. Runs the same probe on Windows and FreeBSD."""
 
+from contextlib import contextmanager
 import math
 import os
 import pathlib
@@ -596,14 +597,11 @@ def startup_log_failures(binary):
     print('PASS: startup log paths, disabled user log and journal failure order')
 
 
-def run(binary):
-    startup_options(binary)
-    endpoint_before_storage(binary)
-    site_display_failures(binary)
-    missing_member_file(binary)
-    startup_log_failures(binary)
+@contextmanager
+def probe(binary, env=None):
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), '0'],
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -619,6 +617,61 @@ def run(binary):
         reader.join(5)
         assert startup and startup[0].startswith('LISTEN 127.0.0.1 '), startup
         port = int(startup[0].split()[-1])
+        yield port, clients
+    finally:
+        for c in clients:
+            c.close()
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        errors = process.stderr.read()
+        if errors:
+            print(errors, file=sys.stderr)
+
+
+def slot_capacity(binary):
+    """Reject excess connections without disturbing a queued line or stealing a slot."""
+    env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '3'}
+    with probe(binary, env) as (port, peers):
+        for _ in range(3):
+            peers.append(Client(port))
+        anchor = peers[1]
+        for turn in range(6):
+            tag = f'queued-{turn}'.encode()
+            anchor.send(b'WHO\nECHO ' + tag)
+            anchor.expect(b'WHO 3')
+            with socket.create_connection(('127.0.0.1', port), timeout=2) as excess:
+                try:
+                    assert excess.recv(1) == b''
+                except ConnectionResetError:
+                    pass
+            slot = 2 if turn % 2 else 0
+            old = peers[slot]
+            old.quit()
+            old.close()
+            anchor.send(b'-tail\nWHO\n')
+            anchor.expect(tag + b'-tail')
+            anchor.expect(b'WHO 2')
+            peers[slot] = Client(port)
+            assert peers[slot].greeting != old.greeting
+            peers[slot].send(b'WHO\n')
+            peers[slot].expect(b'WHO 3')
+        for peer in peers:
+            peer.quit()
+    print('PASS: full table rejection, peer preservation and repeated slot reuse')
+
+
+def run(binary):
+    startup_options(binary)
+    endpoint_before_storage(binary)
+    site_display_failures(binary)
+    missing_member_file(binary)
+    startup_log_failures(binary)
+    slot_capacity(binary)
+    with probe(binary) as (port, clients):
 
         def connect():
             c = Client(port)
@@ -705,18 +758,6 @@ def run(binary):
         changing_peers(port)
         sparse_peers(port)
         pipelined_reconnect(port)
-    finally:
-        for c in clients:
-            c.close()
-        process.terminate()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        errors = process.stderr.read()
-        if errors:
-            print(errors, file=sys.stderr)
 
 
 if __name__ == '__main__':
