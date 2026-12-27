@@ -57,8 +57,11 @@ static void reuse(RuntimePeers *peers, unsigned mask) {
         c->peer[0] = 'x';
         c->userlog_registered = 1;
         c->transfer.generation = 91;
+        c->charset_explicit = 1;
+        c->initial_encoding = CHARSET_EUC_JP;
         runtime_peers_release(peers, c);
         assert(!c->peer[0] && !c->userlog_registered && !c->transfer.generation);
+        assert(!c->charset_explicit && !c->initial_encoding);
         runtime_peers_release(peers, c);
         mask &= ~(1u << outer.slot);
         check_table(peers, mask);

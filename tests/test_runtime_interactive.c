@@ -101,6 +101,30 @@ int session_binary_byte(Session *s, unsigned char byte, uint64_t now) {
     return 0;
 }
 
+static Connection *restoring;
+static unsigned restores;
+
+void runtime_display_restore(Session *s, Terminal *t, TerminalEncoding saved,
+                             TerminalEncoding fallback) {
+    assert(restoring && s == &restoring->app && t == &restoring->terminal);
+    assert(fallback == CHARSET_EUC_JP);
+    assert(saved == (restores ? CHARSET_UNSET : CHARSET_SHIFT_JIS));
+    restores++;
+}
+
+static void restore_preferences(Connection *c) {
+    restoring = c;
+    c->initial_encoding = CHARSET_EUC_JP;
+    runtime_interactive_restore(c, CHARSET_SHIFT_JIS);
+    runtime_interactive_restore(c, CHARSET_UNSET);
+    assert(restores == 2);
+    c->charset_explicit = 1;
+    runtime_interactive_restore(c, CHARSET_CP932);
+    runtime_interactive_restore(c, CHARSET_UNSET);
+    assert(restores == 2);
+    restoring = NULL;
+}
+
 void runtime_display_retry(Session *s, TerminalEncoding encoding) {
     (void)s;
     (void)encoding;
@@ -288,6 +312,7 @@ void test_runtime_interactive(Connection *c) {
     secret = 0;
     output_redraw(c);
     output_protocols(c);
+    restore_preferences(c);
     puts("PASS runtime output: snapshot, pending line, capacity, wire and binary modes");
     puts("PASS runtime input: scan priority, holds, prompts, frame boundaries and errors");
 }

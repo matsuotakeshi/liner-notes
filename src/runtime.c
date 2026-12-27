@@ -1,7 +1,6 @@
 /* Liner notes: a native C BBS inspired by RTBBS. No legacy ASM/ABI emulation. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
-#include "runtime_display.h"
 #include "runtime_options.h"
 #include "runtime_presentation.h"
 #include "runtime_site.h"
@@ -185,13 +184,6 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
            RUNTIME_STREAM_DISCONNECT;
 }
 
-static void restore_charset(void *context, TerminalEncoding saved) {
-    Connection *c = context;
-    if (!c->charset_explicit) {
-        runtime_display_restore(&c->app, &c->terminal, saved, defaults.default_encoding);
-    }
-}
-
 /* The poll preparation loop owns teardown. Never release the slot here:
  * a failed step must skip both the idle check and the next log update. */
 static int advance_application(Connection *c, uint64_t now, int allow_input) {
@@ -320,7 +312,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     c->userlog_registered = 1;
     c->clock.started = c->clock.last_input = now_ms();
     c->app.connection.zmodem_available = launcher.helper != NULL;
-    c->app.connection.restore_charset = restore_charset;
+    c->app.connection.restore_charset = runtime_interactive_restore;
     if (shutdown_state.at) {
         unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
         session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, shutdown_state.reason);

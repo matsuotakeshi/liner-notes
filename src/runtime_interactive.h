@@ -6,6 +6,13 @@
  */
 #include "runtime_peers.h"
 
+/** Session callback on identity changes. Restore the member preference or
+ * the channel's initial encoding unless the user chose one on this connection.
+ * @param context Live Connection borrowed for this call.
+ * @param saved Saved preference or CHARSET_UNSET on logout or reset.
+ */
+void runtime_interactive_restore(void *context, TerminalEncoding saved);
+
 /** SessionIO callback. An empty output queue does not confirm remote receipt.
  * @param context Live Connection borrowed for this call.
  */

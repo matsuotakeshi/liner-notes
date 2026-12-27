@@ -19,6 +19,7 @@ int runtime_channel_open(Connection *c, LnSshServer *ssh, LnSshAuth authenticate
         fprintf(stderr, "terminal charset unavailable for new connection\n");
         return 0;
     }
+    c->initial_encoding = encoding;
     return 1;
 }
 

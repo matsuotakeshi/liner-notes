@@ -438,6 +438,7 @@ class SessionBoundaries(unittest.TestCase):
         loop_headers = reachable(runtime)
         self.assertNotIn('storage_sqlite.h', loop_headers)
         self.assertNotIn('vault_bridge.h', loop_headers)
+        self.assertNotIn('runtime_display.h', loop_headers)
         loop = tokens(runtime.read_text(encoding='utf-8'))
         services = tokens(site.read_text(encoding='utf-8'))
         self.assertNotRegex(services, r'\b(?:peers|ConnectionCursor|ln_ssh_server)\b')

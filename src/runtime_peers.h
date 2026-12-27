@@ -16,6 +16,7 @@ typedef struct {
     RuntimeSocket fd;
     char peer[64];
     int userlog_registered;
+    TerminalEncoding initial_encoding; /**< Channel default, independent of the live converter. */
     ConnectionClock clock;
     LnSsh *ssh;
     int ssh_input_held, charset_explicit;

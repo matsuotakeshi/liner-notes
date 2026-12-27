@@ -86,11 +86,14 @@ static void open_channels(void) {
     /* RAW bypasses text conversion. Telnet and SSH install the codec. */
     assert(runtime_channel_open(&peer, NULL, authenticate, 0, TERMINAL_RAW, CHARSET_UNSET));
     assert(!peer.ssh && peer.terminal.mode == TERMINAL_RAW);
+    assert(peer.initial_encoding == CHARSET_UNSET);
     expect("t");
     assert(runtime_channel_open(&peer, NULL, authenticate, 0, TERMINAL_TELNET, CHARSET_UTF8));
     assert(!peer.ssh && peer.terminal.mode == TERMINAL_TELNET);
+    assert(peer.initial_encoding == CHARSET_UTF8);
     expect("tc");
 
+    peer.initial_encoding = CHARSET_CP932;
     reject = 1;
     assert(!runtime_channel_open(&peer, NULL, authenticate, 0, TERMINAL_TELNET, CHARSET_UTF8));
     expect("t");
@@ -102,10 +105,12 @@ static void open_channels(void) {
     /* A later failure leaves the accepted SSH handle attached for teardown. */
     assert(!runtime_channel_open(&peer, &server, authenticate, 123, TERMINAL_RAW, CHARSET_UNSET));
     assert(peer.ssh == &channel && peer.terminal.mode == TERMINAL_PLAIN);
+    assert(peer.initial_encoding == CHARSET_CP932);
     expect("atc");
     peer.ssh = NULL;
     assert(runtime_channel_open(&peer, &server, authenticate, 123, TERMINAL_TELNET, CHARSET_UTF8));
     assert(peer.ssh == &channel && peer.terminal.mode == TERMINAL_PLAIN);
+    assert(peer.initial_encoding == CHARSET_UTF8);
     expect("atc");
     peer.ssh = NULL;
 }

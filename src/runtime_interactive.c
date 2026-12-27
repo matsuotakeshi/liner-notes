@@ -3,6 +3,13 @@
 #include "runtime_display.h"
 #include "runtime_stream.h"
 
+void runtime_interactive_restore(void *context, TerminalEncoding saved) {
+    Connection *c = context;
+    if (!c->charset_explicit) {
+        runtime_display_restore(&c->app, &c->terminal, saved, c->initial_encoding);
+    }
+}
+
 int runtime_interactive_drained(void *context) {
     return ((Connection *)context)->io.pending.queued == 0;
 }
