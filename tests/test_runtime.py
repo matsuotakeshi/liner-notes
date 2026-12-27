@@ -229,6 +229,45 @@ def sparse_peers(port):
     print('PASS: sparse socket activity, timer and listener across a gap')
 
 
+def listener_churn(port):
+    """New connections must not consume pending bytes or hangups on older slots."""
+    peers = []
+    incoming = []
+    try:
+        for _ in range(4):
+            peers.append(Client(port))
+        for turn in range(9):
+            for index, peer in enumerate(peers):
+                tag = f'{turn}-{index}'.encode()
+                suffix = b'' if index % 2 else b'\r\nQUIT\r\n'
+                peer.send(b'ECHO ' + tag + suffix)
+            # Accepts can precede or follow the old sockets draining. Check
+            # payloads and counts after EOF without assuming a slot number.
+            for _ in range(2):
+                incoming.append(Client(port))
+            for index, peer in enumerate(peers):
+                tag = f'{turn}-{index}'.encode()
+                if index % 2:
+                    peer.send(b'-tail\n')
+                    peer.expect(tag + b'-tail')
+                else:
+                    peer.expect(tag)
+                    peer.expect_goodbye()
+                    peer.close()
+            peers[::2] = incoming
+            incoming.clear()
+            for peer in peers[::2]:
+                peer.send(b'PING\nWHO\n')
+                peer.expect(b'PONG')
+                peer.expect(b'WHO 4')
+        for peer in peers:
+            peer.quit()
+    finally:
+        for peer in peers + incoming:
+            peer.close()
+    print('PASS: concurrent accepts, half-lines and drained disconnects')
+
+
 def changing_peers(port):
     """An existing socket keeps its line as other slots disappear and rejoin."""
     anchor = Client(port)
@@ -569,6 +608,7 @@ def run(binary):
             return c
 
         slot_tail(port)
+        listener_churn(port)
         a = connect()
         slot_counts(port, a)
         b = connect()
