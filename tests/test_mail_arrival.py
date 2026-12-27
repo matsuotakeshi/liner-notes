@@ -87,6 +87,20 @@ def run(binary):
             send(a)
             assert JA in notice(b, JA)
             notice(b2)
+            # Restore the pending UTF-8 command at the prompt and execute it just once.
+            prefix = 'ECHO 受信'.encode()
+            b.send(prefix)
+            b.until(prefix)
+            send(a)
+            restored = b.until(b'] > ' + prefix)
+            assert (
+                JA in restored
+                and b'secret-title' not in restored
+                and b'secret-body' not in restored
+            )
+            answer = b.cmd('確認')
+            assert answer.splitlines().count('受信確認'.encode()) == 1
+            notice(b2)
             # Failed delivery produces no arrival notification.
             assert b'unavailable' in a.cmd('MAIL SEND missing fail', MP)
             quiet(b)
