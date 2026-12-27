@@ -38,6 +38,7 @@
 #include "runtime_io.h"
 #include "runtime_poll.h"
 #include "runtime_peers.h"
+#include "runtime_report.h"
 #ifdef _WIN32
 #include <windows.h>
 static uint64_t now_ms(void) {
@@ -139,22 +140,6 @@ static void drop(Connection *c) {
     runtime_peers_release(&peers, c);
 }
 
-static ConnectionState connection_state(Connection *c) {
-    Session *s = &c->app;
-    SessionUiSnapshot ui = session_ui_snapshot(s);
-    return (ConnectionState){.user = s->core.user,
-                             .level = s->core.member_level,
-                             .admin = s->core.admin,
-                             .closing = s->core.closing,
-                             .door = s->connection.door,
-                             .zmodem = s->connection.zmodem,
-                             .binary = s->connection.binary,
-                             .pending = s->core.pending,
-                             .secret = ui.secret || (c->ssh && !ln_ssh_ready(c->ssh)),
-                             .menu = ui.menu,
-                             .chat = ui.chatting,
-                             .editing = ui.editing};
-}
 static int output_ready(const Connection *c) {
     return connection_output_ready(c->io.pending.queued, sizeof(c->io.output));
 }
@@ -270,50 +255,6 @@ static void door_result(BoardResult *r) {
     }
 }
 
-static void summarize_connection(Connection *c, ConnectionSummary *row) {
-    ConnectionState state = connection_state(c);
-    memset(row, 0, sizeof(*row));
-    row->id = c->app.core.id;
-    row->mode = connection_mode(&state);
-    row->telnet = c->ssh ? 2 : c->terminal.mode == TERMINAL_TELNET;
-    snprintf(row->login, sizeof(row->login), "%s",
-             c->app.core.user ? c->app.core.username : "guest");
-    snprintf(row->peer, sizeof(row->peer), "%s", c->peer);
-    row->elapsed = connection_elapsed(now_ms(), c->clock.started) / 1000;
-    row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
-    row->rx = c->io.rx_bytes;
-    row->tx = c->io.tx_bytes;
-    row->queued = c->io.pending.queued;
-    row->columns = c->app.connection.columns;
-    row->rows = c->app.connection.rows;
-}
-
-/** Build the owned page in place. RAW needs just the current row, and must
- * not modify the result page even when the report exceeds the text buffer. */
-static void connection_list_result(BoardResult *r) {
-    ConnectionCursor cursor = {0};
-    if (r->structured) {
-        size_t count = 0;
-        while (runtime_peers_next(&peers, &cursor)) {
-            summarize_connection(cursor.current, &r->page.data.connections.rows[count]);
-            count++;
-        }
-        r->page.kind = OPERATION_PAGE_CONNECTIONS;
-        r->page.data.connections.count = count;
-        return;
-    }
-    ConnectionReport report = connection_protocol_begin(r->text, sizeof(r->text));
-    while (runtime_peers_next(&peers, &cursor)) {
-        ConnectionSummary row;
-        summarize_connection(cursor.current, &row);
-        connection_protocol_append(&report, &row);
-    }
-    if (!connection_protocol_finish(&report)) {
-        r->feedback.failed = 1;
-        strcpy(r->text, "ERR connection report\r\n");
-    }
-}
-
 static int disconnect_target(uint32_t id) {
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
@@ -396,7 +337,7 @@ static void service_result(BoardResult *r) {
     } else if (r->service_action == 'b' || r->board_refresh) {
         refresh_sessions(session_board_refresh);
     } else if (r->service_action == 'L') {
-        connection_list_result(r);
+        runtime_report_connections(&peers, r, now_ms);
     } else if (r->service_action && !strchr("GgM", r->service_action)) {
         control_result(r);
     }
@@ -840,7 +781,7 @@ static int queue_time_notice(Connection *c, SessionNotice notice) {
 
 /* Check the total budget before accepting input, even during a transfer. */
 static int check_session_time(Connection *c, uint64_t now) {
-    ConnectionState state = connection_state(c);
+    ConnectionState state = runtime_connection_state(c);
     ConnectionTime check = connection_time_check(&defaults.policy, &c->clock, &state, now);
     c->app.connection.session_limit_at = check.limit_at;
     ConnectionDecision decision = check.decision;
@@ -901,7 +842,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     if (c->fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
-    ConnectionState state = connection_state(c);
+    ConnectionState state = runtime_connection_state(c);
     ConnectionDecision decision = connection_idle_check(&defaults.policy, &c->clock, &state, now);
     if (decision == CONNECTION_CLOSE) {
         if (!queue_time_notice(c, SESSION_NOTICE_IDLE_CLOSED)) {

@@ -380,7 +380,7 @@ class SessionBoundaries(unittest.TestCase):
         if not (SRC / 'runtime_peers.c').exists():  # Archived single-unit runtime.
             self.assertRegex(loop, r'\b(?:runtime_socket_accept|accept) \(')
             return
-        for name in ('runtime_peers.c', 'runtime_io.c', 'runtime_transfer.c'):
+        for name in ('runtime_peers.c', 'runtime_io.c', 'runtime_transfer.c', 'runtime_report.c'):
             self.assertEqual(compile_recipe('runtime').count('src/' + name), 1)
             self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / name)), name)
             source = tokens((SRC / name).read_text(encoding='utf-8'))
