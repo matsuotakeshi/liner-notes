@@ -118,11 +118,15 @@ static unsigned online(void *context) {
 }
 
 static RuntimeZmodemRoute zroute_request(const Session *session, int generation, const char *line) {
-    BoardRequest q;
-    if (!session_transfer_helper_request(session, generation, line, &q)) {
-        return RUNTIME_ZMODEM_REJECTED;
+    /* The event loop routes one helper line at a time. Session rebuilds the
+     * request on every retry. The worker queue copies it before returning. */
+    static BoardRequest request;
+    RuntimeZmodemRoute route = RUNTIME_ZMODEM_REJECTED;
+    if (session_transfer_helper_request(session, generation, line, &request)) {
+        route = board_submit(&request) ? RUNTIME_ZMODEM_QUEUED : RUNTIME_ZMODEM_BUSY;
     }
-    return board_submit(&q) ? RUNTIME_ZMODEM_QUEUED : RUNTIME_ZMODEM_BUSY;
+    OPENSSL_cleanse(&request, sizeof(request));
+    return route;
 }
 
 /* The poll preparation loop owns teardown. Never release the slot here:
