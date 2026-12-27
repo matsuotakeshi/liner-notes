@@ -115,13 +115,21 @@ static int read_member_groups(sqlite3_stmt *q, unsigned char *words, unsigned ma
     return rc == SQLITE_DONE;
 }
 
-/* Events without a group mask must still reject unexpected child rows. */
-static unsigned group_mask_limit(int event) {
-    return event == 'L' ? 32 : event == 'G' ? GROUP_NUMBER_MAX : 0;
-}
+/* Events without a group mask still query the child table and reject every row. */
+typedef struct {
+    unsigned offset;
+    unsigned maximum;
+} MemberGroupField;
 
-static unsigned group_mask_offset(int event) {
-    return event == 'L' ? 12 : 8;
+static MemberGroupField member_group_field(int event) {
+    _Static_assert(GROUP_NUMBER_MAX == 100, "RTMEMB01 G and member_event_groups limits");
+    if (event == 'L') {
+        return (MemberGroupField){MEMBER_LEVEL_GROUP_OFFSET, 32};
+    }
+    if (event == 'G') {
+        return (MemberGroupField){MEMBER_GROUP_OFFSET, GROUP_NUMBER_MAX};
+    }
+    return (MemberGroupField){0, 0};
 }
 
 static int normal_query(const NormalSpec *spec, int writing, char *query, size_t capacity) {
@@ -169,13 +177,13 @@ static int normal_insert(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
         }
         memcpy(canonical + field->at, attributes + field->at, field->width);
     }
-    if (kind == 3 && event == 'L') {
-        memcpy(canonical + 12, attributes + 12, 4);
-    } else if (kind == 3 && event == 'G') {
-        if (record_get32(attributes + 20) > 15) {
+    if (kind == 3) {
+        MemberGroupField groups = member_group_field(event);
+        if (event == 'G' && !member_frame_groups_valid(attributes)) {
             return 0;
         }
-        memcpy(canonical + 8, attributes + 8, 16);
+        size_t bytes = 4 * ((groups.maximum + 31) / 32);
+        memcpy(canonical + groups.offset, attributes + groups.offset, bytes);
     }
     return !memcmp(canonical, attributes, spec->bytes) && sqlite3_step(q) == SQLITE_DONE;
 }
@@ -245,7 +253,8 @@ static int write_normal_fields(RecordWriter *writer, sqlite3_int64 offset, int e
     }
     const char *query = "INSERT INTO member_event_groups VALUES(?,?,?)";
     q = record_children_at(s, &writer->relations, offset, query);
-    return q && write_member_groups(q, a + group_mask_offset(event), group_mask_limit(event));
+    MemberGroupField groups = member_group_field(event);
+    return q && write_member_groups(q, a + groups.offset, groups.maximum);
 }
 
 static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int event,
@@ -273,6 +282,7 @@ static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int ev
     if (!q) {
         return 0;
     }
-    ok = read_member_groups(q, a + group_mask_offset(event), group_mask_limit(event));
+    MemberGroupField groups = member_group_field(event);
+    ok = read_member_groups(q, a + groups.offset, groups.maximum);
     return sqlite3_reset(q) == SQLITE_OK && ok;
 }

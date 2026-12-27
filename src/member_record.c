@@ -242,7 +242,7 @@ int member_record_read_rights(const unsigned char *row, MemberRightsRecord *out)
         !record_zero_range(row, 9, 12) || !valid_time_tail(row, 20)) {
         return 0;
     }
-    uint32_t groups = record_get32(row + 12);
+    uint32_t groups = record_get32(row + MEMBER_LEVEL_GROUP_OFFSET);
     if (row[0] == 'V' && (row[8] || groups)) {
         return 0;
     }
@@ -269,26 +269,26 @@ void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int le
                          uint32_t groups, uint64_t when) {
     rights_event(row, 'L', id, actor, when);
     row[8] = (unsigned char)level;
-    record_put32(row + 12, groups);
+    record_put32(row + MEMBER_LEVEL_GROUP_OFFSET, groups);
 }
 
 int member_record_read_groups(const unsigned char *row, MemberGroupsRecord *out) {
-    if (row[0] != 'G' || !record_zero_range(row, 1, 4) || record_get32(row + 20) > 15 ||
+    if (row[0] != 'G' || !record_zero_range(row, 1, 4) || !member_frame_groups_valid(row) ||
         !valid_time_tail(row, 28)) {
         return 0;
     }
     out->actor = record_get32(row + 24);
-    for (unsigned i = 0; i < 4; i++) {
-        out->words[i] = record_get32(row + 8 + 4 * i);
+    for (unsigned i = 0; i < MEMBER_GROUP_WORDS; i++) {
+        out->words[i] = record_get32(row + MEMBER_GROUP_OFFSET + 4 * i);
     }
     return 1;
 }
 
-void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[MEMBER_GROUP_WORDS],
                           uint64_t when) {
     fixed_event(row, 'G', id);
-    for (unsigned i = 0; i < 4; i++) {
-        record_put32(row + 8 + 4 * i, words[i]);
+    for (unsigned i = 0; i < MEMBER_GROUP_WORDS; i++) {
+        record_put32(row + MEMBER_GROUP_OFFSET + 4 * i, words[i]);
     }
     record_put32(row + 24, actor);
     record_put64(row + 28, when);

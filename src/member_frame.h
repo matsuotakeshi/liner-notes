@@ -11,12 +11,22 @@
 enum {
     MEMBER_ROW_BYTES = 128,
     MEMBER_CHECKSUM_BYTES = 4,
+    MEMBER_LEVEL_GROUP_OFFSET = 12,
+    MEMBER_GROUP_OFFSET = 8,
+    MEMBER_GROUP_WORDS = 4,
     MEMBER_DRAFT_TITLE_OFFSET = 32,
     MEMBER_DRAFT_BODY_OFFSET = MEMBER_DRAFT_TITLE_OFFSET + 80,
     MEMBER_DRAFT_BASE = MEMBER_DRAFT_BODY_OFFSET + MEMBER_CHECKSUM_BYTES,
     MEMBER_DRAFT_FIXED_LIMIT = 1024,
     MEMBER_DRAFT_FIXED_SIZE = MEMBER_ROW_BYTES + MEMBER_DRAFT_FIXED_LIMIT
 };
+
+/** G uses four words for groups 1..100. The last word holds only groups 97..100.
+ * Inspect it before copying any fields into the replay result or writing a SQL row.
+ */
+static inline int member_frame_groups_valid(const unsigned char *row) {
+    return record_get32(row + MEMBER_GROUP_OFFSET + 4 * (MEMBER_GROUP_WORDS - 1)) <= 15;
+}
 
 /** The event can be a full SQLite integer. Do not narrow it before comparison. */
 static inline int member_frame_is_draft(int event) {

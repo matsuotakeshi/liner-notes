@@ -109,7 +109,7 @@ typedef struct {
 /** G replaces all memberships, in ascending group order. */
 typedef struct {
     uint32_t actor;
-    uint32_t words[4];
+    uint32_t words[MEMBER_GROUP_WORDS];
 } MemberGroupsRecord;
 
 /** A g key is a group number rather than a member ID. */
@@ -135,7 +135,7 @@ void member_record_approval(unsigned char *row, uint32_t id, uint32_t actor, uin
 /** L replaces only the low word. G records all four words. */
 void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int level,
                          uint32_t groups, uint64_t when);
-void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[MEMBER_GROUP_WORDS],
                           uint64_t when);
 
 /** Borrowed byte spans, without terminators. Keep the source alive until the
