@@ -80,6 +80,35 @@ static void check_source_signatures(void) {
     puts("PASS: checkpoint file positions, short body, source order and revision errors");
 }
 
+static void check_search_phrases(void) {
+    DbIndex index = {0};
+    db_open(&index, NULL, "", sizeof(uint32_t));
+    db_search_open(&index);
+
+    /* A short query leaves the caller at its starting candidate, even a gap. */
+    assert(db_search_next(&index, 7, "", 0) == 7);
+    assert(db_search_next(&index, 7, "*", 1) == 7);
+    assert(db_search_next(&index, 7, "記事", 0) == 7);
+    assert(!index.search[DB_SEARCH_ASCENDING] && !index.search[DB_SEARCH_DESCENDING]);
+
+    char quotes[81];
+    memset(quotes, '"', 80);
+    quotes[80] = 0;
+    db_search_set(&index, 21, "red", quotes, 79);
+    db_search_set(&index, 22, "投稿者", quotes, 80);
+    db_search_set(&index, 23, "red OR blue", "", 0);
+    db_search_set(&index, 24, "blue", "", 0);
+    assert(db_search_next(&index, 7, quotes, 0) == 22);
+    assert(db_search_next(&index, 21, quotes, 1) == 0);
+    assert(db_search_next(&index, 24, "投稿者", 1) == 22);
+    assert(db_search_next(&index, 7, "red OR blue", 0) == 23);
+    assert(db_search_next(&index, 24, "red OR blue", 1) == 23);
+    assert(!sqlite3_stmt_busy(index.search[DB_SEARCH_ASCENDING]));
+    assert(!sqlite3_stmt_busy(index.search[DB_SEARCH_DESCENDING]));
+    db_close(&index);
+    puts("PASS: trigram threshold, literal operators and 80 quoted bytes in both directions");
+}
+
 static void check_changes(DbIndex *index) {
     char title[] = "quoted \"title\"";
     char body[] = "sample tail";
@@ -221,6 +250,7 @@ int main(void) {
     check_checkpoint_group();
     check_checkpoint();
     check_cells();
+    check_search_phrases();
     DbIndex articles = {0};
     DbIndex mail = {0};
     db_open(&mail, NULL, "", sizeof(uint32_t));
