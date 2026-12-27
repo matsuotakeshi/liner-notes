@@ -514,13 +514,26 @@ int storage_close(int fd) {
     free(s);
     return close(fd);
 }
-static int load_stream(Store *s, const char *key, int flags) {
+/* A failed name binding would otherwise look like a missing stream. The
+ * caller keeps the key alive until the statement is finalized. */
+static sqlite3_stmt *prepare_named_stream(const Store *s, const char *query, const char *key) {
     sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, "SELECT id,length FROM streams WHERE name=?", -1, &q, NULL) !=
-        SQLITE_OK) {
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+        return NULL;
+    }
+    if (sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC) != SQLITE_OK) {
+        sqlite3_finalize(q);
+        return NULL;
+    }
+    return q;
+}
+
+static int load_stream(Store *s, const char *key, int flags) {
+    const char *query = "SELECT id,length FROM streams WHERE name=?";
+    sqlite3_stmt *q = prepare_named_stream(s, query, key);
+    if (!q) {
         return 0;
     }
-    sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
     int rc = sqlite3_step(q);
     if (rc == SQLITE_ROW) {
         s->id = sqlite3_column_int64(q, 0);
@@ -585,14 +598,16 @@ static int open_import_source(const char *path, int flags, int *original) {
     *original = fd;
     return 1;
 }
+/* storage_open owns rollback until the stream is registered. */
 static int create_stream(Store *s, const char *key) {
-    sqlite3_stmt *q = NULL;
-    if (!sql(s->db, "BEGIN IMMEDIATE") ||
-        sqlite3_prepare_v2(s->db, "INSERT INTO streams(name) VALUES(?)", -1, &q, NULL) !=
-            SQLITE_OK) {
+    if (!sql(s->db, "BEGIN IMMEDIATE")) {
         return 0;
     }
-    sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
+    const char *query = "INSERT INTO streams(name) VALUES(?)";
+    sqlite3_stmt *q = prepare_named_stream(s, query, key);
+    if (!q) {
+        return 0;
+    }
     int ok = sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
     if (!ok) {
@@ -690,14 +705,15 @@ int storage_probe(const char *path, void *out, size_t n) {
 }
 int storage_signature(int fd, unsigned char digest[32]) {
     Store *s = lookup(fd);
-    if (!s || s->dirty)
+    if (!s || s->dirty) {
         return 0;
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(
-            s->db, "SELECT uuid,name,length,revision FROM storage_meta,streams WHERE streams.id=?",
-            -1, &q, NULL) != SQLITE_OK)
+    }
+    const char *query =
+        "SELECT uuid,name,length,revision FROM storage_meta,streams WHERE streams.id=?";
+    sqlite3_stmt *q = prepare_record_stream(s, query);
+    if (!q) {
         return -1;
-    sqlite3_bind_int64(q, 1, s->id);
+    }
     int ok = sqlite3_step(q) == SQLITE_ROW;
     EVP_MD_CTX *h = EVP_MD_CTX_new();
     if (!h)

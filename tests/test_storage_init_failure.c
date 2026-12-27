@@ -106,6 +106,7 @@ static void stream_names(void) {
     Store found = {.db = db};
     int limit = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 256);
     assert(limit > (int)sizeof(key));
+    assert(!load_stream(&found, key, O_RDONLY));
     key[0] = 'x';
     assert(!create_stream(&found, key) && !found.id && !found.dirty);
     assert(sql(db, "ROLLBACK"));
