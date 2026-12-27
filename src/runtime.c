@@ -19,7 +19,7 @@
 #include "ssh_transport.h"
 #include "doors.h"
 #include "door_lock.h"
-#include "vault_worker.h"
+#include "runtime_lifecycle.h"
 #include "terminal.h"
 #include "zmodem_host.h"
 #include "members.h"
@@ -52,16 +52,6 @@ static uint64_t now_ms(void) {
 }
 #endif
 
-/* Owned by serve for one event loop. Both listeners use the same station
- * defaults, UI registry, shutdown schedule and transfer sequence. */
-typedef struct {
-    RuntimePeers *peers;
-    const RuntimeSessionDefaults defaults;
-    const SessionUiConfig *ui;
-    RuntimeTransferLauncher launcher;
-    ConnectionShutdown shutdown;
-} RuntimeSessions;
-
 typedef struct {
     RuntimeSocket plain;
     LnSshServer *ssh;
@@ -87,16 +77,7 @@ static void drop(Connection *c) {
     if (records == RUNTIME_JOURNAL_FAILED) {
         stopping = 1;
     }
-    runtime_door_stop(c);
-    runtime_transfer_stop(&c->transfer);
-    vault_worker_session(c->app.core.slot, c->app.core.id, 0);
-    ln_ssh_free(c->ssh);
-    c->ssh = NULL;
-    runtime_socket_close(c->fd);
-    session_dispose(&c->app);
-    terminal_dispose(&c->terminal);
-    runtime_io_dispose(&c->io);
-    runtime_peers_release(c);
+    runtime_connection_dispose(c);
 }
 
 static int ssh_authenticate(void *context, const char *name, const char *proof, int key) {
@@ -183,42 +164,6 @@ static int prepare_accepted_socket(RuntimeSocket fd, const RuntimeSessions *sess
     return slot;
 }
 
-typedef enum { START_READY, START_REJECTED, START_LOG_FAILED } ConnectionStart;
-
-/* The caller owns the attached socket and rolls back any partial startup. */
-static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ssh,
-                                        const RuntimeSessions *sessions) {
-    const RuntimeSessionDefaults *defaults = &sessions->defaults;
-    if (!runtime_channel_open(c, ssh, ssh_authenticate, ssh ? now_ms() : 0, defaults->terminal_mode,
-                              defaults->default_encoding)) {
-        return START_REJECTED;
-    }
-
-    unsigned long id = runtime_peers_take_session_id(c->owner);
-    if (!id) {
-        return START_REJECTED;
-    }
-    SessionIO io = runtime_interactive_io(c);
-    (void)session_init_ui(&c->app, io, id, slot, defaults->board_enabled, defaults->member_mode,
-                          defaults->menu_mode, defaults->language, sessions->ui);
-    if (!c->app.core.active) {
-        return START_REJECTED;
-    }
-    if (!runtime_records_start(c, slot, now_ms())) {
-        return START_LOG_FAILED;
-    }
-    c->clock.started = c->clock.last_input = now_ms();
-    c->app.connection.zmodem_available = sessions->launcher.helper != NULL;
-    c->app.connection.restore_charset = runtime_interactive_restore;
-    const ConnectionShutdown *schedule = &sessions->shutdown;
-    if (schedule->at) {
-        unsigned remaining = connection_shutdown_remaining(schedule, now_ms());
-        session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, schedule->reason);
-    }
-    vault_worker_session(slot, c->app.core.id, 1);
-    return START_READY;
-}
-
 static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
                              const RuntimeSessions *sessions) {
     struct sockaddr_in peer;
@@ -233,12 +178,12 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
         return 1;
     }
     runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
-    ConnectionStart result = start_connection(c, slot, ssh, sessions);
-    if (result != START_READY) {
+    RuntimeStart result = runtime_connection_start(c, slot, ssh, sessions, ssh_authenticate, now_ms);
+    if (result != RUNTIME_START_READY) {
         drop(c);
     }
     /* A failed connection log write stops the server. Other rejections are local. */
-    return result != START_LOG_FAILED;
+    return result != RUNTIME_START_LOG_FAILED;
 }
 
 typedef enum { WATCH_READY, WATCH_DROP, WATCH_FAILED } SessionWatch;

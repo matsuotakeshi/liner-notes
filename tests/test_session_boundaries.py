@@ -450,6 +450,30 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(loop, r'\buserlog_(?:connect|update|maintain|disconnect) \(')
         self.assertNotIn('board_save_disconnect (', loop)
 
+    def test_attached_session_owns_cleanup_without_access_to_worker_internals(self):
+        source = SRC / 'runtime_lifecycle.c'
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_peers.c').exists():  # Archived entry point owns the slot inline.
+            self.assertIn('vault_worker_session (', loop)
+            return
+        for target in ('runtime', 'test-runtime-lifecycle'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_lifecycle.c'), 1)
+        headers = reachable(source)
+        self.assertFalse(PRIVATE_HEADERS.intersection(headers))
+        self.assertNotIn('vault_worker.h', headers)
+        lifecycle = tokens(source.read_text(encoding='utf-8'))
+        self.assertEqual(
+            re.findall(r'\bvault_worker_\w+ \(', lifecycle), ['vault_worker_session ('] * 2
+        )
+        self.assertNotRegex(
+            lifecycle, r'\b(?:board_\w+|userlog_\w+|session_submit\w*|session_result) \('
+        )
+        self.assertEqual(lifecycle.count('runtime_socket_close ('), 1)
+        self.assertEqual(lifecycle.count('runtime_peers_release ('), 1)
+        self.assertNotIn('vault_worker_session (', loop)
+        self.assertEqual(loop.count('runtime_connection_start ('), 1)
+        self.assertEqual(loop.count('runtime_connection_dispose ('), 1)
+
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
         source = SRC / 'runtime_completion.c'
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
