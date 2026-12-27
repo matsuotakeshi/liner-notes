@@ -713,13 +713,18 @@ def deadline_output(binary):
     """Idle closure drains its notice. A hard limit without grace closes directly."""
     hard = ['--level-seconds', '0:1', '--time-warning', '0', '--time-grace', '0']
     for options, notice in [(['--idle-seconds', '1'], b'BYE idle timeout'), (hard, None)]:
-        with probe(binary, options=options) as (port, peers):
+        env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '1'}
+        with probe(binary, env, options=options) as (port, peers):
             c = Client(port)
             peers.append(c)
             c.sock.settimeout(5)
             if notice:
                 c.expect(notice)
             assert not c.buf and c.sock.recv(1) == b''
+            # Both a drained notice and an immediate drop release the sole slot.
+            fresh = Client(port)
+            peers.append(fresh)
+            assert fresh.greeting == b'RTBBS-PROBE 2'
     print('PASS: idle notice drains before EOF and a hard session limit sends no idle notice')
 
 
