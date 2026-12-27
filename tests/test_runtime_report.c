@@ -98,12 +98,12 @@ int main(void) {
     assert(runtime_connection_state(ssh).secret);
     ready = 1;
     assert(!runtime_connection_state(ssh).secret);
-    runtime_peers_release(&peers, member);
-    runtime_peers_release(&peers, guest);
+    runtime_peers_release(member);
+    runtime_peers_release(guest);
     compare_reports(&peers, 1);
     assert(strstr(result.text, "CONNECTION 3 guest BBS SSH "));
     ssh->ssh = NULL;
-    runtime_peers_release(&peers, ssh);
+    runtime_peers_release(ssh);
     runtime_peers_dispose(&peers);
     puts("PASS runtime reports: sparse slot order, transport, timing and output ownership");
     return 0;

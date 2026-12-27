@@ -106,10 +106,10 @@ static void committed_changes(void) {
     assert(owner->app.core.user_epoch == 11 && session_core_live(&owner->app.core));
     assert(owner->terminal.size && owner->io.used && owner->io.pending.queued);
 
-    runtime_peers_release(&peers, peer);
-    runtime_peers_release(&peers, owner);
-    runtime_peers_release(&peers, other);
-    runtime_peers_release(&peers, chat);
+    runtime_peers_release(peer);
+    runtime_peers_release(owner);
+    runtime_peers_release(other);
+    runtime_peers_release(chat);
 }
 
 /* An old completion cannot retain the session now occupying its slot.
@@ -125,7 +125,7 @@ static void late_changes(void) {
     runtime_apply_effects(&peers, &epochs, &result);
     expect_events("R2");
     assert(!replacement->app.core.user && epochs.latest[1] == 13);
-    runtime_peers_release(&peers, replacement);
+    runtime_peers_release(replacement);
 
     Connection *late = attach(3, 1, 82);
     result.slot = -1;
@@ -134,7 +134,7 @@ static void late_changes(void) {
     runtime_apply_effects(&peers, &epochs, &result);
     expect_events("R3");
     assert(!late->app.core.user && epochs.latest[1] == 13);
-    runtime_peers_release(&peers, late);
+    runtime_peers_release(late);
 }
 
 /* A committed account update can overtake a pending login. A missing requester
@@ -164,7 +164,7 @@ static void pending_login(void) {
     expect_events("R1");
     assert(!session_core_ssh_auth_accepted(core, &result));
     assert(core->closing && !core->pending);
-    runtime_peers_release(&peers, guest);
+    runtime_peers_release(guest);
 }
 
 /* Exercise the complete delivery order. Use the real session and epoch
@@ -181,7 +181,7 @@ static void drop(Connection *c) {
     record('D', c->app.core.slot);
     c->ssh = NULL;
     session_core_abort(&c->app.core);
-    runtime_peers_release(&peers, c);
+    runtime_peers_release(c);
 }
 
 static uint64_t login_history(uint32_t user) {
@@ -248,7 +248,7 @@ static void detached_requester(void) {
     result.slot = -1;
     runtime_complete_result(&services, &epochs, &result);
     expect_events("S0M3");
-    runtime_peers_release(&peers, recipient);
+    runtime_peers_release(recipient);
 }
 
 static void ssh_completions(void) {
@@ -273,7 +273,7 @@ static void ssh_completions(void) {
     assert(guest->app.core.user == 5 && guest->app.core.previous_login == 900);
     assert(!guest->app.core.pending && !guest->io.pending.queued && guest->io.used);
     guest->ssh = NULL;
-    runtime_peers_release(&peers, guest);
+    runtime_peers_release(guest);
 
     guest = attach(1, 0, 102);
     guest->ssh = (LnSsh *)(void *)guest;

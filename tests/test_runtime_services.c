@@ -30,7 +30,7 @@ static uint64_t now_ms(void) {
 
 static void drop(Connection *target) {
     record('D', target->app.core.slot);
-    runtime_peers_release(&peers, target);
+    runtime_peers_release(target);
 }
 
 void session_revoke(Session *session) {
@@ -184,7 +184,7 @@ static void drain(void) {
     /* A pending transfer still accepts text. Even after a drop in an earlier
      * slot, it must see the same tick before being marked closing. */
     begin(0);
-    runtime_peers_release(&peers, first);
+    runtime_peers_release(first);
     attach(0, 22);
     attach(3, 23);
     first->app.connection.door = 0;
@@ -207,7 +207,7 @@ int main(void) {
     drain();
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
-        runtime_peers_release(&peers, cursor.current);
+        runtime_peers_release(cursor.current);
     }
     runtime_peers_dispose(&peers);
     puts("PASS runtime services: refresh order, history, control notices and slot reuse");

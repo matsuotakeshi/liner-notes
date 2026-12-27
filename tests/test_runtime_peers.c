@@ -17,6 +17,7 @@ static void check_table(RuntimePeers *peers, unsigned mask) {
         assert(c);
         if (!(mask & (1u << i))) {
             assert(c->fd == RUNTIME_SOCKET_INVALID);
+            assert(!c->owner);
             if (first < 0) {
                 first = i;
             }
@@ -26,6 +27,7 @@ static void check_table(RuntimePeers *peers, unsigned mask) {
         assert(cursor.slot == i && cursor.current == c && c->fd == (RuntimeSocket)i);
         assert(!runtime_peers_attach(peers, i, 20));
         assert(c->fd == (RuntimeSocket)i);
+        assert(c->owner == peers);
         count++;
         limit = i + 1;
     }
@@ -59,10 +61,10 @@ static void reuse(RuntimePeers *peers, unsigned mask) {
         c->transfer.generation = 91;
         c->charset_explicit = 1;
         c->initial_encoding = CHARSET_EUC_JP;
-        runtime_peers_release(peers, c);
+        runtime_peers_release(c);
         assert(!c->peer[0] && !c->userlog_registered && !c->transfer.generation);
         assert(!c->charset_explicit && !c->initial_encoding);
-        runtime_peers_release(peers, c);
+        runtime_peers_release(c);
         mask &= ~(1u << outer.slot);
         check_table(peers, mask);
     }
@@ -77,7 +79,7 @@ static void trim_during_scan(RuntimePeers *peers) {
     assert(runtime_peers_next(peers, &cursor) && cursor.current == first);
     last->app.core.id = 55;
     assert(runtime_peer_transport_matches(last, 55));
-    runtime_peers_release(peers, last);
+    runtime_peers_release(last);
     assert(!runtime_peer_transport_matches(last, 55));
     assert(peers->scan_end == 1 && !runtime_peers_next(peers, &cursor));
     assert(runtime_peers_attach(peers, 4, 4) == last);
@@ -85,8 +87,8 @@ static void trim_during_scan(RuntimePeers *peers) {
     assert(!runtime_peer_transport_matches(last, 55));
     assert(runtime_peer_transport_matches(last, 56));
     assert(runtime_peers_next(peers, &cursor) && cursor.current == last);
-    runtime_peers_release(peers, last);
-    runtime_peers_release(peers, first);
+    runtime_peers_release(last);
+    runtime_peers_release(first);
     check_table(peers, 0);
 }
 
@@ -96,14 +98,14 @@ static void session_ids(RuntimePeers *peers) {
     assert(runtime_peers_take_session_id(peers) == 1);
     Connection *c = runtime_peers_attach(peers, 0, 0);
     assert(c && runtime_peers_take_session_id(peers) == 2);
-    runtime_peers_release(peers, c);
+    runtime_peers_release(c);
     assert(runtime_peers_attach(peers, 0, 0) == c);
     assert(runtime_peers_take_session_id(peers) == 3);
 
     peers->next_session_id = CONTENT_ID_MAX;
     assert(runtime_peers_session_available(peers));
     assert(runtime_peers_take_session_id(peers) == CONTENT_ID_MAX);
-    runtime_peers_release(peers, c);
+    runtime_peers_release(c);
     assert(runtime_peers_first_free(peers) == 0);
     assert(!runtime_peers_session_available(peers));
     assert(!runtime_peers_take_session_id(peers));
@@ -117,19 +119,22 @@ static void independent_tables(void) {
     Connection *b = runtime_peers_attach(&second, 0, 42);
     Connection *c = runtime_peers_attach(&first, 1, 43);
     assert(a && b && c);
+    assert(a->owner == &first && b->owner == &second && c->owner == &first);
     assert(first.occupied == 2 && second.occupied == 1);
     assert(runtime_peers_take_session_id(&first) == 1);
     assert(runtime_peers_take_session_id(&second) == 1);
-    runtime_peers_release(&first, a);
+    runtime_peers_release(a);
     assert(first.occupied == 1 && second.occupied == 1);
+    assert(!a->owner);
     assert(runtime_peers_attach(&first, 0, 44) == a);
-    runtime_peers_release(&second, b);
-    runtime_peers_release(&second, b);
+    assert(a->owner == &first);
+    runtime_peers_release(b);
+    runtime_peers_release(b);
     assert(first.occupied == 2 && !second.occupied);
     runtime_peers_dispose(&second);
     assert(runtime_peers_take_session_id(&first) == 2);
-    runtime_peers_release(&first, c);
-    runtime_peers_release(&first, a);
+    runtime_peers_release(c);
+    runtime_peers_release(a);
     assert(!first.occupied && !first.scan_end);
     runtime_peers_dispose(&first);
 }

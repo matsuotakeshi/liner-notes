@@ -59,6 +59,7 @@ Connection *runtime_peers_attach(RuntimePeers *peers, int slot, RuntimeSocket fd
         return NULL;
     }
     c->fd = fd;
+    c->owner = peers;
     peers->occupied++;
     if (slot >= peers->scan_end) {
         peers->scan_end = slot + 1;
@@ -66,10 +67,11 @@ Connection *runtime_peers_attach(RuntimePeers *peers, int slot, RuntimeSocket fd
     return c;
 }
 
-void runtime_peers_release(RuntimePeers *peers, Connection *connection) {
+void runtime_peers_release(Connection *connection) {
     if (connection->fd == RUNTIME_SOCKET_INVALID) {
         return;
     }
+    RuntimePeers *peers = connection->owner;
     OPENSSL_cleanse(connection, offsetof(Connection, app));
     connection->fd = RUNTIME_SOCKET_INVALID;
     peers->occupied--;

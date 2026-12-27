@@ -128,7 +128,7 @@ static void drop(Connection *c) {
     session_dispose(&c->app);
     terminal_dispose(&c->terminal);
     runtime_io_dispose(&c->io);
-    runtime_peers_release(&peers, c);
+    runtime_peers_release(c);
 }
 
 static int ssh_authenticate(void *context, const char *name, const char *proof, int key) {
@@ -145,8 +145,8 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
 }
 
 static unsigned online(void *context) {
-    (void)context;
-    return peers.occupied;
+    const Connection *c = context;
+    return c->owner->occupied;
 }
 
 static RuntimeZmodemRoute zroute_request(const Session *session, int generation, const char *line) {

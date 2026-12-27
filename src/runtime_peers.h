@@ -9,11 +9,14 @@
 /* WinSock pulls in the registry macros. Parse session types first. */
 #include "runtime_io.h"
 
+typedef struct RuntimePeers RuntimePeers;
+
 /** The socket identifies occupancy even before the session has been initialized.
  * A live slot cannot move: terminal and session callbacks borrow its storage.
  */
 typedef struct {
     RuntimeSocket fd;
+    RuntimePeers *owner; /**< Borrowed from attach through release, including partial startup. */
     char peer[64];
     int userlog_registered;
     TerminalEncoding initial_encoding; /**< Channel default, independent of the live converter. */
@@ -28,14 +31,16 @@ typedef struct {
     RuntimeIo io;
 } Connection;
 
-/** Count all attached sockets, including authentication and final output drain. */
-typedef struct {
+/** Count all attached sockets, including authentication and final output drain.
+ * Keep the table at a stable address until all its slots have been released.
+ */
+struct RuntimePeers {
     Connection *slots;
     int capacity;
     int scan_end; /**< One past the last occupied slot or zero. */
     unsigned occupied;
     unsigned long next_session_id; /**< Never rolled back when a slot is released. */
-} RuntimePeers;
+};
 
 /** Start each traversal with an independent zeroed cursor. */
 typedef struct {
@@ -84,7 +89,7 @@ Connection *runtime_peers_attach(RuntimePeers *peers, int slot, RuntimeSocket fd
 /** Release an attached slot after closing its transports and disposing its
  * session, terminal and I/O buffers. Erases the remaining connection metadata.
  */
-void runtime_peers_release(RuntimePeers *peers, Connection *connection);
+void runtime_peers_release(Connection *connection);
 
 /** Visit attached slots in ascending order, testing occupancy at visit time.
  * @return Nonzero when the cursor holds a connection. The caller can drop that

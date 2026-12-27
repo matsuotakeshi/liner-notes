@@ -238,7 +238,7 @@ int main(void) {
     teardown(c);
     /* Drop disposes the session before releasing the slot. */
     memset(&c->app, 0, sizeof(c->app));
-    runtime_peers_release(&peers, c);
+    runtime_peers_release(c);
 
     c = runtime_peers_attach(&peers, 1, 2);
     assert(c);
@@ -249,7 +249,7 @@ int main(void) {
     assert(!c->app.core.active && c->door == &game);
     runtime_door_stop(c);
     expect("X");
-    runtime_peers_release(&peers, c);
+    runtime_peers_release(c);
     runtime_peers_dispose(&peers);
     puts("PASS runtime Door: admission, output pressure, normal return, abort and teardown");
     return 0;
