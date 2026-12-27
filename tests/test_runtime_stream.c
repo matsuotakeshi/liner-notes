@@ -2,6 +2,7 @@
  * have synthetic capacity. No socket, SSH, helper or game process is used. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_stream.h"
+#include "terminal_pager.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,23 @@ static ZHost helper;
 static unsigned char received[16];
 static size_t count;
 static int reject;
+
+static unsigned changes, resizes;
+static TerminalDimensions last_size;
+
+void session_dimensions(Session *session, unsigned columns, unsigned rows) {
+    TerminalDimensions size = terminal_dimensions(columns, rows);
+    changes++;
+    session->connection.columns = size.columns;
+    session->connection.rows = size.rows;
+}
+
+int door_resize(Door *door, unsigned columns, unsigned rows) {
+    assert(door == &game);
+    resizes++;
+    last_size = (TerminalDimensions){columns, rows};
+    return 0; /* A vanished PTY is handled by the pump. */
+}
 
 int door_room(Door *door) {
     assert(door == &game);
@@ -105,6 +123,38 @@ static void start(void) {
     assert(!memcmp(peer.io.output, wire, sizeof(wire)));
 }
 
+/* Keep a member override until the first complete window arrives. A raw
+ * change on either axis is sufficient. Final input cannot resize a stopped PTY. */
+static void dimensions(void) {
+    Terminal *t = &peer.terminal;
+    TerminalWindow before = terminal_window(t);
+    peer.app.connection.columns = 90;
+    peer.app.connection.rows = 28;
+    runtime_stream_naws(&peer, &game, before);
+    assert(!changes && !resizes && peer.app.connection.columns == 90);
+
+    const unsigned char resize[] = {255, 251, 31, 255, 250, 31, 0, 100, 0, 0, 255, 240};
+    for (size_t i = 0; i < sizeof(resize); i++) {
+        unsigned char byte;
+        assert(!terminal_binary_receive(t, resize[i], &byte));
+        assert(!changes && !resizes);
+        runtime_stream_naws(&peer, &game, before);
+    }
+    assert(changes == 1 && resizes == 1 && last_size.columns == 100 && last_size.rows == 24);
+    before = terminal_window(t);
+    runtime_stream_naws(&peer, &game, before);
+    assert(changes == 1 && resizes == 1);
+    t->telnet.height = 40;
+    runtime_stream_naws(&peer, NULL, before);
+    assert(changes == 2 && resizes == 1 && peer.app.connection.rows == 40);
+    before = terminal_window(t);
+    t->telnet.width = 120;
+    runtime_stream_naws(&peer, &game, before);
+    assert(changes == 3 && resizes == 2 && last_size.columns == 120 && last_size.rows == 40);
+    runtime_stream_dimensions(&peer.app, &game, 65535, 30);
+    assert(changes == 4 && resizes == 3 && last_size.columns == 80 && last_size.rows == 30);
+}
+
 static void door_bytes(void) {
     const unsigned char batch[] = {255, 251, 31,  255, 250, 31,  0,  29, 0,
                                    29,  255, 240, 'A', 255, 255, 29, 'X'};
@@ -164,6 +214,11 @@ static void transfer_bytes(void) {
 }
 
 int main(void) {
+    start();
+    dimensions();
+    terminal_dispose(&peer.terminal);
+    runtime_io_dispose(&peer.io);
+    peer.app.core.active = 0;
     start();
     door_bytes();
     transfer_bytes();

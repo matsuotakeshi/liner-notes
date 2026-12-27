@@ -387,23 +387,6 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
            RUNTIME_STREAM_DISCONNECT;
 }
 
-/* Use the session's normalized dimensions for both transports. A vanished
- * PTY is handled by door_pump and must not end the BBS connection. */
-static void apply_dimensions(Session *s, Door *door, unsigned columns, unsigned rows) {
-    session_dimensions(s, columns, rows);
-    if (door) {
-        (void)door_resize(door, s->connection.columns, s->connection.rows);
-    }
-}
-
-/* Compare the raw reports first: no NAWS means keep the member's settings. */
-static void apply_naws(Connection *c, Door *door, TerminalWindow before) {
-    TerminalWindow after = terminal_window(&c->terminal);
-    if (before.columns != after.columns || before.rows != after.rows) {
-        apply_dimensions(&c->app, door, after.columns, after.rows);
-    }
-}
-
 static int door_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (!runtime_stream_prepare(c)) {
@@ -415,7 +398,7 @@ static int door_advance(Connection *c, uint64_t now, int allow_input) {
         return 0;
     }
     int done = result == RUNTIME_STREAM_RETURN_TO_BBS;
-    apply_naws(c, done ? NULL : c->door, before);
+    runtime_stream_naws(c, done ? NULL : c->door, before);
     if (!done && output_ready(c)) {
         done = door_pump(c->door, runtime_stream_write, c, now);
     }
@@ -501,7 +484,7 @@ static InputStep receive_text_byte(Connection *c, unsigned char input, uint64_t 
     if (result > 0 || t->size != old_size) {
         connection_input(&c->clock, now);
     }
-    apply_naws(c, NULL, before);
+    runtime_stream_naws(c, NULL, before);
     if (result < 0 || (mode.secret && !terminal_secret_ready(t))) {
         return INPUT_DISCONNECT;
     }
@@ -686,7 +669,7 @@ static int advance_ssh(Connection *c, uint64_t now, int *timeout) {
     }
     unsigned columns, rows;
     if (ln_ssh_dimensions(c->ssh, &columns, &rows)) {
-        apply_dimensions(&c->app, c->door, columns, rows);
+        runtime_stream_dimensions(&c->app, c->door, columns, rows);
     }
     c->ssh_input_held = control == LN_SSH_MORE_MESSAGES;
     if (c->ssh_input_held) {

@@ -2,7 +2,7 @@
 #define LINER_RUNTIME_STREAM_H
 
 /** @file
- * @brief Terminal bytes exchanged with a Door or a transfer helper.
+ * @brief Terminal size changes and binary exchange with a Door or transfer helper.
  */
 #include "runtime_peers.h"
 
@@ -12,6 +12,14 @@ typedef enum {
     RUNTIME_STREAM_RETURN_TO_BBS,
     RUNTIME_STREAM_DISCONNECT
 } RuntimeStreamResult;
+
+/** Apply SSH or Telnet dimensions through the session policy. Resize only
+ * the supplied live Door, with the dimensions actually accepted by the session.
+ */
+void runtime_stream_dimensions(Session *session, Door *door, unsigned columns, unsigned rows);
+
+/** Forward a changed Telnet window. Pass NULL for door on return to the BBS. */
+void runtime_stream_naws(Connection *connection, Door *door, TerminalWindow before);
 
 /** Discard queued keys and any partial line, preserving output and negotiation. */
 void runtime_stream_discard_typeahead(Connection *connection);

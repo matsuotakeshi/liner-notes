@@ -1,6 +1,23 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_stream.h"
 
+/* Use the session's normalized dimensions for both transports. A vanished
+ * PTY is handled by door_pump and must not end the BBS connection. */
+void runtime_stream_dimensions(Session *s, Door *door, unsigned columns, unsigned rows) {
+    session_dimensions(s, columns, rows);
+    if (door) {
+        (void)door_resize(door, s->connection.columns, s->connection.rows);
+    }
+}
+
+/* Compare the raw reports first: no NAWS means keep the member's settings. */
+void runtime_stream_naws(Connection *c, Door *door, TerminalWindow before) {
+    TerminalWindow after = terminal_window(&c->terminal);
+    if (before.columns != after.columns || before.rows != after.rows) {
+        runtime_stream_dimensions(&c->app, door, after.columns, after.rows);
+    }
+}
+
 void runtime_stream_discard_typeahead(Connection *c) {
     runtime_io_discard_input(&c->io);
     terminal_clear(&c->terminal);

@@ -789,8 +789,8 @@ test-runtime-effects: tests/test_runtime_effects.c src/runtime_effects.c src/run
 check: test-runtime-effects
 
 .PHONY: test-runtime-stream
-test-runtime-stream: tests/test_runtime_stream.c src/runtime_stream.c src/runtime_stream.h src/runtime_peers.h src/runtime_io.c src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/session_core.h src/doors.h src/zmodem_host.h src/connection_core.c src/connection_core.h src/app_limits.h $(TERMINAL_SOURCES) $(TERMINAL_HEADERS) src/telnet.c src/telnet.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_stream.c src/runtime_stream.c src/runtime_io.c src/connection_core.c $(TERMINAL_SOURCES) src/telnet.c -lcrypto $(LDLIBS) $(ICONV_LIBS) -o test-runtime-stream
+test-runtime-stream: tests/test_runtime_stream.c src/runtime_stream.c src/runtime_stream.h src/runtime_peers.h src/runtime_io.c src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/session_core.h src/doors.h src/zmodem_host.h src/connection_core.c src/connection_core.h src/app_limits.h src/terminal_pager.c $(TERMINAL_SOURCES) src/terminal_pager.h src/terminal_limits.h $(TERMINAL_HEADERS) src/telnet.c src/telnet.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_stream.c src/runtime_stream.c src/runtime_io.c src/connection_core.c src/terminal_pager.c $(TERMINAL_SOURCES) src/telnet.c -lcrypto $(LDLIBS) $(ICONV_LIBS) -o test-runtime-stream
 	./test-runtime-stream
 check: test-runtime-stream
 
