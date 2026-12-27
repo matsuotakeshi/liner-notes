@@ -2,9 +2,22 @@
 #define LINER_RUNTIME_INTERACTIVE_H
 
 /** @file
- * @brief Scheduling of buffered terminal input and session binary frames.
+ * @brief Terminal output, buffered input and session binary frames.
  */
 #include "runtime_peers.h"
+
+/** SessionIO callback. An empty output queue does not confirm remote receipt.
+ * @param context Live Connection borrowed for this call.
+ */
+int runtime_interactive_drained(void *context);
+
+/** Queue session output, then redraw the pending line if requested by the UI.
+ * @param context Live Connection borrowed for this call.
+ * @param data Borrowed bytes, not necessarily NUL-terminated.
+ * @param size Length of data in bytes.
+ * @return Zero on failure. Some output may already be queued, so do not retry.
+ */
+int runtime_interactive_write(void *context, const char *data, size_t size);
 
 /** Query before polling. Empty buffers or output pressure avoid querying the UI. */
 int runtime_interactive_buffered(const Connection *connection);

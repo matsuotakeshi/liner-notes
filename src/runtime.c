@@ -129,32 +129,6 @@ static void drop(Connection *c) {
     runtime_peers_release(&peers, c);
 }
 
-static int app_drained(void *context) {
-    return ((Connection *)context)->io.pending.queued == 0;
-}
-
-static int app_write(void *context, const char *data, size_t size) {
-    Connection *c = context;
-    Terminal *t = &c->terminal;
-    terminal_set_binary(t, session_binary_output(&c->app));
-    /* The sink only queues bytes. One UI snapshot covers this write and
-     * any redraw, but must not survive a return to the session. */
-    int interactive = runtime_interactive_transport(&c->app, t);
-    SessionUiSnapshot ui = {0};
-    if (interactive || (t->mode != TERMINAL_RAW && t->size)) {
-        ui = session_ui_snapshot(&c->app);
-    }
-    terminal_set_text_encoding(t, interactive && ui.menu);
-    if (!terminal_write_text(t, (const unsigned char *)data, size)) {
-        return 0;
-    }
-    /* Encoding changes can clear the line. Recheck its size after the write. */
-    if (ui.redraw && t->size && t->mode != TERMINAL_RAW) {
-        return terminal_write_text(t, (const unsigned char *)t->line, t->size);
-    }
-    return 1;
-}
-
 static int ssh_authenticate(void *context, const char *name, const char *proof, int key) {
     Connection *c = context;
     BoardRequest *q = calloc(1, sizeof(*q));
@@ -312,7 +286,7 @@ static void drain_board_results(void) {
 static int queue_time_notice(Connection *c, SessionNotice notice) {
     char message[900];
     return session_notice(&c->app, notice, 0, 0, 0, message, sizeof(message)) &&
-           app_write(c, message, strlen(message));
+           runtime_interactive_write(c, message, strlen(message));
 }
 
 /* Check the total budget before accepting input, even during a transfer. */
@@ -404,7 +378,10 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
         return START_REJECTED;
     }
 
-    SessionIO io = {c, app_write, online, app_drained};
+    SessionIO io = {.context = c,
+                    .write = runtime_interactive_write,
+                    .online = online,
+                    .drained = runtime_interactive_drained};
     (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode,
                           defaults.menu_mode, defaults.language, ui);
     if (!c->app.core.active) {

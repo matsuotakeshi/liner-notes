@@ -12,10 +12,13 @@ static int scanning, hold, secret, keys;
 static unsigned ticks, deadlines, stops, queries, lines, frames;
 static char last[32];
 static RuntimeIo *fill_on_tick;
+static SessionUiSnapshot view = {.menu = 1};
+static unsigned snapshots;
 
 SessionUiSnapshot session_ui_snapshot(const Session *s) {
     (void)s;
-    return (SessionUiSnapshot){.menu = 1};
+    snapshots++;
+    return view;
 }
 
 int session_auto_read(const Session *s) {
@@ -181,6 +184,83 @@ static void frame_boundary(Connection *c) {
     assert(c->io.used == 5 && lines == 4);
 }
 
+static void output_redraw(Connection *c) {
+    Terminal *t = &c->terminal;
+    RuntimeIo *io = &c->io;
+    assert(terminal_init(t, TERMINAL_PLAIN, runtime_io_queue, io));
+    assert(runtime_interactive_drained(c));
+    terminal_set_text_encoding(t, 1);
+    const char draft[] = "ECHO \xe6\x97\xa5";
+    memcpy(t->line, draft, sizeof(draft));
+    t->size = sizeof(draft) - 1;
+    view.redraw = 1;
+    snapshots = 0;
+    assert(runtime_interactive_write(c, "> ", 2));
+    assert(snapshots == 1 && !runtime_interactive_drained(c));
+    assert(io->pending.queued == 2 + t->size);
+    assert(!memcmp(io->output, "> ", 2));
+    assert(!memcmp(io->output + 2, draft, sizeof(draft) - 1));
+    assert(connection_output_consume(&io->pending, io->pending.queued));
+    assert(runtime_interactive_drained(c));
+
+    /* An adapter can withhold redraw while keeping its partially edited line. */
+    view.redraw = 0;
+    assert(runtime_interactive_write(c, "notice", 6));
+    assert(snapshots == 2 && io->pending.queued == 6 && t->size == sizeof(draft) - 1);
+    runtime_io_discard_output(io);
+
+    /* A successful prompt does not imply room for the pending line. */
+    view.redraw = 1;
+    io->pending.highwater = io->pending.queued = sizeof(io->output) - 1;
+    assert(!runtime_interactive_write(c, ">", 1));
+    assert(io->pending.queued == sizeof(io->output));
+    assert(io->output[sizeof(io->output) - 1] == '>');
+    assert(!runtime_interactive_write(c, "!", 1));
+    assert(io->output[sizeof(io->output) - 1] == '>');
+    runtime_io_discard_output(io);
+
+    /* A change of text policy clears the draft before it could be copied. */
+    view.menu = 0;
+    assert(runtime_interactive_write(c, "x", 1));
+    assert(!t->text_encoding && !t->size && io->pending.queued == 1);
+    terminal_dispose(t);
+    runtime_io_dispose(io);
+}
+
+static void output_protocols(Connection *c) {
+    Terminal *t = &c->terminal;
+    RuntimeIo *io = &c->io;
+    view = (SessionUiSnapshot){.menu = 1, .redraw = 1};
+    snapshots = 0;
+    assert(terminal_init(t, TERMINAL_RAW, runtime_io_queue, io));
+    t->line[0] = 'x';
+    t->size = 1;
+    assert(runtime_interactive_write(c, "\x00\xff", 2));
+    assert(!snapshots && !t->text_encoding && io->pending.queued == 2);
+    assert(!memcmp(io->output, "\x00\xff", 2));
+    terminal_dispose(t);
+    runtime_io_dispose(io);
+
+    assert(terminal_init(t, TERMINAL_PLAIN, runtime_io_queue, io));
+    c->app.connection.legacy_connector = 1;
+    assert(runtime_interactive_write(c, "a", 1));
+    c->app.connection.legacy_connector = 0;
+    c->app.connection.connector_token[0] = 't';
+    assert(runtime_interactive_write(c, "b", 1));
+    assert(!snapshots && !t->text_encoding && io->pending.queued == 2);
+    c->app.connection.connector_token[0] = 0;
+    terminal_set_text_encoding(t, 1);
+    t->line[0] = 'x';
+    t->size = 1;
+    c->app.connection.door = 1;
+    assert(runtime_interactive_write(c, "d", 1));
+    assert(t->binary && !t->size && snapshots == 1 && io->pending.queued == 3);
+    assert(!memcmp(io->output, "abd", 3));
+    c->app.connection.door = 0;
+    terminal_dispose(t);
+    runtime_io_dispose(io);
+}
+
 void test_runtime_interactive(Connection *c) {
     assert(terminal_init(&c->terminal, TERMINAL_PLAIN, runtime_io_queue, &c->io));
     c->app.core.active = 1;
@@ -204,5 +284,10 @@ void test_runtime_interactive(Connection *c) {
     assert(!memcmp(c->io.input, "unread", 6));
     terminal_dispose(&c->terminal);
     runtime_io_dispose(&c->io);
+    memset(c, 0, sizeof(*c));
+    secret = 0;
+    output_redraw(c);
+    output_protocols(c);
+    puts("PASS runtime output: snapshot, pending line, capacity, wire and binary modes");
     puts("PASS runtime input: scan priority, holds, prompts, frame boundaries and errors");
 }
