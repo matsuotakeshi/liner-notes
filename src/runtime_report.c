@@ -53,8 +53,8 @@ void runtime_report_connections(const RuntimePeers *peers, BoardResult *result,
     size_t count = 0;
     while (runtime_peers_next(peers, &cursor)) {
         ConnectionSummary temporary;
-        ConnectionSummary *row = result->structured ? &result->page.data.connections.rows[count]
-                                                    : &temporary;
+        ConnectionSummary *row =
+            result->structured ? &result->page.data.connections.rows[count] : &temporary;
         summarize_connection(cursor.current, row, now_ms);
         if (!result->structured) {
             connection_protocol_append(&report, row);
