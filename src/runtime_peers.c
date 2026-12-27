@@ -64,8 +64,7 @@ void runtime_peers_release(RuntimePeers *peers, Connection *connection) {
     OPENSSL_cleanse(connection, offsetof(Connection, app));
     connection->fd = RUNTIME_SOCKET_INVALID;
     peers->occupied--;
-    while (peers->scan_end > 0 &&
-           peers->slots[peers->scan_end - 1].fd == RUNTIME_SOCKET_INVALID) {
+    while (peers->scan_end > 0 && peers->slots[peers->scan_end - 1].fd == RUNTIME_SOCKET_INVALID) {
         peers->scan_end--;
     }
 }
