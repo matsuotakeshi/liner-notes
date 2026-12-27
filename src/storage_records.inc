@@ -2,6 +2,7 @@
  * event attributes; title/body/identity/credentials live only in named columns.
  * This adapter keeps the established validators and offline compaction format. */
 #include "record_bytes.h"
+#include "board_frame.h"
 #include "mail_record.h"
 #define ROW_MAX (262144 + 256)
 static int structured_requested;
@@ -296,11 +297,7 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
         return kind == 15 ? 32 : kind == 16 ? 512 : 4096;
     }
     if (kind == 1) {
-        unsigned body = record_get32(r + 12);
-        if (!(record_get32(r) & 0x80000000u)) {
-            return body <= 1024 ? 1168 : 0;
-        }
-        return body <= 262144 ? 144 + body : 0;
+        return board_frame_measure(4, r);
     }
     if (kind == 2) {
         if (mail_record_compact(r[0])) {
@@ -530,20 +527,21 @@ static void restore_text(unsigned char *sizes, unsigned char *title, const Recor
 }
 
 static int restore_article(unsigned char *r, size_t n, const RecordColumns *fields) {
-    if (fields->attribute_bytes != 64 || n < 144 + fields->body_bytes) {
+    if (fields->attribute_bytes != BOARD_RECORD_PREFIX + BOARD_V4_TRAILER ||
+        n < BOARD_V4_BASE + fields->body_bytes) {
         return 0;
     }
-    const size_t base = n - 44;
-    memcpy(r, fields->attributes, 16);
-    memcpy(r + base - 4, fields->attributes + 16, 48);
-    record_put32(r, fields->id | (record_get32(r) & 0x80000000u));
+    unsigned char *trailer = r + n - BOARD_V4_TRAILER;
+    memcpy(r, fields->attributes, BOARD_RECORD_PREFIX);
+    memcpy(trailer, fields->attributes + BOARD_RECORD_PREFIX, BOARD_V4_TRAILER);
+    record_put32(r, fields->id | (record_get32(r) & BOARD_COMPACT_FLAG));
     record_put32(r + 4, fields->parent);
-    restore_text(r + 8, r + 16, fields);
-    record_put64(r + base - 4, fields->created);
+    restore_text(r + 8, r + BOARD_RECORD_PREFIX, fields);
+    record_put64(trailer, fields->created);
     if (fields->login_bytes) {
-        memcpy(r + base + 4, fields->login, fields->login_bytes);
+        memcpy(trailer + BOARD_AUTHOR_OFFSET, fields->login, fields->login_bytes);
     }
-    record_put32(r + base + 36, fields->recipient);
+    record_put32(trailer + BOARD_NUMBER_OFFSET, fields->recipient);
     return 1;
 }
 
@@ -788,18 +786,19 @@ static void collect_text(RecordColumns *fields, const unsigned char *sizes,
 }
 
 static void collect_article(RecordColumns *fields, const unsigned char *r, size_t n) {
-    const size_t base = n - 44;
-    fields->id = record_get32(r) & 0x7fffffffu;
+    const unsigned char *trailer = r + n - BOARD_V4_TRAILER;
+    fields->id = record_get32(r) & ~BOARD_COMPACT_FLAG;
     fields->parent = record_get32(r + 4);
-    collect_text(fields, r + 8, r + 16);
-    fields->login = r + base + 4;
-    fields->login_bytes = strnlen((const char *)fields->login, 32);
-    fields->created = record_get64(r + base - 4);
-    fields->recipient = record_get32(r + base + 36);
+    collect_text(fields, r + 8, r + BOARD_RECORD_PREFIX);
+    fields->login = trailer + BOARD_AUTHOR_OFFSET;
+    fields->login_bytes = strnlen((const char *)fields->login, BOARD_RECORD_AUTHOR);
+    fields->created = record_get64(trailer);
+    fields->recipient = record_get32(trailer + BOARD_NUMBER_OFFSET);
     /* Only the variable-size marker and checksum remain in the zeroed attributes. */
-    record_put32(fields->attributes, record_get32(r) & 0x80000000u);
-    memcpy(fields->attributes + 60, r + n - 4, 4);
-    fields->attribute_bytes = 64;
+    fields->attribute_bytes = BOARD_RECORD_PREFIX + BOARD_V4_TRAILER;
+    record_put32(fields->attributes, record_get32(r) & BOARD_COMPACT_FLAG);
+    memcpy(fields->attributes + fields->attribute_bytes - BOARD_CHECKSUM_BYTES,
+           r + n - BOARD_CHECKSUM_BYTES, BOARD_CHECKSUM_BYTES);
 }
 
 static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n) {

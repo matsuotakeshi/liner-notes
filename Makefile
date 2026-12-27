@@ -950,11 +950,14 @@ test-door-broker:
 	$(PYTHON) tests/test_door_isolation_admission.py
 	$(PYTHON) tests/test_door_services.py
 
-# Both mailbox replay and each SQLite codec consumer measure LNMAIL01 frames.
-runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: src/mail_record.h
-test-vault-core test-vault-publication test-upload-core test-transfer-connector test-chat test-zhost: src/mail_record.h
-test-userlog test-stage61-userlog test-activity-store test-download-store: src/mail_record.h
-test-storage-init test-storage-relations test-storage-normalized: src/mail_record.h
+# Journal and SQLite readers must agree on fixed and compact record boundaries.
+RECORD_FRAME_HEADERS = src/board_frame.h src/mail_record.h src/content_limits.h src/record_bytes.h
+test-record-bytes test-board-thread: src/board_frame.h src/record_bytes.h
+test-member-accounts test-member-mutes: $(RECORD_FRAME_HEADERS)
+runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: $(RECORD_FRAME_HEADERS)
+test-vault-core test-vault-publication test-upload-core test-transfer-connector test-chat test-zhost: $(RECORD_FRAME_HEADERS)
+test-userlog test-stage61-userlog test-activity-store test-download-store: $(RECORD_FRAME_HEADERS)
+test-storage-init test-storage-relations test-storage-normalized: $(RECORD_FRAME_HEADERS)
 
 # Native journals and their SQLite projections share the byte order and checksum.
 test-record-bytes test-activity-store test-download-store test-storage-normalized: src/record_bytes.h
