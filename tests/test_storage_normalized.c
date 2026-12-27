@@ -333,6 +333,44 @@ static void vault_text_limits(Store *s) {
     puts("PASS: vault text columns, byte limits and unused fields");
 }
 
+/* Keep the codec's tag set independent from the live state machine.
+ * An empty category is legal even with a lowercase file tag. */
+static void vault_tag_boundaries(Store *s) {
+    assert(row_size(17, NULL) == 640);
+    for (unsigned tag = 0; tag <= 255; ++tag) {
+        unsigned char row[640] = {0};
+        row[0] = (unsigned char)tag;
+        record_put32(row + 4, 29);
+        int file = tag && strchr("ADRar", (int)tag);
+        int accepted = file || (tag && strchr("BnoijkpvCHPXESFOTNQ", (int)tag));
+        if (file) {
+            record_put32(row + 8, UINT32_MAX);
+            record_put64(row + 12, UINT64_C(4294967299));
+            memset(row + 20, 0x5a, 32);
+        } else {
+            record_put64(row + 8, UINT64_C(4294967299));
+        }
+        unsigned digest = 0;
+        assert(EVP_Digest(row, 608, row + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+        assert(sql(db, "SAVEPOINT tag"));
+        assert(!row_insert(s, s->length, row, sizeof(row) - 1));
+        assert(row_insert(s, s->length, row, sizeof(row)) == accepted);
+        if (accepted) {
+            s->row_bytes = 0;
+            assert(row_load(s, s->length + 639) && s->row_bytes == sizeof(row));
+            assert(!memcmp(s->row_cache, row, sizeof(row)));
+            assert(sql(db, "UPDATE vault_records SET checksum=zeroblob(32) WHERE file_id=29"));
+            assert(sqlite3_changes(db) == 1);
+            s->row_bytes = 0;
+            assert(!row_load(s, s->length));
+        }
+        assert(sql(db, "ROLLBACK TO tag;RELEASE tag"));
+        assert(!sqlite3_next_stmt(db, NULL));
+        s->row_bytes = 0;
+    }
+    puts("PASS: all 256 vault tags, wide timestamps, short rows and invalid checksums");
+}
+
 static void vault_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 17, "LNVLT001");
@@ -368,6 +406,7 @@ static void vault_fixtures(void) {
                          "CREATE TEMP TRIGGER change_name AFTER INSERT ON vault_records "
                          "BEGIN UPDATE vault_records SET name='changed' WHERE stream=NEW.stream "
                          "AND offset=NEW.offset; END");
+    vault_tag_boundaries(&s);
     vault_text_limits(&s);
     assert(sql(db, "UPDATE vault_records SET name='corrupt' WHERE offset=8"));
     s.row_bytes = 0;
