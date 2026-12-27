@@ -145,8 +145,7 @@ static unsigned online(void *context) {
     return peers.occupied;
 }
 
-static RuntimeZmodemRoute zroute_request(const Session *session, int generation,
-                                         const char *line) {
+static RuntimeZmodemRoute zroute_request(const Session *session, int generation, const char *line) {
     BoardRequest q;
     if (!session_transfer_helper_request(session, generation, line, &q)) {
         return RUNTIME_ZMODEM_REJECTED;

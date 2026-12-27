@@ -15,7 +15,7 @@ typedef enum {
 
 /** Borrow a single control line. Do not retain it or release the session. */
 typedef RuntimeZmodemRoute (*RuntimeZmodemRequest)(const Session *session, int generation,
-                                                  const char *line);
+                                                   const char *line);
 
 /** Advance one transfer, including any final quiet interval.
  * A busy worker does not prevent binary input. On zero the event loop
