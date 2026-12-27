@@ -187,12 +187,52 @@ static void listener_wait(void) {
     assert(runtime_socket_cleanup());
 }
 
+/* Two real listening sockets, no SSH handshake. A ready descriptor must
+ * retain its role when the next pass accepts on the other port. */
+static void paired_listeners(void) {
+    const char *address = "127.0.0.1";
+    assert(runtime_socket_startup());
+    struct sockaddr_in addr;
+    assert(runtime_socket_endpoint(address, 0, &addr));
+    RuntimeSocket listener[2];
+    unsigned port[2];
+    for (int i = 0; i < 2; i++) {
+        assert(!runtime_socket_listen(addr, address, 1, &listener[i], &port[i]));
+    }
+    RuntimePoll batch;
+    RuntimeReady ready;
+    for (int i = 1; i >= 0; i--) {
+        assert(runtime_poll_begin(&batch, listener[0]));
+        assert(runtime_poll_watch(&batch, listener[1], POLLIN, RUNTIME_POLL_SSH));
+        RuntimeSocket client = socket(AF_INET, SOCK_STREAM, 0);
+        assert(client != RUNTIME_SOCKET_INVALID);
+        assert(runtime_socket_endpoint(address, (unsigned short)port[i], &addr));
+        assert(!connect(client, (struct sockaddr *)&addr, sizeof(addr)));
+        batch.timeout_ms = 2000;
+        assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
+        assert(ready.remaining == 1 && !runtime_poll_next(&batch, &ready));
+        if (i) {
+            assert(!ready.plain_ready && ready.ssh_ready && ready.ssh_ready->fd == listener[i]);
+        } else {
+            assert(!ready.ssh_ready && ready.plain_ready && ready.plain_ready->fd == listener[i]);
+        }
+        RuntimeSocket accepted = runtime_socket_accept(listener[i], &addr);
+        assert(accepted != RUNTIME_SOCKET_INVALID);
+        runtime_socket_close(accepted);
+        runtime_socket_close(client);
+    }
+    runtime_socket_close(listener[1]);
+    runtime_socket_close(listener[0]);
+    assert(runtime_socket_cleanup());
+}
+
 int main(void) {
     mixed_events();
     interleaved_listeners();
     shorter_pass();
     capacity();
     listener_wait();
+    paired_listeners();
     puts("PASS: poll wakeups, listener readiness, slot order and bounded descriptor reuse");
     return 0;
 }
