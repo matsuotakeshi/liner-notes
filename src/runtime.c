@@ -212,28 +212,16 @@ static int run_event_loop(const RuntimeListeners *listeners, RuntimeSessions *se
     return 0;
 }
 
-static int prepare_endpoint(RuntimeOptions *options, const char *program, int argc, char **argv,
-                            struct sockaddr_in *addr) {
-    if (options->doors_path && !door_lock_init(program)) {
+static int configure_doors(const char *path, const char *program) {
+    if (path && !door_lock_init(program)) {
         fprintf(stderr, "Door lock helper missing or unsafe\n");
-        return 2;
+        return 0;
     }
-    if (!doors_config(options->doors_path)) {
+    if (!doors_config(path)) {
         fprintf(stderr, "invalid doors configuration\n");
-        return 2;
+        return 0;
     }
-    int port = runtime_parse_positionals(options, argc, argv);
-    if (port < 0) {
-        return 2;
-    }
-    if (!runtime_socket_startup()) {
-        return 1;
-    }
-    if (!runtime_socket_endpoint(options->bind_address, (unsigned short)port, addr)) {
-        fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
-        return 2;
-    }
-    return 0;
+    return 1;
 }
 
 static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServer **server) {
@@ -280,7 +268,6 @@ static void stop_services(const RuntimeListeners *listeners, RuntimePeers *peers
 #endif
     close_listeners(listeners);
     runtime_site_close();
-    (void)runtime_socket_cleanup();
 }
 
 /** Slot allocation needs the configured capacity, but must precede site text and signals. */
@@ -359,10 +346,26 @@ int main(int argc, char **argv) {
     if (result || options.check_display) {
         return result;
     }
-    struct sockaddr_in addr;
-    result = prepare_endpoint(&options, program, argc, argv, &addr);
-    if (result) {
-        return result;
+    if (!configure_doors(options.doors_path, program)) {
+        return 2;
     }
-    return serve(&options, &ssh_config, &ui_config, addr);
+    int port = runtime_parse_positionals(&options, argc, argv);
+    if (port < 0) {
+        return 2;
+    }
+
+    /* Start socket I/O before parsing the bind address, as on the SSH path.
+     * Balance every successful startup after releasing any acquired sockets. */
+    if (!runtime_socket_startup()) {
+        return 1;
+    }
+    struct sockaddr_in addr;
+    if (runtime_socket_endpoint(options.bind_address, (unsigned short)port, &addr)) {
+        result = serve(&options, &ssh_config, &ui_config, addr);
+    } else {
+        fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
+        result = 2;
+    }
+    (void)runtime_socket_cleanup();
+    return result;
 }
