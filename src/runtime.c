@@ -5,6 +5,7 @@
 #include "runtime_options.h"
 #include "runtime_presentation.h"
 #include "runtime_site.h"
+#include "runtime_transfer.h"
 #include "runtime_userlog.h"
 #include "connection_core.h"
 #include "connection_protocol.h"
@@ -70,13 +71,8 @@ typedef struct {
     unsigned char input[CAP], output[OUT_CAP];
     size_t used;
     ConnectionOutput pending;
-    SessionTransferOwner zowner;
     Door *door;
-    ZHost *zhost;
-    int zgeneration;
-    int zresult;
-    ZHostReceipt zreceipt;
-    ConnectionTransferDrain zdrain;
+    RuntimeTransfer transfer;
 } Connection;
 /* Only the event loop owns these slots. Count attached sockets, including
  * those starting authentication or draining a final reply. */
@@ -99,11 +95,6 @@ static void stop(int sig) {
     (void)sig;
     stopping = 1;
 }
-static void stop_transfer_helper(Connection *c) {
-    zhost_stop(c->zhost);
-    c->zhost = NULL;
-}
-
 static void stop_door(Connection *c) {
     door_stop(c->door);
     c->door = NULL;
@@ -202,7 +193,7 @@ static void drop(Connection *c) {
         stopping = 1;
     }
     stop_door(c);
-    stop_transfer_helper(c);
+    runtime_transfer_stop(&c->transfer);
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
     ln_ssh_free(c->ssh);
     c->ssh = NULL;
@@ -516,114 +507,15 @@ static int zbytes(void *context, const unsigned char *bytes, size_t size) {
     Connection *c = context;
     return terminal_write(&c->terminal, bytes, size);
 }
-/* Snapshot before helper teardown, even on failed startup. A successful
- * personal receive still needs to be accepted once the terminal is quiet. */
-static void begin_transfer_drain(Connection *c, int done, uint64_t now) {
-    c->zreceipt = zhost_receipt(c->zhost);
-    c->zresult = done > 0;
-    connection_transfer_end(&c->zdrain, now);
-}
-
-/* Discard trailing wire bytes before returning control to the terminal. */
-static int zfinish_pending(Connection *c, uint64_t now) {
-    int discarded = c->used != 0;
-    if (discarded) {
-        consume_input(c, c->used);
-    }
-    TransferDrainDecision decision = connection_transfer_step(&c->zdrain, now, discarded);
-    if (decision == TRANSFER_DRAIN_DROP) {
-        return 0;
-    }
-    if (decision == TRANSFER_DRAIN_WAIT) {
-        return 1;
-    }
-    Session *s = &c->app;
-    terminal_set_binary(&c->terminal, 0);
-    if (c->zhost) {
-        size_t size;
-        const char *payload = zhost_personal_payload(c->zhost, &size);
-        c->zresult = payload && session_personal_received(s, c->zowner, payload, size);
-        stop_transfer_helper(c);
-    }
-    session_zmodem_finish(s, c->zresult, c->zreceipt.id, c->zreceipt.size, c->zreceipt.recovery);
-    return 1;
-}
-
-/* A failed helper launch starts a drain, not a transport failure. Only
- * Z_READY allows the caller to continue using the helper in this pass. */
-typedef enum { Z_READY, Z_DRAINING, Z_DISCONNECT } ZStep;
-
-static ZStep zstart_transfer(Connection *c, uint64_t now) {
-    Session *s = &c->app;
-    if (next_zgeneration == INT_MAX) {
-        return Z_DISCONNECT;
-    }
-    c->zgeneration = next_zgeneration++;
-    c->zowner = session_transfer_owner(s);
-    unsigned ident = s->connection.zmodem_id;
-    const char *argument = s->connection.zmodem_text;
-    char personal[64];
-    if (zhost_personal_transfer(s->connection.zmodem_receive)) {
-        ident = (unsigned)c->zgeneration;
-        snprintf(personal, sizeof(personal), "%lu:%.5s", c->zowner.session, argument);
-        argument = personal;
-    }
-    c->zhost = zhost_start(defaults.zhelper, s->connection.zmodem_receive, ident, s->core.username,
-                           argument, service_port, now, s->connection.zmodem_protocol);
-    if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
-        size_t size;
-        const char *data = session_personal_source(s, c->zowner, &size);
-        if (!zhost_personal_source(c->zhost, data, size)) {
-            stop_transfer_helper(c);
-        }
-    }
-    if (!c->zhost) {
-        begin_transfer_drain(c, -1, now);
-        return Z_DRAINING;
-    }
-    return Z_READY;
-}
-
-/* Progress is available only once the helper has drained the wire. Queue it
- * before recording completion, even if this is the final pump. */
-static int queue_transfer_progress(Connection *c) {
-    uint64_t bytes, total;
-    if (!zhost_progress(c->zhost, &bytes, &total)) {
-        return 1;
-    }
-    char text[192];
-    unsigned percent = total ? (unsigned)(bytes * 100 / total) : 100;
-    return session_notice(&c->app, SESSION_NOTICE_PROGRESS, percent, bytes, total, text,
-                          sizeof(text)) &&
-           zbytes(c, (const unsigned char *)text, strlen(text));
-}
-
-/* A completed personal receive keeps its helper until the quiet interval ends. */
-static ZStep zpump_transfer(Connection *c, uint64_t now) {
-    Session *s = &c->app;
-    int done = zhost_pump(c->zhost, zbytes, c, now);
-    if (!queue_transfer_progress(c)) {
-        return Z_DISCONNECT;
-    }
-    if (done) {
-        begin_transfer_drain(c, done, now);
-        if (done < 0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
-            stop_transfer_helper(c);
-        }
-        consume_input(c, c->used);
-        return Z_DRAINING;
-    }
-    return Z_READY;
-}
 
 static int zroute_request(Connection *c, const char *line) {
     BoardRequest q;
-    if (!session_transfer_helper_request(&c->app, c->zgeneration, line, &q)) {
+    if (!session_transfer_helper_request(&c->app, c->transfer.generation, line, &q)) {
         return 0;
     }
     /* A busy worker leaves this request pending without blocking wire input. */
     if (board_submit(&q)) {
-        zhost_submitted(c->zhost);
+        zhost_submitted(c->transfer.host);
     }
     return 1;
 }
@@ -647,7 +539,7 @@ static StreamResult forward_stream_input(Connection *c, StreamDestination destin
     const int to_door = destination == STREAM_DOOR;
     StreamResult result = STREAM_CONTINUE;
     while (allow_input && consumed < c->used) {
-        int room = to_door ? door_room(c->door) : zhost_room(c->zhost);
+        int room = to_door ? door_room(c->door) : zhost_room(c->transfer.host);
         if (!room) {
             break;
         }
@@ -660,7 +552,7 @@ static StreamResult forward_stream_input(Connection *c, StreamDestination destin
             continue;
         }
         if (!to_door) {
-            if (!zhost_input(c->zhost, byte)) {
+            if (!zhost_input(c->transfer.host, byte)) {
                 return STREAM_DISCONNECT;
             }
             continue;
@@ -680,17 +572,34 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
     if (!prepare_stream(c) || !terminal_binary_ready(&c->terminal)) {
         return 0;
     }
-    if (c->zdrain.finished) {
-        return zfinish_pending(c, now);
+    RuntimeTransfer *transfer = &c->transfer;
+    if (transfer->drain.finished) {
+        int discarded = c->used != 0;
+        if (discarded) {
+            consume_input(c, c->used);
+        }
+        return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
     }
-    ZStep step = c->zhost ? Z_READY : zstart_transfer(c, now);
-    if (step == Z_READY && output_ready(c)) {
-        step = zpump_transfer(c, now);
+    if (!transfer->host) {
+        if (next_zgeneration == INT_MAX) {
+            return 0;
+        }
+        if (!runtime_transfer_start(transfer, &c->app, defaults.zhelper, service_port,
+                                    next_zgeneration++, now)) {
+            return 1; /* Failed launch: begin discarding on the next pass. */
+        }
     }
-    if (step != Z_READY) {
-        return step == Z_DRAINING;
+    if (output_ready(c)) {
+        RuntimeTransferStep step = runtime_transfer_pump(transfer, &c->app, zbytes, c, now);
+        if (step == RUNTIME_TRANSFER_DISCONNECT) {
+            return 0;
+        }
+        if (step == RUNTIME_TRANSFER_DRAINING) {
+            consume_input(c, c->used);
+            return 1;
+        }
     }
-    const char *line = zhost_request(c->zhost);
+    const char *line = zhost_request(transfer->host);
     if (line && !zroute_request(c, line)) {
         return 0;
     }
@@ -964,13 +873,7 @@ static void complete_transfer(const BoardResult *r) {
     if (!c) {
         return;
     }
-    if (!live_transport_matches(c, r) || !c->zhost || c->zgeneration != r->zcontrol) {
-        return;
-    }
-    if (!r->revoked && !r->feedback.failed) {
-        session_transfer_receipt(&c->app, r->feedback.downloaded_file);
-    }
-    if (r->revoked || !zhost_answer(c->zhost, r->text)) {
+    if (live_transport_matches(c, r) && !runtime_transfer_reply(&c->transfer, &c->app, r)) {
         drop(c);
     }
 }
@@ -1283,7 +1186,7 @@ static int watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     }
     if (input.zmodem) {
         /* Only the next transfer pump may consume a request between chunks. */
-        int control = zhost_control_fd(c->zhost);
+        int control = zhost_control_fd(c->transfer.host);
         if (control >= 0 && !runtime_poll_watch(poll, control, POLLIN, RUNTIME_POLL_WAKE)) {
             return 0;
         }
