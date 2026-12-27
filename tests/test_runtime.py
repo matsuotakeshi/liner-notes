@@ -749,6 +749,11 @@ def run(binary):
         listener_churn(port)
         a = connect()
         slot_counts(port, a)
+        a.send(b'LANG\nUI\n')
+        assert a.line().startswith('表示言語: ja'.encode())
+        a.expect(b'UI rtbbs / FIXED / DEFAULT rtbbs')
+        a.expect(b'  UI rtbbs')
+        print('PASS: unconfigured RAW startup selects Japanese and the fixed RTBBS adapter')
         b = connect()
         assert a.greeting != b.greeting
         a.send(b'ECHO unfinished')
