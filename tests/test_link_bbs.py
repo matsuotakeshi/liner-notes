@@ -13,14 +13,9 @@ from webui.bridge import Bridge, response_data
 from test_board import Server
 
 
-def check_recovery_order(binary, directory):
-    """An inconsistent import stops startup before the next pending checkpoint."""
+def expect_recovery_failure(binary, directory, before):
+    """A failed replay must not admit clients or append a second article."""
     notes = directory / 'notes'
-    database = directory / 'notes.features.sqlite'
-    before = notes.read_bytes()
-    with closing(sqlite3.connect(database)) as db, db:
-        (digest,) = db.execute('SELECT body_hash FROM link_articles WHERE local_id=3').fetchone()
-        db.execute('UPDATE link_articles SET body_hash=? WHERE local_id=3', ('0' * 64,))
     failed = subprocess.run(
         [
             binary,
@@ -36,10 +31,31 @@ def check_recovery_order(binary, directory):
     )
     assert failed.returncode == 1 and b'link: configuration or recovery failed' in failed.stderr
     assert b'LISTEN ' not in failed.stdout and notes.read_bytes() == before
+
+
+def check_recovery_order(binary, directory):
+    """An inconsistent import stops startup before the next pending checkpoint."""
+    notes = directory / 'notes'
+    database = directory / 'notes.features.sqlite'
+    before = notes.read_bytes()
+    with closing(sqlite3.connect(database)) as db, db:
+        (digest,) = db.execute('SELECT body_hash FROM link_articles WHERE local_id=3').fetchone()
+        db.execute('UPDATE link_articles SET body_hash=? WHERE local_id=3', ('0' * 64,))
+    expect_recovery_failure(binary, directory, before)
     with closing(sqlite3.connect(database)) as db, db:
         states = db.execute('SELECT local_id,done FROM link_articles ORDER BY local_id').fetchall()
         assert states == [(1, 1), (2, 1), (3, 0), (4, 0)], states
         db.execute('UPDATE link_articles SET body_hash=? WHERE local_id=3', (digest,))
+        db.execute(
+            'CREATE TRIGGER stop_receipt BEFORE UPDATE OF done ON link_articles '
+            'WHEN new.local_id=4 AND new.done=1 '
+            "BEGIN SELECT RAISE(ABORT,'receipt'); END"
+        )
+    expect_recovery_failure(binary, directory, before)
+    with closing(sqlite3.connect(database)) as db, db:
+        states = db.execute('SELECT local_id,done FROM link_articles ORDER BY local_id').fetchall()
+        assert states == [(1, 1), (2, 1), (3, 1), (4, 0)], states
+        db.execute('DROP TRIGGER stop_receipt')
 
 
 async def exercise(binary, p):
@@ -209,6 +225,7 @@ async def exercise(binary, p):
         with closing(sqlite3.connect(dirs[2] / 'notes.features.sqlite')) as db:
             assert db.execute('SELECT count(*) FROM link_articles WHERE done=1').fetchone() == (4,)
         print('PASS: ordered link recovery stops at mismatch and resumes after repair')
+        print('PASS: failed link receipt retains earlier progress and resumes at restart')
         local = await cores[2].snapshot(5, True)
         assert local['author'] == 'link' and local['body'] == 'local payload\r\n'
         print('PASS: remote timestamp, checkpoint and independent local quota after restart')
