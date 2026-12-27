@@ -1,6 +1,7 @@
 /* Use real slot traversal and Session Core epochs, recording the session callbacks. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_effects.h"
+#include "runtime_completion.h"
 #include "chat.h"
 #include <assert.h>
 #include <stdio.h>
@@ -166,11 +167,162 @@ static void pending_login(void) {
     runtime_peers_release(&peers, guest);
 }
 
+/* Exercise the complete delivery order. Use the real session and epoch
+ * checks, with deterministic transport, service and presentation callbacks. */
+static int ssh_waiting;
+static int transport_ok;
+
+static uint64_t now_ms(void) {
+    return 1000;
+}
+
+static void drop(Connection *c) {
+    assert(c->fd != RUNTIME_SOCKET_INVALID);
+    record('D', c->app.core.slot);
+    c->ssh = NULL;
+    session_core_abort(&c->app.core);
+    runtime_peers_release(&peers, c);
+}
+
+static uint64_t login_history(uint32_t user) {
+    assert(user == 5);
+    record('H', 0);
+    return 900;
+}
+
+static const RuntimeServices services = {
+    .peers = &peers, .now_ms = now_ms, .drop = drop, .last_login = login_history};
+
+void runtime_services_apply(const RuntimeServices *runtime, BoardResult *reply) {
+    assert(runtime->peers == &peers && reply == &result);
+    record('S', 0);
+    if (reply->service_action == 'K') {
+        runtime->drop(runtime_peers_at(runtime->peers, reply->slot));
+    }
+}
+
+int ln_ssh_auth_pending(const LnSsh *ssh) {
+    assert(ssh);
+    return ssh_waiting;
+}
+
+int ln_ssh_auth_result(LnSsh *ssh, int accepted) {
+    assert(ssh && ssh_waiting);
+    record(accepted ? 'A' : 'F', 0);
+    return transport_ok;
+}
+
+void runtime_io_discard_output(RuntimeIo *io) {
+    assert(io->pending.queued);
+    io->pending.queued = 0;
+    record('O', 0);
+}
+
+void session_result(Session *s, const BoardResult *reply, uint64_t now) {
+    assert(reply == &result && now == now_ms());
+    if (session_core_complete(&s->core, reply, now)) {
+        record('L', s->core.slot);
+    }
+}
+
+int runtime_transfer_reply(RuntimeTransfer *transfer, Session *s, const BoardResult *reply) {
+    assert(transfer == &runtime_peers_at(&peers, reply->slot)->transfer);
+    assert(s->core.id == reply->session && reply == &result);
+    record('T', s->core.slot);
+    return transport_ok;
+}
+
+static void detached_requester(void) {
+    Connection *recipient = attach(3, 2, 92);
+    attach(2, 6, 93);
+    memset(&result, 0, sizeof(result));
+    result.service_action = 'K';
+    result.session = 93;
+    result.slot = 2;
+    result.mail_delivery = 2;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0D2M3");
+    assert(peers.occupied == 1);
+
+    result.service_action = 0;
+    result.slot = -1;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0M3");
+    runtime_peers_release(&peers, recipient);
+}
+
+static void ssh_completions(void) {
+    Connection *guest = attach(1, 0, 101);
+    guest->ssh = (LnSsh *)(void *)guest;
+    guest->app.core.pending = 1;
+    ssh_waiting = transport_ok = 1;
+    memset(&result, 0, sizeof(result));
+    result.slot = 1;
+    result.session = 100;
+    result.auth = 5;
+    result.user_epoch = 3;
+    result.ssh_auth_request = 1;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0");
+    assert(guest->io.pending.queued && guest->app.core.pending && !guest->app.core.user);
+
+    result.session = 101;
+    result.mail_delivery = 2;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0M1O0H0L1A0");
+    assert(guest->app.core.user == 5 && guest->app.core.previous_login == 900);
+    assert(!guest->app.core.pending && !guest->io.pending.queued && guest->io.used);
+    guest->ssh = NULL;
+    runtime_peers_release(&peers, guest);
+
+    guest = attach(1, 0, 102);
+    guest->ssh = (LnSsh *)(void *)guest;
+    guest->app.core.pending = 1;
+    result.mail_delivery = 0;
+    result.session = 102;
+    result.previous_login = 0;
+    result.account_user = 5;
+    result.account_epoch = 4;
+    transport_ok = 0;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0O0R1F0D1");
+    assert(!result.previous_login && !peers.occupied);
+}
+
+static void transfer_completions(void) {
+    Connection *owner = attach(2, 5, 103);
+    memset(&result, 0, sizeof(result));
+    result.slot = 2;
+    result.session = 102;
+    result.zcontrol = 1;
+    result.mail_delivery = 2;
+    transport_ok = 0;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0");
+    assert(owner->app.core.id == 103 && peers.occupied == 1);
+
+    result.session = 103;
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0T2D2");
+    assert(!peers.occupied);
+
+    attach(2, 5, 104);
+    result.session = 104;
+    result.service_action = 'K';
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0D2");
+    assert(!peers.occupied);
+}
+
 int main(void) {
     assert(runtime_peers_init(&peers, 5));
     committed_changes();
     late_changes();
     pending_login();
+    detached_requester();
+    ssh_completions();
+    transfer_completions();
+    puts("PASS runtime completion: service order, stale login, SSH and transfer ownership");
     runtime_peers_dispose(&peers);
     puts("PASS runtime effects: mail order, chat removal, password owner and late epochs");
     return 0;

@@ -35,7 +35,7 @@
 #include "runtime_peers.h"
 #include "runtime_report.h"
 #include "runtime_services.h"
-#include "runtime_effects.h"
+#include "runtime_completion.h"
 #include "runtime_stream.h"
 #include "runtime_door.h"
 #include "runtime_channel.h"
@@ -216,69 +216,18 @@ static int advance_application(Connection *c, uint64_t now, int allow_input) {
     return runtime_interactive_advance(c, now, allow_input);
 }
 
-/* A transfer reply belongs to both a specific connection and a ZMODEM generation. */
-static void complete_transfer(const BoardResult *r) {
-    Connection *c = runtime_peers_at(&peers, r->slot);
-    if (!c) {
-        return;
-    }
-    if (runtime_peer_transport_matches(c, r->session) &&
-        !runtime_transfer_reply(&c->transfer, &c->app, r)) {
-        drop(c);
-    }
-}
-
-static void apply_session_reply(Connection *c, BoardResult *r) {
-    SessionLoginCheck login = session_core_check_login(&account_epochs, &c->app.core, r);
-    if (login.revoke) {
-        runtime_revoke_connection(c);
-        return;
-    }
-    if (login.history_user) {
-        r->previous_login = userlog_last_login(login.history_user);
-    }
-    session_result(&c->app, r, now_ms());
-}
-
-static void finish_ssh_auth(Connection *c, const BoardResult *r) {
-    int accepted = session_core_ssh_auth_accepted(&c->app.core, r);
-    fprintf(stderr, "SSH auth %s slot=%d\n", accepted ? "accepted" : "rejected", r->slot);
-    if (!ln_ssh_auth_result(c->ssh, accepted)) {
-        drop(c);
-    }
-}
-
-static void complete_session(BoardResult *r) {
-    Connection *c = runtime_peers_at(&peers, r->slot);
-    if (!c) {
-        return;
-    }
-    /* Completion clears pending. Capture ownership first, then check the final identity. */
-    int ssh_reply =
-        c->ssh && ln_ssh_auth_pending(c->ssh) && session_core_matches_ssh_auth(&c->app.core, r);
-    if (ssh_reply) {
-        runtime_io_discard_output(&c->io);
-    }
-    apply_session_reply(c, r);
-    if (ssh_reply) {
-        finish_ssh_auth(c, r);
-    }
-}
-
 /* Reuse one worker result. Committed effects survive requester disconnect and
  * must reach their recipients before the originating session sees the reply. */
 static void drain_board_results(void) {
-    const RuntimeServices services = {&peers, &shutdown_state, now_ms, drop};
+    const RuntimeServices services = {.peers = &peers,
+                                      .shutdown = &shutdown_state,
+                                      .now_ms = now_ms,
+                                      .drop = drop,
+                                      .last_login = userlog_last_login};
     BoardResult completion;
     board_completion_drain();
     while (board_poll(&completion)) {
-        runtime_services_apply(&services, &completion);
-        if (completion.zcontrol) {
-            complete_transfer(&completion);
-            continue;
-        }
-        runtime_apply_effects(&peers, &account_epochs, &completion);
-        complete_session(&completion);
+        runtime_complete_result(&services, &account_epochs, &completion);
     }
 }
 

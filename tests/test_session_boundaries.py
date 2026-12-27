@@ -404,6 +404,24 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('session.h', reachable(SRC / 'runtime_io.c'))
         self.assertNotIn('runtime_socket.h', reachable(SRC / 'runtime_transfer.c'))
 
+    def test_worker_completion_cannot_submit_work_or_own_sockets(self):
+        source = SRC / 'runtime_completion.c'
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not source.exists():  # The archived runtime handles replies inline.
+            self.assertIn('session_result (', loop)
+            return
+        for target in ('runtime', 'test-runtime-effects'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_completion.c'), 1)
+        self.assertFalse(PRIVATE_HEADERS.intersection(reachable(source)))
+        dispatch = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(
+            dispatch,
+            r'\b(?:board_submit|board_poll|session_submit\w*|runtime_socket_close|runtime_peers_release) \(',
+        )
+        self.assertEqual(dispatch.count('session_result ('), 1)
+        self.assertNotIn('session_result (', loop)
+        self.assertEqual(loop.count('runtime_complete_result ('), 1)
+
     def test_site_startup_does_not_own_listener_or_connection_state(self):
         runtime = SRC / 'runtime.c'
         site = SRC / 'runtime_site.c'

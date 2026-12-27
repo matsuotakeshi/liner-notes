@@ -14,6 +14,8 @@ typedef struct {
     ConnectionShutdown *shutdown;
     uint64_t (*now_ms)(void);
     void (*drop)(Connection *target);
+    /** Only for the member identified by Session Core during login completion. */
+    uint64_t (*last_login)(uint32_t user);
 } RuntimeServices;
 
 /** Visit attached sessions in slot order. Session policy controls presentation. */

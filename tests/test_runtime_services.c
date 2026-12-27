@@ -94,7 +94,8 @@ static void begin(int action) {
 }
 
 static void apply(const char *events, const char *text, unsigned clocks) {
-    RuntimeServices services = {&peers, &shutdown_state, now_ms, drop};
+    RuntimeServices services = {
+        .peers = &peers, .shutdown = &shutdown_state, .now_ms = now_ms, .drop = drop};
     runtime_services_apply(&services, &result);
     assert(!strcmp(events, trace));
     assert(!strcmp(text, result.text));
