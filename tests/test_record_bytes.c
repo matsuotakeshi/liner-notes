@@ -4,6 +4,7 @@
 #include "member_record.h"
 #include "journal_number.h"
 #include "record_bytes.h"
+#include "record_frame_cases.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -49,6 +50,33 @@ static void board_bytes(int version, size_t body_size, size_t length, const unsi
     decoded.id = 0;
     assert(!board_record_decode(version, &row, length, record.id, &decoded));
     assert(decoded.id == 0);
+}
+
+static void journal_frame_sizes(void) {
+    static BoardRecordBuffer row;
+    unsigned char draft[128] = {0};
+    for (size_t i = 0; i < sizeof(frame_cases) / sizeof(frame_cases[0]); ++i) {
+        record_put32(row.bytes + 12, frame_cases[i].body);
+        record_put32(row.bytes, 1);
+        assert(board_record_size(4, &row) == frame_cases[i].article_fixed);
+        record_put32(row.bytes, 0x80000001u);
+        assert(board_record_size(4, &row) == frame_cases[i].article_compact);
+        for (int version = 1; version <= 3; ++version) {
+            assert(!board_record_size(version, &row));
+        }
+        record_put32(draft + 24, frame_cases[i].body);
+        draft[0] = 'D';
+        assert(member_record_draft_size(draft) == frame_cases[i].draft_fixed);
+        draft[0] = 'd';
+        assert(member_record_draft_size(draft) == frame_cases[i].draft_compact);
+    }
+    record_put32(row.bytes + 12, 1);
+    record_put32(row.bytes, 1);
+    assert(!board_record_size(0, &row));
+    assert(!board_record_size(5, &row));
+    record_put32(draft + 24, 0);
+    draft[0] = 'A';
+    assert(!member_record_draft_size(draft));
 }
 
 static void primitive_bytes(void) {
@@ -348,6 +376,8 @@ static void journal_numbers(void) {
 }
 
 int main(void) {
+    journal_frame_sizes();
+    puts("PASS: article versions and draft frame sizes at journal boundaries");
     journal_numbers();
     member_checksums();
     primitive_bytes();

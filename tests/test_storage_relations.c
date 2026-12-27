@@ -8,6 +8,7 @@
 #include <sqlite3.h>
 #include <openssl/evp.h>
 #include "storage_codec_fixture.h"
+#include "record_frame_cases.h"
 
 static int scalar(sqlite3 *db, const char *text) {
     sqlite3_stmt *q = NULL;
@@ -39,6 +40,25 @@ static void record_boundaries(void) {
     assert(!row_size(3, header));
     header[0] = 'd';
     assert(row_size(3, header) == 1141);
+}
+
+static void article_and_draft_frames(void) {
+    unsigned char row[128] = {0};
+    for (size_t i = 0; i < sizeof(frame_cases) / sizeof(frame_cases[0]); ++i) {
+        record_put32(row + 12, frame_cases[i].body);
+        record_put32(row, 1);
+        assert(row_size(1, row) == frame_cases[i].article_fixed);
+        record_put32(row, 0x80000001u);
+        assert(row_size(1, row) == frame_cases[i].article_compact);
+        record_put32(row + 24, frame_cases[i].body);
+        row[0] = 'D';
+        assert(row_size(3, row) == frame_cases[i].draft_fixed);
+        row[0] = 'd';
+        assert(row_size(3, row) == frame_cases[i].draft_compact);
+        /* This field is not a length for other member events. */
+        row[0] = 'A';
+        assert(row_size(3, row) == 128);
+    }
 }
 
 static void mail_record_boundaries(void) {
@@ -495,6 +515,8 @@ int main(int argc, char **argv) {
     if (argc == 2)
         output_prefix = argv[1];
     record_boundaries();
+    article_and_draft_frames();
+    puts("PASS: article and draft frame boundaries in the SQLite codec");
     mail_record_boundaries();
     final_partial_block();
     exercise(2);

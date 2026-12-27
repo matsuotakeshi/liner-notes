@@ -919,6 +919,7 @@ test-storage-init:
 	$(PYTHON) -c "import pathlib, subprocess, tempfile; temp = tempfile.TemporaryDirectory(); subprocess.run(['./test-storage-init', str(pathlib.Path(temp.name)/'bbs.sqlite')], check=True); temp.cleanup()"
 
 test-storage-relations test-storage-normalized: tests/storage_codec_fixture.h
+test-record-bytes test-storage-relations: tests/record_frame_cases.h
 
 test-storage-relations: tests/test_storage_relations.c src/storage_records.inc
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_storage_relations.c -lcrypto $(SQLITE_LIBS) -o test-storage-relations
