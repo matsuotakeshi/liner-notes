@@ -43,31 +43,52 @@ typedef struct {
     unsigned recent;
     DbCell cells[DB_CELLS];
 } DbIndex;
+
+#ifdef _WIN32
+typedef int64_t DbSourceOffset;
+#else
+typedef off_t DbSourceOffset;
+#endif
+
+/* Borrow the locked source. POSIX descriptors may also name SQLite streams.
+ * Issue one operation at a time so each caller retains its own retry policy. */
+static inline DbSourceOffset db_source_seek(int fd, DbSourceOffset offset, int origin) {
+#ifdef _WIN32
+    return _lseeki64(fd, offset, origin);
+#else
+    return storage_seek(fd, offset, origin);
+#endif
+}
+
+static inline ssize_t db_source_read(int fd, void *buffer, uint32_t bytes) {
+#ifdef _WIN32
+    return _read(fd, buffer, bytes);
+#else
+    return storage_read(fd, buffer, bytes);
+#endif
+}
+
 /* Rebuildable cells carry offsets and byte counts. Validate them at the file
  * read boundary as well as when the authoritative journal is indexed. */
 static inline int db_read_text(int fd, uint64_t offset, uint32_t bytes, char *out,
                                size_t capacity) {
-    if (!out || !capacity)
+    if (!out || !capacity) {
         return 0;
+    }
     out[0] = 0;
-    if (bytes >= capacity || offset > (uint64_t)INT64_MAX - bytes)
+    if (bytes >= capacity || offset > (uint64_t)INT64_MAX - bytes ||
+        (uint64_t)(DbSourceOffset)offset != offset) {
         return 0;
-#ifdef _WIN32
-    if (_lseeki64(fd, (int64_t)offset, SEEK_SET) < 0)
+    }
+    if (db_source_seek(fd, (DbSourceOffset)offset, SEEK_SET) < 0) {
         return 0;
-#else
-    if ((uint64_t)(off_t)offset != offset || storage_seek(fd, (off_t)offset, SEEK_SET) < 0)
-        return 0;
-#endif
+    }
     size_t done = 0;
     while (done < bytes) {
-#ifdef _WIN32
-        int received = _read(fd, out + done, (unsigned)(bytes - done));
-#else
-        ssize_t received = storage_read(fd, out + done, bytes - done);
-#endif
-        if (received < 0 && errno == EINTR)
+        ssize_t received = db_source_read(fd, out + done, bytes - (uint32_t)done);
+        if (received < 0 && errno == EINTR) {
             continue;
+        }
         if (received <= 0) {
             memset(out, 0, done);
             return 0;
@@ -77,6 +98,7 @@ static inline int db_read_text(int fd, uint64_t offset, uint32_t bytes, char *ou
     out[done] = 0;
     return 1;
 }
+
 static inline void db_die(DbIndex *d) {
     fprintf(stderr, "SQLite working index failed: %s\n",
             d->sql ? sqlite3_errmsg(d->sql) : "allocation/open");
@@ -135,76 +157,76 @@ static inline void db_reset(DbIndex *d) {
     d->recent = 0;
     db_exec(d, "DELETE FROM cells;DELETE FROM checkpoint;");
 }
-/* Hash already locked descriptors. Opening/closing another descriptor here would
- * release POSIX process locks. Never trust mtime alone for cache reuse. */
+
+/** Hash a source without a stored revision, including its byte count.
+ * @param h Borrowed digest context for this group of indexes.
+ * @param fd Already locked descriptor. Do not reopen it or release its lock.
+ * @return Zero on seek, read or digest failure. After rewinding, always
+ * attempt to restore the cursor, even if only a prefix could be read.
+ */
+static inline int db_hash_contents(EVP_MD_CTX *h, int fd) {
+    DbSourceOffset pos = db_source_seek(fd, 0, SEEK_CUR);
+    if (pos < 0 || db_source_seek(fd, 0, SEEK_SET) < 0) {
+        return 0;
+    }
+    unsigned char block[65536];
+    uint64_t bytes = 0;
+    int ok = 1;
+    for (;;) {
+        ssize_t n = db_source_read(fd, block, sizeof(block));
+        if (n <= 0) {
+            ok = n == 0;
+            break;
+        }
+        bytes += (uint64_t)n;
+        if (!EVP_DigestUpdate(h, block, (size_t)n)) {
+            ok = 0;
+            break;
+        }
+    }
+    int restored = db_source_seek(fd, pos, SEEK_SET) >= 0;
+    int counted = EVP_DigestUpdate(h, &bytes, sizeof(bytes));
+    return ok && restored && counted;
+}
+
+/* An unavailable revision permits a full read. A lookup error invalidates
+ * the group and must never fall back to hashing a different source. */
+static inline int db_hash_source(EVP_MD_CTX *h, int fd) {
+    unsigned char revision[32];
+    int stored = storage_signature(fd, revision);
+    if (stored < 0) {
+        return 0;
+    }
+    if (stored) {
+        return EVP_DigestUpdate(h, revision, sizeof(revision));
+    }
+    return db_hash_contents(h, fd);
+}
+
+/** Build a checkpoint key in descriptor order, using the caller's ABI marker.
+ * @param fds Borrowed locked descriptors. Closing a duplicate can drop POSIX locks.
+ * @param count Number of sources in the group.
+ * @param digest Output for a successful computation only.
+ * @return Nonzero if every source and the final digest succeeded.
+ */
 static inline int db_signature(const int *fds, unsigned count, unsigned char digest[32]) {
     EVP_MD_CTX *h = EVP_MD_CTX_new();
-    if (!h)
+    if (!h) {
         return 0;
-    int ok = EVP_DigestInit_ex(h, EVP_sha256(), NULL);
-    unsigned char block[65536];
+    }
     /* Invalidate native cell layouts across compiler/ABI/build changes. */
     static const char abi[] = __DATE__ " " __TIME__ " " __VERSION__;
-    uint64_t layout[] = {sizeof(void *), sizeof(long), sizeof(size_t),
-                         UINT64_C(0x0102030405060708)};
-    if (ok)
-        ok = EVP_DigestUpdate(h, abi, sizeof(abi)) && EVP_DigestUpdate(h, layout, sizeof(layout));
+    const uint64_t layout[] = {sizeof(void *), sizeof(long), sizeof(size_t),
+                               UINT64_C(0x0102030405060708)};
+    int ok = EVP_DigestInit_ex(h, EVP_sha256(), NULL) && EVP_DigestUpdate(h, abi, sizeof(abi)) &&
+             EVP_DigestUpdate(h, layout, sizeof(layout));
     for (unsigned i = 0; ok && i < count; i++) {
-        unsigned char revision[32];
-        int stored = storage_signature(fds[i], revision);
-        if (stored < 0) {
-            ok = 0;
-            break;
-        }
-        if (stored) {
-            ok = EVP_DigestUpdate(h, revision, sizeof(revision));
-            continue;
-        }
-#ifdef _WIN32
-        int64_t pos = _lseeki64(fds[i], 0, SEEK_CUR);
-        if (pos < 0 || _lseeki64(fds[i], 0, SEEK_SET) < 0) {
-            ok = 0;
-            break;
-        }
-#else
-        off_t pos = storage_seek(fds[i], 0, SEEK_CUR);
-        if (pos < 0 || storage_seek(fds[i], 0, SEEK_SET) < 0) {
-            ok = 0;
-            break;
-        }
-#endif
-        uint64_t bytes = 0;
-        for (;;) {
-#ifdef _WIN32
-            int n = _read(fds[i], block, sizeof(block));
-#else
-            ssize_t n = storage_read(fds[i], block, sizeof(block));
-#endif
-            if (n < 0) {
-                ok = 0;
-                break;
-            }
-            if (!n)
-                break;
-            bytes += (uint64_t)n;
-            if (!EVP_DigestUpdate(h, block, (size_t)n)) {
-                ok = 0;
-                break;
-            }
-        }
-#ifdef _WIN32
-        if (_lseeki64(fds[i], pos, SEEK_SET) < 0)
-            ok = 0;
-#else
-        if (storage_seek(fds[i], pos, SEEK_SET) < 0)
-            ok = 0;
-#endif
-        if (!EVP_DigestUpdate(h, &bytes, sizeof(bytes)))
-            ok = 0;
+        ok = db_hash_source(h, fds[i]);
     }
     unsigned length = 0;
-    if (ok)
+    if (ok) {
         ok = EVP_DigestFinal_ex(h, digest, &length) && length == 32;
+    }
     EVP_MD_CTX_free(h);
     return ok;
 }
