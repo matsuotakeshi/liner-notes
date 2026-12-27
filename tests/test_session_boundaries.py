@@ -559,6 +559,46 @@ class SessionBoundaries(unittest.TestCase):
         for name in ('runtime_queue_watch', 'runtime_queue_drain'):
             self.assertEqual(loop.split().count(name), 1)
 
+    def test_runtime_member_and_history_access_is_scoped_by_role(self):
+        if not (SRC / 'runtime_options.c').exists():  # Archived single-unit runtime.
+            self.assertIn('members_keys_path (', tokens((SRC / 'runtime.c').read_text('utf-8')))
+            return
+        expected = {
+            'runtime.c': {'members_keys_path', 'userlog_last_login'},
+            'runtime_options.c': {
+                'members_id_mode',
+                'members_registration',
+                'members_registration_form',
+                'members_rtbbs_policy',
+                'userlog_keep',
+                'userlog_public',
+            },
+            'runtime_site.c': {
+                'members_first_id',
+                'members_id_format',
+                'userlog_close',
+                'userlog_open',
+                'userlog_open_file',
+            },
+            'runtime_userlog.c': {
+                'userlog_report',
+                'userlog_session_page',
+                'userlog_snapshot',
+                'userlog_table',
+            },
+            'runtime_records.c': {
+                'userlog_connect',
+                'userlog_disconnect',
+                'userlog_maintain',
+                'userlog_update',
+            },
+        }
+        # Include callback references and global settings, excluding field names.
+        for source in [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]:
+            body = tokens(source.read_text(encoding='utf-8'))
+            names = re.findall(r'(?<!-> )(?<!\. )\b(?:members|userlog)_\w+\b', body)
+            self.assertEqual(set(names), expected.get(source.name, set()), source.name)
+
     def test_site_startup_does_not_own_listener_or_connection_state(self):
         runtime = SRC / 'runtime.c'
         site = SRC / 'runtime_site.c'
