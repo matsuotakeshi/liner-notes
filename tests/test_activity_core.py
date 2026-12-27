@@ -181,6 +181,15 @@ def run(binary, sqlite):
         with closing(start(['--gather-count', '0'])) as server, closing(Client(server.port)) as a:
             auth(a, 'alice')
             expect(a, 'GATHER READ', b'ERR feature disabled')
+            # A hole and an unfinished command must not delay scheduled shutdown.
+            with closing(Client(server.port)) as middle, closing(Client(server.port)) as tail:
+                middle.quit()
+                tail.send(b'PING\nPI')
+                tail.expect(b'PONG')
+                expect(a, 'SHUTDOWN 1 activity-test', b'SHUTDOWN SCHEDULED 1')
+                assert server.proc.wait(timeout=8) == 0
+                for client in (a, tail):
+                    assert not client.buf and not client.sock.recv(1)
     print(
         'PASS: activity commands, retained Gather/restart, USERLOG policies, runtime controls; '
         + ('SQLite' if sqlite else 'journals')
