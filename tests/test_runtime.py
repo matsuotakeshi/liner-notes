@@ -150,6 +150,27 @@ def pipelined_timers(port):
     print('PASS: idle and buffered timers, ordered replies and drained quit')
 
 
+def simultaneous_timers(port):
+    """Several sleeping slots must resume buffered work without more input."""
+    peers = []
+    try:
+        for _ in range(4):
+            peers.append(Client(port))
+        for index, delay in enumerate((80, 20, 60, 40)):
+            peers[index].send(f'WAIT {delay}\nECHO slot-{index}\nWAIT 15\nPING\nQUIT\n'.encode())
+        # Assert ordering within each stream only. The OS can wake peers together.
+        for index in (1, 3, 2, 0):
+            peer = peers[index]
+            marker = f'slot-{index}'.encode()
+            for line in (b'WAITING', b'AWAKE', marker, b'WAITING', b'AWAKE', b'PONG'):
+                peer.expect(line)
+            peer.expect_goodbye()
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: independent timers resume buffered replies and drain four closing slots')
+
+
 def slot_counts(port, anchor):
     """WHO follows live sockets even when a gap opens below an existing slot."""
     peers = []
@@ -923,6 +944,7 @@ def run(binary):
         pipelined_suffix(port)
         split_text(port)
         pipelined_timers(port)
+        simultaneous_timers(port)
         changing_peers(port)
         sparse_peers(port)
         pipelined_reconnect(port)
