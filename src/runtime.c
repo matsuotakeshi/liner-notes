@@ -443,7 +443,8 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     if (step == RUNTIME_CHANNEL_CLOSED) {
         return 0;
     }
-    if (step != RUNTIME_CHANNEL_WAIT && !advance_application(c, now, step == RUNTIME_CHANNEL_READY)) {
+    if (step != RUNTIME_CHANNEL_WAIT &&
+        !advance_application(c, now, step == RUNTIME_CHANNEL_READY)) {
         return 0;
     }
     ConnectionState state = runtime_connection_state(c);
