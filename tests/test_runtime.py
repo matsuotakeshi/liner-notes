@@ -651,6 +651,26 @@ def session_defaults(binary):
                 second.expect(b'ERR no article' if files else b'ERR no board')
                 second.expect(b'PASSWORD' if len(files) == 2 else b'ERR members disabled')
                 first.quit()
+        # Reuse the vacated slot while the other connection is still in Japanese.
+        options = ('--lang', 'en', '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm')
+        with probe(binary, options=options, files=(board, members)) as (port, peers):
+            anchor = Client(port)
+            peers.append(anchor)
+            anchor.send(b'LANG ja\n')
+            assert anchor.line().startswith('表示言語: ja'.encode())
+            for _ in range(2):
+                newcomer = Client(port)
+                peers.append(newcomer)
+                newcomer.send(b'UI\nUI mmm\nLANG\n')
+                newcomer.expect(b'UI rtbbs / MEMBERS / DEFAULT rtbbs')
+                newcomer.expect(b'  UI rtbbs')
+                newcomer.expect(b'  UI mmm')
+                newcomer.expect(b'UI selection is not permitted or unavailable.')
+                assert newcomer.line().startswith(b'Display language: en')
+                newcomer.quit()
+            anchor.send(b'LANG\n')
+            assert anchor.line().startswith('表示言語: ja'.encode())
+            anchor.quit()
     print('PASS: station language, board and member defaults on later connections')
 
 
