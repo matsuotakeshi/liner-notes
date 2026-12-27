@@ -36,7 +36,7 @@ static ConferenceStatus conference_identity(void *unused, const ConferenceActor 
     IdentityProvider auth = identity_legacy_provider();
     Principal principal;
     if (!auth.resolve(auth.context, actor->user, actor->epoch, &principal) ||
-        !members_active(actor->user) || members_pending(actor->user)) {
+        !members_approved(actor->user)) {
         return CONFERENCE_EXPIRED;
     }
     MemberDisplayName name = member_display_name(actor->user);

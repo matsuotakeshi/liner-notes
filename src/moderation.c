@@ -63,8 +63,7 @@ int moderation_protected(uint32_t user) {
     return user && user <= MEMBER_MAX && admins[user];
 }
 int moderation_suspended(uint32_t user) {
-    return user && user <= MEMBER_MAX &&
-           (suspended[user] || members_pending(user) || !members_active(user));
+    return user && user <= MEMBER_MAX && (suspended[user] || !members_approved(user));
 }
 uint32_t moderation_epoch(uint32_t user) {
     return user && user <= MEMBER_MAX ? epochs[user] : 0;

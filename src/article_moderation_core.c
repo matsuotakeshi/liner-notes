@@ -343,7 +343,7 @@ ArticleOutcome article_author_set(const ArticleActor *actor, uint32_t id, uint32
     if (hidden || !catalog_manage(article.board, actor->user)) {
         return ARTICLE_ADMIN_REQUIRED;
     }
-    if (!members_active(target) || members_pending(target) || moderation_suspended(target)) {
+    if (!members_approved(target) || moderation_suspended(target)) {
         return ARTICLE_MANAGEMENT_INVALID;
     }
     const char *name = members_name(target);

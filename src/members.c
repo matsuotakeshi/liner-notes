@@ -968,6 +968,10 @@ int members_level(uint32_t user) {
 uint32_t members_groups(uint32_t user) {
     return members_group_word(user, 0);
 }
+int members_approved(uint32_t user) {
+    const User *member = active_user(user);
+    return member && !member->pending;
+}
 int members_pending(uint32_t user) {
     const User *member = active_user(user);
     return member && member->pending;
@@ -1254,7 +1258,7 @@ int members_key_auth(const char *name, const char *fingerprint) {
         return 0;
     }
     uint32_t id = members_find(name);
-    if (!id || !members_active(id) || members_pending(id)) {
+    if (!members_approved(id)) {
         return 0;
     }
     return member_key_allowed(ssh_keys_path, id, fingerprint) ? (int)id : 0;

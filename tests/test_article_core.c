@@ -417,6 +417,9 @@ int members_active(uint32_t user) {
 int members_pending(uint32_t user) {
     return user && user == pending_target;
 }
+int members_approved(uint32_t user) {
+    return members_active(user) && !members_pending(user);
+}
 void moderation_credentials_changed(uint32_t user) {
     assert(user);
     epoch_changes++;
