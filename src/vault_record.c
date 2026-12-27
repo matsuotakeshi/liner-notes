@@ -144,7 +144,8 @@ static int read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *e
     unsigned char canonical[VAULT_RECORD_BYTES];
     uint32_t actor = vault_frame_length(row, VAULT_FIELD_ACTOR);
     uint32_t value = vault_frame_length(row, VAULT_FIELD_TEXT);
-    if (actor > 79 || value > limit || value >= sizeof(event->after) || !vault_frame_checksum_valid(row)) {
+    if (actor > 79 || value > limit || value >= sizeof(event->after) ||
+        !vault_frame_checksum_valid(row)) {
         return 0;
     }
     event->file = vault_record_id(row);

@@ -76,7 +76,8 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[VAULT_RECORD_BYTES]
     record_put64(r + at, stamp);
     if (sqlite3_column_type(q, 4) != SQLITE_BLOB ||
         sqlite3_column_bytes(q, 4) != (entry ? VAULT_FILE_HASH_BYTES : 0) ||
-        sqlite3_column_type(q, 11) != SQLITE_BLOB || sqlite3_column_bytes(q, 11) != VAULT_CHECKSUM_BYTES) {
+        sqlite3_column_type(q, 11) != SQLITE_BLOB ||
+        sqlite3_column_bytes(q, 11) != VAULT_CHECKSUM_BYTES) {
         return 0;
     }
     if (entry) {
@@ -94,8 +95,8 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[VAULT_RECORD_BYTES]
 
 static int decode_vault_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     sqlite3_int64 offset = sqlite3_column_int64(q, 12);
-    if (offset < VAULT_HEADER_BYTES || (offset - VAULT_HEADER_BYTES) % VAULT_RECORD_BYTES || at < offset || at - offset >= VAULT_RECORD_BYTES ||
-        !vault_row_encode(q, s->row_cache)) {
+    if (offset < VAULT_HEADER_BYTES || (offset - VAULT_HEADER_BYTES) % VAULT_RECORD_BYTES ||
+        at < offset || at - offset >= VAULT_RECORD_BYTES || !vault_row_encode(q, s->row_cache)) {
         return 0;
     }
     s->row_at = offset;
@@ -131,13 +132,16 @@ static int vault_row_insert(RecordWriter *writer, sqlite3_int64 offset, const un
     if (!q) {
         return 0;
     }
-    int ok = sqlite3_bind_int(q, 3, r[0]) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 4, record_get32(r + VAULT_ID_OFFSET)) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 5, entry ? record_get32(r + VAULT_SIZE_OFFSET) : 0) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp) == SQLITE_OK &&
-             sqlite3_bind_blob(q, 7, r + VAULT_FILE_HASH_OFFSET, entry ? VAULT_FILE_HASH_BYTES : 0, SQLITE_STATIC) == SQLITE_OK &&
-             bind_vault_text(q, r, entry) &&
-             sqlite3_bind_blob(q, 14, r + VAULT_PAYLOAD_BYTES, VAULT_CHECKSUM_BYTES, SQLITE_STATIC) == SQLITE_OK;
+    int ok =
+        sqlite3_bind_int(q, 3, r[0]) == SQLITE_OK &&
+        sqlite3_bind_int64(q, 4, record_get32(r + VAULT_ID_OFFSET)) == SQLITE_OK &&
+        sqlite3_bind_int64(q, 5, entry ? record_get32(r + VAULT_SIZE_OFFSET) : 0) == SQLITE_OK &&
+        sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp) == SQLITE_OK &&
+        sqlite3_bind_blob(q, 7, r + VAULT_FILE_HASH_OFFSET, entry ? VAULT_FILE_HASH_BYTES : 0,
+                          SQLITE_STATIC) == SQLITE_OK &&
+        bind_vault_text(q, r, entry) &&
+        sqlite3_bind_blob(q, 14, r + VAULT_PAYLOAD_BYTES, VAULT_CHECKSUM_BYTES, SQLITE_STATIC) ==
+            SQLITE_OK;
     if (!finish_record_insert(writer, ok)) {
         return 0;
     }
