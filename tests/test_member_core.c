@@ -3494,6 +3494,44 @@ static void theme_preferences(void) {
     puts("PASS: own theme settings, validation, revoked sessions and failed writes");
 }
 
+static void directory_page_boundaries(void) {
+    MemberActor actor = reset();
+    MemberPage page;
+    for (unsigned id = 2; id <= 14; id++) {
+        pending[id] = 1;
+    }
+    retired[12] = 1;
+    pending[13] = 0;
+    assert(member_core_applications(&actor, 2, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.next == 14);
+    for (unsigned i = 0; i < page.count; i++) {
+        assert(page.rows[i].state == MEMBER_STATE_PENDING);
+        assert(!strcmp(page.rows[i].name, names[page.rows[i].id]));
+    }
+    strcpy(names[2], "changed");
+    assert(!strcmp(page.rows[0].name, "user2"));
+
+    /* The next applicant is eligible but its name belongs to the next page. */
+    kick_read_failure = 14;
+    assert(member_core_applications(&actor, 2, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.next == 14);
+    assert(member_core_applications(&actor, page.next, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+
+    /* The all-member directory must check the next name, but not its state. */
+    actor = reset();
+    read_failure = 11;
+    assert(member_core_list(&actor, 0, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.next == 11);
+    assert(member_core_list(&actor, page.next, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+    actor = reset();
+    kick_read_failure = 11;
+    assert(member_core_list(&actor, 0, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+    puts("PASS: directory page ownership and mode-specific lookahead failures");
+}
+
 static void directory_lookahead(void) {
     MemberActor actor = reset();
     MemberPage page;
@@ -3583,6 +3621,7 @@ static void checkpoint_scope_matrix(void) {
 
 int main(void) {
     directory_lookahead();
+    directory_page_boundaries();
     profile_query_precedence();
     rights_change_during_traversal();
     checkpoint_scope_matrix();
