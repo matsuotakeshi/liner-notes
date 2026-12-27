@@ -87,6 +87,37 @@ static void cached_block_queries(void) {
     assert(sqlite3_close(s.db) == SQLITE_OK);
 }
 
+/* Check key lookup and creation without depending on OS filename limits. */
+static void stream_names(void) {
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    assert(sql(db, "CREATE TABLE streams(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,"
+                   "length INTEGER NOT NULL DEFAULT 0);"
+                   "INSERT INTO streams VALUES(4294967296,'seed',0)"));
+    char key[513];
+    memset(key, 'k', sizeof(key) - 1);
+    key[sizeof(key) - 1] = 0;
+    Store created = {.db = db};
+    assert(load_stream(&created, key, 0) && !created.id);
+    assert(create_stream(&created, key) && created.dirty);
+    assert(created.id == INT64_C(4294967297));
+    assert(sql(db, "COMMIT"));
+
+    Store found = {.db = db};
+    int limit = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 256);
+    assert(limit > (int)sizeof(key));
+    key[0] = 'x';
+    assert(!create_stream(&found, key) && !found.id && !found.dirty);
+    assert(sql(db, "ROLLBACK"));
+    assert(!sqlite3_next_stmt(db, NULL));
+    key[0] = 'k';
+    sqlite3_limit(db, SQLITE_LIMIT_LENGTH, limit);
+    assert(load_stream(&found, key, O_RDONLY) && found.id == created.id);
+    assert(!load_stream(&found, key, O_CREAT | O_EXCL) && errno == EEXIST);
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
 /* Exercise a partial first block, a whole middle block and a growing tail. */
 static void overwrite_blocks(int fd, unsigned char *expected) {
     unsigned char patch[BLOCK + 6];
@@ -370,6 +401,8 @@ static void structured_import(const char *database_path) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     cached_block_queries();
+    stream_names();
+    puts("PASS: stream name limits and wide ID lookup");
     fail_directory_sync = 1;
     assert(!storage_init(argv[1]));
     assert(storage_database() == NULL);
