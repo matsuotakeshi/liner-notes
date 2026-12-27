@@ -314,8 +314,8 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
                     .write = runtime_interactive_write,
                     .online = online,
                     .drained = runtime_interactive_drained};
-    (void)session_init_ui(&c->app, io, next_id++, slot, defaults.board_enabled, defaults.member_mode,
-                          defaults.menu_mode, defaults.language, ui);
+    (void)session_init_ui(&c->app, io, next_id++, slot, defaults.board_enabled,
+                          defaults.member_mode, defaults.menu_mode, defaults.language, ui);
     if (!c->app.core.active) {
         return START_REJECTED;
     }

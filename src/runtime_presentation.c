@@ -54,7 +54,8 @@ int runtime_configure_presentation(RuntimeOptions *options, SessionUiConfig *ui,
     if (!prepare_catalog(options, ui, program, argc, &allow_fallback)) {
         return 2;
     }
-    int lang_ready = session_display_default_language(canonical_tag, &options->session.language, allow_fallback);
+    int lang_ready =
+        session_display_default_language(canonical_tag, &options->session.language, allow_fallback);
     if (!lang_ready) {
         fprintf(stderr,
                 "invalid option: invalid --lang (language is unsupported or not registered)\n");
