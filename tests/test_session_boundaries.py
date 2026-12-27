@@ -409,7 +409,9 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(compile_recipe('test-runtime-zmodem').count('src/runtime_zmodem.c'), 1)
         self.assertEqual(loop.count('runtime_zmodem_advance ('), 1)
         self.assertNotIn('zhost_submitted (', loop)
-        self.assertEqual(compile_recipe('test-runtime-deadlines').count('src/runtime_deadlines.c'), 1)
+        self.assertEqual(
+            compile_recipe('test-runtime-deadlines').count('src/runtime_deadlines.c'), 1
+        )
         self.assertEqual(loop.count('runtime_check_session_time ('), 1)
         self.assertEqual(loop.count('runtime_check_idle_time ('), 1)
         self.assertNotIn('connection_time_check (', loop)
