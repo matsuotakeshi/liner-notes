@@ -165,8 +165,8 @@ static User *allocated_user(uint32_t id) {
     return allocated_id(id) ? member_index_user(id - 1) : NULL;
 }
 
-static const User *active_user(uint32_t id) {
-    const User *user = allocated_user(id);
+static User *active_user(uint32_t id) {
+    User *user = allocated_user(id);
     return user && !user->deleted ? user : NULL;
 }
 
@@ -973,11 +973,14 @@ static uint64_t rights_time(void) {
     return now > 0 ? (uint64_t)now : 0;
 }
 
+/* As in replay, the journal requires an allocated actor ID. The Core checks
+ * the actor's authority. An ID check cannot evict the borrowed target, and
+ * append does not visit the account index. Publish only after it succeeds. */
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
-    if (!members_name(user) || !members_name(actor) || level < 0 || level > 5) {
+    User *member = allocated_user(user);
+    if (!member || !allocated_id(actor) || level < 0 || level > 5) {
         return 0;
     }
-    User *member = member_index_user(user - 1);
     if (member->level == level && member->groups == groups) {
         return 2;
     }
@@ -991,13 +994,16 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
 }
 
 int members_approve(uint32_t user, uint32_t actor) {
-    if (!members_pending(user) || !members_name(actor))
+    User *member = active_user(user);
+    if (!member || !member->pending || !allocated_id(actor)) {
         return 0;
+    }
     unsigned char row[MEMBER_ROW_BYTES];
     member_record_approval(row, user, actor, rights_time());
-    if (!append(row))
+    if (!append(row)) {
         return -1;
-    member_index_user(user - 1)->pending = 0;
+    }
+    member->pending = 0;
     return 1;
 }
 
@@ -1028,12 +1034,11 @@ MemberAccess members_access(uint32_t user) {
 }
 
 int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add) {
-    if (!members_name(user) || !members_name(actor) || !group_number_valid(group)) {
+    User *member = allocated_user(user);
+    if (!member || !allocated_id(actor) || !group_number_valid(group)) {
         return 0;
     }
-    /* Resolve the member after actor lookup. No index lookup occurs during append. */
-    User *member = member_index_user(user - 1);
-    uint32_t words[4];
+    uint32_t words[MEMBER_GROUP_WORDS];
     group_bits_copy(words, member->groups, member->group_high);
     GroupBit bit = group_bit(group);
     uint32_t word = words[bit.word];
@@ -1052,7 +1057,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
 }
 
 int members_group_move(uint32_t actor, unsigned from, unsigned to) {
-    if (!members_name(actor) || !group_move_valid(from, to)) {
+    if (!allocated_id(actor) || !group_move_valid(from, to)) {
         return 0;
     }
     unsigned char row[MEMBER_ROW_BYTES];
