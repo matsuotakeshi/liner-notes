@@ -1015,8 +1015,8 @@ static int start_terminal(Connection *c, LnSshServer *ssh) {
             return 0;
         }
     }
-    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode, runtime_io_queue,
-                       &c->io)) {
+    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode,
+                       runtime_io_queue, &c->io)) {
         return 0;
     }
     if (c->terminal.mode != TERMINAL_RAW &&
