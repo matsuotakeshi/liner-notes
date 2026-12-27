@@ -18,7 +18,7 @@ size_t runtime_io_window(const RuntimeIo *io) {
 }
 
 ConnectionPollPlan runtime_io_poll_plan(const RuntimeIo *io, int closing, int ssh_input_held,
-                                          int zmodem) {
+                                        int zmodem) {
     ConnectionPollInput input = {.window = runtime_io_window(io),
                                  .queued = io->pending.queued,
                                  .output_capacity = sizeof(io->output),

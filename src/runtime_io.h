@@ -40,7 +40,7 @@ size_t runtime_io_window(const RuntimeIo *io);
  * input or change the output queue.
  */
 ConnectionPollPlan runtime_io_poll_plan(const RuntimeIo *io, int closing, int ssh_input_held,
-                                          int zmodem);
+                                        int zmodem);
 
 /** Consume at most io->used bytes. Erase the vacated tail after moving any suffix. */
 void runtime_io_consume(RuntimeIo *io, size_t consumed);
