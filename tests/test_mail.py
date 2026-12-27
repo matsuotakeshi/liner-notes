@@ -195,7 +195,24 @@ def run(binary):
         bad = changed_row(8, 20, struct.pack('<I', 999))
         read_offset = next(pos for pos in range(8, len(raw), 1152) if raw[pos] == ord('R'))
         body_size = struct.unpack_from('<I', raw, 8 + 32)[0]
+
+        # Repack the first message with an inline list. Keep the checksum
+        # valid so replay must inspect the file IDs themselves.
+        def attached_row(first, second):
+            row = bytearray(raw[8 : 8 + 124 + body_size])
+            assert row[0] == ord('S')
+            row[0] = ord('u')
+            row[2] = 2
+            row.extend(struct.pack('<II', first, second))
+            return raw[:8] + row + struct.pack('<I', mail_checksum(row))
+
         invalid_fields = [
+            changed_row(8, 3, b'!'),
+            changed_row(8, 12, struct.pack('<I', 2)),
+            changed_row(8, 36, struct.pack('<Q', 253402300800)),
+            attached_row(1, 0),
+            attached_row(1, 1),
+            attached_row(1, 0x7FFFFFFF),
             changed_row(read_offset, 1147, b'!'),
             changed_row(8, 123, b'!'),
             changed_row(8, 124 + body_size, b'!'),
