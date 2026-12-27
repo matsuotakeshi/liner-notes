@@ -29,7 +29,51 @@ static void check_changes(DbIndex *index) {
     assert(db_search_next(index, 1, "別の記事", 0) == 0);
 }
 
+static void check_cells(void) {
+    DbIndex index = {0};
+    DbIndex other = {0};
+    const uint64_t high = (UINT64_C(1) << 32) | 1;
+    db_open(&index, NULL, "", sizeof(uint64_t));
+    db_open(&other, NULL, "", sizeof(uint64_t));
+    uint64_t *first = db_at(&index, 0);
+    *first = 1;
+    uint64_t *second = db_at(&index, 1);
+    assert(*second == 0);
+    *second = 2;
+    for (unsigned i = 2; i < DB_CELLS; i++) {
+        uint64_t *value = db_at(&index, i);
+        assert(*value == 0);
+        *value = i + 1;
+    }
+
+    /* Refresh 0 so that 1, not 0, is written back on the next miss. */
+    assert(db_at(&index, 0) == first);
+    uint64_t *extra = db_at(&index, high);
+    assert(extra == second && *extra == 0);
+    *extra = UINT64_MAX;
+    assert(db_at(&index, high) == extra);
+    assert(db_at(&index, 0) == first && *first == 1);
+    assert(*(uint64_t *)db_at(&index, 1) == 2);
+    assert(*(uint64_t *)db_at(&index, high) == UINT64_MAX);
+    assert(*(uint64_t *)db_at(&other, high) == 0);
+    *(uint64_t *)db_at(&other, high) = 42;
+
+    for (unsigned i = 0; i < DB_CELLS; i++) {
+        assert(*(uint64_t *)db_at(&index, i) == i + 1);
+    }
+    assert(*(uint64_t *)db_at(&index, high) == UINT64_MAX);
+    db_flush(&index);
+    db_reset(&index);
+    assert(*(uint64_t *)db_at(&index, high) == 0);
+    assert(*(uint64_t *)db_at(&index, 1) == 0);
+    db_close(&index);
+    assert(*(uint64_t *)db_at(&other, high) == 42);
+    db_close(&other);
+    puts("PASS: working index eviction, full-width keys, write-back, reset and isolation");
+}
+
 int main(void) {
+    check_cells();
     DbIndex articles = {0};
     DbIndex mail = {0};
     db_open(&mail, NULL, "", sizeof(uint32_t));
