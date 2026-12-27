@@ -464,7 +464,8 @@ static void check_session_ends(const char *base) {
     assert(dj_snapshot(&log, 'T', 2, 4, 64, "60000"));
     for (unsigned i = 0; i < 1000; i++) {
         char elapsed[32];
-        snprintf(elapsed, sizeof(elapsed), "%u", (63 + i) * 1000);
+        bytes = snprintf(elapsed, sizeof(elapsed), "%u", (63 + i) * 1000);
+        assert(bytes > 0 && (size_t)bytes < sizeof(elapsed));
         assert(dj_snapshot(&log, 'T', 2, 2, 65 + i, elapsed));
     }
     assert(dj_snapshot(&log, 'O', 2, 2, 1065, "1063000"));
