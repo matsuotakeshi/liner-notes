@@ -371,6 +371,17 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(local, {'runtime_socket.h'})
         self.assertEqual(runtime.count('runtime_socket_startup ('), 1)
         self.assertEqual(runtime.count('runtime_socket_cleanup ('), 1)
+        # The process that started socket I/O owns cleanup, even when address
+        # validation or service setup fails before the event loop can start.
+        main = runtime.split('int main (', 1)[1]
+        failed = tokens('if (!runtime_socket_startup()) { return 1; }')
+        self.assertIn(failed, main)
+        live, cleanup, after = main.split(failed, 1)[1].partition('runtime_socket_cleanup (')
+        self.assertTrue(cleanup)
+        self.assertLess(live.index('runtime_socket_endpoint ('), live.index('serve ('))
+        self.assertNotRegex(live, r'\b(?:return|goto|exit)\b')
+        self.assertEqual(live.count('{'), live.count('}'))
+        self.assertIn('return ', after)
         self.assertNotRegex(runtime, r'\b(?:WSAStartup|WSACleanup|runtime_socket_retryable) \(')
         self.assertIn('runtime_socket_prepare_peer (', runtime)
         self.assertIn('runtime_socket_listen (', runtime)
