@@ -10,6 +10,8 @@
 /test-runtime-transfer.exe
 /test-runtime-io
 /test-runtime-io.exe
+/test-runtime-peers
+/test-runtime-peers.exe
 /vaultctl
 /memberctl
 /generate-scale

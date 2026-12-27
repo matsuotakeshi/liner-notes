@@ -375,6 +375,24 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
         self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
 
+    def test_runtime_slot_and_stream_helpers_do_not_dispatch_operations(self):
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_peers.c').exists():  # Archived single-unit runtime.
+            self.assertRegex(loop, r'\b(?:runtime_socket_accept|accept) \(')
+            return
+        for name in ('runtime_peers.c', 'runtime_io.c', 'runtime_transfer.c'):
+            self.assertEqual(compile_recipe('runtime').count('src/' + name), 1)
+            self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / name)), name)
+            source = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertNotRegex(
+                source,
+                r'\b(?:board_submit|board_poll|session_submit\w*|session_result|runtime_socket_close) \(',
+                name,
+            )
+        self.assertNotIn('peers . slots', loop)
+        self.assertNotIn('session.h', reachable(SRC / 'runtime_io.c'))
+        self.assertNotIn('runtime_socket.h', reachable(SRC / 'runtime_transfer.c'))
+
     def test_site_startup_does_not_own_listener_or_connection_state(self):
         runtime = SRC / 'runtime.c'
         site = SRC / 'runtime_site.c'
