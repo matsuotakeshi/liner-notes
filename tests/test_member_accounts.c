@@ -291,10 +291,14 @@ static void check_seen_pages(int replay) {
     assert(members_count() == 2);
     assert(members_find("owner") == 1 && members_find("other") == 2);
     assert(!members_find("unknown"));
-    const uint32_t articles[] = {1, 7, 8, 4095, 4096, 4097, 8192, 12287};
+    const uint32_t articles[] = {1, 7, 8, 4095, 4096, 4097, 8192, 12287, CONTENT_ID_MAX};
     size_t count = sizeof(articles) / sizeof(articles[0]);
     assert(!members_seen(1, 0) && !members_mark(1, 0, 1));
     assert(!members_seen(3, 8) && !members_mark(3, 8, 1));
+    assert(!members_seen(0, 1) && !members_mark(0, 1, 1));
+    assert(!members_seen(UINT32_MAX, 1) && !members_mark(UINT32_MAX, 1, 1));
+    assert(!members_seen(1, CONTENT_ID_MAX + 1) && !members_mark(1, CONTENT_ID_MAX + 1, 1));
+    assert(!members_seen(1, UINT32_MAX) && !members_mark(1, UINT32_MAX, 1));
     if (!replay) {
         for (size_t i = count; i > 0; i--) {
             assert(!members_seen(1, articles[i - 1]));
@@ -309,6 +313,7 @@ static void check_seen_pages(int replay) {
         assert(members_seen(1, articles[i]) == (articles[i] != 4096));
         assert(members_seen(2, articles[i]) == (articles[i] == 4096));
     }
+    assert(!members_seen(1, CONTENT_ID_MAX - 1));
     assert(!members_broken());
 }
 

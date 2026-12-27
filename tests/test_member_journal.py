@@ -637,7 +637,7 @@ def live_seen(binary):
         rows = [account(1, b'owner'), account(2, b'other')]
         source.write_bytes(journal(rows))
         subprocess.run([binary, source, 'mark'], check=True)
-        for article in (12287, 8192, 4097, 4096, 4095, 8, 7, 1):
+        for article in (0x7FFFFFFE, 12287, 8192, 4097, 4096, 4095, 8, 7, 1):
             rows.append(row('R', values=[(8, article), (12, 1)]))
         rows.append(row('R', 2, values=[(8, 4096), (12, 1)]))
         rows.append(row('R', values=[(8, 4096)]))
