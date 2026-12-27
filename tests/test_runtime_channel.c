@@ -54,8 +54,7 @@ static int authenticate(void *context, const char *user, const char *proof, int 
     return 0;
 }
 
-LnSsh *ln_ssh_accept(LnSshServer *listener, int fd, uint64_t now, LnSshAuth auth,
-                     void *context) {
+LnSsh *ln_ssh_accept(LnSshServer *listener, int fd, uint64_t now, LnSshAuth auth, void *context) {
     assert(listener == &server && fd == 7 && now == 123);
     assert(auth == authenticate && context == &peer);
     record('a');

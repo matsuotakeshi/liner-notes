@@ -5,19 +5,17 @@
 #include <stdio.h>
 
 int runtime_channel_open(Connection *c, LnSshServer *ssh, LnSshAuth authenticate, uint64_t now,
-                          TerminalMode mode, TerminalEncoding encoding) {
+                         TerminalMode mode, TerminalEncoding encoding) {
     if (ssh) {
         c->ssh = ln_ssh_accept(ssh, (int)c->fd, now, authenticate, c);
         if (!c->ssh) {
             return 0;
         }
     }
-    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : mode,
-                       runtime_io_queue, &c->io)) {
+    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : mode, runtime_io_queue, &c->io)) {
         return 0;
     }
-    if (c->terminal.mode != TERMINAL_RAW &&
-        !terminal_charset_set(&c->terminal.charset, encoding)) {
+    if (c->terminal.mode != TERMINAL_RAW && !terminal_charset_set(&c->terminal.charset, encoding)) {
         fprintf(stderr, "terminal charset unavailable for new connection\n");
         return 0;
     }

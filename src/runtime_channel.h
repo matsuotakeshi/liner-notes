@@ -21,7 +21,7 @@ typedef enum {
  * connection, including any accepted SSH handle and partial terminal.
  */
 int runtime_channel_open(Connection *c, LnSshServer *ssh, LnSshAuth authenticate, uint64_t now,
-                          TerminalMode mode, TerminalEncoding encoding);
+                         TerminalMode mode, TerminalEncoding encoding);
 
 /** Before application work, exchange SSH data and apply pending window changes.
  * A control backlog sets *timeout_ms to zero even before the channel is ready.
