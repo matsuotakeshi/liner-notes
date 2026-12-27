@@ -70,6 +70,39 @@ static void member_group_numbers(void) {
     assert(sqlite3_finalize(q) == SQLITE_OK);
 }
 
+/* Check each physical bit against the one-based SQL group number. Use a
+ * fresh savepoint so out-of-range G bits cannot leave a parent for the next case. */
+static void member_group_bits(Store *s, unsigned char event, unsigned bits) {
+    const char *query = "SELECT group_id FROM member_event_groups WHERE stream=3 AND offset=?";
+    for (unsigned group = 0; group <= bits; group++) {
+        unsigned char row[128] = {event};
+        row[4] = 7;
+        row[event == 'L' ? 16 : 24] = 1;
+        if (group) {
+            unsigned start = event == 'L' ? 12 : 8;
+            row[start + (group - 1) / 8] = (unsigned char)(1u << ((group - 1) % 8));
+        }
+        record_put32(row + 124, event_sum(row, sizeof(row)));
+        assert(sql(db, "SAVEPOINT membership"));
+        assert(row_insert(s, s->length, row, sizeof(row)) == (group <= 100));
+        if (group <= 100) {
+            sqlite3_stmt *q = NULL;
+            assert(sqlite3_prepare_v2(db, query, -1, &q, NULL) == SQLITE_OK);
+            assert(sqlite3_bind_int64(q, 1, s->length) == SQLITE_OK);
+            if (group) {
+                assert(sqlite3_step(q) == SQLITE_ROW && sqlite3_column_int(q, 0) == (int)group);
+            }
+            assert(sqlite3_step(q) == SQLITE_DONE && sqlite3_finalize(q) == SQLITE_OK);
+            s->row_bytes = 0;
+            assert(row_load(s, s->length) && s->row_bytes == sizeof(row));
+            assert(!memcmp(s->row_cache, row, sizeof(row)));
+        }
+        assert(sql(db, "ROLLBACK TO membership;RELEASE membership"));
+        assert(!sqlite3_next_stmt(db, NULL));
+        s->row_bytes = 0;
+    }
+}
+
 /* Stop after three groups, then let save() retry the same member event. */
 static void interrupted_groups(Store *s, unsigned char *r, size_t n) {
     record_put32(r + n - 4, event_sum(r, n));
@@ -234,6 +267,9 @@ static void member_fixtures(void) {
                          "CREATE TEMP TRIGGER omit_group AFTER INSERT ON member_event_groups "
                          "BEGIN DELETE FROM member_event_groups WHERE stream=NEW.stream AND "
                          "offset=NEW.offset AND group_id=NEW.group_id; END");
+    member_group_bits(&s, 'L', 32);
+    member_group_bits(&s, 'G', 128);
+    puts("PASS: empty membership and all L and G bits in normalized rows");
     member_group_numbers();
     member_block_recovery(&s);
     assert(sql(db, "INSERT INTO member_event_groups VALUES(3,520,2)")); /* L event */

@@ -198,6 +198,34 @@ static void password_headers(void) {
 }
 
 /** Each reader must reject other tags and leave its last valid result intact. */
+/* The 28 reserved bits are rejected on replay, never silently masked. */
+static void member_group_bits(void) {
+    for (unsigned i = 0; i < 128; i++) {
+        unsigned char row[128];
+        uint32_t words[4] = {0};
+        words[i / 32] = UINT32_C(1) << (i % 32);
+        member_record_groups(row, 1, 3, words, 0);
+        assert(row[8 + i / 8] == (1u << (i % 8)));
+        MemberGroupsRecord groups = {.actor = 7};
+        if (i < 100) {
+            assert(member_record_read_groups(row, &groups));
+            assert(groups.actor == 3 && !memcmp(groups.words, words, sizeof(words)));
+        } else {
+            assert(!member_record_read_groups(row, &groups));
+            assert(groups.actor == 7);
+        }
+        if (i < 32) {
+            MemberRightsRecord level;
+            member_record_level(row, 1, 3, 5, words[0], 0);
+            assert(row[12 + i / 8] == (1u << (i % 8)));
+            assert(member_record_read_rights(row, &level) && level.groups == words[0]);
+            member_record_approval(row, 1, 3, 0);
+            row[12 + i / 8] = (unsigned char)(1u << (i % 8));
+            assert(!member_record_read_rights(row, &level));
+        }
+    }
+}
+
 static void member_rights_readers(void) {
     unsigned char row[128];
     MemberRightsRecord rights;
@@ -385,6 +413,7 @@ int main(void) {
     member_event_bytes();
     preference_rows();
     notification_rows();
+    member_group_bits();
     member_rights_readers();
     member_rights_bytes();
     password_headers();
