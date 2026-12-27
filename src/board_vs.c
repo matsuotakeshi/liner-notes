@@ -13,15 +13,32 @@ static int vs_setting(uint32_t user, const char *key, uint64_t *stamp) {
     return member_settings_repository_check_get(user, MEMBER_CHECK_VS, key, stamp);
 }
 
+static sqlite3_stmt *vs_statement(const char *sql, uint32_t user) {
+    sqlite3_stmt *s = feature_key_stmt(sql, user);
+    if (s && sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) != SQLITE_OK) {
+        sqlite3_finalize(s);
+        return NULL;
+    }
+    return s;
+}
+
+static sqlite3_stmt *prepare_vs_write(uint32_t user) {
+    const char *sql = "INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?1,?2,?3,?4)"
+                      " ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=excluded.stamp";
+    return vs_statement(sql, user);
+}
+
+/* Reset retains the member and kind. Copy the key because a subtree write
+ * reuses the caller's buffer for each timestamp and presence marker. */
+static int write_vs_value(sqlite3_stmt *s, const char *key, uint64_t stamp) {
+    return sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK &&
+           sqlite3_bind_text(s, 4, key, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+           sqlite3_step(s) == SQLITE_DONE && sqlite3_reset(s) == SQLITE_OK;
+}
+
 static int vs_put(uint32_t user, const char *key, uint64_t stamp) {
-    sqlite3_stmt *s =
-        feature_stmt("INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?1,?2,?3,?4)"
-                     " ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=excluded.stamp");
-    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) == SQLITE_OK &&
-             sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK &&
-             sqlite3_bind_text(s, 4, key, -1, SQLITE_STATIC) == SQLITE_OK &&
-             sqlite3_step(s) == SQLITE_DONE;
+    sqlite3_stmt *s = prepare_vs_write(user);
+    int ok = s && write_vs_value(s, key, stamp);
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
@@ -105,23 +122,22 @@ static int read_position(uint32_t user, uint32_t board, uint64_t fallback, uint6
     return 1;
 }
 
-static int write_position(uint32_t user, uint32_t board, uint64_t stamp) {
+static int write_position(sqlite3_stmt *s, uint32_t board, uint64_t stamp) {
     char key[24];
     snprintf(key, sizeof(key), "%u:0", board);
-    if (!vs_put(user, key, stamp)) {
+    if (!write_vs_value(s, key, stamp)) {
         return 0;
     }
     snprintf(key, sizeof(key), "position:%u", board);
-    return vs_put(user, key, 1);
+    return write_vs_value(s, key, 1);
 }
 
 /* Only explicit board positions are reset. Keep the mask and reading mode. */
 static int reset_positions(const MemberActor *own, uint64_t stamp) {
-    sqlite3_stmt *s = feature_stmt("DELETE FROM news_scoped WHERE user=?1 AND kind=?2"
-                                   " AND (scope GLOB '*:0' OR scope GLOB 'position:*')");
-    int cleared = s && sqlite3_bind_int64(s, 1, own->user) == SQLITE_OK &&
-                  sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) == SQLITE_OK &&
-                  sqlite3_step(s) == SQLITE_DONE;
+    const char *sql = "DELETE FROM news_scoped WHERE user=?1 AND kind=?2"
+                      " AND (scope GLOB '*:0' OR scope GLOB 'position:*')";
+    sqlite3_stmt *s = vs_statement(sql, own->user);
+    int cleared = s && sqlite3_step(s) == SQLITE_DONE;
     return sqlite3_finalize(s) == SQLITE_OK && cleared &&
            member_core_sequencer_set(own, MEMBER_CHECK_VS, stamp) == MEMBER_CORE_OK;
 }
@@ -130,7 +146,9 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
     int subtree = q->action == VS_POINTER && q->scope;
     uint32_t start = subtree ? 1 : q->number;
     uint32_t last = subtree || q->number > CATALOG_MAX ? CATALOG_MAX : q->number;
-    for (uint32_t board = start; board <= last; board++) {
+    sqlite3_stmt *writer = NULL;
+    int ok = 1;
+    for (uint32_t board = start; ok && board <= last; board++) {
         if (board != q->number && (!catalog_exists(board) || !catalog_under(board, q->number))) {
             continue;
         }
@@ -140,24 +158,28 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
             continue;
         }
         if (access != ARTICLE_OK) {
-            return 0;
+            ok = 0;
+            break;
         }
         uint64_t stamp = q->until;
         if (q->action == VS_COMMIT) {
             /* An older scan finishing later must not undo a newer commit. */
             uint64_t previous;
             if (!read_position(q->user, board, fallback, &previous)) {
-                return 0;
+                ok = 0;
+                break;
             }
             if (stamp < previous) {
                 stamp = previous;
             }
         }
-        if (!write_position(q->user, board, stamp)) {
-            return 0;
+        /* Do not prepare a write until the first eligible board. */
+        if (!writer) {
+            writer = prepare_vs_write(q->user);
         }
+        ok = writer && write_position(writer, board, stamp);
     }
-    return 1;
+    return sqlite3_finalize(writer) == SQLITE_OK && ok;
 }
 
 static int save_positions(const BoardRequest *q, const ArticleActor *actor, const MemberActor *own,
