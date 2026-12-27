@@ -8,6 +8,8 @@
 /test-runtime-poll.exe
 /test-runtime-transfer
 /test-runtime-transfer.exe
+/test-runtime-io
+/test-runtime-io.exe
 /vaultctl
 /memberctl
 /generate-scale

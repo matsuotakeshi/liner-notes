@@ -36,6 +36,7 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 #include "runtime_socket.h"
+#include "runtime_io.h"
 #include "runtime_poll.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -54,25 +55,20 @@ static uint64_t now_ms(void) {
 }
 #endif
 
-#define CAP (INPUT_LINE_MAX + 4096)
-#define OUT_CAP (CONTENT_DISPLAY * 2)
-_Static_assert(CAP <= INT_MAX && OUT_CAP <= INT_MAX, "socket transfer count must fit int");
 #include <stddef.h>
 typedef struct {
     RuntimeSocket fd;
     char peer[64];
-    uint64_t rx_bytes, tx_bytes;
     int userlog_registered;
     ConnectionClock clock;
     LnSsh *ssh;
     int ssh_input_held, charset_explicit;
-    Session app;
-    Terminal terminal;
-    unsigned char input[CAP], output[OUT_CAP];
-    size_t used;
-    ConnectionOutput pending;
     Door *door;
     RuntimeTransfer transfer;
+    /* Each of the remaining members owns its own cleanup on drop. */
+    Session app;
+    Terminal terminal;
+    RuntimeIo io;
 } Connection;
 /* Only the event loop owns these slots. Count attached sockets, including
  * those starting authentication or draining a final reply. */
@@ -129,30 +125,11 @@ static int finish_userlog(const Connection *c) {
     return userlog_update(slot, c->app.core.user, now_ms()) && userlog_disconnect(slot, now_ms());
 }
 
-/* Only the received prefix may contain data. Keep the next command intact
- * and erase the vacated tail, including duplicate bytes after a move. */
-static void consume_input(Connection *c, size_t consumed) {
-    if (!consumed) {
-        return;
-    }
-    c->used -= consumed;
-    if (c->used) {
-        memmove(c->input, c->input + consumed, c->used);
-    }
-    OPENSSL_cleanse(c->input + c->used, consumed);
-}
-
 /* Both sides of a Door transition and an interrupted scan drop queued
  * keystrokes as well as partial text. Leave protocol negotiation intact. */
 static void discard_typeahead(Connection *c) {
-    consume_input(c, c->used);
+    runtime_io_discard_input(&c->io);
     terminal_clear(&c->terminal);
-}
-
-/* Include previously sent bytes and any stale tail left by compaction. */
-static void discard_output(Connection *c) {
-    OPENSSL_cleanse(c->output, c->pending.highwater);
-    c->pending = (ConnectionOutput){0};
 }
 
 /* Attach before session initialization can query WHO. Failed starts take
@@ -202,13 +179,8 @@ static void drop(Connection *c) {
     }
     session_dispose(&c->app);
     terminal_dispose(&c->terminal);
-    /* Only output bytes ever written can contain data. Avoid touching several
-     * MiB of unused BSS for each idle connection while shutting down. */
-    OPENSSL_cleanse(c->input, sizeof(c->input));
-    discard_output(c);
+    runtime_io_dispose(&c->io);
     OPENSSL_cleanse(c, offsetof(Connection, app));
-    OPENSSL_cleanse((char *)c + offsetof(Connection, used),
-                    sizeof(*c) - offsetof(Connection, used));
     release_slot(c);
 }
 
@@ -229,16 +201,13 @@ static ConnectionState connection_state(Connection *c) {
                              .editing = ui.editing};
 }
 static int output_ready(const Connection *c) {
-    return connection_output_ready(c->pending.queued, sizeof(c->output));
+    return connection_output_ready(c->io.pending.queued, sizeof(c->io.output));
 }
 
 static int app_drained(void *context) {
-    return ((Connection *)context)->pending.queued == 0;
+    return ((Connection *)context)->io.pending.queued == 0;
 }
-static int queue_bytes(void *context, const unsigned char *data, size_t size) {
-    Connection *c = context;
-    return connection_output_append(&c->pending, c->output, sizeof(c->output), data, size);
-}
+
 static int app_write(void *context, const char *data, size_t size) {
     Connection *c = context;
     Terminal *t = &c->terminal;
@@ -382,9 +351,9 @@ static void summarize_connection(Connection *c, ConnectionSummary *row) {
     snprintf(row->peer, sizeof(row->peer), "%s", c->peer);
     row->elapsed = connection_elapsed(now_ms(), c->clock.started) / 1000;
     row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
-    row->rx = c->rx_bytes;
-    row->tx = c->tx_bytes;
-    row->queued = c->pending.queued;
+    row->rx = c->io.rx_bytes;
+    row->tx = c->io.tx_bytes;
+    row->queued = c->io.pending.queued;
     row->columns = c->app.connection.columns;
     row->rows = c->app.connection.rows;
 }
@@ -538,13 +507,13 @@ static StreamResult forward_stream_input(Connection *c, StreamDestination destin
     size_t consumed = 0;
     const int to_door = destination == STREAM_DOOR;
     StreamResult result = STREAM_CONTINUE;
-    while (allow_input && consumed < c->used) {
+    while (allow_input && consumed < c->io.used) {
         int room = to_door ? door_room(c->door) : zhost_room(c->transfer.host);
         if (!room) {
             break;
         }
         unsigned char byte;
-        int decoded = terminal_binary_receive(&c->terminal, c->input[consumed++], &byte);
+        int decoded = terminal_binary_receive(&c->terminal, c->io.input[consumed++], &byte);
         if (decoded < 0) {
             return STREAM_DISCONNECT;
         }
@@ -563,7 +532,7 @@ static StreamResult forward_stream_input(Connection *c, StreamDestination destin
             break;
         }
     }
-    consume_input(c, consumed);
+    runtime_io_consume(&c->io, consumed);
     return result;
 }
 
@@ -574,10 +543,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
     }
     RuntimeTransfer *transfer = &c->transfer;
     if (transfer->drain.finished) {
-        int discarded = c->used != 0;
-        if (discarded) {
-            consume_input(c, c->used);
-        }
+        int discarded = runtime_io_discard_input(&c->io);
         return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
     }
     if (!transfer->host) {
@@ -595,7 +561,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
             return 0;
         }
         if (step == RUNTIME_TRANSFER_DRAINING) {
-            consume_input(c, c->used);
+            runtime_io_discard_input(&c->io);
             return 1;
         }
     }
@@ -656,7 +622,7 @@ static void restore_charset(void *context, TerminalEncoding saved) {
 }
 
 static int handle_scan_input(Connection *c, uint64_t now) {
-    int stop = terminal_receive_interrupt(&c->terminal, c->input, c->used);
+    int stop = terminal_receive_interrupt(&c->terminal, c->io.input, c->io.used);
     if (stop < 0) {
         return 0;
     }
@@ -665,7 +631,7 @@ static int handle_scan_input(Connection *c, uint64_t now) {
         discard_typeahead(c);
         session_scan_stop(&c->app);
     } else {
-        consume_input(c, c->used);
+        runtime_io_discard_input(&c->io);
     }
     return 1;
 }
@@ -740,12 +706,12 @@ static int can_process_input(const Connection *c) {
 /* A buffered stop key takes priority over starting the next article. */
 static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
-    if (allow_input && c->used && session_auto_read(s) && !handle_scan_input(c, now)) {
+    if (allow_input && c->io.used && session_auto_read(s) && !handle_scan_input(c, now)) {
         return 0;
     }
     /* The stop key may have ended the scan. Only a stalled scan needs
      * the deadline-only path, and it still has to observe that change. */
-    int blocked = (!allow_input && c->used) || !output_ready(c);
+    int blocked = (!allow_input && c->io.used) || !output_ready(c);
     if (blocked && session_auto_read(s)) {
         session_tick_deadlines(s, now);
     } else {
@@ -767,8 +733,8 @@ static int advance_interactive(Connection *c, uint64_t now, int allow_input) {
     }
     size_t consumed = 0;
     terminal_set_binary(&c->terminal, s->connection.binary);
-    while (consumed < c->used) {
-        unsigned char input = c->input[consumed++];
+    while (consumed < c->io.used) {
+        unsigned char input = c->io.input[consumed++];
         InputStep step = s->connection.binary ? receive_frame_byte(c, input, now)
                                               : receive_text_byte(c, input, now);
         if (step == INPUT_DISCONNECT) {
@@ -778,7 +744,7 @@ static int advance_interactive(Connection *c, uint64_t now, int allow_input) {
             break;
         }
     }
-    consume_input(c, consumed);
+    runtime_io_consume(&c->io, consumed);
     return s->core.active;
 }
 
@@ -801,9 +767,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
 }
 
 static void discard_pending_input(Connection *c) {
-    c->used = 0;
-    discard_output(c);
-    OPENSSL_cleanse(c->input, sizeof(c->input));
+    runtime_io_discard(&c->io);
     terminal_clear(&c->terminal);
 }
 
@@ -907,7 +871,7 @@ static void complete_session(BoardResult *r) {
     int ssh_reply =
         c->ssh && ln_ssh_auth_pending(c->ssh) && session_core_matches_ssh_auth(&c->app.core, r);
     if (ssh_reply) {
-        discard_output(c);
+        runtime_io_discard_output(&c->io);
     }
     apply_session_reply(c, r);
     if (ssh_reply) {
@@ -967,53 +931,10 @@ static int check_session_time(Connection *c, uint64_t now) {
     return 1;
 }
 
-static size_t receive_window(const Connection *c) {
-    return connection_receive_window(c->used, CAP);
-}
-
-static int write_pending(Connection *c) {
-    const unsigned char *data = c->output + c->pending.head;
-    size_t size = c->pending.queued;
-    int written =
-        c->ssh ? ln_ssh_write(c->ssh, data, size) : runtime_socket_write(c->fd, data, size);
-    if (written <= 0) {
-        return written == 0;
-    }
-    if (!connection_output_consume(&c->pending, (size_t)written)) {
-        return 0;
-    }
-    c->tx_bytes += (size_t)written;
-    return 1;
-}
-
-static int read_available(Connection *c, size_t size) {
-    unsigned char *data = c->input + c->used;
-    int received =
-        c->ssh ? ln_ssh_read(c->ssh, data, size) : runtime_socket_read(c->fd, data, size);
-    if (received < 0) {
-        return 0;
-    }
-    c->used += (size_t)received;
-    c->rx_bytes += (size_t)received;
-    return 1;
-}
-
-static int exchange_ssh_bytes(Connection *c) {
-    if (c->pending.queued && !write_pending(c)) {
-        return 0;
-    }
-    /* Recheck pressure after the write. Control messages may still hold input. */
-    if (c->ssh_input_held) {
-        return 1;
-    }
-    size_t size = connection_read_budget(receive_window(c), c->pending.queued, sizeof(c->output));
-    return !size || read_available(c, size);
-}
-
 /* Channel I/O can enqueue window changes. Apply them to both the session and
  * the current Door before consuming input. A backlog requests an immediate poll. */
 static int advance_ssh(Connection *c, uint64_t now, int *timeout) {
-    if (ln_ssh_ready(c->ssh) && !exchange_ssh_bytes(c)) {
+    if (ln_ssh_ready(c->ssh) && !runtime_io_ssh(&c->io, c->ssh, c->ssh_input_held)) {
         return 0;
     }
     LnSshPumpResult control = ln_ssh_pump(c->ssh, now);
@@ -1094,8 +1015,8 @@ static int start_terminal(Connection *c, LnSshServer *ssh) {
             return 0;
         }
     }
-    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode, queue_bytes,
-                       c)) {
+    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode, runtime_io_queue,
+                       &c->io)) {
         return 0;
     }
     if (c->terminal.mode != TERMINAL_RAW &&
@@ -1173,9 +1094,9 @@ static short socket_interests(const Connection *c, ConnectionPollPlan plan) {
 static int watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &peers.slots[slot];
     Session *s = &c->app;
-    ConnectionPollInput input = {.window = receive_window(c),
-                                 .queued = c->pending.queued,
-                                 .output_capacity = sizeof(c->output),
+    ConnectionPollInput input = {.window = runtime_io_window(&c->io),
+                                 .queued = c->io.pending.queued,
+                                 .output_capacity = sizeof(c->io.output),
                                  .closing = s->core.closing,
                                  .ssh_input_held = c->ssh_input_held,
                                  .zmodem = s->connection.zmodem};
@@ -1191,7 +1112,7 @@ static int watch_session(RuntimePoll *poll, int slot, uint64_t now) {
             return 0;
         }
     }
-    int input_ready = c->used && can_process_input(c);
+    int input_ready = c->io.used && can_process_input(c);
     poll->timeout_ms =
         connection_poll_timeout(poll->timeout_ms, input.zmodem, input_ready, s->core.wake, now);
     return runtime_poll_watch(poll, c->fd, socket_interests(c, plan), slot);
@@ -1234,19 +1155,11 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
     return 1;
 }
 
-/* SSH channel I/O runs in advance_ssh. Plain sockets flush before reading,
- * including when the peer hangs up in the same poll cycle. */
-static int exchange_plain_bytes(Connection *c, short events) {
-    if ((events & POLLOUT) && !write_pending(c)) {
-        return 0;
-    }
-    return !(events & POLLIN) || read_available(c, receive_window(c));
-}
-
+/* SSH exchanges data in advance_ssh. Process plain readiness before hangup. */
 static void handle_socket(Connection *c, short events) {
     int failed = events & (POLLERR | POLLNVAL);
     if (!failed && !c->ssh) {
-        failed = !exchange_plain_bytes(c, events);
+        failed = !runtime_io_plain(&c->io, c->fd, events & POLLIN, events & POLLOUT);
     }
     if (failed || (events & POLLHUP)) {
         drop(c);
