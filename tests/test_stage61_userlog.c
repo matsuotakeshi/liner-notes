@@ -499,6 +499,54 @@ static void check_session_ends(const char *base) {
     puts("PASS: session endpoints beyond the page, repeated login and recovered checkpoint");
 }
 
+static void check_all_usage(uint64_t now, uint64_t logins, uint64_t seconds) {
+    UserlogReport all, first, last;
+    assert(!userlog_snapshot(0, 0, 1, 1, now, &all));
+    assert(!userlog_snapshot(1, 0, 0, 1, now, &first));
+    assert(!userlog_snapshot(MEMBER_MAX, 0, 0, 1, now, &last));
+    assert(all.logins == logins && all.logins == first.logins + last.logins);
+    assert(all.last == (first.last > last.last ? first.last : last.last));
+    assert(all.seconds == seconds);
+}
+
+/* Count fractional seconds across members before rounding, but never add
+ * the uncheckpointed part of a live session to the saved totals. */
+static void check_combined_usage(const char *base) {
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.combined", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', MEMBER_MAX, 0, 0, "3 750 1234"));
+    assert(dj_snapshot(&log, 'S', 1, 0, 0, "2 750 2314"));
+    dj_close(&log);
+
+    unsigned keep = userlog_keep;
+    userlog_keep = 1;
+    assert(userlog_open_file(path));
+    check_all_usage(0, 5, 1);
+    assert(userlog_connect(7, "RAW", 1000));
+    assert(userlog_update(7, 1, 1000));
+    assert(userlog_connect(2, "TELNET", 1500));
+    assert(userlog_update(2, MEMBER_MAX, 1500));
+    check_all_usage(2000, 7, 3);
+    assert(userlog_update(7, 1, 61000));
+    check_all_usage(62000, 7, 123);
+    check_all_usage(500, 7, 61);
+    assert(userlog_disconnect(2, 62500));
+    assert(userlog_update(7, MEMBER_MAX, 63500));
+    check_all_usage(64500, 8, 126);
+    assert(userlog_disconnect(7, 65500));
+    check_all_usage(66000, 8, 127);
+    userlog_close();
+
+    assert(userlog_open_file(path));
+    check_all_usage(67000, 8, 127);
+    userlog_close();
+    userlog_keep = keep;
+    puts("PASS: combined fractional usage, live sessions, retention and restart");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -561,6 +609,7 @@ int main(int argc, char **argv) {
     check_timed_retention(argv[1]);
     check_login_ordinals(argv[1]);
     check_session_ends(argv[1]);
+    check_combined_usage(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
