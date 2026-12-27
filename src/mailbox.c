@@ -292,9 +292,9 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     uint64_t stamp = record_get64(r + MAIL_TIME_OFFSET);
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
         (kind == 'W' && id != record_get32(r + MAIL_SEQUENCE_OFFSET)) || actor != from ||
-        (kind == 'G' && (from || parent || r[MAIL_DRAFT_FLAG_OFFSET])) || !members_name(to) || parent > count ||
-        title_bytes > MAIL_TITLE_BYTES || body_bytes > CONTENT_BODY || body_bytes > row_size - MAIL_ROW_BASE ||
-        stamp > 253402300799ULL) {
+        (kind == 'G' && (from || parent || r[MAIL_DRAFT_FLAG_OFFSET])) || !members_name(to) ||
+        parent > count || title_bytes > MAIL_TITLE_BYTES || body_bytes > CONTENT_BODY ||
+        body_bytes > row_size - MAIL_ROW_BASE || stamp > 253402300799ULL) {
         return 0;
     }
     if (parent && !valid_reply(parent, from, to)) {
@@ -304,10 +304,12 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
         return 0;
     }
     MailMessage m = {0};
-    if (!decode_attachments(r, row_size, MAIL_BODY_OFFSET + body_bytes, attach_count, &m.attachments)) {
+    if (!decode_attachments(r, row_size, MAIL_BODY_OFFSET + body_bytes, attach_count,
+                            &m.attachments)) {
         return 0;
     }
-    if (memchr(r + MAIL_TITLE_OFFSET, 0, title_bytes) || memchr(r + MAIL_BODY_OFFSET, 0, body_bytes)) {
+    if (memchr(r + MAIL_TITLE_OFFSET, 0, title_bytes) ||
+        memchr(r + MAIL_BODY_OFFSET, 0, body_bytes)) {
         return 0;
     }
     m.id = id;
@@ -394,8 +396,10 @@ static int apply(const unsigned char *r, size_t row_size) {
     }
     uint32_t id = record_get32(r + MAIL_ID_OFFSET);
     uint32_t actor = record_get32(r + MAIL_ACTOR_OFFSET);
-    if ((r[MAIL_COUNT_OFFSET] && !multiple) || r[MAIL_RESERVED_OFFSET] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
-        actor > MEMBER_MAX || (r[MAIL_DRAFT_FLAG_OFFSET] && (kind != 'S' || r[MAIL_DRAFT_FLAG_OFFSET] != 1 || !draft_at(actor)->id))) {
+    if ((r[MAIL_COUNT_OFFSET] && !multiple) || r[MAIL_RESERVED_OFFSET] ||
+        (!(kind == 'G' && actor == 0) && !members_name(actor)) || actor > MEMBER_MAX ||
+        (r[MAIL_DRAFT_FLAG_OFFSET] &&
+         (kind != 'S' || r[MAIL_DRAFT_FLAG_OFFSET] != 1 || !draft_at(actor)->id))) {
         return 0;
     }
     if (kind == 'S' || kind == 'G' || kind == 'W') {
