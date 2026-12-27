@@ -149,9 +149,8 @@ static int resolve_chat_log_path(RuntimeOptions *options) {
 
 int runtime_site_start_board(RuntimeOptions *options) {
     const char *members = options->members_file;
-    if (options->board_file &&
-        !board_start_config(options->board_file, members, options->catalog_file,
-                            options->admins_path)) {
+    if (options->board_file && !board_start_config(options->board_file, members,
+                                                   options->catalog_file, options->admins_path)) {
         return 1;
     }
     if (!open_startup_user_log(options)) {

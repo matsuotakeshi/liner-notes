@@ -388,7 +388,12 @@ class SessionBoundaries(unittest.TestCase):
         loop = tokens(runtime.read_text(encoding='utf-8'))
         services = tokens(site.read_text(encoding='utf-8'))
         self.assertNotRegex(services, r'\b(?:peers|ConnectionCursor|ln_ssh_server)\b')
-        for call in ('storage_init', 'storage_init_structured', 'board_start_config', 'chat_log_open'):
+        for call in (
+            'storage_init',
+            'storage_init_structured',
+            'board_start_config',
+            'chat_log_open',
+        ):
             self.assertIn(call + ' (', services)
             self.assertNotIn(call + ' (', loop)
 
