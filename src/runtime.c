@@ -353,24 +353,42 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
     return result != START_LOG_FAILED;
 }
 
-/* Dropping a drained session is normal. Only a failed registration stops the loop. */
-static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now) {
+typedef enum { WATCH_READY, WATCH_DROP, WATCH_FAILED } SessionWatch;
+
+/* Only the cursor owner releases the slot. A journal or registration failure
+ * stops preparation but leaves the already registered prefix intact. */
+static SessionWatch watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now,
+                                  RuntimeSessions *sessions) {
     Connection *c = cursor->current;
     Session *s = &c->app;
+    if (!userlog_update(cursor->slot, s->core.user, now) || !userlog_maintain()) {
+        fprintf(stderr, "userlog: write failed\n");
+        return WATCH_FAILED;
+    }
+    if (!advance_connection(c, now, &poll->timeout_ms, sessions)) {
+        return WATCH_DROP;
+    }
+    /* Login or logout may have changed the recorded identity in this pass. */
+    if (!userlog_update(cursor->slot, s->core.user, now)) {
+        return WATCH_FAILED;
+    }
+
     int zmodem = s->connection.zmodem;
     ConnectionPollPlan plan =
         runtime_io_poll_plan(&c->io, s->core.closing, c->ssh_input_held, zmodem);
     if (plan.drop) {
-        drop(c);
-        return 1;
+        return WATCH_DROP;
     }
     if (zmodem && !runtime_poll_wakeup(poll, zhost_control_fd(c->transfer.host))) {
-        return 0;
+        return WATCH_FAILED;
     }
     int input_ready = runtime_interactive_buffered(c);
     poll->timeout_ms =
         connection_poll_timeout(poll->timeout_ms, zmodem, input_ready, s->core.wake, now);
-    return runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot);
+    if (!runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot)) {
+        return WATCH_FAILED;
+    }
+    return WATCH_READY;
 }
 
 static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh,
@@ -387,18 +405,12 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
     uint64_t now = now_ms();
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
-        Connection *c = cursor.current;
-        if (!userlog_update(cursor.slot, c->app.core.user, now) || !userlog_maintain()) {
-            fprintf(stderr, "userlog: write failed\n");
+        SessionWatch result = watch_session(poll, &cursor, now, sessions);
+        if (result == WATCH_FAILED) {
             return 0;
         }
-        if (!advance_connection(c, now, &poll->timeout_ms, sessions)) {
-            drop(c);
-            continue;
-        }
-        if (!userlog_update(cursor.slot, c->app.core.user, now) ||
-            !watch_session(poll, &cursor, now)) {
-            return 0;
+        if (result == WATCH_DROP) {
+            drop(cursor.current);
         }
     }
     return 1;
