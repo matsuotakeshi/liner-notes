@@ -491,7 +491,7 @@ class SessionBoundaries(unittest.TestCase):
                 if callback == 'runtime_complete_result' and path.name == 'runtime_completion.c':
                     continue  # Definition, checked separately from the sole caller.
                 calls.setdefault(callback, []).append(path.name)
-        owner = 'runtime_queue.c' if (SRC / 'runtime_queue.c').exists() else 'runtime.c'
+        owner = 'runtime_queue.c'
         self.assertEqual(
             calls,
             {
@@ -520,7 +520,20 @@ class SessionBoundaries(unittest.TestCase):
         )
         self.assertEqual(dispatch.count('session_result ('), 1)
         self.assertNotIn('session_result (', loop)
-        self.assertEqual(loop.count('runtime_complete_result ('), 1)
+        queue = SRC / 'runtime_queue.c'
+        for target in ('runtime', 'test-runtime-queue'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_queue.c'), 1)
+        self.assertEqual(PRIVATE_HEADERS.intersection(reachable(queue)), {'board.h'})
+        self.assertNotIn('board.h', reachable(SRC / 'runtime.c'))
+        worker = tokens(queue.read_text(encoding='utf-8'))
+        self.assertEqual(worker.count('runtime_complete_result ('), 1)
+        self.assertNotRegex(
+            worker,
+            r'\b(?:session_submit\w*|session_result|runtime_socket_close|runtime_peers_release) \(',
+        )
+        self.assertNotIn('runtime_complete_result (', loop)
+        for name in ('runtime_queue_watch', 'runtime_queue_route', 'runtime_queue_drain'):
+            self.assertEqual(loop.split().count(name), 1)
 
     def test_site_startup_does_not_own_listener_or_connection_state(self):
         runtime = SRC / 'runtime.c'

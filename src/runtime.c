@@ -7,15 +7,12 @@
 #include "runtime_transfer.h"
 #include "connection_core.h"
 #include <stdio.h>
-#include <openssl/crypto.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <signal.h>
-#include "board.h"
 #include "app_limits.h"
 #include "userlog.h"
 #include "session.h"
-#include "session_io.h"
 #include "ssh_transport.h"
 #include "doors.h"
 #include "door_lock.h"
@@ -30,7 +27,7 @@
 #include "runtime_deadlines.h"
 #include "runtime_records.h"
 #include "runtime_services.h"
-#include "runtime_completion.h"
+#include "runtime_queue.h"
 #include "runtime_zmodem.h"
 #include "runtime_door.h"
 #include "runtime_channel.h"
@@ -93,18 +90,6 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
     return session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED;
 }
 
-static RuntimeZmodemRoute zroute_request(const Session *session, int generation, const char *line) {
-    /* The event loop routes one helper line at a time. Session rebuilds the
-     * request on every retry. The worker queue copies it before returning. */
-    static BoardRequest request;
-    RuntimeZmodemRoute route = RUNTIME_ZMODEM_REJECTED;
-    if (session_transfer_helper_request(session, generation, line, &request)) {
-        route = board_submit(&request) ? RUNTIME_ZMODEM_QUEUED : RUNTIME_ZMODEM_BUSY;
-    }
-    OPENSSL_cleanse(&request, sizeof(request));
-    return route;
-}
-
 /* The poll preparation loop owns teardown. Never release the slot here:
  * a failed step must skip both the idle check and the next log update. */
 static int advance_application(Connection *c, uint64_t now, int allow_input,
@@ -113,27 +98,9 @@ static int advance_application(Connection *c, uint64_t now, int allow_input,
         return runtime_door_advance(c, now, allow_input);
     }
     if (c->app.connection.zmodem) {
-        return runtime_zmodem_advance(c, now, allow_input, launcher, zroute_request);
+        return runtime_zmodem_advance(c, now, allow_input, launcher, runtime_queue_route);
     }
     return runtime_interactive_advance(c, now, allow_input);
-}
-
-/* Reuse one worker result. Committed effects survive requester disconnect and
- * must reach their recipients before the originating session sees the reply. */
-static void drain_board_results(const RuntimeServices *services) {
-    static SessionAccountEpochs account_epochs;
-    /* The sole runtime thread drains replies synchronously and never re-enters
-     * this pump. Keep the large reply off the stack alongside the epoch table.
-     * Both workers overwrite the entire reply on each successful poll. */
-    static BoardResult completion;
-    board_completion_drain();
-    if (!board_poll(&completion)) {
-        return;
-    }
-    do {
-        runtime_complete_result(services, &account_epochs, &completion);
-    } while (board_poll(&completion));
-    OPENSSL_cleanse(&completion, sizeof(completion));
 }
 
 static int advance_connection(Connection *c, uint64_t now, int *timeout,
@@ -233,7 +200,7 @@ static int prepare_poll(RuntimePoll *poll, const RuntimeListeners *listeners,
         !runtime_poll_watch(poll, ln_ssh_listener(listeners->ssh), POLLIN, RUNTIME_POLL_SSH)) {
         return 0;
     }
-    if (!runtime_poll_wakeup(poll, board_completion_fd())) {
+    if (!runtime_queue_watch(poll)) {
         return 0;
     }
     uint64_t now = now_ms();
@@ -308,7 +275,7 @@ static int run_event_loop(const RuntimeListeners *listeners, RuntimeSessions *se
             break;
         }
         zhost_reap(now_ms());
-        drain_board_results(&services);
+        runtime_queue_drain(&services);
         doors_reap();
         if (!poll_connections(listeners, sessions)) {
             return 1;
