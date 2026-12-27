@@ -37,6 +37,7 @@ static size_t used;
 static uint64_t ticks;
 static int secure;
 static int expected_slot;
+static RuntimeRecordResult finish_result;
 
 static void record(char event) {
     assert(peer->owner && peer->owner->occupied == 1);
@@ -143,6 +144,14 @@ static int client_eof(int timeout_ms) {
     return runtime_socket_read(client, &byte, 1) < 0;
 }
 
+RuntimeRecordResult runtime_records_finish(const Connection *c, uint64_t (*now_ms)(void)) {
+    assert(c == peer && runtime_peers_slot(c) == expected_slot && now_ms == clock_ms);
+    assert(c->userlog_registered == (stage == STAGE_ACTIVE));
+    assert(c->ssh == (secure ? &channel : NULL) && !client_eof(0));
+    record('F');
+    return finish_result;
+}
+
 void ln_ssh_free(LnSsh *ssh) {
     assert(ssh == (secure ? &channel : NULL) && !client_eof(0));
     record('S');
@@ -214,10 +223,13 @@ static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const c
     unsigned long next_id = step == STAGE_CHANNEL_ERROR ? 81 : 82;
     assert(peers.next_session_id == (step == STAGE_EXHAUSTED ? 0 : next_id));
     used = 0;
-    runtime_connection_dispose(peer);
-    assert(!strcmp(events, "DT-SAEB"));
+    assert(runtime_connection_dispose(peer, clock_ms) == finish_result);
+    assert(!strcmp(events, "FDT-SAEB"));
     assert(!peers.occupied && !peers.scan_end && !peer->owner &&
            peer->fd == RUNTIME_SOCKET_INVALID);
+    used = 0;
+    assert(runtime_connection_dispose(peer, clock_ms) == RUNTIME_RECORDS_OK);
+    assert(!used);
     runtime_socket_close(client);
     runtime_peers_dispose(&peers);
     peer = NULL;
@@ -225,11 +237,16 @@ static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const c
 
 static void check_slot(void) {
     for (secure = 0; secure <= 1; secure++) {
+        finish_result = RUNTIME_RECORDS_OK;
         check_stage(STAGE_CHANNEL_ERROR, RUNTIME_START_REJECTED, 1, "C");
         check_stage(STAGE_EXHAUSTED, RUNTIME_START_REJECTED, 1, "C");
         check_stage(STAGE_INACTIVE, RUNTIME_START_REJECTED, 1, "CIU");
         check_stage(STAGE_LOG_ERROR, RUNTIME_START_LOG_FAILED, 1, "CIUL");
         check_stage(STAGE_ACTIVE, RUNTIME_START_READY, 0, "CIUL+");
+        check_stage(STAGE_ACTIVE, RUNTIME_START_READY, 1, "CIULRN+");
+        finish_result = RUNTIME_PREFERENCES_FAILED;
+        check_stage(STAGE_ACTIVE, RUNTIME_START_READY, 0, "CIUL+");
+        finish_result = RUNTIME_JOURNAL_FAILED;
         check_stage(STAGE_ACTIVE, RUNTIME_START_READY, 1, "CIULRN+");
     }
 }

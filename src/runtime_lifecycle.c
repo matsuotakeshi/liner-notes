@@ -41,10 +41,15 @@ RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
     return RUNTIME_START_READY;
 }
 
-void runtime_connection_dispose(Connection *c) {
+RuntimeRecordResult runtime_connection_dispose(Connection *c, uint64_t (*now_ms)(void)) {
+    if (c->fd == RUNTIME_SOCKET_INVALID) {
+        return RUNTIME_RECORDS_OK;
+    }
+    RuntimeRecordResult records = runtime_records_finish(c, now_ms);
     runtime_door_stop(c);
     runtime_transfer_stop(&c->transfer);
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
+    /* SSH owns its duplicate. The slot still owns the original socket. */
     ln_ssh_free(c->ssh);
     c->ssh = NULL;
     runtime_socket_close(c->fd);
@@ -52,4 +57,5 @@ void runtime_connection_dispose(Connection *c) {
     terminal_dispose(&c->terminal);
     runtime_io_dispose(&c->io);
     runtime_peers_release(c);
+    return records;
 }

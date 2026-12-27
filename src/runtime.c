@@ -57,20 +57,15 @@ static void stop(int sig) {
     stopping = 1;
 }
 
-/* The attached slot owns the original socket even on a partial start.
- * SSH owns its duplicate. Keep the slot occupied until disposal is complete. */
+/* Keep errors sticky across subsequent disconnects, including shutdown. */
 static void drop(Connection *c) {
-    if (c->fd == RUNTIME_SOCKET_INVALID) {
-        return;
-    }
-    RuntimeRecordResult records = runtime_records_finish(c, now_ms);
+    RuntimeRecordResult records = runtime_connection_dispose(c, now_ms);
     if (records != RUNTIME_RECORDS_OK) {
         record_failed = 1;
     }
     if (records == RUNTIME_JOURNAL_FAILED) {
         stopping = 1;
     }
-    runtime_connection_dispose(c);
 }
 
 static int ssh_authenticate(void *context, const char *name, const char *proof, int key) {

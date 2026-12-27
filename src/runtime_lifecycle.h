@@ -6,6 +6,7 @@
  */
 #include "runtime_options.h"
 #include "runtime_peers.h"
+#include "runtime_records.h"
 
 /** Owned by serve for one event loop. Both listeners use the same station
  * defaults, UI registry, shutdown schedule and transfer sequence.
@@ -34,9 +35,13 @@ RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
                                       const RuntimeSessions *sessions, LnSshAuth authenticate,
                                       uint64_t (*now_ms)(void));
 
-/** Called once after recording the disconnect, even on partial startup.
- * Release the slot only after stopping its helpers and disposing all state.
+/** Record a disconnect and release the attached slot, even on partial startup.
+ * @param c Attached slot or an already vacant slot. Do not reuse a stale pointer
+ *          after the slot has been reassigned to another connection.
+ * @param now_ms Monotonic clock for the final journal operations.
+ * @return Recording status after all resources have been released. A vacant
+ *         slot needs no work and returns RUNTIME_RECORDS_OK.
  */
-void runtime_connection_dispose(Connection *c);
+RuntimeRecordResult runtime_connection_dispose(Connection *c, uint64_t (*now_ms)(void));
 
 #endif
