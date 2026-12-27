@@ -21,9 +21,14 @@ typedef struct {
 typedef struct {
     uint32_t id, user, connection;
     char kind;
-    uint64_t at, elapsed;
-    /* Rebuilt in memory on replay. Only connection starts carry transport,
-     * and only logins carry a member's lifetime ordinal. */
+    uint64_t at;
+    /* Rebuilt during replay. Positions are one-based, zero means absent.
+     * No pointers into the growable event array survive an append. */
+    union {
+        size_t active_login;  /* C */
+        size_t last_duration; /* L */
+        uint64_t elapsed;     /* T, O, E, X */
+    };
     union {
         char transport[8];
         uint64_t ordinal;
@@ -142,6 +147,42 @@ static int closes_connection(char kind) {
     return kind == 'E' || kind == 'X';
 }
 
+/** Resolve a connection in this ledger after its summary prefix.
+ * @param id Journal ID of the connection start, not a runtime slot.
+ * @param before Exclusive event index, at most count.
+ * @return Borrowed start until the next append or reset, or NULL if absent.
+ */
+static Event *connection_start(uint32_t id, size_t before) {
+    if (!before || id < events[0].id) {
+        return NULL;
+    }
+    size_t start = id - events[0].id;
+    if (start >= before || events[start].kind != 'C' || events[start].id != id) {
+        return NULL;
+    }
+    return &events[start];
+}
+
+/** Update the start and login positions just before storing an accepted event.
+ * @param event Validated login or duration record for the reserved slot at count.
+ * A checkpoint replaces the previous one. Logout or disconnect seals the
+ * duration even if the same member returns.
+ */
+static void index_session(const Event *event) {
+    Event *start = connection_start(event->connection, count);
+    if (!start) {
+        return;
+    }
+    if (event->kind == 'L') {
+        start->active_login = count + 1;
+    } else if (start->active_login) {
+        events[start->active_login - 1].last_duration = count + 1;
+        if (event->kind != 'T') {
+            start->active_login = 0;
+        }
+    }
+}
+
 /** Apply one event to a reserved entry and the selected connection.
  * The live writer supplies its slot. Replay resolves the recorded connection
  * number instead, because runtime slot numbers are never stored on disk. */
@@ -157,8 +198,10 @@ static int apply_event(void *context, const DurableRow *row) {
             return 0;
         }
         slot->id = row->sequence;
+        event.active_login = 0;
         snprintf(event.transport, sizeof(event.transport), "%.7s", row->text);
     } else if (row->kind == 'L') {
+        event.last_duration = 0;
         event.ordinal = apply_login(slot, row);
         if (!event.ordinal) {
             return 0;
@@ -170,6 +213,9 @@ static int apply_event(void *context, const DurableRow *row) {
         event.elapsed = slot->elapsed;
     }
     event.connection = slot->id;
+    if (event.kind != 'C') {
+        index_session(&event);
+    }
     events[count++] = event;
     if (closes_connection(row->kind)) {
         closed_connections++;
@@ -386,8 +432,9 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
     while (page->count < sizeof(page->rows) / sizeof(page->rows[0]) &&
            advance_history(&window, user, all)) {
         const Event *e = &events[window.position];
+        uint64_t seconds = e->kind == 'C' || e->kind == 'L' ? 0 : e->elapsed / 1000;
         page->rows[page->count++] =
-            (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, e->elapsed / 1000};
+            (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, seconds};
     }
     page->next = history_continuation(window);
     return NULL;
@@ -592,39 +639,34 @@ int userlog_maintain(void) {
     return 1;
 }
 
-/** Resolve a login's transport in the current ledger. Summary rows form a
- * prefix, then every consecutive journal ID contributes exactly one event.
- * Replaying a retained ledger rebuilds both the offset and connection IDs.
- * @param login Index of an existing login in the event array.
- * @return Borrowed transport, or UNKNOWN if the start cannot be identified.
+/** Preserve lookup for a login with target zero accepted by legacy replay.
+ * @param login Index of a login without a matching connection start.
+ * @return Borrowed duration event until append or reset, or NULL if absent.
  */
-static const char *login_transport(size_t login) {
-    uint32_t id = events[login].connection;
-    if (id < events[0].id) {
-        return "UNKNOWN";
-    }
-    size_t start = id - events[0].id;
-    if (start >= login || events[start].kind != 'C' || events[start].id != id) {
-        return "UNKNOWN";
-    }
-    return events[start].transport;
-}
-
-/* One connection can have multiple logins. Stop at the first logout or
- * disconnect after this login, including the last checkpoint on a crash. */
-static void session_row(size_t index, uint64_t now, UserlogSessionRow *row) {
-    const Event *e = &events[index];
-    uint64_t end = 0;
-    uint64_t elapsed = 0;
-    for (size_t i = index + 1; i < count; i++) {
-        if (events[i].connection == e->connection && strchr("TOEX", events[i].kind)) {
-            elapsed = events[i].elapsed;
-            if (events[i].kind != 'T') {
-                end = events[i].at;
+static const Event *unlinked_duration(size_t login) {
+    const Event *last = NULL;
+    for (size_t i = login + 1; i < count; i++) {
+        if (events[i].connection == events[login].connection && strchr("TOEX", events[i].kind)) {
+            last = &events[i];
+            if (last->kind != 'T') {
                 break;
             }
         }
     }
+    return last;
+}
+
+static void session_row(size_t index, uint64_t now, UserlogSessionRow *row) {
+    const Event *e = &events[index];
+    const Event *start = connection_start(e->connection, index);
+    const Event *last = NULL;
+    if (!start) {
+        last = unlinked_duration(index);
+    } else if (e->last_duration) {
+        last = &events[e->last_duration - 1];
+    }
+    uint64_t end = last && last->kind != 'T' ? last->at : 0;
+    uint64_t elapsed = last ? last->elapsed : 0;
     if (!end) {
         Live *l = connection(e->connection);
         if (l && l->user == e->user && now >= l->start) {
@@ -637,7 +679,7 @@ static void session_row(size_t index, uint64_t now, UserlogSessionRow *row) {
                                .logout_at = end,
                                .seconds = elapsed / 1000,
                                .ordinal = e->ordinal};
-    strcpy(row->transport, login_transport(index));
+    strcpy(row->transport, start ? start->transport : "UNKNOWN");
 }
 
 const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64_t now,
