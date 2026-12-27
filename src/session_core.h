@@ -74,6 +74,14 @@ static inline int session_core_live(const SessionCore *s) {
     return s->active && !s->closing;
 }
 
+/** Build an SSH login request in fresh caller-owned storage. Inputs are borrowed
+ * from the transport and must not alias the destination. A nonzero key selects
+ * the transport-verified public key proof. This does not authenticate a member.
+ * @return Zero with an empty request if either input is absent or does not fit.
+ *         After success the caller must erase the request even if submission fails.
+ */
+int session_core_init_ssh_auth(OperationRequest *q, const char *name, const char *proof, int key);
+
 /** Initialize caller-owned transfer helper storage with the current actor and vault grants.
  * No board grants, output mode or pending state are inherited. This does not enqueue
  * a request or authorize it. The worker still checks the account epoch and ACL.

@@ -1,5 +1,6 @@
 #include "session_core.h"
 #include "notification_core.h"
+#include "bounded_text.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -11,6 +12,20 @@ static void bind_actor(const SessionCore *s, OperationRequest *q) {
     q->user = s->user;
     q->user_epoch = s->user_epoch;
     memcpy(q->vault_grants, s->vault_grants, sizeof(q->vault_grants));
+}
+
+int session_core_init_ssh_auth(OperationRequest *q, const char *name, const char *proof, int key) {
+    memset(q, 0, sizeof(*q));
+    size_t user_bytes = bounded_text_length(name, sizeof(q->username));
+    size_t proof_bytes = bounded_text_length(proof, sizeof(q->password));
+    if (user_bytes == sizeof(q->username) || proof_bytes == sizeof(q->password)) {
+        return 0;
+    }
+    memcpy(q->username, name, user_bytes + 1);
+    memcpy(q->password, proof, proof_bytes + 1);
+    q->ssh_auth_request = 1;
+    q->op = key ? BOARD_SSH_KEY : 'a';
+    return 1;
 }
 
 void session_core_init_transfer(const SessionCore *s, OperationRequest *q) {

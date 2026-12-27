@@ -70,13 +70,14 @@ static void drop(Connection *c) {
 
 static int ssh_authenticate(void *context, const char *name, const char *proof, int key) {
     Connection *c = context;
-    BoardRequest *q = calloc(1, sizeof(*q));
-    if (!q)
+    OperationRequest *q = malloc(sizeof(*q));
+    if (!q) {
         return 0;
-    q->ssh_auth_request = 1;
-    q->op = key ? BOARD_SSH_KEY : 'a';
-    snprintf(q->username, sizeof(q->username), "%s", name);
-    snprintf(q->password, sizeof(q->password), "%s", proof);
+    }
+    if (!session_core_init_ssh_auth(q, name, proof, key)) {
+        free(q);
+        return 0;
+    }
     c->app.core.now = now_ms();
     return session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED;
 }
