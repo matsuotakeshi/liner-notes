@@ -7,14 +7,13 @@
 #include "decimal_input.h"
 #include "record_bytes.h"
 #include "vault_policy.h"
+#include "vault_checksum.h"
 #include <inttypes.h>
-#include <openssl/evp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { PAYLOAD_BYTES = 608, CHECKSUM_BYTES = 32 };
-_Static_assert(PAYLOAD_BYTES + CHECKSUM_BYTES == VAULT_RECORD_BYTES, "LNVLT001 record size");
+_Static_assert(sizeof(((VaultEntry *)0)->sha256) == VAULT_FILE_HASH_BYTES, "file digest size");
 
 int vault_index_size_valid(int64_t bytes) {
     if (bytes < VAULT_HEADER_BYTES) {
@@ -27,22 +26,11 @@ int vault_index_size_valid(int64_t bytes) {
 
 /** Peek at the ID before decoding. Only a validated record may change the index. */
 static uint32_t vault_record_id(const unsigned char row[VAULT_RECORD_BYTES]) {
-    return record_get32(row + 4);
-}
-
-static int checksum(const unsigned char *row, unsigned char out[CHECKSUM_BYTES]) {
-    unsigned length = 0;
-    return EVP_Digest(row, PAYLOAD_BYTES, out, &length, EVP_sha256(), NULL) == 1 &&
-           length == CHECKSUM_BYTES;
+    return record_get32(row + VAULT_ID_OFFSET);
 }
 
 int vault_record_seal(unsigned char row[VAULT_RECORD_BYTES]) {
-    return checksum(row, row + PAYLOAD_BYTES);
-}
-
-static int valid_checksum(const unsigned char row[VAULT_RECORD_BYTES]) {
-    unsigned char sum[CHECKSUM_BYTES];
-    return checksum(row, sum) && !memcmp(sum, row + PAYLOAD_BYTES, CHECKSUM_BYTES);
+    return vault_frame_checksum(row, row + VAULT_PAYLOAD_BYTES);
 }
 
 unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]) {
@@ -72,27 +60,23 @@ size_t vault_metadata_slots(char kind, const char *value) {
     return 2 + (strlen(value) + VAULT_GUIDE_COPY_BYTES - 1) / VAULT_GUIDE_COPY_BYTES;
 }
 
-static int stores_category(unsigned char tag) {
-    return tag == 'a' || tag == 'r';
-}
-
 /* Canonical validation must preserve the tag read from disk, including D and
  * lowercase records with an empty path. Only new records choose a tag. */
 static void encode_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *e,
                          unsigned char tag) {
     memset(row, 0, VAULT_RECORD_BYTES);
     row[0] = tag;
-    record_put32(row + 4, e->id);
-    record_put32(row + 8, e->size);
-    record_put64(row + 12, e->created);
-    memcpy(row + 20, e->sha256, 32);
+    record_put32(row + VAULT_ID_OFFSET, e->id);
+    record_put32(row + VAULT_SIZE_OFFSET, e->size);
+    record_put64(row + VAULT_FILE_TIME_OFFSET, e->created);
+    memcpy(row + VAULT_FILE_HASH_OFFSET, e->sha256, VAULT_FILE_HASH_BYTES);
     record_put32(row + 52, (uint32_t)strlen(e->name));
     record_put32(row + 56, (uint32_t)strlen(e->description));
     memcpy(row + 60, e->name, strlen(e->name));
     memcpy(row + 188, e->description, strlen(e->description));
     memcpy(row + 444, e->publisher, strlen(e->publisher));
     record_put32(row + 524, (uint32_t)strlen(e->publisher));
-    if (stores_category(tag)) {
+    if (vault_frame_has_category(tag)) {
         record_put32(row + 528, (uint32_t)strlen(e->category));
         memcpy(row + 532, e->category, strlen(e->category));
     }
@@ -113,18 +97,18 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
     unsigned char canonical[VAULT_RECORD_BYTES];
     uint32_t n = record_get32(row + 52), d = record_get32(row + 56), p = record_get32(row + 524);
     if (n > VAULT_NAME_BYTES || d > VAULT_DESCRIPTION_BYTES || p > VAULT_PUBLISHER_BYTES ||
-        !valid_checksum(row)) {
+        !vault_frame_checksum_valid(row)) {
         return 0;
     }
     memset(e, 0, sizeof(*e));
     e->id = vault_record_id(row);
-    e->size = record_get32(row + 8);
-    e->created = record_get64(row + 12);
-    memcpy(e->sha256, row + 20, 32);
+    e->size = record_get32(row + VAULT_SIZE_OFFSET);
+    e->created = record_get64(row + VAULT_FILE_TIME_OFFSET);
+    memcpy(e->sha256, row + VAULT_FILE_HASH_OFFSET, VAULT_FILE_HASH_BYTES);
     memcpy(e->name, row + 60, n);
     memcpy(e->description, row + 188, d);
     memcpy(e->publisher, row + 444, p);
-    if (stores_category(row[0])) {
+    if (vault_frame_has_category(row[0])) {
         uint32_t c = record_get32(row + 528);
         if (c > VAULT_CATEGORY_BYTES) {
             return 0;
@@ -139,14 +123,14 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
         return 0;
     }
     encode_entry(canonical, e, row[0]);
-    return !memcmp(row, canonical, PAYLOAD_BYTES);
+    return !memcmp(row, canonical, VAULT_PAYLOAD_BYTES);
 }
 
 void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent *e) {
     memset(row, 0, VAULT_RECORD_BYTES);
     row[0] = (unsigned char)e->action;
-    record_put32(row + 4, e->file);
-    record_put64(row + 8, e->at);
+    record_put32(row + VAULT_ID_OFFSET, e->file);
+    record_put64(row + VAULT_EVENT_TIME_OFFSET, e->at);
     record_put32(row + 16, (uint32_t)strlen(e->actor));
     record_put32(row + 20, (uint32_t)strlen(e->after));
     memcpy(row + 24, e->actor, strlen(e->actor));
@@ -158,18 +142,18 @@ static int read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *e
                       uint32_t limit) {
     unsigned char canonical[VAULT_RECORD_BYTES];
     uint32_t actor = record_get32(row + 16), value = record_get32(row + 20);
-    if (actor > 79 || value > limit || value >= sizeof(event->after) || !valid_checksum(row)) {
+    if (actor > 79 || value > limit || value >= sizeof(event->after) || !vault_frame_checksum_valid(row)) {
         return 0;
     }
     event->file = vault_record_id(row);
-    event->at = record_get64(row + 8);
+    event->at = record_get64(row + VAULT_EVENT_TIME_OFFSET);
     memcpy(event->actor, row + 24, actor);
     memcpy(event->after, row + 104, value);
     if (!vault_text_valid(event->actor, 79, 0)) {
         return 0;
     }
     vault_record_event(canonical, event);
-    return !memcmp(canonical, row, PAYLOAD_BYTES);
+    return !memcmp(canonical, row, VAULT_PAYLOAD_BYTES);
 }
 
 int vault_record_read_file_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,

@@ -6,6 +6,7 @@
 #include "event_frame.h"
 #include "mail_record.h"
 #include "member_frame.h"
+#include "vault_frame.h"
 #define ROW_MAX (262144 + 256)
 static int structured_requested;
 static int storage_version;
@@ -33,7 +34,7 @@ static const struct {
     [14] = {"LNULOCK1", "userlog_lock_events"},
     [15] = {"RTMOD001", "moderation_events"},
     [16] = {"RTEXTRA1", "content_events"},
-    [17] = {"LNVLT001", "vault_records"},
+    [17] = {VAULT_INDEX_MAGIC, "vault_records"},
 };
 
 /* Schema 4 changed attachments without introducing a new stream kind. */
@@ -336,7 +337,7 @@ static EventRowLayout event_row_layout(unsigned kind) {
 
 static size_t row_size(unsigned kind, const unsigned char *r) {
     if (kind == 17) {
-        return 640;
+        return VAULT_RECORD_BYTES;
     }
     if (kind >= 4) {
         return event_row_layout(kind).bytes;

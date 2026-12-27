@@ -5,11 +5,8 @@
 #ifndef LINER_VAULT_RECORD_H
 #define LINER_VAULT_RECORD_H
 
+#include "vault_frame.h"
 #include "vault_types.h"
-
-/* The journal starts with these bytes, without the string terminator. */
-#define VAULT_INDEX_MAGIC "LNVLT001"
-enum { VAULT_HEADER_BYTES = sizeof(VAULT_INDEX_MAGIC) - 1, VAULT_RECORD_BYTES = 640 };
 
 /** Accept a header and zero or more whole records within the on-disk sequence range.
  * This checks the length only. The caller verifies the magic and replays each record.
