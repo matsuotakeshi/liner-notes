@@ -712,7 +712,7 @@
   "src/vault_payload.h": "2184efc3739eb38d374d1f7c285f9e5f7c0937a0b4ac4a45cc9462b79ac5f211",
   "src/runtime_socket.c": "7f5172416dac6848ba74b4074beb90368780daa85a2c8541ef1cc4ef79e2ac22",
   "src/runtime_socket.h": "db3ee17362c634db8758f286c20f1083b2f4c96b27e90a8d90dc312c3b9ffcd1",
-  "src/member_index.c": "669a36cb6892f5e5370a7d8ac5fe560fe2b5e4913a5bfdb925f39e972dfb9ed1",
+  "src/member_index.c": "39da26ab36291e17e88328fa49cc53ba0f65293956fd2c6fc9f7109e8c5a9fb8",
   "src/member_index.h": "bbc611ce06eca9b13161da1cbeed954a58bb573e6cfde0f7c99e63839246ec60",
   "src/session_net_cock_reader.c": "e1d80805d37974b5525cba6d11b005ec503f0a895b9086d91ae18857a2a8d3d4",
   "src/session_wani_bbs_reader.c": "400951cad70e3addf3aa7939133feb9a93102c387146c9335a6038a838da9a90",
@@ -725,8 +725,8 @@
   "tests/test_activity_store.c": "294358fe688d824d2173d622ea59f87562b49f597915b34d9e9342361beee868",
   "src/board_branch.h": "e6e4e98d9edac5937b241e171b5794e81a4237fde4da57efcc824da53dfc9e3d",
   "tests/test_board_topology_core.c": "36e52d68faf35664b88023a7b5df09bf8e1f4e1931c3d491e33c137d6eed8262",
-  "src/db_index.h": "70e66d1377807a295f6a8410f1fb2cc480cbcb13db6f20baa2a921fa791e4c66",
+  "src/db_index.h": "1b399ee8e22a3e3b1ef70e60f7b1e45e8db822a328591af9bba3494c82054570",
   "src/extras.c": "505f87184a83464c1d37965b87d6968057461442b80e1e3a11ad552770999fb4",
   "src/extras.h": "b59e17a22db4ee914f984ec89a96941b02f87f681b316e115adcb1c3be140eed",
-  "tests/test_db_search.c": "7d6a32868d7d87733e6f2ce1397e1708ad9174ecf9a16e30b0d4a96a8d9e13bb"
+  "tests/test_db_search.c": "e4d14d605006f76518a3dd0902921a7e4360feea98050dd421aed352b06369c1"
 }
