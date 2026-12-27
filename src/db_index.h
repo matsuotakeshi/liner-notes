@@ -222,26 +222,51 @@ static inline DbCheckpointSignature db_checkpoint_signature(const int *fds, unsi
     return signature;
 }
 
-static inline int db_checkpoint_load(DbIndex *d, const DbCheckpointSignature *signature, void *meta,
-                                     size_t size) {
-    if (!signature->valid) {
+static inline int db_checkpoint_valid(sqlite3_stmt *q, const DbCheckpointSignature *signature,
+                                      size_t size, size_t cell_size) {
+    return sqlite3_step(q) == SQLITE_ROW &&
+           sqlite3_column_bytes(q, 0) == (int)sizeof(signature->digest) &&
+           !memcmp(sqlite3_column_blob(q, 0), signature->digest, sizeof(signature->digest)) &&
+           sqlite3_column_bytes(q, 1) == (int)size &&
+           sqlite3_column_int64(q, 2) == (sqlite3_int64)cell_size &&
+           sqlite3_column_int(q, 3) == 6501;
+}
+
+/** Borrow all indexes for this call. Use meta only on success: it holds the first
+ * valid row while later rows are checked against it, before statement finalization. */
+static inline int db_checkpoint_load_group(DbIndex *const *indexes, size_t count,
+                                           const DbCheckpointSignature *signature, void *meta,
+                                           size_t size) {
+    if (!signature->valid || !count) {
         return 0;
     }
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(d->sql,
-                           "SELECT signature,metadata,cellsize,format FROM checkpoint WHERE id=1",
-                           -1, &q, NULL) != SQLITE_OK)
-        db_die(d);
-    int ok = sqlite3_step(q) == SQLITE_ROW &&
-             sqlite3_column_bytes(q, 0) == (int)sizeof(signature->digest) &&
-             !memcmp(sqlite3_column_blob(q, 0), signature->digest, sizeof(signature->digest)) &&
-             sqlite3_column_bytes(q, 1) == (int)size &&
-             sqlite3_column_int64(q, 2) == (sqlite3_int64)d->size &&
-             sqlite3_column_int(q, 3) == 6501;
-    if (ok)
-        memcpy(meta, sqlite3_column_blob(q, 1), size);
-    sqlite3_finalize(q);
-    return ok;
+    const char *sql = "SELECT signature,metadata,cellsize,format FROM checkpoint WHERE id=1";
+    int agree = 1;
+    for (size_t i = 0; i < count; i++) {
+        DbIndex *d = indexes[i];
+        sqlite3_stmt *q = NULL;
+        if (sqlite3_prepare_v2(d->sql, sql, -1, &q, NULL) != SQLITE_OK) {
+            db_die(d);
+        }
+        if (!db_checkpoint_valid(q, signature, size, d->size)) {
+            sqlite3_finalize(q);
+            return 0;
+        }
+        const void *row = sqlite3_column_blob(q, 1);
+        if (i == 0) {
+            memcpy(meta, row, size);
+        } else if (memcmp(meta, row, size)) {
+            /* Still inspect subsequent indexes so a prepare error stays fatal. */
+            agree = 0;
+        }
+        sqlite3_finalize(q);
+    }
+    return agree;
+}
+
+static inline int db_checkpoint_load(DbIndex *d, const DbCheckpointSignature *signature, void *meta,
+                                     size_t size) {
+    return db_checkpoint_load_group(&d, 1, signature, meta, size);
 }
 
 static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *signature,
@@ -263,6 +288,15 @@ static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *
     if (sqlite3_step(q) != SQLITE_DONE)
         db_die(d);
     sqlite3_finalize(q);
+}
+
+/** Write or invalidate all indexes in the same order used for restoration. */
+static inline void db_checkpoint_store_group(DbIndex *const *indexes, size_t count,
+                                            const DbCheckpointSignature *signature, const void *meta,
+                                            size_t size) {
+    for (size_t i = 0; i < count; i++) {
+        db_checkpoint_store(indexes[i], signature, meta, size);
+    }
 }
 
 static inline void db_save(DbIndex *d, DbCell *c) {

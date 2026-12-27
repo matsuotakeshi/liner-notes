@@ -3,6 +3,8 @@
 #include "db_index.h"
 
 static DbIndex account_db, seen_db;
+static DbIndex *const member_indexes[] = {&account_db, &seen_db};
+enum { MEMBER_INDEX_COUNT = sizeof(member_indexes) / sizeof(member_indexes[0]) };
 
 User *member_index_user(uint64_t slot) {
     return db_at(&account_db, slot);
@@ -59,11 +61,9 @@ void member_index_remember(const char *name, uint32_t id) {
 int member_index_open(const char *path, int fd, uint32_t *count, int *profile_required) {
     db_open_cached(&account_db, path, "accounts-index", sizeof(User));
     db_open_cached(&seen_db, path, "read-index", SEEN_PAGE_BYTES);
-    uint32_t meta[2], other[2];
+    uint32_t meta[2];
     DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
-    if (db_checkpoint_load(&account_db, &signature, meta, sizeof(meta)) &&
-        db_checkpoint_load(&seen_db, &signature, other, sizeof(other)) &&
-        !memcmp(meta, other, sizeof(meta))) {
+    if (db_checkpoint_load_group(member_indexes, MEMBER_INDEX_COUNT, &signature, meta, sizeof(meta))) {
         *count = meta[0];
         *profile_required = (int)meta[1];
         return 1;
@@ -79,8 +79,7 @@ int member_index_open(const char *path, int fd, uint32_t *count, int *profile_re
 void member_index_checkpoint(int fd, uint32_t count, int profile_required) {
     uint32_t meta[] = {count, (uint32_t)profile_required};
     DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
-    db_checkpoint_store(&account_db, &signature, meta, sizeof(meta));
-    db_checkpoint_store(&seen_db, &signature, meta, sizeof(meta));
+    db_checkpoint_store_group(member_indexes, MEMBER_INDEX_COUNT, &signature, meta, sizeof(meta));
 }
 
 void member_index_close(void) {

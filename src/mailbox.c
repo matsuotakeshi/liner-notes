@@ -54,6 +54,8 @@ static int remember(uint32_t id) {
     return 1;
 }
 static DbIndex message_db, draft_db;
+static DbIndex *const mail_indexes[] = {&message_db, &draft_db, &attachment_db};
+enum { MAIL_INDEX_COUNT = sizeof(mail_indexes) / sizeof(mail_indexes[0]) };
 
 typedef enum {
     MAIL_UNREAD_COUNT,
@@ -108,9 +110,7 @@ void mailbox_close(void) {
     if (fd >= 0 && !broken) {
         uint32_t meta[] = {count, sequence, attachment_last};
         DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
-        db_checkpoint_store(&message_db, &signature, meta, sizeof(meta));
-        db_checkpoint_store(&draft_db, &signature, meta, sizeof(meta));
-        db_checkpoint_store(&attachment_db, &signature, meta, sizeof(meta));
+        db_checkpoint_store_group(mail_indexes, MAIL_INDEX_COUNT, &signature, meta, sizeof(meta));
     }
     db_statements_finalize(&message_db, mail_statements, MAIL_STATEMENTS);
     db_close(&message_db);
@@ -399,12 +399,9 @@ static int restore_indexes(const char *path) {
     db_open_cached(&message_db, path, "mail-index", sizeof(MailMessage));
     db_open_cached(&draft_db, path, "draft-index", sizeof(MailMessage));
     db_open_cached(&attachment_db, path, "attachment-index", sizeof(AttachmentState));
-    uint32_t meta[3], other[3], third[3];
+    uint32_t meta[3];
     DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
-    if (db_checkpoint_load(&message_db, &signature, meta, sizeof(meta)) &&
-        db_checkpoint_load(&draft_db, &signature, other, sizeof(other)) &&
-        db_checkpoint_load(&attachment_db, &signature, third, sizeof(third)) &&
-        !memcmp(meta, other, sizeof(meta)) && !memcmp(meta, third, sizeof(meta))) {
+    if (db_checkpoint_load_group(mail_indexes, MAIL_INDEX_COUNT, &signature, meta, sizeof(meta))) {
         count = meta[0];
         sequence = meta[1];
         attachment_last = meta[2];
