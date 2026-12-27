@@ -302,7 +302,7 @@ static void stream_indexes(sqlite3 *db, int version) {
     assert(scalar(db, "SELECT count(*) FROM sqlite_master") == objects);
 }
 
-/* A valid prefix must not hide a malformed child list later in the block.
+/* A valid prefix must not hide a missing format or malformed child list later in the block.
  * The rollback and retry use the same open stream, including its row cache. */
 static void mail_block_recovery(Store *store, const unsigned char expected[BLOCK]) {
     static const char *const changes[] = {
@@ -312,11 +312,16 @@ static void mail_block_recovery(Store *store, const unsigned char expected[BLOCK
         "DELETE FROM mail_attachments WHERE ordinal=15 AND offset="
         "(SELECT offset FROM mail_records WHERE stream=1 AND record_id=116)",
     };
+    const char *missing_format =
+        "DELETE FROM mail_format WHERE stream=1 AND offset="
+        "(SELECT offset FROM mail_records WHERE stream=1 AND record_id=108)";
     sqlite3 *db = store->db;
     unsigned char block[BLOCK];
-    for (size_t i = 0; i < sizeof(changes) / sizeof(*changes); i++) {
+    size_t lists = sizeof(changes) / sizeof(*changes);
+    for (size_t i = 0; i < lists + (storage_version >= 5); i++) {
+        const char *change = i < lists ? changes[i] : missing_format;
         assert(sql(db, "SAVEPOINT bad_list"));
-        assert(sql(db, changes[i]) && sqlite3_changes(db) == 1);
+        assert(sql(db, change) && sqlite3_changes(db) == 1);
         assert(!row_block(store, 0, block));
         assert(!store->row_bytes && !sqlite3_next_stmt(db, NULL));
         assert(sql(db, "ROLLBACK TO bad_list;RELEASE bad_list"));

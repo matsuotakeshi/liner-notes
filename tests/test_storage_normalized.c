@@ -99,9 +99,14 @@ static void interrupted_groups(Store *s, unsigned char *r, size_t n) {
     assert(sqlite3_finalize(q) == SQLITE_OK);
 }
 
-/* Exercise a single block across events with different or absent masks. */
+/* Exercise a single block across shared layouts and different or absent masks. */
 static void member_block_recovery(Store *s) {
     static const char *damage[] = {
+        /* Missing second row of each shared layout (AJ, LV and Dd). */
+        "DELETE FROM member_registration WHERE stream=3 AND offset=136",
+        "DELETE FROM member_level WHERE stream=3 AND offset=648",
+        "DELETE FROM member_draft WHERE stream=3 AND offset=(SELECT max(offset) FROM "
+        "member_draft WHERE stream=3)",
         "INSERT INTO member_event_groups VALUES(3,520,33)", /* outside the L mask */
         "INSERT INTO member_event_groups VALUES(3,648,1)",  /* V has no mask */
         "DELETE FROM member_event_groups WHERE stream=3 AND offset=776 AND group_id=100",
@@ -110,12 +115,12 @@ static void member_block_recovery(Store *s) {
     unsigned char expected[BLOCK], out[BLOCK];
     assert(s->length <= BLOCK && row_block(s, 0, expected));
     for (size_t i = 0; i < sizeof(damage) / sizeof(damage[0]); i++) {
-        assert(sql(db, "SAVEPOINT bad_group"));
+        assert(sql(db, "SAVEPOINT bad_member"));
         assert(sql(db, damage[i]) && sqlite3_changes(db) == 1);
         s->row_bytes = 0;
         assert(!row_block(s, 0, out));
         assert(!s->row_bytes && !sqlite3_next_stmt(db, NULL));
-        assert(sql(db, "ROLLBACK TO bad_group;RELEASE bad_group"));
+        assert(sql(db, "ROLLBACK TO bad_member;RELEASE bad_member"));
         assert(row_block(s, 0, out) && !memcmp(out, expected, BLOCK));
         assert(!sqlite3_next_stmt(db, NULL));
     }
