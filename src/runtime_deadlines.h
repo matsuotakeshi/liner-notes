@@ -14,8 +14,8 @@
 int runtime_check_session_time(Connection *connection, const ConnectionPolicy *policy,
                                uint64_t now);
 
-/** Sample the session again after dispatch. On idle expiry, queue the final
- * notice before setting closing so the event loop can drain pending output.
+/** If an idle action is due, sample the session again after dispatch.
+ * Queue the final notice before setting closing so the loop can drain output.
  * @param now The same monotonic time as the session check.
  * @return Zero if notice delivery failed. Drop the slot without retrying.
  */

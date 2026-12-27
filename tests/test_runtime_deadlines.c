@@ -9,11 +9,12 @@
 static Connection peer;
 static ConnectionPolicy policy;
 static SessionNotice expected;
-static unsigned renders, writes;
+static unsigned renders, writes, snapshots;
 static int fail_render, fail_write, secret;
 
 SessionUiSnapshot session_ui_snapshot(const Session *s) {
     assert(s == &peer.app);
+    snapshots++;
     return (SessionUiSnapshot){.menu = 1, .secret = secret};
 }
 
@@ -43,7 +44,7 @@ static void reset(void) {
     policy = (ConnectionPolicy){.idle_seconds = 20, .warning_seconds = 2, .grace_seconds = 3};
     policy.level_seconds[0] = 10;
     peer.clock.started = peer.clock.last_input = 1000;
-    renders = writes = 0;
+    renders = writes = snapshots = 0;
     fail_render = fail_write = secret = 0;
 }
 
@@ -101,7 +102,7 @@ static void idle_boundaries(void) {
     reset();
     policy.idle_seconds = 0;
     assert(runtime_check_idle_time(&peer, &policy, UINT64_MAX));
-    assert(!renders && !peer.clock.idle_close && !peer.clock.idle_warned);
+    assert(!snapshots && !renders && !peer.clock.idle_close && !peer.clock.idle_warned);
 
     static const struct {
         uint32_t seconds;
@@ -114,6 +115,7 @@ static void idle_boundaries(void) {
         uint64_t close_at = peer.clock.last_input + (uint64_t)policy.idle_seconds * 1000;
         assert(runtime_check_idle_time(&peer, &policy, peer.clock.last_input - 1));
         assert(runtime_check_idle_time(&peer, &policy, warning - 1));
+        assert(!snapshots);
         assert(!renders && !peer.clock.idle_warned);
 
         /* A suppressed warning is still due after leaving the secret prompt. */
@@ -125,7 +127,7 @@ static void idle_boundaries(void) {
         assert(runtime_check_idle_time(&peer, &policy, warning));
         assert(renders == 1 && writes == 1 && peer.clock.idle_warned);
         assert(runtime_check_idle_time(&peer, &policy, close_at - 1));
-        assert(renders == 1 && !peer.clock.idle_close);
+        assert(snapshots == 2 && renders == 1 && !peer.clock.idle_close);
 
         expected = SESSION_NOTICE_IDLE_CLOSED;
         peer.app.core.admin = 1;
@@ -134,7 +136,7 @@ static void idle_boundaries(void) {
         peer.app.core.admin = 0;
         assert(runtime_check_idle_time(&peer, &policy, close_at));
         assert(peer.clock.idle_close == close_at + 1000 && peer.app.core.closing);
-        assert(renders == 2 && writes == 2);
+        assert(snapshots == 4 && renders == 2 && writes == 2);
     }
 }
 

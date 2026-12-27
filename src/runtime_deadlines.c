@@ -37,6 +37,9 @@ int runtime_check_session_time(Connection *c, const ConnectionPolicy *policy, ui
 /* Input may have changed the session. Never reuse the pre-dispatch snapshot.
  * Mark a timed-out session closing only after its last notice is queued. */
 int runtime_check_idle_time(Connection *c, const ConnectionPolicy *policy, uint64_t now) {
+    if (!connection_idle_needs_state(policy, &c->clock, now)) {
+        return 1;
+    }
     ConnectionState state = runtime_connection_state(c);
     ConnectionDecision decision = connection_idle_check(policy, &c->clock, &state, now);
     if (decision == CONNECTION_CLOSE) {
