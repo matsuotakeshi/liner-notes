@@ -2,6 +2,7 @@
  * Use the real drain clock. Observe the sequence at each external interface. */
 #include "runtime_transfer.h"
 #include <assert.h>
+#include <limits.h>
 #include <string.h>
 
 struct ZHost {
@@ -216,6 +217,29 @@ static void failed_transfer(void) {
     write_ok = 1;
 }
 
+/* Reuse a slot after a failed launch at the end of the generation range.
+ * A delayed reply must not reach the new helper or publish a receipt. */
+static void last_generation(void) {
+    session.connection.zmodem_receive = VAULT_DOWNLOAD;
+    launch_ok = 0;
+    assert(!runtime_transfer_start(&transfer, &session, "helper", 23, INT_MAX - 2, 1000));
+    assert(transfer.generation == INT_MAX - 2);
+    assert(drain(1500, 0) && finished == 0);
+    expect("LRTF");
+
+    launch_ok = 1;
+    assert(runtime_transfer_start(&transfer, &session, "helper", 23, INT_MAX - 1, 1000));
+    assert(transfer.generation == INT_MAX - 1);
+    reply.feedback.downloaded_file = 9;
+    reply.zcontrol = INT_MAX - 2;
+    assert(runtime_transfer_reply(&transfer, &session, &reply));
+    expect("L");
+    reply.zcontrol = INT_MAX - 1;
+    assert(runtime_transfer_reply(&transfer, &session, &reply));
+    runtime_transfer_stop(&transfer);
+    expect("DBX");
+}
+
 static void control_reply(void) {
     assert(start(VAULT_DOWNLOAD));
     reply.feedback.downloaded_file = 9;
@@ -264,6 +288,7 @@ int main(void) {
     personal_receive(ZHOST_RECEIVE_PERSONAL, 0);
     personal_receive(ZHOST_RECEIVE_BINARY, 1);
     failed_transfer();
+    last_generation();
     control_reply();
     disconnect_during_drain();
     return 0;
