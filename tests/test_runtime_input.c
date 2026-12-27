@@ -1,0 +1,208 @@
+/* Joined to the stream test so both paths use the same terminal, connection
+ * storage and transport traps. Script only the session side of each handoff. */
+#define _POSIX_C_SOURCE 200809L
+#include "runtime_input.h"
+#include "runtime_display.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int scanning, hold, secret, keys;
+static unsigned ticks, deadlines, stops, queries, lines, frames;
+static char last[32];
+static RuntimeIo *fill_on_tick;
+
+SessionUiSnapshot session_ui_snapshot(const Session *s) {
+    (void)s;
+    return (SessionUiSnapshot){.menu = 1};
+}
+
+int session_auto_read(const Session *s) {
+    (void)s;
+    return scanning;
+}
+
+int session_ready(const Session *s) {
+    (void)s;
+    queries++;
+    return !hold;
+}
+
+void session_scan_stop(Session *s) {
+    (void)s;
+    assert(scanning);
+    stops++;
+    scanning = 0;
+}
+
+void session_tick(Session *s, uint64_t now) {
+    (void)s;
+    assert(now);
+    ticks++;
+    if (fill_on_tick) {
+        fill_on_tick->pending.queued = sizeof(fill_on_tick->output) / 2 + 1;
+        fill_on_tick = NULL;
+    }
+}
+
+void session_tick_deadlines(Session *s, uint64_t now) {
+    (void)s;
+    assert(now && scanning);
+    deadlines++;
+}
+
+int session_secret(const Session *s) {
+    (void)s;
+    return secret;
+}
+
+SessionTextInput session_text_input(const Session *s, const char *line, size_t size) {
+    (void)s;
+    (void)line;
+    (void)size;
+    return (SessionTextInput){.secret = secret, .keys = keys};
+}
+
+void session_abort(Session *s) {
+    s->core.active = 0;
+}
+
+int session_line(Session *s, const char *text, size_t size, uint64_t now) {
+    (void)s;
+    assert(now && size < sizeof(last));
+    lines++;
+    memcpy(last, text, size);
+    last[size] = 0;
+    secret = !strcmp(last, "secret");
+    return 1;
+}
+
+void session_key(Session *s, unsigned char key, uint64_t now) {
+    (void)s;
+    assert(now && keys && key == 'k');
+    keys = 0;
+}
+
+int session_binary_byte(Session *s, unsigned char byte, uint64_t now) {
+    assert(now);
+    if (byte == '!') {
+        return -1;
+    }
+    assert(byte == '~' || byte == 0);
+    if (!byte) {
+        frames++;
+        s->connection.binary = 0;
+        return 1;
+    }
+    return 0;
+}
+
+void runtime_display_retry(Session *s, TerminalEncoding encoding) {
+    (void)s;
+    (void)encoding;
+    abort();
+}
+
+int runtime_display_command(Session *s, Terminal *t, int *explicit_choice) {
+    (void)s;
+    (void)t;
+    (void)explicit_choice;
+    return 0;
+}
+
+static void load(Connection *c, const char *data, size_t size) {
+    assert(!c->io.used && size <= sizeof(c->io.input));
+    memcpy(c->io.input, data, size);
+    c->io.used = size;
+}
+
+static void scan_priority(Connection *c) {
+    scanning = 1;
+    assert(!runtime_input_buffered(c) && !queries);
+    load(c, "xignore", 7);
+    assert(runtime_input_advance(c, 1, 0));
+    assert(deadlines == 1 && !ticks && !stops && c->io.used == 7);
+    c->io.pending.queued = sizeof(c->io.output) / 2 + 1;
+    assert(!runtime_input_buffered(c) && !queries);
+    assert(runtime_input_advance(c, 2, 1));
+    assert(stops == 1 && ticks == 1 && deadlines == 1);
+    assert(!c->io.used && !c->terminal.size && c->clock.last_input == 2);
+    assert(!queries && !lines);
+    scanning = 1;
+    assert(runtime_input_advance(c, 3, 1));
+    assert(deadlines == 2 && ticks == 1 && stops == 1);
+    scanning = 0;
+    runtime_io_discard_output(&c->io);
+}
+
+static void queued_prompts(Connection *c) {
+    keys = 1;
+    hold = 1;
+    const char data[] = "ksecret\r\nhidden\r\nnext\n";
+    load(c, data, sizeof(data) - 1);
+    assert(!runtime_input_buffered(c));
+    assert(runtime_input_advance(c, 4, 1));
+    assert(c->io.used == sizeof(data) - 1 && keys);
+    hold = 0;
+    assert(runtime_input_buffered(c));
+    fill_on_tick = &c->io;
+    assert(runtime_input_advance(c, 5, 1));
+    assert(!fill_on_tick && keys && c->io.used == sizeof(data) - 1);
+    runtime_io_discard_output(&c->io);
+    assert(runtime_input_advance(c, 5, 1));
+    assert(!keys && !lines && c->io.used == sizeof(data) - 2);
+    assert(runtime_input_advance(c, 6, 1));
+    assert(lines == 1 && secret && c->io.input[0] == '\n');
+    runtime_io_discard_output(&c->io);
+    assert(runtime_input_advance(c, 7, 1));
+    assert(lines == 2 && !secret && !strcmp(last, "hidden"));
+    assert(c->io.pending.queued == 2 && !memcmp(c->io.output, "\r\n", 2));
+    assert(runtime_input_advance(c, 8, 1));
+    assert(lines == 3 && !strcmp(last, "next") && !c->io.used);
+    assert(c->clock.last_input == 8);
+}
+
+static void frame_boundary(Connection *c) {
+    c->app.connection.binary = 1;
+    c->terminal.after_cr = 1;
+    load(c, "\n~", 2);
+    assert(runtime_input_advance(c, 9, 1));
+    assert(!frames && !c->io.used && c->terminal.binary);
+    load(c, "\0ok\n", 4);
+    assert(runtime_input_advance(c, 10, 1));
+    assert(frames == 1 && lines == 3 && c->io.used == 3);
+    assert(c->clock.last_input == 8);
+    assert(runtime_input_advance(c, 11, 1));
+    assert(lines == 4 && !strcmp(last, "ok") && !c->io.used);
+    c->app.connection.binary = 1;
+    load(c, "!tail", 5);
+    assert(!runtime_input_advance(c, 12, 1));
+    assert(c->io.used == 5 && lines == 4);
+}
+
+void test_runtime_input(Connection *c) {
+    assert(terminal_init(&c->terminal, TERMINAL_PLAIN, runtime_io_queue, &c->io));
+    c->app.core.active = 1;
+    scan_priority(c);
+    queued_prompts(c);
+    frame_boundary(c);
+    terminal_dispose(&c->terminal);
+    runtime_io_dispose(&c->io);
+    /* No data from the following prompt may be decoded without ECHO. */
+    memset(c, 0, sizeof(*c));
+    c->app.core.active = 1;
+    assert(terminal_init(&c->terminal, TERMINAL_TELNET, runtime_io_queue, &c->io));
+    scanning = 1;
+    load(c, "\xff\xf1", 2);
+    assert(runtime_input_advance(c, 13, 1));
+    assert(scanning && stops == 1 && !c->io.used && !c->clock.last_input);
+    scanning = 0;
+    load(c, "secret\nunread", 13);
+    assert(!runtime_input_advance(c, 14, 1));
+    assert(!c->app.core.active && secret && lines == 5 && c->io.used == 6);
+    assert(!memcmp(c->io.input, "unread", 6));
+    terminal_dispose(&c->terminal);
+    runtime_io_dispose(&c->io);
+    puts("PASS runtime input: scan priority, holds, prompts, frame boundaries and errors");
+}

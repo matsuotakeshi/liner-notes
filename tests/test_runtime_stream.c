@@ -213,6 +213,8 @@ static void transfer_bytes(void) {
     assert(peer.io.used == sizeof(disable) && !terminal_binary_ready(&peer.terminal));
 }
 
+void test_runtime_input(Connection *c);
+
 int main(void) {
     start();
     dimensions();
@@ -224,6 +226,8 @@ int main(void) {
     transfer_bytes();
     terminal_dispose(&peer.terminal);
     runtime_io_dispose(&peer.io);
+    memset(&peer, 0, sizeof(peer));
+    test_runtime_input(&peer);
     puts("PASS runtime streams: flow control, NAWS, split IAC, escape and failed delivery");
     return 0;
 }
