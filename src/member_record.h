@@ -8,11 +8,10 @@
  * reserved bytes and leaves the last four bytes for the writer's checksum.
  * No account lookup, clock access, authorization or index updates occur here.
  */
+#include "member_frame.h"
 #include "preference_record.h"
 #include <stddef.h>
 #include <stdint.h>
-
-enum { MEMBER_ROW_BYTES = 128 };
 
 /** Seal a complete fixed or draft row. Reject a short prefix without writing. */
 int member_record_seal(unsigned char *row, size_t size);
@@ -148,7 +147,6 @@ typedef struct {
     size_t title_len, body_len;
 } MemberDraftRecord;
 
-enum { MEMBER_DRAFT_BODY_OFFSET = 112 };
 typedef enum { MEMBER_DRAFT_LIVE, MEMBER_DRAFT_SNAPSHOT } MemberDraftFormat;
 
 /** Read the first 128 bytes. Zero rejects the tag or length before any continuation. */

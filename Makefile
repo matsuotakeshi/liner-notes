@@ -951,7 +951,8 @@ test-door-broker:
 	$(PYTHON) tests/test_door_services.py
 
 # Journal and SQLite readers must agree on fixed and compact record boundaries.
-RECORD_FRAME_HEADERS = src/board_frame.h src/mail_record.h src/content_limits.h src/record_bytes.h
+RECORD_FRAME_HEADERS = src/board_frame.h src/mail_record.h src/member_frame.h src/content_limits.h src/record_bytes.h
+test-record-bytes: src/member_frame.h
 test-record-bytes test-board-thread: src/board_frame.h src/record_bytes.h
 test-member-accounts test-member-mutes: $(RECORD_FRAME_HEADERS)
 runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: $(RECORD_FRAME_HEADERS)

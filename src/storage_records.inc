@@ -4,6 +4,7 @@
 #include "record_bytes.h"
 #include "board_frame.h"
 #include "mail_record.h"
+#include "member_frame.h"
 #define ROW_MAX (262144 + 256)
 static int structured_requested;
 static int storage_version;
@@ -306,17 +307,10 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
         /* Reject an oversized legacy body before projecting it into columns. */
         return record_get32(r + 32) <= MAIL_LEGACY_BODY ? MAIL_LEGACY_ROW : 0;
     }
-    if (r[0] == 'D' || r[0] == 'd') {
-        unsigned body = record_get32(r + 24);
-        if (r[0] == 'D') {
-            return body <= 1024 ? 1152 : 0;
-        }
-        if (body > 262144) {
-            return 0;
-        }
-        return 116 + body < 128 ? 128 : 116 + body;
+    if (member_frame_is_draft(r[0])) {
+        return member_frame_measure_draft(r);
     }
-    return 128;
+    return MEMBER_ROW_BYTES;
 }
 /* Only the fixed-size event streams (kinds 4..16) share these journal fields.
  * An offset of zero denotes an absent context or text field. */
@@ -581,18 +575,20 @@ static int restore_mail(RecordReader *reader, sqlite3_int64 offset, size_t n,
 static int restore_member(unsigned char *r, size_t n, sqlite3_stmt *q,
                           const RecordColumns *fields) {
     const int event = sqlite3_column_int(q, 13);
-    if (event == 'D' || event == 'd') {
-        if (fields->attribute_bytes != 36 || n < 116 + fields->body_bytes) {
+    if (member_frame_is_draft(event)) {
+        if (fields->attribute_bytes != MEMBER_DRAFT_TITLE_OFFSET + MEMBER_CHECKSUM_BYTES ||
+            n < MEMBER_DRAFT_BASE + fields->body_bytes) {
             return 0;
         }
-        memcpy(r, fields->attributes, 32);
-        memcpy(r + n - 4, fields->attributes + 32, 4);
-        restore_text(r + 20, r + 32, fields);
+        memcpy(r, fields->attributes, MEMBER_DRAFT_TITLE_OFFSET);
+        memcpy(r + n - MEMBER_CHECKSUM_BYTES, fields->attributes + MEMBER_DRAFT_TITLE_OFFSET,
+               MEMBER_CHECKSUM_BYTES);
+        restore_text(r + 20, r + MEMBER_DRAFT_TITLE_OFFSET, fields);
     } else {
-        if (fields->attribute_bytes != 128) {
+        if (fields->attribute_bytes != MEMBER_ROW_BYTES) {
             return 0;
         }
-        memcpy(r, fields->attributes, 128);
+        memcpy(r, fields->attributes, MEMBER_ROW_BYTES);
     }
     record_put32(r + 4, fields->id);
     if ((r[0] == 'A' || r[0] == 'J') && fields->login_bytes) {
@@ -818,15 +814,15 @@ static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n
 static void collect_member(RecordColumns *fields, const unsigned char *r, size_t n) {
     fields->id = record_get32(r + 4);
     unsigned char *a = fields->attributes;
-    if (r[0] == 'D' || r[0] == 'd') {
-        collect_text(fields, r + 20, r + 32);
-        memcpy(a, r, 32);
-        memcpy(a + 32, r + n - 4, 4);
-        fields->attribute_bytes = 36;
+    if (member_frame_is_draft(r[0])) {
+        collect_text(fields, r + 20, r + MEMBER_DRAFT_TITLE_OFFSET);
+        memcpy(a, r, MEMBER_DRAFT_TITLE_OFFSET);
+        memcpy(a + MEMBER_DRAFT_TITLE_OFFSET, r + n - MEMBER_CHECKSUM_BYTES, MEMBER_CHECKSUM_BYTES);
+        fields->attribute_bytes = MEMBER_DRAFT_TITLE_OFFSET + MEMBER_CHECKSUM_BYTES;
         memset(a + 20, 0, 8);
     } else {
-        memcpy(a, r, 128);
-        fields->attribute_bytes = 128;
+        memcpy(a, r, MEMBER_ROW_BYTES);
+        fields->attribute_bytes = MEMBER_ROW_BYTES;
     }
     memset(a + 4, 0, 4);
     if (r[0] == 'A' || r[0] == 'J') {
