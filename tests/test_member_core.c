@@ -254,14 +254,6 @@ int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const cha
     }
     return profile_result;
 }
-uint32_t members_find(const char *name) {
-    for (uint32_t id = 1; id < 15; id++) {
-        const char *value = members_name(id);
-        if (value && !strcmp(value, name))
-            return id;
-    }
-    return 0;
-}
 static uint32_t count, epoch;
 static unsigned suspension_reads, epoch_reads;
 static char names[15][34];
@@ -603,6 +595,16 @@ const char *members_name(uint32_t id) {
         return "last";
     return id && id < 15 && present[id] ? names[id] : NULL;
 }
+/* Match the fixture's allocated names independently of account reads. */
+uint32_t members_find(const char *name) {
+    for (uint32_t id = 1; id <= count && id < 15; id++) {
+        if (present[id] && !strcmp(names[id], name)) {
+            return id;
+        }
+    }
+    return count == MEMBER_MAX && !strcmp(name, "last") ? MEMBER_MAX : 0;
+}
+
 int members_pending(uint32_t id) {
     if (id == (uint32_t)read_failure)
         member_error = 1;
@@ -2164,6 +2166,28 @@ static void chat_kick_success(void) {
     puts(
         "PASS: chat removal attribution, copied names, repeated audit orders, target states and stable epochs");
 }
+static void chat_kick_exact_target(void) {
+    MemberActor actor = reset();
+    MemberChatKick out;
+    strcpy(names[14], "User2");
+    assert(member_core_chat_kick(&actor, "User2", &out) == MEMBER_CORE_OK);
+    assert(out.user == 14 && changed_user == 14 && kick_writes == 1);
+    assert(member_core_chat_kick(&actor, "user2", &out) == MEMBER_CORE_OK);
+    assert(out.user == 2 && changed_user == 2 && kick_writes == 2);
+    assert(member_core_chat_kick(&actor, "USER2", &out) == MEMBER_CORE_NOT_FOUND);
+    cleared(&out, sizeof(out));
+
+    count = MEMBER_MAX;
+    assert(member_core_chat_kick(&actor, "last", &out) == MEMBER_CORE_OK);
+    assert(out.user == MEMBER_MAX && changed_user == MEMBER_MAX && kick_writes == 3);
+    assert(!strcmp(out.name, "last"));
+    protected_target = MEMBER_MAX;
+    assert(member_core_chat_kick(&actor, "last", &out) == MEMBER_CORE_PROTECTED);
+    cleared(&out, sizeof(out));
+    assert(kick_calls == 3 && kick_writes == 3);
+    puts("PASS: exact chat removal targets across case variants, gaps and last allocated ID");
+}
+
 static void chat_kick_authority(void) {
     for (unsigned i = 0; i < 8; i++) {
         MemberActor actor = reset();
@@ -3690,6 +3714,7 @@ int main(void) {
     notification_authority();
     notification_failures();
     chat_kick_success();
+    chat_kick_exact_target();
     chat_kick_authority();
     chat_kick_failures();
     chat_settings_snapshots();
