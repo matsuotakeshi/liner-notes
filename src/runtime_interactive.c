@@ -150,6 +150,20 @@ static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
     return s->core.active;
 }
 
+/* A tick can switch binary mode without receiving a byte. In that case
+ * terminal_set_binary still owns the partial line and CR state. */
+static int prepare_decoder(Connection *c) {
+    int binary = c->app.connection.binary;
+    if (!c->io.used && c->terminal.binary == binary) {
+        return 0;
+    }
+    if (!can_process_input(c)) {
+        return 0;
+    }
+    terminal_set_binary(&c->terminal, binary);
+    return c->io.used != 0;
+}
+
 /* Process at most one frame or terminal event per tick. On a decoder failure
  * the caller drops the entire buffer. Otherwise retain the unconsumed suffix. */
 int runtime_interactive_advance(Connection *c, uint64_t now, int allow_input) {
@@ -158,11 +172,10 @@ int runtime_interactive_advance(Connection *c, uint64_t now, int allow_input) {
     if (!tick_interactive(c, now, allow_input)) {
         return 0;
     }
-    if (!allow_input || !can_process_input(c)) {
+    if (!allow_input || !prepare_decoder(c)) {
         return 1;
     }
     size_t consumed = 0;
-    terminal_set_binary(&c->terminal, s->connection.binary);
     while (consumed < c->io.used) {
         unsigned char input = c->io.input[consumed++];
         InputStep step = s->connection.binary ? receive_frame_byte(c, input, now)

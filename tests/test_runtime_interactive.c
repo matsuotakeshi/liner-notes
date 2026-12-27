@@ -192,12 +192,12 @@ static void queued_prompts(Connection *c) {
 
 static void idle_mode_changes(Connection *c) {
     Terminal *t = &c->terminal;
-    unsigned before = ticks;
+    unsigned before = ticks, ready_before = queries;
     assert(!c->io.used && !t->binary);
     t->line[0] = 'x';
     t->size = 1;
     assert(runtime_interactive_advance(c, 8, 1));
-    assert(t->size == 1 && t->line[0] == 'x');
+    assert(queries == ready_before && t->size == 1 && t->line[0] == 'x');
 
     /* No bytes are waiting, but the decoder still has to change modes.
      * Preserve the draft until both the transport and the UI permit it. */
@@ -215,8 +215,9 @@ static void idle_mode_changes(Connection *c) {
     assert(runtime_interactive_advance(c, 8, 1));
     assert(t->binary && !t->size);
     t->after_cr = 1;
+    ready_before = queries;
     assert(runtime_interactive_advance(c, 8, 1));
-    assert(t->binary && t->after_cr);
+    assert(queries == ready_before && t->binary && t->after_cr);
     c->app.connection.binary = 0;
     assert(runtime_interactive_advance(c, 8, 1));
     assert(!t->binary && !t->after_cr);
