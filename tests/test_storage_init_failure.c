@@ -657,6 +657,22 @@ static void replace_structured_stream(const char *database_path) {
     assert(storage_probe(target, copy, sizeof(copy)) && !memcmp(copy, after, sizeof(copy)));
 }
 
+/* Inspection must not consume the header before the subsequent copy. */
+static void empty_index_headers(const char *path) {
+    int fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0 && !empty_vault_index(fd, path));
+    assert(write(fd, "LNVLT00", 7) == 7 && !empty_vault_index(fd, path));
+    assert(write(fd, "2", 1) == 1 && !empty_vault_index(fd, path));
+    assert(lseek(fd, 7, SEEK_SET) == 7 && write(fd, "1", 1) == 1);
+    assert(lseek(fd, 0, SEEK_SET) == 0);
+    assert(!empty_vault_index(fd, "index.dat"));
+    assert(!empty_vault_index(fd, "/not-index.dat"));
+    assert(!empty_vault_index(fd, "/index.dat.bak"));
+    assert(empty_vault_index(fd, "/index.dat") && empty_vault_index(fd, path));
+    assert(lseek(fd, 0, SEEK_CUR) == 0);
+    assert(!close(fd));
+}
+
 static void structured_import(const char *database_path) {
     assert(!storage_init_structured(database_path));
     assert(!storage_database());
@@ -689,7 +705,9 @@ static void structured_import(const char *database_path) {
     assert(slash);
     n = snprintf(path, sizeof(path), "%.*s/index.dat", (int)(slash - database_path), database_path);
     assert(n > 0 && n < (int)sizeof(path));
-    int index_fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    empty_index_headers(path);
+    puts("PASS: vault import requires exact index path, empty header and unchanged cursor");
+    int index_fd = open(path, O_WRONLY | O_TRUNC, 0);
     assert(index_fd >= 0 && write(index_fd, "LNVLT001x", 9) == 9 && !close(index_fd));
     assert(storage_open(path, O_RDONLY, 0) < 0);
     index_fd = open(path, O_WRONLY | O_TRUNC, 0);
