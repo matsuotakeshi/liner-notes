@@ -302,6 +302,29 @@ static void stream_indexes(sqlite3 *db, int version) {
     assert(scalar(db, "SELECT count(*) FROM sqlite_master") == objects);
 }
 
+/* A valid prefix must not hide a malformed child list later in the block.
+ * The rollback and retry use the same open stream, including its row cache. */
+static void mail_block_recovery(Store *store, const unsigned char expected[BLOCK]) {
+    static const char *const changes[] = {
+        "INSERT INTO mail_attachments VALUES(1,8,0,1)",
+        "DELETE FROM mail_attachments WHERE ordinal=3 AND offset="
+        "(SELECT offset FROM mail_records WHERE stream=1 AND record_id=108)",
+        "DELETE FROM mail_attachments WHERE ordinal=15 AND offset="
+        "(SELECT offset FROM mail_records WHERE stream=1 AND record_id=116)",
+    };
+    sqlite3 *db = store->db;
+    unsigned char block[BLOCK];
+    for (size_t i = 0; i < sizeof(changes) / sizeof(*changes); i++) {
+        assert(sql(db, "SAVEPOINT bad_list"));
+        assert(sql(db, changes[i]) && sqlite3_changes(db) == 1);
+        assert(!row_block(store, 0, block));
+        assert(!store->row_bytes && !sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_list;RELEASE bad_list"));
+        assert(row_block(store, 0, block) && !memcmp(block, expected, BLOCK));
+        assert(!sqlite3_next_stmt(db, NULL));
+    }
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -322,6 +345,7 @@ static void exercise(int version) {
     stream_lookup(db);
     assert(row_kind(&store) == 2);
     mail_text_retry(&store);
+    unsigned char expected[BLOCK] = "LNMAIL01";
     sqlite3_int64 at = 8;
     for (unsigned count = 0; count <= 16; count++) {
         unsigned char r[256] = {0};
@@ -342,6 +366,8 @@ static void exercise(int version) {
             record_put32(r + 129 + 4 * i, 200 + i);
         record_put32(r + n - 4, event_sum(r, n));
         assert(row_size(2, r) == n);
+        assert((size_t)at + n <= sizeof(expected));
+        memcpy(expected + at, r, n);
         if (version >= 4 && count == 16) {
             wide_attachment_key(db, r, n);
             interrupted_attachments(&store, at, r, n);
@@ -365,6 +391,10 @@ static void exercise(int version) {
     unsigned char block[BLOCK];
     assert(row_block(&store, 0, block));
     assert(!memcmp(block, "LNMAIL01", 8));
+    assert(!memcmp(block, expected, BLOCK));
+    if (version >= 4) {
+        mail_block_recovery(&store, expected);
+    }
     assert(!strcmp(record_kinds[4].magic, "LNPROF01"));
     assert(stream_kind((const unsigned char *)"LNPROF01", 3) == 4);
     if (output_prefix) {
@@ -446,6 +476,7 @@ int main(int argc, char **argv) {
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: mail block recovery after extra, gapped and missing attachments");
     puts("PASS: stream index columns and schema reopen");
     puts("PASS: schema kind limits and all 13 event tables");
     puts("PASS: mail and event text limit rejection and retry at the same offset");
