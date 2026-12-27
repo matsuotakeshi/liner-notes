@@ -90,39 +90,41 @@ static int save_disconnect_preferences(const Session *s) {
     return queued;
 }
 
-/* The final account change must precede the end record. A failed update
- * leaves the journal for recovery rather than appending a misleading end. */
-static int finish_userlog(const Connection *c) {
-    if (c->fd == RUNTIME_SOCKET_INVALID || !c->userlog_registered) {
-        return 1;
-    }
-    int slot = c->app.core.slot;
-    return userlog_update(slot, c->app.core.user, now_ms()) && userlog_disconnect(slot, now_ms());
-}
-
-static void drop(Connection *c) {
-    if (c->fd == RUNTIME_SOCKET_INVALID) {
-        return; /* Unused slots contain no live secrets/resources. */
-    }
-    if (c->app.core.id) {
-        board_conference_session(c->app.core.slot, 0, 0, 0);
+/* Preserve the session identity until both recording paths have run. A
+ * preference failure affects the exit status but must not skip the journal. */
+static void finish_session_records(const Connection *c) {
+    const SessionCore *core = &c->app.core;
+    if (core->id) {
+        board_conference_session(core->slot, 0, 0, 0);
     }
     if (!save_disconnect_preferences(&c->app)) {
         log_failed = 1;
     }
-    if (!finish_userlog(c)) {
+    if (!c->userlog_registered) {
+        return; /* Startup did not reach the connection record. */
+    }
+    /* Leave the journal for recovery if the final account update fails. */
+    if (!userlog_update(core->slot, core->user, now_ms()) ||
+        !userlog_disconnect(core->slot, now_ms())) {
         fprintf(stderr, "userlog: disconnect write failed\n");
         log_failed = 1;
         stopping = 1;
     }
+}
+
+/* The attached slot owns the original socket even on a partial start.
+ * SSH owns its duplicate. Keep the slot occupied until disposal is complete. */
+static void drop(Connection *c) {
+    if (c->fd == RUNTIME_SOCKET_INVALID) {
+        return;
+    }
+    finish_session_records(c);
     runtime_door_stop(c);
     runtime_transfer_stop(&c->transfer);
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
     ln_ssh_free(c->ssh);
     c->ssh = NULL;
-    if (c->fd != RUNTIME_SOCKET_INVALID) {
-        runtime_socket_close(c->fd);
-    }
+    runtime_socket_close(c->fd);
     session_dispose(&c->app);
     terminal_dispose(&c->terminal);
     runtime_io_dispose(&c->io);
