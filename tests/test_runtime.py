@@ -114,6 +114,24 @@ def pipelined_suffix(port):
     print('PASS: an unfinished input suffix survives earlier commands')
 
 
+def split_text(port):
+    """Preserve an unfinished multibyte line while draining prior replies."""
+    client = Client(port)
+    try:
+        marker = '通信'.encode('utf-8')
+        for split in (1, 2, 4, 5):
+            prefix = b'x' * (512 - len(b'PING\r\nECHO ') - split)
+            client.send(b'PING\r\nECHO ' + prefix + marker[:split])
+            client.expect(b'PONG')
+            client.send(marker[split:] + b'-end\r\nPING\n')
+            client.expect(prefix + marker + b'-end')
+            client.expect(b'PONG')
+        client.quit()
+    finally:
+        client.close()
+    print('PASS: fragmented UTF-8 input survives draining the preceding response')
+
+
 def pipelined_timers(port):
     """A timer must wake on an idle socket and between buffered commands."""
     client = Client(port)
@@ -682,6 +700,7 @@ def run(binary):
         pipelined_echo(port)
         duplex_replies(port)
         pipelined_suffix(port)
+        split_text(port)
         pipelined_timers(port)
         changing_peers(port)
         sparse_peers(port)
