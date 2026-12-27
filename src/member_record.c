@@ -344,7 +344,8 @@ int member_record_read_draft(const unsigned char *row, size_t size, MemberDraftR
     size_t body_len = record_get32(row + 24);
     if (title_len > 80 || !record_zero_range(row, 28, MEMBER_DRAFT_TITLE_OFFSET) ||
         !record_zero_range(row, MEMBER_DRAFT_TITLE_OFFSET + title_len, MEMBER_DRAFT_BODY_OFFSET) ||
-        !record_zero_range(row, MEMBER_DRAFT_BODY_OFFSET + body_len, size - MEMBER_CHECKSUM_BYTES)) {
+        !record_zero_range(row, MEMBER_DRAFT_BODY_OFFSET + body_len,
+                           size - MEMBER_CHECKSUM_BYTES)) {
         return 0;
     }
     MemberDraftRecord value = {
@@ -369,7 +370,8 @@ int member_record_read_draft(const unsigned char *row, size_t size, MemberDraftR
 size_t member_record_draft(unsigned char *row, uint32_t id, uint32_t revision,
                            const MemberDraftRecord *value, MemberDraftFormat format) {
     size_t body_len = value ? value->body_len : 0;
-    unsigned char tag = format == MEMBER_DRAFT_SNAPSHOT || body_len > MEMBER_DRAFT_FIXED_LIMIT ? 'd' : 'D';
+    unsigned char tag =
+        format == MEMBER_DRAFT_SNAPSHOT || body_len > MEMBER_DRAFT_FIXED_LIMIT ? 'd' : 'D';
     size_t size = member_frame_draft_size(tag, body_len);
     memset(row, 0, size);
     row[0] = tag;
