@@ -99,6 +99,28 @@ static void interrupted_groups(Store *s, unsigned char *r, size_t n) {
     assert(sqlite3_finalize(q) == SQLITE_OK);
 }
 
+/* Exercise a single block across events with different or absent masks. */
+static void member_block_recovery(Store *s) {
+    static const char *damage[] = {
+        "INSERT INTO member_event_groups VALUES(3,520,33)", /* outside the L mask */
+        "INSERT INTO member_event_groups VALUES(3,648,1)",  /* V has no mask */
+        "DELETE FROM member_event_groups WHERE stream=3 AND offset=776 AND group_id=100",
+        "INSERT INTO member_event_groups VALUES(3,904,1)", /* g follows G */
+    };
+    unsigned char expected[BLOCK], out[BLOCK];
+    assert(s->length <= BLOCK && row_block(s, 0, expected));
+    for (size_t i = 0; i < sizeof(damage) / sizeof(damage[0]); i++) {
+        assert(sql(db, "SAVEPOINT bad_group"));
+        assert(sql(db, damage[i]) && sqlite3_changes(db) == 1);
+        s->row_bytes = 0;
+        assert(!row_block(s, 0, out));
+        assert(!s->row_bytes && !sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_group;RELEASE bad_group"));
+        assert(row_block(s, 0, out) && !memcmp(out, expected, BLOCK));
+        assert(!sqlite3_next_stmt(db, NULL));
+    }
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -188,6 +210,7 @@ static void member_fixtures(void) {
         save(&s, r, n, raw);
     }
     member_group_numbers();
+    member_block_recovery(&s);
     assert(sql(db, "INSERT INTO member_event_groups VALUES(3,520,2)")); /* L event */
     s.row_bytes = 0;
     assert(!row_load(&s, 520)); /* checksum detects relation tampering */
