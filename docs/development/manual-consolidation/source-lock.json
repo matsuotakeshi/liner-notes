@@ -62,7 +62,7 @@
   "src/runtime.c": "57b19250503b3589f5d7b4980b5c198cea70ec238922b0499ebdccff6e8b7cbb",
   "src/runtime_limits.h": "571b86e4337e7c76abc4e2368ad8b832e3bc0c2a561d86414dbe58f4ba748518",
   "src/session.c": "03f2f78164cdb4f19f24071624e5caab6d9f534eb749631446cc6bed31726a1f",
-  "src/storage_sqlite.c": "243e02e690ff5425a428bfeaa1931911a0ddb0988da6576c77bfafa5633d3468",
+  "src/storage_sqlite.c": "9e6b985705e7615c9739e87cb4efd867f193ac8441d72d9715faf3e95f66bc23",
   "src/telnet.c": "cd8900fce4a4cdf67bf41cd52492a779b171be46b38d7de74308116823ccc8a4",
   "src/transfer_line.c": "95be7d4a75ed9c5744ff6afaf19364c4401542d818aa69b02229edf991192398",
   "src/ui.c": "db931610d347be70bc62792d0bd1b3c2528bd344809940eeb65d643dbe341a04",
@@ -332,7 +332,7 @@
   "src/ssh_transport.c": "a7b171f2c737eeb1a08b0c3d04817e3c897ab8745c6d243f659add9c81286cd6",
   "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
   "src/member_keys.h": "3c70eb9614fd0149a78a5ecd4cbe391c032b9ca20bd6322f4124576def59291f",
-  "src/storage_records.inc": "6bb579f76dd4ee370697327b112e796c08d0860c000b5467f964047bed3073a1",
+  "src/storage_records.inc": "47f01c54a4090b85de5232d46b11ed86efa80f83471ca95f572b57f29b30ce2b",
   "scripts/door_broker.py": "fdd69fe4ddb0d3841c0ba239882f2748b7e591afce6bfd55b6bb6c10bf98defe",
   "scripts/door_broker_core.py": "918663bfdcfe3cb20d1df8fb187b4e7a6eff12d3f83ecf8cedb2b6b38372d802",
   "scripts/door_auth_client.py": "9122ad5b7dc79fc7e54bd69558141925dede09d0dff718398232b0a1f51950d3",
@@ -347,7 +347,7 @@
   "src/ui_profile.h": "292979c60dbe97c7829066a3ccfdce1181b5258ff997b11dedc4b8f9a2231ba4",
   "src/storage_normalized.inc": "2d8daa46df8050bd0a6c479f6a8729b7fba517f0db13a5d8c8435cd7c2d98c2f",
   "src/storage_normalized_fields.inc": "bf7e90e7674363101f0fb631b077dbb4d77beda6977ce5660cd7ba1d817083f9",
-  "src/storage_vault.inc": "37a734aecbd59620cd667bb9e1a5c5f7b49b26e3ff6b9644f88243125ec4436c",
+  "src/storage_vault.inc": "24a573646f9055bad4e2a59b8107ca98976b305da469e353968afa49d6c06a10",
   "scripts/normalized_fields.py": "f76316a7e48fc10d32cb4c85265caf6d030fe56d39a90c42b1712c75a02d236f",
   "scripts/structured_db.py": "c97af068a78206298ea18a6b8701746b6c33ea7519b14dff7309928ed34cd925",
   "scripts/database_tools.py": "9332a261a88bbdd0dbfe5e6fb77fc6272d62871d9adc9a7e752254f11cf0c39a",
@@ -593,7 +593,7 @@
   "tests/test_vault_journal.py": "a27a7c7f6330cd045fcdd7723d329cebe7b464e8396c89e9df2577cbec34c246",
   "tests/test_upload_core.c": "22f8fef06dd87ccac182909af976c8aac7466d46dcc7b79d2b26ab93223fe94a",
   "tests/test_vault_core.c": "d5b3bed344bf292ba833877c4298fe518fea73b4afaff38a1eec436a5007c9b7",
-  "tests/test_storage_normalized.c": "1636f4d90f7b94b55448e9a14198fdae832cd6a46820b1ddffe149cedfbd0462",
+  "tests/test_storage_normalized.c": "a4141ffc09d0e5c65dcdd575ff1b81e706507990757345cae9cfb25e4206deaf",
   "tests/test_storage_relations.c": "e65652bcc9cfb25dc2fe0def6bf79488a47600f065985bad8040090869e709a9",
   "src/session_wwiv.c": "392b553464f98e623c655c356e85142c89b868f9412e19db7b58cf0efb84b934",
   "tests/test_terminal_charset.c": "c3ab77172a3b69dcc9f34906ea4a267722d12d15e9245e73e036f4f38112b61a",
@@ -730,5 +730,5 @@
   "src/extras.h": "b59e17a22db4ee914f984ec89a96941b02f87f681b316e115adcb1c3be140eed",
   "tests/test_db_search.c": "e4d14d605006f76518a3dd0902921a7e4360feea98050dd421aed352b06369c1",
   "tests/test_board_deletions.c": "b9a1291999e70d135f7723436a7fe5f64b9368d2859a0c2f133cf78a62382605",
-  "tests/storage_codec_fixture.h": "c8535af4523ed23cbf964a02ddb81a7a29b7db70a1b65078ca1980b4c8fefbba"
+  "tests/storage_codec_fixture.h": "cc6e0ecf719b9c2a52f509791c7e333c1290900d6cc0b2ece83b50d2b11c7957"
 }
