@@ -632,6 +632,41 @@ def probe(binary, env=None, *, options=(), files=()):
             print(errors, file=sys.stderr)
 
 
+def listener_startup(binary):
+    """Journal errors precede bind errors. A failed bind must leave the journal usable."""
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory, probe(binary) as (port, peers):
+        anchor = Client(port)
+        peers.append(anchor)
+        root = pathlib.Path(directory)
+        board = str(root / 'board')
+        bad = root / 'invalid'
+        bad.write_bytes(b'bad')
+        valid = str(root / 'journal')
+        for journal, reason in (
+            (str(bad), b'userlog: cannot open/lock/validate'),
+            (valid, f'listen setup failed: bind 127.0.0.1:{port}:'.encode()),
+        ):
+            result = subprocess.run(
+                [executable, '--user-log', journal, str(port), board],
+                capture_output=True,
+                timeout=15,
+            )
+            assert result.returncode == 1 and not result.stdout, result
+            assert reason in result.stderr, result
+            anchor.send(b'PING\n')
+            anchor.expect(b'PONG')
+        assert bad.read_bytes() == b'bad'
+        with probe(binary, options=('--user-log', valid), files=(board,)) as (retry, clients):
+            client = Client(retry)
+            clients.append(client)
+            client.send(b'READ 1\n')
+            client.expect(b'ERR no article')
+            client.quit()
+        anchor.quit()
+    print('PASS: journal failure before bind, occupied listener and fresh startup')
+
+
 def session_defaults(binary):
     """Each session receives the resolved station language and configured services."""
     with tempfile.TemporaryDirectory(prefix='runtime-defaults-') as directory:
@@ -770,6 +805,7 @@ def run(binary):
     site_display_failures(binary)
     missing_member_file(binary)
     startup_log_failures(binary)
+    listener_startup(binary)
     session_defaults(binary)
     slot_capacity(binary)
     decoder_slot_reuse(binary)
