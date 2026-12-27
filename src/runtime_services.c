@@ -6,7 +6,7 @@
 #include "runtime_userlog.h"
 
 static void runtime_services_notify(const RuntimePeers *peers, MessageId id, uint32_t number,
-                             const char *body) {
+                                    const char *body) {
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(peers, &cursor)) {
         session_notify(&cursor.current->app, id, number, body);
