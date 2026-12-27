@@ -484,6 +484,7 @@ runtime test-adapters test-member-core test-catalog-group-core test-board-vault 
 runtime test-adapters test-member-core test-catalog-group-core test-board-vault: src/group_epoch_internal.h
 test-member-core test-catalog-group-core test-board-vault: src/group_epoch.c
 runtime test-adapters test-member-core test-mail-core test-article-core: src/bounded_text.h
+test-catalog-core: src/bounded_text.h src/catalog_types.h
 runtime test-adapters test-member-core: src/member_core_internal.h src/ui_profile.h src/member_fields.h src/app_limits.h
 runtime test-adapters: src/member_settings_repository.h src/member_core.h src/application_repository.h
 test-member-core: src/preference_record.h src/date_filter.h src/utf8_plain.h src/utf8_scalar.h src/terminal_encoding.h src/member_settings_repository.h tests/test_member_core.c src/member_fields.c $(MEMBER_CORE_SOURCES) src/member_core.h src/application_repository.h src/profile_store.h src/catalog.h src/members.h src/moderation.h src/extras.h src/app_limits.h src/content_limits.h src/chat_preferences.h

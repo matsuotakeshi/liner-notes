@@ -3,6 +3,7 @@
 #include "app_limits.h"
 /* Board-worker-owned catalog. Online changes are durable overlays. */
 #include "catalog.h"
+#include "bounded_text.h"
 #include "config_entry.h"
 #include "board_policy.h"
 #include "members.h"
@@ -379,11 +380,11 @@ const char *catalog_description(uint32_t id) {
 }
 
 static int decode_change(const char *text, Board *board, uint32_t *number) {
-    char copy[1024];
-    if (strlen(text) >= sizeof(copy)) {
+    _Static_assert(CATALOG_SPEC_CAPACITY <= DJ_TEXT + 1, "board specification must fit journal");
+    char copy[CATALOG_SPEC_CAPACITY];
+    if (!bounded_text_copy(copy, sizeof(copy), text)) {
         return 0;
     }
-    strcpy(copy, text);
     return parse_board(copy, BOARD_CHANGE, board, number);
 }
 
@@ -523,7 +524,7 @@ int catalog_change_get(uint32_t sequence, CatalogChange *out) {
     if (DJ_SEEK(changes.fd, 8 + (int64_t)(sequence - 1) * DJ_ROW, SEEK_SET) < 0 ||
         dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
         dj_sum(bytes) != record_get32(bytes + DJ_ROW - 4) || record_get32(bytes + 4) != sequence ||
-        record_get32(bytes + 24) > 1023 || bytes[0] != 'B') {
+        record_get32(bytes + 24) >= CATALOG_SPEC_CAPACITY || bytes[0] != 'B') {
         changes.broken = 1;
         return 0;
     }
@@ -581,7 +582,7 @@ static int group_specification(uint32_t b, unsigned from, unsigned to, char *lin
 }
 
 int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
-    char line[1024];
+    char line[CATALOG_SPEC_CAPACITY];
     return group_number_valid(to) && from != to && catalog_group(b, from) &&
            group_specification(b, from, to, line, sizeof(line));
 }
@@ -593,7 +594,7 @@ int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to
     if (!catalog_group(b, from)) {
         return catalog_group(b, to) ? 2 : 0;
     }
-    char line[1024];
+    char line[CATALOG_SPEC_CAPACITY];
     if (!group_specification(b, from, to, line, sizeof(line))) {
         return 0;
     }

@@ -1,4 +1,5 @@
 #include "catalog_core.h"
+#include "bounded_text.h"
 #include "members.h"
 #include "moderation.h"
 #include "board_policy.h"
@@ -53,13 +54,10 @@ CatalogOutcome catalog_core_update(const CatalogActor *actor, const char *specif
     CatalogOutcome result = authorize(actor);
     if (result != CATALOG_CORE_OK)
         return result;
-    if (!specification)
+    size_t n = bounded_text_length(specification, CATALOG_SPEC_CAPACITY);
+    if (!n || n == CATALOG_SPEC_CAPACITY) {
         return CATALOG_CORE_INVALID;
-    size_t n = 0;
-    while (n < 1024 && specification[n])
-        n++;
-    if (!n || n >= 1024)
-        return CATALOG_CORE_INVALID;
+    }
     CatalogConfig config;
     if (!catalog_decode(specification, &config))
         return CATALOG_CORE_INVALID;
