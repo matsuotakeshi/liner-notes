@@ -307,6 +307,50 @@ static void transfer_request_reuse(BoardRequest *request) {
     assert(next.pending && next.structured && next.board_grants[1] == 19);
 }
 
+/* The SSH transport lends both strings only for the duration of the callback. */
+static void ssh_request(OperationRequest *q, OperationRequest *copy) {
+    char name[34], proof[130];
+    memset(name, 'n', sizeof(name));
+    memset(proof, 'x', sizeof(proof));
+    name[32] = proof[128] = 0;
+    memset(q, 0xa5, sizeof(*q));
+    assert(session_core_init_ssh_auth(q, name, proof, 0));
+    assert(q->op == 'a' && q->ssh_auth_request && !q->user && !q->user_epoch);
+    assert(!q->board_grants[1] && !q->vault_grants[1] && !q->new_password[0]);
+    assert(!strcmp(q->username, name) && !strcmp(q->password, proof));
+
+    SessionCore s = {.active = 1, .login_required = 1, .id = 93, .slot = 6, .auth_after = 10};
+    Queue queue = {0, 1, copy};
+    SessionOperationPort port = {&queue, enqueue};
+    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_THROTTLED);
+    assert(!queue.calls && !s.pending);
+    name[0] = proof[0] = 'z';
+    s.now = s.auth_after;
+    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED);
+    assert(copy->username[0] == 'n' && copy->password[0] == 'x');
+    assert(copy->session == 93 && copy->slot == 6 && s.pending && !s.user);
+
+    proof[64] = 0;
+    assert(session_core_init_ssh_auth(q, name, proof, 1));
+    assert(q->op == BOARD_SSH_KEY && q->ssh_auth_request && !q->session && !q->slot);
+    assert(!strcmp(q->password, proof) && !q->password[65]);
+    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_BUSY);
+    assert(queue.calls == 1 && !s.user);
+
+    /* Never enqueue a prefix. A rejected initializer leaves no credential. */
+    name[32] = 'n';
+    name[33] = 0;
+    assert(!session_core_init_ssh_auth(q, name, proof, 1));
+    assert(!q->op && !q->ssh_auth_request && !q->username[0] && !q->password[0]);
+    name[32] = 0;
+    proof[64] = proof[128] = 'x';
+    proof[129] = 0;
+    assert(!session_core_init_ssh_auth(q, name, proof, 0));
+    assert(!q->op && !q->ssh_auth_request && !q->username[0] && !q->password[0]);
+    assert(!session_core_init_ssh_auth(q, name, NULL, 0));
+    assert(!session_core_init_ssh_auth(q, NULL, "sample", 0));
+}
+
 int main(void) {
     session_lifetime();
     password_owner();
@@ -315,6 +359,7 @@ int main(void) {
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
     submission_format();
+    ssh_request(q, copy);
     transfer_request_reuse(q);
     account_epochs(r);
     password_notices(r);
