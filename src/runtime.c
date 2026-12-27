@@ -27,6 +27,7 @@
 #include "runtime_poll.h"
 #include "runtime_peers.h"
 #include "runtime_deadlines.h"
+#include "runtime_records.h"
 #include "runtime_services.h"
 #include "runtime_completion.h"
 #include "runtime_zmodem.h"
@@ -71,44 +72,6 @@ static void stop(int sig) {
     (void)sig;
     stopping = 1;
 }
-/* Probe before allocating a full request. The worker copies it on enqueue. */
-static int save_disconnect_preferences(const Session *s) {
-    if (!session_disconnect_preferences(s, NULL)) {
-        return 1;
-    }
-    BoardRequest *q = calloc(1, sizeof(*q));
-    if (!q) {
-        fprintf(stderr, "disconnect preferences: allocation failed\n");
-        return 0;
-    }
-    session_disconnect_preferences(s, q);
-    int queued = board_save_disconnect(q);
-    if (!queued) {
-        fprintf(stderr, "disconnect preferences: queue failed\n");
-    }
-    free(q);
-    return queued;
-}
-
-typedef enum { RECORDS_OK, PREFERENCES_FAILED, JOURNAL_FAILED } DisconnectRecords;
-
-/* Preserve the identity for both recording paths. A journal failure takes
- * precedence even if saving preferences has already failed. */
-static DisconnectRecords finish_session_records(const Connection *c) {
-    const SessionCore *core = &c->app.core;
-    if (core->id) {
-        board_conference_session(core->slot, 0, 0, 0);
-    }
-    int saved = save_disconnect_preferences(&c->app);
-    /* Close only a registered connection. Leave the journal for recovery
-     * if the final account update fails. */
-    if (c->userlog_registered && (!userlog_update(core->slot, core->user, now_ms()) ||
-                                  !userlog_disconnect(core->slot, now_ms()))) {
-        fprintf(stderr, "userlog: disconnect write failed\n");
-        return JOURNAL_FAILED;
-    }
-    return saved ? RECORDS_OK : PREFERENCES_FAILED;
-}
 
 /* The attached slot owns the original socket even on a partial start.
  * SSH owns its duplicate. Keep the slot occupied until disposal is complete. */
@@ -116,11 +79,11 @@ static void drop(Connection *c) {
     if (c->fd == RUNTIME_SOCKET_INVALID) {
         return;
     }
-    DisconnectRecords records = finish_session_records(c);
-    if (records != RECORDS_OK) {
+    RuntimeRecordResult records = runtime_records_finish(c, now_ms);
+    if (records != RUNTIME_RECORDS_OK) {
         record_failed = 1;
     }
-    if (records == JOURNAL_FAILED) {
+    if (records == RUNTIME_JOURNAL_FAILED) {
         stopping = 1;
     }
     runtime_door_stop(c);
@@ -237,13 +200,9 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     if (!c->app.core.active) {
         return START_REJECTED;
     }
-    /* SSH retains its historical RAW log label. */
-    const char *transport = c->terminal.mode == TERMINAL_TELNET ? "TELNET" : "RAW";
-    if (!userlog_connect(slot, transport, now_ms())) {
-        fprintf(stderr, "userlog: connection write failed\n");
+    if (!runtime_records_start(c, slot, now_ms())) {
         return START_LOG_FAILED;
     }
-    c->userlog_registered = 1;
     c->clock.started = c->clock.last_input = now_ms();
     c->app.connection.zmodem_available = sessions->launcher.helper != NULL;
     c->app.connection.restore_charset = runtime_interactive_restore;
@@ -286,15 +245,14 @@ static SessionWatch watch_session(RuntimePoll *poll, const ConnectionCursor *cur
                                   RuntimeSessions *sessions) {
     Connection *c = cursor->current;
     Session *s = &c->app;
-    if (!userlog_update(cursor->slot, s->core.user, now) || !userlog_maintain()) {
-        fprintf(stderr, "userlog: write failed\n");
+    if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_BEFORE)) {
         return WATCH_FAILED;
     }
     if (!advance_connection(c, now, &poll->timeout_ms, sessions)) {
         return WATCH_DROP;
     }
     /* Login or logout may have changed the recorded identity in this pass. */
-    if (!userlog_update(cursor->slot, s->core.user, now)) {
+    if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_AFTER)) {
         return WATCH_FAILED;
     }
 

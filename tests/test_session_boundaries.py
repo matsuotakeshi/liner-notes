@@ -421,6 +421,35 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('session.h', reachable(SRC / 'runtime_poll.c'))
         self.assertNotIn('runtime_socket.h', reachable(SRC / 'runtime_transfer.c'))
 
+    def test_runtime_records_are_limited_to_journal_and_disconnect_operations(self):
+        source = SRC / 'runtime_records.c'
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not source.exists():  # Archived entry point records the connection inline.
+            self.assertIn('userlog_connect (', loop)
+            return
+        for target in ('runtime', 'test-runtime-records'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_records.c'), 1)
+        self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / 'runtime_records.h')))
+        self.assertEqual(PRIVATE_HEADERS.intersection(reachable(source)), {'board.h', 'userlog.h'})
+        records = tokens(source.read_text(encoding='utf-8'))
+        self.assertEqual(
+            set(re.findall(r'\b((?:userlog|board)_\w+) \(', records)),
+            {
+                'userlog_connect',
+                'userlog_update',
+                'userlog_maintain',
+                'userlog_disconnect',
+                'board_conference_session',
+                'board_save_disconnect',
+            },
+        )
+        self.assertNotRegex(
+            records,
+            r'\b(?:session_submit\w*|session_result|runtime_socket_close|runtime_peers_release) \(',
+        )
+        self.assertNotRegex(loop, r'\buserlog_(?:connect|update|maintain|disconnect) \(')
+        self.assertNotIn('board_save_disconnect (', loop)
+
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
         source = SRC / 'runtime_completion.c'
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
