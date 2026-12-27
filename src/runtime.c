@@ -194,7 +194,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input,
 /* The poll preparation loop owns teardown. Never release the slot here:
  * a failed step must skip both the idle check and the next log update. */
 static int advance_application(Connection *c, uint64_t now, int allow_input,
-                                RuntimeTransferLauncher *launcher) {
+                               RuntimeTransferLauncher *launcher) {
     if (c->app.connection.door) {
         return runtime_door_advance(c, now, allow_input);
     }
@@ -262,7 +262,7 @@ static int check_idle_time(Connection *c, const ConnectionPolicy *policy, uint64
 }
 
 static int advance_connection(Connection *c, uint64_t now, int *timeout,
-                               RuntimeSessions *sessions) {
+                              RuntimeSessions *sessions) {
     const ConnectionPolicy *policy = &sessions->defaults.policy;
     if (!check_session_time(c, policy, now)) {
         return 0;
