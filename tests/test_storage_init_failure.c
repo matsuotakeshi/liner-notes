@@ -386,6 +386,78 @@ static void verify_event_batch(const char *database_path) {
     assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(copy, data, sizeof(copy)));
 }
 
+/* A late constraint failure must roll back earlier inserts. Alternate text,
+ * flags and context so reusing a binding is visible on the successful retry. */
+static void reject_event_batch(const char *database_path) {
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s-reject-batch", database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    unsigned char data[8 + 9 * 512] = "RTEXTRA1";
+    for (unsigned i = 0; i < 9; i++) {
+        unsigned char *row = data + 8 + i * 512;
+        row[0] = 1;
+        row[1] = (unsigned char)(i % 2);
+        record_put32(row + 4, i + 1);
+        record_put32(row + 16, i % 3);
+        memset(row + 20, 'a' + (int)i, i % 3);
+        record_put32(row + 348, 100 + i);
+        record_put32(row + 508, event_sum(row, 512));
+    }
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0 && storage_write(fd, data, 520) == 520 && !storage_sync(fd));
+    Store *s = lookup(fd);
+    assert(s && sql(s->db, "CREATE TEMP TRIGGER stop_event BEFORE INSERT ON content_events "
+                           "WHEN NEW.offset=4104 BEGIN SELECT RAISE(ABORT,'last event'); END"));
+    assert(storage_write(fd, data + 520, 4096) == 4096);
+    assert(storage_sync(fd) < 0 && errno == EIO);
+    assert(s->broken && sqlite3_get_autocommit(s->db));
+    idle_statements(s->db);
+    assert(!storage_close(fd));
+
+    unsigned char copy[sizeof(data)];
+    fd = storage_open(path, O_RDWR, 0);
+    assert(fd >= 0 && storage_read(fd, copy, sizeof(copy)) == 520);
+    assert(!memcmp(copy, data, 520));
+    assert(storage_write(fd, data + 520, 4096) == 4096);
+    assert(!storage_sync(fd) && !storage_close(fd));
+    assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(copy, data, sizeof(data)));
+}
+
+/* Changing payload and attachment lengths must not retain earlier bindings. */
+static void verify_mail_batch(const char *database_path) {
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s-batch-mail", database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    unsigned char data[1024] = "LNMAIL01";
+    size_t used = 8;
+    const unsigned counts[] = {2, 0, 1, 3, 0};
+    for (unsigned i = 0; i < sizeof(counts) / sizeof(*counts); i++) {
+        unsigned count = counts[i];
+        unsigned char *row = data + used;
+        size_t bytes = 128 + i + 4 * count;
+        assert(used + bytes <= sizeof(data));
+        row[0] = count > 1 ? 'u' : count ? 't' : 's';
+        row[2] = count > 1 ? (unsigned char)count : 0;
+        record_put32(row + 8, 20 + i);
+        record_put32(row + 12, 1);
+        record_put32(row + 16, 2);
+        record_put32(row + 28, 1);
+        record_put32(row + 32, i);
+        row[44] = (unsigned char)('A' + i);
+        memset(row + 124, 'a' + (int)i, i);
+        for (unsigned j = 0; j < count; j++) {
+            record_put32(row + 124 + i + 4 * j, 10 * (i + 1) + j);
+        }
+        record_put32(row + bytes - 4, event_sum(row, bytes));
+        used += bytes;
+    }
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0 && storage_write(fd, data, used) == (ssize_t)used);
+    assert(!storage_sync(fd) && !storage_close(fd));
+    unsigned char copy[sizeof(data)];
+    assert(storage_probe(path, copy, used) && !memcmp(copy, data, used));
+}
+
 static void verify_pending_rows(const char *database_path) {
     static const struct {
         const char *magic;
@@ -508,6 +580,9 @@ static void structured_import(const char *database_path) {
     puts("PASS: repeated board header sync and rejected update on reopen");
     verify_pending_rows(database_path);
     verify_event_batch(database_path);
+    verify_mail_batch(database_path);
+    reject_event_batch(database_path);
+    puts("PASS: last event insertion rejected, earlier rows rolled back and retried");
     puts("PASS: multi-block event flush, rollback and retry");
     reject_snapshot_target(database_path);
     replace_structured_stream(database_path);
