@@ -98,6 +98,12 @@ static void binary_handoff(void) {
     }
     terminal_set_binary(&t, 1);
     unsigned char byte;
+    /* Door and transfer output share the Telnet byte sink. Only IAC doubles. */
+    const unsigned char data[] = {29, 0, 255, 13, 10, 255};
+    const unsigned char wire[] = {29, 0, 255, 255, 13, 10, 255, 255};
+    out.size = 0;
+    assert(terminal_write(&t, data, sizeof(data)));
+    assert(out.size == sizeof(wire) && !memcmp(out.data, wire, sizeof(wire)));
     /* A size of 29 is control data, not the Door escape byte. */
     const unsigned char resize[] = {255, 251, 31, 255, 250, 31, 0, 29, 0, 29, 255, 240};
     for (size_t i = 0; i < sizeof(resize); i++) {
