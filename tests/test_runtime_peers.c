@@ -1,6 +1,7 @@
 /* No real sockets: descriptor zero is live, only the native sentinel is vacant. */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_peers.h"
+#include "content_limits.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -86,6 +87,26 @@ static void trim_during_scan(RuntimePeers *peers) {
     check_table(peers, 0);
 }
 
+static void session_ids(RuntimePeers *peers) {
+    /* Attaching and releasing sockets alone did not spend any IDs. */
+    assert(runtime_peers_session_available(peers));
+    assert(runtime_peers_take_session_id(peers) == 1);
+    Connection *c = runtime_peers_attach(peers, 0, 0);
+    assert(c && runtime_peers_take_session_id(peers) == 2);
+    runtime_peers_release(peers, c);
+    assert(runtime_peers_attach(peers, 0, 0) == c);
+    assert(runtime_peers_take_session_id(peers) == 3);
+
+    peers->next_session_id = CONTENT_ID_MAX;
+    assert(runtime_peers_session_available(peers));
+    assert(runtime_peers_take_session_id(peers) == CONTENT_ID_MAX);
+    runtime_peers_release(peers, c);
+    assert(runtime_peers_first_free(peers) == 0);
+    assert(!runtime_peers_session_available(peers));
+    assert(!runtime_peers_take_session_id(peers));
+    assert(peers->next_session_id == CONTENT_ID_MAX + 1u);
+}
+
 int main(void) {
     RuntimePeers peers = {0};
     assert(!runtime_peers_init(&peers, 0));
@@ -101,7 +122,10 @@ int main(void) {
         reuse(&peers, mask);
     }
     trim_during_scan(&peers);
+    session_ids(&peers);
     runtime_peers_dispose(&peers);
+    assert(!runtime_peers_session_available(&peers));
+    assert(!runtime_peers_take_session_id(&peers));
     assert(!peers.slots && !peers.capacity && !runtime_peers_at(&peers, 0));
     puts("PASS: runtime slot bounds, holes, nested traversal, tail release and reuse");
     return 0;

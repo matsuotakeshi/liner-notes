@@ -33,6 +33,7 @@ typedef struct {
     int capacity;
     int scan_end; /**< One past the last occupied slot or zero. */
     unsigned occupied;
+    unsigned long next_session_id; /**< Never rolled back when a slot is released. */
 } RuntimePeers;
 
 /** Start each traversal with an independent zeroed cursor. */
@@ -61,6 +62,14 @@ Connection *runtime_peers_at(const RuntimePeers *peers, int slot);
 static inline int runtime_peer_transport_matches(const Connection *c, unsigned long session) {
     return c->fd != RUNTIME_SOCKET_INVALID && c->app.core.id == session;
 }
+
+/** Check the process-wide ID budget before preparing a socket. No reservation. */
+int runtime_peers_session_available(const RuntimePeers *peers);
+
+/** Consume an ID only after the channel opens, immediately before session init.
+ * @return A nonzero ID even if the ensuing init fails, or zero if exhausted.
+ */
+unsigned long runtime_peers_take_session_id(RuntimePeers *peers);
 
 /** Return the lowest free index or -1. No reservation is made. */
 int runtime_peers_first_free(const RuntimePeers *peers);

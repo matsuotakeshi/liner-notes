@@ -771,19 +771,19 @@ test-runtime-io: tests/test_runtime_io.c src/runtime_io.c src/runtime_io.h src/c
 check: test-runtime-io
 
 .PHONY: test-runtime-peers
-test-runtime-peers: tests/test_runtime_peers.c src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/connection_core.h src/app_limits.h
+test-runtime-peers: tests/test_runtime_peers.c src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/connection_core.h src/app_limits.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_peers.c src/runtime_peers.c -lcrypto -o test-runtime-peers
 	./test-runtime-peers
 check: test-runtime-peers
 
 .PHONY: test-runtime-report
-test-runtime-report: tests/test_runtime_report.c src/runtime_report.c src/runtime_report.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/connection_core.c src/connection_core.h src/connection_protocol.c src/connection_protocol.h src/app_limits.h
+test-runtime-report: tests/test_runtime_report.c src/runtime_report.c src/runtime_report.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/connection_core.c src/connection_core.h src/connection_protocol.c src/connection_protocol.h src/app_limits.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_report.c src/runtime_report.c src/runtime_peers.c src/connection_core.c src/connection_protocol.c -lcrypto -o test-runtime-report
 	./test-runtime-report
 check: test-runtime-report
 
 .PHONY: test-runtime-effects
-test-runtime-effects: tests/test_runtime_effects.c src/runtime_services.h src/ssh_transport.h src/runtime_completion.c src/runtime_effects.c src/runtime_completion.h src/runtime_effects.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/chat.h src/session_core.c src/session_core.h src/operation.h src/app_limits.h
+test-runtime-effects: tests/test_runtime_effects.c src/runtime_services.h src/ssh_transport.h src/runtime_completion.c src/runtime_effects.c src/runtime_completion.h src/runtime_effects.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/chat.h src/session_core.c src/session_core.h src/operation.h src/app_limits.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_effects.c src/runtime_completion.c src/runtime_effects.c src/runtime_peers.c src/session_core.c -lcrypto -o test-runtime-effects
 	./test-runtime-effects
 check: test-runtime-effects
@@ -795,7 +795,7 @@ test-runtime-stream: tests/test_runtime_stream.c tests/test_runtime_interactive.
 check: test-runtime-stream
 
 .PHONY: test-runtime-door
-test-runtime-door: tests/test_runtime_door.c src/runtime_door.c src/runtime_door.h src/runtime_stream.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/door_core.h src/door_protocol.c src/door_protocol.h src/door_diagnostics.h src/connection_core.h src/app_limits.h
+test-runtime-door: tests/test_runtime_door.c src/runtime_door.c src/runtime_door.h src/runtime_stream.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/terminal.h src/doors.h src/door_core.h src/door_protocol.c src/door_protocol.h src/door_diagnostics.h src/connection_core.h src/app_limits.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_door.c src/runtime_door.c src/runtime_peers.c src/door_protocol.c -lcrypto -o test-runtime-door
 	./test-runtime-door
 check: test-runtime-door
@@ -807,7 +807,7 @@ test-runtime-channel: tests/test_runtime_channel.c src/runtime_channel.c src/run
 check: test-runtime-channel
 
 .PHONY: test-runtime-services
-test-runtime-services: tests/test_runtime_services.c src/runtime_services.c src/runtime_services.h src/runtime_report.h src/runtime_userlog.h src/runtime_door.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/session_core.h src/connection_core.c src/connection_core.h src/connection_protocol.c src/connection_protocol.h src/operation.h src/app_limits.h
+test-runtime-services: tests/test_runtime_services.c src/runtime_services.c src/runtime_services.h src/runtime_report.h src/runtime_userlog.h src/runtime_door.h src/runtime_peers.c src/runtime_peers.h src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/session_core.h src/connection_core.c src/connection_core.h src/connection_protocol.c src/connection_protocol.h src/operation.h src/app_limits.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_services.c src/runtime_services.c src/runtime_peers.c src/connection_core.c src/connection_protocol.c -lcrypto -o test-runtime-services
 	./test-runtime-services
 check: test-runtime-services

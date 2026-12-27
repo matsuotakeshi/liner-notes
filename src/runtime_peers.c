@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_peers.h"
+#include "content_limits.h"
 #include <openssl/crypto.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -15,7 +16,7 @@ int runtime_peers_init(RuntimePeers *peers, int capacity) {
     for (int i = 0; i < capacity; i++) {
         slots[i].fd = RUNTIME_SOCKET_INVALID;
     }
-    *peers = (RuntimePeers){.slots = slots, .capacity = capacity};
+    *peers = (RuntimePeers){.slots = slots, .capacity = capacity, .next_session_id = 1};
     return 1;
 }
 
@@ -29,6 +30,14 @@ Connection *runtime_peers_at(const RuntimePeers *peers, int slot) {
         return NULL;
     }
     return &peers->slots[slot];
+}
+
+int runtime_peers_session_available(const RuntimePeers *peers) {
+    return peers->next_session_id && peers->next_session_id <= CONTENT_ID_MAX;
+}
+
+unsigned long runtime_peers_take_session_id(RuntimePeers *peers) {
+    return runtime_peers_session_available(peers) ? peers->next_session_id++ : 0;
 }
 
 int runtime_peers_first_free(const RuntimePeers *peers) {

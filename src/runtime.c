@@ -56,7 +56,6 @@ static uint64_t now_ms(void) {
 #endif
 
 static RuntimePeers peers;
-static unsigned long next_id = 1;
 static unsigned service_port;
 static int next_zgeneration = 1;
 static SessionAccountEpochs account_epochs;
@@ -292,7 +291,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
  * Keep the raw descriptor open only if it can be attached immediately. */
 static int prepare_accepted_socket(RuntimeSocket fd) {
     int slot = runtime_peers_first_free(&peers);
-    if (slot < 0 || shutdown_state.drain || next_id > CONTENT_ID_MAX ||
+    if (slot < 0 || shutdown_state.drain || !runtime_peers_session_available(&peers) ||
         !runtime_socket_prepare_peer(fd)) {
         return -1;
     }
@@ -309,12 +308,16 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
         return START_REJECTED;
     }
 
+    unsigned long id = runtime_peers_take_session_id(&peers);
+    if (!id) {
+        return START_REJECTED;
+    }
     SessionIO io = {.context = c,
                     .write = runtime_interactive_write,
                     .online = online,
                     .drained = runtime_interactive_drained};
-    (void)session_init_ui(&c->app, io, next_id++, slot, defaults.board_enabled,
-                          defaults.member_mode, defaults.menu_mode, defaults.language, ui);
+    (void)session_init_ui(&c->app, io, id, slot, defaults.board_enabled, defaults.member_mode,
+                          defaults.menu_mode, defaults.language, ui);
     if (!c->app.core.active) {
         return START_REJECTED;
     }
