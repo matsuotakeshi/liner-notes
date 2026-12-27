@@ -15,7 +15,7 @@ typedef struct {
 static const NormalSpec *normal_spec(int kind, int event) {
     for (size_t i = 0; i < sizeof(normal_specs) / sizeof(*normal_specs); i++) {
         const NormalSpec *s = &normal_specs[i];
-        if (!strcmp(s->parent, row_tables[kind]) &&
+        if (!strcmp(s->parent, record_kinds[kind].table) &&
             (!*s->events || (event && strchr(s->events, event)))) {
             return s;
         }

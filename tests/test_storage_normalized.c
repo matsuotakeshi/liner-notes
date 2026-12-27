@@ -452,7 +452,8 @@ int main(int argc, char **argv) {
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     storage_version = 5;
     structured_requested = 1;
-    assert(structured_requested && !strcmp(event_magics[0], "LNPROF01"));
+    assert(structured_requested && !strcmp(record_kinds[4].magic, "LNPROF01"));
+    assert(stream_kind((const unsigned char *)"LNPROF01", 3) == 4);
     assert(sql(
         db,
         "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);CREATE TABLE blocks(stream INTEGER,number INTEGER,value BLOB);CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);INSERT INTO storage_meta VALUES(1,5)"));

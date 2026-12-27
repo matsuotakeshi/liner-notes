@@ -773,7 +773,7 @@ int storage_rename(const char *from, const char *to) {
         char query[160];
         snprintf(query, sizeof(query),
                  "DELETE FROM %s WHERE stream=%lld;DELETE FROM record_streams WHERE stream=%lld",
-                 row_tables[s->kind], (long long)s->id, (long long)s->id);
+                 record_kinds[s->kind].table, (long long)s->id, (long long)s->id);
         ok = sql(s->db, query);
     }
     s->kind = 0;
@@ -791,29 +791,7 @@ int storage_rename(const char *from, const char *to) {
         unlink(from);
     return ok ? 0 : -1;
 }
-/* These kind numbers are persisted in record_streams. */
-static int stream_kind(const unsigned char magic[8], int version) {
-    if (!memcmp(magic, "RTBOARD4", 8) || !memcmp(magic, "RTBOARD5", 8)) {
-        return 1;
-    }
-    if (!memcmp(magic, "LNMAIL01", 8)) {
-        return 2;
-    }
-    if (!memcmp(magic, "RTMEMB01", 8)) {
-        return 3;
-    }
-    if (version >= 3) {
-        for (size_t i = 0; i < sizeof(event_magics) / sizeof(event_magics[0]); i++) {
-            if (!memcmp(magic, event_magics[i], 8)) {
-                return (int)i + 4;
-            }
-        }
-    }
-    if (version >= 5 && !memcmp(magic, "LNVLT001", 8)) {
-        return 17;
-    }
-    return 0;
-}
+
 static int register_stream_header(Store *s, int kind, const unsigned char magic[8]) {
     const char *query = "INSERT INTO record_streams VALUES(?,?,?) "
                         "ON CONFLICT(stream) DO UPDATE SET magic=excluded.magic";

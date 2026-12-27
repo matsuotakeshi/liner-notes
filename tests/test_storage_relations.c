@@ -332,7 +332,8 @@ static void exercise(int version) {
     unsigned char block[BLOCK];
     assert(row_block(&store, 0, block));
     assert(!memcmp(block, "LNMAIL01", 8));
-    assert(!strcmp(event_magics[0], "LNPROF01"));
+    assert(!strcmp(record_kinds[4].magic, "LNPROF01"));
+    assert(stream_kind((const unsigned char *)"LNPROF01", 3) == 4);
     if (output_prefix) {
         char path[4096];
         assert(snprintf(path, sizeof(path), "%s%d.sqlite", output_prefix, version) <

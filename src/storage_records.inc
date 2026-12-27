@@ -4,27 +4,55 @@
 #include "record_bytes.h"
 #define ROW_MAX (262144 + 256)
 static int structured_requested, storage_version;
-static const char *row_tables[] = {"",
-                                   "article_records",
-                                   "mail_records",
-                                   "member_records",
-                                   "profile_events",
-                                   "board_access_events",
-                                   "download_events",
-                                   "userlog_events",
-                                   "chat_events",
-                                   "activity_events",
-                                   "board_policy_events",
-                                   "catalog_events",
-                                   "sigop_events",
-                                   "board_move_events",
-                                   "userlog_lock_events",
-                                   "moderation_events",
-                                   "content_events",
-                                   "vault_records"};
-static const char *event_magics[] = {"LNPROF01", "LNBACC01", "LNDOWN01", "LNUSER01", "LNCHAT01",
-                                     "LNACTV01", "LNBDP001", "LNCAT001", "LNSIG001", "LNBMOV01",
-                                     "LNULOCK1", "RTMOD001", "RTEXTRA1"};
+
+/* Indices are persistent record_streams.kind values. Keep the header and the
+ * SQL table together so a new event cannot shift just one of the mappings. */
+static const struct {
+    char magic[9];
+    const char *table;
+} record_kinds[] = {
+    [0] = {"", ""},
+    [1] = {"RTBOARD5", "article_records"},
+    [2] = {"LNMAIL01", "mail_records"},
+    [3] = {"RTMEMB01", "member_records"},
+    [4] = {"LNPROF01", "profile_events"},
+    [5] = {"LNBACC01", "board_access_events"},
+    [6] = {"LNDOWN01", "download_events"},
+    [7] = {"LNUSER01", "userlog_events"},
+    [8] = {"LNCHAT01", "chat_events"},
+    [9] = {"LNACTV01", "activity_events"},
+    [10] = {"LNBDP001", "board_policy_events"},
+    [11] = {"LNCAT001", "catalog_events"},
+    [12] = {"LNSIG001", "sigop_events"},
+    [13] = {"LNBMOV01", "board_move_events"},
+    [14] = {"LNULOCK1", "userlog_lock_events"},
+    [15] = {"RTMOD001", "moderation_events"},
+    [16] = {"RTEXTRA1", "content_events"},
+    [17] = {"LNVLT001", "vault_records"},
+};
+
+/* Schema 4 changed attachments without introducing a new stream kind. */
+static int last_record_kind(int version) {
+    if (version >= 5) {
+        return 17;
+    }
+    return version >= 3 ? 16 : 3;
+}
+
+/* Both board formats use one table. Preserve the original header on disk. */
+static int stream_kind(const unsigned char magic[8], int version) {
+    if (!memcmp(magic, "RTBOARD4", 8)) {
+        return 1;
+    }
+    const int last = last_record_kind(version);
+    for (int kind = 1; kind <= last; kind++) {
+        if (!memcmp(magic, record_kinds[kind].magic, 8)) {
+            return kind;
+        }
+    }
+    return 0;
+}
+
 /* The stored size includes the trailing four-byte checksum. */
 static uint32_t event_sum(const unsigned char *r, size_t n) {
     return record_fnv1a(r, n - 4);
@@ -74,32 +102,32 @@ static int row_schema(sqlite3 *db) {
     char schema[512];
     snprintf(
         schema, sizeof(schema),
-        "CREATE TABLE IF NOT EXISTS record_streams(stream INTEGER PRIMARY KEY REFERENCES streams(id) ON DELETE CASCADE,kind INTEGER NOT NULL CHECK(kind BETWEEN 1 AND %u),magic BLOB NOT NULL CHECK(length(magic)=8));",
-        storage_version >= 5   ? 17
-        : storage_version >= 3 ? 16
-                               : 3);
+        "CREATE TABLE IF NOT EXISTS record_streams(stream INTEGER PRIMARY KEY REFERENCES streams(id) ON DELETE CASCADE,kind INTEGER NOT NULL CHECK(kind BETWEEN 1 AND %d),magic BLOB NOT NULL CHECK(length(magic)=8));",
+        last_record_kind(storage_version));
     if (!sql(db, schema))
         return 0;
     if (storage_version >= 3)
         for (unsigned i = 4; i < 17; i++) {
+            const char *table = record_kinds[i].table;
             char query[2048];
             snprintf(
                 query, sizeof(query),
                 "CREATE TABLE IF NOT EXISTS %s(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,offset INTEGER NOT NULL,event_type INTEGER NOT NULL,sequence INTEGER NOT NULL,actor_id INTEGER NOT NULL,target_id INTEGER NOT NULL,created_at INTEGER NOT NULL,text TEXT NOT NULL,checksum INTEGER NOT NULL,flags INTEGER NOT NULL,context_id INTEGER NOT NULL,PRIMARY KEY(stream,offset)) WITHOUT ROWID;"
                 "CREATE INDEX IF NOT EXISTS %s_target ON %s(stream,target_id,created_at);"
                 "CREATE INDEX IF NOT EXISTS %s_actor ON %s(stream,actor_id,created_at);",
-                row_tables[i], row_tables[i], row_tables[i], row_tables[i], row_tables[i]);
+                table, table, table, table, table);
             if (!sql(db, query))
                 return 0;
         }
     for (unsigned i = 1; i <= 3; i++) {
+        const char *table = record_kinds[i].table;
         char query[4096];
         snprintf(
             query, sizeof(query),
             "CREATE TABLE IF NOT EXISTS %s(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,offset INTEGER NOT NULL,length INTEGER NOT NULL CHECK(length BETWEEN 128 AND 262400),record_id INTEGER NOT NULL,parent_id INTEGER NOT NULL,actor_id INTEGER NOT NULL,recipient_id INTEGER NOT NULL,created_at INTEGER NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,login TEXT NOT NULL,salt BLOB NOT NULL,password_hash BLOB NOT NULL,attributes BLOB NOT NULL,event_type INTEGER NOT NULL,sender_id INTEGER NOT NULL,PRIMARY KEY(stream,offset)) WITHOUT ROWID;"
             "CREATE INDEX IF NOT EXISTS %s_identity ON %s(stream,record_id);"
             "CREATE INDEX IF NOT EXISTS %s_actor ON %s(stream,actor_id,created_at);",
-            row_tables[i], row_tables[i], row_tables[i], row_tables[i], row_tables[i]);
+            table, table, table, table, table);
         if (!sql(db, query))
             return 0;
     }
@@ -136,8 +164,7 @@ static int row_kind(const Store *s) {
         kind = -1;
     }
     sqlite3_finalize(q);
-    const int last_kind = storage_version >= 5 ? 17 : storage_version >= 3 ? 16 : 3;
-    return kind < 0 || kind > last_kind ? -1 : kind;
+    return kind < 0 || kind > last_record_kind(storage_version) ? -1 : kind;
 }
 
 /* Mail records store one implicit attachment for t/v and an explicit count for u/x. */
@@ -276,7 +303,7 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
     }
     char query[240];
     snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-             row_tables[s->kind]);
+             record_kinds[s->kind].table);
     sqlite3_stmt *q = prepare_record_at(s, offset, query);
     if (!q) {
         return 0;
@@ -546,7 +573,7 @@ static sqlite3_stmt *prepare_row_reader(const Store *s, sqlite3_int64 at) {
     char query[512];
     int n = snprintf(query, sizeof(query),
                      "SELECT %s FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
-                     columns, row_tables[s->kind]);
+                     columns, record_kinds[s->kind].table);
     if (n < 0 || (size_t)n >= sizeof(query)) {
         return NULL;
     }
@@ -729,7 +756,7 @@ static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned 
                                  const RecordColumns *fields) {
     char query[300];
     snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-             row_tables[s->kind]);
+             record_kinds[s->kind].table);
     sqlite3_stmt *q = prepare_record_at(s, offset, query);
     if (!q) {
         return 0;
