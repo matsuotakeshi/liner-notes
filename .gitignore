@@ -20,6 +20,8 @@
 /test-runtime-stream.exe
 /test-runtime-door
 /test-runtime-door.exe
+/test-runtime-channel
+/test-runtime-channel.exe
 /vaultctl
 /memberctl
 /generate-scale

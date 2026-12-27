@@ -39,6 +39,7 @@
 #include "runtime_effects.h"
 #include "runtime_stream.h"
 #include "runtime_door.h"
+#include "runtime_channel.h"
 #include "runtime_interactive.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -432,38 +433,17 @@ static int check_session_time(Connection *c, uint64_t now) {
     return 1;
 }
 
-/* Channel I/O can enqueue window changes. Apply them to both the session and
- * the current Door before consuming input. A backlog requests an immediate poll. */
-static int advance_ssh(Connection *c, uint64_t now, int *timeout) {
-    if (ln_ssh_ready(c->ssh) && !runtime_io_ssh(&c->io, c->ssh, c->ssh_input_held)) {
-        return 0;
-    }
-    LnSshPumpResult control = ln_ssh_pump(c->ssh, now);
-    if (control == LN_SSH_CLOSED) {
-        return 0;
-    }
-    unsigned columns, rows;
-    if (ln_ssh_dimensions(c->ssh, &columns, &rows)) {
-        runtime_stream_dimensions(&c->app, c->door, columns, rows);
-    }
-    c->ssh_input_held = control == LN_SSH_MORE_MESSAGES;
-    if (c->ssh_input_held) {
-        *timeout = 0;
-    }
-    if (ln_ssh_ready(c->ssh)) {
-        return advance_application(c, now, !c->ssh_input_held);
-    }
-    return 1;
-}
-
 /* Return zero for teardown. Input can change the session state, so take
  * a fresh snapshot before checking the idle deadline. */
 static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     if (!check_session_time(c, now)) {
         return 0;
     }
-    int keep = c->ssh ? advance_ssh(c, now, timeout) : advance_application(c, now, 1);
-    if (!keep) {
+    RuntimeChannelStep step = runtime_channel_prepare(c, now, timeout);
+    if (step == RUNTIME_CHANNEL_CLOSED) {
+        return 0;
+    }
+    if (step != RUNTIME_CHANNEL_WAIT && !advance_application(c, now, step == RUNTIME_CHANNEL_READY)) {
         return 0;
     }
     ConnectionState state = runtime_connection_state(c);
@@ -563,15 +543,6 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
     return result != START_LOG_FAILED;
 }
 
-/* SSH still needs transport control messages while application input is paused.
- * The channel's output queue is drained separately in advance_ssh. */
-static short socket_interests(const Connection *c, ConnectionPollPlan plan) {
-    if (c->ssh) {
-        return ln_ssh_wants_write(c->ssh) ? POLLIN | POLLOUT : POLLIN;
-    }
-    return (plan.plain_read ? POLLIN : 0) | (plan.plain_write ? POLLOUT : 0);
-}
-
 /* Dropping a drained session is normal. Only a failed registration stops the loop. */
 static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now) {
     Connection *c = cursor->current;
@@ -597,7 +568,7 @@ static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint
     int input_ready = runtime_interactive_buffered(c);
     poll->timeout_ms =
         connection_poll_timeout(poll->timeout_ms, input.zmodem, input_ready, s->core.wake, now);
-    return runtime_poll_watch(poll, c->fd, socket_interests(c, plan), cursor->slot);
+    return runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot);
 }
 
 static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh) {
@@ -633,17 +604,6 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
     return 1;
 }
 
-/* SSH exchanges data in advance_ssh. Process plain readiness before hangup. */
-static void handle_socket(Connection *c, short events) {
-    int failed = events & (POLLERR | POLLNVAL);
-    if (!failed && !c->ssh) {
-        failed = !runtime_io_plain(&c->io, c->fd, events & POLLIN, events & POLLOUT);
-    }
-    if (failed || (events & POLLHUP)) {
-        drop(c);
-    }
-}
-
 static void drain_sessions(uint64_t clock) {
     notify_all(MSG_SHUTDOWN_STOPPING, 0, "");
     ConnectionCursor cursor = {0};
@@ -668,7 +628,9 @@ static int dispatch_poll(const RuntimePoll *poll, int count, RuntimeSocket liste
         if (!c) {
             return 0;
         }
-        handle_socket(c, ready.events);
+        if (!runtime_channel_dispatch(c, ready.events)) {
+            drop(c);
+        }
     }
     if (ready.plain_ready && !accept_connection(listener, NULL, ui)) {
         return 0;
