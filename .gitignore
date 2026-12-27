@@ -47,6 +47,8 @@
 
 /test-mail-core
 
+/test-bounded-text
+/test-bounded-text.exe
 /test-record-bytes
 /test-record-bytes.exe
 /test-scanlist-core

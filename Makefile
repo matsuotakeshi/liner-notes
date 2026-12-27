@@ -263,6 +263,7 @@ clean:
 	rm -f test-board-wani test-board-wani.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-record-bytes test-record-bytes.exe
+	rm -f test-bounded-text test-bounded-text.exe
 	rm -f test-scanlist-core test-scanlist-core.exe
 	rm -f test-db-search test-db-search.exe
 	rm -f test-board-thread test-board-thread.exe
@@ -455,6 +456,12 @@ test-stage74-scale: runtime generate-scale
 	$(PYTHON) tests/test_stage74_scan.py ./runtime ./generate-scale
 
 # Typed Core service tests run without a terminal, socket or live database.
+.PHONY: test-bounded-text
+test-bounded-text: tests/test_bounded_text.c src/bounded_text.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_bounded_text.c -o test-bounded-text
+	./test-bounded-text
+check: test-bounded-text
+
 .PHONY: test-article-core
 runtime test-adapters test-article-core: src/article_core_internal.h src/article_core.h src/article_repository.h
 test-article-core: src/profile_store.h src/content_limits.h src/store_limits.h tests/test_article_core.c $(ARTICLE_CORE_SOURCES) src/members.h src/catalog.h src/moderation.h src/board_policy.h src/extras.h
