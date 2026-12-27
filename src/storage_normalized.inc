@@ -214,8 +214,8 @@ static sqlite3_stmt *normal_statement(Store *s, sqlite3_int64 offset, const Norm
                                                              : NULL;
 }
 
-static int write_normal_fields(Store *s, sqlite3_int64 offset, int event,
-                               const unsigned char *a, size_t bytes) {
+static int write_normal_fields(Store *s, sqlite3_int64 offset, int event, const unsigned char *a,
+                               size_t bytes) {
     const NormalSpec *spec = normal_spec(s->kind, event);
     if (!spec || bytes != spec->bytes) {
         return 0;

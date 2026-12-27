@@ -114,7 +114,8 @@ static void close_record_reader(RecordReader *reader) {
 
 /* A stream has at most one child list type: attachment IDs for mail or
  * group numbers for member events. Even an empty list needs a query. */
-static sqlite3_stmt *read_children_at(RecordReader *reader, sqlite3_int64 offset, const char *query) {
+static sqlite3_stmt *read_children_at(RecordReader *reader, sqlite3_int64 offset,
+                                      const char *query) {
     if (!reader->children) {
         reader->children = prepare_record_stream(reader->store, query);
     }
@@ -439,7 +440,8 @@ static int read_mail_attachments(RecordReader *reader, sqlite3_int64 offset, uns
     return sqlite3_reset(q) == SQLITE_OK && rc == SQLITE_DONE && seen == count;
 }
 
-static int read_record_attributes(RecordReader *reader, sqlite3_int64 offset, RecordColumns *fields) {
+static int read_record_attributes(RecordReader *reader, sqlite3_int64 offset,
+                                  RecordColumns *fields) {
     sqlite3_stmt *q = reader->parent;
     const unsigned char *a = sqlite3_column_blob(q, 12);
     if (storage_version >= 5) {
