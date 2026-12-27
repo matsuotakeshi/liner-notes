@@ -44,25 +44,10 @@ MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, 
     return profile_write_result(saved, MEMBER_CORE_PROFILE_TEXT);
 }
 
-/* The line commands and search share byte limits and control-byte rules.
- * Stored field UTF-8 and multiline document rules are defined in member_fields.c. */
-static int profile_line_valid(const char *text, size_t limit) {
-    if (!text) {
-        return 0;
-    }
-    for (size_t i = 0; text[i]; i++) {
-        unsigned char byte = (unsigned char)text[i];
-        if (i == limit || byte < 32 || byte == 127) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
                                            const char *text) {
     if (field > PROFILE_FIELD_CONTACT ||
-        !profile_line_valid(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
+        !bounded_text_line(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     MemberOutcome result = member_core_profile_set(actor, field, text);
@@ -191,7 +176,7 @@ static MemberOutcome validate_profile_query(uint32_t viewer, const MemberProfile
         }
     }
     enum { QUERY_MAX_BYTES = 80 };
-    if (!profile_line_valid(query->text, QUERY_MAX_BYTES) || !*query->text) {
+    if (!bounded_text_line(query->text, QUERY_MAX_BYTES) || !*query->text) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     return MEMBER_CORE_OK;

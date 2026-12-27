@@ -47,4 +47,24 @@ static inline int bounded_text_copy(char *out, size_t capacity, const char *text
     return 1;
 }
 
+/**
+ * @brief Accept an empty or nonempty line without ASCII controls.
+ * @param[in] text Borrowed through the first NUL or the first excess byte.
+ * @param[in] limit Maximum payload bytes. High bytes count individually.
+ * @return Zero for NULL, excess length, C0 or DEL. UTF-8 validation and
+ *         required-field rules belong to the caller.
+ */
+static inline int bounded_text_line(const char *text, size_t limit) {
+    if (!text) {
+        return 0;
+    }
+    for (size_t i = 0; text[i]; i++) {
+        unsigned char byte = (unsigned char)text[i];
+        if (i == limit || byte < 32 || byte == 127) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 #endif

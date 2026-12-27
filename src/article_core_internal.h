@@ -104,16 +104,7 @@ static inline size_t article_text_length(const char *text, size_t limit) {
 
 /** Nonempty title, name or search term with a byte limit and no ASCII controls. */
 static inline int article_plain_text(const char *text, size_t max) {
-    if (!text || !*text) {
-        return 0;
-    }
-    size_t n = 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (++n > max || *p < 32 || *p == 127) {
-            return 0;
-        }
-    }
-    return 1;
+    return text && *text && bounded_text_line(text, max);
 }
 
 #endif
