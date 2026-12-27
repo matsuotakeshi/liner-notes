@@ -152,7 +152,30 @@ static void check(RuntimeWatch expected, const char *order, int timeout) {
     assert(batch.count == initial);
 }
 
+/* A previous socket requested an immediate poll. Later peers must still
+ * advance and register their descriptors, even if registration runs short. */
+static void immediate_poll(void) {
+    reset_pass();
+    assert(runtime_poll_watch(&batch, 10, POLLIN, 1));
+    batch.timeout_ms = 0;
+    check(RUNTIME_WATCH_READY, "BTCILAPFS", 0);
+    assert(batch.slots[1] == 1 && batch.fds[1].fd == 10 && batch.fds[1].events == POLLIN);
+
+    reset_pass();
+    batch.timeout_ms = 0;
+    peer.app.connection.zmodem = 1;
+    batch.count = RUNTIME_POLL_CAPACITY - 1;
+    check(RUNTIME_WATCH_FAILED, "BTCZLAPWFS", 0);
+
+    reset_pass();
+    peer.app.connection.door = 1;
+    peer.app.connection.zmodem = 1;
+    buffered = 1;
+    check(RUNTIME_WATCH_READY, "BTCDLAPWFS", 0);
+}
+
 int main(void) {
+    immediate_poll();
     reset_pass();
     check(RUNTIME_WATCH_READY, "BTCILAPFS", 8);
     reset_pass();
