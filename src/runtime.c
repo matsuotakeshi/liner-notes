@@ -224,22 +224,21 @@ static int configure_doors(const char *path, const char *program) {
     return 1;
 }
 
-static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServer **server) {
-    if (ssh->port) {
-        if (!options->members_file || !ssh->host_key ||
-            !runtime_socket_endpoint(ssh->bind, ssh->port, NULL)) {
-            fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
-            return 2;
-        }
-        ssh->public_keys = options->ssh_keys != NULL;
-        members_keys_path(options->ssh_keys);
-        *server = ln_ssh_server(ssh);
-        if (!*server) {
-            fprintf(
-                stderr,
+static int start_ssh(const RuntimeOptions *options, const LnSshConfig *ssh, LnSshServer **server) {
+    if (!ssh->port) {
+        return 0;
+    }
+    if (!options->members_file || !ssh->host_key ||
+        !runtime_socket_endpoint(ssh->bind, ssh->port, NULL)) {
+        fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
+        return 2;
+    }
+    members_keys_path(options->ssh_keys);
+    *server = ln_ssh_server(ssh);
+    if (!*server) {
+        fprintf(stderr,
                 "SSH setup failed: check SSH-enabled build, host key permissions and listener settings\n");
-            return 2;
-        }
+        return 2;
     }
     return 0;
 }
@@ -285,7 +284,7 @@ static int initialize_site(const RuntimeOptions *options, RuntimePeers *peers) {
 }
 
 /** Own the slot table and both listeners through event-loop shutdown. */
-static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
+static int serve(RuntimeOptions *options, const LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
                  struct sockaddr_in addr) {
     RuntimeListeners listeners = {.plain = RUNTIME_SOCKET_INVALID};
     RuntimePeers peers = {0};

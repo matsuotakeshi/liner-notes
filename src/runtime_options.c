@@ -299,6 +299,7 @@ int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, c
             return -1;
         }
     }
+    ssh->public_keys = options->ssh_keys != NULL;
     return i - 1;
 }
 

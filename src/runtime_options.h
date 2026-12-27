@@ -43,6 +43,8 @@ typedef struct {
 /** Initialize options and ssh with station defaults, then consume leading
  * switches after argv[0]. The caller keeps argv alive. Positional arguments
  * are processed later. Service settings take effect in argument order.
+ * The resulting SSH config includes the key-map selection. Only a nonzero
+ * SSH port enables a listener. The parser does not register or open the map.
  * On error abort startup without retrying, even with fresh output objects.
  * @return Number of consumed arguments excluding the program name, or -1.
  */
