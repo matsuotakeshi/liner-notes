@@ -14,6 +14,7 @@ static BoardResult result;
 static unsigned enters;
 static int revoked;
 static int deny_reset;
+static uint32_t unavailable;
 
 MemberOutcome member_core_check_begin(const MemberActor *actor, MemberCheckKind kind,
                                       const char *scope, MemberCheckWindow *out) {
@@ -65,6 +66,9 @@ ArticleOutcome article_enter_board(const ArticleActor *actor, uint32_t board,
                                    ArticleBoardEntry *out) {
     assert(actor->user == 1 && actor->epoch == 7 && actor->board_grants == request.board_grants);
     enters++;
+    if (board == unavailable) {
+        return ARTICLE_STORAGE;
+    }
     if (board == 2) {
         return ARTICLE_BOARD_DENIED;
     }
@@ -201,6 +205,31 @@ static void rollback_checks(void) {
         "PASS: VS subtree marker failure and refused global reset roll back without changing other settings");
 }
 
+static void subtree_recheck(void) {
+    assert(run(VS_POINTER, 3, 1, 110));
+    assert(run(VS_POINTER, 5, 0, 130));
+    assert(feature_exec("BEGIN"));
+    assert(run(VS_POINTER, 7, 0, 90));
+    /* The last child fails after earlier rows have already been written. */
+    unavailable = 6;
+    assert(!run(VS_POINTER, 3, 1, 0));
+    unavailable = 0;
+    assert(!sqlite3_get_autocommit(features_db));
+    expect_position(1, 110);
+    expect_position(3, 110);
+    expect_position(5, 130);
+    expect_position(6, 110);
+    expect_position(7, 90);
+    assert(run(VS_POINTER, 3, 1, 0));
+    assert(feature_exec("COMMIT"));
+    expect_position(1, 0);
+    expect_position(3, 0);
+    expect_position(5, 0);
+    expect_position(6, 0);
+    expect_position(7, 90);
+    puts("PASS: VS late subtree access failure, outer transaction and explicit zero retry");
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     assert(feature_exec(
@@ -212,6 +241,7 @@ int main(void) {
     page_and_target_checks();
     pointer_checks();
     rollback_checks();
+    subtree_recheck();
     assert(sqlite3_close(features_db) == SQLITE_OK);
     return 0;
 }
