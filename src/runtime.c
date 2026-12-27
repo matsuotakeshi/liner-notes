@@ -434,8 +434,8 @@ static void drain_sessions(uint64_t clock) {
 
 /* Accept only after all existing sockets, so a new session cannot inherit
  * readiness from a previous slot owner. The plain listener retains priority. */
-static int dispatch_poll(const RuntimePoll *poll, int count, RuntimeSocket listener,
-                         LnSshServer *ssh, const SessionUiConfig *ui) {
+static int dispatch_poll(const RuntimePoll *poll, int count, LnSshServer *ssh,
+                         const SessionUiConfig *ui) {
     RuntimeReady ready = {.remaining = count};
     while (runtime_poll_next(poll, &ready)) {
         Connection *c = runtime_peers_at(&peers, ready.slot);
@@ -446,11 +446,11 @@ static int dispatch_poll(const RuntimePoll *poll, int count, RuntimeSocket liste
             drop(c);
         }
     }
-    if (ready.plain_ready && !accept_connection(listener, NULL, ui)) {
+    if (ready.plain_ready && !accept_connection(ready.plain_ready->fd, NULL, ui)) {
         return 0;
     }
     if (ssh && ready.ssh_ready) {
-        return accept_connection((RuntimeSocket)ln_ssh_listener(ssh), ssh, ui);
+        return accept_connection(ready.ssh_ready->fd, ssh, ui);
     }
     return 1;
 }
@@ -484,7 +484,7 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
             }
             return 1;
         }
-        if (!dispatch_poll(&events, ready, listener, ssh, ui)) {
+        if (!dispatch_poll(&events, ready, ssh, ui)) {
             result = 1;
             stopping = 1;
             break;

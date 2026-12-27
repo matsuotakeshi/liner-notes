@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_poll.h"
+#include <stddef.h>
 
 int runtime_poll_watch(RuntimePoll *batch, RuntimeSocket fd, short events, int slot) {
     if (batch->count >= RUNTIME_POLL_CAPACITY || slot < RUNTIME_POLL_LISTENER ||
@@ -36,9 +37,9 @@ int runtime_poll_next(const RuntimePoll *batch, RuntimeReady *ready) {
             return 1;
         }
         if (slot == RUNTIME_POLL_LISTENER) {
-            ready->plain_ready = events & POLLIN;
+            ready->plain_ready = (events & POLLIN) ? &batch->fds[index] : NULL;
         } else if (slot == RUNTIME_POLL_SSH) {
-            ready->ssh_ready = events & POLLIN;
+            ready->ssh_ready = (events & POLLIN) ? &batch->fds[index] : NULL;
         }
     }
     return 0;

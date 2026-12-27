@@ -33,15 +33,17 @@ typedef struct {
 } RuntimePoll;
 
 /** Initialize remaining with a nonnegative poll result and zero all other fields.
- * Listener flags are final only after exhausting the cursor.
+ * Each readable listener borrows its exact entry from the poll batch.
+ * Accept only after exhausting the cursor, before reusing the batch.
+ * A NULL entry means no read event, even if other flags were reported.
  */
 typedef struct {
     int remaining;
     unsigned next;
     int slot; /**< Valid together with events only on a successful advance. */
     short events;
-    int plain_ready;
-    int ssh_ready;
+    const RuntimePollFd *plain_ready;
+    const RuntimePollFd *ssh_ready;
 } RuntimeReady;
 
 /** Append a socket or wakeup, clearing stale readiness from a previous pass.

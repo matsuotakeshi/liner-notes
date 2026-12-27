@@ -61,6 +61,8 @@ static void interleaved_listeners(void) {
     assert(ready.ssh_ready && !ready.plain_ready && ready.remaining == 2);
     assert(!runtime_poll_next(&batch, &ready));
     assert(ready.ssh_ready && ready.plain_ready && ready.remaining == 0);
+    assert(ready.ssh_ready == &batch.fds[0] && ready.ssh_ready->fd == 1);
+    assert(ready.plain_ready == &batch.fds[3] && ready.plain_ready->fd == 0);
 
     /* Even a leftover event bit beyond the reported count is ignored. */
     ready = (RuntimeReady){.remaining = 3};
