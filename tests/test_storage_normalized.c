@@ -95,8 +95,8 @@ static void member_block_recovery(Store *s) {
         /* Missing second row of each shared layout (AJ, LV and Dd). */
         "DELETE FROM member_registration WHERE stream=3 AND offset=136",
         "DELETE FROM member_level WHERE stream=3 AND offset=648",
-        "DELETE FROM member_draft WHERE stream=3 AND offset=(SELECT max(offset) FROM "
-        "member_draft WHERE stream=3)",
+        ("DELETE FROM member_draft WHERE stream=3 AND offset=(SELECT max(offset) FROM "
+         "member_draft WHERE stream=3)"),
         "INSERT INTO member_event_groups VALUES(3,520,33)", /* outside the L mask */
         "INSERT INTO member_event_groups VALUES(3,648,1)",  /* V has no mask */
         "DELETE FROM member_event_groups WHERE stream=3 AND offset=776 AND group_id=100",
