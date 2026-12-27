@@ -36,6 +36,7 @@ static char events[32];
 static size_t used;
 static uint64_t ticks;
 static int secure;
+static int expected_slot;
 
 static void record(char event) {
     assert(peer->owner && peer->owner->occupied == 1);
@@ -75,7 +76,7 @@ SessionIO runtime_interactive_io(Connection *c) {
 
 int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int boards, int members,
                     int menu, Language language, const SessionUiConfig *config) {
-    assert(s == &peer->app && io.context == peer && id == 81 && slot == 1);
+    assert(s == &peer->app && io.context == peer && id == 81 && slot == expected_slot);
     assert(boards && members && menu && language == LANGUAGE_EN && config == &ui);
     record('U');
     s->core.id = id;
@@ -86,7 +87,7 @@ int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int bo
 }
 
 int runtime_records_start(Connection *c, int slot, uint64_t now) {
-    assert(c == peer && slot == 1 && now == 1u + secure);
+    assert(c == peer && slot == expected_slot && now == 1u + secure);
     record('L');
     c->userlog_registered = stage != STAGE_LOG_ERROR;
     return c->userlog_registered;
@@ -113,7 +114,7 @@ void session_notify(Session *s, MessageId id, uint32_t remaining, const char *bo
 void vault_worker_session(int slot, unsigned long id, int active) {
     assert(slot == peer->app.core.slot && id == peer->app.core.id);
     if (active) {
-        assert(peer->userlog_registered);
+        assert(slot == expected_slot && peer->userlog_registered);
         assert(peer->app.connection.restore_charset == runtime_interactive_restore);
         assert(peer->clock.started == 2u + secure && peer->clock.last_input == peer->clock.started);
     }
@@ -188,7 +189,7 @@ static RuntimeSocket accept_peer(void) {
 
 static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const char *expected) {
     RuntimePeers peers = {0};
-    assert(runtime_peers_init(&peers, 2));
+    assert(runtime_peers_init(&peers, 3));
     peers.next_session_id = step == STAGE_EXHAUSTED ? 0 : 81;
     RuntimeSessions sessions = {.peers = &peers,
                                 .defaults = {.board_enabled = 1,
@@ -204,10 +205,10 @@ static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const c
     ticks = 0;
     stage = step;
     RuntimeSocket fd = accept_peer();
-    peer = runtime_peers_attach(&peers, 1, fd);
-    assert(peer && !client_eof(0));
+    peer = runtime_peers_attach(&peers, expected_slot, fd);
+    assert(peer && peer == runtime_peers_at(&peers, expected_slot) && !client_eof(0));
     LnSshServer *ssh = secure ? &server : NULL;
-    assert(runtime_connection_start(peer, 1, ssh, &sessions, authenticate, clock_ms) == outcome);
+    assert(runtime_connection_start(peer, expected_slot, ssh, &sessions, authenticate, clock_ms) == outcome);
     assert(!strcmp(events, expected) && !client_eof(0));
     assert(peer->app.connection.zmodem_available == (step == STAGE_ACTIVE && scheduled));
     unsigned long next_id = step == STAGE_CHANNEL_ERROR ? 81 : 82;
@@ -222,8 +223,7 @@ static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const c
     peer = NULL;
 }
 
-int main(void) {
-    assert(runtime_socket_startup());
+static void check_slot(void) {
     for (secure = 0; secure <= 1; secure++) {
         check_stage(STAGE_CHANNEL_ERROR, RUNTIME_START_REJECTED, 1, "C");
         check_stage(STAGE_EXHAUSTED, RUNTIME_START_REJECTED, 1, "C");
@@ -231,6 +231,15 @@ int main(void) {
         check_stage(STAGE_LOG_ERROR, RUNTIME_START_LOG_FAILED, 1, "CIUL");
         check_stage(STAGE_ACTIVE, RUNTIME_START_READY, 0, "CIUL+");
         check_stage(STAGE_ACTIVE, RUNTIME_START_READY, 1, "CIULRN+");
+    }
+}
+
+int main(void) {
+    assert(runtime_socket_startup());
+    /* The first, interior and last slots must all reach the same session,
+     * log and vault callbacks, even when lower slots are vacant. */
+    for (expected_slot = 0; expected_slot < 3; expected_slot++) {
+        check_slot();
     }
     assert(runtime_socket_cleanup());
     puts("PASS: attached session startup, rollback, service publication and socket disposal");
