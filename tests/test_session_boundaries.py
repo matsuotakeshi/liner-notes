@@ -391,6 +391,31 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
         self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
 
+    def test_runtime_deadline_policy_has_one_owner(self):
+        # Follow references as well as calls, including callbacks in headers.
+        policy = {
+            'connection_time_check',
+            'connection_busy_activity',
+            'connection_idle_check',
+            'connection_idle_drained',
+        }
+        if (SRC / 'runtime_watch.c').exists():
+            owner = SRC / 'runtime_deadlines.c'
+            policy.add('connection_idle_needs_state')
+        else:
+            owner = SRC / 'runtime.c'  # Archived single-unit runtime.
+        paths = [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.[ch]'))]
+        self.assertIn(owner, paths)
+        for path in paths:
+            words = tokens(path.read_text(encoding='utf-8')).split()
+            self.assertEqual(policy.intersection(words), policy if path == owner else set(), path)
+
+        # Clock decisions receive data, never a session or a transport handle.
+        for header, route in reachable(SRC / 'connection_core.c').items():
+            self.assertFalse(header.startswith(('session', 'runtime', 'terminal', 'ui_')), route)
+            self.assertNotIn(header, {'ui.h', 'ssh_transport.h', 'telnet.h'}, route)
+            self.assertNotIn(header, PRIVATE_HEADERS, route)
+
     def test_runtime_slot_and_stream_helpers_do_not_dispatch_operations(self):
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
         if not (SRC / 'runtime_peers.c').exists():  # Archived single-unit runtime.

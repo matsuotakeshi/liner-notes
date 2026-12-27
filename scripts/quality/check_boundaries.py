@@ -54,6 +54,16 @@ SPECIMENS = (
         "void probe(void) { route(0, session_impl_chat_event,\n s, 0); }",
     ),
     (
+        "runtime_limits.h",
+        "runtime_deadline_policy_has_one_owner",
+        "void probe(void) { (void)&connection_idle_check; }",
+    ),
+    (
+        "connection_core.h",
+        "runtime_deadline_policy_has_one_owner",
+        '# include "./session.h"',
+    ),
+    (
         "board.c",
         "worker_audit_does_not_infer_events_from_display",
         'int probe(void) { return strcmp( rs -> text, "OK"); }',
