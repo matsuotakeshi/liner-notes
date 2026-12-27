@@ -39,6 +39,7 @@
 #include "runtime_peers.h"
 #include "runtime_report.h"
 #include "runtime_effects.h"
+#include "runtime_stream.h"
 #ifdef _WIN32
 #include <windows.h>
 static uint64_t now_ms(void) {
@@ -102,13 +103,6 @@ static int finish_userlog(const Connection *c) {
     }
     int slot = c->app.core.slot;
     return userlog_update(slot, c->app.core.user, now_ms()) && userlog_disconnect(slot, now_ms());
-}
-
-/* Both sides of a Door transition and an interrupted scan drop queued
- * keystrokes as well as partial text. Leave protocol negotiation intact. */
-static void discard_typeahead(Connection *c) {
-    runtime_io_discard_input(&c->io);
-    terminal_clear(&c->terminal);
 }
 
 static void drop(Connection *c) {
@@ -248,7 +242,7 @@ static void door_result(BoardResult *r) {
         return;
     }
     s->connection.door = 1;
-    discard_typeahead(c);
+    runtime_stream_discard_typeahead(c);
     session_scan_pause(s);
     if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text))) {
         session_abort(s);
@@ -343,11 +337,6 @@ static void service_result(BoardResult *r) {
     }
 }
 
-static int zbytes(void *context, const unsigned char *bytes, size_t size) {
-    Connection *c = context;
-    return terminal_write(&c->terminal, bytes, size);
-}
-
 static int zroute_request(Connection *c, const char *line) {
     BoardRequest q;
     if (!session_transfer_helper_request(&c->app, c->transfer.generation, line, &q)) {
@@ -360,56 +349,9 @@ static int zroute_request(Connection *c, const char *line) {
     return 1;
 }
 
-typedef enum { STREAM_TRANSFER, STREAM_DOOR } StreamDestination;
-typedef enum { STREAM_CONTINUE, STREAM_RETURN_TO_BBS, STREAM_DISCONNECT } StreamResult;
-
-static int prepare_stream(Connection *c) {
-    if (!c->app.core.active || c->app.core.closing) {
-        return 0;
-    }
-    terminal_set_binary(&c->terminal, 1);
-    return 1;
-}
-
-/* Check room before consuming even a Telnet control byte. On disconnect,
- * drop owns the entire buffer. Only a Door interprets decoded Ctrl-]. */
-static StreamResult forward_stream_input(Connection *c, StreamDestination destination, uint64_t now,
-                                         int allow_input) {
-    size_t consumed = 0;
-    const int to_door = destination == STREAM_DOOR;
-    StreamResult result = STREAM_CONTINUE;
-    while (allow_input && consumed < c->io.used) {
-        int room = to_door ? door_room(c->door) : zhost_room(c->transfer.host);
-        if (!room) {
-            break;
-        }
-        unsigned char byte;
-        int decoded = terminal_binary_receive(&c->terminal, c->io.input[consumed++], &byte);
-        if (decoded < 0) {
-            return STREAM_DISCONNECT;
-        }
-        if (!decoded) {
-            continue;
-        }
-        if (!to_door) {
-            if (!zhost_input(c->transfer.host, byte)) {
-                return STREAM_DISCONNECT;
-            }
-            continue;
-        }
-        connection_input(&c->clock, now);
-        if (byte == 29 || !door_input(c->door, byte)) {
-            result = STREAM_RETURN_TO_BBS;
-            break;
-        }
-    }
-    runtime_io_consume(&c->io, consumed);
-    return result;
-}
-
 static int zadvance(Connection *c, uint64_t now, int allow_input) {
     /* The helper and zhost watchdog enforce inactivity, not total receive time. */
-    if (!prepare_stream(c) || !terminal_binary_ready(&c->terminal)) {
+    if (!runtime_stream_prepare(c) || !terminal_binary_ready(&c->terminal)) {
         return 0;
     }
     RuntimeTransfer *transfer = &c->transfer;
@@ -427,7 +369,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
         }
     }
     if (output_ready(c)) {
-        RuntimeTransferStep step = runtime_transfer_pump(transfer, &c->app, zbytes, c, now);
+        RuntimeTransferStep step = runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
         if (step == RUNTIME_TRANSFER_DISCONNECT) {
             return 0;
         }
@@ -440,7 +382,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
     if (line && !zroute_request(c, line)) {
         return 0;
     }
-    return forward_stream_input(c, STREAM_TRANSFER, now, allow_input) != STREAM_DISCONNECT;
+    return runtime_stream_forward(c, RUNTIME_STREAM_TRANSFER, now, allow_input) != RUNTIME_STREAM_DISCONNECT;
 }
 
 /* Use the session's normalized dimensions for both transports. A vanished
@@ -462,23 +404,23 @@ static void apply_naws(Connection *c, Door *door, TerminalWindow before) {
 
 static int door_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
-    if (!prepare_stream(c)) {
+    if (!runtime_stream_prepare(c)) {
         return 0;
     }
     TerminalWindow before = terminal_window(&c->terminal);
-    StreamResult result = forward_stream_input(c, STREAM_DOOR, now, allow_input);
-    if (result == STREAM_DISCONNECT) {
+    RuntimeStreamResult result = runtime_stream_forward(c, RUNTIME_STREAM_DOOR, now, allow_input);
+    if (result == RUNTIME_STREAM_DISCONNECT) {
         return 0;
     }
-    int done = result == STREAM_RETURN_TO_BBS;
+    int done = result == RUNTIME_STREAM_RETURN_TO_BBS;
     apply_naws(c, done ? NULL : c->door, before);
     if (!done && output_ready(c)) {
-        done = door_pump(c->door, zbytes, c, now);
+        done = door_pump(c->door, runtime_stream_write, c, now);
     }
     if (done) {
         stop_door(c);
         s->connection.door = 0;
-        discard_typeahead(c);
+        runtime_stream_discard_typeahead(c);
         terminal_set_binary(&c->terminal, 0);
         session_door_finish(s);
     }
@@ -499,7 +441,7 @@ static int handle_scan_input(Connection *c, uint64_t now) {
     }
     if (stop) {
         connection_input(&c->clock, now);
-        discard_typeahead(c);
+        runtime_stream_discard_typeahead(c);
         session_scan_stop(&c->app);
     } else {
         runtime_io_discard_input(&c->io);
