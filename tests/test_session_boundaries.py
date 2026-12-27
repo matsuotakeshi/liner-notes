@@ -462,8 +462,14 @@ class SessionBoundaries(unittest.TestCase):
         if (SRC / 'runtime_display.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_display.c'), 1)
         if (SRC / 'runtime_peers.c').exists():
-            # Slot storage and its I/O helpers only need the common session contract.
-            for name in ('runtime_peers.c', 'runtime_io.c', 'runtime_channel.c', 'runtime_poll.c'):
+            # The loop and its connection helpers only need the common session contract.
+            for name in (
+                'runtime.c',
+                'runtime_peers.c',
+                'runtime_io.c',
+                'runtime_channel.c',
+                'runtime_poll.c',
+            ):
                 dependencies = reachable(SRC / name)
                 for header in ('ui.h', 'vault.h', 'activity.h'):
                     self.assertNotIn(header, dependencies, dependencies.get(header))

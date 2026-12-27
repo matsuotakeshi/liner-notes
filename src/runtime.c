@@ -14,10 +14,7 @@
 #include <signal.h>
 #include "board.h"
 #include "app_limits.h"
-#include "activity.h"
 #include "userlog.h"
-#include "vault.h"
-#include "ui.h"
 #include "session.h"
 #include "session_io.h"
 #include "ssh_transport.h"
