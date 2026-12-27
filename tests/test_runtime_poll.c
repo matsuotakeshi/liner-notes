@@ -173,10 +173,14 @@ static void listener_wait(void) {
     unsigned char byte = 0;
     assert(runtime_socket_read(accepted, &byte, 1) == 0);
     assert(runtime_poll_watch(&batch, accepted, POLLIN, 0));
+    /* A later registration failure must leave the prefix usable by native poll. */
+    assert(!runtime_poll_watch(&batch, client, POLLOUT, CONNECTION_MAX));
+    assert(batch.count == 2);
     batch.timeout_ms = 2000;
     assert(runtime_socket_write(client, (const unsigned char *)"X", 1) == 1);
     assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
     assert(runtime_poll_next(&batch, &ready) && ready.slot == 0 && (ready.events & POLLIN));
+    assert(!runtime_poll_next(&batch, &ready) && !ready.remaining);
     assert(runtime_socket_read(accepted, &byte, 1) == 1 && byte == 'X');
     runtime_socket_close(client);
     assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
