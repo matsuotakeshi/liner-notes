@@ -325,22 +325,17 @@ static void restore_charset(void *context, TerminalEncoding saved) {
     }
 }
 
-/* Each mode reports whether to keep the connection. Only this dispatcher
- * releases the slot; returning from a Door or draining a transfer keeps it. */
-static void advance(Connection *c, uint64_t now, int allow_input) {
-    Session *s = &c->app;
-    int keep;
-    if (s->connection.door) {
-        keep = runtime_door_advance(c, now, allow_input);
-    } else if (s->connection.zmodem) {
+/* The poll preparation loop owns teardown. Never release the slot here:
+ * a failed step must skip both the idle check and the next log update. */
+static int advance_application(Connection *c, uint64_t now, int allow_input) {
+    if (c->app.connection.door) {
+        return runtime_door_advance(c, now, allow_input);
+    }
+    if (c->app.connection.zmodem) {
         connection_input(&c->clock, now);
-        keep = zadvance(c, now, allow_input);
-    } else {
-        keep = runtime_interactive_advance(c, now, allow_input);
+        return zadvance(c, now, allow_input);
     }
-    if (!keep) {
-        drop(c);
-    }
+    return runtime_interactive_advance(c, now, allow_input);
 }
 
 /* A transfer reply belongs to both a specific connection and a ZMODEM generation. */
@@ -456,26 +451,20 @@ static int advance_ssh(Connection *c, uint64_t now, int *timeout) {
         *timeout = 0;
     }
     if (ln_ssh_ready(c->ssh)) {
-        advance(c, now, !c->ssh_input_held);
+        return advance_application(c, now, !c->ssh_input_held);
     }
     return 1;
 }
 
-/* Zero asks the caller to drop the connection. Input dispatch can already
- * have closed it, so never reuse the state snapshot taken before dispatch. */
+/* Return zero for teardown. Input can change the session state, so take
+ * a fresh snapshot before checking the idle deadline. */
 static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     if (!check_session_time(c, now)) {
         return 0;
     }
-    if (c->ssh) {
-        if (!advance_ssh(c, now, timeout)) {
-            return 0;
-        }
-    } else {
-        advance(c, now, 1);
-    }
-    if (c->fd == RUNTIME_SOCKET_INVALID) {
-        return 1;
+    int keep = c->ssh ? advance_ssh(c, now, timeout) : advance_application(c, now, 1);
+    if (!keep) {
+        return 0;
     }
     ConnectionState state = runtime_connection_state(c);
     ConnectionDecision decision = connection_idle_check(&defaults.policy, &c->clock, &state, now);
@@ -634,10 +623,6 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
         }
         if (!advance_connection(c, now, &poll->timeout_ms)) {
             drop(c);
-            continue;
-        }
-        /* A command may have closed this session during the advance. */
-        if (c->fd == RUNTIME_SOCKET_INVALID) {
             continue;
         }
         if (!userlog_update(cursor.slot, c->app.core.user, now) ||
