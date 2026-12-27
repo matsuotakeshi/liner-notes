@@ -401,6 +401,45 @@ static void check_replay(const char *directory) {
     puts("PASS: receipt replay validation, sparse totals and saturation");
 }
 
+/* Change limits without an append. Two files share a board, while file
+ * one has an independent limit. Always consult policy, even for a no-op. */
+static void check_policy_change(const char *directory) {
+    const unsigned files[] = {1, 65, 2, 1, 65, 1, 2};
+    assert(download_repository_open(directory));
+    for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+        DownloadReceipt r = receipt(i + 1, files[i], "LINE");
+        assert(download_repository_append(&r));
+    }
+    const unsigned limits[] = {0, 4};
+    for (unsigned i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+        keep_limit = limits[i];
+        policy_calls = 0;
+        assert(downloads_prune(NULL));
+        assert(policy_calls == 7 && download_repository_count() == 7);
+    }
+    keep_limit = 2;
+    policy_calls = 0;
+    assert(downloads_prune(NULL));
+    assert(policy_calls == 7);
+    for (int pass = 0; pass < 2; pass++) {
+        policy_calls = 0;
+        assert(downloads_prune(NULL));
+        assert(policy_calls == 4 && download_repository_count() == 4);
+        for (unsigned i = 0; i < 4; i++) {
+            DownloadReceipt expected = receipt(i + 4, files[i + 3], "LINE"), r;
+            assert(download_repository_get(i, &r));
+            assert(r.file == expected.file && !strcmp(r.token, expected.token));
+        }
+        assert(downloads_count(1) == 3 && downloads_count(65) == 2 && downloads_count(2) == 2);
+        download_repository_close();
+        if (!pass) {
+            assert(download_repository_open(directory));
+        }
+    }
+    keep_limit = 0;
+    puts("PASS: unchanged, tightened and reapplied limits across file boards");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
     if (argc == 3 && !strcmp(argv[2], "--replay")) {
@@ -409,6 +448,10 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && !strcmp(argv[2], "--blocked-replacement")) {
         blocked_replacement(argv[1]);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[2], "--policy-change")) {
+        check_policy_change(argv[1]);
         return 0;
     }
     check_append_limits();
