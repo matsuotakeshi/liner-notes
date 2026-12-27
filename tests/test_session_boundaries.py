@@ -129,6 +129,10 @@ def session_units():
     return [ROOT / name for name in lists[0]]
 
 
+def runtime_units():
+    return [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]
+
+
 def compile_recipe(target):
     for line in make_lines():
         if not line.startswith("\t"):
@@ -391,6 +395,14 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
         self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
 
+    def test_runtime_build_tracks_all_runtime_units(self):
+        linked = [
+            word
+            for word in compile_recipe('runtime')
+            if word.startswith('src/runtime') and word.endswith('.c')
+        ]
+        self.assertCountEqual(linked, [f'src/{p.name}' for p in runtime_units()])
+
     def test_runtime_deadline_policy_has_one_owner(self):
         # Follow references as well as calls, including callbacks in headers.
         policy = {
@@ -404,7 +416,7 @@ class SessionBoundaries(unittest.TestCase):
             policy.add('connection_idle_needs_state')
         else:
             owner = SRC / 'runtime.c'  # Archived single-unit runtime.
-        paths = [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.[ch]'))]
+        paths = [*runtime_units(), *sorted(SRC.glob('runtime_*.h'))]
         self.assertIn(owner, paths)
         for path in paths:
             words = tokens(path.read_text(encoding='utf-8')).split()
@@ -550,9 +562,8 @@ class SessionBoundaries(unittest.TestCase):
             loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
             self.assertIn('board_poll (', loop)
             return
-        sources = [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]
         calls = {}
-        for path in sources:
+        for path in runtime_units():
             body = tokens(path.read_text(encoding='utf-8'))
             for callback in re.findall(
                 r'\b(board_completion_fd|board_completion_drain|board_poll|board_submit|'
@@ -656,7 +667,7 @@ class SessionBoundaries(unittest.TestCase):
             {'member_startup.h', 'userlog_read.h'},
         )
         # Include callback references and global settings, excluding field names.
-        for source in [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]:
+        for source in runtime_units():
             body = tokens(source.read_text(encoding='utf-8'))
             names = re.findall(r'(?<!-> )(?<!\. )\b(?:members|userlog)_\w+\b', body)
             self.assertEqual(set(names), expected.get(source.name, set()), source.name)
@@ -686,7 +697,7 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotIn(call + ' (', loop)
 
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
-        runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
+        runtime = [p.name for p in runtime_units()]
         if (SRC / 'runtime_options.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_options.c'), 1)
         if (SRC / 'runtime_presentation.c').exists():
