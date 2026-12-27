@@ -524,6 +524,20 @@ static sqlite3_stmt *prepare_named_stream(const Store *s, const char *query, con
     return q;
 }
 
+/* A single block covers both ends of a short stream. Check each distinct
+ * boundary once, including the partial last block of a longer stream. */
+static int valid_stream_boundaries(Store *s) {
+    if (!s->id || !s->length) {
+        return 1;
+    }
+    unsigned char boundary[BLOCK];
+    if (s->length < 0 || !block_read(s, 0, boundary)) {
+        return 0;
+    }
+    sqlite3_int64 last = (s->length - 1) / BLOCK;
+    return last == 0 || block_read(s, last, boundary);
+}
+
 static int load_stream(Store *s, const char *key, int flags) {
     const char *query = "SELECT id,length FROM streams WHERE name=?";
     sqlite3_stmt *q = prepare_named_stream(s, query, key);
@@ -544,12 +558,8 @@ static int load_stream(Store *s, const char *key, int flags) {
         return 0;
     }
     s->committed = s->length;
-    if (s->id && s->length) {
-        unsigned char boundary[BLOCK];
-        if (s->length < 0 || !block_read(s, 0, boundary) ||
-            !block_read(s, (s->length - 1) / BLOCK, boundary)) {
-            return 0;
-        }
+    if (!valid_stream_boundaries(s)) {
+        return 0;
     }
     if (s->id && (flags & O_EXCL) && (flags & O_CREAT)) {
         errno = EEXIST;
