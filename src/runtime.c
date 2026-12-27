@@ -369,7 +369,8 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
         }
     }
     if (output_ready(c)) {
-        RuntimeTransferStep step = runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
+        RuntimeTransferStep step =
+            runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
         if (step == RUNTIME_TRANSFER_DISCONNECT) {
             return 0;
         }
@@ -382,7 +383,8 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
     if (line && !zroute_request(c, line)) {
         return 0;
     }
-    return runtime_stream_forward(c, RUNTIME_STREAM_TRANSFER, now, allow_input) != RUNTIME_STREAM_DISCONNECT;
+    return runtime_stream_forward(c, RUNTIME_STREAM_TRANSFER, now, allow_input) !=
+           RUNTIME_STREAM_DISCONNECT;
 }
 
 /* Use the session's normalized dimensions for both transports. A vanished

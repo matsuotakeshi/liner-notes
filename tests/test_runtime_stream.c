@@ -106,8 +106,8 @@ static void start(void) {
 }
 
 static void door_bytes(void) {
-    const unsigned char batch[] = {255, 251, 31, 255, 250, 31, 0, 29, 0, 29,
-                                   255, 240, 'A', 255, 255, 29, 'X'};
+    const unsigned char batch[] = {255, 251, 31,  255, 250, 31,  0,  29, 0,
+                                   29,  255, 240, 'A', 255, 255, 29, 'X'};
     peer.door = &game;
     load_input(batch, sizeof(batch));
     assert(runtime_stream_forward(&peer, RUNTIME_STREAM_DOOR, 1, 1) == RUNTIME_STREAM_CONTINUE);
@@ -121,7 +121,8 @@ static void door_bytes(void) {
     assert(peer.io.used == 4 && !memcmp(peer.io.input, batch + sizeof(batch) - 4, 4));
 
     game.room = 2;
-    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_DOOR, 4, 1) == RUNTIME_STREAM_RETURN_TO_BBS);
+    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_DOOR, 4, 1) ==
+           RUNTIME_STREAM_RETURN_TO_BBS);
     assert(count == 2 && received[1] == 255 && peer.clock.last_input == 4);
     assert(peer.io.used == 1 && *peer.io.input == 'X');
     runtime_stream_discard_typeahead(&peer);
@@ -129,7 +130,8 @@ static void door_bytes(void) {
     assert(terminal_binary_ready(&peer.terminal));
     load_input(batch + sizeof(batch) - 1, 1);
     reject = 1;
-    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_DOOR, 5, 1) == RUNTIME_STREAM_RETURN_TO_BBS);
+    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_DOOR, 5, 1) ==
+           RUNTIME_STREAM_RETURN_TO_BBS);
     assert(!peer.io.used && count == 2);
     reject = 0;
     peer.door = NULL;
@@ -150,12 +152,14 @@ static void transfer_bytes(void) {
     load_input(bytes, sizeof(bytes));
     helper.room = 1;
     reject = 1;
-    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_TRANSFER, 8, 1) == RUNTIME_STREAM_DISCONNECT);
+    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_TRANSFER, 8, 1) ==
+           RUNTIME_STREAM_DISCONNECT);
     assert(peer.io.used == sizeof(bytes) && count == 3);
     runtime_stream_discard_typeahead(&peer);
     const unsigned char disable[] = {255, 252, 0};
     load_input(disable, sizeof(disable));
-    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_TRANSFER, 9, 1) == RUNTIME_STREAM_DISCONNECT);
+    assert(runtime_stream_forward(&peer, RUNTIME_STREAM_TRANSFER, 9, 1) ==
+           RUNTIME_STREAM_DISCONNECT);
     assert(peer.io.used == sizeof(disable) && !terminal_binary_ready(&peer.terminal));
 }
 

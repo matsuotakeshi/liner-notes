@@ -25,7 +25,7 @@ static RuntimeStreamResult deliver_byte(Connection *c, RuntimeStreamTarget targe
                                         unsigned char byte, uint64_t now) {
     if (target != RUNTIME_STREAM_DOOR) {
         return zhost_input(c->transfer.host, byte) ? RUNTIME_STREAM_CONTINUE
-                                                  : RUNTIME_STREAM_DISCONNECT;
+                                                   : RUNTIME_STREAM_DISCONNECT;
     }
     connection_input(&c->clock, now);
     if (byte == 29 || !door_input(c->door, byte)) {
@@ -40,7 +40,8 @@ RuntimeStreamResult runtime_stream_forward(Connection *c, RuntimeStreamTarget ta
     RuntimeStreamResult result = RUNTIME_STREAM_CONTINUE;
     while (allow_input && consumed < c->io.used) {
         /* Even a Telnet control byte must wait if the destination is full. */
-        int room = target == RUNTIME_STREAM_DOOR ? door_room(c->door) : zhost_room(c->transfer.host);
+        int room =
+            target == RUNTIME_STREAM_DOOR ? door_room(c->door) : zhost_room(c->transfer.host);
         if (!room) {
             break;
         }
