@@ -103,7 +103,43 @@ static void check_checkpoint(void) {
     puts("PASS: checkpoint signature, metadata length, cell size, format and invalidation");
 }
 
+static void check_checkpoint_group(void) {
+    DbIndex messages = {0};
+    DbIndex drafts = {0};
+    DbIndex attachments = {0};
+    DbIndex *const indexes[] = {&messages, &drafts, &attachments};
+    const DbCheckpointSignature signature = {.digest = {9}, .valid = 1};
+    const DbCheckpointSignature invalid = {0};
+    const uint32_t meta[] = {4, 0, UINT32_MAX};
+    const uint32_t stale[] = {4, 0, 0};
+    uint32_t restored[3] = {0};
+    db_open(&messages, NULL, "", 256);
+    db_open(&drafts, NULL, "", 256);
+    db_open(&attachments, NULL, "", 8);
+    db_checkpoint_store_group(indexes, 3, &signature, meta, sizeof(meta));
+    assert(db_checkpoint_load_group(indexes, 3, &signature, restored, sizeof(restored)));
+    assert(memcmp(restored, meta, sizeof(meta)) == 0);
+
+    for (size_t i = 0; i < 3; i++) {
+        db_checkpoint_store(indexes[i], &signature, stale, sizeof(stale));
+        assert(!db_checkpoint_load_group(indexes, 3, &signature, restored, sizeof(restored)));
+        db_checkpoint_store(indexes[i], &signature, meta, sizeof(meta));
+        assert(db_checkpoint_load_group(indexes, 3, &signature, restored, sizeof(restored)));
+    }
+    db_reset(&attachments);
+    assert(!db_checkpoint_load_group(indexes, 3, &signature, restored, sizeof(restored)));
+    assert(db_checkpoint_load_group(indexes, 2, &signature, restored, sizeof(restored)));
+    db_checkpoint_store_group(indexes, 2, &invalid, meta, sizeof(meta));
+    assert(!db_checkpoint_load(&messages, &signature, restored, sizeof(restored)));
+    assert(!db_checkpoint_load(&drafts, &signature, restored, sizeof(restored)));
+    db_close(&attachments);
+    db_close(&drafts);
+    db_close(&messages);
+    puts("PASS: checkpoint group restores only matching indexes with individual cell sizes");
+}
+
 int main(void) {
+    check_checkpoint_group();
     check_checkpoint();
     check_cells();
     DbIndex articles = {0};
