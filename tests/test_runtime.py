@@ -723,6 +723,23 @@ def session_defaults(binary):
     print('PASS: station language, board and member defaults on later connections')
 
 
+def early_input(binary):
+    """Queue input before reading the greeting. Reuse the only slot after EOF."""
+    env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '1'}
+    with probe(binary, env) as (port, _):
+        for session_id in range(1, 5):
+            with socket.create_connection(('127.0.0.1', port), timeout=3) as peer:
+                marker = f'first-{session_id}'.encode()
+                peer.sendall(b'WHO\nECHO ' + marker + b'\nQUIT\n')
+                with peer.makefile('rb') as stream:
+                    assert stream.readline(128) == f'RTBBS-PROBE {session_id}\r\n'.encode()
+                    assert stream.readline(128) == b'WHO 1\r\n'
+                    assert stream.readline(128) == marker + b'\r\n'
+                    assert stream.readline(128) == b'BYE\r\n'
+                    assert not stream.read(1)
+    print('PASS: early commands follow the greeting on each fresh single-slot session')
+
+
 def slot_capacity(binary):
     """Reject excess connections without disturbing a queued line or stealing a slot."""
     env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '3'}
@@ -813,6 +830,7 @@ def run(binary):
     startup_log_failures(binary)
     listener_startup(binary)
     session_defaults(binary)
+    early_input(binary)
     slot_capacity(binary)
     decoder_slot_reuse(binary)
     deadline_output(binary)
