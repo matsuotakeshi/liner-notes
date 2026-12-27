@@ -121,6 +121,41 @@ static void event_layouts(sqlite3 *db) {
     assert(sql(db, "ROLLBACK TO event_test;RELEASE event_test"));
 }
 
+/* The last event in the first block continues into the second. A damaged
+ * middle row must not leave a partial cache or a reader that prevents repair. */
+static void event_blocks(sqlite3 *db) {
+    enum { EVENT_BYTES = 32, EVENT_COUNT = 130 };
+    Store store = {.db = db, .id = 2, .kind = 15, .length = 8 + EVENT_BYTES * EVENT_COUNT};
+    unsigned char expected[2 * BLOCK] = "RTMOD001";
+    unsigned char out[BLOCK];
+    assert(sql(db, "SAVEPOINT event_blocks;INSERT INTO streams VALUES(2);"
+                   "INSERT INTO record_streams VALUES(2,15,CAST('RTMOD001' AS BLOB))"));
+    for (unsigned i = 0; i < EVENT_COUNT; i++) {
+        unsigned offset = 8 + i * EVENT_BYTES;
+        unsigned char *r = expected + offset;
+        r[0] = 'X';
+        record_put32(r + 4, i + 1);
+        record_put32(r + 8, 200 + i);
+        record_put32(r + 16, 42);
+        record_put64(r + 20, UINT64_C(4294967296) + i);
+        record_put32(r + 28, event_sum(r, EVENT_BYTES));
+        assert(row_insert(&store, offset, r, EVENT_BYTES));
+    }
+    assert(sql(db, "SAVEPOINT damage;UPDATE moderation_events SET checksum=0 "
+                   "WHERE stream=2 AND sequence=92"));
+    assert(sqlite3_changes(db) == 1);
+    assert(!row_block(&store, 0, out) && !store.row_bytes);
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(sql(db, "ROLLBACK TO damage;RELEASE damage"));
+    assert(row_block(&store, 0, out) && !memcmp(out, expected, BLOCK));
+    assert(store.row_at == BLOCK - 24 && store.row_bytes == EVENT_BYTES);
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(row_block(&store, 1, out) && !memcmp(out, expected + BLOCK, BLOCK));
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(sql(db, "ROLLBACK TO event_blocks;RELEASE event_blocks"));
+    free(store.row_cache);
+}
+
 static const char *output_prefix;
 /* The next normal insert reuses this offset and verifies every file ID. */
 static void interrupted_attachments(Store *store, sqlite3_int64 at, const unsigned char *r,
@@ -165,6 +200,7 @@ static void exercise(int version) {
     assert(row_schema(db));
     if (version >= 3) {
         event_layouts(db);
+        event_blocks(db);
     }
     assert(sql(db, "INSERT INTO record_streams VALUES(1,2,x'4c4e4d41494c3031');"));
     Store store = {.db = db, .id = 1, .kind = 2};
@@ -292,6 +328,7 @@ int main(int argc, char **argv) {
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: event block recovery after mid-block corruption and split record read");
     puts(
         "PASS schema 2/3/4/5 mail codec: 0..16 attachments, byte-exact roundtrip, constraints, rollback, corruption, cascade");
     return 0;
