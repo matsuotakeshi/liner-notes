@@ -219,6 +219,72 @@ static void article_fixtures(void) {
         fclose(raw);
     free(s.row_cache);
 }
+
+/* Inspect the SQL columns independently of the reader. A symmetric column
+ * swap must not pass just because the serialized record still round-trips. */
+static void check_vault_columns(sqlite3_int64 offset, int column, const unsigned char *value,
+                                int bytes) {
+    const char *query = "SELECT name,description,publisher,category,actor,text FROM vault_records "
+                        "WHERE stream=17 AND offset=?";
+    sqlite3_stmt *q = NULL;
+    assert(sqlite3_prepare_v2(db, query, -1, &q, NULL) == SQLITE_OK);
+    assert(sqlite3_bind_int64(q, 1, offset) == SQLITE_OK);
+    assert(sqlite3_step(q) == SQLITE_ROW);
+    for (int i = 0; i < 6; i++) {
+        assert(sqlite3_column_type(q, i) == SQLITE_TEXT);
+        assert(sqlite3_column_bytes(q, i) == (i == column ? bytes : 0));
+        if (i == column) {
+            assert(!memcmp(sqlite3_column_blob(q, i), value, (size_t)bytes));
+        }
+    }
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+}
+
+static void vault_text_limits(Store *s) {
+    static const struct {
+        unsigned char tag;
+        int length_at;
+        int text_at;
+        int bytes;
+    } cases[] = {
+        {'A', 52, 60, 100},  {'R', 56, 188, 240}, {'D', 524, 444, 79},
+        {'r', 528, 532, 48}, {'B', 16, 24, 79},   {'i', 20, 104, 240},
+    };
+    for (int i = 0; i < 6; i++) {
+        unsigned char r[640] = {0};
+        r[0] = cases[i].tag;
+        unsigned char *text = r + cases[i].text_at;
+        int bytes = cases[i].bytes;
+        record_put32(r + cases[i].length_at, (uint32_t)bytes);
+        memset(text, 'a' + i, (size_t)bytes);
+        unsigned digest = 0;
+        assert(EVP_Digest(r, 608, r + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+        assert(sql(db, "SAVEPOINT vault_text"));
+        assert(row_insert(s, s->length, r, sizeof(r)));
+        check_vault_columns(s->length, i, text, bytes);
+        s->row_bytes = 0;
+        assert(row_load(s, s->length) && !memcmp(s->row_cache, r, sizeof(r)));
+        assert(sql(db, "ROLLBACK TO vault_text"));
+        record_put32(r + cases[i].length_at, (uint32_t)bytes + 1);
+        text[bytes] = 'x';
+        assert(EVP_Digest(r, 608, r + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+        assert(!row_insert(s, s->length, r, sizeof(r)));
+        assert(sql(db, "ROLLBACK TO vault_text;RELEASE vault_text"));
+        assert(!sqlite3_next_stmt(db, NULL));
+        s->row_bytes = 0;
+    }
+    /* Nonempty data in unused SQL columns must not disappear on reconstruction. */
+    assert(sql(db, "SAVEPOINT unused;UPDATE vault_records SET category='a' WHERE offset=8"));
+    assert(sqlite3_changes(db) == 1 && !row_load(s, 8));
+    assert(sql(db, "ROLLBACK TO unused;UPDATE vault_records SET actor='x' WHERE offset=8"));
+    assert(sqlite3_changes(db) == 1 && !row_load(s, 8));
+    assert(sql(db, "ROLLBACK TO unused;UPDATE vault_records SET name='x' WHERE offset=8+5*640"));
+    assert(sqlite3_changes(db) == 1 && !row_load(s, 8 + 5 * 640));
+    assert(sql(db, "ROLLBACK TO unused;RELEASE unused"));
+    assert(!sqlite3_next_stmt(db, NULL));
+    puts("PASS: vault text columns, byte limits and unused fields");
+}
+
 static void vault_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 17, "LNVLT001");
@@ -250,6 +316,7 @@ static void vault_fixtures(void) {
         }
         save(&s, r, sizeof(r), raw);
     }
+    vault_text_limits(&s);
     assert(sql(db, "UPDATE vault_records SET name='corrupt' WHERE offset=8"));
     s.row_bytes = 0;
     assert(!row_load(&s, 8));
