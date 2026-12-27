@@ -47,7 +47,8 @@ static char *take_field(char **cursor, char delimiter) {
 
 static int add_group(Acl *acl, const char *number) {
     uint32_t group;
-    return decimal_bounded_field(number, 0, GROUP_NUMBER_MAX, &group) && group_bits_insert(acl->groups, group);
+    return decimal_bounded_field(number, 0, GROUP_NUMBER_MAX, &group) &&
+           group_bits_insert(acl->groups, group);
 }
 
 static int parse_requirements(char *cursor, Acl *acl) {
@@ -91,8 +92,8 @@ static int parse_acl(char *p, Acl *a) {
     while (p) {
         const char *field = take_field(&p, ',');
         uint32_t id;
-        if (*field != 'u' || !decimal_bounded_field(field + 1, 0, MEMBER_MAX, &id) || !members_name(id) ||
-            a->count == sizeof(a->users) / sizeof(a->users[0])) {
+        if (*field != 'u' || !decimal_bounded_field(field + 1, 0, MEMBER_MAX, &id) ||
+            !members_name(id) || a->count == sizeof(a->users) / sizeof(a->users[0])) {
             return 0;
         }
         a->users[a->count++] = id;
@@ -147,7 +148,8 @@ static int parse_board(char *line, BoardSource source, Board *board, uint32_t *n
     }
     const char *description = line ? line : "";
     uint32_t id, parent;
-    if (!decimal_bounded_field(part[0], 1, CATALOG_MAX, &id) || !decimal_bounded_field(part[1], 0, CATALOG_MAX, &parent) ||
+    if (!decimal_bounded_field(part[0], 1, CATALOG_MAX, &id) ||
+        !decimal_bounded_field(part[1], 0, CATALOG_MAX, &parent) ||
         !board_parent(source, id, parent) || strlen(part[2]) >= sizeof(board->read_text) ||
         strlen(part[3]) >= sizeof(board->write_text) || !*part[4] ||
         !board_text(part[4], sizeof(board->title)) ||
