@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "runtime_input.h"
+#include "runtime_interactive.h"
 #include "runtime_display.h"
 #include "runtime_stream.h"
 
@@ -85,7 +85,7 @@ static int can_process_input(const Connection *c) {
     return runtime_io_output_ready(&c->io) && session_ready(&c->app);
 }
 
-int runtime_input_buffered(const Connection *c) {
+int runtime_interactive_buffered(const Connection *c) {
     return c->io.used && can_process_input(c);
 }
 
@@ -108,7 +108,7 @@ static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
 
 /* Process at most one frame or terminal event per tick. On a decoder failure
  * the caller drops the entire buffer. Otherwise retain the unconsumed suffix. */
-int runtime_input_advance(Connection *c, uint64_t now, int allow_input) {
+int runtime_interactive_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     terminal_set_text_encoding(&c->terminal, runtime_interactive_text(&c->app, &c->terminal));
     if (!tick_interactive(c, now, allow_input)) {

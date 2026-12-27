@@ -1,7 +1,7 @@
 /* Joined to the stream test so both paths use the same terminal, connection
  * storage and transport traps. Script only the session side of each handoff. */
 #define _POSIX_C_SOURCE 200809L
-#include "runtime_input.h"
+#include "runtime_interactive.h"
 #include "runtime_display.h"
 #include <assert.h>
 #include <stdio.h>
@@ -119,18 +119,18 @@ static void load(Connection *c, const char *data, size_t size) {
 
 static void scan_priority(Connection *c) {
     scanning = 1;
-    assert(!runtime_input_buffered(c) && !queries);
+    assert(!runtime_interactive_buffered(c) && !queries);
     load(c, "xignore", 7);
-    assert(runtime_input_advance(c, 1, 0));
+    assert(runtime_interactive_advance(c, 1, 0));
     assert(deadlines == 1 && !ticks && !stops && c->io.used == 7);
     c->io.pending.queued = sizeof(c->io.output) / 2 + 1;
-    assert(!runtime_input_buffered(c) && !queries);
-    assert(runtime_input_advance(c, 2, 1));
+    assert(!runtime_interactive_buffered(c) && !queries);
+    assert(runtime_interactive_advance(c, 2, 1));
     assert(stops == 1 && ticks == 1 && deadlines == 1);
     assert(!c->io.used && !c->terminal.size && c->clock.last_input == 2);
     assert(!queries && !lines);
     scanning = 1;
-    assert(runtime_input_advance(c, 3, 1));
+    assert(runtime_interactive_advance(c, 3, 1));
     assert(deadlines == 2 && ticks == 1 && stops == 1);
     scanning = 0;
     runtime_io_discard_output(&c->io);
@@ -141,24 +141,24 @@ static void queued_prompts(Connection *c) {
     hold = 1;
     const char data[] = "ksecret\r\nhidden\r\nnext\n";
     load(c, data, sizeof(data) - 1);
-    assert(!runtime_input_buffered(c));
-    assert(runtime_input_advance(c, 4, 1));
+    assert(!runtime_interactive_buffered(c));
+    assert(runtime_interactive_advance(c, 4, 1));
     assert(c->io.used == sizeof(data) - 1 && keys);
     hold = 0;
-    assert(runtime_input_buffered(c));
+    assert(runtime_interactive_buffered(c));
     fill_on_tick = &c->io;
-    assert(runtime_input_advance(c, 5, 1));
+    assert(runtime_interactive_advance(c, 5, 1));
     assert(!fill_on_tick && keys && c->io.used == sizeof(data) - 1);
     runtime_io_discard_output(&c->io);
-    assert(runtime_input_advance(c, 5, 1));
+    assert(runtime_interactive_advance(c, 5, 1));
     assert(!keys && !lines && c->io.used == sizeof(data) - 2);
-    assert(runtime_input_advance(c, 6, 1));
+    assert(runtime_interactive_advance(c, 6, 1));
     assert(lines == 1 && secret && c->io.input[0] == '\n');
     runtime_io_discard_output(&c->io);
-    assert(runtime_input_advance(c, 7, 1));
+    assert(runtime_interactive_advance(c, 7, 1));
     assert(lines == 2 && !secret && !strcmp(last, "hidden"));
     assert(c->io.pending.queued == 2 && !memcmp(c->io.output, "\r\n", 2));
-    assert(runtime_input_advance(c, 8, 1));
+    assert(runtime_interactive_advance(c, 8, 1));
     assert(lines == 3 && !strcmp(last, "next") && !c->io.used);
     assert(c->clock.last_input == 8);
 }
@@ -167,21 +167,21 @@ static void frame_boundary(Connection *c) {
     c->app.connection.binary = 1;
     c->terminal.after_cr = 1;
     load(c, "\n~", 2);
-    assert(runtime_input_advance(c, 9, 1));
+    assert(runtime_interactive_advance(c, 9, 1));
     assert(!frames && !c->io.used && c->terminal.binary);
     load(c, "\0ok\n", 4);
-    assert(runtime_input_advance(c, 10, 1));
+    assert(runtime_interactive_advance(c, 10, 1));
     assert(frames == 1 && lines == 3 && c->io.used == 3);
     assert(c->clock.last_input == 8);
-    assert(runtime_input_advance(c, 11, 1));
+    assert(runtime_interactive_advance(c, 11, 1));
     assert(lines == 4 && !strcmp(last, "ok") && !c->io.used);
     c->app.connection.binary = 1;
     load(c, "!tail", 5);
-    assert(!runtime_input_advance(c, 12, 1));
+    assert(!runtime_interactive_advance(c, 12, 1));
     assert(c->io.used == 5 && lines == 4);
 }
 
-void test_runtime_input(Connection *c) {
+void test_runtime_interactive(Connection *c) {
     assert(terminal_init(&c->terminal, TERMINAL_PLAIN, runtime_io_queue, &c->io));
     c->app.core.active = 1;
     scan_priority(c);
@@ -195,11 +195,11 @@ void test_runtime_input(Connection *c) {
     assert(terminal_init(&c->terminal, TERMINAL_TELNET, runtime_io_queue, &c->io));
     scanning = 1;
     load(c, "\xff\xf1", 2);
-    assert(runtime_input_advance(c, 13, 1));
+    assert(runtime_interactive_advance(c, 13, 1));
     assert(scanning && stops == 1 && !c->io.used && !c->clock.last_input);
     scanning = 0;
     load(c, "secret\nunread", 13);
-    assert(!runtime_input_advance(c, 14, 1));
+    assert(!runtime_interactive_advance(c, 14, 1));
     assert(!c->app.core.active && secret && lines == 5 && c->io.used == 6);
     assert(!memcmp(c->io.input, "unread", 6));
     terminal_dispose(&c->terminal);

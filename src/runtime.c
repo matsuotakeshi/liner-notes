@@ -39,7 +39,7 @@
 #include "runtime_effects.h"
 #include "runtime_stream.h"
 #include "runtime_door.h"
-#include "runtime_input.h"
+#include "runtime_interactive.h"
 #ifdef _WIN32
 #include <windows.h>
 static uint64_t now_ms(void) {
@@ -336,7 +336,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         connection_input(&c->clock, now);
         keep = zadvance(c, now, allow_input);
     } else {
-        keep = runtime_input_advance(c, now, allow_input);
+        keep = runtime_interactive_advance(c, now, allow_input);
     }
     if (!keep) {
         drop(c);
@@ -605,7 +605,7 @@ static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint
             return 0;
         }
     }
-    int input_ready = runtime_input_buffered(c);
+    int input_ready = runtime_interactive_buffered(c);
     poll->timeout_ms =
         connection_poll_timeout(poll->timeout_ms, input.zmodem, input_ready, s->core.wake, now);
     return runtime_poll_watch(poll, c->fd, socket_interests(c, plan), cursor->slot);
