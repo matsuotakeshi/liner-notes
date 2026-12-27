@@ -7,40 +7,23 @@
 #include "article_repository.h"
 #include "catalog.h"
 #include "durable.h"
+#include "journal_number.h"
 #include "extras.h"
 #include "members.h"
 #include "store_limits.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static Durable move_journal = {-1, 0, 0};
-
-/* The record contains exactly three positive decimal fields separated by a
- * single space. Check the bounds before narrowing on either ILP32 or LP64. */
-static int move_field(const char **cursor, uint32_t maximum, char separator, uint32_t *value) {
-    const char *start = *cursor;
-    if (*start < '1' || *start > '9') {
-        return 0;
-    }
-    char *end = NULL;
-    unsigned long parsed = strtoul(start, &end, 10);
-    if (*end != separator || parsed > maximum) {
-        return 0;
-    }
-    *cursor = separator ? end + 1 : end;
-    *value = (uint32_t)parsed;
-    return 1;
-}
 
 static int move_load(void *unused, const DurableRow *row) {
     (void)unused;
     BoardMove move = {.root = row->target, .kind = row->kind};
     const char *cursor = row->text;
     if ((row->kind != 'M' && row->kind != 'S') || !members_name(row->actor) || !move.root ||
-        !move_field(&cursor, CATALOG_MAX, ' ', &move.from) ||
-        !move_field(&cursor, CATALOG_MAX, ' ', &move.to) ||
-        !move_field(&cursor, CONTENT_ID_MAX, '\0', &move.through) || !catalog_known(move.from) ||
+        !journal_id32(&cursor, CATALOG_MAX, ' ', &move.from) ||
+        !journal_id32(&cursor, CATALOG_MAX, ' ', &move.to) ||
+        !journal_id32(&cursor, CONTENT_ID_MAX, '\0', &move.through) || !catalog_known(move.from) ||
         !catalog_known(move.to) || move.from == move.to || move.root > move.through) {
         return 0;
     }
@@ -91,6 +74,12 @@ int board_topology_repository_article(uint32_t id, BoardTopologyArticle *out) {
     return 1;
 }
 
+/* Replay queues moves before opening the article index. A live move must
+ * also update the open index before reporting success to the worker. */
+static int apply_new_move(void *context, const DurableRow *row) {
+    return move_load(context, row) && board_index_apply_moves();
+}
+
 int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, uint32_t root,
                                    uint32_t through, int branch) {
     /* The Core checked capacity and ancestry against exactly this prefix.
@@ -98,14 +87,7 @@ int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, u
     if (through != article_repository_count()) {
         return 0;
     }
-    DurableRow row = {0};
-    row.kind = branch ? 'S' : 'M';
-    row.actor = actor;
-    row.target = root;
+    DurableRow row = {.kind = branch ? 'S' : 'M', .actor = actor, .target = root};
     snprintf(row.text, sizeof(row.text), "%u %u %u", from, to, through);
-    if (!dj_append(&move_journal, &row) || !move_load(NULL, &row) || !board_index_apply_moves()) {
-        move_journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    return dj_append_apply(&move_journal, &row, apply_new_move, NULL);
 }

@@ -19,7 +19,13 @@ int storage_sync(int);
 int storage_close(int);
 int storage_fstat(int, struct stat *);
 int storage_stat(const char *, struct stat *);
-int storage_rename(const char *, const char *);
+/** Publish a journal snapshot. Without SQLite this delegates to rename.
+ * @param from Physical snapshot owned by the caller.
+ * @param to Live journal path. SQLite rejects reserved snapshot paths.
+ * @return Zero after replacement, -1 on failure. SQLite attempts to remove
+ * the source only after commit. Removal failure does not undo the commit.
+ */
+int storage_rename(const char *from, const char *to);
 int storage_signature(int, unsigned char[32]);
 int storage_probe(const char *, void *, size_t);
 int storage_lock(int, struct flock *);

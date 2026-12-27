@@ -14,10 +14,13 @@ permission before any target lookup. It also checks extras-store health because
 the combined audit capacity includes extras history. Core performs these checks
 without relying on an adapter's identity or UI gate.
 
-Login matching remains exact and case-sensitive, using the existing ascending
-member-name scan. This slice deliberately does not introduce a second index or
-change lookup semantics. Names must contain 1..32 bytes; empty/long/unmatched
-names return NOT_FOUND, a null input returns INVALID. Names of retired accounts
+Login matching is exact and case-sensitive. The original extraction scanned
+allocated names in ascending order. Since v0.79 development commit `235af402`,
+the worker queries the existing account name index and checks that the returned
+ID belongs to the allocated range and that its account row has the requested
+name. Inconsistent hits return a storage error before audit or removal.
+An empty, overlong (more than 32 bytes) or unmatched name returns NOT_FOUND.
+A null input returns INVALID. Names of retired accounts
 remain eligible where the existing store exposes them; this neither activates
 accounts nor guarantees any live chat connection. Self and protected targets
 are rejected. Invalid total-member bounds and lookup failures return storage errors.

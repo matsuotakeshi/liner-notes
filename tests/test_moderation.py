@@ -2,7 +2,6 @@
 
 import os
 import pathlib
-import shutil
 import signal
 import struct
 import subprocess
@@ -38,6 +37,23 @@ def checksum(row):
     for b in row[:28]:
         h = ((h ^ b) * 16777619) & 0xFFFFFFFF
     return struct.pack('<I', h)
+
+
+def malformed_actions(original):
+    """Keep the sequence, timestamp and checksum valid to exercise action validation."""
+    for offset, value in [(0, ord('X')), (1, 2), (2, 1), (3, 1)]:
+        row = bytearray(original)
+        row[offset] = value
+        row[28:] = checksum(row)
+        yield bytes(row)
+
+    # A kick must be enabled. A suspension cannot carry a board or target its actor.
+    for kind, enabled, target, board in [(b'K', 0, 2, 0), (b'S', 1, 2, 1), (b'S', 0, 1, 0)]:
+        row = bytearray(original)
+        struct.pack_into('<cB', row, 0, kind, enabled)
+        struct.pack_into('<III', row, 8, target, board, 1)
+        row[28:] = checksum(row)
+        yield bytes(row)
 
 
 def run(binary):
@@ -208,6 +224,7 @@ def run(binary):
             assert journal.read_bytes() == raw and data.read_bytes() == before
         admins.write_text('1\n')
         badrows = [raw[:7], b'RTEXTRA1' + raw[8:], raw[:-1], raw[:-1] + bytes([raw[-1] ^ 1])]
+        badrows.extend(raw[:-32] + row for row in malformed_actions(raw[-32:]))
         for pos, value in [(8, 9999), (12, 99), (16, 999), (4, 999), (24, 60)]:
             broken = bytearray(raw)
             row = bytearray(broken[-32:])

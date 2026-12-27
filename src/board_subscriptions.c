@@ -39,9 +39,9 @@ static const SubscriptionSql *statements(BoardSubscriptionProfile profile) {
 }
 
 /* Both lookups distinguish a missing row from failure, but their defaults differ.
- * The caller always finalizes the statement, including a failed bind or step. */
-static int read_mode(sqlite3_stmt *s, uint32_t key, uint32_t *mode) {
-    if (!s || sqlite3_bind_int64(s, 1, key) != SQLITE_OK) {
+ * The caller always finalizes the statement, including a failed step. */
+static int read_mode(sqlite3_stmt *s, uint32_t *mode) {
+    if (!s) {
         return SQLITE_ERROR;
     }
     int rc = sqlite3_step(s);
@@ -52,9 +52,10 @@ static int read_mode(sqlite3_stmt *s, uint32_t key, uint32_t *mode) {
 }
 
 int board_wani_view_get(uint32_t board, uint32_t *mode) {
-    sqlite3_stmt *s = feature_stmt(
-        "SELECT mode FROM wani_board_views WHERE board=? OR board=0 ORDER BY board DESC LIMIT 1");
-    int rc = read_mode(s, board, mode);
+    const char *sql =
+        "SELECT mode FROM wani_board_views WHERE board=? OR board=0 ORDER BY board DESC LIMIT 1";
+    sqlite3_stmt *s = feature_key_stmt(sql, board);
+    int rc = read_mode(s, mode);
     if (rc == SQLITE_DONE) {
         *mode = WANI_VIEW_MNOTES;
     }
@@ -71,15 +72,15 @@ int board_wani_view_save(uint32_t board, int mode) {
         mode
             ? "INSERT INTO wani_board_views VALUES(?1,?2) ON CONFLICT(board) DO UPDATE SET mode=excluded.mode"
             : "DELETE FROM wani_board_views WHERE board=?1";
-    sqlite3_stmt *s = feature_stmt(sql);
-    int ok = s && sqlite3_bind_int64(s, 1, board) == SQLITE_OK &&
-             (!mode || sqlite3_bind_int(s, 2, mode) == SQLITE_OK) && sqlite3_step(s) == SQLITE_DONE;
+    sqlite3_stmt *s = feature_key_stmt(sql, board);
+    int ok =
+        s && (!mode || sqlite3_bind_int(s, 2, mode) == SQLITE_OK) && sqlite3_step(s) == SQLITE_DONE;
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
 int board_net_mode_get(uint32_t user, uint32_t *mode) {
-    sqlite3_stmt *s = feature_stmt("SELECT mode FROM net_cock_mode WHERE user=?");
-    int rc = read_mode(s, user, mode);
+    sqlite3_stmt *s = feature_key_stmt("SELECT mode FROM net_cock_mode WHERE user=?", user);
+    int rc = read_mode(s, mode);
     return sqlite3_finalize(s) == SQLITE_OK && (rc == SQLITE_ROW || rc == SQLITE_DONE);
 }
 
@@ -87,19 +88,23 @@ int board_net_mode_save(uint32_t user, uint32_t mode, uint32_t *saved) {
     if (mode > 1) {
         return 0;
     }
-    sqlite3_stmt *s = feature_stmt(
-        "INSERT INTO net_cock_mode VALUES(?,?) ON CONFLICT(user) DO UPDATE SET mode=excluded.mode");
-    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int64(s, 2, mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
+    const char *sql =
+        "INSERT INTO net_cock_mode VALUES(?,?) ON CONFLICT(user) DO UPDATE SET mode=excluded.mode";
+    sqlite3_stmt *s = feature_key_stmt(sql, user);
+    int ok = s && sqlite3_bind_int64(s, 2, mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
     if (ok) {
         *saved = mode;
     }
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
-static int bind_subscription(sqlite3_stmt *s, uint32_t user, uint32_t board) {
-    return s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-           sqlite3_bind_int64(s, 2, board) == SQLITE_OK;
+static sqlite3_stmt *subscription_stmt(const char *sql, uint32_t user, uint32_t board) {
+    sqlite3_stmt *s = feature_key_stmt(sql, user);
+    if (s && sqlite3_bind_int64(s, 2, board) != SQLITE_OK) {
+        sqlite3_finalize(s);
+        return NULL;
+    }
+    return s;
 }
 
 int board_subscription_save(BoardSubscriptionProfile profile, uint32_t user, uint32_t board,
@@ -108,13 +113,13 @@ int board_subscription_save(BoardSubscriptionProfile profile, uint32_t user, uin
     if (!sql) {
         return 0;
     }
-    sqlite3_stmt *s = feature_stmt(subscribe ? sql->add : sql->remove);
-    int ok = bind_subscription(s, user, board) && sqlite3_step(s) == SQLITE_DONE;
+    sqlite3_stmt *s = subscription_stmt(subscribe ? sql->add : sql->remove, user, board);
+    int ok = s && sqlite3_step(s) == SQLITE_DONE;
     if (ok && subscribe && !sqlite3_changes(sqlite3_db_handle(s))) {
         /* No insert may mean a duplicate or the 65th distinct board. */
         sqlite3_finalize(s);
-        s = feature_stmt(sql->contains);
-        ok = bind_subscription(s, user, board) && sqlite3_step(s) == SQLITE_ROW;
+        s = subscription_stmt(sql->contains, user, board);
+        ok = s && sqlite3_step(s) == SQLITE_ROW;
     }
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
@@ -126,9 +131,8 @@ int board_subscription_list(BoardSubscriptionProfile profile, const ArticleActor
         return 0;
     }
     MmmScanList list = {.custom = 1};
-    sqlite3_stmt *s = feature_stmt(sql->list);
-    if (!s || sqlite3_bind_int64(s, 1, actor->user) != SQLITE_OK) {
-        sqlite3_finalize(s);
+    sqlite3_stmt *s = feature_key_stmt(sql->list, actor->user);
+    if (!s) {
         return 0;
     }
     int rc;
@@ -156,8 +160,8 @@ int board_subscription_list(BoardSubscriptionProfile profile, const ArticleActor
 
 int board_subscription_status(uint32_t user, uint32_t board, const ArticleBoardEntry *entry,
                               BoardResult *result) {
-    sqlite3_stmt *s = feature_stmt(net_cock.contains);
-    int rc = bind_subscription(s, user, board) ? sqlite3_step(s) : SQLITE_ERROR;
+    sqlite3_stmt *s = subscription_stmt(net_cock.contains, user, board);
+    int rc = s ? sqlite3_step(s) : SQLITE_ERROR;
     int ok = rc == SQLITE_DONE || rc == SQLITE_ROW;
     if (ok) {
         result->service_number = board;

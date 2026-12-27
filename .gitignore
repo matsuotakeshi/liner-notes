@@ -47,6 +47,8 @@
 
 /test-mail-core
 
+/test-bounded-text
+/test-bounded-text.exe
 /test-record-bytes
 /test-record-bytes.exe
 /test-scanlist-core
@@ -59,3 +61,7 @@
 /test-storage-normalized.exe
 
 /scripts/quality/web/node_modules/
+/test-db-search
+/test-db-search.exe
+/test-board-deletions
+/test-board-deletions.exe

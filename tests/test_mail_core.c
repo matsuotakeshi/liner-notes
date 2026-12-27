@@ -407,6 +407,33 @@ static void prepare(void) {
     assert(!writes && !cleanup);
     puts("PASS exact recipient and incoming reply selection, no admin override/read side effect");
 }
+static void snapshot_text_bounds(void) {
+    reset();
+    seed();
+    MailCompose reply;
+    MailDraft draft;
+    char body[4];
+    memset(letters[0].title, 't', sizeof(letters[0].title));
+    assert(mail_core_prepare(&alice, NULL, 10, "", &reply) == MAIL_CORE_STORAGE);
+    assert(zero(&reply, sizeof(reply)));
+    assert(mail_core_prepare(&alice, NULL, 10, "new", &reply) == MAIL_CORE_OK);
+    assert(!strcmp(reply.title, "new"));
+
+    memset(drafts[1].title, 'd', sizeof(drafts[1].title));
+    assert(mail_core_draft_get(&alice, 1, &draft, body, sizeof(body)) == MAIL_CORE_STORAGE);
+    assert(zero(&draft, sizeof(draft)) && zero(body, sizeof(body)) && !body_reads);
+    drafts[1].title[80] = 0;
+    body_override = "abc";
+    assert(mail_core_draft_get(&alice, 1, &draft, body, sizeof(body)) == MAIL_CORE_OK);
+    assert(!strcmp(draft.title, drafts[1].title) && !strcmp(body, "abc"));
+    assert(mail_core_draft_get(&alice, 1, &draft, body, 3) == MAIL_CORE_UNAVAILABLE);
+    assert(zero(&draft, sizeof(draft)) && zero(body, 3));
+    body_override = "";
+    assert(mail_core_draft_get(&alice, 1, &draft, body, 1) == MAIL_CORE_OK && !body[0]);
+    assert(!writes && !marks && !cleanup);
+    puts("PASS: unterminated reply and draft titles, exact body capacity and empty text");
+}
+
 static void draft_views(void) {
     reset();
     seed();
@@ -1258,6 +1285,7 @@ int main(void) {
     authority();
     health();
     prepare();
+    snapshot_text_bounds();
     draft_views();
     draft_failures();
     draft_and_delivery_gates();

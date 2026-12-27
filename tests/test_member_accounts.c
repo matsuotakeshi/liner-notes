@@ -29,6 +29,7 @@ static void register_accounts(void) {
 static void check_missing_account(uint32_t id) {
     assert(!members_name(id) && !members_active(id) && !members_deleted(id));
     assert(!members_pending(id) && !members_level(id) && !members_groups(id));
+    assert(!members_approved(id));
     MemberAccess missing = members_access(id);
     assert(!missing.level);
     for (unsigned i = 0; i < 4; i++) {
@@ -75,6 +76,7 @@ static void check_accounts(void) {
     assert(!strcmp(members_name(2), "ln00003") && members_level(2) == 2);
     assert(members_active(3) && !members_deleted(3));
     assert(members_find("ln00004") == 3 && members_pending(3));
+    assert(members_approved(1) && !members_approved(2) && !members_approved(3));
     assert(members_level(3) == 2 && members_groups(3) == 0);
     assert(members_access(2).level == 2 && members_access(3).level == 2);
     assert(!members_auth("ln00004", "third-account", 0));
@@ -96,8 +98,10 @@ static void check_removals(int replay) {
     }
     for (unsigned id = 1; id <= 4; id++) {
         assert(!members_active(id) && members_deleted(id) == (int)id);
+        assert(!members_approved(id));
     }
     assert(members_pending(5) && members_active(6));
+    assert(!members_approved(5) && members_approved(6));
     assert(!members_active(160) && members_deleted(160) == 3);
     assert(!members_broken());
 }
@@ -162,6 +166,34 @@ static void write_drafts(const char *target) {
     assert(members_mark(1, 4096, 1));
 }
 
+/* Keep the target and the actor far apart in the account cache. */
+static void check_rights_changes(int replay) {
+    if (!replay) {
+        assert(members_pending(1));
+        static const uint32_t missing[] = {0, 161, UINT32_MAX};
+        for (size_t i = 0; i < sizeof(missing) / sizeof(missing[0]); i++) {
+            uint32_t id = missing[i];
+            assert(!members_approve(1, id) && !members_approve(id, 160));
+            assert(!members_rights(1, id, 5, 1) && !members_rights(id, 160, 5, 1));
+            assert(!members_group_change(1, id, 99, 1));
+            assert(!members_group_change(id, 160, 99, 1));
+            assert(!members_group_move(id, 1, 100));
+        }
+        assert(!members_approve(160, 1));
+        assert(members_approve(1, 160) == 1 && !members_approve(1, 160));
+        assert(members_group_change(1, 160, 100, 1) == 1);
+        assert(!members_rights(1, 160, -1, 1) && !members_rights(1, 160, 6, 1));
+        assert(members_rights(1, 160, 4, 1) == 1);
+        assert(members_rights(1, 160, 4, 1) == 2);
+        assert(members_group_change(1, 160, 100, 1) == 2);
+        assert(members_group_change(160, 160, 32, 1) == 1);
+    }
+    assert(!members_pending(1) && members_level(1) == 4 && members_groups(1) == 1);
+    assert(members_in_group(1, 100) && !members_in_group(1, 99));
+    assert(members_level(160) == 2 && members_groups(160) == UINT32_C(0x80000000));
+    assert(!members_in_group(160, 100));
+}
+
 static void write_groups(const char *target) {
     const unsigned groups[] = {1, 32, 33, 64, 65, 96, 97, 100};
     assert(!members_group_change(1, 2, 0, 1));
@@ -201,6 +233,10 @@ static void check_key_list(const char *path, int valid) {
 #endif
     assert(members_key_auth("owner", proof) == valid);
     assert(!members_key_auth("other", proof));
+    assert(members_pending(3) && members_deleted(4) && members_find("retired") == 4);
+    assert(!members_key_auth("retired", proof));
+    assert(!members_key_auth("missing", proof));
+    assert(!members_key_auth("Owner", proof));
     assert(!members_key_auth("waiting", proof));
     assert(!members_key_auth("owner", NULL));
     assert(!members_key_auth("owner", proof + 1));
@@ -263,10 +299,14 @@ static void check_seen_pages(int replay) {
     assert(members_count() == 2);
     assert(members_find("owner") == 1 && members_find("other") == 2);
     assert(!members_find("unknown"));
-    const uint32_t articles[] = {1, 7, 8, 4095, 4096, 4097, 8192, 12287};
+    const uint32_t articles[] = {1, 7, 8, 4095, 4096, 4097, 8192, 12287, CONTENT_ID_MAX};
     size_t count = sizeof(articles) / sizeof(articles[0]);
     assert(!members_seen(1, 0) && !members_mark(1, 0, 1));
     assert(!members_seen(3, 8) && !members_mark(3, 8, 1));
+    assert(!members_seen(0, 1) && !members_mark(0, 1, 1));
+    assert(!members_seen(UINT32_MAX, 1) && !members_mark(UINT32_MAX, 1, 1));
+    assert(!members_seen(1, CONTENT_ID_MAX + 1) && !members_mark(1, CONTENT_ID_MAX + 1, 1));
+    assert(!members_seen(1, UINT32_MAX) && !members_mark(1, UINT32_MAX, 1));
     if (!replay) {
         for (size_t i = count; i > 0; i--) {
             assert(!members_seen(1, articles[i - 1]));
@@ -281,6 +321,7 @@ static void check_seen_pages(int replay) {
         assert(members_seen(1, articles[i]) == (articles[i] != 4096));
         assert(members_seen(2, articles[i]) == (articles[i] == 4096));
     }
+    assert(!members_seen(1, CONTENT_ID_MAX - 1));
     assert(!members_broken());
 }
 
@@ -308,10 +349,29 @@ static void check_preferences(int create, const char *snapshot) {
     }
 }
 
+/* Both journals reserve the same names under different IDs. Reuse one caller buffer. */
+static void check_name_index(const char *first, const char *second) {
+    char name[33];
+    for (unsigned pass = 0; pass < 4; pass++) {
+        assert(members_count() == 2);
+        strcpy(name, "owner");
+        assert(members_find(name) == (pass % 2 ? 2U : 1U));
+        strcpy(name, "unknown");
+        assert(!members_find(name));
+        strcpy(name, "other");
+        assert(members_find(name) == (pass % 2 ? 1U : 2U));
+        members_close();
+        assert(!members_find(name));
+        assert(members_open(pass % 2 ? first : second));
+    }
+}
+
 int main(int argc, char **argv) {
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
         check_key_list(argv[3], !strcmp(argv[2], "keys"));
+    } else if (argc == 4 && !strcmp(argv[2], "names")) {
+        check_name_index(argv[1], argv[3]);
     } else if (argc == 4 && !strcmp(argv[2], "preferences")) {
         check_preferences(1, argv[3]);
     } else if (argc == 3 && !strcmp(argv[2], "verify-preferences")) {
@@ -323,6 +383,8 @@ int main(int argc, char **argv) {
     } else if (argc == 4) {
         assert(!strcmp(argv[2], "drafts"));
         write_drafts(argv[3]);
+    } else if (!strcmp(argv[2], "rights") || !strcmp(argv[2], "verify-rights")) {
+        check_rights_changes(!strcmp(argv[2], "verify-rights"));
     } else if (!strcmp(argv[2], "change") || !strcmp(argv[2], "verify-change")) {
         password_changes(!strcmp(argv[2], "verify-change"));
     } else if (!strcmp(argv[2], "remove") || !strcmp(argv[2], "removed")) {
@@ -338,6 +400,7 @@ int main(int argc, char **argv) {
         assert(!strcmp(argv[2], "replay"));
         check_accounts();
         assert(members_approve(3, 1) == 1);
+        assert(members_approved(3));
         assert(members_auth("ln00004", "third-account", 0) == 3);
     }
     members_close();

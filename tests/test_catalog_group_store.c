@@ -11,6 +11,9 @@
 
 static int acl_failure, member_failure, acl_done, member_done;
 static unsigned acl_calls, member_calls, acl_changes, member_changes;
+static int multiple_moves;
+static uint32_t pending_actor;
+
 static void sql(const char *text) {
     assert(sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK);
 }
@@ -23,6 +26,14 @@ static int scalar(const char *text) {
     return n;
 }
 int catalog_replace_group(uint32_t board, uint32_t actor, unsigned from, unsigned to) {
+    if (multiple_moves) {
+        check_idle_reader();
+        assert(!pending_actor && board >= 2 && board <= 4 && actor == board);
+        assert(from == 2 * board + 6 && to == from + 1);
+        pending_actor = actor;
+        acl_calls++;
+        return 1;
+    }
     assert(board == 2 && actor == 1 && from == 10 && to == 11);
     acl_calls++;
     assert(
@@ -38,6 +49,14 @@ int catalog_replace_group(uint32_t board, uint32_t actor, unsigned from, unsigne
     return 1;
 }
 int members_group_move(uint32_t actor, unsigned from, unsigned to) {
+    if (multiple_moves) {
+        check_idle_reader();
+        assert(pending_actor && actor == pending_actor);
+        assert(from == 2 * actor + 6 && to == from + 1);
+        pending_actor = 0;
+        member_calls++;
+        return 1;
+    }
     assert(actor == 1 && from == 10 && to == 11 && acl_done);
     member_calls++;
     if (member_failure)
@@ -111,6 +130,34 @@ static void interrupted_delegation(void) {
     }
     puts(
         "PASS: group delegation insert, delete and commit failures preserve the intent for replay");
+}
+
+static void recover_multiple_moves(void) {
+    reset();
+    multiple_moves = 1;
+    sql("INSERT INTO group_moves VALUES(2,2,10,11,0),(3,3,12,13,0),(4,4,14,15,0);"
+        "INSERT INTO delegated VALUES(2,10),(3,12),(4,14);"
+        "CREATE TRIGGER reject_second BEFORE UPDATE OF done ON group_moves "
+        "WHEN (SELECT count(*) FROM group_moves WHERE done=1)=1 "
+        "BEGIN SELECT RAISE(ABORT,'second completion'); END;");
+    assert(!catalog_group_repository_recover());
+    assert(!features_broken && acl_calls == 2 && member_calls == 2);
+    assert(sqlite3_get_autocommit(features_db) && !sqlite3_next_stmt(features_db, NULL));
+    assert(scalar("SELECT count(*) FROM group_moves WHERE done=1") == 1);
+    assert(scalar("SELECT count(*) FROM delegated JOIN group_moves USING(board) "
+                  "WHERE gid=CASE WHEN done THEN destination ELSE source END") == 3);
+
+    sql("DROP TRIGGER reject_second");
+    assert(catalog_group_repository_recover());
+    assert(catalog_group_repository_recover());
+    assert(acl_calls == 4 && member_calls == 4 && !pending_actor);
+    assert(scalar("SELECT count(*) FROM group_moves WHERE done=0") == 0);
+    assert(scalar("SELECT count(*) FROM delegated") == 3);
+    assert(scalar("SELECT count(*) FROM delegated JOIN group_moves USING(board) "
+                  "WHERE gid=destination") == 3);
+    assert(sqlite3_get_autocommit(features_db) && !sqlite3_next_stmt(features_db, NULL));
+    multiple_moves = 0;
+    puts("PASS: group recovery resumes pending moves after a later completion fails");
 }
 
 int main(void) {
@@ -194,6 +241,7 @@ int main(void) {
         "PASS: completion failure rolls back delegation plus done marker, retaining external progress");
 
     interrupted_delegation();
+    recover_multiple_moves();
 
     reset();
     source();

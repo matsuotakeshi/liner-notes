@@ -9,6 +9,7 @@ from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
+from test_search import ids, results
 
 
 def expect(client, command, expected):
@@ -20,6 +21,27 @@ def full(client):
     expect(client, "POST over quota", b"EDIT end with . or /CANCEL")
     client.send(b"body\n.\n")
     client.expect(b"ERR board full")
+
+
+def check_restored_edits(start, root, first):
+    for rebuild in (False, True):
+        if rebuild:
+            # Discard only the temporary station's working index checkpoint.
+            with closing(sqlite3.connect(root / "notes.article-index.sqlite")) as index:
+                index.execute("DELETE FROM checkpoint WHERE id=1")
+                index.commit()
+        with closing(start()) as server, ExitStack() as stack:
+            for name in ("writer", "parent"):
+                reader = stack.enter_context(closing(Client(server.port)))
+                auth(reader, name)
+                assert cmd(reader, "BOARD 3").startswith(b"BOARD 3")
+                assert read(reader, first) == (0, "final-title", "unchanged body\r\n")
+                assert ids(results(reader, "final-title")) == [first]
+                assert not results(reader, "original")
+                assert not results(reader, "revised")
+                full(reader)
+                if name == "writer":
+                    expect(reader, f"RETITLE {first} denied", b"ERR article owner")
 
 
 def run(binary):
@@ -142,6 +164,14 @@ def run(binary):
                 full(reader)
                 assert read(reader, first) == (0, "ownership original", "unchanged body\r\n")
                 assert read(reader, third) == (first, "available again", "new reply\r\n")
+            admin = stack.enter_context(closing(Client(server.port)))
+            auth(admin, "admin")
+            assert cmd(admin, "BOARD 3").startswith(b"BOARD 3")
+            expect(admin, f"RETITLE {first} revised", f"RETITLED {first}".encode())
+            expect(admin, f"RETITLE {first} final-title", f"RETITLED {first}".encode())
+
+        check_restored_edits(start, root, first)
+    print("PASS: title search and transferred ownership after restart and index rebuild")
     print("PASS: guest posting authority checked before failed write and prior value restored")
     print("PASS: author transfer after restart, released quota and durable reply")
     print("PASS: delegated board management, author quota/audit and restart persistence")

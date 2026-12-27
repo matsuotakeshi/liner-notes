@@ -38,6 +38,17 @@ def boards(c):
     return result
 
 
+def shared_paths():
+    # Two leaves join the same forward chain, well beyond one listing page.
+    chain = ''.join(f'{n}|{n + 1}|all|member|Deep{n}\n' for n in range(10, 1024))
+    return (
+        CONFIG
+        + '8|10|all|member|First leaf\n9|10|all|member|Second leaf\n'
+        + chain
+        + '1024|7|all|member|Top\n'
+    )
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='catalog-') as d:
@@ -183,11 +194,45 @@ def run(binary):
         finally:
             a.close()
             s.close()
+        padded = CONFIG.replace('3|2|u1|u1|', '0003|0002|u0001|u0001|')
+        padded += '0008|0001|l00|l05+g0100|Padded\n'
+        config.write_text(padded, encoding='utf-8')
+        s = Server(binary, data, members=users, catalog=config)
+        a, b = Client(s.port), Client(s.port)
+        try:
+            auth(a, 'alice')
+            auth(b, 'bob')
+            switch(a, 3)
+            denied(b, 'BOARD 3', b'ERR board unavailable')
+            switch(b, 8)
+        finally:
+            a.close()
+            b.close()
+            s.close()
+        print('PASS: zero-padded board, parent and ACL numbers retain their meaning')
+        deep = shared_paths()
+        config.write_text(deep, encoding='utf-8')
+        s = Server(binary, data, members=users, catalog=config)
+        a = Client(s.port)
+        try:
+            auth(a, 'alice')
+            switch(a, 8)
+            switch(a, 9)
+        finally:
+            a.close()
+            s.close()
         before = data.read_bytes()
         user_before = users.read_bytes()
         invalid = [
+            deep.replace('1024|7|all|member|Top', '1024|10|all|member|Top'),
+            deep.replace('1024|7|all|member|Top\n', ''),
             CONFIG + '2|0|all|all|Duplicate\n',
             CONFIG.replace('3|2|', '3|4|'),
+            CONFIG.replace('3|2|', '+3|2|'),
+            CONFIG.replace('3|2|', '3|4294967298|'),
+            CONFIG.replace('3|2|u1|', '3|2|u1x|'),
+            CONFIG.replace('2|1|member|', '2|1|l06|'),
+            CONFIG.replace('2|1|member|', '2|1|g101|'),
             CONFIG.replace('3|2|u1|u1|', '3|2|u1,|u1|'),
             CONFIG.replace('2|1|member|member|', '2|1|l1+g1+g01|member|'),
             CONFIG.replace('Read only', 'Read only|extra|field'),
@@ -208,6 +253,7 @@ def run(binary):
                 or b'board policy:' in r.stderr
             ), r.stderr
             assert data.read_bytes() == before and users.read_bytes() == user_before
+        print('PASS: shared forward paths, deep cycle and missing terminal parent')
         config.write_text(CONFIG.replace('3|2|u1|u1|', '3|2|none|none|'), encoding='utf-8')
         s = Server(binary, data, members=users, catalog=config)
         a = Client(s.port)

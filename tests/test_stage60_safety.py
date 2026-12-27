@@ -1,11 +1,96 @@
 """Inherited passwords/ACLs, SIGOP scope, exact INFO limits, and write failures."""
 
-import os, pathlib, shutil, subprocess, sys, tempfile, time, importlib.util
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import importlib.util
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
 from test_stage60 import password
+
+
+def invalid_text_edits(profile):
+    """Well-framed rows that violate the profile or guide transaction rules."""
+
+    def event(kind, text='', actor=1, target=2):
+        return dict(kind=kind, actor=actor, target=target, time=1, text=text)
+
+    prefix = '1 ' if profile else ''
+    start = event('I', prefix + '1')
+    part = event('J', 'x')
+    end = event('E')
+    for size in ('01', '+1', ' 1', '1 '):
+        yield 'noncanonical ' + repr(size), [event('I', prefix + size), part, end]
+    yield 'changed actor', [start, event('J', 'x', actor=3), end]
+    yield 'changed target', [start, part, event('E', target=3)]
+    yield 'empty fragment', [start, event('J'), part, end]
+    yield 'extra fragment', [start, part, part, end]
+    yield 'incomplete', [start, end]
+    yield 'commit payload', [start, part, event('E', 'x')]
+    yield 'missing commit', [start, part]
+    yield 'nested start', [start, start, part, end]
+    if profile:
+        yield 'noncanonical field', [event('I', '01 1'), part, end]
+        yield 'interleaved visibility', [start, event('V', '1 0'), part, end]
+        yield 'noncanonical mode', [event('V', '1 01')]
+
+
+def invalid_board_ids(moves):
+    """Valid row framing, invalid positive IDs or move boundaries."""
+    if moves:
+        cases = (
+            ('M', '03 4 1'),
+            ('M', '3 +4 1'),
+            ('S', '3 4 01'),
+            ('M', '3  4 1'),
+            ('S', '3 4 1 '),
+            ('M', '3 4 0'),
+            ('S', '3 4 2147483647'),
+            ('M', '3 4 4294967297'),
+        )
+    else:
+        cases = (('R', '0'), ('P', '03'), ('R', '+3'), ('P', '3 '), ('R', '4294967299'))
+    for kind, text in cases:
+        yield repr(text), [dict(kind=kind, actor=1, target=1, time=1, text=text)]
+
+
+def reject_invalid_edits(binary, board, users, retention):
+    """Exercise the real loaders with checksums and consecutive sequence IDs."""
+    for path, magic, diagnostic, cases in (
+        (
+            board.with_suffix('.boardpolicy'),
+            b'LNBDP001',
+            b'board policy:',
+            invalid_text_edits(False),
+        ),
+        (users.with_suffix('.profile'), b'LNPROF01', b'profile:', invalid_text_edits(True)),
+        (board.with_suffix('.boardmoves'), b'LNBMOV01', b'board policy:', invalid_board_ids(True)),
+        (
+            board.with_suffix('.boardaccess'),
+            b'LNBACC01',
+            b'board access: cannot open',
+            invalid_board_ids(False),
+        ),
+    ):
+        original = path.read_bytes()
+        assert original.startswith(magic)
+        try:
+            for reason, events in cases:
+                damaged = retention.encode(magic, events)
+                path.write_bytes(damaged)
+                result = subprocess.run(
+                    [binary, '0', str(board), str(users)], capture_output=True, timeout=10
+                )
+                assert result.returncode and diagnostic in result.stderr, (magic, reason)
+                assert path.read_bytes() == damaged, (magic, reason)
+        finally:
+            path.write_bytes(original)
 
 
 def run(binary):
@@ -117,6 +202,16 @@ def run(binary):
         )
         retention = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retention)
+        # read_rows decodes each fragment independently, including the boundary
+        # just before the first multibyte character in board 4's guide.
+        _, records = retention.read_rows(original, {b'LNBDP001'})
+        guide = [row for row in records if row['target'] == 4 and row['kind'] in 'IJE']
+        assert [row['kind'] for row in guide] == ['I', 'J', 'J', 'E']
+        assert all(row['actor'] == 1 for row in guide)
+        body = guide[1]['text'] + guide[2]['text']
+        assert 'あいう' in body and guide[0]['text'] == str(len(body.encode('utf-8')))
+        assert guide[-1]['text'] == ''
+        reject_invalid_edits(binary, board, users, retention)
         retention.run(pathlib.Path(str(board) + '.boardaccess'), p / 'retained', 0)
         for suffix in ('.boardpolicy', '.boardmoves', '.boardaccess'):
             file = pathlib.Path(str(board) + suffix)

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "mail_core.h"
+#include "bounded_text.h"
 #include "mail_repository.h"
 #include "mailbox.h"
 #include "mail_files.h"
@@ -43,26 +44,6 @@ static MailOutcome authorize(const MailActor *actor) {
     return authorize_sender(actor, 0);
 }
 
-/** Maximum counts bytes excluding the terminator. Never scan beyond that extra byte. */
-static int fits_text_limit(const char *text, size_t maximum) {
-    if (!text) {
-        return 0;
-    }
-    size_t length = 0;
-    while (length <= maximum && text[length]) {
-        length++;
-    }
-    return length <= maximum;
-}
-
-static int copy_text(char *out, size_t capacity, const char *text) {
-    if (!capacity || !fits_text_limit(text, capacity - 1)) {
-        return 0;
-    }
-    memcpy(out, text, strlen(text) + 1);
-    return 1;
-}
-
 static MailOutcome store_failure(void) {
     return mailbox_broken() ? MAIL_CORE_STORAGE : MAIL_CORE_UNAVAILABLE;
 }
@@ -90,12 +71,13 @@ MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_
     if (result != MAIL_CORE_OK) {
         return result;
     }
-    if (!fits_text_limit(title, 80) || (!reply && (!fits_text_limit(login, 32) || !*login))) {
+    char subject[81] = {0};
+    if (!bounded_text_copy(subject, sizeof(subject), title) ||
+        (!reply && (!bounded_text_fits(login, 32) || !*login))) {
         return MAIL_CORE_UNAVAILABLE;
     }
     uint32_t to = 0;
     uint32_t parent = 0;
-    char subject[81] = {0};
     if (reply) {
         const MailMessage *message = mailbox_get(reply, actor->user);
         if (!message || message->recipient != actor->user) {
@@ -103,12 +85,11 @@ MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_
         }
         to = message->sender;
         parent = message->id;
-        if (!copy_text(subject, sizeof(subject), *title ? title : message->title)) {
+        if (!*subject && !bounded_text_copy(subject, sizeof(subject), message->title)) {
             return MAIL_CORE_STORAGE;
         }
     } else {
         to = members_find(login);
-        memcpy(subject, title, strlen(title) + 1);
     }
     if (!eligible_recipient(to)) {
         return MAIL_CORE_UNAVAILABLE;
@@ -148,15 +129,15 @@ MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *o
                    !reply_matches(actor->user, draft.parent, draft.recipient))) {
         return store_failure();
     }
-    if (!copy_text(out->title, sizeof(out->title), draft.title) ||
-        !copy_text(out->recipient, sizeof(out->recipient), members_name(draft.recipient))) {
+    if (!bounded_text_copy(out->title, sizeof(out->title), draft.title) ||
+        !bounded_text_copy(out->recipient, sizeof(out->recipient), members_name(draft.recipient))) {
         result = MAIL_CORE_STORAGE;
     }
     if (result == MAIL_CORE_OK && resume) {
         const char *value = mailbox_body(&draft);
         if (mailbox_broken()) {
             result = MAIL_CORE_STORAGE;
-        } else if (!copy_text(body, capacity, value)) {
+        } else if (!bounded_text_copy(body, capacity, value)) {
             result = MAIL_CORE_UNAVAILABLE;
         }
     }
@@ -180,11 +161,11 @@ static MailOutcome validate_write(const MailActor *actor, const MailWrite *input
     if (result != MAIL_CORE_OK) {
         return result;
     }
-    if (!input || !fits_text_limit(input->title, 80) || !input->body ||
+    if (!input || !bounded_text_fits(input->title, 80) || !input->body ||
         input->attachments.count > MAIL_ATTACH_MAX) {
         return MAIL_CORE_UNAVAILABLE;
     }
-    if (!fits_text_limit(input->body, (size_t)ln_limit("BODY", CONTENT_BODY))) {
+    if (!bounded_text_fits(input->body, (size_t)ln_limit("BODY", CONTENT_BODY))) {
         return MAIL_CORE_BODY_LIMIT;
     }
     for (unsigned i = 0; i < input->attachments.count; i++) {
@@ -324,10 +305,10 @@ MailOutcome mail_core_attachment_drop(const MailActor *actor, uint32_t id) {
 
 /** Copy names into the result. The guest sender label is part of the existing wire format. */
 static MailOutcome copy_summary(const MailMessage *message, MailSummary *out) {
-    if (!copy_text(out->from, sizeof(out->from),
-                   message->sender ? members_name(message->sender) : "guest") ||
-        !copy_text(out->to, sizeof(out->to), members_name(message->recipient)) ||
-        !copy_text(out->title, sizeof(out->title), message->title)) {
+    if (!bounded_text_copy(out->from, sizeof(out->from),
+                           message->sender ? members_name(message->sender) : "guest") ||
+        !bounded_text_copy(out->to, sizeof(out->to), members_name(message->recipient)) ||
+        !bounded_text_copy(out->title, sizeof(out->title), message->title)) {
         return MAIL_CORE_STORAGE;
     }
     out->id = message->id;
@@ -340,7 +321,7 @@ static MailOutcome copy_summary(const MailMessage *message, MailSummary *out) {
 }
 
 static int valid_search_text(const char *text) {
-    if (!fits_text_limit(text, 80) || !*text) {
+    if (!bounded_text_fits(text, 80) || !*text) {
         return 0;
     }
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
@@ -567,7 +548,7 @@ MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t s
         const char *value = delivered_body(&message);
         if (!value) {
             result = MAIL_CORE_BODY_STORAGE;
-        } else if (!copy_text(body, capacity, value)) {
+        } else if (!bounded_text_copy(body, capacity, value)) {
             result = MAIL_CORE_STORAGE;
         }
     }
@@ -605,7 +586,7 @@ MailOutcome mail_core_files(const MailActor *actor, uint32_t cursor, MailFilePag
         return MAIL_CORE_STORAGE;
     }
     for (unsigned i = 0; i < page.count; i++) {
-        if (!fits_text_limit(page.rows[i].name, sizeof(page.rows[i].name) - 1)) {
+        if (!bounded_text_fits(page.rows[i].name, sizeof(page.rows[i].name) - 1)) {
             return MAIL_CORE_STORAGE;
         }
     }
@@ -626,7 +607,7 @@ MailOutcome mail_core_attachment_info(const MailActor *actor, uint32_t id, MailF
     if (!id || !mail_files_info(actor->user, id, &info)) {
         return store_failure();
     }
-    if (info.id != id || !fits_text_limit(info.name, sizeof(info.name) - 1)) {
+    if (info.id != id || !bounded_text_fits(info.name, sizeof(info.name) - 1)) {
         return MAIL_CORE_STORAGE;
     }
     *out = info;
@@ -664,7 +645,7 @@ MailOutcome mail_core_import(const MailActor *actor, uint32_t id) {
     }
     MailMessage message = *stored;
     const char *body = delivered_body(&message);
-    if (!body || !fits_text_limit(body, CONTENT_BODY)) {
+    if (!body || !bounded_text_fits(body, CONTENT_BODY)) {
         return MAIL_CORE_BODY_STORAGE;
     }
     return mail_repository_buffer_save(actor->user, body) ? MAIL_CORE_OK : MAIL_CORE_BUFFER_STORAGE;
@@ -680,10 +661,10 @@ MailOutcome mail_core_sysop_send(const MailActor *actor, const char *title, cons
     if (result != MAIL_CORE_OK) {
         return result;
     }
-    if (!fits_text_limit(title, 80) || !*title || !body || !*body) {
+    if (!bounded_text_fits(title, 80) || !*title || !body || !*body) {
         return MAIL_CORE_UNAVAILABLE;
     }
-    if (!fits_text_limit(body, (size_t)ln_limit("BODY", CONTENT_BODY))) {
+    if (!bounded_text_fits(body, (size_t)ln_limit("BODY", CONTENT_BODY))) {
         return MAIL_CORE_BODY_LIMIT;
     }
     uint32_t count = members_count();
@@ -737,13 +718,13 @@ static int valid_transfer(const TransferRequest *request) {
         return 0;
     }
     if (request->operation == TRANSFER_CHECK || request->operation == TRANSFER_START) {
-        if (!fits_text_limit(request->category, sizeof(request->category) - 1) ||
+        if (!bounded_text_fits(request->category, sizeof(request->category) - 1) ||
             *request->category) {
             return 0;
         }
         return request->operation == TRANSFER_CHECK ||
-               (request->size <= VAULT_MAX_BYTES && fits_text_limit(request->name, 100) &&
-                *request->name && fits_text_limit(request->description, 240));
+               (request->size <= VAULT_MAX_BYTES && bounded_text_fits(request->name, 100) &&
+                *request->name && bounded_text_fits(request->description, 240));
     }
     if (!request->id || request->id > VAULT_ID_MAX) {
         return 0;

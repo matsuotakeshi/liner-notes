@@ -7,6 +7,9 @@
 /* Maximum board information bytes, excluding the terminating NUL. */
 #define BOARD_INFO_MAX 8192
 
+/* Byte capacity of an online board specification, including its terminator. */
+#define CATALOG_SPEC_CAPACITY 1024
+
 typedef struct {
     uint32_t board, user;
 } CatalogRole;
@@ -32,7 +35,7 @@ typedef struct {
 typedef struct {
     uint32_t sequence, actor, board;
     uint64_t time;
-    char specification[1024];
+    char specification[CATALOG_SPEC_CAPACITY];
 } CatalogChange;
 typedef struct {
     unsigned count;

@@ -5,7 +5,9 @@ import subprocess
 import os
 import signal
 import struct
+from contextlib import closing
 from test_board import Server, post
+from test_notes import page
 from test_runtime import Client
 from test_members import auth, PASSWORD
 
@@ -22,8 +24,47 @@ def check_rights(client, command, expected):
     assert reply == expected, (command, reply, expected)
 
 
+def application_pages(binary, root):
+    """The next applicant can differ from the next allocated member."""
+    data, users, admins = root / 'board', root / 'users', root / 'admins'
+    with closing(Server(binary, data, members=users)) as server:
+        with closing(Client(server.port)) as admin:
+            auth(admin, 'operator', True)
+    admins.write_text('1\n')
+    options = ['--registration', 'approval']
+    with closing(Server(binary, data, members=users, admins=admins, options=options)) as server:
+        for number in range(2, 12):
+            with closing(Client(server.port)) as client:
+                cmd(client, f'REGISTER applicant{number}', b'PASSWORD')
+                cmd(client, PASSWORD, b'APPLICATION SAVED')
+        with closing(Client(server.port)) as admin:
+            auth(admin, 'operator')
+            cmd(admin, 'APPROVE 10', b'RIGHTS 10 ')
+            header, rows, cursor = page(admin, 'APPLICATIONS')
+            assert header == b'APPLICATIONS' and cursor == 11
+            assert rows == [f'APPLICATION {n} applicant{n}'.encode() for n in range(2, 10)]
+            assert page(admin, f'APPLICATIONS {cursor}') == (
+                b'APPLICATIONS',
+                [b'APPLICATION 11 applicant11'],
+                0,
+            )
+            assert page(admin, 'MEMBERS 10') == (
+                b'MEMBERS',
+                [b'MEMBER 10 applicant10 active', b'MEMBER 11 applicant11 pending'],
+                0,
+            )
+            cmd(admin, 'APPROVE 11', b'RIGHTS 11 ')
+            assert page(admin, 'APPLICATIONS') == (header, rows, 0)
+        with closing(Client(server.port)) as member:
+            auth(member, 'applicant10')
+            cmd(member, 'APPLICATIONS 11', b'ERR admin required')
+            cmd(member, 'MEMBERS 10', b'ERR admin required')
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory(prefix='applicants-') as d:
+        application_pages(binary, pathlib.Path(d))
     with tempfile.TemporaryDirectory(prefix='rights-') as d:
         p = pathlib.Path(d)
         data = p / 'notes'

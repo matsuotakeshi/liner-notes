@@ -12,7 +12,6 @@ from test_board import Server, post, read
 from test_members import auth, unread, PASSWORD
 from test_notes import page
 from test_moderation import expect, checksum
-from test_ui import Menu
 from test_telnet import Client as TelnetClient
 
 
@@ -71,6 +70,7 @@ def run(binary):
             auth(b, 'bob')
             auth(c, 'bob')
             auth(t, 'bob')
+            initial = journal.read_bytes()
             for client in (b, g):
                 for cmd in ['MEMBERS', 'MEMBER 2', 'SUSPEND 2', 'RESUME 2']:
                     expect(client, cmd, 'ERR admin required')
@@ -84,19 +84,24 @@ def run(binary):
                 expect(a, f'RESUME {id}', 'ERR protected member')
             expect(a, 'SUSPEND 999', 'ERR no member')
             expect(a, 'SUSPEND 1000000', 'ERR member number')
+            assert journal.read_bytes() == initial
             expect(b, 'POST unfinished', 'EDIT end with . or /CANCEL')
             b.send(b'draft before suspension\n')
             expect(t, 'WAIT 5000', 'WAITING')
             expect(a, 'SUSPEND 2', 'SUSPENDED 2')
             expect(a, 'MEMBER 2', 'MEMBER 2 bob suspended')
             size = journal.stat().st_size
+            suspended = journal.read_bytes()
             expect(a, 'SUSPEND 2', 'SUSPENDED 2')
             assert journal.stat().st_size == size
+            assert journal.read_bytes() == suspended
             # Resume BEFORE the victims read: old sessions must not come back.
             expect(a, 'RESUME 2', 'RESUMED 2')
             resumed_size = journal.stat().st_size
+            resumed = journal.read_bytes()
             expect(a, 'RESUME 2', 'RESUMED 2')
             assert journal.stat().st_size == resumed_size
+            assert journal.read_bytes() == resumed
             for victim in [b, c, t]:
                 output = closed(victim)
                 assert b'SAVED' not in output and b'AWAKE' not in output

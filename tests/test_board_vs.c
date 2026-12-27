@@ -14,6 +14,8 @@ static BoardResult result;
 static unsigned enters;
 static int revoked;
 static int deny_reset;
+static uint32_t unavailable;
+static uint32_t fail_settings_at;
 
 MemberOutcome member_core_check_begin(const MemberActor *actor, MemberCheckKind kind,
                                       const char *scope, MemberCheckWindow *out) {
@@ -49,7 +51,7 @@ int board_member_failed(MemberOutcome outcome, BoardResult *r) {
 }
 
 void board_post_result(ArticleOutcome outcome, BoardResult *r) {
-    assert(outcome == ARTICLE_BOARD_DENIED);
+    assert(outcome == (unavailable ? ARTICLE_STORAGE : ARTICLE_BOARD_DENIED));
     r->feedback.failed = 1;
 }
 
@@ -65,6 +67,12 @@ ArticleOutcome article_enter_board(const ArticleActor *actor, uint32_t board,
                                    ArticleBoardEntry *out) {
     assert(actor->user == 1 && actor->epoch == 7 && actor->board_grants == request.board_grants);
     enters++;
+    if (board == fail_settings_at) {
+        feature_fail();
+    }
+    if (board == unavailable) {
+        return ARTICLE_STORAGE;
+    }
     if (board == 2) {
         return ARTICLE_BOARD_DENIED;
     }
@@ -201,6 +209,58 @@ static void rollback_checks(void) {
         "PASS: VS subtree marker failure and refused global reset roll back without changing other settings");
 }
 
+static void subtree_recheck(void) {
+    assert(run(VS_POINTER, 3, 1, 110));
+    assert(run(VS_POINTER, 5, 0, 130));
+    assert(feature_exec("BEGIN"));
+    assert(run(VS_POINTER, 7, 0, 90));
+    /* The last child fails after earlier rows have already been written. */
+    unavailable = 6;
+    assert(!run(VS_POINTER, 3, 1, 0));
+    unavailable = 0;
+    assert(!sqlite3_get_autocommit(features_db));
+    expect_position(1, 110);
+    expect_position(3, 110);
+    expect_position(5, 130);
+    expect_position(6, 110);
+    expect_position(7, 90);
+    assert(run(VS_POINTER, 3, 1, 0));
+    assert(feature_exec("COMMIT"));
+    expect_position(1, 0);
+    expect_position(3, 0);
+    expect_position(5, 0);
+    expect_position(6, 0);
+    expect_position(7, 90);
+    puts("PASS: VS late subtree access failure, outer transaction and explicit zero retry");
+}
+
+static void reader_checks(void) {
+    /* Board 69 is the first eligible board beyond a full page. */
+    assert(run(VS_MASK_SET, 69, 1, 0));
+    assert(run(VS_TARGETS, 0, 0, 0) && result.service_next == 70);
+    assert(feature_exec("UPDATE news_scoped SET stamp=-1 WHERE scope='mask:69'"));
+    assert(!run(VS_TARGETS, 0, 0, 0) && enters == 69);
+    assert(!result.page.kind && !result.service_next);
+    assert(run(VS_MASK_SET, 69, 0, 0));
+    assert(run(VS_TARGETS, 0, 0, 0) && result.service_next == 69);
+
+    unavailable = 7;
+    assert(!run(VS_TARGETS, 0, 0, 0) && enters == 7 && !result.page.kind);
+    unavailable = 0;
+    assert(run(VS_POINTER, 3, 0, 79));
+    assert(feature_exec("UPDATE news_scoped SET stamp='bad' WHERE scope='position:3'"));
+    assert(!run(VS_WINDOW, 3, 0, 0) && !result.since && !result.until);
+    assert(!run(VS_COMMIT, 3, 0, 100));
+    assert(feature_exec("UPDATE news_scoped SET stamp=1 WHERE scope='position:3'"));
+    expect_position(3, 79);
+
+    /* A connection failure during authorization must stop subsequent lookups. */
+    fail_settings_at = 6;
+    assert(!run(VS_TARGETS, 0, 1, 0) && enters == 6 && !result.page.kind);
+    assert(!feature_ready());
+    puts("PASS: VS page boundary, invalid position marker and mid-scan storage failure");
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     assert(feature_exec(
@@ -212,6 +272,8 @@ int main(void) {
     page_and_target_checks();
     pointer_checks();
     rollback_checks();
+    subtree_recheck();
+    reader_checks();
     assert(sqlite3_close(features_db) == SQLITE_OK);
     return 0;
 }

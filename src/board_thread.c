@@ -5,8 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-void board_thread_append(BoardThreadIndex *index, uint32_t id) {
-    Article *article = index->lookup(id);
+static void attach_article(BoardThreadIndex *index, uint32_t id, Article *article) {
     article->root = id;
     article->latest = id;
     if (!article->parent) {
@@ -22,26 +21,27 @@ void board_thread_append(BoardThreadIndex *index, uint32_t id) {
         parent->child = id;
     }
     parent->last_child = id;
-    Article *root = index->lookup(article->root);
+    Article *root = article->root == article->parent ? parent : index->lookup(article->root);
     root->replies++;
     root->latest = id;
 }
 
+void board_thread_append(BoardThreadIndex *index, uint32_t id) {
+    attach_article(index, id, index->lookup(id));
+}
+
 void board_thread_rebuild(BoardThreadIndex *index, uint32_t through) {
-    /* Clear the old sibling chain before rebuilding in parent-before-child order. */
+    /* Only earlier IDs can be parents or previous siblings.
+     * Attaching a row never touches later rows, so reset only this row's links. */
     for (uint32_t id = 1; id <= through; id++) {
         Article *article = index->lookup(id);
-        article->root = 0;
         article->depth = 0;
         article->child = 0;
         article->last_child = 0;
         article->next = 0;
         article->prev = 0;
         article->replies = 0;
-        article->latest = 0;
-    }
-    for (uint32_t id = 1; id <= through; id++) {
-        board_thread_append(index, id);
+        attach_article(index, id, article);
     }
 }
 
@@ -67,7 +67,7 @@ enum { THREAD_UNKNOWN, THREAD_VISIBLE, THREAD_HIDDEN, THREAD_VISITING };
 
 static int prepare_visibility(BoardThreadIndex *index, BoardThreadGeneration current) {
     size_t needed = (size_t)current.articles + 1;
-    if (!store_reserve(&index->visibility, &index->capacity, needed, 1)) {
+    if (!store_reserve_flags(&index->visibility, &index->capacity, needed)) {
         return 0;
     }
     const BoardThreadGeneration *cached = &index->cached;

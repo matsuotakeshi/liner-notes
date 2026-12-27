@@ -1,4 +1,5 @@
 /* Link the worker repositories against an isolated SQLite connection. */
+#include "member_core.h"
 #include "member_settings_repository.h"
 #include "mmm_notes_repository.h"
 #include "ui_profile.h"
@@ -136,6 +137,72 @@ static void scan_order_and_rule_delete(void) {
     assert(sqlite3_next_stmt(features_db, NULL) == NULL);
 }
 
+static void check_scan_owners(void) {
+    const uint32_t owner = UINT32_MAX, other = 4;
+    uint32_t order[MMM_SCAN_MAX], loaded[MMM_SCAN_MAX];
+    MmmScanTargets rules = {.count = MMM_SCAN_MAX}, restored;
+    unsigned count;
+    for (unsigned i = 0; i < MMM_SCAN_MAX; i++) {
+        order[i] = i + 1;
+        if (i % 2 == 0) {
+            rules.targets[i].board = order[i];
+            rules.targets[i].mode = MMM_SCAN_INDEX;
+        } else {
+            strcpy(rules.targets[i].label, "retro*");
+            rules.targets[i].exclude = 1;
+        }
+    }
+    sql("BEGIN");
+    assert(mmm_notes_scanlist_replace(owner, order, MMM_SCAN_MAX, &rules));
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, owner, order, MMM_SCAN_MAX));
+    assert(mmm_notes_scanlist_replace(other, order + 1, 1, NULL));
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, other, order + 1, 1));
+
+    /* Reject the last rule after all the new board positions were inserted. */
+    sql("CREATE TEMP TRIGGER reject_last BEFORE INSERT ON mmm_scan_rules "
+        "WHEN NEW.position=64 BEGIN SELECT RAISE(ABORT,'last rule'); END");
+    assert(!mmm_notes_scanlist_replace(owner, order + 2, 1, &rules));
+    assert(mmm_notes_scanlist_load(owner, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(mmm_notes_scan_rules_load(owner, &restored) && restored.count == MMM_SCAN_MAX);
+    for (unsigned i = 0; i < restored.count; i++) {
+        const MmmBoardTarget *row = &restored.targets[i];
+        if (i % 2 == 0) {
+            assert(row->board == order[i] && !*row->label && !row->exclude);
+            assert(row->mode == MMM_SCAN_INDEX);
+        } else {
+            assert(!row->board && !strcmp(row->label, "retro*") && row->exclude);
+            assert(row->mode == MMM_SCAN_NEW);
+        }
+    }
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, owner, loaded, &count) && count == MMM_SCAN_MAX &&
+           !memcmp(loaded, order, sizeof(order)));
+    assert(mmm_notes_scanlist_load(other, loaded, &count) && count == 1 && loaded[0] == 2);
+    assert(mmm_notes_scan_rules_load(other, &restored) && !restored.count);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, other, loaded, &count) && count == 1 &&
+           loaded[0] == 2);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    puts("PASS: separate scan owners, alternating pattern and board rules, last rule rollback");
+}
+
+static void check_note_text(void) {
+    MmmSignature signature = {.body = "first", .automatic = 1}, loaded;
+    char label[MMM_LABEL_MAX + 1] = "old";
+    sql("BEGIN");
+    assert(mmm_signature_store(1, &signature));
+    sql("UPDATE mmm_signatures SET body='x'||char(0)||'y' WHERE user=1");
+    loaded = signature;
+    assert(!mmm_signature_load(1, &loaded) && !*loaded.body && !loaded.automatic);
+    assert(mmm_notes_label_save(4, "legacy") == 1);
+    sql("UPDATE mmm_board_labels SET label='x'||char(0)||'y' WHERE board=4");
+    assert(!mmm_notes_label_get(4, label) && !*label);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    assert(mmm_notes_label_get(4, label) && !*label);
+    puts("PASS: malformed signature and alias leave no stale text");
+}
+
 static void malformed_display_settings(void) {
     char profile[32] = "mmm";
     char tag[LOCALE_TAG_SIZE] = "ja";
@@ -163,14 +230,66 @@ static void malformed_display_settings(void) {
     assert(member_settings_repository_language_get(2, tag) && !*tag);
 }
 
+static void check_member_keys(void) {
+    const uint32_t owner = UINT32_MAX;
+    const unsigned kind = MEMBER_CHECK_VS;
+    const char *scope = "2:0";
+    uint64_t stamp = 0;
+    unsigned mode = 99;
+    char profile[32];
+    char language[LOCALE_TAG_SIZE];
+    sql("BEGIN");
+    assert(member_settings_repository_menu_save(owner, 0));
+    sql("UPDATE menu_preferences SET value=2 WHERE id=4294967295");
+    assert(member_settings_repository_menu_get(owner, &mode) && mode == 2);
+    assert(member_settings_repository_menu_save(owner, 0));
+    assert(member_settings_repository_ui_save(owner, "vs"));
+    assert(member_settings_repository_language_save(owner, "ja"));
+    assert(member_settings_repository_check_save(owner, kind, "", 700));
+    assert(member_settings_repository_check_save(owner, kind, scope, 701));
+    assert(member_settings_repository_check_save(1, kind, scope, 702));
+
+    /* An explicit rewind must leave the board cursor and the other owner alone. */
+    assert(member_settings_repository_sequencer_set(owner, kind, 50));
+    assert(member_settings_repository_check_save(owner, kind, scope, 60));
+    assert(member_settings_repository_check_get(owner, kind, "", &stamp) && stamp == 50);
+    assert(member_settings_repository_check_get(owner, kind, scope, &stamp) && stamp == 701);
+    assert(member_settings_repository_check_get(1, kind, scope, &stamp) && stamp == 702);
+    assert(!member_settings_repository_check_save(owner, MEMBER_CHECK_MMM, scope, 10));
+    assert(!member_settings_repository_check_get(owner, MEMBER_CHECK_MMM, scope, &stamp));
+    assert(!stamp);
+    assert(!member_settings_repository_sequencer_set(owner, MEMBER_CHECK_FILES, 10));
+    assert(!member_settings_repository_sequencer_set(owner, kind, UINT64_MAX));
+
+    sql("CREATE TRIGGER keep_ui BEFORE DELETE ON ui_preferences "
+        "BEGIN SELECT RAISE(ABORT,'keep ui'); END");
+    assert(!member_settings_repository_ui_save(owner, ""));
+    assert(member_settings_repository_ui_get(owner, profile) && !strcmp(profile, "vs"));
+    sql("DROP TRIGGER keep_ui");
+    assert(member_settings_repository_ui_save(owner, ""));
+    assert(member_settings_repository_ui_get(owner, profile) && !*profile);
+    assert(!member_settings_repository_language_save(owner, ""));
+    assert(member_settings_repository_language_get(owner, language) && !strcmp(language, "ja"));
+    assert(member_settings_repository_menu_get(owner, &mode) && !mode);
+    assert(member_settings_repository_menu_get(1, &mode) && mode == 1);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    sql("ROLLBACK");
+    assert(member_settings_repository_check_get(owner, kind, scope, &stamp) && !stamp);
+    assert(member_settings_repository_menu_get(owner, &mode) && mode == 1);
+    puts("PASS: independent VS cursors, explicit rewind and member setting removal");
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
     scan_order_and_rule_delete();
+    check_scan_owners();
+    check_note_text();
     sql(MEMBER_LOCALE_SCHEMA);
     malformed_display_settings();
+    check_member_keys();
     char tag[LOCALE_TAG_SIZE];
     assert(member_settings_repository_language_get(1, tag) && !*tag);
     assert(member_settings_repository_language_save(1, "de-AT"));

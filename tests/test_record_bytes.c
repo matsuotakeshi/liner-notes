@@ -2,7 +2,9 @@
 #include "board_record.h"
 #include "content_limits.h"
 #include "member_record.h"
+#include "journal_number.h"
 #include "record_bytes.h"
+#include "record_frame_cases.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +50,33 @@ static void board_bytes(int version, size_t body_size, size_t length, const unsi
     decoded.id = 0;
     assert(!board_record_decode(version, &row, length, record.id, &decoded));
     assert(decoded.id == 0);
+}
+
+static void journal_frame_sizes(void) {
+    static BoardRecordBuffer row;
+    unsigned char draft[128] = {0};
+    for (size_t i = 0; i < sizeof(frame_cases) / sizeof(frame_cases[0]); ++i) {
+        record_put32(row.bytes + 12, frame_cases[i].body);
+        record_put32(row.bytes, 1);
+        assert(board_record_size(4, &row) == frame_cases[i].article_fixed);
+        record_put32(row.bytes, 0x80000001u);
+        assert(board_record_size(4, &row) == frame_cases[i].article_compact);
+        for (int version = 1; version <= 3; ++version) {
+            assert(!board_record_size(version, &row));
+        }
+        record_put32(draft + 24, frame_cases[i].body);
+        draft[0] = 'D';
+        assert(member_record_draft_size(draft) == frame_cases[i].draft_fixed);
+        draft[0] = 'd';
+        assert(member_record_draft_size(draft) == frame_cases[i].draft_compact);
+    }
+    record_put32(row.bytes + 12, 1);
+    record_put32(row.bytes, 1);
+    assert(!board_record_size(0, &row));
+    assert(!board_record_size(5, &row));
+    record_put32(draft + 24, 0);
+    draft[0] = 'A';
+    assert(!member_record_draft_size(draft));
 }
 
 static void primitive_bytes(void) {
@@ -169,6 +198,34 @@ static void password_headers(void) {
 }
 
 /** Each reader must reject other tags and leave its last valid result intact. */
+/* The 28 reserved bits are rejected on replay, never silently masked. */
+static void member_group_bits(void) {
+    for (unsigned i = 0; i < 128; i++) {
+        unsigned char row[128];
+        uint32_t words[4] = {0};
+        words[i / 32] = UINT32_C(1) << (i % 32);
+        member_record_groups(row, 1, 3, words, 0);
+        assert(row[8 + i / 8] == (1u << (i % 8)));
+        MemberGroupsRecord groups = {.actor = 7};
+        if (i < 100) {
+            assert(member_record_read_groups(row, &groups));
+            assert(groups.actor == 3 && !memcmp(groups.words, words, sizeof(words)));
+        } else {
+            assert(!member_record_read_groups(row, &groups));
+            assert(groups.actor == 7);
+        }
+        if (i < 32) {
+            MemberRightsRecord level;
+            member_record_level(row, 1, 3, 5, words[0], 0);
+            assert(row[12 + i / 8] == (1u << (i % 8)));
+            assert(member_record_read_rights(row, &level) && level.groups == words[0]);
+            member_record_approval(row, 1, 3, 0);
+            row[12 + i / 8] = (unsigned char)(1u << (i % 8));
+            assert(!member_record_read_rights(row, &level));
+        }
+    }
+}
+
 static void member_rights_readers(void) {
     unsigned char row[128];
     MemberRightsRecord rights;
@@ -307,13 +364,56 @@ static void member_checksums(void) {
     assert(!member_record_checked_key(row, 128, &key) && key == 42);
 }
 
+/* A failed field must leave both the caller's cursor and destination intact. */
+static void journal_numbers(void) {
+    static const char *const invalid[] = {
+        "",
+        "00",
+        "01",
+        "+1",
+        "-1",
+        " 1",
+        "1 ",
+        "1x",
+        "18446744073709551616",
+        "9999999999999999999999999999999999999999999999999999999999999999",
+    };
+    uint64_t value = 42;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        const char *cursor = invalid[i];
+        assert(!journal_number64(&cursor, UINT64_MAX, '\0', &value));
+        assert(cursor == invalid[i] && value == 42);
+    }
+    const char *cursor = "0 18446744073709551615 100001";
+    assert(journal_number64(&cursor, 0, ' ', &value) && !value);
+    assert(journal_number64(&cursor, UINT64_MAX, ' ', &value) && value == UINT64_MAX);
+    const char *last = cursor;
+    assert(!journal_number64(&cursor, 100000, '\0', &value));
+    assert(cursor == last && value == UINT64_MAX);
+    assert(journal_number64(&cursor, 100001, '\0', &value) && value == 100001);
+    assert(!*cursor);
+    uint32_t field = 0;
+    cursor = "4294967295 4294967296";
+    assert(journal_number32(&cursor, UINT32_MAX, ' ', &field) && field == UINT32_MAX);
+    last = cursor;
+    assert(!journal_number32(&cursor, UINT32_MAX, '\0', &field));
+    assert(cursor == last && field == UINT32_MAX);
+    cursor = "0";
+    assert(journal_number32(&cursor, 0, '\0', &field) && !field && !*cursor);
+    puts("PASS: canonical journal numbers, overflow and cursor boundaries");
+}
+
 int main(void) {
+    journal_frame_sizes();
+    puts("PASS: article versions and draft frame sizes at journal boundaries");
+    journal_numbers();
     member_checksums();
     primitive_bytes();
     account_bytes();
     member_event_bytes();
     preference_rows();
     notification_rows();
+    member_group_bits();
     member_rights_readers();
     member_rights_bytes();
     password_headers();

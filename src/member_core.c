@@ -71,21 +71,20 @@ static MemberState account_state(uint32_t id) {
     return moderation_suspended(id) ? MEMBER_STATE_SUSPENDED : MEMBER_STATE_ACTIVE;
 }
 
-static MemberOutcome read_summary(uint32_t id, MemberSummary *out) {
-    const char *name = members_name(id);
+typedef enum { DIRECTORY_ALL, DIRECTORY_PENDING } DirectoryMode;
+
+/* Copy the borrowed name before account_state can replace its index cell.
+ * The pending directory has already checked this account's status. */
+static MemberOutcome read_summary(uint32_t id, const char *name, DirectoryMode mode,
+                                  MemberSummary *out) {
     if (!name) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    size_t length = 0;
-    while (length < sizeof(out->name) && name[length]) {
-        length++;
-    }
-    if (length == sizeof(out->name)) {
+    if (!bounded_text_copy(out->name, sizeof(out->name), name)) {
         return MEMBER_CORE_STORAGE;
     }
     out->id = id;
-    memcpy(out->name, name, length + 1);
-    out->state = account_state(id);
+    out->state = mode == DIRECTORY_PENDING ? MEMBER_STATE_PENDING : account_state(id);
     return member_account_health();
 }
 
@@ -96,7 +95,7 @@ MemberOutcome member_core_get(const MemberActor *actor, uint32_t target, MemberS
     memset(out, 0, sizeof(*out));
     MemberOutcome result = authorize(actor, 1);
     if (result == MEMBER_CORE_OK) {
-        result = read_summary(target, out);
+        result = read_summary(target, members_name(target), DIRECTORY_ALL, out);
     }
     if (result != MEMBER_CORE_OK) {
         memset(out, 0, sizeof(*out));
@@ -111,8 +110,6 @@ MemberOutcome member_require_admin(const MemberActor *actor) {
     }
     return moderation_admin(actor->user) ? MEMBER_CORE_OK : MEMBER_CORE_ADMIN_REQUIRED;
 }
-
-typedef enum { DIRECTORY_ALL, DIRECTORY_PENDING } DirectoryMode;
 
 /**
  * @brief Return up to one page and look ahead to the first eligible, undisplayed ID.
@@ -136,14 +133,25 @@ static MemberOutcome directory_page(const MemberActor *actor, DirectoryMode mode
     }
     uint32_t id = start ? start : 1;
     for (; id <= total; id++) {
-        int eligible = mode == DIRECTORY_PENDING ? members_pending(id) : members_name(id) != NULL;
-        if (!eligible) {
-            continue;
+        /* Look ahead using only the field that decides eligibility. */
+        const char *name = NULL;
+        if (mode == DIRECTORY_PENDING) {
+            if (!members_pending(id)) {
+                continue;
+            }
+        } else {
+            name = members_name(id);
+            if (!name) {
+                continue;
+            }
         }
         if (out->count == sizeof(out->rows) / sizeof(out->rows[0])) {
             break;
         }
-        result = read_summary(id, &out->rows[out->count]);
+        if (mode == DIRECTORY_PENDING) {
+            name = members_name(id);
+        }
+        result = read_summary(id, name, mode, &out->rows[out->count]);
         if (result != MEMBER_CORE_OK) {
             break;
         }
@@ -613,23 +621,22 @@ MemberOutcome member_core_chat_kick(const MemberActor *actor, const char *login,
         return MEMBER_CORE_NOT_FOUND;
     }
     uint32_t total = members_count();
-    uint32_t target = 0;
     if (total > MEMBER_MAX) {
         return MEMBER_CORE_STORAGE;
     }
-    for (uint32_t id = 1; id <= total; id++) {
-        const char *name = members_name(id);
-        if (name && !strcmp(name, login)) {
-            target = id;
-            break;
-        }
-    }
-    MemberOutcome health = member_account_health();
-    if (health != MEMBER_CORE_OK) {
-        return health;
+    /* The existing name index also reserves retired names. Confirm the
+     * allocated row before authorizing or recording a removal order. */
+    uint32_t target = members_find(login);
+    const char *name = target && target <= total ? members_name(target) : NULL;
+    result = member_account_health();
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     if (!target) {
         return MEMBER_CORE_NOT_FOUND;
+    }
+    if (!name || strcmp(name, login)) {
+        return MEMBER_CORE_STORAGE;
     }
     result = moderation_target(actor, target);
     if (result != MEMBER_CORE_OK) {

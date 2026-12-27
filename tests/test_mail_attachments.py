@@ -5,7 +5,7 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_talk import command
-from test_mail import read
+from test_mail import check_mail_records, read
 from test_ui import Menu
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -107,6 +107,7 @@ def run(binary):
             s.close()
         journal = p / 'members.mail'
         original = journal.read_bytes()
+        assert set(b'vtRD') <= check_mail_records(original)
         output = p / 'mail.compacted'
         compact('mail', journal, output)
         journal.write_bytes(output.read_bytes())

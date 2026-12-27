@@ -30,6 +30,19 @@ static inline int journal_retention_path(const char *path, char *temporary, size
     return size > 0 && (size_t)size < capacity;
 }
 
+/** Create a new private file at the caller's chosen path. Use native files
+ * for offline compaction and retention, never a virtual SQLite stream.
+ * @param path Borrowed output path.
+ * @return Owned descriptor or -1. Never replace or truncate an existing file.
+ */
+static inline int journal_snapshot_create(const char *path) {
+#ifdef _WIN32
+    return _open(path, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    return open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+#endif
+}
+
 /** Create a private snapshot for stores that write directly to a descriptor.
  * @param path Borrowed path of the live journal.
  * @param temporary Separate buffer for the new path, valid only on success.
@@ -40,11 +53,7 @@ static inline int journal_retention_open(const char *path, char *temporary, size
     if (!journal_retention_path(path, temporary, capacity)) {
         return -1;
     }
-#ifdef _WIN32
-    return _open(temporary, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-    return open(temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#endif
+    return journal_snapshot_create(temporary);
 }
 
 #endif

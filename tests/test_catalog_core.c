@@ -179,12 +179,22 @@ int main(void) {
     decode_ok = 0;
     assert(catalog_core_update(&actor, text, &id) == CATALOG_CORE_INVALID && saves == before &&
            !id);
+    unsigned calls = decode_calls;
     char too_long[1025];
     memset(too_long, 'x', 1024);
     too_long[1024] = 0;
     assert(catalog_core_update(&actor, too_long, &id) == CATALOG_CORE_INVALID && saves == before);
     assert(catalog_core_update(&actor, NULL, &id) == CATALOG_CORE_INVALID);
     assert(catalog_core_update(&actor, "", &id) == CATALOG_CORE_INVALID);
+    assert(decode_calls == calls && !id && saves == before);
+    actor = reset();
+    too_long[1023] = 0;
+    assert(catalog_core_update(&actor, too_long, &id) == CATALOG_CORE_OK && id == 2);
+    assert(decode_calls == 1 && saves == 1 && !strcmp(saved, too_long));
+    memset(too_long, 'x', sizeof(too_long));
+    assert(catalog_core_update(&actor, too_long, &id) == CATALOG_CORE_INVALID);
+    assert(!id && decode_calls == 1 && saves == 1);
+    puts("PASS: only a terminated specification within the byte limit reaches decode");
     puts("PASS: invalid/oversized input and durable failures do not return an updated board ID");
 
     actor = reset();

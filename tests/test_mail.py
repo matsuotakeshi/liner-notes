@@ -42,6 +42,56 @@ def read(c, n):
             return b'\n'.join(rows)
 
 
+def mail_checksum(data):
+    value = 2166136261
+    for byte in data:
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return value
+
+
+def check_mail_records(raw):
+    """Check records emitted by the live writer before restart or compaction."""
+    assert raw[:8] == b'LNMAIL01'
+    tags = set()
+    offset = 8
+    sequence = 0
+    while offset < len(raw):
+        sequence += 1
+        tag = raw[offset]
+        tags.add(tag)
+        assert struct.unpack_from('<I', raw, offset + 4)[0] == sequence
+        assert raw[offset + 3] == 0
+        title, body = struct.unpack_from('<II', raw, offset + 28)
+        assert title <= 80 and body <= 262144
+        if tag in b'ux':
+            attachments = raw[offset + 2]
+            assert 2 <= attachments <= 16
+        else:
+            assert raw[offset + 2] == 0
+            attachments = int(tag in b'tv')
+        size = 128 + body + 4 * attachments if tag in b'sgwtxuv' else 1152
+        row = raw[offset : offset + size]
+        assert len(row) == size
+        assert mail_checksum(row[:-4]) == struct.unpack_from('<I', row, size - 4)[0]
+        if tag in b'RDC':
+            assert not any(row[16:-4])
+        else:
+            assert tag in b'SGWsgwtxuv'
+            assert not any(row[44 + title : 124])
+            assert body <= size - 128
+            if attachments:
+                ids = struct.unpack_from(f'<{attachments}I', row, 124 + body)
+                assert len(set(ids)) == attachments
+                assert all(1 <= ident <= 0x7FFFFFFE for ident in ids)
+            assert not any(row[124 + body + 4 * attachments : -4])
+            if body:
+                assert row[124 : 124 + body].endswith(b'\r\n')
+            else:
+                assert tag in b'Wvx'
+        offset += size
+    return tags
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='mail-') as d:
@@ -66,7 +116,10 @@ def run(binary):
             command(c, 'Y', b'MAIL ERROR unavailable')
             rows = listing(b)
             assert b'UNREAD 1' in rows[0]
+            assert b'UNREAD 0' in listing(c)[0]
+            assert b'UNREAD 1' in listing(b)[0]
             assert '秘密の本文'.encode() in read(b, n)
+            assert b'UNREAD 0' in listing(b)[0]
             assert b'READ 1' in read(a, n)
             command(a, 'MAIL REPLY 1', b'MAIL ERROR unavailable')
             command(b, 'MAIL REPLY 1', b'MAIL EDIT ')
@@ -107,37 +160,78 @@ def run(binary):
             s.close()
         journal = p / 'members.mail'
         raw = journal.read_bytes()
-        # A stale draft checkpoint invalidates the entire group of indexes.
+        assert set(b'SRD') <= check_mail_records(raw)
+        # A stale checkpoint in any one index invalidates the entire group.
         # Damage the derived unread flags only, leaving the journal untouched.
-        with closing(sqlite3.connect(p / 'members.mail.draft-index.sqlite')) as db:
-            with db:
-                db.execute('UPDATE checkpoint SET metadata=zeroblob(length(metadata))')
-                assert db.total_changes == 1
-        with closing(sqlite3.connect(p / 'members.mail.mail-index.sqlite')) as db:
-            with db:
-                db.execute('DELETE FROM mail_flags')
-                assert db.total_changes > 0
-        s = Server(binary, data, members=members)
-        b = Client(s.port)
-        try:
-            auth(b, 'bob')
-            assert b'UNREAD 10' in listing(b)[0]
-            assert b'READ 1' in read(b, 1)
-            assert b'ERROR unavailable' in read(b, 2)
-        finally:
-            b.close()
-            s.close()
-        assert journal.read_bytes() == raw
-        bad = bytearray(raw)
-        bad[8 + 20 : 8 + 24] = struct.pack('<I', 999)
-        h = 2166136261
-        for v in bad[8 : 8 + 1148]:
-            h = ((h ^ v) * 16777619) & 0xFFFFFFFF
-        struct.pack_into('<I', bad, 8 + 1148, h)
+        for index in ('draft', 'attachment', 'mail'):
+            with closing(sqlite3.connect(p / f'members.mail.{index}-index.sqlite')) as db:
+                with db:
+                    db.execute('UPDATE checkpoint SET metadata=zeroblob(length(metadata))')
+                    assert db.total_changes == 1
+            with closing(sqlite3.connect(p / 'members.mail.mail-index.sqlite')) as db:
+                with db:
+                    db.execute('DELETE FROM mail_flags')
+                    assert db.total_changes > 0
+            s = Server(binary, data, members=members)
+            b = Client(s.port)
+            try:
+                auth(b, 'bob')
+                assert b'UNREAD 10' in listing(b)[0]
+                assert b'READ 1' in read(b, 1)
+                assert b'ERROR unavailable' in read(b, 2)
+            finally:
+                b.close()
+                s.close()
+            assert journal.read_bytes() == raw
+
+        def changed_row(offset, field, data):
+            # All rows in this fixture use the original fixed-size mail record.
+            changed = bytearray(raw)
+            changed[offset + field : offset + field + len(data)] = data
+            checksum = mail_checksum(changed[offset : offset + 1148])
+            struct.pack_into('<I', changed, offset + 1148, checksum)
+            return changed
+
+        bad = changed_row(8, 20, struct.pack('<I', 999))
+        read_offset = next(pos for pos in range(8, len(raw), 1152) if raw[pos] == ord('R'))
+        body_size = struct.unpack_from('<I', raw, 8 + 32)[0]
+
+        # Repack the first message with an inline list. Keep the checksum
+        # valid so replay must inspect the file IDs themselves.
+        def attached_row(first, second):
+            row = bytearray(raw[8 : 8 + 124 + body_size])
+            assert row[0] == ord('S')
+            row[0] = ord('u')
+            row[2] = 2
+            row.extend(struct.pack('<II', first, second))
+            return raw[:8] + row + struct.pack('<I', mail_checksum(row))
+
+        invalid_fields = [
+            changed_row(8, 3, b'!'),
+            changed_row(8, 12, struct.pack('<I', 2)),
+            changed_row(8, 36, struct.pack('<Q', 253402300800)),
+            attached_row(1, 0),
+            attached_row(1, 1),
+            attached_row(1, 0x7FFFFFFF),
+            changed_row(read_offset, 1147, b'!'),
+            changed_row(8, 123, b'!'),
+            changed_row(8, 124 + body_size, b'!'),
+            changed_row(8, 124, b'\0'),
+            changed_row(8, 124 + body_size - 1, b'!'),
+        ]
+        reply = next(
+            pos
+            for pos in range(8, len(raw), 1152)
+            if raw[pos] == ord('S') and struct.unpack_from('<I', raw, pos + 8)[0] == 2
+        )
+        assert struct.unpack_from('<III', raw, reply + 16) == (2, 1, 1)
+        # Carol exists but did not send the parent. Stop here to isolate reply validation.
+        misdirected = changed_row(reply, 20, struct.pack('<I', 3))[: reply + 1152]
         checksum_error = bytearray(raw)
         checksum_error[-1] ^= 1
         excessive = raw[:8] + b'u\0\xff' + raw[11:]
-        for damaged in [bad, raw[:-1], raw[:11], checksum_error, excessive]:
+        invalid_rows = [bad, misdirected, raw[:-1], raw[:11], checksum_error, excessive]
+        for damaged in invalid_rows + invalid_fields:
             journal.write_bytes(damaged)
             r = subprocess.run(
                 [binary, '0', str(data), str(members)], capture_output=True, timeout=10

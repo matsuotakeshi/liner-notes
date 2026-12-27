@@ -1,3 +1,8 @@
+#include "vault_checksum.h"
+
+/* The schema below persists this stride in a CHECK constraint. */
+_Static_assert(VAULT_RECORD_BYTES == 640 && VAULT_HEADER_BYTES == 8, "vault SQL alignment");
+
 /* Vault and mail-attachment vault share a format, but keep separate stream IDs. */
 static int vault_row_schema(sqlite3 *db) {
     return sql(
@@ -14,129 +19,136 @@ static int vault_row_schema(sqlite3 *db) {
         "CREATE INDEX IF NOT EXISTS vault_record_file ON vault_records(stream,file_id,offset);"
         "CREATE INDEX IF NOT EXISTS vault_record_date ON vault_records(stream,created_at,offset);");
 }
-static int vault_entry_event(int event) {
-    return event && strchr("ADRar", event) != NULL;
+
+static int vault_field_used(const VaultTextField *field, int entry, unsigned char tag) {
+    if (field->use == VAULT_PATH_TEXT) {
+        return vault_frame_has_category(tag);
+    }
+    return field->use == VAULT_FILE_TEXT ? entry : !entry;
 }
-static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
-    memset(r, 0, 640);
-    for (int i = 0; i < 4; i++)
-        if (sqlite3_column_type(q, i) != SQLITE_INTEGER || sqlite3_column_int64(q, i) < 0)
+
+/** Restore only represented fields. SQL text in unused columns is invalid,
+ * even if the remaining bytes would pass the checksum. */
+static int restore_vault_text(sqlite3_stmt *q, unsigned char *r, int entry) {
+    for (size_t i = 0; i < sizeof(vault_text_fields) / sizeof(*vault_text_fields); i++) {
+        const VaultTextField *field = &vault_text_fields[i];
+        int column = (int)i + 5;
+        if (sqlite3_column_type(q, column) != SQLITE_TEXT) {
             return 0;
-    sqlite3_int64 event = sqlite3_column_int64(q, 0), id = sqlite3_column_int64(q, 1),
-                  size = sqlite3_column_int64(q, 2), stamp = sqlite3_column_int64(q, 3);
-    if (event < 1 || event > 255 || id > 2147483647 || size > UINT32_MAX)
-        return 0;
-    r[0] = (unsigned char)event;
-    record_put32(r + 4, (uint32_t)id);
-    int entry = vault_entry_event((int)event);
-    if (!entry && !strchr("BnoijkpvCHPXESFOTNQ", (int)event))
-        return 0;
-    unsigned at = entry ? 12 : 8;
-    record_put64(r + at, stamp);
-    if (sqlite3_column_type(q, 4) != SQLITE_BLOB ||
-        sqlite3_column_bytes(q, 4) != (entry ? 32 : 0) ||
-        sqlite3_column_type(q, 11) != SQLITE_BLOB || sqlite3_column_bytes(q, 11) != 32)
-        return 0;
-    if (entry) {
-        record_put32(r + 8, (uint32_t)size);
-        memcpy(r + 20, sqlite3_column_blob(q, 4), 32);
-    } else if (size)
-        return 0;
-    const unsigned positions[] = {60, 188, 444, 532, 24, 104},
-                   lengths[] = {52, 56, 524, 528, 16, 20}, maxima[] = {100, 240, 79, 48, 79, 240};
-    for (int i = 0; i < 6; i++) {
-        int bytes = sqlite3_column_bytes(q, i + 5);
-        const unsigned char *value = sqlite3_column_blob(q, i + 5);
-        if (sqlite3_column_type(q, i + 5) != SQLITE_TEXT || bytes < 0 ||
-            (unsigned)bytes > maxima[i] || (bytes && memchr(value, 0, (size_t)bytes)))
+        }
+        int bytes = sqlite3_column_bytes(q, column);
+        if (bytes < 0 || (unsigned)bytes > field->limit) {
             return 0;
-        int used = entry ? i < 4 : i >= 4;
-        if (i == 3 && event != 'a' && event != 'r')
-            used = 0;
-        if (!used) {
-            if (bytes)
-                return 0;
+        }
+        if (!bytes) {
             continue;
         }
-        record_put32(r + lengths[i], (uint32_t)bytes);
-        if (bytes)
-            memcpy(r + positions[i], value, (size_t)bytes);
+        const void *value = sqlite3_column_blob(q, column);
+        if (!vault_field_used(field, entry, r[0]) || !value || memchr(value, 0, (size_t)bytes)) {
+            return 0;
+        }
+        vault_frame_put_text(r, field, value, (size_t)bytes);
     }
-    memcpy(r + 608, sqlite3_column_blob(q, 11), 32);
-    unsigned char sum[32];
-    unsigned bytes = 0;
-    return EVP_Digest(r, 608, sum, &bytes, EVP_sha256(), NULL) == 1 && bytes == 32 &&
-           !memcmp(r + 608, sum, 32);
+    return 1;
 }
-static int vault_row_load(Store *s, sqlite3_int64 at) {
-    sqlite3_stmt *q = NULL;
-    int ok =
-        sqlite3_prepare_v2(
-            s->db,
-            "SELECT event_type,file_id,size,created_at,sha256,name,description,publisher,category,actor,text,checksum,offset FROM vault_records WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
-            -1, &q, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, at);
-        ok = sqlite3_step(q) == SQLITE_ROW;
-        if (ok) {
-            sqlite3_int64 offset = sqlite3_column_int64(q, 12);
-            ok = offset >= 8 && (offset - 8) % 640 == 0 && at - offset < 640 &&
-                 vault_row_encode(q, s->row_cache);
-            if (ok) {
-                s->row_at = offset;
-                s->row_bytes = 640;
-            }
+
+static int vault_row_encode(sqlite3_stmt *q, unsigned char r[VAULT_RECORD_BYTES]) {
+    memset(r, 0, VAULT_RECORD_BYTES);
+    for (int i = 0; i < 4; i++) {
+        if (sqlite3_column_type(q, i) != SQLITE_INTEGER || sqlite3_column_int64(q, i) < 0) {
+            return 0;
         }
     }
-    sqlite3_finalize(q);
-    return ok;
-}
-static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t bytes) {
-    if (bytes != 640)
+    sqlite3_int64 event = sqlite3_column_int64(q, 0);
+    sqlite3_int64 id = sqlite3_column_int64(q, 1);
+    sqlite3_int64 size = sqlite3_column_int64(q, 2);
+    sqlite3_int64 stamp = sqlite3_column_int64(q, 3);
+    if (event < 1 || event > 255 || id > 2147483647 || size > UINT32_MAX) {
         return 0;
-    int entry = vault_entry_event(r[0]);
-    unsigned stamp_at = entry ? 12 : 8;
+    }
+    r[0] = (unsigned char)event;
+    record_put32(r + VAULT_ID_OFFSET, (uint32_t)id);
+    int entry = vault_frame_is_entry(r[0]);
+    if (!entry && !strchr("BnoijkpvCHPXESFOTNQ", (int)event)) {
+        return 0;
+    }
+    unsigned at = entry ? VAULT_FILE_TIME_OFFSET : VAULT_EVENT_TIME_OFFSET;
+    record_put64(r + at, stamp);
+    if (sqlite3_column_type(q, 4) != SQLITE_BLOB ||
+        sqlite3_column_bytes(q, 4) != (entry ? VAULT_FILE_HASH_BYTES : 0) ||
+        sqlite3_column_type(q, 11) != SQLITE_BLOB ||
+        sqlite3_column_bytes(q, 11) != VAULT_CHECKSUM_BYTES) {
+        return 0;
+    }
+    if (entry) {
+        record_put32(r + VAULT_SIZE_OFFSET, (uint32_t)size);
+        memcpy(r + VAULT_FILE_HASH_OFFSET, sqlite3_column_blob(q, 4), VAULT_FILE_HASH_BYTES);
+    } else if (size) {
+        return 0;
+    }
+    if (!restore_vault_text(q, r, entry)) {
+        return 0;
+    }
+    memcpy(r + VAULT_PAYLOAD_BYTES, sqlite3_column_blob(q, 11), VAULT_CHECKSUM_BYTES);
+    return vault_frame_checksum_valid(r);
+}
+
+static int decode_vault_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
+    sqlite3_int64 offset = sqlite3_column_int64(q, 12);
+    if (offset < VAULT_HEADER_BYTES || (offset - VAULT_HEADER_BYTES) % VAULT_RECORD_BYTES ||
+        at < offset || at - offset >= VAULT_RECORD_BYTES || !vault_row_encode(q, s->row_cache)) {
+        return 0;
+    }
+    s->row_at = offset;
+    s->row_bytes = VAULT_RECORD_BYTES;
+    return 1;
+}
+
+/** Bind unused columns as empty text without reading another layout's length.
+ * The caller retains the record until the bindings are cleared. */
+static int bind_vault_text(sqlite3_stmt *q, const unsigned char *r, int entry) {
+    for (size_t i = 0; i < sizeof(vault_text_fields) / sizeof(*vault_text_fields); i++) {
+        const VaultTextField *field = &vault_text_fields[i];
+        unsigned n = vault_field_used(field, entry, r[0]) ? record_get32(r + field->length_at) : 0;
+        if (n > field->limit || !bind_record_text(q, (int)i + 8, r + field->text_at, n)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int vault_row_insert(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
+                            size_t bytes) {
+    if (bytes != VAULT_RECORD_BYTES) {
+        return 0;
+    }
+    int entry = vault_frame_is_entry(r[0]);
+    unsigned stamp_at = entry ? VAULT_FILE_TIME_OFFSET : VAULT_EVENT_TIME_OFFSET;
     uint64_t stamp = record_get64(r + stamp_at);
-    if (stamp > INT64_MAX)
+    if (stamp > INT64_MAX) {
         return 0;
-    sqlite3_stmt *q = NULL;
+    }
+    sqlite3_stmt *q = begin_record_insert(writer, offset, "?,?,?,?,?,?,?,?,?,?,?,?,?,?");
+    if (!q) {
+        return 0;
+    }
     int ok =
-        sqlite3_prepare_v2(s->db, "INSERT INTO vault_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                           -1, &q, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, offset);
-        sqlite3_bind_int(q, 3, r[0]);
-        sqlite3_bind_int64(q, 4, record_get32(r + 4));
-        sqlite3_bind_int64(q, 5, entry ? record_get32(r + 8) : 0);
-        sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp);
-        sqlite3_bind_blob(q, 7, r + 20, entry ? 32 : 0, SQLITE_STATIC);
-        const unsigned positions[] = {60, 188, 444, 532, 24, 104},
-                       lengths[] = {52, 56, 524, 528, 16, 20},
-                       maxima[] = {100, 240, 79, 48, 79, 240};
-        for (unsigned i = 0; ok && i < 6; i++) {
-            int used = entry ? i < 4 : i >= 4;
-            if (i == 3 && r[0] != 'a' && r[0] != 'r')
-                used = 0;
-            unsigned n = used ? record_get32(r + lengths[i]) : 0;
-            if (n > maxima[i]) {
-                ok = 0;
-                break;
-            }
-            sqlite3_bind_text(q, (int)i + 8, (const char *)r + positions[i], (int)n, SQLITE_STATIC);
-        }
-        sqlite3_bind_blob(q, 14, r + 608, 32, SQLITE_STATIC);
-        if (ok)
-            ok = sqlite3_step(q) == SQLITE_DONE;
+        sqlite3_bind_int(q, 3, r[0]) == SQLITE_OK &&
+        sqlite3_bind_int64(q, 4, record_get32(r + VAULT_ID_OFFSET)) == SQLITE_OK &&
+        sqlite3_bind_int64(q, 5, entry ? record_get32(r + VAULT_SIZE_OFFSET) : 0) == SQLITE_OK &&
+        sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp) == SQLITE_OK &&
+        sqlite3_bind_blob(q, 7, r + VAULT_FILE_HASH_OFFSET, entry ? VAULT_FILE_HASH_BYTES : 0,
+                          SQLITE_STATIC) == SQLITE_OK &&
+        bind_vault_text(q, r, entry) &&
+        sqlite3_bind_blob(q, 14, r + VAULT_PAYLOAD_BYTES, VAULT_CHECKSUM_BYTES, SQLITE_STATIC) ==
+            SQLITE_OK;
+    if (!finish_record_insert(writer, ok)) {
+        return 0;
     }
-    sqlite3_finalize(q);
     /* Reject unrepresented bytes, corrupt checksums and noncanonical layouts. */
-    if (ok) {
-        unsigned char canonical[640];
-        Store check = *s;
-        check.row_cache = canonical;
-        ok = vault_row_load(&check, offset) && !memcmp(canonical, r, 640);
-    }
-    return ok;
+    unsigned char canonical[VAULT_RECORD_BYTES];
+    writer->check.row_cache = canonical;
+    int verified = verify_inserted_record(writer, offset, r, sizeof(canonical));
+    writer->check.row_cache = NULL;
+    return verified;
 }

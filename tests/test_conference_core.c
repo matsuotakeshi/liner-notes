@@ -75,6 +75,39 @@ static void page_boundaries(void) {
     assert(sqlite3_close(db) == SQLITE_OK);
 }
 
+static void lookahead_is_not_decoded(void) {
+    sqlite3 *db = open_database();
+    for (unsigned i = 1; i <= CONFERENCE_PAGE + 1; i++) {
+        if (i > 1) {
+            request(db, 1, CONFERENCE_CREATE, i, 0, "Room", CONFERENCE_OK);
+        }
+        request(db, 2, CONFERENCE_POST, 1, 0, "Entry", CONFERENCE_OK);
+        request(db, 2, TOPIC_POST, 0, 0, "Entry", CONFERENCE_OK);
+    }
+    assert(sqlite3_exec(db,
+                        "UPDATE conference_rooms SET title=' ' WHERE id="
+                        "(SELECT max(id) FROM conference_rooms);"
+                        "UPDATE conference_lines SET body=' ' WHERE id="
+                        "(SELECT max(id) FROM conference_lines);"
+                        "UPDATE topic_lines SET name=' ' WHERE id=1;",
+                        NULL, NULL, NULL) == SQLITE_OK);
+    const ConferenceAction actions[] = {CONFERENCE_LIST, CONFERENCE_HISTORY, TOPIC_REVERSE};
+    for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
+        ConferenceAction action = actions[i];
+        uint32_t room = action == CONFERENCE_HISTORY ? 1 : 0;
+        ConferenceReply page = request(db, 1, action, room, 0, NULL, CONFERENCE_OK);
+        assert(page.count == CONFERENCE_PAGE);
+        assert(page.next == (action == TOPIC_REVERSE ? 2 : CONFERENCE_PAGE));
+        assert(page.position == (action == CONFERENCE_LIST ? 0 : page.next));
+        ConferenceReply failed = request(db, 1, action, room, page.next, NULL, CONFERENCE_STORAGE);
+        assert(failed.count == 0 && failed.next == 0 && failed.position == 0);
+        assert(sqlite3_next_stmt(db, NULL) == NULL);
+    }
+    assert(request(db, 1, CONFERENCE_POSITION, 1, 0, NULL, CONFERENCE_OK).position == 0);
+    assert(sqlite3_close(db) == SQLITE_OK);
+    puts("PASS: room, conference and reverse TOPIC pages defer invalid lookahead rows");
+}
+
 static void page_failure(sqlite3 *db, ConferenceAction action, uint32_t room) {
     ConferenceReply page = request(db, 1, action, room, 0, NULL, CONFERENCE_STORAGE);
     assert(!page.room && !page.rows.lines[0].id && !page.rows.lines[0].text[0]);
@@ -206,6 +239,7 @@ static void topic_operations(sqlite3 *db) {
 
 int main(void) {
     page_boundaries();
+    lookahead_is_not_decoded();
     partial_pages_are_discarded();
     validation_order();
     sqlite3 *db = open_database();

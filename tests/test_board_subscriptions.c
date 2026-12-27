@@ -76,11 +76,35 @@ static void verify_profile(BoardSubscriptionProfile profile) {
     assert(!sqlite3_next_stmt(features_db, NULL));
 }
 
+static void verify_subscription_keys(void) {
+    const ArticleActor actor = {UINT32_MAX, 7, grants};
+    const ArticleBoardEntry entry = {.id = 1024, .title = "Upper limit"};
+    const MmmScanList *list = &result.page.data.mmm_scanlist;
+    reset_result();
+    assert(board_subscription_save(SUBSCRIPTIONS_WANI, actor.user, 1024, 1));
+    assert(board_subscription_status(actor.user, 1024, &entry, &result) && !result.service_next);
+    assert(board_subscription_save(SUBSCRIPTIONS_NET_COCK, actor.user, 1024, 1));
+    assert(board_subscription_save(SUBSCRIPTIONS_NET_COCK, actor.user, 1024, 1));
+    assert(!board_subscription_save(SUBSCRIPTIONS_NET_COCK, 0, 1024, 1));
+    assert(!board_subscription_save(SUBSCRIPTIONS_WANI, actor.user, 1025, 1));
+    assert(board_subscription_status(actor.user, 1024, &entry, &result) && result.service_next);
+    assert(board_subscription_save(SUBSCRIPTIONS_WANI, actor.user, 1024, 0));
+    assert(board_subscription_list(SUBSCRIPTIONS_WANI, &actor, &result) && !list->count);
+    assert(board_subscription_list(SUBSCRIPTIONS_NET_COCK, &actor, &result));
+    assert(list->count == 1 && list->rows[0].board == 1024);
+    assert(!sqlite3_next_stmt(features_db, NULL));
+}
+
 static void verify_modes(void) {
     uint32_t mode = 0;
     assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_MNOTES);
     assert(board_wani_view_save(0, WANI_VIEW_FLAT));
     assert(board_wani_view_save(1, WANI_VIEW_MNOTES));
+    assert(board_wani_view_save(1024, WANI_VIEW_MNOTES));
+    assert(!board_wani_view_save(1025, WANI_VIEW_MNOTES));
+    assert(board_wani_view_get(1024, &mode) && mode == WANI_VIEW_MNOTES);
+    assert(board_wani_view_save(1024, WANI_VIEW_DEFAULT));
+    assert(board_wani_view_get(1024, &mode) && mode == WANI_VIEW_FLAT);
     assert(!board_wani_view_save(1, -1));
     assert(!board_wani_view_save(1, WANI_VIEW_MNOTES + 1));
     assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_MNOTES);
@@ -90,6 +114,11 @@ static void verify_modes(void) {
 
     mode = 0;
     assert(board_net_mode_save(1, 1, &mode) && mode == 1);
+    assert(board_net_mode_save(UINT32_MAX, 0, &mode) && mode == 0);
+    mode = 1;
+    assert(!board_net_mode_save(0, 0, &mode) && mode == 1);
+    assert(board_net_mode_get(2, &mode) && mode == 1);
+    assert(board_net_mode_get(UINT32_MAX, &mode) && mode == 0);
     mode = 0;
     assert(board_net_mode_get(2, &mode) && mode == 0);
     assert(!board_net_mode_save(1, 2, &mode) && mode == 0);
@@ -115,6 +144,8 @@ int main(void) {
     verify_profile(SUBSCRIPTIONS_NET_COCK);
     puts(
         "PASS: separate WANI and NET-COCK limits, duplicate saves, live visibility and no partial pages");
+    verify_subscription_keys();
+    puts("PASS: full-width subscription keys and independent WANI and NET-COCK changes");
     ArticleBoardEntry entry = {.id = 65, .title = "Last"};
     reset_result();
     assert(board_subscription_status(1, 65, &entry, &result) && result.service_next);

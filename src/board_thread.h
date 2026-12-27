@@ -27,7 +27,7 @@ typedef struct {
     /* One-based IDs. An append borrows at most four cells together.
      * Longer walks keep only IDs across lookups. */
     Article *(*lookup)(uint32_t id);
-    void *visibility;
+    unsigned char *visibility;
     size_t capacity;
     BoardThreadGeneration cached;
 } BoardThreadIndex;

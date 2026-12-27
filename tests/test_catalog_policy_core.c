@@ -165,6 +165,10 @@ int main(void) {
     assert(!strcmp(body, "old guide\r\n"));
     assert(catalog_information_get(&actor, 2, body, 3) == CATALOG_CORE_BUFFER);
     zero(body, 3);
+    information[0] = 0;
+    memset(body, 'b', 2);
+    assert(catalog_information_get(&actor, 2, body, 1) == CATALOG_CORE_OK);
+    assert(!body[0] && body[1] == 'b');
     memset(information, 'a', BOARD_INFO_MAX);
     information[BOARD_INFO_MAX] = 0;
     assert(catalog_information_get(&actor, 2, body, sizeof(body)) == CATALOG_CORE_OK &&
@@ -173,6 +177,10 @@ int main(void) {
     information[BOARD_INFO_MAX + 1] = 0;
     assert(catalog_information_get(&actor, 2, body, sizeof(body)) == CATALOG_CORE_POLICY_STORAGE);
     zero(body, sizeof(body));
+    memset(body, 'b', 2);
+    assert(catalog_information_get(&actor, 2, body, 1) == CATALOG_CORE_POLICY_STORAGE);
+    assert(!body[0] && body[1] == 'b');
+    puts("PASS: stored guide validity precedes output capacity and respects the caller's extent");
     assert(catalog_information_set(&actor, 2, information, &attempted) == CATALOG_CORE_INFO_LIMIT &&
            attempted);
     actor = reset();

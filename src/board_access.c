@@ -8,6 +8,7 @@
 #include "members.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_number.h"
 #include "journal_retention.h"
 #include "db_index.h"
 #include <stdlib.h>
@@ -18,6 +19,9 @@
 static Durable access_journal = {-1, 0, 0};
 static DbIndex accesses_db;
 static size_t access_count;
+/* A board cannot have more rows than the journal's 32-bit sequence. */
+static uint32_t board_counts[CATALOG_MAX + 1];
+enum { ACCESS_PRUNE_BATCH = 64 };
 static char access_path[4096];
 static int access_changed;
 static const char magic[] = "LNBACC01";
@@ -29,28 +33,34 @@ static BoardAccessRecord *access_at(size_t index) {
     return db_at(&accesses_db, index);
 }
 
+/* The counts describe the indexed prefix, independent of the current policy. */
+static void reset_access_counts(void) {
+    access_count = 0;
+    memset(board_counts, 0, sizeof(board_counts));
+}
+
+static void index_access(BoardAccessRecord row) {
+    *access_at(access_count++) = row;
+    board_counts[row.board]++;
+}
+
 static int access_load(void *unused, const DurableRow *r) {
     (void)unused;
-    /* The journal stores a canonical positive decimal board ID. Reject leading
-     * zeroes, signs and out-of-range numbers before narrowing to uint32_t. */
+    const char *cursor = r->text;
+    uint32_t board;
     if ((r->kind != 'R' && r->kind != 'P') || r->actor > MEMBER_MAX || !r->target ||
-        r->time > 253402300799ULL || r->text[0] < '1' || r->text[0] > '9') {
+        r->time > 253402300799ULL || !journal_id32(&cursor, CATALOG_MAX, '\0', &board) ||
+        !catalog_known(board)) {
         return 0;
     }
-    char *end = NULL;
-    unsigned long board = strtoul(r->text, &end, 10);
-    if (*end || board > CATALOG_MAX || !catalog_known((uint32_t)board)) {
-        return 0;
-    }
-    *access_at(access_count++) =
-        (BoardAccessRecord){r->sequence, (uint32_t)board, r->target, r->actor, r->time, r->kind};
+    index_access((BoardAccessRecord){r->sequence, board, r->target, r->actor, r->time, r->kind});
     return 1;
 }
 
 void board_access_close(void) {
     dj_close(&access_journal);
     db_close(&accesses_db);
-    access_count = 0;
+    reset_access_counts();
     access_changed = 0;
 }
 
@@ -78,27 +88,51 @@ int board_access_broken(void) {
     return access_journal.broken;
 }
 
-static size_t select_retained(unsigned char *retain) {
-    uint32_t counts[CATALOG_MAX + 1] = {0};
-    size_t kept = 0;
-    for (size_t i = access_count; i > 0; i--) {
-        const BoardAccessRecord *a = access_at(i - 1);
-        uint32_t keep = policy_deleted(a->board) ? 0 : policy_log_keep(a->board);
-        if (counts[a->board] < keep) {
-            counts[a->board]++;
+/* Read the current limits once per populated board. The threshold applies
+ * to the sum of excess rows across all boards, including deleted boards. */
+static size_t retention_limits(uint32_t *remaining) {
+    size_t excess = 0;
+    for (uint32_t board = 1; board <= CATALOG_MAX; board++) {
+        uint32_t rows = board_counts[board];
+        if (!rows) {
+            continue;
+        }
+        uint32_t keep = policy_deleted(board) ? 0 : policy_log_keep(board);
+        remaining[board] = rows < keep ? rows : keep;
+        excess += rows - remaining[board];
+    }
+    return excess;
+}
+
+/* Visit the working index only when a replacement is actually due. */
+static int select_retained(unsigned char *retain, int force) {
+    size_t threshold = force ? 1 : ACCESS_PRUNE_BATCH;
+    if (access_count < threshold) {
+        return 0;
+    }
+    uint32_t remaining[CATALOG_MAX + 1] = {0};
+    size_t excess = retention_limits(remaining);
+    if (excess < threshold) {
+        return 0;
+    }
+    size_t needed = access_count - excess;
+    for (size_t i = access_count; i > 0 && needed; i--) {
+        uint32_t board = access_at(i - 1)->board;
+        if (remaining[board]) {
+            remaining[board]--;
             retain[i - 1] = 1;
-            kept++;
+            needed--;
         }
     }
-    return kept;
+    return 1;
 }
 
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
-static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
+static int write_record(Durable *next, const BoardAccessRecord *a) {
     char board[20];
     int n = snprintf(board, sizeof(board), "%u", a->board);
     return n > 0 && (size_t)n < sizeof(board) &&
-           dj_snapshot(fd, a->kind, sequence, a->user, a->article, a->time, board, (size_t)n);
+           dj_snapshot(next, a->kind, a->user, a->article, a->time, board);
 }
 
 static int write_snapshot(Durable *next, const unsigned char *retain) {
@@ -108,7 +142,7 @@ static int write_snapshot(Durable *next, const unsigned char *retain) {
         return 0;
     }
     for (size_t i = 0; i < access_count; i++) {
-        if (retain[i] && !write_record(next->fd, ++next->sequence, access_at(i))) {
+        if (retain[i] && !write_record(next, access_at(i))) {
             return 0;
         }
     }
@@ -117,44 +151,30 @@ static int write_snapshot(Durable *next, const unsigned char *retain) {
 
 /* Takes ownership of the synced snapshot, including on replacement failure. */
 static int publish_snapshot(Durable next, const char *temporary, const unsigned char *retain) {
-#ifdef _WIN32
-    (void)retain;
-    /* Windows cannot replace an open CRT target. The main board lock is still held. */
-    dj_close(&access_journal);
-    dj_close(&next);
-    if (!MoveFileExA(temporary, access_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        access_journal.broken = 1;
+    if (!dj_replace_snapshot(&access_journal, &next, temporary, access_path)) {
         return 0;
     }
+#ifdef _WIN32
+    (void)retain;
     /* Reload exactly the new snapshot and reacquire its exclusive lock. */
-    access_count = 0;
+    reset_access_counts();
     access_changed = 1;
     return dj_open(&access_journal, access_path, magic, access_load, NULL);
 #else
-    if (storage_rename(temporary, access_path)) {
-        dj_close(&next);
+    if (!dj_adopt_snapshot(&access_journal, &next, access_path)) {
         return 0;
     }
-    dj_close(&access_journal);
-    if (storage_database()) {
-        uint32_t sequence = next.sequence;
-        dj_close(&next);
-        next.fd = storage_open(access_path, O_RDWR, 0600);
-        next.sequence = sequence;
-        if (next.fd < 0) {
-            return 0;
-        }
-    }
-    access_journal = next;
-    size_t n = 0;
-    for (size_t i = 0; i < access_count; i++) {
+    /* Copy the borrowed row before indexing it. The destination can only
+     * equal or precede the source, so unread rows are never overwritten. */
+    size_t original = access_count;
+    reset_access_counts();
+    for (size_t i = 0; i < original; i++) {
         if (retain[i]) {
             BoardAccessRecord row = *access_at(i);
-            row.sequence = (uint32_t)n + 1;
-            *access_at(n++) = row;
+            row.sequence = (uint32_t)access_count + 1;
+            index_access(row);
         }
     }
-    access_count = n;
     access_changed = 1;
     return journal_sync_parent(access_path);
 #endif
@@ -166,8 +186,7 @@ static int access_prune(int force) {
     if (!retain) {
         return 0;
     }
-    size_t kept = select_retained(retain);
-    if (kept == access_count || (!force && access_count - kept < 64)) {
+    if (!select_retained(retain, force)) {
         free(retain);
         return 1;
     }
@@ -195,22 +214,21 @@ int board_access_take_refresh(void) {
     return pending;
 }
 
+/* Startup only rebuilds the index. Enforce retention on a live append after
+ * indexing the new row, even if compaction will replace the open journal. */
+static int apply_new_access(void *context, const DurableRow *row) {
+    return access_load(context, row) && access_prune(0);
+}
+
 int board_access_record(char kind, uint32_t article, uint32_t user) {
-    uint32_t b = board_index_article(article)->board;
-    if (!policy_log_keep(b)) {
+    uint32_t board = board_index_article(article)->board;
+    if (!policy_log_keep(board)) {
         return 1;
     }
 
-    DurableRow r = {0};
-    r.kind = kind;
-    r.target = article;
-    r.actor = user;
-    snprintf(r.text, sizeof(r.text), "%u", b);
-    if (!dj_append(&access_journal, &r) || !access_load(NULL, &r) || !access_prune(0)) {
-        access_journal.broken = 1;
-        return 0;
-    }
-    return 1;
+    DurableRow row = {.kind = kind, .target = article, .actor = user};
+    snprintf(row.text, sizeof(row.text), "%u", board);
+    return dj_append_apply(&access_journal, &row, apply_new_access, NULL);
 }
 
 int board_policy_repository_prune(void) {

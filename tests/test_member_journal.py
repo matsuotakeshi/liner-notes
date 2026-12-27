@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from pathlib import Path
+import os
 import sqlite3
 import subprocess
 import sys
@@ -61,6 +62,36 @@ def compact(binary, source, raw, want=None):
         assert result.returncode == 0 and b'MEMBERS COMPACTED' in result.stdout, result
         assert target.read_bytes() == want
         target.unlink()
+
+
+def snapshot_creation(binary, source):
+    raw = journal([account(1, b'owner')])
+    source.write_bytes(raw)
+    existing = source.with_name('existing')
+    existing.write_bytes(b'previous snapshot')
+    targets = [existing, source]
+    if os.name == 'posix':
+        link = source.with_name('dangling')
+        link.symlink_to('missing')
+        targets.append(link)
+    for target in targets:
+        result = subprocess.run(
+            [binary, 'compact', source, target], capture_output=True, timeout=30
+        )
+        assert result.returncode == 1 and b'compaction failed' in result.stderr, result
+        assert source.read_bytes() == raw
+        assert existing.read_bytes() == b'previous snapshot'
+    if os.name == 'posix':
+        assert link.is_symlink() and not link.exists()
+
+    target = source.with_name('private')
+    subprocess.run([binary, 'compact', source, target], check=True, capture_output=True, timeout=30)
+    assert target.read_bytes() == journal(
+        [account(1, b'owner'), row('L', values=[(8, 2), (16, 1)])]
+    )
+    if os.name == 'posix':
+        assert target.stat().st_mode & 0o077 == 0
+    print('PASS: private snapshot creation and refusal to overwrite input or existing output')
 
 
 def history():
@@ -547,19 +578,56 @@ def live_notifications(binary):
         print('PASS: mute targets, slot reuse, notification snapshots and reopen')
 
 
+def live_names(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Path(tmp) / 'first'
+        second = Path(tmp) / 'second'
+        a = journal([account(1, b'owner'), account(2, b'other')])
+        b = journal([account(1, b'other'), account(2, b'owner')])
+        first.write_bytes(a)
+        second.write_bytes(b)
+        subprocess.run([binary, first, 'names', second], check=True)
+        assert first.read_bytes() == a and second.read_bytes() == b
+        # Replace both originals with equal-length journals, keeping their old checkpoints.
+        first.write_bytes(b)
+        second.write_bytes(a)
+        subprocess.run([binary, second, 'names', first], check=True)
+        assert first.read_bytes() == b and second.read_bytes() == a
+        print('PASS: member login names follow the open journal across repeated switches')
+
+
 def mismatched_checkpoints(binary, source):
     # Neither index is authoritative, even when its own signature still matches.
     accounts = source.with_name(source.name + '.accounts-index.sqlite')
     reads = source.with_name(source.name + '.read-index.sqlite')
+    changes = (
+        'UPDATE checkpoint SET metadata=zeroblob(8)',
+        'UPDATE checkpoint SET signature=zeroblob(32)',
+        'UPDATE checkpoint SET cellsize=cellsize+1',
+        'UPDATE checkpoint SET format=format+1',
+    )
     for stale in (reads, accounts):
-        with closing(sqlite3.connect(stale)) as db, db:
-            assert db.execute('UPDATE checkpoint SET metadata=zeroblob(8)').rowcount == 1
-        with closing(sqlite3.connect(accounts)) as db, db:
-            assert db.execute('DELETE FROM names').rowcount == 2
-        with closing(sqlite3.connect(reads)) as db, db:
-            assert db.execute('DELETE FROM cells').rowcount > 0
-        subprocess.run([binary, source, 'seen'], check=True)
+        for change in changes:
+            with closing(sqlite3.connect(stale)) as db, db:
+                assert db.execute(change).rowcount == 1
+            with closing(sqlite3.connect(accounts)) as db, db:
+                assert db.execute('DELETE FROM names').rowcount == 2
+            with closing(sqlite3.connect(reads)) as db, db:
+                assert db.execute('DELETE FROM cells').rowcount > 0
+            subprocess.run([binary, source, 'seen'], check=True)
     print('PASS: mismatched member checkpoints rebuild both login names and read pages')
+
+
+def checkpoint_signature(source):
+    signatures = set()
+    for suffix in ('accounts-index', 'read-index'):
+        path = source.with_name(f'{source.name}.{suffix}.sqlite')
+        with closing(sqlite3.connect(path)) as db:
+            (signature,) = db.execute('SELECT signature FROM checkpoint WHERE id=1').fetchone()
+            assert len(signature) == 32
+            signatures.add(signature)
+    assert len(signatures) == 1
+    return signatures.pop()
 
 
 def live_seen(binary):
@@ -569,11 +637,16 @@ def live_seen(binary):
         rows = [account(1, b'owner'), account(2, b'other')]
         source.write_bytes(journal(rows))
         subprocess.run([binary, source, 'mark'], check=True)
-        for article in (12287, 8192, 4097, 4096, 4095, 8, 7, 1):
+        for article in (0x7FFFFFFE, 12287, 8192, 4097, 4096, 4095, 8, 7, 1):
             rows.append(row('R', values=[(8, article), (12, 1)]))
         rows.append(row('R', 2, values=[(8, 4096), (12, 1)]))
         rows.append(row('R', values=[(8, 4096)]))
         expected = journal(rows)
+        assert source.read_bytes() == expected
+        # Closing after updates must hash the final bytes, just like a read-only reopen.
+        signature = checkpoint_signature(source)
+        subprocess.run([binary, source, 'seen'], check=True)
+        assert checkpoint_signature(source) == signature
         assert source.read_bytes() == expected
         reopened.write_bytes(expected)
         subprocess.run([binary, reopened, 'seen'], check=True)
@@ -640,6 +713,29 @@ def replaced_draft(binary):
         print('PASS: draft removal, stale revision, independent replay and new empty body')
 
 
+def live_rights(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        initial = journal([account(i, f'user{i}'.encode(), i == 1) for i in range(1, 161)])
+        source.write_bytes(initial)
+        subprocess.run([binary, source, 'rights'], check=True)
+        raw = source.read_bytes()
+        expected = [
+            (row('V', values=[(16, 160)]), 20),
+            (row('G', values=[(20, 8), (24, 160)]), 28),
+            (row('L', values=[(8, 4), (12, 1), (16, 160)]), 20),
+            (row('G', 160, values=[(8, 1 << 31), (24, 160)]), 28),
+        ]
+        assert raw.startswith(initial) and len(raw) == len(initial) + len(expected) * 128
+        for i, (event, stamp) in enumerate(expected):
+            start = len(initial) + i * 128
+            event[stamp : stamp + 8] = raw[start + stamp : start + stamp + 8]
+            assert raw[start : start + 128] == sealed(event)
+        subprocess.run([binary, source, 'verify-rights'], check=True)
+        assert source.read_bytes() == raw
+        print('PASS: distant rights actor, approval, group and level changes and reopen')
+
+
 def live_groups(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -679,11 +775,19 @@ def member_keys(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
         source.write_bytes(
-            journal([account(1, b'owner'), account(2, b'other'), account(3, b'waiting', True)])
+            journal(
+                [
+                    account(1, b'owner'),
+                    account(2, b'other'),
+                    account(3, b'waiting', True),
+                    account(4, b'retired'),
+                    row('X', 4, values=[(8, 3), (12, 4), (16, 123)]),
+                ]
+            )
         )
         keys = Path(tmp) / 'keys'
         proof = '0123456789abcdef' * 4
-        valid = f'# comment\n 1\t{proof} # owner\r\n3 {proof}\n'
+        valid = f'# comment\n 1\t{proof} # owner\r\n3 {proof}\n4 {proof}\n'
         keys.write_bytes(valid.encode())
         keys.chmod(0o600)
         subprocess.run([binary, source, 'keys', keys], check=True)
@@ -729,6 +833,7 @@ def live_accounts(binary):
 def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
+        snapshot_creation(binary, source)
         raw, expected = history()
         compact(binary, source, raw, expected)
         compact(binary, source, raw, expected)
@@ -765,10 +870,12 @@ if __name__ == '__main__':
     if len(sys.argv) >= 4:
         live_accounts(Path(sys.argv[3]).resolve())
         live_removals(Path(sys.argv[3]).resolve())
+        live_names(Path(sys.argv[3]).resolve())
         live_seen(Path(sys.argv[3]).resolve())
         live_preferences(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         replaced_draft(Path(sys.argv[3]).resolve())
+        live_rights(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())
         live_moves(Path(sys.argv[3]).resolve())
         member_keys(Path(sys.argv[3]).resolve())

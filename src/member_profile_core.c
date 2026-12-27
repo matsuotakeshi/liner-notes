@@ -44,25 +44,10 @@ MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, 
     return profile_write_result(saved, MEMBER_CORE_PROFILE_TEXT);
 }
 
-/* The line commands and search share byte limits and control-byte rules.
- * Stored field UTF-8 and multiline document rules are defined in member_fields.c. */
-static int profile_line_valid(const char *text, size_t limit) {
-    if (!text) {
-        return 0;
-    }
-    for (size_t i = 0; text[i]; i++) {
-        unsigned char byte = (unsigned char)text[i];
-        if (i == limit || byte < 32 || byte == 127) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
                                            const char *text) {
     if (field > PROFILE_FIELD_CONTACT ||
-        !profile_line_valid(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
+        !bounded_text_line(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     MemberOutcome result = member_core_profile_set(actor, field, text);
@@ -93,21 +78,6 @@ static MemberOutcome profile_health(void) {
     return MEMBER_CORE_OK;
 }
 
-static int profile_copy(char *out, size_t size, const char *value) {
-    if (!value) {
-        return 0;
-    }
-    size_t n = 0;
-    while (n < size && value[n]) {
-        n++;
-    }
-    if (n == size) {
-        return 0;
-    }
-    memcpy(out, value, n + 1);
-    return 1;
-}
-
 const char *member_profile_value(const MemberProfile *profile, unsigned field) {
     if (!profile || field >= PROFILE_FIELDS) {
         return "";
@@ -120,12 +90,12 @@ const char *member_profile_value(const MemberProfile *profile, unsigned field) {
 
 static int copy_profile_field(MemberProfile *out, unsigned field, const char *value) {
     if (field == PROFILE_FIELD_HANDLE) {
-        return profile_copy(out->handle, sizeof(out->handle), value);
+        return bounded_text_copy(out->handle, sizeof(out->handle), value);
     }
     if (field == PROFILE_FIELD_BIO) {
-        return profile_copy(out->bio, sizeof(out->bio), value);
+        return bounded_text_copy(out->bio, sizeof(out->bio), value);
     }
-    return profile_copy(out->fields[field - 2], sizeof(out->fields[0]), value);
+    return bounded_text_copy(out->fields[field - 2], sizeof(out->fields[0]), value);
 }
 
 /** Only pending-application review may request all private fields. */
@@ -133,7 +103,7 @@ static MemberOutcome profile_snapshot(uint32_t target, uint32_t viewer, int revi
                                       MemberProfile *out) {
     MemberOutcome result = MEMBER_CORE_OK;
     const char *name = members_name(target);
-    if (!profile_copy(out->name, sizeof(out->name), name)) {
+    if (!bounded_text_copy(out->name, sizeof(out->name), name)) {
         result = MEMBER_CORE_STORAGE;
     }
     for (unsigned field = 0; result == MEMBER_CORE_OK && field < PROFILE_FIELDS; field++) {
@@ -206,7 +176,7 @@ static MemberOutcome validate_profile_query(uint32_t viewer, const MemberProfile
         }
     }
     enum { QUERY_MAX_BYTES = 80 };
-    if (!profile_line_valid(query->text, QUERY_MAX_BYTES) || !*query->text) {
+    if (!bounded_text_line(query->text, QUERY_MAX_BYTES) || !*query->text) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     return MEMBER_CORE_OK;
@@ -229,12 +199,12 @@ static int matches_profile(uint32_t id, const char *name, uint32_t viewer,
 
 /** Copy the name before the next store lookup can reuse borrowed memory. */
 static int copy_profile_row(MemberProfileRow *row, uint32_t id, const char *name, uint32_t viewer) {
-    if (!profile_copy(row->name, sizeof(row->name), name)) {
+    if (!bounded_text_copy(row->name, sizeof(row->name), name)) {
         return 0;
     }
     char scratch[16];
     const char *handle = profile_visible(id, viewer, PROFILE_FIELD_HANDLE, scratch);
-    if (!profile_copy(row->handle, sizeof(row->handle), handle)) {
+    if (!bounded_text_copy(row->handle, sizeof(row->handle), handle)) {
         return 0;
     }
     row->user = id;
@@ -336,14 +306,8 @@ MemberOutcome member_core_application_set(const MemberActor *actor, uint32_t tar
         return result;
     }
     if (!target || target > MEMBER_MAX || !members_pending(target) ||
-        field < APPLICATION_FROM_BBS || field > APPLICATION_SYSOP_NOTE || !value) {
-        return MEMBER_CORE_APPLICATION_INVALID;
-    }
-    size_t n = 0;
-    while (n <= 320 && value[n]) {
-        n++;
-    }
-    if (n > 320) {
+        field < APPLICATION_FROM_BBS || field > APPLICATION_SYSOP_NOTE ||
+        !bounded_text_fits(value, 320)) {
         return MEMBER_CORE_APPLICATION_INVALID;
     }
     return application_repository_save(target, field, value) ? MEMBER_CORE_OK
@@ -383,13 +347,7 @@ MemberOutcome member_core_document_get(const MemberActor *actor, MemberDocument 
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!value) {
-        return MEMBER_CORE_EXTRAS_STORAGE;
-    }
-    size_t length = 0;
-    while (length <= limit && value[length]) {
-        length++;
-    }
+    size_t length = bounded_text_length(value, limit + 1);
     if (length > limit) {
         return MEMBER_CORE_EXTRAS_STORAGE;
     }
@@ -411,14 +369,7 @@ MemberOutcome member_core_document_save(const MemberActor *actor, MemberDocument
     if (!document_field(kind, &field, &limit)) {
         return MEMBER_CORE_INVALID;
     }
-    if (!body) {
-        return MEMBER_CORE_PROFILE_TEXT;
-    }
-    size_t n = 0;
-    while (n <= limit && body[n]) {
-        n++;
-    }
-    if (n > limit) {
+    if (!bounded_text_fits(body, limit)) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     int saved = profile_set(actor->user, field, body);

@@ -2,6 +2,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "vault_files.h"
+#include "record_bytes.h"
+#include <openssl/evp.h>
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -1186,6 +1188,71 @@ static void sparse_file_lookups(void) {
     vault_close(v);
 }
 
+/* Check the actual wire offsets, not just a round trip through the same codec. */
+static void vault_entry_wire_bytes(void) {
+    VaultEntry file = {
+        .id = 29,
+        .size = 7,
+        .created = UINT64_C(4294967299),
+        .name = "item",
+        .description = "memo",
+        .publisher = "owner",
+        .category = "a/b",
+    };
+    memset(file.sha256, 0x5a, sizeof(file.sha256));
+    unsigned char expected[640] = {'r'};
+    record_put32(expected + 4, 29);
+    record_put32(expected + 8, 7);
+    record_put64(expected + 12, UINT64_C(4294967299));
+    memset(expected + 20, 0x5a, 32);
+    record_put32(expected + 52, 4);
+    record_put32(expected + 56, 4);
+    memcpy(expected + 60, "item", 4);
+    memcpy(expected + 188, "memo", 4);
+    memcpy(expected + 444, "owner", 5);
+    record_put32(expected + 524, 5);
+    record_put32(expected + 528, 3);
+    memcpy(expected + 532, "a/b", 3);
+    unsigned digest = 0;
+    assert(EVP_Digest(expected, 608, expected + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+
+    unsigned char row[640];
+    assert(sizeof(row) == VAULT_RECORD_BYTES);
+    memset(row, 0xff, sizeof(row));
+    vault_record_entry(row, &file, VAULT_RESERVATION);
+    assert(vault_record_seal(row) && !memcmp(row, expected, sizeof(row)));
+    VaultEntry decoded;
+    assert(vault_record_read_entry(row, &decoded));
+    assert(!strcmp(decoded.category, "a/b") && decoded.created == file.created);
+    row[639] ^= 1;
+    assert(!vault_record_read_entry(row, &decoded));
+    row[607] = 1;
+    assert(vault_record_seal(row) && !vault_record_read_entry(row, &decoded));
+}
+
+static void vault_event_wire_bytes(void) {
+    VaultEvent event = {
+        .file = 29, .at = UINT64_C(4294967301), .action = 'E', .actor = "owner", .after = "new"};
+    unsigned char expected[640] = {'E'};
+    record_put32(expected + 4, 29);
+    record_put64(expected + 8, UINT64_C(4294967301));
+    record_put32(expected + 16, 5);
+    record_put32(expected + 20, 3);
+    memcpy(expected + 24, "owner", 5);
+    memcpy(expected + 104, "new", 3);
+    unsigned digest = 0;
+    assert(EVP_Digest(expected, 608, expected + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+    unsigned char row[640];
+    memset(row, 0xff, sizeof(row));
+    vault_record_event(row, &event);
+    assert(vault_record_seal(row) && !memcmp(row, expected, sizeof(row)));
+    VaultEvent decoded = {.action = 'E'};
+    assert(vault_record_read_file_event(row, &decoded, 29));
+    assert(!strcmp(decoded.after, "new") && decoded.at == event.at);
+    row[608] ^= 1;
+    assert(!vault_record_read_file_event(row, &decoded, 29));
+}
+
 /* Old D records omit the category and contain the entry itself. They hide
  * a matching entry without deleting it or changing its current board. */
 static void replay_legacy_hide(void) {
@@ -1730,6 +1797,9 @@ int main(int argc, char **argv) {
     snapshot_failures(argv[1]);
     snapshot_file_fields();
     snapshot_file_failures(argv[1], source);
+    vault_entry_wire_bytes();
+    vault_event_wire_bytes();
+    puts("PASS: vault entry and event bytes, wide timestamps, checksum and padding");
     replay_legacy_hide();
     replay_entry_tags();
     replay_catalog_targets();

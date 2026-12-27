@@ -3,6 +3,8 @@
 #include "app_limits.h"
 /* Board-worker-owned catalog. Online changes are durable overlays. */
 #include "catalog.h"
+#include "bounded_text.h"
+#include "decimal_input.h"
 #include "config_entry.h"
 #include "board_policy.h"
 #include "members.h"
@@ -32,23 +34,6 @@ void catalog_guest(uint32_t id, int enabled) {
 }
 static Durable changes = {-1, 0, 0}, roles = {-1, 0, 0};
 static uint32_t sigops[CATALOG_MAX + 1];
-static int integer(const char *p, uint32_t max, uint32_t *out) {
-    if (!*p)
-        return 0;
-    uint32_t n = 0;
-    for (; *p; p++) {
-        if (*p < '0' || *p > '9')
-            return 0;
-        if (n > max / 10 || (n == max / 10 && (unsigned)(*p - '0') > max % 10))
-            return 0;
-        n = n * 10 + (unsigned)(*p - '0');
-        if (n > max)
-            return 0;
-    }
-    *out = n;
-    return 1;
-}
-
 /* Split mutable catalog fields in place. An empty trailing field is not end-of-input. */
 static char *take_field(char **cursor, char delimiter) {
     char *field = *cursor;
@@ -62,7 +47,8 @@ static char *take_field(char **cursor, char delimiter) {
 
 static int add_group(Acl *acl, const char *number) {
     uint32_t group;
-    return integer(number, GROUP_NUMBER_MAX, &group) && group_bits_insert(acl->groups, group);
+    return decimal_bounded_field(number, 0, GROUP_NUMBER_MAX, &group) &&
+           group_bits_insert(acl->groups, group);
 }
 
 static int parse_requirements(char *cursor, Acl *acl) {
@@ -76,7 +62,7 @@ static int parse_requirements(char *cursor, Acl *acl) {
         const char *field = take_field(&cursor, '+');
         if (*field == 'l') {
             uint32_t level;
-            if (level_set || !integer(field + 1, 5, &level)) {
+            if (level_set || !decimal_bounded_field(field + 1, 0, 5, &level)) {
                 return 0;
             }
             acl->level = (int)level;
@@ -106,8 +92,8 @@ static int parse_acl(char *p, Acl *a) {
     while (p) {
         const char *field = take_field(&p, ',');
         uint32_t id;
-        if (*field != 'u' || !integer(field + 1, MEMBER_MAX, &id) || !members_name(id) ||
-            a->count == sizeof(a->users) / sizeof(a->users[0])) {
+        if (*field != 'u' || !decimal_bounded_field(field + 1, 0, MEMBER_MAX, &id) ||
+            !members_name(id) || a->count == sizeof(a->users) / sizeof(a->users[0])) {
             return 0;
         }
         a->users[a->count++] = id;
@@ -162,7 +148,8 @@ static int parse_board(char *line, BoardSource source, Board *board, uint32_t *n
     }
     const char *description = line ? line : "";
     uint32_t id, parent;
-    if (!integer(part[0], CATALOG_MAX, &id) || !id || !integer(part[1], CATALOG_MAX, &parent) ||
+    if (!decimal_bounded_field(part[0], 1, CATALOG_MAX, &id) ||
+        !decimal_bounded_field(part[1], 0, CATALOG_MAX, &parent) ||
         !board_parent(source, id, parent) || strlen(part[2]) >= sizeof(board->read_text) ||
         strlen(part[3]) >= sizeof(board->write_text) || !*part[4] ||
         !board_text(part[4], sizeof(board->title)) ||
@@ -188,15 +175,21 @@ static int valid_hierarchy(void) {
     if (!boards[1].present || boards[1].parent) {
         return 0;
     }
-    for (uint32_t i = 1; i <= CATALOG_MAX; i++) {
-        if (!boards[i].present) {
+    /* Each walk has a unique, nonzero starting ID. A mark from this walk
+     * is a cycle. An earlier walk already checked the path up to a root. */
+    uint32_t seen_from[CATALOG_MAX + 1] = {0};
+    for (uint32_t start = 1; start <= CATALOG_MAX; start++) {
+        if (!boards[start].present) {
             continue;
         }
-        unsigned depth = 0;
-        for (uint32_t n = i; n; n = boards[n].parent) {
-            if (!boards[n].present || ++depth > CATALOG_MAX) {
+        for (uint32_t id = start; id; id = boards[id].parent) {
+            if (id > CATALOG_MAX || !boards[id].present || seen_from[id] == start) {
                 return 0;
             }
+            if (seen_from[id]) {
+                break;
+            }
+            seen_from[id] = start;
         }
     }
     return 1;
@@ -266,9 +259,9 @@ int catalog_under(uint32_t id, uint32_t parent) {
     return 0;
 }
 int catalog_sigop(uint32_t id, uint32_t user) {
-    if (!catalog_exists(id) || !user || !members_active(user) || members_pending(user) ||
-        moderation_suspended(user))
+    if (!catalog_exists(id) || !user || !members_approved(user) || moderation_suspended(user)) {
         return 0;
+    }
     for (uint32_t n = id; n; n = boards[n].parent)
         if (catalog_exists(n) && sigops[n] == user)
             return 1;
@@ -323,17 +316,38 @@ unsigned catalog_depth(uint32_t id) {
 const char *catalog_title(uint32_t id) {
     return boards[id].title;
 }
-static uint32_t next_sibling(uint32_t parent, uint32_t after) {
-    uint32_t best = 0;
-    for (uint32_t i = 1; i <= CATALOG_MAX; i++)
-        if (catalog_exists(i) && boards[i].parent == parent && !(parent == 0 && i == 1) &&
-            (!after || (parent == 0 && after == 1) || policy_order(i) > policy_order(after) ||
-             (policy_order(i) == policy_order(after) && i > after)))
-            if (!best || policy_order(i) < policy_order(best) ||
-                (policy_order(i) == policy_order(best) && i < best))
-                best = i;
-    return best;
+
+typedef struct {
+    uint32_t order;
+    uint32_t id;
+} SiblingKey;
+
+static int sibling_before(SiblingKey left, SiblingKey right) {
+    return left.order < right.order || (left.order == right.order && left.id < right.id);
 }
+
+static uint32_t next_sibling(uint32_t parent, uint32_t after) {
+    /* Board 1 starts the walk outside the sorted set of roots. The zero
+     * key precedes every real board, including those with order zero. */
+    uint32_t first_id = parent ? 1 : 2;
+    SiblingKey lower = {0};
+    if (after >= first_id) {
+        lower = (SiblingKey){policy_order(after), after};
+    }
+
+    SiblingKey best = {0};
+    for (uint32_t id = first_id; id <= CATALOG_MAX; id++) {
+        if (id == after || boards[id].parent != parent || !catalog_exists(id)) {
+            continue;
+        }
+        SiblingKey candidate = {policy_order(id), id};
+        if (sibling_before(lower, candidate) && (!best.id || sibling_before(candidate, best))) {
+            best = candidate;
+        }
+    }
+    return best.id;
+}
+
 uint32_t catalog_next(uint32_t id) {
     uint32_t child = next_sibling(id, 0);
     if (child)
@@ -352,11 +366,11 @@ const char *catalog_description(uint32_t id) {
 }
 
 static int decode_change(const char *text, Board *board, uint32_t *number) {
-    char copy[1024];
-    if (strlen(text) >= sizeof(copy)) {
+    _Static_assert(CATALOG_SPEC_CAPACITY <= DJ_TEXT + 1, "board specification must fit journal");
+    char copy[CATALOG_SPEC_CAPACITY];
+    if (!bounded_text_copy(copy, sizeof(copy), text)) {
         return 0;
     }
-    strcpy(copy, text);
     return parse_board(copy, BOARD_CHANGE, board, number);
 }
 
@@ -374,8 +388,9 @@ static int role_apply(void *unused, const DurableRow *r) {
     (void)unused;
     uint32_t user;
     if (r->kind != 'S' || !catalog_exists(r->target) || !members_name(r->actor) ||
-        !integer(r->text, MEMBER_MAX, &user) || (user && !members_name(user)))
+        !decimal_bounded_field(r->text, 0, MEMBER_MAX, &user) || (user && !members_name(user))) {
         return 0;
+    }
     sigops[r->target] = user;
     return 1;
 }
@@ -486,27 +501,42 @@ int catalog_decode(const char *specification, CatalogConfig *out) {
 uint32_t catalog_change_count(void) {
     return changes.sequence;
 }
-int catalog_change_get(uint32_t sequence, CatalogChange *out) {
-    if (!out)
-        return 0;
-    memset(out, 0, sizeof(*out));
-    if (catalog_storage_broken() || !sequence || sequence > changes.sequence)
-        return 0;
-    unsigned char bytes[DJ_ROW];
-    if (DJ_SEEK(changes.fd, 8 + (int64_t)(sequence - 1) * DJ_ROW, SEEK_SET) < 0 ||
-        dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
-        dj_sum(bytes) != record_get32(bytes + DJ_ROW - 4) || record_get32(bytes + 4) != sequence ||
-        record_get32(bytes + 24) > 1023 || bytes[0] != 'B') {
-        changes.broken = 1;
+
+/* A history lookup checks the requested sequence and board-specific payload.
+ * Replay also checks the journal envelope and applies the live hierarchy. */
+static int decode_history_row(const unsigned char bytes[DJ_ROW], uint32_t sequence,
+                              CatalogChange *out) {
+    uint32_t length = record_get32(bytes + DJ_TEXT_OFFSET - 4);
+    if (dj_sum(bytes) != record_get32(bytes + DJ_CHECKSUM_OFFSET) ||
+        record_get32(bytes + 4) != sequence || length >= sizeof(out->specification) ||
+        bytes[0] != 'B') {
         return 0;
     }
     out->sequence = sequence;
-    out->actor = record_get32(bytes + 8);
-    out->board = record_get32(bytes + 12);
-    out->time = record_get64(bytes + 16);
-    uint32_t len = record_get32(bytes + 24);
-    memcpy(out->specification, bytes + 28, len);
-    out->specification[len] = 0;
+    out->actor = record_get32(bytes + DJ_ACTOR_OFFSET);
+    out->board = record_get32(bytes + DJ_TARGET_OFFSET);
+    out->time = record_get64(bytes + DJ_TIME_OFFSET);
+    memcpy(out->specification, bytes + DJ_TEXT_OFFSET, length);
+    out->specification[length] = 0;
+    return 1;
+}
+
+int catalog_change_get(uint32_t sequence, CatalogChange *out) {
+    if (!out) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    if (catalog_storage_broken() || !sequence || sequence > changes.sequence) {
+        return 0;
+    }
+    unsigned char bytes[DJ_ROW];
+    int64_t offset = 8 + (int64_t)(sequence - 1) * DJ_ROW;
+    if (DJ_SEEK(changes.fd, offset, SEEK_SET) < 0 ||
+        dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
+        !decode_history_row(bytes, sequence, out)) {
+        changes.broken = 1;
+        return 0;
+    }
     return 1;
 }
 
@@ -554,7 +584,7 @@ static int group_specification(uint32_t b, unsigned from, unsigned to, char *lin
 }
 
 int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
-    char line[1024];
+    char line[CATALOG_SPEC_CAPACITY];
     return group_number_valid(to) && from != to && catalog_group(b, from) &&
            group_specification(b, from, to, line, sizeof(line));
 }
@@ -566,7 +596,7 @@ int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to
     if (!catalog_group(b, from)) {
         return catalog_group(b, to) ? 2 : 0;
     }
-    char line[1024];
+    char line[CATALOG_SPEC_CAPACITY];
     if (!group_specification(b, from, to, line, sizeof(line))) {
         return 0;
     }

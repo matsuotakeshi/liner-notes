@@ -5,21 +5,11 @@
  * @brief Private byte layout shared by article append and index replay.
  * RTBOARD5 keeps the version 4 layout. Store headers and I/O belong to board_journal.c.
  */
-#include "content_limits.h"
-#include <stddef.h>
-#include <stdint.h>
-
-enum {
-    BOARD_RECORD_PREFIX = 16,
-    BOARD_RECORD_TITLE = 80,
-    BOARD_RECORD_AUTHOR = 32,
-    BOARD_RECORD_BODY_OFFSET = BOARD_RECORD_PREFIX + BOARD_RECORD_TITLE,
-    BOARD_RECORD_FIXED_BODY = 1024
-};
+#include "board_frame.h"
 
 /** Storage for one record including optional timestamp, author, board and checksum. */
 typedef struct {
-    unsigned char bytes[BOARD_RECORD_BODY_OFFSET + CONTENT_BODY + 8 + BOARD_RECORD_AUTHOR + 4 + 4];
+    unsigned char bytes[BOARD_V4_BASE + CONTENT_BODY];
 } BoardRecordBuffer;
 
 /** Borrowed byte spans. Decoded fields need not be terminated and live only

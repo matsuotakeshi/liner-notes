@@ -7,18 +7,8 @@
 #include <string.h>
 #include <sqlite3.h>
 #include <openssl/evp.h>
-typedef struct Store {
-    sqlite3 *db;
-    sqlite3_int64 id, row_at, length;
-    int kind;
-    size_t row_bytes;
-    unsigned char *row_cache;
-} Store;
-static int sql(sqlite3 *db, const char *s) {
-    return sqlite3_exec(db, s, NULL, NULL, NULL) == SQLITE_OK;
-}
-#define BLOCK 4096
-#include "storage_records.inc"
+#include "storage_codec_fixture.h"
+
 static sqlite3 *db;
 static const char *prefix;
 static void save(Store *s, unsigned char *r, size_t n, FILE *raw) {
@@ -80,6 +70,111 @@ static void member_group_numbers(void) {
     assert(sqlite3_finalize(q) == SQLITE_OK);
 }
 
+/* Check each physical bit against the one-based SQL group number. Use a
+ * fresh savepoint so out-of-range G bits cannot leave a parent for the next case. */
+static void member_group_bits(Store *s, unsigned char event, unsigned bits) {
+    const char *query = "SELECT group_id FROM member_event_groups WHERE stream=3 AND offset=?";
+    for (unsigned group = 0; group <= bits; group++) {
+        unsigned char row[128] = {event};
+        row[4] = 7;
+        row[event == 'L' ? 16 : 24] = 1;
+        if (group) {
+            unsigned start = event == 'L' ? 12 : 8;
+            row[start + (group - 1) / 8] = (unsigned char)(1u << ((group - 1) % 8));
+        }
+        record_put32(row + 124, event_sum(row, sizeof(row)));
+        assert(sql(db, "SAVEPOINT membership"));
+        assert(row_insert(s, s->length, row, sizeof(row)) == (group <= 100));
+        if (group <= 100) {
+            sqlite3_stmt *q = NULL;
+            assert(sqlite3_prepare_v2(db, query, -1, &q, NULL) == SQLITE_OK);
+            assert(sqlite3_bind_int64(q, 1, s->length) == SQLITE_OK);
+            if (group) {
+                assert(sqlite3_step(q) == SQLITE_ROW && sqlite3_column_int(q, 0) == (int)group);
+            }
+            assert(sqlite3_step(q) == SQLITE_DONE && sqlite3_finalize(q) == SQLITE_OK);
+            s->row_bytes = 0;
+            assert(row_load(s, s->length) && s->row_bytes == sizeof(row));
+            assert(!memcmp(s->row_cache, row, sizeof(row)));
+        }
+        assert(sql(db, "ROLLBACK TO membership;RELEASE membership"));
+        assert(!sqlite3_next_stmt(db, NULL));
+        s->row_bytes = 0;
+    }
+}
+
+/* Stop after three groups, then let save() retry the same member event. */
+static void interrupted_groups(Store *s, unsigned char *r, size_t n) {
+    record_put32(r + n - 4, event_sum(r, n));
+    assert(sql(db, "BEGIN IMMEDIATE;"
+                   "CREATE TRIGGER stop_group BEFORE INSERT ON member_event_groups "
+                   "WHEN NEW.group_id=96 BEGIN SELECT RAISE(ABORT,'group 96'); END"));
+    assert(!row_insert(s, s->length, r, n));
+    assert(!sqlite3_next_stmt(db, NULL));
+    sqlite3_stmt *q = NULL;
+    const char *count = "SELECT count(*) FROM member_event_groups WHERE stream=3 AND offset=?";
+    assert(sqlite3_prepare_v2(db, count, -1, &q, NULL) == SQLITE_OK);
+    assert(sqlite3_bind_int64(q, 1, s->length) == SQLITE_OK);
+    assert(sqlite3_step(q) == SQLITE_ROW && sqlite3_column_int(q, 0) == 3);
+    assert(sqlite3_reset(q) == SQLITE_OK);
+    assert(sql(db, "ROLLBACK"));
+    assert(sqlite3_step(q) == SQLITE_ROW && sqlite3_column_int(q, 0) == 0);
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+}
+
+/* Exercise a single block across shared layouts and different or absent masks. */
+static void member_block_recovery(Store *s) {
+    static const char *damage[] = {
+        /* Missing second row of each shared layout (AJ, LV and Dd). */
+        "DELETE FROM member_registration WHERE stream=3 AND offset=136",
+        "DELETE FROM member_level WHERE stream=3 AND offset=648",
+        ("DELETE FROM member_draft WHERE stream=3 AND offset=(SELECT max(offset) FROM "
+         "member_draft WHERE stream=3)"),
+        "INSERT INTO member_event_groups VALUES(3,520,33)", /* outside the L mask */
+        "INSERT INTO member_event_groups VALUES(3,648,1)",  /* V has no mask */
+        "DELETE FROM member_event_groups WHERE stream=3 AND offset=776 AND group_id=100",
+        "INSERT INTO member_event_groups VALUES(3,904,1)", /* g follows G */
+    };
+    unsigned char expected[BLOCK], out[BLOCK];
+    assert(s->length <= BLOCK && row_block(s, 0, expected));
+    for (size_t i = 0; i < sizeof(damage) / sizeof(damage[0]); i++) {
+        assert(sql(db, "SAVEPOINT bad_member"));
+        assert(sql(db, damage[i]) && sqlite3_changes(db) == 1);
+        s->row_bytes = 0;
+        assert(!row_block(s, 0, out));
+        assert(!s->row_bytes && !sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_member;RELEASE bad_member"));
+        assert(row_block(s, 0, out) && !memcmp(out, expected, BLOCK));
+        assert(!sqlite3_next_stmt(db, NULL));
+    }
+}
+
+/* Repeat the same offset with the same writer. The second INSERT succeeds,
+ * but a trigger changes the stored row. Neither the caller's cached row nor
+ * the previous verification can satisfy this read. */
+static void verify_rewritten_row(Store *s, sqlite3_int64 at, const char *remove,
+                                 const char *trigger) {
+    unsigned char original[640];
+    assert(row_load(s, at) && s->row_at == at && s->row_bytes <= sizeof(original));
+    size_t bytes = s->row_bytes;
+    memcpy(original, s->row_cache, bytes);
+
+    RecordWriter writer = {.store = s};
+    assert(sql(db, "SAVEPOINT rewrite"));
+    assert(sql(db, remove) && sqlite3_changes(db) == 1);
+    assert(write_record(&writer, at, original, bytes));
+    assert(sql(db, remove) && sqlite3_changes(db) == 1);
+    assert(sql(db, trigger));
+    assert(!write_record(&writer, at, original, bytes));
+    close_record_writer(&writer);
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(s->row_at == at && s->row_bytes == bytes && !memcmp(s->row_cache, original, bytes));
+    assert(sql(db, remove) && sqlite3_changes(db) == 1);
+    assert(sql(db, "ROLLBACK TO rewrite; RELEASE rewrite"));
+    s->row_bytes = 0;
+    assert(row_load(s, at) && s->row_bytes == bytes && !memcmp(s->row_cache, original, bytes));
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -120,6 +215,7 @@ static void member_fixtures(void) {
             record_put32(r + 20, 8);
             record_put32(r + 24, 1);
             record_put32(r + 28, 1720000000);
+            interrupted_groups(&s, r, n);
             break;
         case 'g':
             record_put32(r + 8, 100);
@@ -167,7 +263,15 @@ static void member_fixtures(void) {
         }
         save(&s, r, n, raw);
     }
+    verify_rewritten_row(&s, 520, "DELETE FROM member_records WHERE stream=3 AND offset=520",
+                         "CREATE TEMP TRIGGER omit_group AFTER INSERT ON member_event_groups "
+                         "BEGIN DELETE FROM member_event_groups WHERE stream=NEW.stream AND "
+                         "offset=NEW.offset AND group_id=NEW.group_id; END");
+    member_group_bits(&s, 'L', 32);
+    member_group_bits(&s, 'G', 128);
+    puts("PASS: empty membership and all L and G bits in normalized rows");
     member_group_numbers();
+    member_block_recovery(&s);
     assert(sql(db, "INSERT INTO member_event_groups VALUES(3,520,2)")); /* L event */
     s.row_bytes = 0;
     assert(!row_load(&s, 520)); /* checksum detects relation tampering */
@@ -199,6 +303,110 @@ static void article_fixtures(void) {
         fclose(raw);
     free(s.row_cache);
 }
+
+/* Inspect the SQL columns independently of the reader. A symmetric column
+ * swap must not pass just because the serialized record still round-trips. */
+static void check_vault_columns(sqlite3_int64 offset, int column, const unsigned char *value,
+                                int bytes) {
+    const char *query = "SELECT name,description,publisher,category,actor,text FROM vault_records "
+                        "WHERE stream=17 AND offset=?";
+    sqlite3_stmt *q = NULL;
+    assert(sqlite3_prepare_v2(db, query, -1, &q, NULL) == SQLITE_OK);
+    assert(sqlite3_bind_int64(q, 1, offset) == SQLITE_OK);
+    assert(sqlite3_step(q) == SQLITE_ROW);
+    for (int i = 0; i < 6; i++) {
+        assert(sqlite3_column_type(q, i) == SQLITE_TEXT);
+        assert(sqlite3_column_bytes(q, i) == (i == column ? bytes : 0));
+        if (i == column) {
+            assert(!memcmp(sqlite3_column_blob(q, i), value, (size_t)bytes));
+        }
+    }
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+}
+
+static void vault_text_limits(Store *s) {
+    static const struct {
+        unsigned char tag;
+        int length_at;
+        int text_at;
+        int bytes;
+    } cases[] = {
+        {'A', 52, 60, 100},  {'R', 56, 188, 240}, {'D', 524, 444, 79},
+        {'r', 528, 532, 48}, {'B', 16, 24, 79},   {'i', 20, 104, 240},
+    };
+    for (int i = 0; i < 6; i++) {
+        unsigned char r[640] = {0};
+        r[0] = cases[i].tag;
+        unsigned char *text = r + cases[i].text_at;
+        int bytes = cases[i].bytes;
+        record_put32(r + cases[i].length_at, (uint32_t)bytes);
+        memset(text, 'a' + i, (size_t)bytes);
+        unsigned digest = 0;
+        assert(EVP_Digest(r, 608, r + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+        assert(sql(db, "SAVEPOINT vault_text"));
+        assert(row_insert(s, s->length, r, sizeof(r)));
+        check_vault_columns(s->length, i, text, bytes);
+        s->row_bytes = 0;
+        assert(row_load(s, s->length) && !memcmp(s->row_cache, r, sizeof(r)));
+        assert(sql(db, "ROLLBACK TO vault_text"));
+        record_put32(r + cases[i].length_at, (uint32_t)bytes + 1);
+        text[bytes] = 'x';
+        assert(EVP_Digest(r, 608, r + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+        assert(!row_insert(s, s->length, r, sizeof(r)));
+        assert(sql(db, "ROLLBACK TO vault_text;RELEASE vault_text"));
+        assert(!sqlite3_next_stmt(db, NULL));
+        s->row_bytes = 0;
+    }
+    /* Nonempty data in unused SQL columns must not disappear on reconstruction. */
+    assert(sql(db, "SAVEPOINT unused;UPDATE vault_records SET category='a' WHERE offset=8"));
+    assert(sqlite3_changes(db) == 1 && !row_load(s, 8));
+    assert(sql(db, "ROLLBACK TO unused;UPDATE vault_records SET actor='x' WHERE offset=8"));
+    assert(sqlite3_changes(db) == 1 && !row_load(s, 8));
+    assert(sql(db, "ROLLBACK TO unused;UPDATE vault_records SET name='x' WHERE offset=8+5*640"));
+    assert(sqlite3_changes(db) == 1 && !row_load(s, 8 + 5 * 640));
+    assert(sql(db, "ROLLBACK TO unused;RELEASE unused"));
+    assert(!sqlite3_next_stmt(db, NULL));
+    puts("PASS: vault text columns, byte limits and unused fields");
+}
+
+/* Keep the codec's tag set independent from the live state machine.
+ * An empty category is legal even with a lowercase file tag. */
+static void vault_tag_boundaries(Store *s) {
+    assert(row_size(17, NULL) == 640);
+    for (unsigned tag = 0; tag <= 255; ++tag) {
+        unsigned char row[640] = {0};
+        row[0] = (unsigned char)tag;
+        record_put32(row + 4, 29);
+        int file = tag && strchr("ADRar", (int)tag);
+        int accepted = file || (tag && strchr("BnoijkpvCHPXESFOTNQ", (int)tag));
+        if (file) {
+            record_put32(row + 8, UINT32_MAX);
+            record_put64(row + 12, UINT64_C(4294967299));
+            memset(row + 20, 0x5a, 32);
+        } else {
+            record_put64(row + 8, UINT64_C(4294967299));
+        }
+        unsigned digest = 0;
+        assert(EVP_Digest(row, 608, row + 608, &digest, EVP_sha256(), NULL) && digest == 32);
+        assert(sql(db, "SAVEPOINT tag"));
+        assert(!row_insert(s, s->length, row, sizeof(row) - 1));
+        assert(row_insert(s, s->length, row, sizeof(row)) == accepted);
+        if (accepted) {
+            s->row_bytes = 0;
+            assert(row_load(s, s->length + 639) && s->row_bytes == sizeof(row));
+            assert(!memcmp(s->row_cache, row, sizeof(row)));
+            assert(sql(db, "UPDATE vault_records SET checksum=zeroblob(32) WHERE file_id=29"));
+            assert(sqlite3_changes(db) == 1);
+            s->row_bytes = 0;
+            assert(!row_load(s, s->length));
+        }
+        assert(sql(db, "ROLLBACK TO tag;RELEASE tag"));
+        assert(!sqlite3_next_stmt(db, NULL));
+        s->row_bytes = 0;
+    }
+    puts("PASS: all 256 vault tags, wide timestamps, short rows and invalid checksums");
+}
+
 static void vault_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 17, "LNVLT001");
@@ -230,6 +438,12 @@ static void vault_fixtures(void) {
         }
         save(&s, r, sizeof(r), raw);
     }
+    verify_rewritten_row(&s, 8, "DELETE FROM vault_records WHERE stream=17 AND offset=8",
+                         "CREATE TEMP TRIGGER change_name AFTER INSERT ON vault_records "
+                         "BEGIN UPDATE vault_records SET name='changed' WHERE stream=NEW.stream "
+                         "AND offset=NEW.offset; END");
+    vault_tag_boundaries(&s);
+    vault_text_limits(&s);
     assert(sql(db, "UPDATE vault_records SET name='corrupt' WHERE offset=8"));
     s.row_bytes = 0;
     assert(!row_load(&s, 8));
@@ -289,22 +503,26 @@ static void field_limits(void) {
     const sqlite3_int64 at = 8 + 3 * 128;
     assert(sql(db, "BEGIN IMMEDIATE;DELETE FROM member_password_reset WHERE stream=3"));
     assert(sqlite3_changes(db) == 1);
+    RecordWriter writer = {.store = &s};
     record_put32(attrs + 8, UINT32_MAX);
     record_put32(attrs + 12, UINT32_MAX);
     record_put32(attrs + 16, 0x80000000u);
-    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    assert(!write_normal_fields(&writer, at, 'Q', attrs, bytes));
     record_put32(attrs + 16, 0x7fffffffu);
     attrs[123] = 1;
-    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    assert(!write_normal_fields(&writer, at, 'Q', attrs, bytes));
     attrs[123] = 0;
     bytes--;
-    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1) && bytes == 127);
+    assert(!write_normal_fields(&writer, at, 'Q', attrs, bytes) && bytes == 127);
     bytes++;
-    assert(normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    assert(write_normal_fields(&writer, at, 'Q', attrs, bytes));
+    close_record_writer(&writer);
     bytes = 0;
-    assert(normal_fields(&s, at, 'Q', copy, &bytes, 0));
+    RecordReader reader = {.store = &s};
+    assert(read_normal_fields(&reader, at, 'Q', copy, &bytes));
     assert(bytes == sizeof(attrs) && !memcmp(attrs, copy, bytes));
-    assert(!normal_fields(&s, at + 1, 'Q', copy, &bytes, 0));
+    assert(!read_normal_fields(&reader, at + 1, 'Q', copy, &bytes));
+    close_record_reader(&reader);
     assert(sql(db, "ROLLBACK"));
     assert(sqlite3_next_stmt(db, NULL) == NULL);
 }
@@ -365,7 +583,8 @@ int main(int argc, char **argv) {
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     storage_version = 5;
     structured_requested = 1;
-    assert(structured_requested && !strcmp(event_magics[0], "LNPROF01"));
+    assert(structured_requested && !strcmp(record_kinds[4].magic, "LNPROF01"));
+    assert(stream_kind((const unsigned char *)"LNPROF01", 3) == 4);
     assert(sql(
         db,
         "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);CREATE TABLE blocks(stream INTEGER,number INTEGER,value BLOB);CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);INSERT INTO storage_meta VALUES(1,5)"));

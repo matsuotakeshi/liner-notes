@@ -6,6 +6,8 @@
 /* Mail application adapter. Owned by the mail worker, separate from public vault. */
 void mail_files_config(const char *);
 void mail_files_close(void);
+/** Reclaim only previously attached, now unreferenced blobs in the open store.
+ * A failed attempt leaves the ID eligible for retry on a later cleanup pass. */
 void mail_files_cleanup(void);
 int mail_files_owned(uint32_t, uint32_t);
 int mail_files_drop(uint32_t, uint32_t);

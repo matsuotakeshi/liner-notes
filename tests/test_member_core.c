@@ -254,14 +254,6 @@ int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const cha
     }
     return profile_result;
 }
-uint32_t members_find(const char *name) {
-    for (uint32_t id = 1; id < 15; id++) {
-        const char *value = members_name(id);
-        if (value && !strcmp(value, name))
-            return id;
-    }
-    return 0;
-}
 static uint32_t count, epoch;
 static unsigned suspension_reads, epoch_reads;
 static char names[15][34];
@@ -344,7 +336,7 @@ int members_set_mail_notify(uint32_t user, int deny) {
     return 1;
 }
 static unsigned kick_calls, kick_writes;
-static uint32_t kick_read_failure;
+static uint32_t kick_read_failure, index_override;
 int moderation_chat_kick(uint32_t user, uint32_t actor) {
     assert(actor == 1 && admin && !moderation_suspended(actor));
     assert(members_name(user) && user != actor && !moderation_protected(user));
@@ -603,6 +595,19 @@ const char *members_name(uint32_t id) {
         return "last";
     return id && id < 15 && present[id] ? names[id] : NULL;
 }
+/* Match the fixture's allocated names independently of account reads. */
+uint32_t members_find(const char *name) {
+    if (index_override) {
+        return index_override;
+    }
+    for (uint32_t id = 1; id <= count && id < 15; id++) {
+        if (present[id] && !strcmp(names[id], name)) {
+            return id;
+        }
+    }
+    return count == MEMBER_MAX && !strcmp(name, "last") ? MEMBER_MAX : 0;
+}
+
 int members_pending(uint32_t id) {
     if (id == (uint32_t)read_failure)
         member_error = 1;
@@ -659,7 +664,7 @@ static MemberActor reset(void) {
     chat_action = CHAT_PREF_QUERY;
     chat_login[0] = 0;
     kick_calls = kick_writes = 0;
-    kick_read_failure = 0;
+    kick_read_failure = index_override = 0;
     count = 14;
     epoch = 9;
     admin = 1;
@@ -2164,6 +2169,43 @@ static void chat_kick_success(void) {
     puts(
         "PASS: chat removal attribution, copied names, repeated audit orders, target states and stable epochs");
 }
+static void chat_kick_exact_target(void) {
+    MemberActor actor = reset();
+    MemberChatKick out;
+    strcpy(names[14], "User2");
+    assert(member_core_chat_kick(&actor, "User2", &out) == MEMBER_CORE_OK);
+    assert(out.user == 14 && changed_user == 14 && kick_writes == 1);
+    assert(member_core_chat_kick(&actor, "user2", &out) == MEMBER_CORE_OK);
+    assert(out.user == 2 && changed_user == 2 && kick_writes == 2);
+    assert(member_core_chat_kick(&actor, "USER2", &out) == MEMBER_CORE_NOT_FOUND);
+    cleared(&out, sizeof(out));
+
+    count = MEMBER_MAX;
+    assert(member_core_chat_kick(&actor, "last", &out) == MEMBER_CORE_OK);
+    assert(out.user == MEMBER_MAX && changed_user == MEMBER_MAX && kick_writes == 3);
+    assert(!strcmp(out.name, "last"));
+    protected_target = MEMBER_MAX;
+    assert(member_core_chat_kick(&actor, "last", &out) == MEMBER_CORE_PROTECTED);
+    cleared(&out, sizeof(out));
+    assert(kick_calls == 3 && kick_writes == 3);
+    puts("PASS: exact chat removal targets across case variants, gaps and last allocated ID");
+}
+
+static void chat_kick_index_consistency(void) {
+    const uint32_t bad_targets[] = {14, 3, 15, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(bad_targets) / sizeof(bad_targets[0]); i++) {
+        MemberActor actor = reset();
+        MemberChatKick out;
+        index_override = bad_targets[i];
+        memset(&out, 0x7f, sizeof(out));
+        assert(member_core_chat_kick(&actor, "user2", &out) == MEMBER_CORE_STORAGE);
+        cleared(&out, sizeof(out));
+        assert(!kick_calls && !kick_writes && !mod_count);
+        assert(target_reads == (index_override <= count ? 1u : 0u));
+    }
+    puts("PASS: no chat order for mismatched, missing or out-of-range account index entries");
+}
+
 static void chat_kick_authority(void) {
     for (unsigned i = 0; i < 8; i++) {
         MemberActor actor = reset();
@@ -2679,6 +2721,45 @@ static void profile_snapshots(void) {
     puts(
         "PASS: owned visible profile snapshots, long biography, exact lookup, owner/admin and unavailable targets");
 }
+static void snapshot_text_bounds(void) {
+    MemberActor actor = reset();
+    MemberSummary summary;
+    MemberProfile profile;
+    MemberApplication application;
+    MemberProfilePage page;
+    MemberProfileQuery query = {MEMBER_PROFILE_ALL, 0, 0, 0, 8, "*"};
+
+    memset(names[4], 'n', 32);
+    names[4][32] = 0;
+    assert(member_core_get(&actor, 4, &summary) == MEMBER_CORE_OK);
+    assert(member_core_profile_get(&actor, 4, NULL, &profile) == MEMBER_CORE_OK);
+    assert(!strcmp(summary.name, names[4]) && !strcmp(profile.name, names[4]));
+    names[4][32] = 'n';
+    names[4][33] = 0;
+    assert(member_core_get(&actor, 4, &summary) == MEMBER_CORE_STORAGE);
+    assert(member_core_profile_get(&actor, 4, NULL, &profile) == MEMBER_CORE_STORAGE);
+    assert(member_core_profile_search(&actor, &query, &page) == MEMBER_CORE_EXTRAS_STORAGE);
+    cleared(&summary, sizeof(summary));
+    cleared(&profile, sizeof(profile));
+    cleared(&page, sizeof(page));
+
+    char field[322];
+    memset(field, 'v', 320);
+    field[320] = 0;
+    profile_values[5][PROFILE_FIELDS - 1] = field;
+    assert(member_core_application_get(&actor, 5, &application) == MEMBER_CORE_OK);
+    assert(!strcmp(member_profile_value(&application.profile, PROFILE_FIELDS - 1), field));
+    field[320] = 'v';
+    field[321] = 0;
+    assert(member_core_application_get(&actor, 5, &application) == MEMBER_CORE_EXTRAS_STORAGE);
+    cleared(&application, sizeof(application));
+    profile_values[5][PROFILE_FIELDS - 1] = NULL;
+    assert(member_core_application_get(&actor, 5, &application) == MEMBER_CORE_EXTRAS_STORAGE);
+    cleared(&application, sizeof(application));
+    assert(application_reads == 1);
+    puts("PASS: exact member and application text bounds, missing fields and partial page reset");
+}
+
 static void profile_search_pages(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3494,6 +3575,44 @@ static void theme_preferences(void) {
     puts("PASS: own theme settings, validation, revoked sessions and failed writes");
 }
 
+static void directory_page_boundaries(void) {
+    MemberActor actor = reset();
+    MemberPage page;
+    for (unsigned id = 2; id <= 14; id++) {
+        pending[id] = 1;
+    }
+    retired[12] = 1;
+    pending[13] = 0;
+    assert(member_core_applications(&actor, 2, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.next == 14);
+    for (unsigned i = 0; i < page.count; i++) {
+        assert(page.rows[i].state == MEMBER_STATE_PENDING);
+        assert(!strcmp(page.rows[i].name, names[page.rows[i].id]));
+    }
+    strcpy(names[2], "changed");
+    assert(!strcmp(page.rows[0].name, "user2"));
+
+    /* The next applicant is eligible but its name belongs to the next page. */
+    kick_read_failure = 14;
+    assert(member_core_applications(&actor, 2, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.next == 14);
+    assert(member_core_applications(&actor, page.next, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+
+    /* The all-member directory must check the next name, but not its state. */
+    actor = reset();
+    read_failure = 11;
+    assert(member_core_list(&actor, 0, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.next == 11);
+    assert(member_core_list(&actor, page.next, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+    actor = reset();
+    kick_read_failure = 11;
+    assert(member_core_list(&actor, 0, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+    puts("PASS: directory page ownership and mode-specific lookahead failures");
+}
+
 static void directory_lookahead(void) {
     MemberActor actor = reset();
     MemberPage page;
@@ -3583,6 +3702,7 @@ static void checkpoint_scope_matrix(void) {
 
 int main(void) {
     directory_lookahead();
+    directory_page_boundaries();
     profile_query_precedence();
     rights_change_during_traversal();
     checkpoint_scope_matrix();
@@ -3602,6 +3722,7 @@ int main(void) {
     application_note_edits();
     application_review_failures();
     profile_snapshots();
+    snapshot_text_bounds();
     profile_search_pages();
     profile_search_policy();
     profile_service_failures();
@@ -3651,6 +3772,8 @@ int main(void) {
     notification_authority();
     notification_failures();
     chat_kick_success();
+    chat_kick_exact_target();
+    chat_kick_index_consistency();
     chat_kick_authority();
     chat_kick_failures();
     chat_settings_snapshots();

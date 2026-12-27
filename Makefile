@@ -226,7 +226,7 @@ test-posix-locks:
 
 .PHONY: test-maintenance
 MEMBER_JOURNAL_SOURCES = src/members.c src/member_index.c src/member_record.c src/storage_sqlite.c
-MEMBER_JOURNAL_HEADERS = src/member_index.h src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
+MEMBER_JOURNAL_HEADERS = src/journal_retention.h src/member_index.h src/members.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
 
 test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
@@ -238,7 +238,7 @@ test-maintenance: runtime vaultctl memberctl test-member-mutes test-member-accou
 	$(PYTHON) tests/test_maintenance.py ./runtime ./vaultctl ./memberctl
 	$(PYTHON) tests/test_member_journal.py ./memberctl ./test-member-mutes ./test-member-accounts
 
-test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h src/durable.h
+test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h src/durable.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_stage61_userlog.c src/userlog.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-stage61-userlog
 
 test-stage61: runtime vaultctl test-stage61-userlog
@@ -263,7 +263,9 @@ clean:
 	rm -f test-board-wani test-board-wani.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-record-bytes test-record-bytes.exe
+	rm -f test-bounded-text test-bounded-text.exe
 	rm -f test-scanlist-core test-scanlist-core.exe
+	rm -f test-db-search test-db-search.exe
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
 	rm -f test-board-management test-board-management.exe
@@ -279,7 +281,7 @@ clean:
 	rm -f test-display-template test-display-template.exe
 	rm -f test-session-conference test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
-	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
+	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-board-deletions test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
 
 memberctl: src/db_index.h src/memberctl.c src/members.c src/member_index.c src/member_record.c src/members.h src/app_limits.h src/store_limits.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/memberctl.c src/members.c src/member_index.c src/member_record.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o memberctl
@@ -366,6 +368,9 @@ check: test-stage66
 runtime test-adapters test-vault-management-core test-vault-query-core: src/vault_core_result.h
 runtime test-adapters vaultctl test-vault-core test-upload-core: src/config_entry.h
 runtime test-adapters vaultctl memberctl test-vault-core test-upload-core test-vault-publication: src/journal_lock.h src/journal_io.h
+test-userlog test-stage61-userlog test-download-store: src/store_limits.h src/content_limits.h
+runtime test-adapters: src/journal_text.h
+runtime test-adapters test-userlog test-stage61-userlog test-download-store: src/journal_number.h
 runtime test-adapters test-userlog test-stage61-userlog test-download-store: src/journal_retention.h src/hex_lower.h
 test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h src/journal_io.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-scale generate-members: src/storage_records.inc src/storage_sqlite.c src/storage_sqlite.h src/runtime_limits.h src/session_internal.h
@@ -451,6 +456,12 @@ test-stage74-scale: runtime generate-scale
 	$(PYTHON) tests/test_stage74_scan.py ./runtime ./generate-scale
 
 # Typed Core service tests run without a terminal, socket or live database.
+.PHONY: test-bounded-text
+test-bounded-text: tests/test_bounded_text.c src/bounded_text.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_bounded_text.c -o test-bounded-text
+	./test-bounded-text
+check: test-bounded-text
+
 .PHONY: test-article-core
 runtime test-adapters test-article-core: src/article_core_internal.h src/article_core.h src/article_repository.h
 test-article-core: src/profile_store.h src/content_limits.h src/store_limits.h tests/test_article_core.c $(ARTICLE_CORE_SOURCES) src/members.h src/catalog.h src/moderation.h src/board_policy.h src/extras.h
@@ -472,6 +483,8 @@ check: test-member-fields
 runtime test-adapters test-member-core test-catalog-group-core test-board-vault test-board-management: src/group_epoch.h
 runtime test-adapters test-member-core test-catalog-group-core test-board-vault: src/group_epoch_internal.h
 test-member-core test-catalog-group-core test-board-vault: src/group_epoch.c
+runtime test-adapters test-member-core test-mail-core test-article-core: src/bounded_text.h
+test-catalog-core test-catalog-policy-core: src/bounded_text.h src/catalog_types.h
 runtime test-adapters test-member-core: src/member_core_internal.h src/ui_profile.h src/member_fields.h src/app_limits.h
 runtime test-adapters: src/member_settings_repository.h src/member_core.h src/application_repository.h
 test-member-core: src/preference_record.h src/date_filter.h src/utf8_plain.h src/utf8_scalar.h src/terminal_encoding.h src/member_settings_repository.h tests/test_member_core.c src/member_fields.c $(MEMBER_CORE_SOURCES) src/member_core.h src/application_repository.h src/profile_store.h src/catalog.h src/members.h src/moderation.h src/extras.h src/app_limits.h src/content_limits.h src/chat_preferences.h
@@ -563,10 +576,16 @@ test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests
 check: test-board-subscriptions
 
 .PHONY: test-record-bytes
-test-record-bytes: tests/test_record_bytes.c src/board_record.c src/member_record.c src/board_record.h src/content_limits.h
+test-record-bytes: tests/test_record_bytes.c src/journal_number.h src/board_record.c src/member_record.c src/board_record.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_record_bytes.c src/board_record.c src/member_record.c -o test-record-bytes
 	./test-record-bytes
 check: test-record-bytes
+
+.PHONY: test-db-search
+test-db-search: tests/test_db_search.c src/db_index.h src/storage_sqlite.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_db_search.c $(SQLITE_LIBS) -lcrypto -o test-db-search
+	./test-db-search
+check: test-db-search
 
 .PHONY: test-board-thread
 test-board-thread: tests/test_board_thread.c src/board_thread.c src/board_thread.h src/board_record.h src/content_limits.h src/store_limits.h src/extras.h src/moderation.h
@@ -607,12 +626,15 @@ test-worker-lifecycle: tests/test_worker_lifecycle.c src/board_worker.c src/vaul
 	./test-worker-lifecycle idle
 check: test-worker-lifecycle
 
-.PHONY: test-board-topology-core
-runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h
-test-board-topology-core: tests/test_board_topology_core.c src/board_topology_core.c src/board_topology_core.h src/board_topology_repository.h src/catalog_core.h src/board_policy_repository.h src/board_policy.h src/extras.h
+.PHONY: test-board-topology-core test-board-deletions
+runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h src/board_branch.h
+test-board-topology-core: tests/test_board_topology_core.c src/board_topology_core.c src/board_topology_core.h src/board_topology_repository.h src/board_branch.h src/catalog_core.h src/board_policy_repository.h src/board_policy.h src/extras.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_topology_core.c src/board_topology_core.c -o test-board-topology-core
 	./test-board-topology-core
-check: test-board-topology-core
+test-board-deletions: tests/board_feature_fixture.inc tests/test_board_deletions.c src/board_deletions.c src/board_topology_repository.h src/article_repository.h src/board_feature_store.h src/board_access.h src/board_index.h src/board_policy.h src/catalog.h src/extras.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_deletions.c src/board_deletions.c $(SQLITE_LIBS) -o test-board-deletions
+	./test-board-deletions
+check: test-board-topology-core test-board-deletions
 
 .PHONY: test-catalog-group-core test-catalog-group-store
 runtime test-adapters: src/catalog_group_core.h src/catalog_group_repository.h
@@ -764,7 +786,7 @@ runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input tes
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
 runtime test-adapters test-connector-protocol test-member-core memberctl: src/member_login.h
 test-adapters memberctl: src/member_keys.h
-memberctl: src/hex_lower.h
+memberctl: src/hex_lower.h src/journal_retention.h
 vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 
@@ -879,7 +901,7 @@ memberctl: src/registration_policy.h
 test-transfer-connector: src/vault_commands.h
 runtime test-adapters test-transfer-connector test-vault-bridge: src/vault_reply.h src/vault_types.h src/app_limits.h
 runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
-runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog: src/reply_text.h
+runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
 vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector test-vault-publication: src/vault_types.h src/app_limits.h
 
@@ -904,6 +926,9 @@ check: test-storage-relations test-storage-init
 test-storage-init:
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_storage_init_failure.c -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-storage-init
 	$(PYTHON) -c "import pathlib, subprocess, tempfile; temp = tempfile.TemporaryDirectory(); subprocess.run(['./test-storage-init', str(pathlib.Path(temp.name)/'bbs.sqlite')], check=True); temp.cleanup()"
+
+test-storage-relations test-storage-normalized: tests/storage_codec_fixture.h
+test-record-bytes test-storage-relations: tests/record_frame_cases.h
 
 test-storage-relations: tests/test_storage_relations.c src/storage_records.inc
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_storage_relations.c -lcrypto $(SQLITE_LIBS) -o test-storage-relations
@@ -933,6 +958,17 @@ test-door-broker:
 	$(PYTHON) tests/test_solaris_door_jail.py
 	$(PYTHON) tests/test_door_isolation_admission.py
 	$(PYTHON) tests/test_door_services.py
+
+# Journal and SQLite readers must agree on fixed and compact record boundaries.
+RECORD_FRAME_HEADERS = src/vault_frame.h src/vault_checksum.h src/board_frame.h src/event_frame.h src/mail_record.h src/member_frame.h src/content_limits.h src/record_bytes.h
+test-record-bytes: src/member_frame.h
+test-record-bytes test-board-thread test-board-deletions: src/board_frame.h src/record_bytes.h
+test-board-deletions: src/board_record.h src/content_limits.h
+test-member-accounts test-member-mutes: $(RECORD_FRAME_HEADERS)
+runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: $(RECORD_FRAME_HEADERS)
+test-vault-core test-vault-publication test-upload-core test-transfer-connector test-chat test-zhost: $(RECORD_FRAME_HEADERS)
+test-userlog test-stage61-userlog test-activity-store test-download-store: $(RECORD_FRAME_HEADERS)
+test-storage-init test-storage-relations test-storage-normalized: $(RECORD_FRAME_HEADERS)
 
 # Native journals and their SQLite projections share the byte order and checksum.
 test-record-bytes test-activity-store test-download-store test-storage-normalized: src/record_bytes.h

@@ -1,9 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
-#include "utf8_scalar.h"
 #include "profile_store.h"
 #include "app_limits.h"
-#include "durable.h"
+#include "journal_number.h"
+#include "journal_text.h"
 #include "members.h"
 #include "extras.h"
 #include "moderation.h"
@@ -12,133 +12,158 @@
 #include <stdlib.h>
 #include "db_index.h"
 static DbIndex profiles_db;
-static char *profile_texts[32];
+enum { PROFILE_TEXT_SLOTS = 32 };
+static char *profile_texts[PROFILE_TEXT_SLOTS];
 static unsigned text_slot;
-static sqlite3_stmt *profile_query(const char *sql, uint32_t u, unsigned f) {
-    sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(profiles_db.sql, sql, -1, &q, NULL) != SQLITE_OK)
+
+typedef enum {
+    PROFILE_LOOKUP,
+    PROFILE_WRITE_TEXT,
+    PROFILE_WRITE_MODE,
+    PROFILE_STATEMENTS
+} ProfileStatement;
+
+static sqlite3_stmt *profile_statements[PROFILE_STATEMENTS];
+
+/* The index reuses the statement, never a visibility decision. Copy the
+ * current row before resetting the cursor. */
+static sqlite3_stmt *profile_query(ProfileStatement operation, uint32_t owner, unsigned field) {
+    static const char *const sql[PROFILE_STATEMENTS] = {
+        [PROFILE_LOOKUP] = "SELECT value,mode FROM fields WHERE u=? AND f=?",
+        [PROFILE_WRITE_TEXT] = "INSERT INTO fields(u,f,value) VALUES(?,?,?) "
+                               "ON CONFLICT(u,f) DO UPDATE SET value=excluded.value",
+        [PROFILE_WRITE_MODE] = "INSERT INTO fields(u,f,mode) VALUES(?,?,?) "
+                               "ON CONFLICT(u,f) DO UPDATE SET mode=excluded.mode",
+    };
+    sqlite3_stmt *q =
+        db_statement_prepare(&profiles_db, &profile_statements[operation], sql[operation]);
+    if (sqlite3_bind_int(q, 1, (int)owner) != SQLITE_OK ||
+        sqlite3_bind_int(q, 2, (int)field) != SQLITE_OK) {
         db_die(&profiles_db);
-    sqlite3_bind_int(q, 1, (int)u);
-    sqlite3_bind_int(q, 2, (int)f);
+    }
     return q;
 }
-static void profile_db_set(uint32_t u, unsigned f, const char *s, int mode) {
-    sqlite3_stmt *q = profile_query(
-        s ? "INSERT INTO fields(u,f,value) VALUES(?,?,?) ON CONFLICT(u,f) DO UPDATE SET value=excluded.value"
-          : "INSERT INTO fields(u,f,mode) VALUES(?,?,?) ON CONFLICT(u,f) DO UPDATE SET mode=excluded.mode",
-        u, f);
-    if (s)
-        sqlite3_bind_text(q, 3, s, -1, SQLITE_STATIC);
-    else
-        sqlite3_bind_int(q, 3, mode);
-    if (sqlite3_step(q) != SQLITE_DONE)
+
+static void profile_db_set(uint32_t owner, unsigned field, const char *text, int mode) {
+    /* NULL changes only the mode. An empty string explicitly clears the old text. */
+    ProfileStatement operation = text ? PROFILE_WRITE_TEXT : PROFILE_WRITE_MODE;
+    sqlite3_stmt *q = profile_query(operation, owner, field);
+    int rc = text ? sqlite3_bind_text(q, 3, text, -1, SQLITE_STATIC) : sqlite3_bind_int(q, 3, mode);
+    if (rc != SQLITE_OK || sqlite3_step(q) != SQLITE_DONE) {
         db_die(&profiles_db);
-    sqlite3_finalize(q);
+    }
+    db_statement_reset(&profiles_db, q);
 }
-static const char *profile_db_get(uint32_t u, unsigned f) {
-    sqlite3_stmt *q = profile_query("SELECT value FROM fields WHERE u=? AND f=?", u, f);
-    const char *out = NULL;
-    int rc = sqlite3_step(q);
-    if (rc == SQLITE_ROW && sqlite3_column_type(q, 0) != SQLITE_NULL) {
-        unsigned i = text_slot++ % 32;
-        sqlite3_free(profile_texts[i]);
-        profile_texts[i] = sqlite3_mprintf("%s", sqlite3_column_text(q, 0));
-        if (!profile_texts[i])
-            db_die(&profiles_db);
-        out = profile_texts[i];
-    } else if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+
+typedef struct {
+    const char *text;
+    unsigned mode;
+} ProfileEntry;
+
+/** Save a non-NULL value before resetting the statement. Only stored values
+ * consume slots, including an explicit clear of an older profile field. */
+static const char *retain_profile_text(sqlite3_stmt *query) {
+    unsigned slot = text_slot++ % PROFILE_TEXT_SLOTS;
+    sqlite3_free(profile_texts[slot]);
+    profile_texts[slot] = sqlite3_mprintf("%s", sqlite3_column_text(query, 0));
+    if (!profile_texts[slot]) {
         db_die(&profiles_db);
-    sqlite3_finalize(q);
-    return out;
+    }
+    return profile_texts[slot];
 }
-static unsigned profile_mode(uint32_t u, unsigned f) {
-    sqlite3_stmt *q = profile_query("SELECT mode FROM fields WHERE u=? AND f=?", u, f);
-    unsigned mode = f < 7;
-    int rc = sqlite3_step(q);
-    if (rc == SQLITE_ROW && sqlite3_column_type(q, 0) != SQLITE_NULL)
-        mode = (unsigned)sqlite3_column_int(q, 0);
-    else if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+
+static const char *legacy_value(uint32_t owner, unsigned field) {
+    if (field == PROFILE_FIELD_HANDLE) {
+        return extras_handle(owner);
+    }
+    if (field == PROFILE_FIELD_BIO) {
+        return extras_bio(owner);
+    }
+    return field <= PROFILE_FIELD_CONTACT ? extras_field(owner, field - 2) : "";
+}
+
+/** Read both columns from one index row. Visibility-only writes leave value
+ * NULL, and text-only writes retain the original seven public field defaults.
+ * The caller validates the owner and field and applies viewer restrictions. */
+static ProfileEntry read_profile_entry(uint32_t owner, unsigned field) {
+    ProfileEntry entry = {NULL, field <= PROFILE_FIELD_CONTACT};
+    sqlite3_stmt *query = profile_query(PROFILE_LOOKUP, owner, field);
+    int result = sqlite3_step(query);
+    if (result == SQLITE_ROW) {
+        if (sqlite3_column_type(query, 0) != SQLITE_NULL) {
+            entry.text = retain_profile_text(query);
+        }
+        if (sqlite3_column_type(query, 1) != SQLITE_NULL) {
+            entry.mode = (unsigned)sqlite3_column_int(query, 1);
+        }
+    } else if (result != SQLITE_DONE) {
         db_die(&profiles_db);
-    sqlite3_finalize(q);
-    return mode;
+    }
+    db_statement_reset(&profiles_db, query);
+    if (!entry.text) {
+        entry.text = legacy_value(owner, field);
+    }
+    return entry;
 }
+
 static Durable journal = {-1, 0, 0};
-/* I declares the complete field size, J carries bytes and E commits it.
- * A zero user marks an idle journal. Keep large drafts off the worker stack. */
-static struct {
-    uint32_t user;
-    uint32_t actor;
-    unsigned field;
-    size_t expected;
-    size_t used;
-    char text[CONTENT_BODY + 1];
-} pending;
-static uint32_t edit_actor;
+/* Keep the largest private buffer off the worker stack. */
+static JournalText pending;
+static unsigned pending_field;
+static char pending_text[CONTENT_BODY + 1];
 
 static int apply_fragment(const DurableRow *row) {
-    if (row->target != pending.user || row->actor != pending.actor) {
+    JournalTextStatus status = journal_text_next(&pending, row);
+    if (status != JOURNAL_TEXT_COMPLETE) {
+        return status == JOURNAL_TEXT_MORE;
+    }
+    if (!profile_text_valid(pending_field, pending.text)) {
         return 0;
     }
-    size_t add = strlen(row->text);
-    if (row->kind == 'J') {
-        if (!add || add > pending.expected - pending.used) {
-            return 0;
-        }
-        memcpy(pending.text + pending.used, row->text, add + 1);
-        pending.used += add;
-        return 1;
-    }
-    if (row->kind != 'E' || add || pending.used != pending.expected ||
-        !profile_text_valid(pending.field, pending.text)) {
-        return 0;
-    }
-    profile_db_set(pending.user, pending.field, pending.text, 0);
-    pending.user = 0;
+    profile_db_set(pending.target, pending_field, pending.text, 0);
+    pending.target = 0;
     return 1;
 }
 
-static int apply(void *unused, const DurableRow *r) {
+static int apply(void *unused, const DurableRow *row) {
     (void)unused;
-    if (!members_name(r->target) || !members_name(r->actor)) {
+    if (!members_name(row->target) || !members_name(row->actor)) {
         return 0;
     }
-    if (pending.user) {
-        return apply_fragment(r);
+    if (pending.target) {
+        return apply_fragment(row);
     }
-    unsigned f, x;
-    int n = 0;
-    char canonical[40];
-    if (sscanf(r->text, "%u %u%n", &f, &x, &n) != 2 || r->text[n])
+    uint32_t field;
+    uint32_t value;
+    const char *cursor = row->text;
+    if (!journal_number32(&cursor, PROFILE_BUFFER, ' ', &field) ||
+        !journal_number32(&cursor, CONTENT_BODY, '\0', &value)) {
         return 0;
-    snprintf(canonical, sizeof(canonical), "%u %u", f, x);
-    if (strcmp(canonical, r->text))
-        return 0;
-    if (r->kind == 'V') {
-        if (!profile_visibility_valid(f, x)) {
+    }
+    if (row->kind == 'V') {
+        if (!profile_visibility_valid(field, value)) {
             return 0;
         }
-        profile_db_set(r->target, f, NULL, (int)x);
+        profile_db_set(row->target, field, NULL, (int)value);
         return 1;
     }
-    if (r->kind != 'I' || f > PROFILE_BUFFER || x > CONTENT_BODY) {
+    if (row->kind != 'I' ||
+        !journal_text_begin(&pending, row, value, pending_text, sizeof(pending_text))) {
         return 0;
     }
-    pending.user = r->target;
-    pending.actor = r->actor;
-    pending.field = f;
-    pending.expected = x;
-    pending.used = 0;
-    pending.text[0] = 0;
+    pending_field = field;
     return 1;
 }
+
 void profile_store_close(void) {
     dj_close(&journal);
+    db_statements_finalize(&profiles_db, profile_statements, PROFILE_STATEMENTS);
     db_close(&profiles_db);
-    for (unsigned i = 0; i < 32; i++) {
+    for (unsigned i = 0; i < PROFILE_TEXT_SLOTS; i++) {
         sqlite3_free(profile_texts[i]);
         profile_texts[i] = NULL;
     }
-    pending.user = 0;
+    pending.target = 0;
 }
 
 int profile_store_open(const char *base) {
@@ -158,77 +183,79 @@ int profile_store_open(const char *base) {
     db_exec(
         &profiles_db,
         "DROP TABLE IF EXISTS fields;CREATE TABLE fields(u INTEGER,f INTEGER,value TEXT,mode INTEGER,PRIMARY KEY(u,f)) WITHOUT ROWID;");
-    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending.user &&
+    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending.target &&
            (!members_profile_marker(0) || journal.sequence);
 }
 int profile_store_broken(void) {
     return journal.broken;
 }
-const char *profile_value(uint32_t u, unsigned f) {
-    if (!members_active(u) || f > PROFILE_BUFFER) {
+
+const char *profile_value(uint32_t owner, unsigned field) {
+    if (!members_active(owner) || field > PROFILE_BUFFER) {
         return "";
     }
-    const char *saved = profile_db_get(u, f);
-    if (saved)
-        return saved;
-    return f == 0 ? extras_handle(u) : f == 1 ? extras_bio(u) : f < 7 ? extras_field(u, f - 2) : "";
+    return read_profile_entry(owner, field).text;
 }
-const char *profile_visible(uint32_t u, uint32_t viewer, unsigned f, char scratch[16]) {
-    if (!members_active(u) || !members_active(viewer) || f >= PROFILE_FIELDS)
-        return "";
-    const char *text = profile_value(u, f);
-    if (u == viewer || moderation_admin(viewer))
-        return text;
-    unsigned mode = profile_mode(u, f);
-    if (!mode) {
+
+const char *profile_visible(uint32_t owner, uint32_t viewer, unsigned field, char scratch[16]) {
+    if (!members_active(owner) || !members_active(viewer) || field >= PROFILE_FIELDS) {
         return "";
     }
-    if (f == PROFILE_FIELD_BIRTHDAY && mode == 2 && strlen(text) == 10) {
-        memcpy(scratch, text + 5, 6);
+    ProfileEntry entry = read_profile_entry(owner, field);
+    if (owner == viewer || moderation_admin(viewer)) {
+        return entry.text;
+    }
+    if (!entry.mode) {
+        return "";
+    }
+    if (field == PROFILE_FIELD_BIRTHDAY && entry.mode == 2 && strlen(entry.text) == 10) {
+        memcpy(scratch, entry.text + 5, 6);
         return scratch;
     }
-    return text;
+    return entry.text;
 }
-static int append(uint32_t u, char kind, const char *text) {
-    if (!members_profile_marker(u))
-        return 0;
-    DurableRow row = {0};
-    row.actor = edit_actor ? edit_actor : u;
-    row.target = u;
-    row.kind = kind;
-    snprintf(row.text, sizeof(row.text), "%s", text);
-    if (!dj_append(&journal, &row) || !apply(NULL, &row)) {
-        journal.broken = 1;
+
+/** Mark the owner's profile before writing. The recorded actor is the editor
+ * of this change, including on every fragment of an administrative edit. */
+static int append_profile(DurableRow *row) {
+    if (!members_profile_marker(row->target)) {
         return 0;
     }
-    return 1;
+    return dj_append_apply(&journal, row, apply, NULL);
 }
-int profile_set(uint32_t u, unsigned f, const char *text) {
-    if (!members_name(u) || !profile_text_valid(f, text)) {
+
+/** Write one authorized text change. An empty value still requires both
+ * the initial length record and the final commit, but no text fragments. */
+static int write_profile_text(uint32_t actor, uint32_t owner, unsigned field, const char *text) {
+    if (!members_name(owner) || !profile_text_valid(field, text)) {
         return -1;
     }
-    char head[40];
-    size_t n = strlen(text);
-    snprintf(head, sizeof(head), "%u %zu", f, n);
-    if (!append(u, 'I', head))
-        return 0;
-    for (size_t pos = 0; pos < n;) {
-        char chunk[DJ_TEXT + 1];
-        size_t len = utf8_copy_chunk(chunk, sizeof(chunk), text + pos, n - pos);
-        if (!append(u, 'J', chunk))
-            return 0;
-        pos += len;
-    }
-    return append(u, 'E', "");
+    DurableRow row = {.actor = actor, .target = owner};
+    size_t bytes = strlen(text);
+    snprintf(row.text, sizeof(row.text), "%u %zu", field, bytes);
+    return journal_text_write(&row, text, bytes, append_profile);
 }
-int profile_visibility(uint32_t u, unsigned f, unsigned mode) {
-    if (!members_name(u) || !profile_visibility_valid(f, mode)) {
+
+int profile_set(uint32_t owner, unsigned field, const char *text) {
+    return write_profile_text(owner, owner, field, text);
+}
+
+int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const char *text) {
+    if (!moderation_admin(actor) || !members_active(target) || field >= PROFILE_FIELDS) {
         return -1;
     }
-    char value[40];
-    snprintf(value, sizeof(value), "%u %u", f, mode);
-    return append(u, 'V', value);
+    return write_profile_text(actor, target, field, text);
 }
+
+int profile_visibility(uint32_t owner, unsigned field, unsigned mode) {
+    if (!members_name(owner) || !profile_visibility_valid(field, mode)) {
+        return -1;
+    }
+    DurableRow row = {.kind = 'V', .actor = owner, .target = owner};
+    snprintf(row.text, sizeof(row.text), "%u %u", field, mode);
+    return append_profile(&row);
+}
+
 int profile_match(uint32_t u, uint32_t viewer, int field, const char *query) {
     if (!strcmp(query, "*"))
         return 1;
@@ -240,13 +267,4 @@ int profile_match(uint32_t u, uint32_t viewer, int field, const char *query) {
                 return 1;
         }
     return 0;
-}
-
-int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const char *text) {
-    if (!moderation_admin(actor) || !members_active(target) || field >= PROFILE_FIELDS)
-        return -1;
-    edit_actor = actor;
-    int ok = profile_set(target, field, text);
-    edit_actor = 0;
-    return ok;
 }

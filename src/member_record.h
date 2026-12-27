@@ -8,11 +8,10 @@
  * reserved bytes and leaves the last four bytes for the writer's checksum.
  * No account lookup, clock access, authorization or index updates occur here.
  */
+#include "member_frame.h"
 #include "preference_record.h"
 #include <stddef.h>
 #include <stdint.h>
-
-enum { MEMBER_ROW_BYTES = 128 };
 
 /** Seal a complete fixed or draft row. Reject a short prefix without writing. */
 int member_record_seal(unsigned char *row, size_t size);
@@ -110,7 +109,7 @@ typedef struct {
 /** G replaces all memberships, in ascending group order. */
 typedef struct {
     uint32_t actor;
-    uint32_t words[4];
+    uint32_t words[MEMBER_GROUP_WORDS];
 } MemberGroupsRecord;
 
 /** A g key is a group number rather than a member ID. */
@@ -136,8 +135,8 @@ void member_record_approval(unsigned char *row, uint32_t id, uint32_t actor, uin
 /** L replaces only the low word. G records all four words. */
 void member_record_level(unsigned char *row, uint32_t id, uint32_t actor, int level,
                          uint32_t groups, uint64_t when);
-void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[4],
-                          uint64_t when);
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
+                          const uint32_t words[MEMBER_GROUP_WORDS], uint64_t when);
 
 /** Borrowed byte spans, without terminators. Keep the source alive until the
  * index has copied the title. A decoded removal has all lengths and IDs zero.
@@ -148,7 +147,6 @@ typedef struct {
     size_t title_len, body_len;
 } MemberDraftRecord;
 
-enum { MEMBER_DRAFT_BODY_OFFSET = 112 };
 typedef enum { MEMBER_DRAFT_LIVE, MEMBER_DRAFT_SNAPSHOT } MemberDraftFormat;
 
 /** Read the first 128 bytes. Zero rejects the tag or length before any continuation. */

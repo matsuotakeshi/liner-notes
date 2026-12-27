@@ -5,13 +5,13 @@
 #include "app_limits.h"
 #include "durable.h"
 #include "journal_lock.h"
+#include "journal_number.h"
 #include "journal_retention.h"
+#include "store_limits.h"
 #include <stdlib.h>
 #include <inttypes.h>
 unsigned userlog_keep = 1000;
 int userlog_public;
-static uint32_t checked;
-static size_t checked_count;
 static char journal_path[4096];
 static Durable ledger_lock = {-1, 0, 0};
 typedef struct {
@@ -21,8 +21,18 @@ typedef struct {
 typedef struct {
     uint32_t id, user, connection;
     char kind;
-    uint64_t at, elapsed;
-    char transport[8];
+    uint64_t at;
+    /* Rebuilt during replay. Positions are one-based, zero means absent.
+     * No pointers into the growable event array survive an append. */
+    union {
+        size_t active_login;  /* C */
+        size_t last_duration; /* L */
+        uint64_t elapsed;     /* T, O, E, X */
+    };
+    union {
+        char transport[8];
+        uint64_t ordinal;
+    };
 } Event;
 typedef struct {
     uint64_t logins, elapsed, last;
@@ -30,20 +40,59 @@ typedef struct {
 static Durable journal = {-1, 0, 0};
 static Live live[CONNECTION_MAX];
 static Stats totals[MEMBER_MAX + 1];
+static Stats combined;
+static uint32_t highest_user;
 static Event *events;
 static size_t count, capacity;
 static int enabled;
-static int reserve(void) {
-    if (count < capacity)
-        return 1;
-    size_t next = capacity ? capacity * 2 : 256;
-    if (next < capacity || next > SIZE_MAX / sizeof(*events))
+static size_t closed_connections;
+static uint32_t checked;
+static size_t checked_count;
+
+static void add_usage(Stats *total, Stats delta) {
+    total->logins += delta.logins;
+    total->elapsed += delta.elapsed;
+    if (delta.last > total->last) {
+        total->last = delta.last;
+    }
+}
+
+/** Apply one validated summary, login or checkpoint delta to both scopes.
+ * @param user Nonzero member ID validated by the caller.
+ * @param delta Recorded usage only. Per-member overflow checks precede this
+ * update. The combined value keeps the unsigned sum used by USERSTATS ALL.
+ */
+static void record_usage(uint32_t user, Stats delta) {
+    if (user > highest_user) {
+        highest_user = user;
+    }
+    add_usage(&totals[user], delta);
+    add_usage(&combined, delta);
+}
+
+static size_t account_slots(void) {
+    return (size_t)highest_user + 1;
+}
+
+/* Reset the derived state together on close or before replaying a replacement.
+ * A replacement can reuse the event allocation, but never its old counts. */
+static void reset_history(void) {
+    count = 0;
+    closed_connections = 0;
+    checked = 0;
+    checked_count = 0;
+    memset(live, 0, sizeof(live));
+    memset(totals, 0, account_slots() * sizeof(*totals));
+    combined = (Stats){0};
+    highest_user = 0;
+}
+
+static int reserve_event(void) {
+    Event *grown = store_reserve_append(events, count, &capacity, 256, sizeof(*events));
+    if (!grown) {
         return 0;
-    Event *p = realloc(events, next * sizeof(*p));
-    if (!p)
-        return 0;
-    events = p;
-    capacity = next;
+    }
+    events = grown;
     return 1;
 }
 static Live *connection(uint32_t id) {
@@ -53,28 +102,24 @@ static Live *connection(uint32_t id) {
     return NULL;
 }
 /* Summary rows precede connection events and must be in canonical form. */
-static int apply_summary(const DurableRow *r) {
-    uint64_t logins;
-    uint64_t elapsed;
-    uint64_t last;
-    int n = 0;
-    char canonical[80];
-    if (count || !r->actor || r->target || totals[r->actor].logins ||
-        sscanf(r->text, "%" SCNu64 " %" SCNu64 " %" SCNu64 "%n", &logins, &elapsed, &last, &n) !=
-            3 ||
-        r->text[n] || !logins || last > 253402300799ULL) {
+static int apply_summary(const DurableRow *row) {
+    if (count || !row->actor || row->target || totals[row->actor].logins) {
         return 0;
     }
-    snprintf(canonical, sizeof(canonical), "%" PRIu64 " %" PRIu64 " %" PRIu64, logins, elapsed,
-             last);
-    if (strcmp(canonical, r->text)) {
+    const char *cursor = row->text;
+    Stats summary;
+    if (!journal_number64(&cursor, UINT64_MAX, ' ', &summary.logins) || !summary.logins ||
+        !journal_number64(&cursor, UINT64_MAX, ' ', &summary.elapsed) ||
+        !journal_number64(&cursor, UINT64_C(253402300799), '\0', &summary.last)) {
         return 0;
     }
-    totals[r->actor] = (Stats){logins, elapsed, last};
+    record_usage(row->actor, summary);
     return 1;
 }
 
-static int apply_login(Live *l, const DurableRow *r) {
+/* Summaries precede all logins, including after retention. Return the
+ * resulting one-based ordinal, or zero if the login was rejected. */
+static uint64_t apply_login(Live *l, const DurableRow *r) {
     if (!r->actor || l->user || *r->text) {
         return 0;
     }
@@ -83,11 +128,8 @@ static int apply_login(Live *l, const DurableRow *r) {
     }
     l->user = r->actor;
     l->elapsed = 0;
-    totals[l->user].logins++;
-    if (r->time > totals[l->user].last) {
-        totals[l->user].last = r->time;
-    }
-    return 1;
+    record_usage(l->user, (Stats){.logins = 1, .last = r->time});
+    return totals[l->user].logins;
 }
 
 static int apply_duration(Live *l, const DurableRow *r) {
@@ -103,111 +145,147 @@ static int apply_duration(Live *l, const DurableRow *r) {
         if (UINT64_MAX - totals[l->user].elapsed < delta) {
             return 0;
         }
-        totals[l->user].elapsed += delta;
+        record_usage(l->user, (Stats){.elapsed = delta});
     }
     l->elapsed = elapsed;
     return 1;
 }
 
-static int apply(void *unused, const DurableRow *r) {
-    (void)unused;
-    if (r->actor > MEMBER_MAX) {
+/* Logout leaves the connection open for another member. */
+static int closes_connection(char kind) {
+    return kind == 'E' || kind == 'X';
+}
+
+/** Resolve a connection in this ledger after its summary prefix.
+ * @param id Journal ID of the connection start, not a runtime slot.
+ * @param before Exclusive event index, at most count.
+ * @return Borrowed start until the next append or reset, or NULL if absent.
+ */
+static Event *connection_start(uint32_t id, size_t before) {
+    if (!before || id < events[0].id) {
+        return NULL;
+    }
+    size_t start = id - events[0].id;
+    if (start >= before || events[start].kind != 'C' || events[start].id != id) {
+        return NULL;
+    }
+    return &events[start];
+}
+
+/** Update the start and login positions just before storing an accepted event.
+ * @param event Validated login or duration record for the reserved slot at count.
+ * A checkpoint replaces the previous one. Logout or disconnect seals the
+ * duration even if the same member returns.
+ */
+static void index_session(const Event *event) {
+    Event *start = connection_start(event->connection, count);
+    if (!start) {
+        return;
+    }
+    if (event->kind == 'L') {
+        start->active_login = count + 1;
+    } else if (start->active_login) {
+        events[start->active_login - 1].last_duration = count + 1;
+        if (event->kind != 'T') {
+            start->active_login = 0;
+        }
+    }
+}
+
+/** Apply one event to a reserved entry and the selected connection.
+ * The live writer supplies its slot. Replay resolves the recorded connection
+ * number instead, because runtime slot numbers are never stored on disk. */
+static int apply_event(void *context, const DurableRow *row) {
+    Live *slot = context;
+    if (!slot || slot->id != row->target || row->actor > MEMBER_MAX) {
         return 0;
     }
-    if (r->kind == 'S') {
-        return apply_summary(r);
-    }
-    if (!reserve()) {
-        return 0;
-    }
-    Live *l = NULL;
-    uint64_t elapsed = 0;
-    if (r->kind == 'C') {
-        if (r->actor || r->target || (strcmp(r->text, "TELNET") && strcmp(r->text, "RAW"))) {
+    Event event = {.id = row->sequence, .user = row->actor, .kind = row->kind, .at = row->time};
+    if (row->kind == 'C') {
+        if (row->actor || row->target ||
+            (strcmp(row->text, "TELNET") && strcmp(row->text, "RAW"))) {
             return 0;
         }
-        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-            if (!live[i].id) {
-                l = &live[i];
-                break;
-            }
-        }
-        if (!l) {
+        slot->id = row->sequence;
+        event.active_login = 0;
+        snprintf(event.transport, sizeof(event.transport), "%.7s", row->text);
+    } else if (row->kind == 'L') {
+        event.last_duration = 0;
+        event.ordinal = apply_login(slot, row);
+        if (!event.ordinal) {
             return 0;
         }
-        l->id = r->sequence;
     } else {
-        l = connection(r->target);
-        if (!l) {
+        if (!apply_duration(slot, row)) {
             return 0;
         }
-        if (r->kind == 'L') {
-            if (!apply_login(l, r)) {
-                return 0;
-            }
-        } else {
-            if (!apply_duration(l, r)) {
-                return 0;
-            }
-            elapsed = l->elapsed;
-        }
+        event.elapsed = slot->elapsed;
     }
-    Event e = {r->sequence, r->actor, r->kind == 'C' ? r->sequence : r->target, r->kind, r->time,
-               elapsed,     {0}};
-    if (r->kind == 'C') {
-        snprintf(e.transport, sizeof(e.transport), "%.7s", r->text);
+    event.connection = slot->id;
+    if (event.kind != 'C') {
+        index_session(&event);
     }
-    events[count++] = e;
-    if (r->kind == 'E' || r->kind == 'X') {
-        memset(l, 0, sizeof(*l));
-    } else if (r->kind == 'O') {
-        l->user = 0;
-        l->elapsed = l->start = l->checkpoint = 0;
+    events[count++] = event;
+    if (closes_connection(row->kind)) {
+        closed_connections++;
+        memset(slot, 0, sizeof(*slot));
+    } else if (row->kind == 'O') {
+        slot->user = 0;
+        slot->elapsed = slot->start = slot->checkpoint = 0;
     }
     return 1;
 }
-static int append(char kind, Live *l, uint64_t elapsed, const char *text, uint32_t user) {
-    if (!reserve())
+
+static int replay(void *unused, const DurableRow *row) {
+    (void)unused;
+    if (row->actor > MEMBER_MAX) {
         return 0;
-    DurableRow row = {0};
-    row.kind = kind;
-    row.target = l ? l->id : 0;
-    row.actor = user;
-    if (text)
+    }
+    if (row->kind == 'S') {
+        return apply_summary(row);
+    }
+    /* A connection start targets zero, selecting the first vacant slot. */
+    return reserve_event() && apply_event(connection(row->target), row);
+}
+
+static int append(char kind, Live *slot, uint64_t elapsed, const char *text, uint32_t user) {
+    if (!reserve_event()) {
+        return 0;
+    }
+    DurableRow row = {.kind = kind, .target = slot->id, .actor = user};
+    if (text) {
         snprintf(row.text, sizeof(row.text), "%s", text);
-    else
+    } else {
         snprintf(row.text, sizeof(row.text), "%" PRIu64, elapsed);
-    if (!dj_append(&journal, &row) || !apply(NULL, &row)) {
-        journal.broken = 1;
-        return 0;
     }
-    return 1;
+    return dj_append_apply(&journal, &row, apply_event, slot);
 }
+
 int userlog_open(const char *base) {
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s.userlog", base);
     return n > 0 && (size_t)n < sizeof(path) && userlog_open_file(path);
 }
-static int empty_lock(void *ctx, const DurableRow *row) {
-    (void)ctx;
-    (void)row;
-    return 0;
-}
 int userlog_open_file(const char *path) {
     userlog_close();
-    if (strlen(path) >= sizeof(journal_path))
+    if (strlen(path) >= sizeof(journal_path)) {
         return 0;
+    }
     strcpy(journal_path, path);
     char lockpath[4120];
     snprintf(lockpath, sizeof(lockpath), "%s.lock", path);
-    if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", empty_lock, NULL))
+    if (!dj_open(&ledger_lock, lockpath, "LNULOCK1", NULL, NULL)) {
         return 0;
-    if (!dj_open(&journal, path, "LNUSER01", apply, NULL))
+    }
+    if (!dj_open(&journal, path, "LNUSER01", replay, NULL)) {
         return 0;
+    }
     /* A crash has no reliable end time. Keep only checkpointed duration. */
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
-        if (live[i].id && !append('X', &live[i], live[i].elapsed, NULL, live[i].user))
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        if (live[i].id && !append('X', &live[i], live[i].elapsed, NULL, live[i].user)) {
             return 0;
+        }
+    }
     enabled = 1;
     return userlog_maintain();
 }
@@ -216,29 +294,25 @@ void userlog_close(void) {
     dj_close(&ledger_lock);
     free(events);
     events = NULL;
-    count = capacity = 0;
-    memset(live, 0, sizeof(live));
-    memset(totals, 0, sizeof(totals));
+    capacity = 0;
+    reset_history();
     enabled = 0;
-    checked = 0;
-    checked_count = 0;
 }
 int userlog_connect(int slot, const char *transport, uint64_t now) {
-    if (!enabled)
+    if (!enabled) {
         return 1;
-    if (slot < 0 || slot >= CONNECTION_MAX || live[slot].id)
-        return 0;
-    if (!append('C', NULL, 0, transport, 0))
-        return 0;
-    /* Replay uses the first free slot; runtime slots can have different holes. */
-    Live *l = connection(journal.sequence);
-    if (l != &live[slot]) {
-        live[slot] = *l;
-        memset(l, 0, sizeof(*l));
     }
-    live[slot].start = live[slot].checkpoint = now;
+    if (slot < 0 || slot >= CONNECTION_MAX || live[slot].id) {
+        return 0;
+    }
+    Live *entry = &live[slot];
+    if (!append('C', entry, 0, transport, 0)) {
+        return 0;
+    }
+    entry->start = entry->checkpoint = now;
     return 1;
 }
+
 int userlog_update(int slot, uint32_t user, uint64_t now) {
     if (!enabled)
         return 1;
@@ -301,8 +375,42 @@ static HistoryWindow history_window(uint32_t cursor) {
     return (HistoryWindow){position, lower};
 }
 
+/* Consume every visited row, even when it cannot appear in the result.
+ * Call only while the output page has room, so the cursor never skips a row. */
+static int advance_history(HistoryWindow *window, uint32_t user, int all) {
+    while (window->position > window->lower) {
+        const Event *event = &events[--window->position];
+        if (event->kind != 'T' && (all || event->user == user)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static uint32_t history_continuation(HistoryWindow window) {
     return window.position ? (uint32_t)(window.position + 1) : 0;
+}
+
+/** Combine lifetime totals with the time not yet recorded for each active slot.
+ * @param user Validated member, including zero for an empty personal scope.
+ * @param all Include every registered member regardless of user.
+ * @param now Monotonic milliseconds at the time of the request.
+ * @return Totals with elapsed milliseconds and the original login timestamp.
+ * Reading statistics never advances a checkpoint.
+ */
+static Stats usage_totals(uint32_t user, int all, uint64_t now) {
+    Stats sum = all ? combined : totals[user];
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        const Live *slot = &live[i];
+        if (!slot->user || (!all && slot->user != user) || now < slot->start) {
+            continue;
+        }
+        uint64_t duration = now - slot->start;
+        if (duration > slot->elapsed) {
+            sum.elapsed += duration - slot->elapsed;
+        }
+    }
+    return sum;
 }
 
 const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now,
@@ -314,32 +422,19 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
     }
     page->user = all ? 0 : user;
     if (stats) {
-        uint64_t elapsed = 0;
-        for (uint32_t i = all ? 1 : user; i <= (all ? MEMBER_MAX : user); i++) {
-            page->logins += totals[i].logins;
-            elapsed += totals[i].elapsed;
-            if (totals[i].last > page->last) {
-                page->last = totals[i].last;
-            }
-        }
-        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-            if (live[i].user && (all || live[i].user == user) && now >= live[i].start &&
-                now - live[i].start >= live[i].elapsed) {
-                elapsed += now - live[i].start - live[i].elapsed;
-            }
-        }
-        page->seconds = elapsed / 1000;
+        Stats usage = usage_totals(user, all, now);
+        page->logins = usage.logins;
+        page->last = usage.last;
+        page->seconds = usage.elapsed / 1000;
         return NULL;
     }
     HistoryWindow window = history_window(cursor);
-    while (window.position > window.lower &&
-           page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
-        const Event *e = &events[--window.position];
-        if (e->kind == 'T' || (!all && e->user != user)) {
-            continue;
-        }
+    while (page->count < sizeof(page->rows) / sizeof(page->rows[0]) &&
+           advance_history(&window, user, all)) {
+        const Event *e = &events[window.position];
+        uint64_t seconds = e->kind == 'C' || e->kind == 'L' ? 0 : e->elapsed / 1000;
         page->rows[page->count++] =
-            (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, e->elapsed / 1000};
+            (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, seconds};
     }
     page->next = history_continuation(window);
     return NULL;
@@ -377,25 +472,14 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
     }
     finish_log_page(&reply, page.next);
 }
-/* Retain complete connection graphs plus lifetime totals. No live session is
- * discarded. The separate ledger lock survives atomic snapshot replacement. */
-static int snapshot_row(Durable *next, char kind, uint32_t actor, uint32_t target, uint64_t at,
-                        const char *text) {
-    size_t n = strlen(text);
-    if (n > DJ_TEXT || next->sequence == UINT32_MAX) {
-        return 0;
-    }
-    return dj_snapshot(next->fd, kind, ++next->sequence, actor, target, at, text, n);
-}
-/* Keep complete connections, including every live one. Remove the kept
- * events from the lifetime baseline before replaying them in the new log. */
-static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
-    memcpy(base, totals, sizeof(totals));
-    unsigned retained = 0;
-    for (size_t i = count; i > 0; i--) {
+/* Keep the most recent complete connections and every live one. */
+static void select_connections(unsigned char *keep) {
+    unsigned remaining = userlog_keep;
+    for (size_t i = count; i > 0 && remaining; i--) {
         const Event *e = &events[i - 1];
-        if ((e->kind == 'E' || e->kind == 'X') && retained++ < userlog_keep) {
+        if (closes_connection(e->kind)) {
             keep[e->connection] = 1;
+            remaining--;
         }
     }
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
@@ -403,6 +487,16 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
             keep[live[i].id] = 1;
         }
     }
+}
+
+/* Remove retained logins and checkpoint deltas from the lifetime baseline.
+ * The per-connection clock is needed only here, before ID remapping. */
+static int retention_baseline(const unsigned char *keep, size_t slots, Stats *base) {
+    uint64_t *previous = calloc(slots, sizeof(*previous));
+    if (!previous) {
+        return 0;
+    }
+    memcpy(base, totals, account_slots() * sizeof(*base));
     for (size_t i = 0; i < count; i++) {
         const Event *e = &events[i];
         if (!keep[e->connection] || !e->user) {
@@ -416,56 +510,88 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
             previous[e->connection] = e->kind == 'O' ? 0 : e->elapsed;
         }
     }
+    free(previous);
+    return 1;
 }
 
 static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
                                uint32_t *mapping) {
-    int ok = 1;
-    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++) {
-        if (base[i].logins) {
-            char text[100];
-            snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
-                     base[i].elapsed, base[i].last);
-            ok = snapshot_row(next, 'S', i, 0, 0, text);
+    for (uint32_t i = 1; i <= highest_user; i++) {
+        if (!base[i].logins) {
+            continue;
+        }
+        char text[100];
+        snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
+                 base[i].elapsed, base[i].last);
+        if (!dj_snapshot(next, 'S', i, 0, 0, text)) {
+            return 0;
         }
     }
-    for (size_t i = 0; i < count && ok; i++) {
+    for (size_t i = 0; i < count; i++) {
         const Event *e = &events[i];
         if (!keep[e->connection]) {
             continue;
         }
-        char text[32];
         if (e->kind == 'C') {
-            mapping[e->connection] = next->sequence + 1;
-            ok = snapshot_row(next, 'C', 0, 0, e->at, e->transport);
-        } else {
-            if (e->kind == 'L') {
-                text[0] = 0;
-            } else {
-                snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+            if (!dj_snapshot(next, 'C', 0, 0, e->at, e->transport)) {
+                return 0;
             }
-            ok = snapshot_row(next, e->kind, e->user, mapping[e->connection], e->at, text);
+            mapping[e->connection] = next->sequence;
+            continue;
+        }
+        char text[32] = {0};
+        if (e->kind != 'L') {
+            snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+        }
+        if (!dj_snapshot(next, e->kind, e->user, mapping[e->connection], e->at, text)) {
+            return 0;
         }
     }
+    return 1;
+}
+
+/** Prepare a synchronized ledger and a matching copy of the current runtime
+ * slots without touching live state. The caller owns next even on failure.
+ * Only successful staging makes the temporary name and saved slots usable.
+ */
+static int stage_retention(Durable *next, char *temporary, size_t path_capacity,
+                           Live saved[CONNECTION_MAX]) {
+    size_t slots = (size_t)journal.sequence + 1;
+    unsigned char *keep = calloc(slots, 1);
+    Stats *base = malloc(account_slots() * sizeof(*base));
+    uint32_t *mapping = NULL;
+    if (keep && base) {
+        select_connections(keep);
+        if (retention_baseline(keep, slots, base)) {
+            mapping = calloc(slots, sizeof(*mapping));
+        }
+    }
+    int ok = mapping != NULL;
+    if (ok) {
+        next->fd = journal_retention_open(journal_path, temporary, path_capacity);
+        ok = next->fd >= 0 && journal_write_exact(next->fd, "LNUSER01", 8) &&
+             write_retained_rows(next, base, keep, mapping) && DJ_SYNC(next->fd) == 0;
+    }
+    if (ok) {
+        memcpy(saved, live, sizeof(live));
+        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+            if (saved[i].id) {
+                saved[i].id = mapping[saved[i].id];
+            }
+        }
+    }
+    free(keep);
+    free(mapping);
+    free(base);
     return ok;
 }
 
-/* Windows closes both handles before replacement. POSIX retains the old
- * journal on rename failure and syncs the directory after success. */
+/* The connection ledger always replays the replacement under its separate lock. */
 static int replace_journal(Durable *next, const char *temporary) {
-#ifdef _WIN32
-    dj_close(&journal);
-    dj_close(next);
-    if (!MoveFileExA(temporary, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        journal.broken = 1;
+    if (!dj_replace_snapshot(&journal, next, temporary, journal_path)) {
         return 0;
     }
-#else
-    if (storage_rename(temporary, journal_path)) {
-        dj_close(next);
-        return 0;
-    }
-    dj_close(&journal);
+#ifndef _WIN32
     dj_close(next);
     if (!journal_sync_parent(journal_path)) {
         journal.broken = 1;
@@ -475,6 +601,8 @@ static int replace_journal(Durable *next, const char *temporary) {
     return 1;
 }
 
+/* Retain complete connection graphs plus lifetime totals. No live session is
+ * discarded. The separate ledger lock survives atomic snapshot replacement. */
 int userlog_maintain(void) {
     if (!enabled || !userlog_keep) {
         return 1;
@@ -487,64 +615,21 @@ int userlog_maintain(void) {
     }
     checked = journal.sequence;
     checked_count = count;
-    size_t closed = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (events[i].kind == 'E' || events[i].kind == 'X') {
-            closed++;
-        }
-    }
-    if (closed <= userlog_keep) {
+    if (closed_connections <= userlog_keep) {
         return 1;
     }
-    size_t slots = (size_t)journal.sequence + 1;
-    unsigned char *keep = calloc(slots, 1);
-    uint32_t *mapping = calloc(slots, sizeof(*mapping));
-    uint64_t *previous = calloc(slots, sizeof(*previous));
-    Stats *base = malloc(sizeof(totals));
-    if (!keep || !mapping || !previous || !base) {
-        free(keep);
-        free(mapping);
-        free(previous);
-        free(base);
-        return 0;
-    }
-    retention_baseline(keep, previous, base);
+    Durable next = {.fd = -1};
     char temporary[4160];
-    int fd = journal_retention_open(journal_path, temporary, sizeof(temporary));
-    Durable next = {fd, 0, 0};
-    int ok = fd >= 0;
-    unsigned char magic[] = "LNUSER01";
-    if (ok && dj_io(fd, magic, 8, 1) != 8) {
-        ok = 0;
-    }
-    if (ok) {
-        ok = write_retained_rows(&next, base, keep, mapping);
-    }
-    if (ok && DJ_SYNC(fd)) {
-        ok = 0;
-    }
     Live saved[CONNECTION_MAX];
-    memcpy(saved, live, sizeof(saved));
-    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
-        if (saved[i].id) {
-            saved[i].id = mapping[saved[i].id];
-        }
-    }
-    free(keep);
-    free(mapping);
-    free(previous);
-    free(base);
-    if (!ok) {
+    if (!stage_retention(&next, temporary, sizeof(temporary), saved)) {
         dj_close(&next);
         return 0;
     }
     if (!replace_journal(&next, temporary)) {
         return 0;
     }
-    count = 0;
-    memset(live, 0, sizeof(live));
-    memset(totals, 0, sizeof(totals));
-    if (!dj_open(&journal, journal_path, "LNUSER01", apply, NULL)) {
+    reset_history();
+    if (!dj_open(&journal, journal_path, "LNUSER01", replay, NULL)) {
         journal.broken = 1;
         return 0;
     }
@@ -554,28 +639,34 @@ int userlog_maintain(void) {
     return 1;
 }
 
-/* One connection can have multiple logins. Stop at the first logout or
- * disconnect after this login, including the last checkpoint on a crash. */
-static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSessionRow *row) {
-    const Event *e = &events[index];
-    uint64_t end = 0;
-    uint64_t elapsed = 0;
-    const char *transport = "UNKNOWN";
-    for (size_t i = index; i > 0; i--) {
-        if (events[i - 1].kind == 'C' && events[i - 1].connection == e->connection) {
-            transport = events[i - 1].transport;
-            break;
-        }
-    }
-    for (size_t i = index + 1; i < count; i++) {
-        if (events[i].connection == e->connection && strchr("TOEX", events[i].kind)) {
-            elapsed = events[i].elapsed;
-            if (events[i].kind != 'T') {
-                end = events[i].at;
+/** Preserve lookup for a login with target zero accepted by legacy replay.
+ * @param login Index of a login without a matching connection start.
+ * @return Borrowed duration event until append or reset, or NULL if absent.
+ */
+static const Event *unlinked_duration(size_t login) {
+    const Event *last = NULL;
+    for (size_t i = login + 1; i < count; i++) {
+        if (events[i].connection == events[login].connection && strchr("TOEX", events[i].kind)) {
+            last = &events[i];
+            if (last->kind != 'T') {
                 break;
             }
         }
     }
+    return last;
+}
+
+static void session_row(size_t index, uint64_t now, UserlogSessionRow *row) {
+    const Event *e = &events[index];
+    const Event *start = connection_start(e->connection, index);
+    const Event *last = NULL;
+    if (!start) {
+        last = unlinked_duration(index);
+    } else if (e->last_duration) {
+        last = &events[e->last_duration - 1];
+    }
+    uint64_t end = last && last->kind != 'T' ? last->at : 0;
+    uint64_t elapsed = last ? last->elapsed : 0;
     if (!end) {
         Live *l = connection(e->connection);
         if (l && l->user == e->user && now >= l->start) {
@@ -587,8 +678,8 @@ static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSess
                                .login_at = e->at,
                                .logout_at = end,
                                .seconds = elapsed / 1000,
-                               .ordinal = number};
-    strcpy(row->transport, transport);
+                               .ordinal = e->ordinal};
+    strcpy(row->transport, start ? start->transport : "UNKNOWN");
 }
 
 const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64_t now,
@@ -598,32 +689,14 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
     if (error) {
         return error;
     }
-    /* A login's ordinal is its member's lifetime count minus newer logins. */
-    uint64_t *newer = calloc(MEMBER_MAX + 1, sizeof(*newer));
-    if (!newer) {
-        return "ERR userlog allocation\r\n";
-    }
     HistoryWindow window = history_window(cursor);
-    for (size_t i = count; i > window.position; i--) {
-        if (events[i - 1].kind == 'L') {
-            newer[events[i - 1].user]++;
+    while (page->count < sizeof(page->rows) / sizeof(page->rows[0]) &&
+           advance_history(&window, user, all)) {
+        if (events[window.position].kind == 'L') {
+            session_row(window.position, now, &page->rows[page->count++]);
         }
-    }
-    while (window.position > window.lower &&
-           page->count < sizeof(page->rows) / sizeof(page->rows[0])) {
-        const Event *e = &events[--window.position];
-        if (e->kind != 'L') {
-            continue;
-        }
-        uint64_t number = totals[e->user].logins - newer[e->user];
-        newer[e->user]++;
-        if (!all && e->user != user) {
-            continue;
-        }
-        session_row(window.position, number, now, &page->rows[page->count++]);
     }
     page->next = history_continuation(window);
-    free(newer);
     return NULL;
 }
 

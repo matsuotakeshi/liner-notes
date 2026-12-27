@@ -9,19 +9,32 @@
 #include <stdio.h>
 #include <string.h>
 
-static int vs_setting(uint32_t user, const char *key, uint64_t *stamp) {
-    return member_settings_repository_check_get(user, MEMBER_CHECK_VS, key, stamp);
+static sqlite3_stmt *vs_statement(const char *sql, uint32_t user) {
+    sqlite3_stmt *s = feature_key_stmt(sql, user);
+    if (s && sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) != SQLITE_OK) {
+        sqlite3_finalize(s);
+        return NULL;
+    }
+    return s;
+}
+
+static sqlite3_stmt *prepare_vs_write(uint32_t user) {
+    const char *sql = "INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?1,?2,?3,?4)"
+                      " ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=excluded.stamp";
+    return vs_statement(sql, user);
+}
+
+/* Reset retains the member and kind. Copy the key because a subtree write
+ * reuses the caller's buffer for each timestamp and presence marker. */
+static int write_vs_value(sqlite3_stmt *s, const char *key, uint64_t stamp) {
+    return sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK &&
+           sqlite3_bind_text(s, 4, key, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+           sqlite3_step(s) == SQLITE_DONE && sqlite3_reset(s) == SQLITE_OK;
 }
 
 static int vs_put(uint32_t user, const char *key, uint64_t stamp) {
-    sqlite3_stmt *s =
-        feature_stmt("INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?1,?2,?3,?4)"
-                     " ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=excluded.stamp");
-    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-             sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) == SQLITE_OK &&
-             sqlite3_bind_int64(s, 3, (sqlite3_int64)stamp) == SQLITE_OK &&
-             sqlite3_bind_text(s, 4, key, -1, SQLITE_STATIC) == SQLITE_OK &&
-             sqlite3_step(s) == SQLITE_DONE;
+    sqlite3_stmt *s = prepare_vs_write(user);
+    int ok = s && write_vs_value(s, key, stamp);
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
@@ -47,27 +60,35 @@ static void read_page(const BoardRequest *q, BoardResult *r, const ArticleActor 
     }
 }
 
+/* Keep the statement, not a snapshot of board access or of the mask rows.
+ * The first eligible board beyond a full page is the continuation cursor. */
 static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
-    ArticleOutcome result;
+    sqlite3_stmt *reader = NULL;
+    uint32_t next = 0;
     MmmScanList list = {0};
     for (uint32_t b = q->cursor ? q->cursor : 1; b <= CATALOG_MAX; b++) {
         if (!catalog_exists(b) || (q->number && !catalog_under(b, q->number))) {
             continue;
         }
         ArticleBoardEntry entry;
-        result = article_enter_board(actor, b, &entry);
+        ArticleOutcome result = article_enter_board(actor, b, &entry);
         if (result == ARTICLE_BOARD_DENIED ||
             (result == ARTICLE_OK && (entry.password_board || entry.menu))) {
             continue;
         }
         if (result != ARTICLE_OK) {
+            sqlite3_finalize(reader);
             board_post_result(result, r);
             return;
         }
         char key[24];
         uint64_t masked = 0;
         snprintf(key, sizeof(key), "mask:%u", b);
-        if (!vs_setting(q->user, key, &masked)) {
+        if (!reader) {
+            reader = feature_scoped_reader(q->user, MEMBER_CHECK_VS);
+        }
+        if (!feature_read_scope(reader, key, &masked)) {
+            sqlite3_finalize(reader);
             r->feedback.failed = 1;
             return;
         }
@@ -75,11 +96,18 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
             continue;
         }
         if (list.count == MMM_SCAN_MAX) {
-            r->service_next = b;
+            next = b;
             break;
         }
         list.rows[list.count].board = b;
         strcpy(list.rows[list.count++].title, entry.title);
+    }
+    if (sqlite3_finalize(reader) != SQLITE_OK) {
+        r->feedback.failed = 1;
+        return;
+    }
+    if (next) {
+        r->service_next = next;
     }
     OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
 }
@@ -93,35 +121,36 @@ static int read_position(uint32_t user, uint32_t board, uint64_t fallback, uint6
     char key[24];
     uint64_t since = 0;
     uint64_t present = 0;
+    sqlite3_stmt *reader = feature_scoped_reader(user, MEMBER_CHECK_VS);
     snprintf(key, sizeof(key), "%u:0", board);
-    if (!vs_setting(user, key, &since)) {
-        return 0;
+    int ok = feature_read_scope(reader, key, &since);
+    if (ok) {
+        snprintf(key, sizeof(key), "position:%u", board);
+        ok = feature_read_scope(reader, key, &present);
     }
-    snprintf(key, sizeof(key), "position:%u", board);
-    if (!vs_setting(user, key, &present)) {
+    if (sqlite3_finalize(reader) != SQLITE_OK || !ok) {
         return 0;
     }
     *out = present ? since : fallback;
     return 1;
 }
 
-static int write_position(uint32_t user, uint32_t board, uint64_t stamp) {
+static int write_position(sqlite3_stmt *s, uint32_t board, uint64_t stamp) {
     char key[24];
     snprintf(key, sizeof(key), "%u:0", board);
-    if (!vs_put(user, key, stamp)) {
+    if (!write_vs_value(s, key, stamp)) {
         return 0;
     }
     snprintf(key, sizeof(key), "position:%u", board);
-    return vs_put(user, key, 1);
+    return write_vs_value(s, key, 1);
 }
 
 /* Only explicit board positions are reset. Keep the mask and reading mode. */
 static int reset_positions(const MemberActor *own, uint64_t stamp) {
-    sqlite3_stmt *s = feature_stmt("DELETE FROM news_scoped WHERE user=?1 AND kind=?2"
-                                   " AND (scope GLOB '*:0' OR scope GLOB 'position:*')");
-    int cleared = s && sqlite3_bind_int64(s, 1, own->user) == SQLITE_OK &&
-                  sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) == SQLITE_OK &&
-                  sqlite3_step(s) == SQLITE_DONE;
+    const char *sql = "DELETE FROM news_scoped WHERE user=?1 AND kind=?2"
+                      " AND (scope GLOB '*:0' OR scope GLOB 'position:*')";
+    sqlite3_stmt *s = vs_statement(sql, own->user);
+    int cleared = s && sqlite3_step(s) == SQLITE_DONE;
     return sqlite3_finalize(s) == SQLITE_OK && cleared &&
            member_core_sequencer_set(own, MEMBER_CHECK_VS, stamp) == MEMBER_CORE_OK;
 }
@@ -130,7 +159,9 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
     int subtree = q->action == VS_POINTER && q->scope;
     uint32_t start = subtree ? 1 : q->number;
     uint32_t last = subtree || q->number > CATALOG_MAX ? CATALOG_MAX : q->number;
-    for (uint32_t board = start; board <= last; board++) {
+    sqlite3_stmt *writer = NULL;
+    int ok = 1;
+    for (uint32_t board = start; ok && board <= last; board++) {
         if (board != q->number && (!catalog_exists(board) || !catalog_under(board, q->number))) {
             continue;
         }
@@ -140,24 +171,28 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
             continue;
         }
         if (access != ARTICLE_OK) {
-            return 0;
+            ok = 0;
+            break;
         }
         uint64_t stamp = q->until;
         if (q->action == VS_COMMIT) {
             /* An older scan finishing later must not undo a newer commit. */
             uint64_t previous;
             if (!read_position(q->user, board, fallback, &previous)) {
-                return 0;
+                ok = 0;
+                break;
             }
             if (stamp < previous) {
                 stamp = previous;
             }
         }
-        if (!write_position(q->user, board, stamp)) {
-            return 0;
+        /* Do not prepare a write until the first eligible board. */
+        if (!writer) {
+            writer = prepare_vs_write(q->user);
         }
+        ok = writer && write_position(writer, board, stamp);
     }
-    return 1;
+    return sqlite3_finalize(writer) == SQLITE_OK && ok;
 }
 
 static int save_positions(const BoardRequest *q, const ArticleActor *actor, const MemberActor *own,
@@ -188,7 +223,8 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
     }
     if (q->action == VS_MODE_GET) {
         uint64_t mode = 0;
-        if (!vs_setting(q->user, "mode", &mode) || mode > 1) {
+        if (!member_settings_repository_check_get(q->user, MEMBER_CHECK_VS, "mode", &mode) ||
+            mode > 1) {
             r->feedback.failed = 1;
         } else {
             r->service_number = (uint32_t)mode;

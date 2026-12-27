@@ -6,11 +6,12 @@
 
 int mmm_signature_load(uint32_t user, MmmSignature *out) {
     memset(out, 0, sizeof(*out));
-    sqlite3_stmt *s = feature_ready_stmt("SELECT body,automatic FROM mmm_signatures WHERE user=?");
+    sqlite3_stmt *s =
+        feature_ready_key_stmt("SELECT body,automatic FROM mmm_signatures WHERE user=?", user);
     if (!s) {
         return 0;
     }
-    int rc = sqlite3_bind_int64(s, 1, user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int rc = sqlite3_step(s);
     int ok = rc == SQLITE_DONE;
     if (rc == SQLITE_ROW) {
         const char *body = (const char *)sqlite3_column_text(s, 0);
@@ -33,15 +34,16 @@ int mmm_signature_load(uint32_t user, MmmSignature *out) {
 }
 
 int mmm_signature_store(uint32_t user, const MmmSignature *signature) {
-    sqlite3_stmt *s = feature_ready_stmt(
+    sqlite3_stmt *s = feature_ready_key_stmt(
         *signature->body
             ? "INSERT INTO mmm_signatures(user,body,automatic) VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET body=excluded.body,automatic=excluded.automatic"
-            : "DELETE FROM mmm_signatures WHERE user=?");
+            : "DELETE FROM mmm_signatures WHERE user=?",
+        user);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
-    if (ok && *signature->body) {
+    int ok = 1;
+    if (*signature->body) {
         ok = sqlite3_bind_text(s, 2, signature->body, -1, SQLITE_STATIC) == SQLITE_OK &&
              sqlite3_bind_int(s, 3, signature->automatic) == SQLITE_OK;
     }
@@ -53,11 +55,12 @@ int mmm_signature_store(uint32_t user, const MmmSignature *signature) {
 
 int mmm_notes_label_get(uint32_t board, char out[MMM_LABEL_MAX + 1]) {
     *out = 0;
-    sqlite3_stmt *s = feature_ready_stmt("SELECT label FROM mmm_board_labels WHERE board=?");
+    sqlite3_stmt *s =
+        feature_ready_key_stmt("SELECT label FROM mmm_board_labels WHERE board=?", board);
     if (!s) {
         return 0;
     }
-    int rc = sqlite3_bind_int64(s, 1, board) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
+    int rc = sqlite3_step(s);
     int ok = rc == SQLITE_DONE;
     if (rc == SQLITE_ROW && sqlite3_column_type(s, 0) == SQLITE_TEXT) {
         const char *label = (const char *)sqlite3_column_text(s, 0);
@@ -102,15 +105,16 @@ int mmm_notes_label_lookup(const char *label, uint32_t *board) {
 }
 
 int mmm_notes_label_save(uint32_t board, const char *label) {
-    sqlite3_stmt *s = feature_ready_stmt(
+    sqlite3_stmt *s = feature_ready_key_stmt(
         *label
             ? "INSERT INTO mmm_board_labels(board,label) VALUES(?,?) ON CONFLICT(board) DO UPDATE SET label=excluded.label"
-            : "DELETE FROM mmm_board_labels WHERE board=?");
+            : "DELETE FROM mmm_board_labels WHERE board=?",
+        board);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, board) == SQLITE_OK;
-    if (ok && *label) {
+    int ok = 1;
+    if (*label) {
         ok = sqlite3_bind_text(s, 2, label, -1, SQLITE_STATIC) == SQLITE_OK;
     }
     int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;
@@ -123,6 +127,8 @@ int mmm_notes_label_save(uint32_t board, const char *label) {
 static int scanlist_load(uint32_t user, uint32_t out[MMM_SCAN_MAX], unsigned *count,
                          const char *sql) {
     *count = 0;
+    /* Preparation failure leaves the array untouched. Bind and read failures
+     * clear it, so these two steps must stay distinguishable here. */
     sqlite3_stmt *s = feature_ready_stmt(sql);
     if (!s) {
         return 0;
@@ -181,15 +187,15 @@ int flat_scanlist_load(FlatScanProfile profile, uint32_t user, uint32_t out[MMM_
 
 /* Delete only the current user's rows inside the caller's savepoint. */
 static int clear_scan_rows(uint32_t user, const char *sql) {
-    sqlite3_stmt *s = feature_ready_stmt(sql);
-    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
+    sqlite3_stmt *s = feature_ready_key_stmt(sql, user);
+    int ok = s && sqlite3_step(s) == SQLITE_DONE;
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
-/* Both lists and rules store one-based positions. A rule may use board zero for a pattern. */
-static int bind_scan_position(sqlite3_stmt *s, uint32_t user, unsigned index, uint32_t board) {
-    return sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
-           sqlite3_bind_int(s, 2, (int)index + 1) == SQLITE_OK &&
+/* sqlite3_reset keeps the first parameter bound to the owner of this batch.
+ * Positions start at one. A rule can use board zero for a pattern. */
+static int bind_scan_position(sqlite3_stmt *s, unsigned index, uint32_t board) {
+    return sqlite3_bind_int(s, 2, (int)index + 1) == SQLITE_OK &&
            sqlite3_bind_int64(s, 3, board) == SQLITE_OK;
 }
 
@@ -201,10 +207,10 @@ static int replace_boards(uint32_t user, const uint32_t *boards, unsigned count,
     if (!count) {
         return 1;
     }
-    sqlite3_stmt *s = feature_ready_stmt(sql->insert);
+    sqlite3_stmt *s = feature_ready_key_stmt(sql->insert, user);
     int ok = s != NULL;
     for (unsigned i = 0; ok && i < count; i++) {
-        ok = bind_scan_position(s, user, i, boards[i]) && sqlite3_step(s) == SQLITE_DONE &&
+        ok = bind_scan_position(s, i, boards[i]) && sqlite3_step(s) == SQLITE_DONE &&
              sqlite3_reset(s) == SQLITE_OK;
     }
     return sqlite3_finalize(s) == SQLITE_OK && ok;
@@ -227,12 +233,13 @@ int flat_scanlist_replace(FlatScanProfile profile, uint32_t user, const uint32_t
 
 int mmm_notes_scan_rules_load(uint32_t user, MmmScanTargets *rules) {
     memset(rules, 0, sizeof(*rules));
-    sqlite3_stmt *s = feature_ready_stmt(
-        "SELECT position,board,pattern,excluded,mode FROM mmm_scan_rules WHERE user=? ORDER BY position");
+    sqlite3_stmt *s = feature_ready_key_stmt(
+        "SELECT position,board,pattern,excluded,mode FROM mmm_scan_rules WHERE user=? ORDER BY position",
+        user);
     if (!s) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(s, 1, user) == SQLITE_OK;
+    int ok = 1;
     int rc = SQLITE_ERROR;
     while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
         sqlite3_int64 position = sqlite3_column_int64(s, 0);
@@ -271,12 +278,13 @@ static int replace_rules(uint32_t user, const MmmScanTargets *rules) {
     if (!rules || !rules->count) {
         return 1;
     }
-    sqlite3_stmt *s = feature_ready_stmt(
-        "INSERT INTO mmm_scan_rules(user,position,board,pattern,excluded,mode) VALUES(?,?,?,?,?,?)");
+    sqlite3_stmt *s = feature_ready_key_stmt(
+        "INSERT INTO mmm_scan_rules(user,position,board,pattern,excluded,mode) VALUES(?,?,?,?,?,?)",
+        user);
     int ok = s != NULL;
     for (unsigned i = 0; ok && i < rules->count; i++) {
         const MmmBoardTarget *row = &rules->targets[i];
-        ok = bind_scan_position(s, user, i, row->board) &&
+        ok = bind_scan_position(s, i, row->board) &&
              sqlite3_bind_text(s, 4, row->label, -1, SQLITE_STATIC) == SQLITE_OK &&
              sqlite3_bind_int(s, 5, row->exclude) == SQLITE_OK &&
              sqlite3_bind_int(s, 6, row->mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE &&

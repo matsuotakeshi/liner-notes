@@ -42,6 +42,14 @@ class Client:
         actual = self.line()
         assert actual == data, (actual, data)
 
+    def expect_goodbye(self):
+        self.expect(b'BYE')
+        assert not self.buf and self.sock.recv(1) == b''
+
+    def quit(self):
+        self.send(b'QUIT\n')
+        self.expect_goodbye()
+
     def close(self):
         self.sock.close()
 
@@ -58,8 +66,7 @@ def pipelined_echo(port):
         for payload in payloads:
             client.expect(payload)
         client.expect(b'PONG')
-        client.expect(b'BYE')
-        assert not client.buf and client.sock.recv(1) == b''
+        client.expect_goodbye()
     finally:
         client.close()
     print('PASS: pipelined echo boundaries and reply ordering')
@@ -82,8 +89,7 @@ def duplex_replies(port):
         for reply in pending:
             client.expect(reply)
         client.expect(b'PONG')
-        client.expect(b'BYE')
-        assert not client.buf and client.sock.recv(1) == b''
+        client.expect_goodbye()
     finally:
         client.close()
     print('PASS: duplex traffic preserves reply order through graceful close')
@@ -102,8 +108,7 @@ def pipelined_suffix(port):
         client.send(b'-end\r\nPING\r\nQUIT\r\n')
         client.expect(prefix + b'-end')
         client.expect(b'PONG')
-        client.expect(b'BYE')
-        assert not client.buf and client.sock.recv(1) == b''
+        client.expect_goodbye()
     finally:
         client.close()
     print('PASS: an unfinished input suffix survives earlier commands')
@@ -118,12 +123,110 @@ def pipelined_timers(port):
         client.expect(b'AWAKE')
         payload = b'x' * 510
         client.send(b'WAIT 20\r\nECHO ' + payload + b'\r\nWAIT 20\r\nPING\r\nQUIT\r\n')
-        for reply in (b'WAITING', b'AWAKE', payload, b'WAITING', b'AWAKE', b'PONG', b'BYE'):
+        for reply in (b'WAITING', b'AWAKE', payload, b'WAITING', b'AWAKE', b'PONG'):
             client.expect(reply)
-        assert not client.buf and client.sock.recv(1) == b''
+        client.expect_goodbye()
     finally:
         client.close()
     print('PASS: idle and buffered timers, ordered replies and drained quit')
+
+
+def slot_counts(port, anchor):
+    """WHO follows live sockets even when a gap opens below an existing slot."""
+    peers = []
+    try:
+        for _ in range(3):
+            peers.append(Client(port))
+        anchor.send(b'WHO\n')
+        anchor.expect(b'WHO 4')
+        peers[1].quit()
+        peers[2].send(b'WHO\n')
+        peers[2].expect(b'WHO 3')
+
+        peers.append(Client(port))
+        peers[3].send(b'WHO\n')
+        peers[3].expect(b'WHO 4')
+        peers[0].sock.shutdown(socket.SHUT_WR)
+        assert peers[0].sock.recv(1) == b''
+        anchor.send(b'WHO\n')
+        anchor.expect(b'WHO 3')
+        for index, remaining in ((3, 2), (2, 1)):
+            peers[index].quit()
+            anchor.send(b'WHO\n')
+            anchor.expect(f'WHO {remaining}'.encode())
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: online count across slot reuse, peer EOF and drained quit')
+
+
+def slot_tail(port):
+    """Keep the last socket live across holes, drain all slots and fill again."""
+    peers = []
+
+    try:
+        for _ in range(8):
+            peers.append(Client(port))
+        tail = peers[-1]
+        for peer in peers[:-1]:
+            peer.quit()
+        tail.send(b'WHO\nWAIT 20\nECHO high\n')
+        for reply in (b'WHO 1', b'WAITING', b'AWAKE', b'high'):
+            tail.expect(reply)
+
+        peers.append(Client(port))
+        first = peers[-1]
+        first.send(b'WHO\nECHO incom')
+        first.expect(b'WHO 2')
+        tail.quit()
+        first.send(b'plete\nWHO\n')
+        first.expect(b'incomplete')
+        first.expect(b'WHO 1')
+        first.quit()
+
+        for number in range(1, 9):
+            peers.append(Client(port))
+            latest = peers[-1]
+            assert latest.greeting != peers[number - 1].greeting
+            latest.send(b'WHO\n')
+            latest.expect(f'WHO {number}'.encode())
+        for peer in reversed(peers[-8:]):
+            peer.quit()
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: highest live slot, empty listener and refill after draining')
+
+
+def sparse_peers(port):
+    """A few active sockets must keep their own replies among idle peers."""
+    peers = []
+    try:
+        for _ in range(8):
+            peers.append(Client(port))
+        for index in (0, 3, 7):
+            peers[index].send(f'ECHO peer-{index}'.encode())
+        for index in (7, 0, 3):
+            peers[index].send(b'-done\nPING\n')
+        for index in (3, 0, 7):
+            peers[index].expect(f'peer-{index}-done'.encode())
+            peers[index].expect(b'PONG')
+
+        peers[3].quit()
+        peers[7].send(b'WAIT 20\nECHO tail\n')
+        peers[7].expect(b'WAITING')
+        peers.append(Client(port))
+        peers[-1].send(b'PING\n')
+        peers[-1].expect(b'PONG')
+        peers[7].expect(b'AWAKE')
+        peers[7].expect(b'tail')
+        for index in (1, 2, 4, 5, 6):
+            peers[index].send(b'PING\n')
+            peers[index].expect(b'PONG')
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: sparse socket activity, timer and listener across a gap')
 
 
 def changing_peers(port):
@@ -140,14 +243,12 @@ def changing_peers(port):
                 peer.send(b'ECHO peer\r\nQUIT\r\n')
                 anchor.send(b'-done\r\n')
                 peer.expect(b'peer')
-                peer.expect(b'BYE')
-                assert not peer.buf and peer.sock.recv(1) == b''
+                peer.expect_goodbye()
                 anchor.expect(prefix + b'-done')
             finally:
                 peer.close()
         anchor.send(b'QUIT\r\n')
-        anchor.expect(b'BYE')
-        assert not anchor.buf and anchor.sock.recv(1) == b''
+        anchor.expect_goodbye()
     finally:
         anchor.close()
     print('PASS: client input and replies stay separate across changing peers')
@@ -165,8 +266,7 @@ def pipelined_reconnect(port):
             c.send(b'ECHO ' + payload + b'\r\nPING\r\nQUIT\r\n')
             c.expect(payload)
             c.expect(b'PONG')
-            c.expect(b'BYE')
-            assert not c.buf and c.sock.recv(1) == b''
+            c.expect_goodbye()
         finally:
             c.close()
     print('PASS: multi-read input, ordered replies and fresh identity after pipelined quit')
@@ -459,7 +559,10 @@ def run(binary):
             clients.append(c)
             return c
 
-        a, b = connect(), connect()
+        slot_tail(port)
+        a = connect()
+        slot_counts(port, a)
+        b = connect()
         assert a.greeting != b.greeting
         a.send(b'ECHO unfinished')
         b.send(b'PING\r\nWHO\r\n')
@@ -525,15 +628,14 @@ def run(binary):
         writer.join(3)
         assert not failures, failures
         print('PASS: stalled output/flood does not block peer')
-        b.send(b'QUIT\n')
-        b.expect(b'BYE')
-        assert b.sock.recv(1) == b''
+        b.quit()
         print('PASS: graceful quit drains output')
         pipelined_echo(port)
         duplex_replies(port)
         pipelined_suffix(port)
         pipelined_timers(port)
         changing_peers(port)
+        sparse_peers(port)
         pipelined_reconnect(port)
     finally:
         for c in clients:

@@ -75,6 +75,10 @@ int members_save_ui_preferences(uint32_t user, int language, int pager, int edit
                                 unsigned columns, unsigned rows, unsigned aux);
 int members_pending(uint32_t user);
 int members_active(uint32_t);
+/** Return one for an allocated, non-deleted account with no pending application.
+ * This only checks the member row. Callers still enforce suspension, session
+ * validity and operation-specific permissions. */
+int members_approved(uint32_t user);
 int members_deleted(uint32_t);
 /** Append a removal for a compatible application or membership after Core authorization.
  * Return 1 after sync, 0 for an invalid account or transition, -1 on append failure. */

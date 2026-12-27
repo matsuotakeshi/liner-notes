@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 from test_board import Server, post, read
+from test_catalog import boards
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -21,6 +22,102 @@ def expect(c, command, wanted):
         time.sleep(1.05)
     got = cmd(c, command)
     assert got == wanted, (command, got, wanted)
+
+
+def check_option_boundaries(manager):
+    """Validate each column independently before saving any part of a change."""
+    expect(manager, 'BOARDOPTIONS 3 MENU 0 0 0 0', b'BOARD OPTIONS SAVED')
+    expect(
+        manager,
+        'BOARDOPTIONS 3',
+        b'BOARDOPTIONS 3 MENU ORDER 0 ARTICLES 0 BYTES 0 LOG 0 PASSWORD OFF',
+    )
+    expect(
+        manager,
+        'BOARDOPTIONS 3 BOARD 4294967295 2147483646 1099511627776 100000',
+        b'BOARD OPTIONS SAVED',
+    )
+    for options in (
+        'OTHER 1 0 0 0',
+        'BOARD 01 0 0 0',
+        'BOARD +1 0 0 0',
+        'BOARD 1  0 0 0',
+        'BOARD 1 2147483647 0 0',
+        'BOARD 1 0 1099511627777 0',
+        'BOARD 1 0 0 100001',
+        'BOARD 1 0 0 0 extra',
+    ):
+        expect(manager, 'BOARDOPTIONS 3 ' + options, b'ERR command')
+    expect(
+        manager,
+        'BOARDOPTIONS 3',
+        b'BOARDOPTIONS 3 BOARD ORDER 4294967295 ARTICLES 2147483646 '
+        b'BYTES 1099511627776 LOG 100000 PASSWORD OFF',
+    )
+
+
+def check_combined_retention(admin, article, outside, store, sqlite):
+    """Neither board reaches 64 excess records on its own."""
+    expect(admin, 'BOARDOPTIONS 3 BOARD 7 0 0 2', b'BOARD OPTIONS SAVED')
+    expect(admin, 'BOARDOPTIONS 4 BOARD 4 0 0 2', b'BOARD OPTIONS SAVED')
+    assert cmd(admin, 'BOARD 3').startswith(b'BOARD 3')
+    for _ in range(33):
+        assert read(admin, article)[2] == 'original body\r\n'
+    assert cmd(admin, 'BOARD 4').startswith(b'BOARD 4')
+    for _ in range(32):
+        assert read(admin, outside)[2] == 'outside body\r\n'
+
+    def sequences(board):
+        return [
+            int(row.split()[1])
+            for row in rows(admin, f'BOARDACCESS {board}')
+            if row.startswith(b'ACCESSROW ')
+        ]
+
+    # Board 3 has 31 excess rows and board 4 has 32 after its initial pair.
+    path = Path(str(store) + '.boardaccess')
+    assert sequences(3) == [35, 34]
+    assert sequences(4) == [67, 66]
+    if not sqlite:
+        assert path.stat().st_size == 8 + 67 * 4096
+    assert read(admin, outside)[2] == 'outside body\r\n'
+    assert sequences(3) == [2, 1]
+    assert sequences(4) == [4, 3]
+    if not sqlite:
+        assert path.stat().st_size == 8 + 4 * 4096
+
+    # A changed limit forces a second compaction below the automatic threshold.
+    expect(admin, 'BOARDOPTIONS 4 BOARD 4 0 0 1', b'BOARD OPTIONS SAVED')
+    assert sequences(3) == [2, 1]
+    assert sequences(4) == [3]
+    return rows(admin, 'BOARDACCESS 3'), rows(admin, 'BOARDACCESS 4')
+
+
+def board_ids(client):
+    return [int(row.split()[0][1:]) for row in boards(client)]
+
+
+def check_board_order(admin, member):
+    # Board 1 leads the walk even if other roots sort before it.
+    expect(admin, 'BOARDSET 5|0|u1|member|Private root|test', b'BOARD UPDATED 5')
+    expect(admin, 'BOARDSET 6|0|all|member|Public root|test', b'BOARD UPDATED 6')
+    for board, order, keep in (
+        (1, 4294967295, 1000),
+        (2, 4294967295, 1000),
+        (4, 4294967295, 1),
+        (5, 0, 1000),
+        (6, 0, 1000),
+    ):
+        expect(admin, f'BOARDOPTIONS {board} BOARD {order} 0 0 {keep}', b'BOARD OPTIONS SAVED')
+
+    # Equal sibling orders use IDs. Finish the subtree before visiting the next sibling.
+    assert board_ids(admin) == [1, 2, 3, 4, 5, 6]
+    assert board_ids(member) == [1, 2, 3, 4, 6]
+    expect(admin, 'BOARDOPTIONS 4 BOARD 0 0 0 1', b'BOARD OPTIONS SAVED')
+    assert board_ids(admin) == [1, 4, 2, 3, 5, 6]
+    assert board_ids(member) == [1, 4, 2, 3, 6]
+    expect(admin, 'BOARDDELETE 5 CONFIRM', b'BOARD DELETED')
+    assert board_ids(admin) == [1, 4, 2, 3, 6]
 
 
 def run(binary, sqlite):
@@ -61,6 +158,7 @@ def run(binary, sqlite):
             expect(a, 'SIGOP 2 2', b'SIGOP SET 2 2')
             manager = login('manager')
             member = login('member')
+            check_option_boundaries(manager)
             expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 3', b'BOARD OPTIONS SAVED')
             expect(
                 manager,
@@ -163,6 +261,19 @@ def run(binary, sqlite):
             after = rows(admin, 'BOARDACCESS 4')
             assert after[1].startswith(f'ACCESSROW 2 {outside} 1 R '.encode()), after
             assert after[2:] == other[1:], after
+            saved = check_combined_retention(admin, article, outside, store, sqlite)
+        with closing(start()) as server, closing(Client(server.port)) as admin:
+            auth(admin, 'admin')
+            assert rows(admin, 'BOARDACCESS 3') == saved[0]
+            assert rows(admin, 'BOARDACCESS 4') == saved[1]
+            with closing(Client(server.port)) as member:
+                auth(member, 'member')
+                check_board_order(admin, member)
+        with closing(start()) as server, closing(Client(server.port)) as admin:
+            auth(admin, 'admin')
+            assert board_ids(admin) == [1, 4, 2, 3, 6]
+        print(f'PASS: sibling ties, ACLs, reorder and deletion on restart; SQLite={sqlite}')
+        print(f'PASS: combined access overflow across two boards and forced reset; SQLite={sqlite}')
         print(f'PASS: cross-board access retention at 63/64, reset and restart; SQLite={sqlite}')
         if not sqlite:
             assert SECRET.encode() not in Path(str(store) + '.boardpolicy').read_bytes()
