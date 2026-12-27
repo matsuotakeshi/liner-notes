@@ -176,13 +176,13 @@ int download_repository_append(const DownloadReceipt *r) {
 }
 
 typedef struct {
-    unsigned char *keep;
+    unsigned char *drop;
     uint64_t *per_file;
-    size_t kept;
 } Retention;
 
-/* Select newest receipts per board. Do not touch the live journal if
- * selection fails, even after a full board has already been encountered. */
+/* Read the current policy for every receipt, newest first. A missing mask
+ * means that no board has exceeded its limit. The caller owns any allocated
+ * mask even if a later policy lookup fails. */
 static int select_receipts(Vault *v, Retention *plan) {
     unsigned counts[1025] = {0};
     for (size_t i = count; i > 0; i--) {
@@ -191,13 +191,32 @@ static int select_receipts(Vault *v, Retention *plan) {
         if (!vault_log_policy(v, file, &board, &limit)) {
             return 0;
         }
-        if (limit && counts[board] >= limit) {
+        if (!limit || counts[board] < limit) {
+            counts[board]++;
             continue;
         }
-        plan->keep[i - 1] = 1;
-        counts[board]++;
-        plan->kept++;
-        plan->per_file[file]++;
+        if (!plan->drop) {
+            plan->drop = calloc(count, sizeof(*plan->drop));
+            if (!plan->drop) {
+                return 0;
+            }
+        }
+        plan->drop[i - 1] = 1;
+    }
+    return 1;
+}
+
+/* Only a replacement needs per-file totals. Prepare them after selection
+ * and before opening a candidate, without repeating any policy lookups. */
+static int count_retained(Retention *plan) {
+    plan->per_file = calloc(total_capacity, sizeof(*plan->per_file));
+    if (!plan->per_file) {
+        return 0;
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (!plan->drop[i]) {
+            plan->per_file[receipts[i].file]++;
+        }
     }
     return 1;
 }
@@ -216,7 +235,7 @@ static int write_retention(Durable *next, const Retention *plan) {
         }
     }
     for (size_t i = 0; i < count; i++) {
-        if (!plan->keep[i]) {
+        if (plan->drop[i]) {
             continue;
         }
         DurableRow row = {0};
@@ -248,7 +267,7 @@ static int publish_retention(Durable next, const char *temp, const Retention *pl
     }
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        if (plan->keep[i]) {
+        if (!plan->drop[i]) {
             receipts[n++] = receipts[i];
         }
     }
@@ -276,13 +295,11 @@ int downloads_prune(Vault *v) {
         return 1;
     }
     Retention plan = {0};
-    plan.keep = calloc(count, 1);
-    plan.per_file = calloc(total_capacity, sizeof(*plan.per_file));
-    int ok = plan.keep && plan.per_file && select_receipts(v, &plan);
-    if (ok && plan.kept != count) {
-        ok = replace_receipts(&plan);
+    int ok = select_receipts(v, &plan);
+    if (ok && plan.drop) {
+        ok = count_retained(&plan) && replace_receipts(&plan);
     }
-    free(plan.keep);
+    free(plan.drop);
     free(plan.per_file);
     return ok;
 }
