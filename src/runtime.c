@@ -52,15 +52,15 @@ static uint64_t now_ms(void) {
 #endif
 
 /* Owned by serve for one event loop. Both listeners use the same station
- * defaults and UI registry. Only launching a transfer advances the sequence. */
+ * defaults, UI registry, shutdown schedule and transfer sequence. */
 typedef struct {
     const RuntimeSessionDefaults defaults;
     const SessionUiConfig *ui;
     RuntimeTransferLauncher launcher;
+    ConnectionShutdown shutdown;
 } RuntimeSessions;
 
 static RuntimePeers peers;
-static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
 static int log_failed;
 static void stop(int sig) {
@@ -280,9 +280,9 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout,
 
 /* Accepted sockets belong to the caller until the slot takes ownership.
  * Keep the raw descriptor open only if it can be attached immediately. */
-static int prepare_accepted_socket(RuntimeSocket fd) {
+static int prepare_accepted_socket(RuntimeSocket fd, const ConnectionShutdown *schedule) {
     int slot = runtime_peers_first_free(&peers);
-    if (slot < 0 || shutdown_state.drain || !runtime_peers_session_available(&peers) ||
+    if (slot < 0 || schedule->drain || !runtime_peers_session_available(&peers) ||
         !runtime_socket_prepare_peer(fd)) {
         return -1;
     }
@@ -323,9 +323,10 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     c->clock.started = c->clock.last_input = now_ms();
     c->app.connection.zmodem_available = sessions->launcher.helper != NULL;
     c->app.connection.restore_charset = runtime_interactive_restore;
-    if (shutdown_state.at) {
-        unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
-        session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, shutdown_state.reason);
+    const ConnectionShutdown *schedule = &sessions->shutdown;
+    if (schedule->at) {
+        unsigned remaining = connection_shutdown_remaining(schedule, now_ms());
+        session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, schedule->reason);
     }
     vault_worker_session(slot, c->app.core.id, 1);
     return START_READY;
@@ -338,7 +339,7 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
     if (fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
-    int slot = prepare_accepted_socket(fd);
+    int slot = prepare_accepted_socket(fd, &sessions->shutdown);
     Connection *c = runtime_peers_attach(&peers, slot, fd);
     if (!c) {
         runtime_socket_close(fd);
@@ -442,14 +443,14 @@ static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServ
  * sockets are serviced before accepting either listener into a free slot. */
 static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, RuntimeSessions *sessions) {
     const RuntimeServices services = {.peers = &peers,
-                                      .shutdown = &shutdown_state,
+                                      .shutdown = &sessions->shutdown,
                                       .now_ms = now_ms,
                                       .drop = drop,
                                       .last_login = userlog_last_login};
     int result = 0;
     while (!stopping) {
         uint64_t clock = now_ms();
-        ShutdownDecision shutdown = connection_shutdown_step(&shutdown_state, clock);
+        ShutdownDecision shutdown = connection_shutdown_step(services.shutdown, clock);
         if (shutdown == SHUTDOWN_DRAIN) {
             runtime_services_drain(&services, clock);
         }
