@@ -211,7 +211,6 @@ static int advance_application(Connection *c, uint64_t now, int allow_input) {
         return runtime_door_advance(c, now, allow_input);
     }
     if (c->app.connection.zmodem) {
-        connection_input(&c->clock, now);
         return zadvance(c, now, allow_input);
     }
     return runtime_interactive_advance(c, now, allow_input);
@@ -289,10 +288,11 @@ static int queue_time_notice(Connection *c, SessionNotice notice) {
            runtime_interactive_write(c, message, strlen(message));
 }
 
-/* Check the total budget before accepting input, even during a transfer. */
-static int check_session_time(Connection *c, uint64_t now) {
+/* Sample busy activity once before any worker or transfer can finish. Even a
+ * session with a suspended idle timer is subject to the hard time limit. */
+static int check_session_time(Connection *c, const ConnectionPolicy *policy, uint64_t now) {
     ConnectionState state = runtime_connection_state(c);
-    ConnectionTime check = connection_time_check(&defaults.policy, &c->clock, &state, now);
+    ConnectionTime check = connection_time_check(policy, &c->clock, &state, now);
     c->app.connection.session_limit_at = check.limit_at;
     ConnectionDecision decision = check.decision;
     if (decision == CONNECTION_DROP) {
@@ -312,10 +312,25 @@ static int check_session_time(Connection *c, uint64_t now) {
     return 1;
 }
 
-/* Return zero for teardown. Input can change the session state, so take
- * a fresh snapshot before checking the idle deadline. */
+/* Input may have changed the session. Never reuse the pre-dispatch snapshot.
+ * Mark a timed-out session closing only after its last notice is queued. */
+static int check_idle_time(Connection *c, const ConnectionPolicy *policy, uint64_t now) {
+    ConnectionState state = runtime_connection_state(c);
+    ConnectionDecision decision = connection_idle_check(policy, &c->clock, &state, now);
+    if (decision == CONNECTION_CLOSE) {
+        if (!queue_time_notice(c, SESSION_NOTICE_IDLE_CLOSED)) {
+            return 0;
+        }
+        c->app.core.closing = 1;
+    } else if (decision == CONNECTION_WARNING) {
+        return queue_time_notice(c, SESSION_NOTICE_IDLE_WARNING);
+    }
+    return 1;
+}
+
 static int advance_connection(Connection *c, uint64_t now, int *timeout) {
-    if (!check_session_time(c, now)) {
+    const ConnectionPolicy *policy = &defaults.policy;
+    if (!check_session_time(c, policy, now)) {
         return 0;
     }
     RuntimeChannelStep step = runtime_channel_prepare(c, now, timeout);
@@ -326,17 +341,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
         !advance_application(c, now, step == RUNTIME_CHANNEL_READY)) {
         return 0;
     }
-    ConnectionState state = runtime_connection_state(c);
-    ConnectionDecision decision = connection_idle_check(&defaults.policy, &c->clock, &state, now);
-    if (decision == CONNECTION_CLOSE) {
-        if (!queue_time_notice(c, SESSION_NOTICE_IDLE_CLOSED)) {
-            return 0;
-        }
-        c->app.core.closing = 1;
-    } else if (decision == CONNECTION_WARNING) {
-        return queue_time_notice(c, SESSION_NOTICE_IDLE_WARNING);
-    }
-    return 1;
+    return check_idle_time(c, policy, now);
 }
 
 /* Accepted sockets belong to the caller until the slot takes ownership.
