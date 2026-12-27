@@ -16,8 +16,8 @@ static void apply_session_reply(Connection *c, const SessionAccountEpochs *epoch
     session_result(&c->app, result, services->now_ms());
 }
 
-static int deliver_reply(Connection *c, const SessionAccountEpochs *epochs,
-                         BoardResult *result, const RuntimeServices *services) {
+static int deliver_reply(Connection *c, const SessionAccountEpochs *epochs, BoardResult *result,
+                         const RuntimeServices *services) {
     if (result->zcontrol) {
         /* The helper checks the generation after the live connection matches. */
         return !runtime_peer_transport_matches(c, result->session) ||
