@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "record_bytes.h"
+#include "mail_record.h"
 /* Single worker owns this private journal; callers supply authenticated IDs. */
 #include "mailbox.h"
 #include "members.h"
@@ -32,19 +33,9 @@
 #include "app_limits.h"
 #include "vault.h"
 
-/* LNMAIL01 stores a fixed header, body, optional attachment IDs and checksum.
- * Uppercase tags reserve the entire legacy body area, even for flag changes. */
-enum {
-    MAIL_TITLE_OFFSET = 44,
-    MAIL_TITLE_BYTES = 80,
-    MAIL_BODY_OFFSET = MAIL_TITLE_OFFSET + MAIL_TITLE_BYTES,
-    MAIL_ROW_BASE = MAIL_BODY_OFFSET + 4,
-    MAIL_LEGACY_BODY = 1024,
-    MAIL_LEGACY_ROW = MAIL_ROW_BASE + MAIL_LEGACY_BODY,
-    MAIL_MAX_ROW = MAIL_ROW_BASE + CONTENT_BODY + 4 * MAIL_ATTACH_MAX
-};
-
-_Static_assert(MAIL_MAX_ROW >= MAIL_LEGACY_ROW, "mail buffer must hold legacy records");
+_Static_assert(CONTENT_BODY == MAIL_RECORD_BODY_MAX, "check journal body limits");
+_Static_assert(MAIL_ATTACH_MAX == MAIL_RECORD_FILES_MAX, "check journal attachment limits");
+_Static_assert(sizeof(((MailMessage *)0)->title) == MAIL_TITLE_BYTES + 1, "check mail title size");
 
 static int fd = -1, broken;
 static uint32_t sequence, count;
@@ -232,15 +223,6 @@ int mailbox_attachment_readable(uint32_t id, uint32_t user) {
     db_statement_reset(&message_db, q);
     return rc == SQLITE_ROW;
 }
-static int multiple_attachments(unsigned char type) {
-    return type == 'u' || type == 'x';
-}
-static unsigned row_attachment_count(const unsigned char *row) {
-    if (multiple_attachments(row[0])) {
-        return row[2];
-    }
-    return row[0] == 't' || row[0] == 'v';
-}
 static int valid_attachment(const MailAttachments *attachments, unsigned index, uint32_t file) {
     if (!file || file > VAULT_ID_MAX) {
         return 0;
@@ -388,8 +370,8 @@ static int apply_change(const unsigned char *r, size_t row_size, char kind, uint
 }
 
 static int apply(const unsigned char *r, size_t row_size) {
-    int multiple = multiple_attachments(r[0]);
-    unsigned attach_count = row_attachment_count(r);
+    int multiple = mail_record_has_count(r[0]);
+    unsigned attach_count = mail_record_attachment_count(r);
     if (attach_count > MAIL_ATTACH_MAX || (multiple && attach_count < 2)) {
         return 0;
     }
@@ -437,17 +419,9 @@ static void reset_indexes(void) {
         "DROP TABLE IF EXISTS mail_flags;DROP TABLE IF EXISTS mail_links;CREATE TABLE mail_flags(id INTEGER PRIMARY KEY,sender INTEGER NOT NULL,recipient INTEGER NOT NULL,unread INTEGER NOT NULL,deleted INTEGER NOT NULL);CREATE INDEX mail_unread ON mail_flags(recipient,unread,deleted);CREATE TABLE mail_links(file INTEGER,message INTEGER,PRIMARY KEY(file,message)) WITHOUT ROWID;");
 }
 
-/* Legacy rows occupy 1152 bytes. Lowercase tags encode compact rows. */
+/* Replay consumes a complete legacy frame before validating its fields. */
 static size_t journal_row_size(const unsigned char *row) {
-    if (!row[0] || !strchr("swrdctvagux", row[0])) {
-        return MAIL_LEGACY_ROW;
-    }
-    uint32_t body_size = record_get32(row + 32);
-    unsigned attachments = row_attachment_count(row);
-    if (body_size > CONTENT_BODY || attachments > MAIL_ATTACH_MAX) {
-        return 0;
-    }
-    return MAIL_ROW_BASE + body_size + 4 * attachments;
+    return mail_record_compact(row[0]) ? mail_record_compact_size(row) : MAIL_LEGACY_ROW;
 }
 
 static int replay_journal(void) {

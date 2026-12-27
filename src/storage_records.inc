@@ -2,6 +2,7 @@
  * event attributes; title/body/identity/credentials live only in named columns.
  * This adapter keeps the established validators and offline compaction format. */
 #include "record_bytes.h"
+#include "mail_record.h"
 #define ROW_MAX (262144 + 256)
 static int structured_requested;
 static int storage_version;
@@ -287,14 +288,6 @@ static int row_kind(const Store *s) {
     return kind < 0 || kind > last_record_kind(storage_version) ? -1 : kind;
 }
 
-/* Mail records store one implicit attachment for t/v and an explicit count for u/x. */
-static unsigned row_attachment_count(const unsigned char *r) {
-    if (r[0] == 'u' || r[0] == 'x') {
-        return r[2];
-    }
-    return r[0] == 't' || r[0] == 'v';
-}
-
 static size_t row_size(unsigned kind, const unsigned char *r) {
     if (kind == 17) {
         return 640;
@@ -310,12 +303,11 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
         return body <= 262144 ? 144 + body : 0;
     }
     if (kind == 2) {
-        unsigned body = record_get32(r + 32);
-        if (!r[0] || !strchr("swrdctvagux", r[0])) {
-            return body <= 1024 ? 1152 : 0;
+        if (mail_record_compact(r[0])) {
+            return mail_record_compact_size(r);
         }
-        unsigned count = row_attachment_count(r);
-        return body <= 262144 && count <= 16 ? 128 + body + 4 * count : 0;
+        /* Reject an oversized legacy body before projecting it into columns. */
+        return record_get32(r + 32) <= MAIL_LEGACY_BODY ? MAIL_LEGACY_ROW : 0;
     }
     if (r[0] == 'D' || r[0] == 'd') {
         unsigned body = record_get32(r + 24);
@@ -560,8 +552,8 @@ static int restore_mail(RecordReader *reader, sqlite3_int64 offset, size_t n,
     if (fields->attribute_bytes < 48) {
         return 0;
     }
-    const unsigned count = row_attachment_count(fields->attributes);
-    if (count > 16 || n < 128 + fields->body_bytes + 4 * count) {
+    const unsigned count = mail_record_attachment_count(fields->attributes);
+    if (count > MAIL_RECORD_FILES_MAX || n < MAIL_ROW_BASE + fields->body_bytes + 4 * count) {
         return 0;
     }
     unsigned char *r = reader->store->row_cache;
@@ -819,7 +811,7 @@ static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n
     collect_text(fields, r + 28, r + 44);
     fields->created = record_get64(r + 36);
     memcpy(fields->attributes, r, 8);
-    const size_t tail = storage_version >= 4 ? 4 : 4 + 4 * row_attachment_count(r);
+    const size_t tail = storage_version >= 4 ? 4 : 4 + 4 * mail_record_attachment_count(r);
     memcpy(fields->attributes + 44, r + n - tail, tail);
     fields->attribute_bytes = 44 + tail;
 }
@@ -884,8 +876,8 @@ static int insert_record_columns(RecordWriter *writer, sqlite3_int64 offset, con
 
 static int insert_mail_attachments(RecordWriter *writer, sqlite3_int64 offset,
                                    const unsigned char *r, size_t n) {
-    const unsigned count = row_attachment_count(r);
-    if (count > 16) {
+    const unsigned count = mail_record_attachment_count(r);
+    if (count > MAIL_RECORD_FILES_MAX) {
         return 0;
     }
     const char *query = "INSERT INTO mail_attachments VALUES(?,?,?,?)";
