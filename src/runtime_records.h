@@ -9,7 +9,7 @@
 typedef enum {
     RUNTIME_RECORDS_OK,
     RUNTIME_PREFERENCES_FAILED, /**< Continue serving, report failure on exit. */
-    RUNTIME_JOURNAL_FAILED     /**< Stop serving and leave the journal for recovery. */
+    RUNTIME_JOURNAL_FAILED      /**< Stop serving and leave the journal for recovery. */
 } RuntimeRecordResult;
 
 typedef enum { RUNTIME_RECORDS_BEFORE, RUNTIME_RECORDS_AFTER } RuntimeRecordPhase;
