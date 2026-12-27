@@ -150,6 +150,32 @@ static void reject_sync_update(int fd, unsigned char digest[32]) {
     idle_statements(s->db);
 }
 
+/* Both board headers belong to the same record kind. The second sync must
+ * use the new bytes, and a rejected third sync must not replace them. */
+static void reject_header_update(int fd) {
+    Store *s = lookup(fd);
+    assert(s && !s->kind && !s->dirty);
+    sqlite3_int64 before = stream_revision(s);
+    const char *headers[] = {"RTBOARD4", "RTBOARD5"};
+    for (unsigned i = 0; i < 2; i++) {
+        assert(storage_seek(fd, 0, SEEK_SET) == 0);
+        assert(storage_write(fd, headers[i], 8) == 8);
+        assert(!storage_sync(fd) && s->kind == 1);
+        assert(storage_seek(fd, 0, SEEK_SET) == 0);
+        char actual[8];
+        assert(storage_read(fd, actual, sizeof(actual)) == 8);
+        assert(!memcmp(actual, headers[i], sizeof(actual)));
+        idle_statements(s->db);
+    }
+    assert(sql(s->db, "CREATE TEMP TRIGGER reject_header BEFORE UPDATE ON record_streams "
+                      "BEGIN SELECT RAISE(ABORT,'retain header'); END"));
+    assert(storage_seek(fd, 0, SEEK_SET) == 0);
+    assert(storage_write(fd, headers[0], 8) == 8);
+    assert(storage_sync(fd) < 0 && errno == EIO && s->broken);
+    assert(sqlite3_get_autocommit(s->db) && stream_revision(s) == before + 2);
+    idle_statements(s->db);
+}
+
 static void verify_block_rollback(const char *path) {
     unsigned char expected[2 * BLOCK + 3];
     unsigned char copy[sizeof(expected)];
@@ -313,6 +339,15 @@ static void structured_import(const char *database_path) {
     assert(n > 0 && n < (int)sizeof(path));
     assert(storage_init_structured(path));
     structured_headers(database_path);
+    n = snprintf(path, sizeof(path), "%s-header-rewrite", database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0);
+    reject_header_update(fd);
+    assert(!storage_close(fd));
+    char saved[8];
+    assert(storage_probe(path, saved, sizeof(saved)) && !memcmp(saved, "RTBOARD5", 8));
+    puts("PASS: repeated board header sync and rejected update on reopen");
     verify_pending_rows(database_path);
     const char *slash = strrchr(database_path, '/');
     assert(slash);
