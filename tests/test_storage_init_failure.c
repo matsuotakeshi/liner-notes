@@ -423,6 +423,51 @@ static void reject_event_batch(const char *database_path) {
     assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(copy, data, sizeof(data)));
 }
 
+/* Install the trigger on the writer's connection only. Reopen after a failed
+ * flush and verify that none of its parent rows became visible. */
+static int reject_batch(int fd, const char *path, const unsigned char *data, size_t bytes,
+                        const char *trigger) {
+    Store *s = lookup(fd);
+    assert(s && sql(s->db, trigger));
+    assert(storage_write(fd, data, bytes) == (ssize_t)bytes);
+    assert(storage_sync(fd) < 0 && errno == EIO);
+    assert(s->broken && sqlite3_get_autocommit(s->db));
+    idle_statements(s->db);
+    assert(!storage_close(fd));
+    fd = storage_open(path, O_RDWR, 0);
+    assert(fd >= 0 && !storage_seek(fd, 0, SEEK_END));
+    return fd;
+}
+
+static void verify_group_batch(const char *database_path) {
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s-batch-groups", database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    unsigned char data[8 + 4 * 128] = "RTMEMB01";
+    /* L and V share a layout. Only L and G have group masks. */
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned char *row = data + 8 + 128 * i;
+        row[0] = (unsigned char)"LVGg"[i];
+        record_put32(row + 4, 7);
+        if (i == 0) {
+            record_put32(row + 12, 0x80000001u);
+        } else if (i == 2) {
+            record_put32(row + 8, 1);
+            record_put32(row + 16, 0x80000000u);
+            record_put32(row + 20, 8);
+        }
+        record_put32(row + 124, event_sum(row, 128));
+    }
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    fd = reject_batch(fd, path, data, sizeof(data),
+                      "CREATE TEMP TRIGGER stop_group BEFORE INSERT ON member_event_groups "
+                      "WHEN NEW.group_id=96 BEGIN SELECT RAISE(ABORT,'group 96'); END");
+    assert(storage_write(fd, data, sizeof(data)) == (ssize_t)sizeof(data));
+    assert(!storage_sync(fd) && !storage_close(fd));
+    unsigned char copy[sizeof(data)];
+    assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(copy, data, sizeof(data)));
+}
+
 /* Changing payload and attachment lengths must not retain earlier bindings. */
 static void verify_mail_batch(const char *database_path) {
     char path[PATH_MAX];
@@ -452,6 +497,12 @@ static void verify_mail_batch(const char *database_path) {
         used += bytes;
     }
     int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    fd = reject_batch(fd, path, data, used,
+                      "CREATE TEMP TRIGGER stop_child BEFORE INSERT ON mail_attachments "
+                      "WHEN NEW.ordinal=2 BEGIN SELECT RAISE(ABORT,'third attachment'); END");
+    fd = reject_batch(fd, path, data, used,
+                      "CREATE TEMP TRIGGER stop_format BEFORE INSERT ON mail_format "
+                      "WHEN NEW.offset>500 BEGIN SELECT RAISE(ABORT,'last format'); END");
     assert(fd >= 0 && storage_write(fd, data, used) == (ssize_t)used);
     assert(!storage_sync(fd) && !storage_close(fd));
     unsigned char copy[sizeof(data)];
@@ -580,7 +631,9 @@ static void structured_import(const char *database_path) {
     puts("PASS: repeated board header sync and rejected update on reopen");
     verify_pending_rows(database_path);
     verify_event_batch(database_path);
+    verify_group_batch(database_path);
     verify_mail_batch(database_path);
+    puts("PASS: mixed group masks, mail formats and attachment rollback");
     reject_event_batch(database_path);
     puts("PASS: last event insertion rejected, earlier rows rolled back and retried");
     puts("PASS: multi-block event flush, rollback and retry");
