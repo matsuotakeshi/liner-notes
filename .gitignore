@@ -22,6 +22,8 @@
 /test-runtime-door.exe
 /test-runtime-channel
 /test-runtime-channel.exe
+/test-runtime-services
+/test-runtime-services.exe
 /vaultctl
 /memberctl
 /generate-scale

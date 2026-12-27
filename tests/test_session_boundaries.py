@@ -390,6 +390,7 @@ class SessionBoundaries(unittest.TestCase):
             'runtime_door.c',
             'runtime_interactive.c',
             'runtime_channel.c',
+            'runtime_services.c',
         ):
             self.assertEqual(compile_recipe('runtime').count('src/' + name), 1)
             self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / name)), name)

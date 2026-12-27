@@ -6,9 +6,7 @@
 #include "runtime_presentation.h"
 #include "runtime_site.h"
 #include "runtime_transfer.h"
-#include "runtime_userlog.h"
 #include "connection_core.h"
-#include "connection_protocol.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +34,7 @@
 #include "runtime_poll.h"
 #include "runtime_peers.h"
 #include "runtime_report.h"
+#include "runtime_services.h"
 #include "runtime_effects.h"
 #include "runtime_stream.h"
 #include "runtime_door.h"
@@ -174,101 +173,6 @@ static unsigned online(void *context) {
     return peers.occupied;
 }
 
-static void notify_all(MessageId id, uint32_t number, const char *body) {
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        session_notify(&cursor.current->app, id, number, body);
-    }
-}
-
-static int disconnect_target(uint32_t id) {
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        Connection *c = cursor.current;
-        if (c->app.core.id == id) {
-            drop(c);
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static void control_result(BoardResult *r) {
-    ConnectionReply reply;
-    switch (r->service_action) {
-    case 'A':
-        notify_all(MSG_ADMIN_NOTICE, 0, r->service_text);
-        reply = CONNECTION_ANNOUNCED;
-        break;
-    case 'K':
-        r->feedback.failed = !disconnect_target(r->service_number);
-        reply = r->feedback.failed ? CONNECTION_MISSING : CONNECTION_DISCONNECTED;
-        break;
-    case 'C':
-        connection_shutdown_cancel(&shutdown_state);
-        notify_all(MSG_SHUTDOWN_CANCELLED, 0, "");
-        reply = CONNECTION_CANCELLED;
-        break;
-    case 'S':
-        connection_shutdown_schedule(&shutdown_state, now_ms(), r->service_number, r->service_text);
-        notify_all(MSG_SHUTDOWN_NOTICE, r->service_number, shutdown_state.reason);
-        reply = CONNECTION_SCHEDULED;
-        break;
-    default:
-        return;
-    }
-    if (!connection_protocol_reply(reply, r->service_number, r->text, sizeof(r->text))) {
-        r->feedback.failed = 1;
-    }
-    if (!r->feedback.failed && reply != CONNECTION_ANNOUNCED) {
-        r->feedback.connection_control = 1;
-    }
-}
-
-/* Account-wide changes spare the initiating connection, not every login
- * of the same member. Access and board updates have no such exception. */
-static void revoke_other_sessions(unsigned long initiator) {
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        Session *s = &cursor.current->app;
-        if (s->core.id != initiator) {
-            session_revoke(s);
-        }
-    }
-}
-
-/* Finish one kind of refresh before starting the next. Callbacks may change
- * the set of live slots, so each pass must start with a fresh cursor. */
-static void refresh_sessions(void (*refresh)(Session *)) {
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        refresh(&cursor.current->app);
-    }
-}
-
-static void service_result(BoardResult *r) {
-    if (r->service_action == 'J') {
-        runtime_door_result(&peers, r, now_ms);
-        return;
-    }
-    if (r->all_accounts_changed) {
-        revoke_other_sessions(r->session);
-    }
-    if (r->access_refresh) {
-        refresh_sessions(session_access_refresh);
-    }
-    /* A history reply takes precedence over a simultaneous board refresh. */
-    if (r->service_action == 'u' || r->service_action == 'U' || r->service_action == 'V') {
-        runtime_userlog_result(r, now_ms());
-    } else if (r->service_action == 'b' || r->board_refresh) {
-        refresh_sessions(session_board_refresh);
-    } else if (r->service_action == 'L') {
-        runtime_report_connections(&peers, r, now_ms);
-    } else if (r->service_action && !strchr("GgM", r->service_action)) {
-        control_result(r);
-    }
-}
-
 static int zroute_request(Connection *c, const char *line) {
     BoardRequest q;
     if (!session_transfer_helper_request(&c->app, c->transfer.generation, line, &q)) {
@@ -391,10 +295,11 @@ static void complete_session(BoardResult *r) {
 /* Reuse one worker result. Committed effects survive requester disconnect and
  * must reach their recipients before the originating session sees the reply. */
 static void drain_board_results(void) {
+    const RuntimeServices services = {&peers, &shutdown_state, now_ms, drop};
     BoardResult completion;
     board_completion_drain();
     while (board_poll(&completion)) {
-        service_result(&completion);
+        runtime_services_apply(&services, &completion);
         if (completion.zcontrol) {
             complete_transfer(&completion);
             continue;
@@ -606,7 +511,7 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
 }
 
 static void drain_sessions(uint64_t clock) {
-    notify_all(MSG_SHUTDOWN_STOPPING, 0, "");
+    runtime_services_notify(&peers, MSG_SHUTDOWN_STOPPING, 0, "");
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
         Connection *c = cursor.current;
