@@ -73,8 +73,8 @@ int board_wani_view_save(uint32_t board, int mode) {
             ? "INSERT INTO wani_board_views VALUES(?1,?2) ON CONFLICT(board) DO UPDATE SET mode=excluded.mode"
             : "DELETE FROM wani_board_views WHERE board=?1";
     sqlite3_stmt *s = feature_key_stmt(sql, board);
-    int ok = s && (!mode || sqlite3_bind_int(s, 2, mode) == SQLITE_OK) &&
-             sqlite3_step(s) == SQLITE_DONE;
+    int ok =
+        s && (!mode || sqlite3_bind_int(s, 2, mode) == SQLITE_OK) && sqlite3_step(s) == SQLITE_DONE;
     return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
