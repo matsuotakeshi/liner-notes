@@ -17,6 +17,17 @@ size_t runtime_io_window(const RuntimeIo *io) {
     return connection_receive_window(io->used, sizeof(io->input));
 }
 
+ConnectionPollPlan runtime_io_poll_plan(const RuntimeIo *io, int closing, int ssh_input_held,
+                                          int zmodem) {
+    ConnectionPollInput input = {.window = runtime_io_window(io),
+                                 .queued = io->pending.queued,
+                                 .output_capacity = sizeof(io->output),
+                                 .closing = closing,
+                                 .ssh_input_held = ssh_input_held,
+                                 .zmodem = zmodem};
+    return connection_poll_plan(input);
+}
+
 void runtime_io_consume(RuntimeIo *io, size_t consumed) {
     if (!consumed) {
         return;

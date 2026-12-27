@@ -35,6 +35,13 @@ int runtime_io_queue(void *context, const unsigned char *data, size_t size);
 /** Input space for one read before applying output pressure. */
 size_t runtime_io_window(const RuntimeIo *io);
 
+/** Ask Connection Core to plan a poll from one buffer snapshot. A full input
+ * buffer is distinct from a read paused by output pressure. Do not consume
+ * input or change the output queue.
+ */
+ConnectionPollPlan runtime_io_poll_plan(const RuntimeIo *io, int closing, int ssh_input_held,
+                                          int zmodem);
+
 /** Consume at most io->used bytes. Erase the vacated tail after moving any suffix. */
 void runtime_io_consume(RuntimeIo *io, size_t consumed);
 

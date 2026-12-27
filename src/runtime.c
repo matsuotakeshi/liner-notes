@@ -361,23 +361,19 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
 static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now) {
     Connection *c = cursor->current;
     Session *s = &c->app;
-    ConnectionPollInput input = {.window = runtime_io_window(&c->io),
-                                 .queued = c->io.pending.queued,
-                                 .output_capacity = sizeof(c->io.output),
-                                 .closing = s->core.closing,
-                                 .ssh_input_held = c->ssh_input_held,
-                                 .zmodem = s->connection.zmodem};
-    ConnectionPollPlan plan = connection_poll_plan(input);
+    int zmodem = s->connection.zmodem;
+    ConnectionPollPlan plan =
+        runtime_io_poll_plan(&c->io, s->core.closing, c->ssh_input_held, zmodem);
     if (plan.drop) {
         drop(c);
         return 1;
     }
-    if (input.zmodem && !runtime_poll_wakeup(poll, zhost_control_fd(c->transfer.host))) {
+    if (zmodem && !runtime_poll_wakeup(poll, zhost_control_fd(c->transfer.host))) {
         return 0;
     }
     int input_ready = runtime_interactive_buffered(c);
     poll->timeout_ms =
-        connection_poll_timeout(poll->timeout_ms, input.zmodem, input_ready, s->core.wake, now);
+        connection_poll_timeout(poll->timeout_ms, zmodem, input_ready, s->core.wake, now);
     return runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot);
 }
 
