@@ -45,6 +45,22 @@ static void compare_reports(const RuntimePeers *peers, size_t count) {
     assert(!result.feedback.failed && !strcmp(result.text, expected) && ticks == 4 * count);
 }
 
+/* The loop samples transfer activity before the helper can return to the menu. */
+static void transfer_deadline(Connection *c) {
+    ConnectionPolicy policy = {.idle_seconds = 3, .level_seconds = {10}};
+    ConnectionClock clock = {.started = 1000, .last_input = 1000, .idle_warned = 1};
+    c->app.connection.zmodem = 1;
+    ConnectionState busy = runtime_connection_state(c);
+    assert(busy.zmodem && !busy.binary && !busy.pending);
+    connection_busy_activity(&clock, &busy, 9000);
+    assert(clock.last_input == 9000 && !clock.idle_warned);
+    c->app.connection.zmodem = 0;
+    ConnectionState after = runtime_connection_state(c);
+    assert(!after.zmodem && after.menu);
+    assert(connection_idle_check(&policy, &clock, &after, 9000) == CONNECTION_NONE);
+    assert(connection_time_check(&policy, &clock, &after, 11000).decision == CONNECTION_DROP);
+}
+
 int main(void) {
     RuntimePeers peers = {0};
     assert(runtime_peers_init(&peers, 5));
@@ -68,6 +84,7 @@ int main(void) {
     member->app.connection.rows = 24;
     guest->terminal.mode = TERMINAL_TELNET;
     guest->app.core.id = 8;
+    transfer_deadline(guest);
     guest->clock.started = guest->clock.last_input = 12000;
     strcpy(guest->app.core.username, "not-logged-in");
 

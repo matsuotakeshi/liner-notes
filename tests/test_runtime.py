@@ -598,9 +598,9 @@ def startup_log_failures(binary):
 
 
 @contextmanager
-def probe(binary, env=None):
+def probe(binary, env=None, *, options=()):
     process = subprocess.Popen(
-        [str(pathlib.Path(binary).resolve()), '0'],
+        [str(pathlib.Path(binary).resolve()), *options, '0'],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -664,6 +664,20 @@ def slot_capacity(binary):
     print('PASS: full table rejection, peer preservation and repeated slot reuse')
 
 
+def deadline_output(binary):
+    """Idle closure drains its notice. A hard limit without grace closes directly."""
+    hard = ['--level-seconds', '0:1', '--time-warning', '0', '--time-grace', '0']
+    for options, notice in [(['--idle-seconds', '1'], b'BYE idle timeout'), (hard, None)]:
+        with probe(binary, options=options) as (port, peers):
+            c = Client(port)
+            peers.append(c)
+            c.sock.settimeout(5)
+            if notice:
+                c.expect(notice)
+            assert not c.buf and c.sock.recv(1) == b''
+    print('PASS: idle notice drains before EOF and a hard session limit sends no idle notice')
+
+
 def decoder_slot_reuse(binary):
     """A decoder failure must release just its slot before the next accept."""
     with probe(binary, {**os.environ, 'LINER_LIMIT_CONNECTIONS': '2'}) as (port, peers):
@@ -700,6 +714,7 @@ def run(binary):
     startup_log_failures(binary)
     slot_capacity(binary)
     decoder_slot_reuse(binary)
+    deadline_output(binary)
     with probe(binary) as (port, clients):
 
         def connect():
