@@ -4,6 +4,8 @@
 *.pyc
 *.o
 /runtime
+/test-runtime-poll
+/test-runtime-poll.exe
 /vaultctl
 /memberctl
 /generate-scale

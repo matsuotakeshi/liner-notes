@@ -1,0 +1,45 @@
+#define _POSIX_C_SOURCE 200809L
+#include "runtime_poll.h"
+
+int runtime_poll_watch(RuntimePoll *batch, RuntimeSocket fd, short events, int slot) {
+    if (batch->count >= RUNTIME_POLL_CAPACITY || slot < RUNTIME_POLL_LISTENER ||
+        slot >= CONNECTION_MAX) {
+        return 0;
+    }
+    unsigned index = batch->count++;
+    batch->fds[index] = (RuntimePollFd){.fd = fd, .events = events};
+    batch->slots[index] = slot;
+    return 1;
+}
+
+int runtime_poll_wait(RuntimePoll *batch) {
+#ifdef _WIN32
+    return WSAPoll(batch->fds, batch->count, batch->timeout_ms);
+#else
+    return poll(batch->fds, batch->count, batch->timeout_ms);
+#endif
+}
+
+int runtime_poll_next(const RuntimePoll *batch, RuntimeReady *ready) {
+    while (ready->next < batch->count && ready->remaining > 0) {
+        unsigned index = ready->next++;
+        short events = batch->fds[index].revents;
+        if (!events) {
+            continue;
+        }
+        /* A wakeup counts once even when several event bits are set. */
+        ready->remaining--;
+        int slot = batch->slots[index];
+        if (slot >= 0) {
+            ready->slot = slot;
+            ready->events = events;
+            return 1;
+        }
+        if (slot == RUNTIME_POLL_LISTENER) {
+            ready->plain_ready = events & POLLIN;
+        } else if (slot == RUNTIME_POLL_SSH) {
+            ready->ssh_ready = events & POLLIN;
+        }
+    }
+    return 0;
+}

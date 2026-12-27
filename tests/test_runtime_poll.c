@@ -1,0 +1,80 @@
+#define _POSIX_C_SOURCE 200809L
+#include "runtime_poll.h"
+#include <assert.h>
+#include <stdio.h>
+
+/* Inject native flags without waiting on real descriptors or relying on
+ * a particular kernel's scheduling of simultaneous connection requests. */
+static void add_event(RuntimePoll *batch, int slot, short events) {
+    unsigned index = batch->count;
+    RuntimeSocket fd = (RuntimeSocket)(index + 1);
+    assert(runtime_poll_watch(batch, fd, POLLIN, slot));
+    assert(batch->fds[index].fd == fd);
+    assert(batch->fds[index].events == POLLIN);
+    assert(batch->fds[index].revents == 0);
+    batch->fds[index].revents = events;
+}
+
+static void mixed_events(void) {
+    RuntimePoll batch = {0};
+    add_event(&batch, RUNTIME_POLL_LISTENER, POLLIN);
+    add_event(&batch, RUNTIME_POLL_SSH, POLLIN | POLLERR);
+    add_event(&batch, RUNTIME_POLL_WAKE, POLLIN);
+    add_event(&batch, 0, 0);
+    add_event(&batch, 3, POLLOUT | POLLHUP);
+    add_event(&batch, RUNTIME_POLL_WAKE, POLLERR);
+    add_event(&batch, 5, POLLIN | POLLOUT);
+    RuntimeReady ready = {.remaining = 6};
+    assert(runtime_poll_next(&batch, &ready));
+    assert(ready.slot == 3 && ready.events == (POLLOUT | POLLHUP));
+    assert(ready.remaining == 2);
+    assert(runtime_poll_next(&batch, &ready));
+    assert(ready.slot == 5 && ready.events == (POLLIN | POLLOUT));
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.remaining == 0 && ready.plain_ready && ready.ssh_ready);
+
+    batch.count = 0;
+    add_event(&batch, RUNTIME_POLL_LISTENER, POLLERR);
+    add_event(&batch, RUNTIME_POLL_SSH, POLLHUP);
+    add_event(&batch, 1, 0);
+    ready = (RuntimeReady){.remaining = 2};
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(!ready.plain_ready && !ready.ssh_ready);
+    assert(ready.next == 2 && ready.remaining == 0);
+    ready = (RuntimeReady){0};
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.next == 0);
+}
+
+static void capacity(void) {
+    RuntimePoll batch = {0};
+    assert(!runtime_poll_watch(&batch, 1, POLLIN, CONNECTION_MAX));
+    assert(!runtime_poll_watch(&batch, 1, POLLIN, RUNTIME_POLL_LISTENER - 1));
+    assert(!batch.count);
+    add_event(&batch, RUNTIME_POLL_LISTENER, POLLIN);
+    add_event(&batch, RUNTIME_POLL_SSH, POLLIN);
+    add_event(&batch, RUNTIME_POLL_WAKE, POLLIN);
+    for (int slot = 0; slot < CONNECTION_MAX; slot++) {
+        if (slot < ZMODEM_MAX) {
+            add_event(&batch, RUNTIME_POLL_WAKE, POLLIN);
+        }
+        add_event(&batch, slot, POLLIN);
+    }
+    assert(batch.count == RUNTIME_POLL_CAPACITY);
+    assert(!runtime_poll_watch(&batch, 1, POLLIN, 0));
+    assert(batch.count == RUNTIME_POLL_CAPACITY);
+    RuntimeReady ready = {.remaining = RUNTIME_POLL_CAPACITY};
+    for (int slot = 0; slot < CONNECTION_MAX; slot++) {
+        assert(runtime_poll_next(&batch, &ready));
+        assert(ready.slot == slot && ready.events == POLLIN);
+    }
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.remaining == 0 && ready.plain_ready && ready.ssh_ready);
+}
+
+int main(void) {
+    mixed_events();
+    capacity();
+    puts("PASS: poll wakeups, listener readiness, slot order and bounded descriptor reuse");
+    return 0;
+}

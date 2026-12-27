@@ -35,18 +35,14 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 #include "runtime_socket.h"
+#include "runtime_poll.h"
 #ifdef _WIN32
 #include <windows.h>
-typedef WSAPOLLFD pollfd_t;
-#define poll_sockets WSAPoll
 static uint64_t now_ms(void) {
     return GetTickCount64();
 }
 #else
-#include <poll.h>
 #include <time.h>
-typedef struct pollfd pollfd_t;
-#define poll_sockets poll
 static uint64_t now_ms(void) {
     struct timespec t;
     if (clock_gettime(CLOCK_MONOTONIC, &t)) {
@@ -1261,29 +1257,6 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
     return result != START_LOG_FAILED;
 }
 
-/* Nonnegative slots identify existing connections. Negative slots identify
- * listeners or wake the loop for work handled on the next iteration. */
-enum {
-    POLL_CAP = CONNECTION_MAX + 3 + ZMODEM_MAX,
-    WAKE_BOARD = -1,
-    WAKE_SSH = -2,
-    WAKE_TRANSFER = -3,
-    WAKE_LISTENER = -4
-};
-typedef struct {
-    pollfd_t fds[POLL_CAP];
-    int slots[POLL_CAP];
-    unsigned count;
-    int timeout;
-} RuntimePoll;
-
-static void watch_socket(RuntimePoll *poll, RuntimeSocket fd, short events, int slot) {
-    unsigned index = poll->count++;
-    /* Initialize the whole active entry, including revents, on each pass. */
-    poll->fds[index] = (pollfd_t){.fd = fd, .events = events};
-    poll->slots[index] = slot;
-}
-
 /* SSH still needs transport control messages while application input is paused.
  * The channel's output queue is drained separately in advance_ssh. */
 static short socket_interests(const Connection *c, ConnectionPollPlan plan) {
@@ -1293,7 +1266,8 @@ static short socket_interests(const Connection *c, ConnectionPollPlan plan) {
     return (plan.plain_read ? POLLIN : 0) | (plan.plain_write ? POLLOUT : 0);
 }
 
-static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
+/* Dropping a drained session is normal. Only a failed registration stops the loop. */
+static int watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     Connection *c = &peers.slots[slot];
     Session *s = &c->app;
     ConnectionPollInput input = {.window = receive_window(c),
@@ -1305,33 +1279,35 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
     ConnectionPollPlan plan = connection_poll_plan(input);
     if (plan.drop) {
         drop(c);
-        return;
+        return 1;
     }
     if (input.zmodem) {
         /* Only the next transfer pump may consume a request between chunks. */
         int control = zhost_control_fd(c->zhost);
-        if (control >= 0) {
-            watch_socket(poll, control, POLLIN, WAKE_TRANSFER);
+        if (control >= 0 && !runtime_poll_watch(poll, control, POLLIN, RUNTIME_POLL_WAKE)) {
+            return 0;
         }
     }
     int input_ready = c->used && can_process_input(c);
-    poll->timeout =
-        connection_poll_timeout(poll->timeout, input.zmodem, input_ready, s->core.wake, now);
-    watch_socket(poll, c->fd, socket_interests(c, plan), slot);
+    poll->timeout_ms =
+        connection_poll_timeout(poll->timeout_ms, input.zmodem, input_ready, s->core.wake, now);
+    return runtime_poll_watch(poll, c->fd, socket_interests(c, plan), slot);
 }
 
 static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh) {
     poll->count = 0;
-    watch_socket(poll, listener, POLLIN, WAKE_LISTENER);
-    if (ssh) {
-        watch_socket(poll, ln_ssh_listener(ssh), POLLIN, WAKE_SSH);
+    poll->timeout_ms = 50;
+    if (!runtime_poll_watch(poll, listener, POLLIN, RUNTIME_POLL_LISTENER)) {
+        return 0;
+    }
+    if (ssh && !runtime_poll_watch(poll, ln_ssh_listener(ssh), POLLIN, RUNTIME_POLL_SSH)) {
+        return 0;
     }
     int notification = board_completion_fd();
-    if (notification >= 0) {
-        watch_socket(poll, notification, POLLIN, WAKE_BOARD);
+    if (notification >= 0 && !runtime_poll_watch(poll, notification, POLLIN, RUNTIME_POLL_WAKE)) {
+        return 0;
     }
     uint64_t now = now_ms();
-    poll->timeout = 50;
     ConnectionCursor cursor = {0};
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
@@ -1339,7 +1315,7 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
             fprintf(stderr, "userlog: write failed\n");
             return 0;
         }
-        if (!advance_connection(c, now, &poll->timeout)) {
+        if (!advance_connection(c, now, &poll->timeout_ms)) {
             drop(c);
             continue;
         }
@@ -1347,10 +1323,10 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
         if (c->fd == RUNTIME_SOCKET_INVALID) {
             continue;
         }
-        if (!userlog_update(cursor.slot, c->app.core.user, now)) {
+        if (!userlog_update(cursor.slot, c->app.core.user, now) ||
+            !watch_session(poll, cursor.slot, now)) {
             return 0;
         }
-        watch_session(poll, cursor.slot, now);
     }
     return 1;
 }
@@ -1388,38 +1364,24 @@ static void drain_sessions(uint64_t clock) {
     }
 }
 
-/* Count each ready descriptor once, including wakeups handled on the next
- * iteration. Finish existing sockets before accepting plain then SSH clients
- * so a new session never inherits an event from a previous slot owner. */
-static int dispatch_poll(const RuntimePoll *poll, int ready, RuntimeSocket listener,
+/* Accept only after all existing sockets, so a new session cannot inherit
+ * readiness from a previous slot owner. The plain listener retains priority. */
+static int dispatch_poll(const RuntimePoll *poll, int count, RuntimeSocket listener,
                          LnSshServer *ssh, const SessionUiConfig *ui) {
-    int plain_ready = 0;
-    int ssh_ready = 0;
-    for (unsigned i = 0; i < poll->count && ready > 0; i++) {
-        short events = poll->fds[i].revents;
-        if (!events) {
-            continue;
-        }
-        ready--;
-        int slot = poll->slots[i];
-        if (slot >= 0) {
-            handle_socket(&peers.slots[slot], events);
-        } else if (slot == WAKE_LISTENER) {
-            plain_ready = events & POLLIN;
-        } else if (slot == WAKE_SSH) {
-            ssh_ready = events & POLLIN;
-        }
+    RuntimeReady ready = {.remaining = count};
+    while (runtime_poll_next(poll, &ready)) {
+        handle_socket(&peers.slots[ready.slot], ready.events);
     }
-    if (plain_ready && !accept_connection(listener, NULL, ui)) {
+    if (ready.plain_ready && !accept_connection(listener, NULL, ui)) {
         return 0;
     }
-    if (ssh && ssh_ready) {
+    if (ssh && ready.ssh_ready) {
         return accept_connection((RuntimeSocket)ln_ssh_listener(ssh), ssh, ui);
     }
     return 1;
 }
 
-/* Finish the prepared part of the poll cycle on a log failure. Existing
+/* Even on failure, service descriptors already registered for this pass. Existing
  * sockets are serviced before accepting either listener into a free slot. */
 static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
     int result = 0;
@@ -1441,7 +1403,7 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
             result = 1;
             stopping = 1;
         }
-        int ready = poll_sockets(events.fds, events.count, events.timeout);
+        int ready = runtime_poll_wait(&events);
         if (ready < 0) {
             if (runtime_socket_retryable()) {
                 continue;

@@ -1,0 +1,69 @@
+#ifndef LINER_RUNTIME_POLL_H
+#define LINER_RUNTIME_POLL_H
+
+/** @file
+ * @brief One poll pass over borrowed descriptors, independent of session lifetimes.
+ */
+#include "app_limits.h"
+#include "runtime_socket.h"
+#ifdef _WIN32
+typedef WSAPOLLFD RuntimePollFd;
+#else
+#include <poll.h>
+typedef struct pollfd RuntimePollFd;
+#endif
+
+/** Negative tags cannot name a connection. Board and transfer wakeups
+ * both defer work to the next pump. Reserve three entries for
+ * the plain and SSH listeners and the board notification descriptor.
+ */
+enum {
+    RUNTIME_POLL_WAKE = -1,
+    RUNTIME_POLL_SSH = -2,
+    RUNTIME_POLL_LISTENER = -3,
+    RUNTIME_POLL_CAPACITY = CONNECTION_MAX + ZMODEM_MAX + 3
+};
+
+/** Reuse by resetting count and timeout_ms. Only the prefix below count is live. */
+typedef struct {
+    RuntimePollFd fds[RUNTIME_POLL_CAPACITY];
+    int slots[RUNTIME_POLL_CAPACITY];
+    unsigned count;
+    int timeout_ms;
+} RuntimePoll;
+
+/** Initialize remaining with a nonnegative poll result and zero all other fields.
+ * Listener flags are final only after exhausting the cursor.
+ */
+typedef struct {
+    int remaining;
+    unsigned next;
+    int slot; /**< Valid together with events only on a successful advance. */
+    short events;
+    int plain_ready;
+    int ssh_ready;
+} RuntimeReady;
+
+/** Append a socket or wakeup, clearing stale readiness from a previous pass.
+ * @param batch Partially prepared array owned by the event loop.
+ * @param fd Borrowed descriptor. This module never closes it.
+ * @param events Native poll interests.
+ * @param slot Existing connection slot or one of the negative tags above.
+ * @return Nonzero on success. Failure leaves the prepared prefix intact.
+ */
+int runtime_poll_watch(RuntimePoll *batch, RuntimeSocket fd, short events, int slot);
+
+/** Wait on the prepared prefix for at most timeout_ms milliseconds.
+ * @return Native ready count or a negative result. Inspect the socket error
+ * immediately on failure, before any other system call.
+ */
+int runtime_poll_wait(RuntimePoll *batch);
+
+/** Visit ready connections in registration order without accepting new ones.
+ * @param batch Unchanged since the successful wait.
+ * @param ready Caller-owned cursor for this pass only.
+ * @return Nonzero for one ready connection, zero when listeners may be accepted.
+ */
+int runtime_poll_next(const RuntimePoll *batch, RuntimeReady *ready);
+
+#endif
