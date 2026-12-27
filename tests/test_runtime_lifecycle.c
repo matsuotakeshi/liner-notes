@@ -208,7 +208,7 @@ static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const c
     peer = runtime_peers_attach(&peers, expected_slot, fd);
     assert(peer && peer == runtime_peers_at(&peers, expected_slot) && !client_eof(0));
     LnSshServer *ssh = secure ? &server : NULL;
-    assert(runtime_connection_start(peer, expected_slot, ssh, &sessions, authenticate, clock_ms) == outcome);
+    assert(runtime_connection_start(peer, ssh, &sessions, authenticate, clock_ms) == outcome);
     assert(!strcmp(events, expected) && !client_eof(0));
     assert(peer->app.connection.zmodem_available == (step == STAGE_ACTIVE && scheduled));
     unsigned long next_id = step == STAGE_CHANNEL_ERROR ? 81 : 82;

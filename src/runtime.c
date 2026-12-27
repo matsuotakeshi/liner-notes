@@ -86,15 +86,15 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
     return session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED;
 }
 
-/* Accepted sockets belong to the caller until the slot takes ownership.
- * Keep the raw descriptor open only if it can be attached immediately. */
-static int prepare_accepted_socket(RuntimeSocket fd, const RuntimeSessions *sessions) {
+/* The caller still owns the descriptor on any failure. Once attached, even
+ * a partial start must use the normal disconnect path. */
+static Connection *attach_accepted_socket(RuntimeSocket fd, const RuntimeSessions *sessions) {
     int slot = runtime_peers_first_free(sessions->peers);
     if (slot < 0 || sessions->shutdown.drain || !runtime_peers_session_available(sessions->peers) ||
         !runtime_socket_prepare_peer(fd)) {
-        return -1;
+        return NULL;
     }
-    return slot;
+    return runtime_peers_attach(sessions->peers, slot, fd);
 }
 
 static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
@@ -104,15 +104,14 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
     if (fd == RUNTIME_SOCKET_INVALID) {
         return 1;
     }
-    int slot = prepare_accepted_socket(fd, sessions);
-    Connection *c = runtime_peers_attach(sessions->peers, slot, fd);
+    Connection *c = attach_accepted_socket(fd, sessions);
     if (!c) {
         runtime_socket_close(fd);
         return 1;
     }
     runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
     RuntimeStart result =
-        runtime_connection_start(c, slot, ssh, sessions, ssh_authenticate, now_ms);
+        runtime_connection_start(c, ssh, sessions, ssh_authenticate, now_ms);
     if (result != RUNTIME_START_READY) {
         drop(c);
     }

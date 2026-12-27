@@ -67,6 +67,12 @@ Connection *runtime_peers_attach(RuntimePeers *peers, int slot, RuntimeSocket fd
     return c;
 }
 
+int runtime_peers_slot(const Connection *connection) {
+    /* Attached connections never move. The array holds at most CONNECTION_MAX
+     * elements, and the session itself may not have been initialized yet. */
+    return (int)(connection - connection->owner->slots);
+}
+
 void runtime_peers_release(Connection *connection) {
     if (connection->fd == RUNTIME_SOCKET_INVALID) {
         return;

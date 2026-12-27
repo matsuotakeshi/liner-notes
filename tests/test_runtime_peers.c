@@ -27,7 +27,7 @@ static void check_table(RuntimePeers *peers, unsigned mask) {
         assert(cursor.slot == i && cursor.current == c && c->fd == (RuntimeSocket)i);
         assert(!runtime_peers_attach(peers, i, 20));
         assert(c->fd == (RuntimeSocket)i);
-        assert(c->owner == peers);
+        assert(c->owner == peers && runtime_peers_slot(c) == i);
         count++;
         limit = i + 1;
     }
@@ -119,6 +119,7 @@ static void independent_tables(void) {
     Connection *b = runtime_peers_attach(&second, 0, 42);
     Connection *c = runtime_peers_attach(&first, 1, 43);
     assert(a && b && c);
+    assert(runtime_peers_slot(a) == 0 && runtime_peers_slot(b) == 0 && runtime_peers_slot(c) == 1);
     assert(a->owner == &first && b->owner == &second && c->owner == &first);
     assert(first.occupied == 2 && second.occupied == 1);
     assert(runtime_peers_take_session_id(&first) == 1);
@@ -127,7 +128,7 @@ static void independent_tables(void) {
     assert(first.occupied == 1 && second.occupied == 1);
     assert(!a->owner);
     assert(runtime_peers_attach(&first, 0, 44) == a);
-    assert(a->owner == &first);
+    assert(a->owner == &first && runtime_peers_slot(a) == 0);
     runtime_peers_release(b);
     runtime_peers_release(b);
     assert(first.occupied == 2 && !second.occupied);

@@ -25,12 +25,12 @@ typedef enum {
 } RuntimeStart;
 
 /** Open the channel before issuing an ID. Publish only a registered session.
- * @param c Attached connection at slot. The caller retains ownership on all paths.
+ * @param c Attached connection in the session table. The caller retains ownership on all paths.
  * @param authenticate Callback for subsequent SSH authentication.
  * @param now_ms Read the monotonic clock separately at each phase.
  * @return On either failure the caller must follow the normal disconnect path.
  */
-RuntimeStart runtime_connection_start(Connection *c, int slot, LnSshServer *ssh,
+RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
                                       const RuntimeSessions *sessions, LnSshAuth authenticate,
                                       uint64_t (*now_ms)(void));
 

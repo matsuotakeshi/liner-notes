@@ -86,6 +86,11 @@ int runtime_peers_first_free(const RuntimePeers *peers);
  */
 Connection *runtime_peers_attach(RuntimePeers *peers, int slot, RuntimeSocket fd);
 
+/** Index of a live attachment in its owning table, including partial startup.
+ * Only valid from successful attach until release. Does not establish identity.
+ */
+int runtime_peers_slot(const Connection *connection);
+
 /** Release an attached slot after closing its transports and disposing its
  * session, terminal and I/O buffers. Erases the remaining connection metadata.
  */

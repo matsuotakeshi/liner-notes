@@ -6,7 +6,7 @@
 #include "runtime_door.h"
 #include "vault_worker_session.h"
 
-RuntimeStart runtime_connection_start(Connection *c, int slot, LnSshServer *ssh,
+RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
                                       const RuntimeSessions *sessions, LnSshAuth authenticate,
                                       uint64_t (*now_ms)(void)) {
     const RuntimeSessionDefaults *defaults = &sessions->defaults;
@@ -19,6 +19,7 @@ RuntimeStart runtime_connection_start(Connection *c, int slot, LnSshServer *ssh,
     if (!id) {
         return RUNTIME_START_REJECTED;
     }
+    int slot = runtime_peers_slot(c);
     SessionIO io = runtime_interactive_io(c);
     (void)session_init_ui(&c->app, io, id, slot, defaults->board_enabled, defaults->member_mode,
                           defaults->menu_mode, defaults->language, sessions->ui);
