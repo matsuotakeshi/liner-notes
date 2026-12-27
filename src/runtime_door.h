@@ -10,8 +10,7 @@
  * A launch requires the original transport. Check session state again before
  * sampling the clock. Door Core and the platform launcher retain admission.
  */
-void runtime_door_result(const RuntimePeers *peers, BoardResult *result,
-                         uint64_t (*now_ms)(void));
+void runtime_door_result(const RuntimePeers *peers, BoardResult *result, uint64_t (*now_ms)(void));
 
 /** Advance one active Door under input and output pressure.
  * @return Nonzero to retain the connection, including a return to the BBS.

@@ -79,8 +79,8 @@ int runtime_stream_write(void *context, const unsigned char *bytes, size_t size)
     return 1;
 }
 
-RuntimeStreamResult runtime_stream_forward(Connection *c, RuntimeStreamTarget target,
-                                           uint64_t now, int allow_input) {
+RuntimeStreamResult runtime_stream_forward(Connection *c, RuntimeStreamTarget target, uint64_t now,
+                                           int allow_input) {
     assert(c->door == &game && target == RUNTIME_STREAM_DOOR && now == 701);
     record(allow_input ? 'I' : 'H');
     return input;

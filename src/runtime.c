@@ -475,7 +475,8 @@ static void complete_transfer(const BoardResult *r) {
     if (!c) {
         return;
     }
-    if (runtime_peer_transport_matches(c, r->session) && !runtime_transfer_reply(&c->transfer, &c->app, r)) {
+    if (runtime_peer_transport_matches(c, r->session) &&
+        !runtime_transfer_reply(&c->transfer, &c->app, r)) {
         drop(c);
     }
 }
