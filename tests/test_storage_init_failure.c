@@ -342,6 +342,50 @@ static void structured_headers(const char *database_path) {
     }
 }
 
+/* The eight-byte magic makes one 32-byte event straddle each block boundary.
+ * Read back distinct events after a failed append and a successful retry. */
+static void verify_event_batch(const char *database_path) {
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s-batch", database_path);
+    assert(n > 0 && n < (int)sizeof(path));
+    unsigned char data[8 + 258 * 32] = "RTMOD001";
+    for (unsigned i = 0; i < 258; i++) {
+        unsigned char *row = data + 8 + i * 32;
+        row[0] = 1;
+        record_put32(row + 4, i + 1);
+        record_put32(row + 28, event_sum(row, 32));
+    }
+
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    size_t first = 8 + 130 * 32;
+    size_t rest = sizeof(data) - first;
+    assert(fd >= 0 && storage_write(fd, data, first) == (ssize_t)first);
+    assert(storage_seek(fd, 19, SEEK_SET) == 19);
+    assert(!storage_sync(fd) && storage_seek(fd, 0, SEEK_CUR) == 19);
+    assert(storage_seek(fd, 0, SEEK_END) == (off_t)first);
+    assert(storage_write(fd, data + first, rest) == (ssize_t)rest);
+    Store *s = lookup(fd);
+    sqlite3_stmt *drop = NULL;
+    const char *query = "DELETE FROM blocks WHERE stream=? AND number=2";
+    assert(s && sqlite3_prepare_v2(s->db, query, -1, &drop, NULL) == SQLITE_OK);
+    assert(sqlite3_bind_int64(drop, 1, s->id) == SQLITE_OK);
+    assert(sqlite3_step(drop) == SQLITE_DONE && sqlite3_changes(s->db) == 1);
+    assert(sqlite3_finalize(drop) == SQLITE_OK);
+    assert(storage_sync(fd) == -1 && errno == EIO);
+    assert(s->broken && s->position == (sqlite3_int64)sizeof(data));
+    assert(sqlite3_get_autocommit(s->db));
+    idle_statements(s->db);
+    assert(!storage_close(fd));
+
+    fd = storage_open(path, O_RDWR, 0);
+    unsigned char copy[sizeof(data)];
+    assert(fd >= 0 && storage_read(fd, copy, sizeof(copy)) == (ssize_t)first);
+    assert(!memcmp(copy, data, first));
+    assert(storage_write(fd, data + first, rest) == (ssize_t)rest);
+    assert(!storage_sync(fd) && !storage_close(fd));
+    assert(storage_probe(path, copy, sizeof(copy)) && !memcmp(copy, data, sizeof(copy)));
+}
+
 static void verify_pending_rows(const char *database_path) {
     static const struct {
         const char *magic;
@@ -463,6 +507,8 @@ static void structured_import(const char *database_path) {
     assert(storage_probe(path, saved, sizeof(saved)) && !memcmp(saved, "RTBOARD5", 8));
     puts("PASS: repeated board header sync and rejected update on reopen");
     verify_pending_rows(database_path);
+    verify_event_batch(database_path);
+    puts("PASS: multi-block event flush, rollback and retry");
     reject_snapshot_target(database_path);
     replace_structured_stream(database_path);
     puts("PASS: structured replacement rollback and retry");
