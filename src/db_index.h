@@ -22,8 +22,7 @@
 #endif
 typedef struct {
     uint64_t id, age;
-    void *data;
-    int used;
+    void *data; /* NULL until this slot is populated. */
 } DbCell;
 
 typedef enum {
@@ -322,7 +321,7 @@ static inline void db_checkpoint_store_group(DbIndex *const *indexes, size_t cou
 }
 
 static inline void db_save(DbIndex *d, DbCell *c) {
-    if (!c->used) {
+    if (!c->data) {
         return;
     }
     sqlite3_bind_int64(d->put, 1, (sqlite3_int64)c->id);
@@ -334,23 +333,25 @@ static inline void db_save(DbIndex *d, DbCell *c) {
     sqlite3_clear_bindings(d->put);
 }
 
-/* On a miss prefer the last unused cell, then the first with the oldest age. */
+/* Fill from the end. Cells are never freed individually, so the first empty
+ * cell ends the search. For a full cache prefer the lowest index on age ties. */
 static inline unsigned db_cell_slot(const DbIndex *d, uint64_t id) {
     const DbCell *last = &d->cells[d->recent];
-    if (last->used && last->id == id) {
+    if (last->data && last->id == id) {
         return d->recent;
     }
-    unsigned slot = 0;
-    for (unsigned i = 0; i < DB_CELLS; i++) {
+    unsigned oldest = DB_CELLS - 1;
+    for (unsigned i = DB_CELLS; i > 0;) {
+        i--;
         const DbCell *cell = &d->cells[i];
-        if (cell->used && cell->id == id) {
+        if (!cell->data || cell->id == id) {
             return i;
         }
-        if (!cell->used || (d->cells[slot].used && cell->age < d->cells[slot].age)) {
-            slot = i;
+        if (cell->age <= d->cells[oldest].age) {
+            oldest = i;
         }
     }
-    return slot;
+    return oldest;
 }
 
 static inline void db_replace_cell(DbIndex *d, DbCell *cell, uint64_t id) {
@@ -375,7 +376,6 @@ static inline void db_replace_cell(DbIndex *d, DbCell *cell, uint64_t id) {
     }
     sqlite3_reset(d->get);
     cell->id = id;
-    cell->used = 1;
 }
 
 static inline void *db_at(DbIndex *d, uint64_t id) {
@@ -384,7 +384,7 @@ static inline void *db_at(DbIndex *d, uint64_t id) {
     }
     d->recent = db_cell_slot(d, id);
     DbCell *cell = &d->cells[d->recent];
-    if (!cell->used || cell->id != id) {
+    if (!cell->data || cell->id != id) {
         db_replace_cell(d, cell, id);
     }
     cell->age = ++d->clock;
