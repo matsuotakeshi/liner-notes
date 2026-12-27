@@ -190,6 +190,39 @@ static void queued_prompts(Connection *c) {
     assert(c->clock.last_input == 8);
 }
 
+static void idle_mode_changes(Connection *c) {
+    Terminal *t = &c->terminal;
+    unsigned before = ticks;
+    assert(!c->io.used && !t->binary);
+    t->line[0] = 'x';
+    t->size = 1;
+    assert(runtime_interactive_advance(c, 8, 1));
+    assert(t->size == 1 && t->line[0] == 'x');
+
+    /* No bytes are waiting, but the decoder still has to change modes.
+     * Preserve the draft until both the transport and the UI permit it. */
+    c->app.connection.binary = 1;
+    assert(runtime_interactive_advance(c, 8, 0));
+    assert(!t->binary && t->size == 1);
+    hold = 1;
+    assert(runtime_interactive_advance(c, 8, 1));
+    assert(!t->binary && t->size == 1);
+    hold = 0;
+    fill_on_tick = &c->io;
+    assert(runtime_interactive_advance(c, 8, 1));
+    assert(!t->binary && t->size == 1);
+    runtime_io_discard_output(&c->io);
+    assert(runtime_interactive_advance(c, 8, 1));
+    assert(t->binary && !t->size);
+    t->after_cr = 1;
+    assert(runtime_interactive_advance(c, 8, 1));
+    assert(t->binary && t->after_cr);
+    c->app.connection.binary = 0;
+    assert(runtime_interactive_advance(c, 8, 1));
+    assert(!t->binary && !t->after_cr);
+    assert(ticks == before + 7 && !c->io.used && c->clock.last_input == 8);
+}
+
 static void frame_boundary(Connection *c) {
     c->app.connection.binary = 1;
     c->terminal.after_cr = 1;
@@ -297,6 +330,7 @@ void test_runtime_interactive(Connection *c) {
     c->app.core.active = 1;
     scan_priority(c);
     queued_prompts(c);
+    idle_mode_changes(c);
     frame_boundary(c);
     terminal_dispose(&c->terminal);
     runtime_io_dispose(&c->io);
