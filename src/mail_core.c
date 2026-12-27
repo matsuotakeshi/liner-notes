@@ -306,7 +306,7 @@ MailOutcome mail_core_attachment_drop(const MailActor *actor, uint32_t id) {
 /** Copy names into the result. The guest sender label is part of the existing wire format. */
 static MailOutcome copy_summary(const MailMessage *message, MailSummary *out) {
     if (!bounded_text_copy(out->from, sizeof(out->from),
-                   message->sender ? members_name(message->sender) : "guest") ||
+                           message->sender ? members_name(message->sender) : "guest") ||
         !bounded_text_copy(out->to, sizeof(out->to), members_name(message->recipient)) ||
         !bounded_text_copy(out->title, sizeof(out->title), message->title)) {
         return MAIL_CORE_STORAGE;

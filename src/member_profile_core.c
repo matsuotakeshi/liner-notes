@@ -306,7 +306,8 @@ MemberOutcome member_core_application_set(const MemberActor *actor, uint32_t tar
         return result;
     }
     if (!target || target > MEMBER_MAX || !members_pending(target) ||
-        field < APPLICATION_FROM_BBS || field > APPLICATION_SYSOP_NOTE || !bounded_text_fits(value, 320)) {
+        field < APPLICATION_FROM_BBS || field > APPLICATION_SYSOP_NOTE ||
+        !bounded_text_fits(value, 320)) {
         return MEMBER_CORE_APPLICATION_INVALID;
     }
     return application_repository_save(target, field, value) ? MEMBER_CORE_OK
