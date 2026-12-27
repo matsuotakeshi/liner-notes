@@ -713,6 +713,29 @@ def replaced_draft(binary):
         print('PASS: draft removal, stale revision, independent replay and new empty body')
 
 
+def live_rights(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        initial = journal([account(i, f'user{i}'.encode(), i == 1) for i in range(1, 161)])
+        source.write_bytes(initial)
+        subprocess.run([binary, source, 'rights'], check=True)
+        raw = source.read_bytes()
+        expected = [
+            (row('V', values=[(16, 160)]), 20),
+            (row('G', values=[(20, 8), (24, 160)]), 28),
+            (row('L', values=[(8, 4), (12, 1), (16, 160)]), 20),
+            (row('G', 160, values=[(8, 1 << 31), (24, 160)]), 28),
+        ]
+        assert raw.startswith(initial) and len(raw) == len(initial) + len(expected) * 128
+        for i, (event, stamp) in enumerate(expected):
+            start = len(initial) + i * 128
+            event[stamp : stamp + 8] = raw[start + stamp : start + stamp + 8]
+            assert raw[start : start + 128] == sealed(event)
+        subprocess.run([binary, source, 'verify-rights'], check=True)
+        assert source.read_bytes() == raw
+        print('PASS: distant rights actor, approval, group and level changes and reopen')
+
+
 def live_groups(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -844,6 +867,7 @@ if __name__ == '__main__':
         live_preferences(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         replaced_draft(Path(sys.argv[3]).resolve())
+        live_rights(Path(sys.argv[3]).resolve())
         live_groups(Path(sys.argv[3]).resolve())
         live_moves(Path(sys.argv[3]).resolve())
         member_keys(Path(sys.argv[3]).resolve())

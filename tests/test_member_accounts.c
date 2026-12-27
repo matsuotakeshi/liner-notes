@@ -162,6 +162,34 @@ static void write_drafts(const char *target) {
     assert(members_mark(1, 4096, 1));
 }
 
+/* Keep the target and the actor far apart in the account cache. */
+static void check_rights_changes(int replay) {
+    if (!replay) {
+        assert(members_pending(1));
+        static const uint32_t missing[] = {0, 161, UINT32_MAX};
+        for (size_t i = 0; i < sizeof(missing) / sizeof(missing[0]); i++) {
+            uint32_t id = missing[i];
+            assert(!members_approve(1, id) && !members_approve(id, 160));
+            assert(!members_rights(1, id, 5, 1) && !members_rights(id, 160, 5, 1));
+            assert(!members_group_change(1, id, 99, 1));
+            assert(!members_group_change(id, 160, 99, 1));
+            assert(!members_group_move(id, 1, 100));
+        }
+        assert(!members_approve(160, 1));
+        assert(members_approve(1, 160) == 1 && !members_approve(1, 160));
+        assert(members_group_change(1, 160, 100, 1) == 1);
+        assert(!members_rights(1, 160, -1, 1) && !members_rights(1, 160, 6, 1));
+        assert(members_rights(1, 160, 4, 1) == 1);
+        assert(members_rights(1, 160, 4, 1) == 2);
+        assert(members_group_change(1, 160, 100, 1) == 2);
+        assert(members_group_change(160, 160, 32, 1) == 1);
+    }
+    assert(!members_pending(1) && members_level(1) == 4 && members_groups(1) == 1);
+    assert(members_in_group(1, 100) && !members_in_group(1, 99));
+    assert(members_level(160) == 2 && members_groups(160) == UINT32_C(0x80000000));
+    assert(!members_in_group(160, 100));
+}
+
 static void write_groups(const char *target) {
     const unsigned groups[] = {1, 32, 33, 64, 65, 96, 97, 100};
     assert(!members_group_change(1, 2, 0, 1));
@@ -342,6 +370,8 @@ int main(int argc, char **argv) {
     } else if (argc == 4) {
         assert(!strcmp(argv[2], "drafts"));
         write_drafts(argv[3]);
+    } else if (!strcmp(argv[2], "rights") || !strcmp(argv[2], "verify-rights")) {
+        check_rights_changes(!strcmp(argv[2], "verify-rights"));
     } else if (!strcmp(argv[2], "change") || !strcmp(argv[2], "verify-change")) {
         password_changes(!strcmp(argv[2], "verify-change"));
     } else if (!strcmp(argv[2], "remove") || !strcmp(argv[2], "removed")) {
