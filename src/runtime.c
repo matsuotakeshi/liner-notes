@@ -57,7 +57,6 @@ static uint64_t now_ms(void) {
 
 static RuntimePeers peers;
 static RuntimeTransferLauncher launcher;
-static SessionAccountEpochs account_epochs;
 static RuntimeSessionDefaults defaults;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
@@ -210,16 +209,12 @@ static int advance_application(Connection *c, uint64_t now, int allow_input) {
 
 /* Reuse one worker result. Committed effects survive requester disconnect and
  * must reach their recipients before the originating session sees the reply. */
-static void drain_board_results(void) {
-    const RuntimeServices services = {.peers = &peers,
-                                      .shutdown = &shutdown_state,
-                                      .now_ms = now_ms,
-                                      .drop = drop,
-                                      .last_login = userlog_last_login};
+static void drain_board_results(const RuntimeServices *services) {
+    static SessionAccountEpochs account_epochs;
     BoardResult completion;
     board_completion_drain();
     while (board_poll(&completion)) {
-        runtime_complete_result(&services, &account_epochs, &completion);
+        runtime_complete_result(services, &account_epochs, &completion);
     }
 }
 
@@ -408,20 +403,6 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
     return 1;
 }
 
-static void drain_sessions(uint64_t clock) {
-    runtime_services_notify(&peers, MSG_SHUTDOWN_STOPPING, 0, "");
-    ConnectionCursor cursor = {0};
-    while (runtime_peers_next(&peers, &cursor)) {
-        Connection *c = cursor.current;
-        if (session_transfer_active(&c->app)) {
-            drop(c);
-        } else {
-            session_tick(&c->app, clock);
-            c->app.core.closing = 1;
-        }
-    }
-}
-
 /* Accept only after all existing sockets, so a new session cannot inherit
  * readiness from a previous slot owner. The plain listener retains priority. */
 static int dispatch_poll(const RuntimePoll *poll, int count, LnSshServer *ssh,
@@ -448,19 +429,24 @@ static int dispatch_poll(const RuntimePoll *poll, int count, LnSshServer *ssh,
 /* Even on failure, service descriptors already registered for this pass. Existing
  * sockets are serviced before accepting either listener into a free slot. */
 static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+    const RuntimeServices services = {.peers = &peers,
+                                      .shutdown = &shutdown_state,
+                                      .now_ms = now_ms,
+                                      .drop = drop,
+                                      .last_login = userlog_last_login};
     int result = 0;
     while (!stopping) {
         uint64_t clock = now_ms();
         ShutdownDecision shutdown = connection_shutdown_step(&shutdown_state, clock);
         if (shutdown == SHUTDOWN_DRAIN) {
-            drain_sessions(clock);
+            runtime_services_drain(&services, clock);
         }
         if (shutdown == SHUTDOWN_STOP) {
             stopping = 1;
             break;
         }
         zhost_reap(now_ms());
-        drain_board_results();
+        drain_board_results(&services);
         doors_reap();
         RuntimePoll events;
         if (!prepare_poll(&events, listener, ssh)) {

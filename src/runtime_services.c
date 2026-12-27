@@ -5,11 +5,25 @@
 #include "runtime_report.h"
 #include "runtime_userlog.h"
 
-void runtime_services_notify(const RuntimePeers *peers, MessageId id, uint32_t number,
+static void runtime_services_notify(const RuntimePeers *peers, MessageId id, uint32_t number,
                              const char *body) {
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(peers, &cursor)) {
         session_notify(&cursor.current->app, id, number, body);
+    }
+}
+
+void runtime_services_drain(const RuntimeServices *services, uint64_t now) {
+    runtime_services_notify(services->peers, MSG_SHUTDOWN_STOPPING, 0, "");
+    ConnectionCursor cursor = {0};
+    while (runtime_peers_next(services->peers, &cursor)) {
+        Connection *c = cursor.current;
+        if (session_transfer_active(&c->app)) {
+            services->drop(c);
+        } else {
+            session_tick(&c->app, now);
+            c->app.core.closing = 1;
+        }
     }
 }
 

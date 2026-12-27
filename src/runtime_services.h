@@ -6,8 +6,8 @@
  */
 #include "runtime_peers.h"
 
-/** Borrowed for one pass over completed operations. Only the event loop can
- * release a connection. Its drop callback invalidates the target immediately.
+/** Borrowed from the event loop. Only the event loop can release a connection.
+ * Its drop callback invalidates the target immediately.
  */
 typedef struct {
     const RuntimePeers *peers;
@@ -18,9 +18,10 @@ typedef struct {
     uint64_t (*last_login)(uint32_t user);
 } RuntimeServices;
 
-/** Visit attached sessions in slot order. Session policy controls presentation. */
-void runtime_services_notify(const RuntimePeers *peers, MessageId id, uint32_t number,
-                             const char *body);
+/** Notify all sessions before dropping active transfers. Tick other sessions
+ * at the shutdown decision time and mark them closing for final output.
+ */
+void runtime_services_drain(const RuntimeServices *services, uint64_t now);
 
 /** Handle the service portion of one worker result before transfer routing,
  * committed account effects and delivery to the original session. The caller

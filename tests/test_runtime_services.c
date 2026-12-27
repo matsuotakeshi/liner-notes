@@ -48,6 +48,10 @@ void session_board_refresh(Session *session) {
 void session_notify(Session *session, MessageId id, uint32_t number, const char *body) {
     if (id == MSG_SHUTDOWN_NOTICE) {
         assert(number == 20 && shutdown_state.at == 21234 && !strcmp(body, "window"));
+    } else if (id == MSG_SHUTDOWN_STOPPING) {
+        assert(!number && !*body);
+        record('S', session->core.slot);
+        return;
     } else if (id == MSG_SHUTDOWN_CANCELLED) {
         assert(!number && !shutdown_state.at && !*body);
     } else {
@@ -159,6 +163,40 @@ static void controls(void) {
     }
 }
 
+void session_tick(Session *session, uint64_t now) {
+    assert(now == 4321 && !session->core.closing && !session_transfer_active(session));
+    record('T', session->core.slot);
+}
+
+static void drain(void) {
+    RuntimeServices services = {
+        .peers = &peers, .shutdown = &shutdown_state, .now_ms = now_ms, .drop = drop};
+    begin(0);
+    Connection *first = runtime_peers_at(&peers, 0);
+    Connection *last = runtime_peers_at(&peers, 3);
+    first->app.connection.door = 1;
+    runtime_peers_at(&peers, 2)->app.connection.binary = 1;
+    last->app.connection.zmodem = 1;
+    runtime_services_drain(&services, 4321);
+    assert(!strcmp(trace, "S0S2S3T0D2D3"));
+    assert(!samples && first->app.core.closing && peers.occupied == 1 && peers.scan_end == 1);
+
+    /* A pending transfer still accepts text. Even after a drop in an earlier
+     * slot, it must see the same tick before being marked closing. */
+    begin(0);
+    runtime_peers_release(&peers, first);
+    attach(0, 22);
+    attach(3, 23);
+    first->app.connection.door = 0;
+    first->app.core.closing = 0;
+    first->app.connection.zmodem = 1;
+    last->app.connection.zmodem = 0;
+    last->app.connection.zmodem_start = 1;
+    runtime_services_drain(&services, 4321);
+    assert(!strcmp(trace, "S0S3D0T3"));
+    assert(!samples && last->app.core.closing && peers.occupied == 1);
+}
+
 int main(void) {
     assert(runtime_peers_init(&peers, 4));
     attach(0, 10);
@@ -166,6 +204,7 @@ int main(void) {
     attach(3, 20);
     priorities();
     controls();
+    drain();
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
         runtime_peers_release(&peers, cursor.current);
