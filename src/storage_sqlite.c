@@ -635,18 +635,17 @@ static int is_snapshot_path(const char *path) {
     return strstr(path, ".retaining-") != NULL;
 }
 
-int storage_open(const char *path, int flags, mode_t mode) {
-    if (owner < 0 || is_snapshot_path(path)) {
-        return open(path, flags, mode);
-    }
-    char key[PATH_MAX];
-    if (!key_for(path, key)) {
-        errno = EINVAL;
-        return -1;
-    }
+/** Open or import a stream for a previously resolved key.
+ * @param path Borrowed path used only to check or import an existing file.
+ * @param key Result of key_for on path, valid until this call returns.
+ * @param flags File access and creation flags from the caller.
+ * @return Registered stream or NULL on failure. Close its descriptor with
+ * storage_close on all paths. Closing also invalidates the returned pointer.
+ */
+static Store *open_stream(const char *path, const char *key, int flags) {
     Store *s = calloc(1, sizeof(*s));
     if (!s) {
-        return -1;
+        return NULL;
     }
     s->fd = -1;
     int original = -1;
@@ -671,16 +670,16 @@ int storage_open(const char *path, int flags, mode_t mode) {
         close(original);
         if (!ok) {
             storage_close(s->fd);
-            return -1;
+            return NULL;
         }
     }
     if (s->dirty && storage_sync(s->fd)) {
         storage_close(s->fd);
-        return -1;
+        return NULL;
     }
     s->readonly = (flags & O_ACCMODE) == O_RDONLY;
     s->position = flags & O_APPEND ? s->length : 0;
-    return s->fd;
+    return s;
 fail:
     if (original >= 0) {
         close(original);
@@ -691,8 +690,22 @@ fail:
         sqlite3_close(s->db);
     }
     free(s);
-    return -1;
+    return NULL;
 }
+
+int storage_open(const char *path, int flags, mode_t mode) {
+    if (owner < 0 || is_snapshot_path(path)) {
+        return open(path, flags, mode);
+    }
+    char key[PATH_MAX];
+    if (!key_for(path, key)) {
+        errno = EINVAL;
+        return -1;
+    }
+    Store *s = open_stream(path, key, flags);
+    return s ? s->fd : -1;
+}
+
 int storage_stat(const char *path, struct stat *st) {
     if (owner < 0)
         return stat(path, st);
@@ -754,6 +767,8 @@ static int delete_stream_blocks(Store *s) {
     return q && finish_stream_write(q, 1);
 }
 
+/** Execute one DELETE with the stream ID as its only parameter.
+ * A false result requires rollback by the transaction owner. */
 static int delete_stream_rows(Store *s, const char *query) {
     sqlite3_stmt *q = prepare_record_stream(s, query);
     int ok = q && sqlite3_step(q) == SQLITE_DONE;
@@ -761,7 +776,7 @@ static int delete_stream_rows(Store *s, const char *query) {
     return ok;
 }
 
-/* Only the table identifier comes from the fixed record catalog. Remove
+/** Only the table identifier comes from the fixed record catalog. Remove
  * domain rows (and their children) before deleting the stream header. */
 static int delete_stream_records(Store *s) {
     char query[96];
@@ -774,8 +789,12 @@ static int delete_stream_records(Store *s) {
            delete_stream_rows(s, "DELETE FROM record_streams WHERE stream=?");
 }
 
-/* The caller owns both descriptors. On failure storage_close rolls back
- * any outstanding transaction, including a partially copied snapshot. */
+/** Replace a freshly opened stream in a single write transaction.
+ * @param s Registered, writable destination.
+ * @param input Snapshot descriptor positioned at the first byte.
+ * @return Nonzero after commit. The caller closes both descriptors even
+ * on failure so storage_close rolls back any outstanding transaction.
+ */
 static int replace_stream(Store *s, int input) {
     if (!sql(s->db, "BEGIN IMMEDIATE")) {
         return 0;
@@ -807,14 +826,14 @@ int storage_rename(const char *from, const char *to) {
     if (input < 0) {
         return -1;
     }
-    int fd = storage_open(to, O_RDWR | O_CREAT, 0600);
-    if (fd < 0) {
+    Store *s = open_stream(to, key, O_RDWR | O_CREAT);
+    if (!s) {
         close(input);
         return -1;
     }
-    int ok = replace_stream(lookup(fd), input);
+    int ok = replace_stream(s, input);
     close(input);
-    storage_close(fd);
+    storage_close(s->fd);
     if (ok) {
         unlink(from);
     }
