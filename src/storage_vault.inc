@@ -20,24 +20,6 @@ static int vault_row_schema(sqlite3 *db) {
         "CREATE INDEX IF NOT EXISTS vault_record_date ON vault_records(stream,created_at,offset);");
 }
 
-/* File entries and other events use overlapping parts of the same record.
- * Only lowercase entries carry a category. Keep the six fields in SQL order. */
-typedef struct {
-    unsigned length_at;
-    unsigned text_at;
-    unsigned limit;
-    enum { VAULT_FILE_TEXT, VAULT_PATH_TEXT, VAULT_EVENT_TEXT } use;
-} VaultTextField;
-
-static const VaultTextField vault_text_fields[] = {
-    {52, 60, 100, VAULT_FILE_TEXT},   /* name */
-    {56, 188, 240, VAULT_FILE_TEXT},  /* description */
-    {524, 444, 79, VAULT_FILE_TEXT},  /* publisher */
-    {528, 532, 48, VAULT_PATH_TEXT},  /* category */
-    {16, 24, 79, VAULT_EVENT_TEXT},   /* actor */
-    {20, 104, 240, VAULT_EVENT_TEXT}, /* text */
-};
-
 static int vault_field_used(const VaultTextField *field, int entry, unsigned char tag) {
     if (field->use == VAULT_PATH_TEXT) {
         return vault_frame_has_category(tag);
@@ -65,8 +47,7 @@ static int restore_vault_text(sqlite3_stmt *q, unsigned char *r, int entry) {
         if (!vault_field_used(field, entry, r[0]) || !value || memchr(value, 0, (size_t)bytes)) {
             return 0;
         }
-        record_put32(r + field->length_at, (uint32_t)bytes);
-        memcpy(r + field->text_at, value, (size_t)bytes);
+        vault_frame_put_text(r, field, value, (size_t)bytes);
     }
     return 1;
 }

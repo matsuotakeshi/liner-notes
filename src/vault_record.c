@@ -60,6 +60,11 @@ size_t vault_metadata_slots(char kind, const char *value) {
     return 2 + (strlen(value) + VAULT_GUIDE_COPY_BYTES - 1) / VAULT_GUIDE_COPY_BYTES;
 }
 
+/** Native writers and replay use terminated strings. SQL supplies counted bytes. */
+static void encode_text(unsigned char *row, VaultField index, const char *text) {
+    vault_frame_put_text(row, &vault_text_fields[index], text, strlen(text));
+}
+
 /* Canonical validation must preserve the tag read from disk, including D and
  * lowercase records with an empty path. Only new records choose a tag. */
 static void encode_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *e,
@@ -70,15 +75,11 @@ static void encode_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry
     record_put32(row + VAULT_SIZE_OFFSET, e->size);
     record_put64(row + VAULT_FILE_TIME_OFFSET, e->created);
     memcpy(row + VAULT_FILE_HASH_OFFSET, e->sha256, VAULT_FILE_HASH_BYTES);
-    record_put32(row + 52, (uint32_t)strlen(e->name));
-    record_put32(row + 56, (uint32_t)strlen(e->description));
-    memcpy(row + 60, e->name, strlen(e->name));
-    memcpy(row + 188, e->description, strlen(e->description));
-    memcpy(row + 444, e->publisher, strlen(e->publisher));
-    record_put32(row + 524, (uint32_t)strlen(e->publisher));
+    encode_text(row, VAULT_FIELD_NAME, e->name);
+    encode_text(row, VAULT_FIELD_DESCRIPTION, e->description);
+    encode_text(row, VAULT_FIELD_PUBLISHER, e->publisher);
     if (vault_frame_has_category(tag)) {
-        record_put32(row + 528, (uint32_t)strlen(e->category));
-        memcpy(row + 532, e->category, strlen(e->category));
+        encode_text(row, VAULT_FIELD_CATEGORY, e->category);
     }
 }
 
@@ -95,7 +96,9 @@ void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry 
 
 int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEntry *e) {
     unsigned char canonical[VAULT_RECORD_BYTES];
-    uint32_t n = record_get32(row + 52), d = record_get32(row + 56), p = record_get32(row + 524);
+    uint32_t n = vault_frame_length(row, VAULT_FIELD_NAME);
+    uint32_t d = vault_frame_length(row, VAULT_FIELD_DESCRIPTION);
+    uint32_t p = vault_frame_length(row, VAULT_FIELD_PUBLISHER);
     if (n > VAULT_NAME_BYTES || d > VAULT_DESCRIPTION_BYTES || p > VAULT_PUBLISHER_BYTES ||
         !vault_frame_checksum_valid(row)) {
         return 0;
@@ -105,15 +108,15 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
     e->size = record_get32(row + VAULT_SIZE_OFFSET);
     e->created = record_get64(row + VAULT_FILE_TIME_OFFSET);
     memcpy(e->sha256, row + VAULT_FILE_HASH_OFFSET, VAULT_FILE_HASH_BYTES);
-    memcpy(e->name, row + 60, n);
-    memcpy(e->description, row + 188, d);
-    memcpy(e->publisher, row + 444, p);
+    memcpy(e->name, vault_frame_text(row, VAULT_FIELD_NAME), n);
+    memcpy(e->description, vault_frame_text(row, VAULT_FIELD_DESCRIPTION), d);
+    memcpy(e->publisher, vault_frame_text(row, VAULT_FIELD_PUBLISHER), p);
     if (vault_frame_has_category(row[0])) {
-        uint32_t c = record_get32(row + 528);
+        uint32_t c = vault_frame_length(row, VAULT_FIELD_CATEGORY);
         if (c > VAULT_CATEGORY_BYTES) {
             return 0;
         }
-        memcpy(e->category, row + 532, c);
+        memcpy(e->category, vault_frame_text(row, VAULT_FIELD_CATEGORY), c);
         if (!vault_board_path_valid(e->category)) {
             return 0;
         }
@@ -131,24 +134,23 @@ void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent 
     row[0] = (unsigned char)e->action;
     record_put32(row + VAULT_ID_OFFSET, e->file);
     record_put64(row + VAULT_EVENT_TIME_OFFSET, e->at);
-    record_put32(row + 16, (uint32_t)strlen(e->actor));
-    record_put32(row + 20, (uint32_t)strlen(e->after));
-    memcpy(row + 24, e->actor, strlen(e->actor));
-    memcpy(row + 104, e->after, strlen(e->after));
+    encode_text(row, VAULT_FIELD_ACTOR, e->actor);
+    encode_text(row, VAULT_FIELD_TEXT, e->after);
 }
 
 /** Decode into a zero-initialized event. Re-encoding rejects embedded NULs and stray padding. */
 static int read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
                       uint32_t limit) {
     unsigned char canonical[VAULT_RECORD_BYTES];
-    uint32_t actor = record_get32(row + 16), value = record_get32(row + 20);
+    uint32_t actor = vault_frame_length(row, VAULT_FIELD_ACTOR);
+    uint32_t value = vault_frame_length(row, VAULT_FIELD_TEXT);
     if (actor > 79 || value > limit || value >= sizeof(event->after) || !vault_frame_checksum_valid(row)) {
         return 0;
     }
     event->file = vault_record_id(row);
     event->at = record_get64(row + VAULT_EVENT_TIME_OFFSET);
-    memcpy(event->actor, row + 24, actor);
-    memcpy(event->after, row + 104, value);
+    memcpy(event->actor, vault_frame_text(row, VAULT_FIELD_ACTOR), actor);
+    memcpy(event->after, vault_frame_text(row, VAULT_FIELD_TEXT), value);
     if (!vault_text_valid(event->actor, 79, 0)) {
         return 0;
     }
