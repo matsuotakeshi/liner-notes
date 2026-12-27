@@ -2721,6 +2721,45 @@ static void profile_snapshots(void) {
     puts(
         "PASS: owned visible profile snapshots, long biography, exact lookup, owner/admin and unavailable targets");
 }
+static void snapshot_text_bounds(void) {
+    MemberActor actor = reset();
+    MemberSummary summary;
+    MemberProfile profile;
+    MemberApplication application;
+    MemberProfilePage page;
+    MemberProfileQuery query = {MEMBER_PROFILE_ALL, 0, 0, 0, 8, "*"};
+
+    memset(names[4], 'n', 32);
+    names[4][32] = 0;
+    assert(member_core_get(&actor, 4, &summary) == MEMBER_CORE_OK);
+    assert(member_core_profile_get(&actor, 4, NULL, &profile) == MEMBER_CORE_OK);
+    assert(!strcmp(summary.name, names[4]) && !strcmp(profile.name, names[4]));
+    names[4][32] = 'n';
+    names[4][33] = 0;
+    assert(member_core_get(&actor, 4, &summary) == MEMBER_CORE_STORAGE);
+    assert(member_core_profile_get(&actor, 4, NULL, &profile) == MEMBER_CORE_STORAGE);
+    assert(member_core_profile_search(&actor, &query, &page) == MEMBER_CORE_EXTRAS_STORAGE);
+    cleared(&summary, sizeof(summary));
+    cleared(&profile, sizeof(profile));
+    cleared(&page, sizeof(page));
+
+    char field[322];
+    memset(field, 'v', 320);
+    field[320] = 0;
+    profile_values[5][PROFILE_FIELDS - 1] = field;
+    assert(member_core_application_get(&actor, 5, &application) == MEMBER_CORE_OK);
+    assert(!strcmp(member_profile_value(&application.profile, PROFILE_FIELDS - 1), field));
+    field[320] = 'v';
+    field[321] = 0;
+    assert(member_core_application_get(&actor, 5, &application) == MEMBER_CORE_EXTRAS_STORAGE);
+    cleared(&application, sizeof(application));
+    profile_values[5][PROFILE_FIELDS - 1] = NULL;
+    assert(member_core_application_get(&actor, 5, &application) == MEMBER_CORE_EXTRAS_STORAGE);
+    cleared(&application, sizeof(application));
+    assert(application_reads == 1);
+    puts("PASS: exact member and application text bounds, missing fields and partial page reset");
+}
+
 static void profile_search_pages(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3683,6 +3722,7 @@ int main(void) {
     application_note_edits();
     application_review_failures();
     profile_snapshots();
+    snapshot_text_bounds();
     profile_search_pages();
     profile_search_policy();
     profile_service_failures();
