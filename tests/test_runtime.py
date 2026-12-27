@@ -126,6 +126,39 @@ def pipelined_timers(port):
     print('PASS: idle and buffered timers, ordered replies and drained quit')
 
 
+def slot_counts(port, anchor):
+    """WHO follows live sockets even when a gap opens below an existing slot."""
+    peers = []
+    try:
+        for _ in range(3):
+            peers.append(Client(port))
+        anchor.send(b'WHO\n')
+        anchor.expect(b'WHO 4')
+        peers[1].send(b'QUIT\n')
+        peers[1].expect(b'BYE')
+        assert not peers[1].buf and peers[1].sock.recv(1) == b''
+        peers[2].send(b'WHO\n')
+        peers[2].expect(b'WHO 3')
+
+        peers.append(Client(port))
+        peers[3].send(b'WHO\n')
+        peers[3].expect(b'WHO 4')
+        peers[0].sock.shutdown(socket.SHUT_WR)
+        assert peers[0].sock.recv(1) == b''
+        anchor.send(b'WHO\n')
+        anchor.expect(b'WHO 3')
+        for index, remaining in ((3, 2), (2, 1)):
+            peers[index].send(b'QUIT\n')
+            peers[index].expect(b'BYE')
+            assert not peers[index].buf and peers[index].sock.recv(1) == b''
+            anchor.send(b'WHO\n')
+            anchor.expect(f'WHO {remaining}'.encode())
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: online count across slot reuse, peer EOF and drained quit')
+
+
 def changing_peers(port):
     """An existing socket keeps its line as other slots disappear and rejoin."""
     anchor = Client(port)
@@ -459,7 +492,9 @@ def run(binary):
             clients.append(c)
             return c
 
-        a, b = connect(), connect()
+        a = connect()
+        slot_counts(port, a)
+        b = connect()
         assert a.greeting != b.greeting
         a.send(b'ECHO unfinished')
         b.send(b'PING\r\nWHO\r\n')
