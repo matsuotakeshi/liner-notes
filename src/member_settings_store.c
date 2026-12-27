@@ -273,8 +273,11 @@ int member_settings_repository_check_get(uint32_t user, unsigned kind, const cha
         return 0;
     }
     sqlite3_stmt *s = prepare_stamp_reader(user, kind, *scope != 0);
+    if (!s) {
+        return 0;
+    }
     uint64_t value;
-    int ok = s && read_stamp(s, scope, &value);
+    int ok = read_stamp(s, scope, &value);
     if (sqlite3_finalize(s) != SQLITE_OK || !ok) {
         return 0;
     }
