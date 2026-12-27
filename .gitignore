@@ -20,6 +20,8 @@
 /test-runtime-stream.exe
 /test-runtime-door
 /test-runtime-door.exe
+/test-runtime-zmodem
+/test-runtime-zmodem.exe
 /test-runtime-channel
 /test-runtime-channel.exe
 /test-runtime-services

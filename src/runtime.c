@@ -30,7 +30,7 @@
 #include "runtime_report.h"
 #include "runtime_services.h"
 #include "runtime_completion.h"
-#include "runtime_stream.h"
+#include "runtime_zmodem.h"
 #include "runtime_door.h"
 #include "runtime_channel.h"
 #include "runtime_interactive.h"
@@ -145,50 +145,13 @@ static unsigned online(void *context) {
     return peers.occupied;
 }
 
-static int zroute_request(Connection *c, const char *line) {
+static RuntimeZmodemRoute zroute_request(const Session *session, int generation,
+                                         const char *line) {
     BoardRequest q;
-    if (!session_transfer_helper_request(&c->app, c->transfer.generation, line, &q)) {
-        return 0;
+    if (!session_transfer_helper_request(session, generation, line, &q)) {
+        return RUNTIME_ZMODEM_REJECTED;
     }
-    /* A busy worker leaves this request pending without blocking wire input. */
-    if (board_submit(&q)) {
-        zhost_submitted(c->transfer.host);
-    }
-    return 1;
-}
-
-static int zadvance(Connection *c, uint64_t now, int allow_input,
-                    RuntimeTransferLauncher *launcher) {
-    /* The helper and zhost watchdog enforce inactivity, not total receive time. */
-    if (!runtime_stream_prepare(c) || !terminal_binary_ready(&c->terminal)) {
-        return 0;
-    }
-    RuntimeTransfer *transfer = &c->transfer;
-    if (transfer->drain.finished) {
-        int discarded = runtime_io_discard_input(&c->io);
-        return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
-    }
-    RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, launcher, now);
-    if (step != RUNTIME_TRANSFER_READY) {
-        /* Failed launch: begin discarding on the next pass. */
-        return step == RUNTIME_TRANSFER_DRAINING;
-    }
-    if (runtime_io_output_ready(&c->io)) {
-        step = runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
-        if (step == RUNTIME_TRANSFER_DISCONNECT) {
-            return 0;
-        }
-        if (step == RUNTIME_TRANSFER_DRAINING) {
-            runtime_io_discard_input(&c->io);
-            return 1;
-        }
-    }
-    const char *line = zhost_request(transfer->host);
-    if (line && !zroute_request(c, line)) {
-        return 0;
-    }
-    return runtime_stream_forward(c, RUNTIME_STREAM_TRANSFER, now, allow_input) !=
-           RUNTIME_STREAM_DISCONNECT;
+    return board_submit(&q) ? RUNTIME_ZMODEM_QUEUED : RUNTIME_ZMODEM_BUSY;
 }
 
 /* The poll preparation loop owns teardown. Never release the slot here:
@@ -199,7 +162,7 @@ static int advance_application(Connection *c, uint64_t now, int allow_input,
         return runtime_door_advance(c, now, allow_input);
     }
     if (c->app.connection.zmodem) {
-        return zadvance(c, now, allow_input, launcher);
+        return runtime_zmodem_advance(c, now, allow_input, launcher, zroute_request);
     }
     return runtime_interactive_advance(c, now, allow_input);
 }
