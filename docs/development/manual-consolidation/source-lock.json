@@ -725,10 +725,10 @@
   "tests/test_activity_store.c": "294358fe688d824d2173d622ea59f87562b49f597915b34d9e9342361beee868",
   "src/board_branch.h": "e6e4e98d9edac5937b241e171b5794e81a4237fde4da57efcc824da53dfc9e3d",
   "tests/test_board_topology_core.c": "36e52d68faf35664b88023a7b5df09bf8e1f4e1931c3d491e33c137d6eed8262",
-  "src/db_index.h": "f391c740f166513c8bf5aed4476d15a1b6ec258a3d01cae64994c3b2d7816b40",
+  "src/db_index.h": "9748a294ef415c19b29fed2613fe2c9e7c9d15098677a83685d6da64ad01779e",
   "src/extras.c": "505f87184a83464c1d37965b87d6968057461442b80e1e3a11ad552770999fb4",
   "src/extras.h": "b59e17a22db4ee914f984ec89a96941b02f87f681b316e115adcb1c3be140eed",
-  "tests/test_db_search.c": "30cdcf8b939359914f82158b890529f29e02be03246b4ca348fdc0335bcbbd98",
+  "tests/test_db_search.c": "91e9be9e3bd178f0839e30a711de8008c20626331d977d8c6090a1c62b444657",
   "tests/test_board_deletions.c": "b9a1291999e70d135f7723436a7fe5f64b9368d2859a0c2f133cf78a62382605",
   "tests/storage_codec_fixture.h": "cc6e0ecf719b9c2a52f509791c7e333c1290900d6cc0b2ece83b50d2b11c7957"
 }
