@@ -129,11 +129,52 @@ static void capacity(void) {
     assert(ready.remaining == 0 && ready.plain_ready && ready.ssh_ready);
 }
 
+/* Exercise the native wait as well as the injected event combinations. */
+static void listener_wait(void) {
+#ifdef _WIN32
+    WSADATA data;
+    assert(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+#endif
+    const char *address = "127.0.0.1";
+    struct sockaddr_in addr;
+    RuntimeSocket listener;
+    unsigned port;
+    assert(runtime_socket_endpoint(address, 0, &addr));
+    assert(!runtime_socket_listen(addr, address, 1, &listener, &port));
+    RuntimePoll batch;
+    assert(runtime_poll_begin(&batch, listener));
+    batch.timeout_ms = 0;
+    assert(runtime_poll_wait(&batch) == 0);
+
+    RuntimeSocket client = socket(AF_INET, SOCK_STREAM, 0);
+    assert(client != RUNTIME_SOCKET_INVALID);
+    assert(runtime_socket_endpoint(address, (unsigned short)port, &addr));
+    assert(!connect(client, (struct sockaddr *)&addr, sizeof(addr)));
+    batch.timeout_ms = 2000;
+    int count = runtime_poll_wait(&batch);
+    assert(count == 1);
+    RuntimeReady ready = {.remaining = count};
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.plain_ready && ready.plain_ready->fd == listener && !ready.ssh_ready);
+    RuntimeSocket accepted = runtime_socket_accept(listener, &addr);
+    assert(accepted != RUNTIME_SOCKET_INVALID);
+    batch.timeout_ms = 0;
+    assert(runtime_poll_wait(&batch) == 0);
+    assert(!batch.fds[0].revents);
+    runtime_socket_close(accepted);
+    runtime_socket_close(client);
+    runtime_socket_close(listener);
+#ifdef _WIN32
+    assert(!WSACleanup());
+#endif
+}
+
 int main(void) {
     mixed_events();
     interleaved_listeners();
     shorter_pass();
     capacity();
+    listener_wait();
     puts("PASS: poll wakeups, listener readiness, slot order and bounded descriptor reuse");
     return 0;
 }

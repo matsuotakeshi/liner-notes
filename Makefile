@@ -753,8 +753,8 @@ test-connection-core: tests/test_connection_core.c src/connection_core.c src/con
 check: test-connection-core
 
 .PHONY: test-runtime-poll
-test-runtime-poll: tests/test_runtime_poll.c src/runtime_poll.c src/runtime_poll.h src/runtime_socket.h src/app_limits.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_poll.c src/runtime_poll.c -o test-runtime-poll
+test-runtime-poll: tests/test_runtime_poll.c src/runtime_poll.c src/runtime_poll.h src/runtime_socket.c src/runtime_socket.h src/app_limits.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_poll.c src/runtime_poll.c src/runtime_socket.c $(LDLIBS) -o test-runtime-poll
 	./test-runtime-poll
 check: test-runtime-poll
 
