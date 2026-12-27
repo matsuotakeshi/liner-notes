@@ -110,7 +110,32 @@ static void session_ids(RuntimePeers *peers) {
     assert(peers->next_session_id == CONTENT_ID_MAX + 1u);
 }
 
+static void independent_tables(void) {
+    RuntimePeers first = {0}, second = {0};
+    assert(runtime_peers_init(&first, 2) && runtime_peers_init(&second, 1));
+    Connection *a = runtime_peers_attach(&first, 0, 41);
+    Connection *b = runtime_peers_attach(&second, 0, 42);
+    Connection *c = runtime_peers_attach(&first, 1, 43);
+    assert(a && b && c);
+    assert(first.occupied == 2 && second.occupied == 1);
+    assert(runtime_peers_take_session_id(&first) == 1);
+    assert(runtime_peers_take_session_id(&second) == 1);
+    runtime_peers_release(&first, a);
+    assert(first.occupied == 1 && second.occupied == 1);
+    assert(runtime_peers_attach(&first, 0, 44) == a);
+    runtime_peers_release(&second, b);
+    runtime_peers_release(&second, b);
+    assert(first.occupied == 2 && !second.occupied);
+    runtime_peers_dispose(&second);
+    assert(runtime_peers_take_session_id(&first) == 2);
+    runtime_peers_release(&first, c);
+    runtime_peers_release(&first, a);
+    assert(!first.occupied && !first.scan_end);
+    runtime_peers_dispose(&first);
+}
+
 int main(void) {
+    independent_tables();
     RuntimePeers peers = {0};
     assert(!runtime_peers_init(&peers, 0));
     assert(!runtime_peers_init(&peers, CONNECTION_MAX + 1));
