@@ -334,15 +334,32 @@ static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServ
     return 1;
 }
 
-/* Even on failure, service descriptors already registered for this pass. Existing
- * sockets are serviced before accepting either listener into a free slot. */
+/* A partial batch gets one final wait. Dispatch its ready prefix before
+ * reporting failure, but never retry a failed preparation. The cursor
+ * borrows entries from this batch only until dispatch completes. */
+static int poll_connections(const RuntimeListeners *listeners, RuntimeSessions *sessions) {
+    RuntimePoll events;
+    int prepared = prepare_poll(&events, listeners, sessions);
+    RuntimeReady ready;
+    RuntimePollStatus status = runtime_poll_wait(&events, &ready);
+    if (status == RUNTIME_POLL_RETRY) {
+        return prepared;
+    }
+    if (status == RUNTIME_POLL_FAILED) {
+        return 0;
+    }
+    if (!dispatch_poll(&events, &ready, listeners->ssh, sessions)) {
+        return 0;
+    }
+    return prepared;
+}
+
 static int run_event_loop(const RuntimeListeners *listeners, RuntimeSessions *sessions) {
     const RuntimeServices services = {.peers = sessions->peers,
                                       .shutdown = &sessions->shutdown,
                                       .now_ms = now_ms,
                                       .drop = drop,
                                       .last_login = userlog_last_login};
-    int result = 0;
     while (!stopping) {
         uint64_t clock = now_ms();
         ShutdownDecision shutdown = connection_shutdown_step(services.shutdown, clock);
@@ -350,32 +367,16 @@ static int run_event_loop(const RuntimeListeners *listeners, RuntimeSessions *se
             runtime_services_drain(&services, clock);
         }
         if (shutdown == SHUTDOWN_STOP) {
-            stopping = 1;
             break;
         }
         zhost_reap(now_ms());
         drain_board_results(&services);
         doors_reap();
-        RuntimePoll events;
-        if (!prepare_poll(&events, listeners, sessions)) {
-            result = 1;
-            stopping = 1;
-        }
-        RuntimeReady ready;
-        RuntimePollStatus status = runtime_poll_wait(&events, &ready);
-        if (status == RUNTIME_POLL_RETRY) {
-            continue;
-        }
-        if (status == RUNTIME_POLL_FAILED) {
+        if (!poll_connections(listeners, sessions)) {
             return 1;
         }
-        if (!dispatch_poll(&events, &ready, listeners->ssh, sessions)) {
-            result = 1;
-            stopping = 1;
-            break;
-        }
     }
-    return result;
+    return 0;
 }
 
 static int prepare_endpoint(RuntimeOptions *options, const char *program, int argc, char **argv,
