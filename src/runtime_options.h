@@ -42,9 +42,10 @@ typedef struct {
     int help_required, menu_required, structured_database, display_ansi, check_display;
 } RuntimeOptions;
 
-/** Consume the leading switches after argv[0], leaving positional arguments alone.
- * The caller supplies defaults and keeps argv alive. Service settings take effect
- * in argument order. On error return -1 and abort startup without retrying.
+/** Initialize options and ssh with station defaults, then consume leading
+ * switches after argv[0]. The caller keeps argv alive. Positional arguments
+ * are processed later. Service settings take effect in argument order.
+ * On error abort startup without retrying, even with fresh output objects.
  * @return Number of consumed arguments excluding the program name, or -1.
  */
 int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv);

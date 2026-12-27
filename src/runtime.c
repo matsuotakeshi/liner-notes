@@ -27,7 +27,6 @@
 #include "terminal.h"
 #include "zmodem_host.h"
 #include "members.h"
-#include "member_login.h"
 #include "runtime_socket.h"
 #include "runtime_io.h"
 #include "runtime_poll.h"
@@ -619,32 +618,9 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
 
 int main(int argc, char **argv) {
     const char *program = argv[0];
-    LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
     SessionUiConfig ui_config = session_ui_default();
-    RuntimeOptions options = {
-        .session =
-            {
-                .terminal_mode = TERMINAL_RAW,
-                .default_encoding = CHARSET_UTF8,
-                .language = LANGUAGE_JA,
-                .policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30},
-            },
-        .help_directory = "help",
-        .zone = "UTC",
-        .site_info = "sysinfo.txt",
-        .site_bye = "goodbye.txt",
-        .ui_policy = "FIXED",
-        .ui_default = "rtbbs",
-        .ui_allowed = "rtbbs",
-        .login_directory = ".",
-        .language_tag = "ja",
-        .id_prefix = MEMBER_ID_DEFAULT_PREFIX,
-        .id_first = "",
-        .id_digits = MEMBER_ID_DEFAULT_DIGITS,
-        .banner_path = "banner.txt",
-        .menu_directory = "menus",
-        .bind_address = "127.0.0.1",
-    };
+    LnSshConfig ssh_config;
+    RuntimeOptions options;
     int consumed = runtime_parse_options(&options, &ssh_config, argc, argv);
     if (consumed < 0) {
         return 2;
