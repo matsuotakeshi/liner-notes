@@ -570,12 +570,15 @@ static int load_stream(Store *s, const char *key, int flags) {
 /* vaultctl init supplies only an empty index header on new installs.
  * Never import an existing populated store into structured mode. */
 static int empty_vault_index(int fd, const char *path) {
-    unsigned char header[8];
+    static const char suffix[] = "/index.dat";
+    const size_t suffix_bytes = sizeof(suffix) - 1;
+    unsigned char header[VAULT_HEADER_BYTES];
     size_t len = strlen(path);
     struct stat st;
-    return !fstat(fd, &st) && st.st_size == 8 && len >= 10 &&
-           !strcmp(path + len - 10, "/index.dat") && pread(fd, header, 8, 0) == 8 &&
-           !memcmp(header, "LNVLT001", 8);
+    return !fstat(fd, &st) && st.st_size == VAULT_HEADER_BYTES && len >= suffix_bytes &&
+           !strcmp(path + len - suffix_bytes, suffix) &&
+           pread(fd, header, sizeof(header), 0) == VAULT_HEADER_BYTES &&
+           !memcmp(header, VAULT_INDEX_MAGIC, sizeof(header));
 }
 /* On success the caller owns the locked source, or -1 for a new stream. */
 static int open_import_source(const char *path, int flags, int *original) {
