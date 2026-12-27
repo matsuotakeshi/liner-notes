@@ -17,15 +17,14 @@ static void begin_drain(RuntimeTransfer *transfer, int done, uint64_t now) {
 }
 
 RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Session *session,
-                                            const char *helper, unsigned port, int *next_generation,
-                                            uint64_t now) {
+                                            RuntimeTransferLauncher *launcher, uint64_t now) {
     if (transfer->host) {
         return RUNTIME_TRANSFER_READY;
     }
-    if (*next_generation == INT_MAX) {
+    if (launcher->next_generation == INT_MAX) {
         return RUNTIME_TRANSFER_DISCONNECT;
     }
-    transfer->generation = (*next_generation)++;
+    transfer->generation = launcher->next_generation++;
     transfer->owner = session_transfer_owner(session);
     int mode = session->connection.zmodem_receive;
     unsigned ident = session->connection.zmodem_id;
@@ -36,8 +35,8 @@ RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Ses
         snprintf(personal, sizeof(personal), "%lu:%.5s", transfer->owner.session, argument);
         argument = personal;
     }
-    transfer->host = zhost_start(helper, mode, ident, session->core.username, argument, port, now,
-                                 session->connection.zmodem_protocol);
+    transfer->host = zhost_start(launcher->helper, mode, ident, session->core.username, argument,
+                                 launcher->port, now, session->connection.zmodem_protocol);
     if (transfer->host && mode == ZHOST_SEND_BINARY) {
         size_t size;
         const char *data = session_personal_source(session, transfer->owner, &size);

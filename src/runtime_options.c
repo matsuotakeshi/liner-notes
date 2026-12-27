@@ -85,7 +85,7 @@ static int store_argument(RuntimeOptions *options, LnSshConfig *ssh, const char 
         {"--chat-log", &options->chat_log, NULL},
         {"--id-first", &options->id_first, NULL},
         {"--id-prefix", &options->id_prefix, NULL},
-        {"--zmodem-helper", &options->session.zhelper, NULL},
+        {"--zmodem-helper", &options->zhelper, NULL},
         {"--admins", &options->admins_path, NULL},
         {"--link-accounts", &options->link_accounts_path, NULL},
         {"--vault-dir", &options->vault_directory, NULL},

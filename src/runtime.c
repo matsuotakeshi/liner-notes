@@ -56,8 +56,7 @@ static uint64_t now_ms(void) {
 #endif
 
 static RuntimePeers peers;
-static unsigned service_port;
-static int next_zgeneration = 1;
+static RuntimeTransferLauncher launcher;
 static SessionAccountEpochs account_epochs;
 static RuntimeSessionDefaults defaults;
 static ConnectionShutdown shutdown_state;
@@ -167,8 +166,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
         int discarded = runtime_io_discard_input(&c->io);
         return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
     }
-    RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, defaults.zhelper,
-                                                       service_port, &next_zgeneration, now);
+    RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, &launcher, now);
     if (step != RUNTIME_TRANSFER_READY) {
         /* Failed launch: begin discarding on the next pass. */
         return step == RUNTIME_TRANSFER_DRAINING;
@@ -329,7 +327,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     }
     c->userlog_registered = 1;
     c->clock.started = c->clock.last_input = now_ms();
-    c->app.connection.zmodem_available = defaults.zhelper != NULL;
+    c->app.connection.zmodem_available = launcher.helper != NULL;
     c->app.connection.restore_charset = restore_charset;
     if (shutdown_state.at) {
         unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
@@ -534,16 +532,6 @@ static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServe
     return 0;
 }
 
-/* Slots start empty. Announce the bound port only after socket setup succeeds. */
-static int open_listener(struct sockaddr_in addr, const char *bind_address, RuntimeSocket *out) {
-    if (runtime_socket_listen(addr, bind_address, peers.capacity, out, &service_port)) {
-        return 1;
-    }
-    printf("LISTEN %s %u\n", bind_address, service_port);
-    fflush(stdout);
-    return 0;
-}
-
 static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(&peers, &cursor)) {
@@ -593,12 +581,16 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
     if (result) {
         return result;
     }
-    /* Publish the resolved settings once, before accepting any connections. */
-    defaults = options->session;
-    result = open_listener(addr, options->bind_address, &listener);
-    if (result) {
-        return result;
+    unsigned port;
+    if (runtime_socket_listen(addr, options->bind_address, peers.capacity, &listener, &port)) {
+        return 1;
     }
+    /* All transfers share one generation sequence and the actual plain port. */
+    defaults = options->session;
+    launcher = (RuntimeTransferLauncher){
+        .helper = options->zhelper, .port = port, .next_generation = 1};
+    printf("LISTEN %s %u\n", options->bind_address, port);
+    fflush(stdout);
     if (ssh_server) {
         printf("SSH LISTEN %s %u\n", ssh_config->bind, ssh_config->port);
         fflush(stdout);

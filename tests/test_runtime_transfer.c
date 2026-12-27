@@ -145,8 +145,12 @@ int zhost_answer(ZHost *host, const char *text) {
     return answer_ok;
 }
 
-static RuntimeTransferStep ensure(int *next) {
-    return runtime_transfer_ensure(&transfer, &session, "helper", 23, next, 1000);
+static RuntimeTransferLauncher make_launcher(int next) {
+    return (RuntimeTransferLauncher){.helper = "helper", .port = 23, .next_generation = next};
+}
+
+static RuntimeTransferStep ensure(RuntimeTransferLauncher *launcher) {
+    return runtime_transfer_ensure(&transfer, &session, launcher, 1000);
 }
 
 static int start(int mode) {
@@ -154,9 +158,9 @@ static int start(int mode) {
     finished = -1;
     session.core.user_epoch = 7;
     session.connection.zmodem_receive = mode;
-    int next = 73;
-    RuntimeTransferStep step = ensure(&next);
-    assert(next == 74 && transfer.generation == 73);
+    RuntimeTransferLauncher launcher = make_launcher(73);
+    RuntimeTransferStep step = ensure(&launcher);
+    assert(launcher.next_generation == 74 && transfer.generation == 73);
     assert(step == RUNTIME_TRANSFER_READY || step == RUNTIME_TRANSFER_DRAINING);
     return step == RUNTIME_TRANSFER_READY;
 }
@@ -229,18 +233,18 @@ static void failed_transfer(void) {
  * A delayed reply must not reach the new helper or publish a receipt. */
 static void last_generation(void) {
     session.connection.zmodem_receive = VAULT_DOWNLOAD;
-    int next = INT_MAX - 2;
+    RuntimeTransferLauncher launcher = make_launcher(INT_MAX - 2);
     launch_ok = 0;
-    assert(ensure(&next) == RUNTIME_TRANSFER_DRAINING && next == INT_MAX - 1);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_DRAINING && launcher.next_generation == INT_MAX - 1);
     assert(transfer.generation == INT_MAX - 2);
     assert(drain(1500, 0) && finished == 0);
     expect("LRTF");
 
     launch_ok = 1;
-    assert(ensure(&next) == RUNTIME_TRANSFER_READY && next == INT_MAX);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_READY && launcher.next_generation == INT_MAX);
     /* Later passes must keep this helper usable despite exhaustion. */
     assert(pump(0) == RUNTIME_TRANSFER_READY);
-    assert(ensure(&next) == RUNTIME_TRANSFER_READY && next == INT_MAX);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_READY && launcher.next_generation == INT_MAX);
     assert(transfer.generation == INT_MAX - 1);
     reply.feedback.downloaded_file = 9;
     reply.zcontrol = INT_MAX - 2;
@@ -251,7 +255,7 @@ static void last_generation(void) {
     runtime_transfer_stop(&transfer);
     expect("DBX");
 
-    assert(ensure(&next) == RUNTIME_TRANSFER_DISCONNECT && next == INT_MAX);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_DISCONNECT && launcher.next_generation == INT_MAX);
     assert(!transfer.host && !transfer.drain.finished && transfer.generation == INT_MAX - 1);
     expect("");
 }
@@ -260,21 +264,21 @@ static void last_generation(void) {
  * cannot make its delayed reply eligible for delivery to the second. */
 static void shared_generation(void) {
     RuntimeTransfer first = {0};
-    int next = 1;
+    RuntimeTransferLauncher launcher = make_launcher(1);
     session.connection.zmodem_receive = VAULT_DOWNLOAD;
     launch_ok = 0;
-    assert(runtime_transfer_ensure(&first, &session, "helper", 23, &next, 1000) ==
+    assert(runtime_transfer_ensure(&first, &session, &launcher, 1000) ==
            RUNTIME_TRANSFER_DRAINING);
-    assert(!first.host && first.generation == 1 && next == 2);
+    assert(!first.host && first.generation == 1 && launcher.next_generation == 2);
     expect("LR");
 
     launch_ok = 1;
-    assert(ensure(&next) == RUNTIME_TRANSFER_READY);
-    assert(transfer.generation == 2 && next == 3);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_READY);
+    assert(transfer.generation == 2 && launcher.next_generation == 3);
     reply.zcontrol = first.generation;
     reply.feedback.downloaded_file = 9;
     assert(runtime_transfer_reply(&transfer, &session, &reply));
-    assert(ensure(&next) == RUNTIME_TRANSFER_READY && next == 3);
+    assert(ensure(&launcher) == RUNTIME_TRANSFER_READY && launcher.next_generation == 3);
     runtime_transfer_stop(&transfer);
     expect("LX");
 }

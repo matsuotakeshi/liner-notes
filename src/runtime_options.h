@@ -9,12 +9,10 @@
 #include "ssh_transport.h"
 #include "terminal.h"
 
-/** Only the helper path borrows argv storage. No pointer into RuntimeOptions
- * itself may escape into the connection defaults. Presentation resolves the
- * language and positional parsing supplies the board and member modes.
+/** Connection defaults copied by value. Presentation resolves the language
+ * and positional parsing supplies the board and member modes.
  */
 typedef struct {
-    const char *zhelper;
     int board_enabled, member_mode;
     int menu_mode;
     TerminalMode terminal_mode;
@@ -33,7 +31,7 @@ typedef struct {
     const char *ui_policy, *ui_default, *ui_allowed, *login_directory;
     const char *display_standard, *display_local, *language_tag;
     const char *id_prefix, *id_first, *banner_path, *menu_directory;
-    const char *bind_address, *vault_directory;
+    const char *bind_address, *vault_directory, *zhelper;
     const char *board_file, *members_file, *catalog_file;
     const char *admins_path, *link_accounts_path;
     RuntimeSessionDefaults session;

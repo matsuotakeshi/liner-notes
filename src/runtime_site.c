@@ -19,7 +19,7 @@
 #include <time.h>
 
 int runtime_site_prepare(const RuntimeOptions *options) {
-    if (options->session.zhelper && !zhost_supported(options->session.zhelper)) {
+    if (options->zhelper && !zhost_supported(options->zhelper)) {
         fprintf(stderr, "zmodem: requires an executable absolute helper path on POSIX\n");
         return 2;
     }

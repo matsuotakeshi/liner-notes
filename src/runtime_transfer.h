@@ -9,6 +9,15 @@
 #include "terminal.h"
 #include "zmodem_host.h"
 
+/** Shared across connections for the lifetime of the listener. The path
+ * borrows argv storage. Use the actual bound port, even for SSH sessions.
+ */
+typedef struct {
+    const char *helper;
+    unsigned port;
+    int next_generation; /**< Starts at one. Failed launches consume a generation. */
+} RuntimeTransferLauncher;
+
 /** Zero-initialize on attachment. Only the event loop owns this state.
  * The host may survive completion until a personal payload has been offered.
  */
@@ -32,14 +41,12 @@ void runtime_transfer_stop(RuntimeTransfer *transfer);
 
 /**
  * Keep the live helper or start one outside any drain.
- * @param next_generation Event-loop counter shared by all connections. Each
- * launch attempt consumes one generation, including a failed launch.
+ * @param launcher Shared by all slots. Reusing a live helper leaves it unchanged.
  * @return READY to pump, DRAINING to wait until the next pass before discarding
  * input, or DISCONNECT if a new generation cannot be assigned.
  */
 RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Session *session,
-                                            const char *helper, unsigned port, int *next_generation,
-                                            uint64_t now);
+                                            RuntimeTransferLauncher *launcher, uint64_t now);
 
 /** Pump a live helper with a synchronous binary sink.
  * @return Only READY permits control requests and input. On DRAINING discard
