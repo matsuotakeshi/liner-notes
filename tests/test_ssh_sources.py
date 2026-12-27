@@ -138,11 +138,19 @@ class SshSources(unittest.TestCase):
 
     def test_authentication_uses_worker_not_ui_or_private_member_data(self):
         runtime = (ROOT / 'src/runtime.c').read_text(encoding='utf-8')
-        body = (
-            tokens(runtime)
-            .split('static int ssh_authenticate (', 1)[1]
-            .split('static unsigned online', 1)[0]
-        )
+        # Delimit the callback itself, independently of the next function's name.
+        function = tokens(runtime).split('static int ssh_authenticate (', 1)[1]
+        words = function.split('{', 1)[1].split()
+        depth = 1
+        for index, token in enumerate(words):
+            if token == '{':
+                depth += 1
+            elif token == '}':
+                depth -= 1
+                if not depth:
+                    break
+        self.assertEqual(depth, 0)
+        body = ' '.join(words[:index])
         mmm = tokens((ROOT / 'src/session_mmm.c').read_text(encoding='utf-8'))
         submit = mmm.split('int mmm_submit (', 1)[1].split('if ( result ==', 1)[0]
         cleanup = 'OPENSSL_cleanse(q, sizeof(*q)); free(q);'

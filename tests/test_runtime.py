@@ -165,6 +165,12 @@ def slot_counts(port, anchor):
         peers.append(Client(port))
         peers[3].send(b'WHO\n')
         peers[3].expect(b'WHO 4')
+        # Both callbacks must still write to their own slot after the gap is filled.
+        anchor.send(b'ECHO original\nWHO\n')
+        peers[3].send(b'ECHO reused\nWHO\n')
+        for peer, marker in ((peers[3], b'reused'), (anchor, b'original')):
+            peer.expect(marker)
+            peer.expect(b'WHO 4')
         peers[0].sock.shutdown(socket.SHUT_WR)
         assert peers[0].sock.recv(1) == b''
         anchor.send(b'WHO\n')
