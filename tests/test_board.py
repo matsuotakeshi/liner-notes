@@ -133,6 +133,10 @@ def post(c, title, body, parent=None):
 
 def read(c, number):
     c.send(f'READ {number}\n'.encode())
+    return read_reply(c, number)
+
+
+def read_reply(c, number):
     header = c.line().split()
     assert header[:2] == [b'ARTICLE', str(number).encode()], header
     parent = int(header[3])
@@ -148,6 +152,20 @@ def read(c, number):
     body, c.buf = c.buf[:n], c.buf[n:]
     c.expect(b'END')
     return parent, title[6:].decode(), body.decode()
+
+
+def mixed_replies(a, b):
+    """A new worker result must not overwrite either peer's queued frame or next command."""
+    for first, second in ((a, b), (b, a)):
+        first.send(b'READ 1\nREAD 999\nPING\n')
+        second.send(b'READ 999\nREAD 3\nPING\n')
+        second.expect(b'ERR no article')
+        assert read_reply(second, 3) == (1, '返信その2', '応答2\r\n')
+        second.expect(b'PONG')
+        assert read_reply(first, 1) == (0, '最初の投稿', 'こんにちは\r\nEND\r\n.\r\n2行目\r\n')
+        first.expect(b'ERR no article')
+        first.expect(b'PONG')
+    print('PASS: worker replies, empty results and pipelined input stay with each session')
 
 
 def reject_store(binary, path, check_bytes=True):
@@ -189,6 +207,7 @@ def run(binary):
             r1 = post(b, '返信その1', '応答1', 1)
             r2 = post(a, '返信その2', '応答2', 1)
             assert read(a, r1)[0] == read(b, r2)[0] == 1
+            mixed_replies(a, b)
             print('PASS: draft isolation/cancel, UTF-8 bytes, multiline read, two replies')
             b.send(b'REPLY 999 missing\n')
             b.expect(b'ERR no parent')
