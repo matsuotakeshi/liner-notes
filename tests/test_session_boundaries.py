@@ -382,6 +382,7 @@ class SessionBoundaries(unittest.TestCase):
             return
         for name in (
             'runtime_peers.c',
+            'runtime_poll.c',
             'runtime_io.c',
             'runtime_transfer.c',
             'runtime_report.c',
@@ -402,6 +403,7 @@ class SessionBoundaries(unittest.TestCase):
             )
         self.assertNotIn('peers . slots', loop)
         self.assertNotIn('session.h', reachable(SRC / 'runtime_io.c'))
+        self.assertNotIn('session.h', reachable(SRC / 'runtime_poll.c'))
         self.assertNotIn('runtime_socket.h', reachable(SRC / 'runtime_transfer.c'))
 
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):

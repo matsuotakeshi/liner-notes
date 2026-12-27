@@ -163,8 +163,22 @@ static void listener_wait(void) {
     assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
     assert(!ready.remaining && !ready.next && !ready.plain_ready && !ready.ssh_ready);
     assert(!batch.fds[0].revents);
-    runtime_socket_close(accepted);
+
+    /* Test an empty nonblocking read, one readable byte, then EOF. */
+    assert(runtime_socket_prepare_peer(accepted));
+    unsigned char byte = 0;
+    assert(runtime_socket_read(accepted, &byte, 1) == 0);
+    assert(runtime_poll_watch(&batch, accepted, POLLIN, 0));
+    batch.timeout_ms = 2000;
+    assert(runtime_socket_write(client, (const unsigned char *)"X", 1) == 1);
+    assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
+    assert(runtime_poll_next(&batch, &ready) && ready.slot == 0 && (ready.events & POLLIN));
+    assert(runtime_socket_read(accepted, &byte, 1) == 1 && byte == 'X');
     runtime_socket_close(client);
+    assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
+    assert(runtime_poll_next(&batch, &ready) && ready.slot == 0);
+    assert(runtime_socket_read(accepted, &byte, 1) == -1);
+    runtime_socket_close(accepted);
     runtime_socket_close(listener);
 #ifdef _WIN32
     assert(!WSACleanup());
