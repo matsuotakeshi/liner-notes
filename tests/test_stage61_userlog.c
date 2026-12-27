@@ -446,6 +446,58 @@ static void check_login_ordinals(const char *base) {
     puts("PASS: lifetime ordinals at an old cursor, restart and out-of-order disconnects");
 }
 
+/* Read from a cursor that predates every checkpoint and the second login.
+ * A later login on the same connection must not extend the first session. */
+static void check_session_ends(const char *base) {
+    unsigned keep = userlog_keep;
+    userlog_keep = 0;
+    char path[4096];
+    int bytes = snprintf(path, sizeof(path), "%s.ends", base);
+    assert(bytes > 0 && (size_t)bytes < sizeof(path));
+    Durable log;
+    assert(dj_open(&log, path, "LNUSER01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 2, 0, 0, "1 0 1"));
+    assert(dj_snapshot(&log, 'C', 0, 0, 1, "RAW"));
+    assert(dj_snapshot(&log, 'L', 2, 2, 2, ""));
+    assert(dj_snapshot(&log, 'C', 0, 0, 3, "TELNET"));
+    assert(dj_snapshot(&log, 'L', 2, 4, 4, ""));
+    assert(dj_snapshot(&log, 'T', 2, 4, 64, "60000"));
+    for (unsigned i = 0; i < 1000; i++) {
+        char elapsed[32];
+        snprintf(elapsed, sizeof(elapsed), "%u", (63 + i) * 1000);
+        assert(dj_snapshot(&log, 'T', 2, 2, 65 + i, elapsed));
+    }
+    assert(dj_snapshot(&log, 'O', 2, 2, 1065, "1063000"));
+    assert(dj_snapshot(&log, 'L', 2, 2, 1066, ""));
+    assert(dj_snapshot(&log, 'T', 2, 4, 1067, "1062000"));
+    assert(dj_snapshot(&log, 'E', 2, 2, 1073, "7000"));
+    dj_close(&log);
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        assert(userlog_open_file(path));
+        UserlogReport report;
+        assert(!userlog_snapshot(0, 5, 1, 0, 0, &report));
+        assert(report.count == 4 && !report.next);
+        for (unsigned i = 0; i < report.count; i++) {
+            assert(report.rows[i].kind == (i % 2 ? 'C' : 'L'));
+            assert(report.rows[i].seconds == 0);
+        }
+        UserlogSessionPage page;
+        assert(!userlog_session_page(2, 5, 0, 0, &page));
+        assert(page.count == 2 && !page.next);
+        assert(page.rows[0].connection == 4 && page.rows[0].seconds == 1062);
+        assert(page.rows[0].logout_at && !strcmp(page.rows[0].transport, "TELNET"));
+        assert(page.rows[1].connection == 2 && page.rows[1].seconds == 1063);
+        assert(page.rows[1].logout_at == 1065 && !strcmp(page.rows[1].transport, "RAW"));
+        assert(!userlog_session_page(2, 0, 0, 0, &page));
+        assert(page.count == 1 && page.next && page.rows[0].seconds == 7);
+        assert(page.rows[0].logout_at == 1073 && page.rows[0].ordinal == 4);
+        userlog_close();
+    }
+    userlog_keep = keep;
+    puts("PASS: session endpoints beyond the page, repeated login and recovered checkpoint");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -507,6 +559,7 @@ int main(int argc, char **argv) {
     check_sparse_totals(argv[1]);
     check_timed_retention(argv[1]);
     check_login_ordinals(argv[1]);
+    check_session_ends(argv[1]);
     puts("PASS retained complete connections, concurrent slots, lifetime totals and restart");
     return 0;
 }
