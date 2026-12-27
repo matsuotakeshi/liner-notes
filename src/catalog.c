@@ -4,6 +4,7 @@
 /* Board-worker-owned catalog. Online changes are durable overlays. */
 #include "catalog.h"
 #include "bounded_text.h"
+#include "decimal_input.h"
 #include "config_entry.h"
 #include "board_policy.h"
 #include "members.h"
@@ -33,23 +34,6 @@ void catalog_guest(uint32_t id, int enabled) {
 }
 static Durable changes = {-1, 0, 0}, roles = {-1, 0, 0};
 static uint32_t sigops[CATALOG_MAX + 1];
-static int integer(const char *p, uint32_t max, uint32_t *out) {
-    if (!*p)
-        return 0;
-    uint32_t n = 0;
-    for (; *p; p++) {
-        if (*p < '0' || *p > '9')
-            return 0;
-        if (n > max / 10 || (n == max / 10 && (unsigned)(*p - '0') > max % 10))
-            return 0;
-        n = n * 10 + (unsigned)(*p - '0');
-        if (n > max)
-            return 0;
-    }
-    *out = n;
-    return 1;
-}
-
 /* Split mutable catalog fields in place. An empty trailing field is not end-of-input. */
 static char *take_field(char **cursor, char delimiter) {
     char *field = *cursor;
@@ -63,7 +47,7 @@ static char *take_field(char **cursor, char delimiter) {
 
 static int add_group(Acl *acl, const char *number) {
     uint32_t group;
-    return integer(number, GROUP_NUMBER_MAX, &group) && group_bits_insert(acl->groups, group);
+    return decimal_bounded_field(number, 0, GROUP_NUMBER_MAX, &group) && group_bits_insert(acl->groups, group);
 }
 
 static int parse_requirements(char *cursor, Acl *acl) {
@@ -77,7 +61,7 @@ static int parse_requirements(char *cursor, Acl *acl) {
         const char *field = take_field(&cursor, '+');
         if (*field == 'l') {
             uint32_t level;
-            if (level_set || !integer(field + 1, 5, &level)) {
+            if (level_set || !decimal_bounded_field(field + 1, 0, 5, &level)) {
                 return 0;
             }
             acl->level = (int)level;
@@ -107,7 +91,7 @@ static int parse_acl(char *p, Acl *a) {
     while (p) {
         const char *field = take_field(&p, ',');
         uint32_t id;
-        if (*field != 'u' || !integer(field + 1, MEMBER_MAX, &id) || !members_name(id) ||
+        if (*field != 'u' || !decimal_bounded_field(field + 1, 0, MEMBER_MAX, &id) || !members_name(id) ||
             a->count == sizeof(a->users) / sizeof(a->users[0])) {
             return 0;
         }
@@ -163,7 +147,7 @@ static int parse_board(char *line, BoardSource source, Board *board, uint32_t *n
     }
     const char *description = line ? line : "";
     uint32_t id, parent;
-    if (!integer(part[0], CATALOG_MAX, &id) || !id || !integer(part[1], CATALOG_MAX, &parent) ||
+    if (!decimal_bounded_field(part[0], 1, CATALOG_MAX, &id) || !decimal_bounded_field(part[1], 0, CATALOG_MAX, &parent) ||
         !board_parent(source, id, parent) || strlen(part[2]) >= sizeof(board->read_text) ||
         strlen(part[3]) >= sizeof(board->write_text) || !*part[4] ||
         !board_text(part[4], sizeof(board->title)) ||
@@ -402,8 +386,9 @@ static int role_apply(void *unused, const DurableRow *r) {
     (void)unused;
     uint32_t user;
     if (r->kind != 'S' || !catalog_exists(r->target) || !members_name(r->actor) ||
-        !integer(r->text, MEMBER_MAX, &user) || (user && !members_name(user)))
+        !decimal_bounded_field(r->text, 0, MEMBER_MAX, &user) || (user && !members_name(user))) {
         return 0;
+    }
     sigops[r->target] = user;
     return 1;
 }
