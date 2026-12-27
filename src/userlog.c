@@ -40,6 +40,7 @@ typedef struct {
 static Durable journal = {-1, 0, 0};
 static Live live[CONNECTION_MAX];
 static Stats totals[MEMBER_MAX + 1];
+static Stats combined;
 static uint32_t highest_user;
 static Event *events;
 static size_t count, capacity;
@@ -48,14 +49,25 @@ static size_t closed_connections;
 static uint32_t checked;
 static size_t checked_count;
 
-/* Only a validated summary or login can introduce an account. Durations
- * belong to an existing login. Account IDs can have gaps and need not grow
- * in order, so include the whole prefix and the reserved zero slot. */
-static Stats *record_account(uint32_t user) {
+static void add_usage(Stats *total, Stats delta) {
+    total->logins += delta.logins;
+    total->elapsed += delta.elapsed;
+    if (delta.last > total->last) {
+        total->last = delta.last;
+    }
+}
+
+/** Apply one validated summary, login or checkpoint delta to both scopes.
+ * @param user Nonzero member ID validated by the caller.
+ * @param delta Recorded usage only. Per-member overflow checks precede this
+ * update. The combined value keeps the unsigned sum used by USERSTATS ALL.
+ */
+static void record_usage(uint32_t user, Stats delta) {
     if (user > highest_user) {
         highest_user = user;
     }
-    return &totals[user];
+    add_usage(&totals[user], delta);
+    add_usage(&combined, delta);
 }
 
 static size_t account_slots(void) {
@@ -71,6 +83,7 @@ static void reset_history(void) {
     checked_count = 0;
     memset(live, 0, sizeof(live));
     memset(totals, 0, account_slots() * sizeof(*totals));
+    combined = (Stats){0};
     highest_user = 0;
 }
 
@@ -100,7 +113,7 @@ static int apply_summary(const DurableRow *row) {
         !journal_number64(&cursor, UINT64_C(253402300799), '\0', &summary.last)) {
         return 0;
     }
-    *record_account(row->actor) = summary;
+    record_usage(row->actor, summary);
     return 1;
 }
 
@@ -115,12 +128,8 @@ static uint64_t apply_login(Live *l, const DurableRow *r) {
     }
     l->user = r->actor;
     l->elapsed = 0;
-    Stats *account = record_account(l->user);
-    account->logins++;
-    if (r->time > account->last) {
-        account->last = r->time;
-    }
-    return account->logins;
+    record_usage(l->user, (Stats){.logins = 1, .last = r->time});
+    return totals[l->user].logins;
 }
 
 static int apply_duration(Live *l, const DurableRow *r) {
@@ -136,7 +145,7 @@ static int apply_duration(Live *l, const DurableRow *r) {
         if (UINT64_MAX - totals[l->user].elapsed < delta) {
             return 0;
         }
-        totals[l->user].elapsed += delta;
+        record_usage(l->user, (Stats){.elapsed = delta});
     }
     l->elapsed = elapsed;
     return 1;
@@ -390,16 +399,7 @@ static uint32_t history_continuation(HistoryWindow window) {
  * Reading statistics never advances a checkpoint.
  */
 static Stats usage_totals(uint32_t user, int all, uint64_t now) {
-    Stats sum = {0};
-    uint32_t first_user = all ? 1 : user;
-    uint32_t last_user = all ? highest_user : user;
-    for (uint32_t i = first_user; i <= last_user; i++) {
-        sum.logins += totals[i].logins;
-        sum.elapsed += totals[i].elapsed;
-        if (totals[i].last > sum.last) {
-            sum.last = totals[i].last;
-        }
-    }
+    Stats sum = all ? combined : totals[user];
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
         const Live *slot = &live[i];
         if (!slot->user || (!all && slot->user != user) || now < slot->start) {
