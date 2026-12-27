@@ -350,7 +350,7 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
             return mail_record_compact_size(r);
         }
         /* Reject an oversized legacy body before projecting it into columns. */
-        return record_get32(r + 32) <= MAIL_LEGACY_BODY ? MAIL_LEGACY_ROW : 0;
+        return record_get32(r + MAIL_BODY_LENGTH_OFFSET) <= MAIL_LEGACY_BODY ? MAIL_LEGACY_ROW : 0;
     }
     if (member_frame_is_draft(r[0])) {
         return member_frame_measure_draft(r);
@@ -503,7 +503,7 @@ static int read_mail_attachments(RecordReader *reader, sqlite3_int64 offset, uns
             file > 2147483647) {
             break;
         }
-        record_put32(ids + 4 * seen, (uint32_t)file);
+        record_put32(ids + MAIL_FILE_ID_BYTES * seen, (uint32_t)file);
         seen++;
     }
     return sqlite3_reset(q) == SQLITE_OK && rc == SQLITE_DONE && seen == count;
@@ -557,36 +557,40 @@ static int restore_article(unsigned char *r, size_t n, const RecordColumns *fiel
     return 1;
 }
 
+/* Through schema 3 the inline attributes end in IDs plus checksum.
+ * Schema 4 and newer store the IDs separately, including for draft mail. */
+static size_t mail_inline_tail_bytes(unsigned count) {
+    return mail_record_tail_bytes(storage_version >= 4 ? 0 : count);
+}
+
 static int restore_mail(RecordReader *reader, sqlite3_int64 offset, size_t n,
                         const RecordColumns *fields) {
-    if (fields->attribute_bytes < 48) {
+    if (fields->attribute_bytes < MAIL_TITLE_OFFSET + MAIL_CHECKSUM_BYTES) {
         return 0;
     }
-    const unsigned count = mail_record_attachment_count(fields->attributes);
-    if (count > MAIL_RECORD_FILES_MAX || n < MAIL_ROW_BASE + fields->body_bytes + 4 * count) {
+    unsigned count = mail_record_attachment_count(fields->attributes);
+    if (count > MAIL_RECORD_FILES_MAX) {
+        return 0;
+    }
+    size_t tail = mail_record_tail_bytes(count);
+    size_t inline_tail = mail_inline_tail_bytes(count);
+    if (fields->attribute_bytes != MAIL_TITLE_OFFSET + inline_tail ||
+        n < MAIL_BODY_OFFSET + fields->body_bytes + tail) {
         return 0;
     }
     unsigned char *r = reader->store->row_cache;
-    unsigned char *tail = r + n - 4 - 4 * count;
-    if (storage_version >= 4) {
-        if (fields->attribute_bytes != 48 || !read_mail_attachments(reader, offset, tail, count)) {
-            return 0;
-        }
-        memcpy(r + n - 4, fields->attributes + 44, 4);
-    } else {
-        if (fields->attribute_bytes != 48 + 4 * count) {
-            return 0;
-        }
-        memcpy(tail, fields->attributes + 44, 4 + 4 * count);
+    if (storage_version >= 4 && !read_mail_attachments(reader, offset, r + n - tail, count)) {
+        return 0;
     }
-    memcpy(r, fields->attributes, 44);
-    record_put32(r + 8, fields->id);
-    record_put32(r + 12, fields->actor);
-    record_put32(r + 16, fields->sender);
-    record_put32(r + 20, fields->recipient);
-    record_put32(r + 24, fields->parent);
-    record_put64(r + 36, fields->created);
-    restore_text(r + 28, r + 44, fields);
+    memcpy(r + n - inline_tail, fields->attributes + MAIL_TITLE_OFFSET, inline_tail);
+    memcpy(r, fields->attributes, MAIL_TITLE_OFFSET);
+    record_put32(r + MAIL_ID_OFFSET, fields->id);
+    record_put32(r + MAIL_ACTOR_OFFSET, fields->actor);
+    record_put32(r + MAIL_SENDER_OFFSET, fields->sender);
+    record_put32(r + MAIL_RECIPIENT_OFFSET, fields->recipient);
+    record_put32(r + MAIL_PARENT_OFFSET, fields->parent);
+    record_put64(r + MAIL_TIME_OFFSET, fields->created);
+    restore_text(r + MAIL_TITLE_LENGTH_OFFSET, r + MAIL_TITLE_OFFSET, fields);
     return 1;
 }
 
@@ -816,17 +820,17 @@ static void collect_article(RecordColumns *fields, const unsigned char *r, size_
 }
 
 static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n) {
-    fields->id = record_get32(r + 8);
-    fields->parent = record_get32(r + 24);
-    fields->sender = record_get32(r + 16);
-    fields->actor = record_get32(r + 12);
-    fields->recipient = record_get32(r + 20);
-    collect_text(fields, r + 28, r + 44);
-    fields->created = record_get64(r + 36);
-    memcpy(fields->attributes, r, 8);
-    const size_t tail = storage_version >= 4 ? 4 : 4 + 4 * mail_record_attachment_count(r);
-    memcpy(fields->attributes + 44, r + n - tail, tail);
-    fields->attribute_bytes = 44 + tail;
+    fields->id = record_get32(r + MAIL_ID_OFFSET);
+    fields->parent = record_get32(r + MAIL_PARENT_OFFSET);
+    fields->sender = record_get32(r + MAIL_SENDER_OFFSET);
+    fields->actor = record_get32(r + MAIL_ACTOR_OFFSET);
+    fields->recipient = record_get32(r + MAIL_RECIPIENT_OFFSET);
+    collect_text(fields, r + MAIL_TITLE_LENGTH_OFFSET, r + MAIL_TITLE_OFFSET);
+    fields->created = record_get64(r + MAIL_TIME_OFFSET);
+    memcpy(fields->attributes, r, MAIL_ID_OFFSET);
+    size_t inline_tail = mail_inline_tail_bytes(mail_record_attachment_count(r));
+    fields->attribute_bytes = MAIL_TITLE_OFFSET + inline_tail;
+    memcpy(fields->attributes + MAIL_TITLE_OFFSET, r + n - inline_tail, inline_tail);
 }
 
 static void collect_member(RecordColumns *fields, const unsigned char *r, size_t n) {
@@ -898,11 +902,11 @@ static int insert_mail_attachments(RecordWriter *writer, sqlite3_int64 offset,
     if (!q) {
         return 0;
     }
-    const unsigned char *ids = r + n - 4 - 4 * count;
+    const unsigned char *ids = r + n - mail_record_tail_bytes(count);
     int ok = 1;
     for (unsigned i = 0; ok && i < count; i++) {
         ok = sqlite3_bind_int(q, 3, (int)i) == SQLITE_OK &&
-             sqlite3_bind_int64(q, 4, record_get32(ids + 4 * i)) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 4, record_get32(ids + MAIL_FILE_ID_BYTES * i)) == SQLITE_OK &&
              insert_record_child(q);
     }
     return ok;

@@ -263,12 +263,15 @@ static void index_links(uint32_t id, const MailMessage *m) {
 
 static int apply_message(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                          uint32_t actor, unsigned attach_count) {
-    uint32_t from = record_get32(r + 16), to = record_get32(r + 20), parent = record_get32(r + 24),
-             tl = record_get32(r + 28), bl = record_get32(r + 32);
-    uint64_t stamp = record_get64(r + 36);
+    uint32_t from = record_get32(r + MAIL_SENDER_OFFSET);
+    uint32_t to = record_get32(r + MAIL_RECIPIENT_OFFSET);
+    uint32_t parent = record_get32(r + MAIL_PARENT_OFFSET);
+    uint32_t tl = record_get32(r + MAIL_TITLE_LENGTH_OFFSET);
+    uint32_t bl = record_get32(r + MAIL_BODY_LENGTH_OFFSET);
+    uint64_t stamp = record_get64(r + MAIL_TIME_OFFSET);
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
-        (kind == 'W' && id != record_get32(r + 4)) || actor != from ||
-        (kind == 'G' && (from || parent || r[1])) || !members_name(to) || parent > count ||
+        (kind == 'W' && id != record_get32(r + MAIL_SEQUENCE_OFFSET)) || actor != from ||
+        (kind == 'G' && (from || parent || r[MAIL_DRAFT_FLAG_OFFSET])) || !members_name(to) || parent > count ||
         tl > MAIL_TITLE_BYTES || bl > CONTENT_BODY || bl > row_size - MAIL_ROW_BASE ||
         stamp > 253402300799ULL) {
         return 0;
@@ -281,17 +284,18 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     }
     MailAttachments attachments = {0};
     attachments.count = attach_count;
-    if (attach_count && row_size != MAIL_ROW_BASE + bl + 4 * attach_count) {
+    size_t body_end = MAIL_BODY_OFFSET + bl;
+    if (attach_count && row_size != body_end + mail_record_tail_bytes(attach_count)) {
         return 0;
     }
     for (unsigned i = 0; i < attach_count; i++) {
-        uint32_t file = record_get32(r + MAIL_BODY_OFFSET + bl + 4 * i);
+        uint32_t file = record_get32(r + body_end + MAIL_FILE_ID_BYTES * i);
         if (!valid_attachment(&attachments, i, file)) {
             return 0;
         }
         attachments.ids[i] = file;
     }
-    if (!record_zero_range(r, MAIL_BODY_OFFSET + bl + 4 * attach_count, row_size - 4)) {
+    if (!record_zero_range(r, body_end + MAIL_FILE_ID_BYTES * attach_count, row_size - MAIL_CHECKSUM_BYTES)) {
         return 0;
     }
     if (memchr(r + MAIL_TITLE_OFFSET, 0, tl) || memchr(r + MAIL_BODY_OFFSET, 0, bl)) {
@@ -329,7 +333,7 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     db_search_set(&message_db, id, m.title, body, bl);
     *message_at(count++) = m;
     reference(&m, 1);
-    if (r[1]) {
+    if (r[MAIL_DRAFT_FLAG_OFFSET]) {
         clear_draft(draft_at(actor));
     }
     index_flags(id, &m);
@@ -339,7 +343,7 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
 
 static int apply_change(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                         uint32_t actor) {
-    if (!record_zero_range(r, 16, row_size - 4)) {
+    if (!record_zero_range(r, MAIL_SENDER_OFFSET, row_size - MAIL_CHECKSUM_BYTES)) {
         return 0;
     }
     if (kind == 'A') {
@@ -381,9 +385,10 @@ static int apply(const unsigned char *r, size_t row_size) {
     if (kind >= 'a' && kind <= 'z') {
         kind -= ('a' - 'A');
     }
-    uint32_t id = record_get32(r + 8), actor = record_get32(r + 12);
-    if ((r[2] && !multiple) || r[3] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
-        actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !draft_at(actor)->id))) {
+    uint32_t id = record_get32(r + MAIL_ID_OFFSET);
+    uint32_t actor = record_get32(r + MAIL_ACTOR_OFFSET);
+    if ((r[MAIL_COUNT_OFFSET] && !multiple) || r[MAIL_RESERVED_OFFSET] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
+        actor > MEMBER_MAX || (r[MAIL_DRAFT_FLAG_OFFSET] && (kind != 'S' || r[MAIL_DRAFT_FLAG_OFFSET] != 1 || !draft_at(actor)->id))) {
         return 0;
     }
     if (kind == 'S' || kind == 'G' || kind == 'W') {
@@ -444,8 +449,8 @@ static int replay_journal(void) {
         }
         record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - MAIL_ROW_BASE;
         if (!journal_read_exact(fd, row + MAIL_ROW_BASE, row_size - MAIL_ROW_BASE) ||
-            record_fnv1a(row, row_size - 4) != record_get32(row + row_size - 4) ||
-            sequence == UINT32_MAX || record_get32(row + 4) != sequence + 1 ||
+            record_fnv1a(row, row_size - MAIL_CHECKSUM_BYTES) != record_get32(row + row_size - MAIL_CHECKSUM_BYTES) ||
+            sequence == UINT32_MAX || record_get32(row + MAIL_SEQUENCE_OFFSET) != sequence + 1 ||
             !apply(row, row_size)) {
             return 0;
         }
@@ -496,8 +501,8 @@ static int append(unsigned char *row, size_t capacity) {
     if (!row_size || row_size > capacity) {
         return 0;
     }
-    record_put32(row + 4, sequence + 1);
-    record_put32(row + row_size - 4, record_fnv1a(row, row_size - 4));
+    record_put32(row + MAIL_SEQUENCE_OFFSET, sequence + 1);
+    record_put32(row + row_size - MAIL_CHECKSUM_BYTES, record_fnv1a(row, row_size - MAIL_CHECKSUM_BYTES));
     int64_t start = SEEK(fd, 0, SEEK_END);
     record_offset = (uint64_t)start;
     if (start < 0 || !journal_write_exact(fd, row, row_size) || SYNC(fd)) {
@@ -524,13 +529,13 @@ static int encode_tag_and_attachments(unsigned char *row, const MailAttachments 
     row[0] =
         (unsigned char)(kind == 'W' ? (a->count == 1 ? 'v' : 'x') : (a->count == 1 ? 't' : 'u'));
     if (a->count > 1) {
-        row[2] = (unsigned char)a->count;
+        row[MAIL_COUNT_OFFSET] = (unsigned char)a->count;
     }
     for (unsigned i = 0; i < a->count; i++) {
         if (!valid_attachment(a, i, a->ids[i])) {
             return 0;
         }
-        record_put32(row + MAIL_BODY_OFFSET + body_size + 4 * i, a->ids[i]);
+        record_put32(row + MAIL_BODY_OFFSET + body_size + MAIL_FILE_ID_BYTES * i, a->ids[i]);
     }
     return 1;
 }
@@ -555,18 +560,18 @@ static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent
     if (!encode_tag_and_attachments(row, attachments, body_size, kind)) {
         return 0;
     }
-    row[1] = consume_draft ? 1 : 0;
-    record_put32(row + 8, kind == 'W' ? sequence + 1 : count + 1);
-    record_put32(row + 12, from);
-    record_put32(row + 16, from);
-    record_put32(row + 20, to);
-    record_put32(row + 24, parent);
-    record_put32(row + 28, (uint32_t)title_size);
-    record_put32(row + 32, (uint32_t)body_size);
+    row[MAIL_DRAFT_FLAG_OFFSET] = consume_draft ? 1 : 0;
+    record_put32(row + MAIL_ID_OFFSET, kind == 'W' ? sequence + 1 : count + 1);
+    record_put32(row + MAIL_ACTOR_OFFSET, from);
+    record_put32(row + MAIL_SENDER_OFFSET, from);
+    record_put32(row + MAIL_RECIPIENT_OFFSET, to);
+    record_put32(row + MAIL_PARENT_OFFSET, parent);
+    record_put32(row + MAIL_TITLE_LENGTH_OFFSET, (uint32_t)title_size);
+    record_put32(row + MAIL_BODY_LENGTH_OFFSET, (uint32_t)body_size);
     if (kind != 'W') {
         time_t now = time(NULL);
         uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-        record_put64(row + 36, stamp);
+        record_put64(row + MAIL_TIME_OFFSET, stamp);
     }
     memcpy(row + MAIL_TITLE_OFFSET, title, title_size);
     memcpy(row + MAIL_BODY_OFFSET, body, body_size);
@@ -576,8 +581,8 @@ static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent
 static int append_change(unsigned char kind, uint32_t id, uint32_t user) {
     unsigned char row[MAIL_LEGACY_ROW] = {0};
     row[0] = kind;
-    record_put32(row + 8, id);
-    record_put32(row + 12, user);
+    record_put32(row + MAIL_ID_OFFSET, id);
+    record_put32(row + MAIL_ACTOR_OFFSET, user);
     return append(row, sizeof(row));
 }
 
