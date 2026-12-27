@@ -492,27 +492,50 @@ static inline void db_search_title(DbIndex *d, uint32_t id, const char *title) {
     db_statement_reset(d, q);
 }
 
-static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *query,
-                                      int descending) {
+/* FTS5 needs three characters. Short terms (including "*") leave the
+ * starting candidate to the caller's normal matching rules. */
+static inline int db_search_has_trigram(const char *query) {
     unsigned chars = 0;
-    for (const unsigned char *p = (const unsigned char *)query; *p; p++)
-        if ((*p & 0xc0) != 0x80)
-            chars++;
-    if (chars < 3 || !strcmp(query, "*"))
-        return start;
-    char phrase[164];
-    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)query; *p; p++) {
+        if ((*p & 0xc0) == 0x80) {
+            continue;
+        }
+        chars++;
+        if (chars == 3) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Leave space for a doubled quote, closing quote and terminator at each byte. */
+enum { DB_SEARCH_PHRASE_SIZE = 2 * 80 + 4 };
+
+/* Quote a literal for MATCH and return its byte count without the terminator. */
+static inline int db_search_phrase(const char *query, char phrase[DB_SEARCH_PHRASE_SIZE]) {
+    int n = 0;
     phrase[n++] = '"';
-    for (const char *p = query; *p && n + 3 < sizeof(phrase); p++) {
+    for (const char *p = query; *p && n + 3 < DB_SEARCH_PHRASE_SIZE; p++) {
         phrase[n++] = *p;
-        if (*p == '"')
+        if (*p == '"') {
             phrase[n++] = '"';
+        }
     }
     phrase[n++] = '"';
     phrase[n] = 0;
+    return n;
+}
+
+static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *query,
+                                      int descending) {
+    if (!db_search_has_trigram(query)) {
+        return start;
+    }
+    char phrase[DB_SEARCH_PHRASE_SIZE];
+    int length = db_search_phrase(query, phrase);
     DbSearchOperation operation = descending ? DB_SEARCH_DESCENDING : DB_SEARCH_ASCENDING;
     sqlite3_stmt *q = db_search_statement(d, operation);
-    if (sqlite3_bind_text(q, 1, phrase, -1, SQLITE_STATIC) != SQLITE_OK ||
+    if (sqlite3_bind_text(q, 1, phrase, length, SQLITE_STATIC) != SQLITE_OK ||
         sqlite3_bind_int(q, 2, (int)start) != SQLITE_OK) {
         db_die(d);
     }
