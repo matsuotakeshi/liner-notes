@@ -114,6 +114,57 @@ static void reject_long_text(Store *store, const unsigned char *record, size_t b
     sqlite3_limit(db, SQLITE_LIMIT_LENGTH, limit);
 }
 
+/* Exercise the codec independently of mailbox authorization. Distinct actor
+ * and sender values catch accidental field swaps even across a round trip. */
+static void mail_projection(Store *store) {
+    sqlite3 *db = store->db;
+    unsigned char row[128 + 7 + 8] = {'u', 1, 2};
+    record_put32(row + 4, 77);
+    record_put32(row + 8, 23);
+    record_put32(row + 12, 31);
+    record_put32(row + 16, 41);
+    record_put32(row + 20, 53);
+    record_put32(row + 24, 19);
+    record_put32(row + 28, 80);
+    record_put32(row + 32, 7);
+    record_put64(row + 36, UINT64_C(4294967327));
+    memset(row + 44, 'T', 80);
+    memcpy(row + 124, "hello\r\n", 7);
+    record_put32(row + 131, 301);
+    record_put32(row + 135, 113);
+    record_put32(row + 139, event_sum(row, sizeof(row)));
+
+    assert(sql(db, "SAVEPOINT mail_projection"));
+    assert(row_insert(store, 8, row, sizeof(row)));
+    assert(scalar(db, "SELECT count(*) FROM mail_records WHERE stream=1 AND offset=8 "
+                      "AND record_id=23 AND actor_id=31 AND sender_id=41 AND recipient_id=53 "
+                      "AND parent_id=19 AND created_at=4294967327 AND length(title)=80 "
+                      "AND hex(body)='68656C6C6F0D0A'") == 1);
+    if (storage_version >= 5) {
+        assert(scalar(db, "SELECT count(*) FROM mail_format WHERE sequence=77 "
+                          "AND draft_consumed=1 AND attachment_count=2") == 1);
+    } else {
+        sqlite3_stmt *q = NULL;
+        assert(sqlite3_prepare_v2(db, "SELECT attributes FROM mail_records WHERE offset=8", -1, &q,
+                                  NULL) == SQLITE_OK);
+        assert(sqlite3_step(q) == SQLITE_ROW);
+        const unsigned char *attrs = sqlite3_column_blob(q, 0);
+        int tail = storage_version >= 4 ? 4 : 12;
+        assert(attrs && sqlite3_column_bytes(q, 0) == 44 + tail);
+        assert(!memcmp(attrs, row, 8) && record_zero_range(attrs, 8, 44));
+        assert(!memcmp(attrs + 44, row + sizeof(row) - tail, tail));
+        assert(sqlite3_finalize(q) == SQLITE_OK);
+    }
+    if (storage_version >= 4) {
+        assert(scalar(db, "SELECT count(*) FROM mail_attachments WHERE "
+                          "(ordinal=0 AND file_id=301) OR (ordinal=1 AND file_id=113)") == 2);
+    }
+    assert(row_load(store, 8));
+    assert(store->row_bytes == sizeof(row) && !memcmp(store->row_cache, row, sizeof(row)));
+    assert(sql(db, "ROLLBACK TO mail_projection;RELEASE mail_projection"));
+    store->row_bytes = 0;
+}
+
 static void mail_text_retry(Store *store) {
     enum { BODY_BYTES = 512 };
     unsigned char record[128 + BODY_BYTES] = {'s'};
@@ -488,6 +539,7 @@ static void exercise(int version) {
     Store store = {.db = db, .id = 1, .kind = 2};
     stream_lookup(db);
     assert(row_kind(&store) == 2);
+    mail_projection(&store);
     mail_text_retry(&store);
     unsigned char expected[BLOCK] = "LNMAIL01";
     sqlite3_int64 at = 8;
@@ -624,6 +676,7 @@ int main(int argc, char **argv) {
     exercise(4);
     exercise(5);
     puts("PASS: schema 2..5 article trailers and draft padding in columns and replay");
+    puts("PASS: mail header fields, attachment order and inline tails across schemas 2..5");
     puts("PASS: fixed and compact mail frame limits and attachment counts");
     puts("PASS: mail block recovery after extra, gapped and missing attachments");
     puts("PASS: stream index columns and schema reopen");

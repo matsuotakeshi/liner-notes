@@ -79,6 +79,10 @@ def check_mail_records(raw):
             assert tag in b'SGWsgwtxuv'
             assert not any(row[44 + title : 124])
             assert body <= size - 128
+            if attachments:
+                ids = struct.unpack_from(f'<{attachments}I', row, 124 + body)
+                assert len(set(ids)) == attachments
+                assert all(1 <= ident <= 0x7FFFFFFE for ident in ids)
             assert not any(row[124 + body + 4 * attachments : -4])
             if body:
                 assert row[124 : 124 + body].endswith(b'\r\n')
