@@ -116,6 +116,32 @@ static void member_block_recovery(Store *s) {
     }
 }
 
+/* Repeat the same offset with the same writer. The second INSERT succeeds,
+ * but a trigger changes the stored row. Neither the caller's cached row nor
+ * the previous verification can satisfy this read. */
+static void verify_rewritten_row(Store *s, sqlite3_int64 at, const char *remove,
+                                 const char *trigger) {
+    unsigned char original[640];
+    assert(row_load(s, at) && s->row_at == at && s->row_bytes <= sizeof(original));
+    size_t bytes = s->row_bytes;
+    memcpy(original, s->row_cache, bytes);
+
+    RecordWriter writer = {.store = s};
+    assert(sql(db, "SAVEPOINT rewrite"));
+    assert(sql(db, remove) && sqlite3_changes(db) == 1);
+    assert(write_record(&writer, at, original, bytes));
+    assert(sql(db, remove) && sqlite3_changes(db) == 1);
+    assert(sql(db, trigger));
+    assert(!write_record(&writer, at, original, bytes));
+    close_record_writer(&writer);
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(s->row_at == at && s->row_bytes == bytes && !memcmp(s->row_cache, original, bytes));
+    assert(sql(db, remove) && sqlite3_changes(db) == 1);
+    assert(sql(db, "ROLLBACK TO rewrite; RELEASE rewrite"));
+    s->row_bytes = 0;
+    assert(row_load(s, at) && s->row_bytes == bytes && !memcmp(s->row_cache, original, bytes));
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -204,6 +230,10 @@ static void member_fixtures(void) {
         }
         save(&s, r, n, raw);
     }
+    verify_rewritten_row(&s, 520, "DELETE FROM member_records WHERE stream=3 AND offset=520",
+                         "CREATE TEMP TRIGGER omit_group AFTER INSERT ON member_event_groups "
+                         "BEGIN DELETE FROM member_event_groups WHERE stream=NEW.stream AND "
+                         "offset=NEW.offset AND group_id=NEW.group_id; END");
     member_group_numbers();
     member_block_recovery(&s);
     assert(sql(db, "INSERT INTO member_event_groups VALUES(3,520,2)")); /* L event */
@@ -334,6 +364,10 @@ static void vault_fixtures(void) {
         }
         save(&s, r, sizeof(r), raw);
     }
+    verify_rewritten_row(&s, 8, "DELETE FROM vault_records WHERE stream=17 AND offset=8",
+                         "CREATE TEMP TRIGGER change_name AFTER INSERT ON vault_records "
+                         "BEGIN UPDATE vault_records SET name='changed' WHERE stream=NEW.stream "
+                         "AND offset=NEW.offset; END");
     vault_text_limits(&s);
     assert(sql(db, "UPDATE vault_records SET name='corrupt' WHERE offset=8"));
     s.row_bytes = 0;

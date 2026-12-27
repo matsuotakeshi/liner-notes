@@ -503,6 +503,12 @@ static void verify_mail_batch(const char *database_path) {
     fd = reject_batch(fd, path, data, used,
                       "CREATE TEMP TRIGGER stop_format BEFORE INSERT ON mail_format "
                       "WHEN NEW.offset>500 BEGIN SELECT RAISE(ABORT,'last format'); END");
+    /* An AFTER trigger silently drops an attachment from a later message.
+     * Only the in-transaction readback should detect the mismatch. */
+    fd = reject_batch(fd, path, data, used,
+                      "CREATE TEMP TRIGGER lose_child AFTER INSERT ON mail_attachments "
+                      "WHEN NEW.ordinal=2 BEGIN DELETE FROM mail_attachments "
+                      "WHERE stream=NEW.stream AND offset=NEW.offset AND ordinal=2; END");
     assert(fd >= 0 && storage_write(fd, data, used) == (ssize_t)used);
     assert(!storage_sync(fd) && !storage_close(fd));
     unsigned char copy[sizeof(data)];
