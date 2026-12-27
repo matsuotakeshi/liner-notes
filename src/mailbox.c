@@ -31,6 +31,21 @@
 #include "store_limits.h"
 #include "app_limits.h"
 #include "vault.h"
+
+/* LNMAIL01 stores a fixed header, body, optional attachment IDs and checksum.
+ * Uppercase tags reserve the entire legacy body area, even for flag changes. */
+enum {
+    MAIL_TITLE_OFFSET = 44,
+    MAIL_TITLE_BYTES = 80,
+    MAIL_BODY_OFFSET = MAIL_TITLE_OFFSET + MAIL_TITLE_BYTES,
+    MAIL_ROW_BASE = MAIL_BODY_OFFSET + 4,
+    MAIL_LEGACY_BODY = 1024,
+    MAIL_LEGACY_ROW = MAIL_ROW_BASE + MAIL_LEGACY_BODY,
+    MAIL_MAX_ROW = MAIL_ROW_BASE + CONTENT_BODY + 4 * MAIL_ATTACH_MAX
+};
+
+_Static_assert(MAIL_MAX_ROW >= MAIL_LEGACY_ROW, "mail buffer must hold legacy records");
+
 static int fd = -1, broken;
 static uint32_t sequence, count;
 typedef struct {
@@ -92,7 +107,7 @@ static MailMessage *draft_at(uint64_t i) {
 
 /* A journal field ends at n. Attachment IDs or a checksum may immediately follow. */
 static int text_ok(const char *s, size_t n, int body) {
-    if (!n || n > (body ? CONTENT_BODY : 80)) {
+    if (!n || n > (body ? CONTENT_BODY : MAIL_TITLE_BYTES)) {
         return 0;
     }
     for (size_t i = 0; i < n; i++) {
@@ -107,6 +122,11 @@ static int text_ok(const char *s, size_t n, int body) {
     }
     return !body || (n >= 2 && s[n - 2] == '\r' && s[n - 1] == '\n');
 }
+
+static int body_ok(char kind, const char *body, size_t length) {
+    return (kind == 'W' && !length) || text_ok(body, length, 1);
+}
+
 void mailbox_close(void) {
     if (fd >= 0 && !broken) {
         uint32_t meta[] = {count, sequence, attachment_last};
@@ -267,31 +287,32 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
         (kind == 'W' && id != record_get32(r + 4)) || actor != from ||
         (kind == 'G' && (from || parent || r[1])) || !members_name(to) || parent > count ||
-        tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL) {
+        tl > MAIL_TITLE_BYTES || bl > CONTENT_BODY || bl > row_size - MAIL_ROW_BASE ||
+        stamp > 253402300799ULL) {
         return 0;
     }
     if (parent && !valid_reply(parent, from, to)) {
         return 0;
     }
-    if (!record_zero_range(r, 44 + tl, 124)) {
+    if (!record_zero_range(r, MAIL_TITLE_OFFSET + tl, MAIL_BODY_OFFSET)) {
         return 0;
     }
     MailAttachments attachments = {0};
     attachments.count = attach_count;
-    if (attach_count && row_size != 128 + bl + 4 * attach_count) {
+    if (attach_count && row_size != MAIL_ROW_BASE + bl + 4 * attach_count) {
         return 0;
     }
     for (unsigned i = 0; i < attach_count; i++) {
-        uint32_t file = record_get32(r + 124 + bl + 4 * i);
+        uint32_t file = record_get32(r + MAIL_BODY_OFFSET + bl + 4 * i);
         if (!valid_attachment(&attachments, i, file)) {
             return 0;
         }
         attachments.ids[i] = file;
     }
-    if (!record_zero_range(r, 124 + bl + 4 * attach_count, row_size - 4)) {
+    if (!record_zero_range(r, MAIL_BODY_OFFSET + bl + 4 * attach_count, row_size - 4)) {
         return 0;
     }
-    if (memchr(r + 44, 0, tl) || memchr(r + 124, 0, bl)) {
+    if (memchr(r + MAIL_TITLE_OFFSET, 0, tl) || memchr(r + MAIL_BODY_OFFSET, 0, bl)) {
         return 0;
     }
     MailMessage m = {0};
@@ -302,16 +323,16 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     m.time = stamp;
     m.attachments = attachments;
     m.body_size = bl;
-    m.body_offset = record_offset + 124;
+    m.body_offset = record_offset + MAIL_BODY_OFFSET;
     for (unsigned i = 0; i < attach_count; i++) {
         if (!remember(attachments.ids[i])) {
             return 0;
         }
     }
     /* db_search_set clears the borrowed binding before this row is reused. */
-    const char *body = (const char *)r + 124;
-    memcpy(m.title, r + 44, tl);
-    if (!text_ok(m.title, tl, 0) || (!text_ok(body, bl, 1) && !(kind == 'W' && !bl))) {
+    const char *body = (const char *)r + MAIL_BODY_OFFSET;
+    memcpy(m.title, r + MAIL_TITLE_OFFSET, tl);
+    if (!text_ok(m.title, tl, 0) || !body_ok(kind, body, bl)) {
         return 0;
     }
     if (kind == 'W') {
@@ -419,18 +440,18 @@ static void reset_indexes(void) {
 /* Legacy rows occupy 1152 bytes. Lowercase tags encode compact rows. */
 static size_t journal_row_size(const unsigned char *row) {
     if (!row[0] || !strchr("swrdctvagux", row[0])) {
-        return 1152;
+        return MAIL_LEGACY_ROW;
     }
     uint32_t body_size = record_get32(row + 32);
     unsigned attachments = row_attachment_count(row);
     if (body_size > CONTENT_BODY || attachments > MAIL_ATTACH_MAX) {
         return 0;
     }
-    return 128 + body_size + 4 * attachments;
+    return MAIL_ROW_BASE + body_size + 4 * attachments;
 }
 
 static int replay_journal(void) {
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX];
+    unsigned char row[MAIL_MAX_ROW];
     int n = journal_read_bytes(fd, row, 8);
     if (!n) {
         if (!journal_write_exact(fd, "LNMAIL01", 8) || SYNC(fd)) {
@@ -439,16 +460,16 @@ static int replay_journal(void) {
     } else if (n != 8 || memcmp(row, "LNMAIL01", 8)) {
         return 0;
     }
-    while ((n = journal_read_bytes(fd, row, 128)) != 0) {
-        if (n != 128) {
+    while ((n = journal_read_bytes(fd, row, MAIL_ROW_BASE)) != 0) {
+        if (n != MAIL_ROW_BASE) {
             return 0;
         }
         size_t row_size = journal_row_size(row);
         if (!row_size) {
             return 0;
         }
-        record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - 128;
-        if (!journal_read_exact(fd, row + 128, row_size - 128) ||
+        record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - MAIL_ROW_BASE;
+        if (!journal_read_exact(fd, row + MAIL_ROW_BASE, row_size - MAIL_ROW_BASE) ||
             record_fnv1a(row, row_size - 4) != record_get32(row + row_size - 4) ||
             sequence == UINT32_MAX || record_get32(row + 4) != sequence + 1 ||
             !apply(row, row_size)) {
@@ -487,15 +508,18 @@ int mailbox_open(const char *base) {
     mailbox_close();
     return 0;
 }
-static int append(unsigned char *row) {
-    if (fd < 0 || broken || sequence == UINT32_MAX) {
+
+/** Complete one encoded row, persist it, then update the working indexes.
+ * @param row Borrowed mutable buffer with a fully initialized header and payload.
+ * @param capacity Bytes available including the checksum.
+ * @return Nonzero on success. A write, sync or apply failure stops further appends.
+ */
+static int append(unsigned char *row, size_t capacity) {
+    if (fd < 0 || broken || sequence == UINT32_MAX || capacity < MAIL_ROW_BASE) {
         return 0;
     }
-    if (record_get32(row + 32) > 1024 && !row_attachment_count(row)) {
-        row[0] = (unsigned char)(row[0] + ('a' - 'A'));
-    }
     size_t row_size = journal_row_size(row);
-    if (!row_size) {
+    if (!row_size || row_size > capacity) {
         return 0;
     }
     record_put32(row + 4, sequence + 1);
@@ -513,10 +537,11 @@ static int append(unsigned char *row) {
     sequence++;
     return 1;
 }
-static int encode_attachments(unsigned char *row, const MailAttachments *a, size_t body_size,
-                              char kind) {
-    row[0] = (unsigned char)kind;
+
+static int encode_tag_and_attachments(unsigned char *row, const MailAttachments *a,
+                                      size_t body_size, char kind) {
     if (!a || !a->count) {
+        row[0] = (unsigned char)(body_size > MAIL_LEGACY_BODY ? kind + ('a' - 'A') : kind);
         return 1;
     }
     if (a->count > MAIL_ATTACH_MAX || kind == 'G') {
@@ -531,18 +556,29 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, size
         if (!valid_attachment(a, i, a->ids[i])) {
             return 0;
         }
-        record_put32(row + 124 + body_size + 4 * i, a->ids[i]);
+        record_put32(row + MAIL_BODY_OFFSET + body_size + 4 * i, a->ids[i]);
     }
     return 1;
 }
+
 static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent, const char *title,
                           const char *body, const MailAttachments *attachments, int consume_draft) {
+    size_t title_size = strlen(title);
+    if (!text_ok(title, title_size, 0)) {
+        return 0;
+    }
+    size_t body_size = strlen(body);
+    if (!body_ok(kind, body, body_size)) {
+        return 0;
+    }
     if (parent && !valid_reply(parent, from, to)) {
         return 0;
     }
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
-    size_t title_size = strlen(title), body_size = strlen(body);
-    if (!encode_attachments(row, attachments, body_size, kind)) {
+    /* Legacy padding must stay zero. Compact rows overwrite every byte after
+     * the header with the body, attachment IDs and checksum. */
+    unsigned char row[MAIL_MAX_ROW];
+    memset(row, 0, MAIL_LEGACY_ROW);
+    if (!encode_tag_and_attachments(row, attachments, body_size, kind)) {
         return 0;
     }
     row[1] = consume_draft ? 1 : 0;
@@ -558,17 +594,17 @@ static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent
         uint64_t stamp = now > 0 ? (uint64_t)now : 0;
         record_put64(row + 36, stamp);
     }
-    memcpy(row + 44, title, title_size);
-    memcpy(row + 124, body, body_size);
-    return append(row);
+    memcpy(row + MAIL_TITLE_OFFSET, title, title_size);
+    memcpy(row + MAIL_BODY_OFFSET, body, body_size);
+    return append(row, sizeof(row));
 }
 
 static int append_change(unsigned char kind, uint32_t id, uint32_t user) {
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
+    unsigned char row[MAIL_LEGACY_ROW] = {0};
     row[0] = kind;
     record_put32(row + 8, id);
     record_put32(row + 12, user);
-    return append(row);
+    return append(row, sizeof(row));
 }
 
 int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title, const char *body,
@@ -582,7 +618,7 @@ int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title,
     if (count >= CONTENT_ID_MAX || (limit_mail && count >= limit_mail) ||
         (from && !members_name(from)) ||
         (!from && (parent || (attachments && attachments->count) || revision)) ||
-        !members_name(to) || !text_ok(title, strlen(title), 0) || !text_ok(body, strlen(body), 1)) {
+        !members_name(to)) {
         return 0;
     }
     if (!append_message(from ? 'S' : 'G', from, to, parent, title, body, attachments,
@@ -613,8 +649,7 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
                        const char *body, const MailAttachments *attachments, uint32_t expected,
                        uint32_t *revision) {
     if (!user || user > MEMBER_MAX || !members_name(user) || !members_name(to) ||
-        draft_at(user)->id != expected || !text_ok(title, strlen(title), 0) ||
-        (*body && !text_ok(body, strlen(body), 1))) {
+        draft_at(user)->id != expected) {
         return 0;
     }
     if (!append_message('W', user, to, parent, title, body, attachments, 0)) {
