@@ -280,7 +280,7 @@ clean:
 	rm -f test-display-template test-display-template.exe
 	rm -f test-session-conference test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
-	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
+	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-board-deletions test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
 
 memberctl: src/db_index.h src/memberctl.c src/members.c src/member_index.c src/member_record.c src/members.h src/app_limits.h src/store_limits.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/memberctl.c src/members.c src/member_index.c src/member_record.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o memberctl
@@ -617,12 +617,15 @@ test-worker-lifecycle: tests/test_worker_lifecycle.c src/board_worker.c src/vaul
 	./test-worker-lifecycle idle
 check: test-worker-lifecycle
 
-.PHONY: test-board-topology-core
+.PHONY: test-board-topology-core test-board-deletions
 runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h src/board_branch.h
 test-board-topology-core: tests/test_board_topology_core.c src/board_topology_core.c src/board_topology_core.h src/board_topology_repository.h src/board_branch.h src/catalog_core.h src/board_policy_repository.h src/board_policy.h src/extras.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_topology_core.c src/board_topology_core.c -o test-board-topology-core
 	./test-board-topology-core
-check: test-board-topology-core
+test-board-deletions: tests/board_feature_fixture.inc tests/test_board_deletions.c src/board_deletions.c src/board_topology_repository.h src/article_repository.h src/board_feature_store.h src/board_access.h src/board_index.h src/board_policy.h src/catalog.h src/extras.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_deletions.c src/board_deletions.c $(SQLITE_LIBS) -o test-board-deletions
+	./test-board-deletions
+check: test-board-topology-core test-board-deletions
 
 .PHONY: test-catalog-group-core test-catalog-group-store
 runtime test-adapters: src/catalog_group_core.h src/catalog_group_repository.h

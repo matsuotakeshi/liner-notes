@@ -14,15 +14,6 @@ static unsigned acl_calls, member_calls, acl_changes, member_changes;
 static int multiple_moves;
 static uint32_t pending_actor;
 
-static void check_idle_reader(void) {
-    assert(sqlite3_get_autocommit(features_db));
-    sqlite3_stmt *stmt = sqlite3_next_stmt(features_db, NULL);
-    while (stmt) {
-        assert(!sqlite3_stmt_busy(stmt));
-        stmt = sqlite3_next_stmt(features_db, stmt);
-    }
-}
-
 static void sql(const char *text) {
     assert(sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK);
 }

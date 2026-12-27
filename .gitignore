@@ -61,3 +61,5 @@
 /scripts/quality/web/node_modules/
 /test-db-search
 /test-db-search.exe
+/test-board-deletions
+/test-board-deletions.exe
