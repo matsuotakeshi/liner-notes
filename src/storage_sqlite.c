@@ -22,7 +22,7 @@ typedef struct Store {
     sqlite3_int64 committed, row_at;
     size_t row_bytes;
     unsigned char *row_cache;
-    sqlite3_stmt *get_block, *put_block, *get_length;
+    sqlite3_stmt *get_block, *put_block, *get_length, *put_length, *delete_blocks;
     struct Store *next;
 } Store;
 static char database[PATH_MAX], directory[PATH_MAX];
@@ -311,6 +311,13 @@ static int block_read(Store *s, sqlite3_int64 number, unsigned char data[BLOCK])
     return number * BLOCK >= s->length;
 }
 
+/* Release bindings even when a later parameter or the write itself fails.
+ * The caller owns the transaction and decides whether to roll it back. */
+static int finish_stream_write(sqlite3_stmt *q, int bound) {
+    int done = bound && sqlite3_step(q) == SQLITE_DONE;
+    return reset_stream_statement(q) && done;
+}
+
 static int block_write(Store *s, sqlite3_int64 number, const unsigned char data[BLOCK]) {
     const char *query = "INSERT INTO blocks VALUES(?,?,?) ON CONFLICT(stream,number) "
                         "DO UPDATE SET value=excluded.value";
@@ -318,10 +325,9 @@ static int block_write(Store *s, sqlite3_int64 number, const unsigned char data[
     if (!q) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(q, 2, number) == SQLITE_OK &&
-             sqlite3_bind_blob(q, 3, data, BLOCK, SQLITE_STATIC) == SQLITE_OK &&
-             sqlite3_step(q) == SQLITE_DONE;
-    return reset_stream_statement(q) && ok;
+    int bound = sqlite3_bind_int64(q, 2, number) == SQLITE_OK &&
+                sqlite3_bind_blob(q, 3, data, BLOCK, SQLITE_STATIC) == SQLITE_OK;
+    return finish_stream_write(q, bound);
 }
 
 typedef struct {
@@ -385,6 +391,16 @@ ssize_t storage_write(int fd, const void *data, size_t bytes) {
     return (ssize_t)done;
 }
 
+/* Parameter 1 is always the stream ID, even in the WHERE clause. */
+static int update_stream_length(Store *s) {
+    const char *query = "UPDATE streams SET length=?2,revision=revision+1 WHERE id=?1";
+    sqlite3_stmt *q = stream_statement(s, &s->put_length, query);
+    if (!q) {
+        return 0;
+    }
+    return finish_stream_write(q, sqlite3_bind_int64(q, 2, s->length) == SQLITE_OK);
+}
+
 int storage_sync(int fd) {
     Store *s = lookup(fd);
     if (!s) {
@@ -397,17 +413,7 @@ int storage_sync(int fd) {
     if (!s->dirty) {
         return 0;
     }
-    sqlite3_stmt *q = NULL;
-    int ok = rows_flush(s) &&
-             sqlite3_prepare_v2(s->db, "UPDATE streams SET length=?,revision=revision+1 WHERE id=?",
-                                -1, &q, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_int64(q, 1, s->length);
-        sqlite3_bind_int64(q, 2, s->id);
-        ok = sqlite3_step(q) == SQLITE_DONE;
-    }
-    sqlite3_finalize(q);
-    if (!ok || !sql(s->db, "COMMIT")) {
+    if (!rows_flush(s) || !update_stream_length(s) || !sql(s->db, "COMMIT")) {
         sql(s->db, "ROLLBACK");
         return fail_stream(s);
     }
@@ -480,6 +486,8 @@ static void release_stream_buffers(Store *s) {
     sqlite3_finalize(s->get_block);
     sqlite3_finalize(s->put_block);
     sqlite3_finalize(s->get_length);
+    sqlite3_finalize(s->put_length);
+    sqlite3_finalize(s->delete_blocks);
     free(s->row_cache);
 }
 int storage_close(int fd) {
@@ -712,15 +720,8 @@ int storage_signature(int fd, unsigned char digest[32]) {
  * staging blocks only after every normalized row has been written.
  */
 static int delete_stream_blocks(Store *s) {
-    sqlite3_stmt *q = NULL;
-    int ok =
-        sqlite3_prepare_v2(s->db, "DELETE FROM blocks WHERE stream=?", -1, &q, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        ok = sqlite3_step(q) == SQLITE_DONE;
-    }
-    sqlite3_finalize(q);
-    return ok;
+    sqlite3_stmt *q = stream_statement(s, &s->delete_blocks, "DELETE FROM blocks WHERE stream=?");
+    return q && finish_stream_write(q, 1);
 }
 
 int storage_rename(const char *from, const char *to) {
