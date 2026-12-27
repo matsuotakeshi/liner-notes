@@ -9,10 +9,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static int vs_setting(uint32_t user, const char *key, uint64_t *stamp) {
-    return member_settings_repository_check_get(user, MEMBER_CHECK_VS, key, stamp);
-}
-
 static sqlite3_stmt *vs_statement(const char *sql, uint32_t user) {
     sqlite3_stmt *s = feature_key_stmt(sql, user);
     if (s && sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) != SQLITE_OK) {
@@ -64,27 +60,35 @@ static void read_page(const BoardRequest *q, BoardResult *r, const ArticleActor 
     }
 }
 
+/* Keep the statement, not a snapshot of board access or of the mask rows.
+ * The first eligible board beyond a full page is the continuation cursor. */
 static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
-    ArticleOutcome result;
+    sqlite3_stmt *reader = NULL;
+    uint32_t next = 0;
     MmmScanList list = {0};
     for (uint32_t b = q->cursor ? q->cursor : 1; b <= CATALOG_MAX; b++) {
         if (!catalog_exists(b) || (q->number && !catalog_under(b, q->number))) {
             continue;
         }
         ArticleBoardEntry entry;
-        result = article_enter_board(actor, b, &entry);
+        ArticleOutcome result = article_enter_board(actor, b, &entry);
         if (result == ARTICLE_BOARD_DENIED ||
             (result == ARTICLE_OK && (entry.password_board || entry.menu))) {
             continue;
         }
         if (result != ARTICLE_OK) {
+            sqlite3_finalize(reader);
             board_post_result(result, r);
             return;
         }
         char key[24];
         uint64_t masked = 0;
         snprintf(key, sizeof(key), "mask:%u", b);
-        if (!vs_setting(q->user, key, &masked)) {
+        if (!reader) {
+            reader = feature_scoped_reader(q->user, MEMBER_CHECK_VS);
+        }
+        if (!feature_read_scope(reader, key, &masked)) {
+            sqlite3_finalize(reader);
             r->feedback.failed = 1;
             return;
         }
@@ -92,11 +96,18 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
             continue;
         }
         if (list.count == MMM_SCAN_MAX) {
-            r->service_next = b;
+            next = b;
             break;
         }
         list.rows[list.count].board = b;
         strcpy(list.rows[list.count++].title, entry.title);
+    }
+    if (sqlite3_finalize(reader) != SQLITE_OK) {
+        r->feedback.failed = 1;
+        return;
+    }
+    if (next) {
+        r->service_next = next;
     }
     OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
 }
@@ -110,12 +121,14 @@ static int read_position(uint32_t user, uint32_t board, uint64_t fallback, uint6
     char key[24];
     uint64_t since = 0;
     uint64_t present = 0;
+    sqlite3_stmt *reader = feature_scoped_reader(user, MEMBER_CHECK_VS);
     snprintf(key, sizeof(key), "%u:0", board);
-    if (!vs_setting(user, key, &since)) {
-        return 0;
+    int ok = feature_read_scope(reader, key, &since);
+    if (ok) {
+        snprintf(key, sizeof(key), "position:%u", board);
+        ok = feature_read_scope(reader, key, &present);
     }
-    snprintf(key, sizeof(key), "position:%u", board);
-    if (!vs_setting(user, key, &present)) {
+    if (sqlite3_finalize(reader) != SQLITE_OK || !ok) {
         return 0;
     }
     *out = present ? since : fallback;
@@ -210,7 +223,8 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
     }
     if (q->action == VS_MODE_GET) {
         uint64_t mode = 0;
-        if (!vs_setting(q->user, "mode", &mode) || mode > 1) {
+        if (!member_settings_repository_check_get(q->user, MEMBER_CHECK_VS, "mode", &mode) ||
+            mode > 1) {
             r->feedback.failed = 1;
         } else {
             r->service_number = (uint32_t)mode;

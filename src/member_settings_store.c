@@ -212,9 +212,55 @@ int member_settings_repository_charset_save(uint32_t user, TerminalEncoding enco
 
 /* Keep the repository's legacy key range. Member Core separately checks
  * which scopes a caller can supply and validates their syntax. */
-static int valid_check_key(unsigned kind, const char *scope) {
-    return kind < MEMBER_CHECK_KIND_COUNT && scope &&
-           (!*scope || kind < MEMBER_CHECK_MMM || kind == MEMBER_CHECK_VS);
+static int valid_check_kind(unsigned kind, int scoped) {
+    return kind < MEMBER_CHECK_KIND_COUNT &&
+           (!scoped || kind < MEMBER_CHECK_MMM || kind == MEMBER_CHECK_VS);
+}
+
+static sqlite3_stmt *prepare_stamp_reader(uint32_t user, unsigned kind, int scoped) {
+    if (!valid_check_kind(kind, scoped)) {
+        return NULL;
+    }
+    const char *sql = scoped ? "SELECT stamp FROM news_scoped WHERE user=? AND kind=? AND scope=?"
+                             : "SELECT stamp FROM news WHERE user=? AND kind=?";
+    sqlite3_stmt *s = setting_statement(user, sql);
+    if (s && sqlite3_bind_int(s, 2, (int)kind) != SQLITE_OK) {
+        sqlite3_finalize(s);
+        return NULL;
+    }
+    return s;
+}
+
+static int read_stamp(sqlite3_stmt *s, const char *scope, uint64_t *stamp) {
+    if (*scope && sqlite3_bind_text(s, 3, scope, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
+        return 0;
+    }
+    int rc = sqlite3_step(s);
+    if (rc == SQLITE_DONE) {
+        *stamp = 0;
+        return 1;
+    }
+    if (rc != SQLITE_ROW || sqlite3_column_type(s, 0) != SQLITE_INTEGER) {
+        return 0;
+    }
+    sqlite3_int64 n = sqlite3_column_int64(s, 0);
+    if (n < 0) {
+        return 0;
+    }
+    *stamp = (uint64_t)n;
+    return 1;
+}
+
+sqlite3_stmt *feature_scoped_reader(uint32_t user, unsigned kind) {
+    return prepare_stamp_reader(user, kind, 1);
+}
+
+int feature_read_scope(sqlite3_stmt *reader, const char *scope, uint64_t *stamp) {
+    if (!reader || !scope || !*scope || !stamp || !feature_ready()) {
+        return 0;
+    }
+    int ok = read_stamp(reader, scope, stamp);
+    return sqlite3_reset(reader) == SQLITE_OK && ok;
 }
 
 int member_settings_repository_check_get(uint32_t user, unsigned kind, const char *scope,
@@ -223,37 +269,17 @@ int member_settings_repository_check_get(uint32_t user, unsigned kind, const cha
         return 0;
     }
     *stamp = 0;
-    if (!user || !valid_check_key(kind, scope)) {
+    if (!scope) {
         return 0;
     }
-    sqlite3_stmt *s = setting_statement(
-        user, *scope ? "SELECT stamp FROM news_scoped WHERE user=? AND kind=? AND scope=?"
-                     : "SELECT stamp FROM news WHERE user=? AND kind=?");
-    if (!s) {
+    sqlite3_stmt *s = prepare_stamp_reader(user, kind, *scope != 0);
+    uint64_t value;
+    int ok = s && read_stamp(s, scope, &value);
+    if (sqlite3_finalize(s) != SQLITE_OK || !ok) {
         return 0;
     }
-    int ok = sqlite3_bind_int(s, 2, (int)kind) == SQLITE_OK;
-    if (ok && *scope) {
-        ok = sqlite3_bind_text(s, 3, scope, -1, SQLITE_TRANSIENT) == SQLITE_OK;
-    }
-    uint64_t value = 0;
-    int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;
-    if (rc == SQLITE_ROW) {
-        sqlite3_int64 n = sqlite3_column_int64(s, 0);
-        ok = sqlite3_column_type(s, 0) == SQLITE_INTEGER && n >= 0;
-        if (ok) {
-            value = (uint64_t)n;
-        }
-    } else {
-        ok = rc == SQLITE_DONE;
-    }
-    if (sqlite3_finalize(s) != SQLITE_OK) {
-        ok = 0;
-    }
-    if (ok) {
-        *stamp = value;
-    }
-    return ok;
+    *stamp = value;
+    return 1;
 }
 
 /* The caller chooses whether the stored stamp can move backward. */
@@ -276,7 +302,7 @@ static int write_stamp(uint32_t user, unsigned kind, const char *scope, uint64_t
 
 int member_settings_repository_check_save(uint32_t user, unsigned kind, const char *scope,
                                           uint64_t stamp) {
-    if (!user || !valid_check_key(kind, scope)) {
+    if (!user || !scope || !valid_check_kind(kind, *scope != 0)) {
         return 0;
     }
     const char *sql =

@@ -55,4 +55,14 @@ static inline sqlite3_stmt *feature_ready_key_stmt(const char *sql, uint32_t key
     return feature_ready() ? feature_key_stmt(sql, key) : NULL;
 }
 
+/** Prepare a series of member checkpoint lookups for one user and kind.
+ * Return NULL on failure. The caller must finalize the reader on all paths
+ * before publishing results or ending the worker operation. */
+sqlite3_stmt *feature_scoped_reader(uint32_t user, unsigned kind);
+
+/** Read one nonempty, borrowed scope on a feature_scoped_reader handle.
+ * Return 1 with a nonnegative stamp (zero when absent). On failure return
+ * 0, discard the output and finalize the reader. Never retain a row cursor. */
+int feature_read_scope(sqlite3_stmt *reader, const char *scope, uint64_t *stamp);
+
 #endif
