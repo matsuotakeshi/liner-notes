@@ -424,6 +424,40 @@ int storage_sync(int fd) {
     return 0;
 }
 
+typedef struct {
+    sqlite3_int64 position;
+    sqlite3_int64 number;
+    unsigned char data[BLOCK];
+} BlockReader;
+
+/** Copy from a single stream with a known length. Start with number = -1.
+ * Keep the reader local to one read or flush. During a flush the staged
+ * blocks remain unchanged until all pending rows have been inserted.
+ * On error only complete slices have advanced the reader. Discard it.
+ */
+static ssize_t read_blocks(Store *s, BlockReader *reader, void *data, size_t bytes) {
+    if (reader->position >= s->length) {
+        return 0;
+    }
+    if (bytes > (uint64_t)(s->length - reader->position)) {
+        bytes = (size_t)(s->length - reader->position);
+    }
+    size_t done = 0;
+    while (done < bytes) {
+        BlockSlice part = block_slice(reader->position, bytes - done);
+        if (part.number != reader->number) {
+            if (!block_read(s, part.number, reader->data)) {
+                return fail_stream(s);
+            }
+            reader->number = part.number;
+        }
+        memcpy((unsigned char *)data + done, reader->data + part.offset, part.bytes);
+        done += part.bytes;
+        reader->position += (sqlite3_int64)part.bytes;
+    }
+    return (ssize_t)done;
+}
+
 ssize_t storage_read(int fd, void *data, size_t bytes) {
     Store *s = lookup(fd);
     if (!s) {
@@ -433,24 +467,12 @@ ssize_t storage_read(int fd, void *data, size_t bytes) {
         errno = EIO;
         return -1;
     }
-    if (s->position >= s->length) {
-        return 0;
-    }
-    if (bytes > (uint64_t)(s->length - s->position)) {
-        bytes = (size_t)(s->length - s->position);
-    }
-    size_t done = 0;
-    unsigned char block[BLOCK];
-    while (done < bytes) {
-        BlockSlice part = block_slice(s->position, bytes - done);
-        if (!block_read(s, part.number, block)) {
-            return fail_stream(s);
-        }
-        memcpy((unsigned char *)data + done, block + part.offset, part.bytes);
-        done += part.bytes;
-        s->position += (sqlite3_int64)part.bytes;
-    }
-    return (ssize_t)done;
+    BlockReader reader;
+    reader.position = s->position;
+    reader.number = -1;
+    ssize_t count = read_blocks(s, &reader, data, bytes);
+    s->position = reader.position;
+    return count;
 }
 
 off_t storage_seek(int fd, off_t offset, int whence) {
@@ -855,39 +877,41 @@ static int register_stream_header(Store *s, int kind, const unsigned char magic[
     s->kind = kind;
     return 1;
 }
-static int insert_pending_rows(Store *s, unsigned char *r) {
-    int kind = s->kind;
-    int ok = 1;
-    sqlite3_int64 at = s->committed < 8 ? 8 : s->committed;
-    while (ok && at < s->length) {
-        size_t head = kind == 15 ? 32 : 128;
-        s->position = at;
-        ok = storage_read(s->fd, r, head) == (ssize_t)head;
-        size_t n = ok ? row_size((unsigned)kind, r) : 0;
+
+/** Decode the uncommitted suffix without moving the caller's file position.
+ * The caller owns the ROW_MAX scratch buffer and rolls back on any failure.
+ */
+static int insert_pending_rows(Store *s, BlockReader *reader, unsigned char *row) {
+    size_t head = s->kind == 15 ? 32 : 128;
+    reader->position = s->committed < 8 ? 8 : s->committed;
+    while (reader->position < s->length) {
+        sqlite3_int64 at = reader->position;
+        if (read_blocks(s, reader, row, head) != (ssize_t)head) {
+            return 0;
+        }
+        size_t n = row_size((unsigned)s->kind, row);
         if (n < head || n > ROW_MAX || n > (uint64_t)(s->length - at)) {
-            ok = 0;
-            break;
+            return 0;
         }
-        if (n > head) {
-            ok = storage_read(s->fd, r + head, n - head) == (ssize_t)(n - head);
+        if (n > head && read_blocks(s, reader, row + head, n - head) != (ssize_t)(n - head)) {
+            return 0;
         }
-        if (ok) {
-            ok = row_insert(s, at, r, n);
+        if (!row_insert(s, at, row, n)) {
+            return 0;
         }
-        at += (sqlite3_int64)n;
     }
-    return ok;
+    return 1;
 }
+
 static int rows_flush(Store *s) {
     if (storage_version < 2 || s->length < 8) {
         return 1;
     }
-    sqlite3_int64 saved = s->position;
-    s->position = 0;
+    BlockReader reader;
+    reader.position = 0;
+    reader.number = -1;
     unsigned char magic[8];
-    int ok = storage_read(s->fd, magic, 8) == 8;
-    s->position = saved;
-    if (!ok) {
+    if (read_blocks(s, &reader, magic, 8) != 8) {
         return 0;
     }
     int kind = stream_kind(magic, storage_version);
@@ -901,9 +925,8 @@ static int rows_flush(Store *s) {
     if (!r) {
         return 0;
     }
-    ok = insert_pending_rows(s, r);
+    int ok = insert_pending_rows(s, &reader, r);
     free(r);
-    s->position = saved;
     s->row_bytes = 0;
     return ok && delete_stream_blocks(s);
 }
