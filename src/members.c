@@ -658,13 +658,18 @@ int members_auth(const char *name, const char *password, int create) {
     return assigned;
 }
 
+/* The read index is keyed by allocated ID, independently of a cached name.
+ * Only an actual change needs the account cell for its high-water mark. */
+static int seen_key_valid(uint32_t user, uint32_t article) {
+    return allocated_id(user) && article && article <= CONTENT_ID_MAX;
+}
+
 int members_seen(uint32_t user, uint32_t article) {
-    return members_name(user) && article && article <= CONTENT_ID_MAX &&
-           (*seen_byte(user, article) & seen_mask(article));
+    return seen_key_valid(user, article) && (*seen_byte(user, article) & seen_mask(article));
 }
 
 int members_mark(uint32_t user, uint32_t article, int seen) {
-    if (fd < 0 || !members_name(user) || !article || article > CONTENT_ID_MAX || broken) {
+    if (fd < 0 || !seen_key_valid(user, article) || broken) {
         return 0;
     }
     unsigned char *byte = seen_byte(user, article);
