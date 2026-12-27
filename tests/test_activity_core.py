@@ -126,6 +126,9 @@ def run(binary, sqlite):
                 replacement.send(b'CONNECTIONS\n')
                 assert later.line() == b'PONG'
                 assert replacement.line() == b'ERR admin required'
+                # A delayed disconnect still names the old identity, not the new slot owner.
+                expect(a, f'DISCONNECT {connection_id} CONFIRM', b'ERR no connection')
+                expect(replacement, 'PING', b'PONG')
                 # Reuse the hole in slot order. Do not sort by ID or retain the old peer.
                 reused = rows(a, 'CONNECTIONS', b'END CONNECTIONS')
                 assert reused[0] == b'CONNECTIONS' and reused[-1] == b'END CONNECTIONS'
