@@ -207,28 +207,45 @@ static int normal_select(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
     return 1;
 }
 
-static sqlite3_stmt *prepare_normal_stream(Store *s, const NormalSpec *spec, int writing) {
-    char query[1024];
-    return normal_query(spec, writing, query, sizeof(query)) ? prepare_record_stream(s, query)
-                                                             : NULL;
+/* The descriptors are static. Retain the last layout only. A relation
+ * belongs exclusively to a reader or a writer for its entire lifetime. */
+static sqlite3_stmt *normal_statement_at(Store *s, RecordRelations *relations,
+                                         const NormalSpec *spec, int writing,
+                                         sqlite3_int64 offset) {
+    if (relations->layout != spec) {
+        char query[1024];
+        if (!normal_query(spec, writing, query, sizeof(query))) {
+            return NULL;
+        }
+        sqlite3_finalize(relations->attributes);
+        relations->attributes = prepare_record_stream(s, query);
+        relations->layout = relations->attributes ? spec : NULL;
+    }
+    return bind_record_offset(relations->attributes, offset) ? relations->attributes : NULL;
 }
 
-static int write_normal_fields(Store *s, sqlite3_int64 offset, int event, const unsigned char *a,
-                               size_t bytes) {
+static int write_normal_fields(RecordWriter *writer, sqlite3_int64 offset, int event,
+                               const unsigned char *a, size_t bytes) {
+    Store *s = writer->store;
     const NormalSpec *spec = normal_spec(s->kind, event);
     if (!spec || bytes != spec->bytes) {
         return 0;
     }
-    sqlite3_stmt *q = prepare_normal_stream(s, spec, 1);
-    int ok = bind_record_offset(q, offset) && normal_insert(q, spec, s->kind, event, a);
-    sqlite3_finalize(q);
-    if (!ok || s->kind != 3) {
-        return ok;
+    sqlite3_stmt *q = normal_statement_at(s, &writer->relations, spec, 1, offset);
+    if (!q) {
+        return 0;
     }
-    q = prepare_record_at(s, offset, "INSERT INTO member_event_groups VALUES(?,?,?)");
-    ok = q && write_member_groups(q, a + group_mask_offset(event), group_mask_limit(event));
-    sqlite3_finalize(q);
-    return ok;
+    /* All attributes are integers, and every column is rebound per row. */
+    int ok = normal_insert(q, spec, s->kind, event, a);
+    if (sqlite3_reset(q) != SQLITE_OK || !ok) {
+        return 0;
+    }
+    if (s->kind != 3) {
+        return 1;
+    }
+    const char *query = "INSERT INTO member_event_groups VALUES(?,?,?)";
+    q = record_children_at(s, &writer->relations, offset, query);
+    return q && write_member_groups(q, a + group_mask_offset(event), group_mask_limit(event));
 }
 
 static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int event,
@@ -239,15 +256,8 @@ static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int ev
         return 0;
     }
     *bytes = spec->bytes;
-    /* The descriptors are static. Keep just the last layout, even when
-     * adjacent events use different codes for the same columns. */
-    if (reader->layout != spec) {
-        sqlite3_finalize(reader->attributes);
-        reader->attributes = prepare_normal_stream(s, spec, 0);
-        reader->layout = reader->attributes ? spec : NULL;
-    }
-    sqlite3_stmt *q = reader->attributes;
-    if (!bind_record_offset(q, offset)) {
+    sqlite3_stmt *q = normal_statement_at(s, &reader->relations, spec, 0, offset);
+    if (!q) {
         return 0;
     }
     int ok = normal_select(q, spec, s->kind, event, a);
@@ -259,7 +269,7 @@ static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int ev
     }
     const char *query =
         "SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id";
-    q = read_children_at(reader, offset, query);
+    q = record_children_at(s, &reader->relations, offset, query);
     if (!q) {
         return 0;
     }

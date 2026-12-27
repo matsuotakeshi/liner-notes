@@ -98,19 +98,33 @@ static int bind_record_offset(sqlite3_stmt *q, sqlite3_int64 at) {
     return q && sqlite3_bind_int64(q, 2, at) == SQLITE_OK;
 }
 
-static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const char *query) {
-    sqlite3_stmt *q = prepare_record_stream(s, query);
-    if (!bind_record_offset(q, at)) {
-        sqlite3_finalize(q);
-        return NULL;
-    }
-    return q;
-}
-
 /* Callers check each field's journal limit and retain its buffer until bindings are cleared.
  * Even empty fields use a non-NULL pointer and an explicit byte count. */
 static int bind_record_text(sqlite3_stmt *q, int column, const unsigned char *text, size_t bytes) {
     return sqlite3_bind_text(q, column, (const char *)text, (int)bytes, SQLITE_STATIC) == SQLITE_OK;
+}
+
+/* A reader and a writer have independent statements, even during
+ * verification of a row just inserted by the writer. */
+typedef struct {
+    const struct NormalSpec *layout;
+    sqlite3_stmt *attributes;
+    sqlite3_stmt *children;
+} RecordRelations;
+
+static void close_record_relations(RecordRelations *relations) {
+    sqlite3_finalize(relations->children);
+    sqlite3_finalize(relations->attributes);
+}
+
+/* A stream has one child list type. Bind a fresh parent offset even for
+ * empty lists. Child IDs and ordinal numbers are integers, never borrowed. */
+static sqlite3_stmt *record_children_at(Store *s, RecordRelations *relations, sqlite3_int64 offset,
+                                        const char *query) {
+    if (!relations->children) {
+        relations->children = prepare_record_stream(s, query);
+    }
+    return bind_record_offset(relations->children, offset) ? relations->children : NULL;
 }
 
 /* One flush has a single stream, table and parent layout. The store and
@@ -119,9 +133,11 @@ static int bind_record_text(sqlite3_stmt *q, int column, const unsigned char *te
 typedef struct {
     Store *store;
     sqlite3_stmt *parent;
+    RecordRelations relations;
 } RecordWriter;
 
 static void close_record_writer(RecordWriter *writer) {
+    close_record_relations(&writer->relations);
     sqlite3_finalize(writer->parent);
 }
 
@@ -154,8 +170,8 @@ static int finish_record_insert(RecordWriter *writer, int bound) {
     return 1;
 }
 
-/* A child list uses one statement for exactly one parent. Reset retains its
- * integer key. Each iteration must bind all remaining columns before stepping. */
+/* Reset retains the stream ID and current parent offset. Each child
+ * must bind all remaining columns before stepping. */
 static int insert_record_child(sqlite3_stmt *q) {
     return sqlite3_step(q) == SQLITE_DONE && sqlite3_reset(q) == SQLITE_OK;
 }
@@ -165,25 +181,12 @@ static int insert_record_child(sqlite3_stmt *q) {
 typedef struct {
     Store *store;
     sqlite3_stmt *parent;
-    const struct NormalSpec *layout;
-    sqlite3_stmt *attributes;
-    sqlite3_stmt *children;
+    RecordRelations relations;
 } RecordReader;
 
 static void close_record_reader(RecordReader *reader) {
-    sqlite3_finalize(reader->children);
-    sqlite3_finalize(reader->attributes);
+    close_record_relations(&reader->relations);
     sqlite3_finalize(reader->parent);
-}
-
-/* A stream has at most one child list type: attachment IDs for mail or
- * group numbers for member events. Even an empty list needs a query. */
-static sqlite3_stmt *read_children_at(RecordReader *reader, sqlite3_int64 offset,
-                                      const char *query) {
-    if (!reader->children) {
-        reader->children = prepare_record_stream(reader->store, query);
-    }
-    return bind_record_offset(reader->children, offset) ? reader->children : NULL;
 }
 
 /* Vault insert verification uses a private row buffer and the same reader. */
@@ -484,7 +487,7 @@ static int read_mail_attachments(RecordReader *reader, sqlite3_int64 offset, uns
                                  unsigned count) {
     const char *query = "SELECT ordinal,file_id FROM mail_attachments "
                         "WHERE stream=? AND offset=? ORDER BY ordinal";
-    sqlite3_stmt *q = read_children_at(reader, offset, query);
+    sqlite3_stmt *q = record_children_at(reader->store, &reader->relations, offset, query);
     if (!q) {
         return 0;
     }
@@ -883,14 +886,14 @@ static int insert_record_columns(RecordWriter *writer, sqlite3_int64 offset, con
     return finish_record_insert(writer, ok);
 }
 
-static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigned char *r,
-                                   size_t n) {
+static int insert_mail_attachments(RecordWriter *writer, sqlite3_int64 offset,
+                                   const unsigned char *r, size_t n) {
     const unsigned count = row_attachment_count(r);
     if (count > 16) {
         return 0;
     }
     const char *query = "INSERT INTO mail_attachments VALUES(?,?,?,?)";
-    sqlite3_stmt *q = prepare_record_at(s, offset, query);
+    sqlite3_stmt *q = record_children_at(writer->store, &writer->relations, offset, query);
     if (!q) {
         return 0;
     }
@@ -901,7 +904,6 @@ static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigne
              sqlite3_bind_int64(q, 4, record_get32(ids + 4 * i)) == SQLITE_OK &&
              insert_record_child(q);
     }
-    sqlite3_finalize(q);
     return ok;
 }
 
@@ -943,11 +945,11 @@ static int write_record(RecordWriter *writer, sqlite3_int64 offset, const unsign
     if (!insert_record_columns(writer, offset, r, n, &fields)) {
         return 0;
     }
-    if (storage_version >= 5 && !write_normal_fields(s, offset, s->kind == 1 ? 0 : r[0],
+    if (storage_version >= 5 && !write_normal_fields(writer, offset, s->kind == 1 ? 0 : r[0],
                                                      fields.attributes, fields.attribute_bytes)) {
         return 0;
     }
-    if (storage_version >= 4 && s->kind == 2 && !insert_mail_attachments(s, offset, r, n)) {
+    if (storage_version >= 4 && s->kind == 2 && !insert_mail_attachments(writer, offset, r, n)) {
         return 0;
     }
     return storage_version < 5 || verify_inserted_record(s, offset, r, n);
