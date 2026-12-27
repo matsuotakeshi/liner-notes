@@ -29,6 +29,7 @@ static void register_accounts(void) {
 static void check_missing_account(uint32_t id) {
     assert(!members_name(id) && !members_active(id) && !members_deleted(id));
     assert(!members_pending(id) && !members_level(id) && !members_groups(id));
+    assert(!members_approved(id));
     MemberAccess missing = members_access(id);
     assert(!missing.level);
     for (unsigned i = 0; i < 4; i++) {
@@ -75,6 +76,7 @@ static void check_accounts(void) {
     assert(!strcmp(members_name(2), "ln00003") && members_level(2) == 2);
     assert(members_active(3) && !members_deleted(3));
     assert(members_find("ln00004") == 3 && members_pending(3));
+    assert(members_approved(1) && !members_approved(2) && !members_approved(3));
     assert(members_level(3) == 2 && members_groups(3) == 0);
     assert(members_access(2).level == 2 && members_access(3).level == 2);
     assert(!members_auth("ln00004", "third-account", 0));
@@ -96,8 +98,10 @@ static void check_removals(int replay) {
     }
     for (unsigned id = 1; id <= 4; id++) {
         assert(!members_active(id) && members_deleted(id) == (int)id);
+        assert(!members_approved(id));
     }
     assert(members_pending(5) && members_active(6));
+    assert(!members_approved(5) && members_approved(6));
     assert(!members_active(160) && members_deleted(160) == 3);
     assert(!members_broken());
 }
@@ -396,6 +400,7 @@ int main(int argc, char **argv) {
         assert(!strcmp(argv[2], "replay"));
         check_accounts();
         assert(members_approve(3, 1) == 1);
+        assert(members_approved(3));
         assert(members_auth("ln00004", "third-account", 0) == 3);
     }
     members_close();
