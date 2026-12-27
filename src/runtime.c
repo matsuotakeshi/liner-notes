@@ -236,8 +236,9 @@ static int start_ssh(const RuntimeOptions *options, const LnSshConfig *ssh, LnSs
     members_keys_path(options->ssh_keys);
     *server = ln_ssh_server(ssh);
     if (!*server) {
-        fprintf(stderr,
-                "SSH setup failed: check SSH-enabled build, host key permissions and listener settings\n");
+        fprintf(
+            stderr,
+            "SSH setup failed: check SSH-enabled build, host key permissions and listener settings\n");
         return 2;
     }
     return 0;
@@ -284,8 +285,8 @@ static int initialize_site(const RuntimeOptions *options, RuntimePeers *peers) {
 }
 
 /** Own the slot table and both listeners through event-loop shutdown. */
-static int serve(RuntimeOptions *options, const LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
-                 struct sockaddr_in addr) {
+static int serve(RuntimeOptions *options, const LnSshConfig *ssh_config,
+                 const SessionUiConfig *ui_config, struct sockaddr_in addr) {
     RuntimeListeners listeners = {.plain = RUNTIME_SOCKET_INVALID};
     RuntimePeers peers = {0};
     int result = initialize_site(options, &peers);
