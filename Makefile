@@ -953,7 +953,8 @@ test-door-broker:
 # Journal and SQLite readers must agree on fixed and compact record boundaries.
 RECORD_FRAME_HEADERS = src/board_frame.h src/event_frame.h src/mail_record.h src/member_frame.h src/content_limits.h src/record_bytes.h
 test-record-bytes: src/member_frame.h
-test-record-bytes test-board-thread: src/board_frame.h src/record_bytes.h
+test-record-bytes test-board-thread test-board-deletions: src/board_frame.h src/record_bytes.h
+test-board-deletions: src/board_record.h src/content_limits.h
 test-member-accounts test-member-mutes: $(RECORD_FRAME_HEADERS)
 runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: $(RECORD_FRAME_HEADERS)
 test-vault-core test-vault-publication test-upload-core test-transfer-connector test-chat test-zhost: $(RECORD_FRAME_HEADERS)
