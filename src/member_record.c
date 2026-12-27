@@ -284,8 +284,8 @@ int member_record_read_groups(const unsigned char *row, MemberGroupsRecord *out)
     return 1;
 }
 
-void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor, const uint32_t words[MEMBER_GROUP_WORDS],
-                          uint64_t when) {
+void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
+                          const uint32_t words[MEMBER_GROUP_WORDS], uint64_t when) {
     fixed_event(row, 'G', id);
     for (unsigned i = 0; i < MEMBER_GROUP_WORDS; i++) {
         record_put32(row + MEMBER_GROUP_OFFSET + 4 * i, words[i]);
