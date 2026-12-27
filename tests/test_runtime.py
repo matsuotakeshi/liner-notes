@@ -664,6 +664,34 @@ def slot_capacity(binary):
     print('PASS: full table rejection, peer preservation and repeated slot reuse')
 
 
+def decoder_slot_reuse(binary):
+    """A decoder failure must release just its slot before the next accept."""
+    with probe(binary, {**os.environ, 'LINER_LIMIT_CONNECTIONS': '2'}) as (port, peers):
+        bad = Client(port)
+        peers.append(bad)
+        anchor = Client(port)
+        peers.append(anchor)
+        anchor.send(b'WHO\nECHO preserved')
+        anchor.expect(b'WHO 2')
+        bad.send(b'x' * 4097 + b'\nECHO discarded\n')
+        try:
+            assert bad.sock.recv(1) == b''
+        except ConnectionResetError:
+            pass  # The unread suffix can cause a reset.
+        anchor.send(b'-tail\nWHO\n')
+        anchor.expect(b'preserved-tail')
+        anchor.expect(b'WHO 1')
+        fresh = Client(port)
+        peers.append(fresh)
+        assert fresh.greeting != bad.greeting
+        fresh.send(b'WHO\nPING\n')
+        fresh.expect(b'WHO 2')
+        fresh.expect(b'PONG')
+        fresh.quit()
+        anchor.quit()
+    print('PASS: decoder failure releases one slot and preserves the other pending line')
+
+
 def run(binary):
     startup_options(binary)
     endpoint_before_storage(binary)
@@ -671,6 +699,7 @@ def run(binary):
     missing_member_file(binary)
     startup_log_failures(binary)
     slot_capacity(binary)
+    decoder_slot_reuse(binary)
     with probe(binary) as (port, clients):
 
         def connect():
