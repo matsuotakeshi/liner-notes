@@ -51,9 +51,15 @@ static uint64_t now_ms(void) {
 }
 #endif
 
+/* Owned by serve for one event loop. Both listeners use the same station
+ * defaults and UI registry. Only launching a transfer advances the sequence. */
+typedef struct {
+    const RuntimeSessionDefaults defaults;
+    const SessionUiConfig *ui;
+    RuntimeTransferLauncher launcher;
+} RuntimeSessions;
+
 static RuntimePeers peers;
-static RuntimeTransferLauncher launcher;
-static RuntimeSessionDefaults defaults;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
 static int log_failed;
@@ -151,7 +157,8 @@ static int zroute_request(Connection *c, const char *line) {
     return 1;
 }
 
-static int zadvance(Connection *c, uint64_t now, int allow_input) {
+static int zadvance(Connection *c, uint64_t now, int allow_input,
+                    RuntimeTransferLauncher *launcher) {
     /* The helper and zhost watchdog enforce inactivity, not total receive time. */
     if (!runtime_stream_prepare(c) || !terminal_binary_ready(&c->terminal)) {
         return 0;
@@ -161,7 +168,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
         int discarded = runtime_io_discard_input(&c->io);
         return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
     }
-    RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, &launcher, now);
+    RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, launcher, now);
     if (step != RUNTIME_TRANSFER_READY) {
         /* Failed launch: begin discarding on the next pass. */
         return step == RUNTIME_TRANSFER_DRAINING;
@@ -186,12 +193,13 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
 
 /* The poll preparation loop owns teardown. Never release the slot here:
  * a failed step must skip both the idle check and the next log update. */
-static int advance_application(Connection *c, uint64_t now, int allow_input) {
+static int advance_application(Connection *c, uint64_t now, int allow_input,
+                                RuntimeTransferLauncher *launcher) {
     if (c->app.connection.door) {
         return runtime_door_advance(c, now, allow_input);
     }
     if (c->app.connection.zmodem) {
-        return zadvance(c, now, allow_input);
+        return zadvance(c, now, allow_input, launcher);
     }
     return runtime_interactive_advance(c, now, allow_input);
 }
@@ -253,8 +261,9 @@ static int check_idle_time(Connection *c, const ConnectionPolicy *policy, uint64
     return 1;
 }
 
-static int advance_connection(Connection *c, uint64_t now, int *timeout) {
-    const ConnectionPolicy *policy = &defaults.policy;
+static int advance_connection(Connection *c, uint64_t now, int *timeout,
+                               RuntimeSessions *sessions) {
+    const ConnectionPolicy *policy = &sessions->defaults.policy;
     if (!check_session_time(c, policy, now)) {
         return 0;
     }
@@ -263,7 +272,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
         return 0;
     }
     if (step != RUNTIME_CHANNEL_WAIT &&
-        !advance_application(c, now, step == RUNTIME_CHANNEL_READY)) {
+        !advance_application(c, now, step == RUNTIME_CHANNEL_READY, &sessions->launcher)) {
         return 0;
     }
     return check_idle_time(c, policy, now);
@@ -284,9 +293,10 @@ typedef enum { START_READY, START_REJECTED, START_LOG_FAILED } ConnectionStart;
 
 /* The caller owns the attached socket and rolls back any partial startup. */
 static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ssh,
-                                        const SessionUiConfig *ui) {
-    if (!runtime_channel_open(c, ssh, ssh_authenticate, ssh ? now_ms() : 0, defaults.terminal_mode,
-                              defaults.default_encoding)) {
+                                        const RuntimeSessions *sessions) {
+    const RuntimeSessionDefaults *defaults = &sessions->defaults;
+    if (!runtime_channel_open(c, ssh, ssh_authenticate, ssh ? now_ms() : 0, defaults->terminal_mode,
+                              defaults->default_encoding)) {
         return START_REJECTED;
     }
 
@@ -298,8 +308,8 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
                     .write = runtime_interactive_write,
                     .online = online,
                     .drained = runtime_interactive_drained};
-    (void)session_init_ui(&c->app, io, id, slot, defaults.board_enabled, defaults.member_mode,
-                          defaults.menu_mode, defaults.language, ui);
+    (void)session_init_ui(&c->app, io, id, slot, defaults->board_enabled, defaults->member_mode,
+                          defaults->menu_mode, defaults->language, sessions->ui);
     if (!c->app.core.active) {
         return START_REJECTED;
     }
@@ -311,7 +321,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     }
     c->userlog_registered = 1;
     c->clock.started = c->clock.last_input = now_ms();
-    c->app.connection.zmodem_available = launcher.helper != NULL;
+    c->app.connection.zmodem_available = sessions->launcher.helper != NULL;
     c->app.connection.restore_charset = runtime_interactive_restore;
     if (shutdown_state.at) {
         unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
@@ -321,7 +331,8 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
     return START_READY;
 }
 
-static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
+                             const RuntimeSessions *sessions) {
     struct sockaddr_in peer;
     RuntimeSocket fd = runtime_socket_accept(listener, &peer);
     if (fd == RUNTIME_SOCKET_INVALID) {
@@ -334,7 +345,7 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
         return 1;
     }
     runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
-    ConnectionStart result = start_connection(c, slot, ssh, ui);
+    ConnectionStart result = start_connection(c, slot, ssh, sessions);
     if (result != START_READY) {
         drop(c);
     }
@@ -362,7 +373,8 @@ static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint
     return runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot);
 }
 
-static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh) {
+static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh,
+                        RuntimeSessions *sessions) {
     if (!runtime_poll_begin(poll, listener)) {
         return 0;
     }
@@ -380,7 +392,7 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
             fprintf(stderr, "userlog: write failed\n");
             return 0;
         }
-        if (!advance_connection(c, now, &poll->timeout_ms)) {
+        if (!advance_connection(c, now, &poll->timeout_ms, sessions)) {
             drop(c);
             continue;
         }
@@ -395,7 +407,7 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
 /* Accept only after all existing sockets, so a new session cannot inherit
  * readiness from a previous slot owner. The plain listener retains priority. */
 static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServer *ssh,
-                         const SessionUiConfig *ui) {
+                         const RuntimeSessions *sessions) {
     while (runtime_poll_next(poll, ready)) {
         Connection *c = runtime_peers_at(&peers, ready->slot);
         if (!c) {
@@ -405,18 +417,18 @@ static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServ
             drop(c);
         }
     }
-    if (ready->plain_ready && !accept_connection(ready->plain_ready->fd, NULL, ui)) {
+    if (ready->plain_ready && !accept_connection(ready->plain_ready->fd, NULL, sessions)) {
         return 0;
     }
     if (ssh && ready->ssh_ready) {
-        return accept_connection(ready->ssh_ready->fd, ssh, ui);
+        return accept_connection(ready->ssh_ready->fd, ssh, sessions);
     }
     return 1;
 }
 
 /* Even on failure, service descriptors already registered for this pass. Existing
  * sockets are serviced before accepting either listener into a free slot. */
-static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, RuntimeSessions *sessions) {
     const RuntimeServices services = {.peers = &peers,
                                       .shutdown = &shutdown_state,
                                       .now_ms = now_ms,
@@ -437,7 +449,7 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
         drain_board_results(&services);
         doors_reap();
         RuntimePoll events;
-        if (!prepare_poll(&events, listener, ssh)) {
+        if (!prepare_poll(&events, listener, ssh, sessions)) {
             result = 1;
             stopping = 1;
         }
@@ -449,7 +461,7 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
         if (status == RUNTIME_POLL_FAILED) {
             return 1;
         }
-        if (!dispatch_poll(&events, &ready, ssh, ui)) {
+        if (!dispatch_poll(&events, &ready, ssh, sessions)) {
             result = 1;
             stopping = 1;
             break;
@@ -554,16 +566,18 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
         return 1;
     }
     /* All transfers share one generation sequence and the actual plain port. */
-    defaults = options->session;
-    launcher =
-        (RuntimeTransferLauncher){.helper = options->zhelper, .port = port, .next_generation = 1};
+    RuntimeSessions sessions = {
+        .defaults = options->session,
+        .ui = ui_config,
+        .launcher = {.helper = options->zhelper, .port = port, .next_generation = 1},
+    };
     printf("LISTEN %s %u\n", options->bind_address, port);
     fflush(stdout);
     if (ssh_server) {
         printf("SSH LISTEN %s %u\n", ssh_config->bind, ssh_config->port);
         fflush(stdout);
     }
-    result = run_event_loop(listener, ssh_server, ui_config);
+    result = run_event_loop(listener, ssh_server, &sessions);
     stop_services(listener, ssh_server);
     return result || log_failed;
 }
