@@ -80,8 +80,8 @@ RuntimeZmodemRoute runtime_queue_route(const Session *s, int generation, const c
     return RUNTIME_ZMODEM_REJECTED;
 }
 
-int runtime_zmodem_advance(Connection *c, uint64_t now, int input, RuntimeTransferLauncher *launcher,
-                           RuntimeZmodemRequest route) {
+int runtime_zmodem_advance(Connection *c, uint64_t now, int input,
+                           RuntimeTransferLauncher *launcher, RuntimeZmodemRequest route) {
     assert(launcher == &transfers && route == runtime_queue_route);
     return application(c, now, input, 'Z');
 }

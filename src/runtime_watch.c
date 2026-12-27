@@ -41,7 +41,8 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout,
 /* Only the cursor owner releases the slot. A journal or registration failure
  * stops preparation but leaves the already registered prefix intact. */
 RuntimeWatch runtime_watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now,
-                                  const ConnectionPolicy *policy, RuntimeTransferLauncher *launcher) {
+                                   const ConnectionPolicy *policy,
+                                   RuntimeTransferLauncher *launcher) {
     Connection *c = cursor->current;
     Session *s = &c->app;
     if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_BEFORE)) {

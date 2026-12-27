@@ -8,9 +8,9 @@
 #include "runtime_poll.h"
 
 typedef enum {
-    RUNTIME_WATCH_READY,  /**< Registered. Continue with the next slot. */
-    RUNTIME_WATCH_DROP,   /**< Disconnect this slot and continue. */
-    RUNTIME_WATCH_FAILED  /**< Stop preparation. The registered prefix remains valid. */
+    RUNTIME_WATCH_READY, /**< Registered. Continue with the next slot. */
+    RUNTIME_WATCH_DROP,  /**< Disconnect this slot and continue. */
+    RUNTIME_WATCH_FAILED /**< Stop preparation. The registered prefix remains valid. */
 } RuntimeWatch;
 
 /** Borrow the current slot only for this call. The cursor owner handles teardown.
@@ -21,6 +21,7 @@ typedef enum {
  * @param launcher Shared transfer generation and helper settings.
  */
 RuntimeWatch runtime_watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now,
-                                   const ConnectionPolicy *policy, RuntimeTransferLauncher *launcher);
+                                   const ConnectionPolicy *policy,
+                                   RuntimeTransferLauncher *launcher);
 
 #endif

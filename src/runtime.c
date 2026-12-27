@@ -135,7 +135,8 @@ static int prepare_poll(RuntimePoll *poll, const RuntimeListeners *listeners,
     uint64_t now = now_ms();
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(sessions->peers, &cursor)) {
-        RuntimeWatch result = runtime_watch_session(poll, &cursor, now, &sessions->defaults.policy, &sessions->launcher);
+        RuntimeWatch result = runtime_watch_session(poll, &cursor, now, &sessions->defaults.policy,
+                                                    &sessions->launcher);
         if (result == RUNTIME_WATCH_FAILED) {
             return 0;
         }
