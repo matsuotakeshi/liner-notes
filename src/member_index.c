@@ -63,7 +63,8 @@ int member_index_open(const char *path, int fd, uint32_t *count, int *profile_re
     db_open_cached(&seen_db, path, "read-index", SEEN_PAGE_BYTES);
     uint32_t meta[2];
     DbCheckpointSignature signature = db_checkpoint_signature(&fd, 1);
-    if (db_checkpoint_load_group(member_indexes, MEMBER_INDEX_COUNT, &signature, meta, sizeof(meta))) {
+    if (db_checkpoint_load_group(member_indexes, MEMBER_INDEX_COUNT, &signature, meta,
+                                 sizeof(meta))) {
         *count = meta[0];
         *profile_required = (int)meta[1];
         return 1;

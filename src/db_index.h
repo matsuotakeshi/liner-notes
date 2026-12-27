@@ -292,8 +292,8 @@ static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *
 
 /** Write or invalidate all indexes in the same order used for restoration. */
 static inline void db_checkpoint_store_group(DbIndex *const *indexes, size_t count,
-                                            const DbCheckpointSignature *signature, const void *meta,
-                                            size_t size) {
+                                             const DbCheckpointSignature *signature,
+                                             const void *meta, size_t size) {
     for (size_t i = 0; i < count; i++) {
         db_checkpoint_store(indexes[i], signature, meta, size);
     }
