@@ -119,6 +119,45 @@ static void stream_names(void) {
     assert(sqlite3_close(db) == SQLITE_OK);
 }
 
+/* Opening a stream checks both ends, even if the tail is only one byte.
+ * Use a fresh handle so neither reads nor failures leak between opens. */
+static void expect_boundary(sqlite3 *db, int valid) {
+    Store s = {.db = db};
+    assert(load_stream(&s, "edge", O_RDONLY) == valid);
+    assert(s.id == INT64_C(4294967297) && s.position == 0);
+    idle_statements(db);
+    release_stream_buffers(&s);
+    assert(!sqlite3_next_stmt(db, NULL));
+}
+
+static void stream_boundaries(void) {
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    assert(sql(db, "CREATE TABLE streams(id INTEGER PRIMARY KEY,name TEXT,length INTEGER);"
+                   "CREATE TABLE blocks(stream INTEGER,number INTEGER,value BLOB);"
+                   "INSERT INTO streams VALUES(4294967297,'edge',0)"));
+    expect_boundary(db, 1);
+    assert(sql(db, "UPDATE streams SET length=-1"));
+    expect_boundary(db, 0);
+    assert(sql(db, "UPDATE streams SET length=1"));
+    expect_boundary(db, 0);
+    assert(sql(db, "INSERT INTO blocks VALUES(4294967297,0,zeroblob(4096))"));
+    expect_boundary(db, 1);
+    assert(sql(db, "UPDATE streams SET length=4096"));
+    expect_boundary(db, 1);
+    assert(sql(db, "UPDATE streams SET length=4097"));
+    expect_boundary(db, 0);
+    assert(sql(db, "INSERT INTO blocks VALUES(4294967297,1,zeroblob(4095))"));
+    expect_boundary(db, 0);
+    assert(sql(db, "UPDATE blocks SET value=zeroblob(4096) WHERE number=1"));
+    expect_boundary(db, 1);
+    assert(sql(db, "UPDATE streams SET length=8192"));
+    expect_boundary(db, 1);
+    assert(sql(db, "DELETE FROM blocks WHERE number=0"));
+    expect_boundary(db, 0);
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
 /* Exercise a partial first block, a whole middle block and a growing tail. */
 static void overwrite_blocks(int fd, unsigned char *expected) {
     unsigned char patch[BLOCK + 6];
@@ -668,6 +707,8 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     cached_block_queries();
     stream_names();
+    stream_boundaries();
+    puts("PASS: empty, single-block and multi-block stream boundaries");
     puts("PASS: stream name limits and wide ID lookup");
     fail_directory_sync = 1;
     assert(!storage_init(argv[1]));
