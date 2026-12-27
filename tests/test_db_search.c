@@ -72,7 +72,39 @@ static void check_cells(void) {
     puts("PASS: working index eviction, full-width keys, write-back, reset and isolation");
 }
 
+static void check_checkpoint(void) {
+    DbIndex index = {0};
+    DbCheckpointSignature signature = {.digest = {7}, .valid = 1};
+    const DbCheckpointSignature invalid = {0};
+    const uint32_t meta[] = {1, 0, UINT32_MAX};
+    uint32_t restored[3] = {0};
+    db_open(&index, NULL, "", sizeof(uint64_t));
+    assert(!db_checkpoint_load(&index, &signature, restored, sizeof(restored)));
+    db_checkpoint_store(&index, &signature, meta, sizeof(meta));
+    assert(db_checkpoint_load(&index, &signature, restored, sizeof(restored)));
+    assert(memcmp(restored, meta, sizeof(meta)) == 0);
+
+    memset(restored, 0, sizeof(restored));
+    assert(!db_checkpoint_load(&index, &invalid, restored, sizeof(restored)));
+    assert(!db_checkpoint_load(&index, &signature, restored, sizeof(restored) - 1));
+    signature.digest[31] = 1;
+    assert(!db_checkpoint_load(&index, &signature, restored, sizeof(restored)));
+    signature.digest[31] = 0;
+    db_exec(&index, "UPDATE checkpoint SET cellsize=cellsize+1");
+    assert(!db_checkpoint_load(&index, &signature, restored, sizeof(restored)));
+    db_checkpoint_store(&index, &signature, meta, sizeof(meta));
+    db_exec(&index, "UPDATE checkpoint SET format=format+1");
+    assert(!db_checkpoint_load(&index, &signature, restored, sizeof(restored)));
+    db_checkpoint_store(&index, &signature, meta, sizeof(meta));
+    db_checkpoint_store(&index, &invalid, meta, sizeof(meta));
+    assert(!db_checkpoint_load(&index, &signature, restored, sizeof(restored)));
+    assert(restored[0] == 0 && restored[1] == 0 && restored[2] == 0);
+    db_close(&index);
+    puts("PASS: checkpoint signature, metadata length, cell size, format and invalidation");
+}
+
 int main(void) {
+    check_checkpoint();
     check_cells();
     DbIndex articles = {0};
     DbIndex mail = {0};
