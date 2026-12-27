@@ -88,6 +88,7 @@ typedef struct {
 static struct {
     Connection *slots;
     int capacity;
+    int scan_end; /* One past the highest attached slot, or zero if empty. */
     unsigned occupied;
 } peers;
 static unsigned long next_id = 1;
@@ -168,6 +169,28 @@ static void discard_output(Connection *c) {
     c->pending = (ConnectionOutput){0};
 }
 
+/* Attach before session initialization can query WHO. Failed starts take
+ * the same release path as established connections. Never move a live slot. */
+static Connection *attach_socket(int slot, RuntimeSocket fd) {
+    Connection *c = &peers.slots[slot];
+    c->fd = fd;
+    peers.occupied++;
+    if (slot >= peers.scan_end) {
+        peers.scan_end = slot + 1;
+    }
+    return c;
+}
+
+/* The socket and the session have already been disposed of. Only trim
+ * vacant trailing slots, leaving gaps available for lowest-slot reuse. */
+static void release_slot(Connection *c) {
+    c->fd = RUNTIME_SOCKET_INVALID;
+    peers.occupied--;
+    while (peers.scan_end > 0 && peers.slots[peers.scan_end - 1].fd == RUNTIME_SOCKET_INVALID) {
+        peers.scan_end--;
+    }
+}
+
 static void drop(Connection *c) {
     if (c->fd == RUNTIME_SOCKET_INVALID) {
         return; /* Unused slots contain no live secrets/resources. */
@@ -200,9 +223,9 @@ static void drop(Connection *c) {
     OPENSSL_cleanse(c, offsetof(Connection, app));
     OPENSSL_cleanse((char *)c + offsetof(Connection, used),
                     sizeof(*c) - offsetof(Connection, used));
-    c->fd = RUNTIME_SOCKET_INVALID;
-    peers.occupied--;
+    release_slot(c);
 }
+
 static ConnectionState connection_state(Connection *c) {
     Session *s = &c->app;
     SessionUiSnapshot ui = session_ui_snapshot(s);
@@ -274,7 +297,7 @@ typedef struct {
  * until their socket is dropped. Start each pass with a zeroed local cursor
  * so nested queries cannot affect an ongoing broadcast. */
 static int advance_cursor(ConnectionCursor *cursor) {
-    while (cursor->next < peers.capacity) {
+    while (cursor->next < peers.scan_end) {
         int slot = cursor->next++;
         Connection *c = &peers.slots[slot];
         if (c->fd != RUNTIME_SOCKET_INVALID) {
@@ -1142,19 +1165,23 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     return 1;
 }
 
+/* With no gaps the next slot is known, including the full-table case. */
+static int first_free_slot(void) {
+    if (peers.occupied == (unsigned)peers.scan_end) {
+        return peers.scan_end < peers.capacity ? peers.scan_end : -1;
+    }
+    for (int i = 0; i < peers.scan_end; i++) {
+        if (peers.slots[i].fd == RUNTIME_SOCKET_INVALID) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 /* Accepted sockets belong to the caller until the slot takes ownership.
  * Keep the raw descriptor open only if it can be attached immediately. */
 static int prepare_accepted_socket(RuntimeSocket fd) {
-    if (peers.occupied == (unsigned)peers.capacity) {
-        return -1;
-    }
-    int slot = -1;
-    for (int i = 0; i < peers.capacity; i++) {
-        if (peers.slots[i].fd == RUNTIME_SOCKET_INVALID) {
-            slot = i;
-            break;
-        }
-    }
+    int slot = first_free_slot();
     if (slot < 0 || shutdown_state.drain || next_id > CONTENT_ID_MAX ||
         !runtime_socket_prepare_peer(fd)) {
         return -1;
@@ -1225,11 +1252,7 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
         runtime_socket_close(fd);
         return 1;
     }
-    Connection *c = &peers.slots[slot];
-    /* Count the socket before session initialization can query WHO.
-     * Failed starts use the same drop path as established connections. */
-    c->fd = fd;
-    peers.occupied++;
+    Connection *c = attach_socket(slot, fd);
     runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
     ConnectionStart result = start_connection(slot, ssh, ui);
     if (result != START_READY) {
