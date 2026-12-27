@@ -98,6 +98,7 @@ static void mail_text_retry(Store *store) {
 static void event_layouts(sqlite3 *db) {
     static const struct {
         int kind;
+        const char *table;
         size_t size;
         unsigned actor;
         unsigned target;
@@ -106,9 +107,19 @@ static void event_layouts(sqlite3 *db) {
         unsigned text;
         unsigned limit;
     } layouts[] = {
-        {4, 4096, 8, 12, 0, 16, 28, 3000},
-        {15, 32, 16, 8, 12, 20, 0, 0},
-        {16, 512, 12, 8, 348, 340, 20, 320},
+        {4, "profile_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {5, "board_access_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {6, "download_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {7, "userlog_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {8, "chat_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {9, "activity_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {10, "board_policy_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {11, "catalog_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {12, "sigop_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {13, "board_move_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {14, "userlog_lock_events", 4096, 8, 12, 0, 16, 28, 3000},
+        {15, "moderation_events", 32, 16, 8, 12, 20, 0, 0},
+        {16, "content_events", 512, 12, 8, 348, 340, 20, 320},
     };
     assert(sql(db, "SAVEPOINT event_test;INSERT INTO streams VALUES(2)"));
     for (unsigned i = 0; i < sizeof(layouts) / sizeof(*layouts); i++) {
@@ -137,13 +148,13 @@ static void event_layouts(sqlite3 *db) {
         snprintf(query, sizeof(query),
                  "SELECT count(*) FROM %s WHERE stream=2 AND actor_id=21 AND target_id=42 "
                  "AND context_id=%d AND created_at=8589934593 AND length(text)=%u",
-                 row_tables[store.kind], layouts[i].context ? 73 : 0, layouts[i].limit);
+                 layouts[i].table, layouts[i].context ? 73 : 0, layouts[i].limit);
         assert(scalar(db, query) == 1);
         assert(row_load(&store, 8 + (sqlite3_int64)n - 1));
         assert(store.row_bytes == n && !memcmp(store.row_cache, r, n));
         assert(!row_load(&store, 8 + (sqlite3_int64)n) && !store.row_bytes);
         snprintf(query, sizeof(query), "UPDATE %s SET checksum=checksum+1 WHERE stream=2",
-                 row_tables[store.kind]);
+                 layouts[i].table);
         assert(sql(db, query));
         assert(!row_load(&store, 8) && !store.row_bytes);
         if (layouts[i].text) {
@@ -242,6 +253,23 @@ static void stream_lookup(sqlite3 *db) {
     assert(sql(db, "ROLLBACK TO lookup;RELEASE lookup"));
 }
 
+/* Probe the constraints actually installed by each schema. Keep the expected
+ * range independent of the codec that generates and reads the table. */
+static void stream_kind_range(sqlite3 *db, int version) {
+    const int last = version == 2 ? 3 : version == 5 ? 17 : 16;
+    Store store = {.db = db, .id = 1};
+    assert(sql(db, "SAVEPOINT kinds"));
+    for (int kind = 0; kind <= 18; kind++) {
+        char query[96];
+        snprintf(query, sizeof(query), "INSERT INTO record_streams VALUES(1,%d,zeroblob(8))", kind);
+        int valid = kind >= 1 && kind <= last;
+        assert(sql(db, query) == valid);
+        assert(row_kind(&store) == (valid ? kind : 0));
+        assert(sql(db, "ROLLBACK TO kinds"));
+    }
+    assert(sql(db, "RELEASE kinds"));
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -251,6 +279,7 @@ static void exercise(int version) {
         db,
         "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);INSERT INTO streams VALUES(1);"));
     assert(row_schema(db));
+    stream_kind_range(db, version);
     if (version >= 3) {
         event_layouts(db);
         event_blocks(db);
@@ -383,6 +412,7 @@ int main(int argc, char **argv) {
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: schema kind limits and all 13 event tables");
     puts("PASS: mail and event text limit rejection and retry at the same offset");
     puts("PASS: event block recovery after mid-block corruption and split record read");
     puts(

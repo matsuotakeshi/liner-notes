@@ -293,6 +293,20 @@ static void import_and_replace(const char *path) {
     assert(storage_probe(target, copy, 5) && !memcmp(copy, "retry", 5));
 }
 
+/* A header is exactly eight bytes, including the final byte. */
+static void check_stream_magic(const char *magic, int first_version, int kind) {
+    unsigned char bytes[8];
+    memcpy(bytes, magic, sizeof(bytes));
+    for (int version = 2; version <= 5; version++) {
+        assert(stream_kind(bytes, version) == (version >= first_version ? kind : 0));
+        for (size_t i = 0; i < sizeof(bytes); i++) {
+            bytes[i] = 0;
+            assert(stream_kind(bytes, version) == 0);
+            bytes[i] = (unsigned char)magic[i];
+        }
+    }
+}
+
 /* Exercise version gates on a current schema without creating legacy databases. */
 static void structured_headers(const char *database_path) {
     static const struct {
@@ -308,6 +322,7 @@ static void structured_headers(const char *database_path) {
     };
     int current = storage_version;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        check_stream_magic(cases[i].magic, cases[i].version, cases[i].kind);
         for (int v = cases[i].version - 1; v <= cases[i].version; v++) {
             char path[PATH_MAX];
             int n = snprintf(path, sizeof(path), "%s-header-%zu-%d", database_path, i, v);
