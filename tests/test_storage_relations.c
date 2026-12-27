@@ -133,6 +133,36 @@ static void mail_text_retry(Store *store) {
     store->row_bytes = 0;
 }
 
+/* Recompute the checksum after each edit so rejection depends on the reserved
+ * byte, not on damage to the checksum. The next valid insert reuses offset 8. */
+static void reject_event_padding(Store *store, size_t bytes, size_t text) {
+    unsigned char row[4096] = {'X'};
+    assert(bytes <= sizeof(row));
+    record_put32(row + 4, 1);
+    record_put32(row + text - 4, 1);
+    row[text] = 'x';
+    if (store->kind == 16) {
+        row[1] = 1;
+        record_put64(row + 340, UINT64_C(4294967297));
+        record_put32(row + 348, 42);
+    }
+    const size_t positions[] = {text + 1, store->kind == 16 ? 339 : 3028,
+                                store->kind == 16 ? 352 : 3029, bytes - 5};
+    record_put32(row + bytes - 4, event_sum(row, bytes));
+    assert(sql(store->db, "SAVEPOINT intact"));
+    assert(row_insert(store, 8, row, bytes));
+    assert(sql(store->db, "ROLLBACK TO intact;RELEASE intact"));
+    int before = sqlite3_total_changes(store->db);
+    for (size_t i = 0; i < sizeof(positions) / sizeof(*positions); ++i) {
+        row[positions[i]] = 1;
+        record_put32(row + bytes - 4, event_sum(row, bytes));
+        assert(!row_insert(store, 8, row, bytes));
+        assert(sqlite3_total_changes(store->db) == before);
+        row[positions[i]] = 0;
+    }
+    assert(!sqlite3_next_stmt(store->db, NULL));
+}
+
 /* Independent wire offsets. A symmetric load/insert mistake can still round-trip. */
 static void event_layouts(sqlite3 *db) {
     static const struct {
@@ -165,6 +195,10 @@ static void event_layouts(sqlite3 *db) {
         Store store = {.db = db, .id = 2, .kind = layouts[i].kind};
         unsigned char r[4096] = {'X'};
         const size_t n = layouts[i].size;
+        assert(row_size((unsigned)store.kind, NULL) == n);
+        if (layouts[i].text) {
+            reject_event_padding(&store, n, layouts[i].text);
+        }
         record_put32(r + 4, 1);
         record_put32(r + layouts[i].actor, 21);
         record_put32(r + layouts[i].target, 42);
@@ -593,6 +627,7 @@ int main(int argc, char **argv) {
     puts("PASS: fixed and compact mail frame limits and attachment counts");
     puts("PASS: mail block recovery after extra, gapped and missing attachments");
     puts("PASS: stream index columns and schema reopen");
+    puts("PASS: event padding before and after content metadata with valid checksums");
     puts("PASS: schema kind limits and all 13 event tables");
     puts("PASS: mail and event text limit rejection and retry at the same offset");
     puts("PASS: event block recovery after mid-block corruption and split record read");
