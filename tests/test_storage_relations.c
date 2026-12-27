@@ -270,6 +270,38 @@ static void stream_kind_range(sqlite3 *db, int version) {
     assert(sql(db, "RELEASE kinds"));
 }
 
+/* Index names and column order are part of the existing schema. */
+static void check_index(sqlite3 *db, const char *table, const char *suffix, const char *columns) {
+    char query[256];
+    int bytes = snprintf(query, sizeof(query),
+                         "SELECT group_concat(name)='%s' FROM "
+                         "(SELECT name FROM pragma_index_info('%s_%s') ORDER BY seqno)",
+                         columns, table, suffix);
+    assert(bytes > 0 && (size_t)bytes < sizeof(query));
+    assert(scalar(db, query) == 1);
+}
+
+static void stream_indexes(sqlite3 *db, int version) {
+    static const char *const tables[] = {
+        "article_records",     "mail_records",        "member_records",    "profile_events",
+        "board_access_events", "download_events",     "userlog_events",    "chat_events",
+        "activity_events",     "board_policy_events", "catalog_events",    "sigop_events",
+        "board_move_events",   "userlog_lock_events", "moderation_events", "content_events",
+    };
+    size_t count = version == 2 ? 3 : sizeof(tables) / sizeof(*tables);
+    for (size_t i = 0; i < count; i++) {
+        check_index(db, tables[i], "actor", "stream,actor_id,created_at");
+        if (i < 3) {
+            check_index(db, tables[i], "identity", "stream,record_id");
+        } else {
+            check_index(db, tables[i], "target", "stream,target_id,created_at");
+        }
+    }
+    int objects = scalar(db, "SELECT count(*) FROM sqlite_master");
+    assert(row_schema(db));
+    assert(scalar(db, "SELECT count(*) FROM sqlite_master") == objects);
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -280,6 +312,7 @@ static void exercise(int version) {
         "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);INSERT INTO streams VALUES(1);"));
     assert(row_schema(db));
     stream_kind_range(db, version);
+    stream_indexes(db, version);
     if (version >= 3) {
         event_layouts(db);
         event_blocks(db);
@@ -413,6 +446,7 @@ int main(int argc, char **argv) {
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: stream index columns and schema reopen");
     puts("PASS: schema kind limits and all 13 event tables");
     puts("PASS: mail and event text limit rejection and retry at the same offset");
     puts("PASS: event block recovery after mid-block corruption and split record read");
