@@ -24,6 +24,8 @@
 /test-runtime-zmodem.exe
 /test-runtime-deadlines
 /test-runtime-deadlines.exe
+/test-runtime-watch
+/test-runtime-watch.exe
 /test-runtime-queue
 /test-runtime-queue.exe
 /test-runtime-lifecycle

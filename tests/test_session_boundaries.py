@@ -394,6 +394,7 @@ class SessionBoundaries(unittest.TestCase):
             'runtime_door.c',
             'runtime_zmodem.c',
             'runtime_deadlines.c',
+            'runtime_watch.c',
             'runtime_interactive.c',
             'runtime_channel.c',
             'runtime_services.c',
@@ -407,13 +408,33 @@ class SessionBoundaries(unittest.TestCase):
                 name,
             )
         self.assertEqual(compile_recipe('test-runtime-zmodem').count('src/runtime_zmodem.c'), 1)
-        self.assertEqual(loop.count('runtime_zmodem_advance ('), 1)
+        self.assertEqual(compile_recipe('test-runtime-watch').count('src/runtime_watch.c'), 1)
+        self.assertEqual(loop.count('runtime_watch_session ('), 1)
+        watch = tokens((SRC / 'runtime_watch.c').read_text(encoding='utf-8'))
+        for name in (
+            'runtime_check_session_time',
+            'runtime_check_idle_time',
+            'runtime_channel_prepare',
+            'runtime_door_advance',
+            'runtime_zmodem_advance',
+            'runtime_interactive_advance',
+            'runtime_io_poll_plan',
+            'runtime_channel_interests',
+        ):
+            self.assertEqual(watch.count(name + ' ('), 1, name)
+            self.assertNotIn(name + ' (', loop)
+        self.assertEqual(watch.count('runtime_records_update ('), 2)
+        self.assertNotRegex(
+            watch,
+            r'\b(?:runtime_peers_release|runtime_connection_dispose|runtime_queue_drain|runtime_poll_wait) \(',
+        )
+        self.assertNotIn('zhost_submitted (', watch)
+        self.assertNotIn('connection_time_check (', watch)
+        self.assertNotIn('connection_idle_check (', watch)
         self.assertNotIn('zhost_submitted (', loop)
         self.assertEqual(
             compile_recipe('test-runtime-deadlines').count('src/runtime_deadlines.c'), 1
         )
-        self.assertEqual(loop.count('runtime_check_session_time ('), 1)
-        self.assertEqual(loop.count('runtime_check_idle_time ('), 1)
         self.assertNotIn('connection_time_check (', loop)
         self.assertNotIn('connection_idle_check (', loop)
         self.assertNotIn('peers . slots', loop)
@@ -532,7 +553,10 @@ class SessionBoundaries(unittest.TestCase):
             r'\b(?:session_submit\w*|session_result|runtime_socket_close|runtime_peers_release) \(',
         )
         self.assertNotIn('runtime_complete_result (', loop)
-        for name in ('runtime_queue_watch', 'runtime_queue_route', 'runtime_queue_drain'):
+        watch = tokens((SRC / 'runtime_watch.c').read_text(encoding='utf-8'))
+        self.assertEqual(watch.split().count('runtime_queue_route'), 1)
+        self.assertNotIn('runtime_queue_route', loop)
+        for name in ('runtime_queue_watch', 'runtime_queue_drain'):
             self.assertEqual(loop.split().count(name), 1)
 
     def test_site_startup_does_not_own_listener_or_connection_state(self):

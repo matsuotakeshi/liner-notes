@@ -21,17 +21,13 @@
 #include "zmodem_host.h"
 #include "members.h"
 #include "runtime_socket.h"
-#include "runtime_io.h"
 #include "runtime_poll.h"
 #include "runtime_peers.h"
-#include "runtime_deadlines.h"
+#include "runtime_watch.h"
 #include "runtime_records.h"
 #include "runtime_services.h"
 #include "runtime_queue.h"
-#include "runtime_zmodem.h"
-#include "runtime_door.h"
 #include "runtime_channel.h"
-#include "runtime_interactive.h"
 #ifdef _WIN32
 #include <windows.h>
 static uint64_t now_ms(void) {
@@ -90,36 +86,6 @@ static int ssh_authenticate(void *context, const char *name, const char *proof, 
     return session_submit_owned(&c->app, q) == SESSION_OPERATION_ACCEPTED;
 }
 
-/* The poll preparation loop owns teardown. Never release the slot here:
- * a failed step must skip both the idle check and the next log update. */
-static int advance_application(Connection *c, uint64_t now, int allow_input,
-                               RuntimeTransferLauncher *launcher) {
-    if (c->app.connection.door) {
-        return runtime_door_advance(c, now, allow_input);
-    }
-    if (c->app.connection.zmodem) {
-        return runtime_zmodem_advance(c, now, allow_input, launcher, runtime_queue_route);
-    }
-    return runtime_interactive_advance(c, now, allow_input);
-}
-
-static int advance_connection(Connection *c, uint64_t now, int *timeout,
-                              RuntimeSessions *sessions) {
-    const ConnectionPolicy *policy = &sessions->defaults.policy;
-    if (!runtime_check_session_time(c, policy, now)) {
-        return 0;
-    }
-    RuntimeChannelStep step = runtime_channel_prepare(c, now, timeout);
-    if (step == RUNTIME_CHANNEL_CLOSED) {
-        return 0;
-    }
-    if (step != RUNTIME_CHANNEL_WAIT &&
-        !advance_application(c, now, step == RUNTIME_CHANNEL_READY, &sessions->launcher)) {
-        return 0;
-    }
-    return runtime_check_idle_time(c, policy, now);
-}
-
 /* Accepted sockets belong to the caller until the slot takes ownership.
  * Keep the raw descriptor open only if it can be attached immediately. */
 static int prepare_accepted_socket(RuntimeSocket fd, const RuntimeSessions *sessions) {
@@ -154,43 +120,6 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
     return result != RUNTIME_START_LOG_FAILED;
 }
 
-typedef enum { WATCH_READY, WATCH_DROP, WATCH_FAILED } SessionWatch;
-
-/* Only the cursor owner releases the slot. A journal or registration failure
- * stops preparation but leaves the already registered prefix intact. */
-static SessionWatch watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now,
-                                  RuntimeSessions *sessions) {
-    Connection *c = cursor->current;
-    Session *s = &c->app;
-    if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_BEFORE)) {
-        return WATCH_FAILED;
-    }
-    if (!advance_connection(c, now, &poll->timeout_ms, sessions)) {
-        return WATCH_DROP;
-    }
-    /* Login or logout may have changed the recorded identity in this pass. */
-    if (!runtime_records_update(cursor, now, RUNTIME_RECORDS_AFTER)) {
-        return WATCH_FAILED;
-    }
-
-    int zmodem = s->connection.zmodem;
-    ConnectionPollPlan plan =
-        runtime_io_poll_plan(&c->io, s->core.closing, c->ssh_input_held, zmodem);
-    if (plan.drop) {
-        return WATCH_DROP;
-    }
-    if (zmodem && !runtime_poll_wakeup(poll, zhost_control_fd(c->transfer.host))) {
-        return WATCH_FAILED;
-    }
-    int input_ready = runtime_interactive_buffered(c);
-    poll->timeout_ms =
-        connection_poll_timeout(poll->timeout_ms, zmodem, input_ready, s->core.wake, now);
-    if (!runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot)) {
-        return WATCH_FAILED;
-    }
-    return WATCH_READY;
-}
-
 static int prepare_poll(RuntimePoll *poll, const RuntimeListeners *listeners,
                         RuntimeSessions *sessions) {
     if (!runtime_poll_begin(poll, listeners->plain)) {
@@ -206,11 +135,11 @@ static int prepare_poll(RuntimePoll *poll, const RuntimeListeners *listeners,
     uint64_t now = now_ms();
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(sessions->peers, &cursor)) {
-        SessionWatch result = watch_session(poll, &cursor, now, sessions);
-        if (result == WATCH_FAILED) {
+        RuntimeWatch result = runtime_watch_session(poll, &cursor, now, &sessions->defaults.policy, &sessions->launcher);
+        if (result == RUNTIME_WATCH_FAILED) {
             return 0;
         }
-        if (result == WATCH_DROP) {
+        if (result == RUNTIME_WATCH_DROP) {
             drop(cursor.current);
         }
     }
