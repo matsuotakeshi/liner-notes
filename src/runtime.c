@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include <signal.h>
 #include "app_limits.h"
-#include "userlog.h"
+#include "userlog_read.h"
 #include "session.h"
 #include "ssh_transport.h"
 #include "doors.h"
@@ -19,7 +19,7 @@
 #include "runtime_lifecycle.h"
 #include "terminal.h"
 #include "zmodem_host.h"
-#include "members.h"
+#include "member_startup.h"
 #include "runtime_socket.h"
 #include "runtime_poll.h"
 #include "runtime_peers.h"

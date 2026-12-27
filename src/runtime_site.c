@@ -7,7 +7,7 @@
 #include "runtime_presentation.h"
 #include "board.h"
 #include "chat.h"
-#include "members.h"
+#include "member_startup.h"
 #include "storage_sqlite.h"
 #include "userlog.h"
 #include "vault_bridge.h"

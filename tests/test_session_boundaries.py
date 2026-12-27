@@ -44,6 +44,7 @@ PRIVATE_HEADERS = {
     'board_moves.h',
     'board_management.h',
     'members.h',
+    'member_startup.h',
     'member_index.h',
     'member_record.h',
     'catalog.h',
@@ -60,6 +61,7 @@ PRIVATE_HEADERS = {
     'vault_file_state.h',
     'vault_record.h',
     'userlog.h',
+    'userlog_read.h',
     'activity.h',
     'db_index.h',
     'storage_sqlite.h',
@@ -451,7 +453,10 @@ class SessionBoundaries(unittest.TestCase):
         for target in ('runtime', 'test-runtime-records'):
             self.assertEqual(compile_recipe(target).count('src/runtime_records.c'), 1)
         self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / 'runtime_records.h')))
-        self.assertEqual(PRIVATE_HEADERS.intersection(reachable(source)), {'board.h', 'userlog.h'})
+        self.assertEqual(
+            PRIVATE_HEADERS.intersection(reachable(source)),
+            {'board.h', 'userlog.h', 'userlog_read.h'},
+        )
         records = tokens(source.read_text(encoding='utf-8'))
         self.assertEqual(
             set(re.findall(r'\b((?:userlog|board)_\w+) \(', records)),
@@ -593,6 +598,18 @@ class SessionBoundaries(unittest.TestCase):
                 'userlog_update',
             },
         }
+        for name in ('runtime.c', 'runtime_options.c', 'runtime_site.c'):
+            headers = reachable(SRC / name)
+            self.assertIn('member_startup.h', headers)
+            self.assertNotIn('members.h', headers)
+        for name in ('runtime.c', 'runtime_userlog.c'):
+            headers = reachable(SRC / name)
+            self.assertIn('userlog_read.h', headers)
+            self.assertNotIn('userlog.h', headers)
+        self.assertEqual(
+            PRIVATE_HEADERS.intersection(reachable(SRC / 'runtime.c')),
+            {'member_startup.h', 'userlog_read.h'},
+        )
         # Include callback references and global settings, excluding field names.
         for source in [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]:
             body = tokens(source.read_text(encoding='utf-8'))

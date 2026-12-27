@@ -5,7 +5,7 @@
 #include "decimal_input.h"
 #include "doors.h"
 #include "member_login.h"
-#include "members.h"
+#include "member_startup.h"
 #include "session_display.h"
 #include "store_limits.h"
 #include "userlog.h"

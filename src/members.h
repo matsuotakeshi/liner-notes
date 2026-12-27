@@ -1,7 +1,7 @@
 #ifndef MEMBERS_H
 #define MEMBERS_H
 #include <stdint.h>
-#include "registration_policy.h"
+#include "member_startup.h"
 #include "content_limits.h"
 #include "chat_preferences.h"
 #include "preference_record.h"
@@ -20,13 +20,8 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
                         uint32_t *revision);
 int members_open(const char *path);
 void members_close(void);
-void members_registration_form(int);
-void members_id_mode(int);
-int members_id_format(const char *, unsigned);
 uint32_t members_find(const char *);
 uint32_t members_count(void);
-int members_first_id(const char *);
-extern int members_rtbbs_policy;
 int members_enabled(void);
 int members_profile_marker(uint32_t user);
 /** Copy all stored display preferences from one index lookup.
@@ -43,8 +38,6 @@ int members_set_mail_notify(uint32_t user, int deny);
 int members_broken(void);
 int members_reset_password(uint32_t user, uint32_t actor, const char *replacement);
 int members_password(uint32_t user, const char *current, const char *replacement);
-/* Configure before starting the worker. Keys use immutable numeric member IDs. */
-void members_keys_path(const char *);
 int members_key_auth(const char *, const char *);
 int members_auth(const char *name, const char *password, int create);
 const char *members_name(uint32_t id);
@@ -87,5 +80,4 @@ int members_compact(const char *output);
 /* Durable rights updates: 1 changed, 2 unchanged, 0 invalid, -1 storage. */
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups);
 int members_approve(uint32_t user, uint32_t actor);
-void members_registration(int mode); /* 0 open, 1 approval, 2 closed */
 #endif

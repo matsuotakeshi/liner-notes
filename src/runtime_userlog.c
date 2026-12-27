@@ -1,5 +1,5 @@
 #include "runtime_userlog.h"
-#include "userlog.h"
+#include "userlog_read.h"
 #include <stdio.h>
 
 /* Commit the page and cursor together. Statistics are a single response. */
