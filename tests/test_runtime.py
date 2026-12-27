@@ -439,15 +439,22 @@ def site_display_failures(binary):
         (login / 'welcome.txt').write_bytes(b'\xff')
         menu = ['--menu-dir', 'missing-menus']
         help_dir = ['--help-dir', 'missing-help']
+        (root / 'invalid-limits').write_bytes(b'connections=0\n')
+        (root / 'valid-limits').write_bytes(b'connections=2\n')
+        limits = ['--limits', 'invalid-limits']
         bad_id = ['--id-prefix', '!']
         bad_zone = ['--timezone', 'LinerNotes/UnknownZone']
         banner = ['--banner', 'bad']
         welcome = ['--login-text-dir', 'login', *banner]
         site = ['--sysinfo', 'bad', *welcome]
         cases = [
+            ([*menu, '--zmodem-helper', 'relative'], b'zmodem: requires an executable'),
             ([*bad_id, *help_dir, *menu], b'menus: cannot read'),
             ([*bad_id, *help_dir], b'help: cannot read'),
             ([*site, *bad_zone, *bad_id], b'invalid ID format'),
+            ([*limits, '--id-first', '!'], b'invalid ID format'),
+            ([*site, *bad_zone, *limits], b'limits: invalid configuration'),
+            ([*site, *bad_zone, '--limits', 'valid-limits'], b'timezone: unknown IANA zone'),
             ([*site, *bad_zone], b'timezone: unknown IANA zone'),
             (site, b'site messages: invalid UTF-8'),
             (['--goodbye', 'bad', *welcome], b'site messages: invalid UTF-8'),
@@ -506,6 +513,8 @@ def startup_log_failures(binary):
         (['--user-log', '-'], ['board', 'members'], 'members.chatlog', b'chat log'),
         (['--user-log', '-', '--chat-log', 'other'], ['board'], 'other', b'chat log'),
         (['--chat-log', 'other'], [], 'other', b'chat log'),
+        # Without a board, only the explicitly requested chat journal is opened.
+        (['--user-log', 'other', '--chat-log', 'other'], [], 'other', b'chat log'),
     ]
     executable = str(pathlib.Path(binary).resolve())
     for args, files, name, label in cases:
