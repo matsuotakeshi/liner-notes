@@ -1,7 +1,7 @@
 #include "storage_sqlite.h"
 #ifndef DURABLE_H
 #define DURABLE_H
-#include "record_bytes.h"
+#include "event_frame.h"
 /* Independent append journals. Sync before acknowledgement; refuse damaged tails. */
 #include <stdio.h>
 #include <string.h>
@@ -27,10 +27,6 @@
 #define DJ_SYNC storage_sync
 #define DJ_SEEK storage_seek
 #endif
-#define DJ_TEXT 3000
-#define DJ_ROW 4096
-#define DJ_TEXT_OFFSET 28
-#define DJ_CHECKSUM_OFFSET (DJ_ROW - 4)
 typedef struct {
     int fd, broken;
     uint32_t sequence;
@@ -136,7 +132,7 @@ static inline int dj_append_bytes(int fd, unsigned char *row, size_t bytes) {
  * @return Nonzero for a well-formed consecutive row. The store validates its meaning.
  */
 static inline int dj_decode(const unsigned char row[DJ_ROW], uint32_t previous, DurableRow *item) {
-    uint32_t len = record_get32(row + 24);
+    uint32_t len = record_get32(row + DJ_TEXT_OFFSET - 4);
     if (row[1] || row[2] || row[3] || len > DJ_TEXT || memchr(row + DJ_TEXT_OFFSET, 0, len)) {
         return 0;
     }
@@ -145,17 +141,15 @@ static inline int dj_decode(const unsigned char row[DJ_ROW], uint32_t previous, 
         sequence != previous + 1) {
         return 0;
     }
-    for (size_t i = DJ_TEXT_OFFSET + len; i < DJ_CHECKSUM_OFFSET; i++) {
-        if (row[i]) {
-            return 0;
-        }
+    if (!record_zero_range(row, DJ_TEXT_OFFSET + len, DJ_CHECKSUM_OFFSET)) {
+        return 0;
     }
     memset(item, 0, sizeof(*item));
     item->kind = (char)row[0];
     item->sequence = sequence;
-    item->actor = record_get32(row + 8);
-    item->target = record_get32(row + 12);
-    item->time = record_get64(row + 16);
+    item->actor = record_get32(row + DJ_ACTOR_OFFSET);
+    item->target = record_get32(row + DJ_TARGET_OFFSET);
+    item->time = record_get64(row + DJ_TIME_OFFSET);
     memcpy(item->text, row + DJ_TEXT_OFFSET, len);
     return 1;
 }
@@ -215,10 +209,10 @@ static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t seque
     memset(row, 0, DJ_ROW);
     row[0] = (unsigned char)kind;
     record_put32(row + 4, sequence);
-    record_put32(row + 8, actor);
-    record_put32(row + 12, target);
-    record_put64(row + 16, at);
-    record_put32(row + 24, (uint32_t)n);
+    record_put32(row + DJ_ACTOR_OFFSET, actor);
+    record_put32(row + DJ_TARGET_OFFSET, target);
+    record_put64(row + DJ_TIME_OFFSET, at);
+    record_put32(row + DJ_TEXT_OFFSET - 4, (uint32_t)n);
     memcpy(row + DJ_TEXT_OFFSET, text, n);
     record_put32(row + DJ_CHECKSUM_OFFSET, dj_sum(row));
     return 1;

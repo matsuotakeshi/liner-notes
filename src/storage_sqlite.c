@@ -866,7 +866,7 @@ static int register_stream_header(Store *s, int kind, const unsigned char magic[
  */
 static int insert_pending_rows(RecordWriter *writer, BlockReader *reader, unsigned char *row) {
     Store *s = writer->store;
-    size_t head = s->kind == 15 ? 32 : 128;
+    size_t head = s->kind == 15 ? ACTION_BYTES : 128;
     reader->position = s->committed < 8 ? 8 : s->committed;
     while (reader->position < s->length) {
         sqlite3_int64 at = reader->position;

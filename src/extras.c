@@ -5,19 +5,8 @@
 #include "store_limits.h"
 #include "members.h"
 #include "durable.h"
-#include "record_bytes.h"
+#include "event_frame.h"
 #include <stdlib.h>
-
-/* RTEXTRA1 permits a timestamp and moderation anchor only on tagged article events. */
-enum {
-    EXTRA_TEXT_OFFSET = 20,
-    EXTRA_TEXT_MAX = 320,
-    EXTRA_TIME_OFFSET = EXTRA_TEXT_OFFSET + EXTRA_TEXT_MAX,
-    EXTRA_ANCHOR_OFFSET = 348,
-    EXTRA_PADDING_OFFSET = 352,
-    EXTRA_CHECKSUM_OFFSET = 508,
-    EXTRA_ROW_BYTES = 512
-};
 
 static int fd = -1, broken;
 static uint32_t sequence;
@@ -162,12 +151,10 @@ static int valid_payload(const unsigned char row[EXTRA_ROW_BYTES], uint32_t leng
     if (length > EXTRA_TEXT_MAX || memchr(row + EXTRA_TEXT_OFFSET, 0, length)) {
         return 0;
     }
-    size_t end = EXTRA_TEXT_OFFSET + length;
     if (!row[1]) {
-        return record_zero_range(row, end, EXTRA_CHECKSUM_OFFSET);
+        return record_zero_range(row, EXTRA_TEXT_OFFSET + length, EXTRA_CHECKSUM_OFFSET);
     }
-    return record_zero_range(row, end, EXTRA_TIME_OFFSET) &&
-           record_zero_range(row, EXTRA_PADDING_OFFSET, EXTRA_CHECKSUM_OFFSET);
+    return extra_frame_padding(row, length);
 }
 
 /** The combined number counts preceding moderation records and article edits.
@@ -186,7 +173,7 @@ static int replay_extra(const unsigned char row[EXTRA_ROW_BYTES], uint32_t artic
         row[3] || (row[1] && !event)) {
         return 0;
     }
-    uint32_t length = record_get32(row + 16);
+    uint32_t length = record_get32(row + EXTRA_TEXT_OFFSET - 4);
     if (!valid_payload(row, length)) {
         return 0;
     }
@@ -199,8 +186,8 @@ static int replay_extra(const unsigned char row[EXTRA_ROW_BYTES], uint32_t artic
         }
         index_event(anchor, sequence + 1);
     }
-    uint32_t id = record_get32(row + 8);
-    uint32_t actor = record_get32(row + 12);
+    uint32_t id = record_get32(row + EXTRA_TARGET_OFFSET);
+    uint32_t actor = record_get32(row + EXTRA_ACTOR_OFFSET);
     char text[EXTRA_TEXT_MAX + 1];
     memcpy(text, row + EXTRA_TEXT_OFFSET, length);
     text[length] = 0;
@@ -261,9 +248,9 @@ static int append_extra(char kind, uint32_t id, uint32_t actor, const char *text
     }
     size_t length = strlen(text);
     record_put32(row + 4, sequence + 1);
-    record_put32(row + 8, id);
-    record_put32(row + 12, actor);
-    record_put32(row + 16, (uint32_t)length);
+    record_put32(row + EXTRA_TARGET_OFFSET, id);
+    record_put32(row + EXTRA_ACTOR_OFFSET, actor);
+    record_put32(row + EXTRA_TEXT_OFFSET - 4, (uint32_t)length);
     memcpy(row + EXTRA_TEXT_OFFSET, text, length);
     record_put32(row + EXTRA_CHECKSUM_OFFSET, record_fnv1a(row, EXTRA_CHECKSUM_OFFSET));
     return dj_append_bytes(fd, row, sizeof(row));
@@ -329,8 +316,8 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     memset(entry, 0, sizeof(*entry));
     entry->sequence = global;
     entry->kind = (char)row[0];
-    entry->target = record_get32(row + 8);
-    entry->actor = record_get32(row + 12);
+    entry->target = record_get32(row + EXTRA_TARGET_OFFSET);
+    entry->actor = record_get32(row + EXTRA_ACTOR_OFFSET);
     entry->time = row[1] ? record_get64(row + EXTRA_TIME_OFFSET) : 0;
     *moderation_sequence = 0;
     return 1;

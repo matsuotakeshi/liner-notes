@@ -3,6 +3,7 @@
  * This adapter keeps the established validators and offline compaction format. */
 #include "record_bytes.h"
 #include "board_frame.h"
+#include "event_frame.h"
 #include "mail_record.h"
 #include "member_frame.h"
 #define ROW_MAX (262144 + 256)
@@ -290,12 +291,55 @@ static int row_kind(const Store *s) {
     return kind < 0 || kind > last_record_kind(storage_version) ? -1 : kind;
 }
 
+/* Only the fixed-size event streams (kinds 4..16) share these journal fields.
+ * An offset of zero denotes an absent context or text field. */
+typedef struct {
+    size_t bytes;
+    unsigned actor;
+    unsigned target;
+    unsigned context;
+    unsigned stamp;
+    unsigned text;
+    unsigned limit;
+} EventRowLayout;
+
+static EventRowLayout event_row_layout(unsigned kind) {
+    if (kind == 15) {
+        return (EventRowLayout){
+            .bytes = ACTION_BYTES,
+            .actor = ACTION_ACTOR_OFFSET,
+            .target = ACTION_TARGET_OFFSET,
+            .context = ACTION_BOARD_OFFSET,
+            .stamp = ACTION_TIME_OFFSET,
+        };
+    }
+    if (kind == 16) {
+        return (EventRowLayout){
+            .bytes = EXTRA_ROW_BYTES,
+            .actor = EXTRA_ACTOR_OFFSET,
+            .target = EXTRA_TARGET_OFFSET,
+            .context = EXTRA_ANCHOR_OFFSET,
+            .stamp = EXTRA_TIME_OFFSET,
+            .text = EXTRA_TEXT_OFFSET,
+            .limit = EXTRA_TEXT_MAX,
+        };
+    }
+    return (EventRowLayout){
+        .bytes = DJ_ROW,
+        .actor = DJ_ACTOR_OFFSET,
+        .target = DJ_TARGET_OFFSET,
+        .stamp = DJ_TIME_OFFSET,
+        .text = DJ_TEXT_OFFSET,
+        .limit = DJ_TEXT,
+    };
+}
+
 static size_t row_size(unsigned kind, const unsigned char *r) {
     if (kind == 17) {
         return 640;
     }
     if (kind >= 4) {
-        return kind == 15 ? 32 : kind == 16 ? 512 : 4096;
+        return event_row_layout(kind).bytes;
     }
     if (kind == 1) {
         return board_frame_measure(4, r);
@@ -312,31 +356,10 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
     }
     return MEMBER_ROW_BYTES;
 }
-/* Only the fixed-size event streams (kinds 4..16) share these journal fields.
- * An offset of zero denotes an absent context or text field. */
-typedef struct {
-    unsigned actor;
-    unsigned target;
-    unsigned context;
-    unsigned stamp;
-    unsigned text;
-    unsigned limit;
-} EventRowLayout;
-
-static EventRowLayout event_row_layout(int kind) {
-    if (kind == 15) {
-        return (EventRowLayout){.actor = 16, .target = 8, .context = 12, .stamp = 20};
-    }
-    if (kind == 16) {
-        return (EventRowLayout){
-            .actor = 12, .target = 8, .context = 348, .stamp = 340, .text = 20, .limit = 320};
-    }
-    return (EventRowLayout){.actor = 8, .target = 12, .stamp = 16, .text = 28, .limit = 3000};
-}
 
 static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     const EventRowLayout layout = event_row_layout(s->kind);
-    const size_t bytes = row_size((unsigned)s->kind, NULL);
+    const size_t bytes = layout.bytes;
     const sqlite3_int64 offset = sqlite3_column_int64(q, 0);
     const int n = sqlite3_column_bytes(q, 6);
     const int event = sqlite3_column_int(q, 1);
@@ -378,21 +401,16 @@ static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     return 1;
 }
 
-/* For content events the timestamp and context interrupt the zero padding. */
-static int event_padding_valid(int kind, const unsigned char *r, size_t n, EventRowLayout layout,
-                               unsigned text_size) {
+/* SQLite preserves the timestamp and context of content records independently
+ * of the flag. The RTEXTRA1 journal checks whether this event can use them. */
+static int event_padding_valid(const unsigned char *r, EventRowLayout layout, unsigned text_size) {
     if (!layout.text) {
         return 1;
     }
-    for (size_t i = layout.text + text_size; i < n - 4; i++) {
-        if (kind == 16 && i >= layout.stamp && i < layout.context + 4) {
-            continue;
-        }
-        if (r[i]) {
-            return 0;
-        }
+    if (layout.context) {
+        return extra_frame_padding(r, text_size);
     }
-    return 1;
+    return record_zero_range(r, layout.text + text_size, layout.bytes - 4);
 }
 
 static int insert_event_row(RecordWriter *writer, sqlite3_int64 offset, const unsigned char *r,
@@ -400,10 +418,10 @@ static int insert_event_row(RecordWriter *writer, sqlite3_int64 offset, const un
     Store *s = writer->store;
     const EventRowLayout layout = event_row_layout(s->kind);
     const unsigned text_size = layout.text ? record_get32(r + layout.text - 4) : 0;
-    if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (layout.context ? 1 : 0) ||
+    if (n != layout.bytes || !r[0] || r[1] > (layout.context ? 1 : 0) ||
         r[2] || r[3] || text_size > layout.limit || memchr(r + layout.text, 0, text_size) ||
         event_sum(r, n) != record_get32(r + n - 4) ||
-        !event_padding_valid(s->kind, r, n, layout, text_size)) {
+        !event_padding_valid(r, layout, text_size)) {
         return 0;
     }
     sqlite3_stmt *q = begin_record_insert(writer, offset, "?,?,?,?,?,?,?,?,?,?,?");

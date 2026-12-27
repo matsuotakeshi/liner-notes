@@ -7,10 +7,8 @@
 #include "members.h"
 #include "catalog.h"
 #include "durable.h"
-#include "record_bytes.h"
+#include "event_frame.h"
 #include <stdlib.h>
-
-enum { ACTION_CHECKSUM_OFFSET = 28, ACTION_BYTES = 32 };
 
 static unsigned char admins[(MEMBER_MAX + 1)], *hidden, suspended[(MEMBER_MAX + 1)];
 static size_t hidden_capacity;
@@ -99,10 +97,10 @@ static int decode_action(const unsigned char row[ACTION_BYTES], uint32_t number,
     entry->sequence = number;
     entry->kind = (char)row[0];
     entry->enabled = row[1];
-    entry->target = record_get32(row + 8);
-    entry->board = record_get32(row + 12);
-    entry->actor = record_get32(row + 16);
-    entry->time = record_get64(row + 20);
+    entry->target = record_get32(row + ACTION_TARGET_OFFSET);
+    entry->board = record_get32(row + ACTION_BOARD_OFFSET);
+    entry->actor = record_get32(row + ACTION_ACTOR_OFFSET);
+    entry->time = record_get64(row + ACTION_TIME_OFFSET);
     if (!members_name(entry->actor) || entry->time > 253402300799ULL) {
         return 0;
     }
@@ -194,12 +192,12 @@ static int append_action(char kind, uint32_t id, uint32_t board, uint32_t actor,
     row[0] = (unsigned char)kind;
     row[1] = (unsigned char)!!enabled;
     record_put32(row + 4, sequence + 1);
-    record_put32(row + 8, id);
-    record_put32(row + 12, board);
-    record_put32(row + 16, actor);
+    record_put32(row + ACTION_TARGET_OFFSET, id);
+    record_put32(row + ACTION_BOARD_OFFSET, board);
+    record_put32(row + ACTION_ACTOR_OFFSET, actor);
     time_t clock_now = time(NULL);
     uint64_t stamp = clock_now > 0 ? (uint64_t)clock_now : 0;
-    record_put64(row + 20, stamp);
+    record_put64(row + ACTION_TIME_OFFSET, stamp);
     record_put32(row + ACTION_CHECKSUM_OFFSET, record_fnv1a(row, ACTION_CHECKSUM_OFFSET));
     if (!dj_append_bytes(fd, row, sizeof(row))) {
         broken = 1;
