@@ -1366,15 +1366,20 @@ static void drain_sessions(uint64_t clock) {
     }
 }
 
-/* Finish existing sockets before reusing a slot, regardless of where the
- * listeners appear in the poll array. Plain accepts still precede SSH. */
-static int dispatch_poll(const RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh,
-                         const SessionUiConfig *ui) {
+/* Count each ready descriptor once, including wakeups handled on the next
+ * iteration. Finish existing sockets before accepting plain then SSH clients
+ * so a new session never inherits an event from a previous slot owner. */
+static int dispatch_poll(const RuntimePoll *poll, int ready, RuntimeSocket listener,
+                         LnSshServer *ssh, const SessionUiConfig *ui) {
     int plain_ready = 0;
     int ssh_ready = 0;
-    for (unsigned i = 0; i < poll->count; i++) {
-        int slot = poll->slots[i];
+    for (unsigned i = 0; i < poll->count && ready > 0; i++) {
         short events = poll->fds[i].revents;
+        if (!events) {
+            continue;
+        }
+        ready--;
+        int slot = poll->slots[i];
         if (slot >= 0) {
             handle_socket(&peers.slots[slot], events);
         } else if (slot == WAKE_LISTENER) {
@@ -1414,13 +1419,14 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
             result = 1;
             stopping = 1;
         }
-        if (poll_sockets(events.fds, events.count, events.timeout) < 0) {
+        int ready = poll_sockets(events.fds, events.count, events.timeout);
+        if (ready < 0) {
             if (runtime_socket_retryable()) {
                 continue;
             }
             return 1;
         }
-        if (!dispatch_poll(&events, listener, ssh, ui)) {
+        if (!dispatch_poll(&events, ready, listener, ssh, ui)) {
             result = 1;
             stopping = 1;
             break;
