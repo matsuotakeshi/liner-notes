@@ -378,6 +378,48 @@ static void verify_pending_rows(const char *database_path) {
     }
 }
 
+/* Reject header deletion after removal of the old event. The same
+ * physical replacement must remain available for a successful retry. */
+static void replace_structured_stream(const char *database_path) {
+    char target[PATH_MAX], source[PATH_MAX];
+    int n = snprintf(target, sizeof(target), "%s-replace", database_path);
+    assert(n > 0 && n < (int)sizeof(target));
+    n = snprintf(source, sizeof(source), "%s.retaining-test", target);
+    assert(n > 0 && n < (int)sizeof(source));
+
+    unsigned char before[40] = "RTMOD001";
+    before[8] = 1;
+    record_put32(before + 36, event_sum(before + 8, 32));
+    int fd = storage_open(target, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0 && storage_write(fd, before, sizeof(before)) == (ssize_t)sizeof(before));
+    assert(!storage_sync(fd) && lookup(fd)->kind == 15);
+    assert(!storage_close(fd));
+
+    unsigned char after[40] = "RTMOD001";
+    after[8] = 2;
+    record_put32(after + 36, event_sum(after + 8, 32));
+    int input = open(source, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(input >= 0 && write(input, after, sizeof(after)) == (ssize_t)sizeof(after));
+    assert(!close(input));
+
+    sqlite3 *db = NULL;
+    assert(connection(&db));
+    assert(sql(db, "CREATE TRIGGER retain_stream BEFORE DELETE ON record_streams "
+                   "WHEN OLD.kind=15 AND NOT EXISTS "
+                   "(SELECT 1 FROM moderation_events WHERE stream=OLD.stream) "
+                   "BEGIN SELECT RAISE(ABORT,'retain header'); END"));
+    assert(storage_rename(source, target) < 0);
+    unsigned char copy[40];
+    assert(storage_probe(target, copy, sizeof(copy)) && !memcmp(copy, before, sizeof(copy)));
+    assert(storage_probe(source, copy, sizeof(copy)) && !memcmp(copy, after, sizeof(copy)));
+    assert(sql(db, "DROP TRIGGER retain_stream"));
+    assert(!sqlite3_close(db));
+
+    assert(!storage_rename(source, target));
+    assert(access(source, F_OK) < 0 && errno == ENOENT);
+    assert(storage_probe(target, copy, sizeof(copy)) && !memcmp(copy, after, sizeof(copy)));
+}
+
 static void structured_import(const char *database_path) {
     assert(!storage_init_structured(database_path));
     assert(!storage_database());
@@ -396,6 +438,8 @@ static void structured_import(const char *database_path) {
     assert(storage_probe(path, saved, sizeof(saved)) && !memcmp(saved, "RTBOARD5", 8));
     puts("PASS: repeated board header sync and rejected update on reopen");
     verify_pending_rows(database_path);
+    replace_structured_stream(database_path);
+    puts("PASS: structured replacement rollback and retry");
     const char *slash = strrchr(database_path, '/');
     assert(slash);
     n = snprintf(path, sizeof(path), "%.*s/index.dat", (int)(slash - database_path), database_path);
