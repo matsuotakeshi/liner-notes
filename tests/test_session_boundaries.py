@@ -435,8 +435,9 @@ class SessionBoundaries(unittest.TestCase):
             return
         self.assertEqual(compile_recipe('runtime').count('src/runtime_site.c'), 1)
         self.assertNotIn('runtime_socket.h', reachable(site))
-        self.assertNotIn('storage_sqlite.h', includes(runtime))
-        self.assertNotIn('vault_bridge.h', includes(runtime))
+        loop_headers = reachable(runtime)
+        self.assertNotIn('storage_sqlite.h', loop_headers)
+        self.assertNotIn('vault_bridge.h', loop_headers)
         loop = tokens(runtime.read_text(encoding='utf-8'))
         services = tokens(site.read_text(encoding='utf-8'))
         self.assertNotRegex(services, r'\b(?:peers|ConnectionCursor|ln_ssh_server)\b')
@@ -460,6 +461,12 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertEqual(compile_recipe(target).count('src/runtime_userlog.c'), 1)
         if (SRC / 'runtime_display.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_display.c'), 1)
+        if (SRC / 'runtime_peers.c').exists():
+            # Slot storage and its I/O helpers only need the common session contract.
+            for name in ('runtime_peers.c', 'runtime_io.c', 'runtime_channel.c', 'runtime_poll.c'):
+                dependencies = reachable(SRC / name)
+                for header in ('ui.h', 'vault.h', 'activity.h'):
+                    self.assertNotIn(header, dependencies, dependencies.get(header))
         for name in runtime + ['session.c', 'session_ui.c']:
             text = code((ROOT / 'src' / name).read_text(encoding='utf-8'))
             self.assertNotRegex(text, r'\brtbbs(?:_const)?\s*\(', name)
