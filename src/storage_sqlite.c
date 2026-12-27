@@ -630,8 +630,13 @@ static int copy_into_stream(int input, int fd) {
     }
     return n == 0;
 }
+
+static int is_snapshot_path(const char *path) {
+    return strstr(path, ".retaining-") != NULL;
+}
+
 int storage_open(const char *path, int flags, mode_t mode) {
-    if (owner < 0 || strstr(path, ".retaining-")) {
+    if (owner < 0 || is_snapshot_path(path)) {
         return open(path, flags, mode);
     }
     char key[PATH_MAX];
@@ -788,6 +793,11 @@ static int replace_stream(Store *s, int input) {
 int storage_rename(const char *from, const char *to) {
     if (owner < 0) {
         return rename(from, to);
+    }
+    /* A physical snapshot is a valid source, but has no destination Store. */
+    if (is_snapshot_path(to)) {
+        errno = EINVAL;
+        return -1;
     }
     char key[PATH_MAX];
     if (!key_for(to, key)) {
