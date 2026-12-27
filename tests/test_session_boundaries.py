@@ -510,6 +510,15 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('vault_worker_session (', loop)
         self.assertEqual(loop.count('runtime_connection_start ('), 1)
         self.assertEqual(loop.count('runtime_connection_dispose ('), 1)
+        # All exits, including partial startup, must finalize the journal before
+        # dismantling the connection. The loop only consumes the resulting status.
+        for operation in ('runtime_records_start (', 'runtime_records_finish ('):
+            self.assertNotIn(operation, loop)
+            self.assertEqual(lifecycle.count(operation), 1)
+        dispose = lifecycle.split('runtime_connection_dispose (', 1)[1]
+        self.assertLess(
+            dispose.index('runtime_records_finish ('), dispose.index('runtime_door_stop (')
+        )
 
     def test_runtime_uses_one_worker_queue_and_one_delivery_path(self):
         if not (SRC / 'runtime_completion.c').exists():  # Archived monolithic runtime.
