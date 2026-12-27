@@ -5,7 +5,6 @@ import socket
 import sys
 import tempfile
 import time
-import threading
 from test_board import Server
 from test_runtime import test_wait_timeout
 
