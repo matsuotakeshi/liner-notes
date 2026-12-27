@@ -393,6 +393,7 @@ class SessionBoundaries(unittest.TestCase):
             'runtime_stream.c',
             'runtime_door.c',
             'runtime_zmodem.c',
+            'runtime_deadlines.c',
             'runtime_interactive.c',
             'runtime_channel.c',
             'runtime_services.c',
@@ -408,6 +409,11 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(compile_recipe('test-runtime-zmodem').count('src/runtime_zmodem.c'), 1)
         self.assertEqual(loop.count('runtime_zmodem_advance ('), 1)
         self.assertNotIn('zhost_submitted (', loop)
+        self.assertEqual(compile_recipe('test-runtime-deadlines').count('src/runtime_deadlines.c'), 1)
+        self.assertEqual(loop.count('runtime_check_session_time ('), 1)
+        self.assertEqual(loop.count('runtime_check_idle_time ('), 1)
+        self.assertNotIn('connection_time_check (', loop)
+        self.assertNotIn('connection_idle_check (', loop)
         self.assertNotIn('peers . slots', loop)
         self.assertNotIn('session.h', reachable(SRC / 'runtime_io.c'))
         self.assertNotIn('session.h', reachable(SRC / 'runtime_poll.c'))

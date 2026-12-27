@@ -22,6 +22,8 @@
 /test-runtime-door.exe
 /test-runtime-zmodem
 /test-runtime-zmodem.exe
+/test-runtime-deadlines
+/test-runtime-deadlines.exe
 /test-runtime-channel
 /test-runtime-channel.exe
 /test-runtime-services

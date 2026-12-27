@@ -8,7 +8,6 @@
 #include "connection_core.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <stdint.h>
 #include <signal.h>
 #include "board.h"
@@ -27,7 +26,7 @@
 #include "runtime_io.h"
 #include "runtime_poll.h"
 #include "runtime_peers.h"
-#include "runtime_report.h"
+#include "runtime_deadlines.h"
 #include "runtime_services.h"
 #include "runtime_completion.h"
 #include "runtime_zmodem.h"
@@ -186,56 +185,10 @@ static void drain_board_results(const RuntimeServices *services) {
     }
 }
 
-static int queue_time_notice(Connection *c, SessionNotice notice) {
-    char message[900];
-    return session_notice(&c->app, notice, 0, 0, 0, message, sizeof(message)) &&
-           runtime_interactive_write(c, message, strlen(message));
-}
-
-/* Sample busy activity once before any worker or transfer can finish. Even a
- * session with a suspended idle timer is subject to the hard time limit. */
-static int check_session_time(Connection *c, const ConnectionPolicy *policy, uint64_t now) {
-    ConnectionState state = runtime_connection_state(c);
-    ConnectionTime check = connection_time_check(policy, &c->clock, &state, now);
-    c->app.connection.session_limit_at = check.limit_at;
-    ConnectionDecision decision = check.decision;
-    if (decision == CONNECTION_DROP) {
-        return 0;
-    }
-    if (decision == CONNECTION_WARNING || decision == CONNECTION_GRACE) {
-        SessionNotice notice =
-            decision == CONNECTION_GRACE ? SESSION_NOTICE_TIME_GRACE : SESSION_NOTICE_TIME_WARNING;
-        if (!queue_time_notice(c, notice)) {
-            return 0;
-        }
-    }
-    if (connection_idle_drained(&c->clock, now)) {
-        return 0;
-    }
-    connection_busy_activity(&c->clock, &state, now);
-    return 1;
-}
-
-/* Input may have changed the session. Never reuse the pre-dispatch snapshot.
- * Mark a timed-out session closing only after its last notice is queued. */
-static int check_idle_time(Connection *c, const ConnectionPolicy *policy, uint64_t now) {
-    ConnectionState state = runtime_connection_state(c);
-    ConnectionDecision decision = connection_idle_check(policy, &c->clock, &state, now);
-    if (decision == CONNECTION_CLOSE) {
-        if (!queue_time_notice(c, SESSION_NOTICE_IDLE_CLOSED)) {
-            return 0;
-        }
-        c->app.core.closing = 1;
-    } else if (decision == CONNECTION_WARNING) {
-        return queue_time_notice(c, SESSION_NOTICE_IDLE_WARNING);
-    }
-    return 1;
-}
-
 static int advance_connection(Connection *c, uint64_t now, int *timeout,
                               RuntimeSessions *sessions) {
     const ConnectionPolicy *policy = &sessions->defaults.policy;
-    if (!check_session_time(c, policy, now)) {
+    if (!runtime_check_session_time(c, policy, now)) {
         return 0;
     }
     RuntimeChannelStep step = runtime_channel_prepare(c, now, timeout);
@@ -246,7 +199,7 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout,
         !advance_application(c, now, step == RUNTIME_CHANNEL_READY, &sessions->launcher)) {
         return 0;
     }
-    return check_idle_time(c, policy, now);
+    return runtime_check_idle_time(c, policy, now);
 }
 
 /* Accepted sockets belong to the caller until the slot takes ownership.
