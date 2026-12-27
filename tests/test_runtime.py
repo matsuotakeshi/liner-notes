@@ -598,9 +598,9 @@ def startup_log_failures(binary):
 
 
 @contextmanager
-def probe(binary, env=None, *, options=()):
+def probe(binary, env=None, *, options=(), files=()):
     process = subprocess.Popen(
-        [str(pathlib.Path(binary).resolve()), *options, '0'],
+        [str(pathlib.Path(binary).resolve()), *options, '0', *files],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -630,6 +630,28 @@ def probe(binary, env=None, *, options=()):
         errors = process.stderr.read()
         if errors:
             print(errors, file=sys.stderr)
+
+
+def session_defaults(binary):
+    """Each session receives the resolved station language and configured services."""
+    with tempfile.TemporaryDirectory(prefix='runtime-defaults-') as directory:
+        root = pathlib.Path(directory)
+        board, members = str(root / 'board'), str(root / 'members')
+        for files in ((), (board,), (board, members)):
+            with probe(binary, options=('--lang', 'en'), files=files) as (port, peers):
+                first = Client(port)
+                peers.append(first)
+                first.send(b'LANG ja\nPING\n')
+                assert first.line().startswith('表示言語: ja'.encode())
+                first.expect(b'PONG')
+                second = Client(port)
+                peers.append(second)
+                second.send(b'LANG\nREAD 1\nREGISTER sample\n')
+                assert second.line().startswith(b'Display language: en')
+                second.expect(b'ERR no article' if files else b'ERR no board')
+                second.expect(b'PASSWORD' if len(files) == 2 else b'ERR members disabled')
+                first.quit()
+    print('PASS: station language, board and member defaults on later connections')
 
 
 def slot_capacity(binary):
@@ -712,6 +734,7 @@ def run(binary):
     site_display_failures(binary)
     missing_member_file(binary)
     startup_log_failures(binary)
+    session_defaults(binary)
     slot_capacity(binary)
     decoder_slot_reuse(binary)
     deadline_output(binary)
