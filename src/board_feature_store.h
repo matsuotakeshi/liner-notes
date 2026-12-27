@@ -31,6 +31,28 @@ int feature_exec(const char *sql);
  * Return NULL on failure. The caller must finalize each returned statement. */
 sqlite3_stmt *feature_stmt(const char *sql);
 
+/** Execute a fixed write with signed int bindings on the worker connection.
+ * Start each slot at NULL, reuse it for one trusted SQL string only, and
+ * finalize it even on failure. Borrow values for this call and bind every
+ * parameter again. Return 1 on completion, 0 to stop the pass on error. */
+static inline int feature_write_ints(sqlite3_stmt **slot, const char *sql, const int *values,
+                                     int count) {
+    if (!*slot) {
+        *slot = feature_stmt(sql);
+    }
+    sqlite3_stmt *s = *slot;
+    if (!s || sqlite3_bind_parameter_count(s) != count) {
+        return 0;
+    }
+    for (int i = 0; i < count; i++) {
+        if (sqlite3_bind_int(s, i + 1, values[i]) != SQLITE_OK) {
+            return 0;
+        }
+    }
+    int rc = sqlite3_step(s);
+    return sqlite3_reset(s) == SQLITE_OK && rc == SQLITE_DONE;
+}
+
 /** Prepare a member preference query only on a healthy connection.
  * Recovery code may still need feature_stmt() while the store is unhealthy. */
 static inline sqlite3_stmt *feature_ready_stmt(const char *sql) {

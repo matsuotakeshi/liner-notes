@@ -24,25 +24,6 @@ typedef struct {
     sqlite3_stmt *complete;
 } GroupWrites;
 
-/** Rebind every numeric field. The caller owns the statement and must
- * finalize it on success or failure. Each slot belongs to one fixed SQL string. */
-static int write_group(sqlite3_stmt **slot, const char *sql, const int *values, int count) {
-    if (!*slot) {
-        *slot = feature_stmt(sql);
-    }
-    sqlite3_stmt *s = *slot;
-    if (!s || sqlite3_bind_parameter_count(s) != count) {
-        return 0;
-    }
-    for (int i = 0; i < count; i++) {
-        if (sqlite3_bind_int(s, i + 1, values[i]) != SQLITE_OK) {
-            return 0;
-        }
-    }
-    int rc = sqlite3_step(s);
-    return sqlite3_reset(s) == SQLITE_OK && rc == SQLITE_DONE;
-}
-
 /** Release the read cursor before either journal is updated. */
 static int next_move(sqlite3_stmt *s, GroupMove *move) {
     int rc = sqlite3_step(s);
@@ -72,9 +53,9 @@ static int apply_move(GroupWrites *writes, const GroupMove *move) {
     const int destination[] = {(int)move->to, (int)move->board, (int)move->from};
     const int source[] = {(int)move->board, (int)move->from};
     const int board = (int)move->board;
-    if (!write_group(&writes->add, add, destination, 3) ||
-        !write_group(&writes->remove, remove, source, 2) ||
-        !write_group(&writes->complete, complete, &board, 1) || !feature_exec("COMMIT")) {
+    if (!feature_write_ints(&writes->add, add, destination, 3) ||
+        !feature_write_ints(&writes->remove, remove, source, 2) ||
+        !feature_write_ints(&writes->complete, complete, &board, 1) || !feature_exec("COMMIT")) {
         feature_exec("ROLLBACK");
         return 0;
     }
@@ -115,7 +96,7 @@ int catalog_group_repository_delegate(uint32_t actor, uint32_t board, unsigned g
                             : "DELETE FROM delegated WHERE board=?";
     const int values[] = {(int)board, (int)group};
     sqlite3_stmt *s = NULL;
-    int ok = write_group(&s, sql, values, group ? 2 : 1);
+    int ok = feature_write_ints(&s, sql, values, group ? 2 : 1);
     sqlite3_finalize(s);
     return ok;
 }
@@ -129,7 +110,7 @@ int catalog_group_repository_move(uint32_t actor, uint32_t board, unsigned from,
         "actor=excluded.actor,source=excluded.source,destination=excluded.destination,done=0";
     const int values[] = {(int)board, (int)actor, (int)from, (int)to};
     sqlite3_stmt *s = NULL;
-    int ok = write_group(&s, sql, values, 4);
+    int ok = feature_write_ints(&s, sql, values, 4);
     sqlite3_finalize(s);
     if (!ok) {
         return 0;
