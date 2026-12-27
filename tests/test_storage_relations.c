@@ -41,6 +41,35 @@ static void record_boundaries(void) {
     assert(row_size(3, header) == 1141);
 }
 
+static void mail_record_boundaries(void) {
+    unsigned char header[128] = {0};
+    const unsigned char legacy[] = {0, 'S', 'G', 'W', 'R', 'D', 'C', 'A'};
+    for (size_t i = 0; i < sizeof(legacy); i++) {
+        header[0] = legacy[i];
+        record_put32(header + 32, 1024);
+        assert(row_size(2, header) == 1152);
+        record_put32(header + 32, 1025);
+        assert(!row_size(2, header));
+    }
+
+    /* The codec measures the frame. Mailbox replay validates the command. */
+    const char *compact = "swrdctvagux";
+    for (const char *p = compact; *p; p++) {
+        header[0] = (unsigned char)*p;
+        int multiple = *p == 'u' || *p == 'x';
+        header[2] = 16;
+        unsigned files = multiple ? 16 : (*p == 't' || *p == 'v');
+        record_put32(header + 32, 262144);
+        assert(row_size(2, header) == 128 + 262144 + 4 * files);
+        record_put32(header + 32, 262145);
+        assert(!row_size(2, header));
+        record_put32(header + 32, 0);
+        assert(row_size(2, header) == 128 + 4 * files);
+        header[2] = 17;
+        assert(row_size(2, header) == (multiple ? 0 : 128 + 4 * files));
+    }
+}
+
 static void final_partial_block(void) {
     unsigned char cached[BLOCK - 1], out[BLOCK];
     memset(cached, 'z', sizeof(cached));
@@ -466,11 +495,13 @@ int main(int argc, char **argv) {
     if (argc == 2)
         output_prefix = argv[1];
     record_boundaries();
+    mail_record_boundaries();
     final_partial_block();
     exercise(2);
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: fixed and compact mail frame limits and attachment counts");
     puts("PASS: mail block recovery after extra, gapped and missing attachments");
     puts("PASS: stream index columns and schema reopen");
     puts("PASS: schema kind limits and all 13 event tables");
