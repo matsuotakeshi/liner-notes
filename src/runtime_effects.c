@@ -32,10 +32,17 @@ static void apply_account_epoch(const RuntimePeers *peers, SessionAccountEpochs 
  * initiating session, validated by Session Core before we revoke its peers. */
 static void apply_account_changes(const RuntimePeers *peers, SessionAccountEpochs *epochs,
                                   const BoardResult *r) {
-    apply_account_epoch(peers, epochs, r->account_user2, r->account_epoch2);
-    Connection *owner = runtime_peers_at(peers, r->slot);
-    if (owner) {
-        session_core_retain_password_owner(&owner->app.core, r);
+    if (r->account_user2) {
+        apply_account_epoch(peers, epochs, r->account_user2, r->account_epoch2);
+    }
+    if (!r->account_user) {
+        return;
+    }
+    if (r->password_changed) {
+        Connection *owner = runtime_peers_at(peers, r->slot);
+        if (owner) {
+            session_core_retain_password_owner(&owner->app.core, r);
+        }
     }
     apply_account_epoch(peers, epochs, r->account_user, r->account_epoch);
 }
