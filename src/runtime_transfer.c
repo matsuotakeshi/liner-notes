@@ -87,8 +87,8 @@ int runtime_transfer_drain(RuntimeTransfer *transfer, Session *session, Terminal
             payload && session_personal_received(session, transfer->owner, payload, size);
         runtime_transfer_stop(transfer);
     }
-    session_zmodem_finish(session, transfer->success, transfer->receipt.id,
-                          transfer->receipt.size, transfer->receipt.recovery);
+    session_zmodem_finish(session, transfer->success, transfer->receipt.id, transfer->receipt.size,
+                          transfer->receipt.recovery);
     return 1;
 }
 

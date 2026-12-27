@@ -83,7 +83,8 @@ const char *zhost_personal_payload(ZHost *host, size_t *size) {
     return "a\0b";
 }
 
-int session_personal_received(Session *s, SessionTransferOwner owner, const char *data, size_t size) {
+int session_personal_received(Session *s, SessionTransferOwner owner, const char *data,
+                              size_t size) {
     assert(s == &session && owner.session == 91 && owner.user == 3 && owner.epoch == 7);
     assert(helper.live && size == 3 && !memcmp(data, "a\0b", 3));
     event('A');
