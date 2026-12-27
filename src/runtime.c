@@ -58,7 +58,6 @@ static uint64_t now_ms(void) {
 }
 #endif
 
-#define SLOTS slot_capacity
 #define CAP (INPUT_LINE_MAX + 4096)
 #define OUT_CAP (CONTENT_DISPLAY * 2)
 _Static_assert(CAP <= INT_MAX && OUT_CAP <= INT_MAX, "socket transfer count must fit int");
@@ -84,8 +83,13 @@ typedef struct {
     ZHostReceipt zreceipt;
     ConnectionTransferDrain zdrain;
 } Connection;
-static int slot_capacity;
-static Connection *connections;
+/* Only the event loop owns these slots. Count attached sockets, including
+ * those starting authentication or draining a final reply. */
+static struct {
+    Connection *slots;
+    int capacity;
+    unsigned occupied;
+} peers;
 static unsigned long next_id = 1;
 static unsigned service_port;
 static int next_zgeneration = 1;
@@ -197,6 +201,7 @@ static void drop(Connection *c) {
     OPENSSL_cleanse((char *)c + offsetof(Connection, used),
                     sizeof(*c) - offsetof(Connection, used));
     c->fd = RUNTIME_SOCKET_INVALID;
+    peers.occupied--;
 }
 static ConnectionState connection_state(Connection *c) {
     Session *s = &c->app;
@@ -269,9 +274,9 @@ typedef struct {
  * until their socket is dropped. Start each pass with a zeroed local cursor
  * so nested queries cannot affect an ongoing broadcast. */
 static int advance_cursor(ConnectionCursor *cursor) {
-    while (cursor->next < SLOTS) {
+    while (cursor->next < peers.capacity) {
         int slot = cursor->next++;
-        Connection *c = &connections[slot];
+        Connection *c = &peers.slots[slot];
         if (c->fd != RUNTIME_SOCKET_INVALID) {
             cursor->slot = slot;
             cursor->current = c;
@@ -284,12 +289,7 @@ static int advance_cursor(ConnectionCursor *cursor) {
 
 static unsigned online(void *context) {
     (void)context;
-    unsigned count = 0;
-    ConnectionCursor cursor = {0};
-    while (advance_cursor(&cursor)) {
-        count++;
-    }
-    return count;
+    return peers.occupied;
 }
 
 static void notify_all(MessageId id, uint32_t number, const char *body) {
@@ -303,10 +303,10 @@ static void notify_all(MessageId id, uint32_t number, const char *body) {
  * Session Core checks ordinary completions and password changes. Door and
  * transfer completions also require the original transport to be live. */
 static Connection *completion_slot(const BoardResult *r) {
-    if (r->slot < 0 || r->slot >= SLOTS) {
+    if (r->slot < 0 || r->slot >= peers.capacity) {
         return NULL;
     }
-    return &connections[r->slot];
+    return &peers.slots[r->slot];
 }
 
 static int live_transport_matches(const Connection *c, const BoardResult *r) {
@@ -1145,9 +1145,12 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
 /* Accepted sockets belong to the caller until the slot takes ownership.
  * Keep the raw descriptor open only if it can be attached immediately. */
 static int prepare_accepted_socket(RuntimeSocket fd) {
+    if (peers.occupied == (unsigned)peers.capacity) {
+        return -1;
+    }
     int slot = -1;
-    for (int i = 0; i < SLOTS; i++) {
-        if (connections[i].fd == RUNTIME_SOCKET_INVALID) {
+    for (int i = 0; i < peers.capacity; i++) {
+        if (peers.slots[i].fd == RUNTIME_SOCKET_INVALID) {
             slot = i;
             break;
         }
@@ -1182,7 +1185,7 @@ typedef enum { START_READY, START_REJECTED, START_LOG_FAILED } ConnectionStart;
 
 /* The caller owns the attached socket and rolls back any partial startup. */
 static ConnectionStart start_connection(int slot, LnSshServer *ssh, const SessionUiConfig *ui) {
-    Connection *c = &connections[slot];
+    Connection *c = &peers.slots[slot];
     if (!start_terminal(c, ssh)) {
         return START_REJECTED;
     }
@@ -1222,8 +1225,11 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh, const Ses
         runtime_socket_close(fd);
         return 1;
     }
-    Connection *c = &connections[slot];
+    Connection *c = &peers.slots[slot];
+    /* Count the socket before session initialization can query WHO.
+     * Failed starts use the same drop path as established connections. */
     c->fd = fd;
+    peers.occupied++;
     runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
     ConnectionStart result = start_connection(slot, ssh, ui);
     if (result != START_READY) {
@@ -1266,7 +1272,7 @@ static short socket_interests(const Connection *c, ConnectionPollPlan plan) {
 }
 
 static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
-    Connection *c = &connections[slot];
+    Connection *c = &peers.slots[slot];
     Session *s = &c->app;
     ConnectionPollInput input = {.window = receive_window(c),
                                  .queued = c->pending.queued,
@@ -1370,7 +1376,7 @@ static int dispatch_poll(const RuntimePoll *poll, RuntimeSocket listener, LnSshS
         int slot = poll->slots[i];
         short events = poll->fds[i].revents;
         if (slot >= 0) {
-            handle_socket(&connections[slot], events);
+            handle_socket(&peers.slots[slot], events);
         } else if (slot == WAKE_LISTENER) {
             plain_ready = events & POLLIN;
         } else if (slot == WAKE_SSH) {
@@ -1478,9 +1484,9 @@ static int prepare_services(const RuntimeOptions *options) {
         fprintf(stderr, "limits: invalid configuration\n");
         return 2;
     }
-    slot_capacity = (int)ln_limit_default("CONNECTIONS", CONNECTION_MAX, CONNECTION_DEFAULT);
-    connections = calloc((size_t)slot_capacity, sizeof(*connections));
-    if (!connections) {
+    peers.capacity = (int)ln_limit_default("CONNECTIONS", CONNECTION_MAX, CONNECTION_DEFAULT);
+    peers.slots = calloc((size_t)peers.capacity, sizeof(*peers.slots));
+    if (!peers.slots) {
         fprintf(stderr, "cannot allocate connection slots\n");
         return 1;
     }
@@ -1629,10 +1635,10 @@ static int start_board_services(RuntimeOptions *options) {
 
 /* Slots start empty. Announce the bound port only after socket setup succeeds. */
 static int open_listener(struct sockaddr_in addr, const char *bind_address, RuntimeSocket *out) {
-    for (int i = 0; i < SLOTS; i++) {
-        connections[i].fd = RUNTIME_SOCKET_INVALID;
+    for (int i = 0; i < peers.capacity; i++) {
+        peers.slots[i].fd = RUNTIME_SOCKET_INVALID;
     }
-    if (runtime_socket_listen(addr, bind_address, SLOTS, out, &service_port)) {
+    if (runtime_socket_listen(addr, bind_address, peers.capacity, out, &service_port)) {
         return 1;
     }
     printf("LISTEN %s %u\n", bind_address, service_port);
@@ -1645,7 +1651,7 @@ static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server) {
     while (advance_cursor(&cursor)) {
         drop(cursor.current);
     }
-    free(connections);
+    free(peers.slots);
 #ifndef _WIN32
     for (int i = 0; i < 25 && (zhost_pending() || doors_pending()); i++) {
         zhost_reap(now_ms());
