@@ -418,10 +418,9 @@ static int insert_event_row(RecordWriter *writer, sqlite3_int64 offset, const un
     Store *s = writer->store;
     const EventRowLayout layout = event_row_layout(s->kind);
     const unsigned text_size = layout.text ? record_get32(r + layout.text - 4) : 0;
-    if (n != layout.bytes || !r[0] || r[1] > (layout.context ? 1 : 0) ||
-        r[2] || r[3] || text_size > layout.limit || memchr(r + layout.text, 0, text_size) ||
-        event_sum(r, n) != record_get32(r + n - 4) ||
-        !event_padding_valid(r, layout, text_size)) {
+    if (n != layout.bytes || !r[0] || r[1] > (layout.context ? 1 : 0) || r[2] || r[3] ||
+        text_size > layout.limit || memchr(r + layout.text, 0, text_size) ||
+        event_sum(r, n) != record_get32(r + n - 4) || !event_padding_valid(r, layout, text_size)) {
         return 0;
     }
     sqlite3_stmt *q = begin_record_insert(writer, offset, "?,?,?,?,?,?,?,?,?,?,?");
