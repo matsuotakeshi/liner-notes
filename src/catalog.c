@@ -272,8 +272,9 @@ int catalog_under(uint32_t id, uint32_t parent) {
     return 0;
 }
 int catalog_sigop(uint32_t id, uint32_t user) {
-    if (!catalog_exists(id) || !user || !members_approved(user) || moderation_suspended(user))
+    if (!catalog_exists(id) || !user || !members_approved(user) || moderation_suspended(user)) {
         return 0;
+    }
     for (uint32_t n = id; n; n = boards[n].parent)
         if (catalog_exists(n) && sigops[n] == user)
             return 1;
