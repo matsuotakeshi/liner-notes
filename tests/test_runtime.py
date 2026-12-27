@@ -589,6 +589,43 @@ def missing_member_file(binary):
     print('PASS: member file requirement and service startup order with and without a board')
 
 
+def ssh_before_journal(binary):
+    """The port enables SSH. Only an enabled listener can reject setup before the journal."""
+    executable = str(pathlib.Path(binary).resolve())
+    port = ['--ssh-port', '2222']
+    keys = ['--ssh-member-keys', 'missing-map']
+    host = ['--ssh-host-key', 'missing-host-key']
+    invalid = ['--ssh-bind', '::1']
+    requires = b'SSH requires members, a host key and numeric IPv4 bind'
+    setup = b'SSH setup failed:'
+    journal = b'userlog: cannot open/lock/validate'
+    cases = [
+        ([*invalid, *keys], 1, journal),
+        ([*host, *keys, *invalid], 1, journal),
+        ([*port, *keys], 2, requires),
+        ([*port, *keys, *host, *invalid], 2, requires),
+        ([*port, *host], 2, setup),
+        ([*keys, *host, *port], 2, setup),
+    ]
+    for args, status, reason in cases:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            log = root / 'bad-log'
+            log.write_bytes(b'bad')
+            result = subprocess.run(
+                [executable, *args, '--user-log', log.name, '0', 'board', 'members'],
+                cwd=root,
+                capture_output=True,
+                timeout=10,
+            )
+            assert result.returncode == status and not result.stdout, (args, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (args, result)
+            assert log.read_bytes() == b'bad'
+            if status == 2:
+                assert list(root.iterdir()) == [log], (args, list(root.iterdir()))
+    print('PASS: disabled SSH, listener prerequisites and setup failure before journal access')
+
+
 def startup_log_failures(binary):
     """Check which journal is opened first without reaching the listener."""
     cases = [
@@ -848,6 +885,7 @@ def run(binary):
     endpoint_before_storage(binary)
     site_display_failures(binary)
     missing_member_file(binary)
+    ssh_before_journal(binary)
     startup_log_failures(binary)
     listener_startup(binary)
     session_defaults(binary)
