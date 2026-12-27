@@ -46,6 +46,29 @@ static void mixed_events(void) {
     assert(ready.next == 0);
 }
 
+/* The cursor can stop between listeners. A wakeup uses one count and a
+ * descriptor numbered zero must not be mistaken for an absent listener. */
+static void interleaved_listeners(void) {
+    RuntimePoll batch = {0};
+    add_event(&batch, RUNTIME_POLL_SSH, POLLIN);
+    add_event(&batch, 4, POLLOUT);
+    add_event(&batch, RUNTIME_POLL_WAKE, POLLIN);
+    assert(runtime_poll_watch(&batch, 0, POLLIN, RUNTIME_POLL_LISTENER));
+    batch.fds[3].revents = POLLIN | POLLHUP;
+
+    RuntimeReady ready = {.remaining = 4};
+    assert(runtime_poll_next(&batch, &ready) && ready.slot == 4);
+    assert(ready.ssh_ready && !ready.plain_ready && ready.remaining == 2);
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.ssh_ready && ready.plain_ready && ready.remaining == 0);
+
+    /* Even a leftover event bit beyond the reported count is ignored. */
+    ready = (RuntimeReady){.remaining = 3};
+    assert(runtime_poll_next(&batch, &ready) && ready.slot == 4);
+    assert(!runtime_poll_next(&batch, &ready));
+    assert(ready.ssh_ready && !ready.plain_ready && ready.next == 3);
+}
+
 static void capacity(void) {
     RuntimePoll batch = {0};
     assert(!runtime_poll_watch(&batch, 1, POLLIN, CONNECTION_MAX));
@@ -74,6 +97,7 @@ static void capacity(void) {
 
 int main(void) {
     mixed_events();
+    interleaved_listeners();
     capacity();
     puts("PASS: poll wakeups, listener readiness, slot order and bounded descriptor reuse");
     return 0;
