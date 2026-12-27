@@ -182,14 +182,26 @@ def run(binary, sqlite):
             auth(a, 'alice')
             expect(a, 'GATHER READ', b'ERR feature disabled')
             # A hole and an unfinished command must not delay scheduled shutdown.
-            with closing(Client(server.port)) as middle, closing(Client(server.port)) as tail:
+            with ExitStack() as clients:
+                middle = clients.enter_context(closing(Client(server.port)))
+                tail = clients.enter_context(closing(Client(server.port)))
+                member = clients.enter_context(closing(Client(server.port)))
+                auth(member, 'bob')
+                last_login = rows(a, 'USERLOG 2')[1].split()
+                assert last_login[3:5] == [b'2', b'L'], last_login
                 middle.quit()
                 tail.send(b'PING\nPI')
                 tail.expect(b'PONG')
                 expect(a, 'SHUTDOWN 1 activity-test', b'SHUTDOWN SCHEDULED 1')
                 assert server.proc.wait(timeout=8) == 0
-                for client in (a, tail):
+                for client in (a, tail, member):
                     assert not client.buf and not client.sock.recv(1)
+        # A scheduled stop must record a clean end for the member beyond the hole.
+        with closing(start()) as server, closing(Client(server.port)) as a:
+            auth(a, 'alice')
+            history = rows(a, 'USERLOG 2')
+            assert history[1].split()[2:5] == [last_login[2], b'2', b'E'], history
+            assert history[2].split() == last_login, history
     print(
         'PASS: activity commands, retained Gather/restart, USERLOG policies, runtime controls; '
         + ('SQLite' if sqlite else 'journals')
