@@ -20,8 +20,8 @@ typedef struct {
 
 typedef enum {
     RUNTIME_START_READY,
-    RUNTIME_START_REJECTED,   /**< Reject this connection only. */
-    RUNTIME_START_LOG_FAILED  /**< The event loop must also report failure. */
+    RUNTIME_START_REJECTED,  /**< Reject this connection only. */
+    RUNTIME_START_LOG_FAILED /**< The event loop must also report failure. */
 } RuntimeStart;
 
 /** Open the channel before issuing an ID. Publish only a registered session.

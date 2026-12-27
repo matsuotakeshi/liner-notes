@@ -19,7 +19,13 @@ struct LnSsh {
     int unused;
 };
 
-typedef enum { STAGE_CHANNEL_ERROR, STAGE_EXHAUSTED, STAGE_INACTIVE, STAGE_LOG_ERROR, STAGE_ACTIVE } Stage;
+typedef enum {
+    STAGE_CHANNEL_ERROR,
+    STAGE_EXHAUSTED,
+    STAGE_INACTIVE,
+    STAGE_LOG_ERROR,
+    STAGE_ACTIVE
+} Stage;
 static Stage stage;
 static Connection *peer;
 static SessionUiConfig ui;
@@ -209,7 +215,8 @@ static void check_stage(Stage step, RuntimeStart outcome, int scheduled, const c
     used = 0;
     runtime_connection_dispose(peer);
     assert(!strcmp(events, "DT-SAEB"));
-    assert(!peers.occupied && !peers.scan_end && !peer->owner && peer->fd == RUNTIME_SOCKET_INVALID);
+    assert(!peers.occupied && !peers.scan_end && !peer->owner &&
+           peer->fd == RUNTIME_SOCKET_INVALID);
     runtime_socket_close(client);
     runtime_peers_dispose(&peers);
     peer = NULL;

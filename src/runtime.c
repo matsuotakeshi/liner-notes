@@ -178,7 +178,8 @@ static int accept_connection(RuntimeSocket listener, LnSshServer *ssh,
         return 1;
     }
     runtime_socket_format_peer(&peer, c->peer, sizeof(c->peer));
-    RuntimeStart result = runtime_connection_start(c, slot, ssh, sessions, ssh_authenticate, now_ms);
+    RuntimeStart result =
+        runtime_connection_start(c, slot, ssh, sessions, ssh_authenticate, now_ms);
     if (result != RUNTIME_START_READY) {
         drop(c);
     }
