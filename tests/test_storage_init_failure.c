@@ -67,6 +67,21 @@ static void cached_block_queries(void) {
     assert(sql(s.db, "ROLLBACK;UPDATE streams SET length=8192 WHERE id=4294967297"));
     assert(length_refresh(&s) && s.length == 2 * BLOCK);
     assert(block_read(&s, wide, copy) && !memcmp(copy, block, BLOCK));
+    /* Deletion must affect only this stream, even on repeated use. */
+    assert(sql(s.db, "BEGIN"));
+    assert(delete_stream_blocks(&s));
+    assert(!block_read(&s, 0, copy));
+    assert(sql(s.db, "ROLLBACK"));
+    assert(block_read(&s, 0, copy) && copy[0] == 1);
+    assert(sql(s.db, "CREATE TEMP TRIGGER retain BEFORE DELETE ON blocks "
+                     "BEGIN SELECT RAISE(ABORT,'retain'); END"));
+    assert(!delete_stream_blocks(&s));
+    idle_statements(s.db);
+    assert(sql(s.db, "DROP TRIGGER retain"));
+    assert(delete_stream_blocks(&s));
+    assert(!block_read(&s, 0, copy));
+    s.id = 1;
+    assert(block_read(&s, 0, copy) && !memcmp(copy, zero, BLOCK));
     release_stream_buffers(&s);
     assert(!sqlite3_next_stmt(s.db, NULL));
     assert(sqlite3_close(s.db) == SQLITE_OK);
@@ -104,6 +119,37 @@ static void overwrite_blocks(int fd, unsigned char *expected) {
     assert(storage_read(fd, patch, 1) < 0 && errno == EIO);
 }
 
+static sqlite3_int64 stream_revision(Store *s) {
+    sqlite3_stmt *q = NULL;
+    assert(sqlite3_prepare_v2(s->db, "SELECT revision FROM streams WHERE id=?", -1, &q, NULL) ==
+           SQLITE_OK);
+    assert(sqlite3_bind_int64(q, 1, s->id) == SQLITE_OK);
+    assert(sqlite3_step(q) == SQLITE_ROW);
+    sqlite3_int64 revision = sqlite3_column_int64(q, 0);
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+    return revision;
+}
+
+static void reject_sync_update(int fd, unsigned char digest[32]) {
+    Store *s = lookup(fd);
+    assert(s && !s->dirty);
+    sqlite3_int64 before = stream_revision(s);
+    assert(storage_write(fd, "a", 1) == 1 && !storage_sync(fd));
+    assert(storage_write(fd, "bc", 2) == 2 && !storage_sync(fd));
+    assert(!storage_sync(fd) && stream_revision(s) == before + 2);
+    assert(s->committed == 3 && storage_signature(fd, digest) == 1);
+
+    /* Block writes succeed. Reject the metadata change that would publish them. */
+    assert(sql(s->db, "CREATE TEMP TRIGGER reject_length BEFORE UPDATE ON streams "
+                      "BEGIN SELECT RAISE(ABORT,'length'); END"));
+    assert(storage_write(fd, "def", 3) == 3);
+    assert(storage_sync(fd) < 0 && errno == EIO);
+    assert(s->broken && s->dirty && s->committed == 3);
+    assert(sqlite3_get_autocommit(s->db) && stream_revision(s) == before + 2);
+    assert(storage_sync(fd) < 0 && errno == EIO);
+    idle_statements(s->db);
+}
+
 static void verify_block_rollback(const char *path) {
     unsigned char expected[2 * BLOCK + 3];
     unsigned char copy[sizeof(expected)];
@@ -114,6 +160,21 @@ static void verify_block_rollback(const char *path) {
     assert(storage_probe(path, copy, sizeof(copy)));
     assert(!memcmp(copy, expected, sizeof(copy)));
     puts("PASS: cross-block overwrite, short final read and rollback on the second block");
+}
+
+static void verify_sync_rollback(const char *path) {
+    int fd = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0);
+    unsigned char before[32], after[32];
+    reject_sync_update(fd, before);
+    assert(!storage_close(fd));
+    fd = storage_open(path, O_RDONLY, 0);
+    assert(fd >= 0);
+    char copy[4];
+    assert(storage_read(fd, copy, sizeof(copy)) == 3 && !memcmp(copy, "abc", 3));
+    assert(storage_signature(fd, after) == 1 && !memcmp(before, after, sizeof(before)));
+    assert(!storage_close(fd));
+    puts("PASS: repeated sync, clean revision and metadata update rollback on reopen");
 }
 
 static void reopen_body(const char *path) {
@@ -296,6 +357,9 @@ int main(int argc, char **argv) {
     written = snprintf(path, sizeof(path), "%s-blocks", argv[1]);
     assert(written > 0 && written < (int)sizeof(path));
     verify_block_rollback(path);
+    written = snprintf(path, sizeof(path), "%s-sync", argv[1]);
+    assert(written > 0 && written < (int)sizeof(path));
+    verify_sync_rollback(path);
     written = snprintf(path, sizeof(path), "%s-import", argv[1]);
     assert(written > 0 && written < (int)sizeof(path));
     import_and_replace(path);
