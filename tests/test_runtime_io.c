@@ -123,6 +123,39 @@ static void channel_pressure(void) {
     runtime_io_dispose(&io);
 }
 
+static ConnectionPollPlan plan(int closing, int held, int zmodem) {
+    ConnectionPollInput input = {.window = runtime_io_window(&io),
+                                 .queued = io.pending.queued,
+                                 .output_capacity = sizeof(io.output),
+                                 .closing = closing,
+                                 .ssh_input_held = held,
+                                 .zmodem = zmodem};
+    return connection_poll_plan(input);
+}
+
+static void poll_pressure(void) {
+    size_t half = sizeof(io.output) / 2;
+    io.used = sizeof(io.input) - 1;
+    io.pending.queued = io.pending.highwater = half + 1;
+    ConnectionPollPlan next = plan(0, 0, 0);
+    assert(!next.drop && !next.plain_read && next.plain_write);
+    assert(io.pending.queued == half + 1 && io.used == sizeof(io.input) - 1);
+
+    /* Resume reads exactly at the output threshold, unless closing. */
+    io.pending.queued = half;
+    next = plan(0, 0, 0);
+    assert(!next.drop && next.plain_read && next.plain_write);
+    next = plan(1, 0, 0);
+    assert(!next.drop && !next.plain_read && next.plain_write);
+    io.used = sizeof(io.input);
+    assert(plan(0, 0, 0).drop);
+    assert(!plan(0, 1, 0).drop);
+    assert(!plan(0, 0, 1).drop);
+    runtime_io_discard_output(&io);
+    assert(plan(1, 1, 1).drop);
+    runtime_io_dispose(&io);
+}
+
 static void clear_suffix(void) {
     const unsigned char payload[] = {7, 0, 255, 9, 10, 99};
     memcpy(io.input, payload, sizeof(payload));
@@ -150,6 +183,7 @@ static void clear_suffix(void) {
 int main(void) {
     plain_duplex();
     channel_pressure();
+    poll_pressure();
     clear_suffix();
     puts("PASS: short I/O, retry, SSH input pressure, slot reuse and buffer erasure");
     return 0;
