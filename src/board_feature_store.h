@@ -37,16 +37,22 @@ static inline sqlite3_stmt *feature_ready_stmt(const char *sql) {
     return feature_ready() ? feature_stmt(sql) : NULL;
 }
 
-/** Prepare on a healthy connection and bind the first numeric key without
- * narrowing it. The repository validates the key and finalizes the returned
- * statement. Return NULL on preparation or binding failure. */
-static inline sqlite3_stmt *feature_ready_key_stmt(const char *sql, uint32_t key) {
-    sqlite3_stmt *s = feature_ready_stmt(sql);
+/** Bind the first numeric key on the worker connection without narrowing it.
+ * Like feature_stmt(), this does not check store health. The repository
+ * validates the key and finalizes the returned statement. Return NULL on
+ * preparation or binding failure. */
+static inline sqlite3_stmt *feature_key_stmt(const char *sql, uint32_t key) {
+    sqlite3_stmt *s = feature_stmt(sql);
     if (s && sqlite3_bind_int64(s, 1, key) != SQLITE_OK) {
         sqlite3_finalize(s);
         return NULL;
     }
     return s;
+}
+
+/** As feature_key_stmt(), but refuse to prepare on an unhealthy connection. */
+static inline sqlite3_stmt *feature_ready_key_stmt(const char *sql, uint32_t key) {
+    return feature_ready() ? feature_key_stmt(sql, key) : NULL;
 }
 
 #endif
