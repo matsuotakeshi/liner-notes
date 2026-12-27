@@ -378,6 +378,31 @@ static void verify_pending_rows(const char *database_path) {
     }
 }
 
+/* A retention snapshot has a physical descriptor even with SQLite enabled.
+ * It can supply a replacement but cannot be a destination stream. */
+static void reject_snapshot_target(const char *database_path) {
+    char source[PATH_MAX], target[PATH_MAX];
+    int n = snprintf(source, sizeof(source), "%s.retaining-source", database_path);
+    assert(n > 0 && n < (int)sizeof(source));
+    n = snprintf(target, sizeof(target), "%s.retaining-target", database_path);
+    assert(n > 0 && n < (int)sizeof(target));
+
+    int fd = storage_open(source, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0 && !lookup(fd));
+    assert(storage_write(fd, "new", 3) == 3 && !storage_close(fd));
+    assert(storage_rename(source, target) < 0 && errno == EINVAL);
+    assert(access(target, F_OK) < 0 && errno == ENOENT);
+
+    fd = storage_open(target, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0 && !lookup(fd));
+    assert(storage_write(fd, "old", 3) == 3 && !storage_close(fd));
+    assert(storage_rename(source, target) < 0 && errno == EINVAL);
+    char copy[3];
+    assert(storage_probe(target, copy, sizeof(copy)) && !memcmp(copy, "old", 3));
+    assert(storage_probe(source, copy, sizeof(copy)) && !memcmp(copy, "new", 3));
+    assert(!unlink(source) && !unlink(target));
+}
+
 /* Reject header deletion after removal of the old event. The same
  * physical replacement must remain available for a successful retry. */
 static void replace_structured_stream(const char *database_path) {
@@ -438,6 +463,7 @@ static void structured_import(const char *database_path) {
     assert(storage_probe(path, saved, sizeof(saved)) && !memcmp(saved, "RTBOARD5", 8));
     puts("PASS: repeated board header sync and rejected update on reopen");
     verify_pending_rows(database_path);
+    reject_snapshot_target(database_path);
     replace_structured_stream(database_path);
     puts("PASS: structured replacement rollback and retry");
     const char *slash = strrchr(database_path, '/');
