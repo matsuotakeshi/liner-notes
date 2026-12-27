@@ -775,11 +775,19 @@ def member_keys(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
         source.write_bytes(
-            journal([account(1, b'owner'), account(2, b'other'), account(3, b'waiting', True)])
+            journal(
+                [
+                    account(1, b'owner'),
+                    account(2, b'other'),
+                    account(3, b'waiting', True),
+                    account(4, b'retired'),
+                    row('X', 4, values=[(8, 3), (12, 4), (16, 123)]),
+                ]
+            )
         )
         keys = Path(tmp) / 'keys'
         proof = '0123456789abcdef' * 4
-        valid = f'# comment\n 1\t{proof} # owner\r\n3 {proof}\n'
+        valid = f'# comment\n 1\t{proof} # owner\r\n3 {proof}\n4 {proof}\n'
         keys.write_bytes(valid.encode())
         keys.chmod(0o600)
         subprocess.run([binary, source, 'keys', keys], check=True)

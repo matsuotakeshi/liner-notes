@@ -229,6 +229,10 @@ static void check_key_list(const char *path, int valid) {
 #endif
     assert(members_key_auth("owner", proof) == valid);
     assert(!members_key_auth("other", proof));
+    assert(members_pending(3) && members_deleted(4) && members_find("retired") == 4);
+    assert(!members_key_auth("retired", proof));
+    assert(!members_key_auth("missing", proof));
+    assert(!members_key_auth("Owner", proof));
     assert(!members_key_auth("waiting", proof));
     assert(!members_key_auth("owner", NULL));
     assert(!members_key_auth("owner", proof + 1));
