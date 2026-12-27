@@ -336,7 +336,7 @@ int members_set_mail_notify(uint32_t user, int deny) {
     return 1;
 }
 static unsigned kick_calls, kick_writes;
-static uint32_t kick_read_failure;
+static uint32_t kick_read_failure, index_override;
 int moderation_chat_kick(uint32_t user, uint32_t actor) {
     assert(actor == 1 && admin && !moderation_suspended(actor));
     assert(members_name(user) && user != actor && !moderation_protected(user));
@@ -597,6 +597,9 @@ const char *members_name(uint32_t id) {
 }
 /* Match the fixture's allocated names independently of account reads. */
 uint32_t members_find(const char *name) {
+    if (index_override) {
+        return index_override;
+    }
     for (uint32_t id = 1; id <= count && id < 15; id++) {
         if (present[id] && !strcmp(names[id], name)) {
             return id;
@@ -661,7 +664,7 @@ static MemberActor reset(void) {
     chat_action = CHAT_PREF_QUERY;
     chat_login[0] = 0;
     kick_calls = kick_writes = 0;
-    kick_read_failure = 0;
+    kick_read_failure = index_override = 0;
     count = 14;
     epoch = 9;
     admin = 1;
@@ -2186,6 +2189,21 @@ static void chat_kick_exact_target(void) {
     cleared(&out, sizeof(out));
     assert(kick_calls == 3 && kick_writes == 3);
     puts("PASS: exact chat removal targets across case variants, gaps and last allocated ID");
+}
+
+static void chat_kick_index_consistency(void) {
+    const uint32_t bad_targets[] = {14, 3, 15, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(bad_targets) / sizeof(bad_targets[0]); i++) {
+        MemberActor actor = reset();
+        MemberChatKick out;
+        index_override = bad_targets[i];
+        memset(&out, 0x7f, sizeof(out));
+        assert(member_core_chat_kick(&actor, "user2", &out) == MEMBER_CORE_STORAGE);
+        cleared(&out, sizeof(out));
+        assert(!kick_calls && !kick_writes && !mod_count);
+        assert(target_reads == (index_override <= count ? 1u : 0u));
+    }
+    puts("PASS: no chat order for mismatched, missing or out-of-range account index entries");
 }
 
 static void chat_kick_authority(void) {
@@ -3715,6 +3733,7 @@ int main(void) {
     notification_failures();
     chat_kick_success();
     chat_kick_exact_target();
+    chat_kick_index_consistency();
     chat_kick_authority();
     chat_kick_failures();
     chat_settings_snapshots();
