@@ -113,6 +113,18 @@ static void plain(void) {
     reject = 0;
 }
 
+/* A hangup during SSH setup must not release application data or detach
+ * the channel. The connection owner still has to dispose of it. */
+static void closed_during_setup(void) {
+    int timeout = 19;
+    peer.ssh = &channel;
+    channel.result = LN_SSH_CLOSED;
+    assert(runtime_channel_prepare(&peer, 123, &timeout) == RUNTIME_CHANNEL_CLOSED);
+    assert(peer.ssh == &channel && timeout == 19);
+    expect("rc");
+    peer.ssh = NULL;
+}
+
 static void negotiate(void) {
     int timeout = 19;
     peer.ssh = &channel;
@@ -167,6 +179,7 @@ static void controls(void) {
 int main(void) {
     peer.fd = 7;
     plain();
+    closed_during_setup();
     negotiate();
     controls();
     puts("PASS runtime channel: poll order, SSH setup, holds, dimensions and shutdown");
