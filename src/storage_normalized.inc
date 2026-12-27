@@ -88,14 +88,18 @@ static int normal_schema(sqlite3 *db) {
         "CREATE TABLE IF NOT EXISTS member_event_groups(stream INTEGER NOT NULL,offset INTEGER NOT NULL,group_id INTEGER NOT NULL CHECK(typeof(group_id)='integer' AND group_id BETWEEN 1 AND 100),PRIMARY KEY(stream,offset,group_id),FOREIGN KEY(stream,offset) REFERENCES member_records(stream,offset) ON DELETE CASCADE) WITHOUT ROWID;CREATE INDEX IF NOT EXISTS member_event_group_lookup ON member_event_groups(group_id,stream,offset);");
 }
 
+/* Decode each little-endian word once. Insert from the lowest group upward
+ * and stop at the first failed child, as for a single legacy word. */
 static int write_member_groups(sqlite3_stmt *q, const unsigned char *words, unsigned maximum) {
-    for (unsigned group = 1; group <= maximum; group++) {
-        GroupBit bit = group_bit(group);
-        if (!(record_get32(words + 4 * bit.word) & bit.mask)) {
-            continue;
-        }
-        if (sqlite3_bind_int(q, 3, (int)group) != SQLITE_OK || !insert_record_child(q)) {
-            return 0;
+    for (unsigned first = 1; first <= maximum; first += 32, words += 4) {
+        uint32_t bits = record_get32(words);
+        for (unsigned group = first; bits && group <= maximum; group++, bits >>= 1) {
+            if (!(bits & 1)) {
+                continue;
+            }
+            if (sqlite3_bind_int(q, 3, (int)group) != SQLITE_OK || !insert_record_child(q)) {
+                return 0;
+            }
         }
     }
     return 1;
