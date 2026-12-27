@@ -651,6 +651,14 @@ def session_defaults(binary):
                 second.expect(b'ERR no article' if files else b'ERR no board')
                 second.expect(b'PASSWORD' if len(files) == 2 else b'ERR members disabled')
                 first.quit()
+                # The member-enabled station is still waiting for the second
+                # client's password. The replacement must see both live slots.
+                replacement = Client(port)
+                peers.append(replacement)
+                assert replacement.greeting == b'RTBBS-PROBE 3'
+                replacement.send(b'WHO\n')
+                replacement.expect(b'WHO 2')
+                replacement.quit()
         # Reuse the vacated slot while the other connection is still in Japanese.
         options = ('--lang', 'en', '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm')
         with probe(binary, options=options, files=(board, members)) as (port, peers):
