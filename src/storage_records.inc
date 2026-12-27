@@ -104,11 +104,14 @@ static int insert_record_child(sqlite3_stmt *q) {
 typedef struct {
     Store *store;
     sqlite3_stmt *parent;
+    const struct NormalSpec *layout;
+    sqlite3_stmt *attributes;
     sqlite3_stmt *children;
 } RecordReader;
 
 static void close_record_reader(RecordReader *reader) {
     sqlite3_finalize(reader->children);
+    sqlite3_finalize(reader->attributes);
     sqlite3_finalize(reader->parent);
 }
 

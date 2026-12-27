@@ -6,7 +6,7 @@ typedef struct {
     const char *name;
     unsigned at, width;
 } NormalField;
-typedef struct {
+typedef struct NormalSpec {
     const char *table, *parent, *events;
     unsigned bytes, count;
     const NormalField *fields;
@@ -207,10 +207,9 @@ static int normal_select(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
     return 1;
 }
 
-static sqlite3_stmt *normal_statement(Store *s, sqlite3_int64 offset, const NormalSpec *spec,
-                                      int writing) {
+static sqlite3_stmt *prepare_normal_stream(Store *s, const NormalSpec *spec, int writing) {
     char query[1024];
-    return normal_query(spec, writing, query, sizeof(query)) ? prepare_record_at(s, offset, query)
+    return normal_query(spec, writing, query, sizeof(query)) ? prepare_record_stream(s, query)
                                                              : NULL;
 }
 
@@ -220,8 +219,8 @@ static int write_normal_fields(Store *s, sqlite3_int64 offset, int event, const 
     if (!spec || bytes != spec->bytes) {
         return 0;
     }
-    sqlite3_stmt *q = normal_statement(s, offset, spec, 1);
-    int ok = q && normal_insert(q, spec, s->kind, event, a);
+    sqlite3_stmt *q = prepare_normal_stream(s, spec, 1);
+    int ok = bind_record_offset(q, offset) && normal_insert(q, spec, s->kind, event, a);
     sqlite3_finalize(q);
     if (!ok || s->kind != 3) {
         return ok;
@@ -240,9 +239,21 @@ static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int ev
         return 0;
     }
     *bytes = spec->bytes;
-    sqlite3_stmt *q = normal_statement(s, offset, spec, 0);
-    int ok = q && normal_select(q, spec, s->kind, event, a);
-    sqlite3_finalize(q);
+    /* The descriptors are static. Keep just the last layout, even when
+     * adjacent events use different codes for the same columns. */
+    if (reader->layout != spec) {
+        sqlite3_finalize(reader->attributes);
+        reader->attributes = prepare_normal_stream(s, spec, 0);
+        reader->layout = reader->attributes ? spec : NULL;
+    }
+    sqlite3_stmt *q = reader->attributes;
+    if (!bind_record_offset(q, offset)) {
+        return 0;
+    }
+    int ok = normal_select(q, spec, s->kind, event, a);
+    if (sqlite3_reset(q) != SQLITE_OK) {
+        return 0;
+    }
     if (!ok || s->kind != 3) {
         return ok;
     }
