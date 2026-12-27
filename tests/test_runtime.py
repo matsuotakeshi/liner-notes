@@ -658,8 +658,9 @@ def slot_capacity(binary):
     """Reject excess connections without disturbing a queued line or stealing a slot."""
     env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '3'}
     with probe(binary, env) as (port, peers):
-        for _ in range(3):
+        for session_id in range(1, 4):
             peers.append(Client(port))
+            assert peers[-1].greeting == f'RTBBS-PROBE {session_id}'.encode()
         anchor = peers[1]
         for turn in range(6):
             tag = f'queued-{turn}'.encode()
@@ -679,6 +680,8 @@ def slot_capacity(binary):
             anchor.expect(b'WHO 2')
             peers[slot] = Client(port)
             assert peers[slot].greeting != old.greeting
+            # A rejected connection must not consume the next session ID.
+            assert peers[slot].greeting == f'RTBBS-PROBE {turn + 4}'.encode()
             peers[slot].send(b'WHO\n')
             peers[slot].expect(b'WHO 3')
         for peer in peers:
