@@ -14,6 +14,35 @@ from test_runtime import Client as RawClient
 from test_telnet import Client
 
 
+def independent_charsets(port, first, codec):
+    """A saved preference and an explicit override have different logout behavior."""
+    second = Client(port)
+    try:
+        assert "日本語の案内".encode(codec) in second.until()
+        first.cmd("LANG en")
+        second.cmd("LANG en")
+        utf8 = b"CHARSET UTF-8\r\n"
+        default = f"CHARSET {codec}\r\n".encode()
+        assert utf8 in first.cmd("CHARSET UTF-8")
+        first.send(b"REGISTER reader\r\nverified-reader-4812\r\n")
+        assert b"Logged in as reader" in first.until()
+        first.cmd("CHARSET SAVE", b"CHARSET SAVED\r\n")
+        first.until()
+        first.cmd("LOGOUT")
+        assert utf8 in first.cmd("CHARSET")
+        assert default in second.cmd("CHARSET")
+
+        second.cmd("LOGIN reader", b"> ")
+        second.send(b"verified-reader-4812\r\n")
+        restored = second.until()
+        assert restored.index(utf8) < restored.index(b"Logged in as reader")
+        assert default in second.cmd("LOGOUT")
+        assert default in second.cmd("CHARSET")
+        assert utf8 in first.cmd("CHARSET")
+    finally:
+        second.close()
+
+
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="ln-charset-") as folder:
         root = Path(folder)
@@ -166,6 +195,7 @@ def run(binary):
             try:
                 welcome = client.until()
                 assert "日本語の案内".encode(codec) in welcome
+                independent_charsets(server.port, client, codec)
             finally:
                 client.close()
                 server.close()
