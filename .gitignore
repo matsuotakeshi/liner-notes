@@ -12,6 +12,12 @@
 /test-runtime-io.exe
 /test-runtime-peers
 /test-runtime-peers.exe
+/test-runtime-report
+/test-runtime-report.exe
+/test-runtime-effects
+/test-runtime-effects.exe
+/test-runtime-stream
+/test-runtime-stream.exe
 /vaultctl
 /memberctl
 /generate-scale
