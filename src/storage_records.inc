@@ -50,6 +50,9 @@ static int insert_record_child(sqlite3_stmt *q) {
     return sqlite3_step(q) == SQLITE_DONE && sqlite3_reset(q) == SQLITE_OK;
 }
 
+/* Vault insert verification uses a private row buffer and the same reader. */
+static int row_load(Store *s, sqlite3_int64 at);
+
 #include "storage_normalized.inc"
 #include "storage_vault.inc"
 static int row_schema(sqlite3 *db) {
@@ -227,21 +230,6 @@ static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     s->row_at = offset;
     s->row_bytes = bytes;
     return 1;
-}
-
-static int load_event_row(Store *s, sqlite3_int64 at) {
-    char query[350];
-    snprintf(
-        query, sizeof(query),
-        "SELECT offset,event_type,sequence,actor_id,target_id,created_at,text,checksum,flags,context_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
-        row_tables[s->kind]);
-    sqlite3_stmt *q = prepare_record_at(s, at, query);
-    if (!q) {
-        return 0;
-    }
-    int ok = sqlite3_step(q) == SQLITE_ROW && decode_event_row(s, at, q);
-    sqlite3_finalize(q);
-    return ok;
 }
 
 static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
@@ -515,8 +503,33 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     return 1;
 }
 
-/* Reconstruction uses one bounded row cache per open stream, not all bodies. */
-static int row_load(Store *s, sqlite3_int64 at) {
+/** All three record layouts locate the last row starting at or before at.
+ * The decoder must still check that the row covers the requested byte. */
+static sqlite3_stmt *prepare_row_reader(const Store *s, sqlite3_int64 at) {
+    const char *columns;
+    if (s->kind == 17) {
+        columns = "event_type,file_id,size,created_at,sha256,name,description,publisher,category,"
+                  "actor,text,checksum,offset";
+    } else if (s->kind >= 4) {
+        columns = "offset,event_type,sequence,actor_id,target_id,created_at,text,checksum,flags,"
+                  "context_id";
+    } else {
+        columns = "offset,length,record_id,parent_id,actor_id,recipient_id,created_at,title,body,"
+                  "login,salt,password_hash,attributes,event_type,sender_id";
+    }
+    char query[512];
+    int n = snprintf(query, sizeof(query),
+                     "SELECT %s FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
+                     columns, row_tables[s->kind]);
+    if (n < 0 || (size_t)n >= sizeof(query)) {
+        return NULL;
+    }
+    return prepare_record_at(s, at, query);
+}
+
+/** Borrow a reader for one stream. The caller starts with NULL and finalizes
+ * on all paths. Reset retains the stream ID but releases the row and its blobs. */
+static int read_row_at(Store *s, sqlite3_int64 at, sqlite3_stmt **reader) {
     if (s->row_cache && at >= s->row_at && at - s->row_at < (sqlite3_int64)s->row_bytes) {
         return 1;
     }
@@ -528,59 +541,87 @@ static int row_load(Store *s, sqlite3_int64 at) {
             return 0;
         }
     }
-    if (s->kind == 17) {
-        return vault_row_load(s, at);
-    }
-    if (s->kind >= 4) {
-        return load_event_row(s, at);
-    }
-    char sqltext[512];
-    snprintf(
-        sqltext, sizeof(sqltext),
-        "SELECT offset,length,record_id,parent_id,actor_id,recipient_id,created_at,title,body,login,salt,password_hash,attributes,event_type,sender_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
-        row_tables[s->kind]);
-    sqlite3_stmt *q = prepare_record_at(s, at, sqltext);
-    if (!q) {
+    if (!*reader) {
+        *reader = prepare_row_reader(s, at);
+        if (!*reader) {
+            return 0;
+        }
+    } else if (sqlite3_bind_int64(*reader, 2, at) != SQLITE_OK) {
         return 0;
     }
-    int ok = sqlite3_step(q) == SQLITE_ROW && decode_record_row(s, at, q);
-    sqlite3_finalize(q);
+    sqlite3_stmt *q = *reader;
+    int ok = 0;
+    if (sqlite3_step(q) == SQLITE_ROW) {
+        if (s->kind == 17) {
+            ok = decode_vault_row(s, at, q);
+        } else if (s->kind >= 4) {
+            ok = decode_event_row(s, at, q);
+        } else {
+            ok = decode_record_row(s, at, q);
+        }
+    }
+    if (sqlite3_reset(q) != SQLITE_OK || !ok) {
+        s->row_bytes = 0;
+        return 0;
+    }
+    return 1;
+}
+
+static int row_load(Store *s, sqlite3_int64 at) {
+    sqlite3_stmt *reader = NULL;
+    int ok = read_row_at(s, at, &reader);
+    sqlite3_finalize(reader);
     return ok;
 }
 
-static int row_block(Store *s, sqlite3_int64 number, unsigned char *out) {
-    if (number < 0 || number > INT64_MAX / BLOCK)
+static int read_record_magic(const Store *s, unsigned char *out) {
+    sqlite3_stmt *q = NULL;
+    const char *query = "SELECT magic FROM record_streams WHERE stream=?";
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
         return 0;
+    }
+    int ok = sqlite3_bind_int64(q, 1, s->id) == SQLITE_OK && sqlite3_step(q) == SQLITE_ROW &&
+             sqlite3_column_bytes(q, 0) == 8;
+    const void *magic = ok ? sqlite3_column_blob(q, 0) : NULL;
+    if (!magic) {
+        sqlite3_finalize(q);
+        return 0;
+    }
+    memcpy(out, magic, 8);
+    sqlite3_finalize(q);
+    return 1;
+}
+
+static int row_block(Store *s, sqlite3_int64 number, unsigned char *out) {
+    if (number < 0 || number > INT64_MAX / BLOCK) {
+        return 0;
+    }
     sqlite3_int64 begin = number * BLOCK;
     sqlite3_int64 end = s->length;
-    if (end > begin && end - begin > BLOCK)
+    if (end > begin && end - begin > BLOCK) {
         end = begin + BLOCK;
-    memset(out, 0, BLOCK);
-    if (begin == 0 && end) {
-        sqlite3_stmt *q = NULL;
-        int ok = sqlite3_prepare_v2(s->db, "SELECT magic FROM record_streams WHERE stream=?", -1,
-                                    &q, NULL) == SQLITE_OK;
-        if (ok) {
-            sqlite3_bind_int64(q, 1, s->id);
-            ok = sqlite3_step(q) == SQLITE_ROW && sqlite3_column_bytes(q, 0) == 8;
-            if (ok)
-                memcpy(out, sqlite3_column_blob(q, 0), 8);
-        }
-        sqlite3_finalize(q);
-        if (!ok)
-            return 0;
     }
+    memset(out, 0, BLOCK);
+    if (begin == 0 && end && !read_record_magic(s, out)) {
+        return 0;
+    }
+    sqlite3_stmt *reader = NULL;
     sqlite3_int64 at = begin < 8 ? 8 : begin;
     while (at < end) {
-        if (!row_load(s, at))
-            return 0;
-        size_t available = s->row_bytes - (size_t)(at - s->row_at), n = (size_t)(end - at);
-        if (n > available)
+        if (!read_row_at(s, at, &reader)) {
+            break;
+        }
+        size_t within = (size_t)(at - s->row_at);
+        size_t available = s->row_bytes - within;
+        size_t n = (size_t)(end - at);
+        if (n > available) {
             n = available;
-        memcpy(out + (at - begin), s->row_cache + (at - s->row_at), n);
+        }
+        memcpy(out + (at - begin), s->row_cache + within, n);
         at += (sqlite3_int64)n;
     }
-    return 1;
+    sqlite3_finalize(reader);
+    return at >= end;
 }
 
 static void collect_text(RecordColumns *fields, const unsigned char *sizes,

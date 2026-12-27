@@ -68,26 +68,18 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
     return EVP_Digest(r, 608, sum, &bytes, EVP_sha256(), NULL) == 1 && bytes == 32 &&
            !memcmp(r + 608, sum, 32);
 }
-static int vault_row_load(Store *s, sqlite3_int64 at) {
-    const char *query =
-        "SELECT event_type,file_id,size,created_at,sha256,name,description,publisher,category,actor,text,checksum,offset FROM vault_records WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1";
-    sqlite3_stmt *q = prepare_record_at(s, at, query);
-    if (!q) {
+
+static int decode_vault_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
+    sqlite3_int64 offset = sqlite3_column_int64(q, 12);
+    if (offset < 8 || (offset - 8) % 640 || at < offset || at - offset >= 640 ||
+        !vault_row_encode(q, s->row_cache)) {
         return 0;
     }
-    int ok = sqlite3_step(q) == SQLITE_ROW;
-    if (ok) {
-        sqlite3_int64 offset = sqlite3_column_int64(q, 12);
-        ok = offset >= 8 && (offset - 8) % 640 == 0 && at - offset < 640 &&
-             vault_row_encode(q, s->row_cache);
-        if (ok) {
-            s->row_at = offset;
-            s->row_bytes = 640;
-        }
-    }
-    sqlite3_finalize(q);
-    return ok;
+    s->row_at = offset;
+    s->row_bytes = 640;
+    return 1;
 }
+
 static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t bytes) {
     if (bytes != 640)
         return 0;
@@ -129,7 +121,8 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
         unsigned char canonical[640];
         Store check = *s;
         check.row_cache = canonical;
-        ok = vault_row_load(&check, offset) && !memcmp(canonical, r, 640);
+        check.row_bytes = 0;
+        ok = row_load(&check, offset) && !memcmp(canonical, r, 640);
     }
     return ok;
 }
