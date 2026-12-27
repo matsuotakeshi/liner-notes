@@ -1,4 +1,5 @@
 #include "catalog_policy_core.h"
+#include "bounded_text.h"
 #include <string.h>
 static CatalogOutcome manage(const CatalogActor *actor, uint32_t board) {
     CatalogOutcome result = catalog_core_manage(actor, board);
@@ -63,13 +64,10 @@ CatalogOutcome catalog_information_get(const CatalogActor *actor, uint32_t board
     if (result != CATALOG_CORE_OK)
         return result;
     const char *text = policy_info(board);
-    if (!text)
+    size_t n = bounded_text_length(text, BOARD_INFO_MAX + 1);
+    if (n > BOARD_INFO_MAX) {
         return CATALOG_CORE_POLICY_STORAGE;
-    size_t n = 0;
-    while (n <= BOARD_INFO_MAX && text[n])
-        n++;
-    if (n > BOARD_INFO_MAX)
-        return CATALOG_CORE_POLICY_STORAGE;
+    }
     if (n >= capacity)
         return CATALOG_CORE_BUFFER;
     memcpy(body, text, n + 1);
