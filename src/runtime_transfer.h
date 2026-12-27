@@ -30,11 +30,16 @@ typedef enum {
 /** Release a live helper, if any. On disconnect do not deliver a pending payload. */
 void runtime_transfer_stop(RuntimeTransfer *transfer);
 
-/** Start once with a fresh generation, outside any drain.
- * @return Nonzero if ready to pump. Zero enters drain without consuming input.
+/**
+ * Keep the live helper or start one outside any drain.
+ * @param next_generation Event-loop counter shared by all connections. Each
+ * launch attempt consumes one generation, including a failed launch.
+ * @return READY to pump, DRAINING to wait until the next pass before discarding
+ * input, or DISCONNECT if a new generation cannot be assigned.
  */
-int runtime_transfer_start(RuntimeTransfer *transfer, const Session *session, const char *helper,
-                           unsigned port, int generation, uint64_t now);
+RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Session *session,
+                                            const char *helper, unsigned port,
+                                            int *next_generation, uint64_t now);
 
 /** Pump a live helper with a synchronous binary sink.
  * @return Only READY permits control requests and input. On DRAINING discard

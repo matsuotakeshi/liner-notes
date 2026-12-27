@@ -28,7 +28,6 @@
 #include "zmodem_host.h"
 #include "members.h"
 #include "member_login.h"
-#include <limits.h>
 #include "runtime_socket.h"
 #include "runtime_io.h"
 #include "runtime_poll.h"
@@ -171,18 +170,14 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
         int discarded = runtime_io_discard_input(&c->io);
         return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
     }
-    if (!transfer->host) {
-        if (next_zgeneration == INT_MAX) {
-            return 0;
-        }
-        if (!runtime_transfer_start(transfer, &c->app, defaults.zhelper, service_port,
-                                    next_zgeneration++, now)) {
-            return 1; /* Failed launch: begin discarding on the next pass. */
-        }
+    RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, defaults.zhelper,
+                                                        service_port, &next_zgeneration, now);
+    if (step != RUNTIME_TRANSFER_READY) {
+        /* Failed launch: begin discarding on the next pass. */
+        return step == RUNTIME_TRANSFER_DRAINING;
     }
     if (runtime_io_output_ready(&c->io)) {
-        RuntimeTransferStep step =
-            runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
+        step = runtime_transfer_pump(transfer, &c->app, runtime_stream_write, c, now);
         if (step == RUNTIME_TRANSFER_DISCONNECT) {
             return 0;
         }

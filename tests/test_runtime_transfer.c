@@ -145,12 +145,20 @@ int zhost_answer(ZHost *host, const char *text) {
     return answer_ok;
 }
 
+static RuntimeTransferStep ensure(int *next) {
+    return runtime_transfer_ensure(&transfer, &session, "helper", 23, next, 1000);
+}
+
 static int start(int mode) {
     assert(!transfer.host && !transfer.drain.finished);
     finished = -1;
     session.core.user_epoch = 7;
     session.connection.zmodem_receive = mode;
-    return runtime_transfer_start(&transfer, &session, "helper", 23, 73, 1000);
+    int next = 73;
+    RuntimeTransferStep step = ensure(&next);
+    assert(next == 74 && transfer.generation == 73);
+    assert(step == RUNTIME_TRANSFER_READY || step == RUNTIME_TRANSFER_DRAINING);
+    return step == RUNTIME_TRANSFER_READY;
 }
 
 static RuntimeTransferStep pump(int result) {
@@ -221,23 +229,31 @@ static void failed_transfer(void) {
  * A delayed reply must not reach the new helper or publish a receipt. */
 static void last_generation(void) {
     session.connection.zmodem_receive = VAULT_DOWNLOAD;
+    int next = INT_MAX - 2;
     launch_ok = 0;
-    assert(!runtime_transfer_start(&transfer, &session, "helper", 23, INT_MAX - 2, 1000));
+    assert(ensure(&next) == RUNTIME_TRANSFER_DRAINING && next == INT_MAX - 1);
     assert(transfer.generation == INT_MAX - 2);
     assert(drain(1500, 0) && finished == 0);
     expect("LRTF");
 
     launch_ok = 1;
-    assert(runtime_transfer_start(&transfer, &session, "helper", 23, INT_MAX - 1, 1000));
+    assert(ensure(&next) == RUNTIME_TRANSFER_READY && next == INT_MAX);
+    /* Later passes must keep this helper usable despite exhaustion. */
+    assert(pump(0) == RUNTIME_TRANSFER_READY);
+    assert(ensure(&next) == RUNTIME_TRANSFER_READY && next == INT_MAX);
     assert(transfer.generation == INT_MAX - 1);
     reply.feedback.downloaded_file = 9;
     reply.zcontrol = INT_MAX - 2;
     assert(runtime_transfer_reply(&transfer, &session, &reply));
-    expect("L");
+    expect("LM");
     reply.zcontrol = INT_MAX - 1;
     assert(runtime_transfer_reply(&transfer, &session, &reply));
     runtime_transfer_stop(&transfer);
     expect("DBX");
+
+    assert(ensure(&next) == RUNTIME_TRANSFER_DISCONNECT && next == INT_MAX);
+    assert(!transfer.host && !transfer.drain.finished && transfer.generation == INT_MAX - 1);
+    expect("");
 }
 
 static void control_reply(void) {

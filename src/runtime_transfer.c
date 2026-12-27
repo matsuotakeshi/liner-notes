@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_transfer.h"
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -15,16 +16,23 @@ static void begin_drain(RuntimeTransfer *transfer, int done, uint64_t now) {
     connection_transfer_end(&transfer->drain, now);
 }
 
-int runtime_transfer_start(RuntimeTransfer *transfer, const Session *session, const char *helper,
-                           unsigned port, int generation, uint64_t now) {
-    transfer->generation = generation;
+RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Session *session,
+                                            const char *helper, unsigned port,
+                                            int *next_generation, uint64_t now) {
+    if (transfer->host) {
+        return RUNTIME_TRANSFER_READY;
+    }
+    if (*next_generation == INT_MAX) {
+        return RUNTIME_TRANSFER_DISCONNECT;
+    }
+    transfer->generation = (*next_generation)++;
     transfer->owner = session_transfer_owner(session);
     int mode = session->connection.zmodem_receive;
     unsigned ident = session->connection.zmodem_id;
     const char *argument = session->connection.zmodem_text;
     char personal[64];
     if (zhost_personal_transfer(mode)) {
-        ident = (unsigned)generation;
+        ident = (unsigned)transfer->generation;
         snprintf(personal, sizeof(personal), "%lu:%.5s", transfer->owner.session, argument);
         argument = personal;
     }
@@ -39,9 +47,9 @@ int runtime_transfer_start(RuntimeTransfer *transfer, const Session *session, co
     }
     if (!transfer->host) {
         begin_drain(transfer, -1, now);
-        return 0;
+        return RUNTIME_TRANSFER_DRAINING;
     }
-    return 1;
+    return RUNTIME_TRANSFER_READY;
 }
 
 /* Preserve the final progress notice before recording completion. */
