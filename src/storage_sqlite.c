@@ -749,46 +749,65 @@ static int delete_stream_blocks(Store *s) {
     return q && finish_stream_write(q, 1);
 }
 
+static int delete_stream_rows(Store *s, const char *query) {
+    sqlite3_stmt *q = prepare_record_stream(s, query);
+    int ok = q && sqlite3_step(q) == SQLITE_DONE;
+    sqlite3_finalize(q);
+    return ok;
+}
+
+/* Only the table identifier comes from the fixed record catalog. Remove
+ * domain rows (and their children) before deleting the stream header. */
+static int delete_stream_records(Store *s) {
+    char query[96];
+    int n = snprintf(query, sizeof(query), "DELETE FROM %s WHERE stream=?",
+                     record_kinds[s->kind].table);
+    if (n < 0 || (size_t)n >= sizeof(query)) {
+        return 0;
+    }
+    return delete_stream_rows(s, query) &&
+           delete_stream_rows(s, "DELETE FROM record_streams WHERE stream=?");
+}
+
+/* The caller owns both descriptors. On failure storage_close rolls back
+ * any outstanding transaction, including a partially copied snapshot. */
+static int replace_stream(Store *s, int input) {
+    if (!sql(s->db, "BEGIN IMMEDIATE")) {
+        return 0;
+    }
+    s->dirty = 1;
+    if (!delete_stream_blocks(s) || (s->kind && !delete_stream_records(s))) {
+        return 0;
+    }
+    s->kind = 0;
+    s->row_bytes = 0;
+    s->committed = s->length = s->position = 0;
+    return copy_into_stream(input, s->fd) && storage_sync(s->fd) == 0;
+}
+
 int storage_rename(const char *from, const char *to) {
-    if (owner < 0)
+    if (owner < 0) {
         return rename(from, to);
+    }
     char key[PATH_MAX];
-    if (!key_for(to, key))
+    if (!key_for(to, key)) {
         return -1;
+    }
     int input = open(from, O_RDONLY | O_NOFOLLOW);
-    if (input < 0)
+    if (input < 0) {
         return -1;
+    }
     int fd = storage_open(to, O_RDWR | O_CREAT, 0600);
     if (fd < 0) {
         close(input);
         return -1;
     }
-    Store *s = lookup(fd);
-    int ok = sql(s->db, "BEGIN IMMEDIATE");
-    if (ok) {
-        s->dirty = 1;
-        ok = delete_stream_blocks(s);
-    }
-    if (ok && s->kind) {
-        char query[160];
-        snprintf(query, sizeof(query),
-                 "DELETE FROM %s WHERE stream=%lld;DELETE FROM record_streams WHERE stream=%lld",
-                 record_kinds[s->kind].table, (long long)s->id, (long long)s->id);
-        ok = sql(s->db, query);
-    }
-    s->kind = 0;
-    s->row_bytes = 0;
-    s->committed = s->length = s->position = 0;
-    if (ok) {
-        ok = copy_into_stream(input, fd);
-    }
-    if (ok) {
-        ok = storage_sync(fd) == 0;
-    }
+    int ok = replace_stream(lookup(fd), input);
     close(input);
     storage_close(fd);
-    if (ok)
+    if (ok) {
         unlink(from);
+    }
     return ok ? 0 : -1;
 }
 
