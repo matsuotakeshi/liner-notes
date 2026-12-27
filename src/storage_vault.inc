@@ -17,6 +17,58 @@ static int vault_row_schema(sqlite3 *db) {
 static int vault_entry_event(int event) {
     return event && strchr("ADRar", event) != NULL;
 }
+
+/* File entries and other events use overlapping parts of the same record.
+ * Only lowercase entries carry a category. Keep the six fields in SQL order. */
+typedef struct {
+    unsigned length_at;
+    unsigned text_at;
+    unsigned limit;
+    enum { VAULT_FILE_TEXT, VAULT_PATH_TEXT, VAULT_EVENT_TEXT } use;
+} VaultTextField;
+
+static const VaultTextField vault_text_fields[] = {
+    {52, 60, 100, VAULT_FILE_TEXT},   /* name */
+    {56, 188, 240, VAULT_FILE_TEXT},  /* description */
+    {524, 444, 79, VAULT_FILE_TEXT},  /* publisher */
+    {528, 532, 48, VAULT_PATH_TEXT},  /* category */
+    {16, 24, 79, VAULT_EVENT_TEXT},   /* actor */
+    {20, 104, 240, VAULT_EVENT_TEXT}, /* text */
+};
+
+static int vault_field_used(const VaultTextField *field, int entry, unsigned char tag) {
+    if (field->use == VAULT_PATH_TEXT) {
+        return tag == 'a' || tag == 'r';
+    }
+    return field->use == VAULT_FILE_TEXT ? entry : !entry;
+}
+
+/** Restore only represented fields. SQL text in unused columns is invalid,
+ * even if the remaining bytes would pass the checksum. */
+static int restore_vault_text(sqlite3_stmt *q, unsigned char *r, int entry) {
+    for (size_t i = 0; i < sizeof(vault_text_fields) / sizeof(*vault_text_fields); i++) {
+        const VaultTextField *field = &vault_text_fields[i];
+        int column = (int)i + 5;
+        if (sqlite3_column_type(q, column) != SQLITE_TEXT) {
+            return 0;
+        }
+        int bytes = sqlite3_column_bytes(q, column);
+        if (bytes < 0 || (unsigned)bytes > field->limit) {
+            return 0;
+        }
+        if (!bytes) {
+            continue;
+        }
+        const void *value = sqlite3_column_blob(q, column);
+        if (!vault_field_used(field, entry, r[0]) || !value || memchr(value, 0, (size_t)bytes)) {
+            return 0;
+        }
+        record_put32(r + field->length_at, (uint32_t)bytes);
+        memcpy(r + field->text_at, value, (size_t)bytes);
+    }
+    return 1;
+}
+
 static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
     memset(r, 0, 640);
     for (int i = 0; i < 4; i++)
@@ -40,27 +92,11 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
     if (entry) {
         record_put32(r + 8, (uint32_t)size);
         memcpy(r + 20, sqlite3_column_blob(q, 4), 32);
-    } else if (size)
+    } else if (size) {
         return 0;
-    const unsigned positions[] = {60, 188, 444, 532, 24, 104},
-                   lengths[] = {52, 56, 524, 528, 16, 20}, maxima[] = {100, 240, 79, 48, 79, 240};
-    for (int i = 0; i < 6; i++) {
-        int bytes = sqlite3_column_bytes(q, i + 5);
-        const unsigned char *value = sqlite3_column_blob(q, i + 5);
-        if (sqlite3_column_type(q, i + 5) != SQLITE_TEXT || bytes < 0 ||
-            (unsigned)bytes > maxima[i] || (bytes && memchr(value, 0, (size_t)bytes)))
-            return 0;
-        int used = entry ? i < 4 : i >= 4;
-        if (i == 3 && event != 'a' && event != 'r')
-            used = 0;
-        if (!used) {
-            if (bytes)
-                return 0;
-            continue;
-        }
-        record_put32(r + lengths[i], (uint32_t)bytes);
-        if (bytes)
-            memcpy(r + positions[i], value, (size_t)bytes);
+    }
+    if (!restore_vault_text(q, r, entry)) {
+        return 0;
     }
     memcpy(r + 608, sqlite3_column_blob(q, 11), 32);
     unsigned char sum[32];
@@ -80,6 +116,21 @@ static int decode_vault_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     return 1;
 }
 
+/** Bind unused columns as empty text without reading another layout's length.
+ * The caller retains the record until the statement is finalized. */
+static int bind_vault_text(sqlite3_stmt *q, const unsigned char *r, int entry) {
+    for (size_t i = 0; i < sizeof(vault_text_fields) / sizeof(*vault_text_fields); i++) {
+        const VaultTextField *field = &vault_text_fields[i];
+        unsigned n = vault_field_used(field, entry, r[0]) ? record_get32(r + field->length_at) : 0;
+        const char *text = (const char *)r + field->text_at;
+        if (n > field->limit ||
+            sqlite3_bind_text(q, (int)i + 8, text, (int)n, SQLITE_STATIC) != SQLITE_OK) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t bytes) {
     if (bytes != 640)
         return 0;
@@ -90,39 +141,25 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
         return 0;
     const char *query = "INSERT INTO vault_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     sqlite3_stmt *q = prepare_record_at(s, offset, query);
-    int ok = q != NULL;
-    if (ok) {
-        sqlite3_bind_int(q, 3, r[0]);
-        sqlite3_bind_int64(q, 4, record_get32(r + 4));
-        sqlite3_bind_int64(q, 5, entry ? record_get32(r + 8) : 0);
-        sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp);
-        sqlite3_bind_blob(q, 7, r + 20, entry ? 32 : 0, SQLITE_STATIC);
-        const unsigned positions[] = {60, 188, 444, 532, 24, 104},
-                       lengths[] = {52, 56, 524, 528, 16, 20},
-                       maxima[] = {100, 240, 79, 48, 79, 240};
-        for (unsigned i = 0; ok && i < 6; i++) {
-            int used = entry ? i < 4 : i >= 4;
-            if (i == 3 && r[0] != 'a' && r[0] != 'r')
-                used = 0;
-            unsigned n = used ? record_get32(r + lengths[i]) : 0;
-            if (n > maxima[i]) {
-                ok = 0;
-                break;
-            }
-            sqlite3_bind_text(q, (int)i + 8, (const char *)r + positions[i], (int)n, SQLITE_STATIC);
-        }
-        sqlite3_bind_blob(q, 14, r + 608, 32, SQLITE_STATIC);
-        if (ok)
-            ok = sqlite3_step(q) == SQLITE_DONE;
+    if (!q) {
+        return 0;
     }
+    int ok = sqlite3_bind_int(q, 3, r[0]) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 4, record_get32(r + 4)) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 5, entry ? record_get32(r + 8) : 0) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp) == SQLITE_OK &&
+             sqlite3_bind_blob(q, 7, r + 20, entry ? 32 : 0, SQLITE_STATIC) == SQLITE_OK &&
+             bind_vault_text(q, r, entry) &&
+             sqlite3_bind_blob(q, 14, r + 608, 32, SQLITE_STATIC) == SQLITE_OK &&
+             sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
-    /* Reject unrepresented bytes, corrupt checksums and noncanonical layouts. */
-    if (ok) {
-        unsigned char canonical[640];
-        Store check = *s;
-        check.row_cache = canonical;
-        check.row_bytes = 0;
-        ok = row_load(&check, offset) && !memcmp(canonical, r, 640);
+    if (!ok) {
+        return 0;
     }
-    return ok;
+    /* Reject unrepresented bytes, corrupt checksums and noncanonical layouts. */
+    unsigned char canonical[640];
+    Store check = *s;
+    check.row_cache = canonical;
+    check.row_bytes = 0;
+    return row_load(&check, offset) && !memcmp(canonical, r, 640);
 }
