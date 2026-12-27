@@ -256,6 +256,29 @@ static void last_generation(void) {
     expect("");
 }
 
+/* Different slots use the same series. A failed attempt in the first slot
+ * cannot make its delayed reply eligible for delivery to the second. */
+static void shared_generation(void) {
+    RuntimeTransfer first = {0};
+    int next = 1;
+    session.connection.zmodem_receive = VAULT_DOWNLOAD;
+    launch_ok = 0;
+    assert(runtime_transfer_ensure(&first, &session, "helper", 23, &next, 1000) ==
+           RUNTIME_TRANSFER_DRAINING);
+    assert(!first.host && first.generation == 1 && next == 2);
+    expect("LR");
+
+    launch_ok = 1;
+    assert(ensure(&next) == RUNTIME_TRANSFER_READY);
+    assert(transfer.generation == 2 && next == 3);
+    reply.zcontrol = first.generation;
+    reply.feedback.downloaded_file = 9;
+    assert(runtime_transfer_reply(&transfer, &session, &reply));
+    assert(ensure(&next) == RUNTIME_TRANSFER_READY && next == 3);
+    runtime_transfer_stop(&transfer);
+    expect("LX");
+}
+
 static void control_reply(void) {
     assert(start(VAULT_DOWNLOAD));
     reply.feedback.downloaded_file = 9;
@@ -305,6 +328,7 @@ int main(void) {
     personal_receive(ZHOST_RECEIVE_BINARY, 1);
     failed_transfer();
     last_generation();
+    shared_generation();
     control_reply();
     disconnect_during_drain();
     return 0;
