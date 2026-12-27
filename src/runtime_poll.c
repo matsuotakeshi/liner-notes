@@ -13,6 +13,16 @@ int runtime_poll_watch(RuntimePoll *batch, RuntimeSocket fd, short events, int s
     return 1;
 }
 
+int runtime_poll_begin(RuntimePoll *batch, RuntimeSocket listener) {
+    batch->count = 0;
+    batch->timeout_ms = 50;
+    return runtime_poll_watch(batch, listener, POLLIN, RUNTIME_POLL_LISTENER);
+}
+
+int runtime_poll_wakeup(RuntimePoll *batch, int fd) {
+    return fd < 0 || runtime_poll_watch(batch, (RuntimeSocket)fd, POLLIN, RUNTIME_POLL_WAKE);
+}
+
 int runtime_poll_wait(RuntimePoll *batch) {
 #ifdef _WIN32
     return WSAPoll(batch->fds, batch->count, batch->timeout_ms);

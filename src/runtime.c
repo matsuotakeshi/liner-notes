@@ -372,12 +372,8 @@ static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint
         drop(c);
         return 1;
     }
-    if (input.zmodem) {
-        /* Only the next transfer pump may consume a request between chunks. */
-        int control = zhost_control_fd(c->transfer.host);
-        if (control >= 0 && !runtime_poll_watch(poll, control, POLLIN, RUNTIME_POLL_WAKE)) {
-            return 0;
-        }
+    if (input.zmodem && !runtime_poll_wakeup(poll, zhost_control_fd(c->transfer.host))) {
+        return 0;
     }
     int input_ready = runtime_interactive_buffered(c);
     poll->timeout_ms =
@@ -386,16 +382,13 @@ static int watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint
 }
 
 static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *ssh) {
-    poll->count = 0;
-    poll->timeout_ms = 50;
-    if (!runtime_poll_watch(poll, listener, POLLIN, RUNTIME_POLL_LISTENER)) {
+    if (!runtime_poll_begin(poll, listener)) {
         return 0;
     }
     if (ssh && !runtime_poll_watch(poll, ln_ssh_listener(ssh), POLLIN, RUNTIME_POLL_SSH)) {
         return 0;
     }
-    int notification = board_completion_fd();
-    if (notification >= 0 && !runtime_poll_watch(poll, notification, POLLIN, RUNTIME_POLL_WAKE)) {
+    if (!runtime_poll_wakeup(poll, board_completion_fd())) {
         return 0;
     }
     uint64_t now = now_ms();

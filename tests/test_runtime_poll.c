@@ -83,10 +83,10 @@ static void shorter_pass(void) {
     assert(ready.plain_ready && ready.ssh_ready && ready.remaining == 0);
 
     /* Rebuild a shorter batch without an SSH listener. No old flags survive. */
-    batch.count = 0;
-    batch.timeout_ms = 50;
-    assert(runtime_poll_watch(&batch, 8, POLLIN, RUNTIME_POLL_LISTENER));
-    assert(runtime_poll_watch(&batch, 0, POLLIN, RUNTIME_POLL_WAKE));
+    assert(runtime_poll_begin(&batch, 8));
+    assert(runtime_poll_wakeup(&batch, -1));
+    assert(batch.count == 1);
+    assert(runtime_poll_wakeup(&batch, 0));
     add_event(&batch, 2, POLLIN);
     assert(batch.count == 3 && batch.timeout_ms == 50);
     assert(batch.fds[0].fd == 8 && batch.slots[0] == RUNTIME_POLL_LISTENER);
@@ -117,6 +117,8 @@ static void capacity(void) {
     }
     assert(batch.count == RUNTIME_POLL_CAPACITY);
     assert(!runtime_poll_watch(&batch, 1, POLLIN, 0));
+    assert(runtime_poll_wakeup(&batch, -2));
+    assert(!runtime_poll_wakeup(&batch, 0));
     assert(batch.count == RUNTIME_POLL_CAPACITY);
     RuntimeReady ready = {.remaining = RUNTIME_POLL_CAPACITY};
     for (int slot = 0; slot < CONNECTION_MAX; slot++) {

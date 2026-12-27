@@ -24,7 +24,7 @@ enum {
     RUNTIME_POLL_CAPACITY = CONNECTION_MAX + ZMODEM_MAX + 3
 };
 
-/** Reuse by resetting count and timeout_ms. Only the prefix below count is live. */
+/** Only the prefix below count is live. */
 typedef struct {
     RuntimePollFd fds[RUNTIME_POLL_CAPACITY];
     int slots[RUNTIME_POLL_CAPACITY];
@@ -45,6 +45,17 @@ typedef struct {
     const RuntimePollFd *plain_ready;
     const RuntimePollFd *ssh_ready;
 } RuntimeReady;
+
+/** Start a fresh pass with the plain listener and the default wait budget.
+ * @return Nonzero if the listener was registered.
+ */
+int runtime_poll_begin(RuntimePoll *batch, RuntimeSocket listener);
+
+/** Register a board or transfer notification for the next pump, without
+ * consuming it. A negative descriptor disables this source and uses no space.
+ * @return Zero only if a present source does not fit.
+ */
+int runtime_poll_wakeup(RuntimePoll *batch, int fd);
 
 /** Append a socket or wakeup, clearing stale readiness from a previous pass.
  * @param batch Partially prepared array owned by the event loop.
