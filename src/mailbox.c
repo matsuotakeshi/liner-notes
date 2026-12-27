@@ -89,8 +89,9 @@ static MailMessage *message_at(uint64_t i) {
 static MailMessage *draft_at(uint64_t i) {
     return db_at(&draft_db, i);
 }
-static int text_ok(const char *s, int body) {
-    size_t n = strlen(s);
+
+/* A journal field ends at n. Attachment IDs or a checksum may immediately follow. */
+static int text_ok(const char *s, size_t n, int body) {
     if (!n || n > (body ? CONTENT_BODY : 80)) {
         return 0;
     }
@@ -272,10 +273,8 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     if (parent && !valid_reply(parent, from, to)) {
         return 0;
     }
-    for (size_t i = 44 + tl; i < 124; i++) {
-        if (r[i]) {
-            return 0;
-        }
+    if (!record_zero_range(r, 44 + tl, 124)) {
+        return 0;
     }
     MailAttachments attachments = {0};
     attachments.count = attach_count;
@@ -289,10 +288,8 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
         }
         attachments.ids[i] = file;
     }
-    for (size_t i = 124 + bl + (4 * attach_count); i < row_size - 4; i++) {
-        if (r[i]) {
-            return 0;
-        }
+    if (!record_zero_range(r, 124 + bl + 4 * attach_count, row_size - 4)) {
+        return 0;
     }
     if (memchr(r + 44, 0, tl) || memchr(r + 124, 0, bl)) {
         return 0;
@@ -311,10 +308,10 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
             return 0;
         }
     }
-    char body[CONTENT_BODY + 1] = {0};
+    /* db_search_set clears the borrowed binding before this row is reused. */
+    const char *body = (const char *)r + 124;
     memcpy(m.title, r + 44, tl);
-    memcpy(body, r + 124, bl);
-    if (!text_ok(m.title, 0) || (!text_ok(body, 1) && !(kind == 'W' && !bl))) {
+    if (!text_ok(m.title, tl, 0) || (!text_ok(body, bl, 1) && !(kind == 'W' && !bl))) {
         return 0;
     }
     if (kind == 'W') {
@@ -339,10 +336,8 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
 
 static int apply_change(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                         uint32_t actor) {
-    for (size_t i = 16; i < row_size - 4; i++) {
-        if (r[i]) {
-            return 0;
-        }
+    if (!record_zero_range(r, 16, row_size - 4)) {
+        return 0;
     }
     if (kind == 'A') {
         return remember(id);
@@ -587,7 +582,7 @@ int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title,
     if (count >= CONTENT_ID_MAX || (limit_mail && count >= limit_mail) ||
         (from && !members_name(from)) ||
         (!from && (parent || (attachments && attachments->count) || revision)) ||
-        !members_name(to) || !text_ok(title, 0) || !text_ok(body, 1)) {
+        !members_name(to) || !text_ok(title, strlen(title), 0) || !text_ok(body, strlen(body), 1)) {
         return 0;
     }
     if (!append_message(from ? 'S' : 'G', from, to, parent, title, body, attachments,
@@ -618,7 +613,8 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
                        const char *body, const MailAttachments *attachments, uint32_t expected,
                        uint32_t *revision) {
     if (!user || user > MEMBER_MAX || !members_name(user) || !members_name(to) ||
-        draft_at(user)->id != expected || !text_ok(title, 0) || (*body && !text_ok(body, 1))) {
+        draft_at(user)->id != expected || !text_ok(title, strlen(title), 0) ||
+        (*body && !text_ok(body, strlen(body), 1))) {
         return 0;
     }
     if (!append_message('W', user, to, parent, title, body, attachments, 0)) {
