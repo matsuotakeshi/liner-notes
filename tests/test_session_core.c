@@ -237,6 +237,7 @@ static void login_routing(OperationResult *r) {
             assert(session_core_complete(&s, r, 500) == live);
             assert(s.user == (live && (mask & 16) ? 7u : 0u));
         }
+        assert(s.id == 91 && s.slot == 2);
     }
     free(epochs);
     memset(r, 0, sizeof(*r));
@@ -487,6 +488,7 @@ int main(void) {
     assert(!session_core_logout(&s) && s.user == 9);
     s.pending = 0;
     assert(session_core_logout(&s));
+    assert(s.id == 100 && s.slot == 4);
     assert(!s.user && !s.user_epoch && !s.username[0] && !s.member_level && !s.admin && !s.sigop &&
            !s.board_grants[1024] && !s.vault_grants[1024] && s.board == 1);
     r->feedback.failed = 0;
@@ -514,6 +516,7 @@ int main(void) {
     s.user = 9;
     s.user_epoch = 24;
     session_core_abort(&s);
+    assert(s.id == 101 && s.slot == 4);
     assert(!s.active && s.closing && s.user == 9 && s.user_epoch == 24);
     assert(session_core_submit(&s, q, port) == SESSION_OPERATION_INACTIVE);
     session_core_init(&s, 102, 4, 1, 1);

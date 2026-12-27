@@ -11,6 +11,7 @@ static Connection peer;
 static char events[32];
 static unsigned length;
 static uint64_t ticks;
+static int expected_slot;
 static int save, refuse, fail_update, fail_close, fail_open, fail_maintenance;
 
 static void record(char event) {
@@ -30,14 +31,14 @@ static uint64_t clock_ms(void) {
 }
 
 int userlog_connect(int slot, const char *transport, uint64_t now) {
-    assert(slot == 3 && now == 10 && !peer.userlog_registered);
+    assert(slot == expected_slot && now == 10 && !peer.userlog_registered);
     assert(!strcmp(transport, peer.terminal.mode == TERMINAL_TELNET ? "TELNET" : "RAW"));
     record('C');
     return !fail_open;
 }
 
 int userlog_update(int slot, uint32_t user, uint64_t now) {
-    assert(slot == 3 && user == peer.app.core.user && now == ticks);
+    assert(slot == expected_slot && user == peer.app.core.user && now == ticks);
     record(user ? 'U' : 'G');
     return !fail_update;
 }
@@ -48,13 +49,13 @@ int userlog_maintain(void) {
 }
 
 int userlog_disconnect(int slot, uint64_t now) {
-    assert(slot == 3 && now == ticks && now == 22);
+    assert(slot == expected_slot && now == ticks && now == 22);
     record('D');
     return !fail_close;
 }
 
 void board_conference_session(int slot, unsigned long id, uint32_t user, uint32_t epoch) {
-    assert(slot == 3 && !id && !user && !epoch);
+    assert(slot == expected_slot && !id && !user && !epoch);
     record('B');
 }
 
@@ -76,7 +77,7 @@ int board_save_disconnect(const BoardRequest *request) {
 
 static void reset(void) {
     memset(&peer, 0, sizeof(peer));
-    peer.app.core.slot = 3;
+    peer.app.core.slot = expected_slot;
     ticks = 20;
     save = refuse = fail_open = fail_update = fail_close = fail_maintenance = 0;
 }
@@ -87,7 +88,7 @@ static void partial_start(void) {
     expect("?");
     peer.app.core.id = 8;
     fail_open = 1;
-    assert(!runtime_records_start(&peer, 3, 10));
+    assert(!runtime_records_start(&peer, expected_slot, 10));
     assert(!peer.userlog_registered);
     assert(runtime_records_finish(&peer, clock_ms) == RUNTIME_RECORDS_OK);
     expect("CB?");
@@ -98,9 +99,9 @@ static void active_session(void) {
     reset();
     peer.app.core.id = 8;
     peer.terminal.mode = TERMINAL_TELNET;
-    assert(runtime_records_start(&peer, 3, 10));
+    assert(runtime_records_start(&peer, expected_slot, 10));
     assert(peer.userlog_registered);
-    ConnectionCursor cursor = {.slot = 3, .current = &peer};
+    ConnectionCursor cursor = {.slot = expected_slot, .current = &peer};
     assert(runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_BEFORE));
     peer.app.core.user = 9;
     assert(runtime_records_update(&cursor, ticks, RUNTIME_RECORDS_AFTER));
@@ -123,7 +124,7 @@ static void disconnect(void) {
         refuse = i & 1;
         fail_update = i & 2;
         fail_close = i & 4;
-        assert(runtime_records_start(&peer, 3, 10));
+        assert(runtime_records_start(&peer, expected_slot, 10));
         RuntimeRecordResult result = runtime_records_finish(&peer, clock_ms);
         expect(fail_update ? "CB?PQU" : "CB?PQUD");
         assert(ticks == (fail_update ? 21u : 22u));
@@ -136,9 +137,18 @@ static void disconnect(void) {
 }
 
 int main(void) {
+    expected_slot = 3;
     partial_start();
     active_session();
     disconnect();
+    /* Slot zero is valid, including the transition from guest to member. */
+    expected_slot = 0;
+    active_session();
+    reset();
+    peer.app.core.id = 12;
+    assert(runtime_records_start(&peer, expected_slot, 10));
+    assert(runtime_records_finish(&peer, clock_ms) == RUNTIME_RECORDS_OK);
+    expect("CB?GD");
     puts("PASS: slot journal registration, identity transitions and disconnect failures");
     return 0;
 }
