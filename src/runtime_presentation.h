@@ -10,13 +10,13 @@
 /** Apply the UI policy and select the default language before opening services.
  * argc includes the program slot after removal of leading options. Validation
  * mode requires an explicit catalog and never falls back to the stock display.
- * ui holds the caller's initial registry. On success legacy receives the
- * Japanese or English default passed to new sessions. A failure may leave
+ * ui holds the caller's initial registry. On success options->session.language
+ * holds the Japanese or English default for new sessions. A failure may leave
  * the registry and display services partially configured, so do not retry.
  * @return Exit status. Stop on error or after a validation-only invocation.
  */
-int runtime_configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
-                                   Language *legacy, const char *program, int argc);
+int runtime_configure_presentation(RuntimeOptions *options, SessionUiConfig *ui,
+                                   const char *program, int argc);
 
 /** Load legacy menus then help, before member ID and storage setup.
  * Explicit directories are required. Only call during normal startup.

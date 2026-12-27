@@ -10,10 +10,12 @@
 #include "terminal.h"
 
 /** Only the helper path borrows argv storage. No pointer into RuntimeOptions
- * itself may escape into the connection defaults.
+ * itself may escape into the connection defaults. Presentation resolves the
+ * language and positional parsing supplies the board and member modes.
  */
 typedef struct {
     const char *zhelper;
+    int board_enabled, member_mode;
     int menu_mode;
     TerminalMode terminal_mode;
     TerminalEncoding default_encoding;

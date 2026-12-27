@@ -61,7 +61,6 @@ static unsigned long next_id = 1;
 static unsigned service_port;
 static int next_zgeneration = 1;
 static SessionAccountEpochs account_epochs;
-static int board_enabled, member_mode;
 static RuntimeSessionDefaults defaults;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
@@ -315,7 +314,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
                     .write = runtime_interactive_write,
                     .online = online,
                     .drained = runtime_interactive_drained};
-    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode,
+    (void)session_init_ui(&c->app, io, next_id++, slot, defaults.board_enabled, defaults.member_mode,
                           defaults.menu_mode, defaults.language, ui);
     if (!c->app.core.active) {
         return START_REJECTED;
@@ -603,8 +602,8 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
     if (result) {
         return result;
     }
-    board_enabled = options->board_file != NULL;
-    member_mode = board_enabled && options->members_file != NULL;
+    /* Publish the resolved settings once, before accepting any connections. */
+    defaults = options->session;
     result = open_listener(addr, options->bind_address, &listener);
     if (result) {
         return result;
@@ -650,11 +649,9 @@ int main(int argc, char **argv) {
     if (consumed < 0) {
         return 2;
     }
-    defaults = options.session;
     argc -= consumed;
     argv += consumed;
-    int result =
-        runtime_configure_presentation(&options, &ui_config, &defaults.language, program, argc);
+    int result = runtime_configure_presentation(&options, &ui_config, program, argc);
     if (result || options.check_display) {
         return result;
     }

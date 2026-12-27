@@ -300,5 +300,8 @@ int runtime_parse_positionals(RuntimeOptions *options, int argc, char *const arg
     options->board_file = argc >= 3 ? argv[2] : NULL;
     options->members_file = argc >= 4 ? argv[3] : NULL;
     options->catalog_file = argc == 5 ? argv[4] : NULL;
+    /* An explicitly empty path still counts as supplied. */
+    options->session.board_enabled = options->board_file != NULL;
+    options->session.member_mode = options->session.board_enabled && options->members_file != NULL;
     return (int)port;
 }
