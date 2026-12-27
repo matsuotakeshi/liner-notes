@@ -402,19 +402,21 @@ static void field_limits(void) {
     record_put32(attrs + 8, UINT32_MAX);
     record_put32(attrs + 12, UINT32_MAX);
     record_put32(attrs + 16, 0x80000000u);
-    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    assert(!write_normal_fields(&s, at, 'Q', attrs, bytes));
     record_put32(attrs + 16, 0x7fffffffu);
     attrs[123] = 1;
-    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    assert(!write_normal_fields(&s, at, 'Q', attrs, bytes));
     attrs[123] = 0;
     bytes--;
-    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1) && bytes == 127);
+    assert(!write_normal_fields(&s, at, 'Q', attrs, bytes) && bytes == 127);
     bytes++;
-    assert(normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    assert(write_normal_fields(&s, at, 'Q', attrs, bytes));
     bytes = 0;
-    assert(normal_fields(&s, at, 'Q', copy, &bytes, 0));
+    RecordReader reader = {.store = &s};
+    assert(read_normal_fields(&reader, at, 'Q', copy, &bytes));
     assert(bytes == sizeof(attrs) && !memcmp(attrs, copy, bytes));
-    assert(!normal_fields(&s, at + 1, 'Q', copy, &bytes, 0));
+    assert(!read_normal_fields(&reader, at + 1, 'Q', copy, &bytes));
+    close_record_reader(&reader);
     assert(sql(db, "ROLLBACK"));
     assert(sqlite3_next_stmt(db, NULL) == NULL);
 }

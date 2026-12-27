@@ -99,6 +99,28 @@ static int insert_record_child(sqlite3_stmt *q) {
     return sqlite3_step(q) == SQLITE_DONE && sqlite3_reset(q) == SQLITE_OK;
 }
 
+/* One reader belongs to one row_load or row_block call. A child query must
+ * not reset the parent while decoded text still borrows its SQLite buffers. */
+typedef struct {
+    Store *store;
+    sqlite3_stmt *parent;
+    sqlite3_stmt *children;
+} RecordReader;
+
+static void close_record_reader(RecordReader *reader) {
+    sqlite3_finalize(reader->children);
+    sqlite3_finalize(reader->parent);
+}
+
+/* A stream has at most one child list type: attachment IDs for mail or
+ * group numbers for member events. Even an empty list needs a query. */
+static sqlite3_stmt *read_children_at(RecordReader *reader, sqlite3_int64 offset, const char *query) {
+    if (!reader->children) {
+        reader->children = prepare_record_stream(reader->store, query);
+    }
+    return bind_record_offset(reader->children, offset) ? reader->children : NULL;
+}
+
 /* Vault insert verification uses a private row buffer and the same reader. */
 static int row_load(Store *s, sqlite3_int64 at);
 
@@ -393,30 +415,14 @@ static int valid_record_numbers(sqlite3_stmt *q, int kind) {
            (kind != 1 || !event);
 }
 
-/* One reader belongs to one row_load or row_block call. A child query must
- * not reset the parent while decoded text still borrows its SQLite buffers. */
-typedef struct {
-    Store *store;
-    sqlite3_stmt *parent;
-    sqlite3_stmt *attachments;
-} RecordReader;
-
-static void close_record_reader(RecordReader *reader) {
-    sqlite3_finalize(reader->attachments);
-    sqlite3_finalize(reader->parent);
-}
-
 /* Schema 4 moved attachment ids out of the mail header. Check the complete
  * sequence even when the header declares zero attachments. */
 static int read_mail_attachments(RecordReader *reader, sqlite3_int64 offset, unsigned char *ids,
                                  unsigned count) {
-    if (!reader->attachments) {
-        const char *query = "SELECT ordinal,file_id FROM mail_attachments "
-                            "WHERE stream=? AND offset=? ORDER BY ordinal";
-        reader->attachments = prepare_record_stream(reader->store, query);
-    }
-    sqlite3_stmt *q = reader->attachments;
-    if (!bind_record_offset(q, offset)) {
+    const char *query = "SELECT ordinal,file_id FROM mail_attachments "
+                        "WHERE stream=? AND offset=? ORDER BY ordinal";
+    sqlite3_stmt *q = read_children_at(reader, offset, query);
+    if (!q) {
         return 0;
     }
     unsigned seen = 0;
@@ -433,15 +439,15 @@ static int read_mail_attachments(RecordReader *reader, sqlite3_int64 offset, uns
     return sqlite3_reset(q) == SQLITE_OK && rc == SQLITE_DONE && seen == count;
 }
 
-static int read_record_attributes(Store *s, sqlite3_stmt *q, sqlite3_int64 offset,
-                                  RecordColumns *fields) {
+static int read_record_attributes(RecordReader *reader, sqlite3_int64 offset, RecordColumns *fields) {
+    sqlite3_stmt *q = reader->parent;
     const unsigned char *a = sqlite3_column_blob(q, 12);
     if (storage_version >= 5) {
         if (fields->attribute_bytes || sqlite3_column_type(q, 12) != SQLITE_BLOB) {
             return 0;
         }
-        return normal_fields(s, offset, sqlite3_column_int(q, 13), fields->attributes,
-                             &fields->attribute_bytes, 0);
+        return read_normal_fields(reader, offset, sqlite3_column_int(q, 13), fields->attributes,
+                                  &fields->attribute_bytes);
     }
     if (!a || !fields->attribute_bytes) {
         return 0;
@@ -568,7 +574,7 @@ static int decode_record_row(RecordReader *reader, sqlite3_int64 at) {
     unsigned char *r = s->row_cache;
     const size_t n = (size_t)length;
     memset(r, 0, n);
-    if (!read_record_attributes(s, q, offset, &fields)) {
+    if (!read_record_attributes(reader, offset, &fields)) {
         return 0;
     }
     fields.id = (uint32_t)sqlite3_column_int64(q, 2);
@@ -876,8 +882,8 @@ static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, si
     if (!insert_record_columns(s, offset, r, n, &fields)) {
         return 0;
     }
-    if (storage_version >= 5 && !normal_fields(s, offset, s->kind == 1 ? 0 : r[0],
-                                               fields.attributes, &fields.attribute_bytes, 1)) {
+    if (storage_version >= 5 && !write_normal_fields(s, offset, s->kind == 1 ? 0 : r[0],
+                                                     fields.attributes, fields.attribute_bytes)) {
         return 0;
     }
     if (storage_version >= 4 && s->kind == 2 && !insert_mail_attachments(s, offset, r, n)) {

@@ -115,22 +115,13 @@ static int read_member_groups(sqlite3_stmt *q, unsigned char *words, unsigned ma
     return rc == SQLITE_DONE;
 }
 
-static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned char *a, int writing) {
-    const char *query =
-        writing
-            ? "INSERT INTO member_event_groups VALUES(?,?,?)"
-            : "SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id";
-    sqlite3_stmt *q = prepare_record_at(s, offset, query);
-    if (!q) {
-        return 0;
-    }
-    /* Events without a group mask must still reject any unexpected child. */
-    unsigned maximum = event == 'L' ? 32 : event == 'G' ? GROUP_NUMBER_MAX : 0;
-    unsigned char *words = a + (event == 'L' ? 12 : 8);
-    int ok =
-        writing ? write_member_groups(q, words, maximum) : read_member_groups(q, words, maximum);
-    sqlite3_finalize(q);
-    return ok;
+/* Events without a group mask must still reject unexpected child rows. */
+static unsigned group_mask_limit(int event) {
+    return event == 'L' ? 32 : event == 'G' ? GROUP_NUMBER_MAX : 0;
+}
+
+static unsigned group_mask_offset(int event) {
+    return event == 'L' ? 12 : 8;
 }
 
 static int normal_query(const NormalSpec *spec, int writing, char *query, size_t capacity) {
@@ -216,25 +207,51 @@ static int normal_select(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
     return 1;
 }
 
-static int normal_fields(Store *s, sqlite3_int64 offset, int event, unsigned char *a, size_t *bytes,
-                         int writing) {
+static sqlite3_stmt *normal_statement(Store *s, sqlite3_int64 offset, const NormalSpec *spec,
+                                      int writing) {
+    char query[1024];
+    return normal_query(spec, writing, query, sizeof(query)) ? prepare_record_at(s, offset, query)
+                                                             : NULL;
+}
+
+static int write_normal_fields(Store *s, sqlite3_int64 offset, int event,
+                               const unsigned char *a, size_t bytes) {
     const NormalSpec *spec = normal_spec(s->kind, event);
-    if (!spec || (writing && *bytes != spec->bytes)) {
+    if (!spec || bytes != spec->bytes) {
         return 0;
     }
-    char query[1024];
-    sqlite3_stmt *q = normal_query(spec, writing, query, sizeof(query))
-                          ? prepare_record_at(s, offset, query)
-                          : NULL;
-    int ok = q != NULL;
-    if (ok) {
-        ok = writing ? normal_insert(q, spec, s->kind, event, a)
-                     : normal_select(q, spec, s->kind, event, a);
-    }
+    sqlite3_stmt *q = normal_statement(s, offset, spec, 1);
+    int ok = q && normal_insert(q, spec, s->kind, event, a);
     sqlite3_finalize(q);
-    if (ok && s->kind == 3) {
-        ok = normal_groups(s, offset, event, a, writing);
+    if (!ok || s->kind != 3) {
+        return ok;
+    }
+    q = prepare_record_at(s, offset, "INSERT INTO member_event_groups VALUES(?,?,?)");
+    ok = q && write_member_groups(q, a + group_mask_offset(event), group_mask_limit(event));
+    sqlite3_finalize(q);
+    return ok;
+}
+
+static int read_normal_fields(RecordReader *reader, sqlite3_int64 offset, int event,
+                              unsigned char *a, size_t *bytes) {
+    Store *s = reader->store;
+    const NormalSpec *spec = normal_spec(s->kind, event);
+    if (!spec) {
+        return 0;
     }
     *bytes = spec->bytes;
-    return ok;
+    sqlite3_stmt *q = normal_statement(s, offset, spec, 0);
+    int ok = q && normal_select(q, spec, s->kind, event, a);
+    sqlite3_finalize(q);
+    if (!ok || s->kind != 3) {
+        return ok;
+    }
+    const char *query =
+        "SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id";
+    q = read_children_at(reader, offset, query);
+    if (!q) {
+        return 0;
+    }
+    ok = read_member_groups(q, a + group_mask_offset(event), group_mask_limit(event));
+    return sqlite3_reset(q) == SQLITE_OK && ok;
 }
