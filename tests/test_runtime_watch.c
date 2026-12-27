@@ -158,14 +158,14 @@ static void immediate_poll(void) {
     reset_pass();
     assert(runtime_poll_watch(&batch, 10, POLLIN, 1));
     batch.timeout_ms = 0;
-    check(RUNTIME_WATCH_READY, "BTCILAPFS", 0);
+    check(RUNTIME_WATCH_READY, "BTCILAPS", 0);
     assert(batch.slots[1] == 1 && batch.fds[1].fd == 10 && batch.fds[1].events == POLLIN);
 
     reset_pass();
     batch.timeout_ms = 0;
     peer.app.connection.zmodem = 1;
     batch.count = RUNTIME_POLL_CAPACITY - 1;
-    check(RUNTIME_WATCH_FAILED, "BTCZLAPWFS", 0);
+    check(RUNTIME_WATCH_FAILED, "BTCZLAPWS", 0);
 
     reset_pass();
     peer.app.connection.door = 1;
@@ -188,7 +188,7 @@ int main(void) {
     channel = RUNTIME_CHANNEL_HELD;
     peer.app.connection.door = 1;
     peer.app.connection.zmodem = 1;
-    check(RUNTIME_WATCH_READY, "BTCDLAPWFS", 0);
+    check(RUNTIME_WATCH_READY, "BTCDLAPWS", 0);
     reset_pass();
     transition = 1;
     check(RUNTIME_WATCH_READY, "BTCILAPWFS", 1);

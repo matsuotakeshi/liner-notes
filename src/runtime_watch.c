@@ -65,9 +65,13 @@ RuntimeWatch runtime_watch_session(RuntimePoll *poll, const ConnectionCursor *cu
     if (zmodem && !runtime_poll_wakeup(poll, zhost_control_fd(c->transfer.host))) {
         return RUNTIME_WATCH_FAILED;
     }
-    int input_ready = runtime_interactive_buffered(c);
-    poll->timeout_ms =
-        connection_poll_timeout(poll->timeout_ms, zmodem, input_ready, s->core.wake, now);
+    /* An earlier peer or SSH control may already require an immediate poll.
+     * The input query only shortens the wait. Still register every socket. */
+    if (poll->timeout_ms != 0) {
+        int input_ready = runtime_interactive_buffered(c);
+        poll->timeout_ms =
+            connection_poll_timeout(poll->timeout_ms, zmodem, input_ready, s->core.wake, now);
+    }
     if (!runtime_poll_watch(poll, c->fd, runtime_channel_interests(c, plan), cursor->slot)) {
         return RUNTIME_WATCH_FAILED;
     }
