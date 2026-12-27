@@ -3,7 +3,8 @@
  * This adapter keeps the established validators and offline compaction format. */
 #include "record_bytes.h"
 #define ROW_MAX (262144 + 256)
-static int structured_requested, storage_version;
+static int structured_requested;
+static int storage_version;
 
 /* Indices are persistent record_streams.kind values. Keep the header and the
  * SQL table together so a new event cannot shift just one of the mappings. */
@@ -129,11 +130,12 @@ static int create_record_table(sqlite3 *db, int kind) {
 static int row_schema(sqlite3 *db) {
     const int last = last_record_kind(storage_version);
     char schema[512];
-    int bytes = snprintf(schema, sizeof(schema),
-                         "CREATE TABLE IF NOT EXISTS record_streams(stream INTEGER PRIMARY KEY "
-                         "REFERENCES streams(id) ON DELETE CASCADE,kind INTEGER NOT NULL "
-                         "CHECK(kind BETWEEN 1 AND %d),magic BLOB NOT NULL CHECK(length(magic)=8));",
-                         last);
+    int bytes =
+        snprintf(schema, sizeof(schema),
+                 "CREATE TABLE IF NOT EXISTS record_streams(stream INTEGER PRIMARY KEY "
+                 "REFERENCES streams(id) ON DELETE CASCADE,kind INTEGER NOT NULL "
+                 "CHECK(kind BETWEEN 1 AND %d),magic BLOB NOT NULL CHECK(length(magic)=8));",
+                 last);
     if (bytes <= 0 || (size_t)bytes >= sizeof(schema) || !sql(db, schema)) {
         return 0;
     }
@@ -154,13 +156,16 @@ static int row_schema(sqlite3 *db) {
             "CREATE TABLE IF NOT EXISTS mail_attachments("
             "stream INTEGER NOT NULL,offset INTEGER NOT NULL,"
             "ordinal INTEGER NOT NULL CHECK(typeof(ordinal)='integer' AND ordinal BETWEEN 0 AND 15),"
-            "file_id INTEGER NOT NULL CHECK(typeof(file_id)='integer' AND file_id BETWEEN 1 AND 2147483647),"
-            "PRIMARY KEY(stream,offset,ordinal),UNIQUE(stream,offset,file_id),"
-            "FOREIGN KEY(stream,offset) REFERENCES mail_records(stream,offset) ON DELETE CASCADE) WITHOUT ROWID;"
-            "CREATE INDEX IF NOT EXISTS mail_attachments_file ON mail_attachments(file_id,stream,offset);"))
+            "file_id INTEGER NOT NULL CHECK(typeof(file_id)='integer' AND file_id BETWEEN 1 "
+            "AND 2147483647),PRIMARY KEY(stream,offset,ordinal),UNIQUE(stream,offset,file_id),"
+            "FOREIGN KEY(stream,offset) REFERENCES mail_records(stream,offset) ON DELETE CASCADE) "
+            "WITHOUT ROWID;CREATE INDEX IF NOT EXISTS mail_attachments_file ON "
+            "mail_attachments(file_id,stream,offset);")) {
         return 0;
-    if (storage_version >= 5 && (!normal_schema(db) || !vault_row_schema(db)))
+    }
+    if (storage_version >= 5 && (!normal_schema(db) || !vault_row_schema(db))) {
         return 0;
+    }
     return 1;
 }
 
