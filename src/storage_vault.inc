@@ -129,9 +129,7 @@ static int bind_vault_text(sqlite3_stmt *q, const unsigned char *r, int entry) {
     for (size_t i = 0; i < sizeof(vault_text_fields) / sizeof(*vault_text_fields); i++) {
         const VaultTextField *field = &vault_text_fields[i];
         unsigned n = vault_field_used(field, entry, r[0]) ? record_get32(r + field->length_at) : 0;
-        const char *text = (const char *)r + field->text_at;
-        if (n > field->limit ||
-            sqlite3_bind_text(q, (int)i + 8, text, (int)n, SQLITE_STATIC) != SQLITE_OK) {
+        if (n > field->limit || !bind_record_text(q, (int)i + 8, r + field->text_at, n)) {
             return 0;
         }
     }

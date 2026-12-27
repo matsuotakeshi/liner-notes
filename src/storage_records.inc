@@ -30,18 +30,33 @@ static uint32_t event_sum(const unsigned char *r, size_t n) {
     return record_fnv1a(r, n - 4);
 }
 
-/* The first two parameters select a stream and an exact or upper-bound byte offset.
- * The caller owns the returned statement until it finalizes the row operation. */
-static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const char *query) {
+/* Parameter 1 is always the full stream ID. Callers own successful statements. */
+static sqlite3_stmt *prepare_record_stream(const Store *s, const char *query) {
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
         return NULL;
     }
-    if (sqlite3_bind_int64(q, 1, s->id) != SQLITE_OK || sqlite3_bind_int64(q, 2, at) != SQLITE_OK) {
+    if (sqlite3_bind_int64(q, 1, s->id) != SQLITE_OK) {
         sqlite3_finalize(q);
         return NULL;
     }
     return q;
+}
+
+/* Parameter 2 selects an exact or upper-bound byte offset. */
+static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const char *query) {
+    sqlite3_stmt *q = prepare_record_stream(s, query);
+    if (q && sqlite3_bind_int64(q, 2, at) != SQLITE_OK) {
+        sqlite3_finalize(q);
+        return NULL;
+    }
+    return q;
+}
+
+/* Callers check each field's journal limit and keep its buffer alive until finalize.
+ * Even empty fields use a non-NULL pointer and an explicit byte count. */
+static int bind_record_text(sqlite3_stmt *q, int column, const unsigned char *text, size_t bytes) {
+    return sqlite3_bind_text(q, column, (const char *)text, (int)bytes, SQLITE_STATIC) == SQLITE_OK;
 }
 
 /* A child list uses one statement for exactly one parent. Reset retains its
@@ -103,27 +118,28 @@ static int row_schema(sqlite3 *db) {
         return 0;
     return 1;
 }
-static int row_kind(Store *s) {
-    if (storage_version < 2)
+
+/* Zero means an unstructured stream. Do not use that fallback for SQL errors. */
+static int row_kind(const Store *s) {
+    if (storage_version < 2) {
         return 0;
-    sqlite3_stmt *q = NULL;
-    int kind = 0;
-    if (sqlite3_prepare_v2(s->db, "SELECT kind FROM record_streams WHERE stream=?", -1, &q, NULL) !=
-        SQLITE_OK)
+    }
+    sqlite3_stmt *q = prepare_record_stream(s, "SELECT kind FROM record_streams WHERE stream=?");
+    if (!q) {
         return -1;
-    sqlite3_bind_int64(q, 1, s->id);
+    }
+    int kind = 0;
     int rc = sqlite3_step(q);
-    if (rc == SQLITE_ROW)
+    if (rc == SQLITE_ROW) {
         kind = sqlite3_column_int(q, 0);
-    else if (rc != SQLITE_DONE)
+    } else if (rc != SQLITE_DONE) {
         kind = -1;
+    }
     sqlite3_finalize(q);
-    return kind < 0 || kind > (storage_version >= 5   ? 17
-                               : storage_version >= 3 ? 16
-                                                      : 3)
-               ? -1
-               : kind;
+    const int last_kind = storage_version >= 5 ? 17 : storage_version >= 3 ? 16 : 3;
+    return kind < 0 || kind > last_kind ? -1 : kind;
 }
+
 /* Mail records store one implicit attachment for t/v and an explicit count for u/x. */
 static unsigned row_attachment_count(const unsigned char *r) {
     if (r[0] == 'u' || r[0] == 'x') {
@@ -232,21 +248,31 @@ static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     return 1;
 }
 
+/* For content events the timestamp and context interrupt the zero padding. */
+static int event_padding_valid(int kind, const unsigned char *r, size_t n, EventRowLayout layout,
+                               unsigned text_size) {
+    if (!layout.text) {
+        return 1;
+    }
+    for (size_t i = layout.text + text_size; i < n - 4; i++) {
+        if (kind == 16 && i >= layout.stamp && i < layout.context + 4) {
+            continue;
+        }
+        if (r[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
     const EventRowLayout layout = event_row_layout(s->kind);
     const unsigned text_size = layout.text ? record_get32(r + layout.text - 4) : 0;
     if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (layout.context ? 1 : 0) ||
         r[2] || r[3] || text_size > layout.limit || memchr(r + layout.text, 0, text_size) ||
-        event_sum(r, n) != record_get32(r + n - 4)) {
+        event_sum(r, n) != record_get32(r + n - 4) ||
+        !event_padding_valid(s->kind, r, n, layout, text_size)) {
         return 0;
-    }
-    if (layout.text) {
-        /* Content events keep their timestamp and context after the text field. */
-        for (size_t i = layout.text + text_size; i < n - 4; i++) {
-            if (!(s->kind == 16 && i >= layout.stamp && i < layout.context + 4) && r[i]) {
-                return 0;
-            }
-        }
     }
     char query[240];
     snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -255,17 +281,17 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
     if (!q) {
         return 0;
     }
-    sqlite3_bind_int(q, 3, r[0]);
-    sqlite3_bind_int64(q, 4, record_get32(r + 4));
-    sqlite3_bind_int64(q, 5, record_get32(r + layout.actor));
-    sqlite3_bind_int64(q, 6, record_get32(r + layout.target));
-    uint64_t stamp = record_get64(r + layout.stamp);
-    sqlite3_bind_int64(q, 7, (sqlite3_int64)stamp);
-    sqlite3_bind_text(q, 8, (const char *)r + layout.text, (int)text_size, SQLITE_STATIC);
-    sqlite3_bind_int64(q, 9, record_get32(r + n - 4));
-    sqlite3_bind_int(q, 10, r[1]);
-    sqlite3_bind_int64(q, 11, layout.context ? record_get32(r + layout.context) : 0);
-    int ok = sqlite3_step(q) == SQLITE_DONE;
+    const uint64_t stamp = record_get64(r + layout.stamp);
+    const uint32_t context = layout.context ? record_get32(r + layout.context) : 0;
+    int ok = sqlite3_bind_int(q, 3, r[0]) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 4, record_get32(r + 4)) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 5, record_get32(r + layout.actor)) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 6, record_get32(r + layout.target)) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 7, (sqlite3_int64)stamp) == SQLITE_OK &&
+             bind_record_text(q, 8, r + layout.text, text_size) &&
+             sqlite3_bind_int64(q, 9, record_get32(r + n - 4)) == SQLITE_OK &&
+             sqlite3_bind_int(q, 10, r[1]) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 11, context) == SQLITE_OK && sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
     return ok;
 }
@@ -575,13 +601,11 @@ static int row_load(Store *s, sqlite3_int64 at) {
 }
 
 static int read_record_magic(const Store *s, unsigned char *out) {
-    sqlite3_stmt *q = NULL;
-    const char *query = "SELECT magic FROM record_streams WHERE stream=?";
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+    sqlite3_stmt *q = prepare_record_stream(s, "SELECT magic FROM record_streams WHERE stream=?");
+    if (!q) {
         return 0;
     }
-    int ok = sqlite3_bind_int64(q, 1, s->id) == SQLITE_OK && sqlite3_step(q) == SQLITE_ROW &&
-             sqlite3_column_bytes(q, 0) == 8;
+    int ok = sqlite3_step(q) == SQLITE_ROW && sqlite3_column_bytes(q, 0) == 8;
     const void *magic = ok ? sqlite3_column_blob(q, 0) : NULL;
     if (!magic) {
         sqlite3_finalize(q);
@@ -685,6 +709,20 @@ static void collect_member(RecordColumns *fields, const unsigned char *r, size_t
     }
 }
 
+/* Schema 5 stores attributes in child tables. Credentials are present only
+ * for particular member events, never for article or mail records. */
+static int bind_record_payload(sqlite3_stmt *q, const Store *s, const unsigned char *r,
+                               const RecordColumns *fields) {
+    const int auth = s->kind == 3 && member_row_has_credentials(r);
+    const int inline_bytes = storage_version >= 5 ? 0 : (int)fields->attribute_bytes;
+    return bind_record_text(q, 9, fields->title, fields->title_bytes) &&
+           bind_record_text(q, 10, fields->body, fields->body_bytes) &&
+           bind_record_text(q, 11, fields->login, fields->login_bytes) &&
+           sqlite3_bind_blob(q, 12, r + 40, auth ? 16 : 0, SQLITE_STATIC) == SQLITE_OK &&
+           sqlite3_bind_blob(q, 13, r + 56, auth ? 32 : 0, SQLITE_STATIC) == SQLITE_OK &&
+           sqlite3_bind_blob(q, 14, fields->attributes, inline_bytes, SQLITE_STATIC) == SQLITE_OK;
+}
+
 /* All SQLITE_STATIC arguments are borrowed until this statement is finalized.
  * An absent value is a non-NULL, zero-length field in the existing schema. */
 static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n,
@@ -696,23 +734,16 @@ static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned 
     if (!q) {
         return 0;
     }
-    const int auth = s->kind == 3 && member_row_has_credentials(r);
-    sqlite3_bind_int64(q, 3, (sqlite3_int64)n);
-    sqlite3_bind_int64(q, 4, fields->id);
-    sqlite3_bind_int64(q, 5, fields->parent);
-    sqlite3_bind_int64(q, 6, fields->actor);
-    sqlite3_bind_int64(q, 7, fields->recipient);
-    sqlite3_bind_int64(q, 8, (sqlite3_int64)fields->created);
-    sqlite3_bind_text(q, 9, (const char *)fields->title, (int)fields->title_bytes, SQLITE_STATIC);
-    sqlite3_bind_text(q, 10, (const char *)fields->body, (int)fields->body_bytes, SQLITE_STATIC);
-    sqlite3_bind_text(q, 11, (const char *)fields->login, (int)fields->login_bytes, SQLITE_STATIC);
-    sqlite3_bind_blob(q, 12, r + 40, auth ? 16 : 0, SQLITE_STATIC);
-    sqlite3_bind_blob(q, 13, r + 56, auth ? 32 : 0, SQLITE_STATIC);
-    sqlite3_bind_blob(q, 14, fields->attributes,
-                      storage_version >= 5 ? 0 : (int)fields->attribute_bytes, SQLITE_STATIC);
-    sqlite3_bind_int(q, 15, s->kind == 1 ? 0 : r[0]);
-    sqlite3_bind_int64(q, 16, fields->sender);
-    int ok = sqlite3_step(q) == SQLITE_DONE;
+    int ok = sqlite3_bind_int64(q, 3, (sqlite3_int64)n) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 4, fields->id) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 5, fields->parent) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 6, fields->actor) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 7, fields->recipient) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 8, (sqlite3_int64)fields->created) == SQLITE_OK &&
+             bind_record_payload(q, s, r, fields) &&
+             sqlite3_bind_int(q, 15, s->kind == 1 ? 0 : r[0]) == SQLITE_OK &&
+             sqlite3_bind_int64(q, 16, fields->sender) == SQLITE_OK &&
+             sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
     return ok;
 }
