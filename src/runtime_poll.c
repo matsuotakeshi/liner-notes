@@ -23,12 +23,18 @@ int runtime_poll_wakeup(RuntimePoll *batch, int fd) {
     return fd < 0 || runtime_poll_watch(batch, (RuntimeSocket)fd, POLLIN, RUNTIME_POLL_WAKE);
 }
 
-int runtime_poll_wait(RuntimePoll *batch) {
+RuntimePollStatus runtime_poll_wait(RuntimePoll *batch, RuntimeReady *ready) {
+    *ready = (RuntimeReady){0};
 #ifdef _WIN32
-    return WSAPoll(batch->fds, batch->count, batch->timeout_ms);
+    int count = WSAPoll(batch->fds, batch->count, batch->timeout_ms);
 #else
-    return poll(batch->fds, batch->count, batch->timeout_ms);
+    int count = poll(batch->fds, batch->count, batch->timeout_ms);
 #endif
+    if (count < 0) {
+        return runtime_socket_retryable() ? RUNTIME_POLL_RETRY : RUNTIME_POLL_FAILED;
+    }
+    ready->remaining = count;
+    return RUNTIME_POLL_COMPLETE;
 }
 
 int runtime_poll_next(const RuntimePoll *batch, RuntimeReady *ready) {

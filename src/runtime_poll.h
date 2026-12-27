@@ -66,11 +66,17 @@ int runtime_poll_wakeup(RuntimePoll *batch, int fd);
  */
 int runtime_poll_watch(RuntimePoll *batch, RuntimeSocket fd, short events, int slot);
 
-/** Wait on the prepared prefix for at most timeout_ms milliseconds.
- * @return Native ready count or a negative result. Inspect the socket error
- * immediately on failure, before any other system call.
+typedef enum {
+    RUNTIME_POLL_COMPLETE, /**< Ready descriptors or a normal timeout. */
+    RUNTIME_POLL_RETRY,    /**< Check for shutdown and prepare a fresh batch. */
+    RUNTIME_POLL_FAILED    /**< Fatal wait error. */
+} RuntimePollStatus;
+
+/** Wait once on the prepared prefix and classify the native result immediately.
+ * @param batch Prepared descriptors and timeout in milliseconds.
+ * @param ready Reset on every call. Dispatch only on RUNTIME_POLL_COMPLETE.
  */
-int runtime_poll_wait(RuntimePoll *batch);
+RuntimePollStatus runtime_poll_wait(RuntimePoll *batch, RuntimeReady *ready);
 
 /** Visit ready connections in registration order without accepting new ones.
  * @param batch Unchanged since the successful wait.

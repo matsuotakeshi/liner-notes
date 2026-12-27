@@ -405,23 +405,22 @@ static int prepare_poll(RuntimePoll *poll, RuntimeSocket listener, LnSshServer *
 
 /* Accept only after all existing sockets, so a new session cannot inherit
  * readiness from a previous slot owner. The plain listener retains priority. */
-static int dispatch_poll(const RuntimePoll *poll, int count, LnSshServer *ssh,
+static int dispatch_poll(const RuntimePoll *poll, RuntimeReady *ready, LnSshServer *ssh,
                          const SessionUiConfig *ui) {
-    RuntimeReady ready = {.remaining = count};
-    while (runtime_poll_next(poll, &ready)) {
-        Connection *c = runtime_peers_at(&peers, ready.slot);
+    while (runtime_poll_next(poll, ready)) {
+        Connection *c = runtime_peers_at(&peers, ready->slot);
         if (!c) {
             return 0;
         }
-        if (!runtime_channel_dispatch(c, ready.events)) {
+        if (!runtime_channel_dispatch(c, ready->events)) {
             drop(c);
         }
     }
-    if (ready.plain_ready && !accept_connection(ready.plain_ready->fd, NULL, ui)) {
+    if (ready->plain_ready && !accept_connection(ready->plain_ready->fd, NULL, ui)) {
         return 0;
     }
-    if (ssh && ready.ssh_ready) {
-        return accept_connection(ready.ssh_ready->fd, ssh, ui);
+    if (ssh && ready->ssh_ready) {
+        return accept_connection(ready->ssh_ready->fd, ssh, ui);
     }
     return 1;
 }
@@ -453,14 +452,15 @@ static int run_event_loop(RuntimeSocket listener, LnSshServer *ssh, const Sessio
             result = 1;
             stopping = 1;
         }
-        int ready = runtime_poll_wait(&events);
-        if (ready < 0) {
-            if (runtime_socket_retryable()) {
-                continue;
-            }
+        RuntimeReady ready;
+        RuntimePollStatus status = runtime_poll_wait(&events, &ready);
+        if (status == RUNTIME_POLL_RETRY) {
+            continue;
+        }
+        if (status == RUNTIME_POLL_FAILED) {
             return 1;
         }
-        if (!dispatch_poll(&events, ready, ssh, ui)) {
+        if (!dispatch_poll(&events, &ready, ssh, ui)) {
             result = 1;
             stopping = 1;
             break;
