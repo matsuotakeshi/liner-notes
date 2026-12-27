@@ -493,7 +493,20 @@ static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServe
     return 0;
 }
 
-static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server, RuntimePeers *peers) {
+typedef struct {
+    RuntimeSocket plain;
+    LnSshServer *ssh;
+} RuntimeListeners;
+
+/** Each setup routine publishes its handle only after a successful bind. */
+static void close_listeners(const RuntimeListeners *listeners) {
+    ln_ssh_server_free(listeners->ssh);
+    if (listeners->plain != RUNTIME_SOCKET_INVALID) {
+        runtime_socket_close(listeners->plain);
+    }
+}
+
+static void stop_services(const RuntimeListeners *listeners, RuntimePeers *peers) {
     ConnectionCursor cursor = {0};
     while (runtime_peers_next(peers, &cursor)) {
         drop(cursor.current);
@@ -507,8 +520,7 @@ static void stop_services(RuntimeSocket listener, LnSshServer *ssh_server, Runti
         nanosleep(&pause, NULL);
     }
 #endif
-    ln_ssh_server_free(ssh_server);
-    runtime_socket_close(listener);
+    close_listeners(listeners);
     runtime_site_close();
     (void)runtime_socket_cleanup();
 }
@@ -530,14 +542,13 @@ static int initialize_site(const RuntimeOptions *options, RuntimePeers *peers) {
 /** Own the slot table and both listeners through event-loop shutdown. */
 static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const SessionUiConfig *ui_config,
                  struct sockaddr_in addr) {
+    RuntimeListeners listeners = {.plain = RUNTIME_SOCKET_INVALID};
     RuntimePeers peers = {0};
     int result = initialize_site(options, &peers);
     if (result) {
         goto startup_failed;
     }
-    LnSshServer *ssh_server = NULL;
-    RuntimeSocket listener = RUNTIME_SOCKET_INVALID;
-    result = start_ssh(options, ssh_config, &ssh_server);
+    result = start_ssh(options, ssh_config, &listeners.ssh);
     if (result) {
         goto startup_failed;
     }
@@ -546,7 +557,7 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
         goto startup_failed;
     }
     unsigned port;
-    if (runtime_socket_listen(addr, options->bind_address, peers.capacity, &listener, &port)) {
+    if (runtime_socket_listen(addr, options->bind_address, peers.capacity, &listeners.plain, &port)) {
         result = 1;
         goto startup_failed;
     }
@@ -559,15 +570,16 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
     };
     printf("LISTEN %s %u\n", options->bind_address, port);
     fflush(stdout);
-    if (ssh_server) {
+    if (listeners.ssh) {
         printf("SSH LISTEN %s %u\n", ssh_config->bind, ssh_config->port);
         fflush(stdout);
     }
-    result = run_event_loop(listener, ssh_server, &sessions);
-    stop_services(listener, ssh_server, &peers);
+    result = run_event_loop(listeners.plain, listeners.ssh, &sessions);
+    stop_services(&listeners, &peers);
     return result || record_failed;
 
 startup_failed:
+    close_listeners(&listeners);
     /* No session can hold a slot before the first event-loop pass. */
     runtime_peers_dispose(&peers);
     return result;
