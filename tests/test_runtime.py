@@ -159,6 +159,49 @@ def slot_counts(port, anchor):
     print('PASS: online count across slot reuse, peer EOF and drained quit')
 
 
+def slot_tail(port):
+    """Keep the last socket live across holes, drain all slots and fill again."""
+    peers = []
+
+    def quit_peer(peer):
+        peer.send(b'QUIT\n')
+        peer.expect(b'BYE')
+        assert not peer.buf and peer.sock.recv(1) == b''
+
+    try:
+        for _ in range(8):
+            peers.append(Client(port))
+        tail = peers[-1]
+        for peer in peers[:-1]:
+            quit_peer(peer)
+        tail.send(b'WHO\nWAIT 20\nECHO high\n')
+        for reply in (b'WHO 1', b'WAITING', b'AWAKE', b'high'):
+            tail.expect(reply)
+
+        peers.append(Client(port))
+        first = peers[-1]
+        first.send(b'WHO\nECHO incom')
+        first.expect(b'WHO 2')
+        quit_peer(tail)
+        first.send(b'plete\nWHO\n')
+        first.expect(b'incomplete')
+        first.expect(b'WHO 1')
+        quit_peer(first)
+
+        for number in range(1, 9):
+            peers.append(Client(port))
+            latest = peers[-1]
+            assert latest.greeting != peers[number - 1].greeting
+            latest.send(b'WHO\n')
+            latest.expect(f'WHO {number}'.encode())
+        for peer in reversed(peers[-8:]):
+            quit_peer(peer)
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: highest live slot, empty listener and refill after draining')
+
+
 def sparse_peers(port):
     """A few active sockets must keep their own replies among idle peers."""
     peers = []
@@ -525,6 +568,7 @@ def run(binary):
             clients.append(c)
             return c
 
+        slot_tail(port)
         a = connect()
         slot_counts(port, a)
         b = connect()
