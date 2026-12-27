@@ -17,8 +17,8 @@ static void begin_drain(RuntimeTransfer *transfer, int done, uint64_t now) {
 }
 
 RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Session *session,
-                                            const char *helper, unsigned port,
-                                            int *next_generation, uint64_t now) {
+                                            const char *helper, unsigned port, int *next_generation,
+                                            uint64_t now) {
     if (transfer->host) {
         return RUNTIME_TRANSFER_READY;
     }

@@ -38,8 +38,8 @@ void runtime_transfer_stop(RuntimeTransfer *transfer);
  * input, or DISCONNECT if a new generation cannot be assigned.
  */
 RuntimeTransferStep runtime_transfer_ensure(RuntimeTransfer *transfer, const Session *session,
-                                            const char *helper, unsigned port,
-                                            int *next_generation, uint64_t now);
+                                            const char *helper, unsigned port, int *next_generation,
+                                            uint64_t now);
 
 /** Pump a live helper with a synchronous binary sink.
  * @return Only READY permits control requests and input. On DRAINING discard

@@ -171,7 +171,7 @@ static int zadvance(Connection *c, uint64_t now, int allow_input) {
         return runtime_transfer_drain(transfer, &c->app, &c->terminal, now, discarded);
     }
     RuntimeTransferStep step = runtime_transfer_ensure(transfer, &c->app, defaults.zhelper,
-                                                        service_port, &next_zgeneration, now);
+                                                       service_port, &next_zgeneration, now);
     if (step != RUNTIME_TRANSFER_READY) {
         /* Failed launch: begin discarding on the next pass. */
         return step == RUNTIME_TRANSFER_DRAINING;
