@@ -2,7 +2,7 @@
 #define LINER_RUNTIME_CHANNEL_H
 
 /** @file
- * @brief Plain socket and SSH channel scheduling for a borrowed connection.
+ * @brief Plain socket and SSH channel setup and scheduling for a borrowed connection.
  */
 #include "runtime_peers.h"
 
@@ -12,6 +12,16 @@ typedef enum {
     RUNTIME_CHANNEL_HELD,   /**< Run the application without consuming buffered input. */
     RUNTIME_CHANNEL_READY   /**< Run the application with input enabled. */
 } RuntimeChannelStep;
+
+/**
+ * Initialize an attached connection before starting its session.
+ * SSH uses a plain terminal regardless of the listener mode. Only SSH uses
+ * authenticate and the timestamp. RAW does not install a text converter.
+ * @return Nonzero on success. On failure the caller must dispose of the
+ * connection, including any accepted SSH handle and partial terminal.
+ */
+int runtime_channel_open(Connection *c, LnSshServer *ssh, LnSshAuth authenticate, uint64_t now,
+                          TerminalMode mode, TerminalEncoding encoding);
 
 /** Before application work, exchange SSH data and apply pending window changes.
  * A control backlog sets *timeout_ms to zero even before the channel is ready.

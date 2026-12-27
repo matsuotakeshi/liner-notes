@@ -301,31 +301,13 @@ static int prepare_accepted_socket(RuntimeSocket fd) {
     return slot;
 }
 
-static int start_terminal(Connection *c, LnSshServer *ssh) {
-    if (ssh) {
-        c->ssh = ln_ssh_accept(ssh, (int)c->fd, now_ms(), ssh_authenticate, c);
-        if (!c->ssh) {
-            return 0;
-        }
-    }
-    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : defaults.terminal_mode,
-                       runtime_io_queue, &c->io)) {
-        return 0;
-    }
-    if (c->terminal.mode != TERMINAL_RAW &&
-        !terminal_charset_set(&c->terminal.charset, defaults.default_encoding)) {
-        fprintf(stderr, "terminal charset unavailable for new connection\n");
-        return 0;
-    }
-    return 1;
-}
-
 typedef enum { START_READY, START_REJECTED, START_LOG_FAILED } ConnectionStart;
 
 /* The caller owns the attached socket and rolls back any partial startup. */
 static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ssh,
                                         const SessionUiConfig *ui) {
-    if (!start_terminal(c, ssh)) {
+    if (!runtime_channel_open(c, ssh, ssh_authenticate, ssh ? now_ms() : 0, defaults.terminal_mode,
+                              defaults.default_encoding)) {
         return START_REJECTED;
     }
 
@@ -339,7 +321,7 @@ static ConnectionStart start_connection(Connection *c, int slot, LnSshServer *ss
         return START_REJECTED;
     }
     /* SSH retains its historical RAW log label. */
-    const char *transport = !ssh && defaults.terminal_mode == TERMINAL_TELNET ? "TELNET" : "RAW";
+    const char *transport = c->terminal.mode == TERMINAL_TELNET ? "TELNET" : "RAW";
     if (!userlog_connect(slot, transport, now_ms())) {
         fprintf(stderr, "userlog: connection write failed\n");
         return START_LOG_FAILED;

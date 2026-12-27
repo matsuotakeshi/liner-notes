@@ -40,6 +40,77 @@ static void expect(const char *expected) {
     assert(peer.fd == 7);
 }
 
+struct LnSshServer {
+    int reserved;
+};
+static LnSshServer server;
+
+static int authenticate(void *context, const char *user, const char *proof, int key) {
+    (void)context;
+    (void)user;
+    (void)proof;
+    (void)key;
+    assert(0 && "authentication must wait for the channel pump");
+    return 0;
+}
+
+LnSsh *ln_ssh_accept(LnSshServer *listener, int fd, uint64_t now, LnSshAuth auth,
+                     void *context) {
+    assert(listener == &server && fd == 7 && now == 123);
+    assert(auth == authenticate && context == &peer);
+    record('a');
+    return reject ? NULL : &channel;
+}
+
+int runtime_io_queue(void *context, const unsigned char *data, size_t size) {
+    (void)context;
+    (void)data;
+    (void)size;
+    assert(0 && "terminal_init stub must not send data");
+    return 0;
+}
+
+int terminal_init(Terminal *t, TerminalMode mode, ByteSink write, void *context) {
+    assert(t == &peer.terminal && write == runtime_io_queue && context == &peer.io);
+    t->mode = mode;
+    record('t');
+    return !reject;
+}
+
+int terminal_charset_set(TerminalCharset *charset, TerminalEncoding encoding) {
+    assert(charset == &peer.terminal.charset);
+    record('c');
+    return encoding == CHARSET_UTF8;
+}
+
+static void open_channels(void) {
+    /* RAW bypasses text conversion. Telnet and SSH install the codec. */
+    assert(runtime_channel_open(&peer, NULL, authenticate, 0, TERMINAL_RAW, CHARSET_UNSET));
+    assert(!peer.ssh && peer.terminal.mode == TERMINAL_RAW);
+    expect("t");
+    assert(runtime_channel_open(&peer, NULL, authenticate, 0, TERMINAL_TELNET, CHARSET_UTF8));
+    assert(!peer.ssh && peer.terminal.mode == TERMINAL_TELNET);
+    expect("tc");
+
+    reject = 1;
+    assert(!runtime_channel_open(&peer, NULL, authenticate, 0, TERMINAL_TELNET, CHARSET_UTF8));
+    expect("t");
+    assert(!runtime_channel_open(&peer, &server, authenticate, 123, TERMINAL_RAW, CHARSET_UTF8));
+    assert(!peer.ssh);
+    expect("a");
+    reject = 0;
+
+    /* A later failure leaves the accepted SSH handle attached for teardown. */
+    assert(!runtime_channel_open(&peer, &server, authenticate, 123, TERMINAL_RAW, CHARSET_UNSET));
+    assert(peer.ssh == &channel && peer.terminal.mode == TERMINAL_PLAIN);
+    expect("atc");
+    peer.ssh = NULL;
+    assert(runtime_channel_open(&peer, &server, authenticate, 123, TERMINAL_TELNET, CHARSET_UTF8));
+    assert(peer.ssh == &channel && peer.terminal.mode == TERMINAL_PLAIN);
+    expect("atc");
+    peer.ssh = NULL;
+}
+
 int ln_ssh_ready(const LnSsh *ssh) {
     assert(ssh == &channel);
     record('r');
@@ -178,6 +249,7 @@ static void controls(void) {
 
 int main(void) {
     peer.fd = 7;
+    open_channels();
     plain();
     closed_during_setup();
     negotiate();
