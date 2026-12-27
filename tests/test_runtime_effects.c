@@ -136,10 +136,41 @@ static void late_changes(void) {
     runtime_peers_release(&peers, late);
 }
 
+/* A committed account update can overtake a pending login. A missing requester
+ * must not prevent the epoch from invalidating that delayed reply. */
+static void pending_login(void) {
+    Connection *guest = attach(1, 0, 91);
+    SessionCore *core = &guest->app.core;
+    core->pending = 1;
+    memset(&result, 0, sizeof(result));
+    result.slot = -1;
+    result.account_user = 7;
+    result.account_epoch = 15;
+    runtime_apply_effects(&peers, &epochs, &result);
+    expect_events("");
+    assert(core->pending && session_core_live(core));
+
+    memset(&result, 0, sizeof(result));
+    result.slot = core->slot;
+    result.session = core->id;
+    result.auth = 7;
+    result.user_epoch = 14;
+    result.ssh_auth_request = 1;
+    assert(session_core_matches_ssh_auth(core, &result));
+    SessionLoginCheck login = session_core_check_login(&epochs, core, &result);
+    assert(login.revoke && !login.history_user);
+    runtime_revoke_connection(guest);
+    expect_events("R1");
+    assert(!session_core_ssh_auth_accepted(core, &result));
+    assert(core->closing && !core->pending);
+    runtime_peers_release(&peers, guest);
+}
+
 int main(void) {
     assert(runtime_peers_init(&peers, 5));
     committed_changes();
     late_changes();
+    pending_login();
     runtime_peers_dispose(&peers);
     puts("PASS runtime effects: mail order, chat removal, password owner and late epochs");
     return 0;
