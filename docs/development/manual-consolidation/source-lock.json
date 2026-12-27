@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "14a48d88b35efc1615a7377c15406430486dc92b341c42aae054057afe92b334",
+  "Makefile": "d2f81eaf2dc78ad4c8f61b16085d6c3b2c662f5231ce97d3fc7112f0288242a5",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -332,7 +332,7 @@
   "src/ssh_transport.c": "a7b171f2c737eeb1a08b0c3d04817e3c897ab8745c6d243f659add9c81286cd6",
   "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
   "src/member_keys.h": "3c70eb9614fd0149a78a5ecd4cbe391c032b9ca20bd6322f4124576def59291f",
-  "src/storage_records.inc": "47f01c54a4090b85de5232d46b11ed86efa80f83471ca95f572b57f29b30ce2b",
+  "src/storage_records.inc": "ee0be6fe94e1586fa5083b9e055cc5f7c5e235ca3f0f17d08f62ce9462d54d1f",
   "scripts/door_broker.py": "fdd69fe4ddb0d3841c0ba239882f2748b7e591afce6bfd55b6bb6c10bf98defe",
   "scripts/door_broker_core.py": "918663bfdcfe3cb20d1df8fb187b4e7a6eff12d3f83ecf8cedb2b6b38372d802",
   "scripts/door_auth_client.py": "9122ad5b7dc79fc7e54bd69558141925dede09d0dff718398232b0a1f51950d3",
@@ -594,7 +594,7 @@
   "tests/test_upload_core.c": "22f8fef06dd87ccac182909af976c8aac7466d46dcc7b79d2b26ab93223fe94a",
   "tests/test_vault_core.c": "d5b3bed344bf292ba833877c4298fe518fea73b4afaff38a1eec436a5007c9b7",
   "tests/test_storage_normalized.c": "a4141ffc09d0e5c65dcdd575ff1b81e706507990757345cae9cfb25e4206deaf",
-  "tests/test_storage_relations.c": "e65652bcc9cfb25dc2fe0def6bf79488a47600f065985bad8040090869e709a9",
+  "tests/test_storage_relations.c": "ff0c1a1031da53401f4b221785e85d558a7ea06631ff3e92a7f1697b69954eaf",
   "src/session_wwiv.c": "392b553464f98e623c655c356e85142c89b868f9412e19db7b58cf0efb84b934",
   "tests/test_terminal_charset.c": "c3ab77172a3b69dcc9f34906ea4a267722d12d15e9245e73e036f4f38112b61a",
   "tests/test_activity_core.c": "3e70effe8fe15ae46b08c6d0d99bdd4e4f0f8a105e293a7f3dfc88fc9fef0773",
@@ -730,5 +730,6 @@
   "src/extras.h": "b59e17a22db4ee914f984ec89a96941b02f87f681b316e115adcb1c3be140eed",
   "tests/test_db_search.c": "91e9be9e3bd178f0839e30a711de8008c20626331d977d8c6090a1c62b444657",
   "tests/test_board_deletions.c": "b9a1291999e70d135f7723436a7fe5f64b9368d2859a0c2f133cf78a62382605",
-  "tests/storage_codec_fixture.h": "cc6e0ecf719b9c2a52f509791c7e333c1290900d6cc0b2ece83b50d2b11c7957"
+  "tests/storage_codec_fixture.h": "cc6e0ecf719b9c2a52f509791c7e333c1290900d6cc0b2ece83b50d2b11c7957",
+  "src/mail_record.h": "88fa80d33588ef286ed26f6919ee6fd8662ffece29d97214a10ab04a7e0868eb"
 }
