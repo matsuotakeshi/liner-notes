@@ -72,10 +72,15 @@ static sqlite3_stmt *prepare_record_stream(const Store *s, const char *query) {
     return q;
 }
 
-/* Parameter 2 selects an exact or upper-bound byte offset. */
+/* Reset retains the stream ID. Always replace the exact or upper-bound
+ * offset before stepping, also on the first use of a new reader. */
+static int bind_record_offset(sqlite3_stmt *q, sqlite3_int64 at) {
+    return q && sqlite3_bind_int64(q, 2, at) == SQLITE_OK;
+}
+
 static sqlite3_stmt *prepare_record_at(const Store *s, sqlite3_int64 at, const char *query) {
     sqlite3_stmt *q = prepare_record_stream(s, query);
-    if (q && sqlite3_bind_int64(q, 2, at) != SQLITE_OK) {
+    if (!bind_record_offset(q, at)) {
         sqlite3_finalize(q);
         return NULL;
     }
@@ -388,14 +393,30 @@ static int valid_record_numbers(sqlite3_stmt *q, int kind) {
            (kind != 1 || !event);
 }
 
+/* One reader belongs to one row_load or row_block call. A child query must
+ * not reset the parent while decoded text still borrows its SQLite buffers. */
+typedef struct {
+    Store *store;
+    sqlite3_stmt *parent;
+    sqlite3_stmt *attachments;
+} RecordReader;
+
+static void close_record_reader(RecordReader *reader) {
+    sqlite3_finalize(reader->attachments);
+    sqlite3_finalize(reader->parent);
+}
+
 /* Schema 4 moved attachment ids out of the mail header. Check the complete
  * sequence even when the header declares zero attachments. */
-static int read_mail_attachments(Store *s, sqlite3_int64 offset, unsigned char *ids,
+static int read_mail_attachments(RecordReader *reader, sqlite3_int64 offset, unsigned char *ids,
                                  unsigned count) {
-    const char *query = "SELECT ordinal,file_id FROM mail_attachments "
-                        "WHERE stream=? AND offset=? ORDER BY ordinal";
-    sqlite3_stmt *q = prepare_record_at(s, offset, query);
-    if (!q) {
+    if (!reader->attachments) {
+        const char *query = "SELECT ordinal,file_id FROM mail_attachments "
+                            "WHERE stream=? AND offset=? ORDER BY ordinal";
+        reader->attachments = prepare_record_stream(reader->store, query);
+    }
+    sqlite3_stmt *q = reader->attachments;
+    if (!bind_record_offset(q, offset)) {
         return 0;
     }
     unsigned seen = 0;
@@ -409,8 +430,7 @@ static int read_mail_attachments(Store *s, sqlite3_int64 offset, unsigned char *
         record_put32(ids + 4 * seen, (uint32_t)file);
         seen++;
     }
-    sqlite3_finalize(q);
-    return rc == SQLITE_DONE && seen == count;
+    return sqlite3_reset(q) == SQLITE_OK && rc == SQLITE_DONE && seen == count;
 }
 
 static int read_record_attributes(Store *s, sqlite3_stmt *q, sqlite3_int64 offset,
@@ -459,7 +479,8 @@ static int restore_article(unsigned char *r, size_t n, const RecordColumns *fiel
     return 1;
 }
 
-static int restore_mail(Store *s, sqlite3_int64 offset, size_t n, const RecordColumns *fields) {
+static int restore_mail(RecordReader *reader, sqlite3_int64 offset, size_t n,
+                        const RecordColumns *fields) {
     if (fields->attribute_bytes < 48) {
         return 0;
     }
@@ -467,10 +488,10 @@ static int restore_mail(Store *s, sqlite3_int64 offset, size_t n, const RecordCo
     if (count > 16 || n < 128 + fields->body_bytes + 4 * count) {
         return 0;
     }
-    unsigned char *r = s->row_cache;
+    unsigned char *r = reader->store->row_cache;
     unsigned char *tail = r + n - 4 - 4 * count;
     if (storage_version >= 4) {
-        if (fields->attribute_bytes != 48 || !read_mail_attachments(s, offset, tail, count)) {
+        if (fields->attribute_bytes != 48 || !read_mail_attachments(reader, offset, tail, count)) {
             return 0;
         }
         memcpy(r + n - 4, fields->attributes + 44, 4);
@@ -526,7 +547,9 @@ static int restore_member(unsigned char *r, size_t n, sqlite3_stmt *q,
     return 1;
 }
 
-static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
+static int decode_record_row(RecordReader *reader, sqlite3_int64 at) {
+    Store *s = reader->store;
+    sqlite3_stmt *q = reader->parent;
     const sqlite3_int64 offset = sqlite3_column_int64(q, 0);
     const int length = sqlite3_column_int(q, 1);
     RecordColumns fields = {
@@ -565,7 +588,7 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     if (s->kind == 1) {
         ok = restore_article(r, n, &fields);
     } else if (s->kind == 2) {
-        ok = restore_mail(s, offset, n, &fields);
+        ok = restore_mail(reader, offset, n, &fields);
     } else {
         ok = restore_member(r, n, q, &fields);
     }
@@ -580,7 +603,7 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
 
 /** All three record layouts locate the last row starting at or before at.
  * The decoder must still check that the row covers the requested byte. */
-static sqlite3_stmt *prepare_row_reader(const Store *s, sqlite3_int64 at) {
+static sqlite3_stmt *prepare_row_reader(const Store *s) {
     const char *columns;
     if (s->kind == 17) {
         columns = "event_type,file_id,size,created_at,sha256,name,description,publisher,category,"
@@ -599,12 +622,12 @@ static sqlite3_stmt *prepare_row_reader(const Store *s, sqlite3_int64 at) {
     if (n < 0 || (size_t)n >= sizeof(query)) {
         return NULL;
     }
-    return prepare_record_at(s, at, query);
+    return prepare_record_stream(s, query);
 }
 
-/** Borrow a reader for one stream. The caller starts with NULL and finalizes
- * on all paths. Reset retains the stream ID but releases the row and its blobs. */
-static int read_row_at(Store *s, sqlite3_int64 at, sqlite3_stmt **reader) {
+/* Reset the parent only after all child rows have been read. */
+static int read_row_at(RecordReader *reader, sqlite3_int64 at) {
+    Store *s = reader->store;
     if (s->row_cache && at >= s->row_at && at - s->row_at < (sqlite3_int64)s->row_bytes) {
         return 1;
     }
@@ -616,15 +639,13 @@ static int read_row_at(Store *s, sqlite3_int64 at, sqlite3_stmt **reader) {
             return 0;
         }
     }
-    if (!*reader) {
-        *reader = prepare_row_reader(s, at);
-        if (!*reader) {
-            return 0;
-        }
-    } else if (sqlite3_bind_int64(*reader, 2, at) != SQLITE_OK) {
+    if (!reader->parent) {
+        reader->parent = prepare_row_reader(s);
+    }
+    sqlite3_stmt *q = reader->parent;
+    if (!bind_record_offset(q, at)) {
         return 0;
     }
-    sqlite3_stmt *q = *reader;
     int ok = 0;
     if (sqlite3_step(q) == SQLITE_ROW) {
         if (s->kind == 17) {
@@ -632,7 +653,7 @@ static int read_row_at(Store *s, sqlite3_int64 at, sqlite3_stmt **reader) {
         } else if (s->kind >= 4) {
             ok = decode_event_row(s, at, q);
         } else {
-            ok = decode_record_row(s, at, q);
+            ok = decode_record_row(reader, at);
         }
     }
     if (sqlite3_reset(q) != SQLITE_OK || !ok) {
@@ -643,9 +664,9 @@ static int read_row_at(Store *s, sqlite3_int64 at, sqlite3_stmt **reader) {
 }
 
 static int row_load(Store *s, sqlite3_int64 at) {
-    sqlite3_stmt *reader = NULL;
-    int ok = read_row_at(s, at, &reader);
-    sqlite3_finalize(reader);
+    RecordReader reader = {.store = s};
+    int ok = read_row_at(&reader, at);
+    close_record_reader(&reader);
     return ok;
 }
 
@@ -678,10 +699,10 @@ static int row_block(Store *s, sqlite3_int64 number, unsigned char *out) {
     if (begin == 0 && end && !read_record_magic(s, out)) {
         return 0;
     }
-    sqlite3_stmt *reader = NULL;
+    RecordReader reader = {.store = s};
     sqlite3_int64 at = begin < 8 ? 8 : begin;
     while (at < end) {
-        if (!read_row_at(s, at, &reader)) {
+        if (!read_row_at(&reader, at)) {
             break;
         }
         size_t within = (size_t)(at - s->row_at);
@@ -693,7 +714,7 @@ static int row_block(Store *s, sqlite3_int64 number, unsigned char *out) {
         memcpy(out + (at - begin), s->row_cache + within, n);
         at += (sqlite3_int64)n;
     }
-    sqlite3_finalize(reader);
+    close_record_reader(&reader);
     return at >= end;
 }
 
