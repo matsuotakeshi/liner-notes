@@ -626,23 +626,22 @@ MemberOutcome member_core_chat_kick(const MemberActor *actor, const char *login,
         return MEMBER_CORE_NOT_FOUND;
     }
     uint32_t total = members_count();
-    uint32_t target = 0;
     if (total > MEMBER_MAX) {
         return MEMBER_CORE_STORAGE;
     }
-    for (uint32_t id = 1; id <= total; id++) {
-        const char *name = members_name(id);
-        if (name && !strcmp(name, login)) {
-            target = id;
-            break;
-        }
-    }
-    MemberOutcome health = member_account_health();
-    if (health != MEMBER_CORE_OK) {
-        return health;
+    /* The existing name index also reserves retired names. Confirm the
+     * allocated row before authorizing or recording a removal order. */
+    uint32_t target = members_find(login);
+    const char *name = target && target <= total ? members_name(target) : NULL;
+    result = member_account_health();
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     if (!target) {
         return MEMBER_CORE_NOT_FOUND;
+    }
+    if (!name || strcmp(name, login)) {
+        return MEMBER_CORE_STORAGE;
     }
     result = moderation_target(actor, target);
     if (result != MEMBER_CORE_OK) {
