@@ -557,7 +557,8 @@ static int serve(RuntimeOptions *options, LnSshConfig *ssh_config, const Session
         goto startup_failed;
     }
     unsigned port;
-    if (runtime_socket_listen(addr, options->bind_address, peers.capacity, &listeners.plain, &port)) {
+    if (runtime_socket_listen(addr, options->bind_address, peers.capacity, &listeners.plain,
+                              &port)) {
         result = 1;
         goto startup_failed;
     }
