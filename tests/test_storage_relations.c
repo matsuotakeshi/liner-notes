@@ -369,6 +369,70 @@ static void mail_block_recovery(Store *store, const unsigned char expected[BLOCK
     }
 }
 
+/* The compact article is deliberately unaligned. Verify the columns as well as
+ * the reconstructed bytes so that a matching encoder/decoder error cannot hide. */
+static void article_projection(sqlite3 *db) {
+    Store store = {.db = db, .id = 3, .kind = 1};
+    assert(sql(db, "SAVEPOINT article;INSERT INTO streams VALUES(3);"
+                   "INSERT INTO record_streams VALUES(3,1,CAST('RTBOARD5' AS BLOB))"));
+    sqlite3_int64 offset = 8;
+    for (unsigned i = 0; i < 2; ++i) {
+        unsigned char row[1168] = {0};
+        const size_t n = i ? 149 : sizeof(row);
+        record_put32(row, i ? 0x80000002u : 1);
+        record_put32(row + 4, i);
+        record_put32(row + 8, 5);
+        record_put32(row + 12, 5);
+        memcpy(row + 16, "title", 5);
+        memcpy(row + 96, "abc\r\n", 5);
+        record_put64(row + n - 48, UINT64_C(4294967297));
+        memset(row + n - 40, 'A', 32);
+        record_put32(row + n - 8, 137);
+        record_put32(row + n - 4, event_sum(row, n));
+        assert(row_insert(&store, offset, row, n));
+        assert(row_load(&store, offset + (sqlite3_int64)n - 1));
+        assert(store.row_at == offset && store.row_bytes == n && !memcmp(store.row_cache, row, n));
+        offset += (sqlite3_int64)n;
+    }
+    assert(scalar(db, "SELECT count(*) FROM article_records WHERE stream=3 AND recipient_id=137 "
+                      "AND created_at=4294967297 AND length(login)=32 AND title='title' "
+                      "AND hex(body)='6162630D0A' AND record_id=parent_id+1") == 2);
+    free(store.row_cache);
+    assert(sql(db, "ROLLBACK TO article;RELEASE article"));
+}
+
+static void draft_projection(sqlite3 *db) {
+    Store store = {.db = db, .id = 3, .kind = 3};
+    assert(sql(db, "SAVEPOINT draft;INSERT INTO streams VALUES(3);"
+                   "INSERT INTO record_streams VALUES(3,3,CAST('RTMEMB01' AS BLOB))"));
+    const size_t sizes[] = {1152, 128, 129};
+    sqlite3_int64 offset = 8;
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned char row[1152] = {0};
+        const size_t n = sizes[i];
+        row[0] = i ? 'd' : 'D';
+        row[1] = 1;
+        record_put32(row + 4, 23);
+        record_put32(row + 8, 137);
+        record_put32(row + 12, 2);
+        record_put32(row + 16, i + 1);
+        record_put32(row + 20, 5);
+        record_put32(row + 24, i + 11);
+        memcpy(row + 32, "draft", 5);
+        memset(row + 112, 'X', i + 9);
+        memcpy(row + 121 + i, "\r\n", 2);
+        record_put32(row + n - 4, event_sum(row, n));
+        assert(row_insert(&store, offset, row, n));
+        assert(row_load(&store, offset));
+        assert(store.row_bytes == n && !memcmp(store.row_cache, row, n));
+        offset += (sqlite3_int64)n;
+    }
+    assert(scalar(db, "SELECT count(*) FROM member_records WHERE stream=3 AND record_id=23 "
+                      "AND title='draft' AND length(body) BETWEEN 11 AND 13") == 3);
+    free(store.row_cache);
+    assert(sql(db, "ROLLBACK TO draft;RELEASE draft"));
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -380,6 +444,8 @@ static void exercise(int version) {
     assert(row_schema(db));
     stream_kind_range(db, version);
     stream_indexes(db, version);
+    article_projection(db);
+    draft_projection(db);
     if (version >= 3) {
         event_layouts(db);
         event_blocks(db);
@@ -523,6 +589,7 @@ int main(int argc, char **argv) {
     exercise(3);
     exercise(4);
     exercise(5);
+    puts("PASS: schema 2..5 article trailers and draft padding in columns and replay");
     puts("PASS: fixed and compact mail frame limits and attachment counts");
     puts("PASS: mail block recovery after extra, gapped and missing attachments");
     puts("PASS: stream index columns and schema reopen");
