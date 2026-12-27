@@ -544,10 +544,7 @@ static ArticleOutcome import_buffer(const ArticleActor *actor, uint32_t board, u
     if (view.state != ARTICLE_VISIBLE) {
         return ARTICLE_NOT_FOUND;
     }
-    size_t n = 0;
-    while (n < capacity && scratch[n]) {
-        n++;
-    }
+    size_t n = bounded_text_length(scratch, capacity);
     if (n == capacity || n != view.body_size) {
         return ARTICLE_STORAGE;
     }

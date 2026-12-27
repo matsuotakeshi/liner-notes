@@ -1,6 +1,7 @@
 #ifndef LINER_ARTICLE_CORE_INTERNAL_H
 #define LINER_ARTICLE_CORE_INTERNAL_H
 #include "article_core.h"
+#include "bounded_text.h"
 #include "article_repository.h"
 #include "catalog.h"
 
@@ -98,14 +99,7 @@ static inline ArticleOutcome article_require_visible(uint32_t id) {
 
 /** Return zero for NULL and limit + 1 for overlong text. Limits are bounded byte counts. */
 static inline size_t article_text_length(const char *text, size_t limit) {
-    if (!text) {
-        return 0;
-    }
-    size_t length = 0;
-    while (length <= limit && text[length]) {
-        length++;
-    }
-    return length;
+    return text ? bounded_text_length(text, limit + 1) : 0;
 }
 
 /** Nonempty title, name or search term with a byte limit and no ASCII controls. */
