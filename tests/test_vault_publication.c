@@ -2000,6 +2000,59 @@ static void delegated_board_changes(const char *root, const char *source) {
     vault_close(station);
 }
 
+/* Revoking one side of a move must also affect a stale editing handle.
+ * A failed directory sync leaves a deletion, not permission to retry cleanup. */
+static void edits_after_delegation(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/edit-rights", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *station = NULL;
+    Vault *client = NULL;
+    Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
+    Principal editor = {.subject = "test:editor", .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
+    assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, "From", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, "To", "all", "none") == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "From", 'o', editor.subject) == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "To", 'o', editor.subject) == VAULT_OK);
+    VaultEntry file;
+    assert(vault_import_in(station, &admin, source, "note", "", "From", &file) == VAULT_OK);
+    uint32_t id = file.id;
+    assert(vault_open(dir, &client) == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "To", 'o', "") == VAULT_OK);
+    assert(vault_category(client, &editor, id, "To") == VAULT_DENIED);
+    assert(client->event_count == station->event_count);
+    assert(vault_hide(client, &editor, id) == VAULT_OK);
+    assert(vault_description(client, &editor, id, "edited") == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "From", 'o', "") == VAULT_OK);
+    assert(vault_description(client, &editor, id, "edited") == VAULT_DENIED);
+    assert(vault_hide(client, &editor, id) == VAULT_DENIED);
+    assert(vault_restore(client, &editor, id) == VAULT_DENIED);
+    assert(vault_reclaim(client, &editor, id) == VAULT_DENIED);
+    assert(client->event_count == station->event_count);
+    assert(vault_restore(station, &admin, id) == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "To", 'o', editor.subject) == VAULT_OK);
+    assert(vault_category(client, &editor, id, "To") == VAULT_DENIED);
+    assert(vault_board_metadata(station, &admin, "From", 'o', editor.subject) == VAULT_OK);
+    assert(vault_category(client, &editor, id, "To") == VAULT_OK);
+    assert(vault_info(client, &editor, id, &file) == VAULT_OK);
+    assert(!strcmp(file.category, "To") && !strcmp(file.description, "edited"));
+
+    root_syncs_left = 1;
+    assert(vault_reclaim(client, &editor, id) == VAULT_STORAGE && !root_syncs_left);
+    assert(vault_board_metadata(station, &admin, "To", 'o', "") == VAULT_OK);
+    root_syncs_left = 2;
+    assert(vault_reclaim(client, &editor, id) == VAULT_DENIED && root_syncs_left == 2);
+    assert(vault_restore(client, &editor, id) == VAULT_NOT_FOUND);
+    assert(vault_rename(client, &editor, id, "retry") == VAULT_NOT_FOUND);
+    assert(vault_reclaim(station, &admin, id) == VAULT_OK && root_syncs_left == 1);
+    assert(client->event_count == station->event_count);
+    root_syncs_left = 0;
+    vault_close(client);
+    vault_close(station);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -2026,6 +2079,7 @@ int main(int argc, char **argv) {
     browse_after_change(argv[1], source);
     upload_after_change(argv[1], source);
     delegated_board_changes(argv[1], source);
+    edits_after_delegation(argv[1], source);
     index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
