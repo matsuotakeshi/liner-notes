@@ -270,7 +270,24 @@ class NativeSsh(unittest.TestCase):
                 else:
                     call.assert_not_called()
 
-    def test_native_build_uses_libssh_flags_and_keeps_default_disabled(self):
+    def test_default_runtime_and_ports_include_ssh_with_explicit_opt_out(self):
+        make = (ROOT / 'Makefile').read_text().splitlines()
+        self.assertIn('SSH_CFLAGS?=-DLINER_SSH', make)
+        self.assertIn('SSH_LIBS?=-lssh', make)
+        ports = (ROOT / 'ports/comms/liner-notes/Makefile').read_text()
+        defaults = next(line for line in ports.splitlines() if line.startswith('OPTIONS_DEFAULT='))
+        self.assertIn('SSH', defaults.split())
+        self.assertIn('SSH_MAKE_ARGS_OFF=\tSSH_CFLAGS= SSH_LIBS=', ports)
+        package = (ROOT / 'ci/build-freebsd-package.sh').read_text()
+        for platform in ('freebsd15', 'freebsd14-i386'):
+            line = next(line for line in package.splitlines() if platform + ')' in line)
+            self.assertIn('SSH', line.split('options="')[1].split('"')[0].split())
+        hosted = (ROOT / 'ci/linux.sh').read_text()
+        self.assertNotIn('SSH_CFLAGS=', hosted)
+        self.assertNotIn('SSH_LIBS=', hosted)
+        self.assertIn('tests/test_ssh_transport.py ./runtime', hosted)
+
+    def test_native_build_uses_libssh_flags_and_keeps_listener_opt_in(self):
         with (
             patch.object(native_ssh.shutil, 'which', return_value='pkg-config'),
             patch.object(native_ssh.subprocess, 'run', return_value=Mock(returncode=0)),
