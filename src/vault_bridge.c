@@ -628,6 +628,28 @@ static size_t append_text(ReplyText *out, const unsigned char *data, size_t coun
     return consumed;
 }
 
+/* Read at most one page. The continuation counts source bytes, even when the
+ * rendered body shrinks. On failure the caller must discard the partial reply. */
+static VaultResult append_file_page(const VaultCommand *cmd, unsigned long offset,
+                                    uint32_t file_size, ReplyText *out, uint32_t *next) {
+    const unsigned chunks = OPERATION_FILE_TEXT_BYTES / VAULT_CHUNK;
+    for (unsigned i = 0; offset < file_size && i < chunks; i++) {
+        unsigned char data[VAULT_CHUNK];
+        size_t count;
+        VaultResult result =
+            vault_read(store, cmd->principal, cmd->id, (uint32_t)offset, data, &count);
+        if (result != VAULT_OK) {
+            return result;
+        }
+        if (!count) {
+            break;
+        }
+        offset += (unsigned long)append_text(out, data, count, offset + count < file_size);
+    }
+    *next = offset < file_size ? (uint32_t)offset : 0;
+    return VAULT_OK;
+}
+
 static void file_text(const VaultCommand *cmd, BoardResult *response) {
     char *end;
     unsigned long offset = strtoul(cmd->argument, &end, 10);
@@ -646,21 +668,11 @@ static void file_text(const VaultCommand *cmd, BoardResult *response) {
         return;
     }
     size_t body_start = out.used;
-    uint32_t start_offset = (uint32_t)offset;
-    for (unsigned i = 0; offset < entry.size && i < OPERATION_FILE_TEXT_BYTES / VAULT_CHUNK; i++) {
-        unsigned char data[VAULT_CHUNK];
-        size_t count;
-        result = vault_read(store, cmd->principal, cmd->id, (uint32_t)offset, data, &count);
-        if (!command_ok(response, result)) {
-            return;
-        }
-        if (!count) {
-            break;
-        }
-        offset += (unsigned long)append_text(&out, data, count, offset + count < entry.size);
+    uint32_t next = 0;
+    if (!command_ok(response, append_file_page(cmd, offset, entry.size, &out, &next))) {
+        return;
     }
     size_t body_size = out.used - body_start;
-    uint32_t next = offset < entry.size ? (uint32_t)offset : 0;
     reply_append(&out, "\r\nEND TEXT NEXT %lu\r\n", (unsigned long)next);
     if (!complete_reply(response, &out)) {
         return;
@@ -671,7 +683,7 @@ static void file_text(const VaultCommand *cmd, BoardResult *response) {
         response->page.kind = OPERATION_PAGE_FILE_TEXT;
         OperationFileText *page = &response->page.data.file_text;
         page->id = cmd->id;
-        page->offset = start_offset;
+        page->offset = (uint32_t)offset;
         page->next = next;
         page->size = body_size;
         memcpy(page->text, out.text + body_start, body_size);
