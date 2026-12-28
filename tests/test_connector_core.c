@@ -121,6 +121,25 @@ static void frames(void) {
     assert(connector_frame_encode('L', maximum, sizeof(maximum), 1024, wire, sizeof(wire), &n));
     assert(n == 1029 && feed(&r, wire, n, 800, &f) == 1 && f.size == 1023);
 }
+static void file_frame_boundaries(void) {
+    ConnectorReader reader = {0};
+    ConnectorFrame frame;
+    unsigned char wire[1030];
+    unsigned char bytes[8 + 769] = {0, 0, 0, 7, 0, 0, 1, 2};
+    for (size_t length = 0; length <= 769; length++) {
+        size_t used;
+        assert(connector_frame_encode('W', bytes, 8 + length, 1024, wire, sizeof(wire), &used));
+        connector_reader_enter(&reader, 1);
+        int status = feed(&reader, wire, used, 2, &frame);
+        if (length && length <= 768) {
+            assert(status == 1 && frame.kind == 'W' && frame.id == 7 && frame.offset == 258);
+            assert(frame.size == length && !memcmp(frame.data, bytes + 8, length));
+        } else {
+            assert(status == -1 && !frame.kind && !frame.id && !frame.offset && !frame.data);
+        }
+    }
+}
+
 static void invalid_frames(void) {
     ConnectorReader r = {0};
     ConnectorFrame f;
@@ -174,6 +193,7 @@ static void output(void) {
 int main(void) {
     blocks();
     frames();
+    file_frame_boundaries();
     invalid_frames();
     output();
     puts(

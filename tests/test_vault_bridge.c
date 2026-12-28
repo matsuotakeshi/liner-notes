@@ -18,6 +18,7 @@ static BoardRequest request = {.user = 11, .user_epoch = 8, .number = 7, .cursor
 static int available = 1;
 static unsigned resolutions;
 static unsigned operations;
+static size_t binary_read_size = SIZE_MAX;
 static unsigned logged;
 static unsigned closed;
 static unsigned download_closed;
@@ -324,7 +325,17 @@ static VaultResult execute(void *ctx, const Principal *p, const TransferRequest 
         assert(q->id == 7 && q->offset == 258);
     }
     transfer_op = q->operation;
-    if (q->operation == TRANSFER_WRITE) {
+    if (q->operation == TRANSFER_READ && binary_read_size != SIZE_MAX) {
+        assert(!q->count);
+        r->count = binary_read_size;
+        for (size_t i = 0; i < r->count; i++) {
+            r->bytes[i] = (unsigned char)i;
+        }
+        return outcome;
+    }
+    if (q->operation == TRANSFER_WRITE && request.scope == 768) {
+        assert(q->count == 768 && !memcmp(q->bytes, request.body, 768));
+    } else if (q->operation == TRANSFER_WRITE) {
         assert(q->count == 3 && !memcmp(q->bytes, "a\0b", 3));
     }
     r->received = 9;
@@ -754,6 +765,41 @@ static void binary_read_fields(void) {
     check_wide_read = 0;
 }
 
+static void binary_chunk_limits(void) {
+    static const size_t lengths[] = {0, 1, 767, 768};
+    const unsigned char header[] = {'D', 0, 0, 0, 7, 0, 0, 1, 2};
+    unsigned char payload[768];
+    for (size_t i = 0; i < sizeof(payload); i++) {
+        payload[i] = (unsigned char)i;
+    }
+    request.action = 'R';
+    request.scope = 0;
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        reset(1);
+        binary_read_size = lengths[i];
+        memset(reply.text, '!', sizeof(reply.text));
+        vault_bridge_binary(identity, &request, &reply);
+        assert(resolutions == 1 && operations == 1 && !reply.feedback.failed);
+        assert(reply.binary_size == sizeof(header) + lengths[i]);
+        assert(!memcmp(reply.text, header, sizeof(header)));
+        assert(!memcmp(reply.text + sizeof(header), payload, lengths[i]));
+        assert(reply.text[reply.binary_size] == '!');
+    }
+    binary_read_size = SIZE_MAX;
+    request.action = 'W';
+    request.scope = 768;
+    memcpy(request.body, payload, sizeof(payload));
+    reset(1);
+    vault_bridge_binary(identity, &request, &reply);
+    assert(resolutions == 1 && operations == 1 && !reply.feedback.failed);
+    assert(!strcmp(reply.text, "RECEIVED 7 9\r\n") && !reply.binary_size);
+    request.scope++;
+    reset(1);
+    vault_bridge_binary(identity, &request, &reply);
+    failed("ERR vault syntax\r\n");
+    assert(resolutions == 1 && !operations);
+}
+
 static void binary_failure_lines(void) {
     static const struct {
         VaultResult result;
@@ -844,6 +890,7 @@ int main(void) {
     text_and_reports();
     transfer_tests();
     binary_failure_lines();
+    binary_chunk_limits();
     vault_bridge_close();
     assert(closed == 2 && download_closed == 2);
     return 0;
