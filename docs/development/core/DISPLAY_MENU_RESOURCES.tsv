@@ -487,7 +487,7 @@ DISPLAY_GUIDE_ADMIN_NOTICE	messages.txt#GUIDE_ADMIN_NOTICE	session_display.c	共
 DISPLAY_GUIDE_ARTICLE_UPDATED	messages.txt#GUIDE_ARTICLE_UPDATED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BASE_INDEX	messages.txt#GUIDE_BASE_INDEX		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BASE_NOTE	messages.txt#GUIDE_BASE_NOTE	session_mmm_reader.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_BATCH_EMPTY	messages.txt#GUIDE_BATCH_EMPTY	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BATCH_EMPTY	messages.txt#GUIDE_BATCH_EMPTY	session_mmm_filer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BIG_EMPTY_PAGE	messages.txt#GUIDE_BIG_EMPTY_PAGE		―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_EXPLORE	messages.txt#GUIDE_BIG_EXPLORE		―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_HEADLINES	messages.txt#GUIDE_BIG_HEADLINES		―	―	―	―	UI	―	―	―	―	―
@@ -555,11 +555,11 @@ DISPLAY_GUIDE_ERIKA_THREAD_END	messages.txt#GUIDE_ERIKA_THREAD_END		―	―	―	
 DISPLAY_GUIDE_ERIKA_THREAD_SCAN	messages.txt#GUIDE_ERIKA_THREAD_SCAN		―	―	―	―	―	―	―	―	―	UI
 DISPLAY_GUIDE_EXPLORATION_SAVED	messages.txt#GUIDE_EXPLORATION_SAVED	session_big_model.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_FILES_EMPTY	messages.txt#GUIDE_FILES_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_FILE_BOARD_OPTIONS	messages.txt#GUIDE_FILE_BOARD_OPTIONS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_FILE_BOARD_SETTINGS	messages.txt#GUIDE_FILE_BOARD_SETTINGS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_FILE_QUEUE_FULL	messages.txt#GUIDE_FILE_QUEUE_FULL	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_FILE_REMOVED	messages.txt#GUIDE_FILE_REMOVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_FILE_SELECTED	messages.txt#GUIDE_FILE_SELECTED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_BOARD_OPTIONS	messages.txt#GUIDE_FILE_BOARD_OPTIONS	session_mmm_filer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_BOARD_SETTINGS	messages.txt#GUIDE_FILE_BOARD_SETTINGS	session_mmm_filer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_QUEUE_FULL	messages.txt#GUIDE_FILE_QUEUE_FULL	session_mmm_filer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_REMOVED	messages.txt#GUIDE_FILE_REMOVED	session_mmm_filer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_SELECTED	messages.txt#GUIDE_FILE_SELECTED	session_mmm_filer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_INVALID_NUMBER	messages.txt#GUIDE_INVALID_NUMBER	session_mmm_reader.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_KT_BOARDS	messages.txt#GUIDE_KT_BOARDS	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_CHAT	messages.txt#GUIDE_KT_CHAT	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
