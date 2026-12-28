@@ -238,52 +238,16 @@ enum {
 _Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_TEXT_MAX,
                "transfer argument must fit with terminator");
 
-int session_rtbbs_protocol_transfer(Session *s, const char *line) {
-    RtbbsTransferInput input;
-    if (!session_transfer_input(RT_TRANSFER_PROTOCOL, line, &input)) {
-        return 0;
-    }
-    if (!s->core.user) {
-        session_impl_emit(s, "ERR login required\r\n");
-        return 1;
-    }
-    if (!board_feature_enabled("vault")) {
-        session_impl_emit(s, "ERR feature disabled\r\n");
-        return 1;
-    }
-    if (!transfer_available(s)) {
-        return 1;
-    }
-    TransferMode mode = input.mode;
-    const char *argument = input.argument;
-    if (transfer_check_selection(mode, s->connection.transfer_protocol) != TRANSFER_SELECTION_OK) {
-        session_impl_emit(s, "ERR vault syntax\r\n");
-        return 1;
-    }
-    uint32_t id = 0;
-    if (mode == VAULT_DOWNLOAD) {
-        const char *tail;
-        if (!session_impl_number_arg(argument, &id, &tail) || *tail || id > VAULT_ID_MAX) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        s->connection.zmodem_text[0] = 0;
-    } else {
-        if (strlen(argument) > TRANSFER_TEXT_MAX || !session_impl_safe_text(argument)) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        strcpy(s->connection.zmodem_text, argument);
-    }
-    s->connection.zmodem_protocol = s->connection.transfer_protocol;
-    submit_start(s, mode, id, id);
-    return 1;
-}
-
+/** Only the direct download verbs allow a separator and an optional name. */
 static int download_argument(const char *argument, uint32_t *id, const char **name) {
     const char *tail;
-    if (!session_impl_number_arg(argument, id, &tail) || *id > VAULT_ID_MAX ||
-        (*tail && *tail != ' ')) {
+    if (!session_impl_number_arg(argument, id, &tail) || *id > VAULT_ID_MAX) {
+        return 0;
+    }
+    if (!name) {
+        return !*tail;
+    }
+    if (*tail && *tail != ' ') {
         return 0;
     }
     *name = *tail ? tail + 1 : "";
@@ -306,9 +270,27 @@ typedef struct {
     uint32_t id;
 } TransferArguments;
 
+/** Selected-protocol uploads carry the full text, not a direct ZUPLOADIN path. */
+static int protocol_arguments(RtbbsTransferInput input, TransferArguments *out) {
+    if (input.mode == VAULT_DOWNLOAD) {
+        uint32_t id;
+        if (!download_argument(input.argument, &id, NULL)) {
+            return 0;
+        }
+        *out = (TransferArguments){.text = "", .id = id};
+        return 1;
+    }
+    if (strlen(input.argument) > TRANSFER_TEXT_MAX || !session_impl_safe_text(input.argument)) {
+        return 0;
+    }
+    *out = (TransferArguments){.text = input.argument};
+    return 1;
+}
+
 /** Borrow the argument or current vault path only until start_command copies it. */
-static int parse_arguments(const Session *s, TransferMode mode, const char *argument,
-                           TransferArguments *out) {
+static int direct_arguments(const Session *s, RtbbsTransferInput input, TransferArguments *out) {
+    TransferMode mode = input.mode;
+    const char *argument = input.argument;
     const char *text = argument ? argument : "";
     size_t limit = TRANSFER_NAME_MAX;
     uint32_t id = 0;
@@ -352,23 +334,46 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
     return 1;
 }
 
-static void start_command(Session *s, TransferMode mode, const char *argument) {
+/** Recognized commands consume the input even on rejection. Change the connection
+ * only after the route-specific checks and argument parsing have succeeded. */
+static int start_command(Session *s, RtbbsTransferRoute route, const char *line) {
+    RtbbsTransferInput input;
+    if (!session_transfer_input(route, line, &input)) {
+        return 0;
+    }
     if (!s->core.user) {
         session_impl_emit(s, "ERR login required\r\n");
-        return;
+        return 1;
+    }
+    int selected = route == RT_TRANSFER_PROTOCOL;
+    if (selected && !board_feature_enabled("vault")) {
+        session_impl_emit(s, "ERR feature disabled\r\n");
+        return 1;
     }
     if (!transfer_available(s)) {
-        return;
+        return 1;
     }
     TransferArguments args;
-    if (!parse_arguments(s, mode, argument, &args)) {
-        int mail_batch = mode == MAIL_UPLOAD_BATCH || mode == MAIL_RESUME_BATCH;
-        session_impl_emit(s, mail_batch ? "ERR command\r\n" : "ERR vault syntax\r\n");
-        return;
+    if (selected) {
+        if (transfer_check_selection(input.mode, s->connection.transfer_protocol) !=
+                TRANSFER_SELECTION_OK ||
+            !protocol_arguments(input, &args)) {
+            session_impl_emit(s, "ERR vault syntax\r\n");
+            return 1;
+        }
+    } else if (!direct_arguments(s, input, &args)) {
+        session_impl_emit(s, route == RT_TRANSFER_MAIL_BATCH ? "ERR command\r\n"
+                                                            : "ERR vault syntax\r\n");
+        return 1;
     }
-    s->connection.zmodem_protocol = 0;
+    s->connection.zmodem_protocol = selected ? s->connection.transfer_protocol : 0;
     strcpy(s->connection.zmodem_text, args.text);
-    submit_start(s, mode, args.id, 0);
+    submit_start(s, input.mode, args.id, selected ? args.id : 0);
+    return 1;
+}
+
+int session_rtbbs_protocol_transfer(Session *s, const char *line) {
+    return start_command(s, RT_TRANSFER_PROTOCOL, line);
 }
 
 static void binary_command(Session *s) {
@@ -411,9 +416,7 @@ int session_impl_transfer_command(Session *s, char *line) {
         batch_command(s, subcommand ? subcommand : "LIST");
         return 1;
     }
-    RtbbsTransferInput input;
-    if (*line == 'Z' && session_transfer_input(RT_TRANSFER_DIRECT, line, &input)) {
-        start_command(s, input.mode, input.argument);
+    if (*line == 'Z' && start_command(s, RT_TRANSFER_DIRECT, line)) {
         return 1;
     }
     if (!strcmp(line, "TRANSFER BINARY")) {
@@ -424,12 +427,7 @@ int session_impl_transfer_command(Session *s, char *line) {
 }
 
 int session_impl_mail_batch_command(Session *s, char *line) {
-    RtbbsTransferInput input;
-    if (!session_transfer_input(RT_TRANSFER_MAIL_BATCH, line, &input)) {
-        return 0;
-    }
-    start_command(s, input.mode, input.argument);
-    return 1;
+    return start_command(s, RT_TRANSFER_MAIL_BATCH, line);
 }
 
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now) {
