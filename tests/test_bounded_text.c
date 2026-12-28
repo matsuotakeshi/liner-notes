@@ -25,10 +25,17 @@ static void line_bounds(void) {
     assert(!bounded_text_fits(NULL, 0) && !bounded_text_line(NULL, 0));
     assert(bounded_text_fits("", 0) && bounded_text_line("", 0));
     assert(!bounded_text_fits("a", 0) && !bounded_text_line("a", 0));
+    assert(!bounded_text_multiline(NULL, 0));
+    assert(bounded_text_multiline("", 0));
+    assert(bounded_text_multiline("A\r\nB\t", 5));
+    assert(!bounded_text_multiline("A\r\nB\t", 4));
     for (unsigned byte = 1; byte <= 255; byte++) {
         char pair[3] = {'x', (char)byte, 0};
         assert(!bounded_text_fits(pair, 1) && !bounded_text_line(pair, 1));
         assert(bounded_text_fits(pair, 2));
+        int allowed = byte == '\r' || byte == '\n' || byte == '\t' || (byte >= 32 && byte != 127);
+        assert(!bounded_text_multiline(pair, 1));
+        assert(bounded_text_multiline(pair, 2) == allowed);
         assert(bounded_text_line(pair, 2) == (byte >= 32 && byte != 127));
     }
 }
