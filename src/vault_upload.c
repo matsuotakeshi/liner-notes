@@ -179,7 +179,8 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
         VaultEntry upload = locked.reservation->upload;
         result = vault_stage_upload(v->root, id, &upload);
         if (result == VAULT_OK) {
-            result = vault_index_append_event(v, locked.index_fd, 'P', id, vault_live_origin(p), "");
+            result =
+                vault_index_append_event(v, locked.index_fd, 'P', id, vault_live_origin(p), "");
         }
     } else if (locked.reservation->state != VAULT_UPLOAD_COMMITTED) {
         result = VAULT_INVALID;

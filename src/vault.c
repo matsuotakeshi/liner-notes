@@ -174,8 +174,8 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     } else if (!vault_access_pair(&v->catalog, p, file->entry.category, &locked.target)) {
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
-        r = vault_index_append_event(v, locked.index_fd, category ? 'C' : 'H', id, vault_live_origin(p),
-                                     category ? category : "");
+        r = vault_index_append_event(v, locked.index_fd, category ? 'C' : 'H', id,
+                                     vault_live_origin(p), category ? category : "");
     }
     CLOSE(locked.index_fd);
     return r;
@@ -391,7 +391,8 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
     int fd;
-    VaultResult result = vault_lookup_begin(v, id, vault_access_or_manager(p, CAP_VAULT_UPLOAD), &fd);
+    VaultResult result =
+        vault_lookup_begin(v, id, vault_access_or_manager(p, CAP_VAULT_UPLOAD), &fd);
     if (result == VAULT_OK) {
         result = reclaim_locked(v, fd, p, id);
         CLOSE(fd);
@@ -620,7 +621,8 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
  * the copying operator at the time of that write and has its own guard. */
 static VaultResult record_copy_metadata(Vault *v, int fd, const Principal *p,
                                         const VaultEntry *copy) {
-    VaultResult result = vault_index_append_event(v, fd, 'Q', copy->id, vault_live_origin(p), "COPY");
+    VaultResult result =
+        vault_index_append_event(v, fd, 'Q', copy->id, vault_live_origin(p), "COPY");
     if (result != VAULT_OK || !copy->ascii) {
         return result;
     }
