@@ -153,6 +153,14 @@ static void state_checks(Session *s) {
     send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 0, BUSY);
     assert(!strcmp(batch->copy_path, "docs") && !batch->copied[0]);
     assert(!batch_copy_complete(batch));
+    send_update(s, "file.batch_clear|0|3|0|0||||", 0, SYNTAX);
+    send_update(s, "file.batch_add|0|0|0|0||||", 0, SYNTAX);
+    send_update(s, "file.batch_add|0|2147483647|0|0||||", 0, SYNTAX);
+    send_update(s, "file.batch_remove|0|0|0|0||||", 0, SYNTAX);
+    send_update(s, "file.batch_remove|0|2147483647|0|0||||", 0, SYNTAX);
+    send_update(s, "file.batch_remove|0|2147483646|0|0||||", 1, "BATCH UPDATED\r\n");
+    send_update(s, "file.batch_add|0|3|0|0||||", 1, "BATCH UPDATED\r\n");
+    assert(batch->count == 1 && batch->ids[0] == 3 && batch->copied[0]);
     send_update(s, "file.batch_copy|0|0|0|1||||", 0, SYNTAX);
     assert(!strcmp(batch->copy_path, "docs") && batch->copied[0]);
     send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 1, "BATCH COPY COMPLETE\r\n");

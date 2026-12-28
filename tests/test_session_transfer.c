@@ -239,6 +239,15 @@ static void batch_commands(Session *s) {
     run_command(s, "BATCH ADD 3", ROUTE_TRANSFER);
     assert(batch->count == 2);
     batch_downloaded(batch, 7);
+    const char *invalid[] = {"BATCH ADD", "BATCH ADD ", "BATCH ADD 0", "BATCH ADD  3",
+                             "BATCH ADD 2147483647", "BATCH REMOVE 7 ", "BATCH REMOVE7",
+                             "BATCH REMOVE 0", "BATCH REMOVE 2147483647", "BATCH CLEAR 0"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        trace = run_command(s, invalid[i], ROUTE_TRANSFER);
+        assert(!strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_ERROR)));
+    }
+    trace = run_command(s, "BATCH REMOVE 2147483646", ROUTE_TRANSFER);
+    assert(!strcmp(trace.output, "BATCH 2 7,3\r\nBATCH FILE 7 DONE\r\nBATCH FILE 3 PENDING\r\n"));
     trace = run_command(s, "BATCH MATCH *.txt", ROUTE_TRANSFER);
     assert(trace.op == 'Y' && trace.action == VAULT_CMD_MATCH && !strcmp(trace.body, "docs|*.txt"));
     trace = run_command(s, "BATCH COPY other", ROUTE_TRANSFER);
