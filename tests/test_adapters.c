@@ -2745,6 +2745,25 @@ static void filer_result_cursors(void) {
     mmm_file_result(&s, &result, page, 0);
     assert(ui.service_next == 56 && !strcmp(ui.file_path, "next"));
     assert(strstr((char *)output.data, "[next]"));
+
+    /* Only an explicit selection consumes the detail as a batch result.
+     * A repeated selection refreshes the size without losing the receipt. */
+    reset(&output);
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_DETAIL;
+    VaultEntry *entry = &page->data.file_detail.entry;
+    entry->id = 42;
+    entry->size = 12;
+    strcpy(entry->name, "notes.txt");
+    mmm_file_result(&s, &result, page, 0);
+    assert(!ui.files.count && strstr((char *)output.data, "notes.txt"));
+    mmm_file_result(&s, &result, page, 1);
+    assert(ui.files.count == 1 && ui.files.ids[0] == 42 && ui.files.sizes[0] == 12);
+    batch_downloaded(&ui.files, 42);
+    entry->size = UINT32_MAX;
+    mmm_file_result(&s, &result, page, 1);
+    assert(ui.files.count == 1 && ui.files.sizes[0] == UINT32_MAX && ui.files.done[0]);
+    assert(ui.service_next == 56 && !strcmp(ui.file_path, "next"));
 }
 
 static void wwiv_directory_page(Session *s, BoardResult *result) {
