@@ -818,6 +818,39 @@ static TransferOperation binary_operation(int action) {
     }
 }
 
+/* Translate an already decoded worker request into the backend contract.
+ * Check the signed length before copying any bytes into the zeroed request. */
+static int prepare_binary_request(const BoardRequest *input, TransferRequest *request) {
+    if (input->scope < 0 || input->scope > BINARY_V1_FILE_BYTES) {
+        return 0;
+    }
+    request->operation = binary_operation(input->action);
+    request->id = input->number;
+    request->offset = input->cursor;
+    request->count = (size_t)input->scope;
+    memcpy(request->bytes, input->body, request->count);
+    return 1;
+}
+
+/* Only successful transfers may publish a page, a payload or an acknowledgement. */
+static void publish_binary_reply(const TransferRequest *request, const TransferReply *reply,
+                                 BoardResult *response) {
+    if (request->operation == TRANSFER_STATUS) {
+        OPERATION_PAGE(response, UPLOAD, upload, reply->upload);
+    } else if (request->operation == TRANSFER_CANCEL) {
+        vault_reply_cancelled(response->text, sizeof(response->text), request->id);
+    } else if (request->operation == TRANSFER_READ) {
+        response->binary_size = (unsigned)binary_v1_data_payload(
+            (unsigned char *)response->text, sizeof(response->text), request->id, request->offset,
+            reply->bytes, reply->count);
+        if (!response->binary_size) {
+            fail_line(response, vault_error_line(VAULT_STORAGE, VAULT_REPLY_BINARY));
+        }
+    } else {
+        vault_reply_received(response->text, sizeof(response->text), request->id, reply->received);
+    }
+}
+
 void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
                          BoardResult *response) {
     Principal principal = {0};
@@ -827,32 +860,14 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     TransferBackend backend = vault_transfer_backend(store);
     TransferRequest request = {0};
     TransferReply reply = {0};
-    request.operation = binary_operation(input->action);
-    request.id = input->number;
-    request.offset = input->cursor;
-    if (input->scope < 0 || input->scope > BINARY_V1_FILE_BYTES) {
+    if (!prepare_binary_request(input, &request)) {
         vault_error(response, VAULT_INVALID);
         return;
     }
-    request.count = (size_t)input->scope;
-    memcpy(request.bytes, input->body, request.count);
     VaultResult result = backend.execute(backend.context, &principal, &request, &reply);
     if (result != VAULT_OK) {
         fail_line(response, vault_error_line(result, VAULT_REPLY_BINARY));
         return;
     }
-    if (request.operation == TRANSFER_STATUS) {
-        OPERATION_PAGE(response, UPLOAD, upload, reply.upload);
-    } else if (request.operation == TRANSFER_CANCEL) {
-        vault_reply_cancelled(response->text, sizeof(response->text), request.id);
-    } else if (request.operation == TRANSFER_READ) {
-        response->binary_size = (unsigned)binary_v1_data_payload(
-            (unsigned char *)response->text, sizeof(response->text), request.id, request.offset,
-            reply.bytes, reply.count);
-        if (!response->binary_size) {
-            fail_line(response, vault_error_line(VAULT_STORAGE, VAULT_REPLY_BINARY));
-        }
-    } else {
-        vault_reply_received(response->text, sizeof(response->text), input->number, reply.received);
-    }
+    publish_binary_reply(&request, &reply, response);
 }
