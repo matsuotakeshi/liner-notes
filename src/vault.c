@@ -1,3 +1,9 @@
+/** @file
+ * @brief Register new vault IDs for imports, reservations and copies.
+ *
+ * Keep quota, ID allocation and initial publication under one index lock.
+ * A successful reservation leaves the remaining work to vault_upload.c.
+ */
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "vault_index.h"
@@ -6,6 +12,7 @@
 #include "vault_catalog.h"
 #include "vault_access.h"
 #include "vault_lookup.h"
+#include "vault_destination.h"
 #include "vault_live.h"
 #include "vault_files.h"
 #include "vault_disk_usage.h"
@@ -35,26 +42,15 @@ const char *vault_result_name(VaultResult r) {
     return r <= VAULT_LIMIT ? names[r] : "STORAGE";
 }
 
-typedef enum { RESOLVE_TARGET, REQUIRE_UPLOAD } DestinationRule;
-
-typedef struct {
-    int index_fd;
-    VaultDestination target;
-} LockedDestination;
-
-/** Refresh and resolve the target under one index lock. Only a successful
- * caller owns index_fd and must close it after using the target. Import and
- * category changes check management separately. Copy checks its source first.
- */
-static VaultResult lock_destination(Vault *v, const Principal *p, const char *name,
-                                    DestinationRule rule, LockedDestination *locked) {
+VaultResult vault_lock_destination(Vault *v, const Principal *p, const char *name,
+                                    VaultDestinationRule rule, VaultLockedDestination *locked) {
     VaultResult result = vault_index_begin(v, &locked->index_fd);
     if (result != VAULT_OK) {
         return result;
     }
     if (!vault_resolve_destination(&v->catalog, name, &locked->target)) {
-        result = rule == REQUIRE_UPLOAD ? VAULT_DENIED : VAULT_INVALID;
-    } else if (rule == REQUIRE_UPLOAD &&
+        result = rule == VAULT_REQUIRE_UPLOAD ? VAULT_DENIED : VAULT_INVALID;
+    } else if (rule == VAULT_REQUIRE_UPLOAD &&
                !vault_access_destination(&v->catalog, p, &locked->target)) {
         result = VAULT_DENIED;
     }
@@ -71,82 +67,12 @@ VaultResult vault_board_check(Vault *v, const Principal *p, const char *category
     if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
     }
-    LockedDestination locked;
-    VaultResult result = lock_destination(v, p, category, REQUIRE_UPLOAD, &locked);
+    VaultLockedDestination locked;
+    VaultResult result = vault_lock_destination(v, p, category, VAULT_REQUIRE_UPLOAD, &locked);
     if (result == VAULT_OK) {
         CLOSE(locked.index_fd);
     }
     return result;
-}
-
-/* Select by index state only. Callers still check board or owner rights.
- * Hiding keeps an entry available for editing and restoration. Deletion
- * also hides it, but only the raw index lookup can find it for cleanup. */
-static const VaultFileState *retained_file(Vault *v, uint32_t id) {
-    const VaultFileState *file = vault_lookup_indexed(v, id);
-    return file && !file->deleted ? file : NULL;
-}
-
-VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
-    int fd;
-    VaultResult r = vault_lookup_begin(v, id, vault_access_or_manager(p, CAP_VAULT_READ), &fd);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    const VaultFileState *file = retained_file(v, id);
-    if (!file) {
-        r = VAULT_NOT_FOUND;
-    } else if (!vault_access_category(&v->catalog, p, file->entry.category)) {
-        r = VAULT_DENIED;
-    } else if (file->hidden) {
-        /* The payload guard can run between blocks. Do not borrow across it. */
-        uint32_t size = file->entry.size;
-        unsigned char expected[32];
-        memcpy(expected, file->entry.sha256, sizeof(expected));
-        int blob = vault_open_payload(v->root, id, &size);
-        r = VAULT_STORAGE;
-        if (blob >= 0) {
-            r = vault_payload_restore(&v->guard, blob, size, expected);
-            CLOSE(blob);
-        }
-        if (r == VAULT_OK) {
-            r = vault_index_append_event(v, fd, 'S', id, vault_live_origin(p), "");
-        }
-    }
-    CLOSE(fd);
-    return r;
-}
-static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
-    if (!vault_access_or_manager(p, CAP_VAULT_READ)) {
-        return VAULT_DENIED;
-    }
-    if (!vault_file_id_valid(id) || (category && !vault_category_valid(category))) {
-        return VAULT_INVALID;
-    }
-    LockedDestination locked;
-    VaultResult r = lock_destination(v, p, category, RESOLVE_TARGET, &locked);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    const VaultFileState *file =
-        category ? vault_lookup_published(v, id) : vault_lookup_indexed(v, id);
-    if (!file) {
-        r = VAULT_NOT_FOUND;
-    } else if (!vault_access_pair(&v->catalog, p, file->entry.category, &locked.target)) {
-        r = VAULT_DENIED;
-    } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
-        r = vault_index_append_event(v, locked.index_fd, category ? 'C' : 'H', id,
-                                     vault_live_origin(p), category ? category : "");
-    }
-    CLOSE(locked.index_fd);
-    return r;
-}
-
-VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char *category) {
-    return category ? change(v, p, id, category) : VAULT_INVALID;
-}
-VaultResult vault_hide(Vault *v, const Principal *p, uint32_t id) {
-    return change(v, p, id, NULL);
 }
 
 /* Accessing a reservation can evict a cached entry. Pass the measurement
@@ -199,9 +125,9 @@ static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKin
  * Only success transfers the locked index to the publishing caller. */
 static VaultResult lock_new_entry(Vault *v, const Principal *p, VaultEntry *entry,
                                   VaultEntryKind kind, int *index_fd) {
-    LockedDestination locked;
-    DestinationRule rule = kind == VAULT_RESERVATION ? REQUIRE_UPLOAD : RESOLVE_TARGET;
-    VaultResult result = lock_destination(v, p, entry->category, rule, &locked);
+    VaultLockedDestination locked;
+    VaultDestinationRule rule = kind == VAULT_RESERVATION ? VAULT_REQUIRE_UPLOAD : VAULT_RESOLVE_TARGET;
+    VaultResult result = vault_lock_destination(v, p, entry->category, rule, &locked);
     if (result != VAULT_OK) {
         return result;
     }
@@ -328,91 +254,6 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     }
     CLOSE(index_fd);
     return result;
-}
-
-/* Record deletion first. Recheck permissions even when retrying just the
- * cleanup. The borrowed file must not be used after writing the event. */
-static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t id) {
-    const VaultFileState *file = vault_lookup_indexed(v, id);
-    if (!file) {
-        return VAULT_NOT_FOUND;
-    }
-    const VaultEntry *entry = &file->entry;
-    if (!vault_access_reclaim(&v->catalog, p, entry)) {
-        return VAULT_DENIED;
-    }
-    if (!file->deleted) {
-        VaultResult result = vault_index_append_event(v, fd, 'F', id, vault_live_origin(p), "");
-        if (result != VAULT_OK) {
-            return result;
-        }
-    }
-    return vault_discard_file(v->root, id);
-}
-
-VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
-    int fd;
-    VaultResult result =
-        vault_lookup_begin(v, id, vault_access_or_manager(p, CAP_VAULT_UPLOAD), &fd);
-    if (result == VAULT_OK) {
-        result = reclaim_locked(v, fd, p, id);
-        CLOSE(fd);
-    }
-    return result;
-}
-
-/* File ownership never authorizes a rename or ownership transfer. The
- * description checks both board permissions; the ASCII flag checks upload.
- */
-static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
-                                 const char *value) {
-    if (kind == VAULT_EDIT_DESCRIPTION) {
-        if (!vault_access_or_manager(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
-            return VAULT_DENIED;
-        }
-    } else if (!vault_capable(p, CAP_VAULT_READ)) {
-        return VAULT_DENIED;
-    }
-    if (!vault_file_id_valid(id) || !vault_property_valid(kind, value)) {
-        return VAULT_INVALID;
-    }
-    int fd;
-    VaultResult result = vault_index_begin(v, &fd);
-    if (result != VAULT_OK) {
-        return result;
-    }
-    /* Hidden entries remain editable. Only an unchanged description skips
-     * the event, and only after the caller has passed the same checks.
-     */
-    const VaultFileState *file = retained_file(v, id);
-    if (!file) {
-        result = VAULT_NOT_FOUND;
-    } else if (!vault_access_property(&v->catalog, p, &file->entry, kind)) {
-        result = VAULT_DENIED;
-    } else if (kind != VAULT_EDIT_DESCRIPTION || strcmp(file->entry.description, value)) {
-        result = vault_index_append_event(v, fd, (char)kind, id, vault_live_origin(p), value);
-    }
-    CLOSE(fd);
-    return result;
-}
-
-VaultResult vault_description(Vault *v, const Principal *p, uint32_t id, const char *text) {
-    return file_property(v, p, id, VAULT_EDIT_DESCRIPTION, text);
-}
-
-VaultResult vault_rename(Vault *v, const Principal *p, uint32_t id, const char *name) {
-    return file_property(v, p, id, VAULT_EDIT_NAME, name);
-}
-
-VaultResult vault_owner(Vault *v, const Principal *p, uint32_t id, const char *subject) {
-    return file_property(v, p, id, VAULT_EDIT_OWNER, subject);
-}
-
-VaultResult vault_ascii(Vault *v, const Principal *p, uint32_t id, int ascii) {
-    if (ascii != 0 && ascii != 1) {
-        return VAULT_INVALID;
-    }
-    return file_property(v, p, id, VAULT_EDIT_ASCII, ascii ? "1" : "0");
 }
 
 /* Under the index lock, copy the source metadata before quota accounting

@@ -51,6 +51,7 @@ PRIVATE_HEADERS = {
     'vault.h',
     'vault_index.h',
     'vault_lookup.h',
+    'vault_destination.h',
     'vault_live.h',
     'vault_filter.h',
     'vault_policy.h',
@@ -1043,6 +1044,25 @@ class SessionBoundaries(unittest.TestCase):
         self.assertIn('vault_payload_read (', body)
         self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_\w+) \(')
 
+    def test_existing_file_edits_cannot_register_new_files(self):
+        registration = SRC / 'vault.c'
+        original = tokens(registration.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('VaultResult vault_restore (', original)
+            return
+        source = SRC / 'vault_file_edit.c'
+        body = tokens(source.read_text(encoding='utf-8'))
+        for caller in (registration, source):
+            self.assertIn('vault_destination.h', reachable(caller))
+        self.assertNotIn('vault_destination.h', reachable(SRC / 'vault.h'))
+        for op in ('hide', 'restore', 'category', 'reclaim', 'description', 'rename', 'owner', 'ascii'):
+            self.assertIn('VaultResult vault_' + op + ' (', body)
+            self.assertNotIn('VaultResult vault_' + op + ' (', original)
+        for op in ('lock_destination', 'access_pair', 'access_property', 'access_reclaim',
+                   'payload_restore', 'index_append_event', 'discard_file'):
+            self.assertIn('vault_' + op + ' (', body)
+        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_entry|vault_stage_\w+|vault_quota_next) \(')
+
     def test_vault_board_settings_own_policy_and_grant_checks(self):
         files = SRC / 'vault.c'
         operations = tokens(files.read_text(encoding='utf-8'))
@@ -1154,7 +1174,7 @@ class SessionBoundaries(unittest.TestCase):
         allowed = {'vault_staging.h', 'vault_files.h', 'vault_payload.h', 'storage_sqlite.h'}
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
-        for caller in (journal, SRC / 'vault_upload.c'):
+        for caller in (journal, SRC / 'vault_upload.c', SRC / 'vault_file_edit.c'):
             self.assertIn('vault_staging.h', reachable(caller))
             body = tokens(caller.read_text(encoding='utf-8'))
             for operation in (

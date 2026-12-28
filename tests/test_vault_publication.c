@@ -89,6 +89,7 @@ static int test_root_sync(const char *root) {
 #include "../src/vault_browse.c"
 #include "../src/vault_upload.c"
 #include "../src/vault_board_settings.c"
+#include "../src/vault_file_edit.c"
 #include "../src/vault.c"
 #undef vault_sync_root
 #ifdef _WIN32
