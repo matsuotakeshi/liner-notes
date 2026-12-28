@@ -663,9 +663,13 @@ class SessionBoundaries(unittest.TestCase):
         self.assertFalse(forbidden.intersection(reachable(source)))
         body = tokens(source.read_text(encoding='utf-8'))
         self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
-        for name in ('session_extended.c', 'session_vault.c'):
+        for name in ('session_extended.c', 'session_vault.c', 'session_services.c'):
             caller = tokens((SRC / name).read_text(encoding='utf-8'))
             self.assertIn('session_vault_prepare_request (', caller, name)
+        for name in ('session_menu.c', 'session_reading.c', 'session_web_request.c'):
+            caller = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('session_vault_children_request (', caller, name)
+            self.assertNotIn('= VAULT_CMD_CHILDREN', caller, name)
 
     def test_batch_request_preparation_is_shared_and_session_free(self):
         if not (SRC / 'runtime_queue.c').is_file():
