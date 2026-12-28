@@ -1,7 +1,7 @@
 #include "download.h"
 #include "download_line.h"
 #include "transfer_payload.h"
-#include "download_core.h"
+#include "download_report.h"
 #include "hex_lower.h"
 #include "reply_text.h"
 #include <string.h>
@@ -133,35 +133,30 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
 int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t file, uint32_t cursor,
                           char *out, size_t size, uint32_t *next) {
     *next = 0;
+    DownloadReport report;
+    DownloadOutcome status = download_report_read(v, p, history, file, cursor, &report);
+    if (status != DOWNLOAD_OK) {
+        snprintf(out, size, "%s\r\n", download_error(status));
+        return 0;
+    }
     ReplyText reply = {.text = out, .capacity = size};
-    size_t continuation;
-    DownloadOutcome status;
-    if (history) {
-        DownloadHistory page;
-        status = download_core_history(p, file, cursor, &page);
-        if (status != DOWNLOAD_OK) {
-            goto fail;
-        }
+    if (report.history) {
+        const DownloadHistory *page = &report.data.history;
         reply_append(&reply, "FILEHISTORY\r\n");
-        for (size_t i = 0; i < page.count; i++) {
-            const DownloadHistoryRow *r = &page.rows[i];
+        for (size_t i = 0; i < page->count; i++) {
+            const DownloadHistoryRow *r = &page->rows[i];
             reply_append(&reply, "DOWNLOADROW %zu %u %s %" PRIu64 " %u %s\r\n", r->sequence,
                          r->file, r->subject, r->at, r->size, r->protocol);
         }
-        continuation = page.next;
     } else {
-        DownloadStats page;
-        status = download_core_stats(v, p, file, cursor, &page);
-        if (status != DOWNLOAD_OK) {
-            goto fail;
-        }
+        const DownloadStats *page = &report.data.stats;
         reply_append(&reply, "FILESTATS\r\n");
-        for (size_t i = 0; i < page.count; i++) {
-            reply_append(&reply, "DOWNLOADCOUNT %u %" PRIu64 "\r\n", page.rows[i].file,
-                         page.rows[i].count);
+        for (size_t i = 0; i < page->count; i++) {
+            reply_append(&reply, "DOWNLOADCOUNT %u %" PRIu64 "\r\n", page->rows[i].file,
+                         page->rows[i].count);
         }
-        continuation = page.next;
     }
+    size_t continuation = download_report_next(&report);
     reply_append(&reply, "END NEXT %zu\r\n", continuation);
     if (reply.failed) {
         if (size) {
@@ -171,9 +166,6 @@ int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t fi
     }
     *next = (uint32_t)continuation;
     return 1;
-fail:
-    snprintf(out, size, "%s\r\n", download_error(status));
-    return 0;
 }
 
 void downloads_report(Vault *v, const Principal *p, int history, uint32_t file, uint32_t cursor,

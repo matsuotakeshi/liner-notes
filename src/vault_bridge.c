@@ -6,6 +6,7 @@
 #include "vault_query_core.h"
 #include "vault_management_core.h"
 #include "download.h"
+#include "download_report.h"
 #include "download_protocol.h"
 #include <stdlib.h>
 #include "date_display.h"
@@ -582,28 +583,20 @@ static void download_report(const VaultCommand *cmd, BoardResult *response) {
         feedback->failed = !feedback->page_found;
         return;
     }
-    if (history) {
-        DownloadHistory page;
-        feedback->download_report_error =
-            download_core_history(cmd->principal, cmd->id, (uint32_t)cursor, &page);
-        if (feedback->download_report_error == DOWNLOAD_OK) {
-            feedback->page_found = 1;
-            feedback->page_next = (uint32_t)page.next;
-            OPERATION_PAGE(response, DOWNLOAD_HISTORY, download_history, page);
-            return;
-        }
-    } else {
-        DownloadStats page;
-        feedback->download_report_error =
-            download_core_stats(store, cmd->principal, cmd->id, (uint32_t)cursor, &page);
-        if (feedback->download_report_error == DOWNLOAD_OK) {
-            feedback->page_found = 1;
-            feedback->page_next = (uint32_t)page.next;
-            OPERATION_PAGE(response, DOWNLOAD_STATS, download_stats, page);
-            return;
-        }
+    DownloadReport report;
+    feedback->download_report_error =
+        download_report_read(store, cmd->principal, history, cmd->id, (uint32_t)cursor, &report);
+    if (feedback->download_report_error != DOWNLOAD_OK) {
+        fail_line(response, "ERR download report unavailable\r\n");
+        return;
     }
-    fail_line(response, "ERR download report unavailable\r\n");
+    feedback->page_found = 1;
+    feedback->page_next = (uint32_t)download_report_next(&report);
+    if (report.history) {
+        OPERATION_PAGE(response, DOWNLOAD_HISTORY, download_history, report.data.history);
+    } else {
+        OPERATION_PAGE(response, DOWNLOAD_STATS, download_stats, report.data.stats);
+    }
 }
 
 /** Return consumed source bytes, not output bytes. Leave a split character
