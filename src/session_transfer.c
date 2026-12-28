@@ -562,11 +562,12 @@ static void queue_legacy_receipt(Session *s, TransferNotice notice, TransferRece
                  view->protocol);
         break;
     case TRANSFER_MAIL_BATCH:
-        snprintf(text, sizeof(text),
-                 japanese
-                     ? "メール添付用に %u ファイル（%llu バイト）を受信しました。MAILFILES で番号を確認できます。\r\n"
-                     : "Private mail batch ready: %u files (%llu bytes). Use MAILFILES for IDs.\r\n",
-                 view->number, bytes);
+        snprintf(
+            text, sizeof(text),
+            japanese
+                ? "メール添付用に %u ファイル（%llu バイト）を受信しました。MAILFILES で番号を確認できます。\r\n"
+                : "Private mail batch ready: %u files (%llu bytes). Use MAILFILES for IDs.\r\n",
+            view->number, bytes);
         break;
     case TRANSFER_RECOVERY:
     case TRANSFER_FAILED:
