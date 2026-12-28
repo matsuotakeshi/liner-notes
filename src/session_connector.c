@@ -179,7 +179,7 @@ static void finish_block(Session *s, ConnectorBlock *block) {
         session_abort(s);
         return;
     }
-    if (kind == CONNECTOR_LINK_BLOCK && !strncmp(command, "LINKAPPLY ", 10)) {
+    if (kind == CONNECTOR_LINK_BLOCK && link_wire_block_command(command)) {
         connector_link(s, command);
     } else if (kind == CONNECTOR_FILE_BLOCK) {
         connector_transfer(s, session_transfer_block_line(command, rtbbs(s)->editor.editing));

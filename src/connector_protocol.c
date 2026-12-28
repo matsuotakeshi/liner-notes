@@ -78,6 +78,11 @@ int link_wire_command(const char *line) {
     return link_form(line) != NULL;
 }
 
+int link_wire_block_command(const char *line) {
+    const LinkForm *form = link_form(line);
+    return form && !form->action;
+}
+
 static int link_decode(const char *in, char *out, size_t capacity) {
     if (!strcmp(in, "-")) {
         out[0] = 0;

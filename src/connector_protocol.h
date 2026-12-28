@@ -31,7 +31,10 @@ typedef struct {
     uint64_t timestamp;
     char origin[65], article[65], author[33], title[81];
 } LinkWireRequest;
+/* Recognize a verb with its space separator. A block only carries LINKAPPLY.
+ * Neither check validates arguments or grants access to a linked board. */
 int link_wire_command(const char *);
+int link_wire_block_command(const char *);
 /* Mutable, NUL-terminated request. Body uses caller-owned storage (no large
  * stack duplicate). On failure output is empty and request is zeroed.
  * No signature, membership, ACL or storage decisions are made here. */
