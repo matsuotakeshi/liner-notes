@@ -498,6 +498,12 @@ static void queries(void) {
     } cases[] = {
         {VAULT_CMD_LIST, "", NULL, VAULT_SEARCH_ALL, "", "FILES", VAULT_LIST_ALL},
         {VAULT_CMD_IN, "-", "", VAULT_SEARCH_ALL, "", "FILESIN -", VAULT_LIST_SCOPE},
+        {VAULT_CMD_IN, "dir", "dir", VAULT_SEARCH_ALL, "", "FILESIN dir", VAULT_LIST_SCOPE},
+        {VAULT_CMD_NEWS, "@3:20", NULL, VAULT_SEARCH_ALL, "", "FILENEWS CHECK", VAULT_LIST_NEWS},
+        {VAULT_CMD_NEWS, "dir|@3:20", "dir", VAULT_SEARCH_ALL, "", "FILENEWS CHECK",
+         VAULT_LIST_NEWS},
+        {VAULT_CMD_SEARCH, "dir|@3:20", "dir", VAULT_SEARCH_ALL, "@3:20", "FILESEARCH dir|@3:20",
+         VAULT_LIST_SEARCH},
         {VAULT_CMD_NEWS, "-|@3:20", "", VAULT_SEARCH_ALL, "", "FILENEWS CHECK", VAULT_LIST_NEWS},
         {VAULT_CMD_SEARCH, "abc", NULL, VAULT_SEARCH_ALL, "abc", "FILESEARCH abc",
          VAULT_LIST_SEARCH},
@@ -529,6 +535,9 @@ static void queries(void) {
             }
         }
     }
+    command(VAULT_CMD_NEWS, "|@3:20", 1);
+    failed("ERR vault syntax\r\n");
+    assert(!operations && !counter_reads);
     command(VAULT_CMD_SEARCH, "|abc", 1);
     failed("ERR vault syntax\r\n");
     assert(!operations);
