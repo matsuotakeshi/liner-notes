@@ -8,7 +8,7 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
-#include "runtime_limits.h"
+#include "command_word.h"
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
@@ -158,24 +158,21 @@ static int batch_select(BatchSelection *batch, const char *line) {
         return 1;
     }
     if (!strcmp(line, "BATCH CLEAR")) {
-        batch_reset(batch);
-        return 1;
+        return session_batch_edit(batch, SESSION_BATCH_CLEAR, 0);
     }
-    int add = !strncmp(line, "BATCH ADD ", 10);
-    if (!add && strncmp(line, "BATCH REMOVE ", 13)) {
+    const char *argument;
+    SessionBatchEdit edit;
+    if (command_exact_argument(line, "BATCH ADD", &argument)) {
+        edit = SESSION_BATCH_ADD;
+    } else if (command_exact_argument(line, "BATCH REMOVE", &argument)) {
+        edit = SESSION_BATCH_REMOVE;
+    } else {
         return 0;
     }
     const char *tail;
     uint32_t id;
-    if (!session_impl_number_arg(line + (add ? 10 : 13), &id, &tail) || *tail ||
-        id > VAULT_ID_MAX) {
-        return 0;
-    }
-    if (add) {
-        return batch_add(batch, id, ln_batch_file_limit());
-    }
-    batch_remove(batch, id);
-    return 1;
+    return argument && session_impl_number_arg(argument, &id, &tail) && !*tail &&
+           session_batch_edit(batch, edit, id);
 }
 
 int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed) {

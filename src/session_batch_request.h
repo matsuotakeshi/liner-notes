@@ -3,6 +3,21 @@
 #include "batch_core.h"
 #include "operation.h"
 
+typedef enum {
+    SESSION_BATCH_ADD,
+    SESSION_BATCH_REMOVE,
+    SESSION_BATCH_CLEAR
+} SessionBatchEdit;
+
+/**
+ * @brief Apply one decoded selection change after the caller's login and feature gates.
+ * @param batch Caller-owned selection. No file operation is authorized or submitted here.
+ * @param edit Requested operation. Only a new addition consumes a quota slot.
+ * @param id Zero for clear, a positive vault file ID for add and remove.
+ * @return 1 on success, including duplicate add and missing remove, 0 without changes otherwise.
+ */
+int session_batch_edit(BatchSelection *batch, SessionBatchEdit edit, uint32_t id);
+
 /**
  * @brief Replace the current selection from a validated MATCH receipt.
  * @param batch Session selection whose remembered destination must survive.

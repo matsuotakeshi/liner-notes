@@ -1,6 +1,30 @@
+#define _POSIX_C_SOURCE 200809L
 #include "session_batch_request.h"
+#include "runtime_limits.h"
+#include "vault_types.h"
 #include "vault_commands.h"
 #include <string.h>
+
+int session_batch_edit(BatchSelection *batch, SessionBatchEdit edit, uint32_t id) {
+    if (edit == SESSION_BATCH_CLEAR) {
+        if (id) {
+            return 0;
+        }
+        batch_reset(batch);
+        return 1;
+    }
+    if (!id || id > VAULT_ID_MAX) {
+        return 0;
+    }
+    if (edit == SESSION_BATCH_ADD) {
+        return batch_add(batch, id, ln_batch_file_limit());
+    }
+    if (edit != SESSION_BATCH_REMOVE) {
+        return 0;
+    }
+    batch_remove(batch, id);
+    return 1;
+}
 
 BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback) {
     BatchIds selected = {.count = feedback->count};

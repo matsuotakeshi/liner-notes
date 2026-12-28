@@ -699,18 +699,17 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
     if (u->flag || *q->body || *q->title) {
         return UPDATE_INVALID;
     }
-    if (!strcmp(op, "clear") && !u->id) {
-        batch_reset(batch);
-    } else if (!strcmp(op, "remove") && u->id && u->id <= VAULT_ID_MAX) {
-        batch_remove(batch, u->id);
-    } else if (!strcmp(op, "add") && u->id && u->id <= VAULT_ID_MAX) {
-        if (!batch_add(batch, u->id, ln_batch_file_limit())) {
-            return UPDATE_INVALID;
-        }
+    SessionBatchEdit edit;
+    if (!strcmp(op, "clear")) {
+        edit = SESSION_BATCH_CLEAR;
+    } else if (!strcmp(op, "remove")) {
+        edit = SESSION_BATCH_REMOVE;
+    } else if (!strcmp(op, "add")) {
+        edit = SESSION_BATCH_ADD;
     } else {
         return UPDATE_INVALID;
     }
-    return UPDATE_BATCH_CHANGED;
+    return session_batch_edit(batch, edit, u->id) ? UPDATE_BATCH_CHANGED : UPDATE_INVALID;
 }
 
 static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
