@@ -502,12 +502,9 @@ static LocalSetting local_setting(const char *kind) {
         const char *name;
         LocalSetting setting;
     } names[] = {
-        {"settings.dimensions", WEB_LOCAL_DIMENSIONS},
-        {"settings.lang", WEB_LOCAL_LANGUAGE},
-        {"settings.pager", WEB_LOCAL_PAGER},
-        {"settings.editor", WEB_LOCAL_EDITOR},
-        {"settings.checkmode", WEB_LOCAL_CHECKMODE},
-        {"settings.protocol", WEB_LOCAL_PROTOCOL},
+        {"settings.dimensions", WEB_LOCAL_DIMENSIONS}, {"settings.lang", WEB_LOCAL_LANGUAGE},
+        {"settings.pager", WEB_LOCAL_PAGER},           {"settings.editor", WEB_LOCAL_EDITOR},
+        {"settings.checkmode", WEB_LOCAL_CHECKMODE},   {"settings.protocol", WEB_LOCAL_PROTOCOL},
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
         if (!strcmp(names[i].name, kind)) {
