@@ -60,6 +60,12 @@ static VaultTrace enter(Session *s, const char *text, int handled) {
 
 static void queries(Session *s) {
     rtbbs(s)->presentation.ui.enabled = 1;
+    assert(!enter(s, "FILETYPE 4", 0).op && !enter(s, "FILECOPY ", 0).op);
+    assert(!enter(s, "FILEBOARDSIGOP Docs|17", 0).op);
+    assert(!enter(s, "files", 0).op && !enter(s, "FILES\t5", 0).op);
+    assert(enter(s, "FILEBOARDS", 1).action == VAULT_CMD_BOARDS);
+    assert(!enter(s, "FILEBOARDS ", 1).op && !enter(s, "FILECATEGORIES ", 1).op);
+    assert(!enter(s, "FILEAUDIT ", 1).op);
     assert(!enter(s, "FILE", 0).op && !enter(s, "FILESTATS 1", 0).op);
     assert(!enter(s, "FILESEARCHFROM", 0).op && !enter(s, "FILESX", 0).op);
     assert(!enter(s, "FILES ", 1).op && !enter(s, "FILE 0", 1).op);

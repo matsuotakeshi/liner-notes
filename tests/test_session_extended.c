@@ -65,6 +65,14 @@ static void test_vault_metadata(Session *s) {
     assert(!strcmp(q->title, "Docs") && !q->cursor);
     q = expect_request(s, "FILEINFOEDIT Docs/Sub", 'Y', VAULT_CMD_BOARDEDIT);
     assert(!strcmp(q->body, "Docs/Sub"));
+    expect_reply(s, "FILEBOARDS", NULL);
+    expect_reply(s, "FILEBOARDS 5", NULL);
+    expect_reply(s, "FILE 4", NULL);
+    expect_reply(s, "filetype 4", NULL);
+    expect_reply(s, "FILETYPE\t4", NULL);
+    expect_reply(s, "FILETYPE ", "ERR vault syntax\r\n");
+    q = expect_request(s, "FILECOPY 4  Docs", 'Y', VAULT_CMD_COPY);
+    assert(!strcmp(q->body, " Docs"));
     expect_reply(s, "FILEOWNER", NULL);
     expect_reply(s, "FILETYPEX 4", NULL);
     expect_reply(s, "FILECOPY", NULL);
