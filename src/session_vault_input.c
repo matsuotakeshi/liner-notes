@@ -13,6 +13,10 @@ typedef struct {
 
 int session_vault_input(RtbbsVaultRoute route, const char *line, RtbbsVaultInput *input) {
     static const VaultCommand commands[] = {
+        {RT_VAULT_SERVICE, "FILEBOARDINFO", VAULT_CMD_BOARDINFO, VAULT_TEXT, 1},
+        {RT_VAULT_SERVICE, "FILEBOARDSET", VAULT_CMD_BOARDSET, VAULT_TEXT, 0},
+        {RT_VAULT_SERVICE, "FILEHISTORY", VAULT_CMD_HISTORY, VAULT_OPTIONAL_REPORT, 1},
+        {RT_VAULT_SERVICE, "FILESTATS", VAULT_CMD_STATS, VAULT_OPTIONAL_REPORT, 1},
         {RT_VAULT_NAVIGATION, "FILECHILDREN", VAULT_CMD_CHILDREN, VAULT_OPTIONAL_PATH, 1},
         {RT_VAULT_NAVIGATION, "FILEBOARD", VAULT_CMD_BOARDINFO, VAULT_OPTIONAL_PATH, 1},
         {RT_VAULT_PASSWORD, "FILEBOARDPASS", VAULT_CMD_PASSWORD, VAULT_EXTENDED_ARGUMENT, 0},
@@ -56,7 +60,7 @@ int session_vault_input(RtbbsVaultRoute route, const char *line, RtbbsVaultInput
             continue;
         }
         if (!argument && command->arguments != VAULT_OPTIONAL_NUMBER &&
-            command->arguments != VAULT_OPTIONAL_PATH) {
+            command->arguments != VAULT_OPTIONAL_PATH && command->arguments != VAULT_OPTIONAL_REPORT) {
             return 0;
         }
         input->action = command->action;

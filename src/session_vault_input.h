@@ -1,8 +1,9 @@
 #ifndef LINER_SESSION_VAULT_INPUT_H
 #define LINER_SESSION_VAULT_INPUT_H
 
-/* Keep the extended handlers and the ordinary vault handler in dispatch order. */
+/* Keep service, extended and ordinary vault handlers in dispatch order. */
 typedef enum {
+    RT_VAULT_SERVICE,
     RT_VAULT_NAVIGATION,
     RT_VAULT_PASSWORD,
     RT_VAULT_OPTIONS,
@@ -13,6 +14,7 @@ typedef enum {
 typedef enum {
     VAULT_OPTIONAL_PATH,
     VAULT_OPTIONAL_NUMBER,
+    VAULT_OPTIONAL_REPORT,
     VAULT_NUMBER,
     VAULT_CONFIRM,
     VAULT_DESCRIPTION,
@@ -33,7 +35,7 @@ typedef struct {
  * @param route Current dispatch position.
  * @param line Borrowed command line, unchanged on return.
  * @param input Receives the action, syntax, reply mode and borrowed suffix.
- *              Only optional paths and cursors can omit the separator.
+ *              Paths, cursors and report filters may allow omission.
  *              An omitted separator gives NULL, a trailing space an empty string.
  * @return 1 on match at this position, 0 with input unchanged otherwise.
  */
