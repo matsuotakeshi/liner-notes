@@ -1956,6 +1956,49 @@ static void upload_after_change(const char *root, const char *source) {
     vault_close(station);
 }
 
+/* A delegated writer must refresh the parent scope even for unchanged ACLs.
+ * Keep the download retention policy tied to the board, including hidden files. */
+static void delegated_board_changes(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/delegation", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *station = NULL;
+    Vault *client = NULL;
+    Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
+    Principal delegate = {.subject = "test:delegate", .capabilities = CAP_VAULT_READ};
+    const char *child = "Docs/Sub";
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
+    assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, "Docs", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, child, "all", "none") == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "Docs", 'o', delegate.subject) == VAULT_OK);
+    VaultEntry file;
+    assert(vault_import_in(station, &admin, source, "manual", "", child, &file) == VAULT_OK);
+    assert(vault_open(dir, &client) == VAULT_OK);
+    unsigned remaining = 1;
+    vault_set_guard(client, allow_until, &remaining);
+    assert(vault_board_set(client, &delegate, child, "all", "none") == VAULT_OK && remaining == 1);
+    assert(vault_board_metadata(client, &delegate, child, 'v', "MENU 0 1") == VAULT_INVALID);
+    assert(vault_board_metadata(client, &delegate, child, 'v', "BOARD 0 17") == VAULT_OK);
+    assert(!remaining);
+    unsigned board;
+    unsigned keep;
+    assert(vault_log_policy(station, file.id, &board, &keep) && board == 3 && keep == 17);
+
+    assert(vault_board_metadata(station, &admin, "Docs", 'o', "") == VAULT_OK);
+    remaining = 1;
+    assert(vault_board_set(client, &delegate, child, "all", "none") == VAULT_DENIED);
+    assert(vault_board_metadata(client, &delegate, child, 'o', delegate.subject) == VAULT_DENIED);
+    assert(vault_board_metadata(client, &delegate, child, 'v', "BOARD 0 1") == VAULT_DENIED);
+    assert(remaining == 1 && client->event_count == station->event_count);
+    assert(vault_hide(station, &admin, file.id) == VAULT_OK);
+    assert(vault_log_policy(client, file.id, &board, &keep) && board == 3 && keep == 17);
+    assert(vault_board_metadata(station, &admin, child, 'v', "BOARD 0 42") == VAULT_OK);
+    assert(vault_log_policy(client, file.id, &board, &keep) && board == 3 && keep == 42);
+    vault_close(client);
+    vault_close(station);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -1981,6 +2024,7 @@ int main(int argc, char **argv) {
     index_progress(argv[1]);
     browse_after_change(argv[1], source);
     upload_after_change(argv[1], source);
+    delegated_board_changes(argv[1], source);
     index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
