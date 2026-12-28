@@ -157,6 +157,38 @@ static void test_vault_settings(Session *s) {
     assert(!strcmp(rtbbs(s)->auth.filepass_path, "Mixed"));
 }
 
+/* Observe the worker fields before busy rejection, then clear the test copy. */
+static void test_vault_password_input(Session *s) {
+    ExtendedTrace *trace = s->connection.io.context;
+    SessionAuth *auth = &rtbbs(s)->auth;
+    char value[129];
+    memset(value, 'x', sizeof(value) - 1);
+    value[2] = '|';
+    value[128] = 0;
+    for (int setting = 0; setting <= 1; setting++) {
+        memset(trace, 0, sizeof(*trace));
+        auth->password_mode = setting ? 'v' : 'f';
+        strcpy(auth->filepass_path, "Mixed/Path");
+        char line[sizeof(value)];
+        strcpy(line, value);
+        assert(session_impl_password_input(s, line));
+        assert(!*line && !strstr(trace->reply, value));
+        if (setting) {
+            assert(!trace->request.op && auth->password_mode == 'w');
+            assert(!strcmp(auth->new_password, value));
+            strcpy(line, value);
+            assert(session_impl_password_input(s, line));
+            assert(!*line && !strstr(trace->reply, value));
+        }
+        assert(!auth->password_mode && !*auth->new_password && !s->core.pending);
+        assert(trace->request.op == 'Y');
+        assert(trace->request.action == (setting ? VAULT_CMD_PASSWORD : VAULT_CMD_UNLOCK));
+        assert(!strncmp(trace->request.body, "Mixed/Path|", 11));
+        assert(!strcmp(trace->request.body + 11, value));
+        memset(trace, 0, sizeof(*trace));
+    }
+}
+
 static void protocol_names_test(Session *s) {
     static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
                                         "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
@@ -448,6 +480,7 @@ void session_extended_test(void) {
     s->core.board_enabled = 1;
     test_vault_settings(s);
     menu_modes(s);
+    test_vault_password_input(s);
     free(trace);
     free(ui);
     free(s);
