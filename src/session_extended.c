@@ -426,8 +426,8 @@ static int vault_metadata_command(Session *s, const char *line) {
     }
     BoardRequest q = {.op = 'Y', .action = input.action};
     if (!parse_vault_metadata(&q, input.argument)) {
-        session_impl_emit(s,
-                          q.action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
+        session_impl_emit(s, q.action == VAULT_CMD_COPY ? "ERR file copy\r\n"
+                                                        : "ERR vault syntax\r\n");
         return 1;
     }
     if (input.display) {
