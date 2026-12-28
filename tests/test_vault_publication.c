@@ -6,6 +6,7 @@
 #include <openssl/evp.h>
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #ifdef _WIN32
 #include <io.h>
@@ -20,6 +21,49 @@
 typedef enum { FAIL_PAYLOAD = 1, FAIL_ENTRY, FAIL_COPY_EVENT, FAIL_ASCII } FailureStage;
 static unsigned writes_left, syncs_left;
 static unsigned chunk_limit, reads_left;
+
+/* Trace only the descriptors owned by the units under injection. The
+ * directory sync is a separate operation in vault_files.c. */
+static struct {
+    int enabled;
+    size_t count;
+    int index_fd;
+    int source_fd;
+    char operations[12];
+    int descriptors[12];
+} trace;
+
+static void trace_io(char op, int fd) {
+    if (trace.enabled) {
+        assert(trace.count + 1 < sizeof(trace.operations));
+        trace.operations[trace.count] = op;
+        trace.descriptors[trace.count++] = fd;
+        trace.operations[trace.count] = '\0';
+    }
+}
+
+static int test_open_regular(const char *path, int flags) {
+    int fd = vault_open_regular(path, flags);
+    if (trace.enabled) {
+        assert(fd >= 0);
+        if (flags == O_RDONLY) {
+            trace.source_fd = fd;
+        } else {
+            assert(flags == O_RDWR);
+            trace.index_fd = fd;
+        }
+    }
+    return fd;
+}
+
+static int test_close(int fd) {
+    trace_io('C', fd);
+#ifdef _WIN32
+    return _close(fd);
+#else
+    return storage_close(fd);
+#endif
+}
 
 static int fail_now(unsigned *remaining) {
     if (*remaining && --*remaining == 0) {
@@ -43,11 +87,13 @@ static int test_write(int fd, const void *bytes, unsigned size) {
     return fail_now(&writes_left) ? -1 : _write(fd, bytes, size);
 }
 static int test_sync(int fd) {
+    trace_io('S', fd);
     return fail_now(&syncs_left) ? -1 : _commit(fd);
 }
 #define _read test_read
 #define _write test_write
 #define _commit test_sync
+#define _close test_close
 #else
 static ssize_t test_read(int fd, void *bytes, size_t size) {
     if (chunk_limit && size > chunk_limit) {
@@ -62,6 +108,7 @@ static ssize_t test_write(int fd, const void *bytes, size_t size) {
     return fail_now(&writes_left) ? -1 : storage_write(fd, bytes, size);
 }
 static int test_sync(int fd) {
+    trace_io('S', fd);
     struct stat st;
     assert(!storage_fstat(fd, &st));
     if (S_ISREG(st.st_mode) && fail_now(&syncs_left)) {
@@ -72,14 +119,17 @@ static int test_sync(int fd) {
 #define storage_read test_read
 #define storage_write test_write
 #define storage_sync test_sync
+#define storage_close test_close
 #endif
 
 static unsigned root_syncs_left;
 
 static int test_root_sync(const char *root) {
+    trace_io('D', -1);
     return !fail_now(&root_syncs_left) && vault_sync_root(root);
 }
 
+#define vault_open_regular test_open_regular
 #define vault_sync_root test_root_sync
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
@@ -92,14 +142,17 @@ static int test_root_sync(const char *root) {
 #include "../src/vault_file_edit.c"
 #include "../src/vault.c"
 #undef vault_sync_root
+#undef vault_open_regular
 #ifdef _WIN32
 #undef _read
 #undef _write
 #undef _commit
+#undef _close
 #else
 #undef storage_read
 #undef storage_write
 #undef storage_sync
+#undef storage_close
 #endif
 
 /* Force short transfers for the index and payload. After a positive prefix,
@@ -2055,6 +2108,36 @@ static void edits_after_delegation(const char *root, const char *source) {
     vault_close(station);
 }
 
+/* An import closes the payload before syncing its directory. Only a
+ * durable payload can reach index sync. Always release index then source. */
+static void import_descriptors(const char *root, const char *source, unsigned failure) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/import-fd-%u", root, failure);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_MANAGE};
+    VaultEntry entry;
+    syncs_left = failure;
+    trace.index_fd = trace.source_fd = -1;
+    trace.count = 0;
+    trace.enabled = 1;
+    VaultResult result = vault_import(v, &admin, source, "note", "data", &entry);
+    trace.enabled = 0;
+    assert(!syncs_left && result == (failure ? VAULT_STORAGE : VAULT_OK));
+    /* S = sync, C = close, D = directory sync (cleanup on payload failure). */
+    assert(!strcmp(trace.operations, failure == 1 ? "SCDCC" : "SCDSCC"));
+    assert(trace.descriptors[0] == trace.descriptors[1]);
+    if (failure != 1) {
+        assert(trace.descriptors[3] == trace.descriptors[4]);
+    }
+    assert(trace.index_fd >= 0 && trace.source_fd >= 0 && trace.index_fd != trace.source_fd);
+    assert(trace.descriptors[trace.count - 2] == trace.index_fd);
+    assert(trace.descriptors[trace.count - 1] == trace.source_fd);
+    assert(trace.descriptors[0] != trace.index_fd && trace.descriptors[0] != trace.source_fd);
+    vault_close(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -2062,6 +2145,9 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    for (unsigned failure = 0; failure <= 2; failure++) {
+        import_descriptors(argv[1], source, failure);
+    }
     fragmented_resume(argv[1], source);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
