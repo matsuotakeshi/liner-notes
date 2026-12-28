@@ -2,6 +2,7 @@
 #include "session_internal.h"
 #include "session_transfer_input.h"
 #include "session_batch_request.h"
+#include "session_vault_request.h"
 #include "session_display.h"
 #include "vault_commands.h"
 #include "vault_types.h"
@@ -276,6 +277,27 @@ static void transfer_capabilities(Session *s) {
             assert(!frame.op && !strcmp(frame.output, "ERR binary negotiation\r\n"));
         }
     }
+}
+
+static void match_request(void) {
+    OperationRequest *q = calloc(1, sizeof(*q));
+    if (!q) {
+        abort();
+    }
+    q->board = 42;
+    q->op = '?';
+    strcpy(q->title, "docs");
+    strcpy(q->body, "MiXeD*.txt");
+    assert(!session_batch_match_request(q, NULL, q->body));
+    assert(!session_batch_match_request(q, q->title, ""));
+    assert(!session_vault_pair(q, q->title, SIZE_MAX, q->body, 10));
+    assert(!session_vault_pair(q, q->title, 4, q->body, SIZE_MAX));
+    assert(q->op == '?' && !q->action && !strcmp(q->body, "MiXeD*.txt"));
+    assert(session_batch_match_request(q, q->title, q->body));
+    assert(q->op == 'Y' && q->action == VAULT_CMD_MATCH);
+    assert(q->board == 42 && !strcmp(q->title, "docs") && !strcmp(q->body, "docs|MiXeD*.txt"));
+    assert(session_vault_pair(q, "-", 1, q->body, 0) && !strcmp(q->body, "-|"));
+    free(q);
 }
 
 static void copy_request(void) {
@@ -692,6 +714,7 @@ void session_transfer_test(void) {
     argument_limits(s);
     rejection(s);
     transfer_capabilities(s);
+    match_request();
     copy_request();
     batch_routing(s);
     batch_commands(s);
