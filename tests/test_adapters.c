@@ -2634,6 +2634,33 @@ static void filer_result_cursors(void) {
     assert(strstr((char *)output.data, "[next]"));
 }
 
+static void wwiv_directory_page(Session *s, BoardResult *result) {
+    static WwivUi ui;
+    s->ui_binding.active = session_ui_wwiv();
+    s->ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    memset(result, 0, sizeof(*result));
+    result->page.kind = OPERATION_PAGE_FILE_BOARDS;
+    VaultQueryBoards *boards = &result->page.data.file_boards;
+    boards->count = sizeof(boards->rows) / sizeof(boards->rows[0]);
+    assert(boards->count == 8);
+    boards->next = 42;
+    for (unsigned i = 1; i < boards->count; i++) {
+        snprintf(boards->rows[i].name, sizeof(boards->rows[i].name), "group%u", i + 1);
+    }
+    VaultBoard *last = &boards->rows[7];
+    memset(last->name, 'p', 48);
+    last->name[48] = 0;
+    memset(last->display, 'L', 80);
+    last->display[80] = 0;
+    wwiv_pds_result(s, JOB_FILES, result, (SessionResultView){.page = &result->page});
+    assert(ui.dir_count == 8 && ui.dir_next == 42);
+    assert(!*ui.dirs[0] && !strcmp(ui.labels[0], "/"));
+    assert(!strcmp(ui.labels[1], "group2"));
+    assert(!strcmp(ui.dirs[7], last->name) && !strcmp(ui.labels[7], last->display));
+    s->ui_binding.state = NULL;
+}
+
 /** Exercise a whole directory page, including the last numbered choice. */
 static void directory_pages(void) {
     static Session s;
@@ -2674,6 +2701,11 @@ static void directory_pages(void) {
                 const KtbbsUi *k = s.ui_binding.state;
                 assert(k->file_board_count == 15 && !strcmp(k->file_boards[14], "group15"));
                 assert(strstr(shown, "15  group15  Guide"));
+                memset(page->rows[14].name, 'p', 48);
+                page->rows[14].name[48] = 0;
+                ktbbs_remember_file_children(&s, page);
+                assert(k->file_board_count == 15 &&
+                       !strcmp(k->file_boards[14], page->rows[14].name));
                 page->count++;
                 ktbbs_remember_file_children(&s, page);
                 assert(!k->file_board_count);
@@ -2686,6 +2718,8 @@ static void directory_pages(void) {
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
+    reset(&output);
+    wwiv_directory_page(&s, &result);
 }
 
 /* Slash commands apply only during composition. In a replacement prompt
