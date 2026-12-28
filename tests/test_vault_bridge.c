@@ -235,6 +235,7 @@ VaultResult vault_query_audit(Vault *v, const Principal *p, uint32_t id, VaultQu
 
 static uint32_t text_size = sizeof(sample);
 static unsigned read_error;
+static int replace_pairs;
 VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
     check(v, p);
     assert(id == 7);
@@ -255,6 +256,11 @@ VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offse
     } else {
         *count = VAULT_CHUNK;
         memset(out, 'A', *count);
+        if (replace_pairs) {
+            /* A C1 control consumes two bytes but renders as one. */
+            out[0] = 0xc2;
+            out[1] = 0x80;
+        }
     }
     return VAULT_OK;
 }
@@ -688,6 +694,49 @@ static void listing_boundaries(void) {
     outcome = VAULT_OK;
     puts("PASS: complete pages, child cursors, batch framing and denied queries");
 }
+static void text_pagination(void) {
+    text_size = 10 * VAULT_CHUNK;
+    replace_pairs = 1;
+    for (int structured = 0; structured <= 1; structured++) {
+        outcome = VAULT_DENIED;
+        command(VAULT_CMD_TEXT, "1x", structured);
+        failed("ERR vault denied\r\n");
+        outcome = VAULT_OK;
+        command(VAULT_CMD_TEXT, "1x", structured);
+        failed("ERR vault syntax\r\n");
+        assert(!reads);
+
+        read_error = 8;
+        command(VAULT_CMD_TEXT, "01", structured);
+        failed("ERR vault busy\r\n");
+        assert(reads == 8 && !reply.feedback.page_next);
+        read_error = 0;
+        command(VAULT_CMD_TEXT, "01", structured);
+        uint32_t next = 1 + 8 * VAULT_CHUNK;
+        assert(reads == 8 && reply.feedback.page_found && reply.feedback.page_next == next);
+        const char head[] = "FILETEXT 7 1\r\n";
+        char tail[64];
+        snprintf(tail, sizeof(tail), "\r\nEND TEXT NEXT %u\r\n", next);
+        const char *body = reply.text + sizeof(head) - 1;
+        assert(!memcmp(reply.text, head, sizeof(head) - 1));
+        for (unsigned i = 0; i < 8; i++) {
+            assert(body[i * (VAULT_CHUNK - 1)] == '?');
+        }
+        size_t size = 8 * (VAULT_CHUNK - 1);
+        assert(!strcmp(body + size, tail));
+        if (structured) {
+            const OperationFileText *page = &reply.page.data.file_text;
+            assert(reply.page.kind == OPERATION_PAGE_FILE_TEXT && page->id == 7);
+            assert(page->offset == 1 && page->next == next && page->size == size);
+            assert(!memcmp(page->text, body, size));
+        } else {
+            assert(reply.page.kind == OPERATION_PAGE_NONE);
+        }
+    }
+    replace_pairs = 0;
+    text_size = sizeof(sample);
+}
+
 static void text_and_reports(void) {
     command(VAULT_CMD_TEXT, "0", 1);
     assert(reads == 2 && reply.page.kind == OPERATION_PAGE_FILE_TEXT);
@@ -948,6 +997,7 @@ int main(void) {
     reply_capacity();
     listing_inputs();
     listing_boundaries();
+    text_pagination();
     text_and_reports();
     transfer_tests();
     binary_request_limits();
