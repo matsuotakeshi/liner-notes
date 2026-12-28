@@ -54,31 +54,59 @@ int transfer_line_command(const char *s) {
     return download_line_match(s).verb != DOWNLOAD_OTHER || line_command(s) != NULL;
 }
 
+/* Keep the scratch space independent of the largest permitted file block.
+ * Only the final slice may contain padding. Re-encoding rejects noncanonical
+ * pad bits and any whitespace tolerated by the library decoder. */
+enum { ENCODED_SLICE = 4096 };
+
+static size_t decode_slice(const char *s, size_t length, int final, unsigned char *out,
+                           size_t available) {
+    if (!length || length > ENCODED_SLICE || length % 4) {
+        return 0;
+    }
+    unsigned char decoded[ENCODED_SLICE / 4 * 3];
+    unsigned char canonical[ENCODED_SLICE + 1];
+    int n = EVP_DecodeBlock(decoded, (const unsigned char *)s, (int)length);
+    if (n != (int)(length / 4 * 3)) {
+        return 0;
+    }
+    if (final) {
+        n -= (s[length - 1] == '=') + (s[length - 2] == '=');
+    }
+    if ((size_t)n > available || EVP_EncodeBlock(canonical, decoded, n) != (int)length ||
+        memcmp(canonical, s, length)) {
+        return 0;
+    }
+    memcpy(out, decoded, (size_t)n);
+    return (size_t)n;
+}
+
+/* Write only into the private request under construction. A failed parse
+ * discards that request, including any complete slices preceding the error. */
 static int decode(const char *s, unsigned char *out, size_t max, size_t *count) {
     if (!strcmp(s, "-")) {
         *count = 0;
         return 1;
     }
-    size_t len = strlen(s);
-    unsigned char decoded[VAULT_BLOCK + 3], canonical[(VAULT_BLOCK + 2) / 3 * 4 + 1];
-    if (!len || len > (VAULT_BLOCK + 2) / 3 * 4 || len % 4)
+    size_t remaining = strlen(s);
+    if (!remaining || remaining % 4 || remaining > (max + 2) / 3 * 4) {
         return 0;
-    int n = EVP_DecodeBlock(decoded, (const unsigned char *)s, (int)len);
-    if (n < 0)
-        return 0;
-    if (s[len - 1] == '=')
-        n--;
-    if (s[len - 2] == '=')
-        n--;
-    if (n < 0 || (size_t)n > max)
-        return 0;
-    EVP_EncodeBlock(canonical, decoded, n);
-    if (strcmp((char *)canonical, s))
-        return 0;
-    memcpy(out, decoded, (size_t)n);
-    *count = (size_t)n;
+    }
+    size_t used = 0;
+    while (remaining) {
+        size_t length = remaining < ENCODED_SLICE ? remaining : ENCODED_SLICE;
+        size_t n = decode_slice(s, length, length == remaining, out + used, max - used);
+        if (!n) {
+            return 0;
+        }
+        used += n;
+        s += length;
+        remaining -= length;
+    }
+    *count = used;
     return 1;
 }
+
 /* Token pointers borrow the caller's mutable copy for this request only. */
 static size_t split_request(char *cur, char **tokens, size_t capacity) {
     size_t n = 0;
