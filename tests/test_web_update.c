@@ -131,6 +131,9 @@ static void invalid_frames(Session *s) {
         "profile.visibility|0|0|0|0|||62696f|70726976617465",
         "file.rename|0|1|0|0||||",
         "file.batch_match|0|0|0|0|||617c62|2a",
+        "file.batch_match|0|0|0|0|||61|617c62",
+        "file.batch_match|0|0|0|0|||61|",
+        "file.batch_match|0|0|0|0||||2a",
         "mail.notify|0|0|0|0||||6f6e",
         "topic.post|0|2|0|0||||61",
         "conference.create|0|0|0|0||||61",
@@ -387,6 +390,7 @@ static void vault_value_limits(Session *s) {
         {"file.desc|0|7|0|0||||", 240},
         {"file.rename|0|7|0|0||||", 100},
         {"admin.file_name|0|0|0|0|||61|", 80},
+        {"file.batch_match|0|0|0|0|||61|", 80},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         char fields[544];

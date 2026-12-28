@@ -15,7 +15,7 @@ typedef struct {
     int op;
     int action;
     uint32_t number;
-    char body[128];
+    char body[VAULT_CATEGORY_BYTES + 1 + BOARD_TITLE + 1];
     char output[1024];
 } TransferTrace;
 
@@ -326,6 +326,24 @@ static void batch_routing(Session *s) {
     }
     trace = run_command(s, "BATCH MATCH  *.ZIP", ROUTE_TRANSFER);
     assert(trace.action == VAULT_CMD_MATCH && !strcmp(trace.body, "docs| *.ZIP"));
+    trace = run_command(s, "BATCH MATCH a|b", ROUTE_TRANSFER);
+    assert(trace.action == VAULT_CMD_MATCH && !strcmp(trace.body, "docs|a|b"));
+    assert(!run_command(s, "BATCH MATCH a\tb", ROUTE_TRANSFER).op);
+
+    char *path = rtbbs(s)->files.vault.path;
+    memset(path, 'p', VAULT_CATEGORY_BYTES);
+    path[VAULT_CATEGORY_BYTES] = 0;
+    char line[sizeof("BATCH MATCH ") + BOARD_TITLE + 1] = "BATCH MATCH ";
+    char *pattern = line + strlen(line);
+    memset(pattern, '*', BOARD_TITLE);
+    trace = run_command(s, line, ROUTE_TRANSFER);
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_MATCH);
+    assert(!memcmp(trace.body, path, VAULT_CATEGORY_BYTES));
+    assert(trace.body[VAULT_CATEGORY_BYTES] == '|');
+    assert(!strcmp(trace.body + VAULT_CATEGORY_BYTES + 1, pattern));
+    pattern[BOARD_TITLE] = '*';
+    assert(!run_command(s, line, ROUTE_TRANSFER).op);
+    strcpy(path, "docs");
 }
 
 static void batch_commands(Session *s) {
