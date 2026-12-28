@@ -450,59 +450,57 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
     return REQUEST_READY;
 }
 
-static ParseResult parse_member_request(Session *s, const char *line, BoardRequest *q) {
-    const char *arg = NULL, *tail = NULL;
-    if (!strcmp(line, "PROFILE") || !strncmp(line, "PROFILE ", 8)) {
-        q->action = EXTRA_PROFILE;
-        if (line[7]) {
-            if (!line[8] || strlen(line + 8) > 32 || strchr(line + 8, ' ')) {
-                return INVALID_ARGUMENTS;
-            }
-            strcpy(q->username, line + 8);
+static ParseResult parse_profile_listing(Session *s, const char *line, BoardRequest *q) {
+    const char *arg;
+    uint32_t cursor = 1;
+    if (command_exact_argument(line, "PROFILES", &arg)) {
+        /* A fresh search clears the old group even when its filter is invalid. */
+        rtbbs(s)->reading.profile_filter = 0;
+        rtbbs(s)->reading.profile_group = 0;
+        if (!arg) {
+            arg = "*";
         }
-    } else if (!strncmp(line, "PROFILEID ", 10)) {
-        q->action = EXTRA_PROFILE;
-        if (!session_impl_number_arg(line + 10, &q->number, &tail) || *tail ||
-            q->number > MEMBER_MAX) {
-            return INVALID_ARGUMENTS;
-        }
-    } else if (s->core.user && (!strcmp(line, "HANDLE") || !strncmp(line, "HANDLE ", 7))) {
-        q->action = EXTRA_HANDLE;
-        if (line[6]) {
-            if (!bounded_text_line(line + 7, BOARD_TITLE)) {
-                return INVALID_ARGUMENTS;
-            }
-            strcpy(q->title, line + 7);
-        }
-    } else if (!strcmp(line, "BIO") || !strncmp(line, "BIO ", 4)) {
-        q->action = EXTRA_BIO;
-        if (line[3]) {
-            if (!bounded_text_line(line + 4, PROFILE_TEXT_BYTES)) {
-                return INVALID_ARGUMENTS;
-            }
-            strcpy(q->body, line + 4);
-        }
-    } else if (!strcmp(line, "PROFILES") || !strncmp(line, "PROFILES ", 9) ||
-               !strncmp(line, "PROFILESFROM ", 13)) {
-        uint32_t cursor = 1;
-        if (!strncmp(line, "PROFILESFROM ", 13)) {
-            arg = session_impl_page_filter(line + 13, MEMBER_MAX, &cursor);
-            if (!arg) {
-                return INVALID_ARGUMENTS;
-            }
-        } else {
-            /* A fresh search clears the old group even when its filter is invalid. */
-            rtbbs(s)->reading.profile_filter = 0;
-            rtbbs(s)->reading.profile_group = 0;
-            arg = line[8] ? line + 9 : "*";
-        }
-        if (!*arg || !bounded_text_line(arg, BOARD_TITLE)) {
-            return INVALID_ARGUMENTS;
-        }
-        session_profile_page_request(q, rtbbs(s)->reading.profile_filter,
-                                     rtbbs(s)->reading.profile_group, cursor, arg);
+    } else if (command_exact_argument(line, "PROFILESFROM", &arg) && arg) {
+        arg = session_impl_page_filter(arg, MEMBER_MAX, &cursor);
     } else {
         return NOT_MATCHED;
+    }
+    if (!arg || !*arg || !bounded_text_line(arg, BOARD_TITLE)) {
+        return INVALID_ARGUMENTS;
+    }
+    session_profile_page_request(q, rtbbs(s)->reading.profile_filter,
+                                 rtbbs(s)->reading.profile_group, cursor, arg);
+    return REQUEST_READY;
+}
+
+static ParseResult parse_member_request(Session *s, const char *line, BoardRequest *q) {
+    const char *arg;
+    if (command_exact_argument(line, "PROFILE", &arg)) {
+        q->action = EXTRA_PROFILE;
+        if (arg && (!*arg || strchr(arg, ' ') ||
+                    !bounded_text_copy(q->username, sizeof(q->username), arg))) {
+            return INVALID_ARGUMENTS;
+        }
+    } else if (command_exact_argument(line, "PROFILEID", &arg) && arg) {
+        const char *tail;
+        q->action = EXTRA_PROFILE;
+        if (!session_impl_number_arg(arg, &q->number, &tail) || *tail || q->number > MEMBER_MAX) {
+            return INVALID_ARGUMENTS;
+        }
+    } else if (s->core.user && command_exact_argument(line, "HANDLE", &arg)) {
+        q->action = EXTRA_HANDLE;
+        if (arg && !bounded_text_line(arg, BOARD_TITLE)) {
+            return INVALID_ARGUMENTS;
+        }
+        strcpy(q->title, arg ? arg : "");
+    } else if (command_exact_argument(line, "BIO", &arg)) {
+        q->action = EXTRA_BIO;
+        if (arg && !bounded_text_line(arg, PROFILE_TEXT_BYTES)) {
+            return INVALID_ARGUMENTS;
+        }
+        strcpy(q->body, arg ? arg : "");
+    } else {
+        return parse_profile_listing(s, line, q);
     }
     return REQUEST_READY;
 }
