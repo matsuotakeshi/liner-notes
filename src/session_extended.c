@@ -174,81 +174,56 @@ static int board_group_command(Session *s, const char *line) {
     return 1;
 }
 
-static int application_command(Session *s, const char *line) {
-    if (strncmp(line, "APPLICATION ", 12) && strncmp(line, "APPLICATIONSET ", 15)) {
-        return 0;
-    }
-    BoardRequest q = {0};
-    q.op = '}';
-    const char *tail;
-    int set = !strncmp(line, "APPLICATIONSET ", 15);
-    if (!session_impl_number_arg(line + (set ? 15 : 12), &q.number, &tail)) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
-    }
-    q.action = 'A';
-    if (set) {
-        if (*tail != ' ') {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        /* Application keys preserve case and allow one more byte than profile keys. */
-        const char *value;
-        if (!command_key_value(tail + 1, q.title, APPLICATION_KEY_BYTES + 1, &value) ||
-            (value && !bounded_text_fits(value, PROFILE_TEXT_BYTES))) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        if (value) {
-            strcpy(q.body, value);
-        }
-        int f = profile_field(q.title);
-        if (f >= 0) {
-            q.op = ')';
-            q.action = 'A';
-            q.cursor = q.number;
-            q.number = (uint32_t)f;
-        } else {
-            q.action = 'a';
-        }
-    } else if (*tail) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
-    }
-    if (set) {
-        session_impl_submit(s, &q);
-    } else {
-        session_rtbbs_submit_display(s, &q);
-    }
-    return 1;
-}
-
+/* Application keys preserve case and may name an application-only note.
+ * MEMBERPROFILE folds its key and sends only the resolved field number. */
 static int member_profile_command(Session *s, const char *line) {
-    if (strncmp(line, "MEMBERPROFILE ", 14)) {
+    const char *arg;
+    int display = command_exact_argument(line, "APPLICATION", &arg);
+    int application = !display && command_exact_argument(line, "APPLICATIONSET", &arg);
+    if (!display && !application && !command_exact_argument(line, "MEMBERPROFILE", &arg)) {
         return 0;
     }
-    BoardRequest q = {0};
+    if (!arg) {
+        return 0;
+    }
+    uint32_t member;
     const char *tail;
-    q.op = ')';
-    q.action = 'A';
-    if (!session_impl_number_arg(line + 14, &q.cursor, &tail) || *tail != ' ') {
+    if (!session_impl_number_arg(arg, &member, &tail) || (display ? *tail != 0 : *tail != ' ')) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
-    char key[32];
+    BoardRequest q = {0};
+    if (display) {
+        q.op = '}';
+        q.action = 'A';
+        q.number = member;
+        session_rtbbs_submit_display(s, &q);
+        return 1;
+    }
+
+    char profile_key_text[32];
+    char *key = application ? q.title : profile_key_text;
+    size_t capacity = application ? APPLICATION_KEY_BYTES + 1 : sizeof(profile_key_text);
     const char *value;
-    if (!command_key_value(tail + 1, key, sizeof(key), &value) ||
-        (value && !bounded_text_fits(value, BOARD_BODY))) {
+    if (!command_key_value(tail + 1, key, capacity, &value) ||
+        (value && !bounded_text_fits(value, application ? PROFILE_TEXT_BYTES : BOARD_BODY))) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
-    command_upper_bytes(key, key, strlen(key));
-    int f = profile_field(key);
-    if (f < 0) {
+    if (!application) {
+        command_upper_bytes(key, key, strlen(key));
+    }
+    int field = profile_field(key);
+    if (field >= 0) {
+        session_profile_admin_request(&q, member, (uint32_t)field);
+    } else if (application) {
+        q.op = '}';
+        q.action = 'a';
+        q.number = member;
+    } else {
         session_impl_emit(s, "ERR profile field\r\n");
         return 1;
     }
-    q.number = (uint32_t)f;
     if (value) {
         strcpy(q.body, value);
     }
@@ -559,7 +534,6 @@ int session_impl_extended_command(Session *s, char *line) {
         extended_vault_command,
         check_command,
         board_group_command,
-        application_command,
         member_profile_command,
         profile_edit_command,
         profile_shortcut,

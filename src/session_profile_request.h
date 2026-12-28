@@ -24,6 +24,22 @@ static inline void session_profile_page_request(OperationRequest *q, int scope, 
     strcpy(q->title, query);
 }
 
+/**
+ * @brief Pack a member field update from a profile or application form.
+ * @param q Adapter-owned request. Keep the original title and value.
+ * @param member Target member, carried in cursor for this worker operation.
+ * @param field Resolved zero-based profile index, including zero for HANDLE.
+ * @note The worker still checks the actor and target. Application-only notes
+ *       follow the separate application update path.
+ */
+static inline void session_profile_admin_request(OperationRequest *q, uint32_t member,
+                                                 uint32_t field) {
+    q->op = ')';
+    q->action = 'A';
+    q->number = field;
+    q->cursor = member;
+}
+
 /** RTBBS and Web validate group numbers before submission and use a wildcard.
  * MMM forwards its numeric input with an empty query for worker validation. */
 static inline int session_profile_group_request(OperationRequest *q, uint32_t group,

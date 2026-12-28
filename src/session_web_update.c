@@ -3,6 +3,7 @@
 #include "command_word.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
+#include "session_profile_request.h"
 #include "session_vault_request.h"
 #include "bounded_text.h"
 #include "session_web_frame.h"
@@ -207,9 +208,9 @@ static int profile_action(OperationRequest *q, uint32_t id) {
     if (field < 0) {
         return application && (!strcmp(q->title, "FROMBBS") || !strcmp(q->title, "SYSOPNOTE"));
     }
-    if (application) {
-        q->op = ')';
-        q->action = 'A';
+    if (needs_member) {
+        session_profile_admin_request(q, id, (uint32_t)field);
+        return 1;
     }
     q->number = (uint32_t)field;
     q->cursor = id;
