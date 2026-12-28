@@ -1,4 +1,5 @@
 #include "vault.h"
+#include "vault_reply.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include <stdio.h>
@@ -123,9 +124,7 @@ static VaultResult print_upload(Vault *v, const Principal *p, uint32_t id) {
     VaultResult r = vault_upload_status(v, p, id, &state);
     if (r == VAULT_OK) {
         printf("UPLOAD %u %s %u %u\n", id,
-               state.state == VAULT_UPLOAD_ACTIVE      ? "ACTIVE"
-               : state.state == VAULT_UPLOAD_COMMITTED ? "COMMITTED"
-                                                       : "CANCELLED",
+               vault_upload_label(state.state),
                state.received, state.size);
     }
     return r;

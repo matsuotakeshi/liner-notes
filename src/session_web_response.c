@@ -9,6 +9,7 @@
 #include "chat.h"
 #include "batch_core.h"
 #include "reply_text.h"
+#include "vault_reply.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -429,9 +430,7 @@ static void render_userlog(ReplyText *out, const UserlogReport *r) {
 }
 
 static void render_upload(ReplyText *out, const VaultUpload *r) {
-    const char *state = r->state == VAULT_UPLOAD_ACTIVE      ? "ACTIVE"
-                        : r->state == VAULT_UPLOAD_COMMITTED ? "COMMITTED"
-                                                             : "CANCELLED";
+    const char *state = vault_upload_label(r->state);
     char digest[65];
     vault_hex(r->sha256, digest);
     reply_append(

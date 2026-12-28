@@ -15,6 +15,20 @@ typedef enum {
     VAULT_REPLY_BINARY
 } VaultReplyPath;
 
+/** Stable label shared by line-v1, Web and vaultctl status output.
+ * Preserve the legacy CANCELLED fallback without changing the stored state. */
+static inline const char *vault_upload_label(int state) {
+    switch (state) {
+    case VAULT_UPLOAD_ACTIVE:
+        return "ACTIVE";
+    case VAULT_UPLOAD_COMMITTED:
+        return "COMMITTED";
+    case VAULT_UPLOAD_CANCELLED:
+    default:
+        return "CANCELLED";
+    }
+}
+
 /** Acknowledge a successful cancellation. The caller owns the output buffer.
  * Preserve the legacy snprintf prefix for short line-v1 destinations. */
 static inline void vault_reply_cancelled(char *out, size_t capacity, uint32_t id) {

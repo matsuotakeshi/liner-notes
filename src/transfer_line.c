@@ -231,9 +231,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
     } else if (q->operation == TRANSFER_STATUS) {
         hex_lower_encode(digest, reply->upload.sha256, sizeof(reply->upload.sha256));
         snprintf(out, capacity, "UPLOADSTATUS %u %s %u %u %s\r\n", q->id,
-                 reply->upload.state == VAULT_UPLOAD_ACTIVE      ? "ACTIVE"
-                 : reply->upload.state == VAULT_UPLOAD_COMMITTED ? "COMMITTED"
-                                                                 : "CANCELLED",
+                 vault_upload_label(reply->upload.state),
                  reply->upload.received, reply->upload.size, digest);
     } else if (q->operation == TRANSFER_CHECK) {
         snprintf(out, capacity, "FILEBOARD READY\r\n");
