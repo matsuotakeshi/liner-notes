@@ -1,5 +1,6 @@
 /* Inspect the prepared request before the busy Session Core rejects submission. */
 #include "session_internal.h"
+#include "session_transfer_input.h"
 #include "session_batch_request.h"
 #include "session_display.h"
 #include "vault_commands.h"
@@ -60,6 +61,27 @@ static TransferTrace run_command(Session *s, const char *command, int handler) {
         assert(!strcmp(trace.output, "ERR board busy\r\n"));
     }
     return trace;
+}
+
+static void transfer_input_routes(void) {
+    char line[] = "ZMAILUPLOADBATCH Mixed Case";
+    RtbbsTransferInput input;
+    assert(session_transfer_input(RT_TRANSFER_MAIL_BATCH, line, &input));
+    assert(input.mode == MAIL_UPLOAD_BATCH && input.argument == strchr(line, ' ') + 1);
+    assert(!session_transfer_input(RT_TRANSFER_DIRECT, line, &input));
+    assert(!session_transfer_input(RT_TRANSFER_MAIL_ALIAS, "MAILRESUMEBATCH", &input));
+    assert(input.mode == MAIL_UPLOAD_BATCH && input.argument == strchr(line, ' ') + 1);
+    assert(session_transfer_input(RT_TRANSFER_MAIL_ALIAS, line + 1, &input));
+    assert(input.mode == MAIL_UPLOAD_BATCH && !strcmp(input.argument, "Mixed Case"));
+
+    assert(session_transfer_input(RT_TRANSFER_DIRECT, "ZUPLOADBATCH", &input));
+    assert(input.mode == VAULT_UPLOAD_BATCH && !input.argument);
+    assert(session_transfer_input(RT_TRANSFER_DIRECT, "ZUPLOADBATCH ", &input));
+    assert(input.argument && !*input.argument);
+    assert(!session_transfer_input(RT_TRANSFER_PROTOCOL, "UPLOADBATCH", &input));
+    assert(!session_transfer_input(RT_TRANSFER_MAIL_LIST, "ZMAILDOWNLOADALL", &input));
+    assert(session_transfer_input(RT_TRANSFER_MAIL_ALIAS, "MAILDOWNLOADALL", &input));
+    assert(input.mode == MAIL_SEND_BATCH && !input.argument);
 }
 
 static void start_commands(Session *s) {
@@ -491,6 +513,7 @@ void session_transfer_test(void) {
     s->connection.binary_allowed = s->connection.zmodem_available = 1;
     s->connection.connector_token[0] = 'a';
     ui->presentation.ui.language = LANGUAGE_EN;
+    transfer_input_routes();
     start_commands(s);
     argument_limits(s);
     rejection(s);
