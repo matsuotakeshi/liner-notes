@@ -12,20 +12,14 @@
 #include "session_display.h"
 #include "session_check_request.h"
 #include "session_vault_input.h"
+#include "session_vault_request.h"
+#include "command_word.h"
 #include "vault_commands.h"
 #include "vault_types.h"
 #include <stdio.h>
 #include <string.h>
 
 enum { PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100 };
-
-static void uppercase_ascii(char *text) {
-    for (char *p = text; *p; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p -= 'a' - 'A';
-        }
-    }
-}
 
 /* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
 static int mail_transfer_alias(Session *s, const char *line) {
@@ -260,21 +254,10 @@ static int vault_options_command(Session *s, const char *line) {
     if (!session_vault_input(RT_VAULT_OPTIONS, line, &input)) {
         return 0;
     }
-    BoardRequest q = {.op = 'Y', .action = input.action};
-    if (q.action == VAULT_CMD_RENAME) {
-        const char *tail;
-        if (!session_impl_number_arg(input.argument, &q.number, &tail) || *tail != ' ' ||
-            strlen(tail + 1) > 100) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        strcpy(q.body, tail + 1);
-    } else {
-        if (strlen(input.argument) > 160 || !strchr(input.argument, '|')) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        strcpy(q.body, input.argument);
+    BoardRequest q = {0};
+    if (!session_vault_prepare_request(&q, &input)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
     }
     session_impl_submit(s, &q);
     return 1;
@@ -299,9 +282,8 @@ static int member_profile_command(Session *s, const char *line) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
-    memcpy(key, tail, n);
+    command_upper_bytes(key, tail, n);
     key[n] = 0;
-    uppercase_ascii(key);
     int f = profile_field(key);
     if (f < 0) {
         session_impl_emit(s, "ERR profile field\r\n");
@@ -335,82 +317,13 @@ static int protocol_command(Session *s, const char *line) {
     return 1;
 }
 
-static int parse_vault_board_fields(const char *arg, BoardRequest *q) {
-    const char *tail;
-    const char *bar = strchr(arg, '|');
-    if (!bar || bar - arg > VAULT_CATEGORY_BYTES) {
-        return 0;
-    }
-    if (q->action == VAULT_CMD_BOARDSIGOP) {
-        if (strcmp(bar + 1, "NONE") &&
-            (!session_impl_number_arg(bar + 1, &q->cursor, &tail) || *tail)) {
-            return 0;
-        }
-        memcpy(q->title, arg, (size_t)(bar - arg));
-    } else {
-        if (!bounded_text_line(arg, 129)) {
-            return 0;
-        }
-        strcpy(q->body, arg);
-    }
-    return 1;
-}
-
-static int parse_vault_metadata(BoardRequest *q, const char *arg) {
-    if (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_BOARDSIGOP) {
-        return parse_vault_board_fields(arg, q);
-    }
-    if (q->action == VAULT_CMD_BOARDEDIT) {
-        if (!*arg || !bounded_text_line(arg, VAULT_CATEGORY_BYTES)) {
-            return 0;
-        }
-        strcpy(q->body, arg);
-        return 1;
-    }
-    const char *tail;
-    if (!session_impl_number_arg(arg, &q->number, &tail)) {
-        return 0;
-    }
-    if (q->action == VAULT_CMD_TEXT) {
-        if (*tail &&
-            (*tail != ' ' || !session_impl_number_arg(tail + 1, &q->cursor, &tail) || *tail)) {
-            return 0;
-        }
-        snprintf(q->body, sizeof(q->body), "%u", q->cursor);
-        return 1;
-    }
-    if (*tail != ' ') {
-        return 0;
-    }
-    const char *value = tail + 1;
-    switch (q->action) {
-    case VAULT_CMD_COPY:
-        if (!bounded_text_line(value, VAULT_CATEGORY_BYTES)) {
-            return 0;
-        }
-        strcpy(q->body, value);
-        return 1;
-    case VAULT_CMD_OWNER:
-        return session_impl_number_arg(value, &q->cursor, &tail) && !*tail;
-    case VAULT_CMD_ASCII:
-        if (strlen(value) > 3) {
-            return 0;
-        }
-        strcpy(q->body, value);
-        uppercase_ascii(q->body);
-        return 1;
-    default:
-        return 0;
-    }
-}
-
 static int vault_metadata_command(Session *s, const char *line) {
     RtbbsVaultInput input;
     if (!session_vault_input(RT_VAULT_METADATA, line, &input)) {
         return 0;
     }
-    BoardRequest q = {.op = 'Y', .action = input.action};
-    if (!parse_vault_metadata(&q, input.argument)) {
+    BoardRequest q = {0};
+    if (!session_vault_prepare_request(&q, &input)) {
         session_impl_emit(s, q.action == VAULT_CMD_COPY ? "ERR file copy\r\n"
                                                         : "ERR vault syntax\r\n");
         return 1;
@@ -435,9 +348,8 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
     if (!n || n >= sizeof(key)) {
         return 0;
     }
-    memcpy(key, arg, n);
+    command_upper_bytes(key, arg, n);
     key[n] = 0;
-    uppercase_ascii(key);
     int field = profile_field(key);
     const char *value = space ? space + 1 : "";
     if (!strncmp(line, "PROFILEFIND ", 12)) {

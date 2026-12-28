@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "bounded_text.h"
+#include "session_vault_request.h"
 #include "editor_core.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
@@ -283,57 +283,6 @@ static int render_children(Session *s, const OperationPage *page) {
     return session_display_emit_vault_children(s, &page->data.file_children, view, 1);
 }
 
-static int parse_vault_text(BoardRequest *q, const char *text) {
-    int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
-    size_t limit = query ? 129u : VAULT_CATEGORY_BYTES;
-    if (!*text || !bounded_text_line(text, limit)) {
-        return 0;
-    }
-    strcpy(query ? q->body : q->title, text);
-    return 1;
-}
-
-static int parse_vault_description(BoardRequest *q, const char *tail) {
-    if (!*tail) {
-        return 1;
-    }
-    if (*tail != ' ') {
-        return 0;
-    }
-    const char *text = tail + 1;
-    if (!bounded_text_line(text, VAULT_DESCRIPTION_BYTES)) {
-        return 0;
-    }
-    strcpy(q->body, text);
-    return 1;
-}
-
-static int parse_vault_arguments(BoardRequest *q, VaultArguments kind, const char *argument) {
-    if (!argument) {
-        return kind == VAULT_OPTIONAL_NUMBER;
-    }
-    if (kind == VAULT_TEXT) {
-        return parse_vault_text(q, argument);
-    }
-    const char *tail = NULL;
-    if (!session_impl_number_arg(argument, &q->number, &tail) || q->number > VAULT_ID_MAX) {
-        return 0;
-    }
-    switch (kind) {
-    case VAULT_OPTIONAL_NUMBER:
-    case VAULT_NUMBER:
-        return !*tail;
-    case VAULT_CONFIRM:
-        return !strcmp(tail, " CONFIRM");
-    case VAULT_DESCRIPTION:
-        return parse_vault_description(q, tail);
-    case VAULT_NUMBER_TEXT:
-        return *tail == ' ' && parse_vault_text(q, tail + 1);
-    default:
-        return 0;
-    }
-}
-
 int session_impl_vault_command(Session *s, char *line) {
     RtbbsVaultInput input;
     if (!session_vault_input(RT_VAULT_COMMAND, line, &input)) {
@@ -343,8 +292,8 @@ int session_impl_vault_command(Session *s, char *line) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
-    BoardRequest q = {.op = 'Y', .action = input.action};
-    if (!parse_vault_arguments(&q, input.arguments, input.argument)) {
+    BoardRequest q = {0};
+    if (!session_vault_prepare_request(&q, &input)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
     } else {
         session_rtbbs_submit_reply(s, &q,

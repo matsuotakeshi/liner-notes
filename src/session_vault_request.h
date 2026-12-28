@@ -6,10 +6,19 @@
  * @brief Pack scoped arguments for vault workers without touching session state.
  */
 #include "operation.h"
+#include "session_vault_input.h"
 #include "bounded_text.h"
 #include "vault_types.h"
 #include <stdio.h>
 #include <string.h>
+
+/**
+ * @brief Prepare an ordinary RTBBS file, options or metadata request without submitting it.
+ * @param q Fresh zeroed request owned by the caller. Discard on failure.
+ * @param input Borrowed match from the corresponding session_vault_input route.
+ * @return One for valid command syntax, zero otherwise. The worker checks permissions.
+ */
+int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *input);
 
 /** Two decimal uint64_t values, '@', ':' and the terminating NUL. */
 enum { SESSION_VAULT_WINDOW_BYTES = 2 * 20 + 3 };
