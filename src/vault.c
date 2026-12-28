@@ -181,6 +181,17 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     *vault_event(v, v->event_count++) = event;
     return 1;
 }
+
+/* Live appends and incremental replay share one cursor. Never advance it
+ * past a record that failed to update the cache and audit history. */
+static int accept_index_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
+    if (!apply_record(v, row)) {
+        return 0;
+    }
+    v->loaded += VAULT_RECORD_BYTES;
+    return 1;
+}
+
 /* Borrow a newly opened, locked index. A failed replay can leave the cache
  * partially updated, so the owner must retire the handle on any failure. */
 static int reload_locked_index(Vault *v, int fd) {
@@ -199,10 +210,9 @@ static int reload_locked_index(Vault *v, int fd) {
         return 0;
     }
     while (v->loaded < st.st_size) {
-        if (!journal_read_exact(fd, row, VAULT_RECORD_BYTES) || !apply_record(v, row)) {
+        if (!journal_read_exact(fd, row, VAULT_RECORD_BYTES) || !accept_index_record(v, row)) {
             return 0;
         }
-        v->loaded += VAULT_RECORD_BYTES;
     }
     return !v->catalog.guide.board;
 }
@@ -350,11 +360,10 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
         return VAULT_LIMIT;
     }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
-        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || SYNC(fd) || !apply_record(v, row)) {
+        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || SYNC(fd) || !accept_index_record(v, row)) {
         v->broken = 1;
         return VAULT_STORAGE;
     }
-    v->loaded += VAULT_RECORD_BYTES;
     return VAULT_OK;
 }
 
