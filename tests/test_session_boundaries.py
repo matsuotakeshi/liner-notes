@@ -612,6 +612,22 @@ class SessionBoundaries(unittest.TestCase):
             },
         )
 
+    def test_transfer_request_routing_has_no_terminal_dependencies(self):
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived runtime predates the shared helper entry point.
+            interface = tokens((SRC / 'session_io.h').read_text(encoding='utf-8'))
+            self.assertNotIn('session_transfer_helper_request', interface)
+            return
+        source = SRC / 'session_transfer_request.c'
+        self.assertIn(source, session_units())
+        forbidden = {'session_internal.h', 'session_rtbbs.h', 'session_display.h', 'menu.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        for name in ('session_transfer_line', 'session_transfer_assign', 'session_transfer_helper_request'):
+            self.assertRegex(body, rf'\b{name} \( [^;{{}}]+ \) \{{')
+        self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_display_\w+|session_submit\w*) \(')
+        self.assertNotIn('-> presentation', body)
+
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
         source = SRC / 'runtime_completion.c'
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
