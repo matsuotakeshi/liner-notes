@@ -130,6 +130,25 @@ static void file_detail(Session *s, uint32_t id, int download) {
         u->question = WWIV_PROTOCOL;
 }
 
+/* Inline D/P arguments and prompted answers use the same submission rules.
+ * Only the caller can distinguish an omitted argument from an empty answer. */
+static void download_id(Session *s, const char *text) {
+    uint32_t id;
+    if (mmm_number(text, &id)) {
+        file_detail(s, id, 1);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void file_date(Session *s, const char *text) {
+    if (strlen(text) == sizeof("YYYY-MM-DD") - 1) {
+        wwiv_setting(s, WWIV_FILE_DATE_SET, text, 0);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
 static void batch_list(Session *s) {
     DisplayTransferView summary;
     mmm_batch_rows(s, DISPLAY_WWIV_BATCH_ROW, 0, &summary);
@@ -169,19 +188,16 @@ int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
     if (u->common.screen != FILER_SCREEN)
         return 0;
     u->question = WWIV_NO_QUESTION;
-    uint32_t id;
     if (question == WWIV_PROTOCOL)
         protocol_answer(s, c);
     else if (question == WWIV_FILE_ID) {
-        if (mmm_number(raw, &id))
-            file_detail(s, id, 1);
-        else if (!wwiv_key(c, "Q"))
-            mmm_bad_service_command(s);
+        if (!wwiv_key(c, "Q")) {
+            download_id(s, raw);
+        }
     } else if (question == WWIV_FILE_DATE) {
-        if (!wwiv_key(c, "Q") && strlen(raw) == 10)
-            wwiv_setting(s, WWIV_FILE_DATE_SET, raw, 0);
-        else if (!wwiv_key(c, "Q"))
-            mmm_bad_service_command(s);
+        if (!wwiv_key(c, "Q")) {
+            file_date(s, raw);
+        }
     } else if (question == WWIV_FILE_DELETE) {
         if (wwiv_key(c, "Y") && !*c.argument)
             mmm_simple_operation(s, 'Y', VAULT_CMD_DELETE, u->file_delete, JOB_FILES);
@@ -216,12 +232,11 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id))
         file_detail(s, id, 0);
     else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
-        if (mmm_number(c.argument, &id))
-            file_detail(s, id, 1);
-        else if (!*c.argument)
+        if (!*c.argument) {
             u->question = WWIV_FILE_ID;
-        else
-            mmm_bad_service_command(s);
+        } else {
+            download_id(s, c.argument);
+        }
     } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
                mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
         strcpy(u->upload_text, c.argument);
@@ -234,12 +249,11 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "N") && !*c.argument)
         wwiv_setting(s, WWIV_FILE_DATE_GET, NULL, 0);
     else if (wwiv_key(c, "P")) {
-        if (!*c.argument)
+        if (!*c.argument) {
             u->question = WWIV_FILE_DATE;
-        else if (strlen(c.argument) == 10)
-            wwiv_setting(s, WWIV_FILE_DATE_SET, c.argument, 0);
-        else
-            mmm_bad_service_command(s);
+        } else {
+            file_date(s, c.argument);
+        }
     } else if (wwiv_key(c, "X") && !*c.argument) {
         u->pds_batch = 1;
         wwiv_pds_menu(s);
