@@ -121,22 +121,36 @@ def make_lines():
     return re.sub(r"\\\n[ \t]*", " ", make).splitlines()
 
 
-def session_units():
+def source_names(variable):
+    """Read one ordinary Makefile list, never evaluate a make expression."""
+    pattern = re.compile(rf"^{re.escape(variable)}\s*([:+?!]*=)\s*(.*)$")
     lists = [
-        match[1].split()
+        match[2].split() if match[1] == "=" else []
         for line in make_lines()
-        if (match := re.match(r"^SESSION_SOURCES\s*=\s*(.+)$", line.split("#", 1)[0]))
+        if (match := pattern.match(line.split("#", 1)[0]))
     ]
     if len(lists) != 1 or not lists[0]:
-        raise AssertionError("Expected one nonempty SESSION_SOURCES assignment")
-    return [ROOT / name for name in lists[0]]
+        raise AssertionError(f"Expected one nonempty {variable} assignment")
+    return lists[0]
+
+
+def session_units():
+    return [ROOT / name for name in source_names('SESSION_SOURCES')]
+
+
+def vault_inputs(words):
+    marker = '$(VAULT_SOURCES)'
+    if marker not in words:
+        return words
+    sources = source_names('VAULT_SOURCES')
+    return [name for word in words for name in (sources if word == marker else [word])]
 
 
 def runtime_units():
     return [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]
 
 
-def compile_recipe(target):
+def recipe_words(target):
     for line in make_lines():
         if not line.startswith("\t"):
             continue
@@ -144,6 +158,10 @@ def compile_recipe(target):
         if words and words[0] == "$(CC)" and ("-o", target) in zip(words, words[1:]):
             return words
     raise AssertionError(f"Missing compile recipe for {target}")
+
+
+def compile_recipe(target):
+    return vault_inputs(recipe_words(target))
 
 
 class SessionBoundaries(unittest.TestCase):
@@ -959,6 +977,8 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(len(units), len(set(units)))
         expected = [name for name in reference if name.startswith('src/vault')]
         self.assertCountEqual(expected, units)
+        self.assertEqual(source_names('VAULT_SOURCES'), expected)
+        self.assertNotIn('$(VAULT_SOURCES)', recipe_words('test-vault-publication'))
         for target in VAULT_FILE_TARGETS:
             if target == 'test-vault-publication':
                 continue
@@ -968,8 +988,10 @@ class SessionBoundaries(unittest.TestCase):
                 if re.match(rf"^{re.escape(target)}\s*:", line)
                 for name in line.split('#', 1)[0].partition(':')[2].split()
             ]
-            for words in (prerequisites, compile_recipe(target)):
-                self.assertEqual([name for name in words if name in units], expected, target)
+            for words in (prerequisites, recipe_words(target)):
+                self.assertEqual(words.count('$(VAULT_SOURCES)'), 1, target)
+                actual = [name for name in vault_inputs(words) if name in units]
+                self.assertEqual(actual, expected, target)
 
     def test_vault_index_owns_record_io_and_cache_progress(self):
         operations = SRC / 'vault.c'
