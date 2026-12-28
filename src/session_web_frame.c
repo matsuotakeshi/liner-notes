@@ -3,7 +3,19 @@
 #include "hex_lower.h"
 #include "mail_attachments.h"
 #include "vault_types.h"
+#include <stdio.h>
 #include <string.h>
+
+int session_web_view_frame(WebViewFrame *frame, const char *payload) {
+    int used = 0;
+    if (sscanf(payload, "%32[0-9a-f] %15[a-z_] %10[0-9] %10[0-9]%n", frame->nonce, frame->kind,
+               frame->number, frame->start, &used) != 4 ||
+        strlen(frame->nonce) != 32 || !used || (payload[used] && payload[used] != ' ')) {
+        return 0;
+    }
+    frame->argument = payload + used + (payload[used] != 0);
+    return 1;
+}
 
 int session_web_frame_number(const char *value, uint32_t *out) {
     if (!strcmp(value, "0")) {

@@ -1,11 +1,24 @@
 /**
  * @file session_web_frame.h
- * @brief Wire fields of one CONNECTOR UPDATE. No session, permissions or queue.
+ * @brief Wire fields of CONNECTOR VIEW and UPDATE. No session, permissions or queue.
  */
 #ifndef LINER_SESSION_WEB_FRAME_H
 #define LINER_SESSION_WEB_FRAME_H
 
 #include "operation.h"
+
+typedef struct {
+    char nonce[33];
+    char kind[16];
+    char number[11];
+    char start[11];
+    const char *argument;
+} WebViewFrame;
+
+/** Split a NUL-terminated VIEW without modifying it. The argument borrows
+ * the remainder after one space. Keep the decimal spellings for conversion
+ * after the session availability check. Discard the frame on failure. */
+int session_web_view_frame(WebViewFrame *frame, const char *payload);
 
 typedef enum { WEB_FRAME_BAD_NONCE, WEB_FRAME_INCOMPLETE, WEB_FRAME_READY } WebFrameStatus;
 

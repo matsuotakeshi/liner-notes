@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_web_response.h"
 #include "session_web_request.h"
+#include "session_web_frame.h"
 #include "session_internal.h"
 #include "app_limits.h"
 #include "mail_query.h"
 #include "session_check_request.h"
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -97,64 +97,70 @@ int session_impl_web_idle(Session *s, int editing, int chatting) {
            !s->connection.connector_block.data;
 }
 
+/** Return syntax and board errors for delivery after the request is freed.
+ * CHECK and submission replies still run while the request is borrowed. */
+static const char *dispatch_view(Session *s, OperationRequest *q, const WebViewFrame *frame,
+                                 unsigned long id, unsigned long cursor, int chat_view) {
+    if (id <= CONTENT_ID_MAX && !cursor && !strncmp(frame->kind, "check_", 6)) {
+        web_check(s, frame->nonce, frame->kind, (uint32_t)id, frame->argument, q);
+        return NULL;
+    }
+    if (id > CONTENT_ID_MAX || cursor > CONTENT_ID_MAX ||
+        !session_web_request(q, frame->kind, (uint32_t)id, (uint32_t)cursor, frame->argument)) {
+        return "ERR connector view syntax\r\n";
+    }
+    if (!s->core.board_enabled && q->op != 'm' && q->op != BOARD_MAIL_TRANSFER && q->op != '%' &&
+        q->op != 'l' && q->op != '!' && q->op != '&' && q->op != BOARD_CONFERENCE) {
+        return "ERR no board\r\n";
+    }
+    SessionOperationStatus status = submit_view(s, q);
+    if (status == SESSION_OPERATION_ACCEPTED) {
+        memcpy(s->connection.connector_view_nonce, frame->nonce, sizeof(frame->nonce));
+        s->connection.connector_chat_view = chat_view;
+    } else {
+        reply(s, frame->nonce,
+              status == SESSION_OPERATION_LOGIN_REQUIRED ? "ERR login required\r\n"
+                                                         : "ERR board busy\r\n",
+              (SessionResultView){.status = SESSION_RESULT_FAILED});
+    }
+    return NULL;
+}
+
 void session_impl_web_view(Session *s, const char *payload) {
-    char nonce[33], kind[16], number[11], start[11];
-    int used = 0;
-    if (sscanf(payload, "%32[0-9a-f] %15[a-z_] %10[0-9] %10[0-9]%n", nonce, kind, number, start,
-               &used) != 4 ||
-        strlen(nonce) != 32 || !used || (payload[used] && payload[used] != ' '))
-        return;
-    SessionResultView empty = {.status = SESSION_RESULT_FAILED};
-    int chat_view = !strncmp(kind, "chat_", 5);
-    int draft_upload = !strcmp(kind, "mail_upload") && rtbbs_const(s)->editor.editing;
-    if (!session_impl_web_idle(s, draft_upload,
-                               chat_view && rtbbs_const(s)->conversation.chatting)) {
-        reply(s, nonce, "ERR connector busy\r\n", empty);
+    WebViewFrame frame;
+    if (!session_web_view_frame(&frame, payload)) {
         return;
     }
-    const char *path = payload + used + (payload[used] != 0);
-    unsigned long id = strtoul(number, NULL, 10), cursor = strtoul(start, NULL, 10);
-    if (!strcmp(kind, "batch_list") && !id && !cursor && !*path) {
-        if (!s->core.user)
-            reply(s, nonce, "ERR login required\r\n", empty);
-        else if (!board_feature_enabled("vault"))
-            reply(s, nonce, "ERR feature disabled\r\n", empty);
-        else
-            session_web_batch_report(s, nonce);
+    SessionResultView empty = {.status = SESSION_RESULT_FAILED};
+    int chat_view = !strncmp(frame.kind, "chat_", 5);
+    int draft_upload = !strcmp(frame.kind, "mail_upload") && rtbbs_const(s)->editor.editing;
+    if (!session_impl_web_idle(s, draft_upload,
+                               chat_view && rtbbs_const(s)->conversation.chatting)) {
+        reply(s, frame.nonce, "ERR connector busy\r\n", empty);
+        return;
+    }
+    unsigned long id = strtoul(frame.number, NULL, 10);
+    unsigned long cursor = strtoul(frame.start, NULL, 10);
+    if (!strcmp(frame.kind, "batch_list") && !id && !cursor && !*frame.argument) {
+        if (!s->core.user) {
+            reply(s, frame.nonce, "ERR login required\r\n", empty);
+        } else if (!board_feature_enabled("vault")) {
+            reply(s, frame.nonce, "ERR feature disabled\r\n", empty);
+        } else {
+            session_web_batch_report(s, frame.nonce);
+        }
         return;
     }
     OperationRequest *q = calloc(1, sizeof(*q));
     if (!q) {
-        reply(s, nonce, "ERR board busy\r\n", empty);
+        reply(s, frame.nonce, "ERR board busy\r\n", empty);
         return;
     }
-    if (id <= CONTENT_ID_MAX && !cursor && !strncmp(kind, "check_", 6)) {
-        web_check(s, nonce, kind, (uint32_t)id, path, q);
-        free(q);
-        return;
-    }
-    if (id > CONTENT_ID_MAX || cursor > CONTENT_ID_MAX ||
-        !session_web_request(q, kind, (uint32_t)id, (uint32_t)cursor, path)) {
-        free(q);
-        reply(s, nonce, "ERR connector view syntax\r\n", empty);
-        return;
-    }
-    if (!s->core.board_enabled && q->op != 'm' && q->op != BOARD_MAIL_TRANSFER && q->op != '%' &&
-        q->op != 'l' && q->op != '!' && q->op != '&' && q->op != BOARD_CONFERENCE) {
-        free(q);
-        reply(s, nonce, "ERR no board\r\n", empty);
-        return;
-    }
-    SessionOperationStatus status = submit_view(s, q);
-    if (status == SESSION_OPERATION_ACCEPTED) {
-        memcpy(s->connection.connector_view_nonce, nonce, sizeof(nonce));
-        s->connection.connector_chat_view = chat_view;
-    } else
-        reply(s, nonce,
-              status == SESSION_OPERATION_LOGIN_REQUIRED ? "ERR login required\r\n"
-                                                         : "ERR board busy\r\n",
-              empty);
+    const char *error = dispatch_view(s, q, &frame, id, cursor, chat_view);
     free(q);
+    if (error) {
+        reply(s, frame.nonce, error, empty);
+    }
 }
 
 /** A successful CHECK start produces a second request, not a reply yet.
