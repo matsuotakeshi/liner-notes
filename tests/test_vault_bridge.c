@@ -270,8 +270,8 @@ DownloadOutcome download_core_stats(Vault *v, const Principal *p, uint32_t file,
                                     DownloadStats *out) {
     check(v, p);
     assert(file == 7 && cursor == 2);
-    *out = (DownloadStats){.next = 21};
-    return DOWNLOAD_OK;
+    *out = (DownloadStats){.next = 21, .count = 1, .rows = {{7, UINT64_C(4294967298)}}};
+    return outcome == VAULT_OK ? DOWNLOAD_OK : DOWNLOAD_STORAGE;
 }
 int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t file, uint32_t cursor,
                           char *out, size_t size, uint32_t *next) {
@@ -735,7 +735,24 @@ static void text_and_reports(void) {
     command(VAULT_CMD_HISTORY, "2", 1);
     failed("ERR download report unavailable\r\n");
     assert(reply.feedback.download_report_error == DOWNLOAD_DENIED);
+    assert(operations == 1 && !reply.feedback.page_next);
+    /* Ignore a populated page on error, including its continuation. */
+    command(VAULT_CMD_STATS, "2", 1);
+    failed("ERR download report unavailable\r\n");
+    assert(operations == 1 && !reply.feedback.page_next);
+    assert(reply.feedback.download_report_error == DOWNLOAD_STORAGE);
     outcome = VAULT_OK;
+    command(VAULT_CMD_STATS, "02", 1);
+    assert(operations == 1 && reply.feedback.page_found && reply.feedback.page_next == 21);
+    assert(reply.page.kind == OPERATION_PAGE_DOWNLOAD_STATS);
+    const DownloadStats *stats = &reply.page.data.download_stats;
+    assert(stats->count == 1 && stats->next == 21 && stats->rows[0].file == 7);
+    assert(stats->rows[0].count == UINT64_C(4294967298));
+    for (int structured = 0; structured <= 1; structured++) {
+        command(VAULT_CMD_HISTORY, "2x", structured);
+        failed("ERR vault syntax\r\n");
+        assert(!operations && !reply.feedback.page_next);
+    }
     puts("PASS: split UTF-8, controls, read failure, chunk limit and structured vs legacy history");
 }
 static void upload_log_order(void) {
