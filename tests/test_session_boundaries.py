@@ -959,10 +959,14 @@ class SessionBoundaries(unittest.TestCase):
         self.assertIn('vault_index.h', reachable(operations))
         denied = {'vault_access.h', 'vault_staging.h', 'vault_board_view.h', 'session.h'}
         self.assertTrue(denied.isdisjoint(reachable(index)))
-        for operation in ('begin', 'append_entry', 'append_event', 'append_guide'):
-            self.assertIn('vault_index_' + operation + ' (', body)
-        self.assertNotRegex(body, r'-> (?:broken|loaded|files_db|events_db)\b')
-        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
+        settings = tokens((SRC / 'vault_board_settings.c').read_text(encoding='utf-8'))
+        for caller in (body, settings):
+            for operation in ('begin', 'append_event'):
+                self.assertIn('vault_index_' + operation + ' (', caller)
+            self.assertNotRegex(caller, r'-> (?:broken|loaded|files_db|events_db)\b')
+            self.assertNotRegex(caller, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
+        self.assertIn('vault_index_append_entry (', body)
+        self.assertIn('vault_index_append_guide (', settings)
 
     def test_vault_readers_share_visibility_without_writing_records(self):
         operations = SRC / 'vault.c'
@@ -988,6 +992,30 @@ class SessionBoundaries(unittest.TestCase):
         self.assertIn('vault_payload_read (', body)
         self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_\w+) \(')
 
+    def test_vault_board_settings_own_policy_and_grant_checks(self):
+        files = SRC / 'vault.c'
+        operations = tokens(files.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('VaultResult vault_board_set (', operations)
+            return
+        source = SRC / 'vault_board_settings.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_board_settings.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_board_settings.c'), 1)
+        self.assertNotIn('board_password.h', reachable(files))
+        self.assertIn('board_password.h', reachable(source))
+        self.assertIn('vault_access.h', reachable(source))
+        self.assertTrue({'session.h', 'vault_staging.h'}.isdisjoint(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        for op in ('board_set', 'board_metadata', 'password', 'unlock', 'log_policy'):
+            self.assertIn('vault_' + op + ' (', body)
+            self.assertNotIn('vault_' + op + ' (', operations)
+        self.assertIn('vault_access_manage (', body)
+        self.assertIn('board_password_check (', body)
+        self.assertNotIn('vault_index_append_entry (', body)
+
     def test_vault_snapshot_owns_offline_projection(self):
         operations = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
         if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
@@ -1005,8 +1033,9 @@ class SessionBoundaries(unittest.TestCase):
         for name in ('vault_compact_index', 'vault_file_snapshot'):
             self.assertIn(name + ' (', body)
             self.assertNotIn(name + ' (', operations)
-        for source in (operations, body):
-            self.assertIn('vault_index_next_id (', source)
+        for source in ('vault_browse.c', 'vault_board_settings.c', 'vault_snapshot.c'):
+            content = tokens((SRC / source).read_text(encoding='utf-8'))
+            self.assertIn('vault_index_next_id (', content)
         self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
 
     def test_vault_payload_streams_borrow_descriptors_without_index_access(self):
