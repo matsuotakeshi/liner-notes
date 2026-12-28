@@ -3,6 +3,21 @@
 
 #include <stddef.h>
 
+/* Stable helper receipt codes. Success is reported separately by the pump.
+ * Older callers pass an int, including unknown values for generic recovery. */
+enum {
+    TRANSFER_RECOVERY_NONE = 0,
+    TRANSFER_RECOVERY_PARTIAL = 1,
+    TRANSFER_RECOVERY_NO_PENDING = 2,
+    TRANSFER_RECOVERY_MISMATCH = 3,
+    TRANSFER_RECOVERY_RECEIVER = 4,
+    TRANSFER_RECOVERY_TIMEOUT = 5
+};
+
+static inline int transfer_recovery_detail(int code) {
+    return code >= TRANSFER_RECOVERY_NO_PENDING && code <= TRANSFER_RECOVERY_TIMEOUT;
+}
+
 /* Protocol indexes are shared by the session preferences and the transfer worker. */
 enum {
     PROTOCOL_ZMODEM = 0,

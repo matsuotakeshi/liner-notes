@@ -1,4 +1,5 @@
 #include "session_display.h"
+#include "transfer_protocol.h"
 #include "registration_policy.h"
 #include "member_removal.h"
 #include "session_io.h"
@@ -683,10 +684,14 @@ int session_display_prepare_transfer(const Session *s, TransferPromptSet prompts
 
 DisplayScreen session_display_transfer_error(int recovery) {
     static const DisplayScreen detail[] = {
-        DISPLAY_TRANSFER_RESUME_NO_PENDING, DISPLAY_TRANSFER_RESUME_MISMATCH,
-        DISPLAY_TRANSFER_RESUME_RECEIVER, DISPLAY_TRANSFER_TIMEOUT};
-    if (recovery >= 2 && recovery <= 5)
-        return detail[recovery - 2];
+        [TRANSFER_RECOVERY_NO_PENDING] = DISPLAY_TRANSFER_RESUME_NO_PENDING,
+        [TRANSFER_RECOVERY_MISMATCH] = DISPLAY_TRANSFER_RESUME_MISMATCH,
+        [TRANSFER_RECOVERY_RECEIVER] = DISPLAY_TRANSFER_RESUME_RECEIVER,
+        [TRANSFER_RECOVERY_TIMEOUT] = DISPLAY_TRANSFER_TIMEOUT,
+    };
+    if (transfer_recovery_detail(recovery)) {
+        return detail[recovery];
+    }
     return recovery ? DISPLAY_TRANSFER_RECOVERY : DISPLAY_TRANSFER_FAILED;
 }
 

@@ -568,12 +568,29 @@ void session_rtbbs_transfer_receipt(Session *s, uint32_t file) {
     batch_downloaded(&rtbbs(s)->files.batch, file);
 }
 
+/* Keep the legacy fallback tied to the selected screen, not the order
+ * of reason codes in the helper. */
+static const char *transfer_detail_text(DisplayScreen screen, int japanese) {
+    switch (screen) {
+    case DISPLAY_TRANSFER_RESUME_NO_PENDING:
+        return japanese ? "再開できる中断データがありません。登録先ボードを確認してください。" : "No interrupted transfer in this board. Check the original destination.";
+    case DISPLAY_TRANSFER_RESUME_MISMATCH:
+        return japanese ? "再開時の説明文または単一／一括の指定が一致しません。説明文を省略すると保存済みの説明を使います。" : "Resume description or single/batch mode differs. Omit the description to reuse the saved value.";
+    case DISPLAY_TRANSFER_RESUME_RECEIVER:
+        return japanese ? "受信プログラムの再開検証記録がないか一致しません。管理者は liner-notes-check-resume を実行してください。" : "Resume receiver verification is missing or stale. Ask the administrator to run liner-notes-check-resume.";
+    case DISPLAY_TRANSFER_TIMEOUT:
+        return japanese ? "転送がタイムアウトしました。受信中はデータの増加がない場合に停止します。" : "Transfer timed out. Reception stops when file data makes no progress.";
+    default:
+        return "";
+    }
+}
+
 void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t size,
                                  int recovery) {
     s->connection.zmodem = 0;
     s->connection.zmodem_start = 0;
     unsigned protocol = s->connection.zmodem_protocol;
-    const char *name = protocol == 4 ? "M-LINK" : transfer_protocol_name(protocol, TRANSFER_UPPER);
+    const char *name = protocol == PROTOCOL_MLINK ? "M-LINK" : transfer_protocol_name(protocol, TRANSFER_UPPER);
     if (!name) {
         name = "?";
     }
@@ -599,18 +616,8 @@ void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t 
 
     char text[256];
     if (notice == TRANSFER_DETAIL) {
-        static const char *ja[] = {
-            "再開できる中断データがありません。登録先ボードを確認してください。",
-            "再開時の説明文または単一／一括の指定が一致しません。説明文を省略すると保存済みの説明を使います。",
-            "受信プログラムの再開検証記録がないか一致しません。管理者は liner-notes-check-resume を実行してください。",
-            "転送がタイムアウトしました。受信中はデータの増加がない場合に停止します。"};
-        static const char *en[] = {
-            "No interrupted transfer in this board. Check the original destination.",
-            "Resume description or single/batch mode differs. Omit the description to reuse the saved value.",
-            "Resume receiver verification is missing or stale. Ask the administrator to run liner-notes-check-resume.",
-            "Transfer timed out. Reception stops when file data makes no progress."};
         snprintf(text, sizeof(text), "%s\r\n",
-                 (rtbbs(s)->presentation.ui.language == LANGUAGE_JA ? ja : en)[recovery - 2]);
+                 transfer_detail_text(screen, rtbbs(s)->presentation.ui.language == LANGUAGE_JA));
     } else if (notice == TRANSFER_PROTOCOL_OK || notice == TRANSFER_PROTOCOL_FAILED) {
         if (success)
             snprintf(text, sizeof(text),
