@@ -1446,6 +1446,8 @@ static void busy_profile_searches(void) {
         {session_ui_mmm(), TERM_SCREEN, "findfield LoCaTiOn Tokyo Bay", "Tokyo Bay", 3, 7},
         {session_ui_mash(), TERM_SCREEN, "findfield bIo 大阪 MiX", "大阪 MiX", 2, 7},
         {session_ui_mmm(), TERM_SCREEN, "ingroup 3", "", 100, 3},
+        {session_ui_mash(), TERM_SCREEN, "ingroup 100", "", 100, 100},
+        {session_ui_mmm(), TERM_SCREEN, "ingroup 101", "", 100, 101},
         {session_ui_mash(), TERM_SCREEN, "more", "old", 2, 7},
         {session_ui_big_model(), TERM_SCREEN, "4", "", 0, 0},
         {session_ui_ktbbs(), MAIN_SCREEN, "U Mix", "Mix", 0, 0},

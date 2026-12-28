@@ -145,6 +145,9 @@ static void rejected_views(OperationRequest *q) {
         {"userstats", 0, 1, ""},
         {"profiles", 0, MEMBER_MAX + 1, "*"},
         {"profile_group", 101, 0, ""},
+        {"profile_group", 0, 0, ""},
+        {"profile_group", 7, 0, "*"},
+        {"profile_find", 0, 0, "GROUP 7"},
         {"profile_login", 0, 0, "two names"},
         {"profile_find", 0, 0, "UNKNOWN name"},
         {"profile_find", 0, 0, "location Tokyo"},
@@ -201,6 +204,9 @@ static void fields(OperationRequest *q) {
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "profile_group", 100, 0, ""));
     assert(q->number == 100 && q->scope == 100 && q->cursor == 1 && !strcmp(q->title, "*"));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "profile_group", 1, 8, ""));
+    assert(q->number == 1 && q->scope == 100 && q->cursor == 8 && !strcmp(q->title, "*"));
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "profile_find", 0, 3, "HANDLE A B"));
     assert(q->scope == 1 && q->cursor == 3 && !strcmp(q->title, "A B"));

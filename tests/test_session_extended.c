@@ -379,7 +379,16 @@ static void test_extended_members(Session *s) {
     assert(q->number == 8 && q->cursor == 2);
     q = expect_request(s, "PROFILEVIS location MEMBERS", ')', 'V');
     assert(q->cursor == 1);
+    expect_reply(s, "PROFILEFIND GROUP 0", "ERR profile text\r\n");
+    q = expect_request(s, "PROFILEFIND group 0100", 'Z', EXTRA_PROFILES);
+    assert(q->scope == 100 && q->number == 100 && !q->cursor && !strcmp(q->title, "*"));
     expect_reply(s, "PROFILEFIND GROUP 101", "ERR profile text\r\n");
+    q = expect_request(s, "PROFILESFROM 4 *", 'Z', EXTRA_PROFILES);
+    assert(q->scope == 100 && q->number == 100 && q->cursor == 4);
+    q = expect_request(s, "PROFILEFIND handle MiXeD", 'Z', EXTRA_PROFILES);
+    assert(q->scope == 1 && !q->number && !q->cursor && !strcmp(q->title, "MiXeD"));
+    q = expect_request(s, "PROFILESFROM 8 MiXeD", 'Z', EXTRA_PROFILES);
+    assert(q->scope == 1 && !q->number && q->cursor == 8 && !strcmp(q->title, "MiXeD"));
     q = expect_request(s, "PROFILEFIND group 7", 'Z', 10);
     assert(q->scope == 100 && q->number == 7);
     q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
