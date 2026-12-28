@@ -1,4 +1,6 @@
 #include "list_navigation_protocol.h"
+#include "command_word.h"
+#include "decimal_input.h"
 #include <stdio.h>
 #include <string.h>
 ListContinuation list_continuation_parse(const char *text, int allow_text) {
@@ -15,6 +17,29 @@ ListContinuation list_continuation_parse(const char *text, int allow_text) {
     page.next = next;
     return page;
 }
+
+int report_arguments_parse(const char *arg, int allow_cursor, ReportArguments *out) {
+    ReportArguments fields = {0};
+    const char *cursor = NULL;
+    if (arg && command_exact_argument(arg, "ALL", &cursor)) {
+        fields.all = 1;
+    } else if (arg) {
+        const char *tail;
+        if (!decimal_content_prefix(arg, &fields.target, &tail) || (*tail && *tail != ' ')) {
+            return 0;
+        }
+        cursor = *tail ? tail + 1 : NULL;
+    }
+    if (cursor) {
+        const char *tail;
+        if (!allow_cursor || !decimal_content_prefix(cursor, &fields.cursor, &tail) || *tail) {
+            return 0;
+        }
+    }
+    *out = fields;
+    return 1;
+}
+
 int report_navigation_command(const ReportNavigation *r, char *out, size_t capacity) {
     const char *name = NULL;
     char target[32] = "";

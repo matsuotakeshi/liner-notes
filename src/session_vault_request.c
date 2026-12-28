@@ -1,6 +1,7 @@
 #include "session_vault_request.h"
 #include "command_word.h"
 #include "decimal_input.h"
+#include "list_navigation_protocol.h"
 #include "vault_commands.h"
 
 enum {
@@ -144,6 +145,18 @@ int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *in
     q->action = input->action;
     VaultArguments kind = input->arguments;
     const char *argument = input->argument;
+    if (kind == VAULT_OPTIONAL_REPORT) {
+        ReportArguments fields;
+        if (!report_arguments_parse(argument, 1, &fields)) {
+            return 0;
+        }
+        /* Both omitted and explicit ALL use zero for the vault target.
+         * The worker also expects the decimal continuation in the title. */
+        q->number = fields.target;
+        q->cursor = fields.cursor;
+        snprintf(q->title, sizeof(q->title), "%u", fields.cursor);
+        return 1;
+    }
     if (!argument) {
         return kind == VAULT_OPTIONAL_NUMBER;
     }

@@ -14,9 +14,9 @@
 
 /**
  * @brief Prepare an RTBBS file, navigation, options or metadata request without submitting it.
- * @param q Fresh zeroed request owned by the caller. Discard on failure.
+ * @param q Zeroed request except for caller context and scope. Discard on failure.
  * @param input Borrowed match. Resolve omitted navigation paths before calling.
- *              FILEBOARDINFO is the only service command handled here.
+ *              Service routes include board info, file history and statistics.
  * @return One for valid command syntax, zero otherwise. The worker checks permissions.
  */
 int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *input);

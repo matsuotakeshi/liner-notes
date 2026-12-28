@@ -151,48 +151,17 @@ static ServiceRoute setting_request(BoardRequest *q, const char *text, size_t li
     return SERVICE_SUBMIT;
 }
 
-/* NULL means no separator. Explicit ALL changes only the user report scope. */
-static int report_arguments(const char *arg, BoardRequest *q, int allow_cursor, int *all) {
-    if (!arg) {
-        return 1;
-    }
-    const char *cursor;
-    if (command_exact_argument(arg, "ALL", &cursor)) {
-        *all = 1;
-    } else {
-        const char *tail;
-        if (!session_impl_number_arg(arg, &q->number, &tail) || (*tail && *tail != ' ')) {
-            return 0;
-        }
-        cursor = *tail ? tail + 1 : NULL;
-    }
-    if (!cursor) {
-        return 1;
-    }
-    const char *tail;
-    return allow_cursor && session_impl_number_arg(cursor, &q->cursor, &tail) && !*tail;
-}
-
 static ServiceRoute file_service(BoardRequest *q, const char *line) {
     RtbbsVaultInput input;
     if (!session_vault_input(RT_VAULT_SERVICE, line, &input)) {
         return SERVICE_UNHANDLED;
     }
-    if (input.action == VAULT_CMD_BOARDINFO) {
-        return session_vault_prepare_request(q, &input) ? SERVICE_DISPLAY : SERVICE_INVALID;
-    }
-    q->op = 'Y';
-    q->action = input.action;
     if (input.action == VAULT_CMD_BOARDSET) {
+        q->op = 'Y';
+        q->action = input.action;
         return setting_request(q, input.argument, FILE_BOARD_SETTING_BYTES);
     }
-    /* The vault uses number 0 for both omitted and explicit ALL. */
-    int all = 0;
-    if (!report_arguments(input.argument, q, 1, &all)) {
-        return SERVICE_INVALID;
-    }
-    snprintf(q->title, sizeof(q->title), "%u", q->cursor);
-    return SERVICE_DISPLAY;
+    return session_vault_prepare_request(q, &input) ? SERVICE_DISPLAY : SERVICE_INVALID;
 }
 
 static ServiceRoute user_report(BoardRequest *q, const char *line) {
@@ -206,9 +175,13 @@ static ServiceRoute user_report(BoardRequest *q, const char *line) {
     } else {
         return SERVICE_UNHANDLED;
     }
-    if (!report_arguments(arg, q, q->action != 'V', &q->notes_unread)) {
+    ReportArguments fields;
+    if (!report_arguments_parse(arg, q->action != 'V', &fields)) {
         return SERVICE_INVALID;
     }
+    q->number = fields.target;
+    q->cursor = fields.cursor;
+    q->notes_unread = fields.all;
     return SERVICE_DISPLAY;
 }
 

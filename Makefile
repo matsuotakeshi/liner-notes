@@ -958,6 +958,7 @@ check: test-mail-navigation-core
 
 runtime test-adapters: src/list_navigation_core.h src/list_navigation_protocol.h
 .PHONY: test-list-navigation-core
+test-list-navigation-core: src/command_word.h src/decimal_input.h src/content_limits.h
 test-list-navigation-core: tests/test_list_navigation_core.c src/list_navigation_core.c src/list_navigation_core.h src/list_navigation_protocol.c src/list_navigation_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_list_navigation_core.c src/list_navigation_core.c src/list_navigation_protocol.c -o test-list-navigation-core
 	./test-list-navigation-core
