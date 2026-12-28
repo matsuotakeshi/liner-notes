@@ -6,6 +6,7 @@
 #include "list_navigation_core.h"
 #include "member_fields.h"
 #include "session_internal.h"
+#include "session_transfer_input.h"
 #include "session_policy_core.h"
 #include "session_display.h"
 #include "traversal_protocol.h"
@@ -26,35 +27,23 @@ static void uppercase_ascii(char *text) {
 
 /* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
 static int mail_transfer_alias(Session *s, const char *line) {
-    static const struct {
-        const char *name;
-        TransferMode mode;
-    } mail_transfers[] = {
-        {"MAILUPLOAD", MAIL_UPLOAD},
-        {"MAILUPLOADBATCH", MAIL_UPLOAD_BATCH},
-        {"MAILDOWNLOAD", MAIL_DOWNLOAD},
-        {"MAILDOWNLOADALL", MAIL_SEND_BATCH},
-    };
-    for (unsigned i = 0; i < sizeof(mail_transfers) / sizeof(mail_transfers[0]); i++) {
-        size_t n = strlen(mail_transfers[i].name);
-        if (strncmp(line, mail_transfers[i].name, n) || (line[n] && line[n] != ' ')) {
-            continue;
-        }
-        if (transfer_check_selection(mail_transfers[i].mode, s->connection.transfer_protocol) !=
-            TRANSFER_SELECTION_OK) {
-            session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
-            return 1;
-        }
-        char mapped[INPUT_LINE_MAX + 2];
-        snprintf(mapped, sizeof(mapped), "Z%s", line);
-        session_rtbbs_command(s, mapped);
-        if (s->core.pending) {
-            s->connection.zmodem_protocol = s->connection.transfer_protocol;
-            rtbbs(s)->mail_state.mail_batch_protocol = s->connection.transfer_protocol;
-        }
+    RtbbsTransferInput input;
+    if (!session_transfer_input(RT_TRANSFER_MAIL_ALIAS, line, &input)) {
+        return 0;
+    }
+    if (transfer_check_selection(input.mode, s->connection.transfer_protocol) !=
+        TRANSFER_SELECTION_OK) {
+        session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
         return 1;
     }
-    return 0;
+    char mapped[INPUT_LINE_MAX + 2];
+    snprintf(mapped, sizeof(mapped), "Z%s", line);
+    session_rtbbs_command(s, mapped);
+    if (s->core.pending) {
+        s->connection.zmodem_protocol = s->connection.transfer_protocol;
+        rtbbs(s)->mail_state.mail_batch_protocol = s->connection.transfer_protocol;
+    }
+    return 1;
 }
 
 static int vault_navigation_command(Session *s, const char *line) {
@@ -220,7 +209,8 @@ static int application_command(Session *s, const char *line) {
 }
 
 static int mail_download_all(Session *s, const char *line) {
-    if (strncmp(line, "ZMAILDOWNLOADALL ", 17)) {
+    RtbbsTransferInput input;
+    if (!session_transfer_input(RT_TRANSFER_MAIL_LIST, line, &input)) {
         return 0;
     }
     rtbbs(s)->mail_state.mail_batch_protocol = 0;
@@ -229,7 +219,7 @@ static int mail_download_all(Session *s, const char *line) {
     q.action = 'B';
     const char *tail;
     if (!session_helper_transfer_available(s) ||
-        !session_impl_number_arg(line + 17, &q.number, &tail) || *tail) {
+        !session_impl_number_arg(input.argument, &q.number, &tail) || *tail) {
         session_impl_emit(s, "ERR command or transfer unavailable\r\n");
         return 1;
     }

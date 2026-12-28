@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_transfer_input.h"
 #include "session_batch_request.h"
 #include "session_display.h"
 #include "session_policy_core.h"
@@ -239,52 +240,9 @@ enum {
 _Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_TEXT_MAX,
                "transfer argument must fit with terminator");
 
-typedef struct {
-    const char *name;
-    TransferMode mode;
-    int requires_space;
-} TransferCommand;
-
-static const TransferCommand direct_commands[] = {
-    {"ZMAILRESUME", MAIL_RESUME, 0},         {"ZMAILUPLOAD", MAIL_UPLOAD, 0},
-    {"ZMAILDOWNLOAD", MAIL_DOWNLOAD, 1},     {"ZUPLOADBATCHRESUME", VAULT_RESUME_BATCH, 0},
-    {"ZUPLOADBATCH", VAULT_UPLOAD_BATCH, 0}, {"ZRESUME", VAULT_RESUME, 0},
-    {"ZUPLOADIN", VAULT_UPLOAD_IN, 1},       {"ZUPLOAD", VAULT_UPLOAD, 0},
-    {"ZDOWNLOAD", VAULT_DOWNLOAD, 1},
-};
-
-static const TransferCommand mail_batch_commands[] = {
-    {"ZMAILUPLOADBATCH", MAIL_UPLOAD_BATCH, 0},
-    {"ZMAILRESUMEBATCH", MAIL_RESUME_BATCH, 0},
-};
-
-/** Preserve a missing argument as NULL. A trailing space supplies an explicit empty argument. */
-static const TransferCommand *find_transfer(const TransferCommand *commands, size_t count,
-                                            const char *line, const char **argument) {
-    const char *space = strchr(line, ' ');
-    size_t length = space ? (size_t)(space - line) : strlen(line);
-    for (size_t i = 0; i < count; i++) {
-        if (!space && commands[i].requires_space) {
-            continue;
-        }
-        if (strlen(commands[i].name) == length && !memcmp(line, commands[i].name, length)) {
-            *argument = space ? space + 1 : NULL;
-            return &commands[i];
-        }
-    }
-    return NULL;
-}
-
 int session_rtbbs_protocol_transfer(Session *s, const char *line) {
-    static const TransferCommand commands[] = {
-        {"DOWNLOAD", VAULT_DOWNLOAD, 1},
-        {"UPLOAD", VAULT_UPLOAD_IN, 1},
-        {"UPLOADBATCH", VAULT_UPLOAD_BATCH, 1},
-    };
-    const char *argument;
-    const TransferCommand *command =
-        find_transfer(commands, sizeof(commands) / sizeof(*commands), line, &argument);
-    if (!command) {
+    RtbbsTransferInput input;
+    if (!session_transfer_input(RT_TRANSFER_PROTOCOL, line, &input)) {
         return 0;
     }
     if (!s->core.user) {
@@ -298,7 +256,8 @@ int session_rtbbs_protocol_transfer(Session *s, const char *line) {
     if (!transfer_available(s)) {
         return 1;
     }
-    TransferMode mode = command->mode;
+    TransferMode mode = input.mode;
+    const char *argument = input.argument;
     if (transfer_check_selection(mode, s->connection.transfer_protocol) != TRANSFER_SELECTION_OK) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
@@ -452,14 +411,10 @@ int session_impl_transfer_command(Session *s, char *line) {
         batch_command(s, line);
         return 1;
     }
-    if (*line == 'Z') {
-        const char *argument;
-        const TransferCommand *command = find_transfer(
-            direct_commands, sizeof(direct_commands) / sizeof(*direct_commands), line, &argument);
-        if (command) {
-            start_command(s, command->mode, argument);
-            return 1;
-        }
+    RtbbsTransferInput input;
+    if (*line == 'Z' && session_transfer_input(RT_TRANSFER_DIRECT, line, &input)) {
+        start_command(s, input.mode, input.argument);
+        return 1;
     }
     if (!strcmp(line, "TRANSFER BINARY")) {
         binary_command(s);
@@ -469,14 +424,11 @@ int session_impl_transfer_command(Session *s, char *line) {
 }
 
 int session_impl_mail_batch_command(Session *s, char *line) {
-    const char *argument;
-    const TransferCommand *command =
-        find_transfer(mail_batch_commands,
-                      sizeof(mail_batch_commands) / sizeof(*mail_batch_commands), line, &argument);
-    if (!command) {
+    RtbbsTransferInput input;
+    if (!session_transfer_input(RT_TRANSFER_MAIL_BATCH, line, &input)) {
         return 0;
     }
-    start_command(s, command->mode, argument);
+    start_command(s, input.mode, input.argument);
     return 1;
 }
 
