@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault_index.h"
 #include "vault.h"
 #include "config_entry.h"
@@ -14,15 +15,11 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <io.h>
-#define CLOSE _close
-#define SYNC _commit
 #define SEEK _lseeki64
 #define STAT _stat64
 #define FSTAT _fstat64
 #else
 #include <unistd.h>
-#define CLOSE storage_close
-#define SYNC storage_sync
 #define SEEK storage_seek
 #define STAT stat
 #define FSTAT storage_fstat
@@ -196,12 +193,12 @@ VaultResult vault_index_begin(Vault *v, int *out) {
         return VAULT_STORAGE;
     }
     if (!journal_try_lock(fd)) {
-        CLOSE(fd);
+        vault_close_fd(fd);
         return VAULT_BUSY;
     }
     if (!reload_locked_index(v, fd)) {
         v->broken = 1;
-        CLOSE(fd);
+        vault_close_fd(fd);
         return VAULT_STORAGE;
     }
     *out = fd;
@@ -225,8 +222,8 @@ VaultResult vault_init(const char *directory) {
     int fd = vault_open_regular(p, O_RDWR | O_CREAT | O_EXCL);
     int created = fd >= 0;
     if (created) {
-        int ok = vault_index_write_header(fd) && !SYNC(fd);
-        CLOSE(fd);
+        int ok = vault_index_write_header(fd) && !vault_sync_fd(fd);
+        vault_close_fd(fd);
         if (!ok) {
             return VAULT_STORAGE;
         }
@@ -255,7 +252,7 @@ static int load_limits(Vault *v) {
     }
     FILE *f = fdopen(fd, "r");
     if (!f) {
-        CLOSE(fd);
+        vault_close_fd(fd);
         return 0;
     }
     char line[160];
@@ -292,7 +289,7 @@ VaultResult vault_open(const char *directory, Vault **out) {
         vault_close(v);
         return r;
     }
-    CLOSE(fd);
+    vault_close_fd(fd);
     *out = v;
     return VAULT_OK;
 }
@@ -329,7 +326,7 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
         return VAULT_LIMIT;
     }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
-        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || SYNC(fd) ||
+        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || vault_sync_fd(fd) ||
         !accept_index_record(v, row)) {
         v->broken = 1;
         return VAULT_STORAGE;

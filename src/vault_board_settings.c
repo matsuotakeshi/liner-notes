@@ -6,7 +6,7 @@
  * against the current revision. No session state is stored in the catalog.
  */
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault.h"
 #include "vault_access.h"
 #include "vault_catalog.h"
@@ -18,13 +18,6 @@
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
-#ifdef _WIN32
-#include <io.h>
-#define CLOSE _close
-#else
-#include <unistd.h>
-#define CLOSE storage_close
-#endif
 
 _Static_assert(sizeof(((VaultBoard *)0)->display) == VAULT_BOARD_DISPLAY_BYTES + 1,
                "board display size");
@@ -58,7 +51,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
                strcmp(v->catalog.boards[target.index].policy.upload, upload)) {
         r = vault_index_append_event(v, fd, 'B', 0, origin, text);
     }
-    CLOSE(fd);
+    vault_close_fd(fd);
     return r;
 }
 
@@ -119,7 +112,7 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
     VaultResult r = vault_index_begin(v, &fd);
     if (r == VAULT_OK) {
         r = set_metadata_locked(v, fd, p, name, kind, value, layout.menu);
-        CLOSE(fd);
+        vault_close_fd(fd);
     }
     return r;
 }
@@ -191,7 +184,7 @@ VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const c
             *revision = board->revision;
         }
     }
-    CLOSE(fd);
+    vault_close_fd(fd);
     return result;
 }
 
@@ -207,6 +200,6 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
     int i = state ? vault_catalog_index(&v->catalog, state->entry.category) : -1;
     *board = i >= 0 ? (unsigned)i + 1 : 0;
     *keep = i >= 0 ? v->catalog.boards[i].layout.keep : 0;
-    CLOSE(fd);
+    vault_close_fd(fd);
     return 1;
 }

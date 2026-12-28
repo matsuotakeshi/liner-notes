@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault_files.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -12,7 +13,6 @@
 #include <direct.h>
 #define MKDIR(p) _mkdir(p)
 #define DIRECTORY(m) (((m) & _S_IFMT) == _S_IFDIR)
-#define CLOSE _close
 #define STAT _stat64
 #define FSTAT _fstat64
 #define REGULAR(m) (((m) & _S_IFMT) == _S_IFREG)
@@ -20,7 +20,6 @@
 #include <unistd.h>
 #define MKDIR(p) mkdir(p, 0700)
 #define DIRECTORY(m) S_ISDIR(m)
-#define CLOSE storage_close
 #define STAT stat
 #define FSTAT storage_fstat
 #define REGULAR(m) S_ISREG(m)
@@ -35,8 +34,8 @@ int vault_sync_root(const char *path) {
     if (fd < 0) {
         return 0;
     }
-    int ok = storage_sync(fd) == 0;
-    storage_close(fd);
+    int ok = vault_sync_fd(fd) == 0;
+    vault_close_fd(fd);
     return ok;
 #endif
 }
@@ -86,7 +85,7 @@ int vault_open_regular(const char *path, int flags) {
 #endif
     struct STAT st;
     if (fd >= 0 && (FSTAT(fd, &st) || !REGULAR(st.st_mode))) {
-        CLOSE(fd);
+        vault_close_fd(fd);
         errno = EINVAL;
         return -1;
     }
@@ -129,7 +128,7 @@ int vault_create_payload(const char *root, uint32_t id) {
 int vault_open_payload(const char *root, uint32_t id, const uint32_t *expected_size) {
     int fd = open_numbered_file(root, id, O_RDONLY);
     if (fd >= 0 && expected_size && vault_check_payload_length(fd, *expected_size) != VAULT_OK) {
-        CLOSE(fd);
+        vault_close_fd(fd);
         return -1;
     }
     return fd;
@@ -141,7 +140,7 @@ VaultPayloadStatus vault_file_size(const char *name, uint64_t *size) {
         return errno == ENOENT ? PAYLOAD_ABSENT : PAYLOAD_ERROR;
     }
     VaultResult result = vault_measure_payload(fd, size);
-    CLOSE(fd);
+    vault_close_fd(fd);
     return result == VAULT_OK ? PAYLOAD_PRESENT : PAYLOAD_ERROR;
 }
 
@@ -253,7 +252,7 @@ VaultResult vault_open_upload_part(const char *root, uint32_t id, uint32_t reser
     uint64_t size;
     if (vault_measure_payload(source.fd, &size) != VAULT_OK ||
         upload_progress(size, reserved, &part->size) != VAULT_OK) {
-        CLOSE(source.fd);
+        vault_close_fd(source.fd);
         return VAULT_STORAGE;
     }
     part->fd = source.fd;

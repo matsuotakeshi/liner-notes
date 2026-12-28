@@ -6,7 +6,7 @@
  * None of these operations allocate an ID or publish a new payload.
  */
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault.h"
 #include "vault_destination.h"
 #include "vault_live.h"
@@ -15,13 +15,6 @@
 #include "vault_payload.h"
 #include "vault_staging.h"
 #include <string.h>
-#ifdef _WIN32
-#include <io.h>
-#define CLOSE _close
-#else
-#include <unistd.h>
-#define CLOSE storage_close
-#endif
 
 /* Select by index state only. Callers still check board or owner rights.
  * Hiding keeps an entry available for editing and restoration. Deletion
@@ -51,13 +44,13 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
         r = VAULT_STORAGE;
         if (blob >= 0) {
             r = vault_payload_restore(&v->guard, blob, size, expected);
-            CLOSE(blob);
+            vault_close_fd(blob);
         }
         if (r == VAULT_OK) {
             r = vault_index_append_event(v, fd, 'S', id, vault_live_origin(p), "");
         }
     }
-    CLOSE(fd);
+    vault_close_fd(fd);
     return r;
 }
 
@@ -83,7 +76,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
         r = vault_index_append_event(v, locked.index_fd, category ? 'C' : 'H', id,
                                      vault_live_origin(p), category ? category : "");
     }
-    CLOSE(locked.index_fd);
+    vault_close_fd(locked.index_fd);
     return r;
 }
 
@@ -120,7 +113,7 @@ VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
         vault_lookup_begin(v, id, vault_access_or_manager(p, CAP_VAULT_UPLOAD), &fd);
     if (result == VAULT_OK) {
         result = reclaim_locked(v, fd, p, id);
-        CLOSE(fd);
+        vault_close_fd(fd);
     }
     return result;
 }
@@ -156,7 +149,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     } else if (kind != VAULT_EDIT_DESCRIPTION || strcmp(file->entry.description, value)) {
         result = vault_index_append_event(v, fd, (char)kind, id, vault_live_origin(p), value);
     }
-    CLOSE(fd);
+    vault_close_fd(fd);
     return result;
 }
 

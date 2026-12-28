@@ -5,7 +5,7 @@
  * A successful reservation leaves the remaining work to vault_upload.c.
  */
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault_index.h"
 #include "hex_lower.h"
 #include "vault_record.h"
@@ -25,13 +25,6 @@
 #include <fcntl.h>
 #include "vault_payload.h"
 #include "vault_staging.h"
-#ifdef _WIN32
-#include <io.h>
-#define CLOSE _close
-#else
-#include <unistd.h>
-#define CLOSE storage_close
-#endif
 
 void vault_hex(const unsigned char hash[32], char text[65]) {
     hex_lower_encode(text, hash, 32);
@@ -55,7 +48,7 @@ VaultResult vault_lock_destination(Vault *v, const Principal *p, const char *nam
         result = VAULT_DENIED;
     }
     if (result != VAULT_OK) {
-        CLOSE(locked->index_fd);
+        vault_close_fd(locked->index_fd);
     }
     return result;
 }
@@ -70,7 +63,7 @@ VaultResult vault_board_check(Vault *v, const Principal *p, const char *category
     VaultLockedDestination locked;
     VaultResult result = vault_lock_destination(v, p, category, VAULT_REQUIRE_UPLOAD, &locked);
     if (result == VAULT_OK) {
-        CLOSE(locked.index_fd);
+        vault_close_fd(locked.index_fd);
     }
     return result;
 }
@@ -134,7 +127,7 @@ static VaultResult lock_new_entry(Vault *v, const Principal *p, VaultEntry *entr
     }
     result = allocate_new_entry(v, entry, kind);
     if (result != VAULT_OK) {
-        CLOSE(locked.index_fd);
+        vault_close_fd(locked.index_fd);
         return result;
     }
     *index_fd = locked.index_fd;
@@ -192,7 +185,7 @@ static VaultResult import_open_file(Vault *v, const Principal *p, int source_fd,
     if (result == VAULT_OK) {
         *out = *entry;
     }
-    CLOSE(index_fd);
+    vault_close_fd(index_fd);
     return result;
 }
 
@@ -216,7 +209,7 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         return VAULT_STORAGE;
     }
     VaultResult result = import_open_file(v, p, source_fd, &entry, out);
-    CLOSE(source_fd);
+    vault_close_fd(source_fd);
     return result;
 }
 
@@ -253,7 +246,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     if (result == VAULT_OK) {
         *id = entry.id;
     }
-    CLOSE(index_fd);
+    vault_close_fd(index_fd);
     return result;
 }
 
@@ -309,7 +302,7 @@ static VaultResult copy_locked(Vault *v, int index_fd, const Principal *p, uint3
     if (result == VAULT_OK) {
         *out = copy;
     }
-    CLOSE(source);
+    vault_close_fd(source);
     return result;
 }
 
@@ -324,6 +317,6 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         return result;
     }
     result = copy_locked(v, fd, p, id, category, out);
-    CLOSE(fd);
+    vault_close_fd(fd);
     return result;
 }

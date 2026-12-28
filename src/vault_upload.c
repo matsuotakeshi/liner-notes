@@ -7,7 +7,7 @@
  * final status copy or publication, cancellation or protocol record.
  */
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault.h"
 #include "vault_access.h"
 #include "vault_live.h"
@@ -15,13 +15,6 @@
 #include "vault_files.h"
 #include "vault_staging.h"
 #include <string.h>
-#ifdef _WIN32
-#include <io.h>
-#define CLOSE _close
-#else
-#include <unistd.h>
-#define CLOSE storage_close
-#endif
 
 typedef enum { UPLOAD_OWNER, UPLOAD_OWNER_OR_MANAGER } UploadScope;
 
@@ -68,7 +61,7 @@ static VaultResult lock_upload(Vault *v, const Principal *p, uint32_t id, Upload
     }
     result = upload_access(v, p, id, scope, &locked->reservation);
     if (result != VAULT_OK) {
-        CLOSE(fd);
+        vault_close_fd(fd);
         return result;
     }
     locked->index_fd = fd;
@@ -103,7 +96,7 @@ VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, Vault
     } else if (out->state == VAULT_UPLOAD_COMMITTED) {
         out->received = out->size;
     }
-    CLOSE(locked.index_fd);
+    vault_close_fd(locked.index_fd);
     return result;
 }
 VaultResult vault_upload_write(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
@@ -136,7 +129,7 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     } else {
         result = vault_stage_block(v->root, &v->guard, id, reserved, offset, bytes, count, out);
     }
-    CLOSE(locked.index_fd);
+    vault_close_fd(locked.index_fd);
     return result;
 }
 
@@ -161,7 +154,7 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
     } else if (locked.reservation->state == VAULT_UPLOAD_ACTIVE) {
         result = cancel_active_upload(v, locked.index_fd, p, id);
     }
-    CLOSE(locked.index_fd);
+    vault_close_fd(locked.index_fd);
     return result;
 }
 
@@ -188,7 +181,7 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
     if (result == VAULT_OK) {
         *out = vault_index_file(v, id)->entry;
     }
-    CLOSE(locked.index_fd);
+    vault_close_fd(locked.index_fd);
     return result;
 }
 
@@ -222,6 +215,6 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
         return result;
     }
     result = log_upload_protocol(v, fd, p, id, protocol);
-    CLOSE(fd);
+    vault_close_fd(fd);
     return result;
 }

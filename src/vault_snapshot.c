@@ -5,7 +5,7 @@
  * or replace the source journal, which retains the original audit trail.
  */
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault.h"
 #include "vault_index.h"
 #include "vault_files.h"
@@ -13,15 +13,6 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <io.h>
-#define CLOSE _close
-#define SYNC _commit
-#else
-#include <unistd.h>
-#define CLOSE storage_close
-#define SYNC storage_sync
-#endif
 
 /* Synthetic metadata in a compact index. Upload outcomes keep their uploader. */
 static const VaultEventOrigin snapshot_origin = {.actor = "snapshot", .at = 0};
@@ -136,7 +127,7 @@ static VaultResult write_snapshot(Vault *source, Vault *copy, int out) {
                source->active.count * sizeof(source->active.ids[0]))) {
         return VAULT_STORAGE;
     }
-    return SYNC(out) ? VAULT_STORAGE : VAULT_OK;
+    return vault_sync_fd(out) ? VAULT_STORAGE : VAULT_OK;
 }
 
 /* Copy-only offline snapshot. The caller keeps the complete backup as audit
@@ -149,13 +140,13 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
     }
     int out = vault_open_regular(output, O_RDWR | O_CREAT | O_EXCL);
     if (out < 0) {
-        CLOSE(input);
+        vault_close_fd(input);
         return VAULT_STORAGE;
     }
     Vault *copy = calloc(1, sizeof(*copy));
     r = copy ? write_snapshot(v, copy, out) : VAULT_STORAGE;
     vault_close(copy);
-    CLOSE(out);
-    CLOSE(input);
+    vault_close_fd(out);
+    vault_close_fd(input);
     return r;
 }

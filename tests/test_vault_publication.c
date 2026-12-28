@@ -131,6 +131,7 @@ static int test_root_sync(const char *root) {
 
 #define vault_open_regular test_open_regular
 #define vault_sync_root test_root_sync
+#include "vault_descriptor.h"
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
 #include "../src/vault_staging.c"
@@ -207,12 +208,12 @@ static void payload_before_index(const char *root, const char *source) {
         assert(publish_payload(v, op, input, index_fd, &entry) == VAULT_STORAGE);
         assert(syncs_left == (unsigned)copy);
         syncs_left = 0;
-        assert(!CLOSE(input));
+        assert(!vault_close_fd(input));
         assert(!memcmp(entry.sha256, original, sizeof(original)));
         assert(!v->last && !v->event_count);
         assert(vault_open_payload(v->root, entry.id, NULL) < 0 && errno == ENOENT);
     }
-    assert(!CLOSE(index_fd));
+    assert(!vault_close_fd(index_fd));
     vault_close(v);
 }
 
@@ -1810,9 +1811,9 @@ static void index_reload(const char *root, const char *source) {
     for (int fault = SHRUNK; fault <= BAD_RECORD; fault++) {
         int fd = -1;
         assert(vault_index_begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
-        assert(!CLOSE(fd));
+        assert(!vault_close_fd(fd));
         assert(vault_index_begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
-        assert(!CLOSE(fd));
+        assert(!vault_close_fd(fd));
         file = fopen(path, "wb");
         assert(file);
         unsigned char data[sizeof(saved)];
@@ -1876,14 +1877,14 @@ static void upload_file_selection(const char *root) {
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
     assert(source.fd == -1 && errno == ENOENT);
     assert(vault_open_upload_finish(v->root, 1, 0, &source) == VAULT_OK);
-    assert(!source.staged && !CLOSE(source.fd));
+    assert(!source.staged && !vault_close_fd(source.fd));
     assert(vault_file_size(part, &size) == PAYLOAD_PRESENT && !size);
     assert(vault_file_size(bin, &size) == PAYLOAD_ABSENT);
     FILE *out = fopen(part, "wb");
     assert(out && fputs("abc", out) >= 0 && !fclose(out));
     assert(vault_open_upload_part(v->root, 1, 2, &resume) == VAULT_STORAGE);
     assert(vault_open_upload_part(v->root, 1, 3, &resume) == VAULT_OK);
-    assert(resume.size == 3 && !CLOSE(resume.fd));
+    assert(resume.size == 3 && !vault_close_fd(resume.fd));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 3);
 
     out = fopen(bin, "wb");
@@ -1893,7 +1894,7 @@ static void upload_file_selection(const char *root) {
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_OK);
     assert(source.staged && vault_file_size(bin, &size) == PAYLOAD_PRESENT && size == 2);
     assert(vault_check_payload_length(source.fd, 8) == VAULT_INVALID);
-    assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !CLOSE(source.fd));
+    assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !vault_close_fd(source.fd));
     assert(!remove(bin) && !TEST_MKDIR(bin));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);

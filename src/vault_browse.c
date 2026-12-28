@@ -5,7 +5,7 @@
  * the same visibility check. Return copies before releasing the lock.
  */
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include "vault.h"
 #include "vault_lookup.h"
 #include "vault_board_view.h"
@@ -14,13 +14,6 @@
 #include "vault_files.h"
 #include "vault_payload.h"
 #include <stdio.h>
-#ifdef _WIN32
-#include <io.h>
-#define CLOSE _close
-#else
-#include <unistd.h>
-#define CLOSE storage_close
-#endif
 
 VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
     if (!vault_capable(p, CAP_VAULT_READ)) {
@@ -33,7 +26,7 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
     VaultResult r = vault_index_begin(v, &fd);
     if (r == VAULT_OK) {
         r = vault_board_detail(&v->catalog, p, name, out);
-        CLOSE(fd);
+        vault_close_fd(fd);
     }
     return r;
 }
@@ -71,7 +64,7 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
         return r;
     }
     *count = vault_board_page(&v->catalog, p, cursor, out, next);
-    CLOSE(fd);
+    vault_close_fd(fd);
     return VAULT_OK;
 }
 /* Page boundaries are numeric even when the iterator skips unassigned IDs.
@@ -134,7 +127,7 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
         }
     }
     *next = page_continuation(v, resume);
-    CLOSE(fd);
+    vault_close_fd(fd);
     return VAULT_OK;
 }
 
@@ -220,7 +213,7 @@ VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor,
     VaultResult r = begin_page(v, p, PAGE_FILES, cursor, NULL, count, next, &fd);
     if (r == VAULT_OK) {
         *count = category_page(v, p, cursor ? cursor : 1, out, next);
-        CLOSE(fd);
+        vault_close_fd(fd);
     }
     return r;
 }
@@ -237,7 +230,7 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
         out[(*count)++] = (*vault_index_event(v, index));
     }
     *next = index < v->event_count ? index + 1 : 0;
-    CLOSE(fd);
+    vault_close_fd(fd);
     return VAULT_OK;
 }
 
@@ -249,9 +242,9 @@ typedef struct {
 
 static void close_reader(VaultReader *reader) {
     if (reader->blob_fd >= 0) {
-        CLOSE(reader->blob_fd);
+        vault_close_fd(reader->blob_fd);
     }
-    CLOSE(reader->index_fd);
+    vault_close_fd(reader->index_fd);
 }
 
 /* On success the caller owns both descriptors. The file is borrowed under
