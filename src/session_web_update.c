@@ -920,7 +920,7 @@ typedef struct {
 /** Return 1 only if the next copy was accepted. In that case keep the
  * batch mode and nonce until the worker delivers the next result. */
 static int apply_batch_result(Session *s, BatchSelection *batch, const OperationFeedback *feedback,
-                           UpdateOutcome *outcome) {
+                              UpdateOutcome *outcome) {
     int mode = s->connection.connector_batch_update;
     if (outcome->ok && mode == WEB_BATCH_MATCH && feedback->batch_match) {
         session_batch_apply_match(batch, feedback);

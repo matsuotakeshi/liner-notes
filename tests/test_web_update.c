@@ -29,8 +29,8 @@ static int capture_reply(void *context, const char *text, size_t size) {
 static void check_update(const Reply *reply, int ok, unsigned id, unsigned revision, int audit,
                          const char *message) {
     char expected[sizeof(reply->data)];
-    int header = snprintf(expected, sizeof(expected), "CONNECTOR UPDATE " NONCE " %d %u %u %d ",
-                          ok, id, revision, audit);
+    int header = snprintf(expected, sizeof(expected), "CONNECTOR UPDATE " NONCE " %d %u %u %d ", ok,
+                          id, revision, audit);
     assert(header > 0 && (size_t)header + 2 * strlen(message) + 3 <= sizeof(expected));
     size_t used = (size_t)header;
     for (const unsigned char *p = (const unsigned char *)message; *p; p++) {
