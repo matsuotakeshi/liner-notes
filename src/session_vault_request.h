@@ -13,12 +13,22 @@
 #include <string.h>
 
 /**
- * @brief Prepare an ordinary RTBBS file, options or metadata request without submitting it.
+ * @brief Prepare an RTBBS file, navigation, options or metadata request without submitting it.
  * @param q Fresh zeroed request owned by the caller. Discard on failure.
- * @param input Borrowed match from the corresponding session_vault_input route.
+ * @param input Borrowed match. Resolve omitted navigation paths before calling.
+ *              FILEBOARDINFO is the only service command handled here.
  * @return One for valid command syntax, zero otherwise. The worker checks permissions.
  */
 int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *input);
+
+/**
+ * @brief Pack a child directory page for RTBBS and Web.
+ * @param q Caller-owned request. Preserve its context and unrelated fields.
+ * @param path Nonempty validated path of at most VAULT_CATEGORY_BYTES, disjoint from q.
+ * @param cursor Zero for the first page or the worker's continuation number.
+ * @note MMM-family listings use title instead. Keep their field layout separate.
+ */
+void session_vault_children_request(OperationRequest *q, const char *path, uint32_t cursor);
 
 /** Two decimal uint64_t values, '@', ':' and the terminating NUL. */
 enum { SESSION_VAULT_WINDOW_BYTES = 2 * 20 + 3 };

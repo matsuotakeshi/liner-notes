@@ -18,7 +18,7 @@
 #include "chat.h"
 #include "date_filter.h"
 #include "command_word.h"
-#include "session_vault_input.h"
+#include "session_vault_request.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
@@ -178,18 +178,13 @@ static ServiceRoute file_service(BoardRequest *q, const char *line) {
     if (!session_vault_input(RT_VAULT_SERVICE, line, &input)) {
         return SERVICE_UNHANDLED;
     }
+    if (input.action == VAULT_CMD_BOARDINFO) {
+        return session_vault_prepare_request(q, &input) ? SERVICE_DISPLAY : SERVICE_INVALID;
+    }
     q->op = 'Y';
     q->action = input.action;
     if (input.action == VAULT_CMD_BOARDSET) {
         return setting_request(q, input.argument, FILE_BOARD_SETTING_BYTES);
-    }
-    if (input.action == VAULT_CMD_BOARDINFO) {
-        const char *path = input.argument;
-        if (!bounded_text_line(path, VAULT_CATEGORY_BYTES)) {
-            return SERVICE_INVALID;
-        }
-        strcpy(q->title, path);
-        return SERVICE_DISPLAY;
     }
     /* The vault uses number 0 for both omitted and explicit ALL. */
     int all = 0;

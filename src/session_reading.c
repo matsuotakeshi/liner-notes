@@ -18,7 +18,7 @@
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "vault_commands.h"
+#include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -447,9 +447,7 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
     if (rtbbs(s)->files.vault_mode && completion->feedback.file_board_info &&
         completion->feedback.file_menu) {
         BoardRequest q = {0};
-        q.op = 'Y';
-        q.action = VAULT_CMD_CHILDREN;
-        strcpy(q.body, vault_navigation_path(&rtbbs(s)->files.vault));
+        session_vault_children_request(&q, vault_navigation_path(&rtbbs(s)->files.vault), 0);
         session_rtbbs_submit_display(s, &q);
         return 1;
     }

@@ -49,20 +49,16 @@ static int vault_navigation_command(Session *s, const char *line) {
     }
     VaultNavigation *vault = &rtbbs(s)->files.vault;
     int children = input.action == VAULT_CMD_CHILDREN;
-    const char *path = input.argument;
-    if (!path) {
-        path = children ? vault_navigation_path(vault) : "-";
+    if (!input.argument) {
+        input.argument = children ? vault_navigation_path(vault) : "-";
     }
-    if (!*path || !bounded_text_line(path, VAULT_CATEGORY_BYTES)) {
+    BoardRequest q = {0};
+    if (!session_vault_prepare_request(&q, &input)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }
-    BoardRequest q = {.op = 'Y', .action = input.action};
-    if (children) {
-        strcpy(q.body, path);
-    } else {
-        strcpy(q.title, path);
-        vault_navigation_begin(vault, path);
+    if (!children) {
+        vault_navigation_begin(vault, q.title);
     }
     session_rtbbs_submit_display(s, &q);
     if (!children && !s->core.pending) {

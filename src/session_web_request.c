@@ -7,6 +7,7 @@
 #include "mail_query.h"
 #include "member_fields.h"
 #include "vault_commands.h"
+#include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -132,9 +133,7 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
             if (id || !*arg) {
                 return 0;
             }
-            q->action = VAULT_CMD_CHILDREN;
-            q->number = cursor;
-            strcpy(q->body, arg);
+            session_vault_children_request(q, arg, cursor);
         } else {
             q->action = *arg ? VAULT_CMD_IN : VAULT_CMD_LIST;
             q->number = cursor ? cursor : 1;

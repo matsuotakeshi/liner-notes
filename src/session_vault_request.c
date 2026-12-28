@@ -97,6 +97,14 @@ static int parse_vault_metadata(OperationRequest *q, const char *arg) {
     }
 }
 
+void session_vault_children_request(OperationRequest *q, const char *path, uint32_t cursor) {
+    _Static_assert(sizeof(q->body) > VAULT_CATEGORY_BYTES, "directory path must fit");
+    q->op = 'Y';
+    q->action = VAULT_CMD_CHILDREN;
+    q->number = cursor;
+    strcpy(q->body, path);
+}
+
 static int parse_vault_text(OperationRequest *q, const char *text) {
     int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
     size_t limit = query ? VAULT_QUERY_BYTES : VAULT_CATEGORY_BYTES;
@@ -129,6 +137,22 @@ int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *in
     const char *argument = input->argument;
     if (!argument) {
         return kind == VAULT_OPTIONAL_NUMBER;
+    }
+    if (kind == VAULT_OPTIONAL_PATH || (kind == VAULT_TEXT && q->action == VAULT_CMD_BOARDINFO)) {
+        /* FILEBOARDINFO accepts an empty field. A navigation command with a
+         * separator but no path must not silently select the root. */
+        if ((kind == VAULT_OPTIONAL_PATH && !*argument) ||
+            !bounded_text_line(argument, VAULT_CATEGORY_BYTES)) {
+            return 0;
+        }
+        if (q->action == VAULT_CMD_CHILDREN) {
+            session_vault_children_request(q, argument, 0);
+        } else if (q->action == VAULT_CMD_BOARDINFO) {
+            strcpy(q->title, argument);
+        } else {
+            return 0;
+        }
+        return 1;
     }
     /* Extended commands accept the end cursor. Ordinary commands additionally
      * enforce the vault file ID limit before looking at the suffix. */
