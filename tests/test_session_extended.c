@@ -143,6 +143,29 @@ static void selected_protocol_arguments(Session *s) {
     assert(!s->connection.zmodem_text[0] && !s->connection.zmodem_start);
 }
 
+/* Aliases re-enter the dispatcher. A bare download alias is recognized even
+ * though its mapped Z command requires a separator. Resume has no alias. */
+static void mail_aliases(Session *s) {
+    expect_reply(s, "PROTOCOL YMODEM", "PROTOCOL YMODEM\r\n");
+    expect_reply(s, "MAILRESUME", NULL);
+    expect_reply(s, "MAILRESUMEBATCH data", NULL);
+    expect_reply(s, "MAILUPLOAD\tfile", NULL);
+    expect_reply(s, "ZMAILDOWNLOADALL", NULL);
+    expect_reply(s, "MAILDOWNLOADALL", "ERR command\r\n");
+    expect_reply(s, "MAILDOWNLOAD", "ERR command\r\n");
+    expect_reply(s, "MAILDOWNLOAD ", "ERR vault syntax\r\n");
+    expect_reply(s, "MAILDOWNLOADALL ", "ERR command or transfer unavailable\r\n");
+    expect_request(s, "MAILUPLOAD Mixed Case", '@', BOARD_BINARY_MAIL);
+    assert(s->connection.zmodem_receive == MAIL_UPLOAD);
+    assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
+    expect_request(s, "MAILUPLOADBATCH", '@', BOARD_BINARY_MAIL);
+    assert(s->connection.zmodem_receive == MAIL_UPLOAD_BATCH);
+    assert(!expect_request(s, "MAILDOWNLOAD 17", '@', BOARD_BINARY_MAIL)->number);
+    assert(s->connection.zmodem_receive == MAIL_DOWNLOAD && s->connection.zmodem_id == 17);
+    assert(expect_request(s, "MAILDOWNLOADALL 17", '}', 'B')->number == 17);
+    assert(!rtbbs(s)->mail_state.mail_batch_protocol && !s->connection.zmodem_start);
+}
+
 static void test_extended_transfer(Session *s) {
     protocol_names_test(s);
     for (unsigned flags = 0; flags < 3; flags++) {
@@ -166,6 +189,7 @@ static void test_extended_transfer(Session *s) {
     assert(!s->connection.zmodem_start && s->connection.zmodem_receive == 6);
     assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
     selected_protocol_arguments(s);
+    mail_aliases(s);
     s->core.user = 0;
     expect_reply(s, "DOWNLOAD bad", "ERR login required\r\n");
     expect_reply(s, "HANDLE name", NULL);
