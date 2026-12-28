@@ -154,6 +154,23 @@ static void transfer_input_routes(void) {
     assert(input.mode == MAIL_SEND_BATCH && !input.argument);
 }
 
+static void transfer_argument_views(void) {
+    char line[] = "ZDOWNLOAD 007 Mixed name";
+    RtbbsTransferInput input;
+    RtbbsTransferArguments args;
+    assert(session_transfer_input(RT_TRANSFER_DIRECT, line, &input));
+    assert(session_transfer_arguments(RT_TRANSFER_DIRECT, input, &args));
+    const char *name = strstr(line, "Mixed");
+    assert(name && args.text == name && args.id == 7);
+    assert(session_transfer_input(RT_TRANSFER_PROTOCOL, line + 1, &input));
+    assert(!session_transfer_arguments(RT_TRANSFER_PROTOCOL, input, &args));
+    assert(session_transfer_input(RT_TRANSFER_DIRECT, "ZUPLOADBATCH ", &input));
+    assert(!session_transfer_arguments(RT_TRANSFER_DIRECT, input, &args));
+    assert(session_transfer_input(RT_TRANSFER_MAIL_ALIAS, "MAILUPLOAD", &input));
+    assert(!session_transfer_arguments(RT_TRANSFER_MAIL_ALIAS, input, &args));
+    assert(args.text == name && args.id == 7 && !strcmp(name, "Mixed name"));
+}
+
 static void start_commands(Session *s) {
     static const struct {
         const char *command;
@@ -720,6 +737,7 @@ void session_transfer_test(void) {
     s->connection.connector_token[0] = 'a';
     ui->presentation.ui.language = LANGUAGE_EN;
     transfer_input_routes();
+    transfer_argument_views();
     start_commands(s);
     argument_limits(s);
     rejection(s);
