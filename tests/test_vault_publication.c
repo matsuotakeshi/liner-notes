@@ -84,6 +84,7 @@ static int test_root_sync(const char *root) {
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
 #include "../src/vault_staging.c"
+#include "../src/vault_index.c"
 #include "../src/vault.c"
 #undef vault_sync_root
 #ifdef _WIN32
@@ -135,7 +136,7 @@ static void payload_before_index(const char *root, const char *source) {
     assert(n > 0 && (size_t)n < sizeof(dir));
     assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
     int index_fd;
-    assert(begin(v, &index_fd) == VAULT_OK);
+    assert(vault_index_begin(v, &index_fd) == VAULT_OK);
     VaultEntry entry = {.id = 1, .size = 7};
     unsigned char original[sizeof(entry.sha256)];
     memset(original, 0xa5, sizeof(original));
@@ -472,9 +473,9 @@ static void copy_budget(const char *root, const char *source) {
     v->quota.events = 6;
     assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_OK);
     assert(copy.id == 3 && !copy.ascii && copy.created == original.created);
-    assert(v->event_count == 4 && event_room(v, 1) && !event_room(v, 2));
+    assert(v->event_count == 4 && vault_index_has_room(v, 1) && !vault_index_has_room(v, 2));
     assert(vault_import(v, &admin, source, "last", "", &copy) == VAULT_OK && copy.id == 4);
-    assert(!event_room(v, 1) && vault_upload_cancel(v, &admin, pending) == VAULT_OK);
+    assert(!vault_index_has_room(v, 1) && vault_upload_cancel(v, &admin, pending) == VAULT_OK);
     assert(v->event_count == 6 && !v->active.count);
     vault_close(v);
 }
@@ -1354,13 +1355,13 @@ static void reservation_budget(void) {
     assert(v);
     v->quota.events = 4;
     register_file(v, 1, "test:a", VAULT_RESERVATION);
-    assert(event_room(v, 2) && !event_room(v, 3) && !event_room(v, SIZE_MAX));
+    assert(vault_index_has_room(v, 2) && !vault_index_has_room(v, 3) && !vault_index_has_room(v, SIZE_MAX));
     register_file(v, 2, "test:b", VAULT_RESERVATION);
-    assert(event_room(v, 0) && !event_room(v, 1));
+    assert(vault_index_has_room(v, 0) && !vault_index_has_room(v, 1));
     v->quota.events = 3;
-    assert(!event_room(v, 0));
+    assert(!vault_index_has_room(v, 0));
     replay_change(v, 1, 'X', "test:a", "", "");
-    assert(v->event_count == 3 && v->active.count == 1 && !event_room(v, 0));
+    assert(v->event_count == 3 && v->active.count == 1 && !vault_index_has_room(v, 0));
 
     /* Call only the entry decoder near the format limit. No huge index is needed. */
     unsigned char row[VAULT_RECORD_BYTES];
@@ -1655,7 +1656,9 @@ static void index_initialization(const char *root) {
 /* A missing path has not changed the cache. Losing the guard in a guide
  * sequence leaves a prefix that neither this handle nor a new one can use. */
 static void index_recovery_boundary(const char *root) {
-    char dir[VAULT_ROOT_CAPACITY], path[VAULT_PATH_CAPACITY], saved[VAULT_PATH_CAPACITY];
+    char dir[VAULT_ROOT_CAPACITY];
+    char path[VAULT_PATH_CAPACITY];
+    char saved[VAULT_PATH_CAPACITY];
     int n = snprintf(dir, sizeof(dir), "%s/recovery", root);
     assert(n > 0 && (size_t)n < sizeof(dir) && vault_index_path(dir, path));
     n = snprintf(saved, sizeof(saved), "%s/saved", dir);
@@ -1708,10 +1711,10 @@ static void index_progress(const char *root) {
     assert(writer->loaded == VAULT_HEADER_BYTES + 2 * VAULT_RECORD_BYTES);
     int fd = -1;
     reads_left = 3; /* Header and first row succeed. */
-    assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1 && !reads_left);
+    assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1 && !reads_left);
     assert(reader->broken && reader->event_count == 1);
     assert(reader->loaded == VAULT_HEADER_BYTES + VAULT_RECORD_BYTES);
-    assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1);
+    assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1);
     vault_close(reader);
     assert(vault_open(dir, &reader) == VAULT_OK);
     assert(reader->loaded == writer->loaded && reader->event_count == writer->event_count);
@@ -1719,7 +1722,7 @@ static void index_progress(const char *root) {
     syncs_left = 1;
     assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_STORAGE);
     assert(!syncs_left && writer->broken && writer->event_count == 2);
-    assert(writer->loaded == reader->loaded && begin(writer, &fd) == VAULT_STORAGE && fd == -1);
+    assert(writer->loaded == reader->loaded && vault_index_begin(writer, &fd) == VAULT_STORAGE && fd == -1);
     vault_close(reader);
     vault_close(writer);
 }
@@ -1746,9 +1749,9 @@ static void index_reload(const char *root, const char *source) {
     enum { SHRUNK, BAD_HEADER, SHORT_TAIL, BAD_RECORD };
     for (int fault = SHRUNK; fault <= BAD_RECORD; fault++) {
         int fd = -1;
-        assert(begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
+        assert(vault_index_begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
         assert(!CLOSE(fd));
-        assert(begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
+        assert(vault_index_begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
         assert(!CLOSE(fd));
         file = fopen(path, "wb");
         assert(file);
@@ -1767,10 +1770,10 @@ static void index_reload(const char *root, const char *source) {
         }
         assert(!fclose(file));
         fd = -1;
-        assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1 && reader->broken);
+        assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1 && reader->broken);
         file = fopen(path, "wb");
         assert(file && fwrite(saved, 1, sizeof(saved), file) == sizeof(saved) && !fclose(file));
-        assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1);
+        assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1);
         vault_close(reader);
         assert(vault_open(dir, &reader) == VAULT_OK && reader->last == entry.id);
     }
