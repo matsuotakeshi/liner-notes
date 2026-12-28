@@ -105,6 +105,15 @@ void session_vault_children_request(OperationRequest *q, const char *path, uint3
     strcpy(q->body, path);
 }
 
+void session_vault_password_request(OperationRequest *q, int action, const char *path,
+                                    const char *value) {
+    _Static_assert(sizeof(q->body) >= VAULT_CATEGORY_BYTES + 1 + sizeof(q->password),
+                   "path, separator and password must fit");
+    q->op = 'Y';
+    q->action = action;
+    snprintf(q->body, sizeof(q->body), "%s|%s", path, value);
+}
+
 static int parse_vault_text(OperationRequest *q, const char *text) {
     int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
     size_t limit = query ? VAULT_QUERY_BYTES : VAULT_CATEGORY_BYTES;

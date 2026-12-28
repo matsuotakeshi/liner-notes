@@ -20,6 +20,7 @@
 #include "chat.h"
 #include "date_filter.h"
 #include "vault_commands.h"
+#include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -98,9 +99,8 @@ static void submit_area_password(Session *s, int mode, const char *line) {
         q.cursor = auth->board_lock;
         strcpy(q.password, line);
     } else {
-        q.op = 'Y';
-        q.action = mode == 'f' ? VAULT_CMD_UNLOCK : VAULT_CMD_PASSWORD;
-        snprintf(q.body, sizeof(q.body), "%s|%s", auth->filepass_path, line);
+        int action = mode == 'f' ? VAULT_CMD_UNLOCK : VAULT_CMD_PASSWORD;
+        session_vault_password_request(&q, action, auth->filepass_path, line);
     }
     session_impl_submit(s, &q);
     OPENSSL_cleanse(&q, sizeof(q));

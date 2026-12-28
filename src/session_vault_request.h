@@ -30,6 +30,18 @@ int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *in
  */
 void session_vault_children_request(OperationRequest *q, const char *path, uint32_t cursor);
 
+/**
+ * @brief Pack the vault worker's path and password without retaining either pointer.
+ * @param q Caller-owned request. Only op, action and body are assigned.
+ * @param action VAULT_CMD_UNLOCK or VAULT_CMD_PASSWORD.
+ * @param path Resolved directory of at most VAULT_CATEGORY_BYTES.
+ * @param value Checked input up to 128 bytes, or empty for a confirmed removal.
+ * @note Inputs must be disjoint from the body. The caller owns confirmation,
+ *       throttling, submission and clearing sensitive data.
+ */
+void session_vault_password_request(OperationRequest *q, int action, const char *path,
+                                    const char *value);
+
 /** Two decimal uint64_t values, '@', ':' and the terminating NUL. */
 enum { SESSION_VAULT_WINDOW_BYTES = 2 * 20 + 3 };
 

@@ -225,8 +225,8 @@ static int vault_password_command(Session *s, const char *line) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        BoardRequest q = {.op = 'Y', .action = input.action};
-        snprintf(q.body, sizeof(q.body), "%s|", rtbbs(s)->auth.filepass_path);
+        BoardRequest q = {0};
+        session_vault_password_request(&q, input.action, rtbbs(s)->auth.filepass_path, "");
         session_impl_submit(s, &q);
     } else {
         char notice[DISPLAY_OUTPUT_MAX];
