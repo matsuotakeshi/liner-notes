@@ -123,9 +123,8 @@ static VaultResult print_upload(Vault *v, const Principal *p, uint32_t id) {
     VaultUpload state;
     VaultResult r = vault_upload_status(v, p, id, &state);
     if (r == VAULT_OK) {
-        printf("UPLOAD %u %s %u %u\n", id,
-               vault_upload_label(state.state),
-               state.received, state.size);
+        printf("UPLOAD %u %s %u %u\n", id, vault_upload_label(state.state), state.received,
+               state.size);
     }
     return r;
 }
