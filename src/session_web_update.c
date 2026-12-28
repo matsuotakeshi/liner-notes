@@ -674,9 +674,9 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
     if (!strcmp(op, "match")) {
         size_t path = strlen(q->title);
         size_t pattern = strlen(q->body);
-        if (u->id || u->flag || !path || path > VAULT_CATEGORY_BYTES || !pattern || pattern > BOARD_TITLE ||
-            strchr(q->title, '|') || strchr(q->body, '|') || !text_valid(q->title, 0) ||
-            !text_valid(q->body, 0)) {
+        if (u->id || u->flag || !path || path > VAULT_CATEGORY_BYTES || !pattern ||
+            pattern > BOARD_TITLE || strchr(q->title, '|') || strchr(q->body, '|') ||
+            !text_valid(q->title, 0) || !text_valid(q->body, 0)) {
             return UPDATE_INVALID;
         }
         prefix_path(q, q->title, path, pattern);

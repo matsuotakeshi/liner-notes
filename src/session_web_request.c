@@ -10,11 +10,7 @@
 #include <string.h>
 
 /* VIEW grammar limits and group filter. */
-enum {
-    VIEW_LOGIN_BYTES = 32,
-    VIEW_GROUP_MAX = 100,
-    PROFILE_GROUP_SCOPE = 100
-};
+enum { VIEW_LOGIN_BYTES = 32, VIEW_GROUP_MAX = 100, PROFILE_GROUP_SCOPE = 100 };
 
 /** Both article scans and searches use the same scope, author and title grammar. */
 static int article_query(OperationRequest *q, uint32_t board, const char *filter, int action) {
@@ -129,7 +125,8 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
                         const char *arg) {
     q->op = 'Y';
     if (!strcmp(kind, "files") || !strcmp(kind, "file_children")) {
-        if (strlen(arg) > VAULT_CATEGORY_BYTES || strchr(arg, '|') || !session_impl_safe_text(arg)) {
+        if (strlen(arg) > VAULT_CATEGORY_BYTES || strchr(arg, '|') ||
+            !session_impl_safe_text(arg)) {
             return 0;
         }
         if (!strcmp(kind, "file_children")) {

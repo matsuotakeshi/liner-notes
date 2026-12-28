@@ -85,11 +85,7 @@ int session_impl_message_result(Session *s, const BoardResult *completion, uint6
     return 1;
 }
 
-enum {
-    FILE_BOARD_SETTING_BYTES = 255,
-    BOARD_SETTING_BYTES = 1023,
-    SHUTDOWN_MAX_SECONDS = 86400
-};
+enum { FILE_BOARD_SETTING_BYTES = 255, BOARD_SETTING_BYTES = 1023, SHUTDOWN_MAX_SECONDS = 86400 };
 
 typedef enum {
     SERVICE_UNHANDLED,

@@ -231,7 +231,8 @@ static int vault_password_command(Session *s, const char *line) {
     int set = input.action == VAULT_CMD_PASSWORD;
     const char *p = input.argument;
     size_t n = strcspn(p, " ");
-    if (!s->core.user || !n || n > VAULT_CATEGORY_BYTES || (p[n] && strcmp(p + n, " NONE CONFIRM"))) {
+    if (!s->core.user || !n || n > VAULT_CATEGORY_BYTES ||
+        (p[n] && strcmp(p + n, " NONE CONFIRM"))) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
