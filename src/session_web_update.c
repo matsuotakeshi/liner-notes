@@ -2,7 +2,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
-#include "decimal_input.h"
+#include "session_web_frame.h"
 #include "hex_lower.h"
 #include "session_policy_core.h"
 #include "utf8_plain.h"
@@ -37,31 +37,6 @@ static void update_reply(Session *s, const char *nonce, const char *text, int ok
     free(record);
 }
 
-static int number(const char *value, uint32_t *out) {
-    if (!strcmp(value, "0")) {
-        *out = 0;
-        return 1;
-    }
-    return session_impl_audit_number(value, out);
-}
-
-static int decode(const char *hex, char *out, size_t capacity) {
-    size_t limit = strlen(hex);
-    if (limit % 2 || limit / 2 >= capacity) {
-        return 0;
-    }
-    for (size_t i = 0; i < limit; i += 2) {
-        int byte = hex_lower_decode_byte(hex + i);
-        /* UPDATE fields are strings. A decoded NUL cannot terminate one early. */
-        if (byte <= 0) {
-            return 0;
-        }
-        out[i / 2] = (char)byte;
-    }
-    out[limit / 2] = 0;
-    return 1;
-}
-
 /** The Web connector requires complete CRLF lines, including the last one.
  * Enforce the byte limit on each line without counting its terminator. */
 static int text_valid(const char *text, int multiline) {
@@ -82,30 +57,6 @@ static int text_valid(const char *text, int multiline) {
         text = end + 2;
     }
     return 1;
-}
-
-/** Read one intact UPDATE field. Publish the ordered IDs only after the last
- * item passes validation. The mail worker checks file ownership. */
-static int attachments(const char *csv, MailAttachments *out) {
-    MailAttachments items = {0};
-    if (!*csv) {
-        *out = items;
-        return 1;
-    }
-    while (items.count < MAIL_ATTACH_MAX) {
-        uint32_t id;
-        const char *end = decimal_prefix(csv, 1, VAULT_ID_MAX, &id);
-        if (!end || (*end && *end != ',') || mail_has(&items, id)) {
-            return 0;
-        }
-        items.ids[items.count++] = id;
-        if (!*end) {
-            *out = items;
-            return 1;
-        }
-        csv = end + 1;
-    }
-    return 0;
 }
 
 static int conference_action(OperationRequest *q, const char *kind, uint32_t room,
@@ -244,7 +195,7 @@ static int vault_board_action(OperationRequest *q, size_t size) {
         return 0;
     }
     if (q->action == VAULT_CMD_BOARDSIGOP) {
-        return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
     }
     prefix_path(q, q->title, prefix, size);
     return 1;
@@ -302,7 +253,7 @@ static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t 
 
 static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
     if (q->op == '%' && q->action == 'L') {
-        return number(q->body, &q->cursor) && q->cursor <= WEB_LEVEL_MAX;
+        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= WEB_LEVEL_MAX;
     }
     if (q->op == '}' && q->action == 'p') {
         int on = switch_value(q->body);
@@ -312,11 +263,11 @@ static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t s
         q->cursor = (uint32_t)on;
     }
     if (q->op == '}' && q->action == 'g') {
-        return arg <= WEB_GROUP_MAX && number(q->body, &q->audit_actor) && q->audit_actor &&
+        return arg <= WEB_GROUP_MAX && session_web_frame_number(q->body, &q->audit_actor) && q->audit_actor &&
                q->audit_actor <= WEB_GROUP_MAX;
     }
     if (q->op == '!' && q->action == 's') {
-        return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
     }
     if (q->op == 'Y' && !size &&
         (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
@@ -553,12 +504,7 @@ static int apply_local_setting(Session *s, LocalSetting setting, uint32_t id, ui
 /** A single dispatch borrows fields from the mutable input frame. Only the nonce is
  * copied to the session, and only after the queue has accepted the request. */
 typedef struct {
-    const char *nonce;
-    const char *kind;
-    uint32_t board;
-    uint32_t id;
-    uint32_t arg;
-    uint32_t flag;
+    WebUpdateFrame frame;
     int editing;
     int chat_pref;
     int batch_update;
@@ -576,71 +522,37 @@ typedef enum {
     UPDATE_PREFERENCES
 } UpdateResult;
 
-enum {
-    WEB_NONCE,
-    WEB_KIND,
-    WEB_BOARD,
-    WEB_ID,
-    WEB_ARG,
-    WEB_FLAG,
-    WEB_ITEMS,
-    WEB_NAME,
-    WEB_TITLE,
-    WEB_BODY,
-    WEB_FIELDS
-};
-
-/** A malformed nonce cannot be echoed. For other errors reply once using the validated nonce.
- * Check session availability before interpreting the operation fields. */
-static int parse_frame(Session *s, char **value, WebUpdate *update) {
-    char *payload = value[WEB_NONCE];
-    char *end = strchr(payload, '|');
-    if (!end || end - payload != 32 || !hex_lower_valid_span(payload, 32)) {
+static int parse_frame(Session *s, char *payload, WebUpdate *update) {
+    WebFrameStatus status = session_web_frame_split(&update->frame, payload);
+    if (status == WEB_FRAME_BAD_NONCE) {
         session_abort(s);
         return 0;
     }
-    for (unsigned i = 1; i < WEB_FIELDS; i++) {
-        end = strchr(value[i - 1], '|');
-        if (!end) {
-            update_reply(s, value[WEB_NONCE], "ERR connector update syntax\r\n", 0, 0, 0, 0);
-            return 0;
-        }
-        *end = 0;
-        value[i] = end + 1;
+    if (status == WEB_FRAME_INCOMPLETE) {
+        update_reply(s, update->frame.nonce, "ERR connector update syntax\r\n", 0, 0, 0, 0);
+        return 0;
     }
-    const char *kind = value[WEB_KIND];
-    update->nonce = value[WEB_NONCE];
-    update->kind = kind;
+    const char *kind = update->frame.kind;
     update->editing = !strcmp(kind, "editing");
     update->chat_pref =
         !strcmp(kind, "chat.receive") || !strcmp(kind, "chat.mute") || !strcmp(kind, "chat.unmute");
     int chatting =
         !strcmp(kind, "chat_send") || (update->chat_pref && rtbbs_const(s)->conversation.chatting);
     if (!session_impl_web_idle(s, update->editing, chatting)) {
-        update_reply(s, update->nonce, "ERR connector busy\r\n", 0, 0, 0, 0);
+        update_reply(s, update->frame.nonce, "ERR connector busy\r\n", 0, 0, 0, 0);
         return 0;
     }
     return 1;
 }
 
-static int decode_update(WebUpdate *update, char **value, OperationRequest *q) {
-    return number(value[WEB_BOARD], &update->board) &&
-           update->board < sizeof(q->board_grants) / sizeof(*q->board_grants) &&
-           number(value[WEB_ID], &update->id) && number(value[WEB_ARG], &update->arg) &&
-           number(value[WEB_FLAG], &update->flag) && update->flag <= 1 &&
-           attachments(value[WEB_ITEMS], &q->mail_attachments) &&
-           decode(value[WEB_NAME], q->username, sizeof(q->username)) &&
-           decode(value[WEB_TITLE], q->title, sizeof(q->title)) &&
-           decode(value[WEB_BODY], q->body, sizeof(q->body));
-}
-
-static UpdateResult chat_update(const Session *s, OperationRequest *q, const WebUpdate *u) {
+static UpdateResult chat_update(const Session *s, OperationRequest *q, const WebUpdate *update) {
+    const WebUpdateFrame *u = &update->frame;
     if (u->board || u->id || u->arg || u->flag || *q->title || *q->username ||
         q->mail_attachments.count) {
         return UPDATE_INVALID;
     }
     q->op = '&';
-    if (!u->chat_pref) {
+    if (!update->chat_pref) {
         if (!chat_text_valid(q->body)) {
             return UPDATE_INVALID;
         }
@@ -670,7 +582,7 @@ static UpdateResult chat_update(const Session *s, OperationRequest *q, const Web
     return UPDATE_SUBMIT;
 }
 
-static UpdateResult admin_update(OperationRequest *q, const WebUpdate *u) {
+static UpdateResult admin_update(OperationRequest *q, const WebUpdateFrame *u) {
     if (u->arg || !u->flag || *q->title) {
         return UPDATE_INVALID;
     }
@@ -705,7 +617,7 @@ static UpdateResult admin_update(OperationRequest *q, const WebUpdate *u) {
 
 /* Ordinary admin forms share the same validation as other named actions.
  * Only the live service controls use the separate confirmation rules. */
-static UpdateResult named_update(OperationRequest *q, const WebUpdate *u) {
+static UpdateResult named_update(OperationRequest *q, const WebUpdateFrame *u) {
     if (u->board || *q->username || q->mail_attachments.count) {
         return UPDATE_INVALID;
     }
@@ -719,7 +631,8 @@ static UpdateResult named_update(OperationRequest *q, const WebUpdate *u) {
     return UPDATE_INVALID;
 }
 
-static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) {
+static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *update) {
+    const WebUpdateFrame *u = &update->frame;
     if (!s->core.user) {
         return UPDATE_LOGIN;
     }
@@ -742,7 +655,7 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
         prefix_path(q, q->title, path, pattern);
         q->op = 'Y';
         q->action = VAULT_CMD_MATCH;
-        u->batch_update = WEB_BATCH_MATCH;
+        update->batch_update = WEB_BATCH_MATCH;
         return UPDATE_SUBMIT;
     }
     if (!strcmp(op, "copy")) {
@@ -753,7 +666,7 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
         if (copying <= 0) {
             return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
         }
-        u->batch_update = WEB_BATCH_COPY;
+        update->batch_update = WEB_BATCH_COPY;
         return UPDATE_SUBMIT;
     }
     if (u->flag || *q->body || *q->title) {
@@ -772,7 +685,8 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
     return session_batch_edit(batch, edit, u->id) ? UPDATE_BATCH_CHANGED : UPDATE_INVALID;
 }
 
-static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
+static UpdateResult settings_update(OperationRequest *q, WebUpdate *update) {
+    const WebUpdateFrame *u = &update->frame;
     if (u->board || u->id || u->arg || u->flag || *q->username || *q->title ||
         q->mail_attachments.count) {
         return UPDATE_INVALID;
@@ -790,14 +704,15 @@ static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
         return UPDATE_INVALID;
     }
     session_menu_mode_request(q, mode);
-    u->menu_mode = mode;
+    update->menu_mode = mode;
     return UPDATE_SUBMIT;
 }
 
-static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u) {
+static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *update) {
+    const WebUpdateFrame *u = &update->frame;
     const char *kind = u->kind;
-    if (!strcmp(kind, "chat_send") || u->chat_pref) {
-        return chat_update(s, q, u);
+    if (!strcmp(kind, "chat_send") || update->chat_pref) {
+        return chat_update(s, q, update);
     }
     if (!strcmp(kind, "file.upload_cancel") || !strcmp(kind, "mail.upload_cancel")) {
         if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
@@ -810,7 +725,7 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
         return UPDATE_SUBMIT;
     }
     if (!strncmp(kind, "file.batch_", strlen("file.batch_"))) {
-        return batch_update(s, q, u);
+        return batch_update(s, q, update);
     }
     LocalSetting setting = local_setting(kind);
     if (setting != WEB_LOCAL_NONE) {
@@ -824,7 +739,7 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
         return UPDATE_PREFERENCES;
     }
     if (!strcmp(kind, "settings.load") || !strcmp(kind, "settings.menu")) {
-        return settings_update(q, u);
+        return settings_update(q, update);
     }
     if (!strncmp(kind, "conference.", 11) || !strncmp(kind, "topic.", 6)) {
         if (u->board || u->flag || *q->title || *q->username || q->mail_attachments.count ||
@@ -851,7 +766,7 @@ static const char *submit_update(Session *s, OperationRequest *q, const WebUpdat
     if (!s->core.board_enabled && (q->op == 'P' || q->op == 'w' || strchr("suZhrY(", q->op))) {
         return "ERR no board\r\n";
     }
-    if (!strcmp(u->kind, "settings.save")) {
+    if (!strcmp(u->frame.kind, "settings.save")) {
         q->number = BOARD_PREF_SAVE;
         session_impl_preferences_request(s, q);
     }
@@ -860,7 +775,7 @@ static const char *submit_update(Session *s, OperationRequest *q, const WebUpdat
         return status == SESSION_OPERATION_LOGIN_REQUIRED ? "ERR login required\r\n"
                                                           : "ERR board busy\r\n";
     }
-    memcpy(s->connection.connector_update_nonce, u->nonce,
+    memcpy(s->connection.connector_update_nonce, u->frame.nonce,
            sizeof(s->connection.connector_update_nonce));
     s->connection.connector_finish_editor = u->editing;
     s->connection.connector_batch_update = u->batch_update;
@@ -883,13 +798,13 @@ static const char *dispatch_update(Session *s, OperationRequest *q, WebUpdate *u
     case UPDATE_LOST:
         return "CHAT ERROR target\r\n";
     case UPDATE_BATCH_CHANGED:
-        update_reply(s, u->nonce, "BATCH UPDATED\r\n", 1, 0, 0, 0);
+        update_reply(s, u->frame.nonce, "BATCH UPDATED\r\n", 1, 0, 0, 0);
         return NULL;
     case UPDATE_COPY_COMPLETE:
-        update_reply(s, u->nonce, "BATCH COPY COMPLETE\r\n", 1, 0, 0, 0);
+        update_reply(s, u->frame.nonce, "BATCH COPY COMPLETE\r\n", 1, 0, 0, 0);
         return NULL;
     case UPDATE_PREFERENCES:
-        update_reply(s, u->nonce, "PREFERENCES UPDATED\r\n", 1, 0, 0, 0);
+        update_reply(s, u->frame.nonce, "PREFERENCES UPDATED\r\n", 1, 0, 0, 0);
         return NULL;
     case UPDATE_INVALID:
     default:
@@ -899,22 +814,21 @@ static const char *dispatch_update(Session *s, OperationRequest *q, WebUpdate *u
 
 void session_impl_web_update(Session *s, char *payload) {
     WebUpdate update = {.menu_mode = -1};
-    char *value[WEB_FIELDS] = {payload};
-    if (!parse_frame(s, value, &update)) {
+    if (!parse_frame(s, payload, &update)) {
         return;
     }
     OperationRequest *q = calloc(1, sizeof(*q));
     if (!q) {
-        update_reply(s, update.nonce, "ERR board busy\r\n", 0, 0, 0, 0);
+        update_reply(s, update.frame.nonce, "ERR board busy\r\n", 0, 0, 0, 0);
         return;
     }
     q->board = s->core.board;
-    int valid = decode_update(&update, value, q);
+    int valid = session_web_frame_decode(&update.frame, q);
     const char *error = valid ? dispatch_update(s, q, &update) : "ERR connector update syntax\r\n";
     OPENSSL_cleanse(q, sizeof(*q));
     free(q);
     if (error) {
-        update_reply(s, update.nonce, error, 0, 0, 0, 0);
+        update_reply(s, update.frame.nonce, error, 0, 0, 0, 0);
     }
 }
 
