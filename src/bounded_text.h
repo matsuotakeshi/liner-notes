@@ -76,6 +76,11 @@ static inline int bounded_text_line(const char *text, size_t limit) {
     return bounded_text_controls(text, limit, 0);
 }
 
+/** One column of a pipe-delimited record. Empty columns remain valid. */
+static inline int bounded_text_pipe_field(const char *text, size_t limit) {
+    return bounded_text_line(text, limit) && !strchr(text, '|');
+}
+
 /** Same byte limits as bounded_text_line, allowing CR, LF and horizontal tab. */
 static inline int bounded_text_multiline(const char *text, size_t limit) {
     return bounded_text_controls(text, limit, 1);
