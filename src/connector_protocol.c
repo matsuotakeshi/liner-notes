@@ -56,11 +56,28 @@ ConnectorEnvelope connector_envelope(const char *line, size_t size, const char *
     }
     return result;
 }
-int link_wire_command(const char *line) {
-    return !strncmp(line, "LINKSNAP ", 9) || !strncmp(line, "LINKSCAN ", 9) ||
-           !strncmp(line, "LINKPAGE ", 9) || !strncmp(line, "LINKLOOKUP ", 11) ||
-           !strncmp(line, "LINKAPPLY ", 10);
+typedef struct {
+    const char *prefix;
+    char action; /* LINKAPPLY carries the action in its payload. */
+} LinkForm;
+
+static const LinkForm *link_form(const char *line) {
+    static const LinkForm forms[] = {
+        {"LINKSNAP ", 'S'},   {"LINKSCAN ", 'M'}, {"LINKPAGE ", 'B'},
+        {"LINKLOOKUP ", 'L'}, {"LINKAPPLY ", 0},
+    };
+    for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+        if (!strncmp(line, forms[i].prefix, strlen(forms[i].prefix))) {
+            return &forms[i];
+        }
+    }
+    return NULL;
 }
+
+int link_wire_command(const char *line) {
+    return link_form(line) != NULL;
+}
+
 static int link_decode(const char *in, char *out, size_t capacity) {
     if (!strcmp(in, "-")) {
         out[0] = 0;
@@ -88,74 +105,91 @@ static int link_decode(const char *in, char *out, size_t capacity) {
     free(raw);
     return ok;
 }
+
+/* Split in place, keeping empty fields. The caller clears partial output on failure. */
+static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacity) {
+    enum { APPLY_FIELDS = 9 };
+    char *fields[APPLY_FIELDS + 1];
+    unsigned count = 0;
+    while (at && count <= APPLY_FIELDS) {
+        fields[count++] = at;
+        char *space = strchr(at, ' ');
+        if (space) {
+            *space++ = 0;
+        }
+        at = space;
+    }
+    if (count != APPLY_FIELDS || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
+        !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64)) {
+        return 0;
+    }
+    strcpy(q->origin, fields[0]);
+    strcpy(q->article, fields[1]);
+    const char *end;
+    if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
+        return 0;
+    }
+    if (strcmp(fields[3], "0") && (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
+        return 0;
+    }
+    if (strlen(fields[4]) > 12) {
+        return 0;
+    }
+    end = decimal_prefix64(fields[4], 1, 253402300799ULL, &q->timestamp);
+    if (!end || *end || strlen(fields[5]) != 1 || !strchr("PTDCW", fields[5][0])) {
+        return 0;
+    }
+    q->action = fields[5][0];
+    if (!link_decode(fields[6], q->author, sizeof(q->author)) ||
+        !link_decode(fields[7], q->title, sizeof(q->title)) ||
+        !link_decode(fields[8], output, capacity)) {
+        return 0;
+    }
+    if (!wire_safe_text(q->author) || !wire_safe_text(q->title)) {
+        return 0;
+    }
+    for (const unsigned char *p = (const unsigned char *)output; *p; p++) {
+        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacity) {
     memset(q, 0, sizeof(*q));
-    if (!capacity)
+    if (!capacity) {
         return 0;
+    }
     output[0] = 0;
-    if (!strncmp(line, "LINKSNAP ", 9) || !strncmp(line, "LINKSCAN ", 9) ||
-        !strncmp(line, "LINKPAGE ", 9)) {
-        const char *end;
-        if (!decimal_content_prefix(line + 9, &q->cursor, &end) || *end) {
+    const LinkForm *form = link_form(line);
+    if (!form) {
+        return 0;
+    }
+    char *args = line + strlen(form->prefix);
+    q->action = form->action;
+    if (!form->action) {
+        if (!link_apply(args, q, output, capacity)) {
             goto bad;
         }
-        q->action = line[4] == 'P' ? 'B' : line[5] == 'N' ? 'S' : 'M';
-    } else if (!strncmp(line, "LINKLOOKUP ", 11)) {
+    } else if (form->action == 'L') {
         char extra;
-        if (sscanf(line + 11, "%64s %64s %c", q->origin, q->article, &extra) != 2)
+        if (sscanf(args, "%64s %64s %c", q->origin, q->article, &extra) != 2) {
             goto bad;
-        q->action = 'L';
-    } else if (!strncmp(line, "LINKAPPLY ", 10)) {
-        char *fields[10], *at = line + 10;
-        unsigned count = 0;
-        while (at && count < 10) {
-            fields[count++] = at;
-            char *space = strchr(at, ' ');
-            if (space)
-                *space++ = 0;
-            at = space;
         }
-        if (count != 9 || at || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
-            !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64))
-            goto bad;
-        strcpy(q->origin, fields[0]);
-        strcpy(q->article, fields[1]);
+    } else {
         const char *end;
-        if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
+        if (!decimal_content_prefix(args, &q->cursor, &end) || *end) {
             goto bad;
         }
-        if (strcmp(fields[3], "0") &&
-            (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
-            goto bad;
-        }
-        if (!*fields[4] || strlen(fields[4]) > 12)
-            goto bad;
-        for (const char *p = fields[4]; *p; p++)
-            if (*p < '0' || *p > '9')
-                goto bad;
-        q->timestamp = strtoull(fields[4], NULL, 10);
-        if (!q->timestamp || q->timestamp > 253402300799ULL)
-            goto bad;
-        if (strlen(fields[5]) != 1 || !strchr("PTDCW", fields[5][0]))
-            goto bad;
-        q->action = fields[5][0];
-        if (!link_decode(fields[6], q->author, sizeof(q->author)) ||
-            !link_decode(fields[7], q->title, sizeof(q->title)) ||
-            !link_decode(fields[8], output, capacity))
-            goto bad;
-        if (!wire_safe_text(q->author) || !wire_safe_text(q->title))
-            goto bad;
-        for (const unsigned char *p = (const unsigned char *)output; *p; p++)
-            if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127)
-                goto bad;
-    } else
-        goto bad;
+    }
     return 1;
 bad:
     memset(q, 0, sizeof(*q));
     output[0] = 0;
     return 0;
 }
+
 static int registration_json(const ConnectorState *q, char *out, size_t capacity) {
     static const char *const names[] = {[REG_NONE] = "",           [REG_ACTIVE] = "active",
                                         [REG_PENDING] = "pending", [REG_RESERVED] = "reserved",
