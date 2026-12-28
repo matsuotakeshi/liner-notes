@@ -1,12 +1,12 @@
 #include "download.h"
 #include "download_line.h"
+#include "transfer_payload.h"
 #include "download_core.h"
 #include "hex_lower.h"
 #include "reply_text.h"
 #include <string.h>
 #include <stdio.h>
 #include <inttypes.h>
-#include <openssl/evp.h>
 
 static const char *download_error(DownloadOutcome r) {
     switch (r) {
@@ -66,10 +66,8 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         if (status != DOWNLOAD_OK) {
             goto fail;
         }
-        unsigned char encoded[(VAULT_BLOCK + 2) / 3 * 4 + 1];
-        EVP_EncodeBlock(encoded, data.bytes, (int)data.size);
-        snprintf(out, size, "DOWNLOADDATA %u %zu %s\r\n", data.offset, data.size,
-                 data.size ? (char *)encoded : "-");
+        int header = snprintf(out, size, "DOWNLOADDATA %u %zu ", data.offset, data.size);
+        transfer_payload_end(out, size, header, data.bytes, data.size);
         return 1;
     }
     if (command.verb == DOWNLOAD_DONE) {

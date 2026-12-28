@@ -1,5 +1,6 @@
 #include "transfer_line.h"
 #include "download_line.h"
+#include "transfer_payload.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include "vault_reply.h"
@@ -170,13 +171,11 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
                                                : "UPLOADED %u %u %s\r\n",
                  reply->entry.id, reply->entry.size, digest);
     } else if (q->operation == TRANSFER_READ) {
-        unsigned char encoded[(VAULT_BLOCK + 2) / 3 * 4 + 1];
         if (reply->count > VAULT_BLOCK) {
             return VAULT_STORAGE;
         }
-        EVP_EncodeBlock(encoded, reply->bytes, (int)reply->count);
-        snprintf(out, capacity, "FILEDATA %u %u %zu %s\r\n", q->id, q->offset, reply->count,
-                 reply->count ? (char *)encoded : "-");
+        int header = snprintf(out, capacity, "FILEDATA %u %u %zu ", q->id, q->offset, reply->count);
+        transfer_payload_end(out, capacity, header, reply->bytes, reply->count);
     } else if (q->operation == TRANSFER_START) {
         snprintf(out, capacity, "UPLOAD %u\r\n", reply->id);
     } else if (q->operation == TRANSFER_WRITE) {
