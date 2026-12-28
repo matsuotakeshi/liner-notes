@@ -291,7 +291,7 @@
   "src/session_classic.c": "7fc7607e538ce136a2357530047e88de366374df73c0d721b88e75350e146cf6",
   "src/session_commands.c": "1fd40188e7bb33ce382d6eee422fbef8fbf9e7ff3f858d7cfcb3f7c49369f75a",
   "src/session_connector.c": "112ea16198957afdcebac14d7acf36d54c0ff10449d93a64bd3e60f1089817b4",
-  "src/session_editor.c": "1ea20dceefd9e7af3dd998526967521e5c4ca31af840d9fe0f959728700696d7",
+  "src/session_editor.c": "af4a7dddcb449dc194a20f6eb70e298d4ed2b83474ced2549c79f5c6b66dbcba",
   "src/session_extended.c": "f0e9c2e9e746b45c8ba817c625bfee1d1b51a98c599ee64faf850ee442a1f9cf",
   "src/session_mail.c": "603f82ca54daa361202913000c9397aaec4b2b5a8334b95817cb49afef804d2e",
   "src/session_members.c": "48996d7adb436edfb797ae242dbc81c38302d63750c45ef615538944fb8c713f",
@@ -399,7 +399,7 @@
   "scripts/zmodem_host.py": "b73320918c84d459c9d7c850fb35f7ddad73f29274ac2b3ade828d9b667de0c1",
   "src/zmodem_host.c": "4e6b07328e06860d759793269aaeacf2eda05ff2c7dca5efeb5ddb574f9a5281",
   "src/zmodem_host.h": "3896a3fba9a214d29cb9c98c5ec02903b52cc14ff306a1f13ae01e250ff76685",
-  "src/session_web_update.c": "403b44da526968d01ca5fe2afb8c7fd84eee341d248d2c29fc523a0e7e2cb351",
+  "src/session_web_update.c": "fb64f3c35720564a8dbb05da9069df55b0a6abdb859846010c8212398c1dfa12",
   "src/session_web_view.c": "fadfb0fb13e8446215cdcc1d95fa998b7aa3d5cd5ac0264ba0b992d3bfdf8d7b",
   "tests/test_web_connector.py": "4b4f337e01da026f8cf2d58c729a543899d0982de5ec3155119293c0227396c9",
   "tests/test_web_http.py": "e80c6bd778033461921622b507208a73b557ec0dc9f237f2fac38c436bf7ef37",
@@ -469,7 +469,7 @@
   "tests/test_session_classic.c": "61e392fadb46f4ee0ab03f3511225b1848d08d2fadd6b5f144aaac1fd4f83cf9",
   "tests/test_zmodem_relay.py": "3afdc2878a6ca35a5f95eeaf111490b9bb9a49232892ee5c698abf9eeab07214",
   "tests/test_display_resources.py": "c3bd5e36d0845a937ea06f6ee0c2763cb70db71682575b3bbfc864c68218a5ae",
-  "tests/test_session_editor.c": "ac169dcce2c78954eb19c84b5798adb6c838ee3a6b55ad9955a66f59b2632ca6",
+  "tests/test_session_editor.c": "6f635192a406388cdb4abe19faee4891ac66786199adc8d0917f40b7281192ba",
   "tests/test_session_mail.c": "f3aec55549c11df26868e3d9b00e548ad9a13272219e7e6c75e66491bac1127b",
   "tests/test_session_reading.c": "80c65ec65cbe771a6772602fcb61d6e8c9bc5ebdad396788ac055ffd5c0d0241",
   "tests/test_session_chat.c": "8babf26cbc10745f5a91e3ec4440a0803ac48d3681c400ee4683d7aef92f1140",
@@ -834,5 +834,5 @@
   "src/download_report.h": "2fb75f1ea20f4138aed7374b8615a11815f7bffd7e95f8593ea37bf2f5b2c9a7",
   "src/session_check_request.c": "65227ccb07663e19240437ed0c436ab601eb5445102f549ab13fc8ba5b88cd47",
   "src/session_check_request.h": "73661678ec331f41fb997e11c2d7e96a5ca938c2cc35361f74137afc0d11e122",
-  "src/session_vault_request.h": "f1183fa16897ab1113670b90485f102bb366466161e45583d028398189b86f62"
+  "src/session_vault_request.h": "97e62af9fa39a0080820bd2346981492ce0e451e74e83aba02735225de592519"
 }
