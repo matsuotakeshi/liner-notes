@@ -60,7 +60,8 @@ int session_vault_input(RtbbsVaultRoute route, const char *line, RtbbsVaultInput
             continue;
         }
         if (!argument && command->arguments != VAULT_OPTIONAL_NUMBER &&
-            command->arguments != VAULT_OPTIONAL_PATH && command->arguments != VAULT_OPTIONAL_REPORT) {
+            command->arguments != VAULT_OPTIONAL_PATH &&
+            command->arguments != VAULT_OPTIONAL_REPORT) {
             return 0;
         }
         input->action = command->action;
