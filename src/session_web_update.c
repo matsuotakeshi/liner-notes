@@ -2,6 +2,8 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
+#include "session_vault_request.h"
+#include "bounded_text.h"
 #include "session_web_frame.h"
 #include "hex_lower.h"
 #include "session_policy_core.h"
@@ -180,13 +182,6 @@ static const WebAction actions[] = {
     {"settings.save", BOARD_PREFERENCES, 1, 0, 0, 0},
 };
 
-/** Pack a previously bounded path and value using the worker's path|value format. */
-static void prefix_path(OperationRequest *q, const char *path, size_t length, size_t size) {
-    memmove(q->body + length + 1, q->body, size + 1);
-    memcpy(q->body, path, length);
-    q->body[length] = '|';
-}
-
 static int vault_board_action(OperationRequest *q, size_t size) {
     size_t prefix = strlen(q->title);
     if (q->number || !prefix || prefix > VAULT_CATEGORY_BYTES || strchr(q->title, '|') ||
@@ -196,8 +191,7 @@ static int vault_board_action(OperationRequest *q, size_t size) {
     if (q->action == VAULT_CMD_BOARDSIGOP) {
         return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
     }
-    prefix_path(q, q->title, prefix, size);
-    return 1;
+    return session_vault_pair(q, q->title, prefix, q->body, size);
 }
 
 /** Resolve profile fields separately from application-only notes. Only keys are folded. */
@@ -386,10 +380,8 @@ static int resume_editor(const SessionRtbbsState *ui, uint32_t board, OperationR
         q->number = saved->number;
         if (saved->op == 'Y') {
             size_t body = strlen(q->body);
-            if (body > VAULT_GUIDE_BYTES) {
-                return 0;
-            }
-            prefix_path(q, saved->title, strlen(saved->title), body);
+            return body <= VAULT_GUIDE_BYTES &&
+                   session_vault_pair(q, saved->title, strlen(saved->title), q->body, body);
         }
         return 1;
     default:
@@ -644,16 +636,12 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *upd
     BatchSelection *batch = &rtbbs(s)->files.batch;
     const char *op = u->kind + strlen("file.batch_");
     if (!strcmp(op, "match")) {
-        size_t path = strlen(q->title);
-        size_t pattern = strlen(q->body);
-        if (u->id || u->flag || !path || path > VAULT_CATEGORY_BYTES || !pattern ||
-            pattern > BOARD_TITLE || strchr(q->title, '|') || strchr(q->body, '|') ||
-            !text_valid(q->title, 0) || !text_valid(q->body, 0)) {
+        if (u->id || u->flag || !*q->title || !*q->body ||
+            !bounded_text_pipe_field(q->title, VAULT_CATEGORY_BYTES) ||
+            !bounded_text_pipe_field(q->body, BOARD_TITLE) || !text_valid(q->title, 0) ||
+            !text_valid(q->body, 0) || !session_batch_match_request(q, q->title, q->body)) {
             return UPDATE_INVALID;
         }
-        prefix_path(q, q->title, path, pattern);
-        q->op = 'Y';
-        q->action = VAULT_CMD_MATCH;
         update->batch_update = WEB_BATCH_MATCH;
         return UPDATE_SUBMIT;
     }

@@ -20,7 +20,6 @@
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -92,15 +91,16 @@ static void batch_error(Session *s) {
 }
 
 static void batch_match(Session *s, const char *pattern) {
-    if (!*pattern || !bounded_text_line(pattern, 80)) {
+    if (!*pattern || !bounded_text_line(pattern, BOARD_TITLE)) {
         batch_error(s);
         return;
     }
     BoardRequest request = {0};
-    request.op = 'Y';
-    request.action = VAULT_CMD_MATCH;
-    snprintf(request.body, sizeof(request.body), "%s|%s",
-             vault_navigation_path(&rtbbs(s)->files.vault), pattern);
+    const char *path = vault_navigation_path(&rtbbs(s)->files.vault);
+    if (!session_batch_match_request(&request, path, pattern)) {
+        batch_error(s);
+        return;
+    }
     session_impl_submit(s, &request);
 }
 

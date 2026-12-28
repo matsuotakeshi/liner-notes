@@ -21,6 +21,17 @@ int session_batch_edit(BatchSelection *batch, SessionBatchEdit edit, uint32_t id
  * @return Original IDs and count for strict response formatting, before capacity limiting.
  */
 BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback);
+
+/**
+ * @brief Pack a board and file pattern for MATCH after route-specific validation.
+ * @param request Caller-owned request. Preserve board, identity and other fields.
+ * @param path Borrowed nonempty board name or "-", disjoint from the body.
+ * @param pattern Borrowed nonempty pattern, possibly request->body.
+ * @return 1 on success, 0 for missing or oversized fields without changing request.
+ * @note The Web connector rejects embedded separators. RTBBS passes them to the worker.
+ */
+int session_batch_match_request(OperationRequest *request, const char *path, const char *pattern);
+
 /**
  * @brief Fill just the operation, action, file ID and destination of a batch copy.
  * @param request Caller-owned request with any connector context already set.

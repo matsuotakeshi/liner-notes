@@ -916,7 +916,7 @@ test-editor-interface: tests/test_editor_interface.c src/editor_commands.c src/e
 check: test-editor-interface
 
 # Per-session file selection and individual completion receipts.
-runtime test-adapters: src/batch_core.h src/batch_protocol.h src/session_batch_request.h
+runtime test-adapters: src/batch_core.h src/batch_protocol.h src/session_batch_request.h src/session_vault_request.h
 .PHONY: test-batch-core
 test-batch-core: src/app_limits.h tests/test_batch_core.c src/batch_core.c src/batch_core.h src/batch_protocol.c src/batch_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_batch_core.c src/batch_core.c src/batch_protocol.c -o test-batch-core

@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_batch_request.h"
 #include "runtime_limits.h"
+#include "bounded_text.h"
+#include "session_vault_request.h"
 #include "vault_types.h"
 #include "vault_commands.h"
 #include <string.h>
@@ -31,6 +33,18 @@ BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedbac
     memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
     batch_replace(batch, &selected);
     return selected;
+}
+
+int session_batch_match_request(OperationRequest *request, const char *path, const char *pattern) {
+    size_t prefix = bounded_text_length(path, VAULT_CATEGORY_BYTES + 1);
+    size_t size = bounded_text_length(pattern, BOARD_TITLE + 1);
+    if (!prefix || prefix > VAULT_CATEGORY_BYTES || !size || size > BOARD_TITLE ||
+        !session_vault_pair(request, path, prefix, pattern, size)) {
+        return 0;
+    }
+    request->op = 'Y';
+    request->action = VAULT_CMD_MATCH;
+    return 1;
 }
 
 void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
