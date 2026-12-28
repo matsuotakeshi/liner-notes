@@ -154,17 +154,17 @@ static void batch_send(Session *s) {
 }
 
 static int batch_select(BatchSelection *batch, const char *line) {
-    if (!strcmp(line, "BATCH") || !strcmp(line, "BATCH LIST")) {
+    if (!strcmp(line, "LIST")) {
         return 1;
     }
-    if (!strcmp(line, "BATCH CLEAR")) {
+    if (!strcmp(line, "CLEAR")) {
         return session_batch_edit(batch, SESSION_BATCH_CLEAR, 0);
     }
     const char *argument;
     SessionBatchEdit edit;
-    if (command_exact_argument(line, "BATCH ADD", &argument)) {
+    if (command_exact_argument(line, "ADD", &argument)) {
         edit = SESSION_BATCH_ADD;
-    } else if (command_exact_argument(line, "BATCH REMOVE", &argument)) {
+    } else if (command_exact_argument(line, "REMOVE", &argument)) {
         edit = SESSION_BATCH_REMOVE;
     } else {
         return 0;
@@ -211,15 +211,16 @@ static void batch_list(Session *s) {
 }
 
 static void batch_command(Session *s, const char *line) {
+    const char *argument;
     if (!s->core.user) {
         session_impl_emit(s, "ERR login required\r\n");
     } else if (!board_feature_enabled("vault")) {
         session_impl_emit(s, "ERR feature disabled\r\n");
-    } else if (!strncmp(line, "BATCH MATCH ", 12)) {
-        batch_match(s, line + 12);
-    } else if (!strncmp(line, "BATCH COPY ", 11)) {
-        batch_copy(s, line + 11);
-    } else if (!strcmp(line, "BATCH SEND")) {
+    } else if (command_exact_argument(line, "MATCH", &argument) && argument) {
+        batch_match(s, argument);
+    } else if (command_exact_argument(line, "COPY", &argument) && argument) {
+        batch_copy(s, argument);
+    } else if (!strcmp(line, "SEND")) {
         batch_send(s);
     } else if (batch_select(&rtbbs(s)->files.batch, line)) {
         batch_list(s);
@@ -404,8 +405,10 @@ static int raw_command(Session *s, const char *line) {
 }
 
 int session_impl_transfer_command(Session *s, char *line) {
-    if (!strcmp(line, "BATCH") || !strncmp(line, "BATCH ", 6)) {
-        batch_command(s, line);
+    const char *subcommand;
+    if (command_exact_argument(line, "BATCH", &subcommand)) {
+        /* Only a bare BATCH implies LIST. A trailing separator is a syntax error. */
+        batch_command(s, subcommand ? subcommand : "LIST");
         return 1;
     }
     RtbbsTransferInput input;
