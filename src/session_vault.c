@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "bounded_text.h"
 #include "editor_core.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
@@ -285,7 +286,7 @@ static int render_children(Session *s, const OperationPage *page) {
 static int parse_vault_text(BoardRequest *q, const char *text) {
     int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
     size_t limit = query ? 129u : VAULT_CATEGORY_BYTES;
-    if (!*text || strlen(text) > limit || !session_impl_safe_text(text)) {
+    if (!*text || !bounded_text_line(text, limit)) {
         return 0;
     }
     strcpy(query ? q->body : q->title, text);
@@ -300,7 +301,7 @@ static int parse_vault_description(BoardRequest *q, const char *tail) {
         return 0;
     }
     const char *text = tail + 1;
-    if (strlen(text) > VAULT_DESCRIPTION_BYTES || (*text && !session_impl_safe_text(text))) {
+    if (!bounded_text_line(text, VAULT_DESCRIPTION_BYTES)) {
         return 0;
     }
     strcpy(q->body, text);

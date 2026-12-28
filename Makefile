@@ -488,6 +488,7 @@ runtime test-adapters test-member-core test-catalog-group-core test-board-vault:
 test-member-core test-catalog-group-core test-board-vault: src/group_epoch.c
 runtime test-adapters test-member-core test-mail-core test-article-core: src/bounded_text.h
 test-session-core test-session-ui-lifecycle test-runtime-effects: src/bounded_text.h
+test-batch-core test-connector-protocol test-link-core: src/bounded_text.h
 test-catalog-core test-catalog-policy-core: src/bounded_text.h src/catalog_types.h
 runtime test-adapters test-member-core: src/member_core_internal.h src/ui_profile.h src/member_fields.h src/app_limits.h
 runtime test-adapters: src/member_settings_repository.h src/member_core.h src/application_repository.h

@@ -1,4 +1,5 @@
 #include "connector_protocol.h"
+#include "bounded_text.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include "member_login.h"
@@ -6,13 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <openssl/evp.h>
-
-static int wire_safe_text(const char *p) {
-    for (; *p; p++)
-        if ((unsigned char)*p < 32 || (unsigned char)*p == 127)
-            return 0;
-    return 1;
-}
 
 /* The caller has matched both the verb and the negotiated marker. No byte
  * beyond the supplied frame is available, even for SYNC. */
@@ -156,7 +150,8 @@ static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacit
         !link_decode(fields[8], output, capacity)) {
         return 0;
     }
-    if (!wire_safe_text(q->author) || !wire_safe_text(q->title)) {
+    if (!bounded_text_line(q->author, sizeof(q->author) - 1) ||
+        !bounded_text_line(q->title, sizeof(q->title) - 1)) {
         return 0;
     }
     for (const unsigned char *p = (const unsigned char *)output; *p; p++) {
