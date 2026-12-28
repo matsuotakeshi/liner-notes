@@ -134,6 +134,8 @@ static const char *expected_scope;
 static const char *expected_pattern;
 static VaultSearchField expected_field;
 static int expect_news;
+static int calendar_news;
+static unsigned counter_reads;
 static int full_page;
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
@@ -142,6 +144,11 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     assert(!strcmp(q->pattern, expected_pattern));
     assert(expected_scope ? q->scope && !strcmp(q->scope, expected_scope) : !q->scope);
     assert(q->check_scope == (expected_scope && (q->news || *q->pattern)));
+    if (calendar_news) {
+        assert(q->news && q->date_valid && !q->has_until && q->since > 0);
+        *out = (VaultQueryFiles){.next = 14};
+        return outcome;
+    }
     if (q->news) {
         assert(q->date_valid && q->since == 3 && q->has_until && q->until == 20);
     }
@@ -163,9 +170,10 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     return outcome;
 }
 uint64_t downloads_count(uint32_t id) {
-    assert(outcome == VAULT_OK);
+    assert(outcome == VAULT_OK && operations == 1);
+    counter_reads++;
     if (full_page) {
-        assert(id >= 15 && id <= 22);
+        assert(id >= 15 && id <= 22 && id == 14 + counter_reads);
         return UINT64_MAX - id;
     }
     assert(id == 5);
@@ -334,6 +342,7 @@ static void reset(int structured) {
     reply.structured = structured;
     resolutions = 0;
     operations = 0;
+    counter_reads = 0;
     reads = 0;
     logged = 0;
     events[0] = 0;
@@ -496,6 +505,7 @@ static void queries(void) {
                  cases[i].header);
         for (int structured = 0; structured <= 1; structured++) {
             command(cases[i].op, cases[i].arg, structured);
+            assert(operations == 1 && counter_reads == 1);
             assert(!strcmp(reply.text, text) && reply.feedback.page_found &&
                    reply.feedback.page_next == 9);
             if (structured) {
@@ -551,6 +561,52 @@ static void reply_capacity(void) {
     assert(out.failed && !out.used);
 }
 
+static void listing_inputs(void) {
+    expected_field = VAULT_SEARCH_ALL;
+    expected_scope = "apps";
+    expected_pattern = "";
+    expect_news = 1;
+    calendar_news = 1;
+    for (int structured = 0; structured <= 1; structured++) {
+        command(VAULT_CMD_NEWS, "apps|2026-12-01", structured);
+        assert(operations == 1 && !counter_reads && reply.feedback.page_found);
+        assert(!strcmp(reply.text, "FILENEWS apps|2026-12-01\r\nEND NEXT 14\r\n"));
+        assert(reply.feedback.page_next == 14);
+        if (structured) {
+            assert(reply.page.kind == OPERATION_PAGE_FILES && !reply.page.data.files.count);
+            assert(reply.page.data.files.next == 14 && reply.page.vault.kind == VAULT_LIST_NEWS);
+            assert(!strcmp(reply.page.vault.argument, "apps|2026-12-01"));
+        } else {
+            assert(reply.page.kind == OPERATION_PAGE_NONE);
+        }
+        outcome = VAULT_DENIED;
+        command(VAULT_CMD_NEWS, "apps|2026-12-01", structured);
+        failed("ERR vault denied\r\n");
+        assert(operations == 1 && !counter_reads && !reply.feedback.page_next);
+        outcome = VAULT_OK;
+    }
+    calendar_news = 0;
+    expect_news = 0;
+
+    char path[VAULT_CATEGORY_BYTES + 1];
+    memset(path, 'a', sizeof(path) - 1);
+    path[VAULT_CATEGORY_BYTES] = '\0';
+    char argument[VAULT_CATEGORY_BYTES + 8];
+    snprintf(argument, sizeof(argument), "%s|n|m", path);
+    expected_pattern = "n|m";
+    expected_scope = path;
+    expected_field = VAULT_SEARCH_NAME;
+    command(VAULT_CMD_SEARCH_NAME, argument, 1);
+    assert(operations == 1 && counter_reads == 1 && reply.feedback.page_found);
+    assert(!strcmp(reply.page.vault.argument, argument));
+    snprintf(argument, sizeof(argument), "%sx|n|m", path);
+    command(VAULT_CMD_SEARCH_NAME, argument, 1);
+    failed("ERR vault syntax\r\n");
+    assert(!operations && !counter_reads);
+    expected_scope = NULL;
+    puts("PASS: empty calendar page, denied listing, exact scope limit and counter ownership");
+}
+
 static void listing_boundaries(void) {
     expected_scope = NULL;
     expected_pattern = "";
@@ -560,7 +616,7 @@ static void listing_boundaries(void) {
     for (int structured = 0; structured <= 1; structured++) {
         command(VAULT_CMD_LIST, "", structured);
         assert(!reply.feedback.failed && reply.feedback.page_found);
-        assert(reply.feedback.page_next == UINT32_MAX);
+        assert(reply.feedback.page_next == UINT32_MAX && counter_reads == 8);
         assert(reply.page.kind == (structured ? OPERATION_PAGE_FILES : OPERATION_PAGE_NONE));
         const char *line = reply.text;
         assert(!strncmp(line, "FILES\r\n", 7));
@@ -757,6 +813,7 @@ int main(void) {
     board_changes();
     queries();
     reply_capacity();
+    listing_inputs();
     listing_boundaries();
     text_and_reports();
     transfer_tests();
