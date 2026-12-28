@@ -156,15 +156,16 @@ static void begin_transfer(Session *s, const ConnectorEnvelope *envelope) {
     ConnectorBlock *block = &s->connection.connector_block;
     connector_block_clear(block);
     int is_link = envelope->kind == CONNECTOR_LINKBLOCK;
-    uint32_t maximum = is_link ? CONNECTOR_LINK_BLOCK_MAX : CONNECTOR_FILE_BLOCK_MAX;
-    uint32_t bytes;
-    int available = is_link ? link_available(s) : transfer_available(s);
-    if (!available || !block_length(envelope->payload, &bytes) || bytes > maximum) {
-        session_impl_queue_text(s, is_link ? "ERR link syntax\r\n" : "ERR vault syntax\r\n");
-        return;
-    }
     ConnectorBlockKind kind = is_link ? CONNECTOR_LINK_BLOCK : CONNECTOR_FILE_BLOCK;
-    if (connector_block_begin(block, kind, bytes, s->core.now) < 1) {
+    int available = is_link ? link_available(s) : transfer_available(s);
+    uint32_t bytes;
+    int started = 0;
+    if (available && block_length(envelope->payload, &bytes)) {
+        started = connector_block_begin(block, kind, bytes, s->core.now);
+    }
+    if (!started) {
+        session_impl_queue_text(s, is_link ? "ERR link syntax\r\n" : "ERR vault syntax\r\n");
+    } else if (started < 0) {
         session_abort(s);
     }
 }
