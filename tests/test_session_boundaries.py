@@ -51,6 +51,7 @@ PRIVATE_HEADERS = {
     'vault.h',
     'vault_index.h',
     'vault_lookup.h',
+    'vault_live.h',
     'vault_filter.h',
     'vault_policy.h',
     'vault_access.h',
@@ -1030,6 +1031,32 @@ class SessionBoundaries(unittest.TestCase):
             body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \('
         )
 
+    def test_vault_reservations_use_locked_state_and_live_events(self):
+        registration = SRC / 'vault.c'
+        original = tokens(registration.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('vault_upload_finish (', original)
+            return
+        source = SRC / 'vault_upload.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_upload.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_upload.c'), 1)
+        for caller in (registration, source):
+            self.assertIn('vault_live.h', reachable(caller))
+            self.assertIn('vault_access.h', reachable(caller))
+        for name in ('vault.h', 'vault_browse.c', 'vault_snapshot.c', 'vault_index.c'):
+            self.assertNotIn('vault_live.h', reachable(SRC / name))
+        body = tokens(source.read_text(encoding='utf-8'))
+        for op in ('status', 'write', 'write_block', 'finish', 'cancel', 'protocol'):
+            self.assertIn('VaultResult vault_upload_' + op + ' (', body)
+            self.assertNotIn('VaultResult vault_upload_' + op + ' (', original)
+        self.assertIn('VaultResult vault_upload_start_in (', original)
+        self.assertIn('vault_access_existing (', body)
+        self.assertIn('vault_index_append_event (', body)
+        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_entry) \(')
+
     def test_vault_staging_keeps_index_and_authorization_in_the_caller(self):
         source = SRC / 'vault_staging.c'
         journal = SRC / 'vault.c'
@@ -1045,15 +1072,16 @@ class SessionBoundaries(unittest.TestCase):
         allowed = {'vault_staging.h', 'vault_files.h', 'vault_payload.h', 'storage_sqlite.h'}
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
-        self.assertIn('vault_staging.h', reachable(journal))
-        body = tokens(journal.read_text(encoding='utf-8'))
-        for operation in (
-            'vault_create_payload',
-            'vault_link_upload',
-            'vault_payload_resume',
-            'vault_remove_payload',
-        ):
-            self.assertNotIn(operation + ' (', body)
+        for caller in (journal, SRC / 'vault_upload.c'):
+            self.assertIn('vault_staging.h', reachable(caller))
+            body = tokens(caller.read_text(encoding='utf-8'))
+            for operation in (
+                'vault_create_payload',
+                'vault_link_upload',
+                'vault_payload_resume',
+                'vault_remove_payload',
+            ):
+                self.assertNotIn(operation + ' (', body)
 
     def test_vault_disk_usage_has_no_journal_or_session_state(self):
         source = SRC / 'vault_disk_usage.c'
