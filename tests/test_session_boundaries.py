@@ -966,7 +966,9 @@ class SessionBoundaries(unittest.TestCase):
     def test_vault_readers_share_visibility_without_writing_records(self):
         operations = SRC / 'vault.c'
         if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
-            self.assertIn('VaultResult vault_list (', tokens(operations.read_text(encoding='utf-8')))
+            self.assertIn(
+                'VaultResult vault_list (', tokens(operations.read_text(encoding='utf-8'))
+            )
             return
         source = SRC / 'vault_browse.c'
         for target in VAULT_FILE_TARGETS:

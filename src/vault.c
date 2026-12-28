@@ -181,7 +181,8 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     if (r != VAULT_OK) {
         return r;
     }
-    const VaultFileState *file = category ? vault_lookup_published(v, id) : vault_lookup_indexed(v, id);
+    const VaultFileState *file =
+        category ? vault_lookup_published(v, id) : vault_lookup_indexed(v, id);
     if (!file) {
         r = VAULT_NOT_FOUND;
     } else if (!vault_access_pair(&v->catalog, p, file->entry.category, &locked.target)) {
