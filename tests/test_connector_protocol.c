@@ -73,6 +73,16 @@ static void links(void) {
     const char *commands[] = {"LINKSNAP 1", "LINKSCAN 2147483647", "LINKPAGE 001",
                               "LINKLOOKUP origin article"};
     const char actions[] = "SMBL";
+    const char *verbs[] = {"LINKSNAP", "LINKSCAN", "LINKPAGE", "LINKLOOKUP", "LINKAPPLY"};
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+        assert(!link_wire_command(verbs[i]));
+        snprintf(line, sizeof(line), "%sX 1", verbs[i]);
+        assert(!link_wire_command(line));
+        snprintf(line, sizeof(line), "%s ", verbs[i]);
+        assert(link_wire_command(line));
+        assert(!parse(line, &q, body, sizeof(body)));
+        assert(!q.action && !*body);
+    }
     for (size_t i = 0; i < 4; i++) {
         assert(link_wire_command(commands[i]));
         assert(parse(commands[i], &q, body, sizeof(body)));
@@ -95,6 +105,18 @@ static void links(void) {
         assert(!strcmp(q.author, "alice") &&
                !strcmp(q.title, "\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e") &&
                !strcmp(body, "a\r\nb\t"));
+    }
+    snprintf(line, sizeof(line), "LINKAPPLY %s %s 01 002 000000000001 P - - -", token, token);
+    assert(link_wire_command(line) && parse(line, &q, body, sizeof(body)));
+    assert(q.action == 'P' && q.cursor == 1 && q.parent == 2 && q.timestamp == 1);
+    const char *invalid_times[] = {"", "0000000000001", "000", "-1", "+1", "1x", "1.0"};
+    for (size_t i = 0; i < sizeof(invalid_times) / sizeof(invalid_times[0]); i++) {
+        snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 2 %s P - - -", token, token,
+                 invalid_times[i]);
+        memset(&q, 1, sizeof(q));
+        strcpy(body, "previous");
+        assert(!parse(line, &q, body, sizeof(body)));
+        assert(!q.cursor && !q.parent && !q.timestamp && !q.action && !q.origin[0] && !*body);
     }
     const char *tails[] = {
         "7 0 1 P - - -", /* empty strings remain accepted */
