@@ -634,6 +634,21 @@ class SessionBoundaries(unittest.TestCase):
         )
         self.assertNotIn('-> presentation', body)
 
+    def test_web_update_frame_is_session_free(self):
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived runtime predates the separate UPDATE decoder.
+            self.assertNotIn(SRC / 'session_web_frame.c', session_units())
+            return
+        source = SRC / 'session_web_frame.c'
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
+        caller = tokens((SRC / 'session_web_update.c').read_text(encoding='utf-8'))
+        for name in ('session_web_frame_split', 'session_web_frame_decode'):
+            self.assertEqual(caller.count(f'{name} ('), 1)
+
     def test_batch_request_preparation_is_shared_and_session_free(self):
         if not (SRC / 'runtime_queue.c').is_file():
             # The archived pre-split runtime predates this shared interface.
