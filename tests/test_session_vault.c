@@ -75,6 +75,14 @@ static void queries(Session *s) {
     assert(!enter(s, "FILESEARCHFROM", 0).op && !enter(s, "FILESX", 0).op);
     assert(!enter(s, "FILES ", 1).op && !enter(s, "FILE 0", 1).op);
     assert(!enter(s, "FILEAUDIT 2147483647", 1).op);
+    assert(!enter(s, "FILESEARCHFROM 2147483647 term", 1).op);
+    assert(enter(s, "FILESEARCHFROM 2147483646 term", 1).number == 2147483646u);
+    char query[160] = "FILESEARCH ";
+    size_t start = strlen(query);
+    memset(query + start, 'x', 130);
+    assert(!enter(s, query, 1).op);
+    query[start + 129] = 0;
+    assert(strlen(enter(s, query, 1).body) == 129);
     VaultTrace trace = enter(s, "FILES", 1);
     assert(trace.op == 'Y' && trace.action == VAULT_CMD_LIST && !trace.number && trace.structured);
     assert(enter(s, "FILE 2147483646", 1).action == VAULT_CMD_INFO);

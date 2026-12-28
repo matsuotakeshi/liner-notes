@@ -82,6 +82,15 @@ static void test_vault_metadata(Session *s) {
     expect_reply(s, "FILEBOARDNAME Docs", "ERR vault syntax\r\n");
     expect_reply(s, "FILEBOARDSIGOP Docs|NONE!", "ERR vault syntax\r\n");
     expect_reply(s, "FILEINFOEDIT ", "ERR vault syntax\r\n");
+    q = expect_request(s, "FILETYPE 2147483647 2147483647", 'Y', VAULT_CMD_TEXT);
+    assert(q->number == 2147483647u && !strcmp(q->body, "2147483647"));
+    expect_reply(s, "FILETYPE 2147483648", "ERR vault syntax\r\n");
+    q = expect_request(s, "FILEASCII 1 a\200z", 'Y', VAULT_CMD_ASCII);
+    assert(!strcmp(q->body, "A\200Z"));
+    q = expect_request(s, "FILERENAME 1 old\tname", 'Y', VAULT_CMD_RENAME);
+    assert(!strcmp(q->body, "old\tname"));
+    q = expect_request(s, "FILEBOARDOPTIONS |", 'Y', VAULT_CMD_OPTIONS);
+    assert(!strcmp(q->body, "|"));
 }
 
 static void test_extended_vault(Session *s) {
