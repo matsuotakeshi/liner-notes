@@ -182,7 +182,7 @@
   "src/activity_repository.h": "5256df8afec0c5f133c475c06ae5557d8ebf4f0dc70b4b62896ad852c608abd3",
   "src/activity_store.c": "a01aac7f5f94145c1a484a1b1b6c86f2c6658c479265413a94fccd99762ac258",
   "help/en/adminconnections.txt": "9177a5ca1adc528da79fb9b41dae006116e012c38724e91cd10d57328dd6cfed",
-  "src/download.c": "5bd810eddcb1d0ce788a979d0e953294c19a0c0fccd0d52a1a6af48e3f14594c",
+  "src/download.c": "b0bf7ed164ffd5e9a35771f62c6e849100685639c37957602ae43e820f55bd5d",
   "src/download_core.c": "187b1fa399ca6b77478c552a96ccb2487f0bd52439c4876a0b74f36cb5956b8b",
   "src/download_core.h": "beda1c4f0d2c64d841d6f20616f9099d030af1e2dfc07105c2f18b7430a268a9",
   "src/download_protocol.h": "e0b9cc71ea58380e2608b7bbeeee3a5fbe35b21095d1e801272b86e88d65119f",
@@ -815,7 +815,7 @@
   "src/vault_descriptor.h": "3aa29c20046241a6bbe814773b10885a7fd8b8c0b1761342823dbcaedd03be36",
   "src/vaultctl.c": "79cd1e1afbd48aa410d169ce58e9726f72cefb0f46f4b985b2eabfae3638e344",
   "src/download_line.h": "0433ad9f508db6316ab6beec01ed85d14cc4ffb21981b81b0058ed3c3824c0ab",
-  "tests/test_download_core.c": "97a2e5957ad7fa6d93a6b72dd4d163f3128df3cdd7834ba2ecf2ca670c8f5f05",
+  "tests/test_download_core.c": "1f1bd4d60e88598420db64d62c0e8c0078ba0e8e862f3bff39a25dd9b69dadb7",
   "src/transfer_payload.h": "7457e4db598c3c9b4ff74697c62965690365121bdb5a92c1fed86497e795583a",
   "src/transfer_protocol.h": "26ed0b9091077bb9978d2c78985f680fd7c687e4c5acd70ef48cc23322209dab"
 }
