@@ -3131,6 +3131,9 @@ static void vs_file_submenus(void) {
     vs_line(&s, (char[]){"l"});
     const char *first = strstr((char *)output.data, "#42 pending");
     assert(first && strstr(first, "#17 done"));
+    vs_line(&s, (char[]){"D 42x"});
+    vs_line(&s, (char[]){"CLEAR"});
+    assert(files->count == 2 && ui.input == VS_BATCH);
     vs_line(&s, (char[]){"D 42"});
     assert(files->count == 1 && files->ids[0] == 17 && files->done[0]);
     vs_line(&s, (char[]){"C"});
@@ -3174,6 +3177,17 @@ static void batch_list_presentations(void) {
     const char *last = strstr(first, "#17  done");
     assert(last && strstr(last, "Batch download") && net.in_batch);
 
+    /* Only a complete D and a positive decimal argument remove one entry. */
+    BatchSelection initial = *files;
+    net_cock_line(&s, (char[]){"DEL 42"});
+    net_cock_line(&s, (char[]){"D 0"});
+    net_cock_line(&s, (char[]){"D 42x"});
+    assert(files->count == 2);
+    net_cock_line(&s, (char[]){"d 00042"});
+    assert(files->count == 1 && files->ids[0] == 17 && files->done[0] && files->sizes[0] == 13);
+    net_cock_line(&s, (char[]){"c extra"});
+    assert(!files->count && net.in_batch && !s.core.pending);
+
     s.ui_binding.active = session_ui_wwiv();
     s.ui_binding.state = &wwiv;
     wwiv.common.screen = FILER_SCREEN;
@@ -3182,7 +3196,7 @@ static void batch_list_presentations(void) {
     reset(&output);
     wwiv_pds_line(&s, (WwivCommand){"", ""});
     assert(strstr((char *)output.data, "0 selected, 0 bytes"));
-    wwiv.common.files = *files;
+    wwiv.common.files = initial;
     reset(&output);
     wwiv_pds_line(&s, (WwivCommand){"L", ""});
     first = strstr((char *)output.data, "#42  4294967295 B  pending");
@@ -3191,6 +3205,14 @@ static void batch_list_presentations(void) {
     assert(last && strstr(last, "2 selected, 4294967308 bytes"));
     assert(wwiv.pds_batch && !s.core.pending);
     assert(wwiv.common.files.count == 2 && !wwiv.common.files.done[0] && wwiv.common.files.done[1]);
+    files = &wwiv.common.files;
+    wwiv_pds_line(&s, (WwivCommand){"D", "4294967296"});
+    wwiv_pds_line(&s, (WwivCommand){"CANCEL", ""});
+    assert(files->count == 2);
+    wwiv_pds_line(&s, (WwivCommand){"D", "17"});
+    assert(files->count == 1 && files->ids[0] == 42 && files->sizes[0] == UINT32_MAX);
+    wwiv_pds_line(&s, (WwivCommand){"C", "extra"});
+    assert(!files->count && wwiv.pds_batch && !s.core.pending);
 }
 
 /** Quiet mode permits requested help. Automatic reading and password input suppress it. */
