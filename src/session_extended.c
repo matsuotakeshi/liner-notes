@@ -17,7 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100 };
+enum { PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100, APPLICATION_KEY_BYTES = 32 };
+_Static_assert(APPLICATION_KEY_BYTES <= BOARD_TITLE, "application key must fit in title");
 
 static void vault_password_command(Session *s, RtbbsVaultInput input) {
     int set = input.action == VAULT_CMD_PASSWORD;
@@ -190,15 +191,15 @@ static int application_command(Session *s, const char *line) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        const char *field = ++tail, *space = strchr(field, ' ');
-        size_t n = space ? (size_t)(space - field) : strlen(field);
-        if (!n || n > 32 || (space && strlen(space + 1) > PROFILE_TEXT_BYTES)) {
+        /* Application keys preserve case and allow one more byte than profile keys. */
+        const char *value;
+        if (!command_key_value(tail + 1, q.title, APPLICATION_KEY_BYTES + 1, &value) ||
+            (value && !bounded_text_fits(value, PROFILE_TEXT_BYTES))) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        memcpy(q.title, field, n);
-        if (space) {
-            strcpy(q.body, space + 1);
+        if (value) {
+            strcpy(q.body, value);
         }
         int f = profile_field(q.title);
         if (f >= 0) {
@@ -233,23 +234,22 @@ static int member_profile_command(Session *s, const char *line) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
-    const char *space = strchr(++tail, ' ');
     char key[32];
-    size_t n = space ? (size_t)(space - tail) : strlen(tail);
-    if (!n || n >= sizeof(key) || (space && strlen(space + 1) > BOARD_BODY)) {
+    const char *value;
+    if (!command_key_value(tail + 1, key, sizeof(key), &value) ||
+        (value && !bounded_text_fits(value, BOARD_BODY))) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
-    command_upper_bytes(key, tail, n);
-    key[n] = 0;
+    command_upper_bytes(key, key, strlen(key));
     int f = profile_field(key);
     if (f < 0) {
         session_impl_emit(s, "ERR profile field\r\n");
         return 1;
     }
     q.number = (uint32_t)f;
-    if (space) {
-        strcpy(q.body, space + 1);
+    if (value) {
+        strcpy(q.body, value);
     }
     session_impl_submit(s, &q);
     return 1;
@@ -258,16 +258,16 @@ static int member_profile_command(Session *s, const char *line) {
 static int parse_profile_fields(const char *line, BoardRequest *q) {
     const char *tail;
     const char *arg = line + (!strncmp(line, "PROFILEFIND ", 12) ? 12 : 11);
-    const char *space = strchr(arg, ' ');
     char key[32];
-    size_t n = space ? (size_t)(space - arg) : strlen(arg);
-    if (!n || n >= sizeof(key)) {
+    const char *value;
+    if (!command_key_value(arg, key, sizeof(key), &value)) {
         return 0;
     }
-    command_upper_bytes(key, arg, n);
-    key[n] = 0;
+    command_upper_bytes(key, key, strlen(key));
     int field = profile_field(key);
-    const char *value = space ? space + 1 : "";
+    if (!value) {
+        value = "";
+    }
     if (!strncmp(line, "PROFILEFIND ", 12)) {
         q->op = 'Z';
         q->action = EXTRA_PROFILES;

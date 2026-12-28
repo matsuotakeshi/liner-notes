@@ -57,6 +57,26 @@ static inline const char *command_space_argument(const char *line, const char *k
     return !*line || *line == ' ' ? line + strspn(line, " ") : NULL;
 }
 
+/**
+ * @brief Copy one literal key and borrow its optional value.
+ * @param text Unmodified input. Only the first literal space is a separator.
+ * @param key Destination disjoint from text. Case conversion belongs to the caller.
+ * @param capacity Key buffer size including the terminator.
+ * @param value Receives NULL for a bare key or the suffix, possibly empty.
+ * @return One for a nonempty key that fits, zero with both outputs unchanged otherwise.
+ */
+static inline int command_key_value(const char *text, char *key, size_t capacity,
+                                    const char **value) {
+    size_t length = strcspn(text, " ");
+    if (!length || length >= capacity) {
+        return 0;
+    }
+    memcpy(key, text, length);
+    key[length] = 0;
+    *value = text[length] ? text + length + 1 : NULL;
+    return 1;
+}
+
 /** The caller selects a writable NUL-terminated field, not the whole input line. */
 static inline void command_lowercase(char *field) {
     for (unsigned char *p = (unsigned char *)field; *p; p++) {

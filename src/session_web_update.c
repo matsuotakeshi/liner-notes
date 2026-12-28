@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app_limits.h"
+#include "command_word.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
 #include "session_vault_request.h"
@@ -201,11 +202,7 @@ static int profile_action(OperationRequest *q, uint32_t id) {
     if (needs_member != !!id || id > MEMBER_MAX) {
         return 0;
     }
-    for (char *p = q->title; *p; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p -= 'a' - 'A';
-        }
-    }
+    command_upper_bytes(q->title, q->title, strlen(q->title));
     int field = profile_field(q->title);
     if (field < 0) {
         return application && (!strcmp(q->title, "FROMBBS") || !strcmp(q->title, "SYSOPNOTE"));

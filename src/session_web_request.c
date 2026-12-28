@@ -3,6 +3,7 @@
 #include "session_internal.h"
 #include "bounded_text.h"
 #include "app_limits.h"
+#include "command_word.h"
 #include "date_filter.h"
 #include "mail_query.h"
 #include "member_fields.h"
@@ -244,18 +245,15 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
     } else if (id) {
         return 0;
     } else if (!strcmp(kind, "profile_find")) {
-        const char *space = strchr(arg, ' ');
-        char field[32] = {0};
-        if (!space || space == arg || (size_t)(space - arg) >= sizeof(field)) {
+        char field[32];
+        if (!command_key_value(arg, field, sizeof(field), &query) || !query) {
             return 0;
         }
-        memcpy(field, arg, (size_t)(space - arg));
         int index = profile_field(field);
         if (index < 0) {
             return 0;
         }
         q->scope = index + 1;
-        query = space + 1;
     } else if (strcmp(kind, "profiles")) {
         return 0;
     }
