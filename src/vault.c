@@ -360,7 +360,8 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
         return VAULT_LIMIT;
     }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
-        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || SYNC(fd) || !accept_index_record(v, row)) {
+        !journal_write_exact(fd, row, VAULT_RECORD_BYTES) || SYNC(fd) ||
+        !accept_index_record(v, row)) {
         v->broken = 1;
         return VAULT_STORAGE;
     }
