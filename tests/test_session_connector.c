@@ -188,6 +188,30 @@ static void transfer_routes(Session *s) {
     s->ui_binding.active = NULL;
 }
 
+/* A link block already in flight may finish when link access is unavailable.
+ * Only LINKAPPLY reaches the second access check. Other verbs are block errors. */
+static void link_block_routes(Session *s) {
+    ConnectorBlock *block = &s->connection.connector_block;
+    static const char *commands[] = {
+        "LINKSNAP 1", "LINKPAGE 1",   "LINKSCAN 1",  "LINKLOOKUP a b",
+        "LINKAPPLY",  "LINKAPPLYX x", "linkapply x", "FILEPUTBLOCK 1 0 YQ==",
+    };
+    assert(!s->core.board);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        char line[128];
+        size_t bytes = strlen(commands[i]);
+        assert(connector_block_begin(block, CONNECTOR_LINK_BLOCK, bytes, s->core.now) == 1);
+        snprintf(line, sizeof(line), DATA_LINE "%s", commands[i]);
+        expect(s, line, VAULT_ERROR);
+        assert(!block->data);
+    }
+    assert(connector_block_begin(block, CONNECTOR_LINK_BLOCK, 11, s->core.now) == 1);
+    expect(s, DATA_LINE "LINKAPPLY", "");
+    assert(block->data && block->used == 9);
+    expect(s, DATA_LINE " x", "ERR link denied\r\n");
+    assert(!block->data);
+}
+
 static void literal_input(Session *s) {
     rtbbs(s)->editor.editing = 1;
     expect(s, LITERAL_LINE, "CONNECTOR LITERAL READY\r\n");
@@ -240,6 +264,7 @@ void session_connector_test(void) {
     sync_state(s);
     file_blocks(s);
     transfer_routes(s);
+    link_block_routes(s);
     literal_input(s);
     web_block(s);
     interrupted_update(s);
