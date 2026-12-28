@@ -488,7 +488,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
         r = VAULT_DENIED;
     } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
         r = vault_index_append_event(v, locked.index_fd, category ? 'C' : 'H', id, live_origin(p),
-                        category ? category : "");
+                                     category ? category : "");
     }
     CLOSE(locked.index_fd);
     return r;
@@ -1079,8 +1079,8 @@ static VaultResult snapshot_fields(Vault *copy, int out, uint32_t id, const Snap
         if (!fields[i].present) {
             continue;
         }
-        VaultResult r =
-            vault_index_append_event(copy, out, fields[i].action, id, snapshot_origin, fields[i].value);
+        VaultResult r = vault_index_append_event(copy, out, fields[i].action, id, snapshot_origin,
+                                                 fields[i].value);
         if (r != VAULT_OK) {
             return r;
         }
@@ -1112,7 +1112,8 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
     }
     r = vault_index_append_event(copy, out, 'v', id, snapshot_origin, text);
     if (r == VAULT_OK && *board->info) {
-        return vault_index_append_guide(copy, out, id, snapshot_origin, board->info, VAULT_GUIDE_SNAPSHOT);
+        return vault_index_append_guide(copy, out, id, snapshot_origin, board->info,
+                                        VAULT_GUIDE_SNAPSHOT);
     }
     return r;
 }

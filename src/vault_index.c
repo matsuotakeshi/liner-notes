@@ -337,7 +337,8 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
     return VAULT_OK;
 }
 
-VaultResult vault_index_append_entry(Vault *v, int fd, const VaultEntry *entry, VaultEntryKind kind) {
+VaultResult vault_index_append_entry(Vault *v, int fd, const VaultEntry *entry,
+                                     VaultEntryKind kind) {
     unsigned char row[VAULT_RECORD_BYTES];
     vault_record_entry(row, entry, kind);
     return write_record(v, fd, row);
@@ -347,8 +348,8 @@ VaultResult vault_index_append_entry(Vault *v, int fd, const VaultEntry *entry, 
  * Live and offline callers supply different actors and timestamps. Both paths
  * use the index writer for guard checks, space reservation, sync and replay.
  */
-VaultResult vault_index_append_event(Vault *v, int fd, char kind, uint32_t id, VaultEventOrigin origin,
-                               const char *text) {
+VaultResult vault_index_append_event(Vault *v, int fd, char kind, uint32_t id,
+                                     VaultEventOrigin origin, const char *text) {
     VaultEvent e = {0};
     e.action = kind;
     e.file = id;
@@ -363,8 +364,8 @@ VaultResult vault_index_append_event(Vault *v, int fd, char kind, uint32_t id, V
 /** Write the length, fragments and commit in order under one lock and timestamp.
  * The caller handles a failed partial write. No further events may follow it.
  */
-static VaultResult write_guide(Vault *v, int fd, uint32_t id, VaultEventOrigin origin, const char *value,
-                               VaultGuideFormat format) {
+static VaultResult write_guide(Vault *v, int fd, uint32_t id, VaultEventOrigin origin,
+                               const char *value, VaultGuideFormat format) {
     size_t length = strlen(value);
     char text[VAULT_GUIDE_LIVE_BYTES + 1];
     snprintf(text, sizeof(text), "%zu", length);

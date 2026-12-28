@@ -1355,7 +1355,8 @@ static void reservation_budget(void) {
     assert(v);
     v->quota.events = 4;
     register_file(v, 1, "test:a", VAULT_RESERVATION);
-    assert(vault_index_has_room(v, 2) && !vault_index_has_room(v, 3) && !vault_index_has_room(v, SIZE_MAX));
+    assert(vault_index_has_room(v, 2) && !vault_index_has_room(v, 3) &&
+           !vault_index_has_room(v, SIZE_MAX));
     register_file(v, 2, "test:b", VAULT_RESERVATION);
     assert(vault_index_has_room(v, 0) && !vault_index_has_room(v, 1));
     v->quota.events = 3;
@@ -1722,7 +1723,8 @@ static void index_progress(const char *root) {
     syncs_left = 1;
     assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_STORAGE);
     assert(!syncs_left && writer->broken && writer->event_count == 2);
-    assert(writer->loaded == reader->loaded && vault_index_begin(writer, &fd) == VAULT_STORAGE && fd == -1);
+    assert(writer->loaded == reader->loaded && vault_index_begin(writer, &fd) == VAULT_STORAGE &&
+           fd == -1);
     vault_close(reader);
     vault_close(writer);
 }

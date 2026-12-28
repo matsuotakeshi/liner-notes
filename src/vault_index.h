@@ -60,7 +60,8 @@ typedef struct {
  * Each call borrows fd and its input, checks the guard and remaining space,
  * writes and syncs the sealed row, then applies it. Discard a broken handle.
  */
-VaultResult vault_index_append_entry(Vault *v, int fd, const VaultEntry *entry, VaultEntryKind kind);
+VaultResult vault_index_append_entry(Vault *v, int fd, const VaultEntry *entry,
+                                     VaultEntryKind kind);
 VaultResult vault_index_append_event(Vault *v, int fd, char kind, uint32_t id,
                                      VaultEventOrigin origin, const char *text);
 
