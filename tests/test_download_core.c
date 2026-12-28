@@ -634,6 +634,41 @@ static void test_ticket_notification(void) {
     assert(commits == 2 && prune_calls == 1);
 }
 
+/* A short buffer still receives the same terminated prefix. No failure
+ * announces a completed download, including a missing ticket. */
+static void check_download_error(const char *line, const char *expected) {
+    char output[80];
+    size_t length = strlen(expected);
+    assert(length + 2 < sizeof(output));
+    for (size_t capacity = 0; capacity <= length + 2; capacity++) {
+        int failed = 0;
+        uint32_t notified = UINT32_MAX;
+        memset(output, '!', sizeof(output));
+        assert(downloads_command_result(vault, &alice, line, "LINE", output, capacity, &failed,
+                                        &notified));
+        assert(failed && !notified && output[capacity] == '!');
+        if (capacity) {
+            size_t used = length < capacity ? length : capacity - 1;
+            assert(!memcmp(output, expected, used) && !output[used]);
+        }
+    }
+}
+
+static void test_download_error_lines(void) {
+    reset();
+    check_download_error("FILEOPEN x", "ERR vault syntax\r\n");
+    check_download_error("FILEOPEN 2", "ERR vault denied\r\n");
+    check_download_error("FILEOPEN 13", "ERR no file\r\n");
+    check_download_error("FILEFETCH 00000000000000000000000000000000 0", "ERR download ticket\r\n");
+    error_file = 1;
+    check_download_error("FILEOPEN 1", "ERR vault storage\r\n");
+    error_file = 0;
+    for (int i = 0; i < 16; i++) {
+        open_file(&alice);
+    }
+    check_download_error("FILEOPEN 1", "ERR vault busy\r\n");
+}
+
 static void test_command_responses(void) {
     reset();
     hash_byte = 0xaf;
@@ -721,6 +756,7 @@ int main(void) {
     test_download_dispatch();
     test_fetch_replies();
     test_ticket_notification();
+    test_download_error_lines();
     test_command_responses();
     test_protocol_receipts();
     return 0;
