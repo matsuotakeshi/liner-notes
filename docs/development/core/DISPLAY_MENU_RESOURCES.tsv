@@ -1095,13 +1095,13 @@ DISPLAY_TRANSFER_PROTOCOL_FAILED	notices/transfer-protocol-failed.txt	session_tr
 DISPLAY_TRANSFER_PROTOCOL_OK	notices/transfer-protocol-ok.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_RECEIVED	notices/transfer-received.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_RECOVERY	notices/transfer-recovery.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TRANSFER_RESUME_MISMATCH	notices/transfer-resume-mismatch.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TRANSFER_RESUME_NO_PENDING	notices/transfer-resume-no-pending.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_MISMATCH	notices/transfer-resume-mismatch.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_NO_PENDING	notices/transfer-resume-no-pending.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_RESUME_PROTOCOL	notices/transfer-resume-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TRANSFER_RESUME_RECEIVER	notices/transfer-resume-receiver.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_RECEIVER	notices/transfer-resume-receiver.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_SENT	notices/transfer-sent.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_SINGLE_ONLY	notices/transfer-single-only.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TRANSFER_TIMEOUT	notices/transfer-timeout.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_TIMEOUT	notices/transfer-timeout.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_UNAVAILABLE	notices/transfer-unavailable.txt	session_mmm_results.c, session_mmm_transfer.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_TRY_AGAIN	notices/try-again.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_UI_SAVED	notices/ui-saved.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
