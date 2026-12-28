@@ -17,6 +17,8 @@
 typedef struct {
     char text[2048];
     int written;
+    int op;
+    char body[128];
 } Response;
 
 static int capture(void *context, const char *data, size_t bytes) {
@@ -127,6 +129,65 @@ static void file_blocks(Session *s) {
     assert(!block->data);
 }
 
+static void observe_transfer(Session *s, OperationRequest *request) {
+    Response *reply = s->connection.io.context;
+    assert(!reply->op && !s->connection.connector_block.data);
+    assert(strlen(request->body) < sizeof(reply->body));
+    reply->op = request->op;
+    strcpy(reply->body, request->body);
+}
+
+/* Inspect the request before a busy Core declines it. A block is detached
+ * before dispatch, and the editor may have changed during DATA reception. */
+static void transfer_routes(Session *s) {
+    static const SessionUiAdapter observer = {.prepare_request = observe_transfer,
+                                              .emit = session_impl_queue_text};
+    static const struct {
+        const char *command;
+        int editing;
+        int op;
+    } blocks[] = {
+        {"FILEPUTBLOCK 8 0 MixedCase", 0, '$'},
+        {"FILEPUTBLOCK 8 0 MixedCase", 1, 0},
+        {"MFILEPUTBLOCK 8 0 MixedCase", 0, BOARD_MAIL_TRANSFER},
+        {"MFILEPUTBLOCK 8 0 MixedCase", 1, BOARD_MAIL_TRANSFER},
+        {"FILEPUTBLOCK ", 0, '$'},
+        {"MFILEPUTBLOCK", 0, 0},
+        {"FILEPUTBLOCK", 0, 0},
+        {"FILEPUTBLOCKX 1", 0, 0},
+        {"MFILEPUT 8 0 x", 0, 0},
+        {"FILEGETBLOCK 8 0", 0, 0},
+    };
+    s->ui_binding.active = &observer;
+    s->core.wake = s->core.now + 1;
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(*blocks); i++) {
+        const char *command = blocks[i].command;
+        char line[128];
+        snprintf(line, sizeof(line), BLOCK_LINE "%zu", strlen(command));
+        expect(s, line, "");
+        snprintf(line, sizeof(line), DATA_LINE "%.5s", command);
+        expect(s, line, "");
+        assert(s->connection.connector_block.used == 5);
+        rtbbs(s)->editor.editing = blocks[i].editing;
+        snprintf(line, sizeof(line), DATA_LINE "%s", command + 5);
+        Response reply;
+        receive_line(s, line, 1, &reply);
+        assert(s->core.active && !s->connection.connector_block.data);
+        assert(reply.op == blocks[i].op);
+        assert(!strcmp(reply.text, reply.op ? "ERR board busy\r\n" : VAULT_ERROR));
+        if (reply.op) {
+            assert(!strcmp(reply.body, command + (reply.op == BOARD_MAIL_TRANSFER)));
+        }
+        rtbbs(s)->editor.editing = 0;
+    }
+    Response reply;
+    receive_line(s, "CONNECTOR TRANSFER " MARKER " MFILEGET 7 0", 1, &reply);
+    assert(reply.op == BOARD_MAIL_TRANSFER && !strcmp(reply.body, "FILEGET 7 0"));
+    assert(!strcmp(reply.text, "ERR board busy\r\n"));
+    s->core.wake = 0;
+    s->ui_binding.active = NULL;
+}
+
 static void literal_input(Session *s) {
     rtbbs(s)->editor.editing = 1;
     expect(s, LITERAL_LINE, "CONNECTOR LITERAL READY\r\n");
@@ -178,6 +239,7 @@ void session_connector_test(void) {
     negotiation(s);
     sync_state(s);
     file_blocks(s);
+    transfer_routes(s);
     literal_input(s);
     web_block(s);
     interrupted_update(s);
