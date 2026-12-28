@@ -2,6 +2,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
+#include "decimal_input.h"
 #include "hex_lower.h"
 #include "session_policy_core.h"
 #include "utf8_scalar.h"
@@ -87,22 +88,28 @@ static int text_valid(const char *text, int multiline) {
     return !multiline || !line;
 }
 
-static int attachments(char *csv, MailAttachments *out) {
-    if (!*csv)
+/** Read one intact UPDATE field. Publish the ordered IDs only after the last
+ * item passes validation. The mail worker checks file ownership. */
+static int attachments(const char *csv, MailAttachments *out) {
+    MailAttachments items = {0};
+    if (!*csv) {
+        *out = items;
         return 1;
-    for (;;) {
-        char *next = strchr(csv, ',');
-        if (next)
-            *next = 0;
-        uint32_t id;
-        if (out->count == MAIL_ATTACH_MAX || !number(csv, &id) || !id || id > VAULT_ID_MAX ||
-            mail_has(out, id))
-            return 0;
-        out->ids[out->count++] = id;
-        if (!next)
-            return 1;
-        csv = next + 1;
     }
+    while (items.count < MAIL_ATTACH_MAX) {
+        uint32_t id;
+        const char *end = decimal_prefix(csv, 1, VAULT_ID_MAX, &id);
+        if (!end || (*end && *end != ',') || mail_has(&items, id)) {
+            return 0;
+        }
+        items.ids[items.count++] = id;
+        if (!*end) {
+            *out = items;
+            return 1;
+        }
+        csv = end + 1;
+    }
+    return 0;
 }
 
 static int conference_action(OperationRequest *q, const char *kind, uint32_t room,
