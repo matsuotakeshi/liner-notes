@@ -1652,6 +1652,47 @@ static void index_initialization(const char *root) {
     assert(vault_init(dir) == VAULT_OK);
 }
 
+/* Rejecting a write is recoverable. Once I/O starts, only complete records
+ * advance a handle's cursor, even when another handle has a longer prefix. */
+static void index_progress(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/progress", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *writer = NULL, *reader = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &writer) == VAULT_OK);
+    assert(vault_open(dir, &reader) == VAULT_OK);
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    unsigned remaining = 0;
+    vault_set_guard(writer, allow_until, &remaining);
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_DENIED);
+    vault_set_guard(writer, NULL, NULL);
+    writer->quota.events = 0;
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_LIMIT);
+    assert(!writer->broken && !writer->event_count && writer->loaded == VAULT_HEADER_BYTES);
+
+    writer->quota.events = 3;
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(writer, &manager, "", "all", "all") == VAULT_OK);
+    assert(writer->event_count == 2);
+    assert(writer->loaded == VAULT_HEADER_BYTES + 2 * VAULT_RECORD_BYTES);
+    int fd = -1;
+    reads_left = 3; /* Header and first row succeed. */
+    assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1 && !reads_left);
+    assert(reader->broken && reader->event_count == 1);
+    assert(reader->loaded == VAULT_HEADER_BYTES + VAULT_RECORD_BYTES);
+    assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1);
+    vault_close(reader);
+    assert(vault_open(dir, &reader) == VAULT_OK);
+    assert(reader->loaded == writer->loaded && reader->event_count == writer->event_count);
+
+    syncs_left = 1;
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_STORAGE);
+    assert(!syncs_left && writer->broken && writer->event_count == 2);
+    assert(writer->loaded == reader->loaded && begin(writer, &fd) == VAULT_STORAGE && fd == -1);
+    vault_close(reader);
+    vault_close(writer);
+}
+
 /* The reader sees each new record once. After a failed replay its borrowed
  * cache is unusable even if the original file is restored under the same name. */
 static void index_reload(const char *root, const char *source) {
@@ -1788,6 +1829,7 @@ int main(int argc, char **argv) {
     vault_directory_contract(argv[1], source);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
+    index_progress(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
     copy_disk_usage(argv[1], source);
