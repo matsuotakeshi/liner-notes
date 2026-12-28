@@ -417,11 +417,8 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
         int action;
         int continuation;
     } listings[] = {
-        {"NEWS", EXTRA_NEWS, 0},
-        {"NEWSFROM", EXTRA_NEWS, 1},
-        {"FIND", EXTRA_FIND, 0},
-        {"FINDFROM", EXTRA_FIND, 1},
-        {"SCAN", EXTRA_SCAN, 0},
+        {"NEWS", EXTRA_NEWS, 0},     {"NEWSFROM", EXTRA_NEWS, 1}, {"FIND", EXTRA_FIND, 0},
+        {"FINDFROM", EXTRA_FIND, 1}, {"SCAN", EXTRA_SCAN, 0},
     };
     const char *arg, *tail;
     if (command_exact_argument(line, "WITHDRAW", &arg) && arg) {
