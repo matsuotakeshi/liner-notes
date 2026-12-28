@@ -785,6 +785,12 @@ static void binary_chunk_limits(void) {
         assert(!memcmp(reply.text + sizeof(header), payload, lengths[i]));
         assert(reply.text[reply.binary_size] == '!');
     }
+    /* A broken backend cannot publish an oversized binary payload. */
+    reset(1);
+    binary_read_size = 769;
+    vault_bridge_binary(identity, &request, &reply);
+    failed("ERR vault storage\r\n");
+    assert(resolutions == 1 && operations == 1);
     binary_read_size = SIZE_MAX;
     request.action = 'W';
     request.scope = 768;

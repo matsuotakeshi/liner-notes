@@ -167,6 +167,23 @@ static void invalid_frames(void) {
         assert(feed(&r, wire, size, 2, &f) == -1);
     }
 }
+static void data_payload(void) {
+    const unsigned char body[] = {0, 'D', 0xff};
+    const unsigned char expected[] = {'D', 1, 2, 3, 4, 0x89, 0xab, 0xcd, 0xef, 0, 'D', 0xff};
+    unsigned char output[sizeof(expected)];
+    for (size_t capacity = 0; capacity < sizeof(output); capacity++) {
+        memset(output, '!', sizeof(output));
+        assert(!binary_v1_data_payload(output, capacity, 0, 0, body, sizeof(body)));
+        for (size_t i = 0; i < sizeof(output); i++) {
+            assert(output[i] == '!');
+        }
+    }
+    assert(!binary_v1_data_payload(output, sizeof(output), 0, 0, body, SIZE_MAX));
+    assert(binary_v1_data_payload(output, sizeof(output), 0x01020304, 0x89abcdef, body,
+                                  sizeof(body)) == sizeof(expected));
+    assert(!memcmp(output, expected, sizeof(expected)));
+}
+
 static void output(void) {
     unsigned char guarded[16];
     size_t written;
@@ -195,6 +212,7 @@ int main(void) {
     frames();
     file_frame_boundaries();
     invalid_frames();
+    data_payload();
     output();
     puts(
         "PASS connector Core: block ownership/replacement/bounds/deadlines, frame fragmentation/isolation/validation and output encoding");
