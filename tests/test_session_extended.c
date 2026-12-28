@@ -117,6 +117,15 @@ static void test_vault_settings(Session *s) {
 
     expect_reply(s, "FILEBOARDPASS", NULL);
     expect_reply(s, "FILEUNLOCK", NULL);
+    char unlock[64] = "FILEUNLOCK ";
+    size_t prefix = strlen(unlock);
+    memset(unlock + prefix, 'p', 49);
+    expect_reply(s, unlock, "ERR command\r\n");
+    assert(!rtbbs(s)->auth.password_mode);
+    unlock[prefix + 48] = 0;
+    expect_reply(s, unlock, "PASSWORD\r\n");
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, unlock + prefix));
+    rtbbs(s)->auth.password_mode = 0;
     expect_reply(s, "FILEUNLOCK Docs NONE CONFIRM", "ERR command\r\n");
     assert(!rtbbs(s)->auth.password_mode);
     expect_reply(s, "FILEUNLOCK Docs", "PASSWORD\r\n");

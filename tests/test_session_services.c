@@ -91,6 +91,13 @@ static void management(Session *s) {
     assert(trace.action == 's' && !trace.cursor);
     assert(!enter(s, "SIGOP 1 0", 1).op);
     assert(enter(s, "FILEBOARDINFO games", 1).action == VAULT_CMD_BOARDINFO);
+    char info[64] = "FILEBOARDINFO ";
+    size_t prefix = strlen(info);
+    memset(info + prefix, 'p', 49);
+    assert(!enter(s, info, 1).op);
+    info[prefix + 48] = 0;
+    trace = enter(s, info, 1);
+    assert(trace.action == VAULT_CMD_BOARDINFO && !strcmp(trace.title, info + prefix));
     assert(!enter(s, "FILEBOARDSET games\tinvalid", 1).op);
     assert(!enter(s, "DISCONNECT 3", 1).op);
     assert(!enter(s, "DISCONNECT 3 CONFIRM ", 1).op);

@@ -232,6 +232,23 @@ static void match_completion(Session *s) {
     free(result);
 }
 
+static void vault_path_limits(Session *s) {
+    char path[99] = {0};
+    memset(path, '6', 98); /* 49 hex-encoded bytes */
+    for (size_t skip = 0; skip <= 2; skip += 2) {
+        char fields[160];
+        const char *reply = skip ? BUSY : SYNTAX;
+        snprintf(fields, sizeof(fields), "file.category|0|7|0|0||||%s", path + skip);
+        send_update(s, fields, 0, reply);
+        snprintf(fields, sizeof(fields), "file.copy|0|7|0|0||||%s", path + skip);
+        send_update(s, fields, 0, reply);
+        snprintf(fields, sizeof(fields), "admin.file_name|0|0|0|0|||%s|41", path + skip);
+        send_update(s, fields, 0, reply);
+        snprintf(fields, sizeof(fields), "file.batch_match|0|0|0|0|||%s|2a", path + skip);
+        send_update(s, fields, 0, reply);
+    }
+}
+
 static void accepted_frames(Session *s) {
     static const char *const fields[] = {
         "admin.move|0|1|2|1||||",
@@ -277,6 +294,7 @@ void web_update_test(void) {
     s->core.board_enabled = 1;
     s->core.board = 2;
     invalid_frames(s);
+    vault_path_limits(s);
     accepted_frames(s);
     confirmation(s);
     state_checks(s);

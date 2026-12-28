@@ -221,6 +221,15 @@ static void fields(OperationRequest *q) {
 }
 
 static void lengths(OperationRequest *q) {
+    char filter[52];
+    memset(filter, 'p', 49);
+    strcpy(filter + 49, "|x");
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_search", 0, 0, filter));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "file_search", 0, 0, filter + 1));
+    assert(!strcmp(q->body, filter + 1));
+
     static const struct {
         const char *name;
         size_t limit;
