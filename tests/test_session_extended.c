@@ -339,6 +339,39 @@ static void test_extended_transfer(Session *s) {
     s->core.user = 1;
 }
 
+static void test_profile_commands(Session *s) {
+    const char *unmatched[] = {
+        "BIOEDIT ",   "BUFFER ",   "BUFFER CLEAR ",          "PROFILEFIND",  "PROFILEVIS",
+        "PROFILESET", "GROUPMOVE", "GROUPMOVE\t1 2 CONFIRM", "PROFILESETX x"};
+    for (size_t i = 0; i < sizeof(unmatched) / sizeof(unmatched[0]); i++) {
+        expect_reply(s, unmatched[i], NULL);
+    }
+    const char *invalid[] = {"PROFILEFIND ", "PROFILEVIS ",           "PROFILESET ",
+                             "GROUPMOVE ",   "GROUPMOVE 1 2 confirm", "GROUPMOVE 1 2 CONFIRM "};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        expect_reply(s, invalid[i], "ERR profile text\r\n");
+    }
+    assert(expect_request(s, "BIOEDIT", ')', 'I')->number == 1);
+    assert(expect_request(s, "BUFFER", ')', 'I')->number == 2);
+    expect_request(s, "BUFFER CLEAR", ')', 'C');
+    const OperationRequest *q = expect_request(s, "GROUPMOVE 01 002 CONFIRM", ')', 'G');
+    assert(q->number == 1 && q->cursor == 2);
+    rtbbs(s)->reading.profile_walk.active = 1;
+    q = expect_request(s, "PROFILEFIND Handle Mixed Case", 'Z', EXTRA_PROFILES);
+    assert(q->notes_unread && q->scope == 1 && !strcmp(q->title, "Mixed Case"));
+    ProfileWalk *walk = &rtbbs(s)->reading.profile_walk;
+    assert(walk->pending && walk->query.field == 1 && !strcmp(walk->query.query, "Mixed Case"));
+    profile_walk_complete(walk, 37);
+    ExtendedTrace *trace = s->connection.io.context;
+    memset(trace, 0, sizeof(*trace));
+    session_impl_profile_continue(s);
+    q = &trace->request;
+    assert(walk->pending && q->op == 'Z' && q->action == EXTRA_PROFILES && q->notes_unread);
+    assert(q->scope == 1 && !q->number && q->cursor == 37 && !strcmp(q->title, "Mixed Case"));
+    assert(!s->core.pending && !strcmp(trace->reply, "ERR board busy\r\n"));
+    profile_walk_reset(walk);
+}
+
 static void test_profile_arguments(Session *s) {
     const OperationRequest *q = expect_request(s, "APPLICATIONSET 4 location  Mixed ", '}', 'a');
     assert(q->number == 4 && !strcmp(q->title, "location") && !strcmp(q->body, " Mixed "));
@@ -549,6 +582,7 @@ void session_extended_test(void) {
     test_extended_vault(s);
     test_vault_metadata(s);
     test_extended_transfer(s);
+    test_profile_commands(s);
     test_profile_arguments(s);
     test_extended_members(s);
     check_pages(s);
