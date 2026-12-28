@@ -210,6 +210,43 @@ static void child_receipts(Session *s) {
     free(result);
 }
 
+static void capture_guide(Session *s, OperationRequest *q) {
+    VaultTrace *trace = s->connection.io.context;
+    const OperationRequest *draft = &rtbbs(s)->editor.draft;
+    assert(q->op == 'Y' && q->action == VAULT_CMD_BOARDGUIDE);
+    assert(strlen(q->body) == 48 + 1 + 8192);
+    assert(!memcmp(q->body, draft->title, 48) && q->body[48] == '|');
+    assert(!strcmp(q->body + 49, draft->body));
+    trace->op = q->op;
+}
+
+static void guide_limits(Session *s) {
+    static const SessionUiAdapter observer = {
+        .name = "rtbbs", .prepare_request = capture_guide, .emit = emit, .prompt = prompt};
+    const SessionUiAdapter *previous = s->ui_binding.active;
+    VaultTrace trace = {0};
+    s->connection.io.context = &trace;
+    s->ui_binding.active = &observer;
+    SessionEditor *editor = &rtbbs(s)->editor;
+    editor->editing = 1;
+    editor->draft.op = 'Y';
+    editor->draft.action = VAULT_CMD_BOARDGUIDE;
+    memset(editor->draft.title, 'd', 48);
+    editor->draft.title[48] = 0;
+    memset(editor->draft.body, 'x', 8192);
+    editor->draft.body[8192] = 0;
+    char save[] = "/SAVE";
+    assert(session_impl_editor_input(s, save) && trace.op == 'Y');
+    assert(editor->editing && !s->core.pending && strlen(editor->draft.body) == 8192);
+    memset(&trace, 0, sizeof(trace));
+    strcpy(editor->draft.body + 8192, "y");
+    assert(session_impl_editor_input(s, save) && !trace.op);
+    assert(!strcmp(trace.output, "ERR profile text\r\n"));
+    assert(editor->editing && strlen(editor->draft.body) == 8193);
+    s->ui_binding.active = previous;
+    s->connection.io.context = NULL;
+}
+
 void session_vault_test(void) {
     static const SessionUiAdapter observer = {
         .name = "rtbbs", .prepare_request = capture, .emit = emit, .prompt = prompt};
@@ -229,6 +266,7 @@ void session_vault_test(void) {
     changes(s);
     receipts(s);
     child_receipts(s);
+    guide_limits(s);
     free(state);
     free(s);
 }

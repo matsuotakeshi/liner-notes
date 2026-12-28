@@ -1,5 +1,6 @@
 /* CONNECTOR UPDATE frames stop at a busy queue. No worker or live account is needed. */
 #include "session_internal.h"
+#include "vault_commands.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +40,7 @@ static void check_reply(const Reply *reply, int ok, const char *message) {
 }
 
 static void send_update(Session *s, const char *fields, int ok, const char *message) {
-    char payload[1024];
+    char payload[2 * 8193 + 128];
     int length = snprintf(payload, sizeof(payload), NONCE "|%s", fields);
     assert(length > 0 && (size_t)length < sizeof(payload));
     Reply reply = {0};
@@ -303,6 +304,29 @@ static void vault_path_limits(Session *s) {
     }
 }
 
+static void guide_limits(Session *s) {
+    SessionEditor *editor = &rtbbs(s)->editor;
+    editor->editing = 1;
+    editor->draft.op = 'Y';
+    editor->draft.action = VAULT_CMD_BOARDGUIDE;
+    strcpy(editor->draft.title, "games");
+    char fields[2 * 8193 + 64] = "editing|0|0|0|0|||41|";
+    char *body = fields + strlen(fields);
+    /* 128 hex-encoded lines of 62 letters and CRLF. */
+    for (int i = 0; i < 128; i++) {
+        memset(body, '4', 124);
+        memcpy(body + 124, "0d0a", 4);
+        body += 128;
+    }
+    *body = 0;
+    send_update(s, fields, 0, BUSY);
+    strcpy(body - 4, "610d0a");
+    send_update(s, fields, 0, SYNTAX);
+    assert(editor->editing && !strcmp(editor->draft.title, "games"));
+    editor->editing = 0;
+    memset(&editor->draft, 0, sizeof(editor->draft));
+}
+
 static void accepted_frames(Session *s) {
     static const char *const fields[] = {
         "admin.move|0|1|2|1||||",
@@ -351,6 +375,7 @@ void web_update_test(void) {
     s->core.board = 2;
     invalid_frames(s);
     vault_path_limits(s);
+    guide_limits(s);
     accepted_frames(s);
     confirmation(s);
     state_checks(s);
