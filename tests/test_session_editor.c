@@ -1,6 +1,8 @@
 /* Drive the RTBBS editor with real drafts and observe requests before enqueue. */
 #include "app_limits.h"
 #include "session_internal.h"
+#include "vault_commands.h"
+#include "vault_types.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,6 +201,26 @@ static void document_destinations(Session *s) {
     EditorTrace trace = enter(s, ".");
     assert(trace.op == 'Y' && !strcmp(trace.body, "BIO|Profile\r\n"));
     assert(!strcmp(e->draft.body, "Profile\r\n"));
+    enter(s, "/CANCEL");
+
+    e->editing = 1;
+    e->draft.op = 'Y';
+    e->draft.action = VAULT_CMD_BOARDGUIDE;
+    e->draft.number = 7;
+    memset(e->draft.title, 'x', VAULT_CATEGORY_BYTES + 1);
+    e->draft.title[VAULT_CATEGORY_BYTES + 1] = 0;
+    strcpy(e->draft.body, "A|B\r\n");
+    trace = enter(s, "/SAVE");
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_BOARDGUIDE && trace.number == 7);
+    assert(!memcmp(trace.body, e->draft.title, VAULT_CATEGORY_BYTES));
+    assert(!strcmp(trace.body + VAULT_CATEGORY_BYTES, "|A|B\r\n"));
+    assert(e->editing && !strcmp(e->draft.body, "A|B\r\n"));
+    assert(strlen(e->draft.title) == VAULT_CATEGORY_BYTES + 1);
+    memset(e->draft.body, 'x', VAULT_GUIDE_BYTES + 1);
+    e->draft.body[VAULT_GUIDE_BYTES + 1] = 0;
+    trace = enter(s, ".");
+    assert(!trace.op && !strcmp(trace.output, "ERR profile text\r\n"));
+    assert(e->editing && strlen(e->draft.body) == VAULT_GUIDE_BYTES + 1);
     enter(s, "/CANCEL");
 
     e->editing = 1;
