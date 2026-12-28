@@ -180,6 +180,38 @@ static void command_shapes(const Principal *actor) {
     }
 }
 
+/* Leading zeroes count toward the line limit even though the file ID is 7.
+ * The caller owns the entire line, including separators and the final NUL. */
+static void request_boundaries(const Principal *actor) {
+    static char line[90002];
+    static char original[sizeof(line)];
+    const char prefix[] = "FILEPUTBLOCK ";
+    const char suffix[] = "7 0005 /wA=";
+    ExpectedRequest expected = {TRANSFER_WRITE, 2, 0};
+    TransferBackend backend = {&expected, inspect_request};
+    char out[64];
+    for (size_t length = 89999; length <= 90001; length++) {
+        memset(line, '0', length);
+        memcpy(line, prefix, sizeof(prefix) - 1);
+        memcpy(line + length - (sizeof(suffix) - 1), suffix, sizeof(suffix));
+        memcpy(original, line, length + 1);
+        VaultResult status = transfer_line_result(backend, actor, line, out, sizeof(out), NULL);
+        assert(status == (length <= 90000 ? VAULT_DENIED : VAULT_INVALID));
+        assert(!memcmp(line, original, length + 1));
+    }
+    assert(expected.calls == 2);
+    const char *bad[] = {"FILEPUTBLOCK 7x 5 /wA=", "FILEPUTBLOCK 7 5x /wA=",
+                         "FILEPUTBLOCK 7  5 /wA=", "FILEPUTBLOCK 7 5 /wA= ",
+                         "FILESTARTIN 2x " EXAMPLE_HASH " eA== - Y2F0",
+                         "FILESTARTIN 2 " EXAMPLE_HASH " eA== -x Y2F0",
+                         "FILESTARTIN 2 " EXAMPLE_HASH " eA==  Y2F0"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        assert(transfer_line_result(backend, actor, bad[i], out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+    }
+    assert(expected.calls == 2);
+}
+
 /* Encode zero bytes with canonical Base64 padding, including a partial quartet. */
 static void upload_limits(const Principal *actor) {
     static char line[90001];
@@ -313,6 +345,7 @@ int main(void) {
     rejected_transfers(&p);
     check_frames(&p);
     command_shapes(&p);
+    request_boundaries(&p);
     upload_limits(&p);
     upload_quartets(&p);
     block_replies(&p);
