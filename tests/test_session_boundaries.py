@@ -973,7 +973,9 @@ class SessionBoundaries(unittest.TestCase):
         for name in source_names('VAULT_SOURCES'):
             source = ROOT / name
             body = tokens(source.read_text(encoding='utf-8'))
-            self.assertNotRegex(body, r'\b(?:_close|_commit|storage_close|storage_sync|close|fsync)\b')
+            self.assertNotRegex(
+                body, r'\b(?:_close|_commit|storage_close|storage_sync|close|fsync)\b'
+            )
             if re.search(r'\bvault_(?:close|sync)_fd \(', body):
                 self.assertIn(descriptor.name, includes(source))
 
@@ -1206,7 +1208,13 @@ class SessionBoundaries(unittest.TestCase):
             self.assertEqual(compile_recipe(target).count('src/vault_staging.c'), copies, target)
         faults = ROOT / 'tests' / 'test_vault_publication.c'
         self.assertEqual(includes(faults).count('../src/vault_staging.c'), 1)
-        allowed = {'vault_staging.h', 'vault_files.h', 'vault_descriptor.h', 'vault_payload.h', 'storage_sqlite.h'}
+        allowed = {
+            'vault_staging.h',
+            'vault_files.h',
+            'vault_descriptor.h',
+            'vault_payload.h',
+            'storage_sqlite.h',
+        }
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         for caller in (journal, SRC / 'vault_upload.c', SRC / 'vault_file_edit.c'):
