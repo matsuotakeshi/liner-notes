@@ -13,6 +13,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "menu.h"
 #include "member_core.h"
 #include "chat.h"
@@ -111,7 +112,7 @@ int session_impl_menu_settings_command(Session *s, char *line) {
     }
     if (!s->core.user && (!strcmp(line, "HANDLE") || !strncmp(line, "HANDLE ", 7))) {
         if (line[6]) {
-            if (!session_impl_safe_text(line + 7) || !*(line + 7) || strlen(line + 7) > 25) {
+            if (!*(line + 7) || !bounded_text_line(line + 7, 25)) {
                 session_impl_emit(s, "ERR profile text\r\n");
                 return 1;
             }

@@ -6,6 +6,7 @@
 #include "list_navigation_core.h"
 #include "member_fields.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_transfer_input.h"
 #include "session_policy_core.h"
 #include "session_display.h"
@@ -58,7 +59,7 @@ static int vault_navigation_command(Session *s, const char *line) {
     if (!path) {
         path = children ? vault_navigation_path(vault) : "-";
     }
-    if (!*path || strlen(path) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(path)) {
+    if (!*path || !bounded_text_line(path, VAULT_CATEGORY_BYTES)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }
@@ -347,7 +348,7 @@ static int parse_vault_board_fields(const char *arg, BoardRequest *q) {
         }
         memcpy(q->title, arg, (size_t)(bar - arg));
     } else {
-        if (strlen(arg) > 129 || !session_impl_safe_text(arg)) {
+        if (!bounded_text_line(arg, 129)) {
             return 0;
         }
         strcpy(q->body, arg);
@@ -360,7 +361,7 @@ static int parse_vault_metadata(BoardRequest *q, const char *arg) {
         return parse_vault_board_fields(arg, q);
     }
     if (q->action == VAULT_CMD_BOARDEDIT) {
-        if (!*arg || strlen(arg) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(arg)) {
+        if (!*arg || !bounded_text_line(arg, VAULT_CATEGORY_BYTES)) {
             return 0;
         }
         strcpy(q->body, arg);
@@ -384,7 +385,7 @@ static int parse_vault_metadata(BoardRequest *q, const char *arg) {
     const char *value = tail + 1;
     switch (q->action) {
     case VAULT_CMD_COPY:
-        if (strlen(value) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(value)) {
+        if (!bounded_text_line(value, VAULT_CATEGORY_BYTES)) {
             return 0;
         }
         strcpy(q->body, value);
@@ -515,7 +516,7 @@ static int profile_shortcut(Session *s, const char *line) {
         size_t n = strlen(fields[i]);
         if (!strncmp(line, fields[i], n) && (!line[n] || line[n] == ' ')) {
             const char *value = line[n] ? line + n + 1 : "";
-            if (strlen(value) > PROFILE_TEXT_BYTES || !session_impl_safe_text(value)) {
+            if (!bounded_text_line(value, PROFILE_TEXT_BYTES)) {
                 session_impl_emit(s, "ERR profile text\r\n");
                 return 1;
             }
@@ -591,7 +592,7 @@ static ParseResult parse_article_request(const char *line, BoardRequest *q) {
     } else if (!strncmp(line, "RETITLE ", 8)) {
         q->action = EXTRA_RETITLE;
         if (!session_impl_number_arg(line + 8, &q->number, &tail) || *tail != ' ' || !tail[1] ||
-            strlen(tail + 1) > BOARD_TITLE || !session_impl_safe_text(tail + 1)) {
+            !bounded_text_line(tail + 1, BOARD_TITLE)) {
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, tail + 1);
@@ -630,7 +631,7 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
     } else if (s->core.user && (!strcmp(line, "HANDLE") || !strncmp(line, "HANDLE ", 7))) {
         q->action = EXTRA_HANDLE;
         if (line[6]) {
-            if (strlen(line + 7) > BOARD_TITLE || !session_impl_safe_text(line + 7)) {
+            if (!bounded_text_line(line + 7, BOARD_TITLE)) {
                 return INVALID_ARGUMENTS;
             }
             strcpy(q->title, line + 7);
@@ -638,7 +639,7 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
     } else if (!strcmp(line, "BIO") || !strncmp(line, "BIO ", 4)) {
         q->action = EXTRA_BIO;
         if (line[3]) {
-            if (strlen(line + 4) > PROFILE_TEXT_BYTES || !session_impl_safe_text(line + 4)) {
+            if (!bounded_text_line(line + 4, PROFILE_TEXT_BYTES)) {
                 return INVALID_ARGUMENTS;
             }
             strcpy(q->body, line + 4);
@@ -660,7 +661,7 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
             q->cursor = 1;
             arg = line[8] ? line + 9 : "*";
         }
-        if (!*arg || strlen(arg) > BOARD_TITLE || !session_impl_safe_text(arg)) {
+        if (!*arg || !bounded_text_line(arg, BOARD_TITLE)) {
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, arg);

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_web_request.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "app_limits.h"
 #include "date_filter.h"
 #include "mail_query.h"
@@ -65,8 +66,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
         return 1;
     }
     if (!strcmp(kind, "article_audit")) {
-        if (strlen(arg) > VIEW_LOGIN_BYTES || strchr(arg, ' ') || !session_impl_safe_text(arg) ||
-            (id && *arg)) {
+        if (!bounded_text_line(arg, VIEW_LOGIN_BYTES) || strchr(arg, ' ') || (id && *arg)) {
             return 0;
         }
         q->op = 'A';
@@ -125,8 +125,7 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
                         const char *arg) {
     q->op = 'Y';
     if (!strcmp(kind, "files") || !strcmp(kind, "file_children")) {
-        if (strlen(arg) > VAULT_CATEGORY_BYTES || strchr(arg, '|') ||
-            !session_impl_safe_text(arg)) {
+        if (!bounded_text_pipe_field(arg, VAULT_CATEGORY_BYTES)) {
             return 0;
         }
         if (!strcmp(kind, "file_children")) {
@@ -175,7 +174,7 @@ static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint
     if (!strcmp(kind, "mail_search") || !strcmp(kind, "mail_news")) {
         int news = !strcmp(kind, "mail_news");
         uint64_t stamp;
-        if (id || !*arg || strlen(arg) > BOARD_TITLE || !session_impl_safe_text(arg) ||
+        if (id || !*arg || !bounded_text_line(arg, BOARD_TITLE) ||
             (news && !date_filter(arg, &stamp))) {
             return 0;
         }
@@ -224,8 +223,7 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
         return 1;
     }
     if (!strcmp(kind, "profile_login")) {
-        if (id || cursor || strlen(arg) > VIEW_LOGIN_BYTES || strchr(arg, ' ') ||
-            !session_impl_safe_text(arg)) {
+        if (id || cursor || !bounded_text_line(arg, VIEW_LOGIN_BYTES) || strchr(arg, ' ')) {
             return 0;
         }
         q->op = 'Z';

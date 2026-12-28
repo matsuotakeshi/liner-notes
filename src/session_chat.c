@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
@@ -44,10 +45,6 @@ static void chat_submit(Session *s, BoardRequest *request, ChatBusyPrompt on_bus
     }
 }
 
-static int chat_field_valid(const char *text, size_t limit) {
-    return strlen(text) <= limit && (!*text || session_impl_safe_text(text));
-}
-
 static void chat_contact(Session *s, const char *line) {
     BoardRequest q = {0};
     q.action = *line == 'M' ? 'M' : 'C';
@@ -55,7 +52,7 @@ static void chat_contact(Session *s, const char *line) {
     if (!line[4] && q.action == 'C') {
         text = "SYSOP";
     }
-    if (!chat_field_valid(text, q.action == 'M' ? CHAT_MEMO_BYTES : CHAT_TEXT)) {
+    if (!bounded_text_line(text, q.action == 'M' ? CHAT_MEMO_BYTES : CHAT_TEXT)) {
         session_impl_emit(s, "ERR command\r\n");
         return;
     }
@@ -564,7 +561,7 @@ static void chat_memo_answer(Session *s, const char *line) {
         chat_prompt(s);
         return;
     }
-    if (!chat_field_valid(line, CHAT_MEMO_BYTES)) {
+    if (!bounded_text_line(line, CHAT_MEMO_BYTES)) {
         chat_error(s, MSG_CHAT_INVALID, "CHAT ERROR text\r\n");
         return;
     }

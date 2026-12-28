@@ -13,6 +13,7 @@
 #include "app_limits.h"
 #include "content_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
@@ -68,7 +69,7 @@ int session_impl_search_command(Session *s, char *line) {
             return 1;
         }
     }
-    if (!query || !*query || strlen(query) > BOARD_TITLE || !session_impl_safe_text(query)) {
+    if (!query || !*query || !bounded_text_line(query, BOARD_TITLE)) {
         session_impl_emit(s, "ERR search query\r\n");
         return 1;
     }
@@ -238,7 +239,7 @@ static void reading_compose(Session *s, const char *line) {
         }
         title++;
     }
-    if (!*title || strlen(title) > BOARD_TITLE || !session_impl_safe_text(title)) {
+    if (!*title || !bounded_text_line(title, BOARD_TITLE)) {
         session_impl_emit(s, "ERR title 1..80 bytes, no controls\r\n");
         return;
     }

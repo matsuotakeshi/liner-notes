@@ -11,11 +11,13 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "content_limits.h"
 #include "decimal_input.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -133,10 +135,7 @@ void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t
 }
 
 int session_impl_safe_text(const char *p) {
-    for (; *p; p++)
-        if ((unsigned char)*p < 32 || (unsigned char)*p == 127)
-            return 0;
-    return 1;
+    return bounded_text_line(p, SIZE_MAX);
 }
 
 int session_impl_find_arguments(const char *arg, BoardRequest *q) {
@@ -157,7 +156,7 @@ int session_impl_find_arguments(const char *arg, BoardRequest *q) {
     if (!p)
         return 0;
     n = (size_t)(p - arg);
-    if (!n || n > 32 || !p[1] || strlen(p + 1) > 80 || !session_impl_safe_text(p + 1))
+    if (!n || n > 32 || !p[1] || !bounded_text_line(p + 1, 80))
         return 0;
     memcpy(q->username, arg, n);
     q->username[n] = 0;

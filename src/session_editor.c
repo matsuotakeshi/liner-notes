@@ -6,6 +6,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "chat.h"
 #include <stdio.h>
@@ -249,7 +250,7 @@ int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
         BoardRequest q = {0};
         q.op = '&';
         q.action = 'M';
-        if (strlen(line) > 80 || !session_impl_safe_text(line)) {
+        if (!bounded_text_line(line, 80)) {
             session_impl_emit(s, "ERR memo\r\n");
             return 1;
         }
@@ -306,7 +307,7 @@ static void editor_chat_request(Session *s, char action, const char *argument) {
         }
     } else if (action == 'M') {
         const char *memo = argument;
-        if (strlen(memo) > 80 || !session_impl_safe_text(memo)) {
+        if (!bounded_text_line(memo, 80)) {
             session_impl_emit(s, "ERR command\r\n");
             return;
         }

@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "activity_core.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
@@ -132,7 +133,7 @@ static ServiceRoute board_label_request(BoardRequest *q, const char *arg) {
     while (*tail == ' ') {
         tail++;
     }
-    if (strlen(tail) > MMM_LABEL_MAX || (*tail && !session_impl_safe_text(tail))) {
+    if (!bounded_text_line(tail, MMM_LABEL_MAX)) {
         return SERVICE_INVALID;
     }
     q->op = BOARD_NOTE_VIEW;
@@ -143,7 +144,7 @@ static ServiceRoute board_label_request(BoardRequest *q, const char *arg) {
 }
 
 static ServiceRoute setting_request(BoardRequest *q, const char *text, size_t limit) {
-    if (strlen(text) > limit || !session_impl_safe_text(text)) {
+    if (!bounded_text_line(text, limit)) {
         return SERVICE_INVALID;
     }
     strcpy(q->body, text);
@@ -184,7 +185,7 @@ static ServiceRoute file_service(BoardRequest *q, const char *line) {
     }
     if (input.action == VAULT_CMD_BOARDINFO) {
         const char *path = input.argument;
-        if (strlen(path) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(path)) {
+        if (!bounded_text_line(path, VAULT_CATEGORY_BYTES)) {
             return SERVICE_INVALID;
         }
         strcpy(q->title, path);

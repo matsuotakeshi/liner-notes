@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_transfer_input.h"
 #include "session_batch_request.h"
 #include "session_display.h"
@@ -91,7 +92,7 @@ static void batch_error(Session *s) {
 }
 
 static void batch_match(Session *s, const char *pattern) {
-    if (!*pattern || strlen(pattern) > 80 || !session_impl_safe_text(pattern)) {
+    if (!*pattern || !bounded_text_line(pattern, 80)) {
         batch_error(s);
         return;
     }
@@ -279,7 +280,7 @@ static int protocol_arguments(RtbbsTransferInput input, TransferArguments *out) 
         *out = (TransferArguments){.text = "", .id = id};
         return 1;
     }
-    if (strlen(input.argument) > TRANSFER_TEXT_MAX || !session_impl_safe_text(input.argument)) {
+    if (!bounded_text_line(input.argument, TRANSFER_TEXT_MAX)) {
         return 0;
     }
     *out = (TransferArguments){.text = input.argument};
@@ -326,7 +327,7 @@ static int direct_arguments(const Session *s, RtbbsTransferInput input, Transfer
     default:
         return 0;
     }
-    if (strlen(text) > limit || !session_impl_safe_text(text)) {
+    if (!bounded_text_line(text, limit)) {
         return 0;
     }
     *out = (TransferArguments){.text = text, .id = id};
