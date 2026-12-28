@@ -240,6 +240,44 @@ static void match_completion(Session *s) {
     free(result);
 }
 
+/** A busy continuation must keep the first receipt and leave the second file retryable. */
+static void copy_completion(Session *s) {
+    OperationResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    batch_reset(batch);
+    assert(batch_add(batch, 11, BATCH_CAPACITY) && batch_add(batch, 17, BATCH_CAPACITY));
+    batch_downloaded(batch, 17);
+    assert(s->core.pending);
+    for (int step = 0; step < 4; step++) {
+        uint32_t next;
+        assert(batch_copy_begin(batch, "dest", &next) == 1);
+        assert(next == (step == 3 ? 17u : 11u));
+        Reply reply = {0};
+        s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
+        strcpy(s->connection.connector_update_nonce, NONCE);
+        s->connection.connector_batch_update = WEB_BATCH_COPY;
+        result->feedback.file_copied = step != 1;
+        SessionResultView view = {.status = step ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+        assert(session_impl_web_update_result(s, result, view));
+        assert(!session_impl_web_update_result(s, result, view));
+        assert(!s->connection.connector_batch_update && !s->connection.connector_update_nonce[0]);
+        assert(!batch->done[0] && batch->done[1] && !strcmp(batch->copy_path, "dest"));
+        assert(batch->copied[0] == (step >= 2) && batch->copied[1] == (step == 3));
+        if (step < 2) {
+            check_reply(&reply, step, "");
+        } else if (step == 2) {
+            check_reply(&reply, 0, BUSY);
+        } else {
+            check_reply(&reply, 1, "BATCH COPY COMPLETE\r\n");
+        }
+        s->connection.io = (SessionIO){0};
+    }
+    free(result);
+}
+
 static void vault_path_limits(Session *s) {
     char path[99] = {0};
     memset(path, '6', 98); /* 49 hex-encoded bytes */
@@ -308,6 +346,7 @@ void web_update_test(void) {
     state_checks(s);
     menu_completion(s);
     match_completion(s);
+    copy_completion(s);
     char malformed[] = "wrong|board.seen|0|1|0|0||||";
     session_impl_web_update(s, malformed);
     assert(!s->core.active && s->core.closing);
