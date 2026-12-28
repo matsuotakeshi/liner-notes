@@ -15,6 +15,7 @@
 typedef struct {
     int op;
     int action;
+    int armed;
     uint32_t number;
     char body[VAULT_CATEGORY_BYTES + 1 + BOARD_TITLE + 1];
     char output[1024];
@@ -23,6 +24,7 @@ typedef struct {
 static void observe_request(Session *s, OperationRequest *request) {
     TransferTrace *trace = s->connection.io.context;
     assert(!trace->op && strlen(request->body) < sizeof(trace->body));
+    trace->armed = s->connection.zmodem_start;
     trace->op = request->op;
     trace->action = request->action;
     trace->number = request->number;
@@ -209,6 +211,7 @@ static void start_commands(Session *s) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         s->connection.zmodem_protocol = 3;
         TransferTrace trace = run_command(s, cases[i].command, cases[i].handler);
+        assert(trace.armed);
         assert(trace.op == '@' && trace.action == cases[i].mail);
         assert(!trace.number && !s->connection.zmodem_start);
         assert(!s->connection.zmodem_protocol && s->connection.zmodem_receive == cases[i].mode);
@@ -574,19 +577,27 @@ static void mail_batch_start(Session *s) {
     assert(completion);
     TransferTrace trace = {0};
     s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
-    completion->feedback.mail_batch = 1;
+    s->connection.zmodem_start = 0;
+    s->connection.zmodem_id = 27;
     strcpy(s->connection.zmodem_text, "previous");
+    assert(!session_impl_mail_batch_result(s, completion, 0));
+    assert(!trace.op && !s->connection.zmodem_start && s->connection.zmodem_id == 27);
+    completion->feedback.mail_batch = 1;
     assert(session_impl_mail_batch_result(s, completion, 0));
     assert(!trace.op && !strcmp(s->connection.zmodem_text, "previous"));
     completion->feedback.count = BATCH_CAPACITY + 1;
     assert(session_impl_mail_batch_result(s, completion, 0));
     assert(!trace.op && !*s->connection.zmodem_text);
+    assert(!s->connection.zmodem_start && s->connection.zmodem_id == 27);
     completion->feedback.count = 2;
     completion->feedback.ids[0] = 7;
     completion->feedback.ids[1] = 3;
     rtbbs(s)->mail_state.mail_batch_protocol = 3;
     assert(session_impl_mail_batch_result(s, completion, 0));
     assert(trace.op == '@' && trace.action == BOARD_BINARY_MAIL);
+    /* A continuation preserves the armed state when submission is busy. */
+    assert(trace.armed && !trace.number && !strcmp(trace.output, "ERR board busy\r\n"));
+    assert(!s->core.pending && s->connection.zmodem_start);
     assert(s->connection.zmodem_receive == 10 && s->connection.zmodem_protocol == 3);
     assert(!s->connection.zmodem_id && !strcmp(s->connection.zmodem_text, "7,3"));
     s->connection.io = (SessionIO){0};
