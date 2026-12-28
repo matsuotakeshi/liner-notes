@@ -590,18 +590,10 @@ static int extended_board_command(Session *s, const char *line) {
 
 int session_impl_extended_command(Session *s, char *line) {
     static int (*const handlers[])(Session *, const char *) = {
-        mail_transfer_alias,
-        extended_vault_command,
-        check_command,
-        board_group_command,
-        application_command,
-        mail_download_all,
-        member_profile_command,
-        protocol_command,
-        session_rtbbs_protocol_transfer,
-        profile_edit_command,
-        profile_shortcut,
-        extended_board_command,
+        mail_transfer_alias,    extended_vault_command, check_command,
+        board_group_command,    application_command,    mail_download_all,
+        member_profile_command, protocol_command,       session_rtbbs_protocol_transfer,
+        profile_edit_command,   profile_shortcut,       extended_board_command,
     };
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {
         if (handlers[i](s, line)) {

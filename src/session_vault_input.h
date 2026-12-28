@@ -2,11 +2,7 @@
 #define LINER_SESSION_VAULT_INPUT_H
 
 /* Keep service, extended and ordinary vault handlers in dispatch order. */
-typedef enum {
-    RT_VAULT_SERVICE,
-    RT_VAULT_EXTENDED,
-    RT_VAULT_COMMAND
-} RtbbsVaultRoute;
+typedef enum { RT_VAULT_SERVICE, RT_VAULT_EXTENDED, RT_VAULT_COMMAND } RtbbsVaultRoute;
 
 typedef enum {
     VAULT_OPTIONAL_PATH,
