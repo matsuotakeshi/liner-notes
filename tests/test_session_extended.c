@@ -423,6 +423,31 @@ static void test_profile_arguments(Session *s) {
     expect_reply(s, "PROFILEFIND  LOCATION Tokyo", "ERR profile text\r\n");
 }
 
+static void test_group_changes(Session *s) {
+    const char *unmatched[] = {"SIGOPGROUP", "BOARDGROUP", "SIGOPGROUP\t1 2", "BOARDGROUPX 1 2"};
+    for (size_t i = 0; i < sizeof(unmatched) / sizeof(*unmatched); i++) {
+        expect_reply(s, unmatched[i], NULL);
+    }
+    const char *invalid[] = {"BOARDGROUP ",
+                             "SIGOPGROUP 1",
+                             "BOARDGROUP 01  2 3 CONFIRM",
+                             "BOARDGROUP 1 2 3 confirm",
+                             "BOARDGROUP 1 2 3 CONFIRM ",
+                             "BOARDGROUP 1 2 3\tCONFIRM",
+                             "SIGOPGROUP 1 2 ",
+                             "BOARDGROUP 1 2 2147483648 CONFIRM",
+                             "SIGOPGROUP 1 2 3"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        expect_reply(s, invalid[i], "ERR command\r\n");
+    }
+    const OperationRequest *q = expect_request(s, "SIGOPGROUP 007 003", '}', 'G');
+    assert(q->number == 7 && q->cursor == 3 && !q->audit_actor);
+    q = expect_request(s, "BOARDGROUP 007 003 010 CONFIRM", '}', 'g');
+    assert(q->number == 7 && q->cursor == 3 && q->audit_actor == 10);
+    q = expect_request(s, "GROUPMOVE 003 010 CONFIRM", ')', 'G');
+    assert(q->number == 3 && q->cursor == 10 && !q->audit_actor);
+}
+
 static void test_extended_members(Session *s) {
     expect_reply(s, "BOARDGROUP 1 2 3", "ERR command\r\n");
     const OperationRequest *q = expect_request(s, "BOARDGROUP 1 2 3 CONFIRM", '}', 'g');
@@ -613,6 +638,7 @@ void session_extended_test(void) {
     test_member_profile_target(s);
     test_profile_commands(s);
     test_profile_arguments(s);
+    test_group_changes(s);
     test_extended_members(s);
     check_pages(s);
     test_extended_reading(s);
