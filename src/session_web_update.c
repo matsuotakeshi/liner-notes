@@ -486,41 +486,75 @@ static int compose(const Session *s, OperationRequest *q, const char *kind, uint
     return resume_editor(rtbbs_const(s), s->core.board, q, draft);
 }
 
-/* Validate the typed values before changing any session-local option. */
-static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg,
-                         const char *value) {
+typedef enum {
+    WEB_LOCAL_NONE,
+    WEB_LOCAL_DIMENSIONS,
+    WEB_LOCAL_LANGUAGE,
+    WEB_LOCAL_PAGER,
+    WEB_LOCAL_EDITOR,
+    WEB_LOCAL_CHECKMODE,
+    WEB_LOCAL_PROTOCOL
+} LocalSetting;
+
+/* Only these settings are applied locally. Save and load still require the worker. */
+static LocalSetting local_setting(const char *kind) {
+    static const struct {
+        const char *name;
+        LocalSetting setting;
+    } names[] = {
+        {"settings.dimensions", WEB_LOCAL_DIMENSIONS},
+        {"settings.lang", WEB_LOCAL_LANGUAGE},
+        {"settings.pager", WEB_LOCAL_PAGER},
+        {"settings.editor", WEB_LOCAL_EDITOR},
+        {"settings.checkmode", WEB_LOCAL_CHECKMODE},
+        {"settings.protocol", WEB_LOCAL_PROTOCOL},
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        if (!strcmp(names[i].name, kind)) {
+            return names[i].setting;
+        }
+    }
+    return WEB_LOCAL_NONE;
+}
+
+/* Only terminal dimensions consume the two numeric fields. */
+static int apply_local_setting(Session *s, LocalSetting setting, uint32_t id, uint32_t arg,
+                               const char *value) {
+    if (setting != WEB_LOCAL_DIMENSIONS && (id || arg)) {
+        return 0;
+    }
     SessionRtbbsState *ui = rtbbs(s);
-    if (!strcmp(kind, "settings.dimensions")) {
+    switch (setting) {
+    case WEB_LOCAL_DIMENSIONS:
         if (*value || !terminal_size_valid(id, arg)) {
             return 0;
         }
         session_dimensions(s, id, arg);
         return 1;
-    }
-    if (id || arg)
-        return 0;
-    if (!strcmp(kind, "settings.lang"))
+    case WEB_LOCAL_LANGUAGE:
         return language_parse(value, &ui->presentation.ui.language);
-    if (!strcmp(kind, "settings.pager")) {
+    case WEB_LOCAL_PAGER: {
         int on = switch_value(value);
-        if (on < 0)
+        if (on < 0) {
             return 0;
+        }
         ui->presentation.pager_enabled = on;
         return 1;
     }
-    if (!strcmp(kind, "settings.editor")) {
+    case WEB_LOCAL_EDITOR:
         return session_editor_set_mode(&ui->editor, value);
-    }
-    if (!strcmp(kind, "settings.checkmode")) {
-        if (strcmp(value, "AUTO") && strcmp(value, "MANUAL"))
+    case WEB_LOCAL_CHECKMODE:
+        if (strcmp(value, "AUTO") && strcmp(value, "MANUAL")) {
             return 0;
+        }
         ui->reading.check.automatic = !strcmp(value, "AUTO");
         return 1;
-    }
-    if (!strcmp(kind, "settings.protocol")) {
+    case WEB_LOCAL_PROTOCOL:
         return transfer_protocol_parse(value, TRANSFER_UPPER, &s->connection.transfer_protocol);
+    case WEB_LOCAL_NONE:
+    default:
+        return 0;
     }
-    return 0;
 }
 
 /** A single dispatch borrows fields from the mutable input frame. Only the nonce is
@@ -774,14 +808,13 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
     if (!strncmp(kind, "file.batch_", strlen("file.batch_"))) {
         return batch_update(s, q, u);
     }
-    if (!strcmp(kind, "settings.lang") || !strcmp(kind, "settings.pager") ||
-        !strcmp(kind, "settings.dimensions") || !strcmp(kind, "settings.editor") ||
-        !strcmp(kind, "settings.checkmode") || !strcmp(kind, "settings.protocol")) {
+    LocalSetting setting = local_setting(kind);
+    if (setting != WEB_LOCAL_NONE) {
         if (!s->core.user) {
             return UPDATE_LOGIN;
         }
         if (u->board || u->flag || *q->username || *q->title || q->mail_attachments.count ||
-            !local_setting(s, kind, u->id, u->arg, q->body)) {
+            !apply_local_setting(s, setting, u->id, u->arg, q->body)) {
             return UPDATE_INVALID;
         }
         return UPDATE_PREFERENCES;
