@@ -751,6 +751,8 @@ check: test-chat-core
 
 # Event-loop connection policy and legacy administrative report contract.
 runtime test-adapters: src/connection_core.h src/connection_protocol.h
+runtime test-adapters test-session-ui-lifecycle test-display-catalog: src/connection_labels.h
+test-connection-core test-runtime-report test-runtime-deadlines test-runtime-services: src/connection_labels.h
 .PHONY: test-connection-core
 test-connection-core: tests/test_connection_core.c src/connection_core.c src/connection_protocol.c src/connection_core.h src/connection_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connection_core.c src/connection_core.c src/connection_protocol.c -o test-connection-core

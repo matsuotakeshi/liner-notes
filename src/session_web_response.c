@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_web_response.h"
+#include "connection_labels.h"
 #include "session_internal.h"
 #include "app_limits.h"
 #include "date_display.h"
@@ -512,8 +513,6 @@ static void render_file_detail(ReplyText *out, const VaultQueryDetail *r) {
 }
 
 static void render_connections(ReplyText *out, const OperationPage *page) {
-    static const char *const modes[] = {"BBS",    "EDITOR", "CHAT", "AUTH",
-                                        "BINARY", "ZMODEM", "DOOR"};
     table_header(out, "CONNECTIONS",
                  "\"connection\",\"login\",\"state\",\"transport\",\"peer\",\"seconds\",\"idle\","
                  "\"received\",\"sent\",\"queued\",\"columns\",\"rows\"");
@@ -522,11 +521,12 @@ static void render_connections(ReplyText *out, const OperationPage *page) {
         reply_append(out, "%s[\"%lu\",", i ? "," : "", r->id);
         string(out, r->login);
         reply_append(out, ",");
-        string(out, (unsigned)r->mode < sizeof(modes) / sizeof(*modes) ? modes[r->mode] : "?");
+        const char *mode = connection_mode_label(r);
+        string(out, mode ? mode : "?");
         reply_append(out, ",");
-        string(out, r->telnet == 2 ? "SSH" : r->telnet ? "TELNET" : "RAW");
+        string(out, connection_transport_label(r));
         reply_append(out, ",");
-        string(out, *r->peer ? r->peer : "unknown");
+        string(out, connection_peer_label(r));
         reply_append(out, ",\"%llu\",\"%llu\",\"%llu\",\"%llu\",\"%zu\",\"%u\",\"%u\"]",
                      (unsigned long long)r->elapsed, (unsigned long long)r->idle,
                      (unsigned long long)r->rx, (unsigned long long)r->tx, r->queued, r->columns,

@@ -1,4 +1,5 @@
 #include "connection_protocol.h"
+#include "connection_labels.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,23 +24,18 @@ ConnectionReport connection_protocol_begin(char *out, size_t size) {
 }
 
 void connection_protocol_append(ConnectionReport *report, const ConnectionSummary *row) {
-    static const char *const modes[] = {"BBS",    "EDITOR", "CHAT", "AUTH",
-                                        "BINARY", "ZMODEM", "DOOR"};
     if (!report->out) {
         return;
     }
-    if ((unsigned)row->mode >= sizeof(modes) / sizeof(*modes)) {
+    const char *mode = connection_mode_label(row);
+    if (!mode) {
         accept_write(report, -1);
         return;
     }
-    const char *transport = row->telnet ? "TELNET" : "RAW";
-    if (row->telnet == 2) {
-        transport = "SSH";
-    }
     int length = snprintf(report->out + report->used, report->capacity - report->used,
                           "CONNECTION %lu %s %s %s %s %llu %llu %llu %llu %zu %u %u\r\n", row->id,
-                          row->login, modes[row->mode], transport,
-                          *row->peer ? row->peer : "unknown", (unsigned long long)row->elapsed,
+                          row->login, mode, connection_transport_label(row),
+                          connection_peer_label(row), (unsigned long long)row->elapsed,
                           (unsigned long long)row->idle, (unsigned long long)row->rx,
                           (unsigned long long)row->tx, row->queued, row->columns, row->rows);
     accept_write(report, length);
