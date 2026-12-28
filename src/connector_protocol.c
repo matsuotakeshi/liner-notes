@@ -154,12 +154,7 @@ static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacit
         !bounded_text_line(q->title, sizeof(q->title) - 1)) {
         return 0;
     }
-    for (const unsigned char *p = (const unsigned char *)output; *p; p++) {
-        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127) {
-            return 0;
-        }
-    }
-    return 1;
+    return bounded_text_multiline(output, capacity - 1);
 }
 
 int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacity) {

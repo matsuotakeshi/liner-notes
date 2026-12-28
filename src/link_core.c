@@ -127,12 +127,7 @@ static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref)
         input->created > 253402300799ULL) {
         return LINK_ACTION;
     }
-    for (const unsigned char *p = (const unsigned char *)input->body; *p; p++) {
-        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127) {
-            return LINK_ACTION;
-        }
-    }
-    return LINK_OK;
+    return bounded_text_multiline(input->body, CONTENT_BODY) ? LINK_OK : LINK_ACTION;
 }
 
 static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {
