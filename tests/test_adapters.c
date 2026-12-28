@@ -1967,6 +1967,60 @@ static void mail_page_output(void) {
     }
 }
 
+/* The two prompts differ on empty descriptions. An invalid entry keeps the old text. */
+static void filer_upload_prompts(void) {
+    static Session session;
+    static Memory output;
+    session.core.active = 1;
+    session.core.user = 1;
+    session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.connection.zmodem_available = 1;
+    session.connection.binary_allowed = 1;
+    WwivUi *wwiv = calloc(1, sizeof(*wwiv));
+    NetCockUi *net = calloc(1, sizeof(*net));
+    assert(wwiv && net);
+    wwiv->common.screen = FILER_SCREEN;
+    net->common.screen = FILER_SCREEN;
+    wwiv->common.language = LANGUAGE_EN;
+    net->common.language = LANGUAGE_EN;
+    static const struct {
+        size_t length;
+        char last;
+        int valid;
+    } cases[] = {{0, 0, 1}, {240, 'z', 1}, {241, 'z', 0}, {5, '|', 0}, {5, 127, 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char value[242] = {0};
+        size_t n = cases[i].length;
+        if (n) {
+            memset(value, 'X', n);
+            value[n - 1] = cases[i].last;
+        }
+        session.ui_binding.active = session_ui_wwiv();
+        session.ui_binding.state = wwiv;
+        wwiv->question = WWIV_NO_QUESTION;
+        strcpy(wwiv->upload_text, "old");
+        reset(&output);
+        wwiv_pds_line(&session, (WwivCommand){"U", value});
+        assert(wwiv->question == (cases[i].valid ? WWIV_PROTOCOL : WWIV_NO_QUESTION));
+        assert(!strcmp(wwiv->upload_text, cases[i].valid ? value : "old"));
+
+        session.ui_binding.active = session_ui_net_cock();
+        session.ui_binding.state = net;
+        net->input = NC_VAULT_UPLOAD;
+        strcpy(net->upload_description, "old");
+        reset(&output);
+        net_cock_line(&session, value);
+        int accepted = n && cases[i].valid;
+        assert(net->input == (accepted ? NC_IDLE : NC_VAULT_UPLOAD));
+        assert(!strcmp(net->upload_description, accepted ? value : "old"));
+        assert(!session.connection.zmodem_start && session.core.pending);
+    }
+    session.ui_binding.state = NULL;
+    free(net);
+    free(wwiv);
+}
+
 /* A parent lookup must not replace a pending path or navigate on rejection. */
 static void busy_parent_lookup(void) {
     static Session session;
@@ -5240,6 +5294,7 @@ int main(int argc, char **argv) {
     file_selection_protocol();
     file_news_selection();
     busy_file_pages();
+    filer_upload_prompts();
     scoped_article_reads();
     busy_wwiv_reader();
     article_search_limits();
