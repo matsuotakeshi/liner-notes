@@ -2,26 +2,29 @@
 #include "download_line.h"
 #include "transfer_payload.h"
 #include "download_report.h"
+#include "vault_reply.h"
 #include "hex_lower.h"
 #include "reply_text.h"
 #include <string.h>
 #include <stdio.h>
 #include <inttypes.h>
 
-static const char *download_error(DownloadOutcome r) {
-    switch (r) {
+/* Ticket failures belong to the download protocol. For vault failures keep
+ * the same line-v1 spelling and CRLF as the upload and read adapters. */
+static const char *download_error_line(DownloadOutcome status) {
+    switch (status) {
     case DOWNLOAD_DENIED:
-        return "ERR vault denied";
+        return vault_error_line(VAULT_DENIED, VAULT_REPLY_TRANSFER);
     case DOWNLOAD_NOT_FOUND:
-        return "ERR no file";
+        return vault_error_line(VAULT_NOT_FOUND, VAULT_REPLY_TRANSFER);
     case DOWNLOAD_BUSY:
-        return "ERR vault busy";
+        return vault_error_line(VAULT_BUSY, VAULT_REPLY_TRANSFER);
     case DOWNLOAD_STORAGE:
-        return "ERR vault storage";
+        return vault_error_line(VAULT_STORAGE, VAULT_REPLY_TRANSFER);
     case DOWNLOAD_TICKET:
-        return "ERR download ticket";
+        return "ERR download ticket\r\n";
     default:
-        return "ERR vault syntax";
+        return vault_error_line(VAULT_INVALID, VAULT_REPLY_TRANSFER);
     }
 }
 
@@ -125,7 +128,7 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
     }
     if (status != DOWNLOAD_OK) {
         *failed = 1;
-        snprintf(out, size, "%s\r\n", download_error(status));
+        snprintf(out, size, "%s", download_error_line(status));
     }
     return 1;
 }
@@ -136,7 +139,7 @@ int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t fi
     DownloadReport report;
     DownloadOutcome status = download_report_read(v, p, history, file, cursor, &report);
     if (status != DOWNLOAD_OK) {
-        snprintf(out, size, "%s\r\n", download_error(status));
+        snprintf(out, size, "%s", download_error_line(status));
         return 0;
     }
     ReplyText reply = {.text = out, .capacity = size};

@@ -1006,7 +1006,7 @@ test-authentication-core test-member-core: src/member_fields.h src/registration_
 memberctl: src/registration_policy.h
 test-transfer-connector: src/vault_commands.h
 runtime vaultctl test-adapters test-transfer-connector test-vault-bridge: src/upload_status.h src/vault_types.h src/app_limits.h
-runtime test-adapters test-transfer-connector test-vault-bridge: src/vault_reply.h
+runtime test-adapters test-transfer-connector test-vault-bridge test-download-core: src/vault_reply.h
 runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
 runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
