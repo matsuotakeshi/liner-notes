@@ -72,7 +72,8 @@ static void protocol_menu(Session *s, int upload) {
 
 /** Build name|bytes|description without changing the original spelling of the
  * byte count. The destination is separate and remains untouched on rejection. */
-static int xmodem_upload(char *out, size_t capacity, const char *argument, const char *description) {
+static int xmodem_upload(char *out, size_t capacity, const char *argument,
+                         const char *description) {
     const char *split = strchr(argument, '|');
     uint32_t bytes;
     if (!split || split == argument || !mmm_number(split + 1, &bytes)) {
