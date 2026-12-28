@@ -5,7 +5,7 @@
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include "session_policy_core.h"
-#include "utf8_scalar.h"
+#include "utf8_plain.h"
 #include "chat.h"
 #include "member_fields.h"
 #include "member_removal.h"
@@ -62,30 +62,26 @@ static int decode(const char *hex, char *out, size_t capacity) {
     return 1;
 }
 
+/** The Web connector requires complete CRLF lines, including the last one.
+ * Enforce the byte limit on each line without counting its terminator. */
 static int text_valid(const char *text, int multiline) {
-    const unsigned char *p = (const unsigned char *)text;
-    size_t line = 0, maximum = (size_t)ln_limit("INPUT", INPUT_LINE_MAX);
-    size_t remaining = strlen(text);
-    while (remaining) {
-        if (multiline && remaining >= 2 && p[0] == '\r' && p[1] == '\n') {
-            line = 0;
-            p += 2;
-            remaining -= 2;
-            continue;
-        }
-        unsigned point;
-        size_t width = utf8_scalar(p, remaining, &point);
-        if (!width || point < 32 || (point >= 127 && point <= 159)) {
-            return 0;
-        }
-        line += width;
-        if (line > maximum) {
-            return 0;
-        }
-        p += width;
-        remaining -= width;
+    size_t maximum = (size_t)ln_limit("INPUT", INPUT_LINE_MAX);
+    if (!multiline) {
+        size_t length = strlen(text);
+        return length <= maximum && utf8_plain_valid(text, length, UTF8_SINGLE_LINE);
     }
-    return !multiline || !line;
+    while (*text) {
+        const char *end = strchr(text, '\r');
+        if (!end || end[1] != '\n') {
+            return 0;
+        }
+        size_t length = (size_t)(end - text);
+        if (length > maximum || !utf8_plain_valid(text, length, UTF8_SINGLE_LINE)) {
+            return 0;
+        }
+        text = end + 2;
+    }
+    return 1;
 }
 
 /** Read one intact UPDATE field. Publish the ordered IDs only after the last
