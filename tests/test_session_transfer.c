@@ -231,6 +231,25 @@ static void copy_request(void) {
     assert(!strcmp(request.body, "dest/sub"));
 }
 
+static void batch_routing(Session *s) {
+    run_command(s, "BATCHX", ROUTE_UNHANDLED);
+    run_command(s, "BATCH\tLIST", ROUTE_UNHANDLED);
+    s->core.user = 0;
+    TransferTrace trace = run_command(s, "BATCH ", ROUTE_TRANSFER);
+    assert(!strcmp(trace.output, "ERR login required\r\n"));
+    s->core.user = 1;
+    trace = run_command(s, "BATCH", ROUTE_TRANSFER);
+    assert(!strcmp(trace.output, "BATCH 0 -\r\n"));
+    const char *invalid[] = {"BATCH ", "BATCH  LIST", "BATCH LIST ", "BATCH SEND ",
+                             "BATCH MATCH", "BATCH MATCH ", "BATCH MATCHX file", "BATCH COPY"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        trace = run_command(s, invalid[i], ROUTE_TRANSFER);
+        assert(!trace.op && !strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_ERROR)));
+    }
+    trace = run_command(s, "BATCH MATCH  *.ZIP", ROUTE_TRANSFER);
+    assert(trace.action == VAULT_CMD_MATCH && !strcmp(trace.body, "docs| *.ZIP"));
+}
+
 static void batch_commands(Session *s) {
     BatchSelection *batch = &rtbbs(s)->files.batch;
     TransferTrace trace = run_command(s, "BATCH ADD 7", ROUTE_TRANSFER);
@@ -529,6 +548,7 @@ void session_transfer_test(void) {
     rejection(s);
     transfer_capabilities(s);
     copy_request();
+    batch_routing(s);
     batch_commands(s);
     raw_commands(s);
     request_categories();
