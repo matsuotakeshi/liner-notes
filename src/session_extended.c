@@ -10,6 +10,7 @@
 #include "bounded_text.h"
 #include "session_display.h"
 #include "session_check_request.h"
+#include "traversal_protocol.h"
 #include "session_vault_input.h"
 #include "session_vault_request.h"
 #include "command_word.h"
@@ -104,18 +105,42 @@ static int extended_vault_command(Session *s, const char *line) {
     return 1;
 }
 
+/* NEXT prepares its own page request. Keep the start/commit request
+ * off that call path and out of local mode and cancellation handling. */
+static int check_request(Session *s, const char *kind) {
+    CheckTraversal *check = &rtbbs(s)->reading.check;
+    BoardRequest q = {0};
+    if (!strcmp(kind, "DONE")) {
+        if (!session_check_commit_request(&q, check)) {
+            session_impl_emit(s, "ERR finish CHECK NEXT first\r\n");
+            return 1;
+        }
+        session_impl_submit(s, &q);
+        rtbbs(s)->reading.check.committing = s->core.pending;
+        return 1;
+    }
+    if (!session_check_start_request(&q, check, kind, s->core.board)) {
+        session_impl_emit(
+            s, "ERR CHECK ARTICLES [HERE|SUBTREE|ALL]|MAIL|FILES [path]|NEXT|DONE|CANCEL\r\n");
+    } else {
+        session_impl_submit(s, &q);
+    }
+    return 1;
+}
+
 static int check_command(Session *s, const char *line) {
-    if (!strcmp(line, "CHECKMODE AUTO") || !strcmp(line, "CHECKMODE MANUAL")) {
-        rtbbs(s)->reading.check.automatic = !strcmp(line, "CHECKMODE AUTO");
+    const char *kind;
+    if (command_exact_argument(line, "CHECKMODE", &kind)) {
+        if (!kind || !check_traversal_mode(&rtbbs(s)->reading.check, kind)) {
+            return 0;
+        }
         session_impl_emit(s, rtbbs(s)->reading.check.automatic ? "CHECKMODE AUTO\r\n"
                                                                : "CHECKMODE MANUAL\r\n");
         return 1;
     }
-    if (strncmp(line, "CHECK ", 6)) {
+    if (!command_exact_argument(line, "CHECK", &kind) || !kind) {
         return 0;
     }
-    const char *kind = line + 6;
-    BoardRequest q = {0};
     if (!strcmp(kind, "NEXT")) {
         if (!rtbbs(s)->reading.check.active || rtbbs(s)->reading.check.finished) {
             session_impl_emit(s, "CHECK END; CHECK DONE to save checkpoint\r\n");
@@ -129,22 +154,7 @@ static int check_command(Session *s, const char *line) {
         session_impl_emit(s, "CHECK CANCELLED\r\n");
         return 1;
     }
-    if (!strcmp(kind, "DONE")) {
-        if (!session_check_commit_request(&q, &rtbbs(s)->reading.check)) {
-            session_impl_emit(s, "ERR finish CHECK NEXT first\r\n");
-            return 1;
-        }
-        session_impl_submit(s, &q);
-        rtbbs(s)->reading.check.committing = s->core.pending;
-        return 1;
-    }
-    if (!session_check_start_request(&q, &rtbbs(s)->reading.check, kind, s->core.board)) {
-        session_impl_emit(
-            s, "ERR CHECK ARTICLES [HERE|SUBTREE|ALL]|MAIL|FILES [path]|NEXT|DONE|CANCEL\r\n");
-    } else {
-        session_impl_submit(s, &q);
-    }
-    return 1;
+    return check_request(s, kind);
 }
 
 /* The board-specific and global operations share the exact confirmation

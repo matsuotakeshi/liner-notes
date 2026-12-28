@@ -4,6 +4,7 @@
 #include "session_internal.h"
 #include "session_batch_request.h"
 #include "session_profile_request.h"
+#include "traversal_protocol.h"
 #include "session_vault_request.h"
 #include "bounded_text.h"
 #include "session_web_frame.h"
@@ -475,11 +476,7 @@ static int apply_local_setting(Session *s, LocalSetting setting, uint32_t id, ui
     case WEB_LOCAL_EDITOR:
         return session_editor_set_mode(&ui->editor, value);
     case WEB_LOCAL_CHECKMODE:
-        if (strcmp(value, "AUTO") && strcmp(value, "MANUAL")) {
-            return 0;
-        }
-        ui->reading.check.automatic = !strcmp(value, "AUTO");
-        return 1;
+        return check_traversal_mode(&ui->reading.check, value);
     case WEB_LOCAL_PROTOCOL:
         return transfer_protocol_parse(value, TRANSFER_UPPER, &s->connection.transfer_protocol);
     case WEB_LOCAL_NONE:

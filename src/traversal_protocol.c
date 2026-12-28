@@ -3,6 +3,17 @@
 #include <stdio.h>
 #include <string.h>
 
+int check_traversal_mode(CheckTraversal *check, const char *mode) {
+    if (!strcmp(mode, "AUTO")) {
+        check->automatic = 1;
+    } else if (!strcmp(mode, "MANUAL")) {
+        check->automatic = 0;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 unsigned check_traversal_select(CheckTraversal *c, const char *kind, uint32_t board) {
     c->key[0] = 0;
     c->scope = 1;
