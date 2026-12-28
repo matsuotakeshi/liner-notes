@@ -324,6 +324,12 @@ static void check_pages(Session *s) {
         assert(!check->committing && check->finished);
         expect_reply(s, "CHECK CANCEL", "CHECK CANCELLED\r\n");
     }
+    expect_request(s, "CHECK FILES Docs", '}', 'N');
+    check_traversal_begin(check, 2, UINT64_MAX - 1, UINT64_MAX);
+    q = expect_request(s, "CHECK NEXT", 'Y', VAULT_CMD_NEWS);
+    assert(!strcmp(q->body, "Docs|@18446744073709551614:18446744073709551615"));
+    assert(!q->number && q->since == UINT64_MAX - 1 && q->until == UINT64_MAX);
+    expect_reply(s, "CHECK CANCEL", "CHECK CANCELLED\r\n");
     *check = (CheckTraversal){0};
 }
 
