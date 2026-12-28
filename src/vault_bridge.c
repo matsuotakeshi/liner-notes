@@ -792,6 +792,9 @@ void vault_bridge_guard(int (*guard)(void *), void *context) {
     downloads_guard(guard, context);
 }
 
+/* A binary read with a zero count uses the vault's default chunk. */
+_Static_assert(VAULT_CHUNK == BINARY_V1_FILE_BYTES, "binary-v1 and vault chunk mismatch");
+
 static TransferOperation binary_operation(int action) {
     switch (action) {
     case 'S':
@@ -817,7 +820,7 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     request.operation = binary_operation(input->action);
     request.id = input->number;
     request.offset = input->cursor;
-    if (input->scope < 0 || input->scope > VAULT_CHUNK) {
+    if (input->scope < 0 || input->scope > BINARY_V1_FILE_BYTES) {
         vault_error(response, VAULT_INVALID);
         return;
     }
@@ -833,12 +836,12 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     } else if (request.operation == TRANSFER_CANCEL) {
         vault_reply_cancelled(response->text, sizeof(response->text), request.id);
     } else if (request.operation == TRANSFER_READ) {
-        unsigned char *data = (unsigned char *)response->text;
-        data[0] = 'D';
-        binary_v1_write_u32(data + BINARY_V1_ID_AT, input->number);
-        binary_v1_write_u32(data + BINARY_V1_OFFSET_AT, input->cursor);
-        memcpy(data + BINARY_V1_FILE_HEADER, reply.bytes, reply.count);
-        response->binary_size = (unsigned)(BINARY_V1_FILE_HEADER + reply.count);
+        response->binary_size = (unsigned)binary_v1_data_payload(
+            (unsigned char *)response->text, sizeof(response->text), request.id, request.offset,
+            reply.bytes, reply.count);
+        if (!response->binary_size) {
+            fail_line(response, vault_error_line(VAULT_STORAGE, VAULT_REPLY_BINARY));
+        }
     } else {
         vault_reply_received(response->text, sizeof(response->text), input->number, reply.received);
     }
