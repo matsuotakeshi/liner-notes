@@ -574,6 +574,34 @@ static void check_pages(Session *s) {
     *check = (CheckTraversal){0};
 }
 
+static void test_article_verbs(Session *s) {
+    const char *unmatched[] = {"NEWS",    "NEWSFROM",   "FIND",     "FINDFROM",
+                               "SCAN",    "SCANFROM 3", "WITHDRAW", "READGLOBAL",
+                               "RETITLE", "INFO\t5",    "INFOX 1"};
+    for (size_t i = 0; i < sizeof(unmatched) / sizeof(*unmatched); i++) {
+        expect_reply(s, unmatched[i], NULL);
+    }
+    const char *invalid[] = {"WITHDRAW ",
+                             "READGLOBAL ",
+                             "RETITLE ",
+                             "INFO ",
+                             "INFO 3 ",
+                             "READGLOBAL 2x",
+                             "RETITLE 5 ",
+                             "WITHDRAW 4 CONFIRM ",
+                             "WITHDRAW 4 confirm",
+                             "NEWSFROM ",
+                             "NEWS  ALL 2024-02-29"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        expect_reply(s, invalid[i], "ERR extended syntax\r\n");
+    }
+    assert(!expect_request(s, "INFO", 'Z', EXTRA_BOARD_INFO)->number);
+    const OperationRequest *q = expect_request(s, "RETITLE 09  Title ", 'Z', EXTRA_RETITLE);
+    assert(q->number == 9 && !strcmp(q->title, " Title "));
+    q = expect_request(s, "FINDFROM 005 HERE * Two Words", 'Z', EXTRA_FIND);
+    assert(q->cursor == 5 && !q->descending && !strcmp(q->title, "Two Words"));
+}
+
 static void test_extended_reading(Session *s) {
     s->core.board = 12;
     expect_reply(s, "CHECKMODE AUTO", "CHECKMODE AUTO\r\n");
@@ -675,6 +703,7 @@ void session_extended_test(void) {
     test_member_queries(s);
     test_extended_members(s);
     check_pages(s);
+    test_article_verbs(s);
     test_extended_reading(s);
     s->core.board_enabled = 1;
     test_vault_settings(s);
