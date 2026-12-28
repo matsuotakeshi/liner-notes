@@ -339,6 +339,29 @@ static void test_extended_transfer(Session *s) {
     s->core.user = 1;
 }
 
+static void test_profile_arguments(Session *s) {
+    const OperationRequest *q = expect_request(s, "APPLICATIONSET 4 location  Mixed ", '}', 'a');
+    assert(q->number == 4 && !strcmp(q->title, "location") && !strcmp(q->body, " Mixed "));
+    q = expect_request(s, "APPLICATIONSET 4 LOCATION", ')', 'A');
+    assert(q->cursor == 4 && q->number == 2 && !strcmp(q->title, "LOCATION") && !*q->body);
+    q = expect_request(s, "MEMBERPROFILE 4 LoCaTiOn  Mixed ", ')', 'A');
+    assert(q->cursor == 4 && q->number == 2 && !*q->title && !strcmp(q->body, " Mixed "));
+    expect_reply(s, "MEMBERPROFILE 4  LOCATION", "ERR command\r\n");
+    expect_reply(s, "MEMBERPROFILE 4 location\tTokyo", "ERR profile field\r\n");
+    expect_reply(s, "MEMBERPROFILE 4 1234567890123456789012345678901", "ERR profile field\r\n");
+    expect_reply(s, "MEMBERPROFILE 4 12345678901234567890123456789012", "ERR command\r\n");
+    q = expect_request(s, "APPLICATIONSET 4 12345678901234567890123456789012", '}', 'a');
+    assert(strlen(q->title) == 32 && !*q->body);
+    expect_reply(s, "APPLICATIONSET 4 123456789012345678901234567890123", "ERR command\r\n");
+    q = expect_request(s, "PROFILESET Location", ')', 'F');
+    assert(q->number == 2 && !*q->body);
+    q = expect_request(s, "PROFILESET location  Mixed ", ')', 'F');
+    assert(q->number == 2 && !strcmp(q->body, " Mixed "));
+    q = expect_request(s, "PROFILEFIND LoCaTiOn  Mixed ", 'Z', 10);
+    assert(q->scope == 3 && !strcmp(q->title, " Mixed "));
+    expect_reply(s, "PROFILEFIND  LOCATION Tokyo", "ERR profile text\r\n");
+}
+
 static void test_extended_members(Session *s) {
     expect_reply(s, "BOARDGROUP 1 2 3", "ERR command\r\n");
     const OperationRequest *q = expect_request(s, "BOARDGROUP 1 2 3 CONFIRM", '}', 'g');
@@ -517,6 +540,7 @@ void session_extended_test(void) {
     test_extended_vault(s);
     test_vault_metadata(s);
     test_extended_transfer(s);
+    test_profile_arguments(s);
     test_extended_members(s);
     check_pages(s);
     test_extended_reading(s);

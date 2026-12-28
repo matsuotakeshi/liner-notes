@@ -147,6 +147,10 @@ static void rejected_views(OperationRequest *q) {
         {"profile_group", 101, 0, ""},
         {"profile_login", 0, 0, "two names"},
         {"profile_find", 0, 0, "UNKNOWN name"},
+        {"profile_find", 0, 0, "location Tokyo"},
+        {"profile_find", 0, 0, " LOCATION Tokyo"},
+        {"profile_find", 0, 0, "LOCATION\tTokyo"},
+        {"profile_find", 0, 0, "LOCATION"},
         {"profile_find", 0, 0, "HANDLE "},
         {"profile", 0, 0, ""},
     };
@@ -200,6 +204,9 @@ static void fields(OperationRequest *q) {
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "profile_find", 0, 3, "HANDLE A B"));
     assert(q->scope == 1 && q->cursor == 3 && !strcmp(q->title, "A B"));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "profile_find", 0, 0, "LOCATION  Mixed "));
+    assert(q->scope == 3 && q->cursor == 1 && !strcmp(q->title, " Mixed "));
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "files", 4, 0, "docs"));
     assert(q->action == VAULT_CMD_IN && q->number == 1 && !strcmp(q->title, "docs"));
