@@ -66,10 +66,9 @@ static int transfer_available(Session *s) {
     return 0;
 }
 
-/** Only DOWNLOAD also puts the file ID in the worker request. Direct Z commands
- * and BATCH SEND keep the ID or pending count on the connection alone.
- * The second step of a mail batch is a completion, not a command start. */
-static void submit_start(Session *s, TransferMode mode, uint32_t id, uint32_t worker_number) {
+/* Both RTBBS paths arm the connection before submission. Only DOWNLOAD
+ * duplicates the file ID in the worker request. The caller owns cleanup. */
+static void submit_binary(Session *s, TransferMode mode, uint32_t id, uint32_t worker_number) {
     BoardRequest request = {0};
     request.op = '@';
     request.action = session_transfer_action(mode);
@@ -78,6 +77,11 @@ static void submit_start(Session *s, TransferMode mode, uint32_t id, uint32_t wo
     s->connection.zmodem_id = id;
     s->connection.zmodem_start = 1;
     session_impl_submit(s, &request);
+}
+
+/** A rejected command must disarm the connection before returning to input. */
+static void submit_start(Session *s, TransferMode mode, uint32_t id, uint32_t worker_number) {
+    submit_binary(s, mode, id, worker_number);
     if (!s->core.pending) {
         s->connection.zmodem_start = 0;
     }
@@ -394,22 +398,16 @@ int session_impl_mail_batch_command(Session *s, char *line) {
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
     const OperationFeedback *feedback = &completion->feedback;
-    if (feedback->mail_batch) {
-        if (batch_format_attachments(feedback->ids, feedback->count, s->connection.zmodem_text,
-                                     sizeof(s->connection.zmodem_text))) {
-            s->connection.zmodem_receive = MAIL_SEND_BATCH;
-            s->connection.zmodem_protocol = rtbbs(s)->mail_state.mail_batch_protocol;
-            s->connection.zmodem_id = 0;
-            s->connection.zmodem_start = 1;
-            BoardRequest q = {0};
-            q.op = '@';
-            q.action = session_transfer_action(MAIL_SEND_BATCH);
-            session_impl_submit(s, &q);
-        }
-        return 1;
+    if (!feedback->mail_batch) {
+        return 0;
     }
-
-    return 0;
+    if (batch_format_attachments(feedback->ids, feedback->count, s->connection.zmodem_text,
+                                 sizeof(s->connection.zmodem_text))) {
+        /* This continues a prior request. Keep the start flag even on a busy queue. */
+        s->connection.zmodem_protocol = rtbbs(s)->mail_state.mail_batch_protocol;
+        submit_binary(s, MAIL_SEND_BATCH, 0, 0);
+    }
+    return 1;
 }
 
 static const char *transfer_ready_fallback(const Ui *ui, DisplayScreen screen) {
