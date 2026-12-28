@@ -270,6 +270,37 @@ def record_fields(binary, folder):
         audit(binary, folder, [add, invalid])
 
 
+def sparse_snapshot(binary, folder):
+    # A numeric walk to the high-water mark cannot finish in the timeout.
+    # Preserve both pending IDs across the gap, ignoring intervening metadata.
+    last = 0x7FFFFFFE
+    source = [
+        entry('R', 2),
+        entry('a', last - 1),
+        event('H', number=last - 1),
+        event('F', number=last - 1),
+        entry('R', last),
+    ]
+    expected = b'LNVLT001' + b''.join(
+        [
+            source[0],
+            source[1],
+            event('F', number=last - 1, actor=b'snapshot', at=0),
+            source[-1],
+        ]
+    )
+    path = folder / 'index.dat'
+    output = folder / 'sparse.dat'
+    for data in (b'LNVLT001' + b''.join(source), expected):
+        path.write_bytes(data)
+        subprocess.run(
+            [binary, 'compact-index', folder, output], check=True, capture_output=True, timeout=30
+        )
+        assert path.read_bytes() == data
+        assert output.read_bytes() == expected
+        output.unlink()
+
+
 def snapshot(binary, folder):
     def saved(tag, value=b'', number=1):
         return event(tag, value, number=number, actor=b'snapshot', at=0)
@@ -349,4 +380,5 @@ if __name__ == '__main__':
         file_properties(tool, Path(root))
         record_fields(tool, Path(root))
         snapshot(tool, Path(root))
+        sparse_snapshot(tool, Path(root))
     print('PASS: vault journal metadata, multipart guides, legacy files, uploads and audit history')
