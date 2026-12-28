@@ -5,6 +5,7 @@
 #include "session_display.h"
 #include "vault_commands.h"
 #include "vault_types.h"
+#include "transfer_protocol.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -517,6 +518,54 @@ static void helper_requests(void) {
     free(s);
 }
 
+static void receipt_prompt(Session *s) {
+    assert(!s->connection.zmodem && !s->connection.zmodem_start);
+    session_impl_queue_text(s, "PROMPT");
+}
+
+/* The connector suppresses menu templates. Check the legacy notice followed
+ * by exactly one prompt, including protocol and recovery precedence. */
+static void transfer_receipts(Session *s) {
+    static const struct {
+        TransferMode mode;
+        unsigned protocol;
+        int success;
+        int recovery;
+        const char *message;
+    } cases[] = {
+        {VAULT_DOWNLOAD, 0, 1, 0, "\r\nFile #7 sent (4294967296 bytes).\r\n"},
+        {VAULT_UPLOAD, 0, 1, 0, "\r\nFile #7 published (4294967296 bytes).\r\n"},
+        {VAULT_UPLOAD_BATCH, 0, 1, 0, "Uploaded 7 files, 4294967296 bytes total.\r\n"},
+        {MAIL_SEND_BATCH, 0, 1, 0, "\r\nBatch sent: 7 files (4294967296 bytes total).\r\n"},
+        {MAIL_UPLOAD, 0, 1, 0,
+         "Private mail file #7 ready (4294967296 bytes). Use /ATTACH id in the mail editor.\r\n"},
+        {MAIL_RESUME_BATCH, 0, 1, 0,
+         "Private mail batch ready: 7 files (4294967296 bytes). Use MAILFILES for IDs.\r\n"},
+        {MAIL_DOWNLOAD, PROTOCOL_MLINK, 1, 0,
+         "M-LINK transfer completed: 7 (4294967296 bytes)\r\n"},
+        {MAIL_DOWNLOAD, PROTOCOL_XMODEM, 0, 0, "XMODEM transfer failed or cancelled.\r\n"},
+        {MAIL_DOWNLOAD, PROTOCOL_XMODEM, 0, 2,
+         "No interrupted transfer in this board. Check the original destination.\r\n"},
+        {MAIL_DOWNLOAD, PROTOCOL_XMODEM, 1, 2, "\r\nFile #7 sent (4294967296 bytes).\r\n"},
+        {VAULT_UPLOAD, 0, 0, 0, "\r\nTransfer failed or cancelled; success was not confirmed.\r\n"},
+    };
+    assert(*s->connection.connector_token);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        TransferTrace trace = {0};
+        s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+        s->connection.zmodem = 1;
+        s->connection.zmodem_start = 1;
+        s->connection.zmodem_receive = cases[i].mode;
+        s->connection.zmodem_protocol = cases[i].protocol;
+        session_rtbbs_zmodem_finish(s, cases[i].success, 7, UINT64_C(4294967296),
+                                    cases[i].recovery);
+        size_t length = strlen(cases[i].message);
+        assert(!strncmp(trace.output, cases[i].message, length));
+        assert(!strcmp(trace.output + length, "PROMPT"));
+        s->connection.io = (SessionIO){0};
+    }
+}
+
 static void transfer_error_screens(void) {
     const DisplayScreen expected[] = {DISPLAY_TRANSFER_FAILED,
                                       DISPLAY_TRANSFER_RECOVERY,
@@ -535,8 +584,8 @@ void session_transfer_test(void) {
     transfer_error_screens();
     transfer_routing();
     helper_requests();
-    static const SessionUiAdapter observer = {.prepare_request = observe_request,
-                                              .emit = emit_transfer};
+    static const SessionUiAdapter observer = {
+        .prepare_request = observe_request, .emit = emit_transfer, .prompt = receipt_prompt};
     Session *s = calloc(1, sizeof(*s));
     SessionRtbbsState *ui = calloc(1, sizeof(*ui));
     if (!s || !ui) {
@@ -564,6 +613,7 @@ void session_transfer_test(void) {
     transfer_ready_test(s);
     transfer_prompt_test();
     mail_batch_start(s);
+    transfer_receipts(s);
     free(ui);
     free(s);
 }
