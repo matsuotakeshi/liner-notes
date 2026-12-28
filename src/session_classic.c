@@ -282,8 +282,9 @@ static void classic_protocol_input(Session *s, int mode, const char *line) {
 static void classic_upload_input(Session *s, int mode, const char *line) {
     char text[INPUT_LINE_MAX + 128];
     if (mode == CI_FILENAME) {
-        if (!*line || strlen(line) >= sizeof(s->connection.upload_filename) || strpbrk(line, "/\\:|") ||
-            !session_impl_safe_text(line) || !strcmp(line, ".") || !strcmp(line, "..")) {
+        if (!*line || strlen(line) >= sizeof(s->connection.upload_filename) ||
+            strpbrk(line, "/\\:|") || !session_impl_safe_text(line) || !strcmp(line, ".") ||
+            !strcmp(line, "..")) {
             session_rtbbs_file_prompt(s, CI_FILENAME);
             return;
         }
@@ -303,7 +304,8 @@ static void classic_upload_input(Session *s, int mode, const char *line) {
         classic_run(s, text);
         return;
     }
-    if (strlen(line) >= sizeof(s->connection.upload_description) || !session_impl_safe_text(line) || strchr(line, '|')) {
+    if (strlen(line) >= sizeof(s->connection.upload_description) || !session_impl_safe_text(line) ||
+        strchr(line, '|')) {
         session_rtbbs_file_prompt(s, CI_UPLOAD);
         return;
     }
