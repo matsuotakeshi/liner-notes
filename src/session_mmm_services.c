@@ -7,6 +7,7 @@
 #include "session_wani_bbs.h"
 #include "mmm_input.h"
 #include "member_fields.h"
+#include "session_profile_request.h"
 #include "preference_protocol.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
@@ -86,15 +87,15 @@ int mmm_profile_start(Session *s, unsigned scope, const char *filter, uint32_t g
     return 1;
 }
 
+_Static_assert(sizeof(((MmmUi *)0)->profile_filter) <= BOARD_TITLE + 1,
+               "saved profile filter must fit the request");
+
 void mmm_ui_profile_search(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
     OperationRequest *q = mmm_request(s, 'Z');
     if (q) {
-        q->action = EXTRA_PROFILES;
-        q->scope = m->profile_scope;
-        q->number = m->profile_group;
-        q->cursor = cursor;
-        strcpy(q->title, m->profile_filter);
+        session_profile_page_request(q, m->profile_scope, m->profile_group, cursor,
+                                     m->profile_filter);
         mmm_submit(s, q, JOB_PROFILE);
     }
 }
@@ -179,7 +180,7 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         if (!mmm_number(arg, &group)) {
             return 0;
         }
-        return mmm_profile_start(s, 100, "", group);
+        return mmm_profile_start(s, PROFILE_GROUP_SCOPE, "", group);
     } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
         return profile_field_command(s, name, arg);
     } else {

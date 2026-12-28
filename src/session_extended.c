@@ -5,6 +5,7 @@
 #include "date_filter.h"
 #include "list_navigation_core.h"
 #include "member_fields.h"
+#include "session_profile_request.h"
 #include "session_internal.h"
 #include "bounded_text.h"
 #include "session_display.h"
@@ -17,7 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100, APPLICATION_KEY_BYTES = 32 };
+enum { PROFILE_TEXT_BYTES = 320, APPLICATION_KEY_BYTES = 32 };
 _Static_assert(APPLICATION_KEY_BYTES <= BOARD_TITLE, "application key must fit in title");
 
 static void vault_password_command(Session *s, RtbbsVaultInput input) {
@@ -269,22 +270,15 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
         value = "";
     }
     if (!strncmp(line, "PROFILEFIND ", 12)) {
-        q->op = 'Z';
-        q->action = EXTRA_PROFILES;
         if (!strcmp(key, "GROUP")) {
-            q->scope = 100;
-            if (!session_impl_number_arg(value, &q->number, &tail) || *tail ||
-                q->number > PROFILE_GROUP_LIMIT) {
-                return 0;
-            }
-            strcpy(q->title, "*");
-        } else {
-            if (field < 0 || !*value || strlen(value) > BOARD_TITLE) {
-                return 0;
-            }
-            q->scope = field + 1;
-            strcpy(q->title, value);
+            uint32_t group;
+            return session_impl_number_arg(value, &group, &tail) && !*tail &&
+                   session_profile_group_request(q, group, 0);
         }
+        if (field < 0 || !*value || !bounded_text_fits(value, BOARD_TITLE)) {
+            return 0;
+        }
+        session_profile_page_request(q, field + 1, 0, 0, value);
     } else if (field < 0) {
         return 0;
     } else if (!strncmp(line, "PROFILEVIS ", 11)) {
@@ -474,11 +468,9 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
         }
     } else if (!strcmp(line, "PROFILES") || !strncmp(line, "PROFILES ", 9) ||
                !strncmp(line, "PROFILESFROM ", 13)) {
-        q->action = EXTRA_PROFILES;
+        uint32_t cursor = 1;
         if (!strncmp(line, "PROFILESFROM ", 13)) {
-            q->scope = rtbbs(s)->reading.profile_filter;
-            q->number = rtbbs(s)->reading.profile_group;
-            arg = session_impl_page_filter(line + 13, MEMBER_MAX, &q->cursor);
+            arg = session_impl_page_filter(line + 13, MEMBER_MAX, &cursor);
             if (!arg) {
                 return INVALID_ARGUMENTS;
             }
@@ -486,13 +478,13 @@ static ParseResult parse_member_request(Session *s, const char *line, BoardReque
             /* A fresh search clears the old group even when its filter is invalid. */
             rtbbs(s)->reading.profile_filter = 0;
             rtbbs(s)->reading.profile_group = 0;
-            q->cursor = 1;
             arg = line[8] ? line + 9 : "*";
         }
         if (!*arg || !bounded_text_line(arg, BOARD_TITLE)) {
             return INVALID_ARGUMENTS;
         }
-        strcpy(q->title, arg);
+        session_profile_page_request(q, rtbbs(s)->reading.profile_filter,
+                                     rtbbs(s)->reading.profile_group, cursor, arg);
     } else {
         return NOT_MATCHED;
     }

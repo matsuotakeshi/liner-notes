@@ -51,6 +51,8 @@ enum {
     EXTRA_CONTACT = 16,
     EXTRA_AUTHOR_PROFILE = 17
 };
+/* EXTRA_PROFILES scope is independent of the maximum assignable group number. */
+enum { PROFILE_GROUP_SCOPE = 100 };
 #define BOARD_TITLE 80
 #include "content_limits.h"
 #include "mail_attachments.h"

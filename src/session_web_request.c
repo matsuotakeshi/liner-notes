@@ -7,13 +7,13 @@
 #include "date_filter.h"
 #include "mail_query.h"
 #include "member_fields.h"
+#include "session_profile_request.h"
 #include "vault_commands.h"
 #include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 
-/* VIEW grammar limits and group filter. */
-enum { VIEW_LOGIN_BYTES = 32, VIEW_GROUP_MAX = 100, PROFILE_GROUP_SCOPE = 100 };
+enum { VIEW_LOGIN_BYTES = 32 };
 
 /** Both article scans and searches use the same scope, author and title grammar. */
 static int article_query(OperationRequest *q, uint32_t board, const char *filter, int action) {
@@ -234,17 +234,15 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
     if (cursor > MEMBER_MAX || !session_impl_safe_text(arg)) {
         return 0;
     }
-    const char *query = arg;
+    uint32_t start = cursor ? cursor : 1;
     if (!strcmp(kind, "profile_group")) {
-        if (!id || id > VIEW_GROUP_MAX || *arg) {
-            return 0;
-        }
-        q->scope = PROFILE_GROUP_SCOPE;
-        q->number = id;
-        query = "*";
-    } else if (id) {
+        return !*arg && session_profile_group_request(q, id, start);
+    }
+    if (id) {
         return 0;
-    } else if (!strcmp(kind, "profile_find")) {
+    }
+    const char *query = arg;
+    if (!strcmp(kind, "profile_find")) {
         char field[32];
         if (!command_key_value(arg, field, sizeof(field), &query) || !query) {
             return 0;
@@ -260,10 +258,7 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
     if (!*query || strlen(query) > BOARD_TITLE) {
         return 0;
     }
-    q->op = 'Z';
-    q->action = EXTRA_PROFILES;
-    q->cursor = cursor ? cursor : 1;
-    strcpy(q->title, query);
+    session_profile_page_request(q, q->scope, 0, start, query);
     return 1;
 }
 
