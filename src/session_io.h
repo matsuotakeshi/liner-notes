@@ -19,6 +19,12 @@ SessionTransferLine session_transfer_line(const char *line);
 /** Copy a recognized line into a fresh request, preserving session and transport fields. */
 void session_transfer_assign(BoardRequest *request, SessionTransferLine line);
 
+/** Copy one decoded L/R/W frame into a zeroed worker request.
+ * The reader owns the payload. Discard the request on failure.
+ * Session control frames and helper-only commands are not transfers.
+ */
+int session_transfer_frame_request(const ConnectorFrame *frame, BoardRequest *request);
+
 /** Prepare a worker request from a borrowed transfer helper line.
  * Only the helper accepts ADMIN and FILE here. Never use this for connector input.
  * On success the caller owns the complete request. On failure discard it.

@@ -20,6 +20,36 @@ void session_transfer_assign(BoardRequest *request, SessionTransferLine line) {
     snprintf(request->body, sizeof(request->body), "%s", line.body);
 }
 
+int session_transfer_frame_request(const ConnectorFrame *frame, BoardRequest *request) {
+    _Static_assert(CONNECTOR_FRAME_MAX <= sizeof(request->body), "frame must fit worker request");
+    if (frame->kind == 'L') {
+        /* L has no trailing NUL and does not accept the legacy mail prefix. */
+        if (!frame->size || frame->size >= CONNECTOR_FRAME_MAX) {
+            return 0;
+        }
+        memcpy(request->body, frame->data, frame->size);
+        request->body[frame->size] = 0;
+        if (!transfer_line_command(request->body)) {
+            return 0;
+        }
+        request->op = '$';
+        return 1;
+    }
+    if (frame->size > CONNECTOR_WRITE_MAX ||
+        !binary_v1_file_request(frame->kind, BINARY_V1_FILE_HEADER + frame->size)) {
+        return 0;
+    }
+    request->op = '^';
+    request->action = frame->kind;
+    request->number = frame->id;
+    request->cursor = frame->offset;
+    request->scope = (int)frame->size;
+    if (frame->size) {
+        memcpy(request->body, frame->data, frame->size);
+    }
+    return 1;
+}
+
 /** Decode the helper's control line. Only the helper also accepts ADMIN
  * and FILE queries. Caller supplies the session identity and transfer scope.
  */

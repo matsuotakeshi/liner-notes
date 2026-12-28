@@ -374,22 +374,9 @@ int session_rtbbs_binary_byte(Session *s, unsigned char byte, uint64_t now) {
         return 1;
     }
     BoardRequest q = {0};
-    if (frame.kind == 'L') {
-        memcpy(q.body, frame.data, frame.size);
-        q.body[frame.size] = 0;
-        if (!transfer_line_command(q.body)) {
-            session_abort(s);
-            return -1;
-        }
-        q.op = '$';
-    } else {
-        q.op = '^';
-        q.action = frame.kind;
-        q.number = frame.id;
-        q.cursor = frame.offset;
-        q.scope = (int)frame.size;
-        if (frame.size)
-            memcpy(q.body, frame.data, frame.size);
+    if (!session_transfer_frame_request(&frame, &q)) {
+        session_abort(s);
+        return -1;
     }
     session_impl_submit(s, &q);
     return 1;
