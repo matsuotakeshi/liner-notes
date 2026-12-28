@@ -61,6 +61,20 @@ static void send_update(Session *s, const char *fields, int ok, const char *mess
     assert(!s->connection.connector_finish_editor && !s->connection.connector_batch_update);
 }
 
+static void frame_order(Session *s) {
+    /* Splitting precedes the availability check. Decoding follows it. */
+    s->connection.door = 1;
+    send_update(s, "board.seen|0|1", 0, SYNTAX);
+    send_update(s, "board.seen|00|1|0|0||||", 0, "ERR connector busy\r\n");
+    send_update(s, "board.retitle|0|1|0|0||||00", 0, "ERR connector busy\r\n");
+    s->connection.door = 0;
+    send_update(s, "board.seen|00|1|0|0||||", 0, SYNTAX);
+    send_update(s, "board.seen|0|01|0|0||||", 0, BUSY);
+    send_update(s, "board.seen|0|01|00|0||||", 0, SYNTAX);
+    send_update(s, "board.seen|0|01|0|00||||", 0, SYNTAX);
+    send_update(s, "board.seen|0|1|0|0|||||", 0, SYNTAX);
+}
+
 static void invalid_frames(Session *s) {
     static const char *const invalid[] = {
         "board.seen|0|1",
@@ -582,6 +596,7 @@ void web_update_test(void) {
     s->core.board = 2;
     local_settings(s);
     editor_mode(s);
+    frame_order(s);
     invalid_frames(s);
     vault_path_limits(s);
     vault_value_limits(s);
@@ -595,9 +610,11 @@ void web_update_test(void) {
     copy_completion(s);
     editor_completion(s);
     conference_completion(s);
+    Reply reply = {0};
+    s->connection.io = (SessionIO){.write = capture_reply, .context = &reply};
     char malformed[] = "wrong|board.seen|0|1|0|0||||";
     session_impl_web_update(s, malformed);
-    assert(!s->core.active && s->core.closing);
+    assert(!s->core.active && s->core.closing && !reply.writes);
     free(ui);
     free(s);
 }
