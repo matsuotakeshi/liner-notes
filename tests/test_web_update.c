@@ -26,9 +26,11 @@ static int capture_reply(void *context, const char *text, size_t size) {
 }
 
 /** Compare the whole envelope and the hex-encoded message, including CRLF. */
-static void check_reply(const Reply *reply, int ok, const char *message) {
+static void check_update(const Reply *reply, int ok, unsigned id, unsigned revision, int audit,
+                         const char *message) {
     char expected[sizeof(reply->data)];
-    int header = snprintf(expected, sizeof(expected), "CONNECTOR UPDATE " NONCE " %d 0 0 0 ", ok);
+    int header = snprintf(expected, sizeof(expected), "CONNECTOR UPDATE " NONCE " %d %u %u %d ",
+                          ok, id, revision, audit);
     assert(header > 0 && (size_t)header + 2 * strlen(message) + 3 <= sizeof(expected));
     size_t used = (size_t)header;
     for (const unsigned char *p = (const unsigned char *)message; *p; p++) {
@@ -37,6 +39,10 @@ static void check_reply(const Reply *reply, int ok, const char *message) {
     }
     memcpy(expected + used, "\r\n", 3);
     assert(reply->writes == 1 && !strcmp(reply->data, expected));
+}
+
+static void check_reply(const Reply *reply, int ok, const char *message) {
+    check_update(reply, ok, 0, 0, 0, message);
 }
 
 static void send_update(Session *s, const char *fields, int ok, const char *message) {
@@ -429,6 +435,75 @@ static void accepted_frames(Session *s) {
     }
 }
 
+/** A failed submission keeps the draft for retry. A successful mail clears it
+ * and returns the worker's ID and revision, even when the audit write failed. */
+static void editor_completion(Session *s) {
+    SessionRtbbsState *ui = rtbbs(s);
+    OperationResult *result = calloc(1, sizeof(*result));
+    assert(result);
+    strcpy(ui->editor.draft.body, "draft");
+    ui->editor.editing = ui->editor.undo_available = 1;
+    ui->editor.editor_input = RT_EDITOR_APPEND;
+    ui->editor.draft_revision = 31;
+    ui->mail_state.mail_revision = 42;
+    result->selected = 7;
+    result->draft_revision = 19;
+    result->service_action = 'M';
+    for (int sent = 0; sent <= 1; sent++) {
+        Reply reply = {0};
+        s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
+        strcpy(s->connection.connector_update_nonce, NONCE);
+        s->connection.connector_finish_editor = 1;
+        ui->conversation.sysop_mail.pending = 1;
+        SessionResultView view = {.status = sent ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+        if (sent) {
+            result->mail_id = 99;
+            result->mail_revision = 53;
+            result->feedback.audit_failed = 1;
+        }
+        assert(session_impl_web_update_result(s, result, view));
+        assert(!s->connection.connector_finish_editor && !s->connection.connector_update_nonce[0]);
+        assert(!ui->conversation.sysop_mail.pending);
+        if (!sent) {
+            check_update(&reply, 0, 7, 19, 0, "");
+            assert(ui->editor.editing && ui->editor.undo_available);
+            assert(!strcmp(ui->editor.draft.body, "draft"));
+            assert(ui->editor.draft_revision == 31 && ui->mail_state.mail_revision == 42);
+        } else {
+            check_update(&reply, 1, 99, 53, 1, "");
+            assert(!ui->editor.editing && !ui->editor.undo_available);
+            assert(!*ui->editor.draft.body && ui->editor.editor_input == RT_EDITOR_IDLE);
+            assert(!ui->editor.draft_revision && !ui->mail_state.mail_revision);
+        }
+        assert(!session_impl_web_update_result(s, result, view));
+        s->connection.io = (SessionIO){0};
+    }
+    free(result);
+}
+
+static void conference_completion(Session *s) {
+    OperationResult *result = calloc(1, sizeof(*result));
+    assert(result);
+    result->selected = 23;
+    result->page.kind = OPERATION_PAGE_CONFERENCE;
+    ConferenceReply *page = &result->page.data.conference;
+    page->room = 11;
+    page->position = 37;
+    for (int step = 0; step < 3; step++) {
+        Reply reply = {0};
+        s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
+        strcpy(s->connection.connector_update_nonce, NONCE);
+        page->action = step == 1 ? CONFERENCE_CREATE : CONFERENCE_POST;
+        page->status = step ? CONFERENCE_OK : CONFERENCE_STORAGE;
+        SessionResultView view = {.status = step ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+        assert(session_impl_web_update_result(s, result, view));
+        unsigned id = !step ? 23 : step == 1 ? 11 : 37;
+        check_update(&reply, !!step, id, 0, 0, step ? "" : "ERR conference storage\r\n");
+        s->connection.io = (SessionIO){0};
+    }
+    free(result);
+}
+
 void web_update_test(void) {
     Session *s = calloc(1, sizeof(*s));
     SessionRtbbsState *ui = calloc(1, sizeof(*ui));
@@ -453,6 +528,8 @@ void web_update_test(void) {
     menu_completion(s);
     match_completion(s);
     copy_completion(s);
+    editor_completion(s);
+    conference_completion(s);
     char malformed[] = "wrong|board.seen|0|1|0|0||||";
     session_impl_web_update(s, malformed);
     assert(!s->core.active && s->core.closing);
