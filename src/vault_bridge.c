@@ -386,52 +386,69 @@ static void render_files(BoardResult *response, const VaultQueryFiles *page, Vau
     }
 }
 
+/** query.scope can point into parsed.path. Keep this object in place and the
+ * command argument alive until the synchronous query and rendering finish. */
+typedef struct {
+    ScopedArgument parsed;
+    VaultQuery query;
+    VaultListingKind kind;
+    const char *label;
+} ListingRequest;
+
+static int prepare_listing(const VaultCommand *cmd, ListingRequest *request) {
+    VaultQuery *query = &request->query;
+    *query = (VaultQuery){.cursor = cmd->id, .pattern = "", .field = VAULT_SEARCH_ALL};
+    request->label = cmd->argument;
+    if (cmd->operation == VAULT_CMD_LIST) {
+        request->kind = VAULT_LIST_ALL;
+        return 1;
+    }
+    if (cmd->operation == VAULT_CMD_IN) {
+        request->kind = VAULT_LIST_SCOPE;
+        query->scope = board_path(cmd->argument);
+        return 1;
+    }
+
+    if (!parse_scope(cmd->argument, &request->parsed)) {
+        return 0;
+    }
+    const char *value = request->parsed.value;
+    query->scope = request->parsed.scope;
+    query->check_scope = query->scope != NULL;
+    if (cmd->operation == VAULT_CMD_NEWS) {
+        request->kind = VAULT_LIST_NEWS;
+        set_news_window(query, value);
+        if (*value == '@') {
+            request->label = "CHECK";
+        }
+        return 1;
+    }
+    request->kind = VAULT_LIST_SEARCH;
+    query->pattern = value;
+    if (cmd->operation == VAULT_CMD_SEARCH_NAME) {
+        query->field = VAULT_SEARCH_NAME;
+    } else if (cmd->operation == VAULT_CMD_SEARCH_DESCRIPTION) {
+        query->field = VAULT_SEARCH_DESCRIPTION;
+    }
+    return 1;
+}
+
 /** Only count files in the authorized page, after the news cutoff. The legacy
  * reply and typed page must see the same counts, including on a continuation. */
-static void query_listing(const Principal *principal, const VaultQuery *query,
-                          VaultListingKind kind, const char *label, BoardResult *response) {
+static void list_files(const VaultCommand *cmd, BoardResult *response) {
+    ListingRequest request;
+    if (!prepare_listing(cmd, &request)) {
+        vault_error(response, VAULT_INVALID);
+        return;
+    }
     VaultQueryFiles page;
-    if (!command_ok(response, vault_query_files(store, principal, query, &page))) {
+    if (!command_ok(response, vault_query_files(store, cmd->principal, &request.query, &page))) {
         return;
     }
     for (size_t i = 0; i < page.count; i++) {
         page.downloads[i] = downloads_count(page.rows[i].id);
     }
-    render_files(response, &page, kind, label);
-}
-
-static void list_files(const VaultCommand *cmd, BoardResult *response) {
-    VaultQuery query = {.cursor = cmd->id, .pattern = "", .field = VAULT_SEARCH_ALL};
-    if (cmd->operation == VAULT_CMD_LIST) {
-        query_listing(cmd->principal, &query, VAULT_LIST_ALL, cmd->argument, response);
-        return;
-    }
-    if (cmd->operation == VAULT_CMD_IN) {
-        query.scope = board_path(cmd->argument);
-        query_listing(cmd->principal, &query, VAULT_LIST_SCOPE, cmd->argument, response);
-        return;
-    }
-
-    ScopedArgument parsed;
-    if (!parse_scope(cmd->argument, &parsed)) {
-        vault_error(response, VAULT_INVALID);
-        return;
-    }
-    query.scope = parsed.scope;
-    query.check_scope = parsed.scope != NULL;
-    if (cmd->operation == VAULT_CMD_NEWS) {
-        set_news_window(&query, parsed.value);
-        const char *label = *parsed.value == '@' ? "CHECK" : cmd->argument;
-        query_listing(cmd->principal, &query, VAULT_LIST_NEWS, label, response);
-        return;
-    }
-    query.pattern = parsed.value;
-    if (cmd->operation == VAULT_CMD_SEARCH_NAME) {
-        query.field = VAULT_SEARCH_NAME;
-    } else if (cmd->operation == VAULT_CMD_SEARCH_DESCRIPTION) {
-        query.field = VAULT_SEARCH_DESCRIPTION;
-    }
-    query_listing(cmd->principal, &query, VAULT_LIST_SEARCH, cmd->argument, response);
+    render_files(response, &page, request.kind, request.label);
 }
 
 _Static_assert(sizeof(((VaultQueryChildren *)0)->rows) / sizeof(VaultQueryChild) <=
