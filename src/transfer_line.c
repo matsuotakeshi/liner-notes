@@ -4,6 +4,7 @@
 #include "transfer_payload.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
+#include "upload_status.h"
 #include "vault_reply.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -231,7 +232,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
     } else if (q->operation == TRANSFER_STATUS) {
         hex_lower_encode(digest, reply->upload.sha256, sizeof(reply->upload.sha256));
         snprintf(out, capacity, "UPLOADSTATUS %u %s %u %u %s\r\n", q->id,
-                 vault_upload_label(reply->upload.state), reply->upload.received,
+                 upload_status_label(reply->upload.state), reply->upload.received,
                  reply->upload.size, digest);
     } else if (q->operation == TRANSFER_CHECK) {
         snprintf(out, capacity, "FILEBOARD READY\r\n");
