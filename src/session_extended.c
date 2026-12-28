@@ -22,39 +22,41 @@
 enum { PROFILE_TEXT_BYTES = 320, APPLICATION_KEY_BYTES = 32 };
 _Static_assert(APPLICATION_KEY_BYTES <= BOARD_TITLE, "application key must fit in title");
 
-static void vault_password_command(Session *s, RtbbsVaultInput input) {
+typedef enum { RT_VAULT_PASSWORD_HANDLED, RT_VAULT_PASSWORD_CLEAR } VaultPasswordStep;
+
+/* Only a confirmed removal continues to submission. A prompt or error
+ * consumes the command here without allocating a worker request. */
+static VaultPasswordStep vault_password_command(Session *s, RtbbsVaultInput input) {
     int set = input.action == VAULT_CMD_PASSWORD;
     const char *p = input.argument;
     size_t n = strcspn(p, " ");
     if (!s->core.user || !n || n > VAULT_CATEGORY_BYTES ||
         (p[n] && strcmp(p + n, " NONE CONFIRM"))) {
         session_impl_emit(s, "ERR command\r\n");
-        return;
+        return RT_VAULT_PASSWORD_HANDLED;
     }
     memcpy(rtbbs(s)->auth.filepass_path, p, n);
     rtbbs(s)->auth.filepass_path[n] = 0;
     if (p[n]) {
         if (!set) {
             session_impl_emit(s, "ERR command\r\n");
-            return;
+            return RT_VAULT_PASSWORD_HANDLED;
         }
-        BoardRequest q = {0};
-        session_vault_password_request(&q, input.action, rtbbs(s)->auth.filepass_path, "");
-        session_impl_submit(s, &q);
-    } else {
-        char notice[DISPLAY_OUTPUT_MAX];
-        int rendered =
-            session_rtbbs_display_available(s) &&
-            session_display_render(s, set ? DISPLAY_VAULT_NEW_PASSWORD : DISPLAY_VAULT_PASSWORD, 0,
-                                   notice, sizeof(notice));
-        rtbbs(s)->auth.filepass_setting = set;
-        rtbbs(s)->auth.password_mode = set ? 'v' : 'f';
-        if (rendered) {
-            session_impl_queue_text(s, notice);
-        } else {
-            session_impl_emit(s, set ? "NEW PASSWORD\r\n" : "PASSWORD\r\n");
-        }
+        return RT_VAULT_PASSWORD_CLEAR;
     }
+    char notice[DISPLAY_OUTPUT_MAX];
+    int rendered =
+        session_rtbbs_display_available(s) &&
+        session_display_render(s, set ? DISPLAY_VAULT_NEW_PASSWORD : DISPLAY_VAULT_PASSWORD, 0,
+                               notice, sizeof(notice));
+    rtbbs(s)->auth.filepass_setting = set;
+    rtbbs(s)->auth.password_mode = set ? 'v' : 'f';
+    if (rendered) {
+        session_impl_queue_text(s, notice);
+    } else {
+        session_impl_emit(s, set ? "NEW PASSWORD\r\n" : "PASSWORD\r\n");
+    }
+    return RT_VAULT_PASSWORD_HANDLED;
 }
 
 static const char *vault_syntax_error(RtbbsVaultInput input) {
@@ -64,24 +66,12 @@ static const char *vault_syntax_error(RtbbsVaultInput input) {
     return input.action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n";
 }
 
-/* Only the extended FILE verbs share this route. Service and ordinary vault
- * commands have different dispatch positions and board availability rules. */
-static int extended_vault_command(Session *s, const char *line) {
-    RtbbsVaultInput input;
-    if (!session_vault_input(RT_VAULT_EXTENDED, line, &input)) {
-        return 0;
-    }
-    if (input.arguments == VAULT_PASSWORD_FIELDS) {
-        vault_password_command(s, input);
-        return 1;
-    }
-    if (input.arguments == VAULT_OPTIONAL_PATH && !input.argument) {
-        input.argument = input.action == VAULT_CMD_CHILDREN
-                             ? vault_navigation_path(&rtbbs(s)->files.vault)
-                             : "-";
-    }
+/* Construct exactly one request, after local prompts and errors have returned. */
+static int submit_extended_vault(Session *s, RtbbsVaultInput input) {
     BoardRequest q = {0};
-    if (!session_vault_prepare_request(&q, &input)) {
+    if (input.arguments == VAULT_PASSWORD_FIELDS) {
+        session_vault_password_request(&q, input.action, rtbbs(s)->auth.filepass_path, "");
+    } else if (!session_vault_prepare_request(&q, &input)) {
         session_impl_emit(s, vault_syntax_error(input));
         return 1;
     }
@@ -103,6 +93,25 @@ static int extended_vault_command(Session *s, const char *line) {
         report_navigation_begin(&rtbbs(s)->reading.report, REPORT_FILETEXT, q.number, 0);
     }
     return 1;
+}
+
+/* Only the extended FILE verbs share this route. Service and ordinary vault
+ * commands have different dispatch positions and board availability rules. */
+static int extended_vault_command(Session *s, const char *line) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(RT_VAULT_EXTENDED, line, &input)) {
+        return 0;
+    }
+    if (input.arguments == VAULT_PASSWORD_FIELDS &&
+        vault_password_command(s, input) != RT_VAULT_PASSWORD_CLEAR) {
+        return 1;
+    }
+    if (input.arguments == VAULT_OPTIONAL_PATH && !input.argument) {
+        input.argument = input.action == VAULT_CMD_CHILDREN
+                             ? vault_navigation_path(&rtbbs(s)->files.vault)
+                             : "-";
+    }
+    return submit_extended_vault(s, input);
 }
 
 /* NEXT prepares its own page request. Keep the start/commit request
