@@ -33,7 +33,8 @@ static DownloadOutcome open_reply(Vault *v, const Principal *p, const char *args
         return DOWNLOAD_INVALID;
     }
     DownloadOpened opened;
-    DownloadOutcome status = download_core_open(v, p, id, download_protocol_parse(protocol), &opened);
+    DownloadOutcome status =
+        download_core_open(v, p, id, download_protocol_parse(protocol), &opened);
     if (status == DOWNLOAD_OK) {
         char hash[65];
         vault_hex(opened.sha256, hash);
@@ -42,8 +43,8 @@ static DownloadOutcome open_reply(Vault *v, const Principal *p, const char *args
     return status;
 }
 
-static DownloadOutcome fetch_reply(Vault *v, const Principal *p, DownloadLine command,
-                                   char *out, size_t size) {
+static DownloadOutcome fetch_reply(Vault *v, const Principal *p, DownloadLine command, char *out,
+                                   size_t size) {
     char token[33];
     uint32_t offset;
     int n = 0;
