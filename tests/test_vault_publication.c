@@ -1904,6 +1904,57 @@ static void browse_after_change(const char *root, const char *source) {
     vault_close(writer);
 }
 
+/* A manager may review or cancel an upload, but cannot resume or publish it
+ * on the owner's behalf. Each retry must observe changes from another handle. */
+static void upload_after_change(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/upload-scope", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *station = NULL;
+    Vault *client = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
+    Principal admin = {.subject = "test:admin",
+                       .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD};
+    Principal owner = {.subject = "test:sender", .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    assert(vault_board_set(station, &admin, "", "all", "all") == VAULT_OK);
+    VaultEntry sample;
+    assert(vault_import(station, &admin, source, "sample", "", &sample) == VAULT_OK);
+    assert(vault_open(dir, &client) == VAULT_OK);
+    uint32_t id;
+    assert(vault_upload_start(client, &owner, 7, sample.sha256, "file", "", &id) == VAULT_OK);
+    assert(vault_upload_protocol(client, &owner, id, "LINE") == VAULT_OK);
+    assert(vault_upload_protocol(station, &admin, id, "LINE") == VAULT_DENIED);
+    const unsigned char text[] = "payload";
+    uint32_t end;
+    assert(vault_upload_write(client, &owner, id, 0, text, 3, &end) == VAULT_OK && end == 3);
+
+    assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
+    VaultUpload status;
+    assert(vault_upload_status(client, &owner, id, &status) == VAULT_DENIED);
+    assert(vault_upload_write(client, &owner, id, 3, text + 3, 4, &end) == VAULT_DENIED && !end);
+    assert(vault_upload_cancel(client, &owner, id) == VAULT_DENIED);
+    VaultEntry result = {.id = 99};
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_DENIED);
+    assert(vault_upload_status(station, &admin, id, &status) == VAULT_OK);
+    assert(status.state == VAULT_UPLOAD_ACTIVE && status.received == 3);
+    assert(vault_upload_write(station, &admin, id, 3, text + 3, 4, &end) == VAULT_DENIED);
+    assert(vault_upload_finish(station, &admin, id, &result) == VAULT_DENIED && result.id == 99);
+
+    assert(vault_board_set(station, &admin, "", "all", "all") == VAULT_OK);
+    assert(vault_upload_write(client, &owner, id, 3, text + 3, 4, &end) == VAULT_OK && end == 7);
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_OK && result.id == id);
+    uint32_t events = client->event_count;
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_OK);
+    assert(client->event_count == events);
+    assert(vault_hide(station, &admin, id) == VAULT_OK);
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_NOT_FOUND);
+    assert(vault_upload_status(station, &admin, id, &status) == VAULT_OK);
+    assert(status.state == VAULT_UPLOAD_COMMITTED && status.received == 7);
+    assert(vault_upload_cancel(station, &admin, id) == VAULT_INVALID);
+    vault_close(client);
+    vault_close(station);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -1928,6 +1979,7 @@ int main(int argc, char **argv) {
     index_reload(argv[1], source);
     index_progress(argv[1]);
     browse_after_change(argv[1], source);
+    upload_after_change(argv[1], source);
     index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
