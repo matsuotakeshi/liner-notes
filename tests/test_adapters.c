@@ -2021,6 +2021,65 @@ static void filer_upload_prompts(void) {
     free(wwiv);
 }
 
+/* WWIV selects the protocol before checking XMODEM metadata. Only valid
+ * combined arguments reach the busy queue. No transfer may start there. */
+static void wwiv_upload_answers(void) {
+    static Session session;
+    static Memory output;
+    session.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&session.ui_binding.config, "resources/default", NULL));
+    session.core.active = 1;
+    session.core.user = 1;
+    session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.connection.zmodem_available = 1;
+    session.connection.binary_allowed = 1;
+    session.ui_binding.active = session_ui_wwiv();
+    WwivUi *ui = calloc(1, sizeof(*ui));
+    assert(ui);
+    session.ui_binding.state = ui;
+    ui->common.screen = FILER_SCREEN;
+    ui->common.language = LANGUAGE_EN;
+    ui->common.job = JOB_MAIL;
+    ui->file_upload = 1;
+    static const struct {
+        char key;
+        const char *argument;
+        size_t description;
+        unsigned protocol;
+        int submits;
+    } cases[] = {
+        {'Q', "", 0, PROTOCOL_ZMODEM, 0},
+        {'Y', "A|1", 0, PROTOCOL_ZMODEM, 0},
+        {'Y', "", 240, PROTOCOL_YMODEM, 1},
+        {'X', "A|1", 236, PROTOCOL_XMODEM, 1},
+        {'X', "A|1", 237, PROTOCOL_XMODEM, 0},
+        {'X', "|1", 0, PROTOCOL_XMODEM, 0},
+        {'X', "A|0", 0, PROTOCOL_XMODEM, 0},
+        {'X', "A|1|2", 0, PROTOCOL_XMODEM, 0},
+        {'X', "A|4294967295", 0, PROTOCOL_XMODEM, 1},
+        {'X', "A|4294967296", 0, PROTOCOL_XMODEM, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char argument[32];
+        strcpy(argument, cases[i].argument);
+        WwivCommand command = {{cases[i].key, 0}, argument};
+        ui->question = WWIV_PROTOCOL;
+        memset(ui->upload_text, 'x', cases[i].description);
+        ui->upload_text[cases[i].description] = 0;
+        session.connection.transfer_protocol = PROTOCOL_ZMODEM;
+        reset(&output);
+        assert(wwiv_pds_question(&session, command, argument));
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].submits);
+        assert(ui->question == WWIV_NO_QUESTION && ui->common.job == JOB_MAIL);
+        assert(session.connection.transfer_protocol == cases[i].protocol);
+        assert(session.core.pending && !session.connection.zmodem_start);
+        assert(!strcmp(argument, cases[i].argument));
+    }
+    session.ui_binding.state = NULL;
+    free(ui);
+}
+
 /* A parent lookup must not replace a pending path or navigate on rejection. */
 static void busy_parent_lookup(void) {
     static Session session;
@@ -5325,6 +5384,7 @@ int main(int argc, char **argv) {
     shared_member_commands();
     busy_note_commands();
     busy_parent_lookup();
+    wwiv_upload_answers();
     mail_page_output();
     vault_page_output();
     list_delivery();
