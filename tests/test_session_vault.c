@@ -60,6 +60,8 @@ static VaultTrace enter(Session *s, const char *text, int handled) {
 
 static void queries(Session *s) {
     rtbbs(s)->presentation.ui.enabled = 1;
+    assert(!enter(s, "FILEBOARDINFO path", 0).op && !enter(s, "FILEBOARDSET path", 0).op);
+    assert(!enter(s, "FILEHISTORY ALL 3", 0).op);
     assert(!enter(s, "FILEBOARD", 0).op && !enter(s, "FILECHILDREN Docs", 0).op);
     assert(!enter(s, "FILEBOARDOPTIONS Docs|MENU 3", 0).op);
     assert(!enter(s, "FILERENAME 7 New", 0).op && !enter(s, "FILEUNLOCK Docs", 0).op);

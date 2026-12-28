@@ -61,6 +61,15 @@ static ServiceTrace enter(Session *s, const char *text, int handled) {
 
 static void reports(Session *s) {
     assert(!enter(s, "USERLOGS", 0).op);
+    assert(!enter(s, "USERLOG\t7", 0).op && !enter(s, "FILEHISTORY\t7", 0).op);
+    assert(!enter(s, "USERSTATSX 1", 0).op && !enter(s, "filehistory", 0).op);
+    assert(!enter(s, "USERLOG", 1).all && !enter(s, "USERTABLE", 1).all);
+    assert(enter(s, "USERTABLE ALL", 1).all);
+    assert(!enter(s, "USERLOG  7", 1).op && !enter(s, "USERTABLE ALL ", 1).op);
+    assert(!enter(s, "FILEHISTORY ", 1).op && !enter(s, "FILESTATS  7", 1).op);
+    assert(enter(s, "FILEHISTORY", 1).action == VAULT_CMD_HISTORY);
+    assert(enter(s, "FILESTATS", 1).action == VAULT_CMD_STATS);
+    assert(!enter(s, "FILESTATS ALL", 1).all);
     assert(!enter(s, "FILESTATSX", 0).op);
     ServiceTrace trace = enter(s, "USERLOG ALL 5", 1);
     assert(trace.action == 'U' && trace.all && !trace.number && trace.cursor == 5);
@@ -90,6 +99,10 @@ static void management(Session *s) {
     trace = enter(s, "SIGOP 1 NONE", 1);
     assert(trace.action == 's' && !trace.cursor);
     assert(!enter(s, "SIGOP 1 0", 1).op);
+    assert(!enter(s, "FILEBOARDINFO", 0).op && !enter(s, "FILEBOARDSET", 0).op);
+    assert(!enter(s, "FILEBOARD 7", 0).op && !enter(s, "FILEBOARDSETX 7", 0).op);
+    trace = enter(s, "FILEBOARDSET  games|name", 1);
+    assert(trace.action == VAULT_CMD_BOARDSET && !strcmp(trace.body, " games|name"));
     assert(enter(s, "FILEBOARDINFO games", 1).action == VAULT_CMD_BOARDINFO);
     char info[64] = "FILEBOARDINFO ";
     size_t prefix = strlen(info);
