@@ -123,12 +123,97 @@ static void check_frames(const Principal *actor) {
     assert(calls == 4);
 }
 
+typedef struct {
+    TransferOperation operation;
+    size_t bytes;
+    unsigned calls;
+} ExpectedRequest;
+
+/* Denial distinguishes a well-formed request from a parser rejection. */
+static VaultResult inspect_request(void *context, const Principal *actor, const TransferRequest *q,
+                                   TransferReply *reply) {
+    ExpectedRequest *expected = context;
+    (void)reply;
+    assert(actor && q->operation == expected->operation && q->count == expected->bytes);
+    expected->calls++;
+    return VAULT_DENIED;
+}
+
+static void command_shapes(const Principal *actor) {
+    static const struct {
+        const char *line;
+        TransferOperation operation;
+        size_t count;
+    } cases[] = {{"FILECHECK -", TRANSFER_CHECK, 0},
+                 {"FILESTART 2 " EXAMPLE_HASH " eA== -", TRANSFER_START, 0},
+                 {"FILESTARTIN 2 " EXAMPLE_HASH " eA== - Y2F0", TRANSFER_START, 0},
+                 {"FILEMETA 7", TRANSFER_INFO, 0},
+                 {"FILEGET 7 5", TRANSFER_READ, 768},
+                 {"FILEGETBLOCK 7 5", TRANSFER_READ, 65536},
+                 {"FILEPUT 7 5 /wA=", TRANSFER_WRITE, 2},
+                 {"FILEPUTBLOCK 7 5 /wA=", TRANSFER_WRITE, 2},
+                 {"FILESTATUS 7", TRANSFER_STATUS, 0},
+                 {"FILEFINISH 7", TRANSFER_FINISH, 0},
+                 {"FILECANCEL 7", TRANSFER_CANCEL, 0}};
+    char out[64];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ExpectedRequest expected = {cases[i].operation, cases[i].count, 0};
+        TransferBackend backend = {&expected, inspect_request};
+        const char *line = cases[i].line;
+        char altered[128];
+        assert(transfer_line_command(line));
+        assert(transfer_line_result(backend, actor, line, out, sizeof(out), NULL) == VAULT_DENIED);
+        snprintf(altered, sizeof(altered), "%s extra", line);
+        assert(transfer_line_result(backend, actor, altered, out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+        strcpy(altered, line);
+        *strrchr(altered, ' ') = 0;
+        assert(transfer_line_command(altered));
+        assert(transfer_line_result(backend, actor, altered, out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+        strcpy(altered, line);
+        *strchr(altered, ' ') = '\t';
+        assert(!transfer_line_command(altered));
+        assert(transfer_line_result(backend, actor, altered, out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+        assert(expected.calls == 1);
+    }
+}
+
+/* Encode zero bytes with canonical Base64 padding, including a partial quartet. */
+static void upload_limits(const Principal *actor) {
+    static char line[90001];
+    static const struct {
+        const char *prefix;
+        size_t limit;
+    } cases[] = {{"FILEPUT 7 0 ", 672}, {"FILEPUTBLOCK 7 0 ", 65536}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ExpectedRequest expected = {TRANSFER_WRITE, cases[i].limit, 0};
+        TransferBackend backend = {&expected, inspect_request};
+        strcpy(line, cases[i].prefix);
+        char *payload = line + strlen(line);
+        for (size_t bytes = cases[i].limit; bytes <= cases[i].limit + 1; bytes++) {
+            size_t encoded = (bytes + 2) / 3 * 4;
+            size_t padding = (3 - bytes % 3) % 3;
+            memset(payload, 'A', encoded);
+            memset(payload + encoded - padding, '=', padding);
+            payload[encoded] = 0;
+            char out[64];
+            VaultResult result = transfer_line_result(backend, actor, line, out, sizeof(out), NULL);
+            assert(result == (bytes == cases[i].limit ? VAULT_DENIED : VAULT_INVALID));
+            assert(expected.calls == 1);
+        }
+    }
+}
+
 int main(void) {
     int calls = 0;
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
     rejected_transfers(&p);
     check_frames(&p);
+    command_shapes(&p);
+    upload_limits(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
     /* The runtime routes metadata, mail and administration separately. */
