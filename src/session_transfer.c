@@ -334,8 +334,8 @@ static int protocol_command(Session *s, const char *line) {
 }
 
 int session_rtbbs_extended_transfer(Session *s, const char *line) {
-    return mail_transfer_alias(s, line) || mail_download_all(s, line) || protocol_command(s, line) ||
-           start_command(s, RT_TRANSFER_PROTOCOL, line);
+    return mail_transfer_alias(s, line) || mail_download_all(s, line) ||
+           protocol_command(s, line) || start_command(s, RT_TRANSFER_PROTOCOL, line);
 }
 
 static void binary_command(Session *s) {
