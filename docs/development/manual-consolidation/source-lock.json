@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "f61dee746bcb84471246766903d905ff79b64d96e1eccbb9adf4b688fd370f6a",
+  "Makefile": "598126bbf8554801caf70e036e1a2e443852bacd4951919edeb5b255b8b5b47c",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -64,7 +64,7 @@
   "src/session.c": "03f2f78164cdb4f19f24071624e5caab6d9f534eb749631446cc6bed31726a1f",
   "src/storage_sqlite.c": "c023f6304f3d938bd36a47a9b856a2f469b94be0666bf121d127ea2c8724f1e2",
   "src/telnet.c": "cd8900fce4a4cdf67bf41cd52492a779b171be46b38d7de74308116823ccc8a4",
-  "src/transfer_line.c": "9dc6167f41a7fec945dd3c4555dc1af16f77c9ab07269fae045b10dece2041a8",
+  "src/transfer_line.c": "8a1a7ae8df0d0f8bd5ed6a1c3ac843e84cb83ffe462dcf75796709cced18d570",
   "src/ui.c": "db931610d347be70bc62792d0bd1b3c2528bd344809940eeb65d643dbe341a04",
   "src/userlog.c": "dfae54b77a0242dc8816c13f03a3ee1cbf0748abad4f06cde7f17dd6cd2ab424",
   "src/vault.c": "ad91433af1349df9e39938165f353376c08784a9caa824135a5550d187873f67",
@@ -182,7 +182,7 @@
   "src/activity_repository.h": "5256df8afec0c5f133c475c06ae5557d8ebf4f0dc70b4b62896ad852c608abd3",
   "src/activity_store.c": "a01aac7f5f94145c1a484a1b1b6c86f2c6658c479265413a94fccd99762ac258",
   "help/en/adminconnections.txt": "9177a5ca1adc528da79fb9b41dae006116e012c38724e91cd10d57328dd6cfed",
-  "src/download.c": "ab662f107972dc1d1772a05a71876271bf05cc26b301f62c3dd3e9e711e34925",
+  "src/download.c": "5bd810eddcb1d0ce788a979d0e953294c19a0c0fccd0d52a1a6af48e3f14594c",
   "src/download_core.c": "187b1fa399ca6b77478c552a96ccb2487f0bd52439c4876a0b74f36cb5956b8b",
   "src/download_core.h": "beda1c4f0d2c64d841d6f20616f9099d030af1e2dfc07105c2f18b7430a268a9",
   "src/download_protocol.h": "8ab65d5a8b82390f8fd4d65a1591abe2499b5bce216b608377f37f23b42488e8",
@@ -584,7 +584,7 @@
   "src/moderation.h": "ca630e84ec82e7861da9eecb3360a8a79bfbfc11f08cb42b1b8eb5e6aeffe6ef",
   "tests/test_link_core.c": "b57fbe7125f31b49141f67a85c0c896ca5816de7ce65df01a27eeb94d05e0910",
   "src/vault_reply.h": "469819a6ef3fe63eb32f2f6f136c231aa63c6206e7353c0cb894f07998451e3b",
-  "tests/test_transfer_connector.c": "6fdf975735776f766b2697eb9c1102f329250557d34332da72640b2c2743e876",
+  "tests/test_transfer_connector.c": "bc6e9926379cba969691d028a3393ed29f13f6814ee5b2119c105fbe3fcf4e8d",
   "tests/test_vault_bridge.c": "44fb643cba908327c0c8d72d6bef9927d3f109143444003614d5925f23897561",
   "tests/test_board_wani.c": "3826b522f4e8714379f369accd1f75975ffc5673f45623bccbe719c4ab953b84",
   "tests/test_runtime.py": "4519334b30a939148d17e89727c8428337eb3a0df911635c74e8d74ad30f2f18",
@@ -815,5 +815,6 @@
   "src/vault_descriptor.h": "3aa29c20046241a6bbe814773b10885a7fd8b8c0b1761342823dbcaedd03be36",
   "src/vaultctl.c": "79cd1e1afbd48aa410d169ce58e9726f72cefb0f46f4b985b2eabfae3638e344",
   "src/download_line.h": "0433ad9f508db6316ab6beec01ed85d14cc4ffb21981b81b0058ed3c3824c0ab",
-  "tests/test_download_core.c": "bb351fae41df9bd40bb4a7ff3799ccae48e74a8c72c0b5834a100b2a23a0a52f"
+  "tests/test_download_core.c": "97a2e5957ad7fa6d93a6b72dd4d163f3128df3cdd7834ba2ecf2ca670c8f5f05",
+  "src/transfer_payload.h": "7457e4db598c3c9b4ff74697c62965690365121bdb5a92c1fed86497e795583a"
 }
