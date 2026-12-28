@@ -1,5 +1,6 @@
 """Password changes through real sessions, durable storage and secret Telnet input."""
 
+from contextlib import ExitStack, closing
 import os
 import pathlib
 import signal
@@ -24,8 +25,36 @@ def change(c, old, new=NEW, confirm=None, result='PASSWORD CHANGED'):
     expect(c, new if confirm is None else confirm, result)
 
 
+def peer_epochs(binary):
+    """Keep the password owner and unrelated traffic across a hole in the slot table."""
+    with tempfile.TemporaryDirectory(prefix='password-peers-') as directory, ExitStack() as stack:
+        root = pathlib.Path(directory)
+        server = stack.enter_context(
+            closing(Server(binary, root / 'board', members=root / 'users'))
+        )
+        first, gap, owner, other, last = [
+            stack.enter_context(closing(Client(server.port))) for _ in range(5)
+        ]
+        auth(first, 'alice', True)
+        auth(owner, 'alice')
+        auth(other, 'bob', True)
+        auth(last, 'alice')
+        gap.quit()
+        other.send(b'PING\nACC')
+        other.expect(b'PONG')
+        change(owner, PASSWORD)
+        for peer in (first, last):
+            peer.expect(b'ERR session revoked')
+            assert peer.sock.recv(1) == b''
+        expect(owner, 'ACCOUNT', 'ACCOUNT 1 alice')
+        other.send(b'OUNT\n')
+        other.expect(b'ACCOUNT 2 bob')
+    print('PASS: password change revokes both peers and preserves unrelated input')
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
+    peer_epochs(binary)
     with tempfile.TemporaryDirectory(prefix='password-') as d:
         p = pathlib.Path(d)
         board = p / 'board'

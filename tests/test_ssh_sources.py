@@ -138,11 +138,19 @@ class SshSources(unittest.TestCase):
 
     def test_authentication_uses_worker_not_ui_or_private_member_data(self):
         runtime = (ROOT / 'src/runtime.c').read_text(encoding='utf-8')
-        body = (
-            tokens(runtime)
-            .split('static int ssh_authenticate (', 1)[1]
-            .split('static unsigned online', 1)[0]
-        )
+        # Delimit the callback itself, independently of the next function's name.
+        function = tokens(runtime).split('static int ssh_authenticate (', 1)[1]
+        words = function.split('{', 1)[1].split()
+        depth = 1
+        for index, token in enumerate(words):
+            if token == '{':
+                depth += 1
+            elif token == '}':
+                depth -= 1
+                if not depth:
+                    break
+        self.assertEqual(depth, 0)
+        body = ' '.join(words[:index])
         mmm = tokens((ROOT / 'src/session_mmm.c').read_text(encoding='utf-8'))
         submit = mmm.split('int mmm_submit (', 1)[1].split('if ( result ==', 1)[0]
         cleanup = 'OPENSSL_cleanse(q, sizeof(*q)); free(q);'
@@ -170,8 +178,20 @@ class SshSources(unittest.TestCase):
         self.assertNotIn('members_', transport)
 
     def test_not_an_os_shell_and_disabled_by_default(self):
-        runtime = (ROOT / 'src/runtime.c').read_text(encoding='utf-8')
-        config = tokens(runtime).split('LnSshConfig ssh_config =', 1)[1].split(';', 1)[0]
+        runtime = tokens((ROOT / 'src/runtime.c').read_text(encoding='utf-8'))
+        options = ROOT / 'src/runtime_options.c'
+        if options.is_file():
+            parser = tokens(options.read_text(encoding='utf-8'))
+            self.assertIn(tokens('LnSshConfig ssh_config;'), runtime)
+            call = 'runtime_parse_options(&options, &ssh_config, argc, argv)'
+            self.assertIn(tokens(call), runtime)
+            parse = parser.split('int runtime_parse_options (', 1)[1].split('{', 1)[1]
+            self.assertTrue(parse.strip().startswith(tokens('initialize_options(options, ssh);')))
+            config = parser.split('static void initialize_options (', 1)[1].split(';', 1)[0]
+            self.assertIn(tokens('*ssh = (LnSshConfig){'), config)
+        else:
+            # The archived quality baseline initializes SSH directly in main.
+            config = runtime.split('LnSshConfig ssh_config =', 1)[1].split(';', 1)[0]
         self.assertNotIn('. port =', config)
         self.assertIn('SSH_AUTH_METHOD_PASSWORD', (ROOT / 'src/ssh_transport.c').read_text())
         rc = (ROOT / 'ports/comms/liner-notes/files/liner_notes.in').read_text()

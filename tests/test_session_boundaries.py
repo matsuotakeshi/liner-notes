@@ -44,6 +44,7 @@ PRIVATE_HEADERS = {
     'board_moves.h',
     'board_management.h',
     'members.h',
+    'member_startup.h',
     'member_index.h',
     'member_record.h',
     'catalog.h',
@@ -60,6 +61,7 @@ PRIVATE_HEADERS = {
     'vault_file_state.h',
     'vault_record.h',
     'userlog.h',
+    'userlog_read.h',
     'activity.h',
     'db_index.h',
     'storage_sqlite.h',
@@ -125,6 +127,10 @@ def session_units():
     if len(lists) != 1 or not lists[0]:
         raise AssertionError("Expected one nonempty SESSION_SOURCES assignment")
     return [ROOT / name for name in lists[0]]
+
+
+def runtime_units():
+    return [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]
 
 
 def compile_recipe(target):
@@ -367,6 +373,20 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(compile_recipe('runtime').count('src/runtime_socket.c'), 1)
         local = {name for name in reachable(source) if (SRC / name).is_file()}
         self.assertEqual(local, {'runtime_socket.h'})
+        self.assertEqual(runtime.count('runtime_socket_startup ('), 1)
+        self.assertEqual(runtime.count('runtime_socket_cleanup ('), 1)
+        # The process that started socket I/O owns cleanup, even when address
+        # validation or service setup fails before the event loop can start.
+        main = runtime.split('int main (', 1)[1]
+        failed = tokens('if (!runtime_socket_startup()) { return 1; }')
+        self.assertIn(failed, main)
+        live, cleanup, after = main.split(failed, 1)[1].partition('runtime_socket_cleanup (')
+        self.assertTrue(cleanup)
+        self.assertLess(live.index('runtime_socket_endpoint ('), live.index('serve ('))
+        self.assertNotRegex(live, r'\b(?:return|goto|exit)\b')
+        self.assertEqual(live.count('{'), live.count('}'))
+        self.assertIn('return ', after)
+        self.assertNotRegex(runtime, r'\b(?:WSAStartup|WSACleanup|runtime_socket_retryable) \(')
         self.assertIn('runtime_socket_prepare_peer (', runtime)
         self.assertIn('runtime_socket_listen (', runtime)
         self.assertIn('runtime_socket_accept (', runtime)
@@ -375,8 +395,309 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(runtime, r'\b(?:setsockopt|send|recv|bind|listen|accept) \(')
         self.assertNotRegex(runtime, r'\b(?:inet_pton|inet_ntop|htons|ntohs) \(')
 
+    def test_runtime_build_tracks_all_runtime_units(self):
+        linked = [
+            word
+            for word in compile_recipe('runtime')
+            if word.startswith('src/runtime') and word.endswith('.c')
+        ]
+        self.assertCountEqual(linked, [f'src/{p.name}' for p in runtime_units()])
+
+    def test_runtime_deadline_policy_has_one_owner(self):
+        # Follow references as well as calls, including callbacks in headers.
+        policy = {
+            'connection_time_check',
+            'connection_busy_activity',
+            'connection_idle_check',
+            'connection_idle_drained',
+        }
+        if (SRC / 'runtime_watch.c').exists():
+            owner = SRC / 'runtime_deadlines.c'
+            policy.add('connection_idle_needs_state')
+        else:
+            owner = SRC / 'runtime.c'  # Archived single-unit runtime.
+        paths = [*runtime_units(), *sorted(SRC.glob('runtime_*.h'))]
+        self.assertIn(owner, paths)
+        for path in paths:
+            words = tokens(path.read_text(encoding='utf-8')).split()
+            self.assertEqual(policy.intersection(words), policy if path == owner else set(), path)
+
+        # Clock decisions receive data, never a session or a transport handle.
+        for header, route in reachable(SRC / 'connection_core.c').items():
+            self.assertFalse(header.startswith(('session', 'runtime', 'terminal', 'ui_')), route)
+            self.assertNotIn(header, {'ui.h', 'ssh_transport.h', 'telnet.h'}, route)
+            self.assertNotIn(header, PRIVATE_HEADERS, route)
+
+    def test_runtime_slot_and_stream_helpers_do_not_dispatch_operations(self):
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_peers.c').exists():  # Archived single-unit runtime.
+            self.assertRegex(loop, r'\b(?:runtime_socket_accept|accept) \(')
+            return
+        for name in (
+            'runtime_peers.c',
+            'runtime_poll.c',
+            'runtime_io.c',
+            'runtime_transfer.c',
+            'runtime_report.c',
+            'runtime_effects.c',
+            'runtime_stream.c',
+            'runtime_door.c',
+            'runtime_zmodem.c',
+            'runtime_deadlines.c',
+            'runtime_watch.c',
+            'runtime_interactive.c',
+            'runtime_channel.c',
+            'runtime_services.c',
+        ):
+            self.assertEqual(compile_recipe('runtime').count('src/' + name), 1)
+            self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / name)), name)
+            source = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertNotRegex(
+                source,
+                r'\b(?:board_submit|board_poll|session_submit\w*|session_result|runtime_socket_close) \(',
+                name,
+            )
+        self.assertEqual(compile_recipe('test-runtime-zmodem').count('src/runtime_zmodem.c'), 1)
+        self.assertEqual(compile_recipe('test-runtime-watch').count('src/runtime_watch.c'), 1)
+        self.assertEqual(loop.count('runtime_watch_session ('), 1)
+        watch = tokens((SRC / 'runtime_watch.c').read_text(encoding='utf-8'))
+        for name in (
+            'runtime_check_session_time',
+            'runtime_check_idle_time',
+            'runtime_channel_prepare',
+            'runtime_door_advance',
+            'runtime_zmodem_advance',
+            'runtime_interactive_advance',
+            'runtime_io_poll_plan',
+            'runtime_channel_interests',
+        ):
+            self.assertEqual(watch.count(name + ' ('), 1, name)
+            self.assertNotIn(name + ' (', loop)
+        self.assertEqual(watch.count('runtime_records_update ('), 2)
+        self.assertNotRegex(
+            watch,
+            r'\b(?:runtime_peers_release|runtime_connection_dispose|runtime_queue_drain|runtime_poll_wait) \(',
+        )
+        self.assertNotIn('zhost_submitted (', watch)
+        self.assertNotIn('connection_time_check (', watch)
+        self.assertNotIn('connection_idle_check (', watch)
+        self.assertNotIn('zhost_submitted (', loop)
+        self.assertEqual(
+            compile_recipe('test-runtime-deadlines').count('src/runtime_deadlines.c'), 1
+        )
+        self.assertNotIn('connection_time_check (', loop)
+        self.assertNotIn('connection_idle_check (', loop)
+        self.assertNotIn('peers . slots', loop)
+        self.assertNotIn('session.h', reachable(SRC / 'runtime_io.c'))
+        self.assertNotIn('session.h', reachable(SRC / 'runtime_poll.c'))
+        self.assertNotIn('runtime_socket.h', reachable(SRC / 'runtime_transfer.c'))
+
+    def test_runtime_records_are_limited_to_journal_and_disconnect_operations(self):
+        source = SRC / 'runtime_records.c'
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not source.exists():  # Archived entry point records the connection inline.
+            self.assertIn('userlog_connect (', loop)
+            return
+        for target in ('runtime', 'test-runtime-records'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_records.c'), 1)
+        self.assertFalse(PRIVATE_HEADERS.intersection(reachable(SRC / 'runtime_records.h')))
+        self.assertEqual(
+            PRIVATE_HEADERS.intersection(reachable(source)),
+            {'board.h', 'userlog.h', 'userlog_read.h'},
+        )
+        records = tokens(source.read_text(encoding='utf-8'))
+        self.assertEqual(
+            set(re.findall(r'\b((?:userlog|board)_\w+) \(', records)),
+            {
+                'userlog_connect',
+                'userlog_update',
+                'userlog_maintain',
+                'userlog_disconnect',
+                'board_conference_session',
+                'board_save_disconnect',
+            },
+        )
+        self.assertNotRegex(
+            records,
+            r'\b(?:session_submit\w*|session_result|runtime_socket_close|runtime_peers_release) \(',
+        )
+        self.assertNotRegex(loop, r'\buserlog_(?:connect|update|maintain|disconnect) \(')
+        self.assertNotIn('board_save_disconnect (', loop)
+
+    def test_attached_session_owns_cleanup_without_access_to_worker_internals(self):
+        source = SRC / 'runtime_lifecycle.c'
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_peers.c').exists():  # Archived entry point owns the slot inline.
+            self.assertIn('vault_worker_session (', loop)
+            return
+        for target in ('runtime', 'test-runtime-lifecycle'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_lifecycle.c'), 1)
+        headers = reachable(source)
+        self.assertFalse(PRIVATE_HEADERS.intersection(headers))
+        self.assertNotIn('vault_worker.h', headers)
+        lifecycle = tokens(source.read_text(encoding='utf-8'))
+        self.assertEqual(
+            re.findall(r'\bvault_worker_\w+ \(', lifecycle), ['vault_worker_session ('] * 2
+        )
+        self.assertNotRegex(
+            lifecycle, r'\b(?:board_\w+|userlog_\w+|session_submit\w*|session_result) \('
+        )
+        self.assertEqual(lifecycle.count('runtime_socket_close ('), 1)
+        self.assertEqual(lifecycle.count('runtime_peers_release ('), 1)
+        self.assertNotIn('vault_worker_session (', loop)
+        self.assertEqual(loop.count('runtime_connection_start ('), 1)
+        self.assertEqual(loop.count('runtime_connection_dispose ('), 1)
+        # All exits, including partial startup, must finalize the journal before
+        # dismantling the connection. The loop only consumes the resulting status.
+        for operation in ('runtime_records_start (', 'runtime_records_finish ('):
+            self.assertNotIn(operation, loop)
+            self.assertEqual(lifecycle.count(operation), 1)
+        dispose = lifecycle.split('runtime_connection_dispose (', 1)[1]
+        self.assertLess(
+            dispose.index('runtime_records_finish ('), dispose.index('runtime_door_stop (')
+        )
+
+    def test_runtime_uses_one_worker_queue_and_one_delivery_path(self):
+        if not (SRC / 'runtime_completion.c').exists():  # Archived monolithic runtime.
+            loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+            self.assertIn('board_poll (', loop)
+            return
+        calls = {}
+        for path in runtime_units():
+            body = tokens(path.read_text(encoding='utf-8'))
+            for callback in re.findall(
+                r'\b(board_completion_fd|board_completion_drain|board_poll|board_submit|'
+                r'session_transfer_helper_request|runtime_complete_result) \(',
+                body,
+            ):
+                if callback == 'runtime_complete_result' and path.name == 'runtime_completion.c':
+                    continue  # Definition, checked separately from the sole caller.
+                calls.setdefault(callback, []).append(path.name)
+        owner = 'runtime_queue.c'
+        self.assertEqual(
+            calls,
+            {
+                'board_completion_fd': [owner],
+                'board_completion_drain': [owner],
+                'board_poll': [owner, owner],
+                'board_submit': [owner],
+                'session_transfer_helper_request': [owner],
+                'runtime_complete_result': [owner],
+            },
+        )
+
+    def test_worker_completion_cannot_submit_work_or_own_sockets(self):
+        source = SRC / 'runtime_completion.c'
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not source.exists():  # The archived runtime handles replies inline.
+            self.assertIn('session_result (', loop)
+            return
+        for target in ('runtime', 'test-runtime-effects'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_completion.c'), 1)
+        self.assertFalse(PRIVATE_HEADERS.intersection(reachable(source)))
+        dispatch = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(
+            dispatch,
+            r'\b(?:board_submit|board_poll|session_submit\w*|runtime_socket_close|runtime_peers_release) \(',
+        )
+        self.assertEqual(dispatch.count('session_result ('), 1)
+        self.assertNotIn('session_result (', loop)
+        queue = SRC / 'runtime_queue.c'
+        for target in ('runtime', 'test-runtime-queue'):
+            self.assertEqual(compile_recipe(target).count('src/runtime_queue.c'), 1)
+        self.assertEqual(PRIVATE_HEADERS.intersection(reachable(queue)), {'board.h'})
+        self.assertNotIn('board.h', reachable(SRC / 'runtime.c'))
+        worker = tokens(queue.read_text(encoding='utf-8'))
+        self.assertEqual(worker.count('runtime_complete_result ('), 1)
+        self.assertNotRegex(
+            worker,
+            r'\b(?:session_submit\w*|session_result|runtime_socket_close|runtime_peers_release) \(',
+        )
+        self.assertNotIn('runtime_complete_result (', loop)
+        watch = tokens((SRC / 'runtime_watch.c').read_text(encoding='utf-8'))
+        self.assertEqual(watch.split().count('runtime_queue_route'), 1)
+        self.assertNotIn('runtime_queue_route', loop)
+        for name in ('runtime_queue_watch', 'runtime_queue_drain'):
+            self.assertEqual(loop.split().count(name), 1)
+
+    def test_runtime_member_and_history_access_is_scoped_by_role(self):
+        if not (SRC / 'runtime_options.c').exists():  # Archived single-unit runtime.
+            self.assertIn('members_keys_path (', tokens((SRC / 'runtime.c').read_text('utf-8')))
+            return
+        expected = {
+            'runtime.c': {'members_keys_path', 'userlog_last_login'},
+            'runtime_options.c': {
+                'members_id_mode',
+                'members_registration',
+                'members_registration_form',
+                'members_rtbbs_policy',
+                'userlog_keep',
+                'userlog_public',
+            },
+            'runtime_site.c': {
+                'members_first_id',
+                'members_id_format',
+                'userlog_close',
+                'userlog_open',
+                'userlog_open_file',
+            },
+            'runtime_userlog.c': {
+                'userlog_report',
+                'userlog_session_page',
+                'userlog_snapshot',
+                'userlog_table',
+            },
+            'runtime_records.c': {
+                'userlog_connect',
+                'userlog_disconnect',
+                'userlog_maintain',
+                'userlog_update',
+            },
+        }
+        for name in ('runtime.c', 'runtime_options.c', 'runtime_site.c'):
+            headers = reachable(SRC / name)
+            self.assertIn('member_startup.h', headers)
+            self.assertNotIn('members.h', headers)
+        for name in ('runtime.c', 'runtime_userlog.c'):
+            headers = reachable(SRC / name)
+            self.assertIn('userlog_read.h', headers)
+            self.assertNotIn('userlog.h', headers)
+        self.assertEqual(
+            PRIVATE_HEADERS.intersection(reachable(SRC / 'runtime.c')),
+            {'member_startup.h', 'userlog_read.h'},
+        )
+        # Include callback references and global settings, excluding field names.
+        for source in runtime_units():
+            body = tokens(source.read_text(encoding='utf-8'))
+            names = re.findall(r'(?<!-> )(?<!\. )\b(?:members|userlog)_\w+\b', body)
+            self.assertEqual(set(names), expected.get(source.name, set()), source.name)
+
+    def test_site_startup_does_not_own_listener_or_connection_state(self):
+        runtime = SRC / 'runtime.c'
+        site = SRC / 'runtime_site.c'
+        if not site.exists():  # The archived baseline opened the board in main.
+            self.assertIn('board_start_config (', tokens(runtime.read_text(encoding='utf-8')))
+            return
+        self.assertEqual(compile_recipe('runtime').count('src/runtime_site.c'), 1)
+        self.assertNotIn('runtime_socket.h', reachable(site))
+        loop_headers = reachable(runtime)
+        self.assertNotIn('storage_sqlite.h', loop_headers)
+        self.assertNotIn('vault_bridge.h', loop_headers)
+        self.assertNotIn('runtime_display.h', loop_headers)
+        loop = tokens(runtime.read_text(encoding='utf-8'))
+        services = tokens(site.read_text(encoding='utf-8'))
+        self.assertNotRegex(services, r'\b(?:peers|ConnectionCursor|ln_ssh_server)\b')
+        for call in (
+            'storage_init',
+            'storage_init_structured',
+            'board_start_config',
+            'chat_log_open',
+        ):
+            self.assertIn(call + ' (', services)
+            self.assertNotIn(call + ' (', loop)
+
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
-        runtime = ['runtime.c'] + sorted(p.name for p in SRC.glob('runtime_*.c'))
+        runtime = [p.name for p in runtime_units()]
         if (SRC / 'runtime_options.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_options.c'), 1)
         if (SRC / 'runtime_presentation.c').exists():
@@ -386,6 +707,18 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertEqual(compile_recipe(target).count('src/runtime_userlog.c'), 1)
         if (SRC / 'runtime_display.c').exists():
             self.assertEqual(compile_recipe('runtime').count('src/runtime_display.c'), 1)
+        if (SRC / 'runtime_peers.c').exists():
+            # The loop and its connection helpers only need the common session contract.
+            for name in (
+                'runtime.c',
+                'runtime_peers.c',
+                'runtime_io.c',
+                'runtime_channel.c',
+                'runtime_poll.c',
+            ):
+                dependencies = reachable(SRC / name)
+                for header in ('ui.h', 'vault.h', 'activity.h'):
+                    self.assertNotIn(header, dependencies, dependencies.get(header))
         for name in runtime + ['session.c', 'session_ui.c']:
             text = code((ROOT / 'src' / name).read_text(encoding='utf-8'))
             self.assertNotRegex(text, r'\brtbbs(?:_const)?\s*\(', name)

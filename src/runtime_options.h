@@ -9,11 +9,11 @@
 #include "ssh_transport.h"
 #include "terminal.h"
 
-/** Only the helper path borrows argv storage. No pointer into RuntimeOptions
- * itself may escape into the connection defaults.
+/** Connection defaults copied by value. Presentation resolves the language
+ * and positional parsing supplies the board and member modes.
  */
 typedef struct {
-    const char *zhelper;
+    int board_enabled, member_mode;
     int menu_mode;
     TerminalMode terminal_mode;
     TerminalEncoding default_encoding;
@@ -31,7 +31,7 @@ typedef struct {
     const char *ui_policy, *ui_default, *ui_allowed, *login_directory;
     const char *display_standard, *display_local, *language_tag;
     const char *id_prefix, *id_first, *banner_path, *menu_directory;
-    const char *bind_address, *vault_directory;
+    const char *bind_address, *vault_directory, *zhelper;
     const char *board_file, *members_file, *catalog_file;
     const char *admins_path, *link_accounts_path;
     RuntimeSessionDefaults session;
@@ -40,9 +40,12 @@ typedef struct {
     int help_required, menu_required, structured_database, display_ansi, check_display;
 } RuntimeOptions;
 
-/** Consume the leading switches after argv[0], leaving positional arguments alone.
- * The caller supplies defaults and keeps argv alive. Service settings take effect
- * in argument order. On error return -1 and abort startup without retrying.
+/** Initialize options and ssh with station defaults, then consume leading
+ * switches after argv[0]. The caller keeps argv alive. Positional arguments
+ * are processed later. Service settings take effect in argument order.
+ * The resulting SSH config includes the key-map selection. Only a nonzero
+ * SSH port enables a listener. The parser does not register or open the map.
+ * On error abort startup without retrying, even with fresh output objects.
  * @return Number of consumed arguments excluding the program name, or -1.
  */
 int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv);

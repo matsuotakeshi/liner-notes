@@ -1,5 +1,6 @@
 """Black-box socket checks. Runs the same probe on Windows and FreeBSD."""
 
+from contextlib import contextmanager
 import math
 import os
 import pathlib
@@ -114,6 +115,24 @@ def pipelined_suffix(port):
     print('PASS: an unfinished input suffix survives earlier commands')
 
 
+def split_text(port):
+    """Preserve an unfinished multibyte line while draining prior replies."""
+    client = Client(port)
+    try:
+        marker = '通信'.encode('utf-8')
+        for split in (1, 2, 4, 5):
+            prefix = b'x' * (512 - len(b'PING\r\nECHO ') - split)
+            client.send(b'PING\r\nECHO ' + prefix + marker[:split])
+            client.expect(b'PONG')
+            client.send(marker[split:] + b'-end\r\nPING\n')
+            client.expect(prefix + marker + b'-end')
+            client.expect(b'PONG')
+        client.quit()
+    finally:
+        client.close()
+    print('PASS: fragmented UTF-8 input survives draining the preceding response')
+
+
 def pipelined_timers(port):
     """A timer must wake on an idle socket and between buffered commands."""
     client = Client(port)
@@ -131,6 +150,27 @@ def pipelined_timers(port):
     print('PASS: idle and buffered timers, ordered replies and drained quit')
 
 
+def simultaneous_timers(port):
+    """Several sleeping slots must resume buffered work without more input."""
+    peers = []
+    try:
+        for _ in range(4):
+            peers.append(Client(port))
+        for index, delay in enumerate((80, 20, 60, 40)):
+            peers[index].send(f'WAIT {delay}\nECHO slot-{index}\nWAIT 15\nPING\nQUIT\n'.encode())
+        # Assert ordering within each stream only. The OS can wake peers together.
+        for index in (1, 3, 2, 0):
+            peer = peers[index]
+            marker = f'slot-{index}'.encode()
+            for line in (b'WAITING', b'AWAKE', marker, b'WAITING', b'AWAKE', b'PONG'):
+                peer.expect(line)
+            peer.expect_goodbye()
+    finally:
+        for peer in peers:
+            peer.close()
+    print('PASS: independent timers resume buffered replies and drain four closing slots')
+
+
 def slot_counts(port, anchor):
     """WHO follows live sockets even when a gap opens below an existing slot."""
     peers = []
@@ -146,6 +186,12 @@ def slot_counts(port, anchor):
         peers.append(Client(port))
         peers[3].send(b'WHO\n')
         peers[3].expect(b'WHO 4')
+        # Both callbacks must still write to their own slot after the gap is filled.
+        anchor.send(b'ECHO original\nWHO\n')
+        peers[3].send(b'ECHO reused\nWHO\n')
+        for peer, marker in ((peers[3], b'reused'), (anchor, b'original')):
+            peer.expect(marker)
+            peer.expect(b'WHO 4')
         peers[0].sock.shutdown(socket.SHUT_WR)
         assert peers[0].sock.recv(1) == b''
         anchor.send(b'WHO\n')
@@ -227,6 +273,45 @@ def sparse_peers(port):
         for peer in peers:
             peer.close()
     print('PASS: sparse socket activity, timer and listener across a gap')
+
+
+def listener_churn(port):
+    """New connections must not consume pending bytes or hangups on older slots."""
+    peers = []
+    incoming = []
+    try:
+        for _ in range(4):
+            peers.append(Client(port))
+        for turn in range(9):
+            for index, peer in enumerate(peers):
+                tag = f'{turn}-{index}'.encode()
+                suffix = b'' if index % 2 else b'\r\nQUIT\r\n'
+                peer.send(b'ECHO ' + tag + suffix)
+            # Accepts can precede or follow the old sockets draining. Check
+            # payloads and counts after EOF without assuming a slot number.
+            for _ in range(2):
+                incoming.append(Client(port))
+            for index, peer in enumerate(peers):
+                tag = f'{turn}-{index}'.encode()
+                if index % 2:
+                    peer.send(b'-tail\n')
+                    peer.expect(tag + b'-tail')
+                else:
+                    peer.expect(tag)
+                    peer.expect_goodbye()
+                    peer.close()
+            peers[::2] = incoming
+            incoming.clear()
+            for peer in peers[::2]:
+                peer.send(b'PING\nWHO\n')
+                peer.expect(b'PONG')
+                peer.expect(b'WHO 4')
+        for peer in peers:
+            peer.quit()
+    finally:
+        for peer in peers + incoming:
+            peer.close()
+    print('PASS: concurrent accepts, half-lines and drained disconnects')
 
 
 def changing_peers(port):
@@ -439,15 +524,22 @@ def site_display_failures(binary):
         (login / 'welcome.txt').write_bytes(b'\xff')
         menu = ['--menu-dir', 'missing-menus']
         help_dir = ['--help-dir', 'missing-help']
+        (root / 'invalid-limits').write_bytes(b'connections=0\n')
+        (root / 'valid-limits').write_bytes(b'connections=2\n')
+        limits = ['--limits', 'invalid-limits']
         bad_id = ['--id-prefix', '!']
         bad_zone = ['--timezone', 'LinerNotes/UnknownZone']
         banner = ['--banner', 'bad']
         welcome = ['--login-text-dir', 'login', *banner]
         site = ['--sysinfo', 'bad', *welcome]
         cases = [
+            ([*menu, '--zmodem-helper', 'relative'], b'zmodem: requires an executable'),
             ([*bad_id, *help_dir, *menu], b'menus: cannot read'),
             ([*bad_id, *help_dir], b'help: cannot read'),
             ([*site, *bad_zone, *bad_id], b'invalid ID format'),
+            ([*limits, '--id-first', '!'], b'invalid ID format'),
+            ([*site, *bad_zone, *limits], b'limits: invalid configuration'),
+            ([*site, *bad_zone, '--limits', 'valid-limits'], b'timezone: unknown IANA zone'),
             ([*site, *bad_zone], b'timezone: unknown IANA zone'),
             (site, b'site messages: invalid UTF-8'),
             (['--goodbye', 'bad', *welcome], b'site messages: invalid UTF-8'),
@@ -497,6 +589,43 @@ def missing_member_file(binary):
     print('PASS: member file requirement and service startup order with and without a board')
 
 
+def ssh_before_journal(binary):
+    """The port enables SSH. Only an enabled listener can reject setup before the journal."""
+    executable = str(pathlib.Path(binary).resolve())
+    port = ['--ssh-port', '2222']
+    keys = ['--ssh-member-keys', 'missing-map']
+    host = ['--ssh-host-key', 'missing-host-key']
+    invalid = ['--ssh-bind', '::1']
+    requires = b'SSH requires members, a host key and numeric IPv4 bind'
+    setup = b'SSH setup failed:'
+    journal = b'userlog: cannot open/lock/validate'
+    cases = [
+        ([*invalid, *keys], 1, journal),
+        ([*host, *keys, *invalid], 1, journal),
+        ([*port, *keys], 2, requires),
+        ([*port, *keys, *host, *invalid], 2, requires),
+        ([*port, *host], 2, setup),
+        ([*keys, *host, *port], 2, setup),
+    ]
+    for args, status, reason in cases:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            log = root / 'bad-log'
+            log.write_bytes(b'bad')
+            result = subprocess.run(
+                [executable, *args, '--user-log', log.name, '0', 'board', 'members'],
+                cwd=root,
+                capture_output=True,
+                timeout=10,
+            )
+            assert result.returncode == status and not result.stdout, (args, result)
+            assert result.stderr.splitlines()[-1].startswith(reason), (args, result)
+            assert log.read_bytes() == b'bad'
+            if status == 2:
+                assert list(root.iterdir()) == [log], (args, list(root.iterdir()))
+    print('PASS: disabled SSH, listener prerequisites and setup failure before journal access')
+
+
 def startup_log_failures(binary):
     """Check which journal is opened first without reaching the listener."""
     cases = [
@@ -506,6 +635,8 @@ def startup_log_failures(binary):
         (['--user-log', '-'], ['board', 'members'], 'members.chatlog', b'chat log'),
         (['--user-log', '-', '--chat-log', 'other'], ['board'], 'other', b'chat log'),
         (['--chat-log', 'other'], [], 'other', b'chat log'),
+        # Without a board, only the explicitly requested chat journal is opened.
+        (['--user-log', 'other', '--chat-log', 'other'], [], 'other', b'chat log'),
     ]
     executable = str(pathlib.Path(binary).resolve())
     for args, files, name, label in cases:
@@ -530,14 +661,11 @@ def startup_log_failures(binary):
     print('PASS: startup log paths, disabled user log and journal failure order')
 
 
-def run(binary):
-    startup_options(binary)
-    endpoint_before_storage(binary)
-    site_display_failures(binary)
-    missing_member_file(binary)
-    startup_log_failures(binary)
+@contextmanager
+def probe(binary, env=None, *, options=(), files=()):
     process = subprocess.Popen(
-        [str(pathlib.Path(binary).resolve()), '0'],
+        [str(pathlib.Path(binary).resolve()), *options, '0', *files],
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -553,6 +681,219 @@ def run(binary):
         reader.join(5)
         assert startup and startup[0].startswith('LISTEN 127.0.0.1 '), startup
         port = int(startup[0].split()[-1])
+        yield port, clients
+    finally:
+        for c in clients:
+            c.close()
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        errors = process.stderr.read()
+        if errors:
+            print(errors, file=sys.stderr)
+
+
+def listener_startup(binary):
+    """Journal errors precede bind errors. A failed bind must leave the journal usable."""
+    executable = str(pathlib.Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as directory, probe(binary) as (port, peers):
+        anchor = Client(port)
+        peers.append(anchor)
+        root = pathlib.Path(directory)
+        board = str(root / 'board')
+        bad = root / 'invalid'
+        bad.write_bytes(b'bad')
+        valid = str(root / 'journal')
+        for journal, reason in (
+            (str(bad), b'userlog: cannot open/lock/validate'),
+            (valid, f'listen setup failed: bind 127.0.0.1:{port}:'.encode()),
+        ):
+            result = subprocess.run(
+                [executable, '--user-log', journal, str(port), board],
+                capture_output=True,
+                timeout=15,
+            )
+            assert result.returncode == 1 and not result.stdout, result
+            assert reason in result.stderr, result
+            anchor.send(b'PING\n')
+            anchor.expect(b'PONG')
+        assert bad.read_bytes() == b'bad'
+        with probe(binary, options=('--user-log', valid), files=(board,)) as (retry, clients):
+            client = Client(retry)
+            clients.append(client)
+            client.send(b'READ 1\n')
+            client.expect(b'ERR no article')
+            client.quit()
+        anchor.quit()
+    print('PASS: journal failure before bind, occupied listener and fresh startup')
+
+
+def session_defaults(binary):
+    """Each session receives the resolved station language and configured services."""
+    with tempfile.TemporaryDirectory(prefix='runtime-defaults-') as directory:
+        root = pathlib.Path(directory)
+        board, members = str(root / 'board'), str(root / 'members')
+        for files in ((), (board,), (board, members)):
+            with probe(binary, options=('--lang', 'en'), files=files) as (port, peers):
+                first = Client(port)
+                peers.append(first)
+                first.send(b'LANG ja\nPING\n')
+                assert first.line().startswith('表示言語: ja'.encode())
+                first.expect(b'PONG')
+                second = Client(port)
+                peers.append(second)
+                second.send(b'LANG\nREAD 1\nREGISTER sample\n')
+                assert second.line().startswith(b'Display language: en')
+                second.expect(b'ERR no article' if files else b'ERR no board')
+                second.expect(b'PASSWORD' if len(files) == 2 else b'ERR members disabled')
+                first.quit()
+                # The member-enabled station is still waiting for the second
+                # client's password. The replacement must see both live slots.
+                replacement = Client(port)
+                peers.append(replacement)
+                assert replacement.greeting == b'RTBBS-PROBE 3'
+                replacement.send(b'WHO\n')
+                replacement.expect(b'WHO 2')
+                replacement.quit()
+        # Reuse the vacated slot while the other connection is still in Japanese.
+        options = ('--lang', 'en', '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm')
+        with probe(binary, options=options, files=(board, members)) as (port, peers):
+            anchor = Client(port)
+            peers.append(anchor)
+            anchor.send(b'LANG ja\n')
+            assert anchor.line().startswith('表示言語: ja'.encode())
+            for _ in range(2):
+                newcomer = Client(port)
+                peers.append(newcomer)
+                newcomer.send(b'UI\nUI mmm\nLANG\n')
+                newcomer.expect(b'UI rtbbs / MEMBERS / DEFAULT rtbbs')
+                newcomer.expect(b'  UI rtbbs')
+                newcomer.expect(b'  UI mmm')
+                newcomer.expect(b'UI selection is not permitted or unavailable.')
+                assert newcomer.line().startswith(b'Display language: en')
+                newcomer.quit()
+            anchor.send(b'LANG\n')
+            assert anchor.line().startswith('表示言語: ja'.encode())
+            anchor.quit()
+    print('PASS: station language, board and member defaults on later connections')
+
+
+def early_input(binary):
+    """Queue input before reading the greeting. Reuse the only slot after EOF."""
+    env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '1'}
+    with probe(binary, env) as (port, _):
+        for session_id in range(1, 5):
+            with socket.create_connection(('127.0.0.1', port), timeout=3) as peer:
+                marker = f'first-{session_id}'.encode()
+                peer.sendall(b'WHO\nECHO ' + marker + b'\nQUIT\n')
+                with peer.makefile('rb') as stream:
+                    assert stream.readline(128) == f'RTBBS-PROBE {session_id}\r\n'.encode()
+                    assert stream.readline(128) == b'WHO 1\r\n'
+                    assert stream.readline(128) == marker + b'\r\n'
+                    assert stream.readline(128) == b'BYE\r\n'
+                    assert not stream.read(1)
+    print('PASS: early commands follow the greeting on each fresh single-slot session')
+
+
+def slot_capacity(binary):
+    """Reject excess connections without disturbing a queued line or stealing a slot."""
+    env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '3'}
+    with probe(binary, env) as (port, peers):
+        for session_id in range(1, 4):
+            peers.append(Client(port))
+            assert peers[-1].greeting == f'RTBBS-PROBE {session_id}'.encode()
+        anchor = peers[1]
+        for turn in range(6):
+            tag = f'queued-{turn}'.encode()
+            anchor.send(b'WHO\nECHO ' + tag)
+            anchor.expect(b'WHO 3')
+            with socket.create_connection(('127.0.0.1', port), timeout=2) as excess:
+                try:
+                    assert excess.recv(1) == b''
+                except ConnectionResetError:
+                    pass
+            slot = 2 if turn % 2 else 0
+            old = peers[slot]
+            old.quit()
+            old.close()
+            anchor.send(b'-tail\nWHO\n')
+            anchor.expect(tag + b'-tail')
+            anchor.expect(b'WHO 2')
+            peers[slot] = Client(port)
+            assert peers[slot].greeting != old.greeting
+            # A rejected connection must not consume the next session ID.
+            assert peers[slot].greeting == f'RTBBS-PROBE {turn + 4}'.encode()
+            peers[slot].send(b'WHO\n')
+            peers[slot].expect(b'WHO 3')
+        for peer in peers:
+            peer.quit()
+    print('PASS: full table rejection, peer preservation and repeated slot reuse')
+
+
+def deadline_output(binary):
+    """Idle closure drains its notice. A hard limit without grace closes directly."""
+    hard = ['--level-seconds', '0:1', '--time-warning', '0', '--time-grace', '0']
+    for options, notice in [(['--idle-seconds', '1'], b'BYE idle timeout'), (hard, None)]:
+        env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '1'}
+        with probe(binary, env, options=options) as (port, peers):
+            c = Client(port)
+            peers.append(c)
+            c.sock.settimeout(5)
+            if notice:
+                c.expect(notice)
+            assert not c.buf and c.sock.recv(1) == b''
+            # Both a drained notice and an immediate drop release the sole slot.
+            fresh = Client(port)
+            peers.append(fresh)
+            assert fresh.greeting == b'RTBBS-PROBE 2'
+    print('PASS: idle notice drains before EOF and a hard session limit sends no idle notice')
+
+
+def decoder_slot_reuse(binary):
+    """A decoder failure must release just its slot before the next accept."""
+    with probe(binary, {**os.environ, 'LINER_LIMIT_CONNECTIONS': '2'}) as (port, peers):
+        bad = Client(port)
+        peers.append(bad)
+        anchor = Client(port)
+        peers.append(anchor)
+        anchor.send(b'WHO\nECHO preserved')
+        anchor.expect(b'WHO 2')
+        bad.send(b'x' * 4097 + b'\nECHO discarded\n')
+        try:
+            assert bad.sock.recv(1) == b''
+        except ConnectionResetError:
+            pass  # The unread suffix can cause a reset.
+        anchor.send(b'-tail\nWHO\n')
+        anchor.expect(b'preserved-tail')
+        anchor.expect(b'WHO 1')
+        fresh = Client(port)
+        peers.append(fresh)
+        assert fresh.greeting != bad.greeting
+        fresh.send(b'WHO\nPING\n')
+        fresh.expect(b'WHO 2')
+        fresh.expect(b'PONG')
+        fresh.quit()
+        anchor.quit()
+    print('PASS: decoder failure releases one slot and preserves the other pending line')
+
+
+def run(binary):
+    startup_options(binary)
+    endpoint_before_storage(binary)
+    site_display_failures(binary)
+    missing_member_file(binary)
+    ssh_before_journal(binary)
+    startup_log_failures(binary)
+    listener_startup(binary)
+    session_defaults(binary)
+    early_input(binary)
+    slot_capacity(binary)
+    decoder_slot_reuse(binary)
+    deadline_output(binary)
+    with probe(binary) as (port, clients):
 
         def connect():
             c = Client(port)
@@ -560,8 +901,14 @@ def run(binary):
             return c
 
         slot_tail(port)
+        listener_churn(port)
         a = connect()
         slot_counts(port, a)
+        a.send(b'LANG\nUI\n')
+        assert a.line().startswith('表示言語: ja'.encode())
+        a.expect(b'UI rtbbs / FIXED / DEFAULT rtbbs')
+        a.expect(b'  UI rtbbs')
+        print('PASS: unconfigured RAW startup selects Japanese and the fixed RTBBS adapter')
         b = connect()
         assert a.greeting != b.greeting
         a.send(b'ECHO unfinished')
@@ -633,22 +980,12 @@ def run(binary):
         pipelined_echo(port)
         duplex_replies(port)
         pipelined_suffix(port)
+        split_text(port)
         pipelined_timers(port)
+        simultaneous_timers(port)
         changing_peers(port)
         sparse_peers(port)
         pipelined_reconnect(port)
-    finally:
-        for c in clients:
-            c.close()
-        process.terminate()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        errors = process.stderr.read()
-        if errors:
-            print(errors, file=sys.stderr)
 
 
 if __name__ == '__main__':

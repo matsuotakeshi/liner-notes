@@ -5,13 +5,43 @@
 #include "decimal_input.h"
 #include "doors.h"
 #include "member_login.h"
-#include "members.h"
+#include "member_startup.h"
 #include "session_display.h"
 #include "store_limits.h"
 #include "userlog.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Initialize both outputs together before applying command-line overrides.
+ * Implicit fields start at zero even when no switch is present. */
+static void initialize_options(RuntimeOptions *options, LnSshConfig *ssh) {
+    *ssh = (LnSshConfig){.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
+    *options = (RuntimeOptions){
+        .session =
+            {
+                .terminal_mode = TERMINAL_RAW,
+                .default_encoding = CHARSET_UTF8,
+                .language = LANGUAGE_JA,
+                .policy = {.idle_seconds = 600, .warning_seconds = 60, .grace_seconds = 30},
+            },
+        .help_directory = "help",
+        .zone = "UTC",
+        .site_info = "sysinfo.txt",
+        .site_bye = "goodbye.txt",
+        .ui_policy = "FIXED",
+        .ui_default = "rtbbs",
+        .ui_allowed = "rtbbs",
+        .login_directory = ".",
+        .language_tag = "ja",
+        .id_prefix = MEMBER_ID_DEFAULT_PREFIX,
+        .id_first = "",
+        .id_digits = MEMBER_ID_DEFAULT_DIGITS,
+        .banner_path = "banner.txt",
+        .menu_directory = "menus",
+        .bind_address = "127.0.0.1",
+    };
+}
 
 static int apply_flag(RuntimeOptions *options, const char *name) {
     if (!strcmp(name, "--rtbbs-member-policy")) {
@@ -55,7 +85,7 @@ static int store_argument(RuntimeOptions *options, LnSshConfig *ssh, const char 
         {"--chat-log", &options->chat_log, NULL},
         {"--id-first", &options->id_first, NULL},
         {"--id-prefix", &options->id_prefix, NULL},
-        {"--zmodem-helper", &options->session.zhelper, NULL},
+        {"--zmodem-helper", &options->zhelper, NULL},
         {"--admins", &options->admins_path, NULL},
         {"--link-accounts", &options->link_accounts_path, NULL},
         {"--vault-dir", &options->vault_directory, NULL},
@@ -254,6 +284,7 @@ static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *na
 /* Consume only the leading options. A value can itself start with "--".
  * Return the number consumed, or -1 after the first rejected argument. */
 int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv) {
+    initialize_options(options, ssh);
     int i = 1;
     while (i < argc && !strncmp(argv[i], "--", 2)) {
         const char *name = argv[i++];
@@ -268,6 +299,7 @@ int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, c
             return -1;
         }
     }
+    ssh->public_keys = options->ssh_keys != NULL;
     return i - 1;
 }
 
@@ -300,5 +332,8 @@ int runtime_parse_positionals(RuntimeOptions *options, int argc, char *const arg
     options->board_file = argc >= 3 ? argv[2] : NULL;
     options->members_file = argc >= 4 ? argv[3] : NULL;
     options->catalog_file = argc == 5 ? argv[4] : NULL;
+    /* An explicitly empty path still counts as supplied. */
+    options->session.board_enabled = options->board_file != NULL;
+    options->session.member_mode = options->session.board_enabled && options->members_file != NULL;
     return (int)port;
 }

@@ -101,6 +101,12 @@ ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionC
                                      const ConnectionState *state, uint64_t now);
 int connection_idle_drained(const ConnectionClock *, uint64_t);
 void connection_busy_activity(ConnectionClock *, const ConnectionState *, uint64_t);
+/** Check the clock only. Zero guarantees no idle action for this instant.
+ * Otherwise sample the current session and call connection_idle_check, which
+ * independently verifies the time and exemptions before changing the clock.
+ */
+int connection_idle_needs_state(const ConnectionPolicy *policy, const ConnectionClock *clock,
+                                uint64_t now);
 ConnectionDecision connection_idle_check(const ConnectionPolicy *, ConnectionClock *,
                                          const ConnectionState *, uint64_t);
 uint64_t connection_elapsed(uint64_t, uint64_t);

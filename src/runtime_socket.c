@@ -12,8 +12,27 @@ typedef int RuntimeAddressLength;
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/tcp.h>
+#include <signal.h>
 typedef socklen_t RuntimeAddressLength;
 #endif
+
+int runtime_socket_startup(void) {
+#ifdef _WIN32
+    WSADATA data;
+    return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+#else
+    signal(SIGPIPE, SIG_IGN);
+    return 1;
+#endif
+}
+
+int runtime_socket_cleanup(void) {
+#ifdef _WIN32
+    return WSACleanup() == 0;
+#else
+    return 1;
+#endif
+}
 
 int runtime_socket_endpoint(const char *address, unsigned short port, struct sockaddr_in *out) {
     struct sockaddr_in addr;

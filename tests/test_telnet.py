@@ -5,7 +5,6 @@ import socket
 import sys
 import tempfile
 import time
-import threading
 from test_board import Server
 from test_runtime import test_wait_timeout
 
@@ -149,9 +148,13 @@ def run(binary):
             previous_timeout = a.sock.gettimeout()
             a.sock.settimeout(test_wait_timeout('LINER_TEST_AUTH_TIMEOUT', 10))
             a.cmd('LOGIN alice', b'Password (8-128 bytes)> ')
-            a.send(b'pipeline-secret-872X\x7f1\r\n')
+            # Resume normal command dispatch only after the edited secret.
+            # Use distinct responses to catch a lost or repeated suffix.
+            a.send(b'pipeline-secret-872X\x7f1\r\nPING\r\nECHO after-login\r\n')
             response = a.until()
             assert b'Logged in as alice' in response
+            assert b'PONG' in a.until()
+            assert b'after-login' in a.until()
             a.sock.settimeout(previous_timeout)
             assert b'pipeline-secret' not in a.wire
             print(

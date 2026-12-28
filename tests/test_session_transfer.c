@@ -394,6 +394,16 @@ static void helper_requests(void) {
     assert(!session_transfer_helper_request(s, 43, "ADMIN ", q));
     assert(!session_transfer_helper_request(s, 43, "FILE 0", q));
     assert(!session_transfer_helper_request(s, 43, "FILE 7x", q));
+
+    /* A new helper on the same slot must not inherit the rejected request,
+     * protocol scope or ownership of the previous transfer. */
+    s->connection.zmodem_protocol = 0;
+    s->core.user_epoch++;
+    s->core.vault_grants[1] = 42;
+    assert(session_transfer_helper_request(s, 44, "FILEGET 8", q));
+    assert(q->session == 81 && q->slot == 7 && q->user == 21 && q->user_epoch == 8);
+    assert(q->zcontrol == 44 && q->scope == 1 && q->vault_grants[1] == 42);
+    assert(q->op == '$' && !q->action && !q->number && !strcmp(q->body, "FILEGET 8"));
     assert(!s->core.pending && s->core.board_grants[1] == 17);
     free(q);
     free(s);

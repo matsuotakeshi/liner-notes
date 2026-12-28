@@ -36,6 +36,16 @@ static void prompt_negotiation(void) {
     }
     TerminalWindow report = terminal_window(&t);
     assert(report.columns == 88 && report.rows == 28);
+    /* A second window may contain escaped IAC. Until SE even a complete
+     * four-byte payload must leave the previous negotiated size in force. */
+    const unsigned char resize[] = {255, 250, 31, 0, 255, 255, 0, 29, 255, 240};
+    for (size_t i = 0; i < sizeof(resize); i++) {
+        TerminalWindow before = terminal_window(&t);
+        assert(before.columns == 88 && before.rows == 28);
+        assert(!terminal_receive(&t, resize[i], 0));
+    }
+    report = terminal_window(&t);
+    assert(report.columns == 255 && report.rows == 29);
     size_t start = out.size;
     assert(!terminal_receive(&t, 'a', 0));
     assert(!terminal_receive(&t, 'b', 1));
@@ -98,6 +108,12 @@ static void binary_handoff(void) {
     }
     terminal_set_binary(&t, 1);
     unsigned char byte;
+    /* Door and transfer output share the Telnet byte sink. Only IAC doubles. */
+    const unsigned char data[] = {29, 0, 255, 13, 10, 255};
+    const unsigned char wire[] = {29, 0, 255, 255, 13, 10, 255, 255};
+    out.size = 0;
+    assert(terminal_write(&t, data, sizeof(data)));
+    assert(out.size == sizeof(wire) && !memcmp(out.data, wire, sizeof(wire)));
     /* A size of 29 is control data, not the Door escape byte. */
     const unsigned char resize[] = {255, 251, 31, 255, 250, 31, 0, 29, 0, 29, 255, 240};
     for (size_t i = 0; i < sizeof(resize); i++) {

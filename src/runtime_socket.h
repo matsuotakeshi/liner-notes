@@ -26,6 +26,17 @@ typedef int RuntimeSocket;
 #define runtime_socket_close close
 #endif
 
+/** Prepare the runtime process for socket I/O before parsing endpoints.
+ * Start Winsock on Windows. On POSIX ignore SIGPIPE for the process lifetime.
+ * @return Zero on Winsock startup failure, nonzero otherwise.
+ */
+int runtime_socket_startup(void);
+
+/** Balance Winsock startup after releasing all sockets. No action on POSIX.
+ * @return Nonzero on success.
+ */
+int runtime_socket_cleanup(void);
+
 /** Parse a numeric IPv4 address and a previously checked host-order port.
  * Return nonzero on success. Pass NULL for out to validate an SSH bind only.
  */

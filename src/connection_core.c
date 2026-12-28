@@ -151,24 +151,42 @@ void connection_busy_activity(ConnectionClock *clock, const ConnectionState *sta
     }
 }
 
-ConnectionDecision connection_idle_check(const ConnectionPolicy *policy, ConnectionClock *clock,
-                                         const ConnectionState *state, uint64_t now) {
-    if (!policy->idle_seconds || state->admin || state->closing || counts_as_input(state)) {
+static ConnectionDecision idle_event(const ConnectionPolicy *policy, const ConnectionClock *clock,
+                                     uint64_t now) {
+    if (!policy->idle_seconds) {
         return CONNECTION_NONE;
     }
-    uint64_t elapsed = connection_elapsed(now, clock->last_input),
-             limit = (uint64_t)policy->idle_seconds * 1000;
-    uint64_t warning = policy->idle_seconds > 120 ? 60000 : limit / 2;
+    uint64_t elapsed = connection_elapsed(now, clock->last_input);
+    uint64_t limit = (uint64_t)policy->idle_seconds * 1000;
     if (elapsed >= limit) {
-        clock->idle_close = now + 1000;
         return CONNECTION_CLOSE;
     }
-    if (!clock->idle_warned && elapsed >= limit - warning && state->menu && !state->secret) {
-        clock->idle_warned = 1;
-        return CONNECTION_WARNING;
-    }
-    return CONNECTION_NONE;
+    uint64_t warning = policy->idle_seconds > 120 ? 60000 : limit / 2;
+    return !clock->idle_warned && elapsed >= limit - warning ? CONNECTION_WARNING : CONNECTION_NONE;
 }
+
+int connection_idle_needs_state(const ConnectionPolicy *policy, const ConnectionClock *clock,
+                                uint64_t now) {
+    return idle_event(policy, clock, now) != CONNECTION_NONE;
+}
+
+ConnectionDecision connection_idle_check(const ConnectionPolicy *policy, ConnectionClock *clock,
+                                         const ConnectionState *state, uint64_t now) {
+    ConnectionDecision event = idle_event(policy, clock, now);
+    if (event == CONNECTION_NONE || state->admin || state->closing || counts_as_input(state)) {
+        return CONNECTION_NONE;
+    }
+    if (event == CONNECTION_CLOSE) {
+        clock->idle_close = now + 1000;
+    } else if (event == CONNECTION_WARNING) {
+        if (!state->menu || state->secret) {
+            return CONNECTION_NONE;
+        }
+        clock->idle_warned = 1;
+    }
+    return event;
+}
+
 ConnectionMode connection_mode(const ConnectionState *state) {
     return state->door      ? CONNECTION_DOOR
            : state->zmodem  ? CONNECTION_ZMODEM

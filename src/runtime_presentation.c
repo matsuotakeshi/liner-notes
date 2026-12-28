@@ -39,8 +39,8 @@ static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, c
 }
 
 /* Return an exit status. Checking stops before Door, storage or network setup. */
-int runtime_configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
-                                   Language *legacy, const char *program, int argc) {
+int runtime_configure_presentation(RuntimeOptions *options, SessionUiConfig *ui,
+                                   const char *program, int argc) {
     if (!session_ui_configure(ui, options->ui_policy, options->ui_default, options->ui_allowed)) {
         fprintf(stderr, "invalid UI policy/default/allowlist\n");
         return 2;
@@ -54,7 +54,8 @@ int runtime_configure_presentation(const RuntimeOptions *options, SessionUiConfi
     if (!prepare_catalog(options, ui, program, argc, &allow_fallback)) {
         return 2;
     }
-    int lang_ready = session_display_default_language(canonical_tag, legacy, allow_fallback);
+    int lang_ready =
+        session_display_default_language(canonical_tag, &options->session.language, allow_fallback);
     if (!lang_ready) {
         fprintf(stderr,
                 "invalid option: invalid --lang (language is unsupported or not registered)\n");

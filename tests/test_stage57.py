@@ -1,11 +1,18 @@
 """Real service integration: privacy, persistence, administrator controls and reclamation."""
 
 import pathlib, sys, tempfile, subprocess, time, datetime
+from contextlib import closing
 from test_runtime import Client
 from test_board import Server
 from test_members import auth, PASSWORD
 from test_mail import send, read as mail_read
 from test_ui import Menu
+
+
+def new_guest_output(port):
+    # The initial prompt may precede the queued shutdown notice.
+    with closing(Menu(port)) as guest:
+        return guest.until() + guest.cmd('PING')
 
 
 def cmd(c, text):
@@ -221,8 +228,10 @@ def run(binary, ctl):
             assert 'hello-everyone' in out
             a.cmd('SHUTDOWN 60 maintenance')
             assert '60 seconds' in b.cmd('PING')
+            assert 'maintenance' in new_guest_output(s.port)
             a.cmd('SHUTDOWN CANCEL')
             assert 'cancelled' in b.cmd('PING')
+            assert 'maintenance' not in new_guest_output(s.port)
         finally:
             a.close()
             b.close()
