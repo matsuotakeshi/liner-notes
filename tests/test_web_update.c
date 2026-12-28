@@ -153,6 +153,8 @@ static void state_checks(Session *s) {
     send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 0, BUSY);
     assert(!strcmp(batch->copy_path, "docs") && !batch->copied[0]);
     assert(!batch_copy_complete(batch));
+    send_update(s, "file.batch_copy|0|0|0|1||||", 0, SYNTAX);
+    assert(!strcmp(batch->copy_path, "docs") && batch->copied[0]);
     send_update(s, "file.batch_copy|0|0|0|1||||646f6373", 1, "BATCH COPY COMPLETE\r\n");
     assert(batch->copied[0] && !batch->done[0]);
     send_update(s, "file.batch_copy|0|0|0|1||||6e6577", 0, BUSY);

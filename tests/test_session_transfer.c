@@ -209,6 +209,11 @@ static void batch_commands(Session *s) {
     assert(trace.op == 'Y' && trace.action == VAULT_CMD_COPY && trace.number == 7);
     assert(!rtbbs(s)->files.batch_copying && !strcmp(trace.body, "other"));
     assert(batch_copy_complete(batch) == 3);
+    trace = run_command(s, "BATCH COPY other", ROUTE_TRANSFER);
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_COPY && trace.number == 3);
+    assert(!strcmp(trace.body, "other") && batch->copy_at == 1 && batch->copied[0]);
+    assert(!run_command(s, "BATCH COPY ", ROUTE_TRANSFER).op);
+    assert(batch->copy_at == 1 && batch->copied[0] && !batch->copied[1]);
     trace = run_command(s, "BATCH LIST", ROUTE_TRANSFER);
     assert(!strcmp(trace.output, "BATCH 2 7,3\r\nBATCH FILE 7 DONE\r\nBATCH COPY 7 DONE\r\n"
                                  "BATCH FILE 3 PENDING\r\n"));
