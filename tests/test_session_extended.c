@@ -448,6 +448,39 @@ static void test_group_changes(Session *s) {
     assert(q->number == 3 && q->cursor == 10 && !q->audit_actor);
 }
 
+static void test_member_queries(Session *s) {
+    expect_reply(s, "PROFILEID", NULL);
+    expect_reply(s, "PROFILESFROM", NULL);
+    expect_reply(s, "PROFILE\tName", NULL);
+    expect_reply(s, "HANDLEX", NULL);
+    const char *invalid[] = {"PROFILE ",
+                             "PROFILE  Name",
+                             "PROFILE Name More",
+                             "PROFILE 123456789012345678901234567890123",
+                             "PROFILEID ",
+                             "PROFILEID 1000000",
+                             "PROFILEID 7 ",
+                             "HANDLE x\t",
+                             "BIO x\t"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        expect_reply(s, invalid[i], "ERR extended syntax\r\n");
+    }
+    const OperationRequest *q = expect_request(s, "PROFILE", 'Z', EXTRA_PROFILE);
+    assert(!*q->username && !q->number);
+    q = expect_request(s, "PROFILE 12345678901234567890123456789012", 'Z', EXTRA_PROFILE);
+    assert(!strcmp(q->username, "12345678901234567890123456789012"));
+    assert(expect_request(s, "PROFILEID 0999999", 'Z', EXTRA_PROFILE)->number == 999999);
+    assert(!*expect_request(s, "HANDLE ", 'Z', EXTRA_HANDLE)->title);
+    assert(!*expect_request(s, "BIO", 'Z', EXTRA_BIO)->body);
+    assert(!strcmp(expect_request(s, "BIO  Text ", 'Z', EXTRA_BIO)->body, " Text "));
+    rtbbs(s)->reading.profile_filter = 1;
+    rtbbs(s)->reading.profile_group = 5;
+    expect_reply(s, "PROFILESFROM ", "ERR extended syntax\r\n");
+    assert(rtbbs(s)->reading.profile_filter == 1 && rtbbs(s)->reading.profile_group == 5);
+    q = expect_request(s, "PROFILES", 'Z', EXTRA_PROFILES);
+    assert(!q->scope && !q->number && q->cursor == 1 && !strcmp(q->title, "*"));
+}
+
 static void test_extended_members(Session *s) {
     expect_reply(s, "BOARDGROUP 1 2 3", "ERR command\r\n");
     const OperationRequest *q = expect_request(s, "BOARDGROUP 1 2 3 CONFIRM", '}', 'g');
@@ -639,6 +672,7 @@ void session_extended_test(void) {
     test_profile_commands(s);
     test_profile_arguments(s);
     test_group_changes(s);
+    test_member_queries(s);
     test_extended_members(s);
     check_pages(s);
     test_extended_reading(s);
