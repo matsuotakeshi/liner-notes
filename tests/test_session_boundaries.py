@@ -625,6 +625,8 @@ class SessionBoundaries(unittest.TestCase):
         body = tokens(source.read_text(encoding='utf-8'))
         for name in (
             'session_transfer_line',
+            'session_transfer_mail_line',
+            'session_transfer_block_line',
             'session_transfer_assign',
             'session_transfer_frame_request',
             'session_transfer_helper_request',
