@@ -284,6 +284,45 @@ static void test_extended_members(Session *s) {
     expect_reply(s, "LOCATIONX", NULL);
 }
 
+static void check_pages(Session *s) {
+    CheckTraversal *check = &rtbbs(s)->reading.check;
+    s->core.board = 42;
+    const OperationRequest *q = expect_request(s, "CHECK ARTICLES SUBTREE", '}', 'N');
+    assert(!q->number && !strcmp(q->title, "42:2"));
+    check_traversal_begin(check, 0, 17, 50);
+    check_traversal_page(check, 1, 33);
+    q = expect_request(s, "CHECK NEXT", 'Z', EXTRA_NEWS);
+    assert(q->since == 17 && q->until == 50 && q->cursor == 33 && q->scope == 2);
+    assert(!strcmp(q->title, "CHECK") && !check->pending);
+    expect_reply(s, "CHECK CANCEL", "CHECK CANCELLED\r\n");
+
+    assert(expect_request(s, "CHECK MAIL", '}', 'N')->number == 1);
+    check_traversal_begin(check, 1, 18, 51);
+    q = expect_request(s, "CHECK NEXT", 'm', 'L');
+    assert(q->number == 5 && !q->cursor && !strcmp(q->title, "CHECK"));
+    assert(q->since == 18 && q->until == 51 && !check->pending);
+    expect_reply(s, "CHECK CANCEL", "CHECK CANCELLED\r\n");
+
+    const char *commands[] = {"CHECK FILES", "CHECK FILES Docs/Sub"};
+    const char *keys[] = {"", "Docs/Sub"};
+    const char *windows[] = {"@0:18446744073709551615", "Docs/Sub|@0:18446744073709551615"};
+    for (size_t i = 0; i < 2; i++) {
+        q = expect_request(s, commands[i], '}', 'N');
+        assert(q->number == 2 && !strcmp(q->title, keys[i]));
+        check_traversal_begin(check, 2, 0, UINT64_MAX);
+        check_traversal_page(check, 1, 87);
+        q = expect_request(s, "CHECK NEXT", 'Y', VAULT_CMD_NEWS);
+        assert(q->cursor == 87 && q->number == 87 && !strcmp(q->body, windows[i]));
+        assert(!check->pending && !check->finished);
+        check_traversal_page(check, 1, 0);
+        q = expect_request(s, "CHECK DONE", '}', 'n');
+        assert(q->number == 2 && q->until == UINT64_MAX && !strcmp(q->title, keys[i]));
+        assert(!check->committing && check->finished);
+        expect_reply(s, "CHECK CANCEL", "CHECK CANCELLED\r\n");
+    }
+    *check = (CheckTraversal){0};
+}
+
 static void test_extended_reading(Session *s) {
     s->core.board = 12;
     expect_reply(s, "CHECKMODE AUTO", "CHECKMODE AUTO\r\n");
@@ -378,6 +417,7 @@ void session_extended_test(void) {
     test_vault_metadata(s);
     test_extended_transfer(s);
     test_extended_members(s);
+    check_pages(s);
     test_extended_reading(s);
     s->core.board_enabled = 1;
     test_vault_settings(s);
