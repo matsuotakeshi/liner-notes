@@ -359,55 +359,6 @@ static int protocol_command(Session *s, const char *line) {
     return 1;
 }
 
-static int protocol_transfer(Session *s, const char *line) {
-    if (strncmp(line, "DOWNLOAD ", 9) && strncmp(line, "UPLOAD ", 7) &&
-        strncmp(line, "UPLOADBATCH ", 12)) {
-        return 0;
-    }
-    if (!s->core.user) {
-        session_impl_emit(s, "ERR login required\r\n");
-        return 1;
-    }
-    if (!board_feature_enabled("vault")) {
-        session_impl_emit(s, "ERR feature disabled\r\n");
-        return 1;
-    }
-    if (!session_helper_transfer_available(s)) {
-        session_rtbbs_transfer_unavailable(s);
-        return 1;
-    }
-    BoardRequest q = {0};
-    q.op = '@';
-    const char *arg = strchr(line, ' ') + 1, *tail;
-    int receive = *line == 'U', batch = !strncmp(line, "UPLOADBATCH ", 12);
-    TransferMode mode = receive ? VAULT_UPLOAD_IN : VAULT_DOWNLOAD;
-    if (batch) {
-        mode = VAULT_UPLOAD_BATCH;
-    }
-    if (transfer_check_selection(mode, s->connection.transfer_protocol) != TRANSFER_SELECTION_OK) {
-        session_impl_emit(s, "ERR vault syntax\r\n");
-        return 1;
-    }
-    if (!receive) {
-        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail || q.number > VAULT_ID_MAX) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        s->connection.zmodem_text[0] = 0;
-    } else {
-        if (strlen(arg) > 512 || !session_impl_safe_text(arg)) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        strcpy(s->connection.zmodem_text, arg);
-    }
-    s->connection.zmodem_id = q.number;
-    s->connection.zmodem_receive = mode;
-    s->connection.zmodem_protocol = s->connection.transfer_protocol;
-    session_rtbbs_submit_transfer(s, &q);
-    return 1;
-}
-
 /** Match a complete name before building the request. A missing separator
  * leaves the command unhandled. A trailing space passes an empty argument. */
 static int vault_metadata_action(const char *line, const char **argument) {
@@ -806,7 +757,7 @@ int session_impl_extended_command(Session *s, char *line) {
         mail_transfer_alias,    vault_navigation_command, check_command,
         board_group_command,    application_command,      mail_download_all,
         vault_password_command, vault_options_command,    member_profile_command,
-        protocol_command,       protocol_transfer,        vault_metadata_command,
+        protocol_command,       session_rtbbs_protocol_transfer,        vault_metadata_command,
         profile_edit_command,   profile_shortcut,         extended_board_command,
     };
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {

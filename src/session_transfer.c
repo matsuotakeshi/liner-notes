@@ -52,37 +52,35 @@ unavailable:
     return 1;
 }
 
-void session_rtbbs_transfer_unavailable(Session *s) {
-    if (session_rtbbs_display_available(s)) {
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL))
-            session_display_unavailable(s);
-    } else
-        session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE));
-}
-
 static int transfer_available(Session *s) {
-    if (!session_helper_transfer_available(s)) {
-        session_rtbbs_transfer_unavailable(s);
-        return 0;
+    if (session_helper_transfer_available(s)) {
+        return 1;
     }
-    return 1;
+    if (session_rtbbs_display_available(s)) {
+        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL)) {
+            session_display_unavailable(s);
+        }
+    } else {
+        session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE));
+    }
+    return 0;
 }
 
-void session_rtbbs_submit_transfer(Session *s, OperationRequest *request) {
-    s->connection.zmodem_start = 1;
-    session_impl_submit(s, request);
-    if (!s->core.pending) {
-        s->connection.zmodem_start = 0;
-    }
-}
-
-static void submit_start(Session *s, TransferMode mode, uint32_t id) {
+/** Only DOWNLOAD also puts the file ID in the worker request. Direct Z commands
+ * and BATCH SEND keep the ID or pending count on the connection alone.
+ * The second step of a mail batch is a completion, not a command start. */
+static void submit_start(Session *s, TransferMode mode, uint32_t id, uint32_t worker_number) {
     BoardRequest request = {0};
     request.op = '@';
     request.action = session_transfer_action(mode);
+    request.number = worker_number;
     s->connection.zmodem_receive = mode;
     s->connection.zmodem_id = id;
-    session_rtbbs_submit_transfer(s, &request);
+    s->connection.zmodem_start = 1;
+    session_impl_submit(s, &request);
+    if (!s->core.pending) {
+        s->connection.zmodem_start = 0;
+    }
 }
 
 static void batch_error(Session *s) {
@@ -151,7 +149,7 @@ static void batch_send(Session *s) {
         batch_error(s);
         return;
     }
-    submit_start(s, VAULT_SEND_BATCH, count);
+    submit_start(s, VAULT_SEND_BATCH, count, 0);
 }
 
 static int batch_select(BatchSelection *batch, const char *line) {
@@ -236,9 +234,9 @@ enum {
     TRANSFER_NAME_MAX = 80,
     TRANSFER_DESCRIPTION_MAX = 240,
     TRANSFER_PATH_TEXT_MAX = BATCH_PATH_MAX + 1 + TRANSFER_DESCRIPTION_MAX,
-    TRANSFER_MAIL_TEXT_MAX = 512
+    TRANSFER_TEXT_MAX = 512
 };
-_Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_MAIL_TEXT_MAX,
+_Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_TEXT_MAX,
                "transfer argument must fit with terminator");
 
 typedef struct {
@@ -275,6 +273,54 @@ static const TransferCommand *find_transfer(const TransferCommand *commands, siz
         }
     }
     return NULL;
+}
+
+int session_rtbbs_protocol_transfer(Session *s, const char *line) {
+    static const TransferCommand commands[] = {
+        {"DOWNLOAD", VAULT_DOWNLOAD, 1},
+        {"UPLOAD", VAULT_UPLOAD_IN, 1},
+        {"UPLOADBATCH", VAULT_UPLOAD_BATCH, 1},
+    };
+    const char *argument;
+    const TransferCommand *command =
+        find_transfer(commands, sizeof(commands) / sizeof(*commands), line, &argument);
+    if (!command) {
+        return 0;
+    }
+    if (!s->core.user) {
+        session_impl_emit(s, "ERR login required\r\n");
+        return 1;
+    }
+    if (!board_feature_enabled("vault")) {
+        session_impl_emit(s, "ERR feature disabled\r\n");
+        return 1;
+    }
+    if (!transfer_available(s)) {
+        return 1;
+    }
+    TransferMode mode = command->mode;
+    if (transfer_check_selection(mode, s->connection.transfer_protocol) != TRANSFER_SELECTION_OK) {
+        session_impl_emit(s, "ERR vault syntax\r\n");
+        return 1;
+    }
+    uint32_t id = 0;
+    if (mode == VAULT_DOWNLOAD) {
+        const char *tail;
+        if (!session_impl_number_arg(argument, &id, &tail) || *tail || id > VAULT_ID_MAX) {
+            session_impl_emit(s, "ERR vault syntax\r\n");
+            return 1;
+        }
+        s->connection.zmodem_text[0] = 0;
+    } else {
+        if (strlen(argument) > TRANSFER_TEXT_MAX || !session_impl_safe_text(argument)) {
+            session_impl_emit(s, "ERR vault syntax\r\n");
+            return 1;
+        }
+        strcpy(s->connection.zmodem_text, argument);
+    }
+    s->connection.zmodem_protocol = s->connection.transfer_protocol;
+    submit_start(s, mode, id, id);
+    return 1;
 }
 
 static int download_argument(const char *argument, uint32_t *id, const char **name) {
@@ -315,7 +361,7 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
         if (!download_argument(text, &id, &text)) {
             return 0;
         }
-        limit = mode == MAIL_DOWNLOAD ? TRANSFER_MAIL_TEXT_MAX : TRANSFER_NAME_MAX;
+        limit = mode == MAIL_DOWNLOAD ? TRANSFER_TEXT_MAX : TRANSFER_NAME_MAX;
         break;
     case VAULT_UPLOAD_IN:
     case VAULT_UPLOAD_BATCH:
@@ -332,7 +378,7 @@ static int parse_arguments(const Session *s, TransferMode mode, const char *argu
         break;
     case MAIL_UPLOAD:
     case MAIL_RESUME:
-        limit = TRANSFER_MAIL_TEXT_MAX;
+        limit = TRANSFER_TEXT_MAX;
         break;
     case MAIL_UPLOAD_BATCH:
     case MAIL_RESUME_BATCH:
@@ -365,7 +411,7 @@ static void start_command(Session *s, TransferMode mode, const char *argument) {
     }
     s->connection.zmodem_protocol = 0;
     strcpy(s->connection.zmodem_text, args.text);
-    submit_start(s, mode, args.id);
+    submit_start(s, mode, args.id, 0);
 }
 
 static void binary_command(Session *s) {

@@ -48,14 +48,13 @@ void session_rtbbs_file_prompt(Session *, int input);
  * @return 0 for an unformattable ID list, 1 after handling the display or unavailable notice.
  */
 int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed);
-void session_rtbbs_transfer_unavailable(Session *);
 /**
- * @brief Submit a prepared RTBBS transfer command and disarm it if rejected.
- * @param s Session with mode, file ID, protocol and argument prepared.
- * @param request Borrowed command request. Preserve the caller's worker fields.
- * @note Only for command entry, not the second step of a mail batch result.
+ * @brief Route DOWNLOAD, UPLOAD and UPLOADBATCH at the extended command position.
+ * @param s Session owning the configured protocol and transfer state.
+ * @param line Borrowed command. A space must follow the verb, even for an empty upload.
+ * @return 1 if handled, including a refused transfer, or 0 to continue dispatch.
  */
-void session_rtbbs_submit_transfer(Session *s, OperationRequest *request);
+int session_rtbbs_protocol_transfer(Session *s, const char *line);
 /** The default preserves the adapter setting. GAME uses its own list selection rule. */
 typedef enum { RTBBS_DEFAULT_REPLY, RTBBS_DISPLAY_REPLY, RTBBS_GAME_REPLY } RtbbsReplyMode;
 void session_rtbbs_submit_reply(Session *, BoardRequest *, RtbbsReplyMode);
