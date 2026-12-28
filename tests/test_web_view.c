@@ -235,6 +235,20 @@ static void report_frames(OperationResult *result) {
                  "\"connection\",\"login\",\"state\",\"transport\",\"peer\",\"seconds\",\"idle\","
                  "\"received\",\"sent\",\"queued\",\"columns\",\"rows\"],"
                  "\"rows\":[],\"next\":0}}}\r\n");
+    /* Unlike RAW, Web can show a row whose mode is unknown. */
+    page->data.connections.count = 2;
+    page->data.connections.rows[0] =
+        (ConnectionSummary){.id = 4, .mode = CONNECTION_DOOR, .telnet = 2, .login = "user"};
+    page->data.connections.rows[1] =
+        (ConnectionSummary){.id = 7, .mode = (ConnectionMode)-1, .telnet = 1, .peer = "local"};
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+                 "\"kind\":\"table\",\"title\":\"CONNECTIONS\",\"columns\":["
+                 "\"connection\",\"login\",\"state\",\"transport\",\"peer\",\"seconds\",\"idle\","
+                 "\"received\",\"sent\",\"queued\",\"columns\",\"rows\"],\"rows\":["
+                 "[\"4\",\"user\",\"DOOR\",\"SSH\",\"unknown\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\"],"
+                 "[\"7\",\"\",\"?\",\"TELNET\",\"local\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\"]],"
+                 "\"next\":0}}}\r\n");
     /* No fields from unsupported pages, even with a traversal in progress. */
     page->kind = OPERATION_PAGE_BOARD_SETTINGS;
     expect_frame(result, view, 0, "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{}}\r\n");

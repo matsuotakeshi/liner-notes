@@ -126,6 +126,10 @@ static void check_fields(void) {
     view.admin = 1;
     row.board = &board;
     check_banner(catalog, &view, "11|board|45|CHAT|SSH|example|4294967297|21|ln00042\r\n");
+    ConnectionSummary unknown = {.id = 9, .mode = (ConnectionMode)-1};
+    view.menu.admin_connection = &unknown;
+    check_banner(catalog, &view, "11|board|9||RAW|unknown|0|21|ln00042\r\n");
+    view.menu.admin_connection = &connection;
     /* An invalid replacement must leave the complete previous catalog usable. */
     assert(!display_resources_load(&catalog, NULL, "tests/fixtures/display-invalid", uis, 1));
     row.title = "@RESET@${USER_NAME}";
