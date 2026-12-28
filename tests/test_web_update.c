@@ -327,6 +327,41 @@ static void guide_limits(Session *s) {
     memset(&editor->draft, 0, sizeof(editor->draft));
 }
 
+/** Only the saved editor may choose the target. Rejected submissions keep it open. */
+static void editing_frames(Session *s) {
+    SessionRtbbsState *ui = rtbbs(s);
+    SessionEditor *editor = &ui->editor;
+    editor->editing = 1;
+    editor->draft.op = 'm';
+    editor->draft.number = 7;
+    editor->draft.cursor = 19;
+    send_update(s, "editing|0|0|0|0|1,2||41|420d0a", 0, BUSY);
+    send_update(s, "editing|0|0|0|1|1,2||41|420d0a", 0, BUSY);
+    send_update(s, "editing|0|0|0|1|||41|", 0, SYNTAX);
+    send_update(s, "editing|1|0|0|0|||41|420d0a", 0, SYNTAX);
+    send_update(s, "editing|0|2|0|0|||41|420d0a", 0, SYNTAX);
+    assert(editor->draft.number == 7 && editor->draft.cursor == 19);
+
+    editor->draft.op = '?';
+    send_update(s, "editing|0|0|0|0|||41|420d0a", 0, BUSY);
+    send_update(s, "editing|0|0|0|1|||41|420d0a", 0, SYNTAX);
+    send_update(s, "editing|0|0|0|0|1||41|420d0a", 0, SYNTAX);
+    assert(!ui->conversation.sysop_mail.pending);
+
+    for (const char *op = "()Y"; *op; op++) {
+        editor->draft.op = *op;
+        send_update(s, "editing|0|0|0|0|||41|", 0, BUSY);
+        send_update(s, "editing|0|0|0|0|1||41|420d0a", 0, SYNTAX);
+    }
+    editor->draft.op = 'P';
+    send_update(s, "editing|0|0|0|0|||41|420d0a", 0, BUSY);
+    send_update(s, "editing|0|0|0|1|||41|420d0a", 0, BUSY);
+    send_update(s, "editing|0|0|0|0|1||41|420d0a", 0, SYNTAX);
+    assert(editor->editing && editor->draft.op == 'P');
+    editor->editing = 0;
+    memset(&editor->draft, 0, sizeof(editor->draft));
+}
+
 static void accepted_frames(Session *s) {
     static const char *const fields[] = {
         "admin.move|0|1|2|1||||",
@@ -376,6 +411,7 @@ void web_update_test(void) {
     invalid_frames(s);
     vault_path_limits(s);
     guide_limits(s);
+    editing_frames(s);
     accepted_frames(s);
     confirmation(s);
     state_checks(s);
