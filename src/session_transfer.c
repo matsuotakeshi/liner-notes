@@ -363,7 +363,7 @@ static int start_command(Session *s, RtbbsTransferRoute route, const char *line)
         }
     } else if (!direct_arguments(s, input, &args)) {
         session_impl_emit(s, route == RT_TRANSFER_MAIL_BATCH ? "ERR command\r\n"
-                                                            : "ERR vault syntax\r\n");
+                                                             : "ERR vault syntax\r\n");
         return 1;
     }
     s->connection.zmodem_protocol = selected ? s->connection.transfer_protocol : 0;
