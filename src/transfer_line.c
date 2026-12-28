@@ -1,4 +1,5 @@
 #include "transfer_line.h"
+#include "download_line.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include "vault_reply.h"
@@ -17,10 +18,12 @@ uint32_t transfer_line_file_id(const char *argument) {
 }
 
 int transfer_line_command(const char *s) {
-    static const char *names[] = {"FILEOPEN",     "FILEFETCH",  "FILEFETCHBLOCK", "FILEPUTBLOCK",
-                                  "FILEGETBLOCK", "FILEDONE",   "FILEABORT",      "FILECHECK",
-                                  "FILEMETA",     "FILEGET",    "FILESTART",      "FILESTARTIN",
-                                  "FILEPUT",      "FILESTATUS", "FILEFINISH",     "FILECANCEL"};
+    if (download_line_match(s).verb != DOWNLOAD_OTHER) {
+        return 1;
+    }
+    static const char *names[] = {"FILEPUTBLOCK", "FILEGETBLOCK", "FILECHECK",  "FILEMETA",
+                                  "FILEGET",      "FILESTART",    "FILESTARTIN", "FILEPUT",
+                                  "FILESTATUS",   "FILEFINISH",   "FILECANCEL"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         size_t n = strlen(names[i]);
         if (!strncmp(s, names[i], n) && (!s[n] || s[n] == ' '))

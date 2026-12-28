@@ -1,4 +1,5 @@
 #include "download.h"
+#include "download_line.h"
 #include "download_core.h"
 #include "hex_lower.h"
 #include "reply_text.h"
@@ -27,10 +28,11 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
                              char *out, size_t size, int *failed, uint32_t *downloaded_file) {
     *failed = 0;
     *downloaded_file = 0;
-    int block = !strncmp(line, "FILEFETCHBLOCK ", 15);
-    if (!block && strncmp(line, "FILEOPEN ", 9) && strncmp(line, "FILEFETCH ", 10) &&
-        strncmp(line, "FILEDONE ", 9) && strncmp(line, "FILEABORT ", 10))
+    DownloadLine command = download_line_match(line);
+    const char *args = command.arguments;
+    if (!args) {
         return 0;
+    }
     DownloadOutcome status = download_core_access(p);
     if (status != DOWNLOAD_OK)
         goto fail;
@@ -38,8 +40,8 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
     char token[33] = {0}, hash[65] = {0};
     uint32_t id = 0, offset = 0;
     int n = 0;
-    if (!strncmp(line, "FILEOPEN ", 9)) {
-        if (sscanf(line + 9, "%u%n", &id, &n) != 1 || line[9 + n])
+    if (command.verb == DOWNLOAD_OPEN) {
+        if (sscanf(args, "%u%n", &id, &n) != 1 || args[n])
             goto fail;
         DownloadOpened opened;
         status = download_core_open(v, p, id, download_protocol_parse(protocol), &opened);
@@ -49,9 +51,9 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         snprintf(out, size, "DOWNLOAD %s %u %s\r\n", opened.token, opened.size, hash);
         return 1;
     }
-    if (block || !strncmp(line, "FILEFETCH ", 10)) {
-        int start = block ? 15 : 10;
-        if (sscanf(line + start, "%32s %u%n", token, &offset, &n) != 2 || line[start + n])
+    if (command.verb == DOWNLOAD_FETCH_BLOCK || command.verb == DOWNLOAD_FETCH) {
+        int block = command.verb == DOWNLOAD_FETCH_BLOCK;
+        if (sscanf(args, "%32s %u%n", token, &offset, &n) != 2 || args[n])
             goto fail;
         DownloadBlock data;
         status = download_core_fetch(v, p, token, offset, block ? VAULT_BLOCK : VAULT_CHUNK, &data);
@@ -63,8 +65,8 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
                  data.size ? (char *)encoded : "-");
         return 1;
     }
-    if (!strncmp(line, "FILEDONE ", 9)) {
-        if (sscanf(line + 9, "%32s %64s%n", token, hash, &n) != 2 || line[9 + n])
+    if (command.verb == DOWNLOAD_DONE) {
+        if (sscanf(args, "%32s %64s%n", token, hash, &n) != 2 || args[n])
             goto fail;
         DownloadDigest digest = {0};
         digest.valid = hex_lower_decode(hash, digest.bytes, sizeof(digest.bytes));
@@ -76,8 +78,9 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         snprintf(out, size, "DOWNLOADED %u\r\n", completed.file);
         return 1;
     }
-    if (sscanf(line + 10, "%32s%n", token, &n) != 1 || line[10 + n])
+    if (command.verb != DOWNLOAD_ABORT || sscanf(args, "%32s%n", token, &n) != 1 || args[n]) {
         goto fail;
+    }
     status = download_core_abort(p, token);
     if (status != DOWNLOAD_OK)
         goto fail;
