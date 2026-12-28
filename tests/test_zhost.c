@@ -342,7 +342,25 @@ static void watchdog(const char *path) {
         "PASS: host watchdog permits continuing activity beyond ten minutes and terminates an idle helper");
 }
 
+static void protocol_actions(void) {
+    static const char *const expected[] = {
+        "send", "x-send", "y-send", "g-send", "m-send", "t-send", "s-send", "k-send",
+    };
+    char text[64];
+    for (unsigned i = 0; i < sizeof(expected) / sizeof(*expected); i++) {
+        assert(!strcmp(helper_action(VAULT_DOWNLOAD, i, text, sizeof(text)), expected[i]));
+    }
+    assert(!strcmp(helper_action(MAIL_RESUME_BATCH, 0, text, 0), "receive-mail-many-resume"));
+    for (size_t capacity = 0; capacity <= sizeof(text); capacity++) {
+        const char *value = helper_action(VAULT_DOWNLOAD, 1, text, capacity);
+        assert(capacity <= strlen("x-send") ? !value : value && !strcmp(value, "x-send"));
+    }
+    assert(!helper_action(VAULT_DOWNLOAD, 8, text, sizeof(text)));
+    assert(!helper_action(VAULT_DOWNLOAD, UINT32_MAX, text, sizeof(text)));
+}
+
 int main(void) {
+    protocol_actions();
     saved_receipts();
     personal_frames();
     personal_digits();

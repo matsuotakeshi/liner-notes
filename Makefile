@@ -972,7 +972,7 @@ check: test-form-flow-core
 runtime test-adapters test-session-policy-core test-session-ui-lifecycle test-zhost: src/transfer_mode.h
 runtime test-adapters: src/session_policy_core.h src/session_transfer_keys.h
 .PHONY: test-session-policy-core test-session-boundaries
-test-session-policy-core: tests/test_session_policy_core.c src/session_policy_core.c src/session_policy_core.h
+test-session-policy-core: src/download_protocol.h tests/test_session_policy_core.c src/session_policy_core.c src/session_policy_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_session_policy_core.c src/session_policy_core.c -o test-session-policy-core
 	./test-session-policy-core
 test-session-boundaries:
