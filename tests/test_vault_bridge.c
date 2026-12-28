@@ -324,6 +324,9 @@ static VaultResult execute(void *ctx, const Principal *p, const TransferRequest 
     } else {
         assert(q->id == 7 && q->offset == 258);
     }
+    assert(q->count == (size_t)request.scope);
+    assert(!memcmp(q->bytes, request.body, q->count));
+    assert(!q->bytes[q->count]);
     transfer_op = q->operation;
     if (q->operation == TRANSFER_READ && binary_read_size != SIZE_MAX) {
         assert(!q->count);
@@ -832,6 +835,32 @@ static void binary_chunk_limits(void) {
     assert(resolutions == 1 && !operations);
 }
 
+static void binary_request_limits(void) {
+    const char actions[] = {'S', 'C', 'R', 'W'};
+    const int invalid[] = {-1, 769};
+    for (size_t i = 0; i < sizeof(actions); i++) {
+        request.action = actions[i];
+        for (size_t j = 0; j < sizeof(invalid) / sizeof(invalid[0]); j++) {
+            request.scope = invalid[j];
+            for (int authenticated = 0; authenticated <= 1; authenticated++) {
+                available = authenticated;
+                reset(1);
+                vault_bridge_binary(identity, &request, &reply);
+                failed(authenticated ? "ERR vault syntax\r\n" : "ERR login required\r\n");
+                assert(resolutions == 1 && !operations);
+            }
+        }
+    }
+    /* Internal write requests use the explicit length, never strlen. */
+    request.action = 'W';
+    request.scope = 3;
+    memcpy(request.body, "a\0b!", 4);
+    reset(1);
+    vault_bridge_binary(identity, &request, &reply);
+    assert(resolutions == 1 && operations == 1 && transfer_op == TRANSFER_WRITE);
+    assert(!reply.feedback.failed && !strcmp(reply.text, "RECEIVED 7 9\r\n"));
+}
+
 static void binary_failure_lines(void) {
     static const struct {
         VaultResult result;
@@ -921,6 +950,7 @@ int main(void) {
     listing_boundaries();
     text_and_reports();
     transfer_tests();
+    binary_request_limits();
     binary_failure_lines();
     binary_chunk_limits();
     vault_bridge_close();
