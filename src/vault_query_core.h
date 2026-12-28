@@ -52,7 +52,7 @@ typedef struct {
 typedef struct {
     size_t count;
     uint32_t next;
-    VaultEvent rows[4];
+    VaultEvent rows[VAULT_AUDIT_PAGE_ENTRIES];
 } VaultQueryAudit;
 VaultResult vault_query_files(Vault *, const Principal *, const VaultQuery *, VaultQueryFiles *);
 VaultResult vault_query_match(Vault *, const Principal *, const char *, const char *,

@@ -218,7 +218,7 @@ VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor,
     return r;
 }
 
-VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEvent out[4],
+VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEvent out[VAULT_AUDIT_PAGE_ENTRIES],
                         size_t *count, uint32_t *next) {
     int fd;
     VaultResult r = begin_page(v, p, PAGE_AUDIT, cursor, NULL, count, next, &fd);
@@ -226,7 +226,7 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
         return r;
     }
     uint32_t index = cursor ? cursor - 1 : 0;
-    for (; index < v->event_count && *count < 4; index++) {
+    for (; index < v->event_count && *count < VAULT_AUDIT_PAGE_ENTRIES; index++) {
         out[(*count)++] = (*vault_index_event(v, index));
     }
     *next = index < v->event_count ? index + 1 : 0;

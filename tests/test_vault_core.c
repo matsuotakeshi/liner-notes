@@ -974,7 +974,9 @@ static void audit_pages(const char *root, const Principal *manager, const Princi
     vault_close(v);
     assert(vault_open(dir, &v) == VAULT_OK);
 
-    VaultEvent events[5] = {0};
+    _Static_assert(VAULT_AUDIT_PAGE_ENTRIES == 4, "four events per audit page");
+    _Static_assert(VAULT_PAGE_ENTRIES == 8, "eight entries per catalog page");
+    VaultEvent events[VAULT_AUDIT_PAGE_ENTRIES + 1] = {0};
     events[4].sequence = UINT32_MAX;
     uint32_t cursor = 0;
     size_t count;

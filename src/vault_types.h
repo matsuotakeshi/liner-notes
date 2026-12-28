@@ -11,7 +11,7 @@
 #define VAULT_BLOCK 65536
 #define VAULT_MAX_EVENTS 10000
 /* One storage page of files, categories or boards. Audit pages have a separate limit. */
-enum { VAULT_PAGE_ENTRIES = 8 };
+enum { VAULT_PAGE_ENTRIES = 8, VAULT_AUDIT_PAGE_ENTRIES = 4 };
 #define VAULT_PROTOCOL_BYTES 11
 #define VAULT_UPLOADS 24
 #define VAULT_UPLOADS_PER_SUBJECT 2
