@@ -289,8 +289,10 @@ static int open_connector(Session *s, const char *token) {
         ui->auth.password_mode) {
         return 0;
     }
-    memcpy(s->connection.connector_token, token, 64);
-    s->connection.connector_token[64] = 0;
+    _Static_assert(sizeof(s->connection.connector_token) == CONNECTOR_MARKER_BYTES + 1,
+                   "connector marker needs a terminator");
+    memcpy(s->connection.connector_token, token, CONNECTOR_MARKER_BYTES);
+    s->connection.connector_token[CONNECTOR_MARKER_BYTES] = 0;
     session_impl_queue_text(s, "CONNECTOR READY 1\r\n");
     return 1;
 }

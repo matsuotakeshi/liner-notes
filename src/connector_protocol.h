@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "registration_receipt.h"
+enum { CONNECTOR_MARKER_BYTES = 64 };
 /* Pure wire adapters: recognizing a token does NOT authorize an operation. */
 typedef enum {
     CONNECTOR_NONE,

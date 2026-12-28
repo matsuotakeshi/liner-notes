@@ -13,49 +13,55 @@ static int wire_safe_text(const char *p) {
             return 0;
     return 1;
 }
+
+/* The caller has matched both the verb and the negotiated marker. No byte
+ * beyond the supplied frame is available, even for SYNC. */
+static ConnectorEnvelope envelope_tail(ConnectorEnvelopeKind kind, const char *tail, size_t size) {
+    const ConnectorEnvelope none = {0};
+    if (kind == CONNECTOR_LITERAL) {
+        return size ? none : (ConnectorEnvelope){CONNECTOR_LITERAL, NULL, 0};
+    }
+    if (size < 2 || tail[0] != ' ') {
+        return none;
+    }
+    const char *payload = tail + 1;
+    size_t bytes = size - 1;
+    if (kind == CONNECTOR_SYNC && (bytes != 32 || !hex_lower_valid_span(payload, bytes))) {
+        return none;
+    }
+    return (ConnectorEnvelope){kind, payload, bytes};
+}
+
 ConnectorEnvelope connector_envelope(const char *line, size_t size, const char *token) {
-    ConnectorEnvelope result = {CONNECTOR_NONE, NULL, 0};
+    static const char open_prefix[] = "CONNECTOR OPEN ";
     static const struct {
         const char *prefix;
-        size_t length;
         ConnectorEnvelopeKind kind;
-    } forms[] = {{"CONNECTOR LINKBLOCK ", 20, CONNECTOR_LINKBLOCK},
-                 {"CONNECTOR TRANSFER ", 19, CONNECTOR_TRANSFER},
-                 {"CONNECTOR BLOCK ", 16, CONNECTOR_BLOCK},
-                 {"CONNECTOR DATA ", 15, CONNECTOR_DATA},
-                 {"CONNECTOR VIEW ", 15, CONNECTOR_VIEW},
-                 {"CONNECTOR UPDATE ", 17, CONNECTOR_UPDATE}};
-    if (token && *token) {
-        for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
-            size_t n = forms[i].length;
-            if (size > n + 65 && !memcmp(line, forms[i].prefix, n) &&
-                !memcmp(line + n, token, 64) && line[n + 64] == ' ') {
-                result.kind = forms[i].kind;
-                result.payload = line + n + 65;
-                result.size = size - n - 65;
-                return result;
-            }
-        }
-        if (size == 82 && !memcmp(line, "CONNECTOR LITERAL ", 18) &&
-            !memcmp(line + 18, token, 64)) {
-            result.kind = CONNECTOR_LITERAL;
-            return result;
-        }
-        if (size == 112 && !memcmp(line, "CONNECTOR SYNC ", 15) && !memcmp(line + 15, token, 64) &&
-            line[79] == ' ' && hex_lower_valid_span(line + 80, 32)) {
-            result.kind = CONNECTOR_SYNC;
-            result.payload = line + 80;
-            result.size = 32;
-            return result;
+    } forms[] = {
+        {"CONNECTOR LINKBLOCK ", CONNECTOR_LINKBLOCK}, {"CONNECTOR TRANSFER ", CONNECTOR_TRANSFER},
+        {"CONNECTOR BLOCK ", CONNECTOR_BLOCK},         {"CONNECTOR DATA ", CONNECTOR_DATA},
+        {"CONNECTOR VIEW ", CONNECTOR_VIEW},           {"CONNECTOR UPDATE ", CONNECTOR_UPDATE},
+        {"CONNECTOR LITERAL ", CONNECTOR_LITERAL},     {"CONNECTOR SYNC ", CONNECTOR_SYNC},
+    };
+    const size_t prefix = sizeof(open_prefix) - 1;
+    if (size == prefix + CONNECTOR_MARKER_BYTES && !memcmp(line, open_prefix, prefix) &&
+        hex_lower_valid_span(line + prefix, CONNECTOR_MARKER_BYTES)) {
+        return (ConnectorEnvelope){CONNECTOR_OPEN, line + prefix, CONNECTOR_MARKER_BYTES};
+    }
+    if (!token || !*token) {
+        return (ConnectorEnvelope){0};
+    }
+    for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+        size_t length = strlen(forms[i].prefix);
+        size_t header = length + CONNECTOR_MARKER_BYTES;
+        if (size >= header && !memcmp(line, forms[i].prefix, length) &&
+            !memcmp(line + length, token, CONNECTOR_MARKER_BYTES)) {
+            return envelope_tail(forms[i].kind, line + header, size - header);
         }
     }
-    if (size == 79 && !memcmp(line, "CONNECTOR OPEN ", 15) && hex_lower_valid_span(line + 15, 64)) {
-        result.kind = CONNECTOR_OPEN;
-        result.payload = line + 15;
-        result.size = 64;
-    }
-    return result;
+    return (ConnectorEnvelope){0};
 }
+
 typedef struct {
     const char *prefix;
     char action; /* LINKAPPLY carries the action in its payload. */
