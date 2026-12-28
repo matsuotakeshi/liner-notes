@@ -70,6 +70,25 @@ static void protocol_menu(Session *s, int upload) {
         session_display_menu_or_notice(s, DISPLAY_XMODEM_UPLOAD_HINT, NULL);
 }
 
+/** Build name|bytes|description without changing the original spelling of the
+ * byte count. The destination is separate and remains untouched on rejection. */
+static int xmodem_upload(char *out, size_t capacity, const char *argument, const char *description) {
+    const char *split = strchr(argument, '|');
+    uint32_t bytes;
+    if (!split || split == argument || !mmm_number(split + 1, &bytes)) {
+        return 0;
+    }
+    size_t length = strlen(argument);
+    size_t desc = strlen(description);
+    if (length >= capacity || desc + 1 >= capacity - length) {
+        return 0;
+    }
+    memcpy(out, argument, length);
+    out[length] = '|';
+    memcpy(out + length + 1, description, desc + 1);
+    return 1;
+}
+
 static void protocol_answer(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     if (wwiv_key(c, "Q")) {
@@ -81,27 +100,24 @@ static void protocol_answer(Session *s, WwivCommand c) {
         mmm_bad_service_command(s);
         return;
     }
+    /* A malformed XMODEM argument leaves the chosen protocol in effect. */
     mmm_ui_select_protocol(s, protocol);
-    if (!u->file_upload)
+    if (!u->file_upload) {
         mmm_ui_transfer(s, VAULT_DOWNLOAD, u->target_id, "");
-    else {
-        char upload[sizeof(u->upload_text)];
-        if (protocol == PROTOCOL_XMODEM) {
-            const char *split = strchr(c.argument, '|');
-            uint32_t bytes;
-            if (!split || split == c.argument || !mmm_number(split + 1, &bytes) ||
-                strlen(c.argument) + strlen(u->upload_text) + 1 >= sizeof(upload)) {
-                mmm_bad_service_command(s);
-                return;
-            }
-            size_t length = strlen(c.argument), desc = strlen(u->upload_text);
-            memcpy(upload, c.argument, length);
-            upload[length] = '|';
-            memcpy(upload + length + 1, u->upload_text, desc + 1);
-        } else
-            strcpy(upload, u->upload_text);
-        if (!mmm_ui_filer_command(s, "put", upload))
+        return;
+    }
+
+    char combined[sizeof(u->upload_text)];
+    const char *upload = u->upload_text;
+    if (protocol == PROTOCOL_XMODEM) {
+        if (!xmodem_upload(combined, sizeof(combined), c.argument, u->upload_text)) {
             mmm_bad_service_command(s);
+            return;
+        }
+        upload = combined;
+    }
+    if (!mmm_ui_filer_command(s, "put", upload)) {
+        mmm_bad_service_command(s);
     }
 }
 

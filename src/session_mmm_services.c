@@ -195,7 +195,7 @@ void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch) {
     mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id, add_to_batch ? JOB_FILE_ADD : JOB_FILES);
 }
 
-int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
+int mmm_ui_filer_command(Session *s, const char *name, const char *arg) {
     MmmUi *m = mmm_state(s);
     int single_file = transfer_single_file_only(s->connection.transfer_protocol);
     MmmFileInput input = mmm_filer_parse(name, arg, single_file);
