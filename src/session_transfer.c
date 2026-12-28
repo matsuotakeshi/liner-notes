@@ -515,6 +515,70 @@ static const char *transfer_detail_text(DisplayScreen screen, int japanese) {
     }
 }
 
+typedef struct {
+    DisplayScreen screen;
+    MessageId message;
+} TransferReceipt;
+
+/* Protocol, mail batch and detailed recovery text have dedicated formats. */
+static TransferReceipt transfer_receipt(TransferNotice notice, int recovery) {
+    static const TransferReceipt receipts[] = {
+        [TRANSFER_PROTOCOL_OK] = {DISPLAY_TRANSFER_PROTOCOL_OK, MSG_COUNT},
+        [TRANSFER_PROTOCOL_FAILED] = {DISPLAY_TRANSFER_PROTOCOL_FAILED, MSG_COUNT},
+        [TRANSFER_MAIL_BATCH] = {DISPLAY_TRANSFER_MAIL_BATCH, MSG_COUNT},
+        [TRANSFER_VAULT_BATCH] = {DISPLAY_TRANSFER_BATCH_UPLOADED, MSG_ZMODEM_BATCH_UPLOADED},
+        [TRANSFER_MAIL_UPLOAD] = {DISPLAY_TRANSFER_MAIL_UPLOAD, MSG_MAIL_UPLOAD_DONE},
+        [TRANSFER_BATCH_SENT] = {DISPLAY_TRANSFER_BATCH_SENT, MSG_ZMODEM_BATCH_SENT},
+        [TRANSFER_RECEIVED] = {DISPLAY_TRANSFER_RECEIVED, MSG_ZMODEM_RECEIVED},
+        [TRANSFER_SENT] = {DISPLAY_TRANSFER_SENT, MSG_ZMODEM_SENT},
+    };
+    if (notice == TRANSFER_DETAIL || notice == TRANSFER_RECOVERY || notice == TRANSFER_FAILED) {
+        MessageId message = notice == TRANSFER_RECOVERY ? MSG_ZMODEM_RECOVERY : MSG_ZMODEM_FAILED;
+        return (TransferReceipt){session_display_transfer_error(recovery), message};
+    }
+    return receipts[notice];
+}
+
+static void queue_legacy_receipt(Session *s, TransferNotice notice, TransferReceipt receipt,
+                                 const DisplayTransferView *view) {
+    const Ui *ui = &rtbbs(s)->presentation.ui;
+    int japanese = ui->language == LANGUAGE_JA;
+    unsigned long long bytes = (unsigned long long)view->bytes;
+    char text[256];
+    switch (notice) {
+    case TRANSFER_DETAIL:
+        snprintf(text, sizeof(text), "%s\r\n", transfer_detail_text(receipt.screen, japanese));
+        break;
+    case TRANSFER_PROTOCOL_OK:
+        snprintf(text, sizeof(text),
+                 japanese ? "%s 転送完了: %u (%llu バイト)\r\n"
+                          : "%s transfer completed: %u (%llu bytes)\r\n",
+                 view->protocol, view->number, bytes);
+        break;
+    case TRANSFER_PROTOCOL_FAILED:
+        snprintf(text, sizeof(text),
+                 japanese ? "%s 転送は失敗または中断しました。\r\n"
+                          : "%s transfer failed or cancelled.\r\n",
+                 view->protocol);
+        break;
+    case TRANSFER_MAIL_BATCH:
+        snprintf(text, sizeof(text),
+                 japanese
+                     ? "メール添付用に %u ファイル（%llu バイト）を受信しました。MAILFILES で番号を確認できます。\r\n"
+                     : "Private mail batch ready: %u files (%llu bytes). Use MAILFILES for IDs.\r\n",
+                 view->number, bytes);
+        break;
+    case TRANSFER_RECOVERY:
+    case TRANSFER_FAILED:
+        snprintf(text, sizeof(text), "%s", ui_text(ui, receipt.message));
+        break;
+    default:
+        snprintf(text, sizeof(text), ui_text(ui, receipt.message), view->number, bytes);
+        break;
+    }
+    session_impl_queue_text(s, text);
+}
+
 void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t size,
                                  int recovery) {
     s->connection.zmodem = 0;
@@ -527,61 +591,10 @@ void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t 
     }
     TransferNotice notice =
         transfer_notice(success, s->connection.zmodem_receive, protocol, recovery);
-    static const DisplayScreen displays[] = {
-        [TRANSFER_PROTOCOL_OK] = DISPLAY_TRANSFER_PROTOCOL_OK,
-        [TRANSFER_PROTOCOL_FAILED] = DISPLAY_TRANSFER_PROTOCOL_FAILED,
-        [TRANSFER_MAIL_BATCH] = DISPLAY_TRANSFER_MAIL_BATCH,
-        [TRANSFER_VAULT_BATCH] = DISPLAY_TRANSFER_BATCH_UPLOADED,
-        [TRANSFER_MAIL_UPLOAD] = DISPLAY_TRANSFER_MAIL_UPLOAD,
-        [TRANSFER_BATCH_SENT] = DISPLAY_TRANSFER_BATCH_SENT,
-        [TRANSFER_RECEIVED] = DISPLAY_TRANSFER_RECEIVED,
-        [TRANSFER_SENT] = DISPLAY_TRANSFER_SENT};
-    DisplayScreen screen = success || notice == TRANSFER_PROTOCOL_FAILED
-                               ? displays[notice]
-                               : session_display_transfer_error(recovery);
-    if (session_display_emit_transfer(
-            s, screen, &(DisplayTransferView){.protocol = name, .number = id, .bytes = size})) {
-        session_impl_prompt(s);
-        return;
+    TransferReceipt receipt = transfer_receipt(notice, recovery);
+    DisplayTransferView view = {.protocol = name, .number = id, .bytes = size};
+    if (!session_display_emit_transfer(s, receipt.screen, &view)) {
+        queue_legacy_receipt(s, notice, receipt, &view);
     }
-
-    char text[256];
-    if (notice == TRANSFER_DETAIL) {
-        snprintf(text, sizeof(text), "%s\r\n",
-                 transfer_detail_text(screen, rtbbs(s)->presentation.ui.language == LANGUAGE_JA));
-    } else if (notice == TRANSFER_PROTOCOL_OK || notice == TRANSFER_PROTOCOL_FAILED) {
-        if (success)
-            snprintf(text, sizeof(text),
-                     rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                         ? "%s 転送完了: %u (%llu バイト)\r\n"
-                         : "%s transfer completed: %u (%llu bytes)\r\n",
-                     name, id, (unsigned long long)size);
-        else
-            snprintf(text, sizeof(text),
-                     rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                         ? "%s 転送は失敗または中断しました。\r\n"
-                         : "%s transfer failed or cancelled.\r\n",
-                     name);
-    } else if (notice == TRANSFER_MAIL_BATCH)
-        snprintf(
-            text, sizeof(text),
-            rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                ? "メール添付用に %u ファイル（%llu バイト）を受信しました。MAILFILES で番号を確認できます。\r\n"
-                : "Private mail batch ready: %u files (%llu bytes). Use MAILFILES for IDs.\r\n",
-            id, (unsigned long long)size);
-    else if (success)
-        snprintf(text, sizeof(text),
-                 ui_text(&rtbbs(s)->presentation.ui,
-                         notice == TRANSFER_VAULT_BATCH   ? MSG_ZMODEM_BATCH_UPLOADED
-                         : notice == TRANSFER_MAIL_UPLOAD ? MSG_MAIL_UPLOAD_DONE
-                         : notice == TRANSFER_BATCH_SENT  ? MSG_ZMODEM_BATCH_SENT
-                         : notice == TRANSFER_RECEIVED    ? MSG_ZMODEM_RECEIVED
-                                                          : MSG_ZMODEM_SENT),
-                 id, (unsigned long long)size);
-    else
-        snprintf(text, sizeof(text), "%s",
-                 ui_text(&rtbbs(s)->presentation.ui,
-                         notice == TRANSFER_RECOVERY ? MSG_ZMODEM_RECOVERY : MSG_ZMODEM_FAILED));
-    session_impl_queue_text(s, text);
     session_impl_prompt(s);
 }
