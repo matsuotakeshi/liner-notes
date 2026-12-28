@@ -912,60 +912,86 @@ static CopyProgress continue_copy(Session *s, BatchSelection *batch) {
     return session_submit_owned(s, q) == SESSION_OPERATION_ACCEPTED ? COPY_QUEUED : COPY_BUSY;
 }
 
-int session_impl_web_update_result(Session *s, const OperationResult *r, SessionResultView result) {
-    char *nonce = s->connection.connector_update_nonce;
-    if (!*nonce)
-        return 0;
-    int ok = result.status == SESSION_RESULT_OK;
-    SessionRtbbsState *ui = rtbbs(s);
-    const char *text = r->text;
-    int batch_update = s->connection.connector_batch_update;
-    if (ok && batch_update == WEB_BATCH_MATCH && r->feedback.batch_match) {
-        session_batch_apply_match(&ui->files.batch, &r->feedback);
-        text = "BATCH UPDATED\r\n";
-    } else if (ok && batch_update == WEB_BATCH_COPY && r->feedback.file_copied) {
-        CopyProgress progress = continue_copy(s, &ui->files.batch);
+typedef struct {
+    int ok;
+    const char *text;
+} UpdateOutcome;
+
+/** Return 1 only if the next copy was accepted. In that case keep the
+ * batch mode and nonce until the worker delivers the next result. */
+static int apply_batch_result(Session *s, BatchSelection *batch, const OperationFeedback *feedback,
+                           UpdateOutcome *outcome) {
+    int mode = s->connection.connector_batch_update;
+    if (outcome->ok && mode == WEB_BATCH_MATCH && feedback->batch_match) {
+        session_batch_apply_match(batch, feedback);
+        outcome->text = "BATCH UPDATED\r\n";
+    } else if (outcome->ok && mode == WEB_BATCH_COPY && feedback->file_copied) {
+        CopyProgress progress = continue_copy(s, batch);
         if (progress == COPY_QUEUED) {
             return 1;
         }
-        ok = progress == COPY_COMPLETE;
-        text = ok ? "BATCH COPY COMPLETE\r\n" : "ERR board busy\r\n";
+        outcome->ok = progress == COPY_COMPLETE;
+        outcome->text = outcome->ok ? "BATCH COPY COMPLETE\r\n" : "ERR board busy\r\n";
     }
     s->connection.connector_batch_update = WEB_BATCH_NONE;
-    if (ok && s->connection.connector_menu_mode >= 0) {
+    return 0;
+}
+
+/* Delivery can fail after worker acceptance. Resolve it before closing the editor. */
+static void apply_update_result(Session *s, SessionRtbbsState *ui, const OperationResult *r,
+                                UpdateOutcome *outcome) {
+    if (outcome->ok && s->connection.connector_menu_mode >= 0) {
         ui->presentation.menu_mode = s->connection.connector_menu_mode;
         ui->presentation.menu_shown = 0;
     }
     s->connection.connector_menu_mode = -1;
-    if (ok && r->chat_action == 'p')
-        text = "TALK PREFERENCES SAVED\r\n";
-    if (ok && r->preferences)
+    if (outcome->ok && r->chat_action == 'p') {
+        outcome->text = "TALK PREFERENCES SAVED\r\n";
+    }
+    if (outcome->ok && r->preferences) {
         session_impl_authentication_result(s, r, s->core.now);
-    if (ok && (r->chat_action == 'S' || r->chat_action == 'D')) {
+    }
+    if (outcome->ok && (r->chat_action == 'S' || r->chat_action == 'D')) {
         MessageId message;
         const char *error = session_impl_chat_delivery(s, r, s->core.now, &message);
-        ok = !error;
-        text = error ? error : "";
+        outcome->ok = !error;
+        outcome->text = error ? error : "";
     }
-    if (ui->conversation.sysop_mail.pending)
-        sysop_mail_complete(&ui->conversation.sysop_mail, ok && r->service_action == 'M',
+    if (ui->conversation.sysop_mail.pending) {
+        sysop_mail_complete(&ui->conversation.sysop_mail, outcome->ok && r->service_action == 'M',
                             s->core.now);
-    if (ok && s->connection.connector_finish_editor) {
+    }
+    if (outcome->ok && s->connection.connector_finish_editor) {
         OPENSSL_cleanse(&ui->editor.draft, sizeof(ui->editor.draft));
         ui->editor.editor_input = RT_EDITOR_IDLE;
         session_editor_deactivate(&ui->editor);
         ui->editor.draft_revision = ui->mail_state.mail_revision = 0;
         session_impl_undo_clear(s);
     }
+}
+
+int session_impl_web_update_result(Session *s, const OperationResult *r, SessionResultView result) {
+    char *nonce = s->connection.connector_update_nonce;
+    if (!*nonce) {
+        return 0;
+    }
+    SessionRtbbsState *ui = rtbbs(s);
+    UpdateOutcome outcome = {.ok = result.status == SESSION_RESULT_OK, .text = r->text};
+    if (apply_batch_result(s, &ui->files.batch, &r->feedback, &outcome)) {
+        return 1;
+    }
+    apply_update_result(s, ui, r, &outcome);
+
     uint32_t id = r->mail_id ? r->mail_id : r->selected;
     if (r->page.kind == OPERATION_PAGE_CONFERENCE) {
         const ConferenceReply *page = &r->page.data.conference;
-        text = session_impl_conference_error(page->status);
-        if (ok)
+        outcome.text = session_impl_conference_error(page->status);
+        if (outcome.ok) {
             id = page->action == CONFERENCE_CREATE ? page->room : page->position;
+        }
     }
-    update_reply(s, nonce, text, ok, id, r->mail_revision ? r->mail_revision : r->draft_revision,
-                 r->feedback.audit_failed);
+    update_reply(s, nonce, outcome.text, outcome.ok, id,
+                 r->mail_revision ? r->mail_revision : r->draft_revision, r->feedback.audit_failed);
     nonce[0] = 0;
     s->connection.connector_finish_editor = 0;
     return 1;
