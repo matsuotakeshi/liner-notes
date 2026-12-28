@@ -390,8 +390,8 @@ static void render_files(BoardResult *response, const VaultQueryFiles *page, Vau
 
 /** Only count files in the authorized page, after the news cutoff. The legacy
  * reply and typed page must see the same counts, including on a continuation. */
-static void query_listing(const Principal *principal, const VaultQuery *query, VaultListingKind kind,
-                          const char *label, BoardResult *response) {
+static void query_listing(const Principal *principal, const VaultQuery *query,
+                          VaultListingKind kind, const char *label, BoardResult *response) {
     VaultQueryFiles page;
     if (!command_ok(response, vault_query_files(store, principal, query, &page))) {
         return;
