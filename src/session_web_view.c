@@ -60,16 +60,16 @@ static void web_check(Session *s, const char *nonce, const char *kind, uint32_t 
             return;
         }
         if (!strcmp(kind, "check_next")) {
-            if (!check->active || check->finished)
+            if (!check->active || check->finished) {
                 error = "ERR no further CHECK page\r\n";
-            else {
+            } else {
                 status = submit_check_page(s, q, check);
                 error = NULL;
             }
         } else if (!strcmp(kind, "check_done")) {
-            if (!session_check_commit_request(q, check))
+            if (!session_check_commit_request(q, check)) {
                 error = "ERR finish CHECK NEXT first\r\n";
-            else {
+            } else {
                 status = submit_view(s, q);
                 check->committing = status == SESSION_OPERATION_ACCEPTED;
                 error = NULL;
