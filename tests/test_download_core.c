@@ -565,6 +565,39 @@ static void test_download_dispatch(void) {
     assert(!strcmp(output, "DOWNLOAD ABORTED\r\n"));
 }
 
+static void test_fetch_replies(void) {
+    reset();
+    size = VAULT_BLOCK + 2;
+    DownloadOpened opened = open_file(&alice);
+    char command[96];
+    static char line[90001];
+    int failed;
+    uint32_t notified;
+    snprintf(command, sizeof(command), "FILEFETCHBLOCK %s 0", opened.token);
+    assert(downloads_command_result(vault, &alice, command, "LINE", line, sizeof(line), &failed,
+                                    &notified));
+    const char header[] = "DOWNLOADDATA 0 65536 ";
+    assert(!failed && !notified && !strncmp(line, header, sizeof(header) - 1));
+    assert(strlen(line) == sizeof(header) - 1 + 87384 + 2);
+    /* The test source repeats A through Z. Its final block byte is P. */
+    assert(!strcmp(line + strlen(line) - 6, "UA==\r\n"));
+    snprintf(command, sizeof(command), "FILEFETCH %s 65536", opened.token);
+    const char expected[] = "DOWNLOADDATA 65536 2 UVI=\r\n";
+    for (size_t capacity = 0; capacity <= sizeof(expected); capacity++) {
+        memset(line, '!', sizeof(expected) + 1);
+        assert(downloads_command_result(vault, &alice, command, "LINE", line, capacity, &failed,
+                                        &notified));
+        assert(!failed && !notified && line[capacity] == '!');
+        if (capacity) {
+            assert(!memcmp(line, expected, capacity - 1) && !line[capacity - 1]);
+        }
+    }
+    read_failure = 1;
+    assert(downloads_command_result(vault, &alice, command, "LINE", line, sizeof(line), &failed,
+                                    &notified));
+    assert(failed && !notified && !strcmp(line, "ERR vault storage\r\n"));
+}
+
 static void test_command_responses(void) {
     reset();
     hash_byte = 0xaf;
@@ -650,6 +683,7 @@ int main(void) {
     test_report_access();
     test_history_and_stats();
     test_download_dispatch();
+    test_fetch_replies();
     test_command_responses();
     test_protocol_receipts();
     return 0;

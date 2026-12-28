@@ -206,6 +206,55 @@ static void upload_limits(const Principal *actor) {
     }
 }
 
+static VaultResult read_ff(void *context, const Principal *actor, const TransferRequest *q,
+                           TransferReply *reply) {
+    size_t count = *(size_t *)context;
+    assert(actor && q->operation == TRANSFER_READ && q->count == VAULT_BLOCK);
+    assert(count <= sizeof(reply->bytes));
+    memset(reply->bytes, 0xff, count);
+    reply->count = count;
+    return VAULT_OK;
+}
+
+/* A short destination receives the same NUL-terminated prefix, including
+ * partial quartets or a lone CR. No byte outside capacity may change. */
+static void block_replies(const Principal *actor) {
+    static char out[90001];
+    static char expected[90001];
+    const size_t lengths[] = {0, 1, 2, 3, 3071, 3072, 3073, VAULT_BLOCK - 1, VAULT_BLOCK};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        size_t count = lengths[i];
+        TransferBackend backend = {&count, read_ff};
+        int header = snprintf(expected, sizeof(expected), "FILEDATA 7 5 %zu ", count);
+        assert(header > 0);
+        char *body = expected + header;
+        size_t encoded = (count + 2) / 3 * 4;
+        memset(body, '/', encoded);
+        if (!count) {
+            strcpy(body, "-");
+        } else if (count % 3) {
+            strcpy(body + encoded - 4, count % 3 == 1 ? "/w==" : "//8=");
+        } else {
+            body[encoded] = 0;
+        }
+        strcat(body, "\r\n");
+        size_t length = strlen(expected);
+        const size_t limits[] = {0, 1, 12, 19, 20, 21, 4096, 4116, length - 2,
+                                 length - 1, length, length + 1, sizeof(out) - 1};
+        for (size_t j = 0; j < sizeof(limits) / sizeof(limits[0]); j++) {
+            size_t capacity = limits[j];
+            memset(out, '!', sizeof(out));
+            assert(transfer_line_result(backend, actor, "FILEGETBLOCK 7 5", out, capacity, NULL) ==
+                   VAULT_OK);
+            assert(out[capacity] == '!');
+            if (capacity) {
+                size_t used = capacity > length ? length : capacity - 1;
+                assert(!memcmp(out, expected, used) && !out[used]);
+            }
+        }
+    }
+}
+
 int main(void) {
     int calls = 0;
     TransferBackend backend = {&calls, fake};
@@ -214,6 +263,7 @@ int main(void) {
     check_frames(&p);
     command_shapes(&p);
     upload_limits(&p);
+    block_replies(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
     /* The runtime routes metadata, mail and administration separately. */
