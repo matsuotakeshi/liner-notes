@@ -1195,6 +1195,33 @@ static void retraction_rules(void) {
     puts("PASS only an unread sender copy can be retracted, cleanup follows successful removal");
 }
 
+static void search_text_bytes(void) {
+    read_fixture();
+    MailPage page;
+    MailQuery query = {.mode = MAIL_LIST_SEARCH};
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_UNAVAILABLE);
+    char text[81];
+    memset(text, 'x', 80);
+    text[80] = 0;
+    query.query = text;
+    for (unsigned value = 1; value <= 255; value++) {
+        text[79] = (char)value;
+        if (value < 32 || value == 127) {
+            memset(&page, 1, sizeof(page));
+            assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_UNAVAILABLE);
+            assert(zero(&page, sizeof(page)));
+        } else {
+            assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_OK);
+            assert(!page.count);
+        }
+    }
+    /* NEWS already has parsed dates at this layer. */
+    query.mode = MAIL_LIST_NEWS;
+    query.query = NULL;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_OK && page.count);
+    assert(!marks);
+}
+
 static void search_lookahead(void) {
     read_fixture();
     MailQuery query = {.mode = MAIL_LIST_SEARCH, .query = "Needle"};
@@ -1279,6 +1306,7 @@ static void read_commit_boundary(void) {
 
 int main(void) {
     retraction_rules();
+    search_text_bytes();
     search_lookahead();
     missing_message_body();
     read_commit_boundary();

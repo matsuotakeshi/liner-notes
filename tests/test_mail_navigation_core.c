@@ -4,6 +4,28 @@
 #include <stdio.h>
 #include <string.h>
 
+static void filter_bytes(void) {
+    for (int mode = MAIL_LIST_SEARCH; mode <= MAIL_LIST_NEWS; mode++) {
+        MailNavigation s = {0};
+        for (unsigned value = 1; value <= 255; value++) {
+            char text[] = {'a', (char)value, 0};
+            unsigned char saved[sizeof(s)];
+            memcpy(saved, &s, sizeof(s));
+            if (value < 32 || value == 127) {
+                assert(!mail_navigation_filter(&s, (MailListMode)mode, text, value));
+                assert(!memcmp(&s, saved, sizeof(s)));
+            } else {
+                assert(mail_navigation_filter(&s, (MailListMode)mode, text, value));
+                assert(s.cursor == value && !memcmp(s.query, text, sizeof(text)));
+            }
+        }
+        /* The next filter can borrow a suffix of the current query. */
+        assert(mail_navigation_filter(&s, (MailListMode)mode, "abc", 1));
+        assert(mail_navigation_filter(&s, (MailListMode)mode, s.query + 1, 2));
+        assert(!strcmp(s.query, "bc") && s.cursor == 2);
+    }
+}
+
 static void listings(void) {
     MailNavigation s = {.current = 73, .reading = 1, .delete_id = 72}, other = {0};
     assert(mail_navigation_filter(&s, MAIL_LIST_SEARCH, "Mixed 日本語", 19));
@@ -122,6 +144,7 @@ static void drafts(void) {
     assert(cases == 80);
 }
 int main(void) {
+    filter_bytes();
     listings();
     selection();
     drafts();
