@@ -10,7 +10,6 @@
 #include "connector_protocol.h"
 #include "command_word.h"
 #include "app_limits.h"
-#include "vault_types.h"
 #include "session_internal.h"
 #include "bounded_text.h"
 #include "session_transfer_input.h"
@@ -230,109 +229,8 @@ static void batch_command(Session *s, const char *line) {
     }
 }
 
-enum {
-    TRANSFER_NAME_MAX = 80,
-    TRANSFER_PATH_TEXT_MAX = BATCH_PATH_MAX + 1 + VAULT_DESCRIPTION_BYTES,
-    TRANSFER_TEXT_MAX = 512
-};
 _Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_TEXT_MAX,
                "transfer argument must fit with terminator");
-
-/** Only the direct download verbs allow a separator and an optional name. */
-static int download_argument(const char *argument, uint32_t *id, const char **name) {
-    const char *tail;
-    if (!session_impl_number_arg(argument, id, &tail) || *id > VAULT_ID_MAX) {
-        return 0;
-    }
-    if (!name) {
-        return !*tail;
-    }
-    if (*tail && *tail != ' ') {
-        return 0;
-    }
-    *name = *tail ? tail + 1 : "";
-    return 1;
-}
-
-/** Only ZUPLOADIN imposes a separate description limit. Resume and batch commands
- * bound the path and the combined argument, including the optional separator. */
-static int vault_argument(const char *text, TransferMode mode) {
-    size_t path = strcspn(text, "|");
-    if (!path || path > BATCH_PATH_MAX) {
-        return 0;
-    }
-    return mode != VAULT_UPLOAD_IN || !text[path] ||
-           strlen(text + path + 1) <= VAULT_DESCRIPTION_BYTES;
-}
-
-typedef struct {
-    const char *text;
-    uint32_t id;
-} TransferArguments;
-
-/** Selected-protocol uploads carry the full text, not a direct ZUPLOADIN path. */
-static int protocol_arguments(RtbbsTransferInput input, TransferArguments *out) {
-    if (input.mode == VAULT_DOWNLOAD) {
-        uint32_t id;
-        if (!download_argument(input.argument, &id, NULL)) {
-            return 0;
-        }
-        *out = (TransferArguments){.text = "", .id = id};
-        return 1;
-    }
-    if (!bounded_text_line(input.argument, TRANSFER_TEXT_MAX)) {
-        return 0;
-    }
-    *out = (TransferArguments){.text = input.argument};
-    return 1;
-}
-
-/** Borrow the argument or current vault path only until start_command copies it. */
-static int direct_arguments(const Session *s, RtbbsTransferInput input, TransferArguments *out) {
-    TransferMode mode = input.mode;
-    const char *argument = input.argument;
-    const char *text = argument ? argument : "";
-    size_t limit = TRANSFER_NAME_MAX;
-    uint32_t id = 0;
-    switch (mode) {
-    case VAULT_DOWNLOAD:
-    case MAIL_DOWNLOAD:
-        if (!download_argument(text, &id, &text)) {
-            return 0;
-        }
-        limit = mode == MAIL_DOWNLOAD ? TRANSFER_TEXT_MAX : TRANSFER_NAME_MAX;
-        break;
-    case VAULT_UPLOAD_IN:
-    case VAULT_UPLOAD_BATCH:
-    case VAULT_RESUME:
-    case VAULT_RESUME_BATCH:
-        if (!argument) {
-            text = mode == VAULT_UPLOAD_BATCH ? "-"
-                                              : vault_navigation_path(&rtbbs_const(s)->files.vault);
-        }
-        if (!vault_argument(text, mode)) {
-            return 0;
-        }
-        limit = TRANSFER_PATH_TEXT_MAX;
-        break;
-    case MAIL_UPLOAD:
-    case MAIL_RESUME:
-        limit = TRANSFER_TEXT_MAX;
-        break;
-    case MAIL_UPLOAD_BATCH:
-    case MAIL_RESUME_BATCH:
-        break;
-    case VAULT_UPLOAD:
-        break;
-    default:
-        return 0;
-    }
-    if (!bounded_text_line(text, limit)) {
-        return 0;
-    }
-    *out = (TransferArguments){.text = text, .id = id};
-    return 1;
-}
 
 /** Recognized commands consume the input even on rejection. Change the connection
  * only after the route-specific checks and argument parsing have succeeded. */
@@ -353,15 +251,13 @@ static int start_command(Session *s, RtbbsTransferRoute route, const char *line)
     if (!transfer_available(s)) {
         return 1;
     }
-    TransferArguments args;
-    if (selected) {
-        if (transfer_check_selection(input.mode, s->connection.transfer_protocol) !=
-                TRANSFER_SELECTION_OK ||
-            !protocol_arguments(input, &args)) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-    } else if (!direct_arguments(s, input, &args)) {
+    if (!input.argument && (input.mode == VAULT_RESUME || input.mode == VAULT_RESUME_BATCH)) {
+        input.argument = vault_navigation_path(&rtbbs_const(s)->files.vault);
+    }
+    RtbbsTransferArguments args;
+    if ((selected && transfer_check_selection(input.mode, s->connection.transfer_protocol) !=
+                         TRANSFER_SELECTION_OK) ||
+        !session_transfer_arguments(route, input, &args)) {
         session_impl_emit(s, route == RT_TRANSFER_MAIL_BATCH ? "ERR command\r\n"
                                                              : "ERR vault syntax\r\n");
         return 1;

@@ -1,6 +1,7 @@
 #ifndef LINER_SESSION_TRANSFER_INPUT_H
 #define LINER_SESSION_TRANSFER_INPUT_H
 #include "transfer_mode.h"
+#include <stdint.h>
 
 /* Each route has a distinct position in the RTBBS dispatcher. */
 typedef enum {
@@ -25,5 +26,23 @@ typedef struct {
  * @return 1 if recognized at this position, 0 with input unchanged otherwise.
  */
 int session_transfer_input(RtbbsTransferRoute route, const char *line, RtbbsTransferInput *input);
+
+enum { TRANSFER_TEXT_MAX = 512 };
+
+typedef struct {
+    const char *text;
+    uint32_t id;
+} RtbbsTransferArguments;
+
+/**
+ * @brief Parse transfer start fields independently of session state.
+ * @param route Protocol, direct or mail batch route used for the match.
+ * @param input Matched verb and suffix. Supply the current path for a bare resume.
+ * @param out On success, borrows input text or a literal until the caller copies it.
+ * @return One on success, zero with out unchanged on invalid arguments.
+ * @note The caller owns login, feature, transport and protocol checks.
+ */
+int session_transfer_arguments(RtbbsTransferRoute route, RtbbsTransferInput input,
+                               RtbbsTransferArguments *out);
 
 #endif

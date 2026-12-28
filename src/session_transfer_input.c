@@ -1,5 +1,17 @@
 #include "session_transfer_input.h"
 #include "command_word.h"
+#include "batch_core.h"
+#include "bounded_text.h"
+#include "decimal_input.h"
+#include "vault_types.h"
+
+enum {
+    TRANSFER_NAME_MAX = 80,
+    TRANSFER_PATH_TEXT_MAX = BATCH_PATH_MAX + 1 + VAULT_DESCRIPTION_BYTES
+};
+_Static_assert((int)TRANSFER_PATH_TEXT_MAX <= TRANSFER_TEXT_MAX &&
+                   (int)TRANSFER_NAME_MAX <= TRANSFER_TEXT_MAX,
+               "all argument limits must fit the connection text buffer");
 
 typedef struct {
     const char *name;
@@ -53,4 +65,111 @@ int session_transfer_input(RtbbsTransferRoute route, const char *line, RtbbsTran
         return 1;
     }
     return 0;
+}
+
+/** Only the direct download verbs allow a separator and an optional name. */
+static int download_argument(const char *argument, uint32_t *id, const char **name) {
+    const char *tail;
+    if (!decimal_content_prefix(argument, id, &tail) || *id > VAULT_ID_MAX) {
+        return 0;
+    }
+    if (!name) {
+        return !*tail;
+    }
+    if (*tail && *tail != ' ') {
+        return 0;
+    }
+    *name = *tail ? tail + 1 : "";
+    return 1;
+}
+
+/** Only ZUPLOADIN imposes a separate description limit. Resume and batch commands
+ * bound the path and the combined argument, including the optional separator. */
+static int vault_argument(const char *text, TransferMode mode) {
+    size_t path = strcspn(text, "|");
+    if (!path || path > BATCH_PATH_MAX) {
+        return 0;
+    }
+    return mode != VAULT_UPLOAD_IN || !text[path] ||
+           bounded_text_fits(text + path + 1, VAULT_DESCRIPTION_BYTES);
+}
+
+/** Selected-protocol uploads carry the full text, not a direct ZUPLOADIN path. */
+static int protocol_arguments(RtbbsTransferInput input, RtbbsTransferArguments *out) {
+    if (!input.argument) {
+        return 0;
+    }
+    if (input.mode == VAULT_DOWNLOAD) {
+        uint32_t id;
+        if (!download_argument(input.argument, &id, NULL)) {
+            return 0;
+        }
+        *out = (RtbbsTransferArguments){.text = "", .id = id};
+        return 1;
+    }
+    if ((input.mode != VAULT_UPLOAD_IN && input.mode != VAULT_UPLOAD_BATCH) ||
+        !bounded_text_line(input.argument, TRANSFER_TEXT_MAX)) {
+        return 0;
+    }
+    *out = (RtbbsTransferArguments){.text = input.argument};
+    return 1;
+}
+
+/** The caller resolves omitted resume paths. Only a new batch defaults to root. */
+static int direct_arguments(RtbbsTransferInput input, RtbbsTransferArguments *out) {
+    TransferMode mode = input.mode;
+    const char *argument = input.argument;
+    const char *text = argument ? argument : "";
+    size_t limit = TRANSFER_NAME_MAX;
+    uint32_t id = 0;
+    switch (mode) {
+    case VAULT_DOWNLOAD:
+    case MAIL_DOWNLOAD:
+        if (!download_argument(text, &id, &text)) {
+            return 0;
+        }
+        limit = mode == MAIL_DOWNLOAD ? TRANSFER_TEXT_MAX : TRANSFER_NAME_MAX;
+        break;
+    case VAULT_UPLOAD_IN:
+    case VAULT_UPLOAD_BATCH:
+    case VAULT_RESUME:
+    case VAULT_RESUME_BATCH:
+        if (!argument && mode == VAULT_UPLOAD_BATCH) {
+            text = "-";
+        }
+        if (!vault_argument(text, mode)) {
+            return 0;
+        }
+        limit = TRANSFER_PATH_TEXT_MAX;
+        break;
+    case MAIL_UPLOAD:
+    case MAIL_RESUME:
+        limit = TRANSFER_TEXT_MAX;
+        break;
+    case MAIL_UPLOAD_BATCH:
+    case MAIL_RESUME_BATCH:
+        break;
+    case VAULT_UPLOAD:
+        break;
+    default:
+        return 0;
+    }
+    if (!bounded_text_line(text, limit)) {
+        return 0;
+    }
+    *out = (RtbbsTransferArguments){.text = text, .id = id};
+    return 1;
+}
+
+int session_transfer_arguments(RtbbsTransferRoute route, RtbbsTransferInput input,
+                               RtbbsTransferArguments *out) {
+    switch (route) {
+    case RT_TRANSFER_PROTOCOL:
+        return protocol_arguments(input, out);
+    case RT_TRANSFER_DIRECT:
+    case RT_TRANSFER_MAIL_BATCH:
+        return direct_arguments(input, out);
+    default:
+        return 0;
+    }
 }
