@@ -150,6 +150,23 @@ static void confirmation(Session *s) {
     send_update(s, "board.seen|0|2|0|1||||", 0, SYNTAX);
 }
 
+static void editor_mode(Session *s) {
+    SessionEditor *editor = &rtbbs(s)->editor;
+    editor->editor_input = RT_EDITOR_APPEND;
+    editor->editor_at = 5;
+    send_update(s, "settings.editor|0|0|0|0||||6c696e65", 0, SYNTAX);
+    send_update(s, "settings.editor|0|0|0|0||||4c494e4520", 0, SYNTAX);
+    assert(!editor->editor_line && editor->editor_input == RT_EDITOR_APPEND &&
+           editor->editor_at == 5);
+    send_update(s, "settings.editor|0|0|0|0||||4c494e45", 1, "PREFERENCES UPDATED\r\n");
+    assert(editor->editor_line && !editor->editor_input && editor->editor_at == 1);
+    editor->editor_input = RT_EDITOR_INSERT;
+    editor->editor_at = 5;
+    send_update(s, "settings.editor|0|0|0|0||||42455441", 1, "PREFERENCES UPDATED\r\n");
+    assert(!editor->editor_line && !editor->editor_input && editor->editor_at == 1);
+    assert(!editor->editing);
+}
+
 static void state_checks(Session *s) {
     s->connection.door = 1;
     send_update(s, "board.seen|0|1|0|0||||", 0, "ERR connector busy\r\n");
@@ -523,6 +540,7 @@ void web_update_test(void) {
     s->core.user = 4;
     s->core.board_enabled = 1;
     s->core.board = 2;
+    editor_mode(s);
     invalid_frames(s);
     vault_path_limits(s);
     vault_value_limits(s);

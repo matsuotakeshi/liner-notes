@@ -54,6 +54,43 @@ static EditorTrace enter(Session *s, const char *text) {
     return trace;
 }
 
+static void mode_changes(Session *s) {
+    SessionEditor *e = &rtbbs(s)->editor;
+    EditorTrace trace = {0};
+    s->connection.io.context = &trace;
+    e->editor_at = 7;
+    e->editor_input = RT_EDITOR_APPEND;
+    e->editor_line = 1;
+    char invalid[] = "EDITOR BETA ";
+    char beta[] = "EDITOR BETA";
+    char line[] = "EDITOR LINE";
+    assert(!session_impl_editor_mode_command(s, invalid));
+    assert(e->editor_line && e->editor_at == 7 && e->editor_input == RT_EDITOR_APPEND);
+    assert(!trace.output[0]);
+    assert(session_impl_editor_mode_command(s, beta));
+    assert(!e->editor_line && e->editor_at == 1 && !e->editor_input && trace.output[0]);
+    e->editor_at = 7;
+    assert(session_impl_editor_mode_command(s, line));
+    assert(e->editor_line && e->editor_at == 1 && !e->editing);
+    s->connection.io.context = NULL;
+
+    e->editing = 1;
+    e->draft.op = 'P';
+    enter(s, "A");
+    enter(s, "Draft");
+    assert(e->editor_at == 2 && e->editor_input == RT_EDITOR_APPEND);
+    /* Switching to BETA within a draft keeps the current line position. */
+    assert(enter(s, "/EDITOR BETA").output[0]);
+    assert(!e->editor_line && e->editor_at == 2 && !e->editor_input);
+    assert(enter(s, "/E").output[0]);
+    assert(e->editor_line && e->editor_at == 1 && !e->editor_input);
+    e->editor_at = 2;
+    enter(s, "/EDITOR LINE");
+    assert(e->editor_at == 1 && e->editing && e->undo_available);
+    assert(!strcmp(e->draft.body, "Draft\r\n"));
+    enter(s, "/CANCEL");
+}
+
 static void line_editing(Session *s) {
     SessionEditor *e = &rtbbs(s)->editor;
     e->editing = e->editor_line = 1;
@@ -203,6 +240,7 @@ void session_editor_test(void) {
     s->core.board_enabled = 1;
     s->core.wake = 1000; /* A busy session keeps the draft available after a rejected submission. */
     state->presentation.ui.language = LANGUAGE_EN;
+    mode_changes(s);
     line_editing(s);
     receive_text(s);
     submission(s);
