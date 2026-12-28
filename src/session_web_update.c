@@ -509,12 +509,7 @@ static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg
         return 1;
     }
     if (!strcmp(kind, "settings.editor")) {
-        if (strcmp(value, "BETA") && strcmp(value, "LINE"))
-            return 0;
-        ui->editor.editor_line = !strcmp(value, "LINE");
-        ui->editor.editor_input = 0;
-        ui->editor.editor_at = 1;
-        return 1;
+        return session_editor_set_mode(&ui->editor, value);
     }
     if (!strcmp(kind, "settings.checkmode")) {
         if (strcmp(value, "AUTO") && strcmp(value, "MANUAL"))

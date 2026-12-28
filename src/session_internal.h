@@ -156,6 +156,9 @@ int session_impl_buffer_result(Session *s, const BoardResult *completion, uint64
 int session_impl_board_editor_result(Session *s, const BoardResult *completion, uint64_t now);
 /** Start or retry at line one. Preserve pending prompts, contents and undo. */
 void session_editor_activate(SessionEditor *editor);
+/** Select LINE or BETA at line one for a terminal or Web setting. Unknown
+ * names leave the editor unchanged. This does not open or discard a draft. */
+int session_editor_set_mode(SessionEditor *editor, const char *name);
 /** End editing and dismiss upload and confirmation prompts. The caller owns
  * cursor resets, draft cleanup, revision handling and undo lifetime. */
 void session_editor_deactivate(SessionEditor *editor);
