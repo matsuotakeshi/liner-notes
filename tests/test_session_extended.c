@@ -286,6 +286,28 @@ static void mail_aliases(Session *s) {
     assert(!rtbbs(s)->mail_state.mail_batch_protocol && !s->connection.zmodem_start);
 }
 
+static void test_attachment_route(Session *s) {
+    const char *unrelated[] = {"PROTOCOLX",        "PROTOCOL\tTEXT",     "ZMAILDOWNLOAD 7",
+                               "ZMAILUPLOADBATCH", "ZMAILRESUMEBATCH 1", "ZMAILDOWNLOADALLX 7",
+                               "ZDOWNLOAD 7"};
+    rtbbs(s)->mail_state.mail_batch_protocol = 3;
+    for (size_t i = 0; i < sizeof(unrelated) / sizeof(unrelated[0]); i++) {
+        expect_reply(s, unrelated[i], NULL);
+        assert(rtbbs(s)->mail_state.mail_batch_protocol == 3);
+    }
+    expect_reply(s, "ZMAILDOWNLOADALL 7 ", "ERR command or transfer unavailable\r\n");
+    assert(!rtbbs(s)->mail_state.mail_batch_protocol);
+    expect_reply(s, "ZMAILDOWNLOADALL 2147483648", "ERR command or transfer unavailable\r\n");
+    const OperationRequest *q = expect_request(s, "ZMAILDOWNLOADALL 2147483647", '}', 'B');
+    assert(q->number == 2147483647u);
+    expect_reply(s, "PROTOCOL XMODEM", "PROTOCOL XMODEM\r\n");
+    rtbbs(s)->mail_state.mail_batch_protocol = 3;
+    expect_reply(s, "MAILDOWNLOADALL 9", "ERR this protocol transfers one file at a time\r\n");
+    assert(rtbbs(s)->mail_state.mail_batch_protocol == 3);
+    assert(expect_request(s, "ZMAILDOWNLOADALL 009", '}', 'B')->number == 9);
+    assert(!rtbbs(s)->mail_state.mail_batch_protocol);
+}
+
 static void test_extended_transfer(Session *s) {
     protocol_names_test(s);
     for (unsigned flags = 0; flags < 3; flags++) {
@@ -309,6 +331,7 @@ static void test_extended_transfer(Session *s) {
     assert(!s->connection.zmodem_start && s->connection.zmodem_receive == 6);
     assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
     selected_protocol_arguments(s);
+    test_attachment_route(s);
     mail_aliases(s);
     s->core.user = 0;
     expect_reply(s, "DOWNLOAD bad", "ERR login required\r\n");
