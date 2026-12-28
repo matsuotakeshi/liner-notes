@@ -54,6 +54,11 @@ int transfer_line_command(const char *s) {
     return download_line_match(s).verb != DOWNLOAD_OTHER || line_command(s) != NULL;
 }
 
+typedef struct {
+    const char *text;
+    size_t length;
+} LineField;
+
 /* Keep the scratch space independent of the largest permitted file block.
  * Only the final slice may contain padding. Re-encoding rejects noncanonical
  * pad bits and any whitespace tolerated by the library decoder. */
@@ -83,12 +88,13 @@ static size_t decode_slice(const char *s, size_t length, int final, unsigned cha
 
 /* Write only into the private request under construction. A failed parse
  * discards that request, including any complete slices preceding the error. */
-static int decode(const char *s, unsigned char *out, size_t max, size_t *count) {
-    if (!strcmp(s, "-")) {
+static int decode(LineField field, unsigned char *out, size_t max, size_t *count) {
+    const char *s = field.text;
+    if (field.length == 1 && *s == '-') {
         *count = 0;
         return 1;
     }
-    size_t remaining = strlen(s);
+    size_t remaining = field.length;
     if (!remaining || remaining % 4 || remaining > (max + 2) / 3 * 4) {
         return 0;
     }
@@ -107,29 +113,40 @@ static int decode(const char *s, unsigned char *out, size_t max, size_t *count) 
     return 1;
 }
 
-/* Token pointers borrow the caller's mutable copy for this request only. */
-static size_t split_request(char *cur, char **tokens, size_t capacity) {
-    size_t n = 0;
-    while (*cur) {
-        if (n == capacity || *cur == ' ') {
+/* Borrow fields only until parse_request returns. Decimal parsing can stop
+ * at the space or NUL following a field. Binary and text decoders need the
+ * exact byte length, without either delimiter. */
+static size_t split_request(const char *line, LineField *fields, size_t capacity) {
+    enum { LINE_BYTES_MAX = 90000 };
+    size_t count = 0;
+    size_t start = 0;
+    for (size_t i = 0; i <= LINE_BYTES_MAX; i++) {
+        if (line[i] && line[i] != ' ') {
+            continue;
+        }
+        if (start == i || count == capacity) {
             return 0;
         }
-        tokens[n++] = cur;
-        char *space = strchr(cur, ' ');
-        if (!space) {
-            break;
+        fields[count++] = (LineField){line + start, i - start};
+        if (!line[i]) {
+            return count;
         }
-        *space = 0;
-        cur = space + 1;
-        if (!*cur) {
-            return 0;
-        }
+        start = i + 1;
     }
-    return n;
+    return 0;
+}
+
+static int number_field(LineField field, uint32_t minimum, uint32_t maximum, uint32_t *out) {
+    uint32_t value;
+    if (decimal_prefix(field.text, minimum, maximum, &value) != field.text + field.length) {
+        return 0;
+    }
+    *out = value;
+    return 1;
 }
 
 /* The zero-initialized request reserves one more byte than each text limit. */
-static int text_field(const char *token, char *out, size_t limit, int required) {
+static int text_field(LineField token, char *out, size_t limit, int required) {
     size_t size;
     return decode(token, (unsigned char *)out, limit, &size) && (!required || size) &&
            !memchr(out, 0, size);
@@ -138,24 +155,24 @@ static int text_field(const char *token, char *out, size_t limit, int required) 
 _Static_assert(sizeof(((TransferRequest *)0)->category) > VAULT_CATEGORY_BYTES,
                "category must have room for its terminator");
 
-static int parse_start(char *const *tokens, size_t count, TransferRequest *q) {
-    return decimal_bounded_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) &&
-           hex_lower_decode(tokens[2], q->sha256, sizeof(q->sha256)) &&
+static int parse_start(const LineField *tokens, size_t count, TransferRequest *q) {
+    return number_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) &&
+           hex_lower_decode_span(tokens[2].text, tokens[2].length, q->sha256, sizeof(q->sha256)) &&
            text_field(tokens[3], q->name, 100, 1) &&
            text_field(tokens[4], q->description, 240, 0) &&
            (count == 5 || text_field(tokens[5], q->category, VAULT_CATEGORY_BYTES, 0));
 }
 
-static int parse_file_request(const LineCommand *command, char *const *tokens, TransferRequest *q) {
-    if (!decimal_bounded_field(tokens[1], 1, VAULT_ID_MAX, &q->id)) {
+static int parse_file_request(const LineCommand *command, const LineField *tokens, TransferRequest *q) {
+    if (!number_field(tokens[1], 1, VAULT_ID_MAX, &q->id)) {
         return 0;
     }
     switch (command->operation) {
     case TRANSFER_READ:
         q->count = command->byte_limit;
-        return decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset);
+        return number_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset);
     case TRANSFER_WRITE:
-        return decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset) &&
+        return number_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset) &&
                decode(tokens[3], q->bytes, command->byte_limit, &q->count) && q->count;
     case TRANSFER_INFO:
     case TRANSFER_STATUS:
@@ -168,14 +185,12 @@ static int parse_file_request(const LineCommand *command, char *const *tokens, T
 }
 
 static int parse_request(const char *line, TransferRequest *q) {
-    char copy[90001];
-    char *tokens[6];
+    LineField tokens[6];
     const LineCommand *command = line_command(line);
-    if (!command || strlen(line) >= sizeof(copy)) {
+    if (!command) {
         return 0;
     }
-    strcpy(copy, line);
-    size_t count = split_request(copy, tokens, sizeof(tokens) / sizeof(tokens[0]));
+    size_t count = split_request(line, tokens, sizeof(tokens) / sizeof(tokens[0]));
     if (count != command->tokens) {
         return 0;
     }
