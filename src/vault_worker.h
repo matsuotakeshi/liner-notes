@@ -12,7 +12,8 @@ static inline int vault_worker_needs_target(const BoardRequest *q) {
 }
 
 /* target_body is the resolved argument for those two commands, NULL otherwise.
- * Copy all inputs before returning. No caller-owned pointer is retained. */
+ * Copy inputs only on admission. No caller-owned pointer is retained.
+ * A well-formed request may advance the account epoch even on rejection. */
 int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *target_body);
 int vault_worker_poll(BoardResult *);
 /* The board owner publishes revocation.

@@ -31,16 +31,16 @@ static uint32_t epochs[(MEMBER_MAX + 1)];
 static uint64_t next_ticket;
 static int running, ending, healthy;
 
-static int valid_locked(const Job *j) {
-    const BoardRequest *q = &j->request;
+static int valid_locked(const BoardRequest *q) {
     return !ending && healthy && q->slot >= 0 && q->slot < CONNECTION_MAX &&
            sessions[q->slot].active && sessions[q->slot].id == q->session && q->user > 0 &&
            q->user <= MEMBER_MAX && epochs[q->user] == q->user_epoch;
 }
 
 static int guard(void *context) {
+    const Job *j = context;
     worker_lock(&worker);
-    int ok = valid_locked(context);
+    int ok = valid_locked(&j->request);
     worker_unlock(&worker);
     return ok;
 }
@@ -173,14 +173,20 @@ void vault_worker_session(int slot, unsigned long id, int active) {
     worker_unlock(&worker);
 }
 
+/* Called with a validated account number and the worker lock held.
+ * A newer epoch revokes older jobs even when admission fails. */
+static void advance_epoch_locked(uint32_t user, uint32_t epoch) {
+    if (epoch > epochs[user]) {
+        epochs[user] = epoch;
+    }
+}
+
 void vault_worker_account(uint32_t user, uint32_t epoch) {
     if (!running || !user || user > MEMBER_MAX) {
         return;
     }
     worker_lock(&worker);
-    if (epoch > epochs[user]) {
-        epochs[user] = epoch;
-    }
+    advance_epoch_locked(user, epoch);
     worker_unlock(&worker);
 }
 
@@ -190,6 +196,19 @@ void vault_worker_health(int ok) {
         healthy = ok;
         worker_unlock(&worker);
     }
+}
+
+/* Select only from the caller's pool. No slot changes ownership until
+ * the producer has copied an admitted request under the same lock. */
+static Job *free_job_locked(const BoardRequest *q) {
+    const int first = q->zcontrol ? ORDINARY_JOBS : 0;
+    const int limit = q->zcontrol ? JOBS : ORDINARY_JOBS;
+    for (int i = first; i < limit; i++) {
+        if (jobs[i].state == JOB_FREE) {
+            return &jobs[i];
+        }
+    }
+    return NULL;
 }
 
 int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *target_body) {
@@ -204,32 +223,21 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
         return 0;
     }
     worker_lock(&worker);
-    if (epochs[q->user] < q->user_epoch) {
-        epochs[q->user] = q->user_epoch;
-    }
-    const int first = q->zcontrol ? ORDINARY_JOBS : 0;
-    const int limit = q->zcontrol ? JOBS : ORDINARY_JOBS;
-    for (int i = first; i < limit; i++) {
-        if (jobs[i].state == JOB_FREE) {
-            Job *j = &jobs[i];
-            j->request = *q;
-            if (target_body) {
-                memcpy(j->request.body, target_body, length + 1);
-            }
-            j->principal = *p;
-            if (!valid_locked(j)) {
-                worker_unlock(&worker);
-                return 0;
-            }
-            j->ticket = next_ticket++;
-            j->state = JOB_PENDING;
-            worker_wake(&worker);
-            worker_unlock(&worker);
-            return 1;
+    advance_epoch_locked(q->user, q->user_epoch);
+    /* A rejected request may contain a password. Leave free slots untouched. */
+    Job *j = valid_locked(q) ? free_job_locked(q) : NULL;
+    if (j) {
+        j->request = *q;
+        if (target_body) {
+            memcpy(j->request.body, target_body, length + 1);
         }
+        j->principal = *p;
+        j->ticket = next_ticket++;
+        j->state = JOB_PENDING;
+        worker_wake(&worker);
     }
     worker_unlock(&worker);
-    return 0;
+    return j != NULL;
 }
 
 int vault_worker_poll(BoardResult *r) {
