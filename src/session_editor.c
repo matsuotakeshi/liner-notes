@@ -6,6 +6,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_vault_request.h"
 #include "bounded_text.h"
 #include "session_display.h"
 #include "chat.h"
@@ -353,13 +354,11 @@ static void save_document(Session *s) {
     SessionEditor *editor = &rtbbs(s)->editor;
     BoardRequest *draft = &editor->draft;
     if (draft->op == 'Y') {
-        if (strlen(draft->body) > VAULT_GUIDE_BYTES) {
+        BoardRequest q;
+        if (!session_vault_pack_guide(&q, draft, draft->title, VAULT_CATEGORY_BYTES)) {
             session_impl_emit(s, "ERR profile text\r\n");
             return;
         }
-        BoardRequest q = *draft;
-        snprintf(q.body, sizeof(q.body), "%.*s|%.*s", VAULT_CATEGORY_BYTES, draft->title,
-                 VAULT_GUIDE_BYTES, draft->body);
         session_impl_submit(s, &q);
         return;
     }

@@ -379,9 +379,7 @@ static int resume_editor(const SessionRtbbsState *ui, uint32_t board, OperationR
         q->action = saved->action;
         q->number = saved->number;
         if (saved->op == 'Y') {
-            size_t body = strlen(q->body);
-            return body <= VAULT_GUIDE_BYTES &&
-                   session_vault_pair(q, saved->title, strlen(saved->title), q->body, body);
+            return session_vault_pack_guide(q, q, saved->title, BOARD_TITLE);
         }
         return 1;
     default:

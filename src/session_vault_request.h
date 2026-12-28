@@ -6,6 +6,8 @@
  * @brief Pack scoped arguments for vault workers without touching session state.
  */
 #include "operation.h"
+#include "bounded_text.h"
+#include "vault_types.h"
 #include <string.h>
 
 /**
@@ -29,6 +31,27 @@ static inline int session_vault_pair(OperationRequest *request, const char *path
     request->body[prefix] = '|';
     request->body[prefix + 1 + size] = 0;
     return 1;
+}
+
+/**
+ * @brief Prepare an editor guide without consuming or submitting the draft.
+ * @param out Caller-owned request. Web edits pack in place, RTBBS uses a copy.
+ * @param source Request with unprefixed guide text and the selected editor target.
+ * @param path Board name from the saved editor state, disjoint from out->body.
+ * @param path_limit RTBBS uses the category width, Web keeps the saved title width.
+ * @return Zero without changing out for invalid bounds or missing path, one on success.
+ */
+static inline int session_vault_pack_guide(OperationRequest *out, const OperationRequest *source,
+                                           const char *path, size_t path_limit) {
+    size_t size = bounded_text_length(source->body, VAULT_GUIDE_BYTES + 1);
+    if (!path || size > VAULT_GUIDE_BYTES || path_limit > sizeof(out->body) - 2 - size) {
+        return 0;
+    }
+    size_t prefix = bounded_text_length(path, path_limit);
+    if (out != source) {
+        *out = *source;
+    }
+    return session_vault_pair(out, path, prefix, source->body, size);
 }
 
 #endif
