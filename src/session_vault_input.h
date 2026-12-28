@@ -4,10 +4,7 @@
 /* Keep service, extended and ordinary vault handlers in dispatch order. */
 typedef enum {
     RT_VAULT_SERVICE,
-    RT_VAULT_NAVIGATION,
-    RT_VAULT_PASSWORD,
-    RT_VAULT_OPTIONS,
-    RT_VAULT_METADATA,
+    RT_VAULT_EXTENDED,
     RT_VAULT_COMMAND
 } RtbbsVaultRoute;
 
@@ -22,7 +19,7 @@ typedef enum {
     VAULT_NUMBER_TEXT,
     VAULT_OPTION_FIELDS,
     VAULT_METADATA_FIELDS,
-    VAULT_EXTENDED_ARGUMENT
+    VAULT_PASSWORD_FIELDS
 } VaultArguments;
 
 typedef struct {
