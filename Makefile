@@ -892,7 +892,8 @@ runtime test-adapters test-connector-protocol test-batch-core test-editor-interf
 runtime test-adapters test-connector-protocol test-member-core memberctl: src/member_login.h
 test-adapters memberctl: src/member_keys.h
 memberctl: src/hex_lower.h src/journal_retention.h
-vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
+vaultctl test-vault-core test-upload-core test-transfer-connector test-vault-publication: src/decimal_input.h src/content_limits.h
+test-userlog test-stage61-userlog test-download-store: src/decimal_input.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 
 # Connector wire parsing and typed state snapshot (no Session/store dependency).
