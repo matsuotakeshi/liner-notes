@@ -194,6 +194,12 @@ void session_impl_chat_input(Session *s, char *line);
 int session_impl_member_rights_command(Session *s, char *line);
 int session_impl_member_directory_command(Session *s, char *line);
 int session_impl_preference_command(Session *s, char *line);
+/** Parse the exact terminal/Web label. Return -1 for an unknown spelling. */
+int session_menu_mode_parse(const char *label);
+/** Borrow the canonical label for the settings summary, defaulting to STANDARD. */
+const char *session_menu_mode_name(int mode);
+/** Set only the mode selector and value on an initialized request. */
+void session_menu_mode_request(OperationRequest *q, int mode);
 int session_impl_menu_settings_command(Session *s, char *line);
 PreferenceValues session_impl_session_preferences(const Session *s);
 void session_impl_preferences_request(const Session *s, BoardRequest *q);

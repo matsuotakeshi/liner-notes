@@ -642,9 +642,7 @@ static void classic_settings_summary(Session *s) {
     const unsigned index = s->connection.transfer_protocol;
     const DisplayTransferView transfer = {.protocol =
                                               transfer_protocol_name(index, TRANSFER_UPPER)};
-    const DisplayMenuView view = {.menu_mode = rtbbs(s)->presentation.menu_mode == 0   ? "BEGINNER"
-                                               : rtbbs(s)->presentation.menu_mode == 2 ? "EXPERT"
-                                                                                       : "STANDARD",
+    const DisplayMenuView view = {.menu_mode = session_menu_mode_name(rtbbs(s)->presentation.menu_mode),
                                   .line_editor = rtbbs(s)->editor.editor_line,
                                   .editor_numbers = rtbbs(s)->editor.editor_numbers,
                                   .pager_enabled = rtbbs(s)->presentation.pager_enabled,

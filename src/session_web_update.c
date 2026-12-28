@@ -747,16 +747,11 @@ static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
         q->number = BOARD_PREF_LOAD;
         return UPDATE_SUBMIT;
     }
-    int mode = !strcmp(q->body, "BEGINNER")   ? 0
-               : !strcmp(q->body, "STANDARD") ? 1
-               : !strcmp(q->body, "EXPERT")   ? 2
-                                              : -1;
+    int mode = session_menu_mode_parse(q->body);
     if (mode < 0) {
         return UPDATE_INVALID;
     }
-    q->op = '}';
-    q->action = 'v';
-    q->number = (uint32_t)mode;
+    session_menu_mode_request(q, mode);
     u->menu_mode = mode;
     return UPDATE_SUBMIT;
 }

@@ -14,6 +14,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "menu.h"
+#include "member_core.h"
 #include "chat.h"
 #include "date_filter.h"
 #include <stdio.h>
@@ -62,25 +63,47 @@ int session_impl_preference_command(Session *s, char *line) {
     return 0;
 }
 
+static const char *const menu_modes[] = {
+    [MEMBER_MENU_BEGINNER] = "BEGINNER",
+    [MEMBER_MENU_STANDARD] = "STANDARD",
+    [MEMBER_MENU_EXPERT] = "EXPERT",
+};
+
+int session_menu_mode_parse(const char *label) {
+    for (int mode = MEMBER_MENU_BEGINNER; mode <= MEMBER_MENU_EXPERT; mode++) {
+        if (!strcmp(label, menu_modes[mode])) {
+            return mode;
+        }
+    }
+    return -1;
+}
+
+const char *session_menu_mode_name(int mode) {
+    if (mode < MEMBER_MENU_BEGINNER || mode > MEMBER_MENU_EXPERT) {
+        return menu_modes[MEMBER_MENU_STANDARD];
+    }
+    return menu_modes[mode];
+}
+
+void session_menu_mode_request(OperationRequest *q, int mode) {
+    q->op = '}';
+    q->action = 'v';
+    q->number = (uint32_t)mode;
+}
+
 int session_impl_menu_settings_command(Session *s, char *line) {
     char out[128];
     if (!strncmp(line, "MENUMODE ", 9)) {
-        const char *mode = line + 9;
-        int n = !strcmp(mode, "BEGINNER")   ? 0
-                : !strcmp(mode, "STANDARD") ? 1
-                : !strcmp(mode, "EXPERT")   ? 2
-                                            : -1;
-        if (n < 0) {
+        int mode = session_menu_mode_parse(line + 9);
+        if (mode < 0) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        rtbbs(s)->presentation.menu_mode = n;
+        rtbbs(s)->presentation.menu_mode = mode;
         rtbbs(s)->presentation.menu_shown = 0;
         if (s->core.user) {
             BoardRequest q = {0};
-            q.op = '}';
-            q.action = 'v';
-            q.number = (uint32_t)n;
+            session_menu_mode_request(&q, mode);
             session_impl_submit(s, &q);
         } else
             session_impl_emit(s, "MENU MODE CHANGED\r\n");
