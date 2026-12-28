@@ -131,6 +131,9 @@ static void links(void) {
     snprintf(line, sizeof(line), "LINKAPPLY %s %s 01 002 000000000001 P - - -", token, token);
     assert(link_wire_command(line) && parse(line, &q, body, sizeof(body)));
     assert(q.action == 'P' && q.cursor == 1 && q.parent == 2 && q.timestamp == 1);
+    snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 0 1 P gA== /w== -", token, token);
+    assert(parse(line, &q, body, sizeof(body)));
+    assert(!strcmp(q.author, "\200") && !strcmp(q.title, "\377"));
     const char *invalid_times[] = {"", "0000000000001", "000", "-1", "+1", "1x", "1.0"};
     for (size_t i = 0; i < sizeof(invalid_times) / sizeof(invalid_times[0]); i++) {
         snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 2 %s P - - -", token, token,

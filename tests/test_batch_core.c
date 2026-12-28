@@ -124,7 +124,10 @@ static void transfer_and_copy(void) {
     for (unsigned i = 0; i < 4; i++)
         assert(batch_copy_begin(&b, bad[i], &next) == -1 && !next &&
                !memcmp(&before, &b, sizeof(b)));
+    assert(batch_copy_begin(&b, NULL, &next) == -1 && !next && !memcmp(&before, &b, sizeof(b)));
     BatchSelection boundary = b;
+    assert(batch_copy_begin(&boundary, "\200\377", &next) == 1 && next == 1);
+    assert(!strcmp(boundary.copy_path, "\200\377"));
     assert(batch_copy_begin(&boundary, long_path + 1, &next) == 1 && next == 1);
     assert(!strcmp(boundary.copy_path, long_path + 1));
     assert(batch_copy_begin(&other, "tools", &next) == -1);

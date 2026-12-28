@@ -112,6 +112,12 @@ static void changes(Session *s) {
     trace = enter(s, "FILEDESC 7", 1);
     assert(trace.action == VAULT_CMD_DESCRIPTION && !*trace.body);
     assert(!enter(s, "FILEDESC 7X", 1).op);
+    assert(enter(s, "FILEDESC 7 ", 1).action == VAULT_CMD_DESCRIPTION);
+    assert(!enter(s, "FILECATEGORY 7 ", 1).op);
+    assert(!enter(s, "FILECATEGORY 7 title\177", 1).op);
+    assert(!enter(s, "FILEDESC 7 tab\t", 1).op);
+    trace = enter(s, "FILEDESC 7 \200\377", 1);
+    assert(trace.action == VAULT_CMD_DESCRIPTION && !strcmp(trace.body, "\200\377"));
     char line[260] = "FILEDESC 7 ";
     size_t start = strlen(line);
     memset(line + start, 'a', 241);

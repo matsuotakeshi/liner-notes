@@ -392,6 +392,13 @@ static void durable_failures_and_validation(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_STORAGE && recovers == 1);
     zero(&out, sizeof(out));
     reset();
+    event.title = "";
+    assert(link_core_apply(&actor, &event, &out) == LINK_TITLE && !intents);
+    event.author = "012345678901234567890123456789012";
+    assert(link_core_apply(&actor, &event, &out) == LINK_ACTION && !intents);
+    event.author = "\177";
+    assert(link_core_apply(&actor, &event, &out) == LINK_TITLE && !intents);
+    event.author = "alice";
     event.title = "bad\ntitle";
     assert(link_core_apply(&actor, &event, &out) == LINK_TITLE && !intents);
     event.title = "title";
