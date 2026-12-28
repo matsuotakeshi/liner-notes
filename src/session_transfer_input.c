@@ -1,5 +1,5 @@
 #include "session_transfer_input.h"
-#include <string.h>
+#include "command_word.h"
 
 typedef struct {
     const char *name;
@@ -41,15 +41,15 @@ int session_transfer_input(RtbbsTransferRoute route, const char *line, RtbbsTran
         } else if (route != command->route) {
             continue;
         }
-        size_t length = strlen(name);
-        if (strncmp(line, name, length) || (line[length] && line[length] != ' ')) {
+        const char *argument;
+        if (!command_exact_argument(line, name, &argument)) {
             continue;
         }
-        if (!line[length] && command->requires_space && route != RT_TRANSFER_MAIL_ALIAS) {
+        if (!argument && command->requires_space && route != RT_TRANSFER_MAIL_ALIAS) {
             return 0;
         }
         input->mode = command->mode;
-        input->argument = line[length] ? line + length + 1 : NULL;
+        input->argument = argument;
         return 1;
     }
     return 0;

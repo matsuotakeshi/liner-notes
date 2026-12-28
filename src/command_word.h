@@ -23,6 +23,25 @@ static inline void command_upper_bytes(char *dst, const char *src, size_t count)
     }
 }
 
+/**
+ * @brief Match a case-sensitive verb at byte zero, followed by space or NUL.
+ * @param line Original input, never modified.
+ * @param key Exact verb, without a separator.
+ * @param argument Optional output. Borrow everything after the first space,
+ *                 including further spaces. A bare verb gives NULL.
+ * @return 1 on match, 0 without changing the output on mismatch.
+ */
+static inline int command_exact_argument(const char *line, const char *key, const char **argument) {
+    size_t length = strlen(key);
+    if (strncmp(line, key, length) || (line[length] && line[length] != ' ')) {
+        return 0;
+    }
+    if (argument) {
+        *argument = line[length] ? line + length + 1 : NULL;
+    }
+    return 1;
+}
+
 /** Match an uppercase ASCII key at byte zero. Only literal spaces separate
  * the borrowed argument. A bare key returns the terminator, a mismatch NULL.
  * Unlike command_word_scan, this syntax accepts neither leading space nor tabs

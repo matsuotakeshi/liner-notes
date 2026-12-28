@@ -1,5 +1,6 @@
 #include "transfer_line.h"
 #include "download_line.h"
+#include "command_word.h"
 #include "transfer_payload.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
@@ -42,8 +43,7 @@ static const LineCommand *line_command(const char *line) {
         {"FILECANCEL", TRANSFER_CANCEL, 2, 0},
     };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        size_t n = strlen(commands[i].name);
-        if (!strncmp(line, commands[i].name, n) && (!line[n] || line[n] == ' ')) {
+        if (command_exact_argument(line, commands[i].name, NULL)) {
             return &commands[i];
         }
     }

@@ -1,5 +1,6 @@
 #include "session_vault_input.h"
 #include "vault_commands.h"
+#include "command_word.h"
 #include <string.h>
 
 typedef struct {
@@ -50,18 +51,18 @@ int session_vault_input(RtbbsVaultRoute route, const char *line, RtbbsVaultInput
         if (command->route != route) {
             continue;
         }
-        size_t length = strlen(command->name);
-        if (strncmp(line, command->name, length) || (line[length] && line[length] != ' ')) {
+        const char *argument;
+        if (!command_exact_argument(line, command->name, &argument)) {
             continue;
         }
-        if (!line[length] && command->arguments != VAULT_OPTIONAL_NUMBER &&
+        if (!argument && command->arguments != VAULT_OPTIONAL_NUMBER &&
             command->arguments != VAULT_OPTIONAL_PATH) {
             return 0;
         }
         input->action = command->action;
         input->arguments = command->arguments;
         input->display = command->display;
-        input->argument = line[length] ? line + length + 1 : NULL;
+        input->argument = argument;
         return 1;
     }
     return 0;

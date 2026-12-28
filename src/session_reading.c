@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
+#include "command_word.h"
 #include "batch_protocol.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
@@ -25,8 +26,7 @@
 
 /* Match the whole command. A trailing space introduces an empty argument. */
 static int reading_command(const char *line, const char *command) {
-    size_t length = strlen(command);
-    return !strncmp(line, command, length) && (!line[length] || line[length] == ' ');
+    return command_exact_argument(line, command, NULL);
 }
 
 static const char *reading_argument(const char *line) {

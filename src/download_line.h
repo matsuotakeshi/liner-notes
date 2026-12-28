@@ -1,7 +1,7 @@
 #ifndef LINER_DOWNLOAD_LINE_H
 #define LINER_DOWNLOAD_LINE_H
 
-#include <string.h>
+#include "command_word.h"
 
 typedef enum {
     DOWNLOAD_OTHER,
@@ -30,12 +30,9 @@ static inline DownloadLine download_line_match(const char *line) {
                     {"FILEDONE", DOWNLOAD_DONE},
                     {"FILEABORT", DOWNLOAD_ABORT}};
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        size_t length = strlen(commands[i].name);
-        if (strncmp(line, commands[i].name, length)) {
-            continue;
-        }
-        if (!line[length] || line[length] == ' ') {
-            return (DownloadLine){commands[i].verb, line[length] ? line + length + 1 : NULL};
+        const char *argument;
+        if (command_exact_argument(line, commands[i].name, &argument)) {
+            return (DownloadLine){commands[i].verb, argument};
         }
     }
     return (DownloadLine){DOWNLOAD_OTHER, NULL};
