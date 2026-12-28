@@ -123,6 +123,25 @@ static void test_extended_vault(Session *s) {
     expect_reply(s, "FILETYPE 5 3 extra", "ERR vault syntax\r\n");
 }
 
+static void test_vault_dispatch(Session *s) {
+    const char *other_routes[] = {
+        "FILE",      "FILE 1",         "FILEHIDE 1 CONFIRM", "FILEBOARDINFO x",
+        "FILESTATS", "FILEBOARDSET x", "FILENEWSFROM 1 x",   "FILEBOARDS"};
+    for (size_t i = 0; i < sizeof(other_routes) / sizeof(other_routes[0]); i++) {
+        expect_reply(s, other_routes[i], NULL);
+    }
+    int enabled = s->core.board_enabled;
+    s->core.board_enabled = 0;
+    expect_request(s, "FILECHILDREN Docs", 'Y', VAULT_CMD_CHILDREN);
+    expect_request(s, "FILERENAME 1 Mixed", 'Y', VAULT_CMD_RENAME);
+    expect_request(s, "FILETYPE 4 7", 'Y', VAULT_CMD_TEXT);
+    assert(!rtbbs(s)->reading.report.pending);
+    expect_reply(s, "FILECOPY 4", "ERR file copy\r\n");
+    expect_reply(s, "FILEOWNER 4", "ERR vault syntax\r\n");
+    expect_reply(s, "FILERENAME 4", "ERR command\r\n");
+    s->core.board_enabled = enabled;
+}
+
 static void test_vault_settings(Session *s) {
     expect_reply(s, "FILECHILDREN ", "ERR vault syntax\r\n");
     expect_reply(s, "FILEBOARDX Docs", NULL);
@@ -471,6 +490,7 @@ void session_extended_test(void) {
     s->core.user = s->core.active = s->core.board_enabled = 1;
     /* Reject requests only after the adapter has observed the prepared arguments. */
     s->core.wake = 1;
+    test_vault_dispatch(s);
     test_extended_vault(s);
     test_vault_metadata(s);
     test_extended_transfer(s);
