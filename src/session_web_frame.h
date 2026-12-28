@@ -9,17 +9,7 @@
 
 typedef enum { WEB_FRAME_BAD_NONCE, WEB_FRAME_INCOMPLETE, WEB_FRAME_READY } WebFrameStatus;
 
-enum {
-    WEB_BOARD,
-    WEB_ID,
-    WEB_ARG,
-    WEB_FLAG,
-    WEB_ITEMS,
-    WEB_NAME,
-    WEB_TITLE,
-    WEB_BODY,
-    WEB_FIELDS
-};
+enum { WEB_BOARD, WEB_ID, WEB_ARG, WEB_FLAG, WEB_ITEMS, WEB_NAME, WEB_TITLE, WEB_BODY, WEB_FIELDS };
 
 typedef struct {
     const char *nonce;

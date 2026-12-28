@@ -263,8 +263,8 @@ static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t s
         q->cursor = (uint32_t)on;
     }
     if (q->op == '}' && q->action == 'g') {
-        return arg <= WEB_GROUP_MAX && session_web_frame_number(q->body, &q->audit_actor) && q->audit_actor &&
-               q->audit_actor <= WEB_GROUP_MAX;
+        return arg <= WEB_GROUP_MAX && session_web_frame_number(q->body, &q->audit_actor) &&
+               q->audit_actor && q->audit_actor <= WEB_GROUP_MAX;
     }
     if (q->op == '!' && q->action == 's') {
         return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;

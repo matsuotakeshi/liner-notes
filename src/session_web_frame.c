@@ -79,7 +79,8 @@ int session_web_frame_decode(WebUpdateFrame *frame, OperationRequest *q) {
     const char *const *value = frame->encoded;
     return session_web_frame_number(value[WEB_BOARD], &frame->board) &&
            frame->board < sizeof(q->board_grants) / sizeof(*q->board_grants) &&
-           session_web_frame_number(value[WEB_ID], &frame->id) && session_web_frame_number(value[WEB_ARG], &frame->arg) &&
+           session_web_frame_number(value[WEB_ID], &frame->id) &&
+           session_web_frame_number(value[WEB_ARG], &frame->arg) &&
            session_web_frame_number(value[WEB_FLAG], &frame->flag) && frame->flag <= 1 &&
            attachments(value[WEB_ITEMS], &q->mail_attachments) &&
            decode(value[WEB_NAME], q->username, sizeof(q->username)) &&
