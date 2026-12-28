@@ -121,10 +121,18 @@ static void file_blocks(Session *s) {
     assert(!block->data);
     rtbbs(s)->editor.editing = 0;
     char header[128];
+    expect(s, BLOCK_LINE "7", "");
+    expect(s, DATA_LINE "abc", "");
+    assert(block->data && block->used == 3);
     snprintf(header, sizeof(header), BLOCK_LINE "%d", CONNECTOR_FILE_BLOCK_MAX + 1);
     expect(s, header, VAULT_ERROR);
+    assert(!block->data && !block->size && !block->used && !block->deadline);
+    expect(s, DATA_LINE "tail", VAULT_ERROR);
+    expect(s, BLOCK_LINE "0", VAULT_ERROR);
+    assert(!block->data);
     snprintf(header, sizeof(header), BLOCK_LINE "%d", CONNECTOR_FILE_BLOCK_MAX);
     expect(s, header, "");
+    assert(block->size == CONNECTOR_FILE_BLOCK_MAX && block->kind == CONNECTOR_FILE_BLOCK);
     expect(s, "CONNECTOR LINKBLOCK " MARKER " 1", "ERR link syntax\r\n");
     assert(!block->data);
 }
