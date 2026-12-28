@@ -169,6 +169,15 @@ static void transfer_argument_views(void) {
     assert(session_transfer_input(RT_TRANSFER_MAIL_ALIAS, "MAILUPLOAD", &input));
     assert(!session_transfer_arguments(RT_TRANSFER_MAIL_ALIAS, input, &args));
     assert(args.text == name && args.id == 7 && !strcmp(name, "Mixed name"));
+
+    assert(session_transfer_input(RT_TRANSFER_MAIL_LIST, "ZMAILDOWNLOADALL 009", &input));
+    assert(session_transfer_arguments(RT_TRANSFER_MAIL_LIST, input, &args));
+    assert(args.id == 9 && !*args.text);
+    input.argument = "7 extra";
+    assert(!session_transfer_arguments(RT_TRANSFER_MAIL_LIST, input, &args));
+    input.argument = NULL;
+    assert(!session_transfer_arguments(RT_TRANSFER_MAIL_LIST, input, &args));
+    assert(args.id == 9 && !*args.text);
 }
 
 static void start_commands(Session *s) {
