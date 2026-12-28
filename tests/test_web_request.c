@@ -229,6 +229,12 @@ static void lengths(OperationRequest *q) {
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "file_search", 0, 0, filter + 1));
     assert(!strcmp(q->body, filter + 1));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_children", 0, 0, "a|b"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_search", 0, 0, "bad\tname|query"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "find", 1, 0, "ALL bad\tname query"));
 
     static const struct {
         const char *name;
@@ -245,6 +251,10 @@ static void lengths(OperationRequest *q) {
         arg[cases[i].limit] = 0;
         memset(q, 0, sizeof(*q));
         assert(session_web_request(q, cases[i].name, 0, 0, arg));
+        arg[cases[i].limit - 1] = '\t';
+        memset(q, 0, sizeof(*q));
+        assert(!session_web_request(q, cases[i].name, 0, 0, arg));
+        arg[cases[i].limit - 1] = 'x';
         arg[0] = 127;
         memset(q, 0, sizeof(*q));
         assert(!session_web_request(q, cases[i].name, 0, 0, arg));

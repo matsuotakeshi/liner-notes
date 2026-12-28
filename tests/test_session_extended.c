@@ -92,6 +92,10 @@ static void test_extended_vault(Session *s) {
     q = expect_request(s, "FILEBOARD", 'Y', VAULT_CMD_BOARDINFO);
     assert(!strcmp(q->title, "-") && !vault->selecting && !strcmp(vault->path, "local"));
     expect_reply(s, "FILEBOARD ", "ERR vault syntax\r\n");
+    expect_reply(s, "FILECHILDREN bad\tname", "ERR vault syntax\r\n");
+    expect_reply(s, "FILECHILDREN end\177", "ERR vault syntax\r\n");
+    q = expect_request(s, "FILECHILDREN a|b", 'Y', VAULT_CMD_CHILDREN);
+    assert(!strcmp(q->body, "a|b"));
     expect_reply(s, "FILEBOARDPASS local NONE", "ERR command\r\n");
     q = expect_request(s, "FILEBOARDPASS local NONE CONFIRM", 'Y', VAULT_CMD_PASSWORD);
     assert(!strcmp(q->body, "local|"));
