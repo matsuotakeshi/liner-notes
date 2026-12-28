@@ -3350,6 +3350,17 @@ static void checkpoint_validation(void) {
     assert(member_core_check_begin(&actor, MEMBER_CHECK_FILES, path, &out) == MEMBER_CORE_INVALID);
     assert(!settings_reads && !settings_writes);
     path[48] = 0;
+    for (unsigned value = 1; value <= 255; value++) {
+        if (value < 32 || value == 127 || value == '|') {
+            path[47] = (char)value;
+            assert(member_core_check_begin(&actor, MEMBER_CHECK_FILES, path, &out) ==
+                   MEMBER_CORE_INVALID);
+            assert(member_core_check_commit(&actor, MEMBER_CHECK_FILES, path, 500) ==
+                   MEMBER_CORE_INVALID);
+            assert(!settings_reads && !settings_writes);
+        }
+    }
+    path[47] = 'x';
     assert(member_core_check_begin(&actor, MEMBER_CHECK_FILES, path, &out) == MEMBER_CORE_OK);
     assert(member_core_check_commit(&actor, MEMBER_CHECK_MAIL, "", 1001) == MEMBER_CORE_INVALID);
     assert(member_core_check_commit(&actor, MEMBER_CHECK_MAIL, "", UINT64_MAX) ==
