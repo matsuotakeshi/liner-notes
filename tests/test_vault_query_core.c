@@ -371,6 +371,34 @@ static void nested_children(void) {
     assert(calls == 2 && selected == 2 && out.count == 1 && !strcmp(out.rows[0].name, "pub"));
 }
 
+/* Use the full byte budget for a child with a multibyte leaf. A longer
+ * sibling prefix and the parent's own name are not child selectors. */
+static void child_path_limit(void) {
+    reset();
+    const char leaf[] = "\xe3\x81\x82";
+    char parent[VAULT_CATEGORY_BYTES + 1];
+    size_t length = VAULT_CATEGORY_BYTES - sizeof(leaf);
+    memset(parent, 'x', length);
+    parent[length] = 0;
+    board_count = 4;
+    strcpy(boards[0].name, parent);
+    strcpy(boards[1].name, parent);
+    strcat(boards[1].name, "y/z");
+    strcpy(boards[2].name, parent);
+    strcat(boards[2].name, "/");
+    strcat(boards[2].name, leaf);
+    assert(strlen(boards[2].name) == VAULT_CATEGORY_BYTES);
+    strcpy(boards[3].name, parent);
+    strcat(boards[3].name, "/a/b");
+
+    VaultQueryChildren out;
+    assert(vault_query_children(v, &member, parent, 0, &out) == VAULT_OK);
+    assert(out.count == 1 && !out.next && selected == 1);
+    assert(!strcmp(out.rows[0].name, boards[2].name) && !strcmp(out.rows[0].display, leaf));
+    assert(vault_query_children(v, &member, boards[2].name, 0, &out) == VAULT_OK);
+    assert(!out.count && !out.next && selected == 2);
+}
+
 static void detail(void) {
     reset();
     fill(1);
@@ -427,6 +455,7 @@ int main(void) {
     children();
     child_page_boundaries();
     nested_children();
+    child_path_limit();
     detail();
     reports();
     puts(

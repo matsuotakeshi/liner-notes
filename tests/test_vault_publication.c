@@ -929,6 +929,30 @@ static void mismatched_payload(const char *root, const char *source, const char 
     vault_close(v);
 }
 
+/* The old literal search and the hierarchical views use the same names.
+ * News includes descendants even before the catalog is configured. */
+static void category_scopes(void) {
+    const char *parent = "A/\xe3\x81\x82";
+    VaultEntry entry = {0};
+    VaultFilter filter = {.kind = VAULT_FILTER_SEARCH, .query = "", .category = parent};
+    strcpy(entry.category, parent);
+    assert(vault_filter_matches(&filter, &entry, 0));
+    assert(vault_filter_matches(&filter, &entry, 1));
+    strcat(entry.category, "/child/file");
+    assert(!vault_filter_matches(&filter, &entry, 0));
+    assert(vault_filter_matches(&filter, &entry, 1));
+    filter.kind = VAULT_FILTER_NEWS;
+    assert(vault_filter_matches(&filter, &entry, 0));
+    strcpy(entry.category, parent);
+    strcat(entry.category, "x/child");
+    assert(!vault_filter_matches(&filter, &entry, 0));
+    assert(!vault_filter_matches(&filter, &entry, 1));
+    filter.category = "";
+    assert(vault_filter_matches(&filter, &entry, 0));
+    entry.category[0] = 0;
+    assert(vault_filter_matches(&filter, &entry, 1));
+}
+
 /* Legacy file categories can have missing components. A delegation covers
  * exactly the named board and descendants separated by a literal slash. */
 static void delegated_categories(void) {
@@ -2195,6 +2219,7 @@ int main(int argc, char **argv) {
     replay_uploads();
     replay_copy();
     delegated_categories();
+    category_scopes();
     board_access_paths();
     file_board_pairs();
     full_board_catalog();
