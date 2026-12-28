@@ -375,22 +375,16 @@ typedef enum { NOT_MATCHED, INVALID_ARGUMENTS, REQUEST_READY } ParseResult;
 
 /* Only NEWS and FIND have a FROM form. Keep the default start separate
  * from the descending scan sentinel and from mail's zero start. */
-static ParseResult parse_article_listing(const char *line, BoardRequest *q) {
-    const char *arg;
-    if (!strncmp(line, "NEWSFROM ", 9) || !strncmp(line, "FINDFROM ", 9)) {
-        arg = session_impl_page_filter(line + 9, CONTENT_ID_MAX + 1u, &q->cursor);
+static ParseResult parse_article_listing(const char *arg, int continuation, BoardRequest *q) {
+    if (continuation) {
+        arg = session_impl_page_filter(arg, CONTENT_ID_MAX + 1u, &q->cursor);
         if (!arg) {
             return INVALID_ARGUMENTS;
         }
-    } else if (!strncmp(line, "NEWS ", 5) || !strncmp(line, "FIND ", 5) ||
-               !strncmp(line, "SCAN ", 5)) {
-        arg = line + 5;
-        q->cursor = 1;
     } else {
-        return NOT_MATCHED;
+        q->cursor = 1;
     }
-    if (line[0] == 'N') {
-        q->action = EXTRA_NEWS;
+    if (q->action == EXTRA_NEWS) {
         if (!strncmp(arg, "ALL ", 4)) {
             q->scope = 1;
             arg += 4;
@@ -403,7 +397,6 @@ static ParseResult parse_article_listing(const char *line, BoardRequest *q) {
         }
         strcpy(q->title, arg);
     } else {
-        q->action = line[0] == 'S' ? EXTRA_SCAN : EXTRA_FIND;
         if (q->action == EXTRA_SCAN && (!strncmp(arg, "DESC ", 5) || !strncmp(arg, "ASC ", 4))) {
             q->descending = *arg == 'D';
             arg += q->descending ? 5 : 4;
@@ -419,33 +412,50 @@ static ParseResult parse_article_listing(const char *line, BoardRequest *q) {
 }
 
 static ParseResult parse_article_request(const char *line, BoardRequest *q) {
-    const char *tail;
-    if (!strncmp(line, "WITHDRAW ", 9)) {
+    static const struct {
+        const char *verb;
+        int action;
+        int continuation;
+    } listings[] = {
+        {"NEWS", EXTRA_NEWS, 0},
+        {"NEWSFROM", EXTRA_NEWS, 1},
+        {"FIND", EXTRA_FIND, 0},
+        {"FINDFROM", EXTRA_FIND, 1},
+        {"SCAN", EXTRA_SCAN, 0},
+    };
+    const char *arg, *tail;
+    if (command_exact_argument(line, "WITHDRAW", &arg) && arg) {
         q->action = EXTRA_WITHDRAW;
-        if (!session_impl_number_arg(line + 9, &q->number, &tail) ||
+        if (!session_impl_number_arg(arg, &q->number, &tail) ||
             (*tail && strcmp(tail, " CONFIRM"))) {
             return INVALID_ARGUMENTS;
         }
         q->cursor = *tail ? 1 : 0;
-    } else if (!strncmp(line, "RETITLE ", 8)) {
+    } else if (command_exact_argument(line, "RETITLE", &arg) && arg) {
         q->action = EXTRA_RETITLE;
-        if (!session_impl_number_arg(line + 8, &q->number, &tail) || *tail != ' ' || !tail[1] ||
+        if (!session_impl_number_arg(arg, &q->number, &tail) || *tail != ' ' || !tail[1] ||
             !bounded_text_line(tail + 1, BOARD_TITLE)) {
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, tail + 1);
-    } else if (!strncmp(line, "READGLOBAL ", 11)) {
+    } else if (command_exact_argument(line, "READGLOBAL", &arg) && arg) {
         q->action = EXTRA_DIRECT;
-        if (!session_impl_number_arg(line + 11, &q->number, &tail) || *tail) {
+        if (!session_impl_number_arg(arg, &q->number, &tail) || *tail) {
             return INVALID_ARGUMENTS;
         }
-    } else if (!strcmp(line, "INFO") || !strncmp(line, "INFO ", 5)) {
+    } else if (command_exact_argument(line, "INFO", &arg)) {
         q->action = EXTRA_BOARD_INFO;
-        if (line[4] && (!session_impl_number_arg(line + 5, &q->number, &tail) || *tail)) {
+        if (arg && (!session_impl_number_arg(arg, &q->number, &tail) || *tail)) {
             return INVALID_ARGUMENTS;
         }
     } else {
-        return parse_article_listing(line, q);
+        for (size_t i = 0; i < sizeof(listings) / sizeof(*listings); i++) {
+            if (command_exact_argument(line, listings[i].verb, &arg) && arg) {
+                q->action = listings[i].action;
+                return parse_article_listing(arg, listings[i].continuation, q);
+            }
+        }
+        return NOT_MATCHED;
     }
     return REQUEST_READY;
 }
