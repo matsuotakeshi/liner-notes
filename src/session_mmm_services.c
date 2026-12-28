@@ -13,6 +13,7 @@
 #include "vault_commands.h"
 #include "member_fields.h"
 #include "batch_protocol.h"
+#include "command_word.h"
 #include "preference_protocol.h"
 #include "runtime_limits.h"
 #include "zmodem_host.h"
@@ -179,6 +180,23 @@ static void filer_send_batch(Session *s) {
         return;
     }
     mmm_ui_transfer(s, VAULT_SEND_BATCH, 0, text);
+}
+
+int mmm_batch_prune(BatchSelection *files, const char *key, const char *argument) {
+    if (!*key || key[1]) {
+        return 0;
+    }
+    unsigned char command = command_ascii_upper((unsigned char)*key);
+    if (command == 'C') {
+        batch_reset(files);
+        return 1;
+    }
+    uint32_t id;
+    if (command != 'D' || !mmm_number(argument, &id)) {
+        return 0;
+    }
+    batch_remove(files, id);
+    return 1;
 }
 
 void mmm_ui_batch_choice(Session *s, int close_after) {

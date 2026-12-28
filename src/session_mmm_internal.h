@@ -651,6 +651,10 @@ int mmm_file_target(const MmmUi *m, const char *argument, uint32_t *id);
  * authorized details before modifying the queue. */
 void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch);
 int mmm_ui_filer_command(Session *s, const char *name, const char *arg);
+/** Handle the common batch submenu edits only. C ignores its argument, D
+ * requires a complete positive ID. Return 0 without changing the selection
+ * for malformed input or another UI-specific command. */
+int mmm_batch_prune(BatchSelection *files, const char *key, const char *argument);
 /** Start a batch from a parsed Y/O choice. Only a started transfer can request logout. */
 void mmm_ui_batch_choice(Session *s, int close_after);
 int mmm_ui_term_command(Session *, char *, char *);

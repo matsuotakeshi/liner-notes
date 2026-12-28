@@ -351,10 +351,8 @@ static void batch(Session *s, VsCommand c) {
         u->input = VS_IDLE;
     } else if (key(c, "A") && mmm_number(c.argument, &id)) {
         mmm_ui_file_info(s, id, 1);
-    } else if (key(c, "D") && mmm_number(c.argument, &id)) {
-        batch_remove(&u->common.files, id);
-    } else if (key(c, "C")) {
-        batch_reset(&u->common.files);
+    } else if (mmm_batch_prune(&u->common.files, c.key, c.argument)) {
+        return;
     } else if (key(c, "X")) {
         mmm_ui_filer_command(s, "batch", c.argument);
     } else if (key(c, "L") || !*c.key) {

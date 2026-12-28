@@ -147,10 +147,8 @@ static void batch_command(Session *s, WwivCommand c) {
         wwiv_pds_menu(s);
     } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id))
         mmm_ui_file_info(s, id, 1);
-    else if (wwiv_key(c, "D") && mmm_number(c.argument, &id)) {
-        batch_remove(b, id);
-    } else if (wwiv_key(c, "C"))
-        batch_reset(b);
+    else if (mmm_batch_prune(b, c.key, c.argument))
+        return;
     else if (wwiv_key(c, "L") || wwiv_key(c, ""))
         batch_list(s);
     else if (wwiv_key(c, "?"))
