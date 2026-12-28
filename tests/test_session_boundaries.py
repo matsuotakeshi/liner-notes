@@ -626,6 +626,7 @@ class SessionBoundaries(unittest.TestCase):
         for name in (
             'session_transfer_line',
             'session_transfer_assign',
+            'session_transfer_frame_request',
             'session_transfer_helper_request',
         ):
             self.assertRegex(body, rf'\b{name} \( [^;{{}}]+ \) \{{')
