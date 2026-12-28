@@ -42,6 +42,32 @@ static VaultResult fake(void *context, const Principal *p, const TransferRequest
     return VAULT_OK;
 }
 
+static void upload_acknowledgements(const Principal *actor) {
+    static const struct {
+        const char *command;
+        const char *line;
+    } cases[] = {{"FILEPUT 7 0 /wA=", "RECEIVED 7 2\r\n"},
+                 {"FILEPUTBLOCK 7 0 /wA=", "RECEIVED 7 2\r\n"},
+                 {"FILECANCEL 7", "UPLOAD CANCELLED 7\r\n"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int calls = 0;
+        TransferBackend backend = {&calls, fake};
+        size_t full = strlen(cases[i].line) + 1;
+        for (size_t cap = 0; cap <= full; cap++) {
+            char line[64];
+            memset(line, '!', sizeof(line));
+            uint32_t started = 42;
+            assert(transfer_line_result(backend, actor, cases[i].command, line, cap, &started) ==
+                   VAULT_OK);
+            assert(!started && line[cap] == '!');
+            if (cap) {
+                assert(!memcmp(line, cases[i].line, cap - 1) && !line[cap - 1]);
+            }
+        }
+        assert((size_t)calls == full + 1);
+    }
+}
+
 static VaultResult reject_status(void *context, const Principal *p, const TransferRequest *q,
                                  TransferReply *reply) {
     (void)reply;
@@ -345,6 +371,7 @@ int main(void) {
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
     rejected_transfers(&p);
+    upload_acknowledgements(&p);
     check_frames(&p);
     command_shapes(&p);
     request_boundaries(&p);

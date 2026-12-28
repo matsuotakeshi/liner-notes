@@ -754,6 +754,32 @@ static void binary_read_fields(void) {
     check_wide_read = 0;
 }
 
+static void binary_failure_lines(void) {
+    static const struct {
+        VaultResult result;
+        const char *line;
+    } cases[] = {
+        {VAULT_DENIED, "ERR vault denied\r\n"},    {VAULT_NOT_FOUND, "ERR no file\r\n"},
+        {VAULT_INVALID, "ERR vault syntax\r\n"},   {VAULT_BUSY, "ERR vault busy\r\n"},
+        {VAULT_STORAGE, "ERR vault storage\r\n"},  {VAULT_LIMIT, "ERR vault storage\r\n"},
+        {(VaultResult)99, "ERR vault storage\r\n"},
+    };
+    const char actions[] = {'S', 'C', 'R', 'W'};
+    for (size_t i = 0; i < sizeof(actions); i++) {
+        request.action = actions[i];
+        request.scope = actions[i] == 'W' ? 3 : 0;
+        memcpy(request.body, "a\0b", 3);
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            outcome = cases[j].result;
+            reset(1);
+            vault_bridge_binary(identity, &request, &reply);
+            failed(cases[j].line);
+            assert(resolutions == 1 && operations == 1);
+        }
+    }
+    outcome = VAULT_OK;
+}
+
 static void transfer_tests(void) {
     upload_log_order();
     reset(1);
@@ -817,6 +843,7 @@ int main(void) {
     listing_boundaries();
     text_and_reports();
     transfer_tests();
+    binary_failure_lines();
     vault_bridge_close();
     assert(closed == 2 && download_closed == 2);
     return 0;
