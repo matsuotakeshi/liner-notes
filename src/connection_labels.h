@@ -9,9 +9,8 @@
 /** An absent or unrecognized mode has no label. Each output format owns its fallback. */
 static inline const char *connection_mode_label(const ConnectionSummary *row) {
     static const char *const labels[] = {
-        [CONNECTION_BBS] = "BBS",       [CONNECTION_EDITOR] = "EDITOR",
-        [CONNECTION_CHAT] = "CHAT",     [CONNECTION_AUTH] = "AUTH",
-        [CONNECTION_BINARY] = "BINARY", [CONNECTION_ZMODEM] = "ZMODEM",
+        [CONNECTION_BBS] = "BBS",   [CONNECTION_EDITOR] = "EDITOR", [CONNECTION_CHAT] = "CHAT",
+        [CONNECTION_AUTH] = "AUTH", [CONNECTION_BINARY] = "BINARY", [CONNECTION_ZMODEM] = "ZMODEM",
         [CONNECTION_DOOR] = "DOOR",
     };
     return row && (unsigned)row->mode < sizeof(labels) / sizeof(*labels) ? labels[row->mode] : NULL;

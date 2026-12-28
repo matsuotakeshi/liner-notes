@@ -207,9 +207,7 @@ static void admin_fields(const DisplayContext *view, DisplayValue *values) {
     values[111] = text_field("ADMIN_CONNECTION_LOGIN", connection ? connection->login : NULL);
     values[112] = text_field("ADMIN_CONNECTION_STATE", connection_mode_label(connection));
     values[113] = text_field("ADMIN_CONNECTION_TRANSPORT", connection_transport_label(connection));
-    values[114] =
-        text_field("ADMIN_CONNECTION_PEER",
-                   connection_peer_label(connection));
+    values[114] = text_field("ADMIN_CONNECTION_PEER", connection_peer_label(connection));
     values[115] = number_field("ADMIN_CONNECTION_SECONDS", connection ? connection->elapsed : 0);
     values[116] = number_field("ADMIN_CONNECTION_IDLE", connection ? connection->idle : 0);
     values[117] = number_field("ADMIN_CONNECTION_RX", connection ? connection->rx : 0);
