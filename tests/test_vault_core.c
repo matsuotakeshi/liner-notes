@@ -1400,6 +1400,53 @@ static void reserved_events(const char *root, const char *source, const Principa
     vault_close(v);
 }
 
+static void guide_replay(void) {
+    char output[VAULT_GUIDE_BYTES + 1] = "previous";
+    char limit[VAULT_GUIDE_BYTES + 2];
+    memset(limit, 'x', sizeof(limit) - 1);
+    limit[sizeof(limit) - 1] = 0;
+    assert(!vault_guide_valid(limit));
+    limit[VAULT_GUIDE_BYTES] = 0;
+    assert(vault_guide_valid(limit) && vault_guide_valid(""));
+    assert(!vault_guide_valid("a\177b") && !vault_guide_valid("a\302\200b"));
+
+    /* A snapshot may split a scalar. Validate the joined body only at commit. */
+    const char body[] = "\t\xe6\x97\xa5\r\n\xf0\x9f\x98\x80";
+    for (size_t split = 1; split < sizeof(body) - 1; split++) {
+        VaultGuideReader reader = {0};
+        VaultEvent event = {.file = 7, .action = 'i', .actor = "alice", .after = "10"};
+        strcpy(output, "previous");
+        assert(vault_guide_read(&reader, &event, output));
+        event.action = 'j';
+        memcpy(event.after, body, split);
+        event.after[split] = 0;
+        assert(vault_guide_read(&reader, &event, output));
+        assert(reader.used == split && !strcmp(output, "previous"));
+        strcpy(event.after, body + split);
+        assert(vault_guide_read(&reader, &event, output));
+        assert(!strcmp(output, "previous"));
+        event.action = 'k';
+        event.after[0] = 0;
+        assert(vault_guide_read(&reader, &event, output));
+        assert(!reader.board && !strcmp(output, body));
+    }
+
+    VaultGuideReader reader = {0};
+    VaultEvent event = {.file = 7, .action = 'i', .actor = "alice", .after = "2"};
+    assert(vault_guide_read(&reader, &event, output));
+    event.action = 'j';
+    strcpy(event.after, "x\033");
+    assert(!vault_guide_read(&reader, &event, output) && !reader.used);
+    strcpy(event.after, "abc");
+    assert(!vault_guide_read(&reader, &event, output) && !reader.used);
+    strcpy(event.after, "\xe6\x97");
+    assert(vault_guide_read(&reader, &event, output));
+    event.action = 'k';
+    event.after[0] = 0;
+    assert(!vault_guide_read(&reader, &event, output));
+    assert(reader.board == 7 && !strcmp(output, body));
+}
+
 /* A live guide ends each record at a character boundary. A snapshot may
  * split a character, which is validated after the records are rejoined. */
 static void guide_fragments(void) {
@@ -2020,6 +2067,7 @@ int main(int argc, char **argv) {
     allocation_order(argv[1], argv[2], &foreign);
     protocol_retries(argv[1], argv[2], &foreign);
     reserved_events(argv[1], argv[2], &foreign);
+    guide_replay();
     guide_fragments();
     guide_budget(argv[1], &foreign);
     guide_limits(argv[1], &foreign);
