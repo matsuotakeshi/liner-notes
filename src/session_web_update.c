@@ -872,6 +872,24 @@ void session_impl_web_update(Session *s, char *payload) {
     }
 }
 
+typedef enum { COPY_COMPLETE, COPY_QUEUED, COPY_BUSY } CopyProgress;
+
+/** Apply a confirmed receipt before attempting the next submission. Only an
+ * accepted continuation keeps the same Web update and its nonce pending. */
+static CopyProgress continue_copy(Session *s, BatchSelection *batch) {
+    uint32_t next = batch_copy_complete(batch);
+    if (!next) {
+        return COPY_COMPLETE;
+    }
+    OperationRequest *q = calloc(1, sizeof(*q));
+    if (!q) {
+        return COPY_BUSY;
+    }
+    q->board = s->core.board;
+    session_batch_copy_request(q, batch, next);
+    return session_submit_owned(s, q) == SESSION_OPERATION_ACCEPTED ? COPY_QUEUED : COPY_BUSY;
+}
+
 int session_impl_web_update_result(Session *s, const OperationResult *r, SessionResultView result) {
     char *nonce = s->connection.connector_update_nonce;
     if (!*nonce)
@@ -884,21 +902,12 @@ int session_impl_web_update_result(Session *s, const OperationResult *r, Session
         session_batch_apply_match(&ui->files.batch, &r->feedback);
         text = "BATCH UPDATED\r\n";
     } else if (ok && batch_update == WEB_BATCH_COPY && r->feedback.file_copied) {
-        uint32_t next = batch_copy_complete(&ui->files.batch);
-        if (next) {
-            OperationRequest *q = calloc(1, sizeof(*q));
-            if (q) {
-                q->board = s->core.board;
-                session_batch_copy_request(q, &ui->files.batch, next);
-            }
-            int queued = q && session_submit(s, q) == SESSION_OPERATION_ACCEPTED;
-            free(q);
-            if (queued)
-                return 1;
-            ok = 0;
-            text = "ERR board busy\r\n";
-        } else
-            text = "BATCH COPY COMPLETE\r\n";
+        CopyProgress progress = continue_copy(s, &ui->files.batch);
+        if (progress == COPY_QUEUED) {
+            return 1;
+        }
+        ok = progress == COPY_COMPLETE;
+        text = ok ? "BATCH COPY COMPLETE\r\n" : "ERR board busy\r\n";
     }
     s->connection.connector_batch_update = WEB_BATCH_NONE;
     if (ok && s->connection.connector_menu_mode >= 0) {
