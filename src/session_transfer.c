@@ -153,28 +153,6 @@ static void batch_send(Session *s) {
     submit_start(s, VAULT_SEND_BATCH, count, 0);
 }
 
-static int batch_select(BatchSelection *batch, const char *line) {
-    if (!strcmp(line, "LIST")) {
-        return 1;
-    }
-    if (!strcmp(line, "CLEAR")) {
-        return session_batch_edit(batch, SESSION_BATCH_CLEAR, 0);
-    }
-    const char *argument;
-    SessionBatchEdit edit;
-    if (command_exact_argument(line, "ADD", &argument)) {
-        edit = SESSION_BATCH_ADD;
-    } else if (command_exact_argument(line, "REMOVE", &argument)) {
-        edit = SESSION_BATCH_REMOVE;
-    } else {
-        return 0;
-    }
-    const char *tail;
-    uint32_t id;
-    return argument && session_impl_number_arg(argument, &id, &tail) && !*tail &&
-           session_batch_edit(batch, edit, id);
-}
-
 int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed) {
     char ids[192];
     if (!batch_format_ids(selected, ids, sizeof(ids))) {
@@ -211,18 +189,43 @@ static void batch_list(Session *s) {
 }
 
 static void batch_command(Session *s, const char *line) {
-    const char *argument;
     if (!s->core.user) {
         session_impl_emit(s, "ERR login required\r\n");
-    } else if (!board_feature_enabled("vault")) {
+        return;
+    }
+    if (!board_feature_enabled("vault")) {
         session_impl_emit(s, "ERR feature disabled\r\n");
-    } else if (command_exact_argument(line, "MATCH", &argument) && argument) {
-        batch_match(s, argument);
-    } else if (command_exact_argument(line, "COPY", &argument) && argument) {
-        batch_copy(s, argument);
-    } else if (!strcmp(line, "SEND")) {
+        return;
+    }
+    RtbbsBatchInput input = session_batch_input(line);
+    SessionBatchEdit edit;
+    switch (input.action) {
+    case RT_BATCH_MATCH:
+        batch_match(s, input.text);
+        return;
+    case RT_BATCH_COPY:
+        batch_copy(s, input.text);
+        return;
+    case RT_BATCH_SEND:
         batch_send(s);
-    } else if (batch_select(&rtbbs(s)->files.batch, line)) {
+        return;
+    case RT_BATCH_LIST:
+        batch_list(s);
+        return;
+    case RT_BATCH_ADD:
+        edit = SESSION_BATCH_ADD;
+        break;
+    case RT_BATCH_REMOVE:
+        edit = SESSION_BATCH_REMOVE;
+        break;
+    case RT_BATCH_CLEAR:
+        edit = SESSION_BATCH_CLEAR;
+        break;
+    default:
+        batch_error(s);
+        return;
+    }
+    if (session_batch_edit(&rtbbs(s)->files.batch, edit, input.id)) {
         batch_list(s);
     } else {
         batch_error(s);
@@ -308,8 +311,7 @@ static int raw_command(Session *s, const char *line) {
 int session_impl_transfer_command(Session *s, char *line) {
     const char *subcommand;
     if (command_exact_argument(line, "BATCH", &subcommand)) {
-        /* Only a bare BATCH implies LIST. A trailing separator is a syntax error. */
-        batch_command(s, subcommand ? subcommand : "LIST");
+        batch_command(s, subcommand);
         return 1;
     }
     if (*line == 'Z' && start_command(s, RT_TRANSFER_DIRECT, line)) {

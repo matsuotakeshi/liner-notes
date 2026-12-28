@@ -173,3 +173,35 @@ int session_transfer_arguments(RtbbsTransferRoute route, RtbbsTransferInput inpu
         return 0;
     }
 }
+
+RtbbsBatchInput session_batch_input(const char *line) {
+    if (!line || !strcmp(line, "LIST")) {
+        return (RtbbsBatchInput){.action = RT_BATCH_LIST};
+    }
+    if (!strcmp(line, "CLEAR")) {
+        return (RtbbsBatchInput){.action = RT_BATCH_CLEAR};
+    }
+    if (!strcmp(line, "SEND")) {
+        return (RtbbsBatchInput){.action = RT_BATCH_SEND};
+    }
+    const char *argument;
+    if (command_exact_argument(line, "MATCH", &argument) && argument) {
+        return (RtbbsBatchInput){.action = RT_BATCH_MATCH, .text = argument};
+    }
+    if (command_exact_argument(line, "COPY", &argument) && argument) {
+        return (RtbbsBatchInput){.action = RT_BATCH_COPY, .text = argument};
+    }
+    RtbbsBatchAction action;
+    if (command_exact_argument(line, "ADD", &argument)) {
+        action = RT_BATCH_ADD;
+    } else if (command_exact_argument(line, "REMOVE", &argument)) {
+        action = RT_BATCH_REMOVE;
+    } else {
+        return (RtbbsBatchInput){.action = RT_BATCH_INVALID};
+    }
+    uint32_t id;
+    if (!argument || !decimal_bounded_field(argument, 1, VAULT_ID_MAX, &id)) {
+        return (RtbbsBatchInput){.action = RT_BATCH_INVALID};
+    }
+    return (RtbbsBatchInput){.action = action, .id = id};
+}

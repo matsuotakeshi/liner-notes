@@ -45,4 +45,30 @@ typedef struct {
 int session_transfer_arguments(RtbbsTransferRoute route, RtbbsTransferInput input,
                                RtbbsTransferArguments *out);
 
+typedef enum {
+    RT_BATCH_INVALID,
+    RT_BATCH_LIST,
+    RT_BATCH_SEND,
+    RT_BATCH_MATCH,
+    RT_BATCH_COPY,
+    RT_BATCH_ADD,
+    RT_BATCH_REMOVE,
+    RT_BATCH_CLEAR
+} RtbbsBatchAction;
+
+typedef struct {
+    RtbbsBatchAction action;
+    const char *text;
+    uint32_t id;
+} RtbbsBatchInput;
+
+/**
+ * @brief Decode one RTBBS batch command without changing the selection.
+ * @param line Borrowed suffix after BATCH. Only NULL implies LIST.
+ * @return Action with a borrowed pattern or destination, or a complete file ID.
+ *         RT_BATCH_INVALID carries no arguments.
+ * @note The caller checks patterns and passes destinations to batch_copy_begin.
+ */
+RtbbsBatchInput session_batch_input(const char *line);
+
 #endif
