@@ -4,6 +4,7 @@
 #include "batch_protocol.h"
 #include "list_navigation_protocol.h"
 #include "session_check_request.h"
+#include "session_profile_request.h"
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
@@ -495,13 +496,8 @@ void session_impl_check_page(Session *s) {
 void session_impl_profile_continue(Session *s) {
     ProfileWalkQuery plan = profile_walk_next(&rtbbs(s)->reading.profile_walk);
     BoardRequest q = {0};
-    q.op = 'Z';
-    q.action = EXTRA_PROFILES;
+    session_profile_page_request(&q, plan.field, plan.group, plan.cursor, plan.query);
     q.notes_unread = 1;
-    q.scope = plan.field;
-    q.number = plan.group;
-    q.cursor = plan.cursor;
-    strcpy(q.title, plan.query);
     session_impl_submit(s, &q);
 }
 

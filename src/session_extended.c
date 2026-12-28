@@ -256,9 +256,43 @@ static int member_profile_command(Session *s, const char *line) {
     return 1;
 }
 
-static int parse_profile_fields(const char *line, BoardRequest *q) {
-    const char *tail;
-    const char *arg = line + (!strncmp(line, "PROFILEFIND ", 12) ? 12 : 11);
+typedef enum {
+    PROFILE_UNMATCHED,
+    PROFILE_BIO_EDIT,
+    PROFILE_BUFFER_EDIT,
+    PROFILE_BUFFER_CLEAR,
+    PROFILE_GROUP_MOVE,
+    PROFILE_SET,
+    PROFILE_VISIBILITY,
+    PROFILE_FIND
+} ProfileCommand;
+
+/* A missing separator leaves the verb to later handlers. A trailing space
+ * selects the command and lets its parser diagnose the empty argument. */
+static ProfileCommand profile_command(const char *line, const char **arg) {
+    static const struct {
+        const char *verb;
+        ProfileCommand command;
+        int requires_separator;
+    } commands[] = {
+        {"BIOEDIT", PROFILE_BIO_EDIT, 0},
+        {"BUFFER", PROFILE_BUFFER_EDIT, 0},
+        {"BUFFER CLEAR", PROFILE_BUFFER_CLEAR, 0},
+        {"GROUPMOVE", PROFILE_GROUP_MOVE, 1},
+        {"PROFILESET", PROFILE_SET, 1},
+        {"PROFILEVIS", PROFILE_VISIBILITY, 1},
+        {"PROFILEFIND", PROFILE_FIND, 1},
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        if (command_exact_argument(line, commands[i].verb, arg) &&
+            commands[i].requires_separator == (*arg != NULL)) {
+            return commands[i].command;
+        }
+    }
+    return PROFILE_UNMATCHED;
+}
+
+static int parse_profile_fields(ProfileCommand command, const char *arg, BoardRequest *q) {
     char key[32];
     const char *value;
     if (!command_key_value(arg, key, sizeof(key), &value)) {
@@ -269,9 +303,10 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
     if (!value) {
         value = "";
     }
-    if (!strncmp(line, "PROFILEFIND ", 12)) {
+    if (command == PROFILE_FIND) {
         if (!strcmp(key, "GROUP")) {
             uint32_t group;
+            const char *tail;
             return session_impl_number_arg(value, &group, &tail) && !*tail &&
                    session_profile_group_request(q, group, 0);
         }
@@ -281,7 +316,7 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
         session_profile_page_request(q, field + 1, 0, 0, value);
     } else if (field < 0) {
         return 0;
-    } else if (!strncmp(line, "PROFILEVIS ", 11)) {
+    } else if (command == PROFILE_VISIBILITY) {
         q->action = 'V';
         q->number = (uint32_t)field;
         return profile_visibility_parse(value, PROFILE_UPPER, &q->cursor);
@@ -294,29 +329,29 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
 }
 
 static int profile_edit_command(Session *s, const char *line) {
-    if (strcmp(line, "BIOEDIT") && strcmp(line, "BUFFER") && strcmp(line, "BUFFER CLEAR") &&
-        strncmp(line, "PROFILESET ", 11) && strncmp(line, "PROFILEVIS ", 11) &&
-        strncmp(line, "PROFILEFIND ", 12) && strncmp(line, "GROUPMOVE ", 10)) {
+    const char *arg = NULL;
+    ProfileCommand command = profile_command(line, &arg);
+    if (command == PROFILE_UNMATCHED) {
         return 0;
     }
     BoardRequest q = {0};
     q.op = ')';
-    const char *tail;
-    if (!strcmp(line, "BIOEDIT") || !strcmp(line, "BUFFER")) {
+    if (command == PROFILE_BIO_EDIT || command == PROFILE_BUFFER_EDIT) {
         q.action = 'I';
-        q.number = !strcmp(line, "BIOEDIT") ? 1 : 2;
-    } else if (!strcmp(line, "BUFFER CLEAR")) {
+        q.number = command == PROFILE_BIO_EDIT ? 1 : 2;
+    } else if (command == PROFILE_BUFFER_CLEAR) {
         q.action = 'C';
-    } else if (!strncmp(line, "GROUPMOVE ", 10)) {
+    } else if (command == PROFILE_GROUP_MOVE) {
+        const char *tail;
         q.action = 'G';
-        if (!session_impl_number_arg(line + 10, &q.number, &tail) || *tail != ' ' ||
+        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ' ||
             !session_impl_number_arg(tail + 1, &q.cursor, &tail) || strcmp(tail, " CONFIRM")) {
             goto bad_profile;
         }
-    } else if (!parse_profile_fields(line, &q)) {
+    } else if (!parse_profile_fields(command, arg, &q)) {
         goto bad_profile;
     }
-    if (q.op == 'Z') {
+    if (command == PROFILE_FIND) {
         rtbbs(s)->reading.profile_filter = q.scope;
         rtbbs(s)->reading.profile_group = q.number;
         if (rtbbs(s)->reading.profile_walk.active) {
@@ -335,9 +370,9 @@ static int profile_shortcut(Session *s, const char *line) {
     static const char *const fields[] = {"LOCATION", "OCCUPATION", "INTERESTS", "WEBSITE",
                                          "CONTACT"};
     for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
-        size_t n = strlen(fields[i]);
-        if (!strncmp(line, fields[i], n) && (!line[n] || line[n] == ' ')) {
-            const char *value = line[n] ? line + n + 1 : "";
+        const char *arg;
+        if (command_exact_argument(line, fields[i], &arg)) {
+            const char *value = arg ? arg : "";
             if (!bounded_text_line(value, PROFILE_TEXT_BYTES)) {
                 session_impl_emit(s, "ERR profile text\r\n");
                 return 1;
