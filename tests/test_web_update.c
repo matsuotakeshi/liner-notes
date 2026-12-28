@@ -144,6 +144,16 @@ static void confirmation(Session *s) {
             send_update(s, fields, 0, confirmed ? BUSY : SYNTAX);
         }
     }
+    send_update(s, "admin.announce|0|0|0|1||||41", 0, BUSY);
+    send_update(s, "admin.announce|0|2|0|1||||41", 0, SYNTAX);
+    send_update(s, "admin.announce|0|0|0|0||||41", 0, SYNTAX);
+    send_update(s, "admin.announce|0|0|0|1||||", 0, SYNTAX);
+    send_update(s, "admin.disconnect|0|2|0|1||||41", 0, SYNTAX);
+    send_update(s, "admin.disconnect|0|0|0|1||||", 0, SYNTAX);
+    send_update(s, "admin.shutdown_cancel|0|0|0|1||||", 0, BUSY);
+    send_update(s, "admin.shutdown_cancel|0|1|0|1||||", 0, SYNTAX);
+    send_update(s, "admin.shutdown_cancel|0|0|0|1||||41", 0, SYNTAX);
+    send_update(s, "admin.shutdown_can|0|0|0|1||||", 0, SYNTAX);
     send_update(s, "admin.shutdown|0|86400|0|1||||41", 0, BUSY);
     send_update(s, "admin.shutdown|0|86401|0|1||||41", 0, SYNTAX);
     send_update(s, "admin.shutdown_now|0|0|0|0||||", 0, SYNTAX);
