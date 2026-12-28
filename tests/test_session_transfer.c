@@ -64,6 +64,74 @@ static TransferTrace run_command(Session *s, const char *command, int handler) {
     return trace;
 }
 
+typedef struct {
+    const char *payload;
+    size_t size;
+    int prepared, rejected;
+} FrameTrace;
+
+static void observe_frame(Session *s, OperationRequest *q) {
+    FrameTrace *trace = s->connection.io.context;
+    assert(!trace->prepared);
+    trace->prepared = 1;
+    if (trace->payload[0] == 'L') {
+        assert(q->op == '$' && !strcmp(q->body, trace->payload + 1));
+    } else {
+        assert(q->op == '^' && q->action == trace->payload[0]);
+        assert(q->number == 0x12345678 && q->cursor == 0x9abcdef0);
+        assert(q->scope == (int)trace->size - 9);
+        assert(!memcmp(q->body, trace->payload + 9, (size_t)q->scope));
+    }
+}
+
+static int observe_frame_error(void *context, const char *data, size_t bytes) {
+    FrameTrace *trace = context;
+    static const char error[] = "TERR login required\r\n";
+    assert(trace->prepared && !trace->rejected);
+    assert(bytes == 5 + sizeof(error) - 1 && !memcmp(data + 5, error, sizeof(error) - 1));
+    trace->rejected = 1;
+    return 1;
+}
+
+/* Feed through the reader. Reject at Session Core before any worker can run. */
+static void binary_requests(void) {
+    static const SessionUiAdapter observer = {.prepare_request = observe_frame};
+    static const struct {
+        const char *payload;
+        size_t size;
+        int accepted;
+    } cases[] = {
+        {"LFILEGET 7 0", 12, 1},
+        {"LFILEGET", 8, 1},
+        {"LMFILEGET 7 0", 13, 0},
+        {"LADMIN", 6, 0},
+        {"LFILE 7", 7, 0},
+        {"R\x12\x34\x56\x78\x9a\xbc\xde\xf0", 9, 1},
+        {"W\x12\x34\x56\x78\x9a\xbc\xde\xf0\x61\0b", 12, 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        Session *s = calloc(1, sizeof(*s));
+        assert(s);
+        FrameTrace trace = {.payload = cases[i].payload, .size = cases[i].size};
+        s->connection.io = (SessionIO){.write = observe_frame_error, .context = &trace};
+        s->ui_binding.active = &observer;
+        s->core.active = s->core.login_required = s->connection.binary = 1;
+        unsigned char wire[64];
+        size_t length;
+        assert(connector_frame_encode(0, trace.payload, trace.size, CONNECTOR_FRAME_MAX, wire,
+                                      sizeof(wire), &length));
+        for (size_t j = 0; j + 1 < length; j++) {
+            assert(!session_rtbbs_binary_byte(s, wire[j], 100));
+            assert(!trace.prepared && !trace.rejected && s->core.active);
+        }
+        int accepted = cases[i].accepted;
+        assert(session_rtbbs_binary_byte(s, wire[length - 1], 100) == (accepted ? 1 : -1));
+        assert(trace.prepared == accepted && trace.rejected == accepted);
+        assert(s->core.active == accepted && !s->core.pending);
+        free(s);
+    }
+}
+
 static void transfer_input_routes(void) {
     char line[] = "ZMAILUPLOADBATCH Mixed Case";
     RtbbsTransferInput input;
@@ -581,6 +649,7 @@ static void transfer_error_screens(void) {
 }
 
 void session_transfer_test(void) {
+    binary_requests();
     transfer_error_screens();
     transfer_routing();
     helper_requests();
