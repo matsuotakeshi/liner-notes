@@ -1652,6 +1652,37 @@ static void index_initialization(const char *root) {
     assert(vault_init(dir) == VAULT_OK);
 }
 
+/* A missing path has not changed the cache. Losing the guard in a guide
+ * sequence leaves a prefix that neither this handle nor a new one can use. */
+static void index_recovery_boundary(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY], path[VAULT_PATH_CAPACITY], saved[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/recovery", root);
+    assert(n > 0 && (size_t)n < sizeof(dir) && vault_index_path(dir, path));
+    n = snprintf(saved, sizeof(saved), "%s/saved", dir);
+    assert(n > 0 && (size_t)n < sizeof(saved));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    assert(vault_board_set(v, &manager, "", "all", "none") == VAULT_OK);
+
+    VaultBoard board;
+    assert(!rename(path, saved));
+    assert(vault_board_get(v, &manager, "", &board) == VAULT_STORAGE);
+    assert(!v->broken && v->event_count == 1);
+    assert(!rename(saved, path));
+    assert(vault_board_get(v, &manager, "", &board) == VAULT_OK);
+    assert(!board.info[0] && v->event_count == 1);
+
+    unsigned remaining = 1;
+    vault_set_guard(v, allow_until, &remaining);
+    assert(vault_board_metadata(v, &manager, "", 'i', "guide") == VAULT_DENIED);
+    assert(!remaining && v->broken && v->event_count == 2);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_board_get(v, &manager, "", &board) == VAULT_STORAGE);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_STORAGE && !v);
+}
+
 /* Rejecting a write is recoverable. Once I/O starts, only complete records
  * advance a handle's cursor, even when another handle has a longer prefix. */
 static void index_progress(const char *root) {
@@ -1830,6 +1861,7 @@ int main(int argc, char **argv) {
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     index_progress(argv[1]);
+    index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
     copy_disk_usage(argv[1], source);
