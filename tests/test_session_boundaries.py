@@ -861,7 +861,12 @@ class SessionBoundaries(unittest.TestCase):
             self.assertIn('vault_reply.h', reachable(source), name)
             body = tokens(source.read_text(encoding='utf-8'))
             self.assertRegex(body, rf'vault_error_line \( \w+ , {path} \)', name)
-        for name in ('mail_core.c', 'vault.c', 'vault_management_core.c'):
+        if (SRC / 'runtime_queue.c').is_file():  # After the worker adapter split.
+            adapter = SRC / 'download.c'
+            self.assertIn('vault_reply.h', reachable(adapter))
+            body = tokens(adapter.read_text(encoding='utf-8'))
+            self.assertRegex(body, r'vault_error_line \( \w+ , VAULT_REPLY_TRANSFER \)')
+        for name in ('mail_core.c', 'vault.c', 'vault_management_core.c', 'download_core.c'):
             self.assertNotIn('vault_reply.h', reachable(SRC / name), name)
 
     def test_vault_filters_are_independent_of_storage_and_sessions(self):
