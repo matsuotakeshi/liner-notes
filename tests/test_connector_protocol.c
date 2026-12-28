@@ -23,8 +23,29 @@ static void envelopes(void) {
         size_t size = strlen(line);
         ConnectorEnvelope e = connector_envelope(line, size, token);
         assert(e.kind == kinds[i]);
-        if (payload)
+        if (payload) {
             assert(e.size == 7 && !memcmp(e.payload, "payload", 7));
+            assert(e.payload == line + size - 7);
+            line[size - 7] = 0;
+            e = connector_envelope(line, size - 6, token);
+            assert(e.kind == kinds[i] && e.size == 1 && e.payload == line + size - 7);
+            assert(!e.payload[0]);
+            line[size - 7] = 'p';
+            line[size - 8] = '\t';
+            assert(connector_envelope(line, size, token).kind == CONNECTOR_NONE);
+            line[size - 8] = ' ';
+        } else if (kinds[i] == CONNECTOR_LITERAL) {
+            assert(!e.payload && !e.size);
+        } else if (kinds[i] == CONNECTOR_SYNC) {
+            assert(e.size == 32 && e.payload == line + size - 32);
+            line[size - 33] = '\t';
+            assert(connector_envelope(line, size, token).kind == CONNECTOR_NONE);
+            line[size - 33] = ' ';
+        } else {
+            assert(e.size == 64 && e.payload == line + size - 64);
+            assert(connector_envelope(line, size, NULL).kind == CONNECTOR_OPEN);
+            assert(connector_envelope(line, size, "").kind == CONNECTOR_OPEN);
+        }
         for (size_t n = 0; n < size; n++) {
             e = connector_envelope(line, n, token);
             if (!payload || n <= size - 7)
@@ -32,6 +53,7 @@ static void envelopes(void) {
         }
         if (kinds[i] != CONNECTOR_OPEN) {
             assert(connector_envelope(line, size, "").kind == CONNECTOR_NONE);
+            assert(connector_envelope(line, size, NULL).kind == CONNECTOR_NONE);
             char other[65];
             memset(other, 'f', 64);
             other[64] = 0;
