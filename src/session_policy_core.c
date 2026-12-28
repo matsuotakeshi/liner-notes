@@ -91,8 +91,9 @@ PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes
     }
 }
 TransferNotice transfer_notice(int success, int receive, unsigned protocol, int recovery) {
-    if (!success && transfer_recovery_detail(recovery))
+    if (!success && transfer_recovery_detail(recovery)) {
         return TRANSFER_DETAIL;
+    }
     if (protocol && !recovery)
         return success ? TRANSFER_PROTOCOL_OK : TRANSFER_PROTOCOL_FAILED;
     if (success) {
