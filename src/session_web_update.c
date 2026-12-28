@@ -363,12 +363,8 @@ static const WebAction *lookup_action(const char *kind) {
     return NULL;
 }
 
-static int form_action(OperationRequest *q, const char *kind, uint32_t id, uint32_t arg,
+static int form_action(OperationRequest *q, const WebAction *form, uint32_t id, uint32_t arg,
                        int confirmed) {
-    const WebAction *form = lookup_action(kind);
-    if (!form) {
-        return 0;
-    }
     size_t size = strlen(q->body);
     if (size > form->limit || !text_valid(q->body, 0) || confirmed != form->confirm ||
         !!arg != form->secondary) {
@@ -675,7 +671,7 @@ static UpdateResult chat_update(const Session *s, OperationRequest *q, const Web
 }
 
 static UpdateResult admin_update(OperationRequest *q, const WebUpdate *u) {
-    if (u->board || u->arg || !u->flag || *q->username || *q->title || q->mail_attachments.count) {
+    if (u->arg || !u->flag || *q->title) {
         return UPDATE_INVALID;
     }
     q->op = '!';
@@ -695,16 +691,32 @@ static UpdateResult admin_update(OperationRequest *q, const WebUpdate *u) {
             return UPDATE_INVALID;
         }
         q->action = 'S';
-    } else if (!strcmp(u->kind, "admin.shutdown_cancel") ||
-               !strcmp(u->kind, "admin.shutdown_now")) {
-        if (u->id || *q->body) {
-            return UPDATE_INVALID;
-        }
-        q->action = !strcmp(u->kind, "admin.shutdown_cancel") ? 'C' : 'S';
+    } else if (u->id || *q->body) {
+        return UPDATE_INVALID;
+    } else if (!strcmp(u->kind, "admin.shutdown_cancel")) {
+        q->action = 'C';
+    } else if (!strcmp(u->kind, "admin.shutdown_now")) {
+        q->action = 'S';
     } else {
         return UPDATE_INVALID;
     }
     return UPDATE_SUBMIT;
+}
+
+/* Ordinary admin forms share the same validation as other named actions.
+ * Only the live service controls use the separate confirmation rules. */
+static UpdateResult named_update(OperationRequest *q, const WebUpdate *u) {
+    if (u->board || *q->username || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    const WebAction *form = lookup_action(u->kind);
+    if (form) {
+        return form_action(q, form, u->id, u->arg, (int)u->flag) ? UPDATE_SUBMIT : UPDATE_INVALID;
+    }
+    if (!strncmp(u->kind, "admin.", strlen("admin."))) {
+        return admin_update(q, u);
+    }
+    return UPDATE_INVALID;
 }
 
 static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) {
@@ -787,11 +799,6 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
     if (!strcmp(kind, "chat_send") || u->chat_pref) {
         return chat_update(s, q, u);
     }
-    if (!strcmp(kind, "admin.disconnect") || !strcmp(kind, "admin.announce") ||
-        !strcmp(kind, "admin.shutdown") || !strcmp(kind, "admin.shutdown_cancel") ||
-        !strcmp(kind, "admin.shutdown_now")) {
-        return admin_update(q, u);
-    }
     if (!strcmp(kind, "file.upload_cancel") || !strcmp(kind, "mail.upload_cancel")) {
         if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
             *q->title || *q->body || q->mail_attachments.count) {
@@ -825,10 +832,7 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
             return UPDATE_INVALID;
         }
     } else if (strchr(kind, '.')) {
-        if (u->board || *q->username || q->mail_attachments.count ||
-            !form_action(q, kind, u->id, u->arg, (int)u->flag)) {
-            return UPDATE_INVALID;
-        }
+        return named_update(q, u);
     } else if (u->arg || (strcmp(kind, "mail") && *q->username) ||
                !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
         return UPDATE_INVALID;
