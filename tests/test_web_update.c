@@ -296,6 +296,29 @@ static void copy_completion(Session *s) {
     free(result);
 }
 
+static void vault_value_limits(Session *s) {
+    static const struct {
+        const char *prefix;
+        size_t bytes;
+    } cases[] = {
+        {"file.desc|0|7|0|0||||", 240},
+        {"file.rename|0|7|0|0||||", 100},
+        {"admin.file_name|0|0|0|0|||61|", 80},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char fields[544];
+        size_t start = strlen(cases[i].prefix);
+        size_t end = start + 2 * cases[i].bytes;
+        assert(end + 2 < sizeof(fields));
+        strcpy(fields, cases[i].prefix);
+        memset(fields + start, '6', end - start);
+        fields[end] = 0;
+        send_update(s, fields, 0, BUSY);
+        strcpy(fields + end, "66");
+        send_update(s, fields, 0, SYNTAX);
+    }
+}
+
 static void vault_path_limits(Session *s) {
     char path[99] = {0};
     memset(path, '6', 98); /* 49 hex-encoded bytes */
@@ -421,6 +444,7 @@ void web_update_test(void) {
     s->core.board = 2;
     invalid_frames(s);
     vault_path_limits(s);
+    vault_value_limits(s);
     guide_limits(s);
     editing_frames(s);
     accepted_frames(s);

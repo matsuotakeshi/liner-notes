@@ -241,6 +241,30 @@ static void request_boundaries(const Principal *actor) {
     assert(expected.calls == 2);
 }
 
+/* The limits apply to decoded text. Only valid frames reach the denying backend. */
+static void start_text_limits(const Principal *actor) {
+    ExpectedRequest expected = {TRANSFER_START, 0, 0};
+    TransferBackend backend = {&expected, inspect_request};
+    char name[137];
+    char description[325];
+    for (size_t i = 0; i < 132; i += 4) {
+        memcpy(name + i, "YWFh", 4);
+    }
+    for (size_t i = 0; i < 320; i += 4) {
+        memcpy(description + i, "YWFh", 4);
+    }
+    char line[640];
+    char out[64];
+    for (unsigned i = 0; i < 4; i++) {
+        strcpy(name + 132, (i & 1) ? "YWE=" : "YQ==");    /* 101 or 100 bytes */
+        strcpy(description + 320, (i & 2) ? "YQ==" : ""); /* 241 or 240 bytes */
+        snprintf(line, sizeof(line), "FILESTART 2 " EXAMPLE_HASH " %s %s", name, description);
+        VaultResult result = transfer_line_result(backend, actor, line, out, sizeof(out), NULL);
+        assert(result == (i == 0 ? VAULT_DENIED : VAULT_INVALID));
+        assert(expected.calls == 1);
+    }
+}
+
 /* Encode zero bytes with canonical Base64 padding, including a partial quartet. */
 static void upload_limits(const Principal *actor) {
     static char line[90001];
@@ -376,6 +400,7 @@ int main(void) {
     check_frames(&p);
     command_shapes(&p);
     request_boundaries(&p);
+    start_text_limits(&p);
     upload_limits(&p);
     upload_quartets(&p);
     block_replies(&p);
