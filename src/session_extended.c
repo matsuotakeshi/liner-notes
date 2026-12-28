@@ -7,8 +7,6 @@
 #include "member_fields.h"
 #include "session_internal.h"
 #include "bounded_text.h"
-#include "session_transfer_input.h"
-#include "session_policy_core.h"
 #include "session_display.h"
 #include "session_check_request.h"
 #include "session_vault_input.h"
@@ -20,27 +18,6 @@
 #include <string.h>
 
 enum { PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100 };
-
-/* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
-static int mail_transfer_alias(Session *s, const char *line) {
-    RtbbsTransferInput input;
-    if (!session_transfer_input(RT_TRANSFER_MAIL_ALIAS, line, &input)) {
-        return 0;
-    }
-    if (transfer_check_selection(input.mode, s->connection.transfer_protocol) !=
-        TRANSFER_SELECTION_OK) {
-        session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
-        return 1;
-    }
-    char mapped[INPUT_LINE_MAX + 2];
-    snprintf(mapped, sizeof(mapped), "Z%s", line);
-    session_rtbbs_command(s, mapped);
-    if (s->core.pending) {
-        s->connection.zmodem_protocol = s->connection.transfer_protocol;
-        rtbbs(s)->mail_state.mail_batch_protocol = s->connection.transfer_protocol;
-    }
-    return 1;
-}
 
 static void vault_password_command(Session *s, RtbbsVaultInput input) {
     int set = input.action == VAULT_CMD_PASSWORD;
@@ -244,25 +221,6 @@ static int application_command(Session *s, const char *line) {
     return 1;
 }
 
-static int mail_download_all(Session *s, const char *line) {
-    RtbbsTransferInput input;
-    if (!session_transfer_input(RT_TRANSFER_MAIL_LIST, line, &input)) {
-        return 0;
-    }
-    rtbbs(s)->mail_state.mail_batch_protocol = 0;
-    BoardRequest q = {0};
-    q.op = '}';
-    q.action = 'B';
-    const char *tail;
-    if (!session_helper_transfer_available(s) ||
-        !session_impl_number_arg(input.argument, &q.number, &tail) || *tail) {
-        session_impl_emit(s, "ERR command or transfer unavailable\r\n");
-        return 1;
-    }
-    session_impl_submit(s, &q);
-    return 1;
-}
-
 static int member_profile_command(Session *s, const char *line) {
     if (strncmp(line, "MEMBERPROFILE ", 14)) {
         return 0;
@@ -294,26 +252,6 @@ static int member_profile_command(Session *s, const char *line) {
         strcpy(q.body, space + 1);
     }
     session_impl_submit(s, &q);
-    return 1;
-}
-
-static int protocol_command(Session *s, const char *line) {
-    if (strcmp(line, "PROTOCOL") && strncmp(line, "PROTOCOL ", 9)) {
-        return 0;
-    }
-    unsigned *selected = &s->connection.transfer_protocol;
-    if (line[8] && !transfer_protocol_parse(line + 9, TRANSFER_UPPER, selected)) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
-    }
-    const char *name = transfer_protocol_name(*selected, TRANSFER_UPPER);
-    if (!name) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
-    }
-    char text[160];
-    snprintf(text, sizeof(text), "PROTOCOL %s\r\n", name);
-    session_impl_emit(s, text);
     return 1;
 }
 
@@ -590,10 +528,15 @@ static int extended_board_command(Session *s, const char *line) {
 
 int session_impl_extended_command(Session *s, char *line) {
     static int (*const handlers[])(Session *, const char *) = {
-        mail_transfer_alias,    extended_vault_command, check_command,
-        board_group_command,    application_command,    mail_download_all,
-        member_profile_command, protocol_command,       session_rtbbs_protocol_transfer,
-        profile_edit_command,   profile_shortcut,       extended_board_command,
+        session_rtbbs_extended_transfer,
+        extended_vault_command,
+        check_command,
+        board_group_command,
+        application_command,
+        member_profile_command,
+        profile_edit_command,
+        profile_shortcut,
+        extended_board_command,
     };
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {
         if (handlers[i](s, line)) {

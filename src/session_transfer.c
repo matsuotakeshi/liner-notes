@@ -271,8 +271,71 @@ static int start_command(Session *s, RtbbsTransferRoute route, const char *line)
     return 1;
 }
 
-int session_rtbbs_protocol_transfer(Session *s, const char *line) {
-    return start_command(s, RT_TRANSFER_PROTOCOL, line);
+/* Route aliases before allocating a request. The mapped command re-enters the dispatcher. */
+static int mail_transfer_alias(Session *s, const char *line) {
+    RtbbsTransferInput input;
+    if (!session_transfer_input(RT_TRANSFER_MAIL_ALIAS, line, &input)) {
+        return 0;
+    }
+    if (transfer_check_selection(input.mode, s->connection.transfer_protocol) !=
+        TRANSFER_SELECTION_OK) {
+        session_impl_emit(s, "ERR this protocol transfers one file at a time\r\n");
+        return 1;
+    }
+    char mapped[INPUT_LINE_MAX + 2];
+    snprintf(mapped, sizeof(mapped), "Z%s", line);
+    session_rtbbs_command(s, mapped);
+    if (s->core.pending) {
+        s->connection.zmodem_protocol = s->connection.transfer_protocol;
+        rtbbs(s)->mail_state.mail_batch_protocol = s->connection.transfer_protocol;
+    }
+    return 1;
+}
+
+static int mail_download_all(Session *s, const char *line) {
+    RtbbsTransferInput input;
+    if (!session_transfer_input(RT_TRANSFER_MAIL_LIST, line, &input)) {
+        return 0;
+    }
+    rtbbs(s)->mail_state.mail_batch_protocol = 0;
+    RtbbsTransferArguments args;
+    if (!session_helper_transfer_available(s) ||
+        !session_transfer_arguments(RT_TRANSFER_MAIL_LIST, input, &args)) {
+        session_impl_emit(s, "ERR command or transfer unavailable\r\n");
+        return 1;
+    }
+    BoardRequest q = {0};
+    q.op = '}';
+    q.action = 'B';
+    q.number = args.id;
+    session_impl_submit(s, &q);
+    return 1;
+}
+
+static int protocol_command(Session *s, const char *line) {
+    const char *name_arg;
+    if (!command_exact_argument(line, "PROTOCOL", &name_arg)) {
+        return 0;
+    }
+    unsigned *selected = &s->connection.transfer_protocol;
+    if (name_arg && !transfer_protocol_parse(name_arg, TRANSFER_UPPER, selected)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
+    }
+    const char *name = transfer_protocol_name(*selected, TRANSFER_UPPER);
+    if (!name) {
+        session_impl_emit(s, "ERR command\r\n");
+        return 1;
+    }
+    char text[160];
+    snprintf(text, sizeof(text), "PROTOCOL %s\r\n", name);
+    session_impl_emit(s, text);
+    return 1;
+}
+
+int session_rtbbs_extended_transfer(Session *s, const char *line) {
+    return mail_transfer_alias(s, line) || mail_download_all(s, line) || protocol_command(s, line) ||
+           start_command(s, RT_TRANSFER_PROTOCOL, line);
 }
 
 static void binary_command(Session *s) {

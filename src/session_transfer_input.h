@@ -35,8 +35,8 @@ typedef struct {
 } RtbbsTransferArguments;
 
 /**
- * @brief Parse transfer start fields independently of session state.
- * @param route Protocol, direct or mail batch route used for the match.
+ * @brief Parse transfer and attachment list fields independently of session state.
+ * @param route Protocol, direct, mail batch or attachment list route used for the match.
  * @param input Matched verb and suffix. Supply the current path for a bare resume.
  * @param out On success, borrows input text or a literal until the caller copies it.
  * @return One on success, zero with out unchanged on invalid arguments.

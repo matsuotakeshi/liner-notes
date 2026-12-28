@@ -164,6 +164,17 @@ static int direct_arguments(RtbbsTransferInput input, RtbbsTransferArguments *ou
 int session_transfer_arguments(RtbbsTransferRoute route, RtbbsTransferInput input,
                                RtbbsTransferArguments *out) {
     switch (route) {
+    case RT_TRANSFER_MAIL_LIST: {
+        /* A message number, not a vault ID. No file name may follow it. */
+        uint32_t id;
+        const char *tail;
+        if (input.mode != MAIL_SEND_BATCH || !input.argument ||
+            !decimal_content_prefix(input.argument, &id, &tail) || *tail) {
+            return 0;
+        }
+        *out = (RtbbsTransferArguments){.id = id, .text = ""};
+        return 1;
+    }
     case RT_TRANSFER_PROTOCOL:
         return protocol_arguments(input, out);
     case RT_TRANSFER_DIRECT:

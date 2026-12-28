@@ -49,12 +49,12 @@ void session_rtbbs_file_prompt(Session *, int input);
  */
 int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed);
 /**
- * @brief Route DOWNLOAD, UPLOAD and UPLOADBATCH at the extended command position.
+ * @brief Route protocol selection, selected transfers, mail aliases and attachment lists.
  * @param s Session owning the configured protocol and transfer state.
- * @param line Borrowed command. A space must follow the verb, even for an empty upload.
+ * @param line Borrowed command. Direct Z starts and mail batch starts are handled later.
  * @return 1 if handled, including a refused transfer, or 0 to continue dispatch.
  */
-int session_rtbbs_protocol_transfer(Session *s, const char *line);
+int session_rtbbs_extended_transfer(Session *s, const char *line);
 /** The default preserves the adapter setting. GAME uses its own list selection rule. */
 typedef enum { RTBBS_DEFAULT_REPLY, RTBBS_DISPLAY_REPLY, RTBBS_GAME_REPLY } RtbbsReplyMode;
 void session_rtbbs_submit_reply(Session *, BoardRequest *, RtbbsReplyMode);
