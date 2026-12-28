@@ -200,8 +200,10 @@ static void request_boundaries(const Principal *actor) {
         assert(!memcmp(line, original, length + 1));
     }
     assert(expected.calls == 2);
-    const char *bad[] = {"FILEPUTBLOCK 7x 5 /wA=", "FILEPUTBLOCK 7 5x /wA=",
-                         "FILEPUTBLOCK 7  5 /wA=", "FILEPUTBLOCK 7 5 /wA= ",
+    const char *bad[] = {"FILEPUTBLOCK 7x 5 /wA=",
+                         "FILEPUTBLOCK 7 5x /wA=",
+                         "FILEPUTBLOCK 7  5 /wA=",
+                         "FILEPUTBLOCK 7 5 /wA= ",
                          "FILESTARTIN 2x " EXAMPLE_HASH " eA== - Y2F0",
                          "FILESTARTIN 2 " EXAMPLE_HASH " eA== -x Y2F0",
                          "FILESTARTIN 2 " EXAMPLE_HASH " eA==  Y2F0"};

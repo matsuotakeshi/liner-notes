@@ -163,7 +163,8 @@ static int parse_start(const LineField *tokens, size_t count, TransferRequest *q
            (count == 5 || text_field(tokens[5], q->category, VAULT_CATEGORY_BYTES, 0));
 }
 
-static int parse_file_request(const LineCommand *command, const LineField *tokens, TransferRequest *q) {
+static int parse_file_request(const LineCommand *command, const LineField *tokens,
+                              TransferRequest *q) {
     if (!number_field(tokens[1], 1, VAULT_ID_MAX, &q->id)) {
         return 0;
     }
