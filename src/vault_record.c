@@ -3,6 +3,8 @@
  * @brief Canonical byte layout shared by live vault writes, replay and compaction.
  */
 #include "vault_record.h"
+#include "bounded_text.h"
+#include "utf8_plain.h"
 #include "utf8_scalar.h"
 #include "decimal_input.h"
 #include "record_bytes.h"
@@ -277,18 +279,8 @@ _Static_assert(VAULT_GUIDE_LIVE_BYTES + 1 <= sizeof(((VaultEvent *)0)->after), "
 _Static_assert(VAULT_GUIDE_COPY_BYTES <= VAULT_GUIDE_LIVE_BYTES, "guide copy buffer");
 
 int vault_guide_valid(const char *s) {
-    size_t n = strlen(s);
-    if (n > VAULT_GUIDE_BYTES) {
-        return 0;
-    }
-    char copy[VAULT_GUIDE_BYTES + 1];
-    memcpy(copy, s, n + 1);
-    for (size_t i = 0; i < n; i++) {
-        if (copy[i] == '\r' || copy[i] == '\n' || copy[i] == '\t') {
-            copy[i] = ' ';
-        }
-    }
-    return vault_text_valid(copy, VAULT_GUIDE_BYTES, 1);
+    size_t n = bounded_text_length(s, VAULT_GUIDE_BYTES + 1);
+    return n <= VAULT_GUIDE_BYTES && utf8_plain_valid(s, n, UTF8_MULTILINE);
 }
 
 static int guide_begin(VaultGuideReader *reader, const VaultEvent *event) {
@@ -306,16 +298,11 @@ static int guide_begin(VaultGuideReader *reader, const VaultEvent *event) {
 }
 
 static int guide_append(VaultGuideReader *reader, const char *value) {
-    size_t n = strlen(value);
-    if (!n || n > reader->expected - reader->used) {
+    /* Snapshot fragments can end inside a UTF-8 scalar. Only check bytes here. */
+    if (!*value || !bounded_text_multiline(value, reader->expected - reader->used)) {
         return 0;
     }
-    for (size_t i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)value[i];
-        if ((c < 32 && !strchr("\r\n\t", c)) || c == 127) {
-            return 0;
-        }
-    }
+    size_t n = strlen(value);
     memcpy(reader->body + reader->used, value, n + 1);
     reader->used += n;
     return 1;

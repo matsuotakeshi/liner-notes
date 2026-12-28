@@ -358,7 +358,7 @@ test-list-navigation-core test-vault-query-core: src/vault_board_path.h
 test-list-navigation-core test-vault-query-core test-vault-bridge test-vault-core: src/app_limits.h
 test-vault-query-core test-vault-bridge test-vault-core: src/vault_types.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-vault-publication: src/vault_access.h src/vault_board_view.h src/vault_catalog.h src/vault_file_state.h src/vault_record.h src/vault_filter.h src/vault_policy.h src/board_password.h
-vaultctl test-vault-core test-upload-core: src/utf8_scalar.h src/utf8_plain.h
+vaultctl test-vault-core test-upload-core test-vault-publication: src/utf8_scalar.h src/utf8_plain.h src/bounded_text.h
 vaultctl test-vault-core test-upload-core: src/db_index.h
 
 # RTBBS-style menu contexts and safe write confirmation.
