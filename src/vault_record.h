@@ -97,7 +97,7 @@ int vault_layout_parse(const char *text, VaultBoardLayout *layout);
 int vault_layout_format(char text[VAULT_LAYOUT_SIZE], const VaultBoardLayout *layout);
 
 /** Multipart i/j/k records. Only the joined text must be valid UTF-8. */
-enum { VAULT_GUIDE_BYTES = 8192, VAULT_GUIDE_LIVE_BYTES = 240, VAULT_GUIDE_COPY_BYTES = 236 };
+enum { VAULT_GUIDE_LIVE_BYTES = 240, VAULT_GUIDE_COPY_BYTES = 236 };
 typedef enum { VAULT_GUIDE_LIVE, VAULT_GUIDE_SNAPSHOT } VaultGuideFormat;
 
 /** Initially zeroed. A nonzero board requires continuation or commit before EOF. */

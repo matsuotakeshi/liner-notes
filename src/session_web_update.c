@@ -458,12 +458,11 @@ static int compose(Session *s, OperationRequest *q, const char *kind, uint32_t b
         q->action = saved->action;
         q->number = saved->number;
         if (saved->op == 'Y') {
-            size_t prefix = strlen(saved->title) + 1, body = strlen(q->body);
-            if (body > 8192)
+            size_t body = strlen(q->body);
+            if (body > VAULT_GUIDE_BYTES) {
                 return 0;
-            memmove(q->body + prefix, q->body, body + 1);
-            memcpy(q->body, saved->title, prefix - 1);
-            q->body[prefix - 1] = '|';
+            }
+            prefix_path(q, saved->title, strlen(saved->title), body);
         }
     } else if (!*q->body ||
                !article(q, s->core.board, saved->number, ui->editor.draft_revision, draft))

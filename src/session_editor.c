@@ -339,12 +339,13 @@ static void save_document(Session *s) {
     SessionEditor *editor = &rtbbs(s)->editor;
     BoardRequest *draft = &editor->draft;
     if (draft->op == 'Y') {
-        if (strlen(draft->body) > 8192) {
+        if (strlen(draft->body) > VAULT_GUIDE_BYTES) {
             session_impl_emit(s, "ERR profile text\r\n");
             return;
         }
         BoardRequest q = *draft;
-        snprintf(q.body, sizeof(q.body), "%.48s|%.8192s", draft->title, draft->body);
+        snprintf(q.body, sizeof(q.body), "%.*s|%.*s", VAULT_CATEGORY_BYTES, draft->title,
+                 VAULT_GUIDE_BYTES, draft->body);
         session_impl_submit(s, &q);
         return;
     }
