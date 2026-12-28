@@ -43,6 +43,35 @@ static VaultResult fake(void *context, const Principal *p, const TransferRequest
     return VAULT_OK;
 }
 
+static VaultResult status_reply(void *context, const Principal *p, const TransferRequest *q,
+                                TransferReply *reply) {
+    assert(p && q->operation == TRANSFER_STATUS && q->id == 7);
+    reply->upload.state = *(const int *)context;
+    reply->upload.size = 12;
+    reply->upload.received = 9;
+    sample_digest(reply->upload.sha256);
+    return VAULT_OK;
+}
+
+static void upload_states(const Principal *actor) {
+    static const struct {
+        int state;
+        const char *line;
+    } cases[] = {
+        {VAULT_UPLOAD_ACTIVE, "UPLOADSTATUS 7 ACTIVE 9 12 " EXAMPLE_HASH "\r\n"},
+        {VAULT_UPLOAD_COMMITTED, "UPLOADSTATUS 7 COMMITTED 9 12 " EXAMPLE_HASH "\r\n"},
+        {VAULT_UPLOAD_CANCELLED, "UPLOADSTATUS 7 CANCELLED 9 12 " EXAMPLE_HASH "\r\n"},
+        {-1, "UPLOADSTATUS 7 CANCELLED 9 12 " EXAMPLE_HASH "\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        int state = cases[i].state;
+        TransferBackend backend = {&state, status_reply};
+        char line[128];
+        transfer_line_execute(backend, actor, "FILESTATUS 7", line, sizeof(line));
+        assert(!strcmp(line, cases[i].line));
+    }
+}
+
 static void upload_acknowledgements(const Principal *actor) {
     static const struct {
         const char *command;
@@ -396,6 +425,7 @@ int main(void) {
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
     rejected_transfers(&p);
+    upload_states(&p);
     upload_acknowledgements(&p);
     check_frames(&p);
     command_shapes(&p);

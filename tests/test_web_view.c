@@ -3,6 +3,7 @@
 #include "session_web_response.h"
 #include "content_limits.h"
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -90,6 +91,40 @@ static void file_pages(OperationResult *result) {
     expect_frame(result, view, 0,
                  "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":0,"
                  "\"file_text\":{\"id\":5,\"body\":\"a\\u0000\\u000ab\"}}}\r\n");
+}
+
+static void upload_frames(OperationResult *result) {
+    static const struct {
+        int state;
+        const char *label;
+    } cases[] = {
+        {VAULT_UPLOAD_ACTIVE, "ACTIVE"},
+        {VAULT_UPLOAD_COMMITTED, "COMMITTED"},
+        {VAULT_UPLOAD_CANCELLED, "CANCELLED"},
+        {-1, "CANCELLED"},
+    };
+    OperationPage *page = &result->page;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_UPLOAD;
+    VaultUpload *upload = &page->data.upload;
+    upload->id = 7;
+    upload->received = 9;
+    upload->size = 12;
+    const char *digest = "0000000000000000000000000000000000000000000000000000000000000000";
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        upload->state = cases[i].state;
+        char expected[512];
+        int n = snprintf(expected, sizeof(expected),
+                         "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"upload\":{\"id\":7,"
+                         "\"state\":\"%s\",\"received\":9,\"size\":12,\"sha256\":\"%s\"},"
+                         "\"report\":{\"kind\":\"fields\",\"title\":\"UPLOADSTATUS\",\"fields\":["
+                         "[\"file\",\"7\"],[\"status\",\"%s\"],[\"received\",\"9\"],"
+                         "[\"bytes\",\"12\"],[\"sha256\",\"%s\"]]}}}\r\n",
+                         cases[i].label, digest, cases[i].label, digest);
+        assert(n > 0 && (size_t)n < sizeof(expected));
+        expect_frame(result, view, 0, expected);
+    }
 }
 
 static void report_frames(OperationResult *result) {
@@ -202,6 +237,7 @@ void web_view_test(void) {
     }
     board_pages(result);
     file_pages(result);
+    upload_frames(result);
     report_frames(result);
     memset(result, 0, sizeof(*result));
     content_frames(result);
