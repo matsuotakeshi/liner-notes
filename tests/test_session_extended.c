@@ -532,6 +532,21 @@ static void test_extended_members(Session *s) {
 static void check_pages(Session *s) {
     CheckTraversal *check = &rtbbs(s)->reading.check;
     s->core.board = 42;
+    expect_reply(s, "CHECKMODE AUTO", "CHECKMODE AUTO\r\n");
+    const char *unmatched[] = {"CHECK",
+                               "CHECKMODE",
+                               "CHECKMODE ",
+                               "CHECKMODE  MANUAL",
+                               "CHECKMODE manual",
+                               "CHECKMODE MANUAL ",
+                               "CHECKMODE\tMANUAL"};
+    for (size_t i = 0; i < sizeof(unmatched) / sizeof(*unmatched); i++) {
+        expect_reply(s, unmatched[i], NULL);
+        assert(check->automatic);
+    }
+    expect_reply(s, "CHECKMODE MANUAL", "CHECKMODE MANUAL\r\n");
+    assert(!check->automatic);
+    expect_reply(s, "CHECK NEXT", "CHECK END; CHECK DONE to save checkpoint\r\n");
     const OperationRequest *q = expect_request(s, "CHECK ARTICLES SUBTREE", '}', 'N');
     assert(!q->number && !strcmp(q->title, "42:2"));
     check_traversal_begin(check, 0, 17, 50);

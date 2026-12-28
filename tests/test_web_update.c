@@ -203,6 +203,10 @@ static void local_settings(Session *s) {
     send_update(s, "settings.checkmode|0|0|0|0||||4155544f", 1, "PREFERENCES UPDATED\r\n");
     send_update(s, "settings.checkmode|0|0|0|0||||6d616e75616c", 0, SYNTAX);
     assert(ui->reading.check.automatic);
+    send_update(s, "settings.checkmode|0|0|0|0||||4d414e55414c", 1, "PREFERENCES UPDATED\r\n");
+    send_update(s, "settings.checkmode|0|0|0|0||||4155544f20", 0, SYNTAX);
+    assert(!ui->reading.check.automatic);
+    send_update(s, "settings.checkmode|0|0|0|0||||4155544f", 1, "PREFERENCES UPDATED\r\n");
     send_update(s, "settings.protocol|0|0|0|0||||584d4f44454d", 1, "PREFERENCES UPDATED\r\n");
     send_update(s, "settings.protocol|0|1|0|0||||5a4d4f44454d", 0, SYNTAX);
     send_update(s, "settings.protocol|0|0|0|0||||7a6d6f64656d", 0, SYNTAX);
