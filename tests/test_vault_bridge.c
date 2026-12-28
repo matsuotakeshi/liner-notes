@@ -759,9 +759,9 @@ static void binary_failure_lines(void) {
         VaultResult result;
         const char *line;
     } cases[] = {
-        {VAULT_DENIED, "ERR vault denied\r\n"},    {VAULT_NOT_FOUND, "ERR no file\r\n"},
-        {VAULT_INVALID, "ERR vault syntax\r\n"},   {VAULT_BUSY, "ERR vault busy\r\n"},
-        {VAULT_STORAGE, "ERR vault storage\r\n"},  {VAULT_LIMIT, "ERR vault storage\r\n"},
+        {VAULT_DENIED, "ERR vault denied\r\n"},     {VAULT_NOT_FOUND, "ERR no file\r\n"},
+        {VAULT_INVALID, "ERR vault syntax\r\n"},    {VAULT_BUSY, "ERR vault busy\r\n"},
+        {VAULT_STORAGE, "ERR vault storage\r\n"},   {VAULT_LIMIT, "ERR vault storage\r\n"},
         {(VaultResult)99, "ERR vault storage\r\n"},
     };
     const char actions[] = {'S', 'C', 'R', 'W'};

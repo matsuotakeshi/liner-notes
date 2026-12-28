@@ -840,7 +840,6 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
         memcpy(data + BINARY_V1_FILE_HEADER, reply.bytes, reply.count);
         response->binary_size = (unsigned)(BINARY_V1_FILE_HEADER + reply.count);
     } else {
-        vault_reply_received(response->text, sizeof(response->text), input->number,
-                             reply.received);
+        vault_reply_received(response->text, sizeof(response->text), input->number, reply.received);
     }
 }

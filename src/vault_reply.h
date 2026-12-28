@@ -22,7 +22,8 @@ static inline void vault_reply_cancelled(char *out, size_t capacity, uint32_t id
 }
 
 /** Both connectors acknowledge the backend's cumulative byte count. */
-static inline void vault_reply_received(char *out, size_t capacity, uint32_t id, uint32_t received) {
+static inline void vault_reply_received(char *out, size_t capacity, uint32_t id,
+                                        uint32_t received) {
     snprintf(out, capacity, "RECEIVED %" PRIu32 " %" PRIu32 "\r\n", id, received);
 }
 
