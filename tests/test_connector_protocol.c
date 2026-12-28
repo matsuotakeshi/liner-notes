@@ -89,6 +89,25 @@ static int parse(const char *input, LinkWireRequest *q, char *body, size_t cap) 
     free(line);
     return ok;
 }
+static void link_body_controls(void) {
+    for (unsigned byte = 0; byte <= 255; byte++) {
+        unsigned char raw[] = {'a', (unsigned char)byte, 'b'};
+        unsigned char encoded[5];
+        assert(EVP_EncodeBlock(encoded, raw, sizeof(raw)) == 4);
+        char line[256], body[4];
+        snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 0 1 P - - %s", token, token,
+                 (char *)encoded);
+        LinkWireRequest q;
+        if (byte == '\r' || byte == '\n' || byte == '\t' || (byte >= 32 && byte != 127)) {
+            assert(parse(line, &q, body, sizeof(body)));
+            assert(!memcmp(body, raw, sizeof(raw)) && !body[3]);
+        } else {
+            assert(!parse(line, &q, body, sizeof(body)));
+            assert(!q.action && !body[0]);
+        }
+    }
+}
+
 static void links(void) {
     LinkWireRequest q;
     char body[128], line[1024];
@@ -242,6 +261,7 @@ static void snapshot(void) {
 }
 int main(void) {
     envelopes();
+    link_body_controls();
     links();
     large_body();
     snapshot();

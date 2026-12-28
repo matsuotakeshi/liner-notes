@@ -373,6 +373,21 @@ static void create_and_tombstone(void) {
     event.kind = 'W';
     assert(link_core_apply(&actor, &event, &out) == LINK_OK && !out.created && posts == 2);
 }
+static void body_controls(void) {
+    for (unsigned byte = 1; byte <= 255; byte++) {
+        reset();
+        char body[] = {'a', (char)byte, 'b', 0};
+        event.body = body;
+        LinkApplied out;
+        if (byte == '\r' || byte == '\n' || byte == '\t' || (byte >= 32 && byte != 127)) {
+            assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.created);
+            assert(!strcmp(saved_body, body));
+        } else {
+            assert(link_core_apply(&actor, &event, &out) == LINK_ACTION && !intents);
+        }
+    }
+}
+
 static void durable_failures_and_validation(void) {
     LinkApplied out;
     reset();
@@ -425,6 +440,7 @@ int main(void) {
     alias_boundaries();
     replay_and_alias();
     create_and_tombstone();
+    body_controls();
     durable_failures_and_validation();
     puts(
         "PASS: 6 link Core groups (admission, lookup, visibility/pages, revisions, checkpoints, durable failures)");
