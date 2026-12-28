@@ -167,6 +167,16 @@ static void test_vault_settings(Session *s) {
     rtbbs(s)->auth.password_mode = 0;
     expect_reply(s, "FILEUNLOCK Docs NONE CONFIRM", "ERR command\r\n");
     assert(!rtbbs(s)->auth.password_mode);
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, "Docs"));
+    expect_reply(s, "FILEBOARDPASS Other NONE confirm", "ERR command\r\n");
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, "Docs"));
+    s->core.user = 0;
+    expect_reply(s, "FILEBOARDPASS Other NONE CONFIRM", "ERR command\r\n");
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, "Docs"));
+    s->core.user = 1;
+    q = expect_request(s, "FILEBOARDPASS Folder/Sub NONE CONFIRM", 'Y', VAULT_CMD_PASSWORD);
+    assert(!strcmp(q->body, "Folder/Sub|") && !*q->password);
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, "Folder/Sub") && !rtbbs(s)->auth.password_mode);
     expect_reply(s, "FILEUNLOCK Docs", "PASSWORD\r\n");
     assert(rtbbs(s)->auth.password_mode == 'f' && !rtbbs(s)->auth.filepass_setting);
     assert(!strcmp(rtbbs(s)->auth.filepass_path, "Docs"));
