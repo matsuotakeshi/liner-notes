@@ -436,17 +436,57 @@ static void render_userlog(ReplyText *out, const UserlogReport *r) {
     end_table(out, r->next);
 }
 
+/** CONNECTOR VIEW field reports are ordered pairs of strings. Even numeric
+ * values must remain quoted, unlike the typed upload object next to them. */
+typedef struct {
+    ReplyText *out;
+    int has_rows;
+} FieldReport;
+
+static FieldReport begin_fields(ReplyText *out, const char *title) {
+    reply_append(out, "\"report\":{\"kind\":\"fields\",\"title\":");
+    string(out, title);
+    reply_append(out, ",\"fields\":[");
+    return (FieldReport){.out = out};
+}
+
+static void field_key(FieldReport *report, const char *key) {
+    reply_append(report->out, "%s[", report->has_rows ? "," : "");
+    report->has_rows = 1;
+    string(report->out, key);
+    reply_append(report->out, ",");
+}
+
+static void field_text(FieldReport *report, const char *key, const char *value) {
+    field_key(report, key);
+    string(report->out, value);
+    reply_append(report->out, "]");
+}
+
+static void field_number(FieldReport *report, const char *key, uint32_t value) {
+    field_key(report, key);
+    reply_append(report->out, "\"%u\"]", value);
+}
+
+static void end_fields(FieldReport *report) {
+    reply_append(report->out, "]}");
+}
+
 static void render_upload(ReplyText *out, const VaultUpload *r) {
     const char *state = upload_status_label(r->state);
     char digest[65];
     vault_hex(r->sha256, digest);
     reply_append(
         out,
-        "\"upload\":{\"id\":%u,\"state\":\"%s\",\"received\":%u,\"size\":%u,\"sha256\":\"%s\"},"
-        "\"report\":{\"kind\":\"fields\",\"title\":\"UPLOADSTATUS\",\"fields\":["
-        "[\"file\",\"%u\"],[\"status\",\"%s\"],[\"received\",\"%u\"],[\"bytes\",\"%u\"],"
-        "[\"sha256\",\"%s\"]]}",
-        r->id, state, r->received, r->size, digest, r->id, state, r->received, r->size, digest);
+        "\"upload\":{\"id\":%u,\"state\":\"%s\",\"received\":%u,\"size\":%u,\"sha256\":\"%s\"},",
+        r->id, state, r->received, r->size, digest);
+    FieldReport report = begin_fields(out, "UPLOADSTATUS");
+    field_number(&report, "file", r->id);
+    field_text(&report, "status", state);
+    field_number(&report, "received", r->received);
+    field_number(&report, "bytes", r->size);
+    field_text(&report, "sha256", digest);
+    end_fields(&report);
 }
 
 static void render_file_text(ReplyText *out, const OperationFileText *r) {
@@ -458,22 +498,17 @@ static void render_file_text(ReplyText *out, const OperationFileText *r) {
 static void render_file_detail(ReplyText *out, const VaultQueryDetail *r) {
     char digest[65];
     vault_hex(r->entry.sha256, digest);
-    reply_append(out,
-                 "\"report\":{\"kind\":\"fields\",\"title\":\"FILE\",\"fields\":["
-                 "[\"file\",\"%u\"],[\"bytes\",\"%u\"],[\"sha256\",",
-                 r->entry.id, r->entry.size);
-    string(out, digest);
-    reply_append(out, "],[\"name\",");
-    string(out, r->entry.name);
-    reply_append(out, "],[\"description\",");
-    string(out, r->entry.description);
-    reply_append(out, "],[\"publisher\",");
-    string(out, r->entry.publisher);
-    reply_append(out, "],[\"category\",");
-    string(out, *r->entry.category ? r->entry.category : "-");
-    reply_append(out, "],[\"ASCII\",\"%s\"],[\"protocol\",", r->entry.ascii ? "ON" : "OFF");
-    string(out, r->protocol);
-    reply_append(out, "]]}");
+    FieldReport report = begin_fields(out, "FILE");
+    field_number(&report, "file", r->entry.id);
+    field_number(&report, "bytes", r->entry.size);
+    field_text(&report, "sha256", digest);
+    field_text(&report, "name", r->entry.name);
+    field_text(&report, "description", r->entry.description);
+    field_text(&report, "publisher", r->entry.publisher);
+    field_text(&report, "category", *r->entry.category ? r->entry.category : "-");
+    field_text(&report, "ASCII", r->entry.ascii ? "ON" : "OFF");
+    field_text(&report, "protocol", r->protocol);
+    end_fields(&report);
 }
 
 static void render_connections(ReplyText *out, const OperationPage *page) {
@@ -501,41 +536,33 @@ static void render_connections(ReplyText *out, const OperationPage *page) {
 }
 
 static void render_preferences(ReplyText *out, const MemberPreferences *r) {
-    reply_append(out, "\"report\":{\"kind\":\"fields\",\"title\":\"PREFS\",\"fields\":[");
+    FieldReport report = begin_fields(out, "PREFS");
     if (r->present) {
-        reply_append(out,
-                     "[\"language\",\"%s\"],[\"pager\",\"%s\"],[\"editor\",\"%s\"],"
-                     "[\"columns\",\"%u\"],[\"rows\",\"%u\"]",
-                     r->language ? "en" : "ja", r->pager ? "ON" : "OFF",
-                     r->editor ? "LINE" : "SOLID", r->columns, r->rows);
+        field_text(&report, "language", r->language ? "en" : "ja");
+        field_text(&report, "pager", r->pager ? "ON" : "OFF");
+        field_text(&report, "editor", r->editor ? "LINE" : "SOLID");
+        field_number(&report, "columns", r->columns);
+        field_number(&report, "rows", r->rows);
     } else {
-        reply_append(out, "[\"status\",\"NONE\"]");
+        field_text(&report, "status", "NONE");
     }
-    reply_append(out, "]}");
+    end_fields(&report);
 }
 
 static void render_application(ReplyText *out, const MemberApplication *r) {
-    reply_append(out,
-                 "\"report\":{\"kind\":\"fields\",\"title\":\"APPLICATION\",\"fields\":["
-                 "[\"user\",\"%u\"],[\"login\",",
-                 r->profile.user);
-    string(out, r->profile.name);
+    FieldReport report = begin_fields(out, "APPLICATION");
+    field_number(&report, "user", r->profile.user);
+    field_text(&report, "login", r->profile.name);
     for (unsigned i = 0; i < PROFILE_FIELDS; i++) {
-        reply_append(out, "],[");
-        string(out, profile_key(i));
-        reply_append(out, ",");
-        string(out, member_profile_value(&r->profile, i));
+        field_text(&report, profile_key(i), member_profile_value(&r->profile, i));
     }
     const char *keys[] = {"FROMBBS", "SYSOPNOTE"};
-    for (unsigned i = 0; i < 2; i++) {
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
         if (r->notes.present[i]) {
-            reply_append(out, "],[");
-            string(out, keys[i]);
-            reply_append(out, ",");
-            string(out, r->notes.values[i]);
+            field_text(&report, keys[i], r->notes.values[i]);
         }
     }
-    reply_append(out, "]]}");
+    end_fields(&report);
 }
 
 static void render_profile(ReplyText *out, const MemberProfile *p) {
