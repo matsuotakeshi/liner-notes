@@ -21,7 +21,7 @@ int transfer_line_command(const char *s) {
     if (download_line_match(s).verb != DOWNLOAD_OTHER) {
         return 1;
     }
-    static const char *names[] = {"FILEPUTBLOCK", "FILEGETBLOCK", "FILECHECK",  "FILEMETA",
+    static const char *names[] = {"FILEPUTBLOCK", "FILEGETBLOCK", "FILECHECK",   "FILEMETA",
                                   "FILEGET",      "FILESTART",    "FILESTARTIN", "FILEPUT",
                                   "FILESTATUS",   "FILEFINISH",   "FILECANCEL"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
