@@ -623,9 +623,15 @@ class SessionBoundaries(unittest.TestCase):
         forbidden = {'session_internal.h', 'session_rtbbs.h', 'session_display.h', 'menu.h'}
         self.assertFalse(forbidden.intersection(reachable(source)))
         body = tokens(source.read_text(encoding='utf-8'))
-        for name in ('session_transfer_line', 'session_transfer_assign', 'session_transfer_helper_request'):
+        for name in (
+            'session_transfer_line',
+            'session_transfer_assign',
+            'session_transfer_helper_request',
+        ):
             self.assertRegex(body, rf'\b{name} \( [^;{{}}]+ \) \{{')
-        self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_display_\w+|session_submit\w*) \(')
+        self.assertNotRegex(
+            body, r'\b(?:rtbbs|session_impl_\w+|session_display_\w+|session_submit\w*) \('
+        )
         self.assertNotIn('-> presentation', body)
 
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
