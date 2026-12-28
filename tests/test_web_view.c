@@ -43,6 +43,54 @@ static void expect_frame(OperationResult *result, SessionResultView view, int ch
     free(session);
 }
 
+static void check_pages(OperationResult *result) {
+    Session *s = calloc(1, sizeof(*s));
+    if (!s) {
+        abort();
+    }
+    s->core.active = 1;
+    Frame frame = {0};
+    s->connection.io = (SessionIO){.write = check_frame, .context = &frame};
+    CheckTraversal *check = &s->connection.connector_check;
+    static const struct {
+        int found;
+        uint32_t next;
+        uint32_t cursor;
+        int finished;
+        const char *expected;
+    } cases[] = {
+        {0, 5, 12, 0, "false"},
+        {1, 8, 8, 0, "false"},
+        {1, 0, 0, 1, "true"},
+    };
+    check->active = 3;
+    check->cursor = 12;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char expected[160];
+        int n = snprintf(expected, sizeof(expected),
+                         "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"check\":"
+                         "{\"active\":true,\"finished\":%s}}}\r\n",
+                         cases[i].expected);
+        assert(n > 0 && (size_t)n < sizeof(expected));
+        frame = (Frame){.expected = expected};
+        strcpy(s->connection.connector_view_nonce, "42");
+        s->connection.connector_check_request = 1;
+        check->pending = 1;
+        result->feedback.page_found = cases[i].found;
+        result->feedback.page_next = cases[i].next;
+        SessionResultView view = {0};
+        view.status = cases[i].found ? SESSION_RESULT_OK : SESSION_RESULT_FAILED;
+        assert(session_impl_web_view_result(s, result, view));
+        assert(!s->connection.connector_check_request && !s->connection.connector_view_nonce[0]);
+        assert(!session_impl_web_view_result(s, result, view));
+        assert(frame.writes == 1 && s->core.active);
+        assert(!check->pending && check->active == 3 && check->cursor == cases[i].cursor);
+        assert(check->finished == cases[i].finished);
+    }
+    memset(result, 0, sizeof(*result));
+    free(s);
+}
+
 static void board_pages(OperationResult *result) {
     OperationPage *page = &result->page;
     SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
@@ -337,6 +385,7 @@ void web_view_test(void) {
     if (!result) {
         abort();
     }
+    check_pages(result);
     board_pages(result);
     file_board_frames(result);
     file_pages(result);
