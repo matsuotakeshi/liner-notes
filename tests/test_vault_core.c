@@ -195,6 +195,17 @@ static void board_group_access(Vault *v, const Principal *manager, const Princip
 
 /* Both rules belong to one value. A bad second rule cannot replace the first. */
 static void policy_value(void) {
+    assert(vault_text_valid("", 0, 1));
+    assert(!vault_text_valid("", 0, 0));
+    assert(!vault_text_valid("x", 0, 1));
+    assert(vault_text_valid("x", SIZE_MAX, 0));
+    assert(!vault_text_valid("a\nb", 3, 1));
+    const char scalar[] = "\xf0\x9f\x98\x80";
+    assert(vault_text_valid(scalar, 4, 0));
+    assert(!vault_text_valid(scalar, 3, 1));
+    assert(!vault_text_valid("\xf0\x9f\x98", 3, 1));
+    assert(!vault_text_valid("\xc2\x9f", 2, 1));
+
     VaultPolicy policy;
     char text[241];
     Principal member = {0};
