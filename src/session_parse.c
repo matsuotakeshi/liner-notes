@@ -156,8 +156,9 @@ int session_impl_find_arguments(const char *arg, BoardRequest *q) {
     if (!p)
         return 0;
     n = (size_t)(p - arg);
-    if (!n || n > 32 || !p[1] || !bounded_text_line(p + 1, 80))
+    if (!n || n > 32 || !p[1] || !bounded_text_line(p + 1, 80)) {
         return 0;
+    }
     memcpy(q->username, arg, n);
     q->username[n] = 0;
     strcpy(q->title, p + 1);
