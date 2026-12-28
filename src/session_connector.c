@@ -15,7 +15,6 @@
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -130,14 +129,11 @@ static void connector_link(Session *s, char *line) {
 }
 
 static void mail_transfer(Session *s, const char *command) {
+    SessionTransferLine transfer = {0};
     if (transfer_available(s)) {
-        SessionTransferLine transfer = session_transfer_line(command);
-        if (transfer.op == BOARD_MAIL_TRANSFER && transfer_line_command(transfer.body)) {
-            connector_transfer(s, transfer);
-            return;
-        }
+        transfer = session_transfer_mail_line(command);
     }
-    session_impl_queue_text(s, "ERR vault syntax\r\n");
+    connector_transfer(s, transfer);
 }
 
 static int block_length(const char *payload, uint32_t *bytes) {
@@ -185,10 +181,8 @@ static void finish_block(Session *s, ConnectorBlock *block) {
     }
     if (kind == CONNECTOR_LINK_BLOCK && !strncmp(command, "LINKAPPLY ", 10)) {
         connector_link(s, command);
-    } else if (kind == CONNECTOR_FILE_BLOCK &&
-               ((!rtbbs(s)->editor.editing && !strncmp(command, "FILEPUTBLOCK ", 13)) ||
-                !strncmp(command, "MFILEPUTBLOCK ", 14))) {
-        connector_transfer(s, session_transfer_line(command));
+    } else if (kind == CONNECTOR_FILE_BLOCK) {
+        connector_transfer(s, session_transfer_block_line(command, rtbbs(s)->editor.editing));
     } else if (kind == CONNECTOR_UPDATE_BLOCK) {
         session_impl_web_update(s, command);
         OPENSSL_cleanse(command, bytes);

@@ -16,6 +16,11 @@ typedef struct {
  * The connector must still validate the mail verb. No authorization is implied.
  */
 SessionTransferLine session_transfer_line(const char *line);
+/** CONNECTOR TRANSFER accepts only mail-prefixed transfer verbs. */
+SessionTransferLine session_transfer_mail_line(const char *line);
+/** A completed file block needs a PUTBLOCK verb and its separator.
+ * Set mail_only while editing. Both recognizers borrow the original line. */
+SessionTransferLine session_transfer_block_line(const char *line, int mail_only);
 /** Copy a recognized line into a fresh request, preserving session and transport fields. */
 void session_transfer_assign(BoardRequest *request, SessionTransferLine line);
 

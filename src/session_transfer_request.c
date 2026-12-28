@@ -1,5 +1,6 @@
 #include "session_io.h"
 #include "transfer_line.h"
+#include "command_word.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +14,24 @@ SessionTransferLine session_transfer_line(const char *line) {
         return (SessionTransferLine){'$', line};
     }
     return (SessionTransferLine){0};
+}
+
+SessionTransferLine session_transfer_mail_line(const char *line) {
+    SessionTransferLine transfer = session_transfer_line(line);
+    if (transfer.op != BOARD_MAIL_TRANSFER || !transfer_line_command(transfer.body)) {
+        return (SessionTransferLine){0};
+    }
+    return transfer;
+}
+
+SessionTransferLine session_transfer_block_line(const char *line, int mail_only) {
+    SessionTransferLine transfer = session_transfer_line(line);
+    const char *argument;
+    if (!transfer.op || (mail_only && transfer.op != BOARD_MAIL_TRANSFER) ||
+        !command_exact_argument(transfer.body, "FILEPUTBLOCK", &argument) || !argument) {
+        return (SessionTransferLine){0};
+    }
+    return transfer;
 }
 
 void session_transfer_assign(BoardRequest *request, SessionTransferLine line) {
