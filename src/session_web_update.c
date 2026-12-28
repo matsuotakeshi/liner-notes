@@ -410,50 +410,35 @@ static int article(OperationRequest *q, uint32_t board, uint32_t parent, uint32_
     return 1;
 }
 
-static int compose(Session *s, OperationRequest *q, const char *kind, uint32_t board, uint32_t id,
-                   int draft) {
-    if (!text_valid(q->body, 1))
-        return 0;
-    if (!strcmp(kind, "gather")) {
-        if (board || id || draft || *q->title || q->mail_attachments.count)
-            return 0;
-        q->op = '!';
-        q->action = 'g';
-        return 1;
-    }
-    if (!*q->title || !text_valid(q->title, 0))
-        return 0;
-    if (!strcmp(kind, "article"))
-        return *q->body && article(q, board ? board : s->core.board, id, 0, draft);
-    if (!strcmp(kind, "mail") || !strcmp(kind, "reply_mail")) {
-        if (board || id > CONTENT_ID_MAX || (*q->username != 0) == (id != 0) || !*q->body ||
-            (!strcmp(kind, "reply_mail")) != !!id || !member_login_characters(q->username))
-            return 0;
-        q->op = 'm';
-        q->action = draft ? 'w' : 's';
-        q->number = id;
-        return 1;
-    }
-    if (strcmp(kind, "editing") || board || id)
-        return 0;
-    SessionRtbbsState *ui = rtbbs(s);
+/** Resume from the session's editor target and revisions. Only submit_update
+ * may request editor completion, and only once the queue accepts the request. */
+static int resume_editor(const SessionRtbbsState *ui, uint32_t board, OperationRequest *q,
+                         int draft) {
     const OperationRequest *saved = &ui->editor.draft;
-    if (saved->op == 'm') {
-        if (!*q->body)
+    switch (saved->op) {
+    case 'm':
+        if (!*q->body) {
             return 0;
+        }
         q->op = 'm';
         q->action = draft ? 'W' : 'S';
         q->number = saved->number;
         q->cursor = saved->cursor;
         q->mail_revision = ui->mail_state.mail_revision;
-    } else if (saved->op == '?') {
-        if (draft || q->mail_attachments.count || !*q->body)
+        return 1;
+    case '?':
+        if (draft || q->mail_attachments.count || !*q->body) {
             return 0;
+        }
         q->op = '?';
         q->action = 'M';
-    } else if (saved->op == ')' || saved->op == '(' || saved->op == 'Y') {
-        if (q->mail_attachments.count)
+        return 1;
+    case ')':
+    case '(':
+    case 'Y':
+        if (q->mail_attachments.count) {
             return 0;
+        }
         q->op = saved->op;
         q->action = saved->action;
         q->number = saved->number;
@@ -464,10 +449,45 @@ static int compose(Session *s, OperationRequest *q, const char *kind, uint32_t b
             }
             prefix_path(q, saved->title, strlen(saved->title), body);
         }
-    } else if (!*q->body ||
-               !article(q, s->core.board, saved->number, ui->editor.draft_revision, draft))
+        return 1;
+    default:
+        return *q->body && article(q, board, saved->number, ui->editor.draft_revision, draft);
+    }
+}
+
+static int compose(const Session *s, OperationRequest *q, const char *kind, uint32_t board, uint32_t id,
+                   int draft) {
+    if (!text_valid(q->body, 1)) {
         return 0;
-    return 1;
+    }
+    if (!strcmp(kind, "gather")) {
+        if (board || id || draft || *q->title || q->mail_attachments.count) {
+            return 0;
+        }
+        q->op = '!';
+        q->action = 'g';
+        return 1;
+    }
+    if (!*q->title || !text_valid(q->title, 0)) {
+        return 0;
+    }
+    if (!strcmp(kind, "article")) {
+        return *q->body && article(q, board ? board : s->core.board, id, 0, draft);
+    }
+    if (!strcmp(kind, "mail") || !strcmp(kind, "reply_mail")) {
+        if (board || id > CONTENT_ID_MAX || (*q->username != 0) == (id != 0) || !*q->body ||
+            (!strcmp(kind, "reply_mail")) != !!id || !member_login_characters(q->username)) {
+            return 0;
+        }
+        q->op = 'm';
+        q->action = draft ? 'w' : 's';
+        q->number = id;
+        return 1;
+    }
+    if (strcmp(kind, "editing") || board || id) {
+        return 0;
+    }
+    return resume_editor(rtbbs_const(s), s->core.board, q, draft);
 }
 
 /* Validate the typed values before changing any session-local option. */
