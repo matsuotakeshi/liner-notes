@@ -147,30 +147,38 @@ static int check_command(Session *s, const char *line) {
     return 1;
 }
 
+/* The board-specific and global operations share the exact confirmation
+ * suffix, but store their group numbers in different request fields. */
+static int confirmed_group_change(const char *arg, uint32_t *from, uint32_t *to) {
+    const char *tail;
+    return session_impl_number_arg(arg, from, &tail) && *tail == ' ' &&
+           session_impl_number_arg(tail + 1, to, &tail) && !strcmp(tail, " CONFIRM");
+}
+
 static int board_group_command(Session *s, const char *line) {
-    if (strncmp(line, "SIGOPGROUP ", 11) && strncmp(line, "BOARDGROUP ", 11)) {
+    const char *arg;
+    int sigop = command_exact_argument(line, "SIGOPGROUP", &arg);
+    if ((!sigop && !command_exact_argument(line, "BOARDGROUP", &arg)) || !arg) {
         return 0;
     }
     BoardRequest q = {0};
     q.op = '}';
-    q.action = *line == 'S' ? 'G' : 'g';
+    q.action = sigop ? 'G' : 'g';
     const char *tail;
-    if (!session_impl_number_arg(line + 11, &q.number, &tail) || *tail != ' ' ||
-        !session_impl_number_arg(tail + 1, &q.cursor, &tail)) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
+    if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ') {
+        goto invalid;
     }
-    if (q.action == 'g') {
-        if (*tail != ' ' || !session_impl_number_arg(tail + 1, &q.audit_actor, &tail) ||
-            strcmp(tail, " CONFIRM")) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
+    if (sigop) {
+        if (!session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail) {
+            goto invalid;
         }
-    } else if (*tail) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
+    } else if (!confirmed_group_change(tail + 1, &q.cursor, &q.audit_actor)) {
+        goto invalid;
     }
     session_impl_submit(s, &q);
+    return 1;
+invalid:
+    session_impl_emit(s, "ERR command\r\n");
     return 1;
 }
 
@@ -317,10 +325,8 @@ static int profile_edit_command(Session *s, const char *line) {
     } else if (command == PROFILE_BUFFER_CLEAR) {
         q.action = 'C';
     } else if (command == PROFILE_GROUP_MOVE) {
-        const char *tail;
         q.action = 'G';
-        if (!session_impl_number_arg(arg, &q.number, &tail) || *tail != ' ' ||
-            !session_impl_number_arg(tail + 1, &q.cursor, &tail) || strcmp(tail, " CONFIRM")) {
+        if (!confirmed_group_change(arg, &q.number, &q.cursor)) {
             goto bad_profile;
         }
     } else if (!parse_profile_fields(command, arg, &q)) {
