@@ -25,6 +25,9 @@ static void line_bounds(void) {
     assert(!bounded_text_fits(NULL, 0) && !bounded_text_line(NULL, 0));
     assert(bounded_text_fits("", 0) && bounded_text_line("", 0));
     assert(!bounded_text_fits("a", 0) && !bounded_text_line("a", 0));
+    assert(!bounded_text_pipe_field(NULL, 0));
+    assert(bounded_text_pipe_field("", 0));
+    assert(!bounded_text_pipe_field("a|b", 3));
     assert(!bounded_text_multiline(NULL, 0));
     assert(bounded_text_multiline("", 0));
     assert(bounded_text_multiline("A\r\nB\t", 5));
@@ -37,6 +40,8 @@ static void line_bounds(void) {
         assert(!bounded_text_multiline(pair, 1));
         assert(bounded_text_multiline(pair, 2) == allowed);
         assert(bounded_text_line(pair, 2) == (byte >= 32 && byte != 127));
+        assert(!bounded_text_pipe_field(pair, 1));
+        assert(bounded_text_pipe_field(pair, 2) == (byte >= 32 && byte != 127 && byte != '|'));
     }
 }
 
