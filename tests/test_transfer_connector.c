@@ -141,6 +141,17 @@ int main(void) {
     assert(!transfer_line_file_id("7 "));
     assert(!transfer_line_file_id("0"));
     assert(!transfer_line_file_id(""));
+    const char *tickets[] = {"FILEOPEN", "FILEFETCH", "FILEFETCHBLOCK", "FILEDONE", "FILEABORT"};
+    for (size_t i = 0; i < sizeof(tickets) / sizeof(tickets[0]); i++) {
+        char line[64];
+        assert(transfer_line_command(tickets[i]));
+        snprintf(line, sizeof(line), "%s ", tickets[i]);
+        assert(transfer_line_command(line));
+        snprintf(line, sizeof(line), "%sX arg", tickets[i]);
+        assert(!transfer_line_command(line));
+        snprintf(line, sizeof(line), "%s\targ", tickets[i]);
+        assert(!transfer_line_command(line));
+    }
     assert(!transfer_line_command("FILEFETCHB"));
     assert(!transfer_line_command("FILEDONE\t7"));
     assert(transfer_line_command("FILEFETCHBLOCK 7 0"));

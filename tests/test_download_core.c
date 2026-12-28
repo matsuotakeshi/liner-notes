@@ -524,6 +524,45 @@ static void test_protocol_receipts(void) {
     }
 }
 
+/* The transfer router also admits bare verbs. The ticket worker takes
+ * ownership only after a space, then checks access before parsing arguments. */
+static void test_download_dispatch(void) {
+    reset();
+    Principal nobody = {0};
+    static const char *verbs[] = {"FILEOPEN", "FILEFETCH", "FILEFETCHBLOCK", "FILEDONE",
+                                  "FILEABORT"};
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+        char command[64], output[64] = "untouched";
+        const char *suffix[] = {"", "X arg", "\targ"};
+        for (size_t j = 0; j < sizeof(suffix) / sizeof(suffix[0]); j++) {
+            snprintf(command, sizeof(command), "%s%s", verbs[i], suffix[j]);
+            int failed = 1;
+            uint32_t file = 9;
+            assert(!downloads_command_result(vault, &nobody, command, "LINE", output,
+                                             sizeof(output), &failed, &file));
+            assert(!failed && !file && !strcmp(output, "untouched"));
+        }
+        snprintf(command, sizeof(command), "%s ", verbs[i]);
+        ready = 0;
+        assert(downloads_command(vault, &nobody, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault storage\r\n"));
+        ready = 1;
+        assert(downloads_command(vault, &nobody, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault denied\r\n"));
+        assert(downloads_command(vault, &alice, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault syntax\r\n"));
+    }
+    char output[128];
+    assert(!downloads_command(vault, &alice, "FILEGET 1 0", "LINE", output, sizeof(output)));
+    assert(!downloads_command(vault, &alice, "fileopen 1", "LINE", output, sizeof(output)));
+    assert(downloads_command(vault, &alice, "FILEOPEN  1", "LINE", output, sizeof(output)));
+    char token[33], command[64];
+    assert(sscanf(output, "DOWNLOAD %32s", token) == 1);
+    snprintf(command, sizeof(command), "FILEABORT %s", token);
+    assert(downloads_command(vault, &alice, command, "LINE", output, sizeof(output)));
+    assert(!strcmp(output, "DOWNLOAD ABORTED\r\n"));
+}
+
 static void test_command_responses(void) {
     reset();
     hash_byte = 0xaf;
@@ -608,6 +647,7 @@ int main(void) {
     test_block_boundary();
     test_report_access();
     test_history_and_stats();
+    test_download_dispatch();
     test_command_responses();
     test_protocol_receipts();
     return 0;
