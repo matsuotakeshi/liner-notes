@@ -160,6 +160,60 @@ static void upload_frames(OperationResult *result) {
     }
 }
 
+static void field_frames(OperationResult *result) {
+    OperationPage *page = &result->page;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_PREFERENCES;
+    page->data.preferences.language = 1;
+    expect_frame(
+        result, view, 0,
+        "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+        "\"kind\":\"fields\",\"title\":\"PREFS\",\"fields\":[[\"status\",\"NONE\"]]}}}\r\n");
+    page->data.preferences.present = 1;
+    page->data.preferences.editor = 1;
+    page->data.preferences.columns = 42;
+    page->data.preferences.rows = 24;
+    expect_frame(
+        result, view, 0,
+        "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+        "\"kind\":\"fields\",\"title\":\"PREFS\",\"fields\":[[\"language\",\"en\"],"
+        "[\"pager\",\"OFF\"],[\"editor\",\"LINE\"],[\"columns\",\"42\"],[\"rows\",\"24\"]]}}}\r\n");
+
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_APPLICATION;
+    MemberApplication *application = &page->data.application;
+    application->profile.user = 2;
+    strcpy(application->profile.name, "user");
+    strcpy(application->notes.values[0], "absent");
+    application->notes.present[1] = 1;
+    strcpy(application->notes.values[1], "ok\n");
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+                 "\"kind\":\"fields\",\"title\":\"APPLICATION\",\"fields\":["
+                 "[\"user\",\"2\"],[\"login\",\"user\"],[\"HANDLE\",\"\"],[\"BIO\",\"\"],"
+                 "[\"LOCATION\",\"\"],[\"OCCUPATION\",\"\"],[\"INTERESTS\",\"\"],"
+                 "[\"WEBSITE\",\"\"],[\"CONTACT\",\"\"],[\"MACHINE\",\"\"],[\"BIRTHDAY\",\"\"],"
+                 "[\"REALNAME\",\"\"],[\"KANA\",\"\"],[\"ADDRESS\",\"\"],[\"PHONE\",\"\"],"
+                 "[\"SYSOPNOTE\",\"ok\\u000a\"]]}}}\r\n");
+
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_DETAIL;
+    VaultQueryDetail *file = &page->data.file_detail;
+    file->entry.id = 7;
+    file->entry.size = 21;
+    strcpy(file->entry.name, "a\"b");
+    strcpy(file->entry.description, "a\tb");
+    strcpy(file->protocol, "Z");
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{"
+                 "\"kind\":\"fields\",\"title\":\"FILE\",\"fields\":["
+                 "[\"file\",\"7\"],[\"bytes\",\"21\"],[\"sha256\","
+                 "\"0000000000000000000000000000000000000000000000000000000000000000\"],"
+                 "[\"name\",\"a\\\"b\"],[\"description\",\"a\\u0009b\"],[\"publisher\",\"\"],"
+                 "[\"category\",\"-\"],[\"ASCII\",\"OFF\"],[\"protocol\",\"Z\"]]}}}\r\n");
+}
+
 static void report_frames(OperationResult *result) {
     OperationPage *page = &result->page;
     SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
@@ -272,6 +326,7 @@ void web_view_test(void) {
     file_board_frames(result);
     file_pages(result);
     upload_frames(result);
+    field_frames(result);
     report_frames(result);
     memset(result, 0, sizeof(*result));
     content_frames(result);
