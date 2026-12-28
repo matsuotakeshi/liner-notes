@@ -206,6 +206,46 @@ static void upload_limits(const Principal *actor) {
     }
 }
 
+static VaultResult check_upload_bytes(void *context, const Principal *actor, const TransferRequest *q,
+                                      TransferReply *reply) {
+    unsigned *calls = context;
+    (void)reply;
+    assert(actor && q->operation == TRANSFER_WRITE && q->count == 6145);
+    for (size_t i = 0; i < 3072; i++) {
+        assert(q->bytes[i] == 0 && q->bytes[i + 3072] == 255);
+    }
+    assert(q->bytes[6144] == 1);
+    (*calls)++;
+    return VAULT_DENIED;
+}
+
+static void upload_quartets(const Principal *actor) {
+    char line[8300] = "FILEPUTBLOCK 7 0 ";
+    char *body = line + strlen(line);
+    memset(body, 'A', 4096);
+    memset(body + 4096, '/', 4096);
+    strcpy(body + 8192, "AQ==");
+    unsigned calls = 0;
+    TransferBackend backend = {&calls, check_upload_bytes};
+    char out[64];
+    assert(transfer_line_result(backend, actor, line, out, sizeof(out), NULL) == VAULT_DENIED);
+    /* Mid-stream padding, a damaged later group, whitespace and nonzero
+     * pad bits must never publish a partially decoded request. */
+    static const struct {
+        size_t index;
+        char value;
+    } bad[] = {{4095, '='}, {4096, '\t'}, {8100, '!'}, {8191, '='}, {8193, 'R'}, {8195, '\n'}};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char *at = body + bad[i].index;
+        char saved = *at;
+        *at = bad[i].value;
+        assert(transfer_line_result(backend, actor, line, out, sizeof(out), NULL) == VAULT_INVALID);
+        assert(!strcmp(out, "ERR vault syntax\r\n"));
+        *at = saved;
+    }
+    assert(calls == 1);
+}
+
 static VaultResult read_ff(void *context, const Principal *actor, const TransferRequest *q,
                            TransferReply *reply) {
     size_t count = *(size_t *)context;
@@ -274,6 +314,7 @@ int main(void) {
     check_frames(&p);
     command_shapes(&p);
     upload_limits(&p);
+    upload_quartets(&p);
     block_replies(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
