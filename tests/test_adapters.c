@@ -2021,6 +2021,43 @@ static void filer_upload_prompts(void) {
     free(wwiv);
 }
 
+/* A bare D/P opens a question. Only a prompted Q cancels it. Calendar
+ * validity belongs to the worker, so even ten non-date bytes reach the queue. */
+static void wwiv_pds_answers(Session *session, WwivUi *ui, Memory *output) {
+    static const struct {
+        char key;
+        const char *value;
+        int submits;
+    } cases[] = {{'D', "17", 1},         {'D', "4294967296", 0}, {'D', "Q", 0},
+                 {'P', "2024-02-29", 1}, {'P', "abcdefghij", 1}, {'P', "short", 0},
+                 {'P', "Q", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char raw[32];
+        strcpy(raw, cases[i].value);
+        WwivCommand command = {{cases[i].key, 0}, raw};
+        for (int prompt = 0; prompt <= 1; prompt++) {
+            ui->question = WWIV_NO_QUESTION;
+            ui->target_id = 8;
+            reset(output);
+            if (prompt) {
+                command.argument = "";
+                wwiv_pds_line(session, command);
+                assert(ui->question == (cases[i].key == 'D' ? WWIV_FILE_ID : WWIV_FILE_DATE));
+                assert(wwiv_pds_question(session, wwiv_command(raw), raw));
+            } else {
+                wwiv_pds_line(session, command);
+            }
+            int download = cases[i].key == 'D' && cases[i].submits;
+            assert(ui->question == (download ? WWIV_PROTOCOL : WWIV_NO_QUESTION));
+            assert(ui->target_id == (download ? 17u : 8u));
+            assert((strstr((char *)output->data, "Request unavailable") != NULL) ==
+                   cases[i].submits);
+            assert((output->size == 0) == (prompt && !strcmp(raw, "Q")));
+            assert(session->core.pending && ui->common.job == JOB_MAIL);
+        }
+    }
+}
+
 /* WWIV selects the protocol before checking XMODEM metadata. Only valid
  * combined arguments reach the busy queue. No transfer may start there. */
 static void wwiv_upload_answers(void) {
@@ -2041,6 +2078,8 @@ static void wwiv_upload_answers(void) {
     ui->common.screen = FILER_SCREEN;
     ui->common.language = LANGUAGE_EN;
     ui->common.job = JOB_MAIL;
+    wwiv_pds_answers(&session, ui, &output);
+    ui->target_id = 0;
     ui->file_upload = 1;
     static const struct {
         char key;
