@@ -573,13 +573,19 @@ void session_rtbbs_transfer_receipt(Session *s, uint32_t file) {
 static const char *transfer_detail_text(DisplayScreen screen, int japanese) {
     switch (screen) {
     case DISPLAY_TRANSFER_RESUME_NO_PENDING:
-        return japanese ? "再開できる中断データがありません。登録先ボードを確認してください。" : "No interrupted transfer in this board. Check the original destination.";
+        return japanese ? "再開できる中断データがありません。登録先ボードを確認してください。"
+                        : "No interrupted transfer in this board. Check the original destination.";
     case DISPLAY_TRANSFER_RESUME_MISMATCH:
-        return japanese ? "再開時の説明文または単一／一括の指定が一致しません。説明文を省略すると保存済みの説明を使います。" : "Resume description or single/batch mode differs. Omit the description to reuse the saved value.";
+        return japanese
+                   ? "再開時の説明文または単一／一括の指定が一致しません。説明文を省略すると保存済みの説明を使います。"
+                   : "Resume description or single/batch mode differs. Omit the description to reuse the saved value.";
     case DISPLAY_TRANSFER_RESUME_RECEIVER:
-        return japanese ? "受信プログラムの再開検証記録がないか一致しません。管理者は liner-notes-check-resume を実行してください。" : "Resume receiver verification is missing or stale. Ask the administrator to run liner-notes-check-resume.";
+        return japanese
+                   ? "受信プログラムの再開検証記録がないか一致しません。管理者は liner-notes-check-resume を実行してください。"
+                   : "Resume receiver verification is missing or stale. Ask the administrator to run liner-notes-check-resume.";
     case DISPLAY_TRANSFER_TIMEOUT:
-        return japanese ? "転送がタイムアウトしました。受信中はデータの増加がない場合に停止します。" : "Transfer timed out. Reception stops when file data makes no progress.";
+        return japanese ? "転送がタイムアウトしました。受信中はデータの増加がない場合に停止します。"
+                        : "Transfer timed out. Reception stops when file data makes no progress.";
     default:
         return "";
     }
@@ -590,7 +596,8 @@ void session_rtbbs_zmodem_finish(Session *s, int success, unsigned id, uint64_t 
     s->connection.zmodem = 0;
     s->connection.zmodem_start = 0;
     unsigned protocol = s->connection.zmodem_protocol;
-    const char *name = protocol == PROTOCOL_MLINK ? "M-LINK" : transfer_protocol_name(protocol, TRANSFER_UPPER);
+    const char *name =
+        protocol == PROTOCOL_MLINK ? "M-LINK" : transfer_protocol_name(protocol, TRANSFER_UPPER);
     if (!name) {
         name = "?";
     }

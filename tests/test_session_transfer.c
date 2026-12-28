@@ -410,9 +410,12 @@ static void helper_requests(void) {
 }
 
 static void transfer_error_screens(void) {
-    const DisplayScreen expected[] = {
-        DISPLAY_TRANSFER_FAILED, DISPLAY_TRANSFER_RECOVERY, DISPLAY_TRANSFER_RESUME_NO_PENDING,
-        DISPLAY_TRANSFER_RESUME_MISMATCH, DISPLAY_TRANSFER_RESUME_RECEIVER, DISPLAY_TRANSFER_TIMEOUT};
+    const DisplayScreen expected[] = {DISPLAY_TRANSFER_FAILED,
+                                      DISPLAY_TRANSFER_RECOVERY,
+                                      DISPLAY_TRANSFER_RESUME_NO_PENDING,
+                                      DISPLAY_TRANSFER_RESUME_MISMATCH,
+                                      DISPLAY_TRANSFER_RESUME_RECEIVER,
+                                      DISPLAY_TRANSFER_TIMEOUT};
     for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
         assert(session_display_transfer_error((int)i) == expected[i]);
     }
