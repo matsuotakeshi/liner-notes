@@ -2,6 +2,7 @@
 #include "mail_query.h"
 #include "traversal_protocol.h"
 #include "vault_commands.h"
+#include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -36,9 +37,10 @@ void session_check_page_request(OperationRequest *request, const CheckTraversal 
         request->op = 'Y';
         request->action = VAULT_CMD_NEWS;
         request->number = check->cursor;
-        snprintf(request->body, sizeof(request->body), "%s%s@%llu:%llu", check->key,
-                 *check->key ? "|" : "", (unsigned long long)check->since,
-                 (unsigned long long)check->until);
+        char window[SESSION_VAULT_WINDOW_BYTES];
+        session_vault_news_window(window, check->since, check->until);
+        snprintf(request->body, sizeof(request->body), "%s%s%s", check->key, *check->key ? "|" : "",
+                 window);
     }
 }
 

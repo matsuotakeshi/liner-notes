@@ -8,7 +8,19 @@
 #include "operation.h"
 #include "bounded_text.h"
 #include "vault_types.h"
+#include <stdio.h>
 #include <string.h>
+
+/** Two decimal uint64_t values, '@', ':' and the terminating NUL. */
+enum { SESSION_VAULT_WINDOW_BYTES = 2 * 20 + 3 };
+
+/** Format the worker's news filter only. CHECK can omit the scope while
+ * WWIV delegates the directory prefix (including the root marker) to MMM. */
+static inline void session_vault_news_window(char window[SESSION_VAULT_WINDOW_BYTES],
+                                             uint64_t since, uint64_t until) {
+    snprintf(window, SESSION_VAULT_WINDOW_BYTES, "@%llu:%llu", (unsigned long long)since,
+             (unsigned long long)until);
+}
 
 /**
  * @brief Write path|value and a terminator, including for empty values.

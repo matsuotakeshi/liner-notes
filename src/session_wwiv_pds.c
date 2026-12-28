@@ -3,7 +3,7 @@
 #include "mmm_input.h"
 #include "vault_commands.h"
 #include "session_transfer_keys.h"
-#include <stdio.h>
+#include "session_vault_request.h"
 
 void wwiv_pds_menu(Session *s) {
     if (wwiv_view(s)->pds_batch)
@@ -41,11 +41,10 @@ static void enter_dir(Session *s, uint32_t number) {
 static void files_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
     const MmmUi *m = &u->common;
-    char window[sizeof(m->file_filter)];
+    char window[SESSION_VAULT_WINDOW_BYTES];
     const char *filter = NULL;
     if (m->file_action == VAULT_CMD_NEWS) {
-        snprintf(window, sizeof(window), "@%llu:18446744073709551615",
-                 (unsigned long long)u->file_since);
+        session_vault_news_window(window, u->file_since, UINT64_MAX);
         filter = window;
     } else if (m->file_action == VAULT_CMD_SEARCH_NAME ||
                m->file_action == VAULT_CMD_SEARCH_DESCRIPTION) {
