@@ -163,7 +163,11 @@ static void selected_protocol_arguments(Session *s) {
     expect_reply(s, "DOWNLOAD\t7", NULL);
     expect_reply(s, "DOWNLOAD ", syntax);
     expect_reply(s, "DOWNLOAD 2147483647", syntax);
+    unsigned protocol = s->connection.zmodem_protocol;
+    uint32_t prior_id = s->connection.zmodem_id;
     expect_reply(s, "DOWNLOAD 7 name", syntax);
+    expect_reply(s, "DOWNLOAD 7 ", syntax);
+    assert(s->connection.zmodem_protocol == protocol && s->connection.zmodem_id == prior_id);
     expect_reply(s, "UPLOAD bad\tname", syntax);
     assert(!s->connection.zmodem_start && s->connection.zmodem_receive == VAULT_UPLOAD_BATCH);
     assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
@@ -179,6 +183,9 @@ static void selected_protocol_arguments(Session *s) {
     text[512] = 0;
     assert(!expect_request(s, line, '@', BOARD_BINARY_VAULT)->number);
     assert(!strcmp(s->connection.zmodem_text, text));
+    assert(expect_request(s, "DOWNLOAD 2147483646", '@', BOARD_BINARY_VAULT)->number ==
+           2147483646u);
+    assert(s->connection.zmodem_id == 2147483646u && !s->connection.zmodem_text[0]);
     assert(expect_request(s, "DOWNLOAD 17", '@', BOARD_BINARY_VAULT)->number == 17);
     assert(s->connection.zmodem_protocol == s->connection.transfer_protocol);
     assert(s->connection.zmodem_receive == VAULT_DOWNLOAD && s->connection.zmodem_id == 17);

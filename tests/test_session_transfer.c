@@ -94,6 +94,8 @@ static void start_commands(Session *s) {
         int mail;
     } cases[] = {
         {"ZDOWNLOAD 2147483646 Alt Name", ROUTE_TRANSFER, 0, VAULT_ID_MAX, "Alt Name", 0},
+        {"ZDOWNLOAD 7 ", ROUTE_TRANSFER, 0, 7, "", 0},
+        {"ZDOWNLOAD 7  named", ROUTE_TRANSFER, 0, 7, " named", 0},
         {"ZUPLOAD", ROUTE_TRANSFER, 1, 0, "", 0},
         {"ZUPLOAD  name", ROUTE_TRANSFER, 1, 0, " name", 0},
         {"ZUPLOADIN games|Title", ROUTE_TRANSFER, 3, 0, "games|Title", 0},
@@ -117,6 +119,12 @@ static void start_commands(Session *s) {
         assert(s->connection.zmodem_id == cases[i].id);
         assert(!strcmp(s->connection.zmodem_text, cases[i].text));
     }
+    unsigned previous = s->connection.transfer_protocol;
+    s->connection.transfer_protocol = 1;
+    TransferTrace trace = run_command(s, "ZDOWNLOAD 7", ROUTE_TRANSFER);
+    assert(trace.op == '@' && !trace.number && s->connection.zmodem_id == 7);
+    assert(!s->connection.zmodem_protocol && s->connection.transfer_protocol == 1);
+    s->connection.transfer_protocol = previous;
 }
 
 static void argument_limits(Session *s) {
