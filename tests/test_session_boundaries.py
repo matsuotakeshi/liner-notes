@@ -802,6 +802,7 @@ class SessionBoundaries(unittest.TestCase):
             return
         for name, path in (
             ('vault_bridge.c', 'VAULT_REPLY_COMMAND'),
+            ('vault_bridge.c', 'VAULT_REPLY_BINARY'),
             ('board_mail.c', 'VAULT_REPLY_MAIL_CONTROL'),
             ('transfer_line.c', 'VAULT_REPLY_TRANSFER'),
         ):

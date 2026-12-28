@@ -223,7 +223,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
     } else if (q->operation == TRANSFER_START) {
         snprintf(out, capacity, "UPLOAD %u\r\n", reply->id);
     } else if (q->operation == TRANSFER_WRITE) {
-        snprintf(out, capacity, "RECEIVED %u %u\r\n", q->id, reply->received);
+        vault_reply_received(out, capacity, q->id, reply->received);
     } else if (q->operation == TRANSFER_STATUS) {
         hex_lower_encode(digest, reply->upload.sha256, sizeof(reply->upload.sha256));
         snprintf(out, capacity, "UPLOADSTATUS %u %s %u %u %s\r\n", q->id,
@@ -234,7 +234,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
     } else if (q->operation == TRANSFER_CHECK) {
         snprintf(out, capacity, "FILEBOARD READY\r\n");
     } else {
-        snprintf(out, capacity, "UPLOAD CANCELLED %u\r\n", q->id);
+        vault_reply_cancelled(out, capacity, q->id);
     }
     return VAULT_OK;
 }

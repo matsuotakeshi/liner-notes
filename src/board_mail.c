@@ -109,7 +109,7 @@ static void mail_transfer_control(const BoardRequest *q, BoardResult *r,
     } else if (operation == TRANSFER_STATUS) {
         OPERATION_PAGE(r, UPLOAD, upload, reply.upload);
     } else {
-        snprintf(r->text, sizeof(r->text), "UPLOAD CANCELLED %u\r\n", id);
+        vault_reply_cancelled(r->text, sizeof(r->text), id);
     }
 }
 

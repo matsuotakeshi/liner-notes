@@ -45,29 +45,27 @@ typedef struct {
     const char *argument;
 } VaultCommand;
 
-static void fail(BoardResult *response, const char *message) {
+static void fail_line(BoardResult *response, const char *line) {
     response->feedback.failed = 1;
-    snprintf(response->text, sizeof(response->text), "%s\r\n", message);
+    snprintf(response->text, sizeof(response->text), "%s", line);
 }
 
 /** Resolve on each operation, including individual transfer chunks. */
 static int resolve_principal(IdentityProvider identity, uint32_t user, uint32_t epoch,
                              Principal *principal, BoardResult *response) {
     if (!store) {
-        fail(response, "ERR vault disabled");
+        fail_line(response, "ERR vault disabled\r\n");
         return 0;
     }
     if (!identity.resolve || !identity.resolve(identity.context, user, epoch, principal)) {
-        fail(response, "ERR login required");
+        fail_line(response, "ERR login required\r\n");
         return 0;
     }
     return 1;
 }
 
 static void vault_error(BoardResult *response, VaultResult result) {
-    response->feedback.failed = 1;
-    snprintf(response->text, sizeof(response->text), "%s",
-             vault_error_line(result, VAULT_REPLY_COMMAND));
+    fail_line(response, vault_error_line(result, VAULT_REPLY_COMMAND));
 }
 
 /** Command failures have a different wire contract from binary transfers. */
@@ -235,7 +233,7 @@ static void change_board(const VaultCommand *cmd, BoardResult *response) {
     VaultBoardUpdate update = vault_manage_board(store, cmd->principal, path, field, value);
     /* The options have already been saved. Do not repeat the mutation. */
     if (field == VAULT_BOARD_OPTIONS && update.retention_failed) {
-        fail(response, "ERR vault log storage");
+        fail_line(response, "ERR vault log storage\r\n");
         return;
     }
     board_result(response, update.result);
@@ -588,7 +586,7 @@ static void download_report(const VaultCommand *cmd, BoardResult *response) {
             return;
         }
     }
-    fail(response, "ERR download report unavailable");
+    fail_line(response, "ERR download report unavailable\r\n");
 }
 
 /** Return consumed source bytes, not output bytes. Leave a split character
@@ -827,14 +825,13 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     memcpy(request.bytes, input->body, request.count);
     VaultResult result = backend.execute(backend.context, &principal, &request, &reply);
     if (result != VAULT_OK) {
-        /* The binary protocol reports a limit as storage, unlike line commands. */
-        vault_error(response, result == VAULT_LIMIT ? VAULT_STORAGE : result);
+        fail_line(response, vault_error_line(result, VAULT_REPLY_BINARY));
         return;
     }
     if (request.operation == TRANSFER_STATUS) {
         OPERATION_PAGE(response, UPLOAD, upload, reply.upload);
     } else if (request.operation == TRANSFER_CANCEL) {
-        snprintf(response->text, sizeof(response->text), "UPLOAD CANCELLED %u\r\n", request.id);
+        vault_reply_cancelled(response->text, sizeof(response->text), request.id);
     } else if (request.operation == TRANSFER_READ) {
         unsigned char *data = (unsigned char *)response->text;
         data[0] = 'D';
@@ -843,7 +840,7 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
         memcpy(data + BINARY_V1_FILE_HEADER, reply.bytes, reply.count);
         response->binary_size = (unsigned)(BINARY_V1_FILE_HEADER + reply.count);
     } else {
-        snprintf(response->text, sizeof(response->text), "RECEIVED %u %u\r\n", input->number,
-                 reply.received);
+        vault_reply_received(response->text, sizeof(response->text), input->number,
+                             reply.received);
     }
 }
