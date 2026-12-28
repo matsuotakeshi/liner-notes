@@ -5,8 +5,7 @@
 enum { CHAT_SEND_INTERVAL_MS = 500, CHAT_CALL_INTERVAL_MS = 30000 };
 
 int chat_core_text_valid(const char *text) {
-    size_t size = strlen(text);
-    return size && size <= CHAT_TEXT && utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
+    return utf8_plain_bounded(text, CHAT_TEXT, UTF8_SINGLE_LINE) && *text;
 }
 
 static ChatPeer *find_peer(ChatCore *core, unsigned long id) {

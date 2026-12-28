@@ -474,7 +474,8 @@ check: test-article-core
 
 # Account Core tests: no terminal, credentials or live database.
 runtime test-adapters: src/utf8_plain.h
-test-ui-format test-vault-bridge: src/utf8_plain.h src/utf8_scalar.h
+test-ui-format test-vault-bridge: src/utf8_plain.h src/utf8_scalar.h src/bounded_text.h
+test-member-fields test-form-flow-core: src/bounded_text.h
 test-terminal-policy test-terminal-codec test-mmm-input: src/utf8_scalar.h
 .PHONY: test-member-fields
 test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fields.h src/content_limits.h src/date_filter.h src/utf8_scalar.h src/utf8_plain.h
@@ -745,7 +746,7 @@ test-chat-preference-protocol: tests/test_chat_preference_protocol.c src/chat_pr
 check: test-chat-preference-protocol
 
 runtime test-adapters test-chat: src/chat_core.h src/chat_types.h
-test-chat test-chat-core test-conference-core test-big-model-input: src/utf8_scalar.h src/utf8_plain.h
+test-chat test-chat-core test-conference-core test-big-model-input: src/utf8_scalar.h src/utf8_plain.h src/bounded_text.h
 .PHONY: test-chat-core
 test-chat-core: tests/test_chat_core.c src/chat_core.c src/chat_core.h src/chat_types.h src/chat_preferences.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_chat_core.c src/chat_core.c -o test-chat-core

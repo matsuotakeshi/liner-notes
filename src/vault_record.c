@@ -279,8 +279,7 @@ _Static_assert(VAULT_GUIDE_LIVE_BYTES + 1 <= sizeof(((VaultEvent *)0)->after), "
 _Static_assert(VAULT_GUIDE_COPY_BYTES <= VAULT_GUIDE_LIVE_BYTES, "guide copy buffer");
 
 int vault_guide_valid(const char *s) {
-    size_t n = bounded_text_length(s, VAULT_GUIDE_BYTES + 1);
-    return n <= VAULT_GUIDE_BYTES && utf8_plain_valid(s, n, UTF8_MULTILINE);
+    return utf8_plain_bounded(s, VAULT_GUIDE_BYTES, UTF8_MULTILINE);
 }
 
 static int guide_begin(VaultGuideReader *reader, const VaultEvent *event) {

@@ -90,9 +90,7 @@ int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t 
 }
 
 int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
-    size_t size = strlen(text);
-    return size <= maximum && (allow_empty || size) &&
-           utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
+    return utf8_plain_bounded(text, maximum, UTF8_SINGLE_LINE) && (allow_empty || *text);
 }
 
 int vault_file_name_valid(const char *name) {

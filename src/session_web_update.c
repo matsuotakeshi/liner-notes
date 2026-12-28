@@ -42,8 +42,7 @@ static void update_reply(Session *s, const char *nonce, const char *text, int ok
 static int text_valid(const char *text, int multiline) {
     size_t maximum = (size_t)ln_limit("INPUT", INPUT_LINE_MAX);
     if (!multiline) {
-        size_t length = strlen(text);
-        return length <= maximum && utf8_plain_valid(text, length, UTF8_SINGLE_LINE);
+        return utf8_plain_bounded(text, maximum, UTF8_SINGLE_LINE);
     }
     while (*text) {
         const char *end = strchr(text, '\r');

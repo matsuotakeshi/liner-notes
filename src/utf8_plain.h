@@ -5,6 +5,7 @@
 #ifndef LINER_UTF8_PLAIN_H
 #define LINER_UTF8_PLAIN_H
 
+#include "bounded_text.h"
 #include "utf8_scalar.h"
 
 typedef enum { UTF8_SINGLE_LINE, UTF8_MULTILINE } Utf8LineMode;
@@ -36,6 +37,18 @@ static inline int utf8_plain_valid(const char *text, size_t size, Utf8LineMode m
         size -= length;
     }
     return 1;
+}
+
+/**
+ * @brief Check a NUL-terminated field, including the byte at its limit.
+ * @param text Borrowed through the first NUL or the first excess byte.
+ * @param maximum Maximum payload bytes, excluding NUL.
+ * @param mode Allowed line controls. Callers decide whether to allow empty fields.
+ * @return Zero for missing, oversized or invalid text.
+ */
+static inline int utf8_plain_bounded(const char *text, size_t maximum, Utf8LineMode mode) {
+    size_t size = bounded_text_length(text, maximum);
+    return text && !text[size] && utf8_plain_valid(text, size, mode);
 }
 
 #endif
