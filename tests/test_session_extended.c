@@ -103,6 +103,31 @@ static void test_extended_vault(Session *s) {
     expect_reply(s, "FILETYPE 5 3 extra", "ERR vault syntax\r\n");
 }
 
+static void test_vault_settings(Session *s) {
+    expect_reply(s, "FILECHILDREN ", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEBOARDX Docs", NULL);
+    expect_reply(s, "FILERENAME", NULL);
+    expect_reply(s, "FILERENAME ", "ERR command\r\n");
+    const OperationRequest *q = expect_request(s, "FILERENAME 7  Mixed", 'Y', VAULT_CMD_RENAME);
+    assert(q->number == 7 && !strcmp(q->body, " Mixed"));
+    expect_reply(s, "FILEBOARDOPTIONS", NULL);
+    expect_reply(s, "FILEBOARDOPTIONS Docs", "ERR command\r\n");
+    q = expect_request(s, "FILEBOARDOPTIONS Docs|MENU 3", 'Y', VAULT_CMD_OPTIONS);
+    assert(!strcmp(q->body, "Docs|MENU 3"));
+
+    expect_reply(s, "FILEBOARDPASS", NULL);
+    expect_reply(s, "FILEUNLOCK", NULL);
+    expect_reply(s, "FILEUNLOCK Docs NONE CONFIRM", "ERR command\r\n");
+    assert(!rtbbs(s)->auth.password_mode);
+    expect_reply(s, "FILEUNLOCK Docs", "PASSWORD\r\n");
+    assert(rtbbs(s)->auth.password_mode == 'f' && !rtbbs(s)->auth.filepass_setting);
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, "Docs"));
+    rtbbs(s)->auth.password_mode = 0;
+    expect_reply(s, "FILEBOARDPASS Mixed", "NEW PASSWORD\r\n");
+    assert(rtbbs(s)->auth.password_mode == 'v' && rtbbs(s)->auth.filepass_setting);
+    assert(!strcmp(rtbbs(s)->auth.filepass_path, "Mixed"));
+}
+
 static void protocol_names_test(Session *s) {
     static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
                                         "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
@@ -306,6 +331,8 @@ void session_extended_test(void) {
     test_extended_transfer(s);
     test_extended_members(s);
     test_extended_reading(s);
+    s->core.board_enabled = 1;
+    test_vault_settings(s);
     free(trace);
     free(ui);
     free(s);

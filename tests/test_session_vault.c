@@ -60,6 +60,9 @@ static VaultTrace enter(Session *s, const char *text, int handled) {
 
 static void queries(Session *s) {
     rtbbs(s)->presentation.ui.enabled = 1;
+    assert(!enter(s, "FILEBOARD", 0).op && !enter(s, "FILECHILDREN Docs", 0).op);
+    assert(!enter(s, "FILEBOARDOPTIONS Docs|MENU 3", 0).op);
+    assert(!enter(s, "FILERENAME 7 New", 0).op && !enter(s, "FILEUNLOCK Docs", 0).op);
     assert(!enter(s, "FILETYPE 4", 0).op && !enter(s, "FILECOPY ", 0).op);
     assert(!enter(s, "FILEBOARDSIGOP Docs|17", 0).op);
     assert(!enter(s, "files", 0).op && !enter(s, "FILES\t5", 0).op);
