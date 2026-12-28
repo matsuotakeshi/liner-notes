@@ -957,6 +957,46 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     assert(id == 3 && revision == removed);
 }
 
+/** Audit cursors are one-based event numbers. A page of four is independent
+ * of the eight-row board listing, even when all the events are board edits. */
+static void audit_pages(const char *root, const Principal *manager, const Principal *reader) {
+    char dir[3600];
+    snprintf(dir, sizeof(dir), "%s/audit-pages", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
+    for (unsigned i = 1; i <= 8; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "board%u", i);
+        assert(vault_board_set(v, manager, name, "all", "none") == VAULT_OK);
+    }
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+
+    VaultEvent events[5] = {0};
+    events[4].sequence = UINT32_MAX;
+    uint32_t cursor = 0;
+    size_t count;
+    for (uint32_t first = 1; first <= 9; first += 4) {
+        assert(vault_audit(v, manager, cursor, events, &count, &cursor) == VAULT_OK);
+        assert(count == (first == 9 ? 1u : 4u));
+        assert(cursor == (first == 9 ? 0 : first + 4));
+        assert(events[4].sequence == UINT32_MAX);
+        for (size_t i = 0; i < count; i++) {
+            assert(events[i].sequence == first + i && events[i].action == 'B');
+        }
+    }
+    cursor = 5;
+    assert(vault_audit(v, reader, cursor, events, &count, &cursor) == VAULT_DENIED);
+    assert(!count && !cursor);
+    assert(vault_audit(v, manager, 6, events, &count, &cursor) == VAULT_OK);
+    assert(count == 4 && !cursor && events[0].sequence == 6 && events[3].sequence == 9);
+    assert(vault_audit(v, manager, 10, events, &count, &cursor) == VAULT_OK);
+    assert(!count && !cursor);
+    vault_close(v);
+}
+
 static void category_pages(const char *root, const char *source, const Principal *manager,
                            const Principal *reader) {
     Vault *v = NULL;
@@ -1986,6 +2026,7 @@ int main(int argc, char **argv) {
     legacy_destination(argv[1], argv[2], &foreign, &reader);
     board_destinations(argv[1], argv[2], &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
+    audit_pages(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
     file_attributes(argv[1], argv[2], &foreign, &reader);
     interrupted_guide(argv[1], &foreign);
