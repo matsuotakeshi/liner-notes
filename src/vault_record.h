@@ -66,10 +66,7 @@ typedef struct {
 } VaultBoardLayout;
 enum { VAULT_LAYOUT_SIZE = sizeof("BOARD 4294967295 4294967295") };
 
-enum {
-    VAULT_BOARD_SIGOP_BYTES = 79,
-    VAULT_BOARD_PASSWORD_BYTES = 97
-};
+enum { VAULT_BOARD_SIGOP_BYTES = 79, VAULT_BOARD_PASSWORD_BYTES = 97 };
 
 /**
  * @brief Check a complete board metadata request before index lookup.

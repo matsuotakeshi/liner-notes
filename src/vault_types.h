@@ -50,7 +50,8 @@ typedef struct {
     uint32_t count;
 } VaultCategory;
 typedef struct {
-    char name[VAULT_CATEGORY_BYTES + 1], read[65], upload[65], display[VAULT_BOARD_DISPLAY_BYTES + 1], info[8193], sigop[80];
+    char name[VAULT_CATEGORY_BYTES + 1], read[65], upload[65],
+        display[VAULT_BOARD_DISPLAY_BYTES + 1], info[8193], sigop[80];
     int can_upload, can_manage, menu, locked;
     unsigned order, keep;
 } VaultBoard;
