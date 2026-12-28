@@ -406,11 +406,17 @@ static void batch_commands(Session *s) {
     const char *invalid[] = {"BATCH ADD",     "BATCH ADD ",           "BATCH ADD 0",
                              "BATCH ADD  3",  "BATCH ADD 2147483647", "BATCH REMOVE 7 ",
                              "BATCH REMOVE7", "BATCH REMOVE 0",       "BATCH REMOVE 2147483647",
-                             "BATCH CLEAR 0"};
+                             "BATCH CLEAR 0", "BATCH REMOVE 007x",    "BATCH CLEAR ",
+                             "BATCH ADD +5",  "BATCH REMOVE\t7",      "BATCH remove 7",
+                             "BATCH COPY "};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         trace = run_command(s, invalid[i], ROUTE_TRANSFER);
-        assert(!strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_ERROR)));
+        assert(!trace.op &&
+               !strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_ERROR)));
+        assert(batch->count == 2 && batch->ids[0] == 7 && batch->done[0] && batch->ids[1] == 3);
     }
+    trace = run_command(s, "BATCH ADD 0007", ROUTE_TRANSFER);
+    assert(!strcmp(trace.output, "BATCH 2 7,3\r\nBATCH FILE 7 DONE\r\nBATCH FILE 3 PENDING\r\n"));
     trace = run_command(s, "BATCH REMOVE 2147483646", ROUTE_TRANSFER);
     assert(!strcmp(trace.output, "BATCH 2 7,3\r\nBATCH FILE 7 DONE\r\nBATCH FILE 3 PENDING\r\n"));
     trace = run_command(s, "BATCH MATCH *.txt", ROUTE_TRANSFER);
