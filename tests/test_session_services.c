@@ -84,6 +84,17 @@ static void reports(Session *s) {
     trace = enter(s, "FILESTATS 3", 1);
     assert(trace.action == VAULT_CMD_STATS && trace.number == 3 && !strcmp(trace.title, "0"));
     assert(!enter(s, "FILEHISTORY ALLX", 1).op && !enter(s, "FILESTATS 3 6 9", 1).op);
+    trace = enter(s, "FILEHISTORY 0003 0006", 1);
+    assert(!trace.all && trace.number == 3 && trace.cursor == 6 && !strcmp(trace.title, "6"));
+    trace = enter(s, "FILESTATS ALL 2147483647", 1);
+    assert(!trace.all && !trace.number && trace.cursor == 2147483647u);
+    assert(!strcmp(trace.title, "2147483647"));
+    trace = enter(s, "USERLOG 2147483647 2147483647", 1);
+    assert(!trace.all && trace.number == 2147483647u && trace.cursor == 2147483647u);
+    assert(!enter(s, "FILESTATS 2147483648", 1).op);
+    assert(!enter(s, "FILEHISTORY ALL 2147483648", 1).op);
+    assert(!enter(s, "USERTABLE ALL  3", 1).op);
+    assert(!enter(s, "USERSTATS 3 1", 1).op);
     assert(enter(s, "BOARDLOG 5", 1).cursor == 5);
     assert(!rtbbs(s)->reading.report.pending);
 }
