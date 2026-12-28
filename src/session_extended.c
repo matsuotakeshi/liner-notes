@@ -10,6 +10,7 @@
 #include "session_policy_core.h"
 #include "session_display.h"
 #include "traversal_protocol.h"
+#include "session_vault_input.h"
 #include "vault_commands.h"
 #include "vault_types.h"
 #include <stdio.h>
@@ -349,35 +350,6 @@ static int protocol_command(Session *s, const char *line) {
     return 1;
 }
 
-/** Match a complete name before building the request. A missing separator
- * leaves the command unhandled. A trailing space passes an empty argument. */
-static int vault_metadata_action(const char *line, const char **argument) {
-    static const struct {
-        const char *name;
-        int action;
-    } commands[] = {
-        {"FILECOPY", VAULT_CMD_COPY},           {"FILEOWNER", VAULT_CMD_OWNER},
-        {"FILEASCII", VAULT_CMD_ASCII},         {"FILETYPE", VAULT_CMD_TEXT},
-        {"FILEBOARDNAME", VAULT_CMD_BOARDNAME}, {"FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP},
-        {"FILEINFOEDIT", VAULT_CMD_BOARDEDIT},
-    };
-    if (strncmp(line, "FILE", 4)) {
-        return 0;
-    }
-    const char *space = strchr(line, ' ');
-    if (!space) {
-        return 0;
-    }
-    size_t length = (size_t)(space - line);
-    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (strlen(commands[i].name) == length && !memcmp(line, commands[i].name, length)) {
-            *argument = space + 1;
-            return commands[i].action;
-        }
-    }
-    return 0;
-}
-
 static int parse_vault_board_fields(const char *arg, BoardRequest *q) {
     const char *tail;
     const char *bar = strchr(arg, '|');
@@ -448,18 +420,17 @@ static int parse_vault_metadata(BoardRequest *q, const char *arg) {
 }
 
 static int vault_metadata_command(Session *s, const char *line) {
-    const char *arg;
-    int action = vault_metadata_action(line, &arg);
-    if (!action) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(line, &input) || input.arguments != VAULT_METADATA) {
         return 0;
     }
-    BoardRequest q = {.op = 'Y', .action = action};
-    if (!parse_vault_metadata(&q, arg)) {
+    BoardRequest q = {.op = 'Y', .action = input.action};
+    if (!parse_vault_metadata(&q, input.argument)) {
         session_impl_emit(s,
-                          action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
+                          q.action == VAULT_CMD_COPY ? "ERR file copy\r\n" : "ERR vault syntax\r\n");
         return 1;
     }
-    if (q.action == VAULT_CMD_TEXT) {
+    if (input.display) {
         session_rtbbs_submit_display(s, &q);
         if (s->core.pending) {
             report_navigation_begin(&rtbbs(s)->reading.report, REPORT_FILETEXT, q.number, 0);

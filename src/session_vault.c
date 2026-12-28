@@ -16,6 +16,7 @@
 #include "menu.h"
 #include "chat.h"
 #include "date_display.h"
+#include "session_vault_input.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
@@ -281,61 +282,6 @@ static int render_children(Session *s, const OperationPage *page) {
     return session_display_emit_vault_children(s, &page->data.file_children, view, 1);
 }
 
-typedef enum {
-    VAULT_OPTIONAL_NUMBER,
-    VAULT_NUMBER,
-    VAULT_CONFIRM,
-    VAULT_DESCRIPTION,
-    VAULT_TEXT,
-    VAULT_NUMBER_TEXT
-} VaultArguments;
-
-typedef struct {
-    const char *name;
-    int action;
-    VaultArguments arguments;
-    int display;
-} VaultCommand;
-
-/* A bare name belongs to this handler only for the four optional cursors.
- * An explicit space always starts an argument, even when followed by NUL. */
-static const VaultCommand *vault_command(const char *line, const char **argument) {
-    static const VaultCommand commands[] = {
-        {"FILES", VAULT_CMD_LIST, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILEBOARDS", VAULT_CMD_BOARDS, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILECATEGORIES", VAULT_CMD_CATEGORIES, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILEAUDIT", VAULT_CMD_AUDIT, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILE", VAULT_CMD_INFO, VAULT_NUMBER, 1},
-        {"FILENEWS", VAULT_CMD_NEWS, VAULT_TEXT, 1},
-        {"FILENEWSFROM", VAULT_CMD_NEWS, VAULT_NUMBER_TEXT, 1},
-        {"FILESEARCH", VAULT_CMD_SEARCH, VAULT_TEXT, 1},
-        {"FILESEARCHFROM", VAULT_CMD_SEARCH, VAULT_NUMBER_TEXT, 1},
-        {"FILESIN", VAULT_CMD_IN, VAULT_TEXT, 1},
-        {"FILESINFROM", VAULT_CMD_IN, VAULT_NUMBER_TEXT, 1},
-        {"FILECATEGORY", VAULT_CMD_CATEGORY, VAULT_NUMBER_TEXT, 0},
-        {"FILEDESC", VAULT_CMD_DESCRIPTION, VAULT_DESCRIPTION, 0},
-        {"FILEHIDE", VAULT_CMD_HIDE, VAULT_CONFIRM, 0},
-        {"FILERESTORE", VAULT_CMD_RESTORE, VAULT_CONFIRM, 0},
-        {"FILEDELETE", VAULT_CMD_DELETE, VAULT_CONFIRM, 0},
-    };
-    if (strncmp(line, "FILE", 4)) {
-        return NULL;
-    }
-    const char *space = strchr(line, ' ');
-    size_t length = space ? (size_t)(space - line) : strlen(line);
-    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
-        const VaultCommand *command = &commands[i];
-        if (!space && command->arguments != VAULT_OPTIONAL_NUMBER) {
-            continue;
-        }
-        if (strlen(command->name) == length && !memcmp(line, command->name, length)) {
-            *argument = space ? space + 1 : NULL;
-            return command;
-        }
-    }
-    return NULL;
-}
-
 static int parse_vault_text(BoardRequest *q, const char *text) {
     int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
     size_t limit = query ? 129u : VAULT_CATEGORY_BYTES;
@@ -388,21 +334,20 @@ static int parse_vault_arguments(BoardRequest *q, VaultArguments kind, const cha
 }
 
 int session_impl_vault_command(Session *s, char *line) {
-    const char *argument = NULL;
-    const VaultCommand *command = vault_command(line, &argument);
-    if (!command) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(line, &input) || input.arguments == VAULT_METADATA) {
         return 0;
     }
     if (!s->core.board_enabled) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
-    BoardRequest q = {.op = 'Y', .action = command->action};
-    if (!parse_vault_arguments(&q, command->arguments, argument)) {
+    BoardRequest q = {.op = 'Y', .action = input.action};
+    if (!parse_vault_arguments(&q, input.arguments, input.argument)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
     } else {
         session_rtbbs_submit_reply(s, &q,
-                                   command->display ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
+                                   input.display ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
     }
     return 1;
 }
