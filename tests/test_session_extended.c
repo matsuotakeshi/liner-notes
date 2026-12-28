@@ -26,7 +26,7 @@ static void capture_extended(Session *s, const char *text) {
 static const OperationRequest *issue(Session *s, const char *command, const char *reply) {
     ExtendedTrace *trace = s->connection.io.context;
     memset(trace, 0, sizeof(*trace));
-    char line[512];
+    char line[INPUT_LINE_MAX + 1];
     assert(strlen(command) < sizeof(line));
     strcpy(line, command);
     int handled = session_impl_extended_command(s, line);
@@ -112,6 +112,37 @@ static void protocol_names_test(Session *s) {
     }
 }
 
+static void selected_protocol_arguments(Session *s) {
+    const char *syntax = "ERR vault syntax\r\n";
+    expect_reply(s, "DOWNLOAD", NULL);
+    expect_reply(s, "UPLOAD", NULL);
+    expect_reply(s, "UPLOADBATCH", NULL);
+    expect_reply(s, "UPLOADBATCHX name", NULL);
+    expect_reply(s, "DOWNLOAD\t7", NULL);
+    expect_reply(s, "DOWNLOAD ", syntax);
+    expect_reply(s, "DOWNLOAD 2147483647", syntax);
+    expect_reply(s, "DOWNLOAD 7 name", syntax);
+    expect_reply(s, "UPLOAD bad\tname", syntax);
+    assert(!s->connection.zmodem_start && s->connection.zmodem_receive == VAULT_UPLOAD_BATCH);
+    assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
+
+    assert(!expect_request(s, "UPLOAD ", '@', BOARD_BINARY_VAULT)->number);
+    assert(!s->connection.zmodem_text[0] && s->connection.zmodem_receive == VAULT_UPLOAD_IN);
+    char line[sizeof("UPLOAD ") + 513] = "UPLOAD ";
+    char *text = line + strlen(line);
+    memset(text, 'x', 513);
+    text[513] = 0;
+    expect_reply(s, line, syntax);
+    assert(!s->connection.zmodem_text[0]);
+    text[512] = 0;
+    assert(!expect_request(s, line, '@', BOARD_BINARY_VAULT)->number);
+    assert(!strcmp(s->connection.zmodem_text, text));
+    assert(expect_request(s, "DOWNLOAD 17", '@', BOARD_BINARY_VAULT)->number == 17);
+    assert(s->connection.zmodem_protocol == s->connection.transfer_protocol);
+    assert(s->connection.zmodem_receive == VAULT_DOWNLOAD && s->connection.zmodem_id == 17);
+    assert(!s->connection.zmodem_text[0] && !s->connection.zmodem_start);
+}
+
 static void test_extended_transfer(Session *s) {
     protocol_names_test(s);
     for (unsigned flags = 0; flags < 3; flags++) {
@@ -134,6 +165,7 @@ static void test_extended_transfer(Session *s) {
     expect_request(s, "UPLOADBATCH Mixed Case", '@', 0);
     assert(!s->connection.zmodem_start && s->connection.zmodem_receive == 6);
     assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
+    selected_protocol_arguments(s);
     s->core.user = 0;
     expect_reply(s, "DOWNLOAD bad", "ERR login required\r\n");
     expect_reply(s, "HANDLE name", NULL);

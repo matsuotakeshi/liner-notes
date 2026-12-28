@@ -90,6 +90,7 @@ static void start_commands(Session *s) {
         s->connection.zmodem_protocol = 3;
         TransferTrace trace = run_command(s, cases[i].command, cases[i].handler);
         assert(trace.op == '@' && trace.action == cases[i].mail);
+        assert(!trace.number && !s->connection.zmodem_start);
         assert(!s->connection.zmodem_protocol && s->connection.zmodem_receive == cases[i].mode);
         assert(s->connection.zmodem_id == cases[i].id);
         assert(!strcmp(s->connection.zmodem_text, cases[i].text));
@@ -235,6 +236,7 @@ static void batch_commands(Session *s) {
     s->connection.transfer_protocol = 2;
     trace = run_command(s, "BATCH SEND", ROUTE_TRANSFER);
     assert(trace.op == '@' && !trace.action && s->connection.zmodem_receive == 2);
+    assert(!trace.number && !s->connection.zmodem_start);
     assert(s->connection.zmodem_id == 1 && !strcmp(s->connection.zmodem_text, "3"));
     batch_downloaded(batch, 3);
     assert(!strcmp(run_command(s, "BATCH SEND", ROUTE_TRANSFER).output, "BATCH COMPLETE\r\n"));
