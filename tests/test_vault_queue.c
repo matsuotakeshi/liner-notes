@@ -47,6 +47,46 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     abort();
 }
 
+/* Rejected work must not consume a ticket. A valid submission attempt
+ * advances the known account epoch even if the connection has gone away. */
+static void check_admission(void) {
+    static BoardRequest request;
+    static BoardResult result;
+    Principal principal = {.subject = "legacy-member:2"};
+    request.user = 2;
+    request.user_epoch = 5;
+    request.op = 'Y';
+    request.action = VAULT_CMD_PASSWORD;
+    request.session = 7;
+    strcpy(request.body, "test-only");
+    uint64_t first = next_ticket;
+    assert(!vault_worker_submit(&request, &principal, "unexpected"));
+    assert(!epochs[2]);
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    assert(epochs[2] == 5);
+    vault_worker_session(0, 6, 1);
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    vault_worker_session(0, 7, 1);
+    vault_worker_session(0, 6, 0);
+    vault_worker_account(2, 4);
+    request.user_epoch = 4;
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    request.user_epoch = 5;
+    vault_worker_health(0);
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    vault_worker_health(1);
+    assert(next_ticket == first && !vault_worker_poll(&result));
+    assert(vault_worker_submit(&request, &principal, NULL));
+    assert(jobs[0].state == JOB_PENDING && jobs[0].ticket == first);
+    assert(!strcmp(jobs[0].request.body, request.body));
+    vault_worker_account(2, 6);
+    assert(!guard(&jobs[0]));
+    jobs[0].state = JOB_READY;
+    assert(vault_worker_poll(&result));
+    assert(jobs[0].state == JOB_FREE && !jobs[0].request.body[0]);
+    vault_worker_session(0, 7, 0);
+}
+
 int main(void) {
     static BoardRequest request;
     static Principal principal;
@@ -56,6 +96,7 @@ int main(void) {
     InitializeConditionVariable(&worker.condition);
 #endif
     running = healthy = 1;
+    check_admission();
     request.user = request.user_epoch = 1;
     request.op = 'Y';
     request.action = VAULT_CMD_BOARDSIGOP;
@@ -105,6 +146,11 @@ int main(void) {
         assert(vault_worker_submit(&request, &principal, NULL));
     }
     assert(!vault_worker_submit(&request, &principal, NULL));
+    /* Queue saturation does not delay a newer account epoch. */
+    request.user_epoch = 2;
+    uint64_t ticket = next_ticket;
+    assert(!vault_worker_submit(&request, &principal, NULL));
+    assert(next_ticket == ticket && !guard(&jobs[0]));
     jobs[JOBS - 1].state = 3;
     assert(vault_worker_poll(&result));
     assert(!vault_worker_submit(&request, &principal, NULL));
