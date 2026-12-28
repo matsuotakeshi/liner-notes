@@ -167,7 +167,13 @@ static void state_checks(Session *s) {
     send_update(s, "settings.pager|0|0|0|0||||4f4e", 1, "PREFERENCES UPDATED\r\n");
     send_update(s, "settings.pager|0|0|0|0||||78", 0, SYNTAX);
     assert(rtbbs(s)->presentation.pager_enabled);
+    /* Web waits for an accepted change. Neither a busy worker nor invalid
+     * spelling changes the visible menu. */
+    send_update(s, "settings.menu|0|0|0|0||||424547494e4e4552", 0, BUSY);
+    send_update(s, "settings.menu|0|0|0|0||||5354414e44415244", 0, BUSY);
     send_update(s, "settings.menu|0|0|0|0||||455850455254", 0, BUSY);
+    send_update(s, "settings.menu|0|0|0|0||||657870657274", 0, SYNTAX);
+    send_update(s, "settings.menu|0|0|0|0||||45585045525420", 0, SYNTAX);
     assert(!rtbbs(s)->presentation.menu_mode);
     send_update(s, "file.batch_add|0|3|0|0||||", 1, "BATCH UPDATED\r\n");
     assert(rtbbs(s)->files.batch.count == 1 && rtbbs(s)->files.batch.ids[0] == 3);

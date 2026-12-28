@@ -326,6 +326,38 @@ static void test_extended_reading(Session *s) {
     expect_reply(s, "INFOX", NULL);
 }
 
+/** A terminal mode change is visible immediately, even if the worker is busy.
+ * Guests keep only the local change. */
+static void menu_modes(Session *s) {
+    static const char *const commands[] = {
+        "MENUMODE BEGINNER", "MENUMODE STANDARD", "MENUMODE EXPERT"};
+    ExtendedTrace *trace = s->connection.io.context;
+    SessionPresentation *presentation = &rtbbs(s)->presentation;
+    for (int member = 0; member <= 1; member++) {
+        s->core.user = member;
+        for (int mode = 0; mode < 3; mode++) {
+            memset(trace, 0, sizeof(*trace));
+            presentation->menu_shown = 1;
+            char line[32];
+            strcpy(line, commands[mode]);
+            assert(session_impl_menu_settings_command(s, line));
+            assert(presentation->menu_mode == mode && !presentation->menu_shown);
+            if (member) {
+                assert(trace->request.op == '}' && trace->request.action == 'v');
+                assert(trace->request.number == (uint32_t)mode);
+                assert(!strcmp(trace->reply, "ERR board busy\r\n"));
+            } else {
+                assert(!trace->request.op && !strcmp(trace->reply, "MENU MODE CHANGED\r\n"));
+            }
+        }
+    }
+    memset(trace, 0, sizeof(*trace));
+    presentation->menu_shown = 1;
+    assert(session_impl_menu_settings_command(s, (char[]){"MENUMODE expert"}));
+    assert(!trace->request.op && !strcmp(trace->reply, "ERR command\r\n"));
+    assert(presentation->menu_mode == 2 && presentation->menu_shown);
+}
+
 void session_extended_test(void) {
     static const SessionUiAdapter observer = {.prepare_request = observe_extended,
                                               .emit = capture_extended};
@@ -349,6 +381,7 @@ void session_extended_test(void) {
     test_extended_reading(s);
     s->core.board_enabled = 1;
     test_vault_settings(s);
+    menu_modes(s);
     free(trace);
     free(ui);
     free(s);
