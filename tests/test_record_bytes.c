@@ -3,6 +3,7 @@
 #include "content_limits.h"
 #include "member_record.h"
 #include "journal_number.h"
+#include "decimal_input.h"
 #include "record_bytes.h"
 #include "record_frame_cases.h"
 #include <assert.h>
@@ -364,6 +365,25 @@ static void member_checksums(void) {
     assert(!member_record_checked_key(row, 128, &key) && key == 42);
 }
 
+/* Command fields allow padding. Journal fields require canonical spelling.
+ * Neither may consume an overflowing number or publish a partial field. */
+static void decimal_contracts(void) {
+    const char *line = "0004294967295 tail";
+    uint32_t field = 5;
+    const char *end = decimal_prefix(line, 0, UINT32_MAX, &field);
+    assert(end && !strcmp(end, " tail") && field == UINT32_MAX);
+    field = 5;
+    const char *cursor = line;
+    assert(!journal_number32(&cursor, UINT32_MAX, ' ', &field));
+    assert(cursor == line && field == 5);
+    assert(!decimal_bounded_field("0", 1, 7, &field) && field == 5);
+    assert(!decimal_bounded_field("007x", 1, 7, &field) && field == 5);
+    assert(!decimal_prefix("4294967296", 0, UINT32_MAX, &field) && field == 5);
+    assert(decimal_bounded_field("007", 1, 7, &field) && field == 7);
+    assert(!decimal_prefix("8", 0, 7, &field) && field == 7);
+    assert(!decimal_prefix("1", 0, 0, &field) && field == 7);
+}
+
 /* A failed field must leave both the caller's cursor and destination intact. */
 static void journal_numbers(void) {
     static const char *const invalid[] = {
@@ -406,6 +426,7 @@ static void journal_numbers(void) {
 int main(void) {
     journal_frame_sizes();
     puts("PASS: article versions and draft frame sizes at journal boundaries");
+    decimal_contracts();
     journal_numbers();
     member_checksums();
     primitive_bytes();

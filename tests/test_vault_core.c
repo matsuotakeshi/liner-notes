@@ -1105,6 +1105,9 @@ static void quota_policy(void) {
     assert(!vault_quota_apply("max_events=2147483647", &quota, &seen));
     assert(!vault_quota_apply("max_bytes=18446744073709551616", &quota, &seen));
     assert(!vault_quota_apply("max_files=2x", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=+1", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=1 ", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=00018446744073709551616", &quota, &seen));
     assert(!seen && quota.files == 11 && quota.events == 12 && quota.bytes == 13);
 
     assert(vault_quota_apply("max_events=0009", &quota, &seen));
@@ -1115,6 +1118,9 @@ static void quota_policy(void) {
     assert(vault_quota_apply("max_bytes=4294967297", &quota, &seen));
     assert(quota.files == VAULT_ID_MAX && quota.events == 9 && quota.bytes == UINT64_C(4294967297));
 
+    seen = 0;
+    assert(vault_quota_apply("max_bytes=00018446744073709551615", &quota, &seen));
+    assert(quota.bytes == UINT64_MAX && seen);
     seen = 0;
     assert(vault_quota_apply("max_bytes=0", &quota, &seen));
     assert(vault_quota_apply("max_files=0", &quota, &seen));
