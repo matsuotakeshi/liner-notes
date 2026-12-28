@@ -232,6 +232,11 @@ static void lengths(OperationRequest *q) {
     memset(q, 0, sizeof(*q));
     assert(!session_web_request(q, "file_children", 0, 0, "a|b"));
     memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_children", 1, 8, "docs"));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "file_children", 0, 8, "docs"));
+    assert(q->number == 8 && !q->cursor && !*q->title && !strcmp(q->body, "docs"));
+    memset(q, 0, sizeof(*q));
     assert(!session_web_request(q, "file_search", 0, 0, "bad\tname|query"));
     memset(q, 0, sizeof(*q));
     assert(!session_web_request(q, "find", 1, 0, "ALL bad\tname query"));

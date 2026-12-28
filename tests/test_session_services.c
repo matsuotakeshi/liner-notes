@@ -104,6 +104,9 @@ static void management(Session *s) {
     trace = enter(s, "FILEBOARDSET  games|name", 1);
     assert(trace.action == VAULT_CMD_BOARDSET && !strcmp(trace.body, " games|name"));
     assert(enter(s, "FILEBOARDINFO games", 1).action == VAULT_CMD_BOARDINFO);
+    trace = enter(s, "FILEBOARDINFO ", 1);
+    assert(trace.action == VAULT_CMD_BOARDINFO && !*trace.title && !*trace.body);
+    assert(!enter(s, "FILEBOARDINFO docs\tbad", 1).op);
     char info[64] = "FILEBOARDINFO ";
     size_t prefix = strlen(info);
     memset(info + prefix, 'p', 49);

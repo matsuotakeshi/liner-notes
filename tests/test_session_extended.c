@@ -98,6 +98,13 @@ static void test_extended_vault(Session *s) {
     strcpy(vault->path, "local");
     const OperationRequest *q = expect_request(s, "FILECHILDREN", 'Y', VAULT_CMD_CHILDREN);
     assert(!strcmp(q->body, "local"));
+    assert(!*q->title && !q->number && !vault->selecting);
+    q = expect_request(s, "FILEBOARD child/Sub", 'Y', VAULT_CMD_BOARDINFO);
+    assert(!strcmp(q->title, "child/Sub") && !*q->body);
+    assert(!vault->selecting && !strcmp(vault->selection, "child/Sub"));
+    assert(!strcmp(vault->path, "local"));
+    q = expect_request(s, "FILECHILDREN", 'Y', VAULT_CMD_CHILDREN);
+    assert(!strcmp(q->body, "local") && !strcmp(vault->selection, "child/Sub"));
     q = expect_request(s, "FILEBOARD", 'Y', VAULT_CMD_BOARDINFO);
     assert(!strcmp(q->title, "-") && !vault->selecting && !strcmp(vault->path, "local"));
     expect_reply(s, "FILEBOARD ", "ERR vault syntax\r\n");
