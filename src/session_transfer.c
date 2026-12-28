@@ -231,8 +231,7 @@ static void batch_command(Session *s, const char *line) {
 
 enum {
     TRANSFER_NAME_MAX = 80,
-    TRANSFER_DESCRIPTION_MAX = 240,
-    TRANSFER_PATH_TEXT_MAX = BATCH_PATH_MAX + 1 + TRANSFER_DESCRIPTION_MAX,
+    TRANSFER_PATH_TEXT_MAX = BATCH_PATH_MAX + 1 + VAULT_DESCRIPTION_BYTES,
     TRANSFER_TEXT_MAX = 512
 };
 _Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_TEXT_MAX,
@@ -262,7 +261,7 @@ static int vault_argument(const char *text, TransferMode mode) {
         return 0;
     }
     return mode != VAULT_UPLOAD_IN || !text[path] ||
-           strlen(text + path + 1) <= TRANSFER_DESCRIPTION_MAX;
+           strlen(text + path + 1) <= VAULT_DESCRIPTION_BYTES;
 }
 
 typedef struct {

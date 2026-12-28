@@ -152,14 +152,18 @@ static int text_field(LineField token, char *out, size_t limit, int required) {
            !memchr(out, 0, size);
 }
 
+_Static_assert(sizeof(((TransferRequest *)0)->name) > VAULT_NAME_BYTES,
+               "name must have room for its terminator");
+_Static_assert(sizeof(((TransferRequest *)0)->description) > VAULT_DESCRIPTION_BYTES,
+               "description must have room for its terminator");
 _Static_assert(sizeof(((TransferRequest *)0)->category) > VAULT_CATEGORY_BYTES,
                "category must have room for its terminator");
 
 static int parse_start(const LineField *tokens, size_t count, TransferRequest *q) {
     return number_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) &&
            hex_lower_decode_span(tokens[2].text, tokens[2].length, q->sha256, sizeof(q->sha256)) &&
-           text_field(tokens[3], q->name, 100, 1) &&
-           text_field(tokens[4], q->description, 240, 0) &&
+           text_field(tokens[3], q->name, VAULT_NAME_BYTES, 1) &&
+           text_field(tokens[4], q->description, VAULT_DESCRIPTION_BYTES, 0) &&
            (count == 5 || text_field(tokens[5], q->category, VAULT_CATEGORY_BYTES, 0));
 }
 

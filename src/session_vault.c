@@ -300,7 +300,7 @@ static int parse_vault_description(BoardRequest *q, const char *tail) {
         return 0;
     }
     const char *text = tail + 1;
-    if (strlen(text) > 240 || (*text && !session_impl_safe_text(text))) {
+    if (strlen(text) > VAULT_DESCRIPTION_BYTES || (*text && !session_impl_safe_text(text))) {
         return 0;
     }
     strcpy(q->body, text);
