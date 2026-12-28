@@ -970,6 +970,7 @@ test-form-flow-core: tests/test_form_flow_core.c src/form_flow_core.c src/form_f
 check: test-form-flow-core
 
 runtime test-adapters test-session-policy-core test-session-ui-lifecycle test-zhost: src/transfer_mode.h
+runtime test-adapters test-session-policy-core test-session-ui-lifecycle test-zhost test-download-core test-download-store test-vault-bridge: src/transfer_protocol.h
 runtime test-adapters: src/session_policy_core.h src/session_transfer_keys.h
 .PHONY: test-session-policy-core test-session-boundaries
 test-session-policy-core: src/download_protocol.h tests/test_session_policy_core.c src/session_policy_core.c src/session_policy_core.h

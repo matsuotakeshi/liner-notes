@@ -303,6 +303,9 @@ class SessionBoundaries(unittest.TestCase):
         if (ROOT / 'src' / 'transfer_mode.h').is_file():
             dependencies['session_policy_core.c'].add('transfer_mode.h')
             dependencies['transfer_mode.h'] = set()
+        if (ROOT / 'src' / 'transfer_protocol.h').is_file():
+            dependencies['session_policy_core.h'].add('transfer_protocol.h')
+            dependencies['transfer_protocol.h'] = {'stddef.h'}
         for name, allowed in dependencies.items():
             text = (ROOT / 'src' / name).read_text(encoding='utf-8')
             self.assertTrue(set(included_headers(text)) <= allowed, name)

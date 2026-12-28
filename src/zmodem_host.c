@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
 #include "zmodem_host.h"
+#include "transfer_protocol.h"
 #include <inttypes.h>
 #include "app_limits.h"
 #include <stdlib.h>
@@ -216,18 +217,18 @@ static const char *helper_action(int mode, unsigned protocol, char *buffer, size
         [ZHOST_RECEIVE_BINARY] = "receive-pfile-bin",
         [ZHOST_SEND_BINARY] = "send-pfile-bin",
     };
-    static const char codes[] = "zxygmtsk";
     const char *action = "receive";
     if (mode >= 0 && (size_t)mode < sizeof(actions) / sizeof(actions[0])) {
         action = actions[mode];
     }
-    if (!protocol) {
-        return action;
-    }
-    if (protocol >= sizeof(codes) - 1) {
+    const TransferProtocolLabels *labels = transfer_protocol_labels(protocol);
+    if (!labels) {
         return NULL;
     }
-    int length = snprintf(buffer, capacity, "%c-%s", codes[protocol], action);
+    if (!labels->helper_prefix) {
+        return action;
+    }
+    int length = snprintf(buffer, capacity, "%c-%s", labels->helper_prefix, action);
     return length >= 0 && (size_t)length < capacity ? buffer : NULL;
 }
 
