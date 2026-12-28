@@ -17,20 +17,40 @@ uint32_t transfer_line_file_id(const char *argument) {
     return (uint32_t)id;
 }
 
-int transfer_line_command(const char *s) {
-    if (download_line_match(s).verb != DOWNLOAD_OTHER) {
-        return 1;
-    }
-    static const char *names[] = {"FILEPUTBLOCK", "FILEGETBLOCK", "FILECHECK",   "FILEMETA",
-                                  "FILEGET",      "FILESTART",    "FILESTARTIN", "FILEPUT",
-                                  "FILESTATUS",   "FILEFINISH",   "FILECANCEL"};
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        size_t n = strlen(names[i]);
-        if (!strncmp(s, names[i], n) && (!s[n] || s[n] == ' ')) {
-            return 1;
+typedef struct {
+    const char *name;
+    TransferOperation operation;
+    size_t tokens;
+    size_t byte_limit;
+} LineCommand;
+
+/** Match only the verb here. The router must still forward malformed argument
+ * lists so the worker can report the error after resolving the principal. */
+static const LineCommand *line_command(const char *line) {
+    static const LineCommand commands[] = {
+        {"FILECHECK", TRANSFER_CHECK, 2, 0},
+        {"FILESTART", TRANSFER_START, 5, 0},
+        {"FILESTARTIN", TRANSFER_START, 6, 0},
+        {"FILEMETA", TRANSFER_INFO, 2, 0},
+        {"FILEGET", TRANSFER_READ, 3, VAULT_CHUNK},
+        {"FILEGETBLOCK", TRANSFER_READ, 3, VAULT_BLOCK},
+        {"FILEPUT", TRANSFER_WRITE, 4, TRANSFER_LINE_CHUNK},
+        {"FILEPUTBLOCK", TRANSFER_WRITE, 4, VAULT_BLOCK},
+        {"FILESTATUS", TRANSFER_STATUS, 2, 0},
+        {"FILEFINISH", TRANSFER_FINISH, 2, 0},
+        {"FILECANCEL", TRANSFER_CANCEL, 2, 0},
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        size_t n = strlen(commands[i].name);
+        if (!strncmp(line, commands[i].name, n) && (!line[n] || line[n] == ' ')) {
+            return &commands[i];
         }
     }
-    return 0;
+    return NULL;
+}
+
+int transfer_line_command(const char *s) {
+    return download_line_match(s).verb != DOWNLOAD_OTHER || line_command(s) != NULL;
 }
 
 static int decode(const char *s, unsigned char *out, size_t max, size_t *count) {
@@ -86,75 +106,58 @@ static int text_field(const char *token, char *out, size_t limit, int required) 
            !memchr(out, 0, size);
 }
 
-static int parse_start(char *const *tokens, size_t n, TransferRequest *q) {
-    int category = !strcmp(tokens[0], "FILESTARTIN");
-    if (n != (category ? 6u : 5u) ||
-        !decimal_bounded_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) ||
-        !hex_lower_decode(tokens[2], q->sha256, sizeof(q->sha256)) ||
-        !text_field(tokens[3], q->name, 100, 1) || !text_field(tokens[4], q->description, 240, 0) ||
-        (category && !text_field(tokens[5], q->category, 48, 0))) {
-        return 0;
-    }
-    q->operation = TRANSFER_START;
-    return 1;
+_Static_assert(sizeof(((TransferRequest *)0)->category) > VAULT_CATEGORY_BYTES,
+               "category must have room for its terminator");
+
+static int parse_start(char *const *tokens, size_t count, TransferRequest *q) {
+    return decimal_bounded_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) &&
+           hex_lower_decode(tokens[2], q->sha256, sizeof(q->sha256)) &&
+           text_field(tokens[3], q->name, 100, 1) &&
+           text_field(tokens[4], q->description, 240, 0) &&
+           (count == 5 || text_field(tokens[5], q->category, VAULT_CATEGORY_BYTES, 0));
 }
 
-static int parse_file_request(char *const *tokens, size_t n, TransferRequest *q) {
-    const char *command = tokens[0];
+static int parse_file_request(const LineCommand *command, char *const *tokens, TransferRequest *q) {
     if (!decimal_bounded_field(tokens[1], 1, VAULT_ID_MAX, &q->id)) {
         return 0;
     }
-    if (!strcmp(command, "FILEGET") || !strcmp(command, "FILEGETBLOCK")) {
-        if (n != 3 || !decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset)) {
-            return 0;
-        }
-        q->operation = TRANSFER_READ;
-        q->count = !strcmp(command, "FILEGETBLOCK") ? VAULT_BLOCK : VAULT_CHUNK;
-    } else if (!strcmp(command, "FILEPUT") || !strcmp(command, "FILEPUTBLOCK")) {
-        size_t limit = !strcmp(command, "FILEPUTBLOCK") ? VAULT_BLOCK : TRANSFER_LINE_CHUNK;
-        if (n != 4 || !decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset) ||
-            !decode(tokens[3], q->bytes, limit, &q->count) || !q->count) {
-            return 0;
-        }
-        q->operation = TRANSFER_WRITE;
-    } else if (n != 2) {
-        return 0;
-    } else if (!strcmp(command, "FILEMETA")) {
-        q->operation = TRANSFER_INFO;
-    } else if (!strcmp(command, "FILESTATUS")) {
-        q->operation = TRANSFER_STATUS;
-    } else if (!strcmp(command, "FILEFINISH")) {
-        q->operation = TRANSFER_FINISH;
-    } else if (!strcmp(command, "FILECANCEL")) {
-        q->operation = TRANSFER_CANCEL;
-    } else {
+    switch (command->operation) {
+    case TRANSFER_READ:
+        q->count = command->byte_limit;
+        return decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset);
+    case TRANSFER_WRITE:
+        return decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset) &&
+               decode(tokens[3], q->bytes, command->byte_limit, &q->count) && q->count;
+    case TRANSFER_INFO:
+    case TRANSFER_STATUS:
+    case TRANSFER_FINISH:
+    case TRANSFER_CANCEL:
+        return 1;
+    default:
         return 0;
     }
-    return 1;
 }
 
 static int parse_request(const char *line, TransferRequest *q) {
     char copy[90001];
     char *tokens[6];
-    if (strlen(line) >= sizeof(copy)) {
+    const LineCommand *command = line_command(line);
+    if (!command || strlen(line) >= sizeof(copy)) {
         return 0;
     }
     strcpy(copy, line);
-    size_t n = split_request(copy, tokens, sizeof(tokens) / sizeof(tokens[0]));
-    if (n < 2) {
+    size_t count = split_request(copy, tokens, sizeof(tokens) / sizeof(tokens[0]));
+    if (count != command->tokens) {
         return 0;
     }
-    if (!strcmp(tokens[0], "FILECHECK")) {
-        if (n != 2 || !text_field(tokens[1], q->category, 48, 0)) {
-            return 0;
-        }
-        q->operation = TRANSFER_CHECK;
-        return 1;
+    q->operation = command->operation;
+    if (q->operation == TRANSFER_CHECK) {
+        return text_field(tokens[1], q->category, VAULT_CATEGORY_BYTES, 0);
     }
-    if (!strcmp(tokens[0], "FILESTART") || !strcmp(tokens[0], "FILESTARTIN")) {
-        return parse_start(tokens, n, q);
+    if (q->operation == TRANSFER_START) {
+        return parse_start(tokens, count, q);
     }
-    return parse_file_request(tokens, n, q);
+    return parse_file_request(command, tokens, q);
 }
 
 static VaultResult format_reply(const TransferRequest *q, const TransferReply *reply, char *out,
