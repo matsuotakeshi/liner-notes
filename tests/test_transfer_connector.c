@@ -1,4 +1,5 @@
 #include "transfer_line.h"
+#include "download_line.h"
 #include "vault_reply.h"
 #include <assert.h>
 #include <stdio.h>
@@ -394,13 +395,26 @@ int main(void) {
     for (size_t i = 0; i < sizeof(tickets) / sizeof(tickets[0]); i++) {
         char line[64];
         assert(transfer_line_command(tickets[i]));
+        DownloadLine bare = download_line_match(tickets[i]);
+        assert(bare.verb != DOWNLOAD_OTHER && !bare.arguments);
         snprintf(line, sizeof(line), "%s ", tickets[i]);
         assert(transfer_line_command(line));
+        DownloadLine empty = download_line_match(line);
+        assert(empty.verb == bare.verb && empty.arguments == line + strlen(line));
+        snprintf(line, sizeof(line), "%s  Mixed ", tickets[i]);
+        DownloadLine text = download_line_match(line);
+        assert(text.verb == bare.verb && text.arguments == line + strlen(tickets[i]) + 1);
+        assert(!strcmp(text.arguments, " Mixed "));
         snprintf(line, sizeof(line), "%sX arg", tickets[i]);
         assert(!transfer_line_command(line));
         snprintf(line, sizeof(line), "%s\targ", tickets[i]);
         assert(!transfer_line_command(line));
     }
+    assert(!transfer_line_command("fileopen 7"));
+    assert(!transfer_line_command(" FILEGET 7"));
+    assert(!transfer_line_command("FILEGETBLOCKX 7"));
+    assert(!transfer_line_command("FILESTARTI 7"));
+    assert(!transfer_line_command("FILESTARTIN\t7"));
     assert(!transfer_line_command("FILEFETCHB"));
     assert(!transfer_line_command("FILEDONE\t7"));
     assert(transfer_line_command("FILEFETCHBLOCK 7 0"));
