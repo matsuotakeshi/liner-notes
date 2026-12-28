@@ -3,11 +3,7 @@
 #include "batch_core.h"
 #include "operation.h"
 
-typedef enum {
-    SESSION_BATCH_ADD,
-    SESSION_BATCH_REMOVE,
-    SESSION_BATCH_CLEAR
-} SessionBatchEdit;
+typedef enum { SESSION_BATCH_ADD, SESSION_BATCH_REMOVE, SESSION_BATCH_CLEAR } SessionBatchEdit;
 
 /**
  * @brief Apply one decoded selection change after the caller's login and feature gates.
