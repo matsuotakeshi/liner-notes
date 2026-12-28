@@ -157,65 +157,79 @@ void session_impl_web_view(Session *s, const char *payload) {
     free(q);
 }
 
-int session_impl_web_view_result(Session *s, const OperationResult *r, SessionResultView view) {
-    char *nonce = s->connection.connector_view_nonce;
-    if (!*nonce)
-        return 0;
-    if (s->connection.connector_chat_view) {
-        s->connection.connector_chat_view = 0;
-        if (view.status == SESSION_RESULT_OK &&
-            (r->chat_action == 'O' || r->chat_action == 'W' || r->chat_action == 'p')) {
-            session_web_chat_report(s, nonce, r, r->chat_action == 'p');
-            nonce[0] = 0;
-            return 1;
+/** A successful CHECK start produces a second request, not a reply yet.
+ * Keep the nonce until that page arrives. A missing page leaves the cursor
+ * unchanged so the client can retry it. */
+static int check_view_complete(Session *s, const char *nonce, const OperationResult *r,
+                               SessionResultView view) {
+    CheckTraversal *check = &s->connection.connector_check;
+    const char *text = r->text;
+    if (view.status == SESSION_RESULT_OK && r->service_action == 'n') {
+        check_traversal_begin(check, r->service_number, r->since, r->until);
+        OperationRequest *q = calloc(1, sizeof(*q));
+        SessionOperationStatus status =
+            q ? submit_check_page(s, q, check) : SESSION_OPERATION_UNAVAILABLE;
+        free(q);
+        if (status == SESSION_OPERATION_ACCEPTED) {
+            return 0;
+        }
+        text = "ERR board busy\r\n";
+    } else if (check->committing) {
+        check_traversal_committed(check, r->feedback.checkpoint_saved);
+    } else if (check->pending) {
+        if (r->feedback.page_found) {
+            check_traversal_page(check, 1, r->feedback.page_next);
+        } else {
+            check->pending = 0;
         }
     }
-    if (s->connection.connector_check_request) {
-        CheckTraversal *check = &s->connection.connector_check;
-        const char *text = r->text;
-        if (view.status == SESSION_RESULT_OK && r->service_action == 'n') {
-            check_traversal_begin(check, r->service_number, r->since, r->until);
-            OperationRequest *q = calloc(1, sizeof(*q));
-            SessionOperationStatus status =
-                q ? submit_check_page(s, q, check) : SESSION_OPERATION_UNAVAILABLE;
-            free(q);
-            if (status == SESSION_OPERATION_ACCEPTED)
-                return 1;
-            text = "ERR board busy\r\n";
-        } else if (check->committing)
-            check_traversal_committed(check, r->feedback.checkpoint_saved);
-        else if (check->pending) {
-            if (r->feedback.page_found)
-                check_traversal_page(check, 1, r->feedback.page_next);
-            else
-                check->pending = 0;
-        }
-        session_web_view_reply(s, nonce, text, view, check);
-        s->connection.connector_check_request = 0;
-        nonce[0] = 0;
-        return 1;
-    }
+    session_web_view_reply(s, nonce, text, view, check);
+    return 1;
+}
+
+static void content_view_result(Session *s, const char *nonce, const OperationResult *r,
+                                SessionResultView view) {
     if (view.status == SESSION_RESULT_OK &&
         (r->draft_loaded || (r->mail_action == 'O' && r->mail_to))) {
-        if (r->draft_loaded)
+        if (r->draft_loaded) {
             session_impl_load_article_draft(s, r);
-        else {
+        } else {
             rtbbs(s)->mail_state.mail_mode = 1;
             session_impl_load_mail_draft(s, r);
         }
         session_web_draft_report(s, nonce, r);
-        nonce[0] = 0;
-        return 1;
+        return;
     }
     if (view.status == SESSION_RESULT_OK && (r->mail_action == 'L' || r->mail_action == 'R')) {
         rtbbs(s)->mail_state.mail_mode = 1;
-        if (r->mail_action == 'L')
+        if (r->mail_action == 'L') {
             mail_navigation_filter(&rtbbs(s)->mail_state.mail, MAIL_LIST_ALL, NULL, r->mail_next);
+        }
     }
     const char *text = r->page.kind == OPERATION_PAGE_CONFERENCE
                            ? session_impl_conference_error(r->page.data.conference.status)
                            : r->text;
     reply(s, nonce, text, view);
+}
+
+int session_impl_web_view_result(Session *s, const OperationResult *r, SessionResultView view) {
+    char *nonce = s->connection.connector_view_nonce;
+    if (!*nonce) {
+        return 0;
+    }
+    int chat = s->connection.connector_chat_view;
+    s->connection.connector_chat_view = 0;
+    if (chat && view.status == SESSION_RESULT_OK &&
+        (r->chat_action == 'O' || r->chat_action == 'W' || r->chat_action == 'p')) {
+        session_web_chat_report(s, nonce, r, r->chat_action == 'p');
+    } else if (s->connection.connector_check_request) {
+        if (!check_view_complete(s, nonce, r, view)) {
+            return 1;
+        }
+        s->connection.connector_check_request = 0;
+    } else {
+        content_view_result(s, nonce, r, view);
+    }
     nonce[0] = 0;
     return 1;
 }
