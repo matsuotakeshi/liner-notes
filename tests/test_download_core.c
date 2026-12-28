@@ -598,6 +598,42 @@ static void test_fetch_replies(void) {
     assert(failed && !notified && !strcmp(line, "ERR vault storage\r\n"));
 }
 
+static void test_ticket_notification(void) {
+    reset();
+    size = 0;
+    DownloadOpened opened = open_file(&alice);
+    char hash[65], command[160], reply[64];
+    vault_hex(opened.sha256, hash);
+    int failed = 0;
+    uint32_t file = 99;
+
+    /* Neither a trailing field nor a failed receipt write consumes the ticket. */
+    snprintf(command, sizeof(command), "FILEABORT %s extra", opened.token);
+    assert(downloads_command_result(vault, &alice, command, "LINE", reply, sizeof(reply), &failed,
+                                    &file));
+    assert(failed && !file && !strcmp(reply, "ERR vault syntax\r\n"));
+    snprintf(command, sizeof(command), "FILEDONE %s %s", opened.token, hash);
+    write_ok = 0;
+    assert(downloads_command_result(vault, &alice, command, "LINE", reply, sizeof(reply), &failed,
+                                    &file));
+    assert(failed && !file && !receipt_count && !strcmp(reply, "ERR vault storage\r\n"));
+
+    /* Completion and replay notify the worker even if the reply was truncated. */
+    write_ok = 1;
+    for (size_t capacity = 0; capacity <= sizeof("DOWNLOADED 1\r\n"); capacity++) {
+        memset(reply, '!', sizeof(reply));
+        file = 99;
+        failed = 1;
+        assert(downloads_command_result(vault, &alice, command, "LINE", reply, capacity, &failed,
+                                        &file));
+        assert(!failed && file == 1 && receipt_count == 1 && reply[capacity] == '!');
+        if (capacity) {
+            assert(!memcmp(reply, "DOWNLOADED 1\r\n", capacity - 1) && !reply[capacity - 1]);
+        }
+    }
+    assert(commits == 2 && prune_calls == 1);
+}
+
 static void test_command_responses(void) {
     reset();
     hash_byte = 0xaf;
@@ -684,6 +720,7 @@ int main(void) {
     test_history_and_stats();
     test_download_dispatch();
     test_fetch_replies();
+    test_ticket_notification();
     test_command_responses();
     test_protocol_receipts();
     return 0;
