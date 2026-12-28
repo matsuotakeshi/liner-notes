@@ -34,11 +34,11 @@ static void protocol_selection(void) {
 }
 
 static void receipt_protocols(void) {
-    static const char *const upper[] = {"ZMODEM", "XMODEM", "YMODEM", "YMODEM-G",
-                                        "MLINK", "TEXT", "XMODEM-SUM", "XMODEM-1K"};
+    static const char *const upper[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
+                                        "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
     static const DownloadProtocol worker[] = {
-        DOWNLOAD_ZMODEM, DOWNLOAD_XMODEM, DOWNLOAD_YMODEM, DOWNLOAD_YMODEM_G,
-        DOWNLOAD_MLINK, DOWNLOAD_TEXT, DOWNLOAD_XMODEM_SUM, DOWNLOAD_XMODEM_1K,
+        DOWNLOAD_ZMODEM, DOWNLOAD_XMODEM, DOWNLOAD_YMODEM,     DOWNLOAD_YMODEM_G,
+        DOWNLOAD_MLINK,  DOWNLOAD_TEXT,   DOWNLOAD_XMODEM_SUM, DOWNLOAD_XMODEM_1K,
     };
     unsigned index = 99;
     assert(!transfer_protocol_parse("LINE", TRANSFER_UPPER, &index) && index == 99);

@@ -38,7 +38,8 @@ int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigne
 }
 
 PersonalTextMode transfer_personal_text_mode(unsigned protocol) {
-    return protocol < TRANSFER_PROTOCOL_COUNT ? protocols[protocol].personal : PERSONAL_TEXT_UNSUPPORTED;
+    return protocol < TRANSFER_PROTOCOL_COUNT ? protocols[protocol].personal
+                                              : PERSONAL_TEXT_UNSUPPORTED;
 }
 
 int transfer_single_file_only(unsigned protocol) {
