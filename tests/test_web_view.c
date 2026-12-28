@@ -70,6 +70,39 @@ static void board_pages(OperationResult *result) {
                  "\"check\":{\"active\":true,\"finished\":false}}}\r\n");
 }
 
+static void file_board_frames(OperationResult *result) {
+    OperationPage *page = &result->page;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_BOARDS;
+    VaultQueryBoards *boards = &page->data.file_boards;
+    boards->count = 3;
+    boards->next = 8;
+    boards->rows[0].can_upload = 1;
+    strcpy(boards->rows[1].name, "docs");
+    strcpy(boards->rows[1].display, "A\"B");
+    strcpy(boards->rows[2].name, "docs/lib");
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":8,\"file_boards\":["
+                 "{\"upload\":true,\"path\":\"-\",\"title\":\"-\"},"
+                 "{\"upload\":false,\"path\":\"docs\",\"title\":\"A\\\"B\"},"
+                 "{\"upload\":false,\"path\":\"docs/lib\",\"title\":\"docs/lib\"}]}}\r\n");
+
+    /* Child pages have no upload field and do not substitute the root marker. */
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_CHILDREN;
+    VaultQueryChildren *children = &page->data.file_children;
+    children->count = 3;
+    strcpy(children->rows[1].name, "docs");
+    strcpy(children->rows[1].display, "A\\B");
+    strcpy(children->rows[2].name, "tools");
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":0,\"file_boards\":["
+                 "{\"path\":\"\",\"title\":\"\"},"
+                 "{\"path\":\"docs\",\"title\":\"A\\\\B\"},"
+                 "{\"path\":\"tools\",\"title\":\"tools\"}]}}\r\n");
+}
+
 static void file_pages(OperationResult *result) {
     OperationPage *page = &result->page;
     SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
@@ -236,6 +269,7 @@ void web_view_test(void) {
         abort();
     }
     board_pages(result);
+    file_board_frames(result);
     file_pages(result);
     upload_frames(result);
     report_frames(result);
