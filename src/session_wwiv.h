@@ -46,7 +46,7 @@ typedef struct {
     char dir_label[VAULT_BOARD_DISPLAY_BYTES + 1], pending_label[VAULT_BOARD_DISPLAY_BYTES + 1];
     uint64_t file_since;
     uint32_t dir_pending;
-    char upload_text[241];
+    char upload_text[MMM_FILE_UPLOAD_MAX + 1];
 } WwivUi;
 
 static inline int wwiv_active(const Session *s) {

@@ -642,7 +642,7 @@ static int finish_input(Session *s, char *line) {
     if (u->input == NC_VAULT_UPLOAD) {
         if (same(line, "/CANCEL")) {
             u->input = NC_IDLE;
-        } else if (*line && mmm_ui_text_valid(line, 240) && !strchr(line, '|')) {
+        } else if (*line && mmm_filer_field_valid(line, MMM_FILE_UPLOAD_MAX)) {
             strcpy(u->upload_description, line);
             u->input = NC_IDLE;
             mmm_ui_filer_command(s, "put", u->upload_description);

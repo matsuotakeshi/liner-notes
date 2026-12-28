@@ -44,7 +44,7 @@ typedef struct {
     uint32_t pending_history, subscription_board;
     MmmTopicCursor topic;
     MmmPasswordChange change;
-    char upload_description[241];
+    char upload_description[MMM_FILE_UPLOAD_MAX + 1];
     ChatPresence peers;
 } NetCockUi;
 

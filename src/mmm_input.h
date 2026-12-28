@@ -284,8 +284,13 @@ int mmm_ui_text_valid(const char *text, size_t limit);
 enum {
     MMM_FILE_PATH_MAX = VAULT_CATEGORY_BYTES,
     MMM_FILE_FILTER_MAX = 80,
+    /* A single-file put may include name and size in this same argument. */
     MMM_FILE_UPLOAD_MAX = 240
 };
+
+/** Validate one borrowed filer field before joining it with '|'.
+ * The caller decides whether an empty value is allowed at this prompt. */
+int mmm_filer_field_valid(const char *value, size_t limit);
 
 typedef enum {
     MMM_FILE_UNMATCHED,

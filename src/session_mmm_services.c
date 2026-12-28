@@ -143,7 +143,7 @@ void mmm_ui_open_filer(Session *s, const char *path) {
 void mmm_file_enter(Session *s, const char *path) {
     MmmUi *m = mmm_state(s);
     const char *name = !strcmp(path, "-") ? "" : path;
-    if (!mmm_ui_text_valid(name, MMM_FILE_PATH_MAX) || strchr(name, '|')) {
+    if (!mmm_filer_field_valid(name, MMM_FILE_PATH_MAX)) {
         mmm_bad_service_command(s);
         return;
     }

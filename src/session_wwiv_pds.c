@@ -85,7 +85,7 @@ static void protocol_answer(Session *s, WwivCommand c) {
     if (!u->file_upload)
         mmm_ui_transfer(s, VAULT_DOWNLOAD, u->target_id, "");
     else {
-        char upload[241];
+        char upload[sizeof(u->upload_text)];
         if (protocol == PROTOCOL_XMODEM) {
             const char *split = strchr(c.argument, '|');
             uint32_t bytes;
@@ -208,11 +208,11 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         else
             mmm_bad_service_command(s);
     } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
-               mmm_ui_text_valid(c.argument, 240) && !strchr(c.argument, '|')) {
+               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
         strcpy(u->upload_text, c.argument);
         protocol_menu(s, 1);
     } else if ((wwiv_key(c, "S") || wwiv_key(c, "F")) && *c.argument &&
-               mmm_ui_text_valid(c.argument, 80) && !strchr(c.argument, '|')) {
+               mmm_filer_field_valid(c.argument, MMM_FILE_FILTER_MAX)) {
         strcpy(m->file_filter, c.argument);
         m->file_action = wwiv_key(c, "S") ? VAULT_CMD_SEARCH_NAME : VAULT_CMD_SEARCH_DESCRIPTION;
         files_page(s, 0);
