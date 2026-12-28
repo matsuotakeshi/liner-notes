@@ -3,7 +3,7 @@
 #include "command_word.h"
 #include "batch_protocol.h"
 #include "list_navigation_protocol.h"
-#include "traversal_protocol.h"
+#include "session_check_request.h"
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
@@ -488,28 +488,7 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
 
 void session_impl_check_page(Session *s) {
     BoardRequest q = {0};
-    q.since = rtbbs(s)->reading.check.since;
-    q.until = rtbbs(s)->reading.check.until;
-    q.cursor = rtbbs(s)->reading.check.cursor;
-    if (rtbbs(s)->reading.check.active == 1) {
-        q.op = 'Z';
-        q.action = EXTRA_NEWS;
-        q.scope = rtbbs(s)->reading.check.scope;
-        strcpy(q.title, "CHECK");
-    } else if (rtbbs(s)->reading.check.active == 2) {
-        q.op = 'm';
-        q.action = 'L';
-        q.number = 5;
-        strcpy(q.title, "CHECK");
-    } else {
-        q.op = 'Y';
-        q.action = VAULT_CMD_NEWS;
-        q.number = rtbbs(s)->reading.check.cursor;
-        snprintf(q.body, sizeof(q.body), "%s%s@%llu:%llu",
-                 *rtbbs(s)->reading.check.key ? rtbbs(s)->reading.check.key : "",
-                 *rtbbs(s)->reading.check.key ? "|" : "", (unsigned long long)q.since,
-                 (unsigned long long)q.until);
-    }
+    session_check_page_request(&q, &rtbbs(s)->reading.check);
     session_impl_submit(s, &q);
     rtbbs(s)->reading.check.pending = s->core.pending;
 }

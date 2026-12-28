@@ -9,7 +9,7 @@
 #include "session_transfer_input.h"
 #include "session_policy_core.h"
 #include "session_display.h"
-#include "traversal_protocol.h"
+#include "session_check_request.h"
 #include "session_vault_input.h"
 #include "vault_commands.h"
 #include "vault_types.h"
@@ -88,7 +88,6 @@ static int check_command(Session *s, const char *line) {
     }
     const char *kind = line + 6;
     BoardRequest q = {0};
-    q.op = '}';
     if (!strcmp(kind, "NEXT")) {
         if (!rtbbs(s)->reading.check.active || rtbbs(s)->reading.check.finished) {
             session_impl_emit(s, "CHECK END; CHECK DONE to save checkpoint\r\n");
@@ -103,23 +102,15 @@ static int check_command(Session *s, const char *line) {
         return 1;
     }
     if (!strcmp(kind, "DONE")) {
-        CheckCommit commit;
-        if (!check_traversal_commit(&rtbbs(s)->reading.check, &commit)) {
+        if (!session_check_commit_request(&q, &rtbbs(s)->reading.check)) {
             session_impl_emit(s, "ERR finish CHECK NEXT first\r\n");
             return 1;
         }
-        q.action = 'n';
-        q.number = commit.kind;
-        q.until = commit.until;
-        strcpy(q.title, commit.key);
         session_impl_submit(s, &q);
         rtbbs(s)->reading.check.committing = s->core.pending;
         return 1;
     }
-    q.action = 'N';
-    q.number = check_traversal_select(&rtbbs(s)->reading.check, kind, s->core.board);
-    strcpy(q.title, rtbbs(s)->reading.check.key);
-    if (q.number == 3) {
+    if (!session_check_start_request(&q, &rtbbs(s)->reading.check, kind, s->core.board)) {
         session_impl_emit(
             s, "ERR CHECK ARTICLES [HERE|SUBTREE|ALL]|MAIL|FILES [path]|NEXT|DONE|CANCEL\r\n");
     } else {

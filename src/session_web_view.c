@@ -4,8 +4,7 @@
 #include "session_internal.h"
 #include "app_limits.h"
 #include "mail_query.h"
-#include "vault_commands.h"
-#include "traversal_protocol.h"
+#include "session_check_request.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,27 +25,8 @@ static SessionOperationStatus submit_view(Session *s, OperationRequest *q) {
 
 static SessionOperationStatus submit_check_page(Session *s, OperationRequest *q,
                                                 CheckTraversal *check) {
-    q->since = check->since;
-    q->until = check->until;
-    q->cursor = check->cursor;
+    session_check_page_request(q, check);
     q->board = check->board;
-    if (check->active == 1) {
-        q->op = 'Z';
-        q->action = EXTRA_NEWS;
-        q->scope = check->scope;
-        strcpy(q->title, "CHECK");
-    } else if (check->active == 2) {
-        q->op = 'm';
-        q->action = 'L';
-        q->number = MAIL_LIST_NEWS;
-        strcpy(q->title, "CHECK");
-    } else {
-        q->op = 'Y';
-        q->action = VAULT_CMD_NEWS;
-        q->number = check->cursor;
-        snprintf(q->body, sizeof(q->body), "%s%s@%llu:%llu", check->key, *check->key ? "|" : "",
-                 (unsigned long long)check->since, (unsigned long long)check->until);
-    }
     SessionOperationStatus status = submit_view(s, q);
     check->pending = status == SESSION_OPERATION_ACCEPTED;
     return status;
@@ -64,11 +44,7 @@ static void web_check(Session *s, const char *nonce, const char *kind, uint32_t 
         error = "ERR login required\r\n";
     else if (!strcmp(kind, "check_start") && board <= CATALOG_MAX && session_impl_safe_text(arg)) {
         CheckTraversal next = {0};
-        q->op = '}';
-        q->action = 'N';
-        q->number = check_traversal_select(&next, arg, board ? board : s->core.board);
-        if (q->number < 3) {
-            strcpy(q->title, next.key);
+        if (session_check_start_request(q, &next, arg, board ? board : s->core.board)) {
             status = submit_view(s, q);
             if (status == SESSION_OPERATION_ACCEPTED) {
                 *check = next;
@@ -91,15 +67,9 @@ static void web_check(Session *s, const char *nonce, const char *kind, uint32_t 
                 error = NULL;
             }
         } else if (!strcmp(kind, "check_done")) {
-            CheckCommit commit;
-            if (!check_traversal_commit(check, &commit))
+            if (!session_check_commit_request(q, check))
                 error = "ERR finish CHECK NEXT first\r\n";
             else {
-                q->op = '}';
-                q->action = 'n';
-                q->number = commit.kind;
-                q->until = commit.until;
-                strcpy(q->title, commit.key);
                 status = submit_view(s, q);
                 check->committing = status == SESSION_OPERATION_ACCEPTED;
                 error = NULL;
