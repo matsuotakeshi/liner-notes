@@ -22,6 +22,6 @@ typedef struct {
  * category changes check management separately. Copy checks its source first.
  */
 VaultResult vault_lock_destination(Vault *v, const Principal *p, const char *name,
-                                    VaultDestinationRule rule, VaultLockedDestination *locked);
+                                   VaultDestinationRule rule, VaultLockedDestination *locked);
 
 #endif

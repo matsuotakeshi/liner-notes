@@ -2010,7 +2010,8 @@ static void edits_after_delegation(const char *root, const char *source) {
     Vault *station = NULL;
     Vault *client = NULL;
     Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
-    Principal editor = {.subject = "test:editor", .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    Principal editor = {.subject = "test:editor",
+                        .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
     assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
     assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
     assert(vault_board_set(station, &admin, "From", "all", "none") == VAULT_OK);

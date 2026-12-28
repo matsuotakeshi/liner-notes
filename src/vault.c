@@ -43,7 +43,7 @@ const char *vault_result_name(VaultResult r) {
 }
 
 VaultResult vault_lock_destination(Vault *v, const Principal *p, const char *name,
-                                    VaultDestinationRule rule, VaultLockedDestination *locked) {
+                                   VaultDestinationRule rule, VaultLockedDestination *locked) {
     VaultResult result = vault_index_begin(v, &locked->index_fd);
     if (result != VAULT_OK) {
         return result;
@@ -126,7 +126,8 @@ static VaultResult allocate_new_entry(Vault *v, VaultEntry *entry, VaultEntryKin
 static VaultResult lock_new_entry(Vault *v, const Principal *p, VaultEntry *entry,
                                   VaultEntryKind kind, int *index_fd) {
     VaultLockedDestination locked;
-    VaultDestinationRule rule = kind == VAULT_RESERVATION ? VAULT_REQUIRE_UPLOAD : VAULT_RESOLVE_TARGET;
+    VaultDestinationRule rule =
+        kind == VAULT_RESERVATION ? VAULT_REQUIRE_UPLOAD : VAULT_RESOLVE_TARGET;
     VaultResult result = vault_lock_destination(v, p, entry->category, rule, &locked);
     if (result != VAULT_OK) {
         return result;

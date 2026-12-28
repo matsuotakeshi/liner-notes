@@ -1055,13 +1055,32 @@ class SessionBoundaries(unittest.TestCase):
         for caller in (registration, source):
             self.assertIn('vault_destination.h', reachable(caller))
         self.assertNotIn('vault_destination.h', reachable(SRC / 'vault.h'))
-        for op in ('hide', 'restore', 'category', 'reclaim', 'description', 'rename', 'owner', 'ascii'):
+        for op in (
+            'hide',
+            'restore',
+            'category',
+            'reclaim',
+            'description',
+            'rename',
+            'owner',
+            'ascii',
+        ):
             self.assertIn('VaultResult vault_' + op + ' (', body)
             self.assertNotIn('VaultResult vault_' + op + ' (', original)
-        for op in ('lock_destination', 'access_pair', 'access_property', 'access_reclaim',
-                   'payload_restore', 'index_append_event', 'discard_file'):
+        for op in (
+            'lock_destination',
+            'access_pair',
+            'access_property',
+            'access_reclaim',
+            'payload_restore',
+            'index_append_event',
+            'discard_file',
+        ):
             self.assertIn('vault_' + op + ' (', body)
-        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_entry|vault_stage_\w+|vault_quota_next) \(')
+        self.assertNotRegex(
+            body,
+            r'\b(?:db_at|journal_\w+|vault_index_append_entry|vault_stage_\w+|vault_quota_next) \(',
+        )
 
     def test_vault_board_settings_own_policy_and_grant_checks(self):
         files = SRC / 'vault.c'
