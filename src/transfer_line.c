@@ -26,8 +26,9 @@ int transfer_line_command(const char *s) {
                                   "FILESTATUS",   "FILEFINISH",   "FILECANCEL"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         size_t n = strlen(names[i]);
-        if (!strncmp(s, names[i], n) && (!s[n] || s[n] == ' '))
+        if (!strncmp(s, names[i], n) && (!s[n] || s[n] == ' ')) {
             return 1;
+        }
     }
     return 0;
 }

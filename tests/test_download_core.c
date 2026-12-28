@@ -532,7 +532,8 @@ static void test_download_dispatch(void) {
     static const char *verbs[] = {"FILEOPEN", "FILEFETCH", "FILEFETCHBLOCK", "FILEDONE",
                                   "FILEABORT"};
     for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
-        char command[64], output[64] = "untouched";
+        char command[64];
+        char output[64] = "untouched";
         const char *suffix[] = {"", "X arg", "\targ"};
         for (size_t j = 0; j < sizeof(suffix) / sizeof(suffix[0]); j++) {
             snprintf(command, sizeof(command), "%s%s", verbs[i], suffix[j]);
@@ -556,7 +557,8 @@ static void test_download_dispatch(void) {
     assert(!downloads_command(vault, &alice, "FILEGET 1 0", "LINE", output, sizeof(output)));
     assert(!downloads_command(vault, &alice, "fileopen 1", "LINE", output, sizeof(output)));
     assert(downloads_command(vault, &alice, "FILEOPEN  1", "LINE", output, sizeof(output)));
-    char token[33], command[64];
+    char token[33];
+    char command[64];
     assert(sscanf(output, "DOWNLOAD %32s", token) == 1);
     snprintf(command, sizeof(command), "FILEABORT %s", token);
     assert(downloads_command(vault, &alice, command, "LINE", output, sizeof(output)));

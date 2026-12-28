@@ -34,31 +34,38 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         return 0;
     }
     DownloadOutcome status = download_core_access(p);
-    if (status != DOWNLOAD_OK)
+    if (status != DOWNLOAD_OK) {
         goto fail;
+    }
     status = DOWNLOAD_INVALID;
-    char token[33] = {0}, hash[65] = {0};
-    uint32_t id = 0, offset = 0;
+    char token[33] = {0};
+    char hash[65] = {0};
+    uint32_t id = 0;
+    uint32_t offset = 0;
     int n = 0;
     if (command.verb == DOWNLOAD_OPEN) {
-        if (sscanf(args, "%u%n", &id, &n) != 1 || args[n])
+        if (sscanf(args, "%u%n", &id, &n) != 1 || args[n]) {
             goto fail;
+        }
         DownloadOpened opened;
         status = download_core_open(v, p, id, download_protocol_parse(protocol), &opened);
-        if (status != DOWNLOAD_OK)
+        if (status != DOWNLOAD_OK) {
             goto fail;
+        }
         vault_hex(opened.sha256, hash);
         snprintf(out, size, "DOWNLOAD %s %u %s\r\n", opened.token, opened.size, hash);
         return 1;
     }
     if (command.verb == DOWNLOAD_FETCH_BLOCK || command.verb == DOWNLOAD_FETCH) {
         int block = command.verb == DOWNLOAD_FETCH_BLOCK;
-        if (sscanf(args, "%32s %u%n", token, &offset, &n) != 2 || args[n])
+        if (sscanf(args, "%32s %u%n", token, &offset, &n) != 2 || args[n]) {
             goto fail;
+        }
         DownloadBlock data;
         status = download_core_fetch(v, p, token, offset, block ? VAULT_BLOCK : VAULT_CHUNK, &data);
-        if (status != DOWNLOAD_OK)
+        if (status != DOWNLOAD_OK) {
             goto fail;
+        }
         unsigned char encoded[(VAULT_BLOCK + 2) / 3 * 4 + 1];
         EVP_EncodeBlock(encoded, data.bytes, (int)data.size);
         snprintf(out, size, "DOWNLOADDATA %u %zu %s\r\n", data.offset, data.size,
@@ -66,14 +73,16 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         return 1;
     }
     if (command.verb == DOWNLOAD_DONE) {
-        if (sscanf(args, "%32s %64s%n", token, hash, &n) != 2 || args[n])
+        if (sscanf(args, "%32s %64s%n", token, hash, &n) != 2 || args[n]) {
             goto fail;
+        }
         DownloadDigest digest = {0};
         digest.valid = hex_lower_decode(hash, digest.bytes, sizeof(digest.bytes));
         DownloadCompleted completed;
         status = download_core_finish(v, p, token, &digest, &completed);
-        if (status != DOWNLOAD_OK)
+        if (status != DOWNLOAD_OK) {
             goto fail;
+        }
         *downloaded_file = completed.file;
         snprintf(out, size, "DOWNLOADED %u\r\n", completed.file);
         return 1;
@@ -82,8 +91,9 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         goto fail;
     }
     status = download_core_abort(p, token);
-    if (status != DOWNLOAD_OK)
+    if (status != DOWNLOAD_OK) {
         goto fail;
+    }
     snprintf(out, size, "DOWNLOAD ABORTED\r\n");
     return 1;
 fail:
