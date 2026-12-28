@@ -372,6 +372,34 @@ static void test_profile_commands(Session *s) {
     profile_walk_reset(walk);
 }
 
+static void test_member_profile_target(Session *s) {
+    const char *unmatched[] = {"APPLICATION", "APPLICATIONSET", "MEMBERPROFILE",
+                               "APPLICATIONSETX 7 HANDLE", "MEMBERPROFILE\t7 LOCATION"};
+    for (size_t i = 0; i < sizeof(unmatched) / sizeof(*unmatched); i++) {
+        expect_reply(s, unmatched[i], NULL);
+    }
+    const char *invalid[] = {"APPLICATION ",
+                             "APPLICATION 7 ",
+                             "APPLICATIONSET 7",
+                             "APPLICATIONSET 7  LOCATION",
+                             "MEMBERPROFILE 7",
+                             "MEMBERPROFILE 7\tHANDLE",
+                             "MEMBERPROFILE 7  LOCATION"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        expect_reply(s, invalid[i], "ERR command\r\n");
+    }
+    const OperationRequest *q = expect_request(s, "APPLICATION 007", '}', 'A');
+    assert(q->number == 7 && !q->cursor);
+    q = expect_request(s, "APPLICATIONSET 007 HANDLE", ')', 'A');
+    assert(!q->number && q->cursor == 7 && !strcmp(q->title, "HANDLE") && !*q->body);
+    q = expect_request(s, "MEMBERPROFILE 007 handle", ')', 'A');
+    assert(!q->number && q->cursor == 7 && !*q->title && !*q->body);
+    q = expect_request(s, "APPLICATIONSET 007 SYSOPNOTE MiXeD", '}', 'a');
+    assert(q->number == 7 && !q->cursor && !strcmp(q->title, "SYSOPNOTE") &&
+           !strcmp(q->body, "MiXeD"));
+    expect_reply(s, "MEMBERPROFILE 007 SYSOPNOTE MiXeD", "ERR profile field\r\n");
+}
+
 static void test_profile_arguments(Session *s) {
     const OperationRequest *q = expect_request(s, "APPLICATIONSET 4 location  Mixed ", '}', 'a');
     assert(q->number == 4 && !strcmp(q->title, "location") && !strcmp(q->body, " Mixed "));
@@ -582,6 +610,7 @@ void session_extended_test(void) {
     test_extended_vault(s);
     test_vault_metadata(s);
     test_extended_transfer(s);
+    test_member_profile_target(s);
     test_profile_commands(s);
     test_profile_arguments(s);
     test_extended_members(s);
