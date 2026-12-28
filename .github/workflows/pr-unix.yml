@@ -35,7 +35,7 @@ jobs:
           copyback: 'true'
           prepare: |
             set -eu
-            pkg install -y python311 py311-sqlite3 sqlite3
+            pkg install -y python311 py311-sqlite3 sqlite3 libssh
             pw useradd linerci -m -s /bin/sh
           run: |
             set -eu
@@ -85,5 +85,7 @@ jobs:
           run: |
             set -eu
             export PATH=/usr/gnu/bin:/usr/bin:/usr/sbin:$PATH
+            # Hosted portability image has no libssh. Native SSH runs separately.
+            export SSH_CFLAGS= SSH_LIBS=
             python3 ci/solaris_ci.py inventory
             python3 -c 'import sys; sys.path.insert(0, "ci"); import solaris_ci as ci; flags = ci.configure_build(); ci.run(flags + ["-j2", "all"]); ci.run([sys.executable, "tests/test_door_lock.py"]); ci.run([sys.executable, "tests/test_solaris_service.py"])'

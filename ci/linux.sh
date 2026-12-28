@@ -13,7 +13,7 @@ runuser -u bbstest -- bash -c '
   set -euo pipefail
   cd /home/bbstest/source
   export CC=clang
-  export SSH_CFLAGS=-DLINER_SSH SSH_LIBS=-lssh
+  unset SSH_CFLAGS SSH_LIBS  # Exercise the source defaults, including password login.
   export LINER_TEST_START_TIMEOUT=180
   make -j2 CC=clang PYTHON=python3.11 SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
   python3.11 tests/test_linux_install.py
@@ -33,7 +33,7 @@ runuser -u bbstest -- bash -c '
   set -euo pipefail
   cd /home/bbstest/source
   export CC=clang
-  export SSH_CFLAGS=-DLINER_SSH SSH_LIBS=-lssh
+  unset SSH_CFLAGS SSH_LIBS  # Exercise the source defaults, including password login.
   export LINER_TEST_START_TIMEOUT=180
   python3.11 -m venv .web-venv
   .web-venv/bin/pip install -r webui/requirements.txt -r link-requirements.txt -r tests/ssh-requirements.txt

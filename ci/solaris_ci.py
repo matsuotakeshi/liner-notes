@@ -136,8 +136,22 @@ def configure_build():
     return flags
 
 
-def test():
+def configure_native_build(*, package=False):
+    """Build with SSH on the prepared native host, without shipping a home runpath."""
+    from native_ssh import private_solaris_dependency, ssh_flags
+
     flags = configure_build()
+    prefix = private_solaris_dependency("solaris")
+    flags += ssh_flags("solaris", flags, disposable=not package)
+    if package and prefix:
+        # Only the alternate-image test process needs this search path. The IPS
+        # runtime requires a matching, system-installed 64-bit libssh on site.
+        os.environ["LD_LIBRARY_PATH_64"] = str(prefix / "lib")
+    return flags
+
+
+def test():
+    flags = configure_native_build()
     capabilities = {
         "build": "not-tested",
         "lock_lifetime": "not-tested",

@@ -12,7 +12,7 @@ import sys
 
 from check_display_payload import check_payload
 
-from solaris_ci import ROOT, configure_build, run
+from solaris_ci import ROOT, configure_native_build, run
 
 PUBLISHER = "linernotes"
 NAME = "application/liner-notes"
@@ -65,7 +65,7 @@ def build():
     manifest = work / "liner-notes.p5m"
     archive = work / ARCHIVE
 
-    run(configure_build() + ["-j2", "all"])
+    run(configure_native_build(package=True) + ["-j2", "all"])
     run(
         [
             sys.executable,

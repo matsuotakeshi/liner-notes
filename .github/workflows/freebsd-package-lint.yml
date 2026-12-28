@@ -62,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y clang libsqlite3-dev libssl-dev
+          sudo apt-get install -y clang libsqlite3-dev libssh-dev libssl-dev
           make -j2 CC=clang PYTHON=python3 SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime dbconvert
           python3 tests/test_package_menu_flow.py ./runtime ./dbconvert
 

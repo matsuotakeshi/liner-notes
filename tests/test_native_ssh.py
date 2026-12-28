@@ -9,11 +9,12 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'ci'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
 from native_remote import commands_for, RESULT
 from native_ci import all_passed, parse_result
 import native_ssh
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeSsh(unittest.TestCase):
@@ -123,6 +124,27 @@ class NativeSsh(unittest.TestCase):
         self.assertIn(
             'SSH_LIBS=-L/private/lib -lssh -lssp -Wl,-R,/gcc/lib -Wl,-R,/private/lib', command
         )
+
+    def test_solaris_package_does_not_ship_ci_private_library_runpath(self):
+        import solaris_ci
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch('solaris_ci.configure_build', return_value=['gmake', 'CC=gcc']),
+            patch.object(native_ssh, 'private_solaris_dependency', return_value=Path('/private')),
+            patch.object(native_ssh.shutil, 'which', return_value='pkg-config'),
+            patch.object(native_ssh.subprocess, 'run', return_value=Mock(returncode=0)),
+            patch.object(
+                native_ssh.subprocess,
+                'check_output',
+                side_effect=['-I/private/include', '-L/private/lib -lssh'],
+            ),
+            patch.object(native_ssh, 'solaris_stack_runtime', return_value='-lssp -Wl,-R,/gcc/lib'),
+        ):
+            command = solaris_ci.configure_native_build(package=True)
+            self.assertIn('SSH_CFLAGS=-DLINER_SSH -I/private/include', command)
+            self.assertIn('SSH_LIBS=-L/private/lib -lssh -lssp -Wl,-R,/gcc/lib', command)
+            self.assertEqual(os.environ['LD_LIBRARY_PATH_64'], str(Path('/private/lib')))
 
     def test_solaris_stack_protector_runtime_uses_selected_compiler_and_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:

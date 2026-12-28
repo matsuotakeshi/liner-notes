@@ -205,7 +205,7 @@ def main():
         )
         dependencies = sorted(
             set(metadata.get('deps', {}))
-            | {'python312', 'py312-aiohttp', 'py312-cryptography', 'sqlite3', 'lrzsz'}
+            | {'python312', 'py312-aiohttp', 'py312-cryptography', 'sqlite3', 'lrzsz', 'libssh'}
         )
         require(
             all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_+.-]*', n) for n in dependencies),

@@ -43,7 +43,8 @@ def solaris_stack_runtime(command):
     return '-lssp -Wl,-R,' + str(library.resolve().parent)
 
 
-def build_command(target):
+def ssh_flags(target, command, *, disposable=True):
+    """Use the installed libssh. Only throwaway CI binaries may embed its private path."""
     pkg = shutil.which('pkg-config')
     if not pkg or subprocess.run([pkg, '--atleast-version=0.10', 'libssh']).returncode:
         raise RuntimeError(
@@ -52,15 +53,19 @@ def build_command(target):
     cflags = subprocess.check_output([pkg, '--cflags', 'libssh'], text=True).strip()
     libs = subprocess.check_output([pkg, '--libs', 'libssh'], text=True).strip()
     if target == 'solaris':
+        libs += ' ' + solaris_stack_runtime(command)
+        if disposable:
+            libs += ''.join(
+                ' -Wl,-R,' + flag[2:] for flag in shlex.split(libs) if flag.startswith('-L')
+            )
+    return ['SSH_CFLAGS=-DLINER_SSH ' + cflags, 'SSH_LIBS=' + libs]
+
+
+def build_command(target):
+    if target == 'solaris':
         from solaris_ci import build_arguments
 
         command = build_arguments()
-        libs += ' ' + solaris_stack_runtime(command)
-        # The CI-private shared library is not placed in the OS loader search
-        # path. Record runpaths in this disposable executable instead.
-        libs += ''.join(
-            ' -Wl,-R,' + flag[2:] for flag in shlex.split(libs) if flag.startswith('-L')
-        )
     elif target == 'freebsd':
         # The source Makefile uses portable make syntax, including FreeBSD make.
         command = ['make', 'PYTHON=' + sys.executable]
@@ -75,13 +80,7 @@ def build_command(target):
     else:
         raise ValueError('Unknown target')
     # A fresh git archive is used; no stale binary built without SSH can pass.
-    return command + [
-        '-j2',
-        'runtime',
-        'vaultctl',
-        'SSH_CFLAGS=-DLINER_SSH ' + cflags,
-        'SSH_LIBS=' + libs,
-    ]
+    return command + ['-j2', 'runtime', 'vaultctl'] + ssh_flags(target, command)
 
 
 def install_test_dependencies(target, python):
