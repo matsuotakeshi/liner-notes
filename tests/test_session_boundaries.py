@@ -652,6 +652,21 @@ class SessionBoundaries(unittest.TestCase):
         for name in ('session_web_frame_split', 'session_web_frame_decode'):
             self.assertEqual(caller.count(f'{name} ('), 1)
 
+    def test_vault_request_preparation_is_shared_and_session_free(self):
+        source = SRC / 'session_vault_request.c'
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived runtime predates the shared vault request builder.
+            self.assertNotIn(source, session_units())
+            return
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
+        for name in ('session_extended.c', 'session_vault.c'):
+            caller = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('session_vault_prepare_request (', caller, name)
+
     def test_batch_request_preparation_is_shared_and_session_free(self):
         if not (SRC / 'runtime_queue.c').is_file():
             # The archived pre-split runtime predates this shared interface.
