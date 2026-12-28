@@ -942,6 +942,35 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_files.h', reachable(SRC / 'vault.c'))
 
+    def test_vault_builds_match_fault_injection_units(self):
+        reference = compile_recipe('test-vault-core')
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertEqual(reference.count('src/vault.c'), 1)
+            return
+        # Fault injection must substitute included units, not also link them.
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        injected = [name.removeprefix('../') for name in includes(faults) if name.endswith('.c')]
+        linked = [
+            name
+            for name in compile_recipe('test-vault-publication')
+            if name.startswith('src/vault')
+        ]
+        units = injected + linked
+        self.assertEqual(len(units), len(set(units)))
+        expected = [name for name in reference if name.startswith('src/vault')]
+        self.assertCountEqual(expected, units)
+        for target in VAULT_FILE_TARGETS:
+            if target == 'test-vault-publication':
+                continue
+            prerequisites = [
+                name
+                for line in make_lines()
+                if re.match(rf"^{re.escape(target)}\s*:", line)
+                for name in line.split('#', 1)[0].partition(':')[2].split()
+            ]
+            for words in (prerequisites, compile_recipe(target)):
+                self.assertEqual([name for name in words if name in units], expected, target)
+
     def test_vault_index_owns_record_io_and_cache_progress(self):
         operations = SRC / 'vault.c'
         body = tokens(operations.read_text(encoding='utf-8'))
