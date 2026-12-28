@@ -362,6 +362,34 @@ static void mail_batch_start(Session *s) {
     free(completion);
 }
 
+/* Routing borrows the caller's text. Only the worker request owns a copy. */
+static void transfer_routing(void) {
+    assert(!session_transfer_line("ADMIN").op);
+    assert(!session_transfer_line("FILE 7").op);
+    assert(!session_transfer_line("FILEGETX 7").op);
+    SessionTransferLine bare = session_transfer_line("FILEFETCH");
+    assert(bare.op == '$' && !strcmp(bare.body, "FILEFETCH"));
+
+    char mail[] = "MFILEunknown 7";
+    SessionTransferLine route = session_transfer_line(mail);
+    assert(route.op == BOARD_MAIL_TRANSFER && route.body == mail + 1);
+
+    char line[] = "FILEGETBLOCK 7 5";
+    route = session_transfer_line(line);
+    assert(route.op == '$' && route.body == line);
+    BoardRequest *q = calloc(1, sizeof(*q));
+    assert(q);
+    q->session = 37;
+    q->user_epoch = 21;
+    q->zcontrol = 8;
+    q->scope = 3;
+    session_transfer_assign(q, route);
+    line[0] = 'x';
+    assert(q->op == '$' && !strcmp(q->body, "FILEGETBLOCK 7 5"));
+    assert(q->session == 37 && q->user_epoch == 21 && q->zcontrol == 8 && q->scope == 3);
+    free(q);
+}
+
 /* Helper lines share the actor, but not the session's board grants or reply mode. */
 static void helper_requests(void) {
     Session *s = calloc(1, sizeof(*s));
@@ -425,6 +453,7 @@ static void transfer_error_screens(void) {
 
 void session_transfer_test(void) {
     transfer_error_screens();
+    transfer_routing();
     helper_requests();
     static const SessionUiAdapter observer = {.prepare_request = observe_request,
                                               .emit = emit_transfer};
