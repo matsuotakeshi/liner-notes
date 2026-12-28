@@ -189,6 +189,15 @@ static void start_commands(Session *s) {
         assert(s->connection.zmodem_id == cases[i].id);
         assert(!strcmp(s->connection.zmodem_text, cases[i].text));
     }
+    rtbbs(s)->files.vault.path[0] = 0;
+    assert(run_command(s, "ZRESUME", ROUTE_TRANSFER).op == '@');
+    assert(!strcmp(s->connection.zmodem_text, "-"));
+    assert(run_command(s, "ZUPLOADBATCHRESUME", ROUTE_TRANSFER).op == '@');
+    assert(!strcmp(s->connection.zmodem_text, "-"));
+    strcpy(rtbbs(s)->files.vault.path, "docs");
+    assert(run_command(s, "ZRESUME -|New|Name", ROUTE_TRANSFER).op == '@');
+    assert(!strcmp(s->connection.zmodem_text, "-|New|Name"));
+    assert(!strcmp(rtbbs(s)->files.vault.path, "docs"));
     unsigned previous = s->connection.transfer_protocol;
     s->connection.transfer_protocol = 1;
     TransferTrace trace = run_command(s, "ZDOWNLOAD 7", ROUTE_TRANSFER);
@@ -207,6 +216,7 @@ static void argument_limits(Session *s) {
         {"ZMAILUPLOAD ", 512, ROUTE_TRANSFER},    {"ZMAILDOWNLOAD 5 ", 512, ROUTE_TRANSFER},
         {"ZUPLOADIN ", 48, ROUTE_TRANSFER},       {"ZUPLOADIN a|", 240, ROUTE_TRANSFER},
         {"ZUPLOADBATCH a|", 287, ROUTE_TRANSFER}, {"ZMAILRESUMEBATCH ", 80, ROUTE_MAIL_BATCH},
+        {"ZRESUME a|", 287, ROUTE_TRANSFER},      {"ZUPLOADBATCHRESUME ", 48, ROUTE_TRANSFER},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         char line[640];
