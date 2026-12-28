@@ -40,6 +40,26 @@ VaultResult vault_index_begin(Vault *v, int *out);
 const VaultFileState *vault_index_file(Vault *v, uint32_t id);
 const VaultEvent *vault_index_event(Vault *v, uint32_t position);
 
+/* Iterate [first, end) under the index lock. For sparse ranges the A and R
+ * audit records are a sorted index of every assigned ID. Replay normalizes
+ * entry tags and accepts each new ID only once, in increasing order.
+ * Read current state and permissions separately. Never retain a borrowed cell.
+ */
+typedef struct {
+    uint32_t first;
+    uint32_t end;
+    uint32_t event;
+    int sparse;
+} VaultFileRange;
+
+/** Choose direct numeric slots or sorted registration events under the lock. */
+VaultFileRange vault_index_range(const Vault *v, uint32_t first, uint32_t end);
+
+/** Return the next candidate ID. Dense ranges can include gaps. Stop at zero
+ * return, which leaves the caller's ID unchanged.
+ */
+int vault_index_next_id(Vault *v, VaultFileRange *range, uint32_t *id);
+
 /** Account for active uploads before reserving additional live events. */
 int vault_index_has_room(const Vault *v, size_t additional);
 

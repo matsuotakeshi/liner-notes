@@ -27,11 +27,9 @@
 #ifdef _WIN32
 #include <io.h>
 #define CLOSE _close
-#define SYNC _commit
 #else
 #include <unistd.h>
 #define CLOSE storage_close
-#define SYNC storage_sync
 #endif
 _Static_assert(sizeof(((VaultBoard *)0)->display) == VAULT_BOARD_DISPLAY_BYTES + 1,
                "board display size");
@@ -59,9 +57,6 @@ static uint64_t timestamp(void) {
 static VaultEventOrigin live_origin(const Principal *p) {
     return (VaultEventOrigin){.actor = p->subject, .at = timestamp()};
 }
-
-/* Synthetic metadata in a compact index. Upload outcomes keep their uploader. */
-static const VaultEventOrigin snapshot_origin = {.actor = "snapshot", .at = 0};
 
 typedef enum { RESOLVE_TARGET, REQUIRE_UPLOAD } DestinationRule;
 
@@ -190,57 +185,12 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
     CLOSE(fd);
     return VAULT_OK;
 }
-/* Iterate [first, end) under the index lock. For sparse ranges the A and R
- * audit records are a sorted index of every assigned ID. Replay normalizes
- * entry tags and accepts each new ID only once, in increasing order.
- * Read current state and permissions separately. Never retain a borrowed cell.
- */
-typedef struct {
-    uint32_t first;
-    uint32_t end;
-    uint32_t event;
-    int sparse;
-} VaultFileRange;
-
-static VaultFileRange file_range(const Vault *v, uint32_t first, uint32_t end) {
-    /* A sparse pass needs at most one event and one file lookup per record.
-     * Dense ranges can read the files directly, without touching the audit. */
-    int sparse = first < end && v->event_count < (end - first) / 2;
-    return (VaultFileRange){.first = first, .end = end, .sparse = sparse};
-}
-
 /* Page boundaries are numeric even when the iterator skips unassigned IDs.
  * The endpoint never exceeds last + 1 unless the range is already empty. */
 static VaultFileRange page_file_range(const Vault *v, uint32_t start) {
     uint32_t available = start <= v->last ? v->last - start + 1 : 0;
     uint32_t span = available < VAULT_SCAN_IDS ? available : VAULT_SCAN_IDS;
-    return file_range(v, start, start + span);
-}
-
-static int next_file_id(Vault *v, VaultFileRange *range, uint32_t *id) {
-    if (!range->sparse) {
-        if (range->first >= range->end) {
-            return 0;
-        }
-        *id = range->first;
-        range->first++;
-        return 1;
-    }
-    while (range->event < v->event_count) {
-        const VaultEvent *event = vault_index_event(v, range->event);
-        range->event++;
-        if (event->action != 'A' && event->action != 'R') {
-            continue;
-        }
-        if (event->file >= range->end) {
-            break;
-        }
-        if (event->file >= range->first) {
-            *id = event->file;
-            return 1;
-        }
-    }
-    return 0;
+    return vault_index_range(v, start, start + span);
 }
 
 /* Only for lookups under the index lock. A slot can represent a gap, an
@@ -283,7 +233,7 @@ static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t
  * entry before advancing again. Maintenance walks still need hidden slots. */
 static const VaultEntry *next_visible_entry(Vault *v, const Principal *p, VaultFileRange *range) {
     uint32_t id;
-    while (next_file_id(v, range, &id)) {
+    while (vault_index_next_id(v, range, &id)) {
         const VaultFileState *file = visible_file(v, p, id);
         if (file) {
             return &file->entry;
@@ -423,7 +373,7 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
     }
 
     size_t remaining = window.used;
-    VaultFileRange earlier = file_range(v, 1, start);
+    VaultFileRange earlier = vault_index_range(v, 1, start);
     VaultCategory *row;
     while (remaining && (row = next_category_match(v, p, &earlier, window.rows, window.used))) {
         if (row->count) {
@@ -435,7 +385,7 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
     uint32_t resume = page.end;
     size_t count = vault_category_select(&window, out, &resume);
     *next = page_continuation(v, resume);
-    VaultFileRange later = file_range(v, page.end, v->last + 1);
+    VaultFileRange later = vault_index_range(v, page.end, v->last + 1);
     while (count && (row = next_category_match(v, p, &later, out, count))) {
         row->count++;
     }
@@ -1003,9 +953,9 @@ VaultResult vault_ascii(Vault *v, const Principal *p, uint32_t id, int ascii) {
 }
 
 static int vault_board_has_files(Vault *v, const char *name) {
-    VaultFileRange files = file_range(v, 1, v->last + 1);
+    VaultFileRange files = vault_index_range(v, 1, v->last + 1);
     uint32_t id;
-    while (next_file_id(v, &files, &id)) {
+    while (vault_index_next_id(v, &files, &id)) {
         const VaultFileState *file = vault_index_file(v, id);
         if (!file->deleted &&
             ((file->entry.id && !strcmp(file->entry.category, name)) ||
@@ -1061,140 +1011,6 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
         r = set_metadata_locked(v, fd, p, name, kind, value, layout.menu);
         CLOSE(fd);
     }
-    return r;
-}
-
-typedef struct {
-    char action;
-    const char *value;
-    int present;
-} SnapshotField;
-
-/* Only synthetic attributes use the snapshot origin. Visibility events have
- * an empty payload, so presence is independent of the value. Stop on the
- * first error, leaving the written prefix for the caller to discard. */
-static VaultResult snapshot_fields(Vault *copy, int out, uint32_t id, const SnapshotField *fields,
-                                   size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        if (!fields[i].present) {
-            continue;
-        }
-        VaultResult r = vault_index_append_event(copy, out, fields[i].action, id, snapshot_origin,
-                                                 fields[i].value);
-        if (r != VAULT_OK) {
-            return r;
-        }
-    }
-    return VAULT_OK;
-}
-
-/** Emit a board before any child so replay can resolve its parent. */
-static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
-                                  const VaultCatalogBoard *board) {
-    char text[VAULT_EVENT_TEXT_BYTES + 1];
-    const VaultPolicy *policy = &board->policy;
-    vault_policy_format(text, policy->name, policy->read, policy->upload);
-    VaultResult r = vault_index_append_event(copy, out, 'B', 0, snapshot_origin, text);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    const SnapshotField fields[] = {
-        {'n', board->display, *board->display},
-        {'o', board->sigop, *board->sigop},
-        {'p', board->password, *board->password},
-    };
-    r = snapshot_fields(copy, out, id, fields, sizeof(fields) / sizeof(fields[0]));
-    if (r != VAULT_OK) {
-        return r;
-    }
-    if (!vault_layout_format(text, &board->layout)) {
-        return VAULT_STORAGE;
-    }
-    r = vault_index_append_event(copy, out, 'v', id, snapshot_origin, text);
-    if (r == VAULT_OK && *board->info) {
-        return vault_index_append_guide(copy, out, id, snapshot_origin, board->info,
-                                        VAULT_GUIDE_SNAPSHOT);
-    }
-    return r;
-}
-
-/** Write a projected file in replay order. The last protocol must precede
- * the outcome, whose origin is the original uploader, not the snapshot.
- * On failure leave only the attempted prefix in the destination.
- */
-static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const VaultFileState *file) {
-    VaultFileSnapshot plan;
-    if (!vault_file_snapshot(file, &plan)) {
-        return VAULT_OK;
-    }
-    VaultEntryKind kind = plan.reservation ? VAULT_RESERVATION : VAULT_PUBLICATION;
-    VaultResult r = vault_index_append_entry(copy, out, &plan.registration, kind);
-    if (r == VAULT_OK && plan.protocol) {
-        r = vault_index_append_event(copy, out, 'Q', id, snapshot_origin, plan.protocol);
-    }
-    if (r == VAULT_OK && plan.outcome) {
-        VaultEventOrigin origin = {.actor = plan.registration.publisher, .at = plan.outcome_time};
-        r = vault_index_append_event(copy, out, plan.outcome, id, origin, "");
-    }
-    if (r != VAULT_OK) {
-        return r;
-    }
-    const SnapshotField fields[] = {
-        {'O', plan.owner, plan.owner != NULL},
-        {'T', "1", plan.ascii},
-        {plan.visibility, "", plan.visibility != 0},
-    };
-    return snapshot_fields(copy, out, id, fields, sizeof(fields) / sizeof(fields[0]));
-}
-
-/* Replay into an independent index. Verify the high-water mark and the
- * ordered list of pending uploads before the final sync. Both handles and
- * the output descriptor remain owned by the caller. */
-static VaultResult write_snapshot(Vault *source, Vault *copy, int out) {
-    copy->quota = (VaultQuota){VAULT_ID_MAX, VAULT_ID_MAX, UINT64_MAX};
-    if (!vault_index_write_header(out)) {
-        return VAULT_STORAGE;
-    }
-    for (unsigned i = 0; i < source->catalog.board_count; i++) {
-        VaultResult r = snapshot_board(copy, out, i + 1, &source->catalog.boards[i]);
-        if (r != VAULT_OK) {
-            return r;
-        }
-    }
-    VaultFileRange files = file_range(source, 1, source->last + 1);
-    uint32_t id;
-    while (next_file_id(source, &files, &id)) {
-        VaultResult r = snapshot_file(copy, out, id, vault_index_file(source, id));
-        if (r != VAULT_OK) {
-            return r;
-        }
-    }
-    if (copy->last != source->last || copy->active.count != source->active.count ||
-        memcmp(copy->active.ids, source->active.ids,
-               source->active.count * sizeof(source->active.ids[0]))) {
-        return VAULT_STORAGE;
-    }
-    return SYNC(out) ? VAULT_STORAGE : VAULT_OK;
-}
-
-/* Copy-only offline snapshot. The caller keeps the complete backup as audit
- * history; file IDs, active reservations, ACLs and the latest state survive. */
-VaultResult vault_compact_index(Vault *v, const char *output) {
-    int input;
-    VaultResult r = vault_index_begin(v, &input);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    int out = vault_open_regular(output, O_RDWR | O_CREAT | O_EXCL);
-    if (out < 0) {
-        CLOSE(input);
-        return VAULT_STORAGE;
-    }
-    Vault *copy = calloc(1, sizeof(*copy));
-    r = copy ? write_snapshot(v, copy, out) : VAULT_STORAGE;
-    vault_close(copy);
-    CLOSE(out);
-    CLOSE(input);
     return r;
 }
 

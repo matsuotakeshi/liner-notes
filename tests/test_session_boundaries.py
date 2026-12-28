@@ -962,6 +962,27 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotRegex(body, r'-> (?:broken|loaded|files_db|events_db)\b')
         self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
 
+    def test_vault_snapshot_owns_offline_projection(self):
+        operations = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('vault_compact_index (', operations)
+            return
+        snapshot = SRC / 'vault_snapshot.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_snapshot.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_snapshot.c'), 1)
+        denied = {'vault_access.h', 'vault_staging.h', 'vault_board_view.h', 'session.h'}
+        self.assertTrue(denied.isdisjoint(reachable(snapshot)))
+        body = tokens(snapshot.read_text(encoding='utf-8'))
+        for name in ('vault_compact_index', 'vault_file_snapshot'):
+            self.assertIn(name + ' (', body)
+            self.assertNotIn(name + ' (', operations)
+        for source in (operations, body):
+            self.assertIn('vault_index_next_id (', source)
+        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
+
     def test_vault_payload_streams_borrow_descriptors_without_index_access(self):
         source = SRC / 'vault_payload.c'
         journal = SRC / 'vault.c'

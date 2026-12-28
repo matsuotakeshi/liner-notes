@@ -393,3 +393,36 @@ VaultResult vault_index_append_guide(Vault *v, int fd, uint32_t id, VaultEventOr
     }
     return result;
 }
+
+VaultFileRange vault_index_range(const Vault *v, uint32_t first, uint32_t end) {
+    /* A sparse pass needs at most one event and one file lookup per record.
+     * Dense ranges can read the files directly, without touching the audit. */
+    int sparse = first < end && v->event_count < (end - first) / 2;
+    return (VaultFileRange){.first = first, .end = end, .sparse = sparse};
+}
+
+int vault_index_next_id(Vault *v, VaultFileRange *range, uint32_t *id) {
+    if (!range->sparse) {
+        if (range->first >= range->end) {
+            return 0;
+        }
+        *id = range->first;
+        range->first++;
+        return 1;
+    }
+    while (range->event < v->event_count) {
+        const VaultEvent *event = vault_index_event(v, range->event);
+        range->event++;
+        if (event->action != 'A' && event->action != 'R') {
+            continue;
+        }
+        if (event->file >= range->end) {
+            break;
+        }
+        if (event->file >= range->first) {
+            *id = event->file;
+            return 1;
+        }
+    }
+    return 0;
+}
