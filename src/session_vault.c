@@ -335,7 +335,7 @@ static int parse_vault_arguments(BoardRequest *q, VaultArguments kind, const cha
 
 int session_impl_vault_command(Session *s, char *line) {
     RtbbsVaultInput input;
-    if (!session_vault_input(line, &input) || input.arguments == VAULT_METADATA) {
+    if (!session_vault_input(RT_VAULT_COMMAND, line, &input)) {
         return 0;
     }
     if (!s->core.board_enabled) {

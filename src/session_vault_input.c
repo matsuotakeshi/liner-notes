@@ -3,55 +3,66 @@
 #include <string.h>
 
 typedef struct {
+    RtbbsVaultRoute route;
     const char *name;
     int action;
     VaultArguments arguments;
     int display;
 } VaultCommand;
 
-int session_vault_input(const char *line, RtbbsVaultInput *input) {
+int session_vault_input(RtbbsVaultRoute route, const char *line, RtbbsVaultInput *input) {
     static const VaultCommand commands[] = {
-        {"FILES", VAULT_CMD_LIST, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILEBOARDS", VAULT_CMD_BOARDS, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILECATEGORIES", VAULT_CMD_CATEGORIES, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILEAUDIT", VAULT_CMD_AUDIT, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILE", VAULT_CMD_INFO, VAULT_NUMBER, 1},
-        {"FILENEWS", VAULT_CMD_NEWS, VAULT_TEXT, 1},
-        {"FILENEWSFROM", VAULT_CMD_NEWS, VAULT_NUMBER_TEXT, 1},
-        {"FILESEARCH", VAULT_CMD_SEARCH, VAULT_TEXT, 1},
-        {"FILESEARCHFROM", VAULT_CMD_SEARCH, VAULT_NUMBER_TEXT, 1},
-        {"FILESIN", VAULT_CMD_IN, VAULT_TEXT, 1},
-        {"FILESINFROM", VAULT_CMD_IN, VAULT_NUMBER_TEXT, 1},
-        {"FILECATEGORY", VAULT_CMD_CATEGORY, VAULT_NUMBER_TEXT, 0},
-        {"FILEDESC", VAULT_CMD_DESCRIPTION, VAULT_DESCRIPTION, 0},
-        {"FILEHIDE", VAULT_CMD_HIDE, VAULT_CONFIRM, 0},
-        {"FILERESTORE", VAULT_CMD_RESTORE, VAULT_CONFIRM, 0},
-        {"FILEDELETE", VAULT_CMD_DELETE, VAULT_CONFIRM, 0},
-        {"FILECOPY", VAULT_CMD_COPY, VAULT_METADATA, 0},
-        {"FILEOWNER", VAULT_CMD_OWNER, VAULT_METADATA, 0},
-        {"FILEASCII", VAULT_CMD_ASCII, VAULT_METADATA, 0},
-        {"FILETYPE", VAULT_CMD_TEXT, VAULT_METADATA, 1},
-        {"FILEBOARDNAME", VAULT_CMD_BOARDNAME, VAULT_METADATA, 0},
-        {"FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP, VAULT_METADATA, 0},
-        {"FILEINFOEDIT", VAULT_CMD_BOARDEDIT, VAULT_METADATA, 0},
+        {RT_VAULT_NAVIGATION, "FILECHILDREN", VAULT_CMD_CHILDREN, VAULT_OPTIONAL_PATH, 1},
+        {RT_VAULT_NAVIGATION, "FILEBOARD", VAULT_CMD_BOARDINFO, VAULT_OPTIONAL_PATH, 1},
+        {RT_VAULT_PASSWORD, "FILEBOARDPASS", VAULT_CMD_PASSWORD, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_PASSWORD, "FILEUNLOCK", VAULT_CMD_UNLOCK, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_OPTIONS, "FILERENAME", VAULT_CMD_RENAME, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_OPTIONS, "FILEBOARDOPTIONS", VAULT_CMD_OPTIONS, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_METADATA, "FILECOPY", VAULT_CMD_COPY, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_METADATA, "FILEOWNER", VAULT_CMD_OWNER, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_METADATA, "FILEASCII", VAULT_CMD_ASCII, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_METADATA, "FILETYPE", VAULT_CMD_TEXT, VAULT_EXTENDED_ARGUMENT, 1},
+        {RT_VAULT_METADATA, "FILEBOARDNAME", VAULT_CMD_BOARDNAME, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_METADATA, "FILEBOARDSIGOP", VAULT_CMD_BOARDSIGOP, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_METADATA, "FILEINFOEDIT", VAULT_CMD_BOARDEDIT, VAULT_EXTENDED_ARGUMENT, 0},
+        {RT_VAULT_COMMAND, "FILES", VAULT_CMD_LIST, VAULT_OPTIONAL_NUMBER, 1},
+        {RT_VAULT_COMMAND, "FILEBOARDS", VAULT_CMD_BOARDS, VAULT_OPTIONAL_NUMBER, 1},
+        {RT_VAULT_COMMAND, "FILECATEGORIES", VAULT_CMD_CATEGORIES, VAULT_OPTIONAL_NUMBER, 1},
+        {RT_VAULT_COMMAND, "FILEAUDIT", VAULT_CMD_AUDIT, VAULT_OPTIONAL_NUMBER, 1},
+        {RT_VAULT_COMMAND, "FILE", VAULT_CMD_INFO, VAULT_NUMBER, 1},
+        {RT_VAULT_COMMAND, "FILENEWS", VAULT_CMD_NEWS, VAULT_TEXT, 1},
+        {RT_VAULT_COMMAND, "FILENEWSFROM", VAULT_CMD_NEWS, VAULT_NUMBER_TEXT, 1},
+        {RT_VAULT_COMMAND, "FILESEARCH", VAULT_CMD_SEARCH, VAULT_TEXT, 1},
+        {RT_VAULT_COMMAND, "FILESEARCHFROM", VAULT_CMD_SEARCH, VAULT_NUMBER_TEXT, 1},
+        {RT_VAULT_COMMAND, "FILESIN", VAULT_CMD_IN, VAULT_TEXT, 1},
+        {RT_VAULT_COMMAND, "FILESINFROM", VAULT_CMD_IN, VAULT_NUMBER_TEXT, 1},
+        {RT_VAULT_COMMAND, "FILECATEGORY", VAULT_CMD_CATEGORY, VAULT_NUMBER_TEXT, 0},
+        {RT_VAULT_COMMAND, "FILEDESC", VAULT_CMD_DESCRIPTION, VAULT_DESCRIPTION, 0},
+        {RT_VAULT_COMMAND, "FILEHIDE", VAULT_CMD_HIDE, VAULT_CONFIRM, 0},
+        {RT_VAULT_COMMAND, "FILERESTORE", VAULT_CMD_RESTORE, VAULT_CONFIRM, 0},
+        {RT_VAULT_COMMAND, "FILEDELETE", VAULT_CMD_DELETE, VAULT_CONFIRM, 0},
     };
     if (strncmp(line, "FILE", 4)) {
         return 0;
     }
-    const char *space = strchr(line, ' ');
-    size_t length = space ? (size_t)(space - line) : strlen(line);
     for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
         const VaultCommand *command = &commands[i];
-        if (!space && command->arguments != VAULT_OPTIONAL_NUMBER) {
+        if (command->route != route) {
             continue;
         }
-        if (strlen(command->name) == length && !memcmp(line, command->name, length)) {
-            input->action = command->action;
-            input->arguments = command->arguments;
-            input->display = command->display;
-            input->argument = space ? space + 1 : NULL;
-            return 1;
+        size_t length = strlen(command->name);
+        if (strncmp(line, command->name, length) || (line[length] && line[length] != ' ')) {
+            continue;
         }
+        if (!line[length] && command->arguments != VAULT_OPTIONAL_NUMBER &&
+            command->arguments != VAULT_OPTIONAL_PATH) {
+            return 0;
+        }
+        input->action = command->action;
+        input->arguments = command->arguments;
+        input->display = command->display;
+        input->argument = line[length] ? line + length + 1 : NULL;
+        return 1;
     }
     return 0;
 }

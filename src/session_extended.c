@@ -48,29 +48,24 @@ static int mail_transfer_alias(Session *s, const char *line) {
 }
 
 static int vault_navigation_command(Session *s, const char *line) {
-
-    int children = !strcmp(line, "FILECHILDREN") || !strncmp(line, "FILECHILDREN ", 13);
-    if (!children && strcmp(line, "FILEBOARD") && strncmp(line, "FILEBOARD ", 10)) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(RT_VAULT_NAVIGATION, line, &input)) {
         return 0;
     }
     VaultNavigation *vault = &rtbbs(s)->files.vault;
-    const char *path = strchr(line, ' ');
-    if (path) {
-        path++;
-    } else {
+    int children = input.action == VAULT_CMD_CHILDREN;
+    const char *path = input.argument;
+    if (!path) {
         path = children ? vault_navigation_path(vault) : "-";
     }
     if (!*path || strlen(path) > VAULT_PATH_BYTES || !session_impl_safe_text(path)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }
-    BoardRequest q = {0};
-    q.op = 'Y';
+    BoardRequest q = {.op = 'Y', .action = input.action};
     if (children) {
-        q.action = VAULT_CMD_CHILDREN;
         strcpy(q.body, path);
     } else {
-        q.action = VAULT_CMD_BOARDINFO;
         strcpy(q.title, path);
         vault_navigation_begin(vault, path);
     }
@@ -229,11 +224,12 @@ static int mail_download_all(Session *s, const char *line) {
 }
 
 static int vault_password_command(Session *s, const char *line) {
-    if (strncmp(line, "FILEBOARDPASS ", 14) && strncmp(line, "FILEUNLOCK ", 11)) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(RT_VAULT_PASSWORD, line, &input)) {
         return 0;
     }
-    int set = !strncmp(line, "FILEBOARDPASS ", 14);
-    const char *p = line + (set ? 14 : 11);
+    int set = input.action == VAULT_CMD_PASSWORD;
+    const char *p = input.argument;
     size_t n = strcspn(p, " ");
     if (!s->core.user || !n || n > VAULT_PATH_BYTES || (p[n] && strcmp(p + n, " NONE CONFIRM"))) {
         session_impl_emit(s, "ERR command\r\n");
@@ -246,9 +242,7 @@ static int vault_password_command(Session *s, const char *line) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        BoardRequest q = {0};
-        q.op = 'Y';
-        q.action = VAULT_CMD_PASSWORD;
+        BoardRequest q = {.op = 'Y', .action = input.action};
         snprintf(q.body, sizeof(q.body), "%s|", rtbbs(s)->auth.filepass_path);
         session_impl_submit(s, &q);
     } else {
@@ -269,27 +263,25 @@ static int vault_password_command(Session *s, const char *line) {
 }
 
 static int vault_options_command(Session *s, const char *line) {
-    if (strncmp(line, "FILERENAME ", 11) && strncmp(line, "FILEBOARDOPTIONS ", 17)) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(RT_VAULT_OPTIONS, line, &input)) {
         return 0;
     }
-    BoardRequest q = {0};
-    q.op = 'Y';
-    const char *tail;
-    if (line[4] == 'R') {
-        q.action = VAULT_CMD_RENAME;
-        if (!session_impl_number_arg(line + 11, &q.number, &tail) || *tail != ' ' ||
+    BoardRequest q = {.op = 'Y', .action = input.action};
+    if (q.action == VAULT_CMD_RENAME) {
+        const char *tail;
+        if (!session_impl_number_arg(input.argument, &q.number, &tail) || *tail != ' ' ||
             strlen(tail + 1) > 100) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
         strcpy(q.body, tail + 1);
     } else {
-        q.action = VAULT_CMD_OPTIONS;
-        if (strlen(line + 17) > 160 || !strchr(line + 17, '|')) {
+        if (strlen(input.argument) > 160 || !strchr(input.argument, '|')) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;
         }
-        strcpy(q.body, line + 17);
+        strcpy(q.body, input.argument);
     }
     session_impl_submit(s, &q);
     return 1;
@@ -421,7 +413,7 @@ static int parse_vault_metadata(BoardRequest *q, const char *arg) {
 
 static int vault_metadata_command(Session *s, const char *line) {
     RtbbsVaultInput input;
-    if (!session_vault_input(line, &input) || input.arguments != VAULT_METADATA) {
+    if (!session_vault_input(RT_VAULT_METADATA, line, &input)) {
         return 0;
     }
     BoardRequest q = {.op = 'Y', .action = input.action};
