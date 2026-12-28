@@ -145,22 +145,23 @@ static void batch_command(Session *s, WwivCommand c) {
     if (wwiv_key(c, "Q")) {
         u->pds_batch = 0;
         wwiv_pds_menu(s);
-    } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id))
+    } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id)) {
         mmm_ui_file_info(s, id, 1);
-    else if (mmm_batch_prune(b, c.key, c.argument))
+    } else if (mmm_batch_prune(b, c.key, c.argument)) {
         return;
-    else if (wwiv_key(c, "L") || wwiv_key(c, ""))
+    } else if (wwiv_key(c, "L") || wwiv_key(c, "")) {
         batch_list(s);
-    else if (wwiv_key(c, "?"))
+    } else if (wwiv_key(c, "?")) {
         wwiv_pds_menu(s);
-    else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
-             mmm_ui_transfer_protocol(s, c.argument)) {
+    } else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
+               mmm_ui_transfer_protocol(s, c.argument)) {
         return;
     } else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument &&
                session_helper_transfer_available(s)) {
         mmm_ui_batch_choice(s, wwiv_key(c, "O"));
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
