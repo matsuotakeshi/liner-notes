@@ -455,8 +455,8 @@ static int resume_editor(const SessionRtbbsState *ui, uint32_t board, OperationR
     }
 }
 
-static int compose(const Session *s, OperationRequest *q, const char *kind, uint32_t board, uint32_t id,
-                   int draft) {
+static int compose(const Session *s, OperationRequest *q, const char *kind, uint32_t board,
+                   uint32_t id, int draft) {
     if (!text_valid(q->body, 1)) {
         return 0;
     }
