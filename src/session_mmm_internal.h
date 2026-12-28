@@ -8,6 +8,7 @@
 #include "batch_core.h"
 #include "editor_core.h"
 #include "mmm_input.h"
+#include "vault_types.h"
 #include "mmm_scan_cursor.h"
 #include "notification_core.h"
 
@@ -718,7 +719,7 @@ typedef struct {
     int mail_advance, upload_protocol, expert;
     char find_text[81];
     unsigned file_board_count;
-    char file_boards[15][49];
+    char file_boards[VAULT_CHILD_PAGE_ENTRIES][VAULT_CATEGORY_BYTES + 1];
     MmmArticlePage page;
 } KtbbsUi;
 

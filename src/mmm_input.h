@@ -2,6 +2,7 @@
 #define LINER_MMM_INPUT_H
 #include <stddef.h>
 #include <stdint.h>
+#include "app_limits.h"
 #include "mmm_notes.h"
 
 typedef enum {
@@ -280,7 +281,7 @@ MmmMailNumber mmm_mail_number(const char *verb, const char *argument);
 /** Check the byte limit and reject ASCII control characters in a borrowed string. */
 int mmm_ui_text_valid(const char *text, size_t limit);
 
-enum { MMM_FILE_PATH_MAX = 48, MMM_FILE_FILTER_MAX = 80, MMM_FILE_UPLOAD_MAX = 240 };
+enum { MMM_FILE_PATH_MAX = VAULT_CATEGORY_BYTES, MMM_FILE_FILTER_MAX = 80, MMM_FILE_UPLOAD_MAX = 240 };
 
 typedef enum {
     MMM_FILE_UNMATCHED,

@@ -12,6 +12,10 @@
 #define VAULT_MAX_EVENTS 10000
 /* One storage page of files, categories or boards. Audit pages have a separate limit. */
 enum { VAULT_PAGE_ENTRIES = 8, VAULT_AUDIT_PAGE_ENTRIES = 4 };
+/* Child queries finish the last storage page even after collecting seven rows.
+ * The legacy navigation slot count is independent of this result capacity. */
+enum { VAULT_CHILD_PAGE_ENTRIES = 2 * VAULT_PAGE_ENTRIES - 1 };
+enum { VAULT_BOARD_DISPLAY_BYTES = 80 };
 #define VAULT_PROTOCOL_BYTES 11
 #define VAULT_UPLOADS 24
 #define VAULT_UPLOADS_PER_SUBJECT 2
@@ -46,7 +50,7 @@ typedef struct {
     uint32_t count;
 } VaultCategory;
 typedef struct {
-    char name[VAULT_CATEGORY_BYTES + 1], read[65], upload[65], display[81], info[8193], sigop[80];
+    char name[VAULT_CATEGORY_BYTES + 1], read[65], upload[65], display[VAULT_BOARD_DISPLAY_BYTES + 1], info[8193], sigop[80];
     int can_upload, can_manage, menu, locked;
     unsigned order, keep;
 } VaultBoard;

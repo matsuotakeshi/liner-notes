@@ -1107,6 +1107,7 @@ check: test-conference-core test-conference test-session-conference
 
 .PHONY: test-mmm-ui
 runtime test-adapters: src/mmm_input.h
+test-mmm-input test-mmm-numbers: src/app_limits.h
 test-mmm-ui: runtime
 	$(PYTHON) tests/test_mmm_ui.py ./runtime
 	$(PYTHON) tests/test_mash_ui.py ./runtime
