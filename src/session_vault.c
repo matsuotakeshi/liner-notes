@@ -11,6 +11,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_batch_request.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_internal.h"
+#include "session_batch_request.h"
 #include "hex_lower.h"
 #include "session_policy_core.h"
 #include "utf8_scalar.h"
@@ -687,12 +688,10 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
         if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
             return UPDATE_INVALID;
         }
-        uint32_t next;
-        int copying = batch_copy_begin(batch, q->body, &next);
+        int copying = session_batch_start_copy(q, batch, q->body);
         if (copying <= 0) {
             return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
         }
-        session_batch_copy_request(q, batch, next);
         u->batch_update = WEB_BATCH_COPY;
         return UPDATE_SUBMIT;
     }

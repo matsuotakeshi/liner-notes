@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_batch_request.h"
 #include "session_display.h"
 #include "session_policy_core.h"
 #include "menu.h"
@@ -103,24 +104,9 @@ static void batch_match(Session *s, const char *pattern) {
     session_impl_submit(s, &request);
 }
 
-BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback) {
-    BatchIds selected = {.count = feedback->count};
-    memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
-    batch_replace(batch, &selected);
-    return selected;
-}
-
-void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
-                                uint32_t next) {
-    request->op = 'Y';
-    request->action = VAULT_CMD_COPY;
-    request->number = next;
-    strcpy(request->body, batch->copy_path);
-}
-
 static void batch_copy(Session *s, const char *path) {
-    uint32_t next;
-    int state = batch_copy_begin(&rtbbs(s)->files.batch, path, &next);
+    BoardRequest request = {0};
+    int state = session_batch_start_copy(&request, &rtbbs(s)->files.batch, path);
     if (state < 0) {
         batch_error(s);
         return;
@@ -133,8 +119,6 @@ static void batch_copy(Session *s, const char *path) {
         }
         return;
     }
-    BoardRequest request = {0};
-    session_batch_copy_request(&request, &rtbbs(s)->files.batch, next);
     session_impl_submit(s, &request);
     rtbbs(s)->files.batch_copying = s->core.pending;
 }

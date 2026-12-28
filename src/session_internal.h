@@ -265,22 +265,6 @@ int session_impl_vault_children_result(Session *s, const BoardResult *completion
 enum { WEB_BATCH_NONE, WEB_BATCH_MATCH, WEB_BATCH_COPY };
 
 /**
- * @brief Replace the current selection from a validated MATCH receipt.
- * @param batch Session selection whose remembered destination must survive.
- * @param feedback Borrowed batch match result, already routed by the caller.
- * @return Original IDs and count for strict response formatting, before capacity limiting.
- */
-BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback);
-/**
- * @brief Fill just the operation, action, file ID and destination of a batch copy.
- * @param request Caller-owned request with any connector context already set.
- * @param batch Selection with a destination validated by batch_copy_begin.
- * @param next Nonzero file ID selected by batch_copy_begin or batch_copy_complete.
- * @note Does not submit the request or advance the selection. The worker checks access.
- */
-void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
-                                uint32_t next);
-/**
  * @brief Handle the current batch copy receipt and request the next item on success.
  * @param s Session owning the RTBBS interaction.
  * @param completion Borrowed worker result, valid for this call.

@@ -1,5 +1,6 @@
 /* Inspect the prepared request before the busy Session Core rejects submission. */
 #include "session_internal.h"
+#include "session_batch_request.h"
 #include "session_display.h"
 #include "vault_commands.h"
 #include "vault_types.h"
