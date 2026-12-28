@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { VAULT_PATH_BYTES = 48, PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100 };
+enum { PROFILE_TEXT_BYTES = 320, PROFILE_GROUP_LIMIT = 100 };
 
 static void uppercase_ascii(char *text) {
     for (char *p = text; *p; p++) {
@@ -58,7 +58,7 @@ static int vault_navigation_command(Session *s, const char *line) {
     if (!path) {
         path = children ? vault_navigation_path(vault) : "-";
     }
-    if (!*path || strlen(path) > VAULT_PATH_BYTES || !session_impl_safe_text(path)) {
+    if (!*path || strlen(path) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(path)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
         return 1;
     }
@@ -231,7 +231,7 @@ static int vault_password_command(Session *s, const char *line) {
     int set = input.action == VAULT_CMD_PASSWORD;
     const char *p = input.argument;
     size_t n = strcspn(p, " ");
-    if (!s->core.user || !n || n > VAULT_PATH_BYTES || (p[n] && strcmp(p + n, " NONE CONFIRM"))) {
+    if (!s->core.user || !n || n > VAULT_CATEGORY_BYTES || (p[n] && strcmp(p + n, " NONE CONFIRM"))) {
         session_impl_emit(s, "ERR command\r\n");
         return 1;
     }
@@ -345,7 +345,7 @@ static int protocol_command(Session *s, const char *line) {
 static int parse_vault_board_fields(const char *arg, BoardRequest *q) {
     const char *tail;
     const char *bar = strchr(arg, '|');
-    if (!bar || bar - arg > VAULT_PATH_BYTES) {
+    if (!bar || bar - arg > VAULT_CATEGORY_BYTES) {
         return 0;
     }
     if (q->action == VAULT_CMD_BOARDSIGOP) {
@@ -368,7 +368,7 @@ static int parse_vault_metadata(BoardRequest *q, const char *arg) {
         return parse_vault_board_fields(arg, q);
     }
     if (q->action == VAULT_CMD_BOARDEDIT) {
-        if (!*arg || strlen(arg) > VAULT_PATH_BYTES || !session_impl_safe_text(arg)) {
+        if (!*arg || strlen(arg) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(arg)) {
             return 0;
         }
         strcpy(q->body, arg);
@@ -392,7 +392,7 @@ static int parse_vault_metadata(BoardRequest *q, const char *arg) {
     const char *value = tail + 1;
     switch (q->action) {
     case VAULT_CMD_COPY:
-        if (strlen(value) > VAULT_PATH_BYTES || !session_impl_safe_text(value)) {
+        if (strlen(value) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(value)) {
             return 0;
         }
         strcpy(q->body, value);

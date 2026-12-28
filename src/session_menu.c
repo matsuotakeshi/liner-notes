@@ -418,7 +418,7 @@ static void vault_input(Session *s, const char *line) {
     if (mail_command(line)) {
         rtbbs(s)->files.vault_mode = 0;
     }
-    char parent[49];
+    char parent[VAULT_CATEGORY_BYTES + 1];
     if (!strcmp(line, "0") && vault_navigation_parent(&rtbbs(s)->files.vault, parent)) {
         snprintf(mapped, sizeof(mapped), "FILEBOARD %s", parent);
         session_rtbbs_command(s, mapped);

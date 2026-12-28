@@ -19,7 +19,7 @@ typedef struct {
     uint32_t id, offset, size;
     size_t count;
     unsigned char bytes[VAULT_BLOCK], sha256[32];
-    char name[128], description[256], category[49];
+    char name[128], description[256], category[VAULT_CATEGORY_BYTES + 1];
 } TransferRequest;
 typedef struct {
     VaultEntry entry;

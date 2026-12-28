@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "app_limits.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
 #include "hex_lower.h"
@@ -165,7 +166,7 @@ typedef struct {
     size_t limit;
 } WebAction;
 
-enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5, WEB_PATH_MAX = 48 };
+enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5 };
 
 static const WebAction actions[] = {
     {"board.seen", 's', 0, 0, 0, 0},
@@ -205,9 +206,9 @@ static const WebAction actions[] = {
     {"mail.notify", 'm', 'U', 0, 0, 3},
     {"file.desc", 'Y', VAULT_CMD_DESCRIPTION, 0, 0, 240},
     {"file.rename", 'Y', VAULT_CMD_RENAME, 0, 0, 100},
-    {"file.category", 'Y', VAULT_CMD_CATEGORY, 0, 0, 48},
+    {"file.category", 'Y', VAULT_CMD_CATEGORY, 0, 0, VAULT_CATEGORY_BYTES},
     {"file.ascii", 'Y', VAULT_CMD_ASCII, 0, 0, 3},
-    {"file.copy", 'Y', VAULT_CMD_COPY, 0, 0, 48},
+    {"file.copy", 'Y', VAULT_CMD_COPY, 0, 0, VAULT_CATEGORY_BYTES},
     {"file.delete", 'Y', VAULT_CMD_DELETE, 1, 0, 0},
     {"file.hide", 'Y', VAULT_CMD_HIDE, 1, 0, 0},
     {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
@@ -235,7 +236,7 @@ static void prefix_path(OperationRequest *q, const char *path, size_t length, si
 
 static int vault_board_action(OperationRequest *q, size_t size) {
     size_t prefix = strlen(q->title);
-    if (q->number || !prefix || prefix > WEB_PATH_MAX || strchr(q->title, '|') ||
+    if (q->number || !prefix || prefix > VAULT_CATEGORY_BYTES || strchr(q->title, '|') ||
         !text_valid(q->title, 0)) {
         return 0;
     }
@@ -673,7 +674,7 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) 
     if (!strcmp(op, "match")) {
         size_t path = strlen(q->title);
         size_t pattern = strlen(q->body);
-        if (u->id || u->flag || !path || path > WEB_PATH_MAX || !pattern || pattern > BOARD_TITLE ||
+        if (u->id || u->flag || !path || path > VAULT_CATEGORY_BYTES || !pattern || pattern > BOARD_TITLE ||
             strchr(q->title, '|') || strchr(q->body, '|') || !text_valid(q->title, 0) ||
             !text_valid(q->body, 0)) {
             return UPDATE_INVALID;

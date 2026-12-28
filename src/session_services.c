@@ -86,7 +86,6 @@ int session_impl_message_result(Session *s, const BoardResult *completion, uint6
 }
 
 enum {
-    FILE_BOARD_PATH_BYTES = 48,
     FILE_BOARD_SETTING_BYTES = 255,
     BOARD_SETTING_BYTES = 1023,
     SHUTDOWN_MAX_SECONDS = 86400
@@ -177,7 +176,7 @@ static ServiceRoute file_service(BoardRequest *q, const char *line) {
     q->op = 'Y';
     if (!strncmp(line, "FILEBOARDINFO ", 14)) {
         const char *path = line + 14;
-        if (strlen(path) > FILE_BOARD_PATH_BYTES || !session_impl_safe_text(path)) {
+        if (strlen(path) > VAULT_CATEGORY_BYTES || !session_impl_safe_text(path)) {
             return SERVICE_INVALID;
         }
         q->action = VAULT_CMD_BOARDINFO;

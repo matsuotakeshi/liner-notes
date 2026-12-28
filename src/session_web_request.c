@@ -11,7 +11,6 @@
 
 /* VIEW grammar limits and group filter. */
 enum {
-    VIEW_PATH_BYTES = 48,
     VIEW_LOGIN_BYTES = 32,
     VIEW_GROUP_MAX = 100,
     PROFILE_GROUP_SCOPE = 100
@@ -116,7 +115,7 @@ static int file_filter(OperationRequest *q, const char *arg, uint32_t cursor, in
     const char *filter = bar ? bar + 1 : arg;
     uint64_t stamp;
     if (!*filter || strlen(filter) > BOARD_TITLE || !session_impl_safe_text(arg) ||
-        (bar && (bar == arg || bar - arg > VIEW_PATH_BYTES || strchr(filter, '|'))) ||
+        (bar && (bar == arg || bar - arg > VAULT_CATEGORY_BYTES || strchr(filter, '|'))) ||
         (news && !date_filter(filter, &stamp))) {
         return 0;
     }
@@ -130,7 +129,7 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
                         const char *arg) {
     q->op = 'Y';
     if (!strcmp(kind, "files") || !strcmp(kind, "file_children")) {
-        if (strlen(arg) > VIEW_PATH_BYTES || strchr(arg, '|') || !session_impl_safe_text(arg)) {
+        if (strlen(arg) > VAULT_CATEGORY_BYTES || strchr(arg, '|') || !session_impl_safe_text(arg)) {
             return 0;
         }
         if (!strcmp(kind, "file_children")) {
