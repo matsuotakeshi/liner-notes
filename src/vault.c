@@ -5,13 +5,12 @@
 #include "vault_record.h"
 #include "vault_catalog.h"
 #include "vault_access.h"
-#include "vault_board_view.h"
+#include "vault_lookup.h"
 #include "vault_files.h"
 #include "vault_disk_usage.h"
 #include "vault_file_state.h"
 #include "runtime_limits.h"
 #include "vault.h"
-#include "vault_filter.h"
 #include "vault_paths.h"
 #include "store_limits.h"
 #include <inttypes.h>
@@ -102,22 +101,6 @@ VaultResult vault_board_check(Vault *v, const Principal *p, const char *category
     return result;
 }
 
-VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
-    if (!vault_capable(p, CAP_VAULT_READ)) {
-        return VAULT_DENIED;
-    }
-    if (!vault_board_path_valid(name)) {
-        return VAULT_INVALID;
-    }
-    int fd;
-    VaultResult r = vault_index_begin(v, &fd);
-    if (r == VAULT_OK) {
-        r = vault_board_detail(&v->catalog, p, name, out);
-        CLOSE(fd);
-    }
-    return r;
-}
-
 VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, const char *read,
                             const char *upload) {
     if (!vault_capable(p, CAP_VAULT_READ)) {
@@ -149,171 +132,17 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     return r;
 }
 
-typedef enum { PAGE_BOARDS, PAGE_FILES, PAGE_AUDIT } PageScope;
-
-/** Clear old navigation first. Check capability before cursor and search terms
- * before touching the index. Only VAULT_OK hands a locked fd to the caller.
- * Categories use file IDs. News accepts a category without search validation. */
-static VaultResult begin_page(Vault *v, const Principal *p, PageScope scope, uint32_t cursor,
-                              const VaultFilter *filter, size_t *count, uint32_t *next, int *fd) {
-    *count = 0;
-    *next = 0;
-    unsigned capability = scope == PAGE_AUDIT ? CAP_VAULT_MANAGE : CAP_VAULT_READ;
-    if (!vault_capable(p, capability)) {
-        return VAULT_DENIED;
-    }
-    uint32_t limit = scope == PAGE_BOARDS ? VAULT_CATALOG_CAPACITY : VAULT_ID_MAX;
-    if (cursor > limit) {
-        return VAULT_INVALID;
-    }
-    if (filter && filter->kind == VAULT_FILTER_SEARCH &&
-        (!filter->query || !vault_text_valid(filter->query, 80, 1) ||
-         (filter->category && !vault_category_valid(filter->category)))) {
-        return VAULT_INVALID;
-    }
-    return vault_index_begin(v, fd);
-}
-
-VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor,
-                         VaultBoard out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
-    int fd;
-    VaultResult r = begin_page(v, p, PAGE_BOARDS, cursor, NULL, count, next, &fd);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    *count = vault_board_page(&v->catalog, p, cursor, out, next);
-    CLOSE(fd);
-    return VAULT_OK;
-}
-/* Page boundaries are numeric even when the iterator skips unassigned IDs.
- * The endpoint never exceeds last + 1 unless the range is already empty. */
-static VaultFileRange page_file_range(const Vault *v, uint32_t start) {
-    uint32_t available = start <= v->last ? v->last - start + 1 : 0;
-    uint32_t span = available < VAULT_SCAN_IDS ? available : VAULT_SCAN_IDS;
-    return vault_index_range(v, start, start + span);
-}
-
-/* Only for lookups under the index lock. A slot can represent a gap, an
- * upload or a published entry. Check the required state before using it.
- * The borrow expires on another file lookup, guard callback, write or unlock. */
-static const VaultFileState *file_slot(Vault *v, uint32_t id) {
-    return id && id <= v->last ? vault_index_file(v, id) : NULL;
-}
-
-/* Keep hidden and reclaimed entries for callers that need them. */
-static const VaultFileState *indexed_file(Vault *v, uint32_t id) {
-    const VaultFileState *file = file_slot(v, id);
-    return file && file->entry.id ? file : NULL;
-}
-
 /* Select by index state only. Callers still check board or owner rights.
  * Hiding keeps an entry available for editing and restoration. Deletion
  * also hides it, but only the raw index lookup can find it for cleanup. */
 static const VaultFileState *retained_file(Vault *v, uint32_t id) {
-    const VaultFileState *file = indexed_file(v, id);
+    const VaultFileState *file = vault_lookup_indexed(v, id);
     return file && !file->deleted ? file : NULL;
-}
-
-static const VaultFileState *published_file(Vault *v, uint32_t id) {
-    const VaultFileState *file = indexed_file(v, id);
-    return file && !file->hidden ? file : NULL;
-}
-
-/* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
-static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
-    const VaultFileState *file = published_file(v, id);
-    if (!file || !vault_access_existing(&v->catalog, p, file->entry.category, VAULT_FILE_READ)) {
-        return NULL;
-    }
-    return file;
-}
-
-/* Lists, searches and category totals must skip exactly the same files.
- * The range advances over gaps and inaccessible IDs. Consume the borrowed
- * entry before advancing again. Maintenance walks still need hidden slots. */
-static const VaultEntry *next_visible_entry(Vault *v, const Principal *p, VaultFileRange *range) {
-    uint32_t id;
-    while (vault_index_next_id(v, range, &id)) {
-        const VaultFileState *file = visible_file(v, p, id);
-        if (file) {
-            return &file->entry;
-        }
-    }
-    return NULL;
-}
-
-static uint32_t page_continuation(const Vault *v, uint32_t resume) {
-    return resume <= v->last ? resume : 0;
-}
-
-/* A page can be empty and still have a continuation. Count every ID
- * against the scan budget, but only copy visible matches under the lock.
- */
-static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
-                             const VaultFilter *filter, VaultEntry out[VAULT_PAGE_ENTRIES],
-                             size_t *count, uint32_t *next) {
-    int fd;
-    VaultResult result = begin_page(v, p, PAGE_FILES, cursor, filter, count, next, &fd);
-    if (result != VAULT_OK) {
-        return result;
-    }
-    VaultFileRange page = page_file_range(v, cursor ? cursor : 1);
-    uint32_t resume = page.end;
-    const VaultEntry *entry;
-    while ((entry = next_visible_entry(v, p, &page)) != NULL) {
-        if (!vault_filter_matches(filter, entry, v->catalog.board_count != 0)) {
-            continue;
-        }
-        out[(*count)++] = *entry;
-        if (*count == VAULT_PAGE_ENTRIES) {
-            resume = entry->id + 1;
-            break;
-        }
-    }
-    *next = page_continuation(v, resume);
-    CLOSE(fd);
-    return VAULT_OK;
-}
-
-VaultResult vault_search_field(Vault *v, const Principal *p, uint32_t cursor, const char *query,
-                               const char *category, VaultSearchField field,
-                               VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
-    const VaultFilter filter = {
-        .kind = VAULT_FILTER_SEARCH, .category = category, .query = query, .field = field};
-    return file_page(v, p, cursor, &filter, out, count, next);
-}
-
-VaultResult vault_search(Vault *v, const Principal *p, uint32_t cursor, const char *query,
-                         const char *category, VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count,
-                         uint32_t *next) {
-    return vault_search_field(v, p, cursor, query, category, VAULT_SEARCH_ALL, out, count, next);
-}
-VaultResult vault_news(Vault *v, const Principal *p, uint32_t cursor, uint64_t since,
-                       VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
-    return vault_news_in(v, p, cursor, since, NULL, out, count, next);
-}
-VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_t since,
-                          const char *category, VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count,
-                          uint32_t *next) {
-    const VaultFilter filter = {.kind = VAULT_FILTER_NEWS, .category = category, .since = since};
-    return file_page(v, p, cursor, &filter, out, count, next);
-}
-
-/* Apply the operation's capability check before reporting an invalid ID.
- * Only success hands the caller a locked index for board and owner checks. */
-static VaultResult begin_file(Vault *v, uint32_t id, int permitted, int *fd) {
-    if (!permitted) {
-        return VAULT_DENIED;
-    }
-    if (!vault_file_id_valid(id)) {
-        return VAULT_INVALID;
-    }
-    return vault_index_begin(v, fd);
 }
 
 VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     int fd;
-    VaultResult r = begin_file(v, id, allowed_or_manager(p, CAP_VAULT_READ), &fd);
+    VaultResult r = vault_lookup_begin(v, id, allowed_or_manager(p, CAP_VAULT_READ), &fd);
     if (r != VAULT_OK) {
         return r;
     }
@@ -340,85 +169,6 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     CLOSE(fd);
     return r;
 }
-VaultResult vault_list(Vault *v, const Principal *p, uint32_t cursor,
-                       VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
-    return vault_search(v, p, cursor, "", NULL, out, count, next);
-}
-
-/* Outside the page, only previously collected names can affect its rows.
- * Return a match in caller-owned memory, never a borrowed index entry. */
-static VaultCategory *next_category_match(Vault *v, const Principal *p, VaultFileRange *range,
-                                          VaultCategory *rows, size_t count) {
-    const VaultEntry *entry;
-    while ((entry = next_visible_entry(v, p, range)) != NULL) {
-        VaultCategory *row = vault_category_match(rows, count, entry->category);
-        if (row) {
-            return row;
-        }
-    }
-    return NULL;
-}
-
-/** Count each visible file at most once under the index lock. Only the window
- * supplies new names. Earlier files suppress duplicates, later ones affect
- * totals but never the continuation ID.
- */
-static size_t category_page(Vault *v, const Principal *p, uint32_t start,
-                            VaultCategory out[VAULT_PAGE_ENTRIES], uint32_t *next) {
-    VaultCategoryWindow window = {0};
-    VaultFileRange page = page_file_range(v, start);
-    const VaultEntry *entry;
-    while ((entry = next_visible_entry(v, p, &page)) != NULL) {
-        vault_category_collect(&window, entry);
-    }
-
-    size_t remaining = window.used;
-    VaultFileRange earlier = vault_index_range(v, 1, start);
-    VaultCategory *row;
-    while (remaining && (row = next_category_match(v, p, &earlier, window.rows, window.used))) {
-        if (row->count) {
-            row->count = 0;
-            remaining--;
-        }
-    }
-
-    uint32_t resume = page.end;
-    size_t count = vault_category_select(&window, out, &resume);
-    *next = page_continuation(v, resume);
-    VaultFileRange later = vault_index_range(v, page.end, v->last + 1);
-    while (count && (row = next_category_match(v, p, &later, out, count))) {
-        row->count++;
-    }
-    return count;
-}
-
-VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor,
-                             VaultCategory out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
-    int fd;
-    VaultResult r = begin_page(v, p, PAGE_FILES, cursor, NULL, count, next, &fd);
-    if (r == VAULT_OK) {
-        *count = category_page(v, p, cursor ? cursor : 1, out, next);
-        CLOSE(fd);
-    }
-    return r;
-}
-
-VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEvent out[4],
-                        size_t *count, uint32_t *next) {
-    int fd;
-    VaultResult r = begin_page(v, p, PAGE_AUDIT, cursor, NULL, count, next, &fd);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    uint32_t index = cursor ? cursor - 1 : 0;
-    for (; index < v->event_count && *count < 4; index++) {
-        out[(*count)++] = (*vault_index_event(v, index));
-    }
-    *next = index < v->event_count ? index + 1 : 0;
-    CLOSE(fd);
-    return VAULT_OK;
-}
-
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
     if (!allowed_or_manager(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
@@ -431,7 +181,7 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     if (r != VAULT_OK) {
         return r;
     }
-    const VaultFileState *file = category ? published_file(v, id) : indexed_file(v, id);
+    const VaultFileState *file = category ? vault_lookup_published(v, id) : vault_lookup_indexed(v, id);
     if (!file) {
         r = VAULT_NOT_FOUND;
     } else if (!vault_access_pair(&v->catalog, p, file->entry.category, &locked.target)) {
@@ -443,78 +193,10 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     CLOSE(locked.index_fd);
     return r;
 }
+
 VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char *category) {
     return category ? change(v, p, id, category) : VAULT_INVALID;
 }
-typedef struct {
-    int index_fd;
-    int blob_fd;
-    const VaultFileState *file;
-} VaultReader;
-
-static void close_reader(VaultReader *reader) {
-    if (reader->blob_fd >= 0) {
-        CLOSE(reader->blob_fd);
-    }
-    CLOSE(reader->index_fd);
-}
-
-/* On success the caller owns both descriptors. The file is borrowed under
- * the index lock until close_reader; do not look up another file in between. */
-static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
-                               VaultReader *reader) {
-    VaultResult r = begin_file(v, id, vault_capable(p, CAP_VAULT_READ), &reader->index_fd);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    reader->blob_fd = -1;
-    reader->file = visible_file(v, p, id);
-    if (!reader->file) {
-        r = VAULT_NOT_FOUND;
-    } else if (offset > reader->file->entry.size) {
-        r = VAULT_INVALID;
-    } else {
-        reader->blob_fd = vault_open_payload(v->root, id, &reader->file->entry.size);
-        if (reader->blob_fd < 0) {
-            r = VAULT_STORAGE;
-        }
-    }
-    if (r != VAULT_OK) {
-        close_reader(reader);
-    }
-    return r;
-}
-
-VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
-    VaultReader reader;
-    VaultResult r = open_reader(v, p, id, 0, &reader);
-    if (r == VAULT_OK) {
-        *out = reader.file->entry;
-        close_reader(&reader);
-    }
-    return r;
-}
-
-VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
-                       unsigned char out[VAULT_CHUNK], size_t *count) {
-    return vault_read_block(v, p, id, offset, out, VAULT_CHUNK, count);
-}
-VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
-                             unsigned char *out, size_t limit, size_t *count) {
-    *count = 0;
-    if (!out || !limit || limit > VAULT_BLOCK) {
-        return VAULT_INVALID;
-    }
-    VaultReader reader;
-    VaultResult r = open_reader(v, p, id, offset, &reader);
-    if (r != VAULT_OK) {
-        return r;
-    }
-    r = vault_payload_read(reader.blob_fd, reader.file->entry.size, offset, out, limit, count);
-    close_reader(&reader);
-    return r;
-}
-
 VaultResult vault_hide(Vault *v, const Principal *p, uint32_t id) {
     return change(v, p, id, NULL);
 }
@@ -710,7 +392,7 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
     if (!vault_file_id_valid(id)) {
         return VAULT_INVALID;
     }
-    const VaultFileState *file = file_slot(v, id);
+    const VaultFileState *file = vault_lookup_slot(v, id);
     if (!file || !file->state) {
         return VAULT_NOT_FOUND;
     }
@@ -820,7 +502,7 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
 /* Record deletion first. Recheck permissions even when retrying just the
  * cleanup. The borrowed file must not be used after writing the event. */
 static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t id) {
-    const VaultFileState *file = indexed_file(v, id);
+    const VaultFileState *file = vault_lookup_indexed(v, id);
     if (!file) {
         return VAULT_NOT_FOUND;
     }
@@ -839,7 +521,7 @@ static VaultResult reclaim_locked(Vault *v, int fd, const Principal *p, uint32_t
 
 VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
     int fd;
-    VaultResult result = begin_file(v, id, allowed_or_manager(p, CAP_VAULT_UPLOAD), &fd);
+    VaultResult result = vault_lookup_begin(v, id, allowed_or_manager(p, CAP_VAULT_UPLOAD), &fd);
     if (result == VAULT_OK) {
         result = reclaim_locked(v, fd, p, id);
         CLOSE(fd);
@@ -1089,7 +771,7 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
     VaultResult r = vault_index_begin(v, &fd);
     if (r != VAULT_OK)
         return 0;
-    const VaultFileState *state = indexed_file(v, file);
+    const VaultFileState *state = vault_lookup_indexed(v, file);
     int i = state ? vault_catalog_index(&v->catalog, state->entry.category) : -1;
     *board = i >= 0 ? (unsigned)i + 1 : 0;
     *keep = i >= 0 ? v->catalog.boards[i].layout.keep : 0;
@@ -1101,7 +783,7 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
  * can evict the borrowed file. Never use the new ID to open the source. */
 static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                                 VaultEntry *copy) {
-    const VaultFileState *file = published_file(v, id);
+    const VaultFileState *file = vault_lookup_published(v, id);
     if (!file) {
         return VAULT_NOT_FOUND;
     }
@@ -1171,7 +853,7 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
  * A retry must succeed even when only the reserved outcome slot remains. */
 static VaultResult log_upload_protocol(Vault *v, int fd, const Principal *p, uint32_t id,
                                        const char *protocol) {
-    const VaultFileState *file = file_slot(v, id);
+    const VaultFileState *file = vault_lookup_slot(v, id);
     if (!file) {
         return VAULT_NOT_FOUND;
     }
@@ -1199,16 +881,4 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
     result = log_upload_protocol(v, fd, p, id, protocol);
     CLOSE(fd);
     return result;
-}
-
-VaultResult vault_protocol(Vault *v, const Principal *p, uint32_t id,
-                           char out[VAULT_PROTOCOL_BYTES + 1]) {
-    VaultReader reader;
-    VaultResult r = open_reader(v, p, id, 0, &reader);
-    if (r == VAULT_OK) {
-        const char *protocol = reader.file->protocol;
-        snprintf(out, VAULT_PROTOCOL_BYTES + 1, "%s", *protocol ? protocol : "UNKNOWN");
-        close_reader(&reader);
-    }
-    return r;
 }

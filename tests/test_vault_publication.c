@@ -86,6 +86,7 @@ static int test_root_sync(const char *root) {
 #include "../src/vault_staging.c"
 #include "../src/vault_index.c"
 #include "../src/vault_snapshot.c"
+#include "../src/vault_browse.c"
 #include "../src/vault.c"
 #undef vault_sync_root
 #ifdef _WIN32
@@ -1179,7 +1180,7 @@ static void sparse_file_lookups(void) {
     replay_change(v, 4, 'Q', owner.subject, "LINE", "");
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         uint32_t id = cases[i].id;
-        const VaultFileState *entry = indexed_file(v, id);
+        const VaultFileState *entry = vault_lookup_indexed(v, id);
         assert((entry != NULL) == (id == 2));
         const VaultFileState *upload = NULL;
         assert(upload_access(v, &owner, id, UPLOAD_OWNER, &upload) == cases[i].upload);
