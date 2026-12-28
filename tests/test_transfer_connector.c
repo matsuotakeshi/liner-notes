@@ -239,8 +239,19 @@ static void block_replies(const Principal *actor) {
         }
         strcat(body, "\r\n");
         size_t length = strlen(expected);
-        const size_t limits[] = {0, 1, 12, 19, 20, 21, 4096, 4116, length - 2,
-                                 length - 1, length, length + 1, sizeof(out) - 1};
+        const size_t limits[] = {0,
+                                 1,
+                                 12,
+                                 19,
+                                 20,
+                                 21,
+                                 4096,
+                                 4116,
+                                 length - 2,
+                                 length - 1,
+                                 length,
+                                 length + 1,
+                                 sizeof(out) - 1};
         for (size_t j = 0; j < sizeof(limits) / sizeof(limits[0]); j++) {
             size_t capacity = limits[j];
             memset(out, '!', sizeof(out));
