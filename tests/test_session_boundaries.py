@@ -1001,7 +1001,9 @@ class SessionBoundaries(unittest.TestCase):
         source = SRC / 'vault_board_settings.c'
         for target in VAULT_FILE_TARGETS:
             copies = 0 if target == 'test-vault-publication' else 1
-            self.assertEqual(compile_recipe(target).count('src/vault_board_settings.c'), copies, target)
+            self.assertEqual(
+                compile_recipe(target).count('src/vault_board_settings.c'), copies, target
+            )
         faults = ROOT / 'tests' / 'test_vault_publication.c'
         self.assertEqual(includes(faults).count('../src/vault_board_settings.c'), 1)
         self.assertNotIn('board_password.h', reachable(files))
