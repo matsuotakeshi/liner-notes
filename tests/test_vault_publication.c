@@ -1844,6 +1844,65 @@ static void upload_file_selection(const char *root) {
     vault_close(v);
 }
 
+/* A second handle may change visibility after the reader cached an entry.
+ * Index-only pages and direct payload reads must observe the same grants. */
+static void check_browse_visibility(Vault *v, const Principal *p, int visible) {
+    VaultEntry rows[VAULT_PAGE_ENTRIES];
+    VaultCategory categories[VAULT_PAGE_ENTRIES];
+    size_t count;
+    uint32_t next;
+    size_t expected = visible ? 1 : 0;
+    assert(vault_list(v, p, 0, rows, &count, &next) == VAULT_OK && count == expected && !next);
+    assert(vault_search(v, p, 0, "sample", NULL, rows, &count, &next) == VAULT_OK);
+    assert(count == expected && !next);
+    assert(vault_news(v, p, 0, 0, rows, &count, &next) == VAULT_OK && count == expected && !next);
+    assert(vault_categories(v, p, 0, categories, &count, &next) == VAULT_OK);
+    assert(count == expected && !next);
+    if (visible) {
+        assert(rows[0].id == 1 && categories[0].count == 1);
+    }
+    VaultResult result = visible ? VAULT_OK : VAULT_NOT_FOUND;
+    VaultEntry detail = {.id = 99};
+    char protocol[VAULT_PROTOCOL_BYTES + 1] = "unchanged";
+    unsigned char bytes[8] = {0};
+    assert(vault_info(v, p, 1, &detail) == result);
+    assert(vault_protocol(v, p, 1, protocol) == result);
+    assert(vault_read_block(v, p, 1, 0, bytes, sizeof(bytes), &count) == result);
+    if (visible) {
+        assert(detail.id == 1 && !strcmp(protocol, "UNKNOWN"));
+        assert(count == 7 && !memcmp(bytes, "payload", count));
+    } else {
+        assert(detail.id == 99 && !strcmp(protocol, "unchanged"));
+        assert(!count && !bytes[0]);
+    }
+}
+
+static void browse_after_change(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/browse", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *writer = NULL;
+    Vault *reader = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &writer) == VAULT_OK);
+    Principal admin = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    Principal member = {"test:reader", CAP_VAULT_READ, 0, 0, {0}, {0}};
+    VaultEntry file;
+    assert(vault_board_set(writer, &admin, "", "all", "none") == VAULT_OK);
+    assert(vault_import(writer, &admin, source, "sample", "", &file) == VAULT_OK);
+    assert(vault_open(dir, &reader) == VAULT_OK);
+    check_browse_visibility(reader, &member, 1);
+    assert(vault_board_set(writer, &admin, "", "none", "none") == VAULT_OK);
+    check_browse_visibility(reader, &member, 0);
+    assert(vault_board_set(writer, &admin, "", "all", "none") == VAULT_OK);
+    check_browse_visibility(reader, &member, 1);
+    assert(vault_hide(writer, &admin, file.id) == VAULT_OK);
+    check_browse_visibility(reader, &member, 0);
+    assert(vault_restore(writer, &admin, file.id) == VAULT_OK);
+    check_browse_visibility(reader, &member, 1);
+    vault_close(reader);
+    vault_close(writer);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -1867,6 +1926,7 @@ int main(int argc, char **argv) {
     index_initialization(argv[1]);
     index_reload(argv[1], source);
     index_progress(argv[1]);
+    browse_after_change(argv[1], source);
     index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
