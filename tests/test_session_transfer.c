@@ -192,6 +192,18 @@ static void copy_request(void) {
     assert(request.op == 'Y' && request.action == VAULT_CMD_COPY);
     assert(request.board == 42 && request.number == 9 && !strcmp(request.body, "dest/sub"));
     assert(batch.copy_at == 1 && batch.copied[0] && !batch.copied[1]);
+    /* Web passes the destination inside the same request it will submit. */
+    request.number = 101;
+    assert(session_batch_start_copy(&request, &batch, request.body) == 1);
+    assert(request.board == 42 && request.number == 9 && !strcmp(request.body, "dest/sub"));
+    assert(batch_copy_complete(&batch) == 0);
+    request.op = '?';
+    request.action = 0;
+    request.number = 101;
+    assert(session_batch_start_copy(&request, &batch, request.body) == 0);
+    assert(session_batch_start_copy(&request, &batch, "bad\npath") == -1);
+    assert(request.op == '?' && !request.action && request.number == 101 && request.board == 42);
+    assert(batch.copied[0] && batch.copied[1] && !strcmp(batch.copy_path, "dest/sub"));
     batch_reset(&batch);
     assert(!strcmp(request.body, "dest/sub"));
 }

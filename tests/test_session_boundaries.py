@@ -634,6 +634,20 @@ class SessionBoundaries(unittest.TestCase):
         )
         self.assertNotIn('-> presentation', body)
 
+    def test_batch_request_preparation_is_shared_and_session_free(self):
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived pre-split runtime predates this shared interface.
+            self.assertNotIn(SRC / 'session_batch_request.c', session_units())
+            return
+        source = SRC / 'session_batch_request.c'
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        for name in ('session_transfer.c', 'session_web_update.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('session_batch_start_copy (', body, name)
+            self.assertNotIn('batch_copy_begin (', body, name)
+
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
         source = SRC / 'runtime_completion.c'
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
