@@ -43,6 +43,61 @@ static void expect_frame(OperationResult *result, SessionResultView view, int ch
     free(session);
 }
 
+/** The outer VIEW frame is checked before session availability. A pending
+ * operation prevents submission without requiring a live worker. */
+static void view_requests(void) {
+    static const struct {
+        const char *fields;
+        int door;
+        int boards;
+        const char *error;
+    } cases[] = {
+        {"files 0", 1, 1, NULL},
+        {"files 0 1x", 1, 1, NULL},
+        {"files 0 1\tdocs", 0, 1, NULL},
+        {"files 0 1 docs|bad", 1, 1, "connector busy"},
+        {"files 0 1 docs|bad", 0, 0, "connector view syntax"},
+        {"files 00 001 docs", 0, 0, "no board"},
+        {"files 00 001 docs", 0, 1, "board busy"},
+        {"file_search 0 2 docs|read me", 0, 1, "board busy"},
+        {"file_children 0 0 ", 0, 1, "connector view syntax"},
+        {"file_children 0 0  ", 0, 1, "board busy"},
+        {"mail 0 0", 0, 0, "board busy"},
+        {"batch_list 0 0", 0, 0, "login required"},
+        {"batch_list 0 0 extra", 0, 0, "connector view syntax"},
+    };
+    Session *s = calloc(1, sizeof(*s));
+    SessionRtbbsState *state = calloc(1, sizeof(*state));
+    if (!s || !state) {
+        abort();
+    }
+    s->ui_binding.state = state;
+    s->core.active = s->core.pending = 1;
+    const char *nonce = "0123456789abcdef0123456789abcdef";
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char payload[128], expected[160];
+        int n = snprintf(payload, sizeof(payload), "%s %s", nonce, cases[i].fields);
+        assert(n > 0 && (size_t)n < sizeof(payload));
+        Frame frame = {0};
+        if (cases[i].error) {
+            n = snprintf(expected, sizeof(expected),
+                         "CONNECTOR VIEW %s {\"text\":\"ERR %s\\u000d\\u000a\",\"data\":{}}\r\n",
+                         nonce, cases[i].error);
+            assert(n > 0 && (size_t)n < sizeof(expected));
+            frame.expected = expected;
+        }
+        s->connection.io = (SessionIO){.write = check_frame, .context = &frame};
+        s->connection.door = cases[i].door;
+        s->core.board_enabled = cases[i].boards;
+        session_impl_web_view(s, payload);
+        assert(frame.writes == (cases[i].error != NULL));
+        assert(s->core.active && s->core.pending && !s->core.structured);
+        assert(!s->connection.connector_view_nonce[0]);
+    }
+    free(state);
+    free(s);
+}
+
 static void check_pages(OperationResult *result) {
     Session *s = calloc(1, sizeof(*s));
     if (!s) {
@@ -385,6 +440,7 @@ void web_view_test(void) {
     if (!result) {
         abort();
     }
+    view_requests();
     check_pages(result);
     board_pages(result);
     file_board_frames(result);
