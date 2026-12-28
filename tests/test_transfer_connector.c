@@ -206,8 +206,8 @@ static void upload_limits(const Principal *actor) {
     }
 }
 
-static VaultResult check_upload_bytes(void *context, const Principal *actor, const TransferRequest *q,
-                                      TransferReply *reply) {
+static VaultResult check_upload_bytes(void *context, const Principal *actor,
+                                      const TransferRequest *q, TransferReply *reply) {
     unsigned *calls = context;
     (void)reply;
     assert(actor && q->operation == TRANSFER_WRITE && q->count == 6145);
