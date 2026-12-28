@@ -947,6 +947,7 @@ test-preference-core: tests/test_preference_core.c src/preference_core.c src/pre
 check: test-preference-core
 
 # Session mail navigation and draft response policy, independent of storage/UI.
+test-board-mail-pages test-mail-navigation-core: src/bounded_text.h
 runtime test-adapters test-mail-core: src/mail_query.h src/mail_navigation_core.h
 .PHONY: test-mail-navigation-core
 test-mail-navigation-core: tests/test_mail_navigation_core.c src/mail_navigation_core.c src/mail_navigation_core.h src/mail_query.h src/traversal_core.c src/traversal_core.h

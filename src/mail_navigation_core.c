@@ -7,11 +7,9 @@ int mail_navigation_filter(MailNavigation *s, MailListMode filter, const char *q
     if (filter < MAIL_LIST_ALL || filter > MAIL_LIST_NEWS)
         return 0;
     if (filter == MAIL_LIST_SEARCH || filter == MAIL_LIST_NEWS) {
-        if (!query || !*query || strlen(query) > 80)
+        if (!mail_filter_text_valid(query)) {
             return 0;
-        for (const unsigned char *p = (const unsigned char *)query; *p; p++)
-            if (*p < 32 || *p == 127)
-                return 0;
+        }
         memmove(s->query, query, strlen(query) + 1);
     }
     s->filter = filter;
