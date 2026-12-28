@@ -228,8 +228,13 @@ static void render_mail_files(ReplyText *out, const MailFilePage *page) {
     end_table(out, page->next);
 }
 
+/* List names are fixed Web protocol keys, never supplied by a client. */
+static void begin_list(ReplyText *out, uint32_t next, const char *name) {
+    reply_append(out, "\"next\":%u,\"%s\":[", next, name);
+}
+
 static void render_boards(ReplyText *out, const ArticleBoardsPage *page) {
-    reply_append(out, "\"next\":%u,\"boards\":[", page->next);
+    begin_list(out, page->next, "boards");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ArticleBoardRow *r = &page->rows[i];
@@ -246,7 +251,7 @@ static void render_boards(ReplyText *out, const ArticleBoardsPage *page) {
 }
 
 static void render_notes(ReplyText *out, const ArticleNotesPage *page) {
-    reply_append(out, "\"next\":%u,\"notes\":[", page->next);
+    begin_list(out, page->next, "notes");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ArticleNoteRow *r = &page->rows[i];
@@ -269,7 +274,7 @@ static void render_article_summary(ReplyText *out, const ArticleSummary *r) {
 }
 
 static void render_articles(ReplyText *out, const ArticlePage *page) {
-    reply_append(out, "\"next\":%u,\"matches\":[", page->next);
+    begin_list(out, page->next, "matches");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         render_article_summary(out, &page->rows[i]);
@@ -279,7 +284,7 @@ static void render_articles(ReplyText *out, const ArticlePage *page) {
 }
 
 static void render_unread(ReplyText *out, const ArticleUnreadPage *page) {
-    reply_append(out, "\"next\":%u,\"matches\":[", page->next);
+    begin_list(out, page->next, "matches");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         render_article_summary(out, &page->rows[i].summary);
@@ -289,7 +294,7 @@ static void render_unread(ReplyText *out, const ArticleUnreadPage *page) {
 }
 
 static void render_tree(ReplyText *out, const ArticleTreePage *page) {
-    reply_append(out, "\"next\":%u,\"tree\":[", page->next);
+    begin_list(out, page->next, "tree");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ArticleTreeRow *r = &page->rows[i];
@@ -303,7 +308,7 @@ static void render_tree(ReplyText *out, const ArticleTreePage *page) {
 }
 
 static void render_mail(ReplyText *out, const MailPage *page) {
-    reply_append(out, "\"next\":%u,\"mail\":[", page->next);
+    begin_list(out, page->next, "mail");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const MailSummary *r = &page->rows[i];
@@ -319,7 +324,7 @@ static void render_mail(ReplyText *out, const MailPage *page) {
 }
 
 static void render_profiles(ReplyText *out, const MemberProfilePage *page) {
-    reply_append(out, "\"next\":%u,\"profiles\":[", page->next);
+    begin_list(out, page->next, "profiles");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const MemberProfileRow *r = &page->rows[i];
@@ -333,7 +338,7 @@ static void render_profiles(ReplyText *out, const MemberProfilePage *page) {
 }
 
 static void render_gather(ReplyText *out, const OperationGatherPage *page) {
-    reply_append(out, "\"next\":%u,\"gather\":[", page->next);
+    begin_list(out, page->next, "gather");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const ActivityGather *r = &page->rows[i];
@@ -350,36 +355,38 @@ static void render_gather(ReplyText *out, const OperationGatherPage *page) {
     reply_append(out, "]");
 }
 
+static void file_board_fields(ReplyText *out, const char *path, const char *display) {
+    reply_append(out, "\"path\":");
+    string(out, path);
+    reply_append(out, ",\"title\":");
+    string(out, *display ? display : path);
+}
+
 static void render_file_children(ReplyText *out, const VaultQueryChildren *page) {
-    reply_append(out, "\"next\":%u,\"file_boards\":[", page->next);
+    begin_list(out, page->next, "file_boards");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const VaultQueryChild *r = &page->rows[i];
-        reply_append(out, "\"path\":");
-        string(out, r->name);
-        reply_append(out, ",\"title\":");
-        string(out, *r->display ? r->display : r->name);
+        file_board_fields(out, r->name, r->display);
         reply_append(out, "}");
     }
     reply_append(out, "]");
 }
 
 static void render_file_boards(ReplyText *out, const VaultQueryBoards *page) {
-    reply_append(out, "\"next\":%u,\"file_boards\":[", page->next);
+    begin_list(out, page->next, "file_boards");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const VaultBoard *r = &page->rows[i];
-        reply_append(out, "\"upload\":%s,\"path\":", r->can_upload ? "true" : "false");
-        string(out, *r->name ? r->name : "-");
-        reply_append(out, ",\"title\":");
-        string(out, *r->display ? r->display : *r->name ? r->name : "-");
+        reply_append(out, "\"upload\":%s,", r->can_upload ? "true" : "false");
+        file_board_fields(out, *r->name ? r->name : "-", r->display);
         reply_append(out, "}");
     }
     reply_append(out, "]");
 }
 
 static void render_files(ReplyText *out, const VaultQueryFiles *page) {
-    reply_append(out, "\"next\":%u,\"files\":[", page->next);
+    begin_list(out, page->next, "files");
     for (size_t i = 0; i < page->count; i++) {
         reply_append(out, "%s{", i ? "," : "");
         const VaultEntry *r = &page->rows[i];
