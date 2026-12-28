@@ -329,8 +329,8 @@ static void test_extended_reading(Session *s) {
 /** A terminal mode change is visible immediately, even if the worker is busy.
  * Guests keep only the local change. */
 static void menu_modes(Session *s) {
-    static const char *const commands[] = {
-        "MENUMODE BEGINNER", "MENUMODE STANDARD", "MENUMODE EXPERT"};
+    static const char *const commands[] = {"MENUMODE BEGINNER", "MENUMODE STANDARD",
+                                           "MENUMODE EXPERT"};
     ExtendedTrace *trace = s->connection.io.context;
     SessionPresentation *presentation = &rtbbs(s)->presentation;
     for (int member = 0; member <= 1; member++) {
