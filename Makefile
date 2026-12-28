@@ -354,7 +354,7 @@ test-stage65-zmodem: runtime vaultctl
 check: test-stage65
 
 runtime test-adapters vaultctl test-vault-core test-upload-core test-vault-publication: src/vault_index.h src/vault_descriptor.h src/vault_lookup.h src/vault_destination.h src/vault_live.h src/vault_paths.h src/vault_board_path.h src/vault_files.h src/vault_payload.h src/vault_staging.h src/vault_disk_usage.h
-test-list-navigation-core: src/vault_board_path.h
+test-list-navigation-core test-vault-query-core: src/vault_board_path.h
 test-list-navigation-core test-vault-query-core test-vault-bridge test-vault-core: src/app_limits.h
 test-vault-query-core test-vault-bridge test-vault-core: src/vault_types.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-vault-publication: src/vault_access.h src/vault_board_view.h src/vault_catalog.h src/vault_file_state.h src/vault_record.h src/vault_filter.h src/vault_policy.h src/board_password.h

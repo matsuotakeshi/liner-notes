@@ -1,4 +1,5 @@
 #include "vault_filter.h"
+#include "vault_board_path.h"
 #include <string.h>
 
 /* ASCII letters compare case-insensitively; UTF-8 text otherwise matches bytes.
@@ -65,8 +66,7 @@ static int matches_file(const VaultEntry *entry, const char *query, VaultSearchF
 }
 
 int vault_category_under(const char *name, const char *parent) {
-    size_t n = strlen(parent);
-    return !n || !strcmp(name, parent) || (!strncmp(name, parent, n) && name[n] == '/');
+    return !strcmp(name, parent) || vault_descendant_path(name, parent, strlen(parent)) != NULL;
 }
 
 /* Before boards are configured, search matches a literal category. News
