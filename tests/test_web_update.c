@@ -1,5 +1,6 @@
 /* CONNECTOR UPDATE frames stop at a busy queue. No worker or live account is needed. */
 #include "session_internal.h"
+#include "transfer_protocol.h"
 #include "vault_commands.h"
 #include <assert.h>
 #include <stdio.h>
@@ -148,6 +149,35 @@ static void confirmation(Session *s) {
     send_update(s, "admin.shutdown_now|0|0|0|0||||", 0, SYNTAX);
     send_update(s, "admin.shutdown_now|0|0|0|1||||", 0, BUSY);
     send_update(s, "board.seen|0|2|0|1||||", 0, SYNTAX);
+}
+
+static void local_settings(Session *s) {
+    SessionRtbbsState *ui = rtbbs(s);
+    s->core.user = 0;
+    /* Only known local settings check login before validating arguments. */
+    send_update(s, "settings.dimensions|0|19|5|0||||", 0, LOGIN);
+    send_update(s, "settings.lang|0|0|0|1||||6a61", 0, LOGIN);
+    send_update(s, "settings.protocolx|0|0|0|0||||", 0, SYNTAX);
+    send_update(s, "settings.load|0|0|0|0||||78", 0, SYNTAX);
+    send_update(s, "settings.save|0|0|0|0||||", 0, LOGIN);
+    s->core.user = 4;
+    send_update(s, "settings.load|0|0|0|0||||", 0, BUSY);
+    send_update(s, "settings.save|0|0|0|0||||", 0, BUSY);
+    send_update(s, "settings.buffer_clear|0|0|0|1||||", 0, BUSY);
+    send_update(s, "settings.dimensions|0|20|5|0||||", 1, "PREFERENCES UPDATED\r\n");
+    send_update(s, "settings.dimensions|0|19|6|0||||", 0, SYNTAX);
+    send_update(s, "settings.dimensions|0|80|24|0||||78", 0, SYNTAX);
+    assert(s->connection.columns == 20 && s->connection.rows == 5);
+    send_update(s, "settings.lang|0|0|0|0||||4a41", 1, "PREFERENCES UPDATED\r\n");
+    send_update(s, "settings.lang|0|0|1|0||||656e", 0, SYNTAX);
+    assert(ui->presentation.ui.language == LANGUAGE_JA);
+    send_update(s, "settings.checkmode|0|0|0|0||||4155544f", 1, "PREFERENCES UPDATED\r\n");
+    send_update(s, "settings.checkmode|0|0|0|0||||6d616e75616c", 0, SYNTAX);
+    assert(ui->reading.check.automatic);
+    send_update(s, "settings.protocol|0|0|0|0||||584d4f44454d", 1, "PREFERENCES UPDATED\r\n");
+    send_update(s, "settings.protocol|0|1|0|0||||5a4d4f44454d", 0, SYNTAX);
+    send_update(s, "settings.protocol|0|0|0|0||||7a6d6f64656d", 0, SYNTAX);
+    assert(s->connection.transfer_protocol == PROTOCOL_XMODEM);
 }
 
 static void editor_mode(Session *s) {
@@ -540,6 +570,7 @@ void web_update_test(void) {
     s->core.user = 4;
     s->core.board_enabled = 1;
     s->core.board = 2;
+    local_settings(s);
     editor_mode(s);
     invalid_frames(s);
     vault_path_limits(s);
