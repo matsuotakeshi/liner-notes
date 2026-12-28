@@ -409,7 +409,19 @@ static void helper_requests(void) {
     free(s);
 }
 
+static void transfer_error_screens(void) {
+    const DisplayScreen expected[] = {
+        DISPLAY_TRANSFER_FAILED, DISPLAY_TRANSFER_RECOVERY, DISPLAY_TRANSFER_RESUME_NO_PENDING,
+        DISPLAY_TRANSFER_RESUME_MISMATCH, DISPLAY_TRANSFER_RESUME_RECEIVER, DISPLAY_TRANSFER_TIMEOUT};
+    for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        assert(session_display_transfer_error((int)i) == expected[i]);
+    }
+    assert(session_display_transfer_error(-1) == DISPLAY_TRANSFER_RECOVERY);
+    assert(session_display_transfer_error(6) == DISPLAY_TRANSFER_RECOVERY);
+}
+
 void session_transfer_test(void) {
+    transfer_error_screens();
     helper_requests();
     static const SessionUiAdapter observer = {.prepare_request = observe_request,
                                               .emit = emit_transfer};

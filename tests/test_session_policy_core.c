@@ -114,6 +114,12 @@ int main(void) {
         assert(transfer_notice(1, mode, 0, 0) == received[mode]);
         assert(transfer_notice(0, mode, 0, 0) == TRANSFER_FAILED);
         assert(transfer_notice(0, mode, 0, 1) == TRANSFER_RECOVERY);
+        for (int recovery = 2; recovery <= 5; recovery++) {
+            assert(transfer_notice(0, mode, 0, recovery) == TRANSFER_DETAIL);
+            assert(transfer_notice(1, mode, 0, recovery) == received[mode]);
+        }
+        assert(transfer_notice(0, mode, 0, -1) == TRANSFER_RECOVERY);
+        assert(transfer_notice(0, mode, 0, 6) == TRANSFER_RECOVERY);
         for (unsigned protocol = 1; protocol < 8; protocol++) {
             assert(transfer_notice(1, mode, protocol, 0) == TRANSFER_PROTOCOL_OK);
             assert(transfer_notice(0, mode, protocol, 0) == TRANSFER_PROTOCOL_FAILED);

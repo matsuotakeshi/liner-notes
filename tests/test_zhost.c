@@ -286,6 +286,8 @@ static void saved_receipts(void) {
         {"DONE RECOVER partial", 0, 0, 1}, {"DONE FAIL NO_PENDING", 0, 0, 2},
         {"DONE FAIL MISMATCH", 0, 0, 3},   {"DONE FAIL RECEIVER", 0, 0, 4},
         {"DONE FAIL TIMEOUT", 0, 0, 5},    {"DONE FAIL OTHER", 0, 0, 0},
+        {"DONE FAIL TIMEOUT ", 0, 0, 0}, {"DONE FAIL mismatch", 0, 0, 0},
+        {"DONE FAIL ", 0, 0, 0}, {"DONE RECOVER ", 0, 0, 1},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         ZHost host = {0};
