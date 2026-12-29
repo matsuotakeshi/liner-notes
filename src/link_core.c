@@ -46,11 +46,30 @@ static LinkOutcome admit(const LinkActor *actor, uint32_t board) {
     }
     return LINK_OK;
 }
-LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery query, uint32_t start,
-                           LinkPage *out, char *body, size_t capacity) {
+
+static void clear_scan_body(char *body, size_t capacity) {
     if (body && capacity) {
         OPENSSL_cleanse(body, capacity);
     }
+}
+
+/* Keep the synchronization metadata of a hidden or withdrawn item, but
+ * never request its body. Only a live snapshot needs caller storage. */
+static int prepare_scan_item(LinkItem *item, LinkQuery query, char *body, size_t capacity,
+                             size_t *body_size) {
+    if (item->state != LINK_LIVE) {
+        item->title[0] = 0;
+        return 1;
+    }
+    if (query != LINK_SNAPSHOT) {
+        return 1;
+    }
+    return body && capacity && link_repository_body(item->id, body, capacity, body_size);
+}
+
+LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery query, uint32_t start,
+                           LinkPage *out, char *body, size_t capacity) {
+    clear_scan_body(body, capacity);
     if (!out) {
         return LINK_ACTION;
     }
@@ -63,7 +82,7 @@ LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery que
         return LINK_ACTION;
     }
     uint32_t id = start ? start : 1;
-    unsigned limit = query == LINK_BATCH ? 32 : 1;
+    unsigned limit = query == LINK_BATCH ? sizeof(out->items) / sizeof(out->items[0]) : 1;
     for (unsigned n = 0; n < limit; n++) {
         LinkItem item = {0};
         int found = link_repository_next(board, id, &item);
@@ -74,12 +93,7 @@ LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery que
             out->end = 1;
             return LINK_OK;
         }
-        if (item.state != LINK_LIVE) {
-            item.title[0] = 0;
-        }
-        if (query == LINK_SNAPSHOT && item.state == LINK_LIVE &&
-            (!body || !capacity ||
-             !link_repository_body(item.id, body, capacity, &out->body_size))) {
+        if (!prepare_scan_item(&item, query, body, capacity, &out->body_size)) {
             goto failure;
         }
         out->items[out->count++] = item;
@@ -88,9 +102,7 @@ LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery que
     return LINK_OK;
 failure:
     memset(out, 0, sizeof(*out));
-    if (body && capacity) {
-        OPENSSL_cleanse(body, capacity);
-    }
+    clear_scan_body(body, capacity);
     return storage();
 }
 static LinkOutcome lookup(uint32_t board, const char *origin, const char *key, LinkReference *out) {
