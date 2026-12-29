@@ -624,7 +624,7 @@ uint32_t moderation_epoch(uint32_t id) {
 int moderation_admin(uint32_t id) {
     return id == 1 && admin;
 }
-static MemberActor reset(void) {
+static void reset_settings(void) {
     settings_ready = settings_get_ok = settings_save_ok = settings_clock_ok = 1;
     settings_mode = 1;
     saved_charset = CHARSET_UNSET;
@@ -635,6 +635,9 @@ static MemberActor reset(void) {
     settings_stamp = 0;
     settings_now = 1000;
     settings_scope[0] = 0;
+}
+
+static void reset_profiles_and_applications(void) {
     for (unsigned u = 0; u < 15; u++)
         profile_values[u][PROFILE_BUFFER] = "";
     memset(application_notes, 0, sizeof(application_notes));
@@ -653,6 +656,9 @@ static MemberActor reset(void) {
     profile_sets = profile_modes = profile_writes = profile_field_seen = profile_mode_seen =
         profile_owner = 0;
     profile_borrowed = NULL;
+}
+
+static void reset_notifications_and_chat(void) {
     memset(notify_deny, 0, sizeof(notify_deny));
     memset(notify_revision, 0, sizeof(notify_revision));
     notify_read_failure = 0;
@@ -665,6 +671,12 @@ static MemberActor reset(void) {
     chat_login[0] = 0;
     kick_calls = kick_writes = 0;
     kick_read_failure = index_override = 0;
+}
+
+static MemberActor reset(void) {
+    reset_settings();
+    reset_profiles_and_applications();
+    reset_notifications_and_chat();
     count = 14;
     epoch = 9;
     admin = 1;
@@ -711,35 +723,47 @@ static void cleared(const void *data, size_t size) {
     for (size_t i = 0; i < size; i++)
         assert(!p[i]);
 }
+typedef enum {
+    ROLE_CASE_GUEST,
+    ROLE_CASE_MISSING,
+    ROLE_CASE_PENDING,
+    ROLE_CASE_SUSPENDED,
+    ROLE_CASE_RETIRED,
+    ROLE_CASE_CURRENT
+} RoleCase;
+
+static void check_role_epochs(RoleCase state) {
+    static const uint32_t epochs[] = {0, 1, UINT32_MAX};
+    for (unsigned saved = 0; saved < 3; saved++) {
+        for (unsigned supplied = 0; supplied < 3; supplied++) {
+            MemberActor actor = reset();
+            epoch = epochs[saved];
+            actor.epoch = epochs[supplied];
+            actor.user = state == ROLE_CASE_GUEST ? 0 : 1;
+            present[1] = state != ROLE_CASE_MISSING;
+            pending[1] = state == ROLE_CASE_PENDING;
+            suspended[1] = state == ROLE_CASE_SUSPENDED;
+            retired[1] = state == ROLE_CASE_RETIRED;
+            suspension_reads = epoch_reads = 0;
+            MemberRole role = MEMBER_ROLE_MEMBER;
+            MemberOutcome result = member_core_role(&actor, &role);
+            if (state == ROLE_CASE_GUEST) {
+                assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_GUEST);
+            } else if (state == ROLE_CASE_CURRENT && saved == supplied) {
+                assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_ADMIN);
+            } else {
+                assert(result == MEMBER_CORE_REVOKED && role == MEMBER_ROLE_NONE);
+            }
+            assert(suspension_reads == (state >= ROLE_CASE_PENDING ? 1u : 0u));
+            assert(epoch_reads == (state == ROLE_CASE_CURRENT ? 1u : 0u));
+        }
+    }
+}
+
 /** Check both ends of the epoch range and which lookups each denial skips. */
 static void role_revocation_order(void) {
-    static const uint32_t epochs[] = {0, 1, UINT32_MAX};
-    enum { GUEST, MISSING, PENDING, SUSPENDED, RETIRED, CURRENT };
-    for (unsigned state = GUEST; state <= CURRENT; state++) {
-        for (unsigned saved = 0; saved < 3; saved++) {
-            for (unsigned supplied = 0; supplied < 3; supplied++) {
-                MemberActor actor = reset();
-                epoch = epochs[saved];
-                actor.epoch = epochs[supplied];
-                actor.user = state == GUEST ? 0 : 1;
-                present[1] = state != MISSING;
-                pending[1] = state == PENDING;
-                suspended[1] = state == SUSPENDED;
-                retired[1] = state == RETIRED;
-                suspension_reads = epoch_reads = 0;
-                MemberRole role = MEMBER_ROLE_MEMBER;
-                MemberOutcome result = member_core_role(&actor, &role);
-                if (state == GUEST) {
-                    assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_GUEST);
-                } else if (state == CURRENT && saved == supplied) {
-                    assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_ADMIN);
-                } else {
-                    assert(result == MEMBER_CORE_REVOKED && role == MEMBER_ROLE_NONE);
-                }
-                assert(suspension_reads == (state >= PENDING ? 1u : 0u));
-                assert(epoch_reads == (state == CURRENT ? 1u : 0u));
-            }
-        }
+    for (RoleCase state = ROLE_CASE_GUEST; state <= ROLE_CASE_CURRENT; state++) {
+        check_role_epochs(state);
     }
     puts("PASS: role revocation order and full-width epoch comparisons");
 }
@@ -2849,39 +2873,44 @@ static void profile_search_policy(void) {
     puts(
         "PASS: live compatibility search permissions, global SIGOP group access and no sensitive-field delegation");
 }
+static MemberOutcome prepare_profile_failure(MemberActor *actor, unsigned failure) {
+    MemberOutcome expected = MEMBER_CORE_REVOKED;
+    if (failure == 0) {
+        actor->user = 0;
+        expected = MEMBER_CORE_LOGIN_REQUIRED;
+    }
+    if (failure == 1)
+        actor->epoch--;
+    if (failure == 2)
+        retired[1] = 1;
+    if (failure == 3) {
+        member_error = 1;
+        expected = MEMBER_CORE_STORAGE;
+    }
+    if (failure == 4) {
+        moderation_error = 1;
+        expected = MEMBER_CORE_MODERATION_STORAGE;
+    }
+    if (failure == 5) {
+        extras_error = 1;
+        expected = MEMBER_CORE_EXTRAS_STORAGE;
+    }
+    if (failure == 6) {
+        profile_error = 1;
+        expected = MEMBER_CORE_EXTRAS_STORAGE;
+    }
+    if (failure == 7)
+        pending[1] = 1;
+    return expected;
+}
+
 static void profile_service_failures(void) {
     MemberProfile out;
     MemberProfilePage page;
     MemberProfileQuery q = {MEMBER_PROFILE_ALL, 0, 0, 0, 8, "*"};
     for (unsigned failure = 0; failure < 8; failure++) {
         MemberActor actor = reset();
-        MemberOutcome expected = MEMBER_CORE_REVOKED;
-        if (failure == 0) {
-            actor.user = 0;
-            expected = MEMBER_CORE_LOGIN_REQUIRED;
-        }
-        if (failure == 1)
-            actor.epoch--;
-        if (failure == 2)
-            retired[1] = 1;
-        if (failure == 3) {
-            member_error = 1;
-            expected = MEMBER_CORE_STORAGE;
-        }
-        if (failure == 4) {
-            moderation_error = 1;
-            expected = MEMBER_CORE_MODERATION_STORAGE;
-        }
-        if (failure == 5) {
-            extras_error = 1;
-            expected = MEMBER_CORE_EXTRAS_STORAGE;
-        }
-        if (failure == 6) {
-            profile_error = 1;
-            expected = MEMBER_CORE_EXTRAS_STORAGE;
-        }
-        if (failure == 7)
-            pending[1] = 1;
+        MemberOutcome expected = prepare_profile_failure(&actor, failure);
         memset(&out, 0x7f, sizeof(out));
         memset(&page, 0x7f, sizeof(page));
         assert(member_core_profile_get(&actor, 4, NULL, &out) == expected);
@@ -3711,7 +3740,7 @@ static void checkpoint_scope_matrix(void) {
     puts("PASS: checkpoint scope and rewind matrix including VS and clock error precedence");
 }
 
-int main(void) {
+static void directory_and_reading_tests(void) {
     directory_lookahead();
     directory_page_boundaries();
     profile_query_precedence();
@@ -3725,6 +3754,9 @@ int main(void) {
     checkpoint_validation();
     reading_settings_authority();
     reading_settings_failures();
+}
+
+static void document_and_review_tests(void) {
     document_views();
     document_bounds();
     document_denials();
@@ -3732,6 +3764,9 @@ int main(void) {
     application_review_authority();
     application_note_edits();
     application_review_failures();
+}
+
+static void profile_service_tests(void) {
     profile_snapshots();
     snapshot_text_bounds();
     profile_search_pages();
@@ -3743,6 +3778,9 @@ int main(void) {
     profile_owned_updates();
     profile_authority();
     profile_failures();
+}
+
+static void role_and_moderation_tests(void) {
     role_revocation_order();
     role_tests();
     directory_tests();
@@ -3756,6 +3794,9 @@ int main(void) {
     approval_tests();
     admin_change_precedence();
     application_denials();
+}
+
+static void rights_and_group_tests(void) {
     individual_rights();
     rights_queries();
     rights_results();
@@ -3769,6 +3810,9 @@ int main(void) {
     group_move_success();
     group_move_denials();
     group_move_failures();
+}
+
+static void account_lifecycle_tests(void) {
     lifecycle_success();
     lifecycle_denials();
     lifecycle_failures();
@@ -3776,6 +3820,9 @@ int main(void) {
     reset_authority();
     password_change_epochs();
     password_failures();
+}
+
+static void preference_and_chat_tests(void) {
     preference_roundtrip();
     preference_authority();
     preference_failures();
@@ -3790,5 +3837,15 @@ int main(void) {
     chat_settings_snapshots();
     chat_settings_authority();
     chat_settings_failures();
+}
+
+int main(void) {
+    directory_and_reading_tests();
+    document_and_review_tests();
+    profile_service_tests();
+    role_and_moderation_tests();
+    rights_and_group_tests();
+    account_lifecycle_tests();
+    preference_and_chat_tests();
     return 0;
 }
