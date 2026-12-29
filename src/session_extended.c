@@ -204,6 +204,35 @@ invalid:
 
 /* Application keys preserve case and may name an application-only note.
  * MEMBERPROFILE folds its key and sends only the resolved field number. */
+static const char *parse_member_update(BoardRequest *q, uint32_t member, const char *fields,
+                                       int application) {
+    char profile_key_text[32];
+    char *key = application ? q->title : profile_key_text;
+    size_t capacity = application ? APPLICATION_KEY_BYTES + 1 : sizeof(profile_key_text);
+    const char *value;
+    if (!command_key_value(fields, key, capacity, &value) ||
+        (value && !bounded_text_fits(value, application ? PROFILE_TEXT_BYTES : BOARD_BODY))) {
+        return "ERR command\r\n";
+    }
+    if (!application) {
+        command_upper_bytes(key, key, strlen(key));
+    }
+    int field = profile_field(key);
+    if (field >= 0) {
+        session_profile_admin_request(q, member, (uint32_t)field);
+    } else if (application) {
+        q->op = '}';
+        q->action = 'a';
+        q->number = member;
+    } else {
+        return "ERR profile field\r\n";
+    }
+    if (value) {
+        strcpy(q->body, value);
+    }
+    return NULL;
+}
+
 static int member_profile_command(Session *s, const char *line) {
     const char *arg;
     int display = command_exact_argument(line, "APPLICATION", &arg);
@@ -229,33 +258,12 @@ static int member_profile_command(Session *s, const char *line) {
         return 1;
     }
 
-    char profile_key_text[32];
-    char *key = application ? q.title : profile_key_text;
-    size_t capacity = application ? APPLICATION_KEY_BYTES + 1 : sizeof(profile_key_text);
-    const char *value;
-    if (!command_key_value(tail + 1, key, capacity, &value) ||
-        (value && !bounded_text_fits(value, application ? PROFILE_TEXT_BYTES : BOARD_BODY))) {
-        session_impl_emit(s, "ERR command\r\n");
-        return 1;
-    }
-    if (!application) {
-        command_upper_bytes(key, key, strlen(key));
-    }
-    int field = profile_field(key);
-    if (field >= 0) {
-        session_profile_admin_request(&q, member, (uint32_t)field);
-    } else if (application) {
-        q.op = '}';
-        q.action = 'a';
-        q.number = member;
+    const char *error = parse_member_update(&q, member, tail + 1, application);
+    if (error) {
+        session_impl_emit(s, error);
     } else {
-        session_impl_emit(s, "ERR profile field\r\n");
-        return 1;
+        session_impl_submit(s, &q);
     }
-    if (value) {
-        strcpy(q.body, value);
-    }
-    session_impl_submit(s, &q);
     return 1;
 }
 
