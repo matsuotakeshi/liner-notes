@@ -134,24 +134,49 @@ static int file_filter(OperationRequest *q, const char *arg, uint32_t cursor, in
     return 1;
 }
 
+/** The legacy file list ignores ID and accepts the root. Children require a named parent. */
+static int file_directory(OperationRequest *q, const char *path, uint32_t id, uint32_t cursor,
+                          int children) {
+    if (!bounded_text_pipe_field(path, VAULT_CATEGORY_BYTES)) {
+        return 0;
+    }
+    if (children) {
+        if (id || !*path) {
+            return 0;
+        }
+        session_vault_children_request(q, path, cursor);
+    } else {
+        q->action = *path ? VAULT_CMD_IN : VAULT_CMD_LIST;
+        q->number = cursor ? cursor : 1;
+        strcpy(q->title, path);
+    }
+    return 1;
+}
+
+/** History and statistics carry their position as decimal text in the worker request. */
+static int file_report(OperationRequest *q, const char *kind, uint32_t cursor) {
+    if (!strcmp(kind, "file_history") || !strcmp(kind, "file_stats")) {
+        q->action = !strcmp(kind, "file_history") ? VAULT_CMD_HISTORY : VAULT_CMD_STATS;
+        snprintf(q->title, sizeof(q->title), "%u", cursor);
+        return 1;
+    }
+    if (!strcmp(kind, "file_boards")) {
+        q->action = VAULT_CMD_BOARDS;
+    } else if (!strcmp(kind, "file_audit")) {
+        q->action = VAULT_CMD_AUDIT;
+    } else {
+        return 0;
+    }
+    q->number = cursor;
+    return 1;
+}
+
 static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                         const char *arg) {
     q->op = 'Y';
-    if (!strcmp(kind, "files") || !strcmp(kind, "file_children")) {
-        if (!bounded_text_pipe_field(arg, VAULT_CATEGORY_BYTES)) {
-            return 0;
-        }
-        if (!strcmp(kind, "file_children")) {
-            if (id || !*arg) {
-                return 0;
-            }
-            session_vault_children_request(q, arg, cursor);
-        } else {
-            q->action = *arg ? VAULT_CMD_IN : VAULT_CMD_LIST;
-            q->number = cursor ? cursor : 1;
-            strcpy(q->title, arg);
-        }
-        return 1;
+    int children = !strcmp(kind, "file_children");
+    if (children || !strcmp(kind, "files")) {
+        return file_directory(q, arg, id, cursor, children);
     }
     if (!strcmp(kind, "file_search") || !strcmp(kind, "file_news")) {
         return !id && file_filter(q, arg, cursor, !strcmp(kind, "file_news"));
@@ -159,22 +184,15 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
     if (*arg) {
         return 0;
     }
-    if (!strcmp(kind, "file_boards") && !id) {
-        q->action = VAULT_CMD_BOARDS;
-        q->number = cursor;
-    } else if ((!strcmp(kind, "file_history") || !strcmp(kind, "file_stats")) && !id) {
-        q->action = !strcmp(kind, "file_history") ? VAULT_CMD_HISTORY : VAULT_CMD_STATS;
-        snprintf(q->title, sizeof(q->title), "%u", cursor);
-    } else if (!strcmp(kind, "file_audit") && !id) {
-        q->action = VAULT_CMD_AUDIT;
-        q->number = cursor;
-    } else if (!strcmp(kind, "file_text") && id) {
-        q->action = VAULT_CMD_TEXT;
-        q->number = id;
-        snprintf(q->body, sizeof(q->body), "%u", cursor);
-    } else {
+    if (!id) {
+        return file_report(q, kind, cursor);
+    }
+    if (strcmp(kind, "file_text")) {
         return 0;
     }
+    q->action = VAULT_CMD_TEXT;
+    q->number = id;
+    snprintf(q->body, sizeof(q->body), "%u", cursor);
     return 1;
 }
 
