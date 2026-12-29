@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app_limits.h"
+#include "article_core.h"
 #include "board_features.h"
 #include "content_limits.h"
 #include "date_filter.h"
@@ -404,11 +405,12 @@ static ParseResult parse_article_listing(const char *arg, int continuation, Boar
         q->cursor = 1;
     }
     if (q->action == EXTRA_NEWS) {
-        if (!strncmp(arg, "ALL ", 4)) {
-            q->scope = 1;
-            arg += 4;
-        } else if (!strncmp(arg, "HERE ", 5)) {
-            arg += 5;
+        const char *date;
+        if (command_exact_argument(arg, "ALL", &date) && date) {
+            q->scope = ARTICLE_ALL;
+            arg = date;
+        } else if (command_exact_argument(arg, "HERE", &date) && date) {
+            arg = date;
         }
         uint64_t stamp;
         if (!date_filter(arg, &stamp)) {

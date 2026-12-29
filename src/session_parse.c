@@ -11,7 +11,9 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "article_core.h"
 #include "bounded_text.h"
+#include "command_word.h"
 #include "content_limits.h"
 #include "decimal_input.h"
 #include "menu.h"
@@ -142,31 +144,28 @@ int session_impl_safe_text(const char *p) {
 }
 
 int session_impl_find_arguments(const char *arg, BoardRequest *q) {
-    const char *p = strchr(arg, ' ');
-    if (!p) {
-        return 0;
-    }
-    size_t n = (size_t)(p - arg);
-    if (n == 3 && !strncmp(arg, "ALL", 3)) {
-        q->scope = 1;
-    } else if (n == 4 && !strncmp(arg, "HERE", 4)) {
-        q->scope = 0;
-    } else if (n == 7 && !strncmp(arg, "SUBTREE", 7)) {
-        q->scope = 2;
+    const char *author;
+    if (command_exact_argument(arg, "ALL", &author) && author) {
+        q->scope = ARTICLE_ALL;
+    } else if (command_exact_argument(arg, "HERE", &author) && author) {
+        q->scope = ARTICLE_HERE;
+    } else if (command_exact_argument(arg, "SUBTREE", &author) && author) {
+        q->scope = ARTICLE_SUBTREE;
     } else {
         return 0;
     }
-    arg = p + 1;
-    p = strchr(arg, ' ');
-    if (!p) {
+
+    const char *separator = strchr(author, ' ');
+    if (!separator || separator == author) {
         return 0;
     }
-    n = (size_t)(p - arg);
-    if (!n || n > 32 || !p[1] || !bounded_text_line(p + 1, 80)) {
+    size_t length = (size_t)(separator - author);
+    const char *title = separator + 1;
+    if (length >= sizeof(q->username) || !*title || !bounded_text_line(title, BOARD_TITLE)) {
         return 0;
     }
-    memcpy(q->username, arg, n);
-    q->username[n] = 0;
-    strcpy(q->title, p + 1);
+    memcpy(q->username, author, length);
+    q->username[length] = 0;
+    strcpy(q->title, title);
     return 1;
 }

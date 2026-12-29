@@ -380,6 +380,12 @@ int session_impl_audit_number(const char *p, uint32_t *out);
 int session_impl_audit_arguments(const char *args, BoardRequest *q);
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size);
 int session_impl_safe_text(const char *p);
+/**
+ * @brief Decode the required scope, author and title for FIND or SCAN.
+ * @param arg Borrowed text beginning with the scope. The caller checks transport controls.
+ * @param[out] q Request being prepared. A valid scope may be set before a later error.
+ * @return One on success, zero if the caller must discard the request.
+ */
 int session_impl_find_arguments(const char *arg, BoardRequest *q);
 /**
  * @brief Route RTBBS extended commands in their original priority order.
