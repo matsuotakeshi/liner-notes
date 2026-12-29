@@ -1171,7 +1171,12 @@ def create_app(config):
                 if position.committed:
                     resumes.remove(bridge.state, status['kind'], ident)
                     return web.json_response(
-                        {'id': ident, 'size': total, 'sha256': staged.digest, 'already_committed': True}
+                        {
+                            'id': ident,
+                            'size': total,
+                            'sha256': staged.digest,
+                            'already_committed': True,
+                        }
                     )
                 status['sent'] = position.received
                 status['id'] = ident

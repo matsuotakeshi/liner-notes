@@ -116,7 +116,9 @@ class UploadPosition:
 async def prepare_transfer(bridge, *, mail_attachment=False):
     """Keep active dialogues intact. Only a block upload can stay in the mail editor."""
     state = bridge.state
-    mail_editor = mail_attachment and state.get('editor_kind') == 109 and state.get('transfer_block')
+    mail_editor = (
+        mail_attachment and state.get('editor_kind') == 109 and state.get('transfer_block')
+    )
     if (state.get('editing') and not mail_editor) or any(
         state.get(key) for key in ('secret', 'chat', 'gather')
     ):

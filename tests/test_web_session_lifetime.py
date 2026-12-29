@@ -410,21 +410,30 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls[2].args, (f'{command} 12 {size} ZW5k',))
                 self.assertFalse(list(self.spool.glob('upload-*')))
                 records = await self.client.get('/notes/api/resumes', headers=headers)
-                record, = (await records.json())['uploads']
+                (record,) = (await records.json())['uploads']
                 self.assertEqual(record['id'], 12)
                 self.assertFalse(record['active'])
 
     async def test_empty_upload_finish_timeout_keeps_recovery_record(self):
         headers = await self.upload_headers()
-        self.bridge.exchange = AsyncMock(side_effect=[{'text': 'UPLOAD 23'}, asyncio.TimeoutError()])
+        self.bridge.exchange = AsyncMock(
+            side_effect=[{'text': 'UPLOAD 23'}, asyncio.TimeoutError()]
+        )
         response = await self.client.post('/notes/api/upload', headers=headers, data=b'')
         self.assertEqual(response.status, 409)
         self.bridge.exchange.assert_awaited_with('FILEFINISH 23', timeout=120)
         self.assertEqual(self.bridge.exchange.await_count, 2)
         self.assertEqual(
             await response.json(),
-            dict(error='Transfer interrupted', resume_id=23, name='note.txt', kind='public',
-                 sent=0, expected=0, phase='verifying'),
+            dict(
+                error='Transfer interrupted',
+                resume_id=23,
+                name='note.txt',
+                kind='public',
+                sent=0,
+                expected=0,
+                phase='verifying',
+            ),
         )
         self.assertFalse(list(self.spool.glob('upload-*')))
         records = await self.client.get('/notes/api/resumes', headers=headers)
@@ -454,11 +463,17 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 {'text': f'UPLOADED 34 4 {digest}'},
             ]
         )
-        response = await self.client.post('/notes/api/upload?kind=mail', headers=headers, data=b'data')
+        response = await self.client.post(
+            '/notes/api/upload?kind=mail', headers=headers, data=b'data'
+        )
         self.assertEqual(response.status, 200)
         self.assertEqual(
             [item.args[0] for item in self.bridge.exchange.await_args_list],
-            [f'MFILESTART 4 {digest} bm90ZS50eHQ= -', 'MFILEPUTBLOCK 34 0 ZGF0YQ==', 'MFILEFINISH 34'],
+            [
+                f'MFILESTART 4 {digest} bm90ZS50eHQ= -',
+                'MFILEPUTBLOCK 34 0 ZGF0YQ==',
+                'MFILEFINISH 34',
+            ],
         )
         self.assertTrue(self.bridge.state['editing'])
 
@@ -478,7 +493,9 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         digest = hashlib.sha256(b'data').hexdigest()
         self.assertEqual(commands, ['MAIL EXIT', f'FILESTART 4 {digest} bm90ZS50eHQ= -'])
         result = await failed.json()
-        self.assertEqual((result['phase'], result['resume_id'], result['error']), ('waiting', 0, 'denied'))
+        self.assertEqual(
+            (result['phase'], result['resume_id'], result['error']), ('waiting', 0, 'denied')
+        )
         self.assertFalse(self.bridge.lock.locked())
         self.assertFalse(list(self.spool.glob('upload-*')))
         self.assertFalse(list((self.spool / 'resumes').iterdir()))
@@ -556,7 +573,9 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                     raise error
 
                 self.bridge.exchange = exchange
-                accepted = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+                accepted = await self.client.post(
+                    '/notes/api/upload', headers=headers, data=b'data'
+                )
                 self.assertEqual(accepted.status, 202)
                 token = (await accepted.json())['transfer']
                 await asyncio.wait_for(interrupted.wait(), 5)
