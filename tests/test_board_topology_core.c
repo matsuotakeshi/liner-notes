@@ -44,11 +44,13 @@ unsigned catalog_depth(uint32_t b) {
     return d;
 }
 int catalog_under(uint32_t b, uint32_t root) {
-    if (!catalog_exists(b) || !catalog_exists(root))
+    if (!catalog_exists(b) || !catalog_exists(root)) {
         return 0;
+    }
     while (b) {
-        if (b == root)
+        if (b == root) {
             return 1;
+        }
         b = parents[b];
     }
     return 0;
@@ -70,9 +72,11 @@ int board_policy_repository_prepare(void) {
     return prepare_ok;
 }
 int board_policy_repository_has_articles(uint32_t b) {
-    for (uint32_t i = 1; i <= count; i++)
-        if (articles[i].board == b)
+    for (uint32_t i = 1; i <= count; i++) {
+        if (articles[i].board == b) {
             return 1;
+        }
+    }
     return 0;
 }
 int policy_menu(uint32_t b) {
@@ -255,8 +259,9 @@ static void delete_and_cascade_plans(void) {
     assert(board_topology_delete(&a, 2, 0) == TOPOLOGY_NOT_EMPTY && !deletes); /* child */
     assert(board_topology_delete(&a, 5, 0) == TOPOLOGY_OK && deletes == 1);
     a = reset();
-    for (unsigned i = 1; i <= count; i++)
+    for (unsigned i = 1; i <= count; i++) {
         articles[i].removed = 1;
+    }
     assert(board_topology_delete(&a, 2, 0) == TOPOLOGY_NOT_EMPTY && !deletes);
     delete_ok = 0;
     assert(board_topology_delete(&a, 5, 0) == TOPOLOGY_POLICY_STORAGE && deletes == 1);
@@ -311,12 +316,13 @@ static void mutation_error_order(void) {
     }
     for (unsigned i = 0; i < 3; i++) {
         a = reset();
-        if (i == 0)
+        if (i == 0) {
             broken = 1;
-        else if (i == 1)
+        } else if (i == 1) {
             extra_error = 1;
-        else
+        } else {
             ready = 0;
+        }
         BoardTopologyOutcome wanted = i == 0   ? TOPOLOGY_POLICY_STORAGE
                                       : i == 1 ? TOPOLOGY_EXTRAS_STORAGE
                                                : TOPOLOGY_SETTINGS_STORAGE;

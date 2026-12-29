@@ -38,11 +38,14 @@ int moderation_admin(uint32_t id) {
 }
 /* Dependency seam, not a replacement test of chat's UTF-8 validator. */
 int chat_text_valid(const char *s) {
-    if (!*s || strlen(s) > 512)
+    if (!*s || strlen(s) > 512) {
         return 0;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-        if (*p < 32 || *p == 127)
+    }
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 32 || *p == 127) {
             return 0;
+        }
+    }
     return 1;
 }
 int activity_repository_ready(void) {
@@ -56,8 +59,9 @@ unsigned activity_repository_count(void) {
 }
 int activity_repository_read(unsigned cursor, ActivityRecord *out) {
     assert(cursor < count);
-    if (!storage_ok)
+    if (!storage_ok) {
         return 0;
+    }
     *out = saved;
     return 1;
 }
@@ -66,8 +70,9 @@ static uint32_t last_actor, last_target;
 static char last_text[3001];
 int activity_repository_append(char kind, uint32_t actor, uint32_t target, const char *text) {
     appends++;
-    if (!storage_ok)
+    if (!storage_ok) {
         return 0;
+    }
     last_kind = kind;
     last_actor = actor;
     last_target = target;
@@ -76,9 +81,11 @@ int activity_repository_append(char kind, uint32_t actor, uint32_t target, const
 }
 static int zero(const void *p, size_t n) {
     const unsigned char *s = p;
-    for (size_t i = 0; i < n; i++)
-        if (s[i])
+    for (size_t i = 0; i < n; i++) {
+        if (s[i]) {
             return 0;
+        }
+    }
     return 1;
 }
 static void check_actor_denials(const ActivityActor *owner, const ActivityActor *guest,
@@ -114,8 +121,9 @@ static void gather_admission(const ActivityActor *member) {
     body[71] = 0;
     assert(!gather_line_valid(body));
     body[0] = 0;
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 10; i++) {
         strcat(body, "\r\n");
+    }
     assert(activity_gather_valid(body));
     strcat(body, "\r\n");
     assert(!activity_gather_valid(body));

@@ -115,8 +115,9 @@ static CatalogActor reset(void) {
 }
 static void zero(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 static void records_make(unsigned n) {
     count = n;
@@ -212,8 +213,9 @@ static void role_list_visibility(void) {
     assert(catalog_core_roles(&actor, &roles) == CATALOG_CORE_STORAGE);
     zero(&roles, sizeof(roles));
     role_failure = 0;
-    for (unsigned i = 1; i <= CATALOG_MAX; i++)
+    for (unsigned i = 1; i <= CATALOG_MAX; i++) {
         present[i] = 1;
+    }
     assert(catalog_core_roles(&actor, &roles) == CATALOG_CORE_OK && roles.count == CATALOG_MAX);
     assert(roles.rows[CATALOG_MAX - 1].board == CATALOG_MAX);
     puts("PASS: complete bounded role list, ordinary-member empty view and atomic read failure");
@@ -242,8 +244,9 @@ static void history_page_boundaries(void) {
 
     actor = reset();
     records_make(300);
-    for (unsigned i = 1; i <= 300; i++)
+    for (unsigned i = 1; i <= 300; i++) {
         records[i].board = 3;
+    }
     assert(catalog_core_history(&actor, 2, 0, &page) == CATALOG_CORE_OK && !page.count &&
            page.next == 45 && history_reads == 256);
     managed[2] = 0;

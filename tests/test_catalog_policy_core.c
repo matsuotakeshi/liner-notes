@@ -69,8 +69,9 @@ const char *policy_info(uint32_t board) {
 int policy_information(uint32_t board, uint32_t actor, const char *body) {
     assert(board == 2 && actor == 1 && body && prepares);
     info_writes++;
-    if (strlen(body) > BOARD_INFO_MAX)
+    if (strlen(body) > BOARD_INFO_MAX) {
         return -1;
+    }
     return info_ok;
 }
 uint32_t policy_log_keep(uint32_t board) {
@@ -98,13 +99,15 @@ static CatalogActor reset(void) {
 }
 static void zero(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 static void make_records(unsigned n) {
     count = n;
-    for (unsigned i = 0; i < n; i++)
+    for (unsigned i = 0; i < n; i++) {
         records[i] = (BoardAccessRecord){i + 1, 2, 100 + i, 3, 1000 + i, i % 2 ? 'R' : 'P'};
+    }
 }
 static void read_policy_snapshot(BoardPolicySettings *snapshot) {
     CatalogActor actor = reset();
@@ -220,8 +223,9 @@ static void check_access_history(BoardAccessPage *page) {
     zero(page, sizeof(*page));
     actor = reset();
     make_records(300);
-    for (unsigned i = 1; i < 300; i++)
+    for (unsigned i = 1; i < 300; i++) {
         records[i].board = 3;
+    }
     assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_OK && !page->count &&
            page->next == 45);
     assert(catalog_access_page(&actor, 2, page->next, page) == CATALOG_CORE_OK &&
