@@ -69,8 +69,6 @@ class FixtureConfigTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'posix', 'POSIX symlink fixture')
     def test_help_ancestor_symlink_rejected(self):
-        import shutil
-
         helpdir = self.root / 'usr/local/share/liner-notes/help'
         replacement = self.root / 'other-help'
         helpdir.rename(replacement)

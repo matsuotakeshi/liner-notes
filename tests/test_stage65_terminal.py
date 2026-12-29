@@ -5,7 +5,7 @@ import sys
 import tempfile
 import os
 import time
-from test_board import Server, post, read
+from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet

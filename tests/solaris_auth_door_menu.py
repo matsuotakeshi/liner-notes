@@ -4,7 +4,6 @@ import argparse
 import os
 from pathlib import Path
 import re
-import socket
 import stat
 import sys
 import tempfile

@@ -13,7 +13,7 @@ from test_mail import check_mail_records, read
 from test_ui import Menu
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
-from transfer_connectors import MailConnector, LineConnector, RemoteError
+from transfer_connectors import MailConnector, RemoteError
 from notes_compact import compact
 
 

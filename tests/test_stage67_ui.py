@@ -9,7 +9,6 @@ from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_mail import send
-from test_stage58 import cmd
 
 ROOT = Path(__file__).resolve().parents[1]
 

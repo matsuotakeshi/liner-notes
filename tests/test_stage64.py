@@ -6,15 +6,14 @@ import tempfile
 import subprocess
 import sqlite3
 import contextlib
-from test_board import Server, post, read
+from test_board import Server, post
 from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import auth
 from test_stage58 import cmd as _cmd, rows
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import notes_compact
-from transfer_connectors import MailConnector, LineConnector
 
 
 def cmd(c, text):

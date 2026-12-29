@@ -7,7 +7,7 @@ import socket
 import threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
-from zmodem_connector import ZmodemProcess, TransferFailure
+from zmodem_connector import ZmodemProcess
 from legacy_transfer import LegacyEngine
 from test_zmodem import peer
 

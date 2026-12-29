@@ -2,7 +2,6 @@
 
 import concurrent.futures
 import pathlib
-import socket
 import subprocess
 import sys
 import tempfile

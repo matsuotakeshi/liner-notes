@@ -8,7 +8,7 @@ import os
 import signal
 from test_board import Server, post, read
 from test_runtime import Client
-from test_members import auth, mark, unread, PASSWORD
+from test_members import auth, unread, PASSWORD
 from test_catalog import switch
 from test_notes import page, tree
 from test_moderation import expect

@@ -4,10 +4,10 @@ import pathlib
 import sys
 import tempfile
 import subprocess
-from test_board import Server, post, read
+from test_board import Server, read
 from test_runtime import Client
 from test_members import auth
-from test_stage58 import cmd, rows, stats
+from test_stage58 import cmd, rows
 
 
 def run(binary, ctl):

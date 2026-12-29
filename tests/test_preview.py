@@ -5,7 +5,6 @@ from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD, unread
 from test_moderation import expect
-from test_ui import Menu
 from test_telnet import Client as TelnetClient
 from test_pager import MORE, JA
 

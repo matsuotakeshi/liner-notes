@@ -11,7 +11,6 @@ import signal
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_ui import Menu
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector, BinaryConnector, RemoteError

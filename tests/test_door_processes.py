@@ -4,7 +4,6 @@ import ctypes
 import errno
 import os
 from pathlib import Path
-import signal
 import socket
 import subprocess
 import sys

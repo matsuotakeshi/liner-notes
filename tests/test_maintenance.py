@@ -1,6 +1,5 @@
 """Offline archive safety, original preservation and real runtime round trips."""
 
-import contextlib
 import shutil
 import hashlib
 import io

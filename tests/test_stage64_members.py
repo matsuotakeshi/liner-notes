@@ -10,7 +10,7 @@ from pathlib import Path
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_stage58 import cmd, rows
+from test_stage58 import cmd
 from test_stage63_memory import rss
 
 

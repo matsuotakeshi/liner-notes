@@ -1,7 +1,7 @@
 import pathlib
 import sys
 import tempfile
-from test_board import Server, post, read
+from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_ui import Menu

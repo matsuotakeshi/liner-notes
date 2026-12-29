@@ -1,6 +1,5 @@
 """SMF fixture boundaries; no host service or privilege operations."""
 
-import importlib.util
 import io
 import json
 import os

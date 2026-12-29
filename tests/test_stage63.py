@@ -1,7 +1,6 @@
 """Multi-attachment durability/privacy, account lifecycle, connection status and full compaction."""
 
 import hashlib
-import json
 import os
 from pathlib import Path
 import shutil

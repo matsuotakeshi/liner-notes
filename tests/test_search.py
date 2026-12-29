@@ -3,8 +3,8 @@ import sys
 import tempfile
 import time
 from test_runtime import Client
-from test_board import Server, post, read
-from test_members import auth, unread, PASSWORD
+from test_board import Server, post
+from test_members import auth, unread
 from test_notes import page
 from test_moderation import expect
 from test_ui import Menu

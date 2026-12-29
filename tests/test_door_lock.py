@@ -57,8 +57,6 @@ with tempfile.TemporaryDirectory(prefix="door-lock-") as tmp:
 # Real exec-image regression on Linux hosted CI: a 1 GiB owner must not leave
 # that virtual address space in its long-lived holder. No swap tuning required.
 if os.path.isdir("/proc/self/task"):
-    import time
-
     with tempfile.TemporaryDirectory(prefix="door-large-owner-") as tmp:
         directory = Path(tmp)
         helper = directory / "liner-notes-door-lock"

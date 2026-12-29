@@ -1,7 +1,6 @@
 """Real compiled ELF fixture tests, without FreeBSD hosts, pkg or root access."""
 
 import hashlib
-import os
 from pathlib import Path
 import shutil
 import subprocess

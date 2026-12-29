@@ -7,7 +7,7 @@ from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_preview import preview, screen
 from test_telnet import Client as TelnetClient
-from test_pager import MORE, JA
+from test_pager import MORE
 
 
 def lines(c):

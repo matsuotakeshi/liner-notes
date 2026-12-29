@@ -9,8 +9,8 @@ import sys
 import tempfile
 from test_board import Server
 from test_runtime import Client
-from test_members import auth, PASSWORD
-from test_chat import join, until
+from test_members import auth
+from test_chat import join
 from test_talk import command, roster
 from test_chat_controls import settings
 

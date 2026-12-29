@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'scripts')]
 from test_board import Server
-from webui.bridge import Bridge, response_data
+from webui.bridge import Bridge
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_bbs import Core, apply_pending
 

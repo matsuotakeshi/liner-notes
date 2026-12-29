@@ -18,7 +18,7 @@ from test_members import auth, PASSWORD
 from test_zmodem_workflows import fails
 from transfer_connectors import LineConnector
 import vault_zmodem as gateway
-from zmodem_connector import ZmodemProcess, TransferFailure
+from zmodem_connector import ZmodemProcess
 from transfer_terminal_fixture import terminal_baseline, assert_timeout_cleanup
 
 

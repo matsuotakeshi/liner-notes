@@ -1,6 +1,5 @@
 """Exercise the SSH entry command under a real PTY, without editing sshd."""
 
-import os
 import pathlib
 import subprocess
 import sys
