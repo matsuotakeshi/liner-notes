@@ -1,10 +1,25 @@
-"""Private resume metadata only. File bytes and permissions remain owned by the BBS."""
+"""Upload commands and private resume metadata. File bytes and permissions remain owned by the BBS."""
 
+import base64
 import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
+
+
+def _metadata_token(value):
+    return base64.b64encode(value.encode('utf-8')).decode('ascii') or '-'
+
+
+def upload_start(total, digest, name, description, category, *, private):
+    """Serialize validated upload metadata. Mail never carries a public board."""
+    fields = f'{total} {digest} {_metadata_token(name)} {_metadata_token(description)}'
+    if private:
+        return f'MFILESTART {fields}'
+    if category:
+        return f'FILESTARTIN {fields} {_metadata_token(category)}'
+    return f'FILESTART {fields}'
 
 
 class ResumeRecords:

@@ -28,7 +28,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords
+from .transfers import ResumeRecords, upload_start
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1165,7 +1165,6 @@ def create_app(config):
 
         async def register():
             try:
-                b64 = lambda value: base64.b64encode(value.encode()).decode() or '-'
                 prefix = 'MFILE' if private else 'FILE'
                 status['phase'] = 'waiting'
                 async with session.bridge.lock:
@@ -1180,11 +1179,9 @@ def create_app(config):
                         raise BridgeError('Finish the current dialogue before transferring')
                     if session.bridge.state.get('mail') and not session.bridge.state.get('editing'):
                         await session.bridge.exchange('MAIL EXIT')
-                    start = (
-                        f'{prefix}START {total} {digest.hexdigest()} {b64(name)} {b64(description)}'
+                    start = upload_start(
+                        total, digest.hexdigest(), name, description, category, private=private
                     )
-                    if category and not private:
-                        start = f'FILESTARTIN {total} {digest.hexdigest()} {b64(name)} {b64(description)} {b64(category)}'
                     if resume:
                         ident = resume
                         if session.bridge.state.get('core_session_controls') == 1:
