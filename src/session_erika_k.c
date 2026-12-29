@@ -400,9 +400,14 @@ int erika_prompt_deletion(ErikaUi *u, ErikaPrompt prompt, const char *number) {
     return 1;
 }
 
+/* A number in a forum belongs to that forum, not the main menu. */
+static int main_choice(const MmmUi *m, ErikaCommand c, const char *number) {
+    return m->screen == MAIN_SCREEN && !*c.argument && key(c, number);
+}
+
 static int mail_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
-    if (key(c, "MAIL") || key(c, "MX") || key(c, "3")) {
+    if (key(c, "MAIL") || key(c, "MX") || main_choice(m, c, "3")) {
         if (*c.argument) {
             return 0;
         }
@@ -439,7 +444,7 @@ static int mail_line(Session *s, ErikaCommand c) {
 
 static int file_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
-    if (key(c, "FM") || (key(c, "2") && m->screen == MAIN_SCREEN)) {
+    if (key(c, "FM") || main_choice(m, c, "2")) {
         if (*c.argument) {
             return 0;
         }
@@ -607,40 +612,52 @@ static int shared_input(Session *s, ErikaCommand c, char *line) {
     return 1;
 }
 
-static int direct_command(Session *s, ErikaCommand c, char *line) {
+static int navigation_command(Session *s, ErikaCommand c) {
     ErikaUi *u = erika_state(s);
     MmmUi *m = &u->shared;
-    int noarg = !*c.argument;
-    int main_menu = m->screen == MAIN_SCREEN;
-    if ((key(c, "/") || key(c, "GUIDE")) && noarg) {
+    if (*c.argument) {
+        return 0;
+    }
+    if (key(c, "/") || key(c, "GUIDE")) {
         home(s);
         if (key(c, "GUIDE") && (u->flags & ERIKA_QUIET)) {
             save_flags(s, ERIKA_QUIET, 0);
         }
-    } else if ((key(c, "H") || key(c, "HELP") || key(c, "?")) && noarg) {
+    } else if (key(c, "H") || key(c, "HELP") || key(c, "?")) {
         erika_help(s, NULL);
-    } else if (key(c, "M") && noarg && m->screen == NOTES_SCREEN) {
+    } else if (key(c, "M") && m->screen == NOTES_SCREEN) {
         mmm_ui_boards(s, 0);
-    } else if ((key(c, "BYE") || (main_menu && key(c, "9"))) && noarg) {
+    } else if (key(c, "BYE") || main_choice(m, c, "9")) {
         mmm_off(s, 1);
-    } else if (mmm_direct_extension(s, c.key, c.argument, line)) {
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static int direct_command(Session *s, ErikaCommand c, char *line) {
+    if (navigation_command(s, c) || mmm_direct_extension(s, c.key, c.argument, line)) {
         return 1;
-    } else if (main_menu && noarg && key(c, "1")) {
+    }
+    ErikaUi *u = erika_state(s);
+    MmmUi *m = &u->shared;
+    int noarg = !*c.argument;
+    if (main_choice(m, c, "1")) {
         u->map = 0;
         mmm_ui_root_boards(s);
     } else if (board_feature_enabled("chat") && noarg &&
-               (key(c, "CALL") || key(c, "C") || key(c, "WHO") || (main_menu && key(c, "4")))) {
+               (key(c, "CALL") || key(c, "C") || key(c, "WHO") || main_choice(m, c, "4"))) {
         call_open(s);
     } else if (board_feature_enabled("chat") && key(c, "CHAT") && noarg) {
         u->call_return = m->screen;
         u->prompt = ERIKA_CHAT_PICK;
         erika_menu(s, 1);
-    } else if (board_feature_enabled("mail") && main_menu && key(c, "7") && noarg) {
+    } else if (board_feature_enabled("mail") && main_choice(m, c, "7")) {
         mmm_clear_composition(m);
         u->sysop_mail = 1;
         m->screen = MAIL_SCREEN;
         m->input = INPUT_TITLE;
-    } else if ((key(c, "MODE") || (main_menu && key(c, "6"))) && noarg) {
+    } else if ((key(c, "MODE") && noarg) || main_choice(m, c, "6")) {
         mmm_ui_open_setup(s);
     } else if (key(c, "PASS") && noarg) {
         u->prompt = ERIKA_PASS_OLD;
@@ -666,9 +683,7 @@ static int service_command(Session *s, ErikaCommand c) {
     if (m->screen == TERM_SCREEN && settings(s, c)) {
         return 1;
     }
-    /* A number in a forum belongs to that forum, not the main menu. */
-    if (board_feature_enabled("mail") && (m->screen == MAIN_SCREEN || !key(c, "3")) &&
-        mail_line(s, c)) {
+    if (board_feature_enabled("mail") && mail_line(s, c)) {
         return 1;
     }
     if (board_feature_enabled("vault") && file_line(s, c)) {
