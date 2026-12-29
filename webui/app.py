@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, quote
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
-from .operations import FormAction, UpdateRequest, ViewRequest, search_positions, target_id
+from .operations import FormAction, UpdateRequest, ViewRequest
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
@@ -475,74 +475,6 @@ def create_app(config):
             # Detailed application forms continue through the interactive form.
         return response(session, result)
 
-    # Typed result lists share the action form and return the Core's opaque next position.
-    discovery = {
-        'board.news': ('board_news', '{date}', 'NEWSFROM {cursor} {date}'),
-        'mail.news': ('mail_news', '{date}', 'MAIL NEWSFROM {cursor} {date}'),
-        'mail.inbox': ('mail_inbox', '', 'MAIL +'),
-        'mail.sent': ('mail_sent', '', 'MAIL +'),
-        'mail.unread': ('mail_unread', '', 'MAIL +'),
-        'file.boards': ('file_boards', '', 'FILEBOARDS {cursor}'),
-        'file.list': ('files', '', 'FILES {cursor}'),
-        'file.subtree': ('files', '{path}', 'FILESINFROM {cursor} {path}'),
-        'file.search': ('file_search', '{query}', 'FILESEARCHFROM {cursor} {query}'),
-        'file.search_in': (
-            'file_search',
-            '{path}|{query}',
-            'FILESEARCHFROM {cursor} {path}|{query}',
-        ),
-        'file.news': ('file_news', '{path}|{date}', 'FILENEWSFROM {cursor} {path}|{date}'),
-        'profile.list': ('profiles', '*', 'PROFILESFROM {cursor} *'),
-        'profile.search': ('profiles', '{query}', 'PROFILESFROM {cursor} {query}'),
-        'profile.find': ('profile_find', '{field} {query}', 'PROFILESFROM {cursor} {query}'),
-        'profile.group': ('profile_group', '', 'PROFILESFROM {cursor} *'),
-    }
-    extra_views = {
-        'board.unread': ('article_unread', '', 'UNREAD 0 {cursor}', 'board'),
-        'profile.self': ('profile_login', '', 'PROFILE', ''),
-        'profile.view': ('profile_login', '{login}', 'PROFILE {login}', ''),
-        'settings.prefs': ('preferences', '', 'PREFS', ''),
-        'admin.application': ('application', '', 'APPLICATION {user}', 'user'),
-        'admin.connections': ('connections', '', 'CONNECTIONS', ''),
-        'board.new': ('article_new', '', 'NEW', 'board'),
-        'board.prev': ('article_prev', '', 'PREV', 'article'),
-        'board.next': ('article_next', '', 'NEXT', 'article'),
-        'board.parent': ('article_parent', '', 'PARENT', 'article'),
-        'board.child': ('article_child', '', 'CHILD', 'article'),
-        'board.scan': (
-            'article_scan',
-            '{order} {scope} {author} {query}',
-            'SCAN {order} {scope} {author} {query}',
-            'board',
-        ),
-        'mail.scan': ('mail_scan', '{order}', 'MAIL SCAN {order}', ''),
-        'mail.prev': ('mail_previous', '', 'MAIL P', 'mail_current'),
-        'mail.next': ('mail_next', '', 'MAIL N', ''),
-        'mail.repeat': ('mail_read', '', 'MAIL L', 'mail_current'),
-        'mail.attachments': ('mail_files', '', 'MAIL FILES {cursor}', ''),
-        'file.children': ('file_children', '{path}', 'FILECHILDREN {path}', ''),
-        'file.detail': ('file_detail', '', 'FILE {id}', 'id'),
-        'file.text': ('file_text', '', 'FILETYPE {id} {cursor}', 'id'),
-        'file.audit': ('file_audit', '', 'FILEAUDIT {cursor}', ''),
-        'file.history': ('file_history', '', 'FILEHISTORY 0 {cursor}', ''),
-        'file.stats': ('file_stats', '', 'FILESTATS 0 {cursor}', ''),
-        'admin.audit': ('article_audit', '', 'AUDIT {cursor}', ''),
-        'admin.audit_article': ('article_audit', '', 'AUDIT {cursor} ARTICLE {id}', 'id'),
-        'admin.audit_actor': ('article_audit', '{login}', 'AUDIT {cursor} ACTOR {login}', ''),
-        'admin.members': ('member_list', '', 'MEMBERS {cursor}', ''),
-        'admin.applications': ('applications', '', 'APPLICATIONS {cursor}', ''),
-    }
-    search_actions = ('board.search', 'board.author', 'mail.search')
-    check_start = {
-        'board.check': 'ARTICLES {scope}',
-        'mail.check': 'MAIL',
-        'file.check': 'FILES {path}',
-    }
-    check_control = {
-        'check.next': 'check_next',
-        'check.done': 'check_done',
-        'check.cancel': 'check_cancel',
-    }
     async def apply_update(bridge, update):
         result = await bridge.update(update.key, flag=update.confirmed, **update.fields)
         # Cleanup follows the BBS acknowledgement. A local failure cannot undo cancellation.
@@ -564,85 +496,15 @@ def create_app(config):
             control = form.control(state)
             if isinstance(control, UpdateRequest):
                 return response(session, await apply_update(session.bridge, control))
+            if control is None:
+                if state.get('mail') and form.item['group'] != 'mail':
+                    await session.bridge.exchange('MAIL EXIT')
+                # MAIL EXIT may replace the state, including capabilities and current IDs.
+                control = form.navigation(session.bridge.state)
             if isinstance(control, ViewRequest):
                 return response(session, await control.fetch(session.bridge))
-            item, args = form.item, form.args
-            if state.get('mail') and item['group'] != 'mail':
-                await session.bridge.exchange('MAIL EXIT')
-            command = item['command'].format(**args).rstrip()
-            if session.bridge.state.get('core_operations') == 1:
-                if key in check_start:
-                    _, board = search_positions(payload, session.bridge.state)
-                    scope = check_start[key].format(**args)
-                    return response(
-                        session, await session.bridge.view('check_start', board, 0, scope)
-                    )
-                if key in check_control:
-                    return response(session, await session.bridge.view(check_control[key], 0, 0))
-            if key in extra_views:
-                state = session.bridge.state
-                cursor, board = search_positions(payload, state)
-                kind, path, continuation, source = extra_views[key]
-                if state.get('core_operations') == 1:
-                    if source in ('id', 'user'):
-                        ident = target_id(args[source], 'Invalid target ID')
-                    else:
-                        ident = board if source == 'board' else state.get(source, 0)
-                    return response(
-                        session, await session.bridge.view(kind, ident, cursor, path.format(**args))
-                    )
-                if cursor:
-                    command = continuation.format(cursor=cursor, **args)
-            elif key in discovery:
-                cursor, board = search_positions(payload, session.bridge.state)
-                kind, parameters, continuation = discovery[key]
-                if session.bridge.state.get('core_discovery') == 1:
-                    ident = board if kind == 'board_news' else 0
-                    if kind == 'profile_group':
-                        group_id = args['group']
-                        if (
-                            not re.fullmatch(r'[0-9]{1,3}', group_id)
-                            or not 1 <= int(group_id) <= 100
-                        ):
-                            raise ValueError('Invalid member group')
-                        ident = int(group_id)
-                    if kind == 'profile_find':
-                        args['field'] = args['field'].upper()
-                    return response(
-                        session,
-                        await session.bridge.view(
-                            kind, ident, cursor, parameters.format(**args).rstrip()
-                        ),
-                    )
-                if cursor:
-                    command = continuation.format(cursor=cursor, **args)
-            elif key in search_actions:
-                cursor, board = search_positions(payload, session.bridge.state)
-                if key == 'mail.search':
-                    query = args['query'].strip()
-                    kind, board, parameters = 'mail_search', 0, query
-                    if cursor:
-                        command = f'MAIL SEARCHFROM {cursor} {query}'
-                else:
-                    scope = args['scope'].upper()
-                    author = args.get('author', '*').strip()
-                    query = args.get('query', '*').strip()
-                    if (
-                        scope not in ('HERE', 'SUBTREE', 'ALL')
-                        or not 0 < len(author.encode()) <= 32
-                        or any(c.isspace() for c in author)
-                    ):
-                        raise ValueError('Invalid article search filter')
-                    kind, parameters = 'find', f'{scope} {author} {query}'
-                    command = f'FINDFROM {cursor} {parameters}' if cursor else f'FIND {parameters}'
-                if not 0 < len(query.encode()) <= 80:
-                    raise ValueError('Search text must be 1 to 80 bytes')
-                if session.bridge.state.get('core_search') == 1:
-                    return response(
-                        session, await session.bridge.view(kind, board, cursor, parameters)
-                    )
-            result = await session.bridge.exchange(command)
-            if item['edit'] and session.bridge.state.get('editing'):
+            result = await session.bridge.exchange(control)
+            if form.item['edit'] and session.bridge.state.get('editing'):
                 preview = await session.bridge.exchange('/PREVIEW')
                 result['preview'] = preview['text']
         return response(session, result)
