@@ -583,9 +583,7 @@ class Doctor:
         try:
             settings = json.loads(self.read(config).decode('utf-8'))
             arguments = settings['arguments']
-            if not isinstance(arguments, list) or not all(
-                isinstance(x, str) for x in arguments
-            ):
+            if not isinstance(arguments, list) or not all(isinstance(x, str) for x in arguments):
                 raise ValueError('arguments')
             if any(
                 not isinstance(settings[k], str) or not PurePosixPath(settings[k]).is_absolute()
@@ -624,9 +622,7 @@ class Doctor:
             if k.startswith('liner_notes_')
         }
         self.program = self.args.program or self.env.get('liner_notes_program', self.program)
-        self.data_dir = self.args.data_dir or self.env.get(
-            'liner_notes_data_dir', self.data_dir
-        )
+        self.data_dir = self.args.data_dir or self.env.get('liner_notes_data_dir', self.data_dir)
         self.user = self.args.service_user or self.env.get('liner_notes_run_user', self.user)
         self.core['lang'] = self.core.get('language', 'ja')
         try:
@@ -699,10 +695,7 @@ class Doctor:
                 'warning',
                 detail='service User differs; use --service-user for an intentional override',
             )
-        if (
-            values.get('WorkingDirectory')
-            and values['WorkingDirectory'] != self.data_dir
-        ):
+        if values.get('WorkingDirectory') and values['WorkingDirectory'] != self.data_dir:
             self.add(
                 'config',
                 'mismatch',
