@@ -749,7 +749,9 @@ def _exec_door(slot, env, slave, ticket_read, gate_read, gate_write):
     if ticket_read is not None:
         os.dup2(ticket_read, 3)
         os.set_inheritable(3, True)
-    os.closerange(4 if ticket_read is not None else 3, resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+    os.closerange(
+        4 if ticket_read is not None else 3, resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    )
     os.setgroups([])
     os.setgid(slot['gid'])
     os.setuid(slot['uid'])
@@ -780,9 +782,7 @@ def _monitor_door(pid, seconds, connection, issuer, parent_watch):
         if done:
             if status:
                 print(
-                    json.dumps(
-                        dict(event='door-exit', status=os.waitstatus_to_exitcode(status))
-                    ),
+                    json.dumps(dict(event='door-exit', status=os.waitstatus_to_exitcode(status))),
                     file=sys.stderr,
                     flush=True,
                 )
