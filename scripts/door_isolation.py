@@ -121,6 +121,76 @@ def shared_identity(bbs):
     return uid, gid
 
 
+def _catalog_slot_options(fields):
+    drop = False
+    nodes = 32
+    if len(fields) > 6:
+        kind, separator, count = fields[6].partition(':')
+        if (
+            not separator
+            or kind not in ('none', 'dorinfo1')
+            or not count.isascii()
+            or not count.isdecimal()
+            or count.startswith('0')
+        ):
+            raise Rejected('catalog slot options')
+        nodes = int(count)
+        drop = kind == 'dorinfo1'
+    return drop, nodes
+
+
+def _shared_game_slots(fields, seen, uid, gid):
+    door, level, seconds, exe, cwd, title = fields[:6]
+    if any(not term.isascii() or not term.isdecimal() for term in (door, level, seconds)):
+        raise Rejected('catalog number')
+    door, level, seconds = map(int, (door, level, seconds))
+    if (
+        not 1 <= door <= 86400
+        or not 0 <= level <= 5
+        or not 1 <= seconds <= 86400
+        or door in seen
+        or not title
+        or len(title.encode()) >= 161
+        or max(len(exe.encode()), len(cwd.encode())) >= 1024
+        or any(ord(char) < 32 or ord(char) == 127 for char in title)
+    ):
+        raise Rejected('catalog value')
+    seen.add(door)
+    drop, nodes = _catalog_slot_options(fields)
+    if len(fields) == 8:
+        if (
+            fields[7] != 'route=areapc88'
+            or door != 26
+            or drop
+            or (exe, cwd) != ('-', '-')
+            or not 1 <= nodes <= AREA_SLOT_MAX
+        ):
+            raise Rejected('catalog dedicated route')
+        return ()  # Dedicated routes never create shared slots.
+    if any('..' in Path(field).parts for field in (exe, cwd)):
+        raise Rejected('relative catalog path component')
+    if not 1 <= nodes <= 32 or not os.access(secure_path(exe, 0), os.X_OK):
+        raise Rejected('catalog executable or slot limit')
+    if secure_path(cwd, uid, True).stat().st_uid != uid:
+        raise Rejected('game directory must belong to liner_door')
+    return (
+        dict(
+            door=door,
+            level=level,
+            seconds=seconds,
+            exe=exe,
+            cwd=cwd,
+            drop=drop,
+            node=node,
+            uid=uid,
+            gid=gid,
+            auth=False,
+            _export_node=node if len(fields) > 6 else 0,
+        )
+        for node in range(1, nodes + 1)
+    )
+
+
 def shared_catalog(path, uid, gid):
     slots = []
     seen = set()
@@ -134,68 +204,7 @@ def shared_catalog(path, uid, gid):
             fields = line.decode('utf8').split('|')
             if not 6 <= len(fields) <= 8 or len(seen) == 32:
                 raise Rejected('catalog fields or count')
-            door, level, seconds, exe, cwd, title = fields[:6]
-            if any(not term.isascii() or not term.isdecimal() for term in (door, level, seconds)):
-                raise Rejected('catalog number')
-            door, level, seconds = map(int, (door, level, seconds))
-            if (
-                not 1 <= door <= 86400
-                or not 0 <= level <= 5
-                or not 1 <= seconds <= 86400
-                or door in seen
-                or not title
-                or len(title.encode()) >= 161
-                or max(len(exe.encode()), len(cwd.encode())) >= 1024
-                or any(ord(char) < 32 or ord(char) == 127 for char in title)
-            ):
-                raise Rejected('catalog value')
-            seen.add(door)
-            drop = False
-            nodes = 32
-            if len(fields) > 6:
-                kind, separator, count = fields[6].partition(':')
-                if (
-                    not separator
-                    or kind not in ('none', 'dorinfo1')
-                    or not count.isascii()
-                    or not count.isdecimal()
-                    or count.startswith('0')
-                ):
-                    raise Rejected('catalog slot options')
-                nodes = int(count)
-                drop = kind == 'dorinfo1'
-            if len(fields) == 8:
-                if (
-                    fields[7] != 'route=areapc88'
-                    or door != 26
-                    or drop
-                    or (exe, cwd) != ('-', '-')
-                    or not 1 <= nodes <= AREA_SLOT_MAX
-                ):
-                    raise Rejected('catalog dedicated route')
-                continue
-            if any('..' in Path(field).parts for field in (exe, cwd)):
-                raise Rejected('relative catalog path component')
-            if not 1 <= nodes <= 32 or not os.access(secure_path(exe, 0), os.X_OK):
-                raise Rejected('catalog executable or slot limit')
-            if secure_path(cwd, uid, True).stat().st_uid != uid:
-                raise Rejected('game directory must belong to liner_door')
-            slots.extend(
-                dict(
-                    door=door,
-                    level=level,
-                    seconds=seconds,
-                    exe=exe,
-                    cwd=cwd,
-                    drop=drop,
-                    node=node,
-                    uid=uid,
-                    gid=gid,
-                    auth=False,
-                    _export_node=node if len(fields) > 6 else 0,
-                )
-                for node in range(1, nodes + 1)
-            )
+            slots.extend(_shared_game_slots(fields, seen, uid, gid))
     if not slots:
         raise Rejected('shared Door catalog is empty')
     return slots
