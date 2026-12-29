@@ -255,6 +255,7 @@ int door_lock_acquire(int fd) {
         if (pid > 0) {
             kill(pid, SIGKILL);
             while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+                /* Reap the failed helper even if a signal interrupted the wait. */
             }
         }
         free(holder);

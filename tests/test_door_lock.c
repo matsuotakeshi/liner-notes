@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
         puts("READY");
         fflush(stdout);
         while (getchar() != EOF) {
+            /* Keep the lease until the test driver closes the input pipe. */
         }
         door_lock_release(lease);
         for (int i = 0; i < 100; ++i) {
