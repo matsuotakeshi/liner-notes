@@ -28,12 +28,15 @@ int erika_keep_board(const Session *s) {
     return erika_view(s)->shared.job == JOB_ERIKA_BODY;
 }
 
+static int thread_job(MmmJob job) {
+    return job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN;
+}
+
 int erika_automatic(const Session *s) {
     const ErikaUi *u = erika_view(s);
     return u->advance != ERIKA_ADVANCE_NONE ||
            (u->reading != ERIKA_READING_NONE && u->prompt == ERIKA_IDLE &&
-            (u->shared.job == JOB_ERIKA_APPEND_PAGE || u->shared.job == JOB_ERIKA_BODY ||
-             u->shared.job == JOB_ERIKA_SEEN));
+            thread_job(u->shared.job));
 }
 
 static void forum_root(Session *s, int map) {
@@ -485,25 +488,57 @@ static void receive_append_page(Session *s, const ArticlePage *articles) {
     }
 }
 
-int erika_board_result(Session *s, MmmJob job, const OperationResult *result,
-                       SessionResultView view) {
+static int thread_result(Session *s, MmmJob job, SessionResultView view) {
     ErikaUi *u = erika_state(s);
     const OperationPage *page = view.page;
-    int reading_result =
-        job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN;
-    if (u->reading == ERIKA_READING_NONE && reading_result) {
-        return 1;
-    }
-    if (job == JOB_ERIKA_SCAN_INDEX && view.status != SESSION_RESULT_OK) {
-        resume_scan(s, 0);
+    /* Once stopped, even a late failure belongs to the cancelled read. */
+    if (u->reading == ERIKA_READING_NONE) {
         return 1;
     }
     if (view.status != SESSION_RESULT_OK) {
-        if (reading_result || job == JOB_ERIKA_SCAN_BOARDS) {
+        erika_stop(s);
+        return 0;
+    }
+    switch (job) {
+    case JOB_ERIKA_APPEND_PAGE:
+        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
+            receive_append_page(s, &page->data.articles);
+        }
+        break;
+    case JOB_ERIKA_BODY:
+        if (view.content && view.content->state == ARTICLE_VISIBLE &&
+            view.content->board == u->thread_board && view.content->root == u->thread_id &&
+            view.body) {
+            render_body(s, view.content, view.body);
+        } else {
+            erika_stop(s);
+        }
+        break;
+    case JOB_ERIKA_SEEN:
+        u->advance = ERIKA_ADVANCE_NEXT;
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+int erika_board_result(Session *s, MmmJob job, const OperationResult *result,
+                       SessionResultView view) {
+    if (thread_job(job)) {
+        return thread_result(s, job, view);
+    }
+    if (view.status != SESSION_RESULT_OK) {
+        if (job == JOB_ERIKA_SCAN_INDEX) {
+            resume_scan(s, 0);
+            return 1;
+        }
+        if (job == JOB_ERIKA_SCAN_BOARDS) {
             erika_stop(s);
         }
         return 0;
     }
+    const OperationPage *page = view.page;
     switch (job) {
     case JOB_ERIKA_SETTINGS:
         if (result->service_action == ERIKA_SCAN_LOAD && page &&
@@ -529,23 +564,6 @@ int erika_board_result(Session *s, MmmJob job, const OperationResult *result,
         if (page && page->kind == OPERATION_PAGE_NOTES) {
             render_index(s, &page->data.notes);
         }
-        break;
-    case JOB_ERIKA_APPEND_PAGE:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            receive_append_page(s, &page->data.articles);
-        }
-        break;
-    case JOB_ERIKA_BODY:
-        if (view.content && view.content->state == ARTICLE_VISIBLE &&
-            view.content->board == u->thread_board && view.content->root == u->thread_id &&
-            view.body) {
-            render_body(s, view.content, view.body);
-        } else {
-            erika_stop(s);
-        }
-        break;
-    case JOB_ERIKA_SEEN:
-        u->advance = ERIKA_ADVANCE_NEXT;
         break;
     default:
         return 0;
