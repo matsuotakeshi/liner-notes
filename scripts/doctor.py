@@ -1062,9 +1062,7 @@ class Doctor:
         for name in ('index.html', 'components.html'):
             template = str(PurePosixPath(directory) / name)
             if not self.path(template).exists():
-                template = (
-                    self.prefix + '/share/liner-notes/web/webui/templates/' + name
-                )
+                template = self.prefix + '/share/liner-notes/web/webui/templates/' + name
             if self.item('config', template, user='liner_notes_web'):
                 try:
                     self.read(template, 2097152).decode('utf-8')
@@ -1114,18 +1112,13 @@ class Doctor:
     @staticmethod
     def _inspect_snapshot(copy, kind, deadline):
         """Open only the private copy and apply a common deadline to SQLite checks."""
-        with closing(
-            sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)
-        ) as db:
+        with closing(sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
             db.execute('PRAGMA query_only=ON')
             db.execute('PRAGMA trusted_schema=OFF')
             db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
                 raise ValueError('integrity')
-            tables = {
-                r[0]
-                for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
-            }
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if kind == 'core':
                 if not {'storage_meta', 'streams', 'blocks'} <= tables:
                     raise ValueError('schema')
@@ -1336,9 +1329,7 @@ class Doctor:
             writable=True,
             private=True,
         )
-        self.item(
-            'links', node['database'], user='liner_notes_link', writable=True, private=True
-        )
+        self.item('links', node['database'], user='liner_notes_link', writable=True, private=True)
 
     def _check_link_accounts(self, boards):
         """Check local allowlist coverage and report conflicts with global administrators."""
@@ -1930,9 +1921,7 @@ class Doctor:
         mapping = self.command('matchpathcon', ['-n', path])
         if current and current[0] == 0:
             tokens = current[1].split()
-            context = next(
-                (x for x in tokens if re.fullmatch(r'[^: ]+:[^: ]+:[^: ]+:.*', x)), ''
-            )
+            context = next((x for x in tokens if re.fullmatch(r'[^: ]+:[^: ]+:[^: ]+:.*', x)), '')
             actual = context.split(':')[2] if context else ''
             self.add(
                 'selinux',
