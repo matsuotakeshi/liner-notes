@@ -491,6 +491,25 @@ static void chat_wire_event(const ChatEvent *e, char *text, size_t capacity) {
     }
 }
 
+/* Recheck the current target after queueing output. */
+static int talk_target_departed(const Session *s, const ChatEvent *e) {
+    return (e->kind == 'L' || e->kind == 'X') &&
+           e->connection == rtbbs_const(s)->conversation.talk_target;
+}
+
+static void chat_event_prompt(Session *s, const ChatEvent *e) {
+    if (e->replay || (e->kind == 'O' && rtbbs(s)->conversation.talk_once)) {
+        return;
+    }
+    if (rtbbs(s)->conversation.chatting) {
+        chat_prompt(s);
+        return;
+    }
+    rtbbs(s)->conversation.chat_prompting = 1;
+    session_impl_prompt(s);
+    rtbbs(s)->conversation.chat_prompting = 0;
+}
+
 int session_impl_chat_event(void *context, const ChatEvent *e) {
     Session *s = context;
     if (!session_core_live(&s->core) || !s->core.user || s->connection.zmodem ||
@@ -505,7 +524,7 @@ int session_impl_chat_event(void *context, const ChatEvent *e) {
         return 0;
     }
     char text[DISPLAY_OUTPUT_MAX];
-    if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target) {
+    if (talk_target_departed(s, e)) {
         rtbbs(s)->conversation.talk_lost = 1;
     }
     if (session_rtbbs_display_available(s)) {
@@ -521,18 +540,10 @@ int session_impl_chat_event(void *context, const ChatEvent *e) {
     }
     rtbbs(s)->conversation.chat_notice = 1;
     session_impl_queue_text(s, text);
-    if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target) {
+    if (talk_target_departed(s, e)) {
         chat_notice(s, DISPLAY_GUIDE_RT_TALK_GONE, "CHAT TALK GONE\r\n");
     }
-    if (!e->replay && !(e->kind == 'O' && rtbbs(s)->conversation.talk_once)) {
-        if (rtbbs(s)->conversation.chatting) {
-            chat_prompt(s);
-        } else {
-            rtbbs(s)->conversation.chat_prompting = 1;
-            session_impl_prompt(s);
-            rtbbs(s)->conversation.chat_prompting = 0;
-        }
-    }
+    chat_event_prompt(s, e);
     rtbbs(s)->conversation.chat_notice = 0;
     return s->core.active;
 }
