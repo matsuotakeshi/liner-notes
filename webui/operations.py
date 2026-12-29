@@ -93,6 +93,7 @@ CONNECTION_HISTORY = {
     'admin.userstats': 'userstats',
 }
 
+
 def search_positions(payload, state):
     cursor = payload.get('cursor', 0)
     board = payload.get('search_board', state.get('board', 0))
@@ -100,6 +101,7 @@ def search_positions(payload, state):
         if type(position) is not int or not 0 <= position <= 2147483646:
             raise ValueError('Invalid search position')
     return cursor, board
+
 
 def target_id(value, message):
     if not re.fullmatch(r'[0-9]{1,10}', value) or not 1 <= int(value) <= 2147483646:
