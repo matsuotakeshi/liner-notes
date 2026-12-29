@@ -12,6 +12,8 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "session_display.h"
+#include "command_word.h"
+#include "decimal_input.h"
 #include "member_fields.h"
 #include "member_removal.h"
 #include "menu.h"
@@ -236,8 +238,8 @@ static void member_lifecycle_command(Session *s, const char *arg, int action,
     BoardRequest q = {0};
     q.op = BOARD_MEMBER_LIFECYCLE;
     q.action = action;
-    const char *tail;
-    if (session_impl_number_arg(arg, &q.number, &tail) && q.number <= MEMBER_MAX) {
+    const char *tail = decimal_prefix(arg, 1, MEMBER_MAX, &q.number);
+    if (tail) {
         if (!*tail && session_rtbbs_display_available(s) &&
             session_display_emit_menu(s, screen, &(DisplayMenuView){.admin_target = q.number})) {
             return;
@@ -254,11 +256,11 @@ static int rights_arguments(BoardRequest *q, const char *arg) {
     if (!arg) {
         return q->action == 'P' || !q->action;
     }
-    const char *tail;
     if (q->action == 'P') {
-        return session_impl_number_arg(arg, &q->cursor, &tail) && !*tail && q->cursor <= MEMBER_MAX;
+        return decimal_bounded_field(arg, 1, MEMBER_MAX, &q->cursor);
     }
-    if (!session_impl_number_arg(arg, &q->number, &tail) || q->number > MEMBER_MAX) {
+    const char *tail = decimal_prefix(arg, 1, MEMBER_MAX, &q->number);
+    if (!tail) {
         return 0;
     }
     if (!q->action || q->action == 'A') {
@@ -290,27 +292,30 @@ static void rights_command(Session *s, int action, const char *arg) {
 }
 
 int session_impl_member_rights_command(Session *s, char *line) {
-    if (!strncmp(line, "RETIRE", 6)) {
+    const char *arg;
+    /* RETIRE owns malformed suffixes too. Other verbs distinguish a missing
+     * separator from an empty argument, which is handled by their parser. */
+    if (!strncmp(line, "RETIRE", sizeof("RETIRE") - 1)) {
         retire_command(s, line);
-    } else if (!strncmp(line, "REJECT ", 7)) {
-        member_lifecycle_command(s, line + 7, MEMBER_REJECT, DISPLAY_ADMIN_MEMBER_REJECT);
-    } else if (!strncmp(line, "DELETEAPPLICATION ", 18)) {
-        member_lifecycle_command(s, line + 18, MEMBER_DELETE_APPLICATION,
+    } else if (command_exact_argument(line, "REJECT", &arg) && arg) {
+        member_lifecycle_command(s, arg, MEMBER_REJECT, DISPLAY_ADMIN_MEMBER_REJECT);
+    } else if (command_exact_argument(line, "DELETEAPPLICATION", &arg) && arg) {
+        member_lifecycle_command(s, arg, MEMBER_DELETE_APPLICATION,
                                  DISPLAY_ADMIN_APPLICATION_DELETE);
-    } else if (!strncmp(line, "DELETEUSER ", 11)) {
-        member_lifecycle_command(s, line + 11, MEMBER_DELETE, DISPLAY_ADMIN_MEMBER_DELETE);
-    } else if (!strcmp(line, "RIGHTS") || !strncmp(line, "RIGHTS ", 7)) {
-        rights_command(s, 0, line[6] ? line + 7 : NULL);
-    } else if (!strcmp(line, "APPLICATIONS") || !strncmp(line, "APPLICATIONS ", 13)) {
-        rights_command(s, 'P', line[12] ? line + 13 : NULL);
-    } else if (!strncmp(line, "LEVEL ", 6)) {
-        rights_command(s, 'L', line + 6);
-    } else if (!strncmp(line, "GROUP ", 6)) {
-        rights_command(s, 'G', line + 6);
-    } else if (!strncmp(line, "UNGROUP ", 8)) {
-        rights_command(s, 'D', line + 8);
-    } else if (!strncmp(line, "APPROVE ", 8)) {
-        rights_command(s, 'A', line + 8);
+    } else if (command_exact_argument(line, "DELETEUSER", &arg) && arg) {
+        member_lifecycle_command(s, arg, MEMBER_DELETE, DISPLAY_ADMIN_MEMBER_DELETE);
+    } else if (command_exact_argument(line, "RIGHTS", &arg)) {
+        rights_command(s, 0, arg);
+    } else if (command_exact_argument(line, "APPLICATIONS", &arg)) {
+        rights_command(s, 'P', arg);
+    } else if (command_exact_argument(line, "LEVEL", &arg) && arg) {
+        rights_command(s, 'L', arg);
+    } else if (command_exact_argument(line, "GROUP", &arg) && arg) {
+        rights_command(s, 'G', arg);
+    } else if (command_exact_argument(line, "UNGROUP", &arg) && arg) {
+        rights_command(s, 'D', arg);
+    } else if (command_exact_argument(line, "APPROVE", &arg) && arg) {
+        rights_command(s, 'A', arg);
     } else {
         return 0;
     }
