@@ -5,7 +5,6 @@ import sys
 import tempfile
 import subprocess
 import time
-import re
 import datetime
 from test_board import Server
 from test_runtime import Client

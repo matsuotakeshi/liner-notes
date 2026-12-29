@@ -6,7 +6,6 @@ import tempfile
 import subprocess
 import time
 import hashlib
-import importlib.util
 import os
 import signal
 from test_board import Server, post

@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import subprocess
-import tempfile
 import hashlib
 import os
 import shutil

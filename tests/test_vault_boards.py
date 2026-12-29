@@ -1,6 +1,5 @@
 """File board hierarchy, live ACL enforcement and private upload publication."""
 
-import base64
 import hashlib
 import pathlib
 import subprocess

@@ -5,7 +5,6 @@ import sys
 import tempfile
 import struct
 import datetime
-import time
 import os
 from test_board import Server, post
 from test_runtime import Client

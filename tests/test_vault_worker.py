@@ -3,7 +3,6 @@ import os
 
 """Deterministic blocked hash: BBS stays responsive; revocation prevents publication."""
 import hashlib
-import os
 import pathlib
 import subprocess
 import sys

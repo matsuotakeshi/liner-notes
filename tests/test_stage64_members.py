@@ -5,7 +5,6 @@ import os
 import json
 import tempfile
 import subprocess
-import shutil
 import time
 from pathlib import Path
 from test_board import Server, post, read

@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import contextlib
-import hashlib
 import io
 import os
 import sqlite3

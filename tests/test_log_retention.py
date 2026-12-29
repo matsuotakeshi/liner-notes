@@ -7,7 +7,6 @@ import time
 import sys
 import subprocess
 import hashlib
-import json
 from test_board import Server
 from test_runtime import Client
 from test_members import auth

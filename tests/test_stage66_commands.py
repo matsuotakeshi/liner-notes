@@ -4,7 +4,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 from test_board import Server, post, read
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD

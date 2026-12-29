@@ -4,7 +4,6 @@ import pathlib
 import sys
 import tempfile
 import subprocess
-import time
 import os
 import signal
 from test_board import Server, read

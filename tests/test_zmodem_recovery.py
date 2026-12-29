@@ -5,7 +5,6 @@ import pathlib
 import sys
 import tempfile
 import hashlib
-import json
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 import vault_zmodem as gateway

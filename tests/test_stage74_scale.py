@@ -1,6 +1,5 @@
 """10,050 signed articles: bounded snapshot/bootstrap, compact and replay."""
 
-import hashlib
 import json
 import resource
 import sys

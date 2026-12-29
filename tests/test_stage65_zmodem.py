@@ -4,7 +4,6 @@ from test_zmodem_workflows import spool_contents
 import hashlib
 import pathlib
 import shlex
-import subprocess
 import sys
 import tempfile
 from test_board import Server

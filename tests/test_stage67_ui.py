@@ -4,8 +4,6 @@ from pathlib import Path
 import sys
 import tempfile
 import subprocess
-import time
-import sqlite3
 from test_board import Server, post
 from test_runtime import Client
 from test_telnet import Client as Telnet

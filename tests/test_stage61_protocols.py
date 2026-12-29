@@ -5,9 +5,6 @@ import sys
 import tempfile
 import socket
 import threading
-import hashlib
-import subprocess
-import os
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from zmodem_connector import ZmodemProcess, TransferFailure

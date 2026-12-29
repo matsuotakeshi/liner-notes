@@ -7,9 +7,6 @@ import subprocess
 import sqlite3
 import json
 import hashlib
-import os
-import fcntl
-import time
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD

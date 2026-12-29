@@ -221,7 +221,6 @@ def run(binary, ctl, receiver, sender):
             journal = (vault / 'index.dat').read_bytes()
             # Timeout restores terminal flags and reaps the receiver process.
             import pty
-            import termios
 
             master, slave = pty.openpty()
             before = terminal_baseline(slave)

@@ -5,7 +5,6 @@ import sys
 import tempfile
 import time
 import shutil
-import socket
 import subprocess
 from test_board import Server
 from test_runtime import Client

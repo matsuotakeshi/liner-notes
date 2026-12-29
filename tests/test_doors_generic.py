@@ -1,7 +1,6 @@
 """Real Telnet, private dropfiles, cross-runtime slots and process-group cleanup."""
 
 from pathlib import Path
-import os
 import re
 import resource
 import sys

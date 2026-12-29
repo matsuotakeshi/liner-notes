@@ -4,7 +4,6 @@ from pathlib import Path
 import concurrent.futures
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import tempfile

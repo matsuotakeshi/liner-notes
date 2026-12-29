@@ -5,8 +5,6 @@ import pathlib
 import sys
 import tempfile
 import subprocess
-import importlib.util
-import json
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

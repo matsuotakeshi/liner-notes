@@ -3,7 +3,6 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import shlex
 import hashlib
 from test_board import Server

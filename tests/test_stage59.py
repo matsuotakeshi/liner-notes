@@ -1,11 +1,8 @@
 """Stage59 real authorization boundaries, credential revocation, and idle handling."""
 
 import hashlib
-import importlib.util
-import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile

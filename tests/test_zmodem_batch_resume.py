@@ -3,7 +3,6 @@
 from test_zmodem_workflows import spool_contents
 import errno
 import hashlib
-import os
 import pathlib
 import select
 import shlex

@@ -4,9 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import subprocess
-import time
 import sqlite3
-import hashlib
 import contextlib
 from test_board import Server, post, read
 from test_runtime import Client

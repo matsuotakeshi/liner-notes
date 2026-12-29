@@ -1,6 +1,5 @@
 """Compacted signed history: offline peer catch-up, bootstrap, replay, physical purge."""
 
-import json
 import sys
 import tempfile
 import unittest
