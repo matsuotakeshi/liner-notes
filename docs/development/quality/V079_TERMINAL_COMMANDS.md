@@ -192,3 +192,23 @@ preference-core、traversal-core、bounded-text、chat-core、session-core と `
 `session_web_update.c` の GCC 16.2 `-fanalyzer` と整形検査が成功した。
 `test_web_update.c` は単独でコンパイルし、実行は Session 全体をリンクする Hosted CI の
 `test-adapters` で確認する。
+
+## 管理操作の上限と Web の更新要求
+
+- `7d14362b`、整形 `d592a6c5`。BOARDSET の 1023 バイト上限を RTBBS、MMM 系、Web で、
+  FILEBOARDSET の 255 バイトと停止予告の 86400 秒を RTBBS と Web で共有する。
+  空欄を許すかは各入力経路で判定する。Web のグループ番号には既存の共通検査を使う。
+  対象番号と追加の番号が必須の操作に限り 1〜100 を確認し、移行の最終判断は Core に残す。
+- `95084fae`。Web フォームの対象番号と追加引数を確認してから操作ごとの要求に変換する。
+  掲示板のゲスト設定とメール通知はどちらも ON/OFF を受けるが、格納先と値は異なる。
+  記事とメールの下書きの版番号も元の別々の項目に渡す。
+- `c3fc6808`、整形 `89d3e1a7`。添付と保管庫のアップロード取消では確認フラグを必須とし、
+  処理先は区別する。接続内の設定変更はログインを先に確認し、読み込みと保存は従来の要求を通す。
+  一行会議と TOPIC は本文を伴う操作と位置指定を伴う操作を分ける。TOPIC に部屋番号は付けない。
+  `conference.seen` の部屋番号は通信境界で 0 も受け付ける。権限と既読の更新は Core が担当する。
+
+Windows UCRT64 で前節の 8 本と `web_request_test` を各変更前後に実行した。
+上限の変更では管理操作の 7 本、mmm-input、mmm-numbers、member-fields、bounded-text、
+一行会議の変更では session-conference と conference-core も前後に成功した。
+変更した C 3 ファイルの GCC 16.2 `-fanalyzer`、ヘッダを含む整形検査も成功した。
+Web の更新については `test_web_update.c` のコンパイルまでを確認し、アダプターの実行は Hosted CI で照合する。
