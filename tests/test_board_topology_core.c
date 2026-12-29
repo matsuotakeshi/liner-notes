@@ -178,9 +178,8 @@ static void check_distant_replies(void) {
     puts("PASS: distant replies, withdrawn ancestor, branch quotas and metadata errors");
 }
 
-int main(void) {
-    check_distant_replies();
-    CatalogActor a = reset();
+static void capacity_boundaries(void) {
+    reset();
     assert(board_topology_capacity(2, 0, 0) == 1);
     article_limit[2] = 3;
     byte_limit[2] = 70;
@@ -195,8 +194,10 @@ int main(void) {
     assert(!prepares && !deletes && !moves && !cascades);
     puts(
         "PASS: shared quotas exclude withdrawn, include other live rows, handle zero/boundaries/read failure");
+}
 
-    a = reset();
+static void move_target_checks(void) {
+    CatalogActor a = reset();
     assert(board_topology_move(&a, 2, 1, 3, 0) == TOPOLOGY_OK);
     assert(moves == 1 && moved_from == 2 && moved_to == 3 && moved_root == 1 &&
            moved_through == 5 && !moved_branch);
@@ -215,8 +216,10 @@ int main(void) {
     menus[3] = 1;
     assert(board_topology_move(&a, 2, 1, 3, 1) == TOPOLOGY_MOVE_TARGET && !moves);
     puts("PASS: wrong-board, missing, non-root, same-board and menu targets rejected");
+}
 
-    a = reset();
+static void move_limits_and_failures(void) {
+    CatalogActor a = reset();
     article_limit[3] = 2;
     assert(board_topology_move(&a, 2, 1, 3, 0) == TOPOLOGY_FULL && !moves);
     article_limit[3] = 3;
@@ -242,8 +245,10 @@ int main(void) {
     assert(board_topology_move(&a, 2, 1, 3, 0) == TOPOLOGY_POLICY_STORAGE && moves == 1);
     puts(
         "PASS: uncertain metadata, corrupt parent chain and durable move failure are not acknowledged");
+}
 
-    a = reset();
+static void delete_and_cascade_plans(void) {
+    CatalogActor a = reset();
     assert(board_topology_delete(&a, 1, 0) == TOPOLOGY_NOT_EMPTY);
     assert(board_topology_delete(&a, 2, 0) == TOPOLOGY_NOT_EMPTY);
     count = 0;
@@ -267,8 +272,10 @@ int main(void) {
     cascade_ok = 0;
     assert(board_topology_delete(&a, 2, 1) == TOPOLOGY_SETTINGS_STORAGE && cascades == 1);
     puts("PASS: complete scoped cascade plan with depth, root protection and recovery failure");
+}
 
-    a = reset();
+static void management_scope(void) {
+    CatalogActor a = reset();
     admin = 0;
     assert(board_topology_move(&a, 2, 1, 3, 0) == TOPOLOGY_DENIED);
     assert(board_topology_delete(&a, 5, 0) == TOPOLOGY_DENIED);
@@ -284,7 +291,10 @@ int main(void) {
     assert(board_topology_delete(&a, 2, 1) == TOPOLOGY_INVALID);
     puts(
         "PASS: SIGOP cannot gain destructive authority; preparation ordering and legacy errors preserved");
+}
 
+static void mutation_error_order(void) {
+    CatalogActor a;
     const CatalogOutcome errors[] = {CATALOG_CORE_LOGIN_REQUIRED, CATALOG_CORE_REVOKED,
                                      CATALOG_CORE_MEMBER_STORAGE, CATALOG_CORE_MODERATION_STORAGE,
                                      CATALOG_CORE_POLICY_STORAGE, CATALOG_CORE_STORAGE};
@@ -316,5 +326,15 @@ int main(void) {
         assert(!prepares && !moves && !deletes && !cascades);
     }
     puts("PASS: every mutation rechecks identity and storage before repository side effects");
+}
+
+int main(void) {
+    check_distant_replies();
+    capacity_boundaries();
+    move_target_checks();
+    move_limits_and_failures();
+    delete_and_cascade_plans();
+    management_scope();
+    mutation_error_order();
     return 0;
 }
