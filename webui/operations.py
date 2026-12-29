@@ -122,6 +122,21 @@ class ViewRequest:
         return await bridge.view(self.kind, self.ident, self.cursor, self.path)
 
 
+def validate_link_action(body):
+    """Accept only the management socket's action and peer fields."""
+    if set(body) - {'action', 'peer'} or body.get('action') not in (
+        'status',
+        'pause',
+        'resume',
+        'retry',
+    ):
+        raise ValueError('Unknown link action')
+    if body['action'] != 'status' and not re.fullmatch(
+        '[0-9a-f]{64}', str(body.get('peer', ''))
+    ):
+        raise ValueError('Invalid peer identity')
+
+
 def parse_query(payload) -> tuple[ViewRequest, str]:
     """Check a direct view request before board selection can alter the session."""
     kind = payload['kind']

@@ -19,7 +19,7 @@ from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
 from .composition import Composition
 from .identity import SessionIdentity
-from .operations import FormAction, UpdateRequest, ViewRequest, parse_query
+from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, validate_link_action
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
@@ -210,55 +210,45 @@ def create_app(config):
     app = web.Application(middlewares=[boundary, identity.check], client_max_size=400000)
     app['sessions'] = sessions
 
+    def require_link_admin(request, session):
+        if current(request, mutate=request.method == 'POST') is not session:
+            raise web.HTTPUnauthorized(text='Session changed')
+        state = session.bridge.state
+        if not session.member or state.get('user') != session.member or not state.get('admin'):
+            raise web.HTTPForbidden(text='Administrator required')
+        if any(
+            state.get(k)
+            for k in (
+                'editing',
+                'secret',
+                'chat',
+                'gather',
+                'input',
+                'confirmation',
+                'talk',
+                'door',
+                'binary',
+            )
+        ):
+            raise BridgeError('Finish the current dialogue before managing links')
+
     async def link_control(request):
         session = current(request, mutate=request.method == 'POST')
 
-        def require_link_admin():
-            if current(request, mutate=request.method == 'POST') is not session:
-                raise web.HTTPUnauthorized(text='Session changed')
-            state = session.bridge.state
-            if not session.member or state.get('user') != session.member or not state.get('admin'):
-                raise web.HTTPForbidden(text='Administrator required')
-            if any(
-                state.get(k)
-                for k in (
-                    'editing',
-                    'secret',
-                    'chat',
-                    'gather',
-                    'input',
-                    'confirmation',
-                    'talk',
-                    'door',
-                    'binary',
-                )
-            ):
-                raise BridgeError('Finish the current dialogue before managing links')
-
-        require_link_admin()
+        require_link_admin(request, session)
         path = cfg.get('link_control_socket')
         if not path:
             raise web.HTTPNotFound(text='Link management is not configured')
         body = await object_body(request) if request.method == 'POST' else {'action': 'status'}
-        if set(body) - {'action', 'peer'} or body.get('action') not in (
-            'status',
-            'pause',
-            'resume',
-            'retry',
-        ):
-            raise ValueError('Unknown link action')
-        if body['action'] != 'status' and not re.fullmatch(
-            '[0-9a-f]{64}', str(body.get('peer', ''))
-        ):
-            raise ValueError('Invalid peer identity')
+        validate_link_action(body)
         async with asyncio.timeout(8):
             reader, writer = await asyncio.open_unix_connection(path, limit=1048576)
             try:
                 async with session.bridge.lock:
-                    require_link_admin()
+                    require_link_admin(request, session)
                     await session.bridge.exchange('PING')
                     # No await between the renewed authority check and handoff.
-                    require_link_admin()
+                    require_link_admin(request, session)
                     writer.write(json.dumps(body).encode() + b'\n')
                 await writer.drain()
                 raw = await reader.readline()
