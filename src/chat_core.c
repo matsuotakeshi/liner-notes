@@ -209,7 +209,8 @@ static ChatPeer *register_peer(ChatCore *core, unsigned long id, uint32_t user, 
 int chat_core_register(ChatCore *core, unsigned long id, uint32_t user, const char *login,
                        const char *name, ChatNotify notify, void *context,
                        const ChatPreferences *settings) {
-    return register_peer(core, id, user, login, name, notify, context, settings, CHAT_REGISTER) != NULL;
+    return register_peer(core, id, user, login, name, notify, context, settings, CHAT_REGISTER) !=
+           NULL;
 }
 
 /** Replay uses the join callback, even when live delivery uses an earlier registration. */
@@ -228,8 +229,8 @@ static void replay_history(const ChatCore *core, const ChatPeer *peer, ChatNotif
 int chat_core_join_config(ChatCore *core, unsigned long id, uint32_t user, const char *login,
                           const char *name, ChatNotify notify, void *context,
                           const ChatPreferences *settings) {
-    ChatPeer *peer = register_peer(core, id, user, login, name, notify, context, settings,
-                                   CHAT_ENTER_ROOM);
+    ChatPeer *peer =
+        register_peer(core, id, user, login, name, notify, context, settings, CHAT_ENTER_ROOM);
     if (!peer) {
         return 0;
     }
