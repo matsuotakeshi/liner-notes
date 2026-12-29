@@ -274,35 +274,39 @@ static int literal_match(uint32_t id, const ArticleMetadata *article, const char
     return article_repository_body_contains(id, query);
 }
 
-/* SEARCH resumes at the first unscanned ID, even when this page is empty. */
-static ArticleOutcome search_visible(uint32_t board, uint32_t id, uint32_t count, const char *query,
-                                     ArticlePage *out) {
-    if (id > count + 1) {
-        return ARTICLE_INVALID_CURSOR;
-    }
+/* SEARCH treats '*' literally and checks board access once before the scan.
+ * FIND permits wildcards and checks read access on each candidate board. */
+typedef enum { BOARD_LITERAL, SCOPED_FILTER } MatchPolicy;
+
+static int filter_match(const ArticleActor *actor, const ArticleFilter *filter, uint32_t id,
+                        ArticleMetadata *article);
+
+static int board_literal_match(const ArticleFilter *filter, uint32_t id, ArticleMetadata *article) {
+    int visible = visible_summary(id, filter->board, article);
+    return visible <= 0 ? visible : literal_match(id, article, filter->query);
+}
+
+/* First unscanned ID is the continuation even for a page with no matches.
+ * Initial cursor validation is specific to each caller. */
+static ArticleOutcome indexed_page(const ArticleActor *actor, const ArticleFilter *filter,
+                                   MatchPolicy policy, uint32_t id, uint32_t count,
+                                   ArticlePage *out) {
     for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
-        if (!seek_page_candidate(&id, count, query)) {
+        if (!seek_page_candidate(&id, count, filter->query)) {
             return ARTICLE_STORAGE;
         }
         if (!id) {
             break;
         }
         ArticleMetadata article;
-        int visible = visible_summary(id, board, &article);
-        if (visible < 0) {
+        int match = policy == BOARD_LITERAL ? board_literal_match(filter, id, &article)
+                                            : filter_match(actor, filter, id, &article);
+        if (match < 0) {
             return ARTICLE_STORAGE;
         }
-        if (!visible) {
-            continue;
+        if (match) {
+            add_summary(out, id, &article);
         }
-        int matched = literal_match(id, &article, query);
-        if (matched < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (!matched) {
-            continue;
-        }
-        add_summary(out, id, &article);
     }
     out->next = id <= count ? id : 0;
     return ARTICLE_OK;
@@ -330,8 +334,15 @@ static ArticleOutcome board_page(const ArticleActor *actor, uint32_t board, uint
         return finish_page(ARTICLE_STORAGE, out);
     }
     uint32_t id = start ? start : 1;
-    result = kind == SEARCH_BOARD ? search_visible(board, id, count, query, out)
-                                  : list_visible(board, id, count, out);
+    if (kind == SEARCH_BOARD) {
+        if (id > count + 1) {
+            return finish_page(ARTICLE_INVALID_CURSOR, out);
+        }
+        ArticleFilter filter = {.board = board, .scope = ARTICLE_HERE, .query = query};
+        result = indexed_page(actor, &filter, BOARD_LITERAL, id, count, out);
+    } else {
+        result = list_visible(board, id, count, out);
+    }
     return finish_page(result, out);
 }
 
@@ -494,26 +505,7 @@ static ArticleOutcome find_articles(const ArticleActor *actor, const ArticleFilt
     if (result != ARTICLE_OK) {
         return result;
     }
-    uint32_t id = range.first;
-    const uint32_t count = range.count;
-    for (unsigned scanned = 0; id <= count && page_has_room(out, scanned); id++, scanned++) {
-        if (!seek_page_candidate(&id, count, filter->query)) {
-            return ARTICLE_STORAGE;
-        }
-        if (!id) {
-            break;
-        }
-        ArticleMetadata article;
-        int match = filter_match(actor, filter, id, &article);
-        if (match < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (match) {
-            add_summary(out, id, &article);
-        }
-    }
-    out->next = id <= count ? id : 0;
-    return ARTICLE_OK;
+    return indexed_page(actor, filter, SCOPED_FILTER, range.first, range.count, out);
 }
 
 ArticleOutcome article_find(const ArticleActor *actor, const ArticleFilter *filter, uint32_t start,
