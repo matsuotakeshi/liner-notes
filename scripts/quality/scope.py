@@ -70,6 +70,7 @@ def classify(path, first_line):
         ".git-blame-ignore-revs",
         ".github/ssh/production_config",
         ".github/ssh/production_known_hosts",
+        "Doxyfile",
         "LICENSE",
         "docs/manual/LICENSE",
         "liner_notes.rc.conf.example",
