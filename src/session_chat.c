@@ -406,8 +406,8 @@ static void chat_prompt(Session *s) {
 /** A private notification outside chat cannot interrupt input. Reading alone
  * does not block it. Door and transfer traffic are excluded for every event. */
 static int chat_private_busy(const Session *s) {
-    unsigned mask = NOTICE_SECRET | NOTICE_EDITOR | NOTICE_BINARY | NOTICE_PENDING |
-                    NOTICE_PAGE | NOTICE_INPUT | NOTICE_TIMER;
+    unsigned mask = NOTICE_SECRET | NOTICE_EDITOR | NOTICE_BINARY | NOTICE_PENDING | NOTICE_PAGE |
+                    NOTICE_INPUT | NOTICE_TIMER;
     return (session_rtbbs_notification_audience(s).blocked & mask) != 0;
 }
 
