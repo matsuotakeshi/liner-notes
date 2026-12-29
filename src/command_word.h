@@ -53,12 +53,18 @@ static inline void command_upper_bytes(char *dst, const char *src, size_t count)
  * @return 1 on match, 0 without changing the output on mismatch.
  */
 static inline int command_exact_argument(const char *line, const char *key, const char **argument) {
-    size_t length = strlen(key);
-    if (strncmp(line, key, length) || (line[length] && line[length] != ' ')) {
+    while (*key) {
+        if (*line != *key) {
+            return 0;
+        }
+        line++;
+        key++;
+    }
+    if (*line && *line != ' ') {
         return 0;
     }
     if (argument) {
-        *argument = line[length] ? line + length + 1 : NULL;
+        *argument = *line ? line + 1 : NULL;
     }
     return 1;
 }
