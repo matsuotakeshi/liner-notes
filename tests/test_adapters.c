@@ -25,8 +25,9 @@ typedef struct {
 } Memory;
 static int bytes(void *ctx, const unsigned char *p, size_t n) {
     Memory *m = ctx;
-    if (m->fail || n >= sizeof(m->data) - m->size)
+    if (m->fail || n >= sizeof(m->data) - m->size) {
         return 0;
+    }
     memcpy(m->data + m->size, p, n);
     m->size += n;
     m->data[m->size] = 0;
@@ -41,8 +42,9 @@ static void reset(Memory *m) {
 }
 static void feed(Telnet *t, const unsigned char *p, size_t n) {
     unsigned char b;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(telnet_receive(t, p[i], &b) == TN_NONE);
+    }
 }
 /* Check the entire station day without depending on the runner's clock. */
 static void hourly_templates(void) {
@@ -5590,23 +5592,27 @@ static void terminal_line_input(void) {
     assert(terminal_init(&term, TERMINAL_PLAIN, bytes, &m));
     const unsigned char input[] = "ECHO 日\177本\r";
     int r = 0;
-    for (size_t i = 0; i < sizeof(input) - 1; i++)
+    for (size_t i = 0; i < sizeof(input) - 1; i++) {
         r = terminal_receive(&term, input[i], 0);
+    }
     assert(r == 1 && !strcmp(term.line, "ECHO 本"));
     terminal_clear(&term);
     assert(terminal_receive(&term, 0, 0) == 0 && term.size == 0);
     reset(&m);
     const unsigned char password[] = "hidden-secret\b!\n";
-    for (size_t i = 0; i < sizeof(password) - 1; i++)
+    for (size_t i = 0; i < sizeof(password) - 1; i++) {
         r = terminal_receive(&term, password[i], 1);
+    }
     assert(r == 1 && !strcmp(term.line, "hidden-secre!"));
     assert(m.size == 2 && !memcmp(m.data, "\r\n", 2));
     terminal_clear(&term);
-    for (size_t i = 0; i < sizeof(term.line); i++)
+    for (size_t i = 0; i < sizeof(term.line); i++) {
         assert(term.line[i] == 0);
+    }
     assert(terminal_init(&term, TERMINAL_RAW, bytes, &m));
-    for (int i = 0; i < INPUT_LINE_MAX; i++)
+    for (int i = 0; i < INPUT_LINE_MAX; i++) {
         assert(terminal_receive(&term, 'a', 0) == 0);
+    }
     assert(terminal_receive(&term, '\r', 0) == 0 && terminal_receive(&term, '\n', 0) == 1 &&
            term.size == INPUT_LINE_MAX);
     terminal_clear(&term);
@@ -5687,12 +5693,15 @@ static void session_revocation(void) {
     assert(s.core.closing && !s.core.user && !rtbbs(&s)->editor.editing && !s.core.pending &&
            !s.core.wake);
     assert(!rtbbs(&s)->editor.undo_available);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_title); i++)
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_title); i++) {
         assert(!rtbbs(&s)->editor.undo_title[i]);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_body); i++)
+    }
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_body); i++) {
         assert(!rtbbs(&s)->editor.undo_body[i]);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.draft); i++)
+    }
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.draft); i++) {
         assert(((unsigned char *)&rtbbs(&s)->editor.draft)[i] == 0);
+    }
     memset(&result, 0, sizeof(result));
     result.session = 88;
     result.slot = 3;
@@ -5722,8 +5731,9 @@ static void password_change_routes(void) {
     assert(session_line(&s, "new-secret-123", 14, 2002));
     assert(session_secret(&s));
     session_revoke(&s);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.old_password); i++)
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.old_password); i++) {
         assert(!rtbbs(&s)->auth.old_password[i] && !rtbbs(&s)->auth.new_password[i]);
+    }
     session_dispose(&s);
     reset(&m);
     session_init(&s, io, 100, 4, 1, 1, 0, LANGUAGE_EN);
@@ -5940,8 +5950,9 @@ static void announcement_order(void) {
         s.connection.zmodem = mode == 2;
         rtbbs(&s)->auth.password_mode = mode == 3;
         s.core.pending = mode == 4;
-        if (mode == 5)
+        if (mode == 5) {
             strcpy(rtbbs(&s)->presentation.page, "retained page");
+        }
         s.connection.binary_reader.deadline = 60000;
         session_announce(&s, "deferred administrator notice");
         session_mail_arrived(&s, 2);
@@ -6756,15 +6767,17 @@ static void application_review_routes(void) {
         assert(session_line(&s, "bad\tvalue", 9, 901));
         assert(rtbbs(&s)->auth.application.step == 2 &&
                !strstr(rtbbs(&s)->auth.application.body, "bad"));
-        for (unsigned i = 1; i < 14; i++)
+        for (unsigned i = 1; i < 14; i++) {
             assert(session_line(&s, "", 0, 902 + i));
+        }
         assert(rtbbs(&s)->auth.application.step == 15 && !session_secret(&s));
         assert(session_line(&s, "N", 1, 920));
         assert(rtbbs(&s)->auth.application.step == 15 && !session_secret(&s));
         assert(session_line(&s, "e", 1, 921));
         assert(rtbbs(&s)->auth.application.step == 1 && !rtbbs(&s)->auth.application.body[0]);
-        for (unsigned i = 0; i < 14; i++)
+        for (unsigned i = 0; i < 14; i++) {
             assert(session_line(&s, i == 6 ? "MixedHandle" : "", i == 6 ? 11 : 0, 922 + i));
+        }
         assert(rtbbs(&s)->auth.application.step == 15 &&
                !strstr(rtbbs(&s)->auth.application.body, "PrivateName") &&
                strstr(rtbbs(&s)->auth.application.body, "HANDLE|MixedHandle\n"));
@@ -6774,14 +6787,16 @@ static void application_review_routes(void) {
         /* Invalid password still consumes/clears the staged application as before. */
         assert(session_line(&s, "short", 5, 941));
         assert(!session_secret(&s) && !rtbbs(&s)->auth.application.body[0]);
-        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++)
+        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++) {
             assert(!rtbbs(&s)->auth.application.body[i]);
+        }
         application_form_begin(&rtbbs(&s)->auth.application);
         assert(session_line(&s, "Secret", 6, 1942));
         assert(session_line(&s, "/cancel", 7, 1943));
         assert(!rtbbs(&s)->auth.application.step);
-        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++)
+        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++) {
             assert(!rtbbs(&s)->auth.application.body[i]);
+        }
         profile_form_target(&rtbbs(&s)->reading.profile_form, 42);
         profile_form_select(&rtbbs(&s)->reading.profile_form, 0, 8);
         session_revoke(&s);
@@ -6795,8 +6810,9 @@ static void application_review_routes(void) {
 static void cancel_secret_modes(Session *s, Memory *m, SessionIO io, Language lang, int menu) {
     const char *modes = "agfvw bopc";
     for (const char *mode = modes; *mode; mode++) {
-        if (*mode == ' ')
+        if (*mode == ' ') {
             continue;
+        }
         reset(m);
         m->fail = 0;
         session_init(s, io, 170, 4, 1, 1, menu, lang);
@@ -6809,8 +6825,9 @@ static void cancel_secret_modes(Session *s, Memory *m, SessionIO io, Language la
         assert(!rtbbs(s)->auth.password_mode && !s->core.pending && !s->core.closing);
         assert(!strstr((char *)m->data, "old-SeCrEt") && !strstr((char *)m->data, "new-SeCrEt"));
         assert(s->core.auth_after == ((menu && (*mode == 'a' || *mode == 'g')) ? 0u : 2000u));
-        if (*mode == 'o' || *mode == 'p' || *mode == 'c')
+        if (*mode == 'o' || *mode == 'p' || *mode == 'c') {
             assert(!rtbbs(s)->auth.old_password[0] && !rtbbs(s)->auth.new_password[0]);
+        }
         session_dispose(s);
     }
 }
@@ -6821,7 +6838,7 @@ static void secret_dialog_routes(void) {
     SessionIO io = {&m, text, NULL, NULL};
     BoardResult result;
     /* Exercise public entry points across the new independently linked modules. */
-    for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++)
+    for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         for (int menu = 0; menu <= 1; menu++) {
             cancel_secret_modes(&s, &m, io, lang, menu);
             reset(&m);
@@ -6878,6 +6895,7 @@ static void secret_dialog_routes(void) {
                    !s.connection.zmodem);
             session_dispose(&s);
         }
+    }
     puts(
         "PASS: RAW/menu Japanese/English secret-dialog routing, editor precedence, stale completions and transfer/binary precedence");
 }
@@ -7020,8 +7038,9 @@ int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
     }
-    if (argc == 3 && !strcmp(argv[1], "--session-seed"))
+    if (argc == 3 && !strcmp(argv[1], "--session-seed")) {
         return session_operations_test(argv[2], 0, 0, 0);
+    }
     if (argc == 5 && !strcmp(argv[1], "--session-verify")) {
         char *end;
         unsigned long article = strtoul(argv[3], &end, 10);
