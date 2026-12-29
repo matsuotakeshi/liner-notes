@@ -35,6 +35,10 @@ CatalogOutcome catalog_core_update(const CatalogActor *, const char *specificati
 /* Current assignments for every managed board, including inherited authority.
  * user=0 denotes no direct assignment. Ordinary members receive an empty list. */
 CatalogOutcome catalog_core_roles(const CatalogActor *, CatalogRoles *out);
+/** Per-page candidate limit shared by change and access history.
+ * A filtered record consumes a candidate but not an output row. */
+enum { CATALOG_HISTORY_SCAN_LIMIT = 256 };
+
 /* Same legacy descending cursor: 0 starts newest, otherwise cursor-1 is the
  * first candidate. Up to 8 authorized rows/256 scanned records. next=0 is end.
  * Current-board SIGOP/admin admits history; each record requires its own

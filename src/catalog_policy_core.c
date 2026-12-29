@@ -146,7 +146,8 @@ CatalogOutcome catalog_access_page(const CatalogActor *actor, uint32_t board, ui
     }
     BoardAccessRecord row;
     unsigned scanned = 0;
-    while (index > oldest && out->count < 8 && scanned++ < 256) {
+    while (index > oldest && out->count < sizeof(out->rows) / sizeof(out->rows[0]) && scanned < CATALOG_HISTORY_SCAN_LIMIT) {
+        scanned++;
         if (!board_policy_repository_access_get(--index, &row)) {
             goto storage;
         }
