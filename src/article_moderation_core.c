@@ -169,15 +169,21 @@ ArticleOutcome article_audit(const ArticleActor *actor, uint32_t current_board, 
     return article_finish_output(result, out, sizeof(*out));
 }
 
-static ArticleOutcome authorize(const ArticleActor *actor, uint32_t board, uint32_t id) {
+/* A change request must not distinguish an unreadable board from a missing
+ * article. Caller checks the actor and any operation-specific permissions. */
+static int find_change_target(const ArticleActor *actor, uint32_t board, uint32_t id,
+                              ArticleMetadata *article) {
+    return article_find_on_board(board, id, article) && catalog_read(board, actor->user);
+}
+
+static ArticleOutcome authorize_owner_or_manager(const ArticleActor *actor, uint32_t board, uint32_t id) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
     if (result != ARTICLE_OK) {
         return result;
     }
     const char *name = members_name(actor->user);
     ArticleMetadata article;
-    if (!article_find_on_board(board, id, &article) ||
-        !catalog_read(board, actor->user)) {
+    if (!find_change_target(actor, board, id, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     int owner = *article.author && strcmp(article.author, "guest") && !strcmp(article.author, name);
@@ -187,9 +193,17 @@ static ArticleOutcome authorize(const ArticleActor *actor, uint32_t board, uint3
     return ARTICLE_OK;
 }
 
+/* Retitling and WANI changes require visibility even for a manager.
+ * Ordinary withdrawal deliberately checks only ownership or management here. */
+static ArticleOutcome authorize_visible_change(const ArticleActor *actor, uint32_t board,
+                                                uint32_t id) {
+    ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
+    return result == ARTICLE_OK ? article_require_visible(id) : result;
+}
+
 static ArticleOutcome withdraw(const ArticleActor *actor, uint32_t board, uint32_t id,
                                int confirmed) {
-    ArticleOutcome result = authorize(actor, board, id);
+    ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -208,11 +222,7 @@ static ArticleOutcome withdraw(const ArticleActor *actor, uint32_t board, uint32
 
 static ArticleOutcome retitle(const ArticleActor *actor, uint32_t board, uint32_t id,
                               const char *title) {
-    ArticleOutcome result = authorize(actor, board, id);
-    if (result != ARTICLE_OK) {
-        return result;
-    }
-    result = article_require_visible(id);
+    ArticleOutcome result = authorize_visible_change(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -247,7 +257,7 @@ ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32
 
 static ArticleOutcome net_withdraw(const ArticleActor *actor, uint32_t board, uint32_t id,
                                    int confirmed) {
-    ArticleOutcome result = authorize(actor, board, id);
+    ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -271,11 +281,7 @@ ArticleOutcome article_net_withdraw(const ArticleActor *actor, uint32_t board, u
 
 static ArticleOutcome wani_change(const ArticleActor *actor, uint32_t board, uint32_t id,
                                   int confirmed, const char *title) {
-    ArticleOutcome result = authorize(actor, board, id);
-    if (result != ARTICLE_OK) {
-        return result;
-    }
-    result = article_require_visible(id);
+    ArticleOutcome result = authorize_visible_change(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -310,8 +316,7 @@ static ArticleOutcome moderate(const ArticleActor *actor, uint32_t board, uint32
         return ARTICLE_ADMIN_REQUIRED;
     }
     ArticleMetadata article;
-    if (!article_find_on_board(board, id, &article) ||
-        !catalog_read(board, actor->user)) {
+    if (!find_change_target(actor, board, id, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     if (extras_removed(id)) {
