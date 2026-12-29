@@ -798,13 +798,8 @@ async function loadBoards() {
   return r;
 }
 
-async function home() {
-  messages = await api('messages?lang=' + lang);
-  $('#site-name').textContent = messages.name;
-  document.title = messages.name;
-  await loadBoards();
-  if (view !== 'home') return;
-  const hero = el(
+function homeHero() {
+  return el(
     'section',
     { class: 'hero' },
     el(
@@ -827,7 +822,10 @@ async function home() {
       el('div', { class: 'art-ring' }, '↗'),
     ),
   );
-  const quick = el(
+}
+
+function homeShortcuts() {
+  return el(
     'div',
     { class: 'quick-links' },
     ...['board', 'mail', 'files']
@@ -855,58 +853,71 @@ async function home() {
         ),
       ),
   );
-  main(
+}
+
+function homeHeading() {
+  return el(
+    'div',
+    { class: 'page-header' },
     el(
       'div',
-      { class: 'page-header' },
+      {},
       el(
         'div',
-        {},
-        el(
-          'div',
-          { class: 'eyebrow' },
-          new Intl.DateTimeFormat(lang, { dateStyle: 'long' }).format(new Date()),
-        ),
-        el('h1', {}, state.user ? t('welcome') + '、' + state.username : messages.greeting),
-        el('p', {}, state.user ? messages.greeting : messages.tagline),
+        { class: 'eyebrow' },
+        new Intl.DateTimeFormat(lang, { dateStyle: 'long' }).format(new Date()),
       ),
+      el('h1', {}, state.user ? t('welcome') + '、' + state.username : messages.greeting),
+      el('p', {}, state.user ? messages.greeting : messages.tagline),
     ),
-    hero,
-    quick,
+  );
+}
+
+function homeBoardsAndNews() {
+  return el(
+    'div',
+    { class: 'two-column' },
     el(
-      'div',
-      { class: 'two-column' },
+      'section',
+      {},
       el(
-        'section',
-        {},
-        el(
-          'div',
-          { class: 'section-heading' },
-          el('h2', {}, t('recent')),
-          button(t('board') + ' →', () => navigate('board'), 'text-button'),
-        ),
-        card(boardList(boards)),
+        'div',
+        { class: 'section-heading' },
+        el('h2', {}, t('recent')),
+        button(t('board') + ' →', () => navigate('board'), 'text-button'),
+      ),
+      card(boardList(boards)),
+    ),
+    el(
+      'aside',
+      {},
+      el('div', { class: 'section-heading' }, el('h2', {}, t('news'))),
+      el(
+        'div',
+        { class: 'card notice-card' },
+        el('div', { class: 'eyebrow' }, 'INFORMATION'),
+        el('p', {}, messages.news),
       ),
       el(
-        'aside',
-        {},
-        el('div', { class: 'section-heading' }, el('h2', {}, t('news'))),
-        el(
-          'div',
-          { class: 'card notice-card' },
-          el('div', { class: 'eyebrow' }, 'INFORMATION'),
-          el('p', {}, messages.news),
-        ),
-        el(
-          'div',
-          { class: 'sidebar-info' },
-          el('strong', {}, messages.name),
-          el('p', {}, messages.system),
-          button(t('contact'), () => runAction('mail.sysop'), 'text-button'),
-        ),
+        'div',
+        { class: 'sidebar-info' },
+        el('strong', {}, messages.name),
+        el('p', {}, messages.system),
+        button(t('contact'), () => runAction('mail.sysop'), 'text-button'),
       ),
     ),
   );
+}
+
+async function home() {
+  messages = await api('messages?lang=' + lang);
+  $('#site-name').textContent = messages.name;
+  document.title = messages.name;
+  await loadBoards();
+  if (view !== 'home') return;
+  const hero = homeHero();
+  const quick = homeShortcuts();
+  main(homeHeading(), hero, quick, homeBoardsAndNews());
 }
 async function openBoard(b) {
   selectedBoard = +b.id;
