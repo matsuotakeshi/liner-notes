@@ -6259,6 +6259,51 @@ static void check_scan_cancellation(Session *s, Memory *m, BoardResult *result) 
            !strstr((char *)m->data, "must not display"));
 }
 
+static void article_result_transitions(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    session_init(&s, io, 126, 4, 1, 1, 0, LANGUAGE_EN);
+    BoardResult result = {0};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    strcpy(rtbbs(&s)->presentation.ui.board_title, "previous board");
+    rtbbs(&s)->presentation.classic_area = CM_MAIN;
+    result.board = 42;
+    result.direct = 1;
+    result.selected = 7;
+    result.sequence = 1;
+    result.sequence_next = 8;
+    strcpy(result.text, "article body\r\n");
+    reset(&m);
+    assert(!session_impl_article_result(&s, &result, view));
+    assert(!rtbbs(&s)->presentation.ui.board_title[0]);
+    assert(rtbbs(&s)->presentation.classic_area == CM_BOARD);
+    assert(rtbbs(&s)->reading.reader.active && rtbbs(&s)->reading.scan.cursor == 8);
+    assert(!strcmp((const char *)m.data, "article body\r\n"));
+
+    /* A failed non-scan lookup stops reading without advancing the cursor. */
+    memset(&result, 0, sizeof(result));
+    rtbbs(&s)->files.file_selecting = 19;
+    result.feedback.failed = 1;
+    result.sequence_next = 99;
+    view.status = SESSION_RESULT_FAILED;
+    strcpy(result.text, "lookup failed\r\n");
+    reset(&m);
+    assert(!session_impl_article_result(&s, &result, view));
+    assert(!rtbbs(&s)->reading.reader.active && rtbbs(&s)->reading.scan.cursor == 8);
+    assert(!rtbbs(&s)->files.file_selecting && !rtbbs(&s)->files.file_selected);
+    assert(!strcmp((const char *)m.data, "lookup failed\r\n"));
+
+    memset(&result, 0, sizeof(result));
+    rtbbs(&s)->files.file_selecting = 20;
+    result.feedback.file_detail = 1;
+    view.status = SESSION_RESULT_OK;
+    assert(!session_impl_article_result(&s, &result, view));
+    assert(!rtbbs(&s)->files.file_selecting && rtbbs(&s)->files.file_selected == 20);
+    assert(rtbbs(&s)->presentation.classic_input == CI_FILE_ACTION);
+    session_dispose(&s);
+}
+
 static void session_scan_boundaries(void) {
     Memory m = {0};
     Session s;
@@ -7067,6 +7112,7 @@ int main(int argc, char **argv) {
     draft_editor_history();
     batch_transfer_receipts();
     session_scan_boundaries();
+    article_result_transitions();
     disconnect_snapshot();
     mail_response_identity();
     report_response_identity();
