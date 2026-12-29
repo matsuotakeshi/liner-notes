@@ -44,9 +44,10 @@ static void gather_tests(void) {
     assert(gather_flow_input(&g, GATHER_INPUT_NEXT, "+", 1, body, sizeof(body)) ==
            GATHER_NO_EFFECT);
     assert(!strcmp(body, "\r\nQ\r\n+\r\n"));
-    for (unsigned n = 4; n <= 10; n++)
+    for (unsigned n = 4; n <= 10; n++) {
         assert(gather_flow_input(&g, GATHER_INPUT_TEXT, "text", 1, body, sizeof(body)) ==
                (n == 10 ? GATHER_POST : GATHER_NO_EFFECT));
+    }
     gather_flow_post_submitted(&g, 0);
     assert(!g.pending && g.lines == 10 && *body);
     gather_flow_post_submitted(&g, 1);

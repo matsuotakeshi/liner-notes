@@ -15,8 +15,9 @@ static const char *value, *path, *read_acl, *upload_acl;
 static int ascii_value;
 static void zero(const void *data, size_t n) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(!p[i]);
+    }
 }
 static void reset(void) {
     result = VAULT_OK;
@@ -113,10 +114,12 @@ static void file_changes(void) {
         VaultFileChange c = {.kind = (VaultFileChangeKind)i, .text = "field", .ascii = -1};
         assert(vault_manage_file(v, &actor, 17, &c) == VAULT_OK && calls == 1 && file == 17 &&
                operation == expected[i]);
-        if (i == 3)
-            assert(ascii_value == -1); /* preserve repository syntax/ACL order */
-        else if (i < 5)
+        if (i == 3) {
+            assert(ascii_value == -1);
+        } /* preserve repository syntax/ACL order */
+        else if (i < 5) {
             assert(!strcmp(value, "field"));
+        }
         for (VaultResult r = VAULT_DENIED; r <= VAULT_LIMIT; r++) {
             result = r;
             assert(vault_manage_file(v, &actor, 17, &c) == r);

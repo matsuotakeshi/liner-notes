@@ -8,8 +8,9 @@ static int feed(ConnectorReader *r, const unsigned char *bytes, size_t size, uin
                 ConnectorFrame *f) {
     for (size_t i = 0; i < size; i++) {
         int result = connector_reader_feed(r, bytes[i], now, f);
-        if (i + 1 == size)
+        if (i + 1 == size) {
             return result;
+        }
         assert(result == 0 && !f->kind && !f->data && !f->size);
     }
     return 0;
@@ -93,8 +94,9 @@ static void frames(void) {
     payload[5] = 0xbc;
     payload[6] = 0xde;
     payload[7] = 0xf0;
-    for (unsigned i = 8; i < sizeof(payload); i++)
+    for (unsigned i = 8; i < sizeof(payload); i++) {
         payload[i] = (unsigned char)i;
+    }
     assert(connector_frame_encode('W', payload, sizeof(payload), 1024, wire, sizeof(wire), &n));
     /* Length includes the nine-byte write header, not the frame prefix. */
     const unsigned char prefix[] = {'~', 0, 0, 3, 9, 'W'};
@@ -104,9 +106,10 @@ static void frames(void) {
         assert(connector_reader_feed(&r, wire[i], 500, &f) == (i + 1 == n));
         ConnectorFrame g;
         assert(connector_reader_feed(&other, wire[i], 600, &g) == (i + 1 == n));
-        if (i + 1 == n)
+        if (i + 1 == n) {
             assert(g.kind == 'W' && g.size == 768 && g.data != f.data &&
                    !memcmp(g.data, f.data, 768));
+        }
     }
     assert(f.kind == 'W' && f.id == 0x12345678 && f.offset == 0x9abcdef0 && f.size == 768 &&
            !memcmp(f.data, payload + 8, 768));
@@ -192,8 +195,9 @@ static void output(void) {
         written = 99;
         assert(!connector_frame_encode('T', "x", 1, 1024, guarded + 1, capacity, &written) &&
                !written);
-        for (size_t i = 0; i < sizeof(guarded); i++)
+        for (size_t i = 0; i < sizeof(guarded); i++) {
             assert(guarded[i] == 0xcc);
+        }
     }
     assert(connector_frame_encode('T', "x", 1, 2, guarded, 7, &written) && written == 7);
     assert(!memcmp(guarded, "~\0\0\0\2Tx", 7));

@@ -79,8 +79,9 @@ static void inputs(void) {
     ClassicInput blocked[] = {{.input = 1},       {.mail_input = 1}, {.paging = 1},
                               {.binary = 1},      {.transfer = 1},   {.memo = 1},
                               {.application = 1}, {.classic = 1}};
-    for (size_t i = 0; i < sizeof(blocked) / sizeof(*blocked); i++)
+    for (size_t i = 0; i < sizeof(blocked) / sizeof(*blocked); i++) {
         assert(!classic_input_uppercase(&blocked[i], prefix, 3));
+    }
 }
 static void dimensions(void) {
     TerminalDimensions size = terminal_dimensions(20, 5);
@@ -126,8 +127,9 @@ static void layout_widths(void) {
 
 static void pages(void) {
     const char sequence[] = "\xe3\x81\x82";
-    for (size_t span = 0; span < sizeof(sequence); span++)
+    for (size_t span = 0; span < sizeof(sequence); span++) {
         assert(terminal_wrap_prefix(sequence, span, 8) == span);
+    }
     assert(terminal_wrap_prefix(sequence, 3, 1) == 0);
     assert(terminal_wrap_prefix(sequence, 3, 2) == 3);
     const char *styled = "ab\033[31mcd\033[0me";
@@ -173,8 +175,9 @@ static void pages(void) {
         int more = terminal_pager_render("日本語ABC", &offset, 80, 24, out, 5);
         assert(more >= 0);
         strcat(joined, out);
-        if (!more)
+        if (!more) {
             break;
+        }
     } while (1);
     assert(!strcmp(joined, "日本語ABC"));
     size_t other = 0;
@@ -214,10 +217,12 @@ static void selection(void) {
                          "MEMBERS\r\n", "PROFILE alice", "BOARDACCESS"};
     const char *no[] = {"ERR denied",   "PONG",   "CONNECTOR STATE", "BINARY READY",
                         "MAIL ARRIVED", "BOARDS", "ARTICLE",         ""};
-    for (size_t i = 0; i < sizeof(yes) / sizeof(*yes); i++)
+    for (size_t i = 0; i < sizeof(yes) / sizeof(*yes); i++) {
         assert(terminal_pager_response(yes[i]));
-    for (size_t i = 0; i < sizeof(no) / sizeof(*no); i++)
+    }
+    for (size_t i = 0; i < sizeof(no) / sizeof(*no); i++) {
         assert(!terminal_pager_response(no[i]));
+    }
 }
 static void layout_sequences(void) {
     const unsigned char wide[] = {0xf0, 0xa0, 0xae, 0xb7};

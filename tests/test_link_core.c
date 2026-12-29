@@ -25,8 +25,9 @@ static char intent_kind;
 static const uint32_t *seen_grants;
 static void zero(const void *p, size_t n) {
     const unsigned char *b = p;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(!b[i]);
+    }
 }
 static void reset(void) {
     memset(origin, 'a', 64);
@@ -106,21 +107,24 @@ int link_repository_removed(uint32_t id) {
 int link_repository_next(uint32_t board, uint32_t start, LinkItem *out) {
     assert(board == 1);
     next_reads++;
-    if (next_fail && next_reads == (unsigned)next_fail)
+    if (next_fail && next_reads == (unsigned)next_fail) {
         return -1;
-    for (unsigned i = 0; i < item_count; i++)
+    }
+    for (unsigned i = 0; i < item_count; i++) {
         if (items[i].id >= start) {
             *out = items[i];
             return 1;
         }
+    }
     return 0;
 }
 int link_repository_body(uint32_t id, char *out, size_t capacity, size_t *size) {
     assert(id);
     body_reads++;
     *size = 4;
-    if (!body_ok || capacity < 5)
+    if (!body_ok || capacity < 5) {
         return 0;
+    }
     memcpy(out, "body", 5);
     return 1;
 }
@@ -132,8 +136,9 @@ LinkOutcome link_repository_post(const LinkActor *a, const LinkEvent *e, const c
                                  int validate, uint32_t *id) {
     assert(a->user == 7 && e->board == 1 && *alias == '@');
     posts++;
-    if (post_failure != LINK_OK)
+    if (post_failure != LINK_OK) {
         return post_failure;
+    }
     *id = validate || commit_ok ? 42 : 43;
     return LINK_OK;
 }
