@@ -381,6 +381,14 @@ int session_impl_audit_arguments(const char *args, BoardRequest *q);
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size);
 int session_impl_safe_text(const char *p);
 /**
+ * @brief Read a literal ASC or DESC without deciding whether a filter is required.
+ * @param arg Borrowed, NUL-terminated argument starting at the direction.
+ * @param[out] descending One for DESC, zero for ASC.
+ * @param[out] filter Borrowed suffix after one space, possibly empty. NULL for a bare direction.
+ * @return One on match, zero with both outputs unchanged otherwise.
+ */
+int session_impl_scan_direction(const char *arg, int *descending, const char **filter);
+/**
  * @brief Decode the required scope, author and title for FIND or SCAN.
  * @param arg Borrowed text beginning with the scope. The caller checks transport controls.
  * @param[out] q Request being prepared. A valid scope may be set before a later error.

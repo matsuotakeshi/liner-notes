@@ -30,23 +30,20 @@ static int article_query(OperationRequest *q, uint32_t board, const char *filter
 /** Zero requests the first item in the chosen direction. Only article scans take a filter. */
 static int scan_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                         const char *arg) {
-    const char *space = strchr(arg, ' ');
-    size_t length = space ? (size_t)(space - arg) : strlen(arg);
-    if (length == strlen("DESC") && !strncmp(arg, "DESC", length)) {
-        q->descending = 1;
-    } else if (length != strlen("ASC") || strncmp(arg, "ASC", length)) {
+    const char *filter;
+    if (!session_impl_scan_direction(arg, &q->descending, &filter)) {
         return 0;
     }
-    q->cursor = cursor ? cursor : q->descending ? UINT32_MAX : 1;
+    q->cursor = cursor ? cursor : (q->descending ? UINT32_MAX : 1);
     if (!strcmp(kind, "mail_scan")) {
-        if (space || id) {
+        if (filter || id) {
             return 0;
         }
         q->op = 'm';
         q->action = 'f';
         return 1;
     }
-    return space && article_query(q, id, space + 1, EXTRA_SCAN);
+    return filter && article_query(q, id, filter, EXTRA_SCAN);
 }
 
 static int article_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,

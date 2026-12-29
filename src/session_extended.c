@@ -417,19 +417,19 @@ static ParseResult parse_article_listing(const char *arg, int continuation, Boar
             return INVALID_ARGUMENTS;
         }
         strcpy(q->title, arg);
-    } else {
-        if (q->action == EXTRA_SCAN && (!strncmp(arg, "DESC ", 5) || !strncmp(arg, "ASC ", 4))) {
-            q->descending = *arg == 'D';
-            arg += q->descending ? 5 : 4;
-            if (q->descending) {
-                q->cursor = UINT32_MAX;
-            }
-        }
-        if (!session_impl_find_arguments(arg, q)) {
-            return INVALID_ARGUMENTS;
+        return REQUEST_READY;
+    }
+
+    const char *filter;
+    int descending;
+    if (q->action == EXTRA_SCAN && session_impl_scan_direction(arg, &descending, &filter) && filter) {
+        arg = filter;
+        q->descending = descending;
+        if (descending) {
+            q->cursor = UINT32_MAX;
         }
     }
-    return REQUEST_READY;
+    return session_impl_find_arguments(arg, q) ? REQUEST_READY : INVALID_ARGUMENTS;
 }
 
 static ParseResult parse_article_request(const char *line, BoardRequest *q) {

@@ -143,6 +143,17 @@ int session_impl_safe_text(const char *p) {
     return bounded_text_line(p, SIZE_MAX);
 }
 
+int session_impl_scan_direction(const char *arg, int *descending, const char **filter) {
+    if (command_exact_argument(arg, "DESC", filter)) {
+        *descending = 1;
+    } else if (command_exact_argument(arg, "ASC", filter)) {
+        *descending = 0;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 int session_impl_find_arguments(const char *arg, BoardRequest *q) {
     const char *author;
     if (command_exact_argument(arg, "ALL", &author) && author) {
