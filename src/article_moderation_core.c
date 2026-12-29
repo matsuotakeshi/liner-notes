@@ -176,7 +176,8 @@ static int find_change_target(const ArticleActor *actor, uint32_t board, uint32_
     return article_find_on_board(board, id, article) && catalog_read(board, actor->user);
 }
 
-static ArticleOutcome authorize_owner_or_manager(const ArticleActor *actor, uint32_t board, uint32_t id) {
+static ArticleOutcome authorize_owner_or_manager(const ArticleActor *actor, uint32_t board,
+                                                 uint32_t id) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
     if (result != ARTICLE_OK) {
         return result;
@@ -196,7 +197,7 @@ static ArticleOutcome authorize_owner_or_manager(const ArticleActor *actor, uint
 /* Retitling and WANI changes require visibility even for a manager.
  * Ordinary withdrawal deliberately checks only ownership or management here. */
 static ArticleOutcome authorize_visible_change(const ArticleActor *actor, uint32_t board,
-                                                uint32_t id) {
+                                               uint32_t id) {
     ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
     return result == ARTICLE_OK ? article_require_visible(id) : result;
 }

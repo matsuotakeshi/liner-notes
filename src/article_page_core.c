@@ -31,8 +31,9 @@ static void add_summary(ArticlePage *out, uint32_t id, const ArticleMetadata *ar
 
 /* Called only after visibility and query checks. A skipped row still
  * consumes scan budget. An unrestricted page never reads member state. */
-static ArticleOutcome add_by_read_state(ArticlePage *out, uint32_t id, const ArticleMetadata *article,
-                                        uint32_t user, int unread_only) {
+static ArticleOutcome add_by_read_state(ArticlePage *out, uint32_t id,
+                                        const ArticleMetadata *article, uint32_t user,
+                                        int unread_only) {
     if (unread_only) {
         int seen;
         ArticleOutcome result = article_lookup_seen(user, id, &seen);
