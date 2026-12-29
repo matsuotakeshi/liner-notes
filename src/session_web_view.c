@@ -33,59 +33,67 @@ static SessionOperationStatus submit_check_page(Session *s, OperationRequest *q,
     return status;
 }
 
-static void web_check(Session *s, const char *nonce, const char *kind, uint32_t board,
-                      const char *arg, OperationRequest *q) {
+/* Return NULL only when the worker accepted the request. A rejected start
+ * must leave the caller's current traversal intact. */
+static const char *submit_check(Session *s, OperationRequest *q, const WebViewFrame *frame,
+                                uint32_t board) {
+    const char *syntax = "ERR connector check syntax\r\n";
     CheckTraversal *check = &s->connection.connector_check;
-    const char *error = "ERR connector check syntax\r\n";
-    SessionOperationStatus status = SESSION_OPERATION_UNAVAILABLE;
+    SessionOperationStatus status;
+    if (!strcmp(frame->kind, "check_start")) {
+        CheckTraversal next = {0};
+        if (board > CATALOG_MAX || !session_impl_safe_text(frame->argument) ||
+            !session_check_start_request(q, &next, frame->argument, board ? board : s->core.board)) {
+            return syntax;
+        }
+        status = submit_view(s, q);
+        if (status == SESSION_OPERATION_ACCEPTED) {
+            *check = next;
+            s->connection.connector_check_user = s->core.user;
+            s->connection.connector_check_epoch = s->core.user_epoch;
+        }
+    } else if (board || *frame->argument) {
+        return syntax;
+    } else if (!strcmp(frame->kind, "check_next")) {
+        if (!check->active || check->finished) {
+            return "ERR no further CHECK page\r\n";
+        }
+        status = submit_check_page(s, q, check);
+    } else if (!strcmp(frame->kind, "check_done")) {
+        if (!session_check_commit_request(q, check)) {
+            return "ERR finish CHECK NEXT first\r\n";
+        }
+        status = submit_view(s, q);
+        check->committing = status == SESSION_OPERATION_ACCEPTED;
+    } else {
+        return syntax;
+    }
+    return status == SESSION_OPERATION_ACCEPTED ? NULL : "ERR board busy\r\n";
+}
+
+static void web_check(Session *s, OperationRequest *q, const WebViewFrame *frame, uint32_t board) {
+    CheckTraversal *check = &s->connection.connector_check;
     if (s->connection.connector_check_user != s->core.user ||
         s->connection.connector_check_epoch != s->core.user_epoch) {
         check_traversal_reset(check);
     }
+    const char *error;
     if (!s->core.user) {
         error = "ERR login required\r\n";
-    } else if (!strcmp(kind, "check_start") && board <= CATALOG_MAX &&
-               session_impl_safe_text(arg)) {
-        CheckTraversal next = {0};
-        if (session_check_start_request(q, &next, arg, board ? board : s->core.board)) {
-            status = submit_view(s, q);
-            if (status == SESSION_OPERATION_ACCEPTED) {
-                *check = next;
-                s->connection.connector_check_user = s->core.user;
-                s->connection.connector_check_epoch = s->core.user_epoch;
-            }
-            error = NULL;
-        }
-    } else if (!board && !*arg) {
-        if (!strcmp(kind, "check_cancel")) {
-            check_traversal_reset(check);
-            session_web_view_reply(s, nonce, "CHECK CANCELLED\r\n", (SessionResultView){0}, check);
-            return;
-        }
-        if (!strcmp(kind, "check_next")) {
-            if (!check->active || check->finished) {
-                error = "ERR no further CHECK page\r\n";
-            } else {
-                status = submit_check_page(s, q, check);
-                error = NULL;
-            }
-        } else if (!strcmp(kind, "check_done")) {
-            if (!session_check_commit_request(q, check)) {
-                error = "ERR finish CHECK NEXT first\r\n";
-            } else {
-                status = submit_view(s, q);
-                check->committing = status == SESSION_OPERATION_ACCEPTED;
-                error = NULL;
-            }
-        }
-    }
-    if (status == SESSION_OPERATION_ACCEPTED) {
-        memcpy(s->connection.connector_view_nonce, nonce, 33);
-        s->connection.connector_check_request = 1;
+    } else if (!board && !*frame->argument && !strcmp(frame->kind, "check_cancel")) {
+        check_traversal_reset(check);
+        session_web_view_reply(s, frame->nonce, "CHECK CANCELLED\r\n", (SessionResultView){0}, check);
+        return;
     } else {
-        session_web_view_reply(s, nonce, error ? error : "ERR board busy\r\n",
-                               (SessionResultView){.status = SESSION_RESULT_FAILED}, check);
+        error = submit_check(s, q, frame, board);
     }
+    if (error) {
+        session_web_view_reply(s, frame->nonce, error,
+                               (SessionResultView){.status = SESSION_RESULT_FAILED}, check);
+        return;
+    }
+    memcpy(s->connection.connector_view_nonce, frame->nonce, sizeof(frame->nonce));
+    s->connection.connector_check_request = 1;
 }
 
 int session_impl_web_idle(Session *s, int editing, int chatting) {
@@ -105,7 +113,7 @@ int session_impl_web_idle(Session *s, int editing, int chatting) {
 static const char *dispatch_view(Session *s, OperationRequest *q, const WebViewFrame *frame,
                                  unsigned long id, unsigned long cursor, int chat_view) {
     if (id <= CONTENT_ID_MAX && !cursor && !strncmp(frame->kind, "check_", 6)) {
-        web_check(s, frame->nonce, frame->kind, (uint32_t)id, frame->argument, q);
+        web_check(s, q, frame, (uint32_t)id);
         return NULL;
     }
     if (id > CONTENT_ID_MAX || cursor > CONTENT_ID_MAX ||
