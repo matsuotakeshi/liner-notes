@@ -28,7 +28,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, UploadMetadata, resume_upload, upload_start
+from .transfers import ResumeRecords, UploadMetadata, resume_upload, send_upload, upload_start
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1140,9 +1140,11 @@ def create_app(config):
         token, status, temp, digest = await receive_upload(request, session, metadata, private)
         total = status['expected']
 
+        def disconnected():
+            return request.transport is None or request.transport.is_closing()
+
         async def register():
             try:
-                prefix = 'MFILE' if private else 'FILE'
                 status['phase'] = 'waiting'
                 async with session.bridge.lock:
                     mail_editor = (
@@ -1198,32 +1200,14 @@ def create_app(config):
                         'description': metadata.description,
                     }
                     resumes.save(session.bridge.state, record)
-                    block = bool(session.bridge.state.get('transfer_block'))
-                    with open(temp, 'rb') as source:
-                        source.seek(status['sent'])
-                        while chunk := source.read(65536 if block else 672):
-                            if not asynchronous and (
-                                request.transport is None or request.transport.is_closing()
-                            ):
-                                raise BridgeError(f'Upload interrupted; resume ID {ident}')
-                            result = await session.bridge.exchange(
-                                f'{prefix}PUT{"BLOCK" if block else ""} {ident} {status["sent"]} '
-                                + base64.b64encode(chunk).decode()
-                            )
-                            expected = f'RECEIVED {ident} {status["sent"] + len(chunk)}'
-                            if expected not in result['text'].splitlines():
-                                raise BridgeError(result['text'].strip())
-                            status['sent'] += len(chunk)
-                            session.bridge.last_browser = time.monotonic()
-                    status['phase'] = 'verifying'
-                    result = await session.bridge.exchange(
-                        f'{prefix}FINISH {ident}', timeout=transfer_timeout
+                    await send_upload(
+                        session.bridge,
+                        temp,
+                        status,
+                        digest,
+                        timeout=transfer_timeout,
+                        disconnected=None if asynchronous else disconnected,
                     )
-                    receipt = f'UPLOADED {ident} {total} {digest}'
-                    if receipt not in result['text'].splitlines():
-                        raise BridgeError(
-                            'Upload commit was not confirmed: ' + result['text'].strip()
-                        )
                 status['done'] = True
                 resumes.remove(session.bridge.state, status['kind'], ident)
                 return web.json_response(

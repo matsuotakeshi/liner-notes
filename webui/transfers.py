@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import time
 
 from .bbs_transport import BridgeError
 
@@ -103,6 +104,38 @@ async def resume_upload(bridge, ident, total, digest, *, private):
     ):
         raise BridgeError('Resume file differs or upload was cancelled')
     return upload
+
+
+async def _send_chunks(bridge, path, status, prefix, disconnected):
+    """Advance the resume offset and browser clock only on an exact acknowledgement."""
+    ident = status['id']
+    block = bool(bridge.state.get('transfer_block'))
+    command = prefix + ('PUTBLOCK' if block else 'PUT')
+    with open(path, 'rb') as source:
+        source.seek(status['sent'])
+        while chunk := source.read(65536 if block else 672):
+            if disconnected is not None and disconnected():
+                raise BridgeError(f'Upload interrupted; resume ID {ident}')
+            result = await bridge.exchange(
+                f'{command} {ident} {status["sent"]} ' + base64.b64encode(chunk).decode()
+            )
+            expected = f'RECEIVED {ident} {status["sent"] + len(chunk)}'
+            if expected not in result['text'].splitlines():
+                raise BridgeError(result['text'].strip())
+            status['sent'] += len(chunk)
+            bridge.last_browser = time.monotonic()
+
+
+async def send_upload(bridge, path, status, digest, *, timeout, disconnected=None):
+    """Send a staged file under the session lock. The caller retains both file and resume record."""
+    prefix = 'MFILE' if status['kind'] == 'mail' else 'FILE'
+    await _send_chunks(bridge, path, status, prefix, disconnected)
+    status['phase'] = 'verifying'
+    ident = status['id']
+    result = await bridge.exchange(f'{prefix}FINISH {ident}', timeout=timeout)
+    receipt = f'UPLOADED {ident} {status["expected"]} {digest}'
+    if receipt not in result['text'].splitlines():
+        raise BridgeError('Upload commit was not confirmed: ' + result['text'].strip())
 
 
 class ResumeRecords:
