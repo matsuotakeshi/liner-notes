@@ -1,5 +1,5 @@
 #include "session_check_request.h"
-#include "mail_query.h"
+#include "session_mail_request.h"
 #include "traversal_protocol.h"
 #include "vault_commands.h"
 #include "session_vault_request.h"
@@ -31,9 +31,7 @@ void session_check_page_request(OperationRequest *request, const CheckTraversal 
         strcpy(request->title, "CHECK");
     } else if (kind == CHECK_TARGET_MAIL) {
         request->op = 'm';
-        request->action = 'L';
-        request->number = MAIL_LIST_NEWS;
-        strcpy(request->title, "CHECK");
+        session_mail_page_request(request, MAIL_LIST_NEWS, check->cursor, "CHECK");
     } else {
         request->op = 'Y';
         request->action = VAULT_CMD_NEWS;

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
 #include "session_display.h"
+#include "session_mail_request.h"
 #include "mmm_input.h"
 #include "date_filter.h"
 #include <string.h>
@@ -10,12 +11,8 @@
 void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
     OperationRequest *q = mmm_request(s, 'm');
     if (q) {
-        q->action = 'L';
-        q->number = (uint32_t)mode;
-        q->cursor = cursor;
-        if (mail_list_uses_filter(mode)) {
-            strcpy(q->title, mmm_view(s)->mail_filter);
-        }
+        const char *query = mail_list_uses_filter(mode) ? mmm_view(s)->mail_filter : NULL;
+        session_mail_page_request(q, mode, cursor, query);
         if (mmm_submit(s, q, JOB_MAIL)) {
             mmm_state(s)->mail_mode = mode;
         }

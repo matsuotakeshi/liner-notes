@@ -12,6 +12,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_mail_request.h"
 #include "bounded_text.h"
 #include "session_display.h"
 #include "content_limits.h"
@@ -313,10 +314,7 @@ MailSessionEvent session_impl_mail_event(int action) {
 
 static void mail_list_request(const Session *s, BoardRequest *q) {
     MailListing plan = mail_navigation_listing(&rtbbs_const(s)->mail_state.mail);
-    q->action = 'L';
-    q->cursor = plan.cursor;
-    q->number = (uint32_t)plan.filter;
-    strcpy(q->title, plan.query);
+    session_mail_page_request(q, plan.filter, plan.cursor, plan.query);
 }
 
 static int mail_scope(const Session *s) {

@@ -5,7 +5,7 @@
 #include "app_limits.h"
 #include "command_word.h"
 #include "date_filter.h"
-#include "mail_query.h"
+#include "session_mail_request.h"
 #include "member_fields.h"
 #include "session_profile_request.h"
 #include "vault_commands.h"
@@ -204,20 +204,18 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
 /** Legacy mailbox listings accept an unused ID. Search and date filters require zero. */
 static int mail_listing(OperationRequest *q, MailListMode mode, uint32_t id, uint32_t cursor,
                         const char *arg) {
+    const char *query = NULL;
     if (mail_list_uses_filter(mode)) {
         uint64_t stamp;
         if (id || !mail_filter_text_valid(arg) ||
             (mode == MAIL_LIST_NEWS && !date_filter(arg, &stamp))) {
             return 0;
         }
-        _Static_assert(sizeof(q->title) > MAIL_FILTER_BYTES, "mail filter must fit the request");
-        strcpy(q->title, arg);
+        query = arg;
     } else if (*arg) {
         return 0;
     }
-    q->action = 'L';
-    q->number = mode;
-    q->cursor = cursor;
+    session_mail_page_request(q, mode, cursor, query);
     return 1;
 }
 
