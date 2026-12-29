@@ -1134,6 +1134,99 @@ function renderMail(r) {
     ),
   );
 }
+function chooseArticleBoard(initial) {
+  const writable = boards.filter((b) => b.write === 'yes');
+  if (!writable.length) {
+    toast(
+      lang === 'ja'
+        ? '投稿できるボードがありません。'
+        : 'No board allows posting for this account.',
+      true,
+    );
+    return null;
+  }
+  const chosen = boards.find((b) => +b.id === (initial.board || selectedBoard));
+  if (chosen?.write !== 'yes') {
+    if (!initial.selectBoard) {
+      toast(
+        lang === 'ja'
+          ? 'このボードには投稿できません。'
+          : 'Posting is not allowed in this board.',
+        true,
+      );
+      return null;
+    }
+    return { ...initial, board: +writable[0].id };
+  }
+  return initial;
+}
+
+function addBoardSelector(form, initial) {
+  const select = el(
+    'select',
+    { name: 'board' },
+    ...boards.map((b) =>
+      el(
+        'option',
+        {
+          value: b.id,
+          ...(+b.id === (initial.board || selectedBoard) ? { selected: '' } : {}),
+          ...(b.write !== 'yes' ? { disabled: '' } : {}),
+        },
+        b.title + ' (#' + b.id + ')',
+      ),
+    ),
+  );
+  if (initial.parent) select.disabled = true;
+  form
+    .querySelector('[data-destination]')
+    .append(el('label', {}, lang === 'ja' ? '投稿先ボード' : 'Destination board', select));
+}
+
+function composeForm(kind, initial) {
+  const form = template('compose');
+  form._initial = { ...initial, returnView: initial.returnView || view };
+  form._attachments =
+    initial.attachmentItems ||
+    String(initial.attachments || '')
+      .split(',')
+      .filter(Boolean)
+      .map((id) => ({ id: +id, name: '#' + id }));
+  form._resume = new Map();
+  const mailKind = ['mail', 'reply_mail'].includes(kind);
+  form.querySelector('[data-recipient]').hidden = !mailKind;
+  form.elements.recipient.required = mailKind;
+  form.elements.recipient.value = initial.recipient || '';
+  form.elements.recipient.readOnly = kind === 'reply_mail';
+  form.elements.title.value = initial.title || '';
+  form.elements.body.value = initial.body || '';
+  if (kind === 'article') addBoardSelector(form, initial);
+  const attach = state.user && (mailKind || (kind === 'editing' && state.editor_kind === 109));
+  form.querySelector('[data-attachments]').hidden = !attach;
+  renderAttachments(form);
+  form.querySelector('[data-cancel]').onclick = closeDialog;
+  form.querySelector('[data-draft]').hidden =
+    kind === 'editing' && [40, 41, 63, 89].includes(state.editor_kind);
+  form.querySelector('[data-draft]').onclick = () => submitCompose(form, form._initial, true);
+  return form;
+}
+
+function bindComposeInput(form) {
+  const count = () =>
+    (form.querySelector('.body-count').textContent =
+      new TextEncoder().encode(form.elements.body.value.replace(/\r?\n/g, '\r\n')).length +
+      ' / 262144 bytes');
+  count();
+  form.oninput = () => {
+    draftDirty = true;
+    count();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    submitCompose(form, form._initial, false);
+  };
+}
+
 async function composeDialog(initial = {}) {
   if (!connected) {
     await connect();
@@ -1156,87 +1249,11 @@ async function composeDialog(initial = {}) {
   }
   if (kind === 'article') {
     if (!boards.length) await loadBoards();
-    const writable = boards.filter((b) => b.write === 'yes');
-    if (!writable.length) {
-      toast(
-        lang === 'ja'
-          ? '投稿できるボードがありません。'
-          : 'No board allows posting for this account.',
-        true,
-      );
-      return;
-    }
-    const chosen = boards.find((b) => +b.id === (initial.board || selectedBoard));
-    if (chosen?.write !== 'yes') {
-      if (!initial.selectBoard) {
-        toast(
-          lang === 'ja'
-            ? 'このボードには投稿できません。'
-            : 'Posting is not allowed in this board.',
-          true,
-        );
-        return;
-      }
-      initial = { ...initial, board: +writable[0].id };
-    }
+    initial = chooseArticleBoard(initial);
+    if (!initial) return;
   }
-  const form = template('compose');
-  form._initial = { ...initial, returnView: initial.returnView || view };
-  form._attachments =
-    initial.attachmentItems ||
-    String(initial.attachments || '')
-      .split(',')
-      .filter(Boolean)
-      .map((id) => ({ id: +id, name: '#' + id }));
-  form._resume = new Map();
-  const mailKind = ['mail', 'reply_mail'].includes(kind);
-  form.querySelector('[data-recipient]').hidden = !mailKind;
-  form.elements.recipient.required = mailKind;
-  form.elements.recipient.value = initial.recipient || '';
-  form.elements.recipient.readOnly = kind === 'reply_mail';
-  form.elements.title.value = initial.title || '';
-  form.elements.body.value = initial.body || '';
-  if (kind === 'article') {
-    const select = el(
-      'select',
-      { name: 'board' },
-      ...boards.map((b) =>
-        el(
-          'option',
-          {
-            value: b.id,
-            ...(+b.id === (initial.board || selectedBoard) ? { selected: '' } : {}),
-            ...(b.write !== 'yes' ? { disabled: '' } : {}),
-          },
-          b.title + ' (#' + b.id + ')',
-        ),
-      ),
-    );
-    if (initial.parent) select.disabled = true;
-    form
-      .querySelector('[data-destination]')
-      .append(el('label', {}, lang === 'ja' ? '投稿先ボード' : 'Destination board', select));
-  }
-  const attach = state.user && (mailKind || (kind === 'editing' && state.editor_kind === 109));
-  form.querySelector('[data-attachments]').hidden = !attach;
-  renderAttachments(form);
-  form.querySelector('[data-cancel]').onclick = closeDialog;
-  form.querySelector('[data-draft]').hidden =
-    kind === 'editing' && [40, 41, 63, 89].includes(state.editor_kind);
-  form.querySelector('[data-draft]').onclick = () => submitCompose(form, form._initial, true);
-  const count = () =>
-    (form.querySelector('.body-count').textContent =
-      new TextEncoder().encode(form.elements.body.value.replace(/\r?\n/g, '\r\n')).length +
-      ' / 262144 bytes');
-  count();
-  form.oninput = () => {
-    draftDirty = true;
-    count();
-  };
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    submitCompose(form, form._initial, false);
-  };
+  const form = composeForm(kind, initial);
+  bindComposeInput(form);
   showDialog(kind === 'article' ? t('write') : t('mail'), form);
   translate();
 }
