@@ -89,30 +89,56 @@ class WebSession:
 
 
 @dataclass(frozen=True)
+class UploadProgress:
+    """Keep session identity out of the browser-visible progress dictionary."""
+
+    owner: WebSession
+    status: dict
+
+    def expired(self):
+        return self.status['done'] and time.monotonic() - self.status.get('completed', 0) > 1800
+
+    def reserved_bytes(self):
+        if self.status['done']:
+            return 0
+        return self.status['expected'] - self.status['received']
+
+    def active_resume(self, session, row):
+        # Progress and admission are session-local, but resume records follow the member.
+        return (
+            not self.status['done']
+            and self.status['id'] == row['id']
+            and self.status['kind'] == row['kind']
+            and self.owner.bridge.state.get('user') == session.bridge.state.get('user')
+        )
+
+
+@dataclass(frozen=True)
 class StagedUpload:
-    """One completed HTTP body. Only status is shared with progress requests."""
+    """One completed HTTP body. The progress registry never holds the spool path."""
 
     token: str
     metadata: UploadMetadata
     path: Path
     digest: str
-    status: dict
+    progress: UploadProgress
 
     def resume_record(self):
+        status = self.progress.status
         return {
-            'id': self.status['id'],
-            'kind': self.status['kind'],
+            'id': status['id'],
+            'kind': status['kind'],
             'name': self.metadata.name,
-            'size': self.status['expected'],
+            'size': status['expected'],
             'sha256': self.digest,
             'category': self.metadata.category,
             'description': self.metadata.description,
         }
 
     def complete(self):
-        self.status['done'] = True
+        self.progress.status['done'] = True
         self.path.unlink(missing_ok=True)
-        self.status['completed'] = time.monotonic()
+        self.progress.status['completed'] = time.monotonic()
 
 
 def create_app(config):
@@ -1140,9 +1166,7 @@ def create_app(config):
         return web.json_response(
             {
                 'transfers': [
-                    {k: v for k, v in item.items() if k != 'owner'}
-                    for item in transfers.values()
-                    if item['owner'] is session
+                    item.status for item in transfers.values() if item.owner is session
                 ]
             }
         )
@@ -1153,12 +1177,11 @@ def create_app(config):
         if total is None or not 0 <= total <= upload_limit:
             raise web.HTTPRequestEntityTooLarge(max_size=upload_limit, actual_size=total or 0)
         used = sum(x.stat().st_size for x in spool.iterdir() if x.is_file())
-        reserved = sum(t['expected'] - t['received'] for t in transfers.values() if not t['done'])
+        reserved = sum(t.reserved_bytes() for t in transfers.values())
         if used + reserved + total > spool_limit:
             raise BridgeError('Web transfer spool capacity reached')
         token = secrets.token_urlsafe(24)
         status = {
-            'owner': session,
             'name': metadata.name,
             'kind': 'mail' if private else 'public',
             'expected': total,
@@ -1170,7 +1193,8 @@ def create_app(config):
         }
         digest = hashlib.sha256()
         fd, temp = tempfile.mkstemp(prefix='upload-', dir=spool)
-        transfers[token] = status
+        entry = UploadProgress(session, status)
+        transfers[token] = entry
         try:
             with os.fdopen(fd, 'wb') as stream:
                 async for chunk in request.content.iter_chunked(65536):
@@ -1185,12 +1209,12 @@ def create_app(config):
             Path(temp).unlink(missing_ok=True)
             transfers.pop(token, None)
             raise
-        return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), status)
+        return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), entry)
 
     async def register_upload(staged, disconnected=None):
         """Serialize the entire BBS exchange, releasing the spool even on task cancellation."""
-        status = staged.status
-        bridge = status['owner'].bridge
+        status = staged.progress.status
+        bridge = staged.progress.owner.bridge
         total = status['expected']
         private = status['kind'] == 'mail'
         try:
@@ -1245,7 +1269,7 @@ def create_app(config):
 
     async def background_upload(staged):
         """Keep the pollable result without retaining the initiating HTTP request."""
-        status = staged.status
+        status = staged.progress.status
         try:
             result = await register_upload(staged)
             status['result'] = json.loads(result.body)
@@ -1268,7 +1292,7 @@ def create_app(config):
         session = current(request, mutate=True)
         if not session.bridge.state.get('user'):
             raise web.HTTPForbidden()
-        if sum(not t['done'] and t['owner'] is session for t in transfers.values()) >= 2:
+        if sum(not t.status['done'] and t.owner is session for t in transfers.values()) >= 2:
             raise BridgeError('Two uploads are already active')
         asynchronous = request.headers.get('X-Upload-Async') == '1'
         private = request.query.get('kind') == 'mail'
@@ -1289,21 +1313,15 @@ def create_app(config):
     async def transfer_status(request):
         session = current(request)
         item = transfers.get(request.match_info['token'])
-        if not item or item['owner'] is not session:
+        if not item or item.owner is not session:
             raise web.HTTPNotFound()
-        return web.json_response({k: v for k, v in item.items() if k != 'owner'})
+        return web.json_response(item.status)
 
     async def resume_list(request):
         session = current(request)
         rows = resumes.list(session.bridge.state)
         for row in rows:
-            row['active'] = any(
-                not t['done']
-                and t['id'] == row['id']
-                and t['kind'] == row['kind']
-                and t['owner'].bridge.state.get('user') == session.bridge.state.get('user')
-                for t in transfers.values()
-            )
+            row['active'] = any(t.active_resume(session, row) for t in transfers.values())
         return web.json_response({'uploads': rows})
 
     async def download_ticket(request):
@@ -1400,7 +1418,7 @@ def create_app(config):
             while True:
                 await asyncio.sleep(15)
                 for token, item in list(transfers.items()):
-                    if item['done'] and time.monotonic() - item.get('completed', 0) > 1800:
+                    if item.expired():
                         transfers.pop(token, None)
                 for ident, session in list(sessions.items()):
                     if (
