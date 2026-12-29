@@ -764,8 +764,9 @@ static void shared_and_personal_modes(SessionCore *s, BoardRequest *q, BoardResu
 static void wwiv_file_date(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
     memset(q, 0, sizeof(*q));
     q->op = BOARD_WWIV;
-    uint64_t earlier;
+    uint64_t earlier = UINT64_MAX;
     assert(date_filter("1999-01-01", &earlier));
+    assert(earlier != UINT64_MAX);
     if (!verify) {
         q->action = WWIV_FILE_DATE_SET;
         strcpy(q->title, "2000-02-29");
