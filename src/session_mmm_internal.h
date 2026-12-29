@@ -737,6 +737,11 @@ typedef struct {
     MmmArticlePage page;
 } KtbbsUi;
 
+/** Borrow state only while the KTBBS adapter is active. */
+static inline KtbbsUi *ktbbs_state(Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline const KtbbsUi *ktbbs_view(const Session *s) {
     return s->ui_binding.state;
 }
@@ -747,15 +752,23 @@ static inline int ktbbs_active(const Session *s) {
 /** True when no KTBBS-specific question blocks shared input. */
 int ktbbs_ready(const Session *);
 void ktbbs_line(Session *, char *);
-int ktbbs_keys(const Session *);
-void ktbbs_key(Session *, unsigned char);
+/** True when the single-key reader owns the next byte. */
+int ktbbs_keys(const Session *s);
+/** Handle one reader key, giving body paging priority over article movement. */
+void ktbbs_key(Session *s, unsigned char ch);
+/** Consume the borrowed answer. Invalid input leaves the current question active. */
+void ktbbs_reader_answer(Session *s, KtbbsQuestion question, const char *line);
+/** Resume the active search or list using the last page cursor. */
+void ktbbs_continue_index(Session *s);
 int ktbbs_prompt(Session *);
 void ktbbs_menu(Session *, int);
 int ktbbs_editor_line(Session *, char **);
 int ktbbs_board_ready(Session *);
 /** Reset the Enter selection for a new scan or page. Other dialects have no such cursor. */
 void ktbbs_reset_news_cursor(Session *s);
-void ktbbs_render_articles(Session *, const ArticlePage *, int);
+/** Record IDs before rendering the borrowed page or its first title. */
+void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only);
+/** Consume search and count results even when the projected page is missing. */
 int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page);
 void ktbbs_mail_page(Session *, const MailPage *);
 void ktbbs_mail_read(Session *, uint32_t);

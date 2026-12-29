@@ -10,12 +10,9 @@
 #include <string.h>
 #include <strings.h>
 
-static KtbbsUi *kt(Session *s) {
-    return s->ui_binding.state;
-}
 void ktbbs_reset_news_cursor(Session *s) {
     if (ktbbs_active(s)) {
-        kt(s)->news_at = 0;
+        ktbbs_state(s)->news_at = 0;
     }
 }
 
@@ -24,7 +21,7 @@ int ktbbs_ready(const Session *s) {
 }
 
 static void main_menu(Session *s) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     k->shared.screen = MAIN_SCREEN;
     k->question = KT_READY;
     k->reply_after_board = k->mail_advance = k->find_active = 0;
@@ -80,7 +77,7 @@ int ktbbs_editor_line(Session *s, char **text) {
 }
 
 static void choose_board(Session *s, MmmBoardAction action, const char *argument) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     k->board_action = action;
     k->question = KT_ARTICLE_BOARD;
@@ -93,7 +90,7 @@ static void choose_board(Session *s, MmmBoardAction action, const char *argument
 }
 
 int ktbbs_board_ready(Session *s) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     k->question = KT_READY;
     k->title_mode = k->find_active = 0;
     if (!k->reply_after_board) {
@@ -102,117 +99,6 @@ int ktbbs_board_ready(Session *s) {
     k->reply_after_board = 0;
     k->question = KT_REPLY_ID;
     return 1;
-}
-
-void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only) {
-    KtbbsUi *k = kt(s);
-    MmmUi *m = &k->shared;
-    m->next = page->next;
-    m->screen = title_only && page->count ? OPEN_SCREEN : INDEX_SCREEN;
-    k->selected_title = title_only && page->count ? page->rows[0].id : 0;
-    if (k->selected_title) {
-        m->article = k->selected_title;
-        m->note_parent = 0;
-    }
-    DisplayListRow rows[DISPLAY_LIST_MAX];
-    mmm_map_article_page(m, page, rows);
-    size_t displayed = title_only && page->count ? 1 : page->count;
-    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS,
-                                   (DisplayListView){.titles_only = title_only, .next = page->next},
-                                   rows, displayed)) {
-        session_display_unavailable(s);
-    }
-}
-
-int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page) {
-    switch (job) {
-    case JOB_KTBBS_FIND:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            ktbbs_render_articles(s, &page->data.articles, 0);
-        }
-        break;
-    case JOB_KTBBS_STATUS:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            const DisplayMenuView view = {.row_count = page->data.articles.total};
-            session_display_menu_or_notice(s, DISPLAY_KT_ARTICLE_COUNT, &view);
-        }
-        break;
-    default:
-        return 0;
-    }
-    return 1;
-}
-
-static void browse(Session *s, MmmBrowse kind, uint32_t start, int reverse) {
-    mmm_stop_search(mmm_state(s));
-    mmm_ui_browse(s, kind, (MmmBrowseRange){.start = start, .descending = reverse});
-}
-
-static void find_page(Session *s, uint32_t cursor) {
-    const KtbbsUi *k = ktbbs_view(s);
-    MmmFindField field = k->find_author ? MMM_FIND_AUTHOR : MMM_FIND_TEXT;
-    mmm_find_board_articles(s, field, k->find_text, cursor, JOB_KTBBS_FIND);
-}
-
-int ktbbs_keys(const Session *s) {
-    const KtbbsUi *k = ktbbs_view(s);
-    return s->core.user && k->question == KT_READY && k->shared.input == INPUT_NONE &&
-           k->shared.screen == OPEN_SCREEN;
-}
-
-/* N and P follow the current reading order. The ten-ID jumps are absolute. */
-static void step_reader(Session *s, const KtbbsUi *k, unsigned char key) {
-    uint32_t id = k->shared.article;
-    if (!id) {
-        return;
-    }
-    int reverse = k->reverse;
-    unsigned step = 1;
-    if (key == 'P') {
-        reverse = !reverse;
-    } else if (key == '+' || key == '-') {
-        reverse = key == '-';
-        step = 10;
-    }
-    if (reverse && id <= step) {
-        session_display_menu_or_notice(s, DISPLAY_KT_FIRST_ARTICLE, NULL);
-        return;
-    }
-    browse(s, k->title_mode ? BROWSE_KTBBS_TITLE : BROWSE_FLAT_BODY,
-           reverse ? id - step : id + step, reverse);
-}
-
-void ktbbs_key(Session *s, unsigned char ch) {
-    KtbbsUi *k = kt(s);
-    MmmUi *m = &k->shared;
-    unsigned char key = command_ascii_upper(ch);
-    int back = key == '0' || key == 4;
-    int advance = key == ' ' || key == '\r' || key == '\n';
-
-    /* While paging, the same keys act on the body, never on the article list. */
-    if (k->page.body) {
-        if (back) {
-            mmm_clear_article_page(s);
-        } else if (advance) {
-            mmm_next_article_page(s);
-        }
-    } else if (back) {
-        k->selected_title = 0;
-        m->screen = BOARD_SCREEN;
-        ktbbs_menu(s, 1);
-    } else if (key == '?' || key == 'H') {
-        ktbbs_help(s, "read");
-    } else if (key == 'D' && !k->selected_title && m->note_parent) {
-        mmm_ui_read_article(s, m->note_parent);
-    } else if (key == 'R' && m->article) {
-        mmm_ui_prepare_post(s, m->article);
-    } else if (advance && k->selected_title) {
-        k->selected_title = 0;
-        mmm_ui_read_article(s, m->article);
-    } else if (advance || key == 'N' || key == 'P' || key == '+' || key == '-') {
-        step_reader(s, k, key);
-    }
-    mmm_prompt(s);
 }
 
 /* A selected row is consumed before submission. Even a busy worker must
@@ -227,7 +113,7 @@ static int read_mail_row(Session *s, KtbbsUi *k) {
 }
 
 void ktbbs_mail_page(Session *s, const MailPage *page) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     _Static_assert(sizeof(k->mail_rows) / sizeof(k->mail_rows[0]) >=
                        sizeof(page->rows) / sizeof(page->rows[0]),
                    "mail navigation must fit a full page");
@@ -249,7 +135,7 @@ void ktbbs_mail_page(Session *s, const MailPage *page) {
 }
 
 static void mail_next(Session *s) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     if (read_mail_row(s, k)) {
         return;
@@ -267,11 +153,11 @@ static void mail_next(Session *s) {
 }
 
 void ktbbs_mail_read(Session *s, uint32_t id) {
-    kt(s)->mail_id = id;
+    ktbbs_state(s)->mail_id = id;
 }
 
 void ktbbs_remember_file_children(Session *s, const VaultQueryChildren *page) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (page->count > sizeof(k->file_boards) / sizeof(k->file_boards[0])) {
         k->file_board_count = 0;
         return;
@@ -283,7 +169,7 @@ void ktbbs_remember_file_children(Session *s, const VaultQueryChildren *page) {
 }
 
 static void news(Session *s, const char *text) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     int continuous = *text == '@';
     if (continuous) {
@@ -305,7 +191,7 @@ static void news(Session *s, const char *text) {
 }
 
 static void telegram(Session *s, const char *argument) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (!*argument) {
         k->question = KT_TELEGRAM_TO;
         return;
@@ -323,7 +209,7 @@ static void file_mode(Session *s, unsigned protocol, const char *argument) {
     if (!mmm_ui_select_protocol(s, protocol)) {
         return;
     }
-    kt(s)->upload_protocol = 1;
+    ktbbs_state(s)->upload_protocol = 1;
     if (*argument) {
         ktbbs_line(s, (char *)argument);
     } else {
@@ -332,7 +218,7 @@ static void file_mode(Session *s, unsigned protocol, const char *argument) {
 }
 
 static void cancel_question(Session *s, KtbbsQuestion question) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     if (question == KT_ARTICLE_BOARD && mmm_pop_board_parent(m)) {
         mmm_ui_boards(s, 0);
@@ -345,7 +231,7 @@ static void cancel_question(Session *s, KtbbsQuestion question) {
 }
 
 static void article_board_answer(Session *s, const char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (!strcmp(line, "?")) {
         mmm_ui_boards(s, 0);
     } else if (!strcasecmp(line, "l") && k->shared.next) {
@@ -358,7 +244,7 @@ static void article_board_answer(Session *s, const char *line) {
 }
 
 static void file_board_answer(Session *s, const char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     k->shared.screen = FILER_SCREEN;
     if (!strcasecmp(line, "n")) {
         k->question = KT_FILE_NEWS;
@@ -372,61 +258,11 @@ static void file_board_answer(Session *s, const char *line) {
     k->question = list ? KT_FILE_BOARD : KT_READY;
 }
 
-static void article_answer(Session *s, KtbbsQuestion question, const char *line) {
-    KtbbsUi *k = kt(s);
-    uint32_t id = 0;
-    switch (question) {
-    case KT_LIST_START:
-    case KT_READ_START:
-        if (*line && !ktbbs_id(line, &id)) {
-            return;
-        }
-        k->question = KT_READY;
-        k->reverse = !id;
-        k->find_active = 0;
-        k->title_mode = question == KT_READ_START;
-        browse(s, k->title_mode ? BROWSE_KTBBS_TITLE : BROWSE_FLAT_LIST, id, k->reverse);
-        break;
-    case KT_READ_ID:
-    case KT_REPLY_ID:
-        if (!ktbbs_id(line, &id)) {
-            return;
-        }
-        k->question = KT_READY;
-        k->selected_title = k->title_mode = 0;
-        k->reverse = 0;
-        if (question == KT_READ_ID) {
-            mmm_ui_read_article(s, id);
-        } else {
-            mmm_ui_prepare_post(s, id);
-        }
-        break;
-    case KT_SEARCH_KIND:
-        if (strcmp(line, "1") && strcmp(line, "2")) {
-            return;
-        }
-        k->find_author = *line == '1';
-        k->question = KT_SEARCH_TEXT;
-        break;
-    case KT_SEARCH_TEXT:
-        if (!*line || !mmm_ui_text_valid(line, k->find_author ? 32 : 80)) {
-            return;
-        }
-        strcpy(k->find_text, line);
-        k->find_active = 1;
-        k->question = KT_READY;
-        find_page(s, 0);
-        break;
-    default:
-        break;
-    }
-}
-
 static void mail_list_answer(Session *s, const char *line) {
     if (*line && strcasecmp(line, "s") && strcasecmp(line, "r")) {
         return;
     }
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     k->question = KT_READY;
     k->mail_advance = 0;
     mmm_mail_list(s,
@@ -437,7 +273,7 @@ static void mail_list_answer(Session *s, const char *line) {
 }
 
 static void file_answer(Session *s, KtbbsQuestion question, char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (question == KT_FILE_NEWS) {
         char date[11];
         if (!*line) {
@@ -466,7 +302,7 @@ static void file_answer(Session *s, KtbbsQuestion question, char *line) {
 }
 
 static void telegram_answer(Session *s, KtbbsQuestion question, const char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (question == KT_TELEGRAM_TO && *line) {
         telegram(s, line);
         return;
@@ -483,7 +319,7 @@ static void telegram_answer(Session *s, KtbbsQuestion question, const char *line
 }
 
 static void delete_answer(Session *s, KtbbsQuestion question, const char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (question == KT_DELETE_ID) {
         if (ktbbs_id(line, &k->delete_id)) {
             k->question = KT_DELETE_CONFIRM;
@@ -503,7 +339,7 @@ static void delete_answer(Session *s, KtbbsQuestion question, const char *line) 
 
 /* Even an invalid answer belongs to its prompt. Only idle input may become a command. */
 static int question_line(Session *s, char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     KtbbsQuestion question = k->question;
     if (question == KT_READY) {
         return 0;
@@ -525,7 +361,7 @@ static int question_line(Session *s, char *line) {
     case KT_REPLY_ID:
     case KT_SEARCH_KIND:
     case KT_SEARCH_TEXT:
-        article_answer(s, question, line);
+        ktbbs_reader_answer(s, question, line);
         break;
     case KT_NEWS_DATE:
         news(s, line);
@@ -623,14 +459,14 @@ static int extension(Session *s, char *line, MmmScreen area) {
 
 /* Inline arguments and replies on the following line share the same validation. */
 static void ask(Session *s, KtbbsQuestion question, const char *argument) {
-    kt(s)->question = question;
+    ktbbs_state(s)->question = question;
     if (*argument) {
         question_line(s, (char *)argument);
     }
 }
 
 static void board_line(Session *s, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     uint32_t id;
     if (input.key == '0') {
@@ -643,15 +479,7 @@ static void board_line(Session *s, KtbbsInput input) {
             main_menu(s);
         }
     } else if (input.key == 'L' && m->screen == INDEX_SCREEN) {
-        if (m->next) {
-            if (k->find_active) {
-                find_page(s, m->next);
-            } else {
-                browse(s, BROWSE_FLAT_LIST, m->next, k->reverse);
-            }
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_KT_ARTICLE_END, NULL);
-        }
+        ktbbs_continue_index(s);
     } else if (input.key == 'L' || input.key == 'R') {
         ask(s, input.key == 'L' ? KT_LIST_START : KT_READ_START, input.argument);
     } else if (input.key == 'I') {
@@ -676,7 +504,7 @@ static void board_line(Session *s, KtbbsInput input) {
 }
 
 static void main_key(Session *s, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     const char *arg = input.argument;
     switch (input.key) {
@@ -753,7 +581,7 @@ static void main_key(Session *s, KtbbsInput input) {
 }
 
 static void enter_command(Session *s, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     if (input.key == '0') {
         main_menu(s);
     } else if (input.key == 'W' || input.key == 'R') {
@@ -768,7 +596,7 @@ static void enter_command(Session *s, KtbbsInput input) {
 }
 
 static void article_command(Session *s, const char *line, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     unsigned index;
     uint32_t id;
@@ -784,7 +612,7 @@ static void article_command(Session *s, const char *line, KtbbsInput input) {
 }
 
 static void new_command(Session *s, const char *line, int key) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     unsigned index;
     if (key == '0') {
@@ -802,7 +630,7 @@ static void new_command(Session *s, const char *line, int key) {
 
 /* A zero result lets a named mail or file command try the same input. */
 static int mail_command(Session *s, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     char *arg = (char *)input.argument;
     uint32_t id;
     switch (input.key) {
@@ -840,7 +668,7 @@ static int mail_command(Session *s, KtbbsInput input) {
 }
 
 static int file_command(Session *s, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     char *arg = (char *)input.argument;
     switch (input.key) {
@@ -925,7 +753,7 @@ static void extension_service(Session *s, char *line, int key) {
 }
 
 static void screen_command(Session *s, char *line, KtbbsInput input) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     MmmUi *m = &k->shared;
     switch (m->screen) {
     case MAIN_SCREEN:
@@ -1009,7 +837,7 @@ static void login_command(Session *s, char *line, KtbbsInput input) {
 }
 
 void ktbbs_line(Session *s, char *line) {
-    KtbbsUi *k = kt(s);
+    KtbbsUi *k = ktbbs_state(s);
     int chat = k->shared.screen == CHAT_SCREEN;
     if (!chat && k->question != KT_TELEGRAM_TEXT) {
         line += strspn(line, " \t");
