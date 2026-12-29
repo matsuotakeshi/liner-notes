@@ -252,3 +252,30 @@ session-conference、activity-core、conference-core、batch-core、list-navigat
 transfer-connector-unit、mail-navigation-core。変更した C 6 ファイルでは GCC 16.2 の
 `-fanalyzer` と `-O2 -Wall -Wextra -Werror`、ヘッダを含む 8 ファイルでは整形検査に成功した。
 画面を通した確認は Hosted CI の test-adapters と各 UI の接続試験で行う。
+
+## RTBBS の会員指定、入力と読書位置
+
+- `e8dbea35`、`305f8bae`（整形 `25f86a2f`）。会員管理でコマンド名と引数を分ける。
+  区切りなしと空の引数を区別し、退会の不正な接尾辞も従来の処理に渡す。
+  会員一覧の開始番号、個別指定、現在の記事を省略時に使う操作を表で区別した。
+  ボードの有効性を確認する順序、番号の上限、要求を受けた側での権限確認を維持した。
+- `a8fe3c56`。入力確定後はコマンドと第 1 引数の範囲ごとにエコーと同じ規則を使う。
+  文字ごとに行頭から調べ直す処理を除いた。連続空白を詰めず、本文、秘密入力、
+  `//` と取消、後続のコマンド固有フィールドの扱いを維持した。
+- `64a4aabd`（整形 `6b7c877d`）。新規読書と継続読書で相対移動の数値と位置計算を共有する。
+  符号だけなら 1 件、ゼロや末尾に余分な文字がある場合は再入力とする。
+  メールはメール専用の位置を使う。自動読書の停止、終端表示、継続時の方向更新は呼出元で扱う。
+- `4927d18c`。掲示板に戻るコマンドの判別を独立させた。`BOARDS` は単独、
+  `NOTES` は引数任意、`BOARD` などは空白区切りがある場合だけ画面を切り替える。
+  転送方式、エディタ、メニュー設定の英字変換は共通処理を使う。
+
+Windows UCRT64 で変更の前後に既存試験を実行した。会員管理は board-member-pages、
+member-fields、session-core、activity-core、preference-core、list-navigation-core、
+message-flow-core、form-flow-core、bounded-text の 9 本。入力は terminal-policy、
+terminal-codec、editor-interface、editor-core、session-core、chat-core、message-flow-core、
+ktbbs-input、list-navigation-core、traversal-core、batch-core の 11 本。
+読書は terminal-policy、terminal-codec、traversal-core、mail-navigation-core、session-core、
+board-mail-pages、list-navigation-core、message-flow-core の 8 本。画面判別は入力の 11 本に
+mail-navigation-core を加えた 12 本。いずれも成功した。変更した C ファイル 5 本で
+GCC 16.2 の最適化ビルドと `-fanalyzer`、ヘッダを含む整形検査に成功した。
+これらは接続した端末からの一連の操作を検証する試験とは区別する。
