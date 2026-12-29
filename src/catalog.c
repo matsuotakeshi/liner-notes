@@ -29,8 +29,9 @@ typedef struct {
 static Board boards[CATALOG_MAX + 1];
 static unsigned char guest_posts[CATALOG_MAX + 1];
 void catalog_guest(uint32_t id, int enabled) {
-    if (id <= CATALOG_MAX)
+    if (id <= CATALOG_MAX) {
         guest_posts[id] = (unsigned char)enabled;
+    }
 }
 static Durable changes = {-1, 0, 0}, roles = {-1, 0, 0};
 static uint32_t sigops[CATALOG_MAX + 1];
@@ -214,8 +215,9 @@ int catalog_load(const char *path) {
 }
 
 static int allows(const Acl *a, uint32_t user) {
-    if (members_pending(user))
+    if (members_pending(user)) {
         return 0;
+    }
     if (a->kind == 3) {
         if (!members_name(user)) {
             return 0;
@@ -223,13 +225,17 @@ static int allows(const Acl *a, uint32_t user) {
         MemberAccess access = members_access(user);
         return access.level >= a->level && group_bits_include(access.groups, a->groups);
     }
-    if (a->kind == 1)
+    if (a->kind == 1) {
         return 1;
-    if (a->kind == 2)
+    }
+    if (a->kind == 2) {
         return members_name(user) != NULL;
-    for (unsigned i = 0; i < a->count; i++)
-        if (a->users[i] == user)
+    }
+    for (unsigned i = 0; i < a->count; i++) {
+        if (a->users[i] == user) {
             return 1;
+        }
+    }
     return 0;
 }
 int catalog_known(uint32_t id) {
@@ -239,20 +245,25 @@ int catalog_exists(uint32_t id) {
     return catalog_known(id) && !policy_deleted(id);
 }
 int catalog_under(uint32_t id, uint32_t parent) {
-    if (!catalog_exists(id) || !catalog_exists(parent))
+    if (!catalog_exists(id) || !catalog_exists(parent)) {
         return 0;
-    for (uint32_t n = id; n; n = boards[n].parent)
-        if (n == parent)
+    }
+    for (uint32_t n = id; n; n = boards[n].parent) {
+        if (n == parent) {
             return 1;
+        }
+    }
     return 0;
 }
 int catalog_sigop(uint32_t id, uint32_t user) {
     if (!catalog_exists(id) || !user || !members_approved(user) || moderation_suspended(user)) {
         return 0;
     }
-    for (uint32_t n = id; n; n = boards[n].parent)
-        if (catalog_exists(n) && sigops[n] == user)
+    for (uint32_t n = id; n; n = boards[n].parent) {
+        if (catalog_exists(n) && sigops[n] == user) {
             return 1;
+        }
+    }
     return 0;
 }
 /* Group numbers in parsed requirements and validated moves are 1..100. */
@@ -271,21 +282,26 @@ int catalog_manage(uint32_t id, uint32_t user) {
     return catalog_exists(id) && (moderation_admin(user) || catalog_sigop(id, user));
 }
 int catalog_visible(uint32_t id, uint32_t user) {
-    if (!catalog_exists(id))
+    if (!catalog_exists(id)) {
         return 0;
-    if (catalog_sigop(id, user))
+    }
+    if (catalog_sigop(id, user)) {
         return 1;
-    for (uint32_t n = id; n; n = boards[n].parent)
-        if (!allows(&boards[n].read, user))
+    }
+    for (uint32_t n = id; n; n = boards[n].parent) {
+        if (!allows(&boards[n].read, user)) {
             return 0;
+        }
+    }
     return 1;
 }
 int catalog_read(uint32_t id, uint32_t user) {
     return catalog_visible(id, user) && !policy_locked(id, user);
 }
 int catalog_write(uint32_t id, uint32_t user) {
-    if (!catalog_exists(id) || policy_menu(id))
+    if (!catalog_exists(id) || policy_menu(id)) {
         return 0;
+    }
     return catalog_sigop(id, user) ||
            ((!members_enabled() || members_name(user) || guest_posts[id]) &&
             catalog_read(id, user) && allows(&boards[id].write, user));
@@ -338,12 +354,14 @@ static uint32_t next_sibling(uint32_t parent, uint32_t after) {
 
 uint32_t catalog_next(uint32_t id) {
     uint32_t child = next_sibling(id, 0);
-    if (child)
+    if (child) {
         return child;
+    }
     while (id) {
         uint32_t next = next_sibling(boards[id].parent, id);
-        if (next)
+        if (next) {
             return next;
+        }
         id = boards[id].parent;
     }
     return 0;
@@ -386,29 +404,34 @@ int catalog_role_set(uint32_t id, uint32_t user, uint32_t actor, uint32_t *previ
     if ((!moderation_admin(actor) &&
          !(catalog_exists(id) && catalog_sigop(boards[id].parent, actor))) ||
         !catalog_exists(id) ||
-        (user && (!members_name(user) || members_pending(user) || moderation_suspended(user))))
+        (user && (!members_name(user) || members_pending(user) || moderation_suspended(user)))) {
         return 0;
+    }
     *previous = sigops[id];
-    if (user == *previous)
+    if (user == *previous) {
         return 2;
+    }
     DurableRow row = {0};
     row.kind = 'S';
     row.actor = actor;
     row.target = id;
     snprintf(row.text, sizeof(row.text), "%u", user);
-    if (!dj_append(&roles, &row))
+    if (!dj_append(&roles, &row)) {
         return -1;
+    }
     return role_apply(NULL, &row) ? 1 : -1;
 }
 int catalog_storage_broken(void) {
     return changes.broken || roles.broken;
 }
 int catalog_role_get(uint32_t board, uint32_t *user) {
-    if (!user)
+    if (!user) {
         return 0;
+    }
     *user = 0;
-    if (catalog_storage_broken() || !catalog_exists(board))
+    if (catalog_storage_broken() || !catalog_exists(board)) {
         return 0;
+    }
     *user = sigops[board];
     return 1;
 }
@@ -416,8 +439,9 @@ int catalog_open_changes(const char *base) {
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s.catalog", base);
     if (n <= 0 || (size_t)n >= sizeof(path) ||
-        !dj_open(&changes, path, "LNCAT001", change_apply, NULL))
+        !dj_open(&changes, path, "LNCAT001", change_apply, NULL)) {
         return 0;
+    }
     memset(sigops, 0, sizeof(sigops));
     n = snprintf(path, sizeof(path), "%s.sigops", base);
     return n > 0 && (size_t)n < sizeof(path) && dj_open(&roles, path, "LNSIG001", role_apply, NULL);
@@ -428,8 +452,9 @@ void catalog_close_changes(void) {
 }
 int catalog_set(uint32_t actor, const char *text, uint32_t *id) {
     unsigned long proposed = strtoul(text, NULL, 10);
-    if (proposed > ln_limit("BOARDS", CATALOG_MAX) && !catalog_known((uint32_t)proposed))
+    if (proposed > ln_limit("BOARDS", CATALOG_MAX) && !catalog_known((uint32_t)proposed)) {
         return 0;
+    }
     Board board;
     if (!members_name(actor) || !decode_change(text, &board, id) || policy_deleted(*id)) {
         return 0;
@@ -448,8 +473,9 @@ int catalog_set(uint32_t actor, const char *text, uint32_t *id) {
     row.actor = actor;
     row.target = *id;
     strcpy(row.text, text);
-    if (!dj_append(&changes, &row))
+    if (!dj_append(&changes, &row)) {
         return -1;
+    }
     return change_apply(NULL, &row) ? 1 : -1;
 }
 static void copy_config(uint32_t id, const Board *board, CatalogConfig *out) {
