@@ -215,17 +215,55 @@ void ktbbs_key(Session *s, unsigned char ch) {
     mmm_prompt(s);
 }
 
+/* A selected row is consumed before submission. Even a busy worker must
+ * not turn the same Enter key into a request for another page. */
+static int read_mail_row(Session *s, KtbbsUi *k) {
+    if (k->mail_at >= k->mail_count) {
+        return 0;
+    }
+    uint32_t id = k->mail_rows[k->mail_at++];
+    mmm_mail_numbered(s, MMM_MAIL_READ, id);
+    return 1;
+}
+
 void ktbbs_mail_page(Session *s, const MailPage *page) {
     KtbbsUi *k = kt(s);
-    k->mail_count = page->count;
+    _Static_assert(sizeof(k->mail_rows) / sizeof(k->mail_rows[0]) >=
+                       sizeof(page->rows) / sizeof(page->rows[0]),
+                   "mail navigation must fit a full page");
     k->mail_at = 0;
+    if (page->count > sizeof(page->rows) / sizeof(page->rows[0])) {
+        /* The shared mail renderer reports the invalid page. Drop stale selections. */
+        k->mail_count = 0;
+        k->mail_advance = 0;
+        return;
+    }
+    k->mail_count = page->count;
     for (unsigned i = 0; i < page->count; i++) {
         k->mail_rows[i] = page->rows[i].id;
     }
-    if (k->mail_advance && k->mail_count) {
-        mmm_mail_numbered(s, MMM_MAIL_READ, k->mail_rows[k->mail_at++]);
+    if (k->mail_advance) {
+        read_mail_row(s, k);
     }
     k->mail_advance = 0;
+}
+
+static void mail_next(Session *s) {
+    KtbbsUi *k = kt(s);
+    MmmUi *m = &k->shared;
+    if (read_mail_row(s, k)) {
+        return;
+    }
+    if (k->mail_count && !m->service_next) {
+        session_display_menu_or_notice(s, DISPLAY_KT_MAIL_END, NULL);
+        return;
+    }
+    k->mail_advance = 1;
+    if (k->mail_count) {
+        mmm_mail_list(s, m->mail_mode, m->service_next);
+    } else {
+        mmm_mail_list(s, MAIL_LIST_ALL, 0);
+    }
 }
 
 void ktbbs_mail_read(Session *s, uint32_t id) {
@@ -519,20 +557,6 @@ static int question_line(Session *s, char *line) {
         return 0;
     }
     return 1;
-}
-
-static void mail_next(Session *s) {
-    KtbbsUi *k = kt(s);
-    MmmUi *m = &k->shared;
-    if (k->mail_at < k->mail_count) {
-        mmm_mail_numbered(s, MMM_MAIL_READ, k->mail_rows[k->mail_at++]);
-    } else if (!k->mail_count || m->service_next) {
-        k->mail_advance = 1;
-        mmm_mail_list(s, k->mail_count ? m->mail_mode : MAIL_LIST_ALL,
-                      k->mail_count ? m->service_next : 0);
-    } else {
-        session_display_menu_or_notice(s, DISPLAY_KT_MAIL_END, NULL);
-    }
 }
 
 static int named_command(Session *s, MmmScreen area, char *name, char *argument) {
