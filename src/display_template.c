@@ -289,6 +289,40 @@ static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
     return fail(parser, "unknown control macro");
 }
 
+/* Check the schema even in hidden branches. Validation has no runtime values. */
+static int begin_condition(DisplayParser *parser, const char *name, size_t length) {
+    const DisplayValue *flag = field(parser, name, length);
+    if (!flag || flag->type != DISPLAY_FLAG) {
+        return fail(parser, "unknown condition flag");
+    }
+    if (parser->depth == DISPLAY_CONDITION_DEPTH) {
+        return fail(parser, "conditions nested too deeply");
+    }
+    int condition = parser->output && flag->value.flag != 0;
+    parser->branches[parser->depth++] = (DisplayBranch){parser->visible, condition, 0};
+    parser->visible = parser->visible && condition;
+    return 1;
+}
+
+/* ELSE switches within the parent visibility, ENDIF restores it and pops the frame. */
+static int advance_condition(DisplayParser *parser, int alternative) {
+    if (!parser->depth) {
+        return fail(parser, "condition terminator without IF");
+    }
+    DisplayBranch *branch = &parser->branches[parser->depth - 1];
+    if (alternative) {
+        if (branch->alternative) {
+            return fail(parser, "duplicate ELSE");
+        }
+        branch->alternative = 1;
+        parser->visible = branch->parent && !branch->condition;
+    } else {
+        parser->visible = branch->parent;
+        parser->depth--;
+    }
+    return 1;
+}
+
 static int control(DisplayParser *parser, const char *key, size_t size) {
     if (size > 6 && !memcmp(key, "STYLE ", 6)) {
         int role = display_style_role(key + 6, size - 6);
@@ -308,34 +342,11 @@ static int control(DisplayParser *parser, const char *key, size_t size) {
         return parser->column >= width || spaces(parser, width - parser->column, '-');
     }
     if (size > 3 && !memcmp(key, "IF ", 3)) {
-        const DisplayValue *flag = field(parser, key + 3, size - 3);
-        if (!flag || flag->type != DISPLAY_FLAG) {
-            return fail(parser, "unknown condition flag");
-        }
-        if (parser->depth == DISPLAY_CONDITION_DEPTH) {
-            return fail(parser, "conditions nested too deeply");
-        }
-        int condition = parser->output && flag->value.flag != 0;
-        parser->branches[parser->depth++] = (DisplayBranch){parser->visible, condition, 0};
-        parser->visible = parser->visible && condition;
-        return 1;
+        return begin_condition(parser, key + 3, size - 3);
     }
-    if (equals(key, size, "ELSE") || equals(key, size, "ENDIF")) {
-        if (!parser->depth) {
-            return fail(parser, "condition terminator without IF");
-        }
-        DisplayBranch *branch = &parser->branches[parser->depth - 1];
-        if (equals(key, size, "ELSE")) {
-            if (branch->alternative) {
-                return fail(parser, "duplicate ELSE");
-            }
-            branch->alternative = 1;
-            parser->visible = branch->parent && !branch->condition;
-        } else {
-            parser->visible = branch->parent;
-            parser->depth--;
-        }
-        return 1;
+    int alternative = equals(key, size, "ELSE");
+    if (alternative || equals(key, size, "ENDIF")) {
+        return advance_condition(parser, alternative);
     }
     if (equals(key, size, "BELL")) {
         return !parser->caps.bell || append(parser, "\a", 1);
