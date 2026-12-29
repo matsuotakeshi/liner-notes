@@ -119,28 +119,30 @@ static void selection(void) {
     p = mail_navigation_move(&s, READER_BACKWARD, 0, UINT32_MAX);
     assert(!p.cursor);
 }
+static void draft_delivery_cases(int e, unsigned recipient, unsigned *cases) {
+    for (unsigned id = 0; id < 2; id++)
+        for (unsigned revision = 0; revision < 2; revision++) {
+            MailDraftEffect expected = MAIL_DRAFT_KEEP;
+            if ((e == MAIL_EVENT_BEGIN || e == MAIL_EVENT_REPLY || e == MAIL_EVENT_RESUME) &&
+                recipient)
+                expected = MAIL_DRAFT_OPEN;
+            if (e == MAIL_EVENT_ATTACH && recipient)
+                expected = MAIL_DRAFT_ATTACH;
+            if (e == MAIL_EVENT_SAVE && revision)
+                expected = MAIL_DRAFT_SAVED;
+            if (e == MAIL_EVENT_SEND)
+                expected = id ? MAIL_DRAFT_SENT : MAIL_DRAFT_RETRY;
+            assert(mail_draft_effect((MailSessionEvent)e, recipient ? UINT32_MAX : 0,
+                                     id ? UINT32_MAX : 0, revision ? UINT32_MAX : 0) == expected);
+            (*cases)++;
+        }
+}
+
 static void drafts(void) {
     unsigned cases = 0;
     for (int e = MAIL_EVENT_OTHER; e <= MAIL_EVENT_ATTACH; e++)
         for (unsigned recipient = 0; recipient < 2; recipient++)
-            for (unsigned id = 0; id < 2; id++)
-                for (unsigned revision = 0; revision < 2; revision++) {
-                    MailDraftEffect expected = MAIL_DRAFT_KEEP;
-                    if ((e == MAIL_EVENT_BEGIN || e == MAIL_EVENT_REPLY ||
-                         e == MAIL_EVENT_RESUME) &&
-                        recipient)
-                        expected = MAIL_DRAFT_OPEN;
-                    if (e == MAIL_EVENT_ATTACH && recipient)
-                        expected = MAIL_DRAFT_ATTACH;
-                    if (e == MAIL_EVENT_SAVE && revision)
-                        expected = MAIL_DRAFT_SAVED;
-                    if (e == MAIL_EVENT_SEND)
-                        expected = id ? MAIL_DRAFT_SENT : MAIL_DRAFT_RETRY;
-                    assert(mail_draft_effect((MailSessionEvent)e, recipient ? UINT32_MAX : 0,
-                                             id ? UINT32_MAX : 0,
-                                             revision ? UINT32_MAX : 0) == expected);
-                    cases++;
-                }
+            draft_delivery_cases(e, recipient, &cases);
     assert(cases == 80);
 }
 int main(void) {

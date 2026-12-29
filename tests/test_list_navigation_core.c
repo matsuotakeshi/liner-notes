@@ -3,54 +3,48 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-static void reports(void) {
-    const char *names[] = {"",          "BOARDLOG",    "USERLOG", "USERTABLE", "FILEHISTORY",
-                           "FILESTATS", "BOARDACCESS", "FILETYPE"};
-    unsigned cases = 0;
-    for (int kind = REPORT_BOARDLOG; kind <= REPORT_FILETEXT; kind++)
-        for (int all = 0; all < 2; all++) {
-            ReportNavigation r = {.next = 8};
-            char actual[96], expected[96];
-            report_navigation_begin(&r, (ReportKind)kind, 42, all);
-            assert(r.next == 8 && r.pending);
-            report_navigation_complete(&r, 1, 19);
-            assert(!r.pending && r.next == 19);
-            if (kind == REPORT_BOARDLOG)
-                strcpy(expected, "BOARDLOG 19");
-            else
-                snprintf(expected, sizeof(expected), all ? "%s ALL 19" : "%s 42 19", names[kind]);
-            assert(report_navigation_command(&r, actual, sizeof(actual)) &&
-                   !strcmp(actual, expected));
-            if (kind == REPORT_USERLOG || kind == REPORT_USERTABLE || kind == REPORT_FILEHISTORY ||
-                kind == REPORT_FILESTATS) {
-                ReportArguments fields;
-                assert(report_arguments_parse(strchr(actual, ' ') + 1, 1, &fields));
-                assert(fields.target == (all ? 0u : 42u) && fields.all == all);
-                assert(fields.cursor == 19);
-            }
-            for (size_t n = 0; n <= strlen(expected); n++) {
-                strcpy(actual, "sentinel");
-                assert(!report_navigation_command(&r, actual, n));
-                if (n)
-                    assert(!actual[0]);
-                else
-                    assert(!strcmp(actual, "sentinel"));
-            }
-            r.pending = 1;
-            int affected = report_navigation_access_refresh(&r);
-            assert(affected == (kind == REPORT_BOARDACCESS) && r.pending);
-            if (affected)
-                assert(r.kind == REPORT_NONE && !r.next);
-            else
-                assert(r.kind == (ReportKind)kind && r.next == 19);
-            report_navigation_clear(&r);
-            assert(r.kind == REPORT_NONE && !r.next && r.pending);
-            report_navigation_complete(&r, 1, 23);
-            assert(r.kind == REPORT_NONE && r.next == 23 && !r.pending);
-            assert(!report_navigation_command(&r, actual, sizeof(actual)) && !actual[0]);
-            cases++;
-        }
-    assert(cases == 14);
+static void check_report_command(int kind, int all, const char *name) {
+    ReportNavigation r = {.next = 8};
+    char actual[96], expected[96];
+    report_navigation_begin(&r, (ReportKind)kind, 42, all);
+    assert(r.next == 8 && r.pending);
+    report_navigation_complete(&r, 1, 19);
+    assert(!r.pending && r.next == 19);
+    if (kind == REPORT_BOARDLOG)
+        strcpy(expected, "BOARDLOG 19");
+    else
+        snprintf(expected, sizeof(expected), all ? "%s ALL 19" : "%s 42 19", name);
+    assert(report_navigation_command(&r, actual, sizeof(actual)) && !strcmp(actual, expected));
+    if (kind == REPORT_USERLOG || kind == REPORT_USERTABLE || kind == REPORT_FILEHISTORY ||
+        kind == REPORT_FILESTATS) {
+        ReportArguments fields;
+        assert(report_arguments_parse(strchr(actual, ' ') + 1, 1, &fields));
+        assert(fields.target == (all ? 0u : 42u) && fields.all == all);
+        assert(fields.cursor == 19);
+    }
+    for (size_t n = 0; n <= strlen(expected); n++) {
+        strcpy(actual, "sentinel");
+        assert(!report_navigation_command(&r, actual, n));
+        if (n)
+            assert(!actual[0]);
+        else
+            assert(!strcmp(actual, "sentinel"));
+    }
+    r.pending = 1;
+    int affected = report_navigation_access_refresh(&r);
+    assert(affected == (kind == REPORT_BOARDACCESS) && r.pending);
+    if (affected)
+        assert(r.kind == REPORT_NONE && !r.next);
+    else
+        assert(r.kind == (ReportKind)kind && r.next == 19);
+    report_navigation_clear(&r);
+    assert(r.kind == REPORT_NONE && !r.next && r.pending);
+    report_navigation_complete(&r, 1, 23);
+    assert(r.kind == REPORT_NONE && r.next == 23 && !r.pending);
+    assert(!report_navigation_command(&r, actual, sizeof(actual)) && !actual[0]);
+}
+
+static void report_continuations(void) {
     struct {
         const char *text;
         int allow, found;
@@ -72,6 +66,19 @@ static void reports(void) {
         assert(!r.pending && r.next == p.next &&
                r.kind == (p.found ? REPORT_FILETEXT : REPORT_NONE));
     }
+}
+
+static void reports(void) {
+    const char *names[] = {"",          "BOARDLOG",    "USERLOG", "USERTABLE", "FILEHISTORY",
+                           "FILESTATS", "BOARDACCESS", "FILETYPE"};
+    unsigned cases = 0;
+    for (int kind = REPORT_BOARDLOG; kind <= REPORT_FILETEXT; kind++)
+        for (int all = 0; all < 2; all++) {
+            check_report_command(kind, all, names[kind]);
+            cases++;
+        }
+    assert(cases == 14);
+    report_continuations();
 }
 static void profiles(void) {
     ProfileWalk w = {.active = 1}, other = {0};
