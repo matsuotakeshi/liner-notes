@@ -9,7 +9,7 @@
 int session_check_start_request(OperationRequest *request, CheckTraversal *check, const char *kind,
                                 uint32_t board) {
     unsigned number = check_traversal_select(check, kind, board);
-    if (number >= 3) {
+    if (number >= CHECK_TARGET_INVALID) {
         return 0;
     }
     request->op = '}';
@@ -23,12 +23,13 @@ void session_check_page_request(OperationRequest *request, const CheckTraversal 
     request->since = check->since;
     request->until = check->until;
     request->cursor = check->cursor;
-    if (check->active == 1) {
+    unsigned kind = check_traversal_kind(check);
+    if (kind == CHECK_TARGET_ARTICLES) {
         request->op = 'Z';
         request->action = EXTRA_NEWS;
         request->scope = check->scope;
         strcpy(request->title, "CHECK");
-    } else if (check->active == 2) {
+    } else if (kind == CHECK_TARGET_MAIL) {
         request->op = 'm';
         request->action = 'L';
         request->number = MAIL_LIST_NEWS;

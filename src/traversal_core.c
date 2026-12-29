@@ -47,7 +47,7 @@ void check_traversal_begin(CheckTraversal *c, unsigned kind, uint64_t since, uin
     c->active = (int)kind + 1;
     c->since = since;
     c->until = until;
-    c->cursor = c->active == 1 ? 1 : 0;
+    c->cursor = check_traversal_kind(c) == CHECK_TARGET_ARTICLES ? 1 : 0;
     c->finished = 0;
 }
 void check_traversal_page(CheckTraversal *c, int has_end, uint32_t next) {
@@ -60,7 +60,7 @@ int check_traversal_commit(const CheckTraversal *c, CheckCommit *out) {
     if (!c->active || !c->finished) {
         return 0;
     }
-    out->kind = (unsigned)c->active - 1;
+    out->kind = check_traversal_kind(c);
     out->until = c->until;
     memcpy(out->key, c->key, sizeof(out->key));
     return 1;

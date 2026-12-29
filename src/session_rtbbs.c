@@ -343,7 +343,8 @@ void session_rtbbs_prepare_request(Session *s, OperationRequest *q) {
     if (q != &rtbbs(s)->reading.scan) {
         q->board = s->core.board;
     }
-    if (q->op == 'Z' && q->until && rtbbs(s)->reading.check.active == 1) {
+    if (q->op == 'Z' && q->until &&
+        check_traversal_kind(&rtbbs(s)->reading.check) == CHECK_TARGET_ARTICLES) {
         q->board = rtbbs(s)->reading.check.board;
     }
     if (q->op == 'v') {

@@ -1,7 +1,9 @@
 #ifndef TRAVERSAL_CORE_H
 #define TRAVERSAL_CORE_H
 #include <stdint.h>
-/* Session-owned values. No UI, worker, persistence or authorization dependency. */
+/** @file
+ * @brief Session-owned reader and checkpoint windows. No UI, storage or ACL decisions.
+ */
 typedef struct {
     int active, automatic, cancel_pending;
 } ReaderState;
@@ -16,12 +18,30 @@ void reader_stop(ReaderState *, int pending);
 int reader_cancel_completion(ReaderState *, int sequence);
 void reader_complete(ReaderState *, int sequence, int selected, int failed);
 
+/* Public CHECK selectors match the first three MemberCheckKind values.
+ * Other checkpoint kinds are private to their respective scan commands. */
+enum {
+    CHECK_TARGET_ARTICLES = 0,
+    CHECK_TARGET_MAIL = 1,
+    CHECK_TARGET_FILES = 2,
+    CHECK_TARGET_INVALID = 3
+};
 typedef struct {
     char key[80];
     int scope, automatic, committing, active, pending, finished;
     uint32_t board, cursor;
     uint64_t since, until;
 } CheckTraversal;
+
+/**
+ * @brief Convert the active window to a zero-based CHECK service number.
+ * @param[in] check Borrowed session state, including inactive windows.
+ * @return The service number, or CHECK_TARGET_INVALID if no window is active.
+ */
+static inline unsigned check_traversal_kind(const CheckTraversal *check) {
+    return check->active ? (unsigned)check->active - 1 : CHECK_TARGET_INVALID;
+}
+
 typedef struct {
     unsigned kind;
     uint64_t until;
