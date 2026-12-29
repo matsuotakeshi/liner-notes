@@ -18,7 +18,9 @@ from webui.app import create_app, MAX_EVENT_STREAMS, WebSession
 from webui.bbs_transport import Bridge, BridgeError
 
 
-class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
+class SessionFixture(unittest.IsolatedAsyncioTestCase):
+    web_options = {}
+
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -30,6 +32,7 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 'origin': 'http://example.test',
                 'secure_cookies': False,
                 'spool': tmp.name,
+                **self.web_options,
                 'link_control_socket': str(Path(tmp.name) / 'control.sock'),
             },
             'bbs': {'host': 'unused', 'port': 1},
@@ -65,6 +68,35 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             json={'login': 'alice', 'password': 'fixture-password'},
         )
 
+    def install_dialogue(self, game_error=False):
+        async def exchange(command):
+            if command == 'LOGIN alice':
+                self.bridge.state.update(secret=1, password_mode=97)
+            elif command == 'fixture-password':
+                self.bridge.state.update(user=1, username='alice', secret=0, password_mode=0)
+            elif command == 'GAMES' and game_error:
+                raise ConnectionError('fixture')
+            return {'state': dict(self.bridge.state), 'text': ''}
+
+        self.bridge.exchange = exchange
+
+    async def member_headers(self):
+        self.install_dialogue()
+        reply = await self.auth()
+        self.assertEqual(reply.status, 200)
+        return {
+            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
+            'X-CSRF-Token': (await reply.json())['csrf'],
+        }
+
+    async def upload_headers(self):
+        return {
+            **await self.member_headers(),
+            'X-File-Name': base64.b64encode(b'note.txt').decode(),
+        }
+
+
+class TestSessionLifetime(SessionFixture):
     async def test_registration_validation_reports_the_field_without_contacting_the_bbs(self):
         self.bridge.exchange = AsyncMock()
         for login, password, code in (
@@ -84,18 +116,6 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload['code'], code)
                 self.assertNotIn(password, payload['error'])
         self.bridge.exchange.assert_not_awaited()
-
-    def install_dialogue(self, game_error=False):
-        async def exchange(command):
-            if command == 'LOGIN alice':
-                self.bridge.state.update(secret=1, password_mode=97)
-            elif command == 'fixture-password':
-                self.bridge.state.update(user=1, username='alice', secret=0, password_mode=0)
-            elif command == 'GAMES' and game_error:
-                raise ConnectionError('fixture')
-            return {'state': dict(self.bridge.state), 'text': ''}
-
-        self.bridge.exchange = exchange
 
     async def test_link_control_checks_current_member_at_handoff(self):
         ident, session = next(iter(self.app['sessions'].items()))
@@ -241,21 +261,6 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await result.json())['state']['user'])
         self.assertFalse(self.app['sessions'])
         self.assertTrue(self.bridge.closed)
-
-    async def member_headers(self):
-        self.install_dialogue()
-        reply = await self.auth()
-        self.assertEqual(reply.status, 200)
-        return {
-            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
-            'X-CSRF-Token': (await reply.json())['csrf'],
-        }
-
-    async def upload_headers(self):
-        return {
-            **await self.member_headers(),
-            'X-File-Name': base64.b64encode(b'note.txt').decode(),
-        }
 
     async def test_upload_headers_fail_before_admission(self):
         headers = await self.upload_headers()
