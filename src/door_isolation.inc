@@ -10,8 +10,9 @@ static int area_enabled(void) {
 int doors_areapc88_config(const char *path) {
 #ifdef __FreeBSD__
     if (!path || path[0] != '/' || strlen(path) >= sizeof(area_socket) ||
-        !strcmp(path, isolation_socket))
+        !strcmp(path, isolation_socket)) {
         return 0;
+    }
     strcpy(area_socket, path);
     return 1;
 #else
@@ -21,8 +22,9 @@ int doors_areapc88_config(const char *path) {
 }
 int doors_isolation_config(const char *path) {
     if (!path || path[0] != '/' || strlen(path) >= sizeof(isolation_socket) ||
-        (area_enabled() && !strcmp(path, area_socket)))
+        (area_enabled() && !strcmp(path, area_socket))) {
         return 0;
+    }
     strcpy(isolation_socket, path);
     return 1;
 }
@@ -46,8 +48,9 @@ static Door *isolated_start(const DoorSpec *g, unsigned level, uint32_t user, co
                                   .slots = g->slots};
     int fd;
     int master = door_service_start(request.area ? area_socket : isolation_socket, &request, &fd);
-    if (master < 0)
+    if (master < 0) {
         return NULL;
+    }
     Door *d = calloc(1, sizeof(*d));
     if (!d) {
         door_launch_diagnostic("isolation-allocation", errno);

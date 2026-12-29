@@ -26,9 +26,11 @@ static void require(int ok, const char *label) {
 
 static unsigned open_count(void) {
     unsigned count = 0;
-    for (int i = 0; i < 256; i++)
-        if (fcntl(i, F_GETFD) >= 0)
+    for (int i = 0; i < 256; i++) {
+        if (fcntl(i, F_GETFD) >= 0) {
             count++;
+        }
+    }
     return count;
 }
 
@@ -52,8 +54,9 @@ static void exchange(const char *reply, int right, unsigned rights, const char *
         header->cmsg_level = SOL_SOCKET;
         header->cmsg_type = SCM_RIGHTS;
         header->cmsg_len = CMSG_LEN(rights * sizeof(int));
-        for (unsigned i = 0; i < rights; i++)
+        for (unsigned i = 0; i < rights; i++) {
             memcpy(CMSG_DATA(header) + i * sizeof(int), &right, sizeof(right));
+        }
     }
     require(sendmsg(channel[0], &msg, 0) == (ssize_t)bytes.iov_len, "sendmsg");
     require(shutdown(channel[0], SHUT_WR) == 0, "sender shutdown");
@@ -61,10 +64,11 @@ static void exchange(const char *reply, int right, unsigned rights, const char *
     DoorHandoff report;
     int received = door_receive_pty(channel[1], &report);
     if (failure) {
-        if (received >= 0 || !report.failure || strcmp(report.failure, failure))
+        if (received >= 0 || !report.failure || strcmp(report.failure, failure)) {
             fprintf(stderr, "expected=%s actual=%s received=%ld fds=%d flags=%d\n", failure,
                     report.failure ? report.failure : "success", (long)report.received,
                     report.count, report.flags);
+        }
         require(received < 0 && report.failure && !strcmp(report.failure, failure),
                 "reply/descriptor rejection");
     } else {
