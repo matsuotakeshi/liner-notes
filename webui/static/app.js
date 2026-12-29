@@ -734,53 +734,55 @@ function boardPath(board, byId) {
   }
   return path.reverse();
 }
-function boardList(items, handler) {
-  const byId = new Map(boards.map((b) => [+b.id, b]));
+function boardListRow({ symbol, title, detail, unread, active = false, onClick }) {
   return el(
-    'div',
-    { class: 'list' },
-    items.length
-      ? items.map((b) =>
-          el(
-            'button',
-            {
-              class: 'list-item' + (+b.id === selectedBoard ? ' active' : ''),
-              onClick: () => handler(b),
-            },
-            el('span', { class: 'board-symbol' }, '#'),
-            el(
-              'span',
-              { class: 'item-copy' },
-              el(
-                'strong',
-                {},
-                boardPath(b, byId)
-                  .map((node) => node.title)
-                  .join(' / '),
-              ),
-              el(
-                'small',
-                {},
-                '#' +
-                  b.id +
-                  ' · ' +
-                  (b.write === 'yes'
-                    ? lang === 'ja'
-                      ? '投稿できます'
-                      : 'Posting allowed'
-                    : lang === 'ja'
-                      ? '閲覧'
-                      : 'Read only'),
-              ),
-            ),
-            +b.unread
-              ? el('span', { class: 'badge' }, b.unread)
-              : el('span', { class: 'muted' }, '›'),
-          ),
-        )
-      : empty(),
+    'button',
+    { class: 'list-item' + (active ? ' active' : ''), onClick },
+    el('span', { class: 'board-symbol' }, symbol),
+    el('span', { class: 'item-copy' }, el('strong', {}, title), el('small', {}, detail)),
+    +unread ? el('span', { class: 'badge' }, unread) : el('span', { class: 'muted' }, '›'),
   );
 }
+
+function boardList(items) {
+  const byId = new Map(items.map((b) => [+b.id, b]));
+  const rows = items.map((b) => {
+    const posting = b.write === 'yes';
+    const access = posting
+      ? lang === 'ja'
+        ? '投稿できます'
+        : 'Posting allowed'
+      : lang === 'ja'
+        ? '閲覧'
+        : 'Read only';
+    return boardListRow({
+      symbol: '#',
+      title: boardPath(b, byId)
+        .map((node) => node.title)
+        .join(' / '),
+      detail: '#' + b.id + ' · ' + access,
+      unread: b.unread,
+      active: +b.id === selectedBoard,
+      onClick: () => openBoard(b),
+    });
+  });
+  return el('div', { class: 'list' }, rows.length ? rows : empty());
+}
+
+function noteList(items) {
+  const rows = items.map((n) =>
+    boardListRow({
+      symbol: '▤',
+      title: n.title,
+      detail:
+        n.updated + ' · #' + n.id + ' · ' + n.replies + ' ' + (lang === 'ja' ? '返信' : 'replies'),
+      unread: n.unread,
+      onClick: () => readArticle(n.id),
+    }),
+  );
+  return el('div', { class: 'list' }, rows.length ? rows : empty());
+}
+
 async function loadBoards() {
   let cursor = 1,
     r;
@@ -883,7 +885,7 @@ async function home() {
           el('h2', {}, t('recent')),
           button(t('board') + ' →', () => navigate('board'), 'text-button'),
         ),
-        card(boardList(boards, (b) => openBoard(b))),
+        card(boardList(boards)),
       ),
       el(
         'aside',
@@ -932,7 +934,7 @@ async function boardPage(cursor = 1) {
         el(
           'div',
           { class: 'board-picker' },
-          boardList(boards, (b) => openBoard(b)),
+          boardList(boards),
         ),
       ),
       el(
@@ -944,40 +946,7 @@ async function boardPage(cursor = 1) {
           el('h2', {}, selectedTitle || '#' + selectedBoard),
           button(t('refresh'), () => boardPage(), 'text-button'),
         ),
-        card(
-          el(
-            'div',
-            { class: 'list' },
-            notes.length
-              ? notes.map((n) =>
-                  el(
-                    'button',
-                    { class: 'list-item', onClick: () => readArticle(n.id) },
-                    el('span', { class: 'board-symbol' }, '▤'),
-                    el(
-                      'span',
-                      { class: 'item-copy' },
-                      el('strong', {}, n.title),
-                      el(
-                        'small',
-                        {},
-                        n.updated +
-                          ' · #' +
-                          n.id +
-                          ' · ' +
-                          n.replies +
-                          ' ' +
-                          (lang === 'ja' ? '返信' : 'replies'),
-                      ),
-                    ),
-                    +n.unread
-                      ? el('span', { class: 'badge' }, n.unread)
-                      : el('span', { class: 'muted' }, '›'),
-                  ),
-                )
-              : empty(),
-          ),
-        ),
+        card(noteList(notes)),
         next ? button(t('more') + ' →', () => boardPage(next)) : null,
       ),
     ),
