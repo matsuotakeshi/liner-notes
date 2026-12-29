@@ -154,6 +154,14 @@ static int reset_positions(const MemberActor *own, uint64_t stamp) {
            member_core_sequencer_set(own, MEMBER_CHECK_VS, stamp) == MEMBER_CORE_OK;
 }
 
+/** A VS position can target a menu, unlike the automatic scan list.
+ * Check live access both at selection and for every write in the savepoint. */
+static ArticleOutcome position_access(const ArticleActor *actor, uint32_t board) {
+    ArticleBoardEntry entry;
+    ArticleOutcome result = article_enter_board(actor, board, &entry);
+    return result == ARTICLE_OK && entry.password_board ? ARTICLE_BOARD_DENIED : result;
+}
+
 static int update_positions(const BoardRequest *q, const ArticleActor *actor, uint64_t fallback) {
     int subtree = q->action == VS_POINTER && q->scope;
     uint32_t start = subtree ? 1 : q->number;
@@ -164,9 +172,8 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
         if (board != q->number && (!catalog_exists(board) || !catalog_under(board, q->number))) {
             continue;
         }
-        ArticleBoardEntry entry;
-        ArticleOutcome access = article_enter_board(actor, board, &entry);
-        if (access == ARTICLE_BOARD_DENIED || (access == ARTICLE_OK && entry.password_board)) {
+        ArticleOutcome access = position_access(actor, board);
+        if (access == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (access != ARTICLE_OK) {
@@ -245,10 +252,9 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
 
     uint32_t board = q->number;
     if (board) {
-        ArticleBoardEntry entry;
-        ArticleOutcome result = article_enter_board(&actor, board, &entry);
-        if (result != ARTICLE_OK || entry.password_board) {
-            board_post_result(result == ARTICLE_OK ? ARTICLE_BOARD_DENIED : result, r);
+        ArticleOutcome result = position_access(&actor, board);
+        if (result != ARTICLE_OK) {
+            board_post_result(result, r);
             return;
         }
     }
