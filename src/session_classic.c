@@ -564,7 +564,8 @@ static int classic_reader_key(Session *s, const char *line) {
     if (!*line || !strcmp(line, "P") || !strcmp(line, "L") || !strcmp(line, "F") || *line == '+' ||
         *line == '-') {
         uint32_t distance = 1;
-        if ((*line == '+' || *line == '-') && !session_rtbbs_relative_distance(s, line + 1, &distance)) {
+        if ((*line == '+' || *line == '-') &&
+            !session_rtbbs_relative_distance(s, line + 1, &distance)) {
             return 1;
         }
         int direction = *line == 'P' || *line == '-' ? 1

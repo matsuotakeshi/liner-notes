@@ -244,7 +244,7 @@ int session_rtbbs_mail_scan_display(Session *, SessionResultView);
 int session_rtbbs_relative_distance(Session *s, const char *digits, uint32_t *distance);
 /** Compute the next position without modifying the current article or mail scan. */
 ReaderPosition session_rtbbs_reader_position(const Session *s, const BoardRequest *scan,
-                                            ReaderMove move, uint32_t distance);
+                                             ReaderMove move, uint32_t distance);
 /** Submit a fresh scan and retain the prepared request while pending. */
 void session_rtbbs_start_scan(Session *s, BoardRequest *request);
 /** Submit a scan without changing reader state, including a continuation in place. */

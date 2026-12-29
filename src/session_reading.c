@@ -400,7 +400,7 @@ int session_rtbbs_relative_distance(Session *s, const char *digits, uint32_t *di
 }
 
 ReaderPosition session_rtbbs_reader_position(const Session *s, const BoardRequest *scan,
-                                            ReaderMove move, uint32_t distance) {
+                                             ReaderMove move, uint32_t distance) {
     if (scan->op == 'm') {
         return mail_navigation_move(&rtbbs_const(s)->mail_state.mail, move, scan->descending,
                                     distance);
