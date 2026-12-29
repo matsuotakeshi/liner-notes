@@ -149,8 +149,16 @@ int session_display_charset_save(Session *, TerminalEncoding target, const Displ
 int session_display_theme_command(Session *, const char *);
 int session_display_choose_language(Session *, const char *, Language *);
 const char *session_display_language(const Session *, Language);
-int session_display_language_list(Session *, const char *);
-int session_display_language_save(Session *, const char *, Language);
+void session_display_language_list(Session *);
+typedef enum {
+    LANGUAGE_HANDLED,
+    LANGUAGE_SELECTED,
+    LANGUAGE_INVALID
+} LanguageCommandResult;
+/** NULL reports the current language. Empty text is an explicit argument.
+ * LIST and SAVE handle their own output, including errors and queued saves.
+ * Other results leave the selection notice and prompt to the caller. */
+LanguageCommandResult session_display_language_command(Session *, const char *, Language *);
 void session_display_restore_language(Session *, const char *, Language *);
 
 #endif

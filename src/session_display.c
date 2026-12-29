@@ -96,10 +96,7 @@ const char *session_display_language(const Session *s, Language legacy) {
     return language_code(legacy);
 }
 
-int session_display_language_list(Session *s, const char *arg) {
-    if (!session_ui_snapshot(s).menu || session_display_action(arg) != SETTING_LIST) {
-        return 0;
-    }
+void session_display_language_list(Session *s) {
     const char *codes[DISPLAY_LANGUAGE_MAX];
     char list[DISPLAY_LANGUAGE_MAX * DISPLAY_LANGUAGE_SIZE] = "";
     size_t count = display_language_list(resources, codes), used = 0;
@@ -114,7 +111,6 @@ int session_display_language_list(Session *s, const char *arg) {
     list[used] = 0;
     session_display_menu_or_notice(s, DISPLAY_LANGUAGE_LIST,
                                    &(DisplayMenuView){.language_list = list});
-    return 1;
 }
 
 void session_display_restore_language(Session *s, const char *tag, Language *legacy) {

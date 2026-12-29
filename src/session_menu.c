@@ -226,12 +226,12 @@ static int awaiting_field(const SessionRtbbsState *state) {
 static void language_command(Session *s, const char *argument) {
     char mapped[MENU_COMMAND_CAPACITY];
     Language *language = &rtbbs(s)->presentation.ui.language;
-    if (argument && (session_display_language_list(s, argument) ||
-                     session_display_language_save(s, argument, *language))) {
+    LanguageCommandResult result = session_display_language_command(s, argument, language);
+    if (result == LANGUAGE_HANDLED) {
         session_impl_prompt(s);
         return;
     }
-    int selected = !argument || session_display_choose_language(s, argument, language);
+    int selected = result == LANGUAGE_SELECTED;
     if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(
             s, selected ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR, NULL);

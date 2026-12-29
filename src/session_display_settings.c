@@ -86,13 +86,10 @@ int session_display_theme_command(Session *s, const char *value) {
     return 1;
 }
 
-int session_display_language_save(Session *s, const char *arg, Language legacy) {
-    if (!session_ui_snapshot(s).menu || session_display_action(arg) != SETTING_SAVE) {
-        return 0;
-    }
+static void save_language(Session *s, Language legacy) {
     if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_LANGUAGE_LOGIN, NULL);
-        return 1;
+        return;
     }
     BoardRequest request = {0};
     request.op = BOARD_PREFERENCES;
@@ -101,5 +98,22 @@ int session_display_language_save(Session *s, const char *arg, Language legacy) 
     if (session_submit(s, &request) != SESSION_OPERATION_ACCEPTED) {
         session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
     }
-    return 1;
+}
+
+LanguageCommandResult session_display_language_command(Session *s, const char *arg, Language *legacy) {
+    if (!arg) {
+        return LANGUAGE_SELECTED;
+    }
+    if (session_ui_snapshot(s).menu) {
+        DisplaySettingAction action = session_display_action(arg);
+        if (action == SETTING_LIST) {
+            session_display_language_list(s);
+            return LANGUAGE_HANDLED;
+        }
+        if (action == SETTING_SAVE) {
+            save_language(s, *legacy);
+            return LANGUAGE_HANDLED;
+        }
+    }
+    return session_display_choose_language(s, arg, legacy) ? LANGUAGE_SELECTED : LANGUAGE_INVALID;
 }

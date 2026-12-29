@@ -149,15 +149,11 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
 int mmm_ui_term_command(Session *s, char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     if (!strcmp(name, "lang")) {
-        if (session_display_language_list(s, arg) ||
-            session_display_language_save(s, arg, m->language)) {
-            return 1;
+        LanguageCommandResult result = session_display_language_command(s, arg, &m->language);
+        if (result != LANGUAGE_HANDLED) {
+            session_display_menu_or_notice(
+                s, result == LANGUAGE_SELECTED ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR, NULL);
         }
-        if (!session_display_choose_language(s, arg, &m->language)) {
-            session_display_menu_or_notice(s, DISPLAY_LANGUAGE_ERROR, NULL);
-            return 1;
-        }
-        session_display_menu_or_notice(s, DISPLAY_LANGUAGE_CHANGED, NULL);
     } else if (!strcmp(name, "size")) {
         uint32_t cols;
         uint32_t rows;
