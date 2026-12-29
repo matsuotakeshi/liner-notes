@@ -483,31 +483,21 @@ function showRegistration(receipt) {
   panel.querySelector('[data-issued-id]').textContent = receipt.login || '';
   showDialog(t('register'), panel);
 }
-function authDialog(register = false) {
-  if (register && state.registration_closed) {
-    showRegistration({ status: 'closed' });
-    return;
+function configureRegistrationFields(form, login, password) {
+  for (const [field, flag, hint] of [
+    [login, state.auto_id, '[data-auto-id]'],
+    [password, state.registration_detailed, '[data-detailed]'],
+  ]) {
+    if (!flag) continue;
+    field.required = false;
+    field.disabled = true;
+    field.closest('label').hidden = true;
+    form.querySelector(hint).hidden = false;
   }
-  const form = template('auth');
-  const dialog = $('#dialog'),
-    alert = form.querySelector('#auth-error');
-  const submit = form.querySelector('[type=submit]'),
-    switchMode = form.querySelector('[data-switch]');
-  const { login, password } = form.elements;
-  if (register) {
-    for (const [field, flag, hint] of [
-      [login, state.auto_id, '[data-auto-id]'],
-      [password, state.registration_detailed, '[data-detailed]'],
-    ]) {
-      if (!flag) continue;
-      field.required = false;
-      field.disabled = true;
-      field.closest('label').hidden = true;
-      form.querySelector(hint).hidden = false;
-    }
-    registrationLanguage(form);
-  }
-  const ownsDialog = () => dialog.open && form.isConnected;
+  registrationLanguage(form);
+}
+
+function authFeedback(alert, login, password, ownsDialog) {
   const validation = {
     invalid_login: [
       login,
@@ -530,6 +520,35 @@ function authDialog(register = false) {
       field.focus();
     }
   }
+  function showError(error) {
+    const known = Object.hasOwn(validation, error.code) ? validation[error.code] : null;
+    showValidation(known ? known[lang === 'ja' ? 1 : 2] : error.message, known?.[0]);
+  }
+  function reset() {
+    alert.hidden = true;
+    alert.textContent = '';
+    for (const field of [login, password]) {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-errormessage');
+    }
+  }
+  return { reset, showError, showValidation };
+}
+
+function authDialog(register = false) {
+  if (register && state.registration_closed) {
+    showRegistration({ status: 'closed' });
+    return;
+  }
+  const form = template('auth');
+  const dialog = $('#dialog'),
+    alert = form.querySelector('#auth-error');
+  const submit = form.querySelector('[type=submit]'),
+    switchMode = form.querySelector('[data-switch]');
+  const { login, password } = form.elements;
+  if (register) configureRegistrationFields(form, login, password);
+  const ownsDialog = () => dialog.open && form.isConnected;
+  const feedback = authFeedback(alert, login, password, ownsDialog);
   password.autocomplete = register ? 'new-password' : 'current-password';
   switchMode.textContent = register ? t('login') : t('register');
   switchMode.onclick = () => authDialog(!register);
@@ -538,20 +557,14 @@ function authDialog(register = false) {
     e.preventDefault();
     if (submit.disabled) return;
     submit.disabled = switchMode.disabled = true;
-    alert.hidden = true;
-    alert.textContent = '';
-    for (const field of [login, password]) {
-      field.removeAttribute('aria-invalid');
-      field.removeAttribute('aria-errormessage');
-    }
+    feedback.reset();
     const values = formValues(form);
     password.value = '';
     let r;
     try {
       r = await api('auth', { ...values, register }, { showError: false });
     } catch (error) {
-      const known = Object.hasOwn(validation, error.code) ? validation[error.code] : null;
-      showValidation(known ? known[lang === 'ja' ? 1 : 2] : error.message, known?.[0]);
+      feedback.showError(error);
       return;
     } finally {
       submit.disabled = switchMode.disabled = false;
@@ -567,7 +580,7 @@ function authDialog(register = false) {
     const rejected = r.text?.match(/^ERR .+/m);
     if (!state.user && !state.input && !state.secret && rejected) {
       const message = rejected[0].trim();
-      showValidation(
+      feedback.showValidation(
         message === 'ERR authentication'
           ? lang === 'ja'
             ? 'ログイン名とパスワードを確認してください。'
