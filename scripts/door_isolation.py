@@ -987,6 +987,57 @@ def reap_workers(children):
                     )
 
 
+def _open_listener(endpoint, socket_gid):
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o077)
+    try:
+        listener.bind(str(endpoint))
+    finally:
+        os.umask(old)
+    inode = endpoint.lstat().st_ino
+    os.chown(endpoint, 0, socket_gid)
+    os.chmod(endpoint, 0o660)
+    listener.listen(32)
+    listener.settimeout(0.25)
+    return listener, inode
+
+
+def _serve_workers(config, endpoint, state_guard):
+    listener, inode = _open_listener(endpoint, config['socket_gid'])
+    watch, alive = os.pipe()
+    children = set()
+    stopping = False
+
+    def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, stop)
+    try:
+        while not stopping:
+            reap_workers(children)
+            connection = accept_connection(listener)
+            if connection is None:
+                continue
+            try:
+                start_worker(config, connection, listener, watch, alive, children)
+            finally:
+                connection.close()
+    finally:
+        listener.close()
+        os.close(alive)
+        os.close(watch)
+        if endpoint.exists() and endpoint.lstat().st_ino == inode:
+            endpoint.unlink()
+        # Parent death also closes alive, revoking every worker. Do not forcibly
+        # kill a worker and silently make its slot reusable after partial cleanup.
+        while children:
+            reap_workers(children)
+            time.sleep(0.05)
+        os.close(state_guard)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', required=True)
@@ -1024,49 +1075,7 @@ def main():
         fcntl.flock(state_guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except (OSError, Rejected):
         parser.exit(1, 'Isolation state directory is unavailable or already in use.\n')
-    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old = os.umask(0o077)
-    try:
-        listener.bind(str(endpoint))
-    finally:
-        os.umask(old)
-    inode = endpoint.lstat().st_ino
-    os.chown(endpoint, 0, config['socket_gid'])
-    os.chmod(endpoint, 0o660)
-    listener.listen(32)
-    listener.settimeout(0.25)
-    watch, alive = os.pipe()
-    children = set()
-    stopping = False
-
-    def stop(signum, frame):
-        nonlocal stopping
-        stopping = True
-
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, stop)
-    try:
-        while not stopping:
-            reap_workers(children)
-            connection = accept_connection(listener)
-            if connection is None:
-                continue
-            try:
-                start_worker(config, connection, listener, watch, alive, children)
-            finally:
-                connection.close()
-    finally:
-        listener.close()
-        os.close(alive)
-        os.close(watch)
-        if endpoint.exists() and endpoint.lstat().st_ino == inode:
-            endpoint.unlink()
-        # Parent death also closes alive, revoking every worker. Do not forcibly
-        # kill a worker and silently make its slot reusable after partial cleanup.
-        while children:
-            reap_workers(children)
-            time.sleep(0.05)
-        os.close(state_guard)
+    _serve_workers(config, endpoint, state_guard)
 
 
 if __name__ == '__main__':
