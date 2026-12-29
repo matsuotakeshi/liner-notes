@@ -17,9 +17,9 @@ enum { VAULT_CHILD_SLOTS = 16 };
 enum { BATCH_CAPACITY = 16 };
 /** Service request limits shared by terminal commands and Web forms. */
 enum {
-    BOARD_SETTING_BYTES = 1023, /**< BOARDSET payload, excluding the terminator. */
+    BOARD_SETTING_BYTES = 1023,     /**< BOARDSET payload, excluding the terminator. */
     FILE_BOARD_SETTING_BYTES = 255, /**< FILEBOARDSET payload, excluding the terminator. */
-    SHUTDOWN_MAX_SECONDS = 86400 /**< Longest scheduled shutdown notice. */
+    SHUTDOWN_MAX_SECONDS = 86400    /**< Longest scheduled shutdown notice. */
 };
 /** GATHER limits for both draft input and stored messages. */
 enum {
