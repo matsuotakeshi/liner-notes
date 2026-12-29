@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "38b5ef26d2e761856565d4e577034a0ca6dce3960fee679286ded78a594c743b",
+  "Makefile": "adc911ce0fe0f966da95e9a512c7ae2eef1564cc332a05ea207983c44acd425e",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -486,7 +486,7 @@
   "tests/test_i18n.py": "a89f352ca0abe29ccf6521ab75e07f73a72c580e9ef7c5168f54618294fa5808",
   "src/board_article.c": "ed642fb1a36f268cd52a3501b0a95d8f5fb7c11e64e274425c3363a4097a0f8b",
   "src/board_article.h": "4b90e977a9b682c161536920c4e3417ac240849bec6dd1c7c778f69b7aecf998",
-  "src/board_traversal.c": "b4de9198cab35525c0969b71b1cfc09b42b4d8b6986de7ab77688e3a01628bbf",
+  "src/board_traversal.c": "d102764dbad5331cf5789fec2979f6ab0aabb6cbdae0b0ebe1b111df7ebd06ef",
   "src/board_traversal.h": "e7548ba9f6c39e3da1d7ae5b1e4770481bcf8b57b80f53204b499a6c9495473d",
   "src/board_member.c": "bea877ce42253912b4ca13220e944f9b80588f4281501482d80508b828be9a97",
   "src/board_member.h": "d4f3a7532e36c9247ce6f56505bd21125ff3b30022744b576ad2097364fc278c",
@@ -598,7 +598,7 @@
   "tests/test_vault_core.c": "6e4aa11a9656411f3d39fad7c7ffa7d53b8c1b0b147e9f431dbbe7e94521a87f",
   "tests/test_storage_normalized.c": "beb33ae7e4fdfd5bf6cf636d3409157c0ed250e78e5c46dfeecc373455fd3ca5",
   "tests/test_storage_relations.c": "754ba63a28de0192d8586391de5a46c5564319f589b0957336a1f534a801551b",
-  "src/session_wwiv.c": "fbd36e3369c0f892c4cf3846b3c56412b002a0be9687981de44ac9ffadd7d914",
+  "src/session_wwiv.c": "1978df0759cbb20fbdfc2d29a5745f0d65eea56925a0d7dd48be1c95a53d2a9d",
   "tests/test_terminal_charset.c": "b267bd4a8dabe7354644acb640a44e950029b54839a8741aaae1dc6e0d524341",
   "tests/test_activity_core.c": "fce2037b7345940a9885d0c053e687db67086af52ae80c9eb0de65bf348a5431",
   "tests/test_stage61_userlog.c": "21a67866cfa0dd11415899f739c1f31829425e99a353aefbcb47cd49136d36a0",
@@ -619,7 +619,7 @@
   "src/session_mmm_editor.c": "a760660413842f9ed7c07f78e614e8dc936d18b03338952d105fa99ad6d9faf3",
   "src/erika_k_input.c": "f2561e6f38c91322afe28db19047505164cf65173546a1815612c80d6eefe70c",
   "src/session_erika_k.h": "8d4ab350b80b57c29ff56001e55edeeb3454c63b04a47414a436eeb902e51dbc",
-  "src/session_wwiv.h": "ed03b46c95eca06742ecef650164fae1c7bbc469b0dc3a0b532c539b770bcb1b",
+  "src/session_wwiv.h": "ddf6ce77c59cae2a761daee60ce8140d326fdf4ce01018fa4dcc8927d9da3022",
   "src/wwiv_input.c": "9a694e3f3c932afdba1ac90335c700770f7c6fda35be06dc478a667ebb7f9b34",
   "tests/test_erika_k_input.c": "ad31567e0cf9df1efa564a38d2b8622079e2f5aa7d813e031291181adcd63e45",
   "tests/test_net_cock_input.c": "529a72d2cd6fec5fad3798b87780d5d83e67f0e39d7eb1a039b4c8b12e9b68a9",
@@ -686,7 +686,7 @@
   "src/vault_access.c": "d86c66fc8b55d6f42ce15f0cff7996a93d06e631de42ae207afa207adef2c480",
   "src/vault_access.h": "591da0efe245c0954fd8ddb46b651a4af650b9bd5ec06072b06eb10ef2f9b584",
   "src/session_vs.h": "c27af58b625616610c206e119afa4817a0c69459cab8ad4dfd83ecaacb5e1383",
-  "src/session_wwiv_pds.c": "3da05a38b28e2878e11c1c55a112a93901f716347682fe741245fdab21728eb1",
+  "src/session_wwiv_pds.c": "114b1fd9b021fa190dbdaa37f2bcd68b2fc2a9f2279e956777a6522cf0a99cf1",
   "src/vault_types.h": "01d58ba0af5421ce4551db77ac308fd74abf5c85a8bcd8022485e0778418c486",
   "tests/test_chat.c": "95a009816ce9f7c2189ea9611766529664aed1ae46ddb9c5a9ea4eff0551a793",
   "tests/test_vault_publication.c": "2ab5e964096672b9543bad870349b32766901b62e5ee2d7a11bd749192d629f9",
@@ -846,5 +846,6 @@
   "src/display_template.c": "808623666d397274ccf4787cc6cc9ecf39c8ce4681492a050aab11cac16203ef",
   "src/terminal.c": "579034de26f01bb823074d927af2850c92106433fd54147135977816bc9a9e10",
   "tests/test_vault_query_core.c": "f9ab33e35a6f91949aa9b8dc6a8fd89fcf384484b181fbb77217549b7b0b1b44",
-  "src/session_ktbbs_reader.c": "4803edb8509c42e991ebaf9eb8dcb13b5bc3674be3724f1996ca104c6be00af9"
+  "src/session_ktbbs_reader.c": "4803edb8509c42e991ebaf9eb8dcb13b5bc3674be3724f1996ca104c6be00af9",
+  "src/session_wwiv_reader.c": "6945a7c803095b3cc53d4c73d4d5605c1b66b924ace26a08495197b03554e924"
 }

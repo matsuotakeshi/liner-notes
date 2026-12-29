@@ -368,3 +368,34 @@ Windows UCRT64 で各変更前後の既存試験がすべて成功した。
 
 両実装の GCC 16.2 最適化ビルド、`-fanalyzer`、整形と表示台帳を確認した。
 手引と既存の端末試験を照合し、実接続の確認は Hosted CI に分けた。
+
+## WWIV の設定・記事読書・メール・PDS
+
+- `35f6ea5e` では、保存済みメニュー設定の下位 2 ビットを `wwiv_core.h` で定義した。
+  X で表示量を切り替えるときは ANSI の値を、ANSI の変更時は表示量を維持する。
+  Board 側の範囲検査と読み戻しも同じ定義を使い、応答の成功後に設定を反映する。
+- `6924f342` では `session_wwiv_reader.c` に、記事検索、読書、巡回とその結果処理を集めた。
+  S の質問と ST の即時一覧を分け、Enter は記事の続き、題名一覧の続きの順で扱う。
+  巡回先と権限を得た掲示板の区別、本文の最終ページを経て出力待ちを解消した後の既読要求、
+  ボード単位と全体巡回での失敗時の戻り先を維持した。表示台帳の参照元 7 行と手引の参照元を更新した。
+- `6be00bb9` では会員検索、呼び出し、接続履歴を主画面から分けた。
+  メールの入口と再一覧で受信箱と送信済みの選択を共有し、受信メールの削除と送信取消で
+  それぞれの確認に使う ID を選ぶ。確定要求の発行は従来の確認入力を経由する。
+- `ddb796bb` では PDS の MORE を、直近の一覧種別に対応する続きだけに送る。
+  ファイル一覧の要求が受理されたときと、移動先の結果が返ったときのページ初期化を共通化した。
+  新着基準日の応答には元の結果ビューを渡す。
+
+Windows UCRT64 で各変更の前後に次の既存試験を実行し、各組とも全件成功した。
+
+- 設定 12 本。wwiv-input、mmm-input、mmm-numbers、traversal-core、preference-core、terminal-policy、session-core、chat-core、activity-core、list-navigation-core、mail-navigation-core、message-flow-core。
+- 読書 17 本。設定の 12 本に ui-format、display-template、editor-interface、transfer-connector-unit、board-mail-pages を加えた。
+- 会員操作とメール 17 本。設定の 12 本に board-mail-pages、transfer-connector-unit、member-fields、batch-core、form-flow-core を加えた。
+- PDS 11 本。wwiv-input、mmm-input、mmm-numbers、session-core、terminal-policy、list-navigation-core、transfer-connector-unit、batch-core、traversal-core、ui-format、display-template。
+
+GCC 16.2 の最適化ビルド、`-fanalyzer`、整形、表示台帳の照合も成功した。
+読書分離前後で部分リンクしたオブジェクトの外部シンボルは 86 から 91 に増え、
+差分は読書連携用の関数 5 個の追加だけだった。
+上記の transfer-connector-unit は既存の転送試験を `transfer_line.c` とリンクした単体実行。
+別途試した Makefile の `test-transfer-connector` と同じ構成は、変更前後とも
+`storage_sqlite.c` の POSIX ファイルロック等を UCRT64 でビルドできなかった。
+SQLite を含む構成、test-adapters、実接続は Hosted CI で確認する。
