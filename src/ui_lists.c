@@ -145,10 +145,30 @@ static int board_heading(Ui *u, const char *first, UiOutput *t) {
  * audit row instead aborts the response, without a raw fallback. */
 typedef enum { ROW_UNKNOWN, ROW_SHOWN, ROW_INVALID } RowResult;
 
-static RowResult file_row(const Ui *u, const char *row, UiOutput *t) {
-    unsigned id, count, target;
-    int used = 0;
+static RowResult vault_audit_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id, target;
     char date[40];
+    char actor_id[80], before[241], after[241], kind;
+    if (sscanf(row, "VEVENT %u %u %39s %c\t%79[^\t]\t%240[^\t]\t%240[^\r\n]", &id, &target,
+               date, &kind, actor_id, before, after) != 7) {
+        return ROW_INVALID;
+    }
+    ui_append(t, ui_text(u, MSG_VAUDIT_ROW), id, target,
+              !strcmp(date, "unknown") ? ui_text(u, MSG_UNKNOWN_DATE) : date,
+              ui_vault_action_label(u, kind),
+              !strcmp(actor_id, "unknown") ? ui_text(u, MSG_VUNKNOWN) : actor_id);
+    if (kind == 'Q') {
+        ui_append(t, "  Protocol: %s -> %s\r\n", before, after);
+    }
+    if (kind == 'C') {
+        ui_append(t, ui_text(u, MSG_VCATEGORY_CHANGE), before, after);
+    }
+    return ROW_SHOWN;
+}
+
+static RowResult file_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id, count;
+    int used = 0;
     if (u->view == UI_FILES && sscanf(row, "FILEITEM %u %u %n", &id, &count, &used) == 2 && used) {
         if (!ui_render_reply(t, MSG_FILE_ROW,
                              &(UiReplyData){.item = id, .size = count, .title = row + used})) {
@@ -174,22 +194,7 @@ static RowResult file_row(const Ui *u, const char *row, UiOutput *t) {
         return ROW_SHOWN;
     }
     if (u->view == UI_FILEAUDIT) {
-        char actor_id[80], before[241], after[241], kind;
-        if (sscanf(row, "VEVENT %u %u %39s %c\t%79[^\t]\t%240[^\t]\t%240[^\r\n]", &id, &target,
-                   date, &kind, actor_id, before, after) != 7) {
-            return ROW_INVALID;
-        }
-        ui_append(t, ui_text(u, MSG_VAUDIT_ROW), id, target,
-                  !strcmp(date, "unknown") ? ui_text(u, MSG_UNKNOWN_DATE) : date,
-                  ui_vault_action_label(u, kind),
-                  !strcmp(actor_id, "unknown") ? ui_text(u, MSG_VUNKNOWN) : actor_id);
-        if (kind == 'Q') {
-            ui_append(t, "  Protocol: %s -> %s\r\n", before, after);
-        }
-        if (kind == 'C') {
-            ui_append(t, ui_text(u, MSG_VCATEGORY_CHANGE), before, after);
-        }
-        return ROW_SHOWN;
+        return vault_audit_row(u, row, t);
     }
     return ROW_UNKNOWN;
 }
@@ -295,10 +300,38 @@ static RowResult note_row(const Ui *u, const char *row, UiOutput *t) {
     return ROW_SHOWN;
 }
 
-static RowResult article_row(const Ui *u, const char *row, UiOutput *t) {
+static RowResult board_row(const Ui *u, const char *row, UiOutput *t) {
     unsigned id, parent, depth;
     int used = 0;
     char field[40], unread[16];
+    if (sscanf(row, " #%u parent=%u depth=%u write=%39s unread=%15s %n", &id, &parent, &depth,
+               field, unread, &used) == 5 &&
+        used) {
+        ui_append(t, ui_text(u, MSG_BOARD_UNREAD_ROW), tree_indent(depth), "", id, row + used,
+                  !strcmp(field, "yes") ? ui_text(u, MSG_WRITABLE) : ui_text(u, MSG_READ_ONLY),
+                  unread);
+        return ROW_SHOWN;
+    }
+    return ROW_UNKNOWN;
+}
+
+static RowResult tree_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id, parent, depth;
+    int used = 0;
+    if (sscanf(row, " #%u parent=%u depth=%u %n", &id, &parent, &depth, &used) == 3 && used) {
+        ui_append(t, "%*s%u  %s%s", tree_indent(depth), "", id, row + used,
+                  depth > TREE_INDENT_LIMIT ? "" : "\r\n");
+        if (depth > TREE_INDENT_LIMIT) {
+            ui_append(t, ui_text(u, MSG_DEPTH), depth);
+        }
+        return ROW_SHOWN;
+    }
+    return ROW_UNKNOWN;
+}
+
+static RowResult article_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id, parent, depth;
+    int used = 0;
     if (sscanf(row, "WITHDRAWN %u PARENT %u DEPTH %u", &id, &parent, &depth) == 3) {
         ui_append(t, ui_text(u, MSG_WITHDRAWN), id, parent);
         return ROW_SHOWN;
@@ -308,26 +341,14 @@ static RowResult article_row(const Ui *u, const char *row, UiOutput *t) {
                   id, parent);
         return ROW_SHOWN;
     }
-    if (u->view == UI_BOARDS &&
-        sscanf(row, " #%u parent=%u depth=%u write=%39s unread=%15s %n", &id, &parent, &depth,
-               field, unread, &used) == 5 &&
-        used) {
-        ui_append(t, ui_text(u, MSG_BOARD_UNREAD_ROW), tree_indent(depth), "", id, row + used,
-                  !strcmp(field, "yes") ? ui_text(u, MSG_WRITABLE) : ui_text(u, MSG_READ_ONLY),
-                  unread);
-        return ROW_SHOWN;
+    if (u->view == UI_BOARDS) {
+        return board_row(u, row, t);
+    }
+    if (u->view == UI_TREE) {
+        return tree_row(u, row, t);
     }
     if (u->view == UI_NOTES) {
         return note_row(u, row, t);
-    }
-    if (u->view == UI_TREE &&
-        sscanf(row, " #%u parent=%u depth=%u %n", &id, &parent, &depth, &used) == 3 && used) {
-        ui_append(t, "%*s%u  %s%s", tree_indent(depth), "", id, row + used,
-                  depth > TREE_INDENT_LIMIT ? "" : "\r\n");
-        if (depth > TREE_INDENT_LIMIT) {
-            ui_append(t, ui_text(u, MSG_DEPTH), depth);
-        }
-        return ROW_SHOWN;
     }
     if (u->view == UI_UNREAD && sscanf(row, "#%u root=%u %n", &id, &parent, &used) == 2 && used) {
         append_article_link(u, t, MSG_UNREAD_ROW, id, parent, row + used);
