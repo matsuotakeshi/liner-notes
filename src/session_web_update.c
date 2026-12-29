@@ -794,7 +794,7 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
         return named_update(q, u);
     }
     if (u->arg || (strcmp(kind, "mail") && *q->username) ||
-               !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
+        !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
         return UPDATE_INVALID;
     }
     return UPDATE_SUBMIT;
