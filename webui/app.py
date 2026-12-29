@@ -18,6 +18,7 @@ from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
 from .composition import Composition
+from .identity import SessionIdentity
 from .operations import FormAction, UpdateRequest, ViewRequest
 from .presentation import Presentation
 from .terminal import relay
@@ -205,77 +206,8 @@ def create_app(config):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    @web.middleware
-    async def identity_boundary(request, handler):
-        ident = request.cookies.get(cookie, '')
-        session = sessions.get(ident)
-        if not session or not request.path.startswith(base + 'api/'):
-            return await handler(request)
-        if request.path in (base + 'api/terminal', base + 'api/events'):
-            # The event stream checks its admission cookie for its whole lifetime.
-            # The terminal has its own BBS connection and login.
-            return await handler(request)
-        if session.member:
-            # An interactive logout retires the bridge along with its outstanding work.
-            try:
-                if session.bridge.state.get('user') != session.member:
-                    raise web.HTTPUnauthorized(text='Session expired')
-                reply = await handler(request)
-                member = session.bridge.state.get('user')
-                if member and member != session.member:
-                    raise web.HTTPUnauthorized(text='Session changed')
-                return reply
-            finally:
-                if session.bridge.state.get('user') != session.member and sessions.pop(ident, None):
-                    if session.terminal_ws is not None and session.terminal_ws.prepared:
-                        await session.terminal_ws.close()
-                    await session.bridge.close()
-
-        async with session.guest_lock:
-            if sessions.get(ident) is not session:
-                raise web.HTTPUnauthorized(text='Session expired')
-            try:
-                reply = await handler(request)
-                member = session.bridge.state.get('user')
-                if not member:
-                    return reply
-                # Any guest dialogue can finish authentication, including a
-                # detailed application or password prompt. Rotate before replying.
-                payload = json.loads(reply.body)
-                if payload.get('state', {}).get('user') != member:
-                    raise BridgeError('Sign-in result unavailable; please reconnect')
-                async with session.bridge.lock:
-                    games = await session.bridge.exchange('GAMES')
-                if sessions.get(ident) is not session or session.bridge.state.get('user') != member:
-                    raise web.HTTPUnauthorized(text='Session expired')
-                session.games = [
-                    {'id': int(m[1]), 'title': m[2].rstrip('\r')}
-                    for m in re.finditer(r'^GAME (\d+) \d+ (.*)\r?$', games['text'], re.M)
-                ]
-                if session.terminal_ws is not None and session.terminal_ws.prepared:
-                    await session.terminal_ws.close()
-                if sessions.get(ident) is not session:
-                    raise web.HTTPUnauthorized(text='Session expired')
-                session.downloads.clear()
-                session.member = member
-                session.csrf = secrets.token_urlsafe(32)
-                payload['csrf'] = session.csrf
-                payload['state']['games'] = session.games
-                result = web.json_response(payload)
-                new_id = secrets.token_urlsafe(32)
-                result.set_cookie(
-                    cookie, new_id, httponly=True, secure=secure, samesite='Strict', path=base
-                )
-                del sessions[ident]
-                sessions[new_id] = session
-                return result
-            except BaseException as error:
-                if session.bridge.state.get('user') or isinstance(error, asyncio.CancelledError):
-                    sessions.pop(ident, None)
-                    await session.bridge.close()
-                raise
-
-    app = web.Application(middlewares=[boundary, identity_boundary], client_max_size=400000)
+    identity = SessionIdentity(sessions, cookie, base, secure)
+    app = web.Application(middlewares=[boundary, identity.check], client_max_size=400000)
     app['sessions'] = sessions
 
     async def link_control(request):
@@ -410,7 +342,7 @@ def create_app(config):
             ident = secrets.token_urlsafe(32)
             sessions[ident] = session
         result = response(session)
-        result.set_cookie(cookie, ident, httponly=True, secure=secure, samesite='Strict', path=base)
+        identity.set_cookie(result, ident)
         return result
 
     async def session_info(request):
