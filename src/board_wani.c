@@ -41,6 +41,11 @@ static ArticleOutcome unread_roots(const BoardRequest *q, const ArticleActor *ac
     if (outcome != ARTICLE_OK) {
         return outcome;
     }
+    /* Notes and article pages have independent capacities. Never publish a partial index. */
+    if (notes.count > sizeof(notes.rows) / sizeof(notes.rows[0]) ||
+        notes.count > sizeof(page->rows) / sizeof(page->rows[0])) {
+        return ARTICLE_STORAGE;
+    }
     memset(page, 0, sizeof(*page));
     page->next = notes.next;
     for (unsigned i = 0; i < notes.count; i++) {
