@@ -25,7 +25,7 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
                         uint32_t *revision);
 int members_open(const char *path);
 void members_close(void);
-uint32_t members_find(const char *);
+uint32_t members_find(const char *name);
 uint32_t members_count(void);
 int members_enabled(void);
 int members_profile_marker(uint32_t user);
@@ -35,15 +35,15 @@ int members_profile_marker(uint32_t user);
 int members_read_preferences(uint32_t user, PreferenceRecord *out);
 int members_preferences(uint32_t user, int *language, int *pager);
 int members_save_preferences(uint32_t user, int language, int pager);
-void members_chat_preferences(uint32_t, ChatPreferences *);
+void members_chat_preferences(uint32_t user, ChatPreferences *out);
 /* 1 saved/no change, 0 invalid target/capacity, -1 storage failure. */
-int members_chat_update(uint32_t, ChatPreferenceAction, const char *);
+int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *name);
 void members_mail_notify(uint32_t user, int *deny, uint32_t *revision);
 int members_set_mail_notify(uint32_t user, int deny);
 int members_broken(void);
 int members_reset_password(uint32_t user, uint32_t actor, const char *replacement);
 int members_password(uint32_t user, const char *current, const char *replacement);
-int members_key_auth(const char *, const char *);
+int members_key_auth(const char *name, const char *fingerprint);
 int members_auth(const char *name, const char *password, int create);
 const char *members_name(uint32_t id);
 int members_seen(uint32_t user, uint32_t article);
@@ -72,12 +72,12 @@ void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsig
 int members_save_ui_preferences(uint32_t user, int language, int pager, int editor,
                                 unsigned columns, unsigned rows, unsigned aux);
 int members_pending(uint32_t user);
-int members_active(uint32_t);
+int members_active(uint32_t id);
 /** Return one for an allocated, non-deleted account with no pending application.
  * This only checks the member row. Callers still enforce suspension, session
  * validity and operation-specific permissions. */
 int members_approved(uint32_t user);
-int members_deleted(uint32_t);
+int members_deleted(uint32_t id);
 /** Append a removal for a compatible application or membership after Core authorization.
  * Return 1 after sync, 0 for an invalid account or transition, -1 on append failure. */
 int members_remove(uint32_t id, uint32_t actor, unsigned kind);
