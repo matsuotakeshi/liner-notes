@@ -90,9 +90,11 @@ const char *members_name(uint32_t id) {
     return id < 7 ? names[id] : NULL;
 }
 uint32_t members_find(const char *name) {
-    for (unsigned i = 1; i < 7; i++)
-        if (!strcmp(names[i], name))
+    for (unsigned i = 1; i < 7; i++) {
+        if (!strcmp(names[i], name)) {
             return i;
+        }
+    }
     return 0;
 }
 int moderation_suspended(uint32_t id) {
@@ -115,12 +117,13 @@ const MailMessage *mailbox_get(uint32_t id, uint32_t user) {
         mail_error = 1;
         return NULL;
     }
-    for (unsigned i = 0; i < 32; i++)
+    for (unsigned i = 0; i < 32; i++) {
         if (letters[i].id == id && !letters[i].deleted &&
             (letters[i].sender == user || letters[i].recipient == user)) {
             cache = letters[i];
             return &cache;
         }
+    }
     return NULL;
 }
 const MailMessage *mailbox_draft(uint32_t user) {
@@ -130,29 +133,36 @@ const MailMessage *mailbox_draft(uint32_t user) {
         mail_error = 1;
         return NULL;
     }
-    if (user >= 7 || !drafts[user].id)
+    if (user >= 7 || !drafts[user].id) {
         return NULL;
+    }
     cache = drafts[user];
     return &cache;
 }
 uint32_t mailbox_count(void) {
-    if (total_override)
+    if (total_override) {
         return total_override;
+    }
     uint32_t total = 0;
-    for (unsigned i = 0; i < 32; i++)
-        if (letters[i].id > total)
+    for (unsigned i = 0; i < 32; i++) {
+        if (letters[i].id > total) {
             total = letters[i].id;
+        }
+    }
     return total;
 }
 unsigned mailbox_unread(uint32_t user) {
     notice_reads++;
-    if (notice_failure == 1)
+    if (notice_failure == 1) {
         mail_error = 1;
+    }
     unsigned n = 0;
-    for (unsigned i = 0; i < 32; i++)
+    for (unsigned i = 0; i < 32; i++) {
         if (letters[i].id && !letters[i].deleted && letters[i].recipient == user &&
-            !letters[i].read)
+            !letters[i].read) {
             n++;
+        }
+    }
     return n;
 }
 uint32_t mailbox_search_next(uint32_t start, const char *query) {
@@ -163,48 +173,56 @@ uint32_t mailbox_search_next(uint32_t start, const char *query) {
 int mailbox_mark(uint32_t id, uint32_t user) {
     marks++;
     if (failure) {
-        if (failure == 2)
+        if (failure == 2) {
             mail_error = 1;
+        }
         return 0;
     }
-    for (unsigned i = 0; i < 32; i++)
+    for (unsigned i = 0; i < 32; i++) {
         if (letters[i].id == id && !letters[i].deleted &&
             (letters[i].recipient == user || letters[i].sender == user)) {
-            if (letters[i].recipient == user)
+            if (letters[i].recipient == user) {
                 letters[i].read = 1;
+            }
             if (fail_after_mark) {
                 get_fail_id = id;
             }
             memset(&cache, 0, sizeof(cache));
             return 1;
         }
+    }
     return 0;
 }
 const char *mailbox_body(const MailMessage *message) {
     body_reads++;
-    if (body_override)
+    if (body_override) {
         return body_override;
+    }
     if (body_failure == 2) {
         return NULL;
     }
-    if (body_failure || (body_fail_id && message->id == body_fail_id))
+    if (body_failure || (body_fail_id && message->id == body_fail_id)) {
         mail_error = 1;
-    for (unsigned i = 0; i < 32; i++)
+    }
+    for (unsigned i = 0; i < 32; i++) {
         if (letters[i].id == message->id) {
             memset(&cache, 0, sizeof(cache));
             return letter_bodies[i];
         }
+    }
     assert(message->id == drafts[message->sender].id);
     return saved_body;
 }
 static int write_failed(void) {
-    if (failure == 2)
+    if (failure == 2) {
         mail_error = 1;
+    }
     return failure != 0;
 }
 static int reply_valid(uint32_t user, uint32_t parent, uint32_t to) {
-    if (!parent)
+    if (!parent) {
         return 1;
+    }
     const MailMessage *m = mailbox_get(parent, user);
     return m && m->recipient == user && m->sender == to;
 }
@@ -215,8 +233,9 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
     last_user = user;
     *revision = 999; /* failed store may dirty output */
     if (write_failed() || !members_name(to) || drafts[user].id != expected ||
-        !reply_valid(user, parent, to) || !*title)
+        !reply_valid(user, parent, to) || !*title) {
         return 0;
+    }
     drafts[user] = (MailMessage){.id = ++next_revision,
                                  .sender = user,
                                  .recipient = to,
@@ -231,8 +250,9 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
 int mailbox_delete_draft(uint32_t user, uint32_t revision) {
     writes++;
     last_user = user;
-    if (write_failed() || !drafts[user].id || drafts[user].id != revision)
+    if (write_failed() || !drafts[user].id || drafts[user].id != revision) {
         return 0;
+    }
     drafts[user].id = 0;
     return 1;
 }
@@ -245,24 +265,28 @@ int mailbox_send(uint32_t user, uint32_t to, uint32_t parent, const char *title,
     last_revision = revision;
     *id = 999;
     if (write_failed() || !*title || !*body || (revision && drafts[user].id != revision) ||
-        !reply_valid(user, parent, to))
+        !reply_valid(user, parent, to)) {
         return 0;
+    }
     committed_attachments = attachments ? *attachments : (MailAttachments){0};
-    if (revision)
+    if (revision) {
         drafts[user].id = 0;
+    }
     *id = ++next_id;
     return 1;
 }
 int mailbox_remove(uint32_t id, uint32_t user) {
     writes++;
     last_user = user;
-    if (write_failed())
+    if (write_failed()) {
         return 0;
-    for (unsigned i = 0; i < 3; i++)
+    }
+    for (unsigned i = 0; i < 3; i++) {
         if (letters[i].id == id) {
             letters[i].deleted = 1;
             return 1;
         }
+    }
     return 0;
 }
 int mail_files_owned(uint32_t user, uint32_t id) {
@@ -282,8 +306,9 @@ int mail_files_info(uint32_t user, uint32_t id, MailFileInfo *out) {
     file_reads++;
     last_user = user;
     memset(out, 0xa5, sizeof(*out));
-    if (file_failure || id != 101 || (user != 1 && user != 2))
+    if (file_failure || id != 101 || (user != 1 && user != 2)) {
         return 0;
+    }
     *out = (MailFileInfo){.id = id, .size = 1024, .name = "private.bin"};
     return 1;
 }
@@ -291,16 +316,18 @@ int mail_files_page(uint32_t user, uint32_t cursor, MailFilePage *out) {
     file_reads++;
     last_user = user;
     memset(out, 0xa5, sizeof(*out));
-    if (file_failure || cursor > 0x7ffffffeu)
+    if (file_failure || cursor > 0x7ffffffeu) {
         return 0;
+    }
     *out = file_page;
     return 1;
 }
 int mail_repository_buffer_save(uint32_t user, const char *body) {
     buffer_writes++;
     last_user = user;
-    if (buffer_failure)
+    if (buffer_failure) {
         return 0;
+    }
     strcpy(common_buffer, body);
     return 1;
 }
@@ -309,8 +336,9 @@ VaultResult mail_files_execute(uint32_t user, const TransferRequest *q, Transfer
     last_user = user;
     last_operation = q->operation;
     memset(out, 0xa5, sizeof(*out));
-    if (transfer_status != VAULT_OK)
+    if (transfer_status != VAULT_OK) {
         return transfer_status;
+    }
     memset(out, 0, sizeof(*out));
     out->id = 101;
     if (q->operation == TRANSFER_READ) {
@@ -325,9 +353,11 @@ VaultResult mail_files_execute(uint32_t user, const TransferRequest *q, Transfer
 }
 static int zero(const void *p, size_t n) {
     const unsigned char *b = p;
-    for (size_t i = 0; i < n; i++)
-        if (b[i])
+    for (size_t i = 0; i < n; i++) {
+        if (b[i]) {
             return 0;
+        }
+    }
     return 1;
 }
 static void seed(void) {
@@ -370,14 +400,18 @@ static void authority(void) {
 static void health(void) {
     for (unsigned i = 0; i < 4; i++) {
         reset();
-        if (i == 0)
+        if (i == 0) {
             member_error = 1;
-        if (i == 1)
+        }
+        if (i == 1) {
             moderation_error = 1;
-        if (i == 2)
+        }
+        if (i == 2) {
             enabled = 0;
-        if (i == 3)
+        }
+        if (i == 3) {
             mail_error = 1;
+        }
         MailOutcome expected[] = {MAIL_CORE_MEMBER_STORAGE, MAIL_CORE_MODERATION_STORAGE,
                                   MAIL_CORE_DISABLED, MAIL_CORE_STORAGE};
         uint32_t id = 9;
@@ -401,8 +435,9 @@ static void prepare(void) {
            zero(&out, sizeof(out)));
     assert(mail_core_prepare(&admin, NULL, 10, "", &out) ==
            MAIL_CORE_UNAVAILABLE); /* admin is not a participant */
-    for (unsigned i = 4; i <= 6; i++)
+    for (unsigned i = 4; i <= 6; i++) {
         assert(mail_core_prepare(&alice, names[i], 0, "title", &out) == MAIL_CORE_UNAVAILABLE);
+    }
     assert(mail_core_prepare(&alice, "missing", 0, "title", &out) == MAIL_CORE_UNAVAILABLE);
     assert(!writes && !cleanup);
     puts("PASS exact recipient and incoming reply selection, no admin override/read side effect");
@@ -536,8 +571,9 @@ static void attachment_selection(void) {
            zero(&out, sizeof(out)));
     assert(mail_core_attachment_select(&alice, &current, 201, 0, &out) == MAIL_CORE_UNAVAILABLE);
     current.count = 16;
-    for (unsigned i = 0; i < 16; i++)
+    for (unsigned i = 0; i < 16; i++) {
         current.ids[i] = 101 + i;
+    }
     assert(mail_core_attachment_select(&alice, &current, 117, 0, &out) == MAIL_CORE_UNAVAILABLE);
     assert(mail_core_attachment_select(&alice, &current, 101, 0, &out) == MAIL_CORE_OK &&
            out.count == 16);
@@ -895,8 +931,9 @@ static void attachment_batches(void) {
     reset();
     MailAttachments out;
     letters[0].attachments.count = MAIL_ATTACH_MAX;
-    for (unsigned i = 0; i < MAIL_ATTACH_MAX; i++)
+    for (unsigned i = 0; i < MAIL_ATTACH_MAX; i++) {
         letters[0].attachments.ids[i] = 200 - i;
+    }
     assert(mail_core_attachment_batch(&alice, 10, &out) == MAIL_CORE_OK);
     assert(out.count == MAIL_ATTACH_MAX && out.ids[0] == 200 && out.ids[15] == 185);
     assert(mail_core_attachment_batch(&bob, 10, &out) == MAIL_CORE_OK);
@@ -1070,10 +1107,12 @@ static void transfer_operations(void) {
         q.bytes[0] = 42;
         assert(mail_core_transfer(&alice, &q, &out, &status) == MAIL_CORE_OK && status == VAULT_OK);
         assert(last_user == 1 && last_operation == (TransferOperation)op);
-        if (op == TRANSFER_READ)
+        if (op == TRANSFER_READ) {
             assert(out.count == 4 && !memcmp(out.bytes, "data", 4));
-        if (op == TRANSFER_WRITE)
+        }
+        if (op == TRANSFER_WRITE) {
             assert(out.received == 7);
+        }
     }
     assert(transfer_calls == 8 && !writes && !marks);
     for (int r = VAULT_DENIED; r <= VAULT_LIMIT; r++) {
@@ -1108,9 +1147,10 @@ static void transfer_bounds(void) {
         {.operation = TRANSFER_CHECK, .category = "public"},
         {.operation = TRANSFER_START, .name = "file", .size = VAULT_MAX_BYTES + 1u},
         {.operation = TRANSFER_START, .name = "file", .category = "public"}};
-    for (unsigned i = 0; i < 9; i++)
+    for (unsigned i = 0; i < 9; i++) {
         assert(mail_core_transfer(&alice, &bad[i], &out, &status) == MAIL_CORE_OK &&
                status == VAULT_INVALID && zero(&out, sizeof(out)));
+    }
     TransferRequest q = {.operation = TRANSFER_START};
     memset(q.name, 'x', sizeof(q.name));
     assert(mail_core_transfer(&alice, &q, &out, &status) == MAIL_CORE_OK &&
@@ -1134,9 +1174,9 @@ static void delivery_authority(void) {
         reset();
         const MailActor *actor = &alice;
         MailOutcome expected = MAIL_CORE_REVOKED;
-        if (i < 6)
+        if (i < 6) {
             actor = &denied[i];
-        else if (i == 6) {
+        } else if (i == 6) {
             member_error = 1;
             expected = MAIL_CORE_MEMBER_STORAGE;
         } else if (i == 7) {
