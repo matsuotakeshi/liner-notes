@@ -141,7 +141,8 @@ CatalogOutcome catalog_core_history(const CatalogActor *actor, uint32_t current_
         return CATALOG_CORE_CURSOR;
     }
     unsigned scanned = 0;
-    while (index && out->count < sizeof(out->rows) / sizeof(out->rows[0]) && scanned < CATALOG_HISTORY_SCAN_LIMIT) {
+    while (index && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
+           scanned < CATALOG_HISTORY_SCAN_LIMIT) {
         scanned++;
         CatalogChange change;
         if (!catalog_change_get(index, &change)) {
