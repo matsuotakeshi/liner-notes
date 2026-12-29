@@ -1,5 +1,6 @@
 #include "session_mmm_internal.h"
 #include "ktbbs_input.h"
+#include "command_word.h"
 #include "session_transfer_keys.h"
 #include "mmm_input.h"
 #include "vault_commands.h"
@@ -159,52 +160,57 @@ int ktbbs_keys(const Session *s) {
            k->shared.screen == OPEN_SCREEN;
 }
 
+/* N and P follow the current reading order. The ten-ID jumps are absolute. */
+static void step_reader(Session *s, const KtbbsUi *k, unsigned char key) {
+    uint32_t id = k->shared.article;
+    if (!id) {
+        return;
+    }
+    int reverse = k->reverse;
+    unsigned step = 1;
+    if (key == 'P') {
+        reverse = !reverse;
+    } else if (key == '+' || key == '-') {
+        reverse = key == '-';
+        step = 10;
+    }
+    if (reverse && id <= step) {
+        session_display_menu_or_notice(s, DISPLAY_KT_FIRST_ARTICLE, NULL);
+        return;
+    }
+    browse(s, k->title_mode ? BROWSE_KTBBS_TITLE : BROWSE_FLAT_BODY,
+           reverse ? id - step : id + step, reverse);
+}
+
 void ktbbs_key(Session *s, unsigned char ch) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    if (ch >= 'a' && ch <= 'z') {
-        ch -= 32;
-    }
+    unsigned char key = command_ascii_upper(ch);
+    int back = key == '0' || key == 4;
+    int advance = key == ' ' || key == '\r' || key == '\n';
+
+    /* While paging, the same keys act on the body, never on the article list. */
     if (k->page.body) {
-        if (ch == '0' || ch == 4) {
+        if (back) {
             mmm_clear_article_page(s);
-        } else if (ch == ' ' || ch == '\r' || ch == '\n') {
+        } else if (advance) {
             mmm_next_article_page(s);
         }
-        mmm_prompt(s);
-        return;
-    }
-    uint32_t id = m->article;
-    if (ch == '0' || ch == 4) {
+    } else if (back) {
         k->selected_title = 0;
         m->screen = BOARD_SCREEN;
         ktbbs_menu(s, 1);
-    } else if (ch == '?' || ch == 'H') {
+    } else if (key == '?' || key == 'H') {
         ktbbs_help(s, "read");
-    } else if (ch == 'D' && !k->selected_title && m->note_parent) {
+    } else if (key == 'D' && !k->selected_title && m->note_parent) {
         mmm_ui_read_article(s, m->note_parent);
-    } else if (ch == 'R' && id) {
-        mmm_ui_prepare_post(s, id);
-    } else if ((ch == '\r' || ch == '\n' || ch == ' ') && k->selected_title) {
+    } else if (key == 'R' && m->article) {
+        mmm_ui_prepare_post(s, m->article);
+    } else if (advance && k->selected_title) {
         k->selected_title = 0;
-        mmm_ui_read_article(s, id);
-    } else if (id && (ch == '\r' || ch == '\n' || ch == ' ' || ch == 'N' || ch == 'P' ||
-                      ch == '+' || ch == '-')) {
-        int reverse = k->reverse;
-        unsigned step = 1;
-        if (ch == 'P') {
-            reverse = !reverse;
-        }
-        if (ch == '+' || ch == '-') {
-            reverse = ch == '-';
-            step = 10;
-        }
-        if (reverse && id <= step) {
-            session_display_menu_or_notice(s, DISPLAY_KT_FIRST_ARTICLE, NULL);
-        } else {
-            browse(s, k->title_mode ? BROWSE_KTBBS_TITLE : BROWSE_FLAT_BODY,
-                   reverse ? id - step : id + step, reverse);
-        }
+        mmm_ui_read_article(s, m->article);
+    } else if (advance || key == 'N' || key == 'P' || key == '+' || key == '-') {
+        step_reader(s, k, key);
     }
     mmm_prompt(s);
 }
