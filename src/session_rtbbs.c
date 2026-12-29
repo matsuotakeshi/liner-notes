@@ -192,7 +192,7 @@ const SessionUiAdapter *session_ui_rtbbs(void) {
     return &adapter;
 }
 
-static NotificationAudience notification_audience(const Session *s) {
+NotificationAudience session_rtbbs_notification_audience(const Session *s) {
     const SessionRtbbsState *ui = rtbbs_const(s);
     NotificationAudience audience = session_notification_audience(s);
     int awaiting_input = ui->presentation.ui.input || ui->presentation.classic_input ||
@@ -214,12 +214,12 @@ void session_rtbbs_mail_notify(Session *s, uint32_t user, int deny, uint32_t rev
 }
 
 void session_rtbbs_mail_arrived(Session *s, uint32_t recipient) {
-    NotificationAudience audience = notification_audience(s);
+    NotificationAudience audience = session_rtbbs_notification_audience(s);
     notification_mail_arrived(&rtbbs(s)->conversation.notifications, &audience, recipient);
 }
 
 void session_rtbbs_announce(Session *s, const char *text) {
-    NotificationAudience audience = notification_audience(s);
+    NotificationAudience audience = session_rtbbs_notification_audience(s);
     notification_announce(&rtbbs(s)->conversation.notifications, &audience, text);
 }
 
@@ -292,7 +292,7 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         }
         session_impl_prompt(s);
     }
-    NotificationAudience audience = notification_audience(s);
+    NotificationAudience audience = session_rtbbs_notification_audience(s);
     const char *announcement =
         notification_announcement_peek(&rtbbs(s)->conversation.notifications, &audience);
     if (announcement) {
@@ -300,7 +300,7 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         notification_announcement_clear(&rtbbs(s)->conversation.notifications);
     }
     /* A failed announcement write may abort the session before mail delivery. */
-    audience = notification_audience(s);
+    audience = session_rtbbs_notification_audience(s);
     uint32_t arrivals = notification_mail_take(&rtbbs(s)->conversation.notifications, &audience);
     if (arrivals) {
         rtbbs(s)->conversation.chat_notice = 1;

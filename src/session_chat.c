@@ -403,30 +403,77 @@ static void chat_prompt(Session *s) {
     rtbbs(s)->conversation.chat_prompting = 0;
 }
 
+/** A private notification outside chat cannot interrupt input. Reading alone
+ * does not block it. Door and transfer traffic are excluded for every event. */
+static int chat_private_busy(const Session *s) {
+    unsigned mask = NOTICE_SECRET | NOTICE_EDITOR | NOTICE_BINARY | NOTICE_PENDING |
+                    NOTICE_PAGE | NOTICE_INPUT | NOTICE_TIMER;
+    return (session_rtbbs_notification_audience(s).blocked & mask) != 0;
+}
+
+/** Room departures can invalidate a private target even outside the room.
+ * A disconnect is relevant only to that target, never to other participants. */
+static int ignore_chat_event(const SessionConversation *chat, const ChatEvent *e) {
+    int in_room = chat->chatting && !chat->outside_talk;
+    switch (e->kind) {
+    case 'X':
+        return e->connection != chat->talk_target;
+    case 'L':
+        return !in_room && e->connection != chat->talk_target;
+    case 'J':
+    case 'S':
+        return !in_room;
+    default:
+        return 0;
+    }
+}
+
+static const char *chat_wire_kind(char kind) {
+    switch (kind) {
+    case 'C':
+        return "SYSOP CALL";
+    case 'I':
+        return "PRIVATE FROM";
+    case 'O':
+        return "PRIVATE TO";
+    case 'J':
+        return "JOIN";
+    case 'L':
+    case 'X':
+        return "LEAVE";
+    case 'W':
+        return "WHO";
+    default:
+        return "SAY";
+    }
+}
+
+/** Preserve the line protocol when the RTBBS display is unavailable. */
+static void chat_wire_event(const ChatEvent *e, char *text, size_t capacity) {
+    if (e->kind == 'A') {
+        snprintf(text, capacity, "CHAT RECEIVE %s\r\n", e->text);
+    } else if (e->kind == 'M') {
+        snprintf(text, capacity, "CHAT MUTED %s\r\n", e->login);
+    } else if (e->kind == 'E') {
+        snprintf(text, capacity, "CHAT END\r\n");
+    } else {
+        snprintf(text, capacity, "CHAT %s %lu %u %s\t%s\t%s\r\n", chat_wire_kind(e->kind),
+                 e->connection, e->user, e->login, e->name, e->text);
+    }
+}
+
 int session_impl_chat_event(void *context, const ChatEvent *e) {
     Session *s = context;
     if (!session_core_live(&s->core) || !s->core.user || s->connection.zmodem ||
         s->connection.door) {
         return 0;
     }
-    if (e->kind == 'X' && e->connection != rtbbs(s)->conversation.talk_target) {
+    if (ignore_chat_event(&rtbbs_const(s)->conversation, e)) {
         return 1;
     }
     if ((e->kind == 'I' || e->kind == 'C') && !rtbbs(s)->conversation.chatting &&
-        (rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing || s->connection.binary ||
-         s->connection.zmodem || s->core.pending || rtbbs(s)->presentation.page[0] ||
-         rtbbs(s)->presentation.ui.input || rtbbs(s)->presentation.classic_input ||
-         rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id || s->core.wake)) {
+        chat_private_busy(s)) {
         return 0;
-    }
-    if ((e->kind == 'J' || e->kind == 'S') &&
-        (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk)) {
-        return 1;
-    }
-    if ((e->kind == 'L' || e->kind == 'X') &&
-        (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk) &&
-        e->connection != rtbbs(s)->conversation.talk_target) {
-        return 1;
     }
     char text[DISPLAY_OUTPUT_MAX];
     if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target) {
@@ -437,23 +484,7 @@ int session_impl_chat_event(void *context, const ChatEvent *e) {
             return 0;
         }
     } else {
-        if (e->kind == 'A') {
-            snprintf(text, sizeof(text), "CHAT RECEIVE %s\r\n", e->text);
-        } else if (e->kind == 'M') {
-            snprintf(text, sizeof(text), "CHAT MUTED %s\r\n", e->login);
-        } else if (e->kind == 'E') {
-            strcpy(text, "CHAT END\r\n");
-        } else {
-            snprintf(text, sizeof(text), "CHAT %s %lu %u %s\t%s\t%s\r\n",
-                     e->kind == 'C'                       ? "SYSOP CALL"
-                     : e->kind == 'I'                     ? "PRIVATE FROM"
-                     : e->kind == 'O'                     ? "PRIVATE TO"
-                     : e->kind == 'J'                     ? "JOIN"
-                     : (e->kind == 'L' || e->kind == 'X') ? "LEAVE"
-                     : e->kind == 'W'                     ? "WHO"
-                                                          : "SAY",
-                     e->connection, e->user, e->login, e->name, e->text);
-        }
+        chat_wire_event(e, text, sizeof(text));
     }
     if (e->kind == 'I') {
         rtbbs(s)->conversation.reply_target = e->connection;

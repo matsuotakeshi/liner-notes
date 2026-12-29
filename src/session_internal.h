@@ -185,6 +185,10 @@ int session_impl_status_result(Session *s, const BoardResult *completion, uint64
  * @return Nonzero if the session was awaiting a chat result.
  */
 int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t now);
+/** Snapshot RTBBS input and transport state for one notification decision.
+ * Call again after output. Mail, announcements and chat use different deferral masks. */
+NotificationAudience session_rtbbs_notification_audience(const Session *s);
+/** Return zero on rejection or disconnect. Ignored room traffic counts as handled. */
 int session_impl_chat_event(void *context, const ChatEvent *e);
 int session_impl_talk_number(const char *text, unsigned long *id);
 void session_impl_session_status(Session *s);
