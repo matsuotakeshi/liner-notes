@@ -98,8 +98,8 @@ typedef struct {
 
 /* Allocate only for matching lines. Count every occurrence on the current
  * line even if the complete line cannot be formatted or delivered. */
-static EditorViewResult search_line(const SearchView *view, const EditorSpan *span,
-                                    unsigned number, unsigned *matches) {
+static EditorViewResult search_line(const SearchView *view, const EditorSpan *span, unsigned number,
+                                    unsigned *matches) {
     size_t search = 0;
     EditorMatch hit;
     if (editor_find_next(span, view->query, &search, &hit) != 1) {
