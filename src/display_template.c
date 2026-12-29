@@ -285,12 +285,9 @@ static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
         const char *name, *escape;
         AnsiEffect effect;
     } ansi[] = {
-        {"RESET", "\033[0m", EFFECT_RESET},
-        {"BOLD", "\033[1m", EFFECT_BOLD},
-        {"UNDERLINE", "\033[4m", EFFECT_ATTRIBUTE},
-        {"BLINK", "\033[5m", EFFECT_ATTRIBUTE},
-        {"REVERSE", "\033[7m", EFFECT_ATTRIBUTE},
-        {"CLEAR", "\033[2J\033[H", EFFECT_CLEAR},
+        {"RESET", "\033[0m", EFFECT_RESET},           {"BOLD", "\033[1m", EFFECT_BOLD},
+        {"UNDERLINE", "\033[4m", EFFECT_ATTRIBUTE},   {"BLINK", "\033[5m", EFFECT_ATTRIBUTE},
+        {"REVERSE", "\033[7m", EFFECT_ATTRIBUTE},     {"CLEAR", "\033[2J\033[H", EFFECT_CLEAR},
         {"ERASE_LINE", "\033[2K", EFFECT_ERASE_LINE},
     };
     for (size_t i = 0; i < sizeof(ansi) / sizeof(*ansi); i++) {
