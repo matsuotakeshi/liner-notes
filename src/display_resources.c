@@ -508,12 +508,47 @@ static DisplayScreen message_screen(const char *key, size_t length) {
     return DISPLAY_SCREEN_COUNT;
 }
 
+/* Catalog rows share the destination slots of this UI, language and layer.
+ * Check the ID before excluding stock errors and before checking duplicates. */
+static int load_messages(DisplayResources *catalog, const ResourceSource *source, size_t lang,
+                         const char *relative, const char *bytes, size_t length) {
+    const char *root = source->root;
+    unsigned line = 1;
+    for (size_t pos = 0; pos < length; line++) {
+        size_t size;
+        const char *row = resource_row(bytes, length, &pos, &size);
+        if (!size || *row == '#') {
+            continue;
+        }
+        const char *separator = memchr(row, '=', size);
+        if (!separator) {
+            return resource_error(root, relative, line, "expected MESSAGE_ID=template");
+        }
+        size_t key_length = (size_t)(separator - row);
+        DisplayScreen which = message_screen(row, key_length);
+        if (which == DISPLAY_SCREEN_COUNT) {
+            return resource_error(root, relative, line, "unknown message ID");
+        }
+        if (source->stock_only && which >= DISPLAY_ERROR_COMMAND && which <= DISPLAY_ERROR_FEATURE) {
+            continue;
+        }
+        DisplayResource *item = slot(catalog, source->layer, source->ui, lang, which);
+        if (item->source) {
+            return resource_error(root, relative, line, "duplicate message ID");
+        }
+        if (!store_template(catalog, item, root, relative, separator + 1, size - key_length - 1,
+                            line, 1, which)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int load_resource(DisplayResources *catalog, const ResourceSource *source,
                          const char *directory, size_t lang, DisplayScreen screen,
                          const char *catalog_file) {
     const char *root = source->root;
     size_t layer = source->layer, ui = source->ui;
-    int stock_only = source->stock_only;
     int messages = files[screen] == NULL;
     char relative[128], bytes[DISPLAY_SOURCE_MAX + 1];
     int n = snprintf(relative, sizeof(relative), "%s/%s/%s", directory,
@@ -540,34 +575,7 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
         return store_template(catalog, slot(catalog, layer, ui, lang, screen), root, relative,
                               bytes, length, 1, 0, screen);
     }
-    unsigned line = 1;
-    for (size_t pos = 0; pos < length; line++) {
-        size_t size;
-        const char *row = resource_row(bytes, length, &pos, &size);
-        if (size && *row != '#') {
-            const char *separator = memchr(row, '=', size);
-            if (!separator) {
-                return resource_error(root, relative, line, "expected MESSAGE_ID=template");
-            }
-            size_t key_length = (size_t)(separator - row);
-            DisplayScreen which = message_screen(row, key_length);
-            if (which == DISPLAY_SCREEN_COUNT) {
-                return resource_error(root, relative, line, "unknown message ID");
-            }
-            if (stock_only && which >= DISPLAY_ERROR_COMMAND && which <= DISPLAY_ERROR_FEATURE) {
-                continue;
-            }
-            DisplayResource *item = slot(catalog, layer, ui, lang, which);
-            if (item->source) {
-                return resource_error(root, relative, line, "duplicate message ID");
-            }
-            if (!store_template(catalog, item, root, relative, separator + 1, size - key_length - 1,
-                                line, 1, which)) {
-                return 0;
-            }
-        }
-    }
-    return 1;
+    return load_messages(catalog, source, lang, relative, bytes, length);
 }
 
 /* Shared defaults fill an absent UI slot only. Never substitute a common
