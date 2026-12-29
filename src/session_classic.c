@@ -197,6 +197,44 @@ static void classic_file_action(Session *s, const char *line) {
     classic_run(s, text);
 }
 
+/* Only the batch menu accepts single-key choices. Follow-up prompts pass
+ * filenames, paths and patterns through unchanged. */
+static void classic_batch_choice(Session *s, const char *line) {
+    int prompt = CI_BATCH;
+    switch (*line && !line[1] ? *line : 0) {
+    case '1':
+        prompt = CI_BATCH_ADD;
+        break;
+    case '2':
+        prompt = CI_BATCH_REMOVE;
+        break;
+    case '3':
+        prompt = CI_BATCH_MATCH;
+        break;
+    case '4':
+    case 'L':
+        classic_run(s, "BATCH LIST");
+        return;
+    case '5':
+    case 'C':
+        prompt = CI_BATCH_CLEAR;
+        break;
+    case '6':
+    case 'D':
+        s->connection.upload_batch = 1;
+        prompt = CI_SEND_PROTOCOL;
+        break;
+    case 'M':
+        prompt = CI_BATCH_COPY;
+        break;
+    case '0':
+        rtbbs(s)->files.batch_screen = 0;
+        session_impl_prompt(s);
+        return;
+    }
+    session_rtbbs_file_prompt(s, prompt);
+}
+
 static void classic_batch_input(Session *s, int mode, const char *line) {
     char text[INPUT_LINE_MAX + 128];
     if (mode == CI_BATCH_COPY) {
@@ -210,30 +248,6 @@ static void classic_batch_input(Session *s, int mode, const char *line) {
             classic_run(s, "BATCH CLEAR");
         } else {
             session_impl_prompt(s);
-        }
-        return;
-    }
-    if (mode == CI_BATCH) {
-        if (!strcmp(line, "1")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_ADD);
-        } else if (!strcmp(line, "2")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_REMOVE);
-        } else if (!strcmp(line, "3")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_MATCH);
-        } else if (!strcmp(line, "4") || !strcmp(line, "L")) {
-            classic_run(s, "BATCH LIST");
-        } else if (!strcmp(line, "5") || !strcmp(line, "C")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_CLEAR);
-        } else if (!strcmp(line, "6") || !strcmp(line, "D")) {
-            s->connection.upload_batch = 1;
-            session_rtbbs_file_prompt(s, CI_SEND_PROTOCOL);
-        } else if (!strcmp(line, "M")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_COPY);
-        } else if (!strcmp(line, "0")) {
-            rtbbs(s)->files.batch_screen = 0;
-            session_impl_prompt(s);
-        } else {
-            session_rtbbs_file_prompt(s, CI_BATCH);
         }
         return;
     }
@@ -453,9 +467,11 @@ int session_impl_classic_input(Session *s, const char *line) {
     case CI_SEARCH_VALUE:
         classic_profile_input(s, mode, line);
         break;
+    case CI_BATCH:
+        classic_batch_choice(s, line);
+        break;
     case CI_BATCH_COPY:
     case CI_BATCH_CLEAR:
-    case CI_BATCH:
     case CI_BATCH_ADD:
     case CI_BATCH_REMOVE:
     case CI_BATCH_MATCH:
