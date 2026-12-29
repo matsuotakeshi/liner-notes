@@ -13,7 +13,6 @@
 
 _Static_assert(SESSION_UI_MAX < sizeof(uint32_t) * CHAR_BIT,
                "UI mask validation shifts by the registered adapter count");
-#include <openssl/crypto.h>
 
 SessionUiConfig session_ui_default(void) {
     SessionUiConfig config = {.count = 10, .allowed = 1, .policy = SESSION_UI_FIXED};
@@ -800,41 +799,7 @@ SessionUiSnapshot session_ui_snapshot(const Session *s) {
     SessionUiSnapshot empty = {0};
     return s->ui_binding.active && s->ui_binding.state ? s->ui_binding.active->snapshot(s) : empty;
 }
-int session_ui_allocate(Session *s, unsigned index) {
-    if (index >= s->ui_binding.config.count)
-        return 0;
-    if (!s->ui_binding.states[index])
-        s->ui_binding.states[index] = calloc(1, s->ui_binding.config.adapters[index]->state_size);
-    if (!s->ui_binding.state)
-        s->ui_binding.state = s->ui_binding.states[index];
-    return s->ui_binding.states[index] != NULL;
-}
-static void dispose_state(Session *s, unsigned index) {
-    if (!s->ui_binding.states[index])
-        return;
-    const SessionUiAdapter *active = s->ui_binding.active;
-    void *state = s->ui_binding.state;
-    s->ui_binding.active = s->ui_binding.config.adapters[index];
-    s->ui_binding.state = s->ui_binding.states[index];
-    int current = s->ui_binding.state == state;
-    s->ui_binding.active->cleanup(s, current ? 0 : 2, 0);
-    OPENSSL_cleanse(s->ui_binding.state, s->ui_binding.active->state_size);
-    free(s->ui_binding.state);
-    s->ui_binding.states[index] = NULL;
-    s->ui_binding.active = active;
-    s->ui_binding.state = current ? NULL : state;
-}
-void session_ui_discard_inactive(Session *s) {
-    for (unsigned i = 0; i < s->ui_binding.config.count; i++)
-        if (s->ui_binding.states[i] != s->ui_binding.state)
-            dispose_state(s, i);
-}
-void session_ui_dispose(Session *s) {
-    for (unsigned i = 0; i < s->ui_binding.config.count; i++)
-        dispose_state(s, i);
-    s->ui_binding.state = NULL;
-    s->ui_binding.active = NULL;
-}
+
 int session_auto_read(const Session *s) {
     return session_ui_snapshot(s).automatic;
 }
