@@ -262,57 +262,49 @@ function setStatus() {
   $('#new-post').textContent = lang === 'ja' ? '投稿先を選ぶ' : 'Choose board & post';
   breadcrumbs();
 }
+const navigationOrder = [
+  'home',
+  'board',
+  'mail',
+  'files',
+  'chat',
+  'gather',
+  'conference',
+  'topic',
+  'people',
+  'settings',
+  'games',
+  'terminal',
+  'help',
+  'admin',
+];
+const lockedViews = new Set(['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings']);
+
+function navigationVisible(key) {
+  if (key === 'conference') return state.core_conference === 1;
+  if (key === 'topic') return state.core_topic === 1;
+  if (key === 'games') return !!state.games?.length;
+  if (key === 'admin') return !!(state.admin || state.sigop || state.vault_sigop);
+  if (['mail', 'chat', 'files'].includes(key))
+    return state.features?.[key === 'files' ? 'vault' : key] !== 0;
+  return true;
+}
+
+function navigationButton(key) {
+  const active = view === key;
+  const locked = !state.user && lockedViews.has(key);
+  const item = button('', () => navigate(key), 'nav-item' + (active ? ' active' : ''));
+  item.append(el('span', {}, icons[key]), el('span', {}, t(key) + (locked ? ' 🔒' : '')));
+  if (locked) item.title = lang === 'ja' ? 'ログインが必要です' : 'Sign-in required';
+  item.setAttribute('aria-current', active ? 'page' : 'false');
+  return item;
+}
+
 function nav() {
   const root = $('#navigation');
   root.replaceChildren();
-  for (const key of [
-    'home',
-    'board',
-    'mail',
-    'files',
-    'chat',
-    'gather',
-    'conference',
-    'topic',
-    'people',
-    'settings',
-    'games',
-    'terminal',
-    'help',
-    'admin',
-  ]) {
-    if (key === 'conference' && state.core_conference !== 1) continue;
-    if (key === 'topic' && state.core_topic !== 1) continue;
-    if (key === 'games' && !state.games?.length) continue;
-    if (key === 'admin' && !state.admin && !state.sigop && !state.vault_sigop) continue;
-    if (
-      ['mail', 'chat', 'files'].includes(key) &&
-      state.features?.[key === 'files' ? 'vault' : key] === 0
-    )
-      continue;
-    root.append(
-      button('', () => navigate(key), 'nav-item' + (view === key ? ' active' : '')).appendChild(
-        el('span', {}, icons[key]),
-      ).parentNode,
-    );
-    const last = root.lastChild;
-    last.append(
-      el(
-        'span',
-        {},
-        t(key) +
-          (!state.user &&
-          ['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings'].includes(key)
-            ? ' 🔒'
-            : ''),
-      ),
-    );
-    if (
-      !state.user &&
-      ['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings'].includes(key)
-    )
-      last.title = lang === 'ja' ? 'ログインが必要です' : 'Sign-in required';
-    last.setAttribute('aria-current', view === key ? 'page' : 'false');
+  for (const key of navigationOrder) {
+    if (navigationVisible(key)) root.append(navigationButton(key));
   }
   setStatus();
 }
@@ -676,10 +668,8 @@ function listen() {
   };
 }
 async function navigate(key, force = false) {
-  if (
-    !state.user &&
-    ['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings', 'games'].includes(key)
-  ) {
+  // Games require sign-in too, even though their navigation item has no lock badge.
+  if (!state.user && (lockedViews.has(key) || key === 'games')) {
     loginRequired(t(key));
     return;
   }
@@ -836,7 +826,7 @@ function homeShortcuts() {
     'div',
     { class: 'quick-links' },
     ...['board', 'mail', 'files']
-      .filter((k) => k === 'board' || state.features?.[k === 'files' ? 'vault' : k] !== 0)
+      .filter(navigationVisible)
       .map((k) =>
         el(
           'button',
