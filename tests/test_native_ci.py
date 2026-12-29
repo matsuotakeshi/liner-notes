@@ -704,13 +704,13 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(all_passed(good, targets, SHA))
         for bad in (good[:-1], good + [good[0]], [good[0], good[0], good[2]]):
             self.assertFalse(all_passed(bad, targets, SHA))
-        for patch in (
+        for overrides in (
             {"status": "failed"},
             {"status": "cancelled"},
             {"status": "skipped"},
             {"source_sha": "b" * 40},
         ):
-            self.assertFalse(all_passed([dict(good[0], **patch), *good[1:]], targets, SHA))
+            self.assertFalse(all_passed([dict(good[0], **overrides), *good[1:]], targets, SHA))
 
     def test_worker_receipt_must_match_exact_os_commit_and_success(self):
         with tempfile.TemporaryDirectory() as folder:
