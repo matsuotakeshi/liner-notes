@@ -550,6 +550,7 @@
         "tests/test_session_core.c",
         "tests/test_session_operations.c",
         "src/session_ktbbs.c",
+        "src/session_ktbbs_reader.c",
         "src/session_ktbbs_display.c",
         "src/ktbbs_input.c",
         "src/session_big_model.c",
@@ -644,6 +645,7 @@
       "chapter": 3,
       "sources": [
         "src/session_ktbbs.c",
+        "src/session_ktbbs_reader.c",
         "src/session_ktbbs_display.c",
         "src/session_mmm_scan.c",
         "src/mmm_input.c",

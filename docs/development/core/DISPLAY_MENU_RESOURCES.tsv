@@ -918,7 +918,7 @@ DISPLAY_RTBBS_ADMIN_PROFILE_SAVED	notices/admin-profile-saved.txt	session_displa
 DISPLAY_DIALOG_ADMIN_REQUIRED	notices/admin-required.txt	session_mmm_notes.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_APPLICATION_RECEIVED	notices/application-received.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_APPLICATION_UPDATED	notices/application-updated.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_KT_ARTICLE_END	notices/article-list-end.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_ARTICLE_END	notices/article-list-end.txt	session_ktbbs_reader.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_DIALOG_AUTH_DENIED	notices/auth-denied.txt	session_display.c, session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_FAILED	notices/auth-failed.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_BIG_CONNECTIONS	notices/big-connections.txt	session_mmm_chat.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -955,7 +955,7 @@ DISPLAY_EDITOR_SEARCH_MATCHES	notices/editor-search-matches.txt	session_display.
 DISPLAY_DIALOG_EMPTY_CONFERENCE	notices/empty-conference.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_FILE_COPIED	notices/file-copied.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_KT_FILE_DATE_REQUIRED	notices/file-date-required.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_KT_FIRST_ARTICLE	notices/first-article.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_FIRST_ARTICLE	notices/first-article.txt	session_ktbbs_reader.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_BIG_READ_FIRST	notices/first-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_SESSION_IDLE_CLOSED	notices/idle-closed.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SESSION_IDLE_WARNING	notices/idle-warning.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1105,7 +1105,7 @@ DISPLAY_TRANSFER_TIMEOUT	notices/transfer-timeout.txt	session_display.c, session
 DISPLAY_TRANSFER_UNAVAILABLE	notices/transfer-unavailable.txt	session_mmm_results.c, session_mmm_transfer.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_TRY_AGAIN	notices/try-again.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_UI_SAVED	notices/ui-saved.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_KT_ARTICLE_COUNT	notices/visible-articles.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_ARTICLE_COUNT	notices/visible-articles.txt	session_ktbbs_reader.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_DIALOG_VS_NEWS_COMPLETE	notices/vs-news-complete.txt	session_vs_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_VS_SIGN_IN	notices/vs-sign-in.txt	session_vs_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_WANI_MAIL_HEADING	notices/wani-mail-heading.txt		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

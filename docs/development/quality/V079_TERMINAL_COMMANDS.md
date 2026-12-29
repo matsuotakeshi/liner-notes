@@ -327,3 +327,23 @@ Windows UCRT64 で以下の既存試験を変更前後に実行した。各組�
 ヘッダを含む整形検査も通過した。既存の board-wani は 4 種類の一覧を検査する。
 端末からの一連の操作は Hosted CI で別に確認する。不正な内部メール件数を直接渡す試験は
 今回追加していない。
+
+## KTBBS の記事操作と MMM 系のログイン
+
+- `1efb6527` では記事に対する回答、検索の続き、記事行と本文ページ、読書中のキーを
+  `session_ktbbs_reader.c` にまとめた。題名だけの先読みと通常の一覧を区別し、
+  検索結果の種類が違う場合も、別の画面に渡さず処理を終える。
+  runtime と test-adapters のソース一覧、手引の参照元 2 箇所、表示台帳の 3 行を更新した。
+- `050e1b70` では KTBBS の名前付きコマンドから拡張操作とページ停止設定を分離した。
+  引数なしのログインでは MMM 系と KTBBS で同じ ID 質問に進む。
+  ID 付きログインと登録は従来の認証処理へ渡し、入会時の自動採番と管理権限の確認を維持した。
+
+Windows UCRT64 で次の既存試験を各変更の前後に実行し、全件成功した。
+
+- 記事操作 14 本。ktbbs-input、mmm-input、mmm-numbers、session-core、terminal-policy、traversal-core、mail-navigation-core、list-navigation-core、message-flow-core、board-mail-pages、transfer-connector-unit、batch-core、ui-format、display-template。
+- コマンドと認証 11 本。authentication-core、form-flow-core、member-fields、ktbbs-input、mmm-input、mmm-numbers、preference-core、terminal-policy、session-core、message-flow-core、board-member-pages。
+
+変更した実装の GCC 16.2 最適化ビルド、`-fanalyzer`、整形、表示台帳の照合が成功した。
+KTBBS の分割前後でオブジェクトの外部シンボルを比較し、追加は内部連携用の
+`ktbbs_continue_index` と `ktbbs_reader_answer` だけだった。
+端末を接続した統合試験は Hosted CI で確認する。
