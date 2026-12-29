@@ -15,8 +15,9 @@ static void save(Store *s, unsigned char *r, size_t n, FILE *raw) {
     if (s->kind == 17) {
         unsigned out = 0;
         assert(EVP_Digest(r, 608, r + 608, &out, EVP_sha256(), NULL) && out == 32);
-    } else
+    } else {
         record_put32(r + n - 4, event_sum(r, n));
+    }
     assert(sql(db, "BEGIN IMMEDIATE"));
     if (!row_insert(s, s->length, r, n)) {
         fprintf(stderr, "insert kind=%d event=%c at=%lld\n", s->kind, r[0], (long long)s->length);
@@ -25,8 +26,9 @@ static void save(Store *s, unsigned char *r, size_t n, FILE *raw) {
     assert(sql(db, "COMMIT"));
     s->row_bytes = 0;
     assert(row_load(s, s->length) && s->row_bytes == n && !memcmp(s->row_cache, r, n));
-    if (raw)
+    if (raw) {
         assert(fwrite(r, 1, n, raw) == n);
+    }
     s->length += (sqlite3_int64)n;
     unsigned char block[4096];
     assert(row_block(s, (s->length - 1) / 4096, block));
@@ -44,8 +46,9 @@ static FILE *stream(Store *s, int kind, const char *magic) {
         kind, kind, kind, magic);
     assert(sql(db, query));
     assert(row_kind(s) == kind);
-    if (!prefix)
+    if (!prefix) {
         return NULL;
+    }
     char path[4096];
     snprintf(path, sizeof(path), "%s-%d.raw", prefix, kind);
     FILE *f = fopen(path, "wb");
@@ -180,8 +183,9 @@ static void member_fixtures(void) {
     FILE *raw = stream(&s, 3, "RTMEMB01");
     const char *types = "AJPQLVGgFfXNC MRpDd";
     for (const char *t = types; *t; t++) {
-        if (*t == ' ')
+        if (*t == ' ') {
             continue;
+        }
         unsigned char r[1152] = {0};
         r[0] = (unsigned char)*t;
         record_put32(r + 4, 7);
@@ -276,8 +280,9 @@ static void member_fixtures(void) {
     s.row_bytes = 0;
     assert(!row_load(&s, 520)); /* checksum detects relation tampering */
     assert(sql(db, "DELETE FROM member_event_groups WHERE offset=520 AND group_id=2"));
-    if (raw)
+    if (raw) {
         fclose(raw);
+    }
     free(s.row_cache);
 }
 static void article_fixtures(void) {
@@ -299,8 +304,9 @@ static void article_fixtures(void) {
         save(&s, r, n, raw);
         free(r);
     }
-    if (raw)
+    if (raw) {
         fclose(raw);
+    }
     free(s.row_cache);
 }
 
@@ -448,8 +454,9 @@ static void vault_fixtures(void) {
     s.row_bytes = 0;
     assert(!row_load(&s, 8));
     assert(sql(db, "UPDATE vault_records SET name='test.txt' WHERE offset=8"));
-    if (raw)
+    if (raw) {
         fclose(raw);
+    }
     free(s.row_cache);
 }
 /* Corrupt one column at a time. Roll back each change, then reconstruct the
@@ -578,8 +585,9 @@ static void fault_tests(void) {
     sqlite3_finalize(q);
 }
 int main(int argc, char **argv) {
-    if (argc == 2)
+    if (argc == 2) {
         prefix = argv[1];
+    }
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     storage_version = 5;
     structured_requested = 1;

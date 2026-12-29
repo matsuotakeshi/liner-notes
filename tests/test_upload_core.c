@@ -441,9 +441,10 @@ int main(int argc, char **argv) {
         memset(&principals[i], 0, sizeof(principals[i]));
         snprintf(principals[i].subject, sizeof(principals[i].subject), "provider:%d", i);
         principals[i].capabilities = CAP_VAULT_UPLOAD;
-        for (int j = 0; j < 2; j++)
+        for (int j = 0; j < 2; j++) {
             assert(vault_upload_start(v, &principals[i], 0, empty, "pending", "",
                                       &ids[i * 2 + j]) == VAULT_OK);
+        }
     }
     uint32_t last = vault_last_id(v);
     id = UINT32_MAX;
@@ -456,8 +457,9 @@ int main(int argc, char **argv) {
     assert(!id && vault_last_id(v) == last);
     assert(vault_upload_start(v, &owner, 0, empty, "replacement", "", &id) == VAULT_OK);
     assert(id == last + 1 && vault_upload_cancel(v, &owner, id) == VAULT_OK);
-    for (int i = 0; i < VAULT_UPLOADS; i++)
+    for (int i = 0; i < VAULT_UPLOADS; i++) {
         assert(vault_upload_cancel(v, &admin, ids[i]) == VAULT_OK);
+    }
     assert(vault_upload_cancel(v, &admin, ids[0]) == VAULT_OK);
     assert(vault_upload_status(v, &admin, ids[0], &state) == VAULT_OK &&
            state.state == VAULT_UPLOAD_CANCELLED);

@@ -17,8 +17,9 @@
 
 static int budget(void *arg) {
     unsigned *remaining = arg;
-    if (!*remaining)
+    if (!*remaining) {
         return 0;
+    }
     (*remaining)--;
     return 1;
 }
@@ -152,9 +153,11 @@ static void partial_operations(const char *root, Vault *v, const Principal *mana
         VaultEvent events[4];
         size_t count;
         assert(vault_audit(v, manager, cursor, events, &count, &cursor) == VAULT_OK);
-        for (size_t i = 0; i < count; i++)
-            if (events[i].file == 2 && events[i].action == 'F')
+        for (size_t i = 0; i < count; i++) {
+            if (events[i].file == 2 && events[i].action == 'F') {
                 deleted++;
+            }
+        }
     } while (cursor);
     assert(deleted == 1);
     assert(vault_info(v, manager, 1, &copy) == VAULT_OK);

@@ -28,8 +28,9 @@ VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *e)
     (void)v;
     (void)p;
     assert(id == 2);
-    if (!readable)
+    if (!readable) {
         return VAULT_DENIED;
+    }
     memset(e, 0, sizeof(*e));
     e->id = id;
     e->sha256[0] = 7;
@@ -88,8 +89,9 @@ static void retry_completion(const char *directory, int restart_before_retry) {
     for (size_t i = 0; i < download_repository_count(); i++) {
         DownloadReceipt row;
         assert(download_repository_get(i, &row));
-        if (!strcmp(row.token, ticket.token))
+        if (!strcmp(row.token, ticket.token)) {
             matches++;
+        }
     }
     assert(matches == 1 && downloads_count(2) == before + 1);
     downloads_close();
@@ -456,8 +458,9 @@ int main(int argc, char **argv) {
     }
     check_append_limits();
 #ifndef _WIN32
-    if (argc == 3)
+    if (argc == 3) {
         assert(storage_init(argv[2]));
+    }
 #endif
     char path[4096];
     assert(snprintf(path, sizeof(path), "%s/downloads.dat", argv[1]) > 0);

@@ -20,13 +20,15 @@ int main(void) {
     assert(chat_join(1, 1, "alice", "Alice", notify, NULL));
     assert(chat_say(1, "hello", 1000) == 1);
     assert(chat_say(1, "fast", 1200) == -1);
-    for (int i = 0; i < 25; i++)
+    for (int i = 0; i < 25; i++) {
         assert(chat_say(1, "history", 2000 + (uint64_t)i * 500) == 1);
+    }
     n = 0;
     assert(chat_join(2, 2, "bob", "Bob", notify, NULL));
     assert(n == CHAT_HISTORY + 2);
-    for (unsigned i = 0; i < CHAT_HISTORY; i++)
+    for (unsigned i = 0; i < CHAT_HISTORY; i++) {
         assert(seen[i].replay && seen[i].kind == 'S');
+    }
     n = 0;
     chat_who(2);
     assert(n == 3 && seen[0].kind == 'W' && seen[2].kind == 'E');
@@ -52,8 +54,9 @@ int main(void) {
     assert(chat_private(10, 99, "missing", 11000) == -2);
     n = 0;
     assert(chat_join(40, 4, "dave", "Dave", notify, NULL));
-    for (unsigned i = 0; i < n; i++)
+    for (unsigned i = 0; i < n; i++) {
         assert(seen[i].kind != 'I' && seen[i].kind != 'O');
+    }
     n = 0;
     assert(chat_receive(20, 0));
     assert(chat_private(10, 20, "refused", 12000) == -3);
@@ -103,8 +106,9 @@ int main(void) {
     chat_leave(60);
     puts("PASS: account snapshots update all peers and reject stale settings revisions");
     ChatPreferences clean = {0};
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
         assert(chat_register(1000 + i, i + 1, "test", "Test", notify, NULL, &clean));
+    }
     assert(!chat_register(9999, 1, "test", "Test", notify, NULL, &clean));
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
         n = 0;
