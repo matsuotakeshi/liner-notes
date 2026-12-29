@@ -45,7 +45,7 @@ static BoardTopologyOutcome healthy(void) {
 }
 /* Legacy empty-delete/move order: managed source, format preparation, admin.
  * SIGOP never receives deletion/move authority from catalog_manage alone. */
-static BoardTopologyOutcome prepare(const CatalogActor *actor, uint32_t board) {
+static BoardTopologyOutcome prepare_managed_change(const CatalogActor *actor, uint32_t board) {
     BoardTopologyOutcome result = authority(catalog_core_manage(actor, board));
     if (result != TOPOLOGY_OK) {
         return result;
@@ -81,33 +81,39 @@ int board_topology_capacity(uint32_t board, uint32_t extra_count, uint64_t extra
     return (!policy_max_articles(board) || count <= policy_max_articles(board)) &&
            (!policy_max_bytes(board) || bytes <= policy_max_bytes(board));
 }
-BoardTopologyOutcome board_topology_delete(const CatalogActor *actor, uint32_t board, int cascade) {
-    BoardTopologyOutcome result;
-    if (cascade) {
-        result = authority(catalog_core_admin(actor));
-        if (result != TOPOLOGY_OK) {
-            return result;
-        }
-        result = healthy();
-        if (result != TOPOLOGY_OK) {
-            return result;
-        }
-        /* Preserve the cascade command's invalid-target/format result. */
-        if (board == 1 || !catalog_exists(board) || !board_policy_repository_prepare()) {
-            return TOPOLOGY_INVALID;
-        }
-        BoardDeletion plan[CATALOG_MAX];
-        size_t count = 0;
-        for (uint32_t b = 2; b <= CATALOG_MAX; b++) {
-            if (catalog_under(b, board)) {
-                plan[count++] = (BoardDeletion){b, catalog_depth(b)};
-            }
-        }
-        return board_topology_repository_cascade(actor->user, plan, count)
-                   ? TOPOLOGY_OK
-                   : TOPOLOGY_SETTINGS_STORAGE;
+
+/* Unlike empty deletion, cascade requires admin before format preparation.
+ * The repository owns the durable plan and its recovery order. */
+static BoardTopologyOutcome delete_subtree(const CatalogActor *actor, uint32_t board) {
+    BoardTopologyOutcome result = authority(catalog_core_admin(actor));
+    if (result != TOPOLOGY_OK) {
+        return result;
     }
-    result = prepare(actor, board);
+    result = healthy();
+    if (result != TOPOLOGY_OK) {
+        return result;
+    }
+    /* Preserve the cascade command's invalid-target/format result. */
+    if (board == 1 || !catalog_exists(board) || !board_policy_repository_prepare()) {
+        return TOPOLOGY_INVALID;
+    }
+    BoardDeletion plan[CATALOG_MAX];
+    size_t count = 0;
+    for (uint32_t b = 2; b <= CATALOG_MAX; b++) {
+        if (catalog_under(b, board)) {
+            plan[count++] = (BoardDeletion){b, catalog_depth(b)};
+        }
+    }
+    return board_topology_repository_cascade(actor->user, plan, count)
+               ? TOPOLOGY_OK
+               : TOPOLOGY_SETTINGS_STORAGE;
+}
+
+BoardTopologyOutcome board_topology_delete(const CatalogActor *actor, uint32_t board, int cascade) {
+    if (cascade) {
+        return delete_subtree(actor, board);
+    }
+    BoardTopologyOutcome result = prepare_managed_change(actor, board);
     if (result != TOPOLOGY_OK) {
         return result;
     }
@@ -138,7 +144,7 @@ static int in_branch(uint32_t id, uint32_t root) {
 }
 BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t from, uint32_t root,
                                          uint32_t to, int branch) {
-    BoardTopologyOutcome result = prepare(actor, from);
+    BoardTopologyOutcome result = prepare_managed_change(actor, from);
     if (result != TOPOLOGY_OK) {
         return result;
     }
