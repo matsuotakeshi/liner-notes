@@ -323,10 +323,10 @@ int session_impl_member_rights_command(Session *s, char *line) {
 }
 
 typedef enum {
-    DIRECTORY_LIST,    /* Optional first member, default 1. */
-    DIRECTORY_MEMBER,  /* A separator is required, even for an invalid empty number. */
-    DIRECTORY_ADMIN,   /* Bare command only. */
-    DIRECTORY_ARTICLE  /* Optional article, default to the current selection. */
+    DIRECTORY_LIST,   /* Optional first member, default 1. */
+    DIRECTORY_MEMBER, /* A separator is required, even for an invalid empty number. */
+    DIRECTORY_ADMIN,  /* Bare command only. */
+    DIRECTORY_ARTICLE /* Optional article, default to the current selection. */
 } DirectoryTarget;
 
 typedef struct {
@@ -337,14 +337,10 @@ typedef struct {
 
 static const DirectoryCommand *directory_command(const char *line, const char **number) {
     static const DirectoryCommand commands[] = {
-        {"MEMBERS", 'l', DIRECTORY_LIST},
-        {"MEMBER", 't', DIRECTORY_MEMBER},
-        {"SUSPEND", 'x', DIRECTORY_MEMBER},
-        {"RESUME", 'y', DIRECTORY_MEMBER},
-        {"ADMIN", 'z', DIRECTORY_ADMIN},
-        {"HIDE", 'h', DIRECTORY_ARTICLE},
-        {"RESTORE", 'r', DIRECTORY_ARTICLE},
-        {"INSPECT", 'i', DIRECTORY_ARTICLE},
+        {"MEMBERS", 'l', DIRECTORY_LIST},    {"MEMBER", 't', DIRECTORY_MEMBER},
+        {"SUSPEND", 'x', DIRECTORY_MEMBER},  {"RESUME", 'y', DIRECTORY_MEMBER},
+        {"ADMIN", 'z', DIRECTORY_ADMIN},     {"HIDE", 'h', DIRECTORY_ARTICLE},
+        {"RESTORE", 'r', DIRECTORY_ARTICLE}, {"INSPECT", 'i', DIRECTORY_ARTICLE},
     };
     for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
         const DirectoryCommand *cmd = &commands[i];
