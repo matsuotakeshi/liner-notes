@@ -67,6 +67,7 @@ def run(binary, ctl):
             assert b'WELCOME MESSAGE' in first and b'SYSTEMNEWS MESSAGE' in first
             aid = first.split(b'RTBBS-PROBE ')[1].split()[0].decode()
             bid = second.split(b'RTBBS-PROBE ')[1].split()[0].decode()
+            assert aid != bid, 'the TALK destination must be a different connection'
             ui(a, 'LOGIN admin')
             ui(a, PASSWORD)
             ui(b, 'LOGIN bob')

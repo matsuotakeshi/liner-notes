@@ -551,6 +551,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
             clients[0].send(b'f')
             out = clients[0].until(b'KEY> ')
             child = int(re.search(rb'CHILD (\d+)', out)[1])
+            assert child > 0, 'expected a detached child PID before disconnect'
             clients[0].close()
             for _ in range(100):
                 if not processes(SLOT1):

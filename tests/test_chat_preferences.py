@@ -38,6 +38,7 @@ def run(binary):
             clients = [a, b, c, b2]
             bid = b.greeting.split()[1].decode()
             b2id = b2.greeting.split()[1].decode()
+            assert bid != b2id, 'two logins for bob must have distinct connection IDs'
             for x in clients:
                 roster(x)
             settings(b, '/MUTE alice')
