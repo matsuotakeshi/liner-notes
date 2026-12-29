@@ -798,10 +798,28 @@ static int log_upload(const Principal *principal, uint32_t id, const char *label
     return 0;
 }
 
+/** Keep protocol logging paired with the transfer it guards. A failed finish
+ * log prevents execution; a failed start log must preserve the reservation ID. */
+static void execute_transfer_line(const Principal *principal, const char *line, const char *label,
+                                  BoardResult *response) {
+    /* Keep the legacy finish probe separate from the transfer parser. */
+    unsigned finishing = 0;
+    int consumed = 0;
+    if (sscanf(line, "FILEFINISH %u%n", &finishing, &consumed) == 1 && !line[consumed] &&
+        !log_upload(principal, finishing, label, BEFORE_FINISH, response)) {
+        return;
+    }
+    uint32_t started = 0;
+    VaultResult result =
+        transfer_line_result(vault_transfer_backend(store), principal, line, response->text, sizeof(response->text), &started);
+    response->feedback.failed = result != VAULT_OK;
+    if (started) {
+        (void)log_upload(principal, started, label, AFTER_RESERVATION, response);
+    }
+}
+
 void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t epoch,
                            const char *line, unsigned protocol, BoardResult *response) {
-    char *out = response->text;
-    size_t size = sizeof(response->text);
     Principal principal = {0};
     if (!resolve_principal(identity, user, epoch, &principal, response)) {
         return;
@@ -810,24 +828,11 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
     if (!label) {
         label = download_protocol_name(DOWNLOAD_LINE);
     }
-    if (downloads_command_result(store, &principal, line, label, out, size,
+    if (downloads_command_result(store, &principal, line, label, response->text, sizeof(response->text),
                                  &response->feedback.failed, &response->feedback.downloaded_file)) {
         return;
     }
-    /* Keep the legacy finish probe separate from the transfer parser. */
-    unsigned finishing = 0;
-    int consumed = 0;
-    if (sscanf(line, "FILEFINISH %u%n", &finishing, &consumed) == 1 && !line[consumed] &&
-        !log_upload(&principal, finishing, label, BEFORE_FINISH, response)) {
-        return;
-    }
-    uint32_t started = 0;
-    VaultResult result =
-        transfer_line_result(vault_transfer_backend(store), &principal, line, out, size, &started);
-    response->feedback.failed = result != VAULT_OK;
-    if (started) {
-        (void)log_upload(&principal, started, label, AFTER_RESERVATION, response);
-    }
+    execute_transfer_line(&principal, line, label, response);
 }
 
 void vault_bridge_guard(int (*guard)(void *), void *context) {
