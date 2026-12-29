@@ -322,53 +322,68 @@ int session_impl_member_rights_command(Session *s, char *line) {
     return 1;
 }
 
+typedef enum {
+    DIRECTORY_LIST,    /* Optional first member, default 1. */
+    DIRECTORY_MEMBER,  /* A separator is required, even for an invalid empty number. */
+    DIRECTORY_ADMIN,   /* Bare command only. */
+    DIRECTORY_ARTICLE  /* Optional article, default to the current selection. */
+} DirectoryTarget;
+
+typedef struct {
+    const char *verb;
+    char op;
+    DirectoryTarget target;
+} DirectoryCommand;
+
+static const DirectoryCommand *directory_command(const char *line, const char **number) {
+    static const DirectoryCommand commands[] = {
+        {"MEMBERS", 'l', DIRECTORY_LIST},
+        {"MEMBER", 't', DIRECTORY_MEMBER},
+        {"SUSPEND", 'x', DIRECTORY_MEMBER},
+        {"RESUME", 'y', DIRECTORY_MEMBER},
+        {"ADMIN", 'z', DIRECTORY_ADMIN},
+        {"HIDE", 'h', DIRECTORY_ARTICLE},
+        {"RESTORE", 'r', DIRECTORY_ARTICLE},
+        {"INSPECT", 'i', DIRECTORY_ARTICLE},
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        const DirectoryCommand *cmd = &commands[i];
+        if (!command_exact_argument(line, cmd->verb, number)) {
+            continue;
+        }
+        if ((cmd->target == DIRECTORY_MEMBER && !*number) ||
+            (cmd->target == DIRECTORY_ADMIN && *number)) {
+            return NULL;
+        }
+        return cmd;
+    }
+    return NULL;
+}
+
 int session_impl_member_directory_command(Session *s, char *line) {
-    if (!strcmp(line, "MEMBERS") || !strncmp(line, "MEMBERS ", 8) || !strncmp(line, "MEMBER ", 7) ||
-        !strncmp(line, "SUSPEND ", 8) || !strncmp(line, "RESUME ", 7)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = !strncmp(line, "MEMBERS", 7)   ? 'l'
-               : !strncmp(line, "MEMBER ", 7) ? 't'
-               : line[0] == 'S'               ? 'x'
-                                              : 'y';
-        q.number = q.op == 'l' ? 1 : 0;
-        const char *arg = strchr(line, ' ');
-        if (arg) {
-            const char *tail;
-            if (!session_impl_number_arg(arg + 1, &q.number, &tail) || *tail ||
-                q.number > MEMBER_MAX) {
-                session_impl_emit(s, "ERR member number\r\n");
-                return 1;
-            }
-        }
+    const char *number;
+    const DirectoryCommand *cmd = directory_command(line, &number);
+    if (!cmd) {
+        return 0;
+    }
+    if (!s->core.board_enabled) {
+        session_impl_emit(s, "ERR no board\r\n");
+        return 1;
+    }
+    const int member = cmd->target == DIRECTORY_LIST || cmd->target == DIRECTORY_MEMBER;
+    BoardRequest q = {.op = cmd->op};
+    const uint32_t maximum = member ? MEMBER_MAX : CONTENT_ID_MAX + 1u;
+    if (!number) {
+        q.number = cmd->target == DIRECTORY_LIST ? 1 : s->core.current;
+    } else if (!decimal_bounded_field(number, 1, maximum, &q.number)) {
+        session_impl_emit(s, member ? "ERR member number\r\n" : "ERR article number\r\n");
+        return 1;
+    }
+    if (member) {
         session_rtbbs_submit_reply(
             s, &q, q.op == 'l' || q.op == 't' ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
-        return 1;
-    }
-    if (!strcmp(line, "ADMIN") || !strcmp(line, "HIDE") || !strncmp(line, "HIDE ", 5) ||
-        !strcmp(line, "RESTORE") || !strncmp(line, "RESTORE ", 8) || !strcmp(line, "INSPECT") ||
-        !strncmp(line, "INSPECT ", 8)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = !strcmp(line, "ADMIN") ? 'z' : line[0] == 'H' ? 'h' : line[0] == 'R' ? 'r' : 'i';
-        q.number = s->core.current;
-        const char *arg = strchr(line, ' ');
-        if (arg) {
-            const char *tail;
-            if (!session_impl_number_arg(arg + 1, &q.number, &tail) || *tail) {
-                session_impl_emit(s, "ERR article number\r\n");
-                return 1;
-            }
-        }
+    } else {
         session_impl_submit(s, &q);
-        return 1;
     }
-
-    return 0;
+    return 1;
 }
