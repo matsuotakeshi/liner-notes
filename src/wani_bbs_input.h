@@ -9,12 +9,7 @@ typedef struct {
 WaniCommand wani_command(char *);
 int wani_equal(const char *, const char *);
 
-typedef enum {
-    WANI_SCAN_FLAT,
-    WANI_SCAN_NOTES,
-    WANI_SCAN_INDEX,
-    WANI_SCAN_FALLBACK
-} WaniScanKind;
+typedef enum { WANI_SCAN_FLAT, WANI_SCAN_NOTES, WANI_SCAN_INDEX, WANI_SCAN_FALLBACK } WaniScanKind;
 
 typedef struct {
     WaniScanKind kind;
