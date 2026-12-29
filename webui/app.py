@@ -65,9 +65,7 @@ class WebSession:
     def issue_download(self, ident, name, kind):
         """Reserve a one-use browser link, not a BBS transfer or permission."""
         now = time.monotonic()
-        self.downloads = {
-            key: item for key, item in self.downloads.items() if item['expiry'] > now
-        }
+        self.downloads = {key: item for key, item in self.downloads.items() if item['expiry'] > now}
         if len(self.downloads) >= 16:
             raise BridgeError('Download ticket capacity reached')
         token = secrets.token_urlsafe(32)
@@ -1164,11 +1162,7 @@ def create_app(config):
     async def progress(request):
         session = current(request)
         return web.json_response(
-            {
-                'transfers': [
-                    item.status for item in transfers.values() if item.owner is session
-                ]
-            }
+            {'transfers': [item.status for item in transfers.values() if item.owner is session]}
         )
 
     async def receive_upload(request, session, metadata, private):
