@@ -753,6 +753,7 @@
         "webui/commands.py",
         "webui/app.py",
         "webui/operations.py",
+        "webui/composition.py",
         "src/session_web_update.c",
         "webui/static/reports-ui.js",
         "src/session_web_response.c",
