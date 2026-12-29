@@ -126,12 +126,15 @@ int session_impl_audit_arguments(const char *args, BoardRequest *q) {
 
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size) {
     size_t n = (size_t)snprintf(out, size, "AUDIT");
-    if (cursor)
+    if (cursor) {
         n += (size_t)snprintf(out + n, size - n, " %u", cursor);
-    if (ui->audit_article)
+    }
+    if (ui->audit_article) {
         n += (size_t)snprintf(out + n, size - n, " ARTICLE %u", ui->audit_article);
-    if (ui->audit_actor)
+    }
+    if (ui->audit_actor) {
         snprintf(out + n, size - n, " ACTORID %u", ui->audit_actor);
+    }
 }
 
 int session_impl_safe_text(const char *p) {
@@ -140,21 +143,24 @@ int session_impl_safe_text(const char *p) {
 
 int session_impl_find_arguments(const char *arg, BoardRequest *q) {
     const char *p = strchr(arg, ' ');
-    if (!p)
+    if (!p) {
         return 0;
+    }
     size_t n = (size_t)(p - arg);
-    if (n == 3 && !strncmp(arg, "ALL", 3))
+    if (n == 3 && !strncmp(arg, "ALL", 3)) {
         q->scope = 1;
-    else if (n == 4 && !strncmp(arg, "HERE", 4))
+    } else if (n == 4 && !strncmp(arg, "HERE", 4)) {
         q->scope = 0;
-    else if (n == 7 && !strncmp(arg, "SUBTREE", 7))
+    } else if (n == 7 && !strncmp(arg, "SUBTREE", 7)) {
         q->scope = 2;
-    else
+    } else {
         return 0;
+    }
     arg = p + 1;
     p = strchr(arg, ' ');
-    if (!p)
+    if (!p) {
         return 0;
+    }
     n = (size_t)(p - arg);
     if (!n || n > 32 || !p[1] || !bounded_text_line(p + 1, 80)) {
         return 0;

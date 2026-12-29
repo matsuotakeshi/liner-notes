@@ -26,9 +26,9 @@ static int utility_command(Session *s, char *line);
 
 static int utility_command(Session *s, char *line) {
     char out[128];
-    if (!strcmp(line, "PING"))
+    if (!strcmp(line, "PING")) {
         session_impl_emit(s, "PONG\r\n");
-    else if (!strcmp(line, "WHO")) {
+    } else if (!strcmp(line, "WHO")) {
         unsigned n =
             s->connection.io.online ? s->connection.io.online(s->connection.io.context) : 1;
         snprintf(out, sizeof(out), "WHO %u\r\n", n);
@@ -39,9 +39,9 @@ static int utility_command(Session *s, char *line) {
     } else if (!strncmp(line, "WAIT ", 5)) {
         char *end;
         long n = strtol(line + 5, &end, 10);
-        if (end == line + 5 || *end || n < 1 || n > 5000)
+        if (end == line + 5 || *end || n < 1 || n > 5000) {
             session_impl_emit(s, "ERR WAIT 1..5000\r\n");
-        else {
+        } else {
             s->core.wake = s->core.now + (uint64_t)n;
             session_impl_emit(s, "WAITING\r\n");
         }
@@ -53,23 +53,27 @@ static int utility_command(Session *s, char *line) {
             return 1;
         }
         rtbbs(s)->presentation.preferences.exit_action = PREF_EXIT_NONE;
-        if (rtbbs(s)->presentation.ui.enabled)
+        if (rtbbs(s)->presentation.ui.enabled) {
             session_display_station(s, DISPLAY_GOODBYE, site_text(1));
+        }
         session_impl_emit(s, "BYE\r\n");
         session_core_close(&s->core);
-    } else
+    } else {
         session_impl_emit(s, "ERR command\r\n");
+    }
 
     return 1;
 }
 
 void session_rtbbs_command(Session *s, char *line) {
-    if (session_impl_application_input(s, line))
+    if (session_impl_application_input(s, line)) {
         return;
+    }
     char scratch[INPUT_LINE_MAX + 2];
     if (session_impl_editor_preinput(s, &line, scratch) || session_impl_password_input(s, line) ||
-        session_impl_editor_input(s, line))
+        session_impl_editor_input(s, line)) {
         return;
+    }
     static int (*const handlers[])(Session *, char *) = {
         session_impl_board_options,
         session_impl_password_reset_command,
@@ -97,7 +101,9 @@ void session_rtbbs_command(Session *s, char *line) {
         session_impl_article_command,
         utility_command,
     };
-    for (size_t i = 0; i < sizeof(handlers) / sizeof(*handlers); i++)
-        if (handlers[i](s, line))
+    for (size_t i = 0; i < sizeof(handlers) / sizeof(*handlers); i++) {
+        if (handlers[i](s, line)) {
             return;
+        }
+    }
 }

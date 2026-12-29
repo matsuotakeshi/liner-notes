@@ -38,26 +38,33 @@ SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
     if (!session_core_live(s)) {
         return SESSION_OPERATION_INACTIVE;
     }
-    if (s->pending || (s->wake && s->now < s->wake))
+    if (s->pending || (s->wake && s->now < s->wake)) {
         return SESSION_OPERATION_BUSY;
-    if (s->login_required && !s->user && q->op != 'a' && q->op != 'g' && q->op != BOARD_SSH_KEY)
+    }
+    if (s->login_required && !s->user && q->op != 'a' && q->op != 'g' && q->op != BOARD_SSH_KEY) {
         return SESSION_OPERATION_LOGIN_REQUIRED;
+    }
     int credential_attempt = q->op == 'a' || q->op == 'g' || q->op == 'k' || q->op == BOARD_SSH_KEY;
-    if (credential_attempt && s->now < s->auth_after)
+    if (credential_attempt && s->now < s->auth_after) {
         return SESSION_OPERATION_THROTTLED;
+    }
     q->structured = s->structured;
     bind_actor(s, q);
     memcpy(q->board_grants, s->board_grants, sizeof(q->board_grants));
-    if (!s->user && q->op == 'P')
+    if (!s->user && q->op == 'P') {
         snprintf(q->username, sizeof(q->username), "%s",
                  *s->guest_handle ? s->guest_handle : "guest");
-    if (q->op == 'j' && s->now < s->auth_after)
+    }
+    if (q->op == 'j' && s->now < s->auth_after) {
         q->action = 't';
-    if (!port.enqueue || !port.enqueue(port.context, q))
+    }
+    if (!port.enqueue || !port.enqueue(port.context, q)) {
         return SESSION_OPERATION_UNAVAILABLE;
+    }
     s->pending = 1;
-    if (credential_attempt)
+    if (credential_attempt) {
         session_core_throttle(s, s->now);
+    }
     return SESSION_OPERATION_ACCEPTED;
 }
 void session_core_init(SessionCore *s, unsigned long id, int slot, int boards, int members) {
@@ -82,8 +89,9 @@ static void clear_identity(SessionCore *s) {
     memset(s->vault_grants, 0, sizeof(s->vault_grants));
 }
 int session_core_logout(SessionCore *s) {
-    if (s->pending)
+    if (s->pending) {
         return 0;
+    }
     clear_identity(s);
     return 1;
 }
@@ -207,8 +215,9 @@ static void complete_access(SessionCore *s, const OperationResult *r, uint64_t n
 
 int session_core_complete_mode(SessionCore *s, const OperationResult *r, uint64_t now,
                                int keep_position) {
-    if (!session_core_matches(s, r))
+    if (!session_core_matches(s, r)) {
         return 0;
+    }
     s->now = now;
     s->pending = 0;
     if (r->revoked) {
@@ -227,8 +236,9 @@ int session_core_complete_mode(SessionCore *s, const OperationResult *r, uint64_
             s->admin = !!r->chat_admin;
         }
     }
-    if (r->sigop >= 0)
+    if (r->sigop >= 0) {
         s->sigop = r->sigop;
+    }
     if (r->feedback.failed) {
         return 1;
     }
@@ -259,10 +269,12 @@ SessionResultView session_core_result(const OperationResult *r) {
     }
     view.status = SESSION_RESULT_OK;
     view.effects = &r->feedback;
-    if (r->page.kind != OPERATION_PAGE_NONE)
+    if (r->page.kind != OPERATION_PAGE_NONE) {
         view.page = &r->page;
-    if (r->sequence)
+    }
+    if (r->sequence) {
         view.sequence_next = r->sequence_next;
+    }
     if (r->content.kind) {
         view.content = &r->content;
         view.body = r->draft_body;

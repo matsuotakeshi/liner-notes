@@ -39,11 +39,13 @@ SessionOperationStatus session_submit_owned(Session *s, OperationRequest *q) {
 int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int boards, int members,
                     int menu, Language language, const SessionUiConfig *config) {
     SessionUiConfig defaults = session_ui_default();
-    if (!config)
+    if (!config) {
         config = &defaults;
+    }
     memset(s, 0, sizeof(*s));
-    if (!session_ui_config_valid(config) || !io.write)
+    if (!session_ui_config_valid(config) || !io.write) {
         return 0;
+    }
     s->ui_binding.config = *config;
     s->ui_binding.active = config->adapters[config->default_index];
     s->connection.io = io;
@@ -69,8 +71,9 @@ void session_init(Session *s, SessionIO io, unsigned long id, int slot, int boar
 void session_dispose(Session *s) {
     connector_block_clear(&s->connection.connector_block);
     session_core_abort(&s->core);
-    if (s->ui_binding.state)
+    if (s->ui_binding.state) {
         chat_disconnect(s->core.id);
+    }
     session_ui_dispose(s);
     OPENSSL_cleanse(s, sizeof(*s));
 }
@@ -85,8 +88,9 @@ int session_secret(const Session *s) {
 }
 
 int session_line(Session *s, const char *text, size_t size, uint64_t now) {
-    if (!session_ready(s))
+    if (!session_ready(s)) {
         return 0;
+    }
     if (size > ln_limit("INPUT", INPUT_LINE_MAX) || memchr(text, 0, size)) {
         session_abort(s);
         return 0;
@@ -109,8 +113,9 @@ int session_line(Session *s, const char *text, size_t size, uint64_t now) {
 }
 
 void session_key(Session *s, unsigned char key, uint64_t now) {
-    if (!session_ready(s) || !session_keys(s))
+    if (!session_ready(s) || !session_keys(s)) {
         return;
+    }
     s->core.now = now;
     s->ui_binding.active->key(s, key);
 }
@@ -123,20 +128,25 @@ void session_revoke(Session *s) {
     chat_disconnect(s->core.id);
     board_conference_session(s->core.slot, 0, 0, 0);
     session_ui_discard_inactive(s);
-    if (s->ui_binding.active && s->ui_binding.state)
+    if (s->ui_binding.active && s->ui_binding.state) {
         s->ui_binding.active->cleanup(s, 1, notify && !transport);
-    if (transport)
+    }
+    if (transport) {
         session_abort(s);
+    }
 }
 int session_logout(Session *s) {
-    if (!session_core_logout(&s->core))
+    if (!session_core_logout(&s->core)) {
         return 0;
+    }
     session_display_init_theme(s);
-    if (s->connection.restore_charset)
+    if (s->connection.restore_charset) {
         s->connection.restore_charset(s->connection.io.context, CHARSET_UNSET);
+    }
     chat_disconnect(s->core.id);
-    if (s->ui_binding.state)
+    if (s->ui_binding.state) {
         s->ui_binding.active->cleanup(s, SESSION_UI_LOGOUT, 0);
+    }
     s->connection.connector_check = (CheckTraversal){0};
     s->connection.connector_check_user = 0;
     s->connection.connector_check_epoch = 0;
@@ -155,13 +165,15 @@ void session_impl_binary_frame(Session *s, unsigned char kind, const void *data,
         session_abort(s);
         return;
     }
-    if (!s->connection.io.write(s->connection.io.context, (char *)frame, written))
+    if (!s->connection.io.write(s->connection.io.context, (char *)frame, written)) {
         session_abort(s);
+    }
 }
 
 void session_impl_queue_text(Session *s, const char *text) {
-    if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text)))
+    if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text))) {
         session_abort(s);
+    }
 }
 
 void session_send_probe(Session *s) {
