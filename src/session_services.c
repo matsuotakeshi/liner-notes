@@ -252,8 +252,8 @@ static ServiceRoute shutdown_request(Session *s, BoardRequest *q, const char *ar
     } else {
         const char *tail;
         q->action = 'S';
-        if (!session_impl_number_arg(arg, &q->number, &tail) ||
-            q->number > SHUTDOWN_MAX_SECONDS || *tail != ' ' || !chat_text_valid(tail + 1)) {
+        if (!session_impl_number_arg(arg, &q->number, &tail) || q->number > SHUTDOWN_MAX_SECONDS ||
+            *tail != ' ' || !chat_text_valid(tail + 1)) {
             return SERVICE_INVALID;
         }
         strcpy(q->body, tail + 1);
