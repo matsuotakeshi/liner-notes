@@ -85,12 +85,17 @@ static int ui_name(const char *name) {
     return n && n <= 31 && strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-") == n;
 }
 
+/* Allocation and teardown use the same two layers and the extra common UI slot. */
+static size_t catalog_slot_count(const DisplayResources *catalog) {
+    return 2 * (catalog->ui_count + 1) * catalog->language_count * DISPLAY_SCREEN_COUNT;
+}
+
 void display_resources_free(DisplayResources *catalog) {
     if (!catalog) {
         return;
     }
     if (catalog->site) {
-        size_t count = 2 * (catalog->ui_count + 1) * catalog->language_count * DISPLAY_SCREEN_COUNT;
+        size_t count = catalog_slot_count(catalog);
         for (size_t i = 0; i < count; i++) {
             free(catalog->site[i].source);
         }
@@ -612,6 +617,51 @@ static int load_ui(DisplayResources *catalog, const ResourceSource *source) {
     return 1;
 }
 
+static int load_catalog_defaults(DisplayResources *next, const char *const roots[2], int stock_only) {
+    next->palettes[DISPLAY_THEME_DEFAULT] = (DisplayPalette){.foreground = {36, 33, 31}};
+    next->palettes[DISPLAY_THEME_CONTRAST] = (DisplayPalette){.foreground = {97, 96, 93}};
+    next->palettes[DISPLAY_THEME_MONOCHROME] = (DisplayPalette){.monochrome = 1};
+    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
+        if (!roots[layer]) {
+            continue;
+        }
+        if (!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT], roots[layer],
+                          "themes/default/palette.txt") ||
+            !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST], roots[layer],
+                          "themes/contrast/palette.txt")) {
+            return 0;
+        }
+    }
+    add_language(next, "ja", 1);
+    add_language(next, "en", 1);
+    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
+        if (roots[layer] && !load_languages(next, roots[layer])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int load_catalog_screens(DisplayResources *next, const char *const roots[2], int stock_only) {
+    next->site = calloc(catalog_slot_count(next), sizeof(*next->site));
+    if (!next->site) {
+        return 0;
+    }
+    for (size_t layer = 0; layer < 2; layer++) {
+        if (!roots[layer]) {
+            continue;
+        }
+        for (size_t ui = 0; ui <= next->ui_count; ui++) {
+            const ResourceSource source = {
+                .root = roots[layer], .layer = layer, .ui = ui, .stock_only = stock_only};
+            if (!load_ui(next, &source)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 /* Build a complete replacement before freeing the previously active catalog. */
 static int load_catalog(DisplayResources **out, const char *standard, const char *local,
                         const char *const *uis, size_t ui_count, int stock_only) {
@@ -638,47 +688,10 @@ static int load_catalog(DisplayResources **out, const char *standard, const char
         next->uis[i] = uis[i];
     }
     const char *roots[] = {standard, local};
-    next->palettes[DISPLAY_THEME_DEFAULT] = (DisplayPalette){.foreground = {36, 33, 31}};
-    next->palettes[DISPLAY_THEME_CONTRAST] = (DisplayPalette){.foreground = {97, 96, 93}};
-    next->palettes[DISPLAY_THEME_MONOCHROME] = (DisplayPalette){.monochrome = 1};
-    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
-        if (!roots[layer]) {
-            continue;
-        }
-        if (!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT], roots[layer],
-                          "themes/default/palette.txt") ||
-            !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST], roots[layer],
-                          "themes/contrast/palette.txt")) {
-            display_resources_free(next);
-            return 0;
-        }
-    }
-    add_language(next, "ja", 1);
-    add_language(next, "en", 1);
-    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
-        if (roots[layer] && !load_languages(next, roots[layer])) {
-            display_resources_free(next);
-            return 0;
-        }
-    }
-    size_t count = 2 * (ui_count + 1) * next->language_count * DISPLAY_SCREEN_COUNT;
-    next->site = calloc(count, sizeof(*next->site));
-    if (!next->site) {
+    if (!load_catalog_defaults(next, roots, stock_only) ||
+        !load_catalog_screens(next, roots, stock_only)) {
         display_resources_free(next);
         return 0;
-    }
-    for (size_t layer = 0; layer < 2; layer++) {
-        if (!roots[layer]) {
-            continue;
-        }
-        for (size_t ui = 0; ui <= ui_count; ui++) {
-            const ResourceSource source = {
-                .root = roots[layer], .layer = layer, .ui = ui, .stock_only = stock_only};
-            if (!load_ui(next, &source)) {
-                display_resources_free(next);
-                return 0;
-            }
-        }
     }
     display_resources_free(*out);
     *out = next;
