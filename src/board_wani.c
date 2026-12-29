@@ -61,18 +61,19 @@ static ArticleOutcome unread_roots(const BoardRequest *q, const ArticleActor *ac
 
 static ArticleOutcome browse_page(const BoardRequest *q, const ArticleActor *actor,
                                   ArticlePage *page) {
-    if (q->scope == 0) {
+    if (q->scope == WANI_BROWSE_FLAT) {
         return article_browse_board(actor, q->board, q->cursor, q->descending, page);
     }
-    if (q->scope == 3) {
+    if (q->scope == WANI_BROWSE_NEWS) {
         return article_news_filtered(actor, q->board, ARTICLE_HERE, q->cursor, q->since, q->until,
                                      q->notes_unread, page);
     }
-    if (q->scope == 1 && q->notes_unread) {
+    if (q->scope == WANI_BROWSE_ROOTS && q->notes_unread) {
         return unread_roots(q, actor, page);
     }
-    return article_browse_notes(actor, q->board, q->scope == 2 ? q->number : 0, q->cursor,
-                                q->descending, q->notes_unread, *q->title ? q->title : NULL, page);
+    uint32_t root = q->scope == WANI_BROWSE_PAGES ? q->number : 0;
+    return article_browse_notes(actor, q->board, root, q->cursor, q->descending, q->notes_unread,
+                                *q->title ? q->title : NULL, page);
 }
 
 /* The existing minimum for a shortened name is two bytes, not two characters. */

@@ -5,9 +5,19 @@
 #include "mmm_input.h"
 #include <string.h>
 
+static WaniBrowseScope browse_scope(const WaniUi *u, WaniView target) {
+    if (target == WANI_PAGES) {
+        return WANI_BROWSE_PAGES;
+    }
+    if (u->mode == WANI_VIEW_MNOTES) {
+        return WANI_BROWSE_ROOTS;
+    }
+    return u->unread ? WANI_BROWSE_NEWS : WANI_BROWSE_FLAT;
+}
+
 static void list_articles(Session *s, WaniView target, uint32_t cursor, int descending, int first) {
     WaniUi *u = wani(s);
-    int scope = target == WANI_PAGES ? 2 : u->mode == WANI_VIEW_MNOTES ? 1 : u->unread ? 3 : 0;
+    WaniBrowseScope scope = browse_scope(u, target);
     OperationRequest *q = mmm_scoped_request(s, BOARD_WANI, WANI_BROWSE, u->root, scope);
     if (!q) {
         return;
