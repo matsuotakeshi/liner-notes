@@ -71,9 +71,8 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
             continue;
         }
         ArticleBoardEntry entry;
-        ArticleOutcome result = article_enter_board(actor, b, &entry);
-        if (result == ARTICLE_BOARD_DENIED ||
-            (result == ARTICLE_OK && (entry.password_board || entry.menu))) {
+        ArticleOutcome result = board_scan_target(actor, b, &entry);
+        if (result == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (result != ARTICLE_OK) {

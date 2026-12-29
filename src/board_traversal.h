@@ -8,6 +8,23 @@
  */
 #include "operation.h"
 
+/**
+ * @brief Resolve an ordinary board for automatic scans and subscription settings.
+ * @param actor Borrowed identity and grants, rechecked for each candidate.
+ * @param board Catalog ID selected by the caller.
+ * @param entry Caller-owned output, usable only on ARTICLE_OK.
+ * @return ARTICLE_BOARD_DENIED also excludes menus and password boards.
+ *         Propagate all other errors so a scan cannot publish a partial result.
+ */
+static inline ArticleOutcome board_scan_target(const ArticleActor *actor, uint32_t board,
+                                               ArticleBoardEntry *entry) {
+    ArticleOutcome outcome = article_enter_board(actor, board, entry);
+    if (outcome == ARTICLE_OK && (entry->password_board || entry->menu)) {
+        return ARTICLE_BOARD_DENIED;
+    }
+    return outcome;
+}
+
 /** Handle BOARD_NOTE_VIEW, including MMM rules and the separate BIG-Model list. */
 void board_note_execute(const BoardRequest *request, BoardResult *result);
 

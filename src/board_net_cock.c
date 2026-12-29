@@ -31,9 +31,8 @@ static void next_subscription(const BoardRequest *q, BoardResult *r, const Artic
         if (!catalog_exists(board)) {
             continue;
         }
-        outcome = article_enter_board(actor, board, &entry);
-        if (outcome == ARTICLE_BOARD_DENIED ||
-            (outcome == ARTICLE_OK && (entry.password_board || entry.menu))) {
+        outcome = board_scan_target(actor, board, &entry);
+        if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (outcome != ARTICLE_OK) {
@@ -105,9 +104,9 @@ void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
         configure_mode(q, r);
     } else if (q->action == NET_SUBSCRIBE && q->number && (q->scope == 0 || q->scope == 1)) {
         ArticleBoardEntry entry;
-        outcome = article_enter_board(&actor, q->number, &entry);
-        if (outcome != ARTICLE_OK || entry.password_board || entry.menu) {
-            board_post_result(outcome == ARTICLE_OK ? ARTICLE_BOARD_DENIED : outcome, r);
+        outcome = board_scan_target(&actor, q->number, &entry);
+        if (outcome != ARTICLE_OK) {
+            board_post_result(outcome, r);
             return;
         }
         if (!board_subscription_save(SUBSCRIPTIONS_NET_COCK, q->user, q->number, q->scope)) {

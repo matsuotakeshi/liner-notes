@@ -1,5 +1,6 @@
 /* Keep both historical INSERT forms. The worker serializes access to this connection. */
 #include "board_subscriptions.h"
+#include "board_traversal.h"
 #include "board_feature_store.h"
 #include "wani_core.h"
 #include <string.h>
@@ -139,9 +140,8 @@ int board_subscription_list(BoardSubscriptionProfile profile, const ArticleActor
     while ((rc = sqlite3_step(s)) == SQLITE_ROW) {
         uint32_t board = (uint32_t)sqlite3_column_int64(s, 0);
         ArticleBoardEntry entry;
-        ArticleOutcome outcome = article_enter_board(actor, board, &entry);
-        if (outcome == ARTICLE_BOARD_DENIED ||
-            (outcome == ARTICLE_OK && (entry.password_board || entry.menu))) {
+        ArticleOutcome outcome = board_scan_target(actor, board, &entry);
+        if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (outcome != ARTICLE_OK || list.count == MMM_SCAN_MAX) {

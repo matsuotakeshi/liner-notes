@@ -98,7 +98,10 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
             continue;
         }
         ArticleBoardEntry entry;
-        ArticleOutcome outcome = article_enter_board(actor, id, &entry);
+        /* Name resolution also visits menus and granted password boards. */
+        ArticleOutcome outcome = q->action == WANI_RESOLVE
+                                     ? article_enter_board(actor, id, &entry)
+                                     : board_scan_target(actor, id, &entry);
         if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
@@ -118,8 +121,7 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
             }
             continue;
         }
-        if (entry.menu || entry.password_board ||
-            (*q->title && !wani_pattern(q->title, entry.title, id))) {
+        if (*q->title && !wani_pattern(q->title, entry.title, id)) {
             continue;
         }
         if (list.count == MMM_SCAN_MAX) {
@@ -225,10 +227,7 @@ void board_wani_execute(const BoardRequest *q, BoardResult *r) {
     r->service_action = q->action;
     if (q->action == WANI_VIEW_GET || q->action == WANI_SUBSCRIBE ||
         q->action == WANI_UNSUBSCRIBE) {
-        result = article_enter_board(&article, board, &entry);
-        if (result == ARTICLE_OK && (entry.password_board || entry.menu)) {
-            result = ARTICLE_BOARD_DENIED;
-        }
+        result = board_scan_target(&article, board, &entry);
         if (result != ARTICLE_OK) {
             board_post_result(result, r);
             return;
