@@ -57,10 +57,13 @@ LineCommand editor_search_command(uint32_t count, uint32_t first, uint32_t last,
     return command;
 }
 
-/* Search may omit the whole range, but not just the first number.
- * Only search accepts a space followed by query text after a range. */
+static int range_ended(char ch, int search) {
+    return !ch || (search && ch == ' ');
+}
+
+/* Search may omit the whole range, but not just the first number. */
 static const char *line_range(LineCommand *q, const char *p, uint32_t count, int search) {
-    if (!*p || (search && *p == ' ')) {
+    if (range_ended(*p, search)) {
         return p;
     }
     if (*p != '-' || search) {
@@ -72,63 +75,64 @@ static const char *line_range(LineCommand *q, const char *p, uint32_t count, int
     if (*p == '-') {
         p++;
         q->last = count;
-        if (*p && !(search && *p == ' ') && !decimal_content_prefix(p, &q->last, &p)) {
+        if (!range_ended(*p, search) && !decimal_content_prefix(p, &q->last, &p)) {
             return NULL;
         }
     }
-    if (*p && !(search && *p == ' ')) {
-        return NULL;
-    }
-    return p;
+    return range_ended(*p, search) ? p : NULL;
 }
 
-LineCommand editor_line_command(const char *line, uint32_t count, uint32_t current) {
-    LineCommand q = {0};
-    const char *tail;
+static LineCommand range_command(LineCommandKind kind, const char *range, uint32_t count,
+                                 uint32_t current) {
     if (!current || current > count + 1) {
         current = 1;
     }
+    int whole = kind == LINE_LIST || kind == LINE_SEARCH;
+    LineCommand q = {.first = whole ? 1 : current, .last = whole ? count : current};
+    const char *tail = line_range(&q, range, count, kind == LINE_SEARCH);
+    if (!tail) {
+        return q;
+    }
+    if (kind == LINE_SEARCH) {
+        return editor_search_command(count, q.first, q.last, tail);
+    }
+    /* An empty document still supports L. Only I accepts the position after the last line. */
+    uint32_t limit = count + (kind == LINE_INSERT ? 1u : 0u);
+    if ((kind == LINE_LIST && !count) || (q.first && q.first <= q.last && q.last <= limit)) {
+        q.kind = kind;
+    }
+    return q;
+}
+
+LineCommand editor_line_command(const char *line, uint32_t count, uint32_t current) {
     if (*line >= '0' && *line <= '9') {
+        LineCommand q = {0};
+        const char *tail;
         if (decimal_content_prefix(line, &q.first, &tail) && !*tail && q.first <= count) {
             q.kind = LINE_SELECT;
         }
         return q;
     }
-    unsigned char key = command_ascii_upper((unsigned char)*line);
-    if (key == 'N' && !line[1]) {
-        q.kind = LINE_NEW;
-        return q;
+    switch (command_ascii_upper((unsigned char)*line)) {
+    case 'N':
+        return (LineCommand){.kind = line[1] ? LINE_HELP : LINE_NEW};
+    case 'U':
+        return (LineCommand){.kind = line[1] ? LINE_HELP : LINE_UPLOAD};
+    case 'A':
+        return (LineCommand){.kind = line[1] ? LINE_HELP : LINE_APPEND};
+    case 'S':
+        return range_command(LINE_SEARCH, line + 1, count, current);
+    case 'L':
+        return range_command(LINE_LIST, line + 1, count, current);
+    case 'E':
+        return range_command(LINE_EDIT, line + 1, count, current);
+    case 'I':
+        return range_command(LINE_INSERT, line + 1, count, current);
+    case 'D':
+        return range_command(LINE_DELETE, line + 1, count, current);
+    case 'Q':
+        return range_command(LINE_QUOTE, line + 1, count, current);
+    default:
+        return (LineCommand){.kind = LINE_HELP};
     }
-    if (key == 'U' && !line[1]) {
-        q.kind = LINE_UPLOAD;
-        return q;
-    }
-    if (key == 'A' && !line[1]) {
-        q.kind = LINE_APPEND;
-        return q;
-    }
-    if (!key || !strchr("SLEIDQ", key)) {
-        q.kind = LINE_HELP;
-        return q;
-    }
-    int whole = key == 'L' || key == 'S';
-    q.first = whole ? 1 : current;
-    q.last = whole ? count : q.first;
-    tail = line_range(&q, line + 1, count, key == 'S');
-    if (!tail) {
-        return q;
-    }
-    if (key == 'S') {
-        return editor_search_command(count, q.first, q.last, tail);
-    }
-    if (!(key == 'L' && !count) &&
-        (!q.first || q.first > q.last || q.last > count + (key == 'I' ? 1u : 0u))) {
-        return q;
-    }
-    q.kind = key == 'L'   ? LINE_LIST
-             : key == 'E' ? LINE_EDIT
-             : key == 'I' ? LINE_INSERT
-             : key == 'D' ? LINE_DELETE
-                          : LINE_QUOTE;
-    return q;
 }

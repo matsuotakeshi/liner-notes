@@ -41,7 +41,13 @@ typedef struct {
  *         An empty search string asks the caller to prompt for a query.
  */
 LineCommand editor_search_command(uint32_t count, uint32_t first, uint32_t last, const char *query);
-/* Handles idle line-editor commands only, after interactive confirmation,
- * slash-command and input-mode routing. count is from editor_inspect(). */
-LineCommand editor_line_command(const char *, uint32_t count, uint32_t current);
+/**
+ * @brief Parse an idle line after confirmation, slash commands and input modes are handled.
+ * @param line Borrowed NUL-terminated input. Only the command letter is case insensitive.
+ * @param count Line count from editor_inspect().
+ * @param current One-based editing position, including the slot after the last line.
+ * @return Parsed command with a query borrowed from line for searches. Unknown commands
+ *         request help. Malformed numbers or ranges return LINE_INVALID.
+ */
+LineCommand editor_line_command(const char *line, uint32_t count, uint32_t current);
 #endif
