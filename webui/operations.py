@@ -131,9 +131,7 @@ def validate_link_action(body):
         'retry',
     ):
         raise ValueError('Unknown link action')
-    if body['action'] != 'status' and not re.fullmatch(
-        '[0-9a-f]{64}', str(body.get('peer', ''))
-    ):
+    if body['action'] != 'status' and not re.fullmatch('[0-9a-f]{64}', str(body.get('peer', ''))):
         raise ValueError('Invalid peer identity')
 
 
