@@ -731,12 +731,16 @@ function boardPath(board, byId) {
   }
   return path.reverse();
 }
+function itemCopy(title, detail) {
+  return el('span', { class: 'item-copy' }, el('strong', {}, title), el('small', {}, detail));
+}
+
 function boardListRow({ symbol, title, detail, unread, active = false, onClick }) {
   return el(
     'button',
     { class: 'list-item' + (active ? ' active' : ''), onClick },
     el('span', { class: 'board-symbol' }, symbol),
-    el('span', { class: 'item-copy' }, el('strong', {}, title), el('small', {}, detail)),
+    itemCopy(title, detail),
     +unread ? el('span', { class: 'badge' }, unread) : el('span', { class: 'muted' }, '›'),
   );
 }
@@ -1025,6 +1029,18 @@ function renderArticle(r) {
   );
   setStatus();
 }
+function mailListRow(m, compact = false) {
+  return el(
+    'button',
+    { class: 'list-item', onClick: () => readMail(m.id) },
+    compact ? null : el('span', { class: 'avatar' }, m.sender[0].toUpperCase()),
+    itemCopy(m.title, m.sender + ' → ' + m.recipient + (compact ? '' : ' · #' + m.id)),
+    !compact && m.read === '0'
+      ? el('span', { class: 'badge' }, lang === 'ja' ? '未読' : 'Unread')
+      : null,
+  );
+}
+
 async function mailPage(cursor = 0) {
   if (!state.user) {
     main(
@@ -1060,22 +1076,7 @@ async function mailPage(cursor = 0) {
         'div',
         { class: 'list' },
         mail.length
-          ? mail.map((m) =>
-              el(
-                'button',
-                { class: 'list-item', onClick: () => readMail(m.id) },
-                el('span', { class: 'avatar' }, m.sender[0].toUpperCase()),
-                el(
-                  'span',
-                  { class: 'item-copy' },
-                  el('strong', {}, m.title),
-                  el('small', {}, m.sender + ' → ' + m.recipient + ' · #' + m.id),
-                ),
-                m.read === '0'
-                  ? el('span', { class: 'badge' }, lang === 'ja' ? '未読' : 'Unread')
-                  : null,
-              ),
-            )
+          ? mail.map((m) => mailListRow(m))
           : empty(),
       ),
     ),
@@ -1548,18 +1549,7 @@ function showMailResults(mailRows) {
     el(
       'div',
       { class: 'card mail-results result' },
-      ...mailRows.map((m) =>
-        el(
-          'button',
-          { class: 'list-item', onClick: () => readMail(m.id) },
-          el(
-            'span',
-            { class: 'item-copy' },
-            el('strong', {}, m.title),
-            el('small', {}, m.sender + ' → ' + m.recipient),
-          ),
-        ),
-      ),
+      ...mailRows.map((m) => mailListRow(m, true)),
     ),
   );
 }
@@ -1851,6 +1841,25 @@ function appendChat(text, own = false) {
     log.scrollTop = log.scrollHeight;
   }
 }
+function fileCopy(file) {
+  return itemCopy(file.name, (file.description || '') + ' · ' + file.size.toLocaleString() + ' bytes');
+}
+
+function selectableFileRow(file) {
+  return el(
+    'div',
+    { class: 'list-item' },
+    el('input', {
+      type: 'checkbox',
+      value: file.id,
+      'data-file-name': file.name,
+      'aria-label': file.name,
+    }),
+    fileCopy(file),
+    button('↓', () => download(file.id, 'public', file.name), 'icon-button'),
+  );
+}
+
 async function filesPage(cursor = 1) {
   if (!state.user) return loginRequired(t('files'));
   const r = await api('query', { kind: 'files', cursor, path: selectedFileBoard });
@@ -1891,29 +1900,7 @@ async function filesPage(cursor = 1) {
         'div',
         { id: 'file-list', class: 'list' },
         files.length
-          ? files.map((file) =>
-              el(
-                'div',
-                { class: 'list-item' },
-                el('input', {
-                  type: 'checkbox',
-                  value: file.id,
-                  'data-file-name': file.name,
-                  'aria-label': file.name,
-                }),
-                el(
-                  'span',
-                  { class: 'item-copy' },
-                  el('strong', {}, file.name),
-                  el(
-                    'small',
-                    {},
-                    (file.description || '') + ' · ' + file.size.toLocaleString() + ' bytes',
-                  ),
-                ),
-                button('↓', () => download(file.id, 'public', file.name), 'icon-button'),
-              ),
-            )
+          ? files.map(selectableFileRow)
           : empty(),
       ),
     ),
@@ -2451,12 +2438,7 @@ function fileResultRow(f) {
   return el(
     'div',
     { class: 'list-item' },
-    el(
-      'span',
-      { class: 'item-copy' },
-      el('strong', {}, f.name),
-      el('small', {}, (f.description || '') + ' · ' + f.size.toLocaleString() + ' bytes'),
-    ),
+    fileCopy(f),
     button(t('download'), () => download(f.id, 'public', f.name)),
     button(lang === 'ja' ? '詳細' : 'Details', () =>
       execute('file.detail', { id: String(f.id) }),
