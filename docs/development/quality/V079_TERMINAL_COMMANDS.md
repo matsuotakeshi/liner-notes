@@ -399,3 +399,16 @@ GCC 16.2 の最適化ビルド、`-fanalyzer`、整形、表示台帳の照合�
 別途試した Makefile の `test-transfer-connector` と同じ構成は、変更前後とも
 `storage_sqlite.c` の POSIX ファイルロック等を UCRT64 でビルドできなかった。
 SQLite を含む構成、test-adapters、実接続は Hosted CI で確認する。
+
+## 行エディタのコマンドと範囲
+
+`447a89eb` で、許可するキーの列挙と解析後の操作選択を一つの分岐にまとめた。
+行番号の選択、引数を取らない N・U・A、行範囲を取る S・L・E・I・D・Q を区別する。
+範囲の終端には検索だけが空白を許し、その後の検索語は元の入力を参照する。
+空文書の L、最終行の次への挿入、現在行の補正、検索範囲を指定しない場合の扱いは従来通り。
+`session_editor.c` の確認・入力モード・編集処理と `docs/manual/editor.md` の操作は変更しない。
+
+Windows UCRT64 で変更前後の既存 12 本
+（editor-interface、editor-core、mmm-input、mmm-numbers、wwiv-input、erika-k-input、terminal-policy、message-flow-core、mail-navigation-core、session-core、form-flow-core、member-fields）が成功した。
+editor-interface は省略範囲、検索語の大文字小文字と先頭空白、行末と挿入位置、
+空文書、不正な行番号・範囲を含む。GCC 16.2 の最適化ビルド、`-fanalyzer` と整形検査も通過した。
