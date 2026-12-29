@@ -149,8 +149,8 @@ static RowResult vault_audit_row(const Ui *u, const char *row, UiOutput *t) {
     unsigned id, target;
     char date[40];
     char actor_id[80], before[241], after[241], kind;
-    if (sscanf(row, "VEVENT %u %u %39s %c\t%79[^\t]\t%240[^\t]\t%240[^\r\n]", &id, &target,
-               date, &kind, actor_id, before, after) != 7) {
+    if (sscanf(row, "VEVENT %u %u %39s %c\t%79[^\t]\t%240[^\t]\t%240[^\r\n]", &id, &target, date,
+               &kind, actor_id, before, after) != 7) {
         return ROW_INVALID;
     }
     ui_append(t, ui_text(u, MSG_VAUDIT_ROW), id, target,
