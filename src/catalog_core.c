@@ -55,6 +55,21 @@ CatalogOutcome catalog_core_info(const CatalogActor *actor, uint32_t board, Cata
     }
     return CATALOG_CORE_OK;
 }
+
+/* A new board or a change of parent needs delegated authority at the
+ * destination. An existing board also needs authority in its old scope. */
+static int can_update_board(uint32_t user, const CatalogConfig *config) {
+    if (moderation_admin(user)) {
+        return 1;
+    }
+    int exists = catalog_exists(config->id);
+    if ((!exists || catalog_parent(config->id) != config->parent) &&
+        !catalog_sigop(config->parent, user)) {
+        return 0;
+    }
+    return !exists || catalog_sigop(config->id, user);
+}
+
 CatalogOutcome catalog_core_update(const CatalogActor *actor, const char *specification,
                                    uint32_t *out_id) {
     if (!out_id) {
@@ -73,15 +88,8 @@ CatalogOutcome catalog_core_update(const CatalogActor *actor, const char *specif
     if (!catalog_decode(specification, &config)) {
         return CATALOG_CORE_INVALID;
     }
-    if (!moderation_admin(actor->user)) {
-        int exists = catalog_exists(config.id);
-        if ((!exists || catalog_parent(config.id) != config.parent) &&
-            !catalog_sigop(config.parent, actor->user)) {
-            return CATALOG_CORE_INVALID;
-        }
-        if (exists && !catalog_sigop(config.id, actor->user)) {
-            return CATALOG_CORE_INVALID;
-        }
+    if (!can_update_board(actor->user, &config)) {
+        return CATALOG_CORE_INVALID;
     }
     uint32_t id = 0;
     int ok = catalog_set(actor->user, specification, &id);
