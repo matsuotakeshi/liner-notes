@@ -744,6 +744,30 @@ static size_t view_capacity(size_t body, const OperationPage *page) {
     }
 }
 
+/* Mail state denotes read status. Only article state gates body display. */
+static int show_content(const OperationContent *content) {
+    return content && (content->kind == 2 || content->state == ARTICLE_VISIBLE);
+}
+
+static void render_view_data(ReplyText *out, const SessionResultView *view,
+                             const CheckTraversal *check) {
+    /* A page may have no Web representation. Only emitted fields need a separator. */
+    size_t data_start = out->used;
+    if (view->content) {
+        render_content(out, view->content, view->body);
+        if (view->sequence_next) {
+            reply_append(out, ",\"next\":%u", view->sequence_next);
+        }
+    } else if (view->page) {
+        render_page(out, view->page);
+    }
+    if (check) {
+        reply_append(out, "%s\"check\":{\"active\":%s,\"finished\":%s}",
+                     out->used != data_start ? "," : "", check->active ? "true" : "false",
+                     check->finished ? "true" : "false");
+    }
+}
+
 void session_web_view_reply(Session *s, const char *nonce, const char *text, SessionResultView view,
                             const CheckTraversal *check) {
     size_t capacity = view_capacity(view.content ? view.content->size : 0, view.page);
@@ -751,28 +775,17 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
         session_abort(s);
         return;
     }
-    int content =
-        view.content && (view.content->kind == 2 || view.content->state == ARTICLE_VISIBLE);
+    /* Filter only the local view. Keep the borrowed result untouched. */
+    if (!show_content(view.content)) {
+        view.content = NULL;
+        view.body = NULL;
+    }
     ReplyText out;
-    if (!start_frame(&out, capacity, nonce, content || view.page ? "" : text)) {
+    if (!start_frame(&out, capacity, nonce, view.content || view.page ? "" : text)) {
         session_abort(s);
         return;
     }
-    /* A page may have no Web representation. Only emitted fields need a separator. */
-    size_t data_start = out.used;
-    if (content) {
-        render_content(&out, view.content, view.body);
-        if (view.sequence_next) {
-            reply_append(&out, ",\"next\":%u", view.sequence_next);
-        }
-    } else if (view.page) {
-        render_page(&out, view.page);
-    }
-    if (check) {
-        reply_append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}",
-                     out.used != data_start ? "," : "", check->active ? "true" : "false",
-                     check->finished ? "true" : "false");
-    }
+    render_view_data(&out, &view, check);
     finish_frame(s, &out);
 }
 
