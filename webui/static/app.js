@@ -182,16 +182,23 @@ function heading(key, sub = '', controls = []) {
 function card(...children) {
   return el('section', { class: 'card' }, ...children);
 }
+function nextInputPage() {
+  return api('input', { line: '+' }).then(handleResult);
+}
+
+function reportResult(report, more) {
+  return reportView(report, {
+    el,
+    button,
+    lang,
+    action: runAction,
+    more,
+    available: (id) => actions.some((a) => a.id === id),
+  });
+}
+
 function messageResult(text, report = null) {
-  if (report)
-    return reportView(report, {
-      el,
-      button,
-      lang,
-      action: runAction,
-      more: () => api('input', { line: '+' }).then(handleResult),
-      available: (id) => actions.some((a) => a.id === id),
-    });
+  if (report) return reportResult(report, nextInputPage);
   return el(
     'section',
     { class: 'card result' },
@@ -1575,16 +1582,8 @@ async function execute(id, values = {}, confirmed = false) {
       el(
         'section',
         { class: 'card result' },
-        ...rows.map((n) =>
-          button(
-            '↳ '.repeat(Math.min(6, +n.depth || 0)) + n.title + ' · #' + n.id,
-            () => readArticle(+n.id, !!n.board),
-            'list-item',
-          ),
-        ),
-        r.data.next
-          ? button(t('more'), () => api('input', { line: '+' }).then(handleResult))
-          : null,
+        ...rows.map((n) => treeResultButton(n, () => readArticle(+n.id, !!n.board))),
+        r.data.next ? button(t('more'), nextInputPage) : null,
       ),
     );
     return r;
@@ -1601,16 +1600,7 @@ async function execute(id, values = {}, confirmed = false) {
       el(
         'section',
         { class: 'card result' },
-        ...r.data.file_boards.map((b) =>
-          button(
-            b.title + ' · ' + b.path,
-            () => {
-              selectedFileBoard = b.path;
-              filesPage();
-            },
-            'list-item',
-          ),
-        ),
+        ...r.data.file_boards.map(fileBoardButton),
       ),
     );
     return r;
@@ -1634,13 +1624,7 @@ async function execute(id, values = {}, confirmed = false) {
     $('#main > .result')?.remove();
     $('#main').append(
       card(
-        ...r.data.profiles.map((p) =>
-          button(
-            (p.handle || p.login) + ' · #' + p.id,
-            () => execute('profile.view', { login: p.login }),
-            'list-item',
-          ),
-        ),
+        ...r.data.profiles.map(profileButton),
       ),
     );
     return r;
@@ -2449,6 +2433,50 @@ function actionField(field, value, action) {
 }
 
 let composing = false;
+function fileBoardButton(b) {
+  return button(
+    b.title + ' · ' + b.path,
+    () => {
+      selectedFileBoard = b.path;
+      filesPage();
+    },
+    'list-item',
+  );
+}
+
+function fileResultRow(f) {
+  return el(
+    'div',
+    { class: 'list-item' },
+    el(
+      'span',
+      { class: 'item-copy' },
+      el('strong', {}, f.name),
+      el('small', {}, (f.description || '') + ' · ' + f.size.toLocaleString() + ' bytes'),
+    ),
+    button(t('download'), () => download(f.id, 'public', f.name)),
+    button(lang === 'ja' ? '詳細' : 'Details', () =>
+      execute('file.detail', { id: String(f.id) }),
+    ),
+  );
+}
+
+function treeResultButton(n, onClick) {
+  return button(
+    '↳ '.repeat(Math.min(6, +n.depth || 0)) + n.title + ' · #' + n.id,
+    onClick,
+    'list-item',
+  );
+}
+
+function profileButton(p) {
+  return button(
+    (p.handle || p.login) + ' · #' + p.id,
+    () => execute('profile.view', { login: p.login }),
+    'list-item',
+  );
+}
+
 function collectionResult(r, more = null) {
   const data = r.data || {},
     rows = [];
@@ -2460,62 +2488,16 @@ function collectionResult(r, more = null) {
       data.next ? button(t('more'), () => more(data.next)) : null,
     );
   if (data.report)
-    return reportView(data.report, {
-      el,
-      button,
-      lang,
-      action: runAction,
-      available: (id) => actions.some((a) => a.id === id),
-      more: () => (more ? more(data.report.next) : api('input', { line: '+' }).then(handleResult)),
-    });
-  for (const b of data.file_boards || [])
-    rows.push(
-      button(
-        b.title + ' · ' + b.path,
-        () => {
-          selectedFileBoard = b.path;
-          filesPage();
-        },
-        'list-item',
-      ),
-    );
-  for (const f of data.files || [])
-    rows.push(
-      el(
-        'div',
-        { class: 'list-item' },
-        el(
-          'span',
-          { class: 'item-copy' },
-          el('strong', {}, f.name),
-          el('small', {}, (f.description || '') + ' · ' + f.size.toLocaleString() + ' bytes'),
-        ),
-        button(t('download'), () => download(f.id, 'public', f.name)),
-        button(lang === 'ja' ? '詳細' : 'Details', () =>
-          execute('file.detail', { id: String(f.id) }),
-        ),
-      ),
-    );
+    return reportResult(data.report, () => (more ? more(data.report.next) : nextInputPage()));
+  for (const b of data.file_boards || []) rows.push(fileBoardButton(b));
+  for (const f of data.files || []) rows.push(fileResultRow(f));
   for (const n of data.notes || [])
     rows.push(button(n.title + ' · #' + n.id, () => readArticle(+n.id), 'list-item'));
   for (const n of data.matches || [])
     rows.push(button(n.title + ' · #' + n.id, () => readArticle(+n.id, true), 'list-item'));
   for (const n of data.tree || [])
-    rows.push(
-      button(
-        '↳ '.repeat(Math.min(6, +n.depth || 0)) + n.title + ' · #' + n.id,
-        () => readArticle(+n.id),
-        'list-item',
-      ),
-    );
-  for (const p of data.profiles || [])
-    rows.push(
-      button(
-        (p.handle || p.login) + ' · #' + p.id,
-        () => execute('profile.view', { login: p.login }),
-        'list-item',
-      ),
-    );
+    rows.push(treeResultButton(n, () => readArticle(+n.id)));
+  for (const p of data.profiles || []) rows.push(profileButton(p));
   for (const m of data.mail || [])
     rows.push(
       button(m.title + ' · ' + m.sender + ' → ' + m.recipient, () => readMail(+m.id), 'list-item'),
@@ -2527,7 +2509,7 @@ function collectionResult(r, more = null) {
     rows,
     data.next
       ? button(t('more'), () =>
-          more ? more(data.next) : api('input', { line: '+' }).then(handleResult),
+          more ? more(data.next) : nextInputPage(),
         )
       : null,
   );
