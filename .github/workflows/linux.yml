@@ -255,11 +255,16 @@ jobs:
       - name: Compare maintained code with the verified baseline
         run: |
           make quality-baseline PYTHON="$RUNNER_TEMP/quality/bin/python"
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssh-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssh-dev doxygen graphviz
       - name: Check formatted boundary fixtures and compare runtime behavior
         run: |
           ulimit -c 0
           make behavior-check PYTHON="$RUNNER_TEMP/quality/bin/python"
+      - name: Generate and verify member journal API documentation
+        run: |
+          doxygen --version
+          dot -V
+          make api-docs PYTHON="$RUNNER_TEMP/quality/bin/python"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -1271,6 +1271,11 @@ quality-baseline:
 	$(PYTHON) -B scripts/quality/test_format_sources.py
 	$(PYTHON) -B scripts/quality/audit.py
 
+.PHONY: api-docs
+api-docs:
+	$(PYTHON) -B scripts/quality/test_api_docs.py
+	$(PYTHON) -B scripts/quality/api_docs.py
+
 .PHONY: behavior-check
 behavior-check:
 	$(PYTHON) -B scripts/quality/check_boundaries.py
