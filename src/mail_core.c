@@ -100,6 +100,30 @@ MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_
     return MAIL_CORE_OK;
 }
 
+/** Copy from the owned draft snapshot. Metadata is available for cleanup even
+ * when resumption is denied. Only resumption may borrow the stored body. */
+static MailOutcome copy_draft_payload(const MailMessage *draft, int resume, MailDraft *out,
+                                      char *body, size_t capacity) {
+    if (!bounded_text_copy(out->title, sizeof(out->title), draft->title) ||
+        !bounded_text_copy(out->recipient, sizeof(out->recipient), members_name(draft->recipient))) {
+        return MAIL_CORE_STORAGE;
+    }
+    if (resume) {
+        const char *value = mailbox_body(draft);
+        if (mailbox_broken()) {
+            return MAIL_CORE_STORAGE;
+        }
+        if (!bounded_text_copy(body, capacity, value)) {
+            return MAIL_CORE_UNAVAILABLE;
+        }
+    }
+    out->revision = draft->id;
+    out->to = draft->recipient;
+    out->parent = draft->parent;
+    out->attachments = draft->attachments;
+    return MAIL_CORE_OK;
+}
+
 MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *out, char *body,
                                 size_t capacity) {
     if (body && capacity) {
@@ -129,30 +153,14 @@ MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *o
                    !reply_matches(actor->user, draft.parent, draft.recipient))) {
         return store_failure();
     }
-    if (!bounded_text_copy(out->title, sizeof(out->title), draft.title) ||
-        !bounded_text_copy(out->recipient, sizeof(out->recipient), members_name(draft.recipient))) {
-        result = MAIL_CORE_STORAGE;
-    }
-    if (result == MAIL_CORE_OK && resume) {
-        const char *value = mailbox_body(&draft);
-        if (mailbox_broken()) {
-            result = MAIL_CORE_STORAGE;
-        } else if (!bounded_text_copy(body, capacity, value)) {
-            result = MAIL_CORE_UNAVAILABLE;
-        }
-    }
+    result = copy_draft_payload(&draft, resume, out, body, capacity);
     if (result != MAIL_CORE_OK) {
         memset(out, 0, sizeof(*out));
         if (body && capacity) {
             memset(body, 0, capacity);
         }
-        return result;
     }
-    out->revision = draft.id;
-    out->to = draft.recipient;
-    out->parent = draft.parent;
-    out->attachments = draft.attachments;
-    return MAIL_CORE_OK;
+    return result;
 }
 
 /** Recheck attachment ownership for both save and send, before the first write. */
