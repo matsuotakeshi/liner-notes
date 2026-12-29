@@ -74,6 +74,18 @@ static int audit_actor_name(const char *name) {
     return 1;
 }
 
+/* ACTOR and ACTORID share a single selector slot, independent of ARTICLE. */
+static int audit_actor_filter(BoardRequest *q, const char *key, const char *value) {
+    if (!strcmp(key, "ACTORID")) {
+        return session_impl_audit_number(value, &q->audit_actor) && q->audit_actor <= MEMBER_MAX;
+    }
+    if (strcmp(key, "ACTOR") || !audit_actor_name(value)) {
+        return 0;
+    }
+    strcpy(q->title, value);
+    return 1;
+}
+
 int session_impl_audit_arguments(const char *args, BoardRequest *q) {
     if (!strcmp(args, "ALL")) {
         return 1;
@@ -107,21 +119,12 @@ int session_impl_audit_arguments(const char *args, BoardRequest *q) {
                 q->audit_article > CONTENT_ID_MAX) {
                 return 0;
             }
-        } else if (!strcmp(key, "ACTORID")) {
-            if (actor_set || !session_impl_audit_number(value, &q->audit_actor) ||
-                q->audit_actor > MEMBER_MAX) {
-                return 0;
-            }
-            actor_set = 1;
-        } else if (!strcmp(key, "ACTOR")) {
-            if (actor_set || !audit_actor_name(value)) {
-                return 0;
-            }
-            strcpy(q->title, value);
-            actor_set = 1;
-        } else {
+            continue;
+        }
+        if (actor_set || !audit_actor_filter(q, key, value)) {
             return 0;
         }
+        actor_set = 1;
     }
     return 1;
 }
