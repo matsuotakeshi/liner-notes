@@ -14,7 +14,7 @@ from aiohttp import ClientTimeout, WSServerHandshakeError, WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from webui.app import create_app, MAX_EVENT_STREAMS
+from webui.app import create_app, MAX_EVENT_STREAMS, WebSession
 from webui.bbs_transport import Bridge, BridgeError
 
 
@@ -518,6 +518,23 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(list(self.spool.glob('upload-*')))
         self.assertFalse(list((self.spool / 'resumes').iterdir()))
 
+    async def check_progress_visibility(self, headers, route, item):
+        own = await self.client.get('/notes/api/progress', headers=headers)
+        self.assertEqual(await own.json(), {'transfers': [item]})
+
+        # Another login by the same member sees the busy resume record, not live progress.
+        peer = Bridge('unused', 1)
+        peer.state.update(user=1, username='alice')
+        self.app['sessions']['peer'] = WebSession(peer, member=1)
+        other = {next(iter(SimpleCookie(headers['Cookie']))): 'peer'}
+        detail = await self.client.get(route, cookies=other)
+        self.assertEqual(detail.status, 404)
+        listing = await self.client.get('/notes/api/progress', cookies=other)
+        self.assertEqual(await listing.json(), {'transfers': []})
+        resumes = await self.client.get('/notes/api/resumes', cookies=other)
+        rows = (await resumes.json())['uploads']
+        self.assertEqual([(row['id'], row['active']) for row in rows], [(item['id'], True)])
+
     async def test_background_upload_exposes_progress_until_receipt(self):
         headers = {**await self.upload_headers(), 'X-Upload-Async': '1'}
         finishing = asyncio.Event()
@@ -547,6 +564,7 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('result', item)
             self.assertFalse(item['done'])
             self.assertEqual((item['phase'], item['sent'], item['id']), ('verifying', 4, 45))
+            await self.check_progress_visibility(headers, route, item)
             self.assertTrue(self.bridge.lock.locked())
             self.assertEqual(len(list(self.spool.glob('upload-*'))), 1)
         finally:
