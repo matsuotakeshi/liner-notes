@@ -341,6 +341,24 @@ static int invalid_response(UiOutput *t) {
     return 1;
 }
 
+typedef struct {
+    const char *line;
+    MessageId message;
+} FixedReply;
+
+/* Each group stays at its original dispatch point. A match consumes the
+ * reply even if rendering fails. Prompts and state changes stay explicit. */
+static int fixed_reply(const Ui *u, const char *first, UiOutput *t, const FixedReply *group,
+                       size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!strcmp(first, group[i].line)) {
+            ui_reply(t, u, group[i].message, 0, 0);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int format_notice(const Ui *u, const char *first, UiOutput *t) {
     if (!strncmp(first, "ERR ", 4)) {
         if (!format_error(t, u, first)) {
@@ -348,23 +366,13 @@ static int format_notice(const Ui *u, const char *first, UiOutput *t) {
         }
         return 1;
     }
-    if (!strcmp(first, "CHECKPOINT SAVED")) {
-        ui_reply(t, u, MSG_CHECKPOINT_SAVED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "MAIL IMPORTED TO BUFFER")) {
-        ui_reply(t, u, MSG_MAIL_BUFFER_IMPORTED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "SIGOP GROUP SAVED")) {
-        ui_reply(t, u, MSG_SIGOP_GROUP_SAVED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "BOARD GROUP MOVED")) {
-        ui_reply(t, u, MSG_BOARD_GROUP_MOVED, 0, 0);
-        return 1;
-    }
-    return 0;
+    static const FixedReply notices[] = {
+        {"CHECKPOINT SAVED", MSG_CHECKPOINT_SAVED},
+        {"MAIL IMPORTED TO BUFFER", MSG_MAIL_BUFFER_IMPORTED},
+        {"SIGOP GROUP SAVED", MSG_SIGOP_GROUP_SAVED},
+        {"BOARD GROUP MOVED", MSG_BOARD_GROUP_MOVED},
+    };
+    return fixed_reply(u, first, t, notices, sizeof(notices) / sizeof(notices[0]));
 }
 
 static int format_service(const Ui *u, const char *first, const char *wire, UiOutput *t) {
@@ -601,16 +609,12 @@ static int format_draft(const Ui *u, const char *first, const char *wire, UiOutp
         ui_reply(t, u, MSG_DRAFT_STORED, revision, 0);
         return 1;
     }
-    if (!strcmp(first, "DRAFT NONE")) {
-        ui_reply(t, u, MSG_DRAFT_NONE, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "DRAFT RESUMED")) {
-        ui_reply(t, u, MSG_DRAFT_RESUMED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "DRAFT REMOVED")) {
-        ui_reply(t, u, MSG_DRAFT_REMOVED, 0, 0);
+    static const FixedReply drafts[] = {
+        {"DRAFT NONE", MSG_DRAFT_NONE},
+        {"DRAFT RESUMED", MSG_DRAFT_RESUMED},
+        {"DRAFT REMOVED", MSG_DRAFT_REMOVED},
+    };
+    if (fixed_reply(u, first, t, drafts, sizeof(drafts) / sizeof(drafts[0]))) {
         return 1;
     }
     unsigned draft_count = 0;
@@ -794,7 +798,18 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
     return 0;
 }
 
+static void return_home(Ui *u) {
+    u->board_title[0] = 0;
+    u->next = 0;
+    u->view = UI_HOME;
+}
+
 static int format_session(Ui *u, const char *first, UiOutput *t) {
+    static const FixedReply pager[] = {
+        {"PAGER ON", MSG_PAGER_ON},
+        {"PAGER OFF", MSG_PAGER_OFF},
+        {"PAGER SIZE SET", MSG_PAGER_SIZE},
+    };
     unsigned id;
     int used = 0;
     if (sscanf(first, "BOARD %u %n", &id, &used) == 1 && used) {
@@ -805,16 +820,12 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
             ui_append(t, ui_text(u, MSG_BOARD_SELECTED), id, u->board_title);
         }
     } else if (!strncmp(first, "LOGGED IN ", 10)) {
-        u->board_title[0] = 0;
-        u->next = 0;
-        u->view = UI_HOME;
+        return_home(u);
         if (!ui_render_reply(t, MSG_LOGGED_IN, &(UiReplyData){.title = first + 10})) {
             ui_append(t, ui_text(u, MSG_LOGGED_IN), first + 10);
         }
     } else if (!strcmp(first, "LOGGED OUT")) {
-        u->board_title[0] = 0;
-        u->next = 0;
-        u->view = UI_HOME;
+        return_home(u);
         ui_reply(t, u, MSG_LOGGED_OUT, 0, 0);
     } else if (!strcmp(first, "CURRENT PASSWORD")) {
         ui_append(t, "%s", ui_text(u, MSG_CURRENT_PASSWORD));
@@ -824,12 +835,8 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
         ui_append(t, "%s", ui_text(u, MSG_CONFIRM_PASSWORD));
     } else if (!strcmp(first, "PASSWORD CHANGED")) {
         ui_append(t, "%s", ui_text(u, MSG_PASSWORD_CHANGED));
-    } else if (!strcmp(first, "PAGER ON")) {
-        ui_reply(t, u, MSG_PAGER_ON, 0, 0);
-    } else if (!strcmp(first, "PAGER OFF")) {
-        ui_reply(t, u, MSG_PAGER_OFF, 0, 0);
-    } else if (!strcmp(first, "PAGER SIZE SET")) {
-        ui_reply(t, u, MSG_PAGER_SIZE, 0, 0);
+    } else if (fixed_reply(u, first, t, pager, sizeof(pager) / sizeof(pager[0]))) {
+        return 1;
     } else if (!strcmp(first, "PASSWORD")) {
         ui_append(t, ui_text(u, MSG_PASSWORD));
     } else if (!strcmp(first, "EDIT end with . or /CANCEL")) {
@@ -853,19 +860,24 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
 static void format_status(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned id;
     char author[33];
-    if (!strcmp(first, "DRAFT LINE INSERTED")) {
-        ui_reply(t, u, MSG_DRAFT_INSERTED, 0, 0);
-    } else if (!strcmp(first, "DRAFT UNDONE")) {
-        ui_reply(t, u, MSG_DRAFT_UNDONE, 0, 0);
-    } else if (!strcmp(first, "DRAFT TITLE CHANGED")) {
-        ui_reply(t, u, MSG_DRAFT_TITLE_CHANGED, 0, 0);
-    } else if (!strcmp(first, "DRAFT LINE REPLACED")) {
-        ui_reply(t, u, MSG_DRAFT_REPLACED, 0, 0);
-    } else if (!strcmp(first, "DRAFT LINE DELETED")) {
-        ui_reply(t, u, MSG_DRAFT_DELETED, 0, 0);
-    } else if (!strcmp(first, "PREVIEW CLOSED")) {
-        ui_reply(t, u, MSG_PREVIEW_CLOSED, 0, 0);
-    } else if (!strcmp(first, "CANCELLED")) {
+    static const FixedReply edits[] = {
+        {"DRAFT LINE INSERTED", MSG_DRAFT_INSERTED},
+        {"DRAFT UNDONE", MSG_DRAFT_UNDONE},
+        {"DRAFT TITLE CHANGED", MSG_DRAFT_TITLE_CHANGED},
+        {"DRAFT LINE REPLACED", MSG_DRAFT_REPLACED},
+        {"DRAFT LINE DELETED", MSG_DRAFT_DELETED},
+        {"PREVIEW CLOSED", MSG_PREVIEW_CLOSED},
+    };
+    static const FixedReply states[] = {
+        {"ROLE member", MSG_ROLE_MEMBER},
+        {"ROLE guest", MSG_ROLE_GUEST},
+        {"WAITING", MSG_WAITING},
+        {"AWAKE", MSG_AWAKE},
+    };
+    if (fixed_reply(u, first, t, edits, sizeof(edits) / sizeof(edits[0]))) {
+        return;
+    }
+    if (!strcmp(first, "CANCELLED")) {
         ui_append(t, ui_text(u, MSG_CANCELLED));
     } else if (!strcmp(first, "BYE")) {
         ui_reply(t, u, MSG_BYE, 0, 0);
@@ -881,15 +893,7 @@ static void format_status(const Ui *u, const char *first, const char *wire, UiOu
         ui_reply(t, u, MSG_RESTORED, id, 0);
     } else if (!strcmp(first, "ROLE admin")) {
         ui_guide(t, u, MSG_ROLE_ADMIN);
-    } else if (!strcmp(first, "ROLE member")) {
-        ui_reply(t, u, MSG_ROLE_MEMBER, 0, 0);
-    } else if (!strcmp(first, "ROLE guest")) {
-        ui_reply(t, u, MSG_ROLE_GUEST, 0, 0);
-    } else if (!strcmp(first, "WAITING")) {
-        ui_reply(t, u, MSG_WAITING, 0, 0);
-    } else if (!strcmp(first, "AWAKE")) {
-        ui_reply(t, u, MSG_AWAKE, 0, 0);
-    } else {
+    } else if (!fixed_reply(u, first, t, states, sizeof(states) / sizeof(states[0]))) {
         ui_append(t, "%s", wire);
     }
 }
