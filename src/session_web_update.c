@@ -68,36 +68,43 @@ static int conference_action(OperationRequest *q, const char *kind, uint32_t roo
     ConferenceRequest *request = &q->conference;
     size_t length = strlen(q->body);
     if (!strncmp(kind, "topic.", 6)) {
-        if (room)
+        if (room) {
             return 0;
+        }
         if (!strcmp(kind, "topic.post")) {
-            if (cursor || !length || length > CONFERENCE_TEXT)
+            if (cursor || !length || length > CONFERENCE_TEXT) {
                 return 0;
+            }
             request->action = TOPIC_POST;
             memcpy(request->text, q->body, length + 1);
         } else {
-            if (!cursor || length)
+            if (!cursor || length) {
                 return 0;
-            if (!strcmp(kind, "topic.seen"))
+            }
+            if (!strcmp(kind, "topic.seen")) {
                 request->action = TOPIC_SEEN;
-            else if (!strcmp(kind, "topic.delete"))
+            } else if (!strcmp(kind, "topic.delete")) {
                 request->action = TOPIC_DELETE;
-            else
+            } else {
                 return 0;
+            }
         }
     } else if (!strcmp(kind, "conference.seen")) {
-        if (!cursor || length)
+        if (!cursor || length) {
             return 0;
+        }
         request->action = CONFERENCE_SEEN;
     } else {
-        if (!room || cursor || !length || length > CONFERENCE_TEXT)
+        if (!room || cursor || !length || length > CONFERENCE_TEXT) {
             return 0;
-        if (!strcmp(kind, "conference.post"))
+        }
+        if (!strcmp(kind, "conference.post")) {
             request->action = CONFERENCE_POST;
-        else if (!strcmp(kind, "conference.create"))
+        } else if (!strcmp(kind, "conference.create")) {
             request->action = CONFERENCE_CREATE;
-        else
+        } else {
             return 0;
+        }
         memcpy(request->text, q->body, length + 1);
     }
     request->room = room;
@@ -107,10 +114,12 @@ static int conference_action(OperationRequest *q, const char *kind, uint32_t roo
 }
 
 static int switch_value(const char *value) {
-    if (!strcmp(value, "ON"))
+    if (!strcmp(value, "ON")) {
         return 1;
-    if (!strcmp(value, "OFF"))
+    }
+    if (!strcmp(value, "OFF")) {
         return 0;
+    }
     return -1;
 }
 
@@ -335,8 +344,9 @@ static int form_action(OperationRequest *q, const WebAction *form, uint32_t id, 
 
 static int article(OperationRequest *q, uint32_t board, uint32_t parent, uint32_t revision,
                    int draft) {
-    if (q->mail_attachments.count || !board || parent > CONTENT_ID_MAX)
+    if (q->mail_attachments.count || !board || parent > CONTENT_ID_MAX) {
         return 0;
+    }
     q->board = board;
     q->number = parent;
     q->cursor = revision;

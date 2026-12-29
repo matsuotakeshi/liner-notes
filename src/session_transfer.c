@@ -26,23 +26,27 @@
 #include <openssl/crypto.h>
 
 static int render_batch_menu(Session *s, const char *ids, int detailed) {
-    if (!session_rtbbs_display_available(s))
+    if (!session_rtbbs_display_available(s)) {
         return 0;
+    }
     const BatchSelection *batch = &rtbbs(s)->files.batch;
-    if (batch->count > BATCH_CAPACITY)
+    if (batch->count > BATCH_CAPACITY) {
         goto unavailable;
+    }
     char text[DISPLAY_OUTPUT_MAX];
     DisplayMenuView menu = {.row_count = batch->count, .list = {.query = *ids ? ids : "-"}};
-    if (!session_display_render_menu(s, DISPLAY_BATCH_STATUS, &menu, 1, text, sizeof(text)))
+    if (!session_display_render_menu(s, DISPLAY_BATCH_STATUS, &menu, 1, text, sizeof(text))) {
         goto unavailable;
+    }
     size_t used = strlen(text);
     for (unsigned i = 0; detailed && i < batch->count; i++) {
         DisplayListRow row = {
             .id = batch->ids[i], .transfer_done = batch->done[i], .copy_done = batch->copied[i]};
         menu.row = &row;
         if (!session_display_render_menu(s, DISPLAY_BATCH_STATUS_ROW, &menu, 1, text + used,
-                                         sizeof(text) - used))
+                                         sizeof(text) - used)) {
             goto unavailable;
+        }
         used += strlen(text + used);
     }
     session_impl_queue_text(s, text);

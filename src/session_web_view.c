@@ -15,8 +15,9 @@ static void reply(Session *s, const char *nonce, const char *text, SessionResult
 
 static SessionOperationStatus submit_view(Session *s, OperationRequest *q) {
     int structured = s->core.structured;
-    if (!q->board)
+    if (!q->board) {
         q->board = s->core.board;
+    }
     s->core.structured = 1;
     SessionOperationStatus status = session_submit(s, q);
     s->core.structured = structured;
@@ -38,11 +39,13 @@ static void web_check(Session *s, const char *nonce, const char *kind, uint32_t 
     const char *error = "ERR connector check syntax\r\n";
     SessionOperationStatus status = SESSION_OPERATION_UNAVAILABLE;
     if (s->connection.connector_check_user != s->core.user ||
-        s->connection.connector_check_epoch != s->core.user_epoch)
+        s->connection.connector_check_epoch != s->core.user_epoch) {
         check_traversal_reset(check);
-    if (!s->core.user)
+    }
+    if (!s->core.user) {
         error = "ERR login required\r\n";
-    else if (!strcmp(kind, "check_start") && board <= CATALOG_MAX && session_impl_safe_text(arg)) {
+    } else if (!strcmp(kind, "check_start") && board <= CATALOG_MAX &&
+               session_impl_safe_text(arg)) {
         CheckTraversal next = {0};
         if (session_check_start_request(q, &next, arg, board ? board : s->core.board)) {
             status = submit_view(s, q);
