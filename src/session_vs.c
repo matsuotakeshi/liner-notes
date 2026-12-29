@@ -750,12 +750,11 @@ static void board_command(Session *s, VsCommand c) {
     }
 }
 
-static void main_command(Session *s, VsCommand c, const char *line) {
+/* NF validates its date before entering the filer and resets the path.
+ * F instead clears the selection and lets the filer resolve the supplied path. */
+static int open_section(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
-    if (traversal_command(s, c, 0)) {
-        return;
-    }
     if (key(c, "B")) {
         if (*c.argument) {
             mmm_reset_board_path(m);
@@ -767,7 +766,7 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         char day[11];
         if (!normalize_date(c.argument, day) || !mmm_select_file_news(s, day)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_FILE_DATE, NULL);
-            return;
+            return 1;
         }
         m->screen = FILER_SCREEN;
         m->file_path[0] = 0;
@@ -781,7 +780,18 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         u->current = 0;
         u->mail_reading = 0;
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
-    } else if (key(c, "C") && (!*c.argument || !strcmp(c.argument, "1"))) {
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void main_command(Session *s, VsCommand c, const char *line) {
+    VsUi *u = vs(s);
+    if (traversal_command(s, c, 0) || open_section(s, c)) {
+        return;
+    }
+    if (key(c, "C") && (!*c.argument || !strcmp(c.argument, "1"))) {
         mmm_chat_control(s, MMM_CHAT_JOIN);
     } else if (key(c, "D")) {
         u->input = VS_DIRECT_MENU;
