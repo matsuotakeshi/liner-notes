@@ -633,7 +633,7 @@
   "src/utf8_plain.h": "d9f8dc4dc2b8c164e293a2749dcf33b36e17036d773c504ca3203bf673db8e23",
   "tests/test_member_fields.c": "ec4712c9de50703fbec2b8a49d3c02b973dea265e80e9d9d72b67b4e1e9dab3b",
   "tests/test_profile_service.py": "72a5e1fea76c9aa2fecf502f74a46c2ee07efc212075d93bb35946acd1e3af1d",
-  "src/display_stock.c": "4024cb6ec48852d5c3564b3547945693dc5f5656ac82438e089d3cffe3a3c6af",
+  "src/display_stock.c": "535fa2a2c35951cc959ebec49265dc6b3cf4a21b34090a8cf59759e2f40945ad",
   "src/display_stock.h": "bdc82e4faf9a22aa589025b5232e74c389cb66332cc8036b8c5ab0fe868739aa",
   "src/vault_record.c": "53bc200879a0ea4efc7e97a7a506cdff3e047cc104bdaa8eae5879c270f2758f",
   "src/vault_record.h": "bd2876854539ec892ee5b3dde343f87a5fc2829e30a73d7b063d5278a520b1f6",
