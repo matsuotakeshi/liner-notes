@@ -34,6 +34,34 @@ int erika_ready(const Session *s) {
     return u->prompt == ERIKA_IDLE && !u->advance && !u->restore_settings;
 }
 
+static DisplayScreen question_prompt(ErikaPrompt prompt) {
+    switch (prompt) {
+    case ERIKA_TELEGRAM:
+        return DISPLAY_DIALOG_TELEGRAM_TEXT;
+    case ERIKA_CALL_SCREEN:
+        return DISPLAY_TELEGRAM_PROMPT;
+    case ERIKA_CHAT_PICK:
+        return DISPLAY_DIALOG_CHAT_ROOM;
+    case ERIKA_BODY_MORE:
+    case ERIKA_THREAD_MORE:
+        return DISPLAY_APPEND_PROMPT;
+    case ERIKA_PASS_OLD:
+        return DISPLAY_AUTH_PASSWORD_CURRENT;
+    case ERIKA_PASS_NEW:
+        return DISPLAY_AUTH_PASSWORD_NEW;
+    case ERIKA_PASS_REPEAT:
+        return DISPLAY_AUTH_PASSWORD_CONFIRM;
+    case ERIKA_MAIL_TO:
+        return DISPLAY_DIALOG_MAIL_TO;
+    case ERIKA_DELETE_ARTICLE:
+    case ERIKA_DELETE_MAIL:
+    case ERIKA_DELETE_FILE:
+        return DISPLAY_DELETE_CONFIRM;
+    default:
+        return DISPLAY_SCREEN_COUNT;
+    }
+}
+
 int erika_prompt(Session *s) {
     const ErikaUi *u = erika_view(s);
     const MmmUi *m = &u->shared;
@@ -41,9 +69,9 @@ int erika_prompt(Session *s) {
         return 1;
     }
     DisplayScreen screen;
-    if (!s->core.user && u->prompt == ERIKA_REGISTER_ID && !m->input) {
-        screen = DISPLAY_REGISTER_ID_PROMPT;
-    } else if (m->input == INPUT_LOGIN || (!s->core.user && !m->input)) {
+    if (!s->core.user && m->input == INPUT_NONE) {
+        screen = u->prompt == ERIKA_REGISTER_ID ? DISPLAY_REGISTER_ID_PROMPT : DISPLAY_ID_PROMPT;
+    } else if (m->input == INPUT_LOGIN) {
         screen = DISPLAY_ID_PROMPT;
     } else if (m->input == INPUT_PASSWORD) {
         screen = DISPLAY_AUTH_PASSWORD_PROMPT;
@@ -51,36 +79,23 @@ int erika_prompt(Session *s) {
         screen = DISPLAY_EDITOR_TITLE_PROMPT;
     } else if (m->input != INPUT_NONE) {
         return mmm_editor_prompt(s);
-    } else if (u->prompt == ERIKA_TELEGRAM) {
-        screen = DISPLAY_DIALOG_TELEGRAM_TEXT;
-    } else if (u->prompt == ERIKA_CALL_SCREEN) {
-        screen = DISPLAY_TELEGRAM_PROMPT;
-    } else if (u->prompt == ERIKA_CHAT_PICK) {
-        screen = DISPLAY_DIALOG_CHAT_ROOM;
-    } else if (u->prompt == ERIKA_BODY_MORE || u->prompt == ERIKA_THREAD_MORE) {
-        screen = DISPLAY_APPEND_PROMPT;
-    } else if (u->prompt == ERIKA_PASS_OLD) {
-        screen = DISPLAY_AUTH_PASSWORD_CURRENT;
-    } else if (u->prompt == ERIKA_PASS_NEW) {
-        screen = DISPLAY_AUTH_PASSWORD_NEW;
-    } else if (u->prompt == ERIKA_PASS_REPEAT) {
-        screen = DISPLAY_AUTH_PASSWORD_CONFIRM;
-    } else if (u->prompt == ERIKA_MAIL_TO) {
-        screen = DISPLAY_DIALOG_MAIL_TO;
-    } else if (u->prompt == ERIKA_DELETE_ARTICLE || u->prompt == ERIKA_DELETE_MAIL ||
-               u->prompt == ERIKA_DELETE_FILE) {
-        screen = DISPLAY_DELETE_CONFIRM;
-    } else if (u->advance) {
-        return 1;
-    } else if (m->screen == NOTES_SCREEN) {
-        const DisplayMenuView view = {.list = {.parent = m->parent}};
-        session_display_menu_or_notice(s, DISPLAY_BOARD_SELECT_PROMPT, &view);
-        return 1;
     } else {
-        mmm_area_prompt(s, m->screen);
+        screen = question_prompt(u->prompt);
+    }
+    /* An explicit question takes precedence over automatic reading. */
+    if (screen != DISPLAY_SCREEN_COUNT) {
+        session_display_menu_or_notice(s, screen, NULL);
         return 1;
     }
-    session_display_menu_or_notice(s, screen, NULL);
+    if (u->advance) {
+        return 1;
+    }
+    if (m->screen == NOTES_SCREEN) {
+        const DisplayMenuView view = {.list = {.parent = m->parent}};
+        session_display_menu_or_notice(s, DISPLAY_BOARD_SELECT_PROMPT, &view);
+    } else {
+        mmm_area_prompt(s, m->screen);
+    }
     return 1;
 }
 
