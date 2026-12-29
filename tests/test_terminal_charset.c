@@ -337,8 +337,9 @@ static void japanese_codecs(Terminal *term, Capture *capture_out) {
                !memcmp(capture_out->data + 7, "?\x1b[0m", 5));
         capture_out->size = 0;
     }
-    if (getenv("LINER_NOTES_REQUIRE_CHARSETS"))
+    if (getenv("LINER_NOTES_REQUIRE_CHARSETS")) {
         assert(available == 3);
+    }
 }
 
 static void cp932_binary_switch(Terminal *term, Capture *capture_out) {
