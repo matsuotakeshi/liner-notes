@@ -2,7 +2,9 @@
 
 from contextlib import contextmanager
 from posix_locks import file_lock
-import json, base64, hashlib
+import json
+import base64
+import hashlib
 import os
 from pathlib import Path
 import sqlite3

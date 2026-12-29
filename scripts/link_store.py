@@ -1,8 +1,18 @@
 """Signed, durable shared-board event store. No member or mail data model."""
 
-import base64, hashlib, json, os, re, sqlite3, stat, time
+import base64
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import stat
+import time
 from pathlib import Path
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey as Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 from cryptography.hazmat.primitives import serialization
 
 MAX_BODY = 262144
