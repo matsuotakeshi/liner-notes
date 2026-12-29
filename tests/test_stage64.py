@@ -1,7 +1,13 @@
 """Stage64 scope, privacy, SQLite replay and maintenance acceptance tests."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, time, sqlite3, hashlib, contextlib
+import sys
+import tempfile
+import subprocess
+import time
+import sqlite3
+import hashlib
+import contextlib
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD

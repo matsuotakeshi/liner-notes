@@ -1,6 +1,12 @@
 """Restart/privacy boundaries, transaction truncation, group migration and editor isolation."""
 
-import pathlib, sys, tempfile, subprocess, time, os, signal
+import pathlib
+import sys
+import tempfile
+import subprocess
+import time
+import os
+import signal
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD

@@ -3,7 +3,8 @@
 
 from pathlib import Path
 import re
-import sys, tempfile
+import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PLIST = ROOT / "ports/comms/liner-notes/pkg-plist"

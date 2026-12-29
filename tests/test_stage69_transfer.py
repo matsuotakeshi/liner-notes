@@ -1,7 +1,12 @@
 """Actual Telnet XMODEM checksum/CRC/1K transfers and durable protocol fields."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, shlex, hashlib, binascii
+import sys
+import tempfile
+import subprocess
+import shlex
+import hashlib
+import binascii
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet

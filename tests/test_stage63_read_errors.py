@@ -1,7 +1,9 @@
 """A disk body read error must not produce a successful partial search/import."""
 
 from pathlib import Path
-import os, sys, tempfile
+import os
+import sys
+import tempfile
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth

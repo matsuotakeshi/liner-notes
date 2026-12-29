@@ -1,7 +1,10 @@
 """Stage65 real-socket permission, author audit, branch and deletion restart tests."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, time
+import sys
+import tempfile
+import subprocess
+import time
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth

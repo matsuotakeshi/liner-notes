@@ -1,5 +1,11 @@
 from preference_assertions import assert_preferences_only
-import pathlib, sys, tempfile, subprocess, struct, os, signal
+import pathlib
+import sys
+import tempfile
+import subprocess
+import struct
+import os
+import signal
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark, unread, PASSWORD

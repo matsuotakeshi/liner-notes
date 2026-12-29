@@ -1,7 +1,11 @@
 """Telnet reading, prompts, assets, scoped vault listings and permissions."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, time, sqlite3
+import sys
+import tempfile
+import subprocess
+import time
+import sqlite3
 from test_board import Server, post
 from test_runtime import Client
 from test_telnet import Client as Telnet

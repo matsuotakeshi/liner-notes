@@ -1,6 +1,7 @@
 """Presentation records must not reinterpret article/private/user content."""
 
-import sys, unittest
+import sys
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

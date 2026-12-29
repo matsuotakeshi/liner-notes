@@ -1,7 +1,11 @@
 """Run release regressions in an isolated checkout; never operates on services."""
 
 from pathlib import Path
-import subprocess, sys, json, time, os
+import subprocess
+import sys
+import json
+import time
+import os
 
 root = Path(__file__).resolve().parents[1]
 out = root / 'release-evidence'

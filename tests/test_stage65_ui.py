@@ -1,5 +1,6 @@
 from pathlib import Path
-import sys, tempfile
+import sys
+import tempfile
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD

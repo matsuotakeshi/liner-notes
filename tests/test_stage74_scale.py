@@ -1,6 +1,11 @@
 """10,050 signed articles: bounded snapshot/bootstrap, compact and replay."""
 
-import hashlib, json, resource, sys, tempfile, time
+import hashlib
+import json
+import resource
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

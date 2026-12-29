@@ -1,7 +1,17 @@
 """Real terminal batch upload and interrupted upload/download wire resumption."""
 
 from test_zmodem_workflows import spool_contents
-import errno, hashlib, os, pathlib, select, shlex, socket, subprocess, sys, tempfile, time
+import errno
+import hashlib
+import os
+import pathlib
+import select
+import shlex
+import socket
+import subprocess
+import sys
+import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from test_board import Server

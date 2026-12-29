@@ -1,6 +1,11 @@
 """Real mutual TLS: pinned keys, pull/replay, unregistered and wrong server."""
 
-import asyncio, hashlib, struct, sys, tempfile, unittest
+import asyncio
+import hashlib
+import struct
+import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))

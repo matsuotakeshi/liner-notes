@@ -1,6 +1,9 @@
 """Broker authority, one-use/revocation, UID roles and bounded protocol tests."""
 
-import asyncio, json, sys, unittest
+import asyncio
+import json
+import sys
+import unittest
 from unittest.mock import patch, Mock
 from pathlib import Path
 

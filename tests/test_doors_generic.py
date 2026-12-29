@@ -1,7 +1,12 @@
 """Real Telnet, private dropfiles, cross-runtime slots and process-group cleanup."""
 
 from pathlib import Path
-import os, re, resource, sys, tempfile, time
+import os
+import re
+import resource
+import sys
+import tempfile
+import time
 from test_board import Server
 from test_telnet import Client
 from test_door_resize import gone

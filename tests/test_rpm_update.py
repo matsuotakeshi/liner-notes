@@ -1,6 +1,9 @@
 """Disposable-host update checks; never run on an existing production install."""
 
-import argparse, hashlib, json, subprocess
+import argparse
+import hashlib
+import json
+import subprocess
 from pathlib import Path
 
 p = argparse.ArgumentParser(description=__doc__)

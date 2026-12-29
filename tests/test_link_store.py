@@ -1,6 +1,11 @@
 """Three-node ring/star relay, signatures, replay/restart and board isolation."""
 
-import asyncio, copy, hashlib, sys, tempfile, unittest
+import asyncio
+import copy
+import hashlib
+import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))

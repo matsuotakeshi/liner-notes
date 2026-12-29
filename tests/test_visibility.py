@@ -1,6 +1,8 @@
 """Ancestor visibility on ordinary boards, including counts and deep threads."""
 
-import sys, tempfile, hashlib
+import sys
+import tempfile
+import hashlib
 from pathlib import Path
 from test_board import Server, post, read
 from test_runtime import Client

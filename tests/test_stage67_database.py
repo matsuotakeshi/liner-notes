@@ -1,7 +1,12 @@
 """Authoritative SQLite migration, restart, crash, exclusivity and rollback."""
 
 from pathlib import Path
-import hashlib, sqlite3, subprocess, sys, tempfile, os
+import hashlib
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import os
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth

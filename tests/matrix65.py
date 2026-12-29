@@ -1,7 +1,11 @@
 """Run independent regression cases, retaining every failure log."""
 
 from pathlib import Path
-import subprocess, shlex, json, time, os
+import subprocess
+import shlex
+import json
+import time
+import os
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)

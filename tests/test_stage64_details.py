@@ -1,7 +1,9 @@
 """Stage64 actual 256 KiB content, registration review, readers and timed editor."""
 
 from pathlib import Path
-import sys, tempfile, time
+import sys
+import tempfile
+import time
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD

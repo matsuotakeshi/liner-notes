@@ -1,6 +1,13 @@
 """16 KiB bodies, durable drafts and copy-only offline compaction."""
 
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD

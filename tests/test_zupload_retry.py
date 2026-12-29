@@ -1,7 +1,14 @@
 """Same Telnet connection: interrupted reception then a fresh ZUPLOAD."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, shlex, hashlib, socket, select, time
+import sys
+import tempfile
+import subprocess
+import shlex
+import hashlib
+import socket
+import select
+import time
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

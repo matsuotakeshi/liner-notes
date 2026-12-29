@@ -1,12 +1,22 @@
 """Real C-created schema-5 records, independent Python export and atomic copy."""
 
 from pathlib import Path
-import contextlib, hashlib, io, os, sqlite3, subprocess, sys, tempfile, unittest
+import contextlib
+import hashlib
+import io
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-import database_tools, normalized_fields, structured_db
+import database_tools
+import normalized_fields
+import structured_db
 
 
 class Normalized(unittest.TestCase):

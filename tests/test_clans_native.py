@@ -1,7 +1,13 @@
 """Optional real-game acceptance; argv[2] must be a configured, freshly reset test world."""
 
 from pathlib import Path
-import re, sys, tempfile, shutil, select, time, codecs
+import re
+import sys
+import tempfile
+import shutil
+import select
+import time
+import codecs
 from test_board import Server
 from test_telnet import Client
 

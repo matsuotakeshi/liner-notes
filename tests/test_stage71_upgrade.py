@@ -1,7 +1,9 @@
 """Create real 0.70 schema-2 data; open with 0.71 without an implicit migration."""
 
 from pathlib import Path
-import sqlite3, sys, tempfile
+import sqlite3
+import sys
+import tempfile
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth

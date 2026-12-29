@@ -1,7 +1,15 @@
 """Exercise the staged port in an isolated PREFIX without installing globally."""
 
 from pathlib import Path
-import subprocess, sys, os, shutil, tempfile, socket, shlex, pwd, sqlite3
+import subprocess
+import sys
+import os
+import shutil
+import tempfile
+import socket
+import shlex
+import pwd
+import sqlite3
 from test_telnet import Client
 from test_members import PASSWORD
 from test_board import Server, read

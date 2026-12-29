@@ -1,7 +1,12 @@
 """Install/upgrade/reinstall/delete only inside the prepared release chroot."""
 
 from pathlib import Path
-import subprocess, hashlib, os, shutil, json, stat
+import subprocess
+import hashlib
+import os
+import shutil
+import json
+import stat
 
 base = Path(__file__).resolve().parents[1]
 root = base / 'port-check/pkgroot'

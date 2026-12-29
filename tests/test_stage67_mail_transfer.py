@@ -1,6 +1,11 @@
 """Actual selected-protocol mail payloads, with public vault disabled."""
 
-import pathlib, sys, tempfile, subprocess, shlex, hashlib
+import pathlib
+import sys
+import tempfile
+import subprocess
+import shlex
+import hashlib
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet

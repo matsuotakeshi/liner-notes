@@ -1,7 +1,12 @@
 """Interactive Telnet flows, including returning from auxiliary editor commands."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, time, re, datetime
+import sys
+import tempfile
+import subprocess
+import time
+import re
+import datetime
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet

@@ -1,4 +1,7 @@
-import pathlib, sys, tempfile, time
+import pathlib
+import sys
+import tempfile
+import time
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD

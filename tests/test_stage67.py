@@ -1,8 +1,11 @@
-import shlex, os
+import shlex
+import os
 
 """Permission, shared-buffer, scoped vault and timezone regression checks."""
 from pathlib import Path
-import sys, tempfile, subprocess
+import sys
+import tempfile
+import subprocess
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth

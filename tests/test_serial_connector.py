@@ -2,7 +2,16 @@
 
 from pathlib import Path
 from unittest.mock import patch
-import concurrent.futures, os, pty, select, socket, subprocess, sys, tempfile, termios, time
+import concurrent.futures
+import os
+import pty
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+import termios
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))

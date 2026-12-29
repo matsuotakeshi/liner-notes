@@ -1,7 +1,11 @@
 """Complete dependencies in the explicitly isolated release chroot."""
 
 from pathlib import Path
-import subprocess, hashlib, os, shutil, json
+import subprocess
+import hashlib
+import os
+import shutil
+import json
 
 base = Path(__file__).resolve().parents[1]
 root = base / 'port-check/pkgroot'

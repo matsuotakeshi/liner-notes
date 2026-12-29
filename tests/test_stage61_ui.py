@@ -1,6 +1,12 @@
 """Level limits, admin exemption, public logs, retention, external help and menu order."""
 
-import pathlib, sys, tempfile, time, shutil, socket, subprocess
+import pathlib
+import sys
+import tempfile
+import time
+import shutil
+import socket
+import subprocess
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

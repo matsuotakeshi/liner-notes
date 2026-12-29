@@ -1,7 +1,11 @@
 """Read shipped bilingual HELP through real sessions, including LOGOUT behavior."""
 
 from pathlib import Path
-import json, sys, tempfile, os, itertools
+import json
+import sys
+import tempfile
+import os
+import itertools
 from test_board import Server
 from test_runtime import Client
 from test_members import auth

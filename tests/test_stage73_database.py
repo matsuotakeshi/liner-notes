@@ -2,7 +2,12 @@
 
 from pathlib import Path
 from contextlib import closing
-import hashlib, os, sqlite3, subprocess, sys, tempfile
+import hashlib
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD

@@ -1,7 +1,10 @@
 """Exercise installed unit arguments as the service user; not a systemd boot test."""
 
 from pathlib import Path
-import os, pwd, shlex, subprocess
+import os
+import pwd
+import shlex
+import subprocess
 from test_telnet import Client
 
 account = pwd.getpwnam('liner_notes')

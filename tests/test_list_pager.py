@@ -1,5 +1,7 @@
 from preference_assertions import assert_preferences_only
-import pathlib, sys, tempfile
+import pathlib
+import sys
+import tempfile
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD

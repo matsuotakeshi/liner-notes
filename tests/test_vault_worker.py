@@ -1,4 +1,5 @@
-import shlex, os
+import shlex
+import os
 
 """Deterministic blocked hash: BBS stays responsive; revocation prevents publication."""
 import hashlib

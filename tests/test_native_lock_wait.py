@@ -1,6 +1,11 @@
 """Shared native host admission, without connecting to any test VM."""
 
-import os, sys, tempfile, threading, time, unittest
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))

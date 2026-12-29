@@ -1,6 +1,12 @@
 """Real maximum member-ID load with SQLite eviction and permanently reserved IDs."""
 
-import sys, os, json, tempfile, subprocess, shutil, time
+import sys
+import os
+import json
+import tempfile
+import subprocess
+import shutil
+import time
 from pathlib import Path
 from test_board import Server, post, read
 from test_runtime import Client

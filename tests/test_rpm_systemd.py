@@ -1,8 +1,14 @@
 """Explicitly opt-in, disposable-host RPM/systemd lifecycle acceptance."""
 
-import argparse, asyncio, hashlib, json, os
+import argparse
+import asyncio
+import hashlib
+import json
+import os
 from pathlib import Path
-import subprocess, sys, time
+import subprocess
+import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

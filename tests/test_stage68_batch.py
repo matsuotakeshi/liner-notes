@@ -1,6 +1,10 @@
 """Actual Telnet batch: first file succeeds, second skipped; retry only pending."""
 
-import sys, tempfile, subprocess, shlex, hashlib
+import sys
+import tempfile
+import subprocess
+import shlex
+import hashlib
 from pathlib import Path
 from test_zmodem_menu import transfer
 from test_board import Server

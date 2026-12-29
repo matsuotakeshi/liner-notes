@@ -3,7 +3,11 @@ SQLite indexes use pwrite and remain usable while authoritative append writes
 are cut short. The original real RLIMIT_FSIZE test is in test_index_fault.py.
 """
 
-import os, resource, subprocess, tempfile, shlex
+import os
+import resource
+import subprocess
+import tempfile
+import shlex
 from pathlib import Path
 
 RLIMIT_FSIZE = resource.RLIMIT_FSIZE

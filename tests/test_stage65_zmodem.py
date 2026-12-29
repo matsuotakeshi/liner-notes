@@ -1,7 +1,12 @@
 """Stage64: 16 private attachments transferred in one ZMODEM session."""
 
 from test_zmodem_workflows import spool_contents
-import hashlib, pathlib, shlex, subprocess, sys, tempfile
+import hashlib
+import pathlib
+import shlex
+import subprocess
+import sys
+import tempfile
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

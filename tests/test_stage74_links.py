@@ -1,6 +1,9 @@
 """Compacted signed history: offline peer catch-up, bootstrap, replay, physical purge."""
 
-import json, sys, tempfile, unittest
+import json
+import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))

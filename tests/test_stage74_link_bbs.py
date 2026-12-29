@@ -1,6 +1,8 @@
 """Signed checkpoints catch up a real BBS, including a missing withdrawn parent."""
 
-import asyncio, sys, tempfile
+import asyncio
+import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

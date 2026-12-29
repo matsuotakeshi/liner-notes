@@ -1,7 +1,10 @@
 """RTBBS keys over actual Telnet, contextual dispatch and mutation safety."""
 
 from pathlib import Path
-import subprocess, sys, tempfile, time
+import subprocess
+import sys
+import tempfile
+import time
 from test_board import Server, post, read
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD

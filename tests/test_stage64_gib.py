@@ -1,7 +1,10 @@
 """Actual 1GiB vault import/hash, over-limit rejection and reclaimed ID reservation."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, hashlib
+import sys
+import tempfile
+import subprocess
+import hashlib
 
 
 def run(ctl):

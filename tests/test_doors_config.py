@@ -1,7 +1,10 @@
 """Reject invalid options; failed exec and empty/limited menus remain usable."""
 
 from pathlib import Path
-import subprocess, sys, tempfile, time
+import subprocess
+import sys
+import tempfile
+import time
 from test_board import Server
 from test_telnet import Client
 

@@ -1,7 +1,11 @@
 """Reconcile real public/private reservations, including a lost start reply."""
 
 from pathlib import Path
-import hashlib, json, subprocess, sys, tempfile
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

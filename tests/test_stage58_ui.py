@@ -1,6 +1,9 @@
 """Japanese/English menus, private reports and paging through real sessions."""
 
-import pathlib, sys, tempfile, subprocess
+import pathlib
+import sys
+import tempfile
+import subprocess
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

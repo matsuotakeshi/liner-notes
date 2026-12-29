@@ -1,7 +1,11 @@
 """Staged Linux installation preserves local assets and rejects symlinks."""
 
 from pathlib import Path
-import importlib.util, os, subprocess, sys, tempfile
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('install_linux', ROOT / 'scripts/install-linux.py')

@@ -1,6 +1,9 @@
 """Bounded temporary LAN/SSH smoke-test server; never uses operational data."""
 
-import pathlib, sys, tempfile, time
+import pathlib
+import sys
+import tempfile
+import time
 from test_board import Server
 
 root = pathlib.Path(__file__).resolve().parents[1]

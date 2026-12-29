@@ -1,6 +1,9 @@
 """Actual external-engine transfer at the expanded byte/batch boundaries."""
 
-import pathlib, sys, tempfile, hashlib
+import pathlib
+import sys
+import tempfile
+import hashlib
 from test_zmodem import peer
 from zmodem_connector import ZmodemProcess, staged_files, TransferFailure
 
