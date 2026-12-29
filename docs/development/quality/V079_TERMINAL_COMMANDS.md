@@ -711,3 +711,35 @@ Windows UCRT64 で各変更の前後に既存の次の対象を実行し、成�
 リポジトリ直下で Makefile と同じプログラム名で実行した。試験コードは変更していない。
 実際の接続での個別トーク切断、配色の保存と復元、メールと保管庫の入力順は
 Hosted CI の対象とし、上記の単体試験とは区別する。
+
+## WWIV の PDS 転送受付と BIG-Model の会話入力（2026-12-30）
+
+- `08cbd54a` では WWIV の D・U・X・RESUME を PDS の一覧操作と分けた。
+  D の番号省略時の質問、U のフィールド検査、RESUME が受理されない場合の
+  コマンドエラーを保持する。一括転送の一覧を開く X には転送ヘルパーを要求せず、
+  実際に方式を選択する時点や転送を要求する時点で確認する。
+- `dbe5c778` は BIG-Model の会話入力を通常のキー解析より先に処理する。
+  入力途中の質問、UI 選択、ログイン、HELP の優先順を維持する。
+  チャット本文は先頭の空白を保持し、接続者表示の画面条件を変更しない。
+  一行会議での 0 は共通の復帰処理へ渡す。
+
+Windows UCRT64 で変更前後に次の既存 14 対象、GCC C11 最適化ビルドと静的解析、
+`tests/display_menu_inventory.py --check` が成功した。clang-format による追加差分なし。
+
+- `test-wwiv-input`
+- `test-big-model-input`
+- `test-mmm-input`
+- `test-mmm-numbers`
+- `test-transfer-connector-unit`
+- `test-batch-core`
+- `test-vault-query-core`
+- `test-terminal-policy`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-list-navigation-core`
+- `test-traversal-core`
+- `test-chat-core`
+- `test-bounded-text`
+
+転送コネクタの単体試験にはテスト用のバックエンドを使用した。実際のファイル転送や
+複数接続での会話はこのローカル試験の対象に含まれない。
