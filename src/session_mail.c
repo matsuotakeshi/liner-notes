@@ -6,6 +6,7 @@
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
+#include "command_word.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
 #include "runtime_limits.h"
@@ -434,6 +435,46 @@ static MailCommandResult mail_filtered_list(Session *s, BoardRequest *q, MailLis
     return MAIL_SUBMIT;
 }
 
+/* Only + keeps the previous cursor and filter. FROM supplies an explicit cursor. */
+static MailCommandResult mail_listing_command(Session *s, BoardRequest *q, const char *line) {
+    static const struct {
+        const char *verb;
+        MailListMode mode;
+        int with_cursor;
+    } lists[] = {
+        {"L", MAIL_LIST_ALL, 0},
+        {"LIST", MAIL_LIST_ALL, 0},
+        {"SENT", MAIL_LIST_SENT, 0},
+        {"UNREAD", MAIL_LIST_UNREAD, 0},
+        {"INBOX", MAIL_LIST_INBOX, 0},
+        {"NEWS", MAIL_LIST_NEWS, 0},
+        {"NEWSFROM", MAIL_LIST_NEWS, 1},
+        {"SEARCH", MAIL_LIST_SEARCH, 0},
+        {"SEARCHFROM", MAIL_LIST_SEARCH, 1},
+    };
+    if (!strcmp(line, "+")) {
+        mail_list_request(s, q);
+        return MAIL_SUBMIT;
+    }
+    for (size_t i = 0; i < sizeof(lists) / sizeof(*lists); i++) {
+        const char *value;
+        if (!command_exact_argument(line, lists[i].verb, &value)) {
+            continue;
+        }
+        MailListMode mode = lists[i].mode;
+        if (mail_list_uses_filter(mode) != (value != NULL)) {
+            return MAIL_UNHANDLED;
+        }
+        if (value) {
+            return mail_filtered_list(s, q, mode, value, lists[i].with_cursor);
+        }
+        mail_navigation_filter(&rtbbs(s)->mail_state.mail, mode, NULL, 0);
+        mail_list_request(s, q);
+        return MAIL_SUBMIT;
+    }
+    return MAIL_UNHANDLED;
+}
+
 static MailCommandResult mail_send(Session *s, BoardRequest *q, const char *arg) {
     const char *space = strchr(arg, ' ');
     size_t n = space ? (size_t)(space - arg) : strlen(arg);
@@ -506,19 +547,11 @@ static MailCommandResult mail_message(Session *s, BoardRequest *q, const char *l
 }
 
 static MailCommandResult mail_request(Session *s, BoardRequest *q, const char *line) {
+    MailCommandResult listing = mail_listing_command(s, q, line);
+    if (listing != MAIL_UNHANDLED) {
+        return listing;
+    }
     const char *tail;
-    if (!strncmp(line, "NEWS ", 5)) {
-        return mail_filtered_list(s, q, MAIL_LIST_NEWS, line + 5, 0);
-    }
-    if (!strncmp(line, "NEWSFROM ", 9)) {
-        return mail_filtered_list(s, q, MAIL_LIST_NEWS, line + 9, 1);
-    }
-    if (!strncmp(line, "SEARCH ", 7)) {
-        return mail_filtered_list(s, q, MAIL_LIST_SEARCH, line + 7, 0);
-    }
-    if (!strncmp(line, "SEARCHFROM ", 11)) {
-        return mail_filtered_list(s, q, MAIL_LIST_SEARCH, line + 11, 1);
-    }
     if (!strcmp(line, "NOTIFY") || !strcmp(line, "NOTIFY ON") || !strcmp(line, "NOTIFY OFF")) {
         q->action = 'U';
         q->number = !strcmp(line, "NOTIFY ON") ? 1 : !strcmp(line, "NOTIFY OFF") ? 2 : 0;
@@ -541,17 +574,6 @@ static MailCommandResult mail_request(Session *s, BoardRequest *q, const char *l
         if (!session_impl_audit_number(line + 13, &q->mail_revision)) {
             return MAIL_INVALID;
         }
-    } else if (!strcmp(line, "L") || !strcmp(line, "LIST") || !strcmp(line, "SENT") ||
-               !strcmp(line, "INBOX") || !strcmp(line, "UNREAD") || !strcmp(line, "+")) {
-        if (strcmp(line, "+")) {
-            mail_navigation_filter(&rtbbs(s)->mail_state.mail,
-                                   !strcmp(line, "SENT")     ? MAIL_LIST_SENT
-                                   : !strcmp(line, "UNREAD") ? MAIL_LIST_UNREAD
-                                   : !strcmp(line, "INBOX")  ? MAIL_LIST_INBOX
-                                                             : MAIL_LIST_ALL,
-                                   NULL, 0);
-        }
-        mail_list_request(s, q);
     } else if (!strcmp(line, "N") || !strcmp(line, "NEXT")) {
         q->action = 'N';
     } else if (!strcmp(line, "T") || !strcmp(line, "LATEST")) {
