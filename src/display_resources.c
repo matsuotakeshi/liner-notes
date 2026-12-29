@@ -307,19 +307,20 @@ size_t display_language_list(const DisplayResources *catalog,
     return count;
 }
 
-static size_t line_length(const char *p, size_t remaining) {
-    size_t n = 0;
-    while (n < remaining && p[n] != '\n' && p[n] != '\r') {
-        n++;
+/* Borrow one unterminated row at *pos < length, consuming CRLF as one break.
+ * Advance before interpreting the row, including comments and skipped defaults. */
+static const char *resource_row(const char *data, size_t length, size_t *pos, size_t *size) {
+    size_t start = *pos;
+    size_t end = start;
+    while (end < length && data[end] != '\n' && data[end] != '\r') {
+        end++;
     }
-    return n;
-}
-
-static size_t next_line(const char *p, size_t n, size_t remaining) {
-    if (n == remaining) {
-        return n;
+    *size = end - start;
+    if (end < length) {
+        end += data[end] == '\r' && end + 1 < length && data[end + 1] == '\n' ? 2 : 1;
     }
-    return n + (p[n] == '\r' && n + 1 < remaining && p[n + 1] == '\n' ? 2 : 1);
+    *pos = end;
+    return data + start;
 }
 
 static int load_languages(DisplayResources *catalog, const char *root) {
@@ -336,9 +337,8 @@ static int load_languages(DisplayResources *catalog, const char *root) {
     uint32_t seen = 0;
     unsigned line = 1;
     for (size_t pos = 0; pos < length; line++) {
-        size_t n = line_length(bytes + pos, length - pos);
-        const char *tag = bytes + pos;
-        pos += next_line(tag, n, length - pos);
+        size_t n;
+        const char *tag = resource_row(bytes, length, &pos, &n);
         if (!n || *tag == '#') {
             continue;
         }
@@ -379,8 +379,8 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
     }
     unsigned seen = 0, line = 1;
     for (size_t pos = 0; pos < length; line++) {
-        const char *row = bytes + pos;
-        size_t size = line_length(row, length - pos);
+        size_t size;
+        const char *row = resource_row(bytes, length, &pos, &size);
         if (size && *row != '#') {
             const char *sep = memchr(row, '=', size);
             int role = sep ? display_style_role(row, (size_t)(sep - row)) : -1;
@@ -404,7 +404,6 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
             }
             palette->foreground[role] = (unsigned char)code;
         }
-        pos += next_line(row, size, length - pos);
     }
     return 1;
 }
@@ -482,15 +481,14 @@ static int valid_panel(const char *root, const char *path, const char *data, siz
     }
     unsigned line = 1;
     for (size_t pos = 0; pos < size; line++) {
-        const char *row = data + pos;
-        size_t n = line_length(row, size - pos);
+        size_t n;
+        const char *row = resource_row(data, size, &pos, &n);
         if (line > 48) {
             return resource_error(root, path, line, "too many panel rows");
         }
         if (!valid_panel_row(root, path, row, n, line)) {
             return 0;
         }
-        pos += next_line(row, n, size - pos);
     }
     return 1;
 }
@@ -544,8 +542,8 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
     }
     unsigned line = 1;
     for (size_t pos = 0; pos < length; line++) {
-        const char *row = bytes + pos;
-        size_t size = line_length(row, length - pos);
+        size_t size;
+        const char *row = resource_row(bytes, length, &pos, &size);
         if (size && *row != '#') {
             const char *separator = memchr(row, '=', size);
             if (!separator) {
@@ -557,7 +555,6 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
                 return resource_error(root, relative, line, "unknown message ID");
             }
             if (stock_only && which >= DISPLAY_ERROR_COMMAND && which <= DISPLAY_ERROR_FEATURE) {
-                pos += next_line(row, size, length - pos);
                 continue;
             }
             DisplayResource *item = slot(catalog, layer, ui, lang, which);
@@ -569,7 +566,6 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
                 return 0;
             }
         }
-        pos += next_line(row, size, length - pos);
     }
     return 1;
 }
