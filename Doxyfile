@@ -1,6 +1,6 @@
 PROJECT_NAME           = "Liner Notes BBS"
 OUTPUT_DIRECTORY       = build/member-api
-INPUT                  = src/members.h src/member_journal.h src/member_snapshot.c
+INPUT                  = src/members.h src/member_journal.h src/member_index.h src/member_snapshot.c
 FILE_PATTERNS          = *.h *.c
 EXTRACT_ALL            = NO
 EXTRACT_STATIC         = YES

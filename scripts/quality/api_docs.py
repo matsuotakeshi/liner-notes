@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import c_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = ("members.h", "member_journal.h", "member_snapshot.c")
+SOURCES = ("members.h", "member_journal.h", "member_index.h", "member_snapshot.c")
 COMPACTION = {
     "members_compact",
     "snapshot_account",
