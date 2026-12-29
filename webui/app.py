@@ -28,7 +28,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, UploadMetadata, resume_upload, send_upload, upload_start
+from .transfers import ResumeRecords, UploadMetadata, begin_upload, send_upload
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1147,47 +1147,16 @@ def create_app(config):
             try:
                 status['phase'] = 'waiting'
                 async with session.bridge.lock:
-                    mail_editor = (
-                        private
-                        and session.bridge.state.get('editor_kind') == 109
-                        and session.bridge.state.get('transfer_block')
+                    position = await begin_upload(
+                        session.bridge, metadata, total, digest, private=private
                     )
-                    if (session.bridge.state.get('editing') and not mail_editor) or any(
-                        session.bridge.state.get(k) for k in ('secret', 'chat', 'gather')
-                    ):
-                        raise BridgeError('Finish the current dialogue before transferring')
-                    if session.bridge.state.get('mail') and not session.bridge.state.get('editing'):
-                        await session.bridge.exchange('MAIL EXIT')
-                    start = upload_start(
-                        total,
-                        digest,
-                        metadata.name,
-                        metadata.description,
-                        metadata.category,
-                        private=private,
-                    )
-                    if metadata.resume:
-                        ident = metadata.resume
-                        upload_state = await resume_upload(
-                            session.bridge, ident, total, digest, private=private
+                    ident = position.ident
+                    if position.committed:
+                        resumes.remove(session.bridge.state, status['kind'], ident)
+                        return web.json_response(
+                            {'id': ident, 'size': total, 'sha256': digest, 'already_committed': True}
                         )
-                        if upload_state['state'] == 'COMMITTED':
-                            resumes.remove(session.bridge.state, status['kind'], ident)
-                            return web.json_response(
-                                {
-                                    'id': ident,
-                                    'size': total,
-                                    'sha256': digest,
-                                    'already_committed': True,
-                                }
-                            )
-                        status['sent'] = upload_state['received']
-                    else:
-                        result = await session.bridge.exchange(start)
-                        match = re.search(r'^UPLOAD (\d+)\r?$', result['text'], re.M)
-                        if not match:
-                            raise BridgeError(result['text'].strip())
-                        ident = int(match[1])
+                    status['sent'] = position.received
                     status['id'] = ident
                     status['phase'] = 'sending'
                     record = {

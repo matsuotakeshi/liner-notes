@@ -106,6 +106,42 @@ async def resume_upload(bridge, ident, total, digest, *, private):
     return upload
 
 
+@dataclass(frozen=True)
+class UploadPosition:
+    ident: int
+    received: int
+    committed: bool
+
+
+async def prepare_transfer(bridge, *, mail_attachment=False):
+    """Keep active dialogues intact. Only a block upload can stay in the mail editor."""
+    state = bridge.state
+    mail_editor = mail_attachment and state.get('editor_kind') == 109 and state.get('transfer_block')
+    if (state.get('editing') and not mail_editor) or any(
+        state.get(key) for key in ('secret', 'chat', 'gather')
+    ):
+        raise BridgeError('Finish the current dialogue before transferring')
+    if state.get('mail') and not state.get('editing'):
+        await bridge.exchange('MAIL EXIT')
+
+
+async def begin_upload(bridge, metadata, total, digest, *, private):
+    """Resolve the starting position with the session locked, before publishing any resume ID."""
+    await prepare_transfer(bridge, mail_attachment=private)
+    start = upload_start(
+        total, digest, metadata.name, metadata.description, metadata.category, private=private
+    )
+    if metadata.resume:
+        upload = await resume_upload(bridge, metadata.resume, total, digest, private=private)
+        return UploadPosition(metadata.resume, upload['received'], upload['state'] == 'COMMITTED')
+
+    result = await bridge.exchange(start)
+    match = re.search(r'^UPLOAD (\d+)\r?$', result['text'], re.M)
+    if not match:
+        raise BridgeError(result['text'].strip())
+    return UploadPosition(int(match[1]), 0, False)
+
+
 async def _send_chunks(bridge, path, status, prefix, disconnected):
     """Advance the resume offset and browser clock only on an exact acknowledgement."""
     ident = status['id']
