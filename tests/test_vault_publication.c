@@ -1569,6 +1569,21 @@ static void replay_copy(void) {
     vault_close(v);
 }
 
+static void check_snapshot_prefix(const char *output, long expected, unsigned rows,
+                                  const char *actions) {
+    FILE *file = fopen(output, "rb");
+    assert(file && !fseek(file, 0, SEEK_END) && ftell(file) == expected);
+    if (rows) {
+        assert(!fseek(file, VAULT_HEADER_BYTES, SEEK_SET));
+        for (unsigned i = 0; i < rows; i++) {
+            unsigned char row[VAULT_RECORD_BYTES];
+            assert(fread(row, 1, sizeof(row), file) == sizeof(row));
+            assert(vault_record_action(row) == (unsigned char)actions[i]);
+        }
+    }
+    assert(!fclose(file));
+}
+
 /* A failed write leaves the prior prefix. A failed sync leaves that record too,
  * but neither failure permits the next one. Check order as well as length. */
 static void snapshot_interruptions(Vault *v, const char *root, const char *actions) {
@@ -1589,17 +1604,7 @@ static void snapshot_interruptions(Vault *v, const char *root, const char *actio
             }
             long expected =
                 (on_sync || stage > 1) ? VAULT_HEADER_BYTES + rows * VAULT_RECORD_BYTES : 0;
-            FILE *file = fopen(output, "rb");
-            assert(file && !fseek(file, 0, SEEK_END) && ftell(file) == expected);
-            if (rows) {
-                assert(!fseek(file, VAULT_HEADER_BYTES, SEEK_SET));
-                for (unsigned i = 0; i < rows; i++) {
-                    unsigned char row[VAULT_RECORD_BYTES];
-                    assert(fread(row, 1, sizeof(row), file) == sizeof(row));
-                    assert(vault_record_action(row) == (unsigned char)actions[i]);
-                }
-            }
-            assert(!fclose(file));
+            check_snapshot_prefix(output, expected, rows, actions);
         }
     }
     n = snprintf(output, sizeof(output), "%s/complete", root);
@@ -2163,6 +2168,46 @@ static void import_descriptors(const char *root, const char *source, unsigned fa
     vault_close(v);
 }
 
+static void replay_and_catalog_cases(void) {
+    replay_legacy_hide();
+    replay_entry_tags();
+    replay_catalog_targets();
+    replay_reservation_ids();
+    reservation_budget();
+    replay_full_roster();
+    refuse_invalid_registration();
+    check_slot_removal();
+    publisher_permissions();
+    sparse_file_lookups();
+    replay_uploads();
+    replay_copy();
+    delegated_categories();
+    category_scopes();
+    board_access_paths();
+    file_board_pairs();
+    full_board_catalog();
+    stable_catalog_indices();
+}
+
+static void interrupted_publications(const char *root, const char *source) {
+    mismatched_payload(root, source, "payloa");
+    mismatched_payload(root, source, "changed");
+    mismatched_payload(root, source, "payload!");
+    for (unsigned permitted = 1; permitted <= 4; permitted++) {
+        interrupted_copy(root, source, permitted);
+    }
+    for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
+        for (int copy = 0; copy <= 1; copy++) {
+            failed_publication(root, source, copy, FAIL_PAYLOAD, sync_failure);
+            failed_publication(root, source, copy, FAIL_ENTRY, sync_failure);
+        }
+        failed_publication(root, source, 1, FAIL_COPY_EVENT, sync_failure);
+        failed_publication(root, source, 1, FAIL_ASCII, sync_failure);
+        failed_removal(root, source, 0, sync_failure);
+        failed_removal(root, source, 1, sync_failure);
+    }
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -2206,40 +2251,8 @@ int main(int argc, char **argv) {
     vault_entry_wire_bytes();
     vault_event_wire_bytes();
     puts("PASS: vault entry and event bytes, wide timestamps, checksum and padding");
-    replay_legacy_hide();
-    replay_entry_tags();
-    replay_catalog_targets();
-    replay_reservation_ids();
-    reservation_budget();
-    replay_full_roster();
-    refuse_invalid_registration();
-    check_slot_removal();
-    publisher_permissions();
-    sparse_file_lookups();
-    replay_uploads();
-    replay_copy();
-    delegated_categories();
-    category_scopes();
-    board_access_paths();
-    file_board_pairs();
-    full_board_catalog();
-    stable_catalog_indices();
-    mismatched_payload(argv[1], source, "payloa");
-    mismatched_payload(argv[1], source, "changed");
-    mismatched_payload(argv[1], source, "payload!");
-    for (unsigned permitted = 1; permitted <= 4; permitted++) {
-        interrupted_copy(argv[1], source, permitted);
-    }
-    for (int sync_failure = 0; sync_failure <= 1; sync_failure++) {
-        for (int copy = 0; copy <= 1; copy++) {
-            failed_publication(argv[1], source, copy, FAIL_PAYLOAD, sync_failure);
-            failed_publication(argv[1], source, copy, FAIL_ENTRY, sync_failure);
-        }
-        failed_publication(argv[1], source, 1, FAIL_COPY_EVENT, sync_failure);
-        failed_publication(argv[1], source, 1, FAIL_ASCII, sync_failure);
-        failed_removal(argv[1], source, 0, sync_failure);
-        failed_removal(argv[1], source, 1, sync_failure);
-    }
+    replay_and_catalog_cases();
+    interrupted_publications(argv[1], source);
     puts("PASS: reclaim and cancellation order, reopen and retry after write or sync failure");
     puts("PASS: vault payload, index and copy event write and sync failures");
     return 0;
