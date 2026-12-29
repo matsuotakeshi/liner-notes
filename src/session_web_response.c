@@ -819,8 +819,7 @@ void session_web_batch_report(Session *s, const char *nonce) {
 
 static void render_chat_settings(ReplyText *out, const ChatPreferences *preferences) {
     reply_append(out, "[\"receive\",\"%s\"]", preferences->deny ? "OFF" : "ON");
-    for (unsigned i = 0;
-         i < sizeof(preferences->muted) / sizeof(*preferences->muted); i++) {
+    for (unsigned i = 0; i < sizeof(preferences->muted) / sizeof(*preferences->muted); i++) {
         if (!preferences->muted[i][0]) {
             continue;
         }
