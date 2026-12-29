@@ -24,8 +24,6 @@ import struct
 import sys
 import time
 from pathlib import Path
-import grp
-import pwd
 from door_broker import peer_uid, secure_path, check_ready, configuration as broker_configuration
 from door_broker_core import identity, positive, auth_generation
 from door_processes import (
@@ -102,6 +100,9 @@ def send(sock, value):
 
 
 def shared_identity(bbs):
+    import grp
+    import pwd
+
     account = pwd.getpwnam('liner_door')
     uid = positive(account.pw_uid)
     gid = positive(account.pw_gid)
@@ -215,33 +216,7 @@ def shared_config(config):
     return config
 
 
-def config_read(path):
-    config = json.loads(secure_path(path, 0).read_text(encoding='utf8'))
-    if not isinstance(config, dict):
-        raise Rejected('policy must be an object')
-    if config.get('route') == 'shared':
-        return shared_config(config)
-    if set(config) - {'pools', 'max_active', 'route'} != {
-        'bbs_uid',
-        'socket',
-        'socket_gid',
-        'broker_config',
-        'state_dir',
-        'slots',
-    }:
-        raise Rejected('policy fields')
-    policy = broker_configuration(config['broker_config'])
-    bbs = positive(config['bbs_uid'])
-    broker = policy['broker_uid']
-    positive(config['socket_gid'])
-    if bbs != policy['bbs_uid']:
-        raise Rejected('BBS identity mismatch')
-    config['broker_uid'] = broker
-    config['broker_socket'] = policy['socket']
-    if bbs == broker:
-        raise Rejected('UID collision')
-    secure_path(Path(config['socket']).parent, 0, True)
-    secure_path(config['state_dir'], 0, True)
+def _expand_slot_pools(config):
     pools = config.get('pools', [])
     if not isinstance(config['slots'], list) or not isinstance(pools, list):
         raise Rejected('slot lists')
@@ -285,7 +260,10 @@ def config_read(path):
     if 'max_active' in config:
         positive(config['max_active'], len(config['slots']))
     config['_pool_admission'] = bool(pools) or 'max_active' in config
+    return maximum, fixed_slots
 
+
+def _validate_slots(config, maximum, fixed_slots, bbs, broker):
     used = set()
     pairs = set()
     if not 1 <= len(config['slots']) <= maximum:
@@ -335,6 +313,11 @@ def config_read(path):
         if not os.access(slot['exe'], os.X_OK):
             raise Rejected('slot path')
         verify_uid_binding(config, slot)
+    return used
+
+
+def _verify_broker_identities(config, policy, used, bbs, broker):
+    import pwd
 
     try:
         shared = pwd.getpwnam('liner_door')
@@ -350,6 +333,38 @@ def config_read(path):
         raise Rejected('Broker slot identities differ')
     if used & set(policy['consumers']):
         raise Rejected('consumer/slot identity collision')
+
+
+def config_read(path):
+    config = json.loads(secure_path(path, 0).read_text(encoding='utf8'))
+    if not isinstance(config, dict):
+        raise Rejected('policy must be an object')
+    if config.get('route') == 'shared':
+        return shared_config(config)
+    if set(config) - {'pools', 'max_active', 'route'} != {
+        'bbs_uid',
+        'socket',
+        'socket_gid',
+        'broker_config',
+        'state_dir',
+        'slots',
+    }:
+        raise Rejected('policy fields')
+    policy = broker_configuration(config['broker_config'])
+    bbs = positive(config['bbs_uid'])
+    broker = policy['broker_uid']
+    positive(config['socket_gid'])
+    if bbs != policy['bbs_uid']:
+        raise Rejected('BBS identity mismatch')
+    config['broker_uid'] = broker
+    config['broker_socket'] = policy['socket']
+    if bbs == broker:
+        raise Rejected('UID collision')
+    secure_path(Path(config['socket']).parent, 0, True)
+    secure_path(config['state_dir'], 0, True)
+    maximum, fixed_slots = _expand_slot_pools(config)
+    used = _validate_slots(config, maximum, fixed_slots, bbs, broker)
+    _verify_broker_identities(config, policy, used, bbs, broker)
     if 'route' in config:
         validate_area_policy(config, policy)
     return config
