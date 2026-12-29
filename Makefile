@@ -882,7 +882,7 @@ runtime test-adapters memberctl test-record-bytes test-terminal-policy test-sess
 test-display-template test-display-catalog: src/terminal_limits.h src/terminal_cells.h
 test-terminal-policy test-session-ui-lifecycle: src/terminal_cells.h
 .PHONY: test-terminal-policy
-test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/classic_input.h src/terminal_pager.c src/terminal_pager.h
+test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/classic_input.h src/command_word.h src/terminal_pager.c src/terminal_pager.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_terminal_policy.c src/classic_input.c src/terminal_pager.c -o test-terminal-policy
 	./test-terminal-policy
 check: test-terminal-policy

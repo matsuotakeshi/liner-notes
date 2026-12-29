@@ -1,20 +1,11 @@
 #include "classic_input.h"
+#include "command_word.h"
 #include <string.h>
+
 static int word_is(const char *p, size_t n, const char *word) {
-    if (strlen(word) != n) {
-        return 0;
-    }
-    for (size_t i = 0; i < n; i++) {
-        unsigned c = (unsigned char)p[i];
-        if (c >= 'a' && c <= 'z') {
-            c -= 32;
-        }
-        if (c != (unsigned char)word[i]) {
-            return 0;
-        }
-    }
-    return 1;
+    return command_match_name(p, n, word) == COMMAND_NAME_EXACT;
 }
+
 int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size) {
     if (c->memo) {
         return 0;
@@ -50,7 +41,7 @@ int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size
         return 1;
     }
     size_t n = (size_t)(space - line), offset = n + 1;
-    const char *words[] = {
+    static const char *const words[] = {
         "MENUMODE",  "BOARDGUEST", "LANG",      "HELP",        "PAGER",    "PREFS", "PROTOCOL",
         "EDITOR",    "MAIL",       "BATCH",     "CHAT",        "TALK",     "NOTES", "USERLOG",
         "USERTABLE", "USERSTATS",  "FILESTATS", "FILEHISTORY", "SHUTDOWN", "AUDIT", "FIND",
@@ -62,19 +53,25 @@ int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size
     }
     return 0;
 }
+
 static char *upper_word(char *p) {
-    for (; *p && *p != ' '; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p -= 32;
-        }
-    }
+    size_t length = strcspn(p, " ");
+    command_upper_bytes(p, p, length);
+    p += length;
     return *p ? p + 1 : p;
 }
-static void upper_text(char *text) {
-    for (; *text; text++) {
-        if (*text >= 'a' && *text <= 'z') {
-            *text -= 32;
-        }
+
+/* Echo decides case from the prefix typed so far. For a complete line the
+ * decision is constant within the verb and within its first argument.
+ * Later arguments have command-specific rules. Never skip a second space. */
+static void normalize_words(const ClassicInput *c, char *line, size_t size) {
+    char *space = memchr(line, ' ', size);
+    size_t verb = space ? (size_t)(space - line) : size;
+    if (classic_input_uppercase(c, line, verb)) {
+        command_upper_bytes(line, line, verb);
+    }
+    if (space && classic_input_uppercase(c, line, verb + 1)) {
+        upper_word(space + 1);
     }
 }
 
@@ -187,7 +184,7 @@ void classic_input_normalize(const ClassicInput *c, char *line, size_t n) {
         return;
     }
     if (c->selection) {
-        upper_text(line);
+        command_upper_bytes(line, line, n);
         return;
     }
     if (c->application || c->classic) {
@@ -199,11 +196,7 @@ void classic_input_normalize(const ClassicInput *c, char *line, size_t n) {
     if (!strncmp(line, "//", 2)) {
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        if (classic_input_uppercase(c, line, i) && line[i] >= 'a' && line[i] <= 'z') {
-            line[i] = (char)(line[i] - 32);
-        }
-    }
+    normalize_words(c, line, n);
     if (c->editing || c->chatting || c->gather || c->talk || c->input || c->mail_input) {
         return;
     }
