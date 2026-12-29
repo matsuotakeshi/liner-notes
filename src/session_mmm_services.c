@@ -146,6 +146,28 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
     return 1;
 }
 
+static int profile_command(Session *s, const char *name, char *arg) {
+    const MmmUi *m = mmm_view(s);
+    if (!strcmp(name, "profile")) {
+        mmm_profile(s, arg);
+    } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
+        mmm_ui_profile_search(s, m->profile_next);
+    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, sizeof(m->profile_filter) - 1)) {
+        return mmm_profile_start(s, 0, arg, m->profile_group);
+    } else if (!strcmp(name, "ingroup")) {
+        uint32_t group;
+        if (!mmm_number(arg, &group)) {
+            return 0;
+        }
+        return mmm_profile_start(s, PROFILE_GROUP_SCOPE, "", group);
+    } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
+        return profile_field_command(s, name, arg);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 int mmm_ui_term_command(Session *s, char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     if (!strcmp(name, "lang")) {
@@ -166,22 +188,8 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
     } else if (!strcmp(name, "save")) {
         save_preferences(s);
-    } else if (!strcmp(name, "profile")) {
-        mmm_profile(s, arg);
-    } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
-        mmm_ui_profile_search(s, m->profile_next);
-    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
-        return mmm_profile_start(s, 0, arg, m->profile_group);
-    } else if (!strcmp(name, "ingroup")) {
-        uint32_t group;
-        if (!mmm_number(arg, &group)) {
-            return 0;
-        }
-        return mmm_profile_start(s, PROFILE_GROUP_SCOPE, "", group);
-    } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
-        return profile_field_command(s, name, arg);
     } else {
-        return 0;
+        return profile_command(s, name, arg);
     }
     return 1;
 }
