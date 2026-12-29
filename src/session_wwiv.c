@@ -102,6 +102,53 @@ static void mail_send(Session *s, char *name) {
     }
 }
 
+static void list_mail(Session *s) {
+    mmm_mail_list(s, wwiv_view(s)->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
+}
+
+static int open_mail(Session *s, WwivCommand c) {
+    if (!board_feature_enabled("mail")) {
+        return 0;
+    }
+    if (!wwiv_key(c, "M") && !wwiv_key(c, "K") && !wwiv_key(c, "E") && !wwiv_key(c, "F")) {
+        return 0;
+    }
+    WwivUi *u = wwiv_state(s);
+    MmmUi *m = &u->common;
+    uint32_t id;
+    m->screen = MAIL_SCREEN;
+    u->mail_sent = wwiv_key(c, "K");
+    u->mail_id = 0;
+    m->service_next = 0;
+    if (wwiv_key(c, "E")) {
+        mail_send(s, c.argument);
+    } else if (wwiv_key(c, "F") && !*c.argument) {
+        mmm_clear_composition(m);
+        u->sysop_mail = 1;
+        m->input = INPUT_TITLE;
+    } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id)) {
+        mmm_mail_numbered(s, MMM_MAIL_READ, id);
+    } else {
+        list_mail(s);
+    }
+    return 1;
+}
+
+/** Sent mail names a message to retract. Inbox deletion uses the displayed message. */
+static int confirm_mail_action(WwivUi *u, WwivCommand c) {
+    uint32_t id;
+    if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
+        u->target_id = id;
+        u->question = WWIV_RETRACT_MAIL;
+    } else if (wwiv_key(c, "D") && !u->mail_sent && u->mail_id && !*c.argument) {
+        u->target_id = u->mail_id;
+        u->question = WWIV_DELETE_MAIL;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 static void mail_line(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     uint32_t id;
@@ -110,15 +157,11 @@ static void mail_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "?")) {
         wwiv_menu(s, 1);
     } else if (wwiv_key(c, "L")) {
-        mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
+        list_mail(s);
     } else if (wwiv_key(c, "MORE") && mmm_mail_more(s)) {
         return;
-    } else if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
-        u->target_id = id;
-        u->question = WWIV_RETRACT_MAIL;
-    } else if (wwiv_key(c, "D") && !u->mail_sent && u->mail_id && !*c.argument) {
-        u->target_id = u->mail_id;
-        u->question = WWIV_DELETE_MAIL;
+    } else if (confirm_mail_action(u, c)) {
+        return;
     } else if (wwiv_key(c, "I") && !u->mail_sent) {
         mmm_ui_mail_command(s, "next", c.argument);
     } else if (wwiv_key(c, "R") && u->mail_id) {
@@ -195,27 +238,6 @@ static int board_command(Session *s, WwivCommand c) {
     return 1;
 }
 
-static void open_mail(Session *s, WwivCommand c) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    uint32_t id;
-    m->screen = MAIL_SCREEN;
-    u->mail_sent = wwiv_key(c, "K");
-    u->mail_id = 0;
-    m->service_next = 0;
-    if (wwiv_key(c, "E")) {
-        mail_send(s, c.argument);
-    } else if (wwiv_key(c, "F") && !*c.argument) {
-        mmm_clear_composition(m);
-        u->sysop_mail = 1;
-        m->input = INPUT_TITLE;
-    } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id)) {
-        mmm_mail_numbered(s, MMM_MAIL_READ, id);
-    } else {
-        mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
-    }
-}
-
 /** Request both bits together. Only a successful reply changes the displayed settings. */
 static void save_menu_preferences(Session *s, int quiet, int ansi) {
     unsigned flags = (quiet ? WWIV_MENU_QUIET : 0u) | (ansi ? WWIV_MENU_ANSI : 0u);
@@ -242,12 +264,9 @@ static int setup_command(Session *s, WwivCommand c) {
     return 1;
 }
 
-static void main_line(Session *s, WwivCommand c, char *line) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    if (board_command(s, c) || setup_command(s, c)) {
-        return;
-    }
+static int member_command(Session *s, WwivCommand c) {
+    const WwivUi *u = wwiv_view(s);
+    const MmmUi *m = &u->common;
     if (wwiv_key(c, "U")) {
         if (*c.argument) {
             mmm_profile(s, c.argument);
@@ -262,7 +281,17 @@ static void main_line(Session *s, WwivCommand c, char *line) {
         mmm_activity_page(s, *c.argument ? u->log_next : 0, s->core.admin, JOB_WWIV_ACTIVITY);
     } else if (wwiv_key(c, "CHAT") && !*c.argument && board_feature_enabled("chat")) {
         mmm_chat_control(s, MMM_CHAT_JOIN);
-    } else if (wwiv_key(c, ".") && !*c.argument) {
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void main_line(Session *s, WwivCommand c, char *line) {
+    if (board_command(s, c) || setup_command(s, c) || member_command(s, c)) {
+        return;
+    }
+    if (wwiv_key(c, ".") && !*c.argument) {
         mmm_games(s, 0);
     } else if (wwiv_key(c, "O") && !*c.argument) {
         mmm_off(s, 1);
@@ -270,10 +299,7 @@ static void main_line(Session *s, WwivCommand c, char *line) {
         return;
     } else if (wwiv_key(c, "TOPIC") && session_topic_command(s, line)) {
         return;
-    } else if (board_feature_enabled("mail") &&
-               (wwiv_key(c, "M") || wwiv_key(c, "K") || wwiv_key(c, "E") || wwiv_key(c, "F"))) {
-        open_mail(s, c);
-    } else {
+    } else if (!open_mail(s, c)) {
         mmm_bad_service_command(s);
     }
 }
