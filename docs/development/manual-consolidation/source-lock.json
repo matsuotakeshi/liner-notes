@@ -374,7 +374,7 @@
   "src/mmm_input.h": "2d8f5a489d1d4ebff166b7e4e71543fd1154ab1a7491dae4110d1bcdedd0faf1",
   "src/session_mmm_menu.c": "3888de37221f8410d112e6752b0f1e92d144e78c1160571aaee2ca145e2ac919",
   "src/session_mmm.c": "97fad260638c73834b215f0a4b9b8ecf0ecffd32a4f5909995a74bf8f7c6beab",
-  "tests/test_mmm_input.c": "3a3e1b623e76c6757505090e16ef5e67699fef7df43a942f99add43eb2b6a9d3",
+  "tests/test_mmm_input.c": "d454d0e369241cfc063964a019e5caec4c9c6421eb693ba686114d0e10e18847",
   "tests/test_mmm_ui.py": "52812c44a56349a946b89fa4f87abcc5617c07daa2608d47d650ce4d0e04da42",
   "src/session_mmm_internal.h": "2f2072ad3890331822512d438dcd6c320eeb55eb09b5362c3701251ba8f43585",
   "src/session_mmm_services.c": "06b8b90ed19c930d882455e61c20c343f0a69749c92218eef93b377217692469",
@@ -596,7 +596,7 @@
   "tests/test_storage_normalized.c": "a370d403ca2540dc508ed2ba1f27c5c40333dc205749ad14f35ab574980489da",
   "tests/test_storage_relations.c": "a8e8658d3b8aa07d51aceb1b18aab15ce685152335bc6bbb18518f8072b11d22",
   "src/session_wwiv.c": "392b553464f98e623c655c356e85142c89b868f9412e19db7b58cf0efb84b934",
-  "tests/test_terminal_charset.c": "beb320266b57c8c735ea2475199f2e507d9439fe71ef59ea9dd8937eb044322f",
+  "tests/test_terminal_charset.c": "b267bd4a8dabe7354644acb640a44e950029b54839a8741aaae1dc6e0d524341",
   "tests/test_activity_core.c": "fce2037b7345940a9885d0c053e687db67086af52ae80c9eb0de65bf348a5431",
   "tests/test_stage61_userlog.c": "21a67866cfa0dd11415899f739c1f31829425e99a353aefbcb47cd49136d36a0",
   "tests/test_userlog.c": "838b4792f7f04358abefe8ab1ac69c7a79fce1617d32900f446b61cc35368a7a",
@@ -838,5 +838,6 @@
   "src/session_vault_request.c": "45067813b555f9892c601c856796648b14674ca96cb5f5c9a6d82078f4a570ee",
   "src/session_profile_request.h": "839482d7a1378dfa020605e1585968759580e86e9d5517a49e47857bd808d66a",
   "src/member_journal.h": "d58748cb432e42b8e7a81b9a88bb45644cc1105ca73d7cb1afe5805ba0f3c46b",
-  "src/member_snapshot.c": "91750b4f4a5a011612a528453dedd12ffce332b937d9b558b80ce3af9196b551"
+  "src/member_snapshot.c": "91750b4f4a5a011612a528453dedd12ffce332b937d9b558b80ce3af9196b551",
+  "tests/test_display_template.c": "e4bacbf6096d2e9af40a3b6014f5d97e7b12403814d9b0e31746cca2413bbb3e"
 }
