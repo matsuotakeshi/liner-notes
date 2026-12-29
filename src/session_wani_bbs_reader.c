@@ -325,9 +325,9 @@ static void step_article(Session *s, WaniView target, char key) {
     list_articles(s, target, cursor, down, u->view == WANI_ARTICLE || u->mode == WANI_VIEW_FLAT);
 }
 
-static int reading_command(Session *s, const char *word, const char *arg) {
+/* Resolve a single number before trying a range or restarting the list. */
+static int list_command(Session *s, WaniView target, const char *word, const char *arg) {
     WaniUi *u = wani(s);
-    WaniView target = active_list(u);
     int is_read = wani_equal(word, "r");
     int is_list = wani_equal(word, "l");
     uint32_t number;
@@ -345,6 +345,22 @@ static int reading_command(Session *s, const char *word, const char *arg) {
         list_articles(s, WANI_INDEX, first, first > last, 0);
         return 1;
     }
+    if (is_list || is_read || wani_equal(word, "dir")) {
+        u->query[0] = 0;
+        u->unread = 0;
+        u->range_active = 0;
+        list_articles(s, target, 0, 0, is_read && u->mode == WANI_VIEW_FLAT);
+        return 1;
+    }
+    return 0;
+}
+
+static int reading_command(Session *s, const char *word, const char *arg) {
+    WaniUi *u = wani(s);
+    WaniView target = active_list(u);
+    if (list_command(s, target, word, arg)) {
+        return 1;
+    }
     if (wani_equal(word, "more")) {
         more_articles(s, target);
         return 1;
@@ -355,13 +371,6 @@ static int reading_command(Session *s, const char *word, const char *arg) {
     }
     if (wani_equal(word, "i") && u->mode == WANI_VIEW_MNOTES) {
         list_full_index(s);
-        return 1;
-    }
-    if (is_list || is_read || wani_equal(word, "dir")) {
-        u->query[0] = 0;
-        u->unread = 0;
-        u->range_active = 0;
-        list_articles(s, target, 0, 0, is_read && u->mode == WANI_VIEW_FLAT);
         return 1;
     }
     if (!strcmp(word, "=") || !strcmp(word, "*") ||
