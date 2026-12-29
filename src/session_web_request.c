@@ -46,6 +46,47 @@ static int scan_request(OperationRequest *q, const char *kind, uint32_t id, uint
     return filter && article_query(q, id, filter, EXTRA_SCAN);
 }
 
+/** Reads use a nonzero article number. Only a tree consumes the page cursor. */
+static int article_by_number(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor) {
+    if (!id) {
+        return 0;
+    }
+    if (!strcmp(kind, "read")) {
+        q->op = 'R';
+    } else if (!strcmp(kind, "readglobal")) {
+        q->op = 'Z';
+        q->action = EXTRA_DIRECT;
+    } else if (!strcmp(kind, "tree")) {
+        q->op = 'T';
+        q->cursor = cursor;
+    } else {
+        return 0;
+    }
+    q->number = id;
+    return 1;
+}
+
+/** Catalog pages ignore the legacy ID. Unread and new views take a board scope. */
+static int article_browse(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor) {
+    if (!strcmp(kind, "boards") || !strcmp(kind, "notes")) {
+        q->op = !strcmp(kind, "boards") ? 'b' : 'O';
+        q->number = cursor ? cursor : 1;
+        return 1;
+    }
+    if (!strcmp(kind, "article_unread") && id <= CATALOG_MAX) {
+        q->op = 'v';
+        q->board = id;
+        q->cursor = cursor;
+        return 1;
+    }
+    if (!strcmp(kind, "article_new") && id <= CATALOG_MAX && !cursor) {
+        q->op = 'n';
+        q->board = id;
+        return 1;
+    }
+    return article_by_number(q, kind, id, cursor);
+}
+
 static int article_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                            const char *arg) {
     if (!strcmp(kind, "find")) {
@@ -74,34 +115,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
         strcpy(q->title, arg);
         return 1;
     }
-    if (*arg) {
-        return 0;
-    }
-    if (!strcmp(kind, "article_unread") && id <= CATALOG_MAX) {
-        q->op = 'v';
-        q->board = id;
-        q->cursor = cursor;
-    } else if (!strcmp(kind, "article_new") && id <= CATALOG_MAX && !cursor) {
-        q->op = 'n';
-        q->board = id;
-    } else if (!strcmp(kind, "boards") || !strcmp(kind, "notes")) {
-        q->op = !strcmp(kind, "boards") ? 'b' : 'O';
-        q->number = cursor ? cursor : 1;
-    } else if (!strcmp(kind, "read") && id) {
-        q->op = 'R';
-        q->number = id;
-    } else if (!strcmp(kind, "readglobal") && id) {
-        q->op = 'Z';
-        q->action = EXTRA_DIRECT;
-        q->number = id;
-    } else if (!strcmp(kind, "tree") && id) {
-        q->op = 'T';
-        q->number = id;
-        q->cursor = cursor;
-    } else {
-        return 0;
-    }
-    return 1;
+    return !*arg && article_browse(q, kind, id, cursor);
 }
 
 /** A vault filter is either a term/date alone or a directory followed by | and the filter. */
