@@ -562,26 +562,45 @@ class Doctor:
             'SunOS': '/solaris.json',
         }.get(self.system, '/liner-notes.env')
         if self.system == 'SunOS':
-            try:
-                settings = json.loads(self.read(config).decode('utf-8'))
-                arguments = settings['arguments']
-                if not isinstance(arguments, list) or not all(
-                    isinstance(x, str) for x in arguments
-                ):
-                    raise ValueError('arguments')
-                if any(
-                    not isinstance(settings[k], str) or not PurePosixPath(settings[k]).is_absolute()
-                    for k in ('program', 'working_directory')
-                ):
-                    raise ValueError('absolute paths required')
-                self.core = options(shlex.join(arguments))
-                self.program = self.args.program or settings['program']
-                self.data_dir = self.args.data_dir or settings['working_directory']
-            except (OSError, KeyError, TypeError, ValueError):
-                self.add('config', 'syntax', 'error', config)
-            files = []
+            self._load_solaris_config(config)
         else:
-            files = [config]
+            self._read_assignments(config)
+        if self.system == 'FreeBSD':
+            self._load_freebsd_config(config)
+        elif 'LINER_NOTES_OPTIONS' in self.env:
+            try:
+                self.core = options(self.env['LINER_NOTES_OPTIONS'])
+            except ValueError:
+                self.add('config', 'syntax', 'error', config)
+        elif self.system != 'SunOS':
+            self.add('config', 'syntax', 'error', config)
+        self._apply_overrides()
+        self._inspect_systemd()
+        if self.system == 'FreeBSD':
+            self._inspect_freebsd_runtime()
+
+    def _load_solaris_config(self, config):
+        try:
+            settings = json.loads(self.read(config).decode('utf-8'))
+            arguments = settings['arguments']
+            if not isinstance(arguments, list) or not all(
+                isinstance(x, str) for x in arguments
+            ):
+                raise ValueError('arguments')
+            if any(
+                not isinstance(settings[k], str) or not PurePosixPath(settings[k]).is_absolute()
+                for k in ('program', 'working_directory')
+            ):
+                raise ValueError('absolute paths required')
+            self.core = options(shlex.join(arguments))
+            self.program = self.args.program or settings['program']
+            self.data_dir = self.args.data_dir or settings['working_directory']
+        except (OSError, KeyError, TypeError, ValueError):
+            self.add('config', 'syntax', 'error', config)
+
+    def _read_assignments(self, config):
+        """The primary file is required; later FreeBSD rc files override it if present."""
+        files = [config]
         if self.system == 'FreeBSD' and not self.args.no_rc_conf:
             files += ['/etc/rc.conf', '/etc/rc.conf.local']
         for number, name in enumerate(files):
@@ -597,43 +616,40 @@ class Doctor:
                 self.add('config', 'syntax', 'error', name)
             except OSError:
                 self.add('config', 'unreadable', 'error', name)
-        if self.system == 'FreeBSD':
-            self.core = {
-                k[len('liner_notes_') :].replace('_', '-'): v
-                for k, v in self.env.items()
-                if k.startswith('liner_notes_')
-            }
-            self.program = self.args.program or self.env.get('liner_notes_program', self.program)
-            self.data_dir = self.args.data_dir or self.env.get(
-                'liner_notes_data_dir', self.data_dir
-            )
-            self.user = self.args.service_user or self.env.get('liner_notes_run_user', self.user)
-            self.core['lang'] = self.core.get('language', 'ja')
-            try:
-                self.core['port'] = int(self.core.get('port', 2222))
-                if not 1 <= self.core['port'] <= 65535:
-                    raise ValueError('port')
-                ipaddress.IPv4Address(self.core.get('bind', '127.0.0.1'))
-                candidate = []
-                for key in VALUES:
-                    if key in self.core and self.core[key] != '':
-                        candidate.extend(['--' + key, str(self.core[key])])
-                candidate.append(str(self.core['port']))
-                options(shlex.join(candidate))
-                if self.core.get('database-mode', 'blocks') not in {'blocks', 'structured'}:
-                    raise ValueError('database mode')
-                for key in ('chat', 'mail', 'vault', 'userlog-public', 'rtbbs-member-policy'):
-                    if self.core.get(key, 'NO') not in {'YES', 'NO'}:
-                        raise ValueError('boolean')
-            except ValueError:
-                self.add('config', 'syntax', 'error', config)
-        elif 'LINER_NOTES_OPTIONS' in self.env:
-            try:
-                self.core = options(self.env['LINER_NOTES_OPTIONS'])
-            except ValueError:
-                self.add('config', 'syntax', 'error', config)
-        elif self.system != 'SunOS':
+
+    def _load_freebsd_config(self, config):
+        self.core = {
+            k[len('liner_notes_') :].replace('_', '-'): v
+            for k, v in self.env.items()
+            if k.startswith('liner_notes_')
+        }
+        self.program = self.args.program or self.env.get('liner_notes_program', self.program)
+        self.data_dir = self.args.data_dir or self.env.get(
+            'liner_notes_data_dir', self.data_dir
+        )
+        self.user = self.args.service_user or self.env.get('liner_notes_run_user', self.user)
+        self.core['lang'] = self.core.get('language', 'ja')
+        try:
+            self.core['port'] = int(self.core.get('port', 2222))
+            if not 1 <= self.core['port'] <= 65535:
+                raise ValueError('port')
+            ipaddress.IPv4Address(self.core.get('bind', '127.0.0.1'))
+            candidate = []
+            for key in VALUES:
+                if key in self.core and self.core[key] != '':
+                    candidate.extend(['--' + key, str(self.core[key])])
+            candidate.append(str(self.core['port']))
+            options(shlex.join(candidate))
+            if self.core.get('database-mode', 'blocks') not in {'blocks', 'structured'}:
+                raise ValueError('database mode')
+            for key in ('chat', 'mail', 'vault', 'userlog-public', 'rtbbs-member-policy'):
+                if self.core.get(key, 'NO') not in {'YES', 'NO'}:
+                    raise ValueError('boolean')
+        except ValueError:
             self.add('config', 'syntax', 'error', config)
+
+    def _apply_overrides(self):
+        """Apply explicit paths and mark configured features before inspecting services."""
         if self.args.database:
             self.core.pop('database-structured', None)
             self.core['database'] = self.args.database
@@ -647,6 +663,8 @@ class Doctor:
             self.enabled.add('links')
         if self.args.web_config:
             self.enabled.add('web')
+
+    def _inspect_systemd(self):
         for feature, unit in [
             ('core', 'liner-notes'),
             ('web', 'liner-notes-web'),
@@ -671,40 +689,44 @@ class Doctor:
                 if values.get('MainPID', '').isdigit() and int(values['MainPID']) > 0:
                     self.pid[feature] = int(values['MainPID'])
                 if feature == 'core':
-                    if values.get('User') and values['User'] != self.user:
-                        self.add(
-                            'config',
-                            'mismatch',
-                            'warning',
-                            detail='service User differs; use --service-user for an intentional override',
-                        )
-                    if (
-                        values.get('WorkingDirectory')
-                        and values['WorkingDirectory'] != self.data_dir
-                    ):
-                        self.add(
-                            'config',
-                            'mismatch',
-                            'warning',
-                            detail='service WorkingDirectory differs; use --data-dir for an intentional override',
-                        )
-                    match = re.search(r'path=([^ ;}]+)', values.get('ExecStart', ''))
-                    if match:
-                        self.service_program[feature] = match[1]
-        if self.system == 'FreeBSD':
-            for feature, variable in [
-                ('web', 'liner_notes_web_enable'),
-                ('links', 'liner_notes_link_enable'),
-            ]:
-                if self.env.get(variable, 'NO').upper() in {'YES', 'TRUE', 'ON', '1'}:
-                    self.enabled.add(feature)
-            pidfile = self.core.get('child-pidfile', '/var/run/liner-notes.child.pid')
-            try:
-                value = self.read(pidfile, 40).decode().strip()
-                if value.isdigit() and int(value) > 1:
-                    self.pid['core'] = int(value)
-            except (OSError, ValueError, UnicodeError):
-                pass
+                    self._compare_core_unit(values)
+
+    def _compare_core_unit(self, values):
+        if values.get('User') and values['User'] != self.user:
+            self.add(
+                'config',
+                'mismatch',
+                'warning',
+                detail='service User differs; use --service-user for an intentional override',
+            )
+        if (
+            values.get('WorkingDirectory')
+            and values['WorkingDirectory'] != self.data_dir
+        ):
+            self.add(
+                'config',
+                'mismatch',
+                'warning',
+                detail='service WorkingDirectory differs; use --data-dir for an intentional override',
+            )
+        match = re.search(r'path=([^ ;}]+)', values.get('ExecStart', ''))
+        if match:
+            self.service_program['core'] = match[1]
+
+    def _inspect_freebsd_runtime(self):
+        for feature, variable in [
+            ('web', 'liner_notes_web_enable'),
+            ('links', 'liner_notes_link_enable'),
+        ]:
+            if self.env.get(variable, 'NO').upper() in {'YES', 'TRUE', 'ON', '1'}:
+                self.enabled.add(feature)
+        pidfile = self.core.get('child-pidfile', '/var/run/liner-notes.child.pid')
+        try:
+            value = self.read(pidfile, 40).decode().strip()
+            if value.isdigit() and int(value) > 1:
+                self.pid['core'] = int(value)
+        except (OSError, ValueError, UnicodeError):
+            pass
 
     def check_config(self):
         machine = 'staged filesystem (target CPU unverified)' if self.staged else platform.machine()
