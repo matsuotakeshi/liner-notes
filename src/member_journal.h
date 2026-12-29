@@ -8,20 +8,36 @@
 #include "member_index.h"
 #include "members.h"
 
-/** Seal the caller's row in place and write it to a borrowed descriptor.
- * Return zero on failure, possibly after a partial write. No seek or sync.
+/** @brief Seal a complete record and write at the current position.
+ * @param[in] out Borrowed writable descriptor, already positioned by the caller.
+ * @param[in,out] row Writable record including four reserved checksum bytes.
+ * @param[in] size Total record length in bytes, including the checksum.
+ * @return One on a complete write, zero on sealing or write failure.
+ * @warning A failed write may be partial. The caller handles sync and failure state.
  */
 int member_journal_write_row(int out, unsigned char *row, size_t size);
 
-/** Copy the merged legacy and full settings from a borrowed account slot. */
+/** @brief Copy the current combination of legacy and full settings.
+ * @param[in] user Borrowed account slot valid throughout the call.
+ * @return Independent values, including zero dimensions from legacy settings.
+ * @pre Check the slot's preferences flag to distinguish an unset record.
+ */
 PreferenceRecord member_journal_preferences(const User *user);
 
-/** Read a borrowed slot under the source lock. A vacant draft returns zero
- * with its revision. A read error returns zero and marks the journal broken.
+/** @brief Load a draft from the locked source journal.
+ * @param[in] index Borrowed draft index belonging to the open source.
+ * @param[out] draft Caller-owned storage. Discard contents on read failure.
+ * @retval 1 A stored draft and its revision were copied.
+ * @retval 0 Vacant slot with current revision, or a read failure.
+ * @note A read failure sets the journal failure latch. Check members_broken().
  */
 int member_journal_read_draft(const DraftIndex *index, MemberDraft *draft);
 
-/** Borrow the title and body of a validated draft until its next modification. */
+/** @brief Prepare the payload of a draft record without copying its strings.
+ * @param[in] draft Validated draft with terminated title and body.
+ * @return Record view with byte lengths excluding terminators. Its pointers
+ * remain valid only while the draft is alive and unchanged.
+ */
 MemberDraftRecord member_journal_draft_fields(const MemberDraft *draft);
 
 #endif

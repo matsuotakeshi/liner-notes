@@ -1,5 +1,10 @@
 #ifndef MEMBERS_H
 #define MEMBERS_H
+/** @file
+ * @brief Access the active member journal, its account index and per-member state.
+ * The caller serializes use of this process-wide store. Stored account fields
+ * alone do not authorize a session or an operation.
+ */
 #include <stdint.h>
 #include "member_startup.h"
 #include "content_limits.h"
@@ -76,10 +81,13 @@ int members_deleted(uint32_t);
 /** Append a removal for a compatible application or membership after Core authorization.
  * Return 1 after sync, 0 for an invalid account or transition, -1 on append failure. */
 int members_remove(uint32_t id, uint32_t actor, unsigned kind);
-/** Copy an open, locked member journal to a new private file for offline use.
- * @param output Path that must not exist. Never pass the source as a destination.
- * @return One after a complete write and sync. On failure return zero and
- * discard any partial output created by this call. Never remove a preexisting file.
+/** @brief Copy an open, locked member journal to a new private file for offline use.
+ * @param[in] output Path that must not exist. Never pass the source as a destination.
+ * @pre No live session may retain setting or draft revisions across this copy.
+ * @return One after a complete write and sync, zero otherwise.
+ * @warning On failure the caller must discard any partial output created by this
+ * call. Never remove a preexisting file. The source journal remains in place.
+ * @callgraph
  */
 int members_compact(const char *output);
 /* Durable rights updates: 1 changed, 2 unchanged, 0 invalid, -1 storage. */
