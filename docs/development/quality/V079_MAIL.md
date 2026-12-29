@@ -139,3 +139,43 @@ Windows UCRT64、GCC 16.2 の C11 で各変更前後と整形後に既存の
 順次読書の終端、下書きの所有者と本文容量、保存障害時の部分出力消去を扱う。
 試験コードは変更していない。`mail_core.c` の `-O2` ビルド、
 `-fanalyzer` と clang-format の照合にも成功した。
+
+## 端末・Web・CHECK のメール一覧要求（2026-12-30）
+
+変更前は `ebe6da41`。一覧の操作、モード番号、開始位置、照会文字列を
+`session_mail_page_request` で組み立てる（`929314c0`）。文字列が NULL なら
+要求の題名欄をそのままにし、空文字列なら明示的に空にする。
+検索語の最大長と終端が収まることをコンパイル時に確認する。
+
+- RTBBS は従来のナビゲーション結果を使う。Web は検索・日付指定のとき
+  未使用 ID がゼロであることを引き続き確認し、通常一覧では旧仕様を維持する。
+- CHECK は日付文字列の代わりに専用のマーカーを使い、時間範囲は別に渡す。
+  どの入口でも会員、権限、要求の送信と巡回位置の確定は従来の担当に残す。
+- MMM 系（`2239cfc3`）は検索と NEWS の元の文字列を送信前に保持し、
+  要求が受理されたときだけ一覧モードを変更する。添付の単独・一括・
+  再開はコマンド名で区別し、単独 240 バイト、一括と再開 80 バイトの
+  引数制限と転送方式の確認順を維持する。
+
+Windows UCRT64、GCC 16.2、C11 で既存の `web_request_test` を共有ライブラリから
+直接実行した。編集中の差分でコンパイル失敗を検出し、該当箇所を直して
+同じ試験を再実行した。変更前と各コミット時点で次の既存 15 本も成功した。
+
+`test-list-navigation-core`、
+`test-member-fields`、
+`test-mail-navigation-core`、
+`test-bounded-text`、
+`test-traversal-core`、
+`test-connector-core`、
+`test-connector-protocol`、
+`test-session-core`、
+`test-board-mail-pages`、
+`test-mmm-input`、
+`test-mmm-numbers`、
+`test-editor-interface`、
+`test-session-conference`、
+`test-transfer-connector-unit`、
+`test-mail-core`。
+
+C 4 本の最適化ビルドと静的解析、新規ヘッダを含む整形検査に合格した。
+テストコードの変更はない。Web の要求試験は HTTP での送受信や実局の巡回を
+含まない。統合動作は Hosted CI で別途確認する。
