@@ -158,7 +158,10 @@ static char structure_action(const char *line, const char **arg) {
         const char *verb;
         char action;
     } commands[] = {
-        {"MOVEBRANCH", 'B'}, {"BOARDDELETEALL", 'D'}, {"AUTHOR", 'o'}, {"BOARDGUEST", 'p'},
+        {"MOVEBRANCH", 'B'},
+        {"BOARDDELETEALL", 'D'},
+        {"AUTHOR", 'o'},
+        {"BOARDGUEST", 'p'},
     };
     for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
         if (command_exact_argument(line, commands[i].verb, arg) && *arg) {
