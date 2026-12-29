@@ -110,7 +110,9 @@ static int ascii_option(const char *argument) {
     return !strcmp(argument, "OFF") ? 0 : -1;
 }
 
-static void change_file(const VaultCommand *cmd, BoardResult *response) {
+/** Decode only the eight supported mutations. NULL means no service call.
+ * The label is static and the text is borrowed for the synchronous call. */
+static const char *prepare_file_change(const VaultCommand *cmd, VaultFileChange *change) {
     static const struct {
         int op;
         VaultFileChangeKind kind;
@@ -128,23 +130,31 @@ static void change_file(const VaultCommand *cmd, BoardResult *response) {
         if (cmd->operation != file_changes[i].op) {
             continue;
         }
-        VaultFileChange change = {.kind = file_changes[i].kind, .text = cmd->argument};
-        if (change.kind == VAULT_FILE_CATEGORY) {
-            change.text = board_path(cmd->argument);
-        } else if (change.kind == VAULT_FILE_ASCII) {
-            change.ascii = ascii_option(cmd->argument);
+        *change = (VaultFileChange){.kind = file_changes[i].kind, .text = cmd->argument};
+        if (change->kind == VAULT_FILE_CATEGORY) {
+            change->text = board_path(cmd->argument);
+        } else if (change->kind == VAULT_FILE_ASCII) {
+            change->ascii = ascii_option(cmd->argument);
         }
-        VaultResult result = vault_manage_file(store, cmd->principal, cmd->id, &change);
-        if (!command_ok(response, result)) {
-            return;
-        }
-        response->feedback.changed_file_action = cmd->operation;
-        response->feedback.changed_file_id = cmd->id;
-        snprintf(response->text, sizeof(response->text), "FILE %s %u\r\n", file_changes[i].label,
-                 cmd->id);
+        return file_changes[i].label;
+    }
+    return NULL;
+}
+
+static void change_file(const VaultCommand *cmd, BoardResult *response) {
+    VaultFileChange change;
+    const char *label = prepare_file_change(cmd, &change);
+    if (!label) {
+        vault_error(response, VAULT_INVALID);
         return;
     }
-    vault_error(response, VAULT_INVALID);
+    VaultResult result = vault_manage_file(store, cmd->principal, cmd->id, &change);
+    if (!command_ok(response, result)) {
+        return;
+    }
+    response->feedback.changed_file_action = cmd->operation;
+    response->feedback.changed_file_id = cmd->id;
+    snprintf(response->text, sizeof(response->text), "FILE %s %u\r\n", label, cmd->id);
 }
 
 static void copy_file(const VaultCommand *cmd, BoardResult *response) {
