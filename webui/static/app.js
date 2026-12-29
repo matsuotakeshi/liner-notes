@@ -1516,6 +1516,110 @@ async function searchAction(id, values, confirmed, cursor, searchBoard) {
   $('#main').append(result);
   return r;
 }
+function resumeDraft(draft) {
+  composeDialog({
+    kind: 'editing',
+    title: draft.title,
+    body: draft.body,
+    returnView: view,
+    attachmentItems: draft.attachments,
+  });
+}
+
+function resumePreview(preview) {
+  const p = previewFields(preview);
+  resumeDraft({
+    title: p.title || t('body'),
+    body: p.body,
+    attachments: [
+      ...preview.matchAll(/^MAIL ATTACHMENT (\d+) SIZE (\d+) NAME (.*)\r?$/gm),
+    ].map((m) => ({ id: +m[1], size: +m[2], name: m[3].trim() })),
+  });
+}
+
+function showProfile(p) {
+  showDialog(
+    p.fields.HANDLE || p.login,
+    el(
+      'dl',
+      { class: 'profile-fields' },
+      ...Object.entries(p.fields).flatMap(([key, value]) => [
+        el('dt', {}, key),
+        el('dd', {}, value),
+      ]),
+    ),
+  );
+}
+
+function showMailResults(mailRows) {
+  const existing = $('#main .mail-results');
+  existing?.remove();
+  $('#main').append(
+    el(
+      'div',
+      { class: 'card mail-results result' },
+      ...mailRows.map((m) =>
+        el(
+          'button',
+          { class: 'list-item', onClick: () => readMail(m.id) },
+          el(
+            'span',
+            { class: 'item-copy' },
+            el('strong', {}, m.title),
+            el('small', {}, m.sender + ' → ' + m.recipient),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderActionResult(id, r) {
+  if (r.data.article) {
+    renderArticle(r);
+  } else if (r.data.message) {
+    renderMail(r);
+  } else if (r.data.tree?.length || r.data.matches?.length) {
+    const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
+    $('#main > .result')?.remove();
+    $('#main').append(
+      el(
+        'section',
+        { class: 'card result' },
+        ...rows.map((n) => treeResultButton(n, () => readArticle(+n.id, !!n.board))),
+        r.data.next ? button(t('more'), nextInputPage) : null,
+      ),
+    );
+  } else if (id === 'chat.open' || id === 'talk') {
+    view = 'chat';
+    chatPage();
+    appendChat(r.text, true);
+  } else if (r.data.file_boards?.length) {
+    $('#main > .result')?.remove();
+    $('#main').append(
+      el(
+        'section',
+        { class: 'card result' },
+        ...r.data.file_boards.map(fileBoardButton),
+      ),
+    );
+  } else if (r.data.profile) {
+    showProfile(r.data.profile);
+  } else if (r.data.profiles?.length) {
+    $('#main > .result')?.remove();
+    $('#main').append(
+      card(
+        ...r.data.profiles.map(profileButton),
+      ),
+    );
+  } else if (r.data.mail?.length) {
+    showMailResults(r.data.mail);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 async function execute(id, values = {}, confirmed = false) {
   if (state.core_operations === 1 && ['board.scan', 'mail.scan'].includes(id))
     return scanAction(id, values, confirmed, 0, +state.board || 0);
@@ -1529,14 +1633,7 @@ async function execute(id, values = {}, confirmed = false) {
   const r = await api('action', { action: id, values, confirmed });
   if (r.data.check) return checkResult(r);
   if (r.data.draft && state.editing) {
-    const draft = r.data.draft;
-    composeDialog({
-      kind: 'editing',
-      title: draft.title,
-      body: draft.body,
-      returnView: view,
-      attachmentItems: draft.attachments,
-    });
+    resumeDraft(r.data.draft);
     return r;
   }
   if (
@@ -1555,104 +1652,10 @@ async function execute(id, values = {}, confirmed = false) {
     return r;
   }
   if (r.preview && state.editing) {
-    const p = previewFields(r.preview);
-    composeDialog({
-      kind: 'editing',
-      title: p.title || t('body'),
-      body: p.body,
-      returnView: view,
-      attachmentItems: [
-        ...r.preview.matchAll(/^MAIL ATTACHMENT (\d+) SIZE (\d+) NAME (.*)\r?$/gm),
-      ].map((m) => ({ id: +m[1], size: +m[2], name: m[3].trim() })),
-    });
+    resumePreview(r.preview);
     return r;
   }
-  if (r.data.article) {
-    renderArticle(r);
-    return r;
-  }
-  if (r.data.message) {
-    renderMail(r);
-    return r;
-  }
-  if (r.data.tree?.length || r.data.matches?.length) {
-    const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
-    $('#main > .result')?.remove();
-    $('#main').append(
-      el(
-        'section',
-        { class: 'card result' },
-        ...rows.map((n) => treeResultButton(n, () => readArticle(+n.id, !!n.board))),
-        r.data.next ? button(t('more'), nextInputPage) : null,
-      ),
-    );
-    return r;
-  }
-  if (id === 'chat.open' || id === 'talk') {
-    view = 'chat';
-    chatPage();
-    appendChat(r.text, true);
-    return r;
-  }
-  if (r.data.file_boards?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(
-      el(
-        'section',
-        { class: 'card result' },
-        ...r.data.file_boards.map(fileBoardButton),
-      ),
-    );
-    return r;
-  }
-  if (r.data.profile) {
-    const p = r.data.profile;
-    showDialog(
-      p.fields.HANDLE || p.login,
-      el(
-        'dl',
-        { class: 'profile-fields' },
-        ...Object.entries(p.fields).flatMap(([key, value]) => [
-          el('dt', {}, key),
-          el('dd', {}, value),
-        ]),
-      ),
-    );
-    return r;
-  }
-  if (r.data.profiles?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(
-      card(
-        ...r.data.profiles.map(profileButton),
-      ),
-    );
-    return r;
-  }
-  if (r.data.mail?.length) {
-    const existing = $('#main .mail-results');
-    existing?.remove();
-    $('#main').append(
-      el(
-        'div',
-        { class: 'card mail-results result' },
-        ...r.data.mail.map((m) =>
-          el(
-            'button',
-            { class: 'list-item', onClick: () => readMail(m.id) },
-            el(
-              'span',
-              { class: 'item-copy' },
-              el('strong', {}, m.title),
-              el('small', {}, m.sender + ' → ' + m.recipient),
-            ),
-          ),
-        ),
-      ),
-    );
-    return r;
-  }
-  await handleResult(r);
+  if (!renderActionResult(id, r)) await handleResult(r);
   return r;
 }
 function actionPage(group) {
