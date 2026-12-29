@@ -29,32 +29,17 @@ static int conference_text(ConferenceRequest *q, const char *text) {
     return 1;
 }
 
-static int parse_lineconf(const char *args, ConferenceRequest *q) {
-    memset(q, 0, sizeof(*q));
-    if (!*args) {
-        return 1;
+/* LINECONF is case sensitive. Only spaces can separate words. A bare verb
+ * has an empty argument, while NULL indicates a different command. */
+static const char *lineconf_argument(const char *line, const char *verb) {
+    const char *tail;
+    if (!command_exact_argument(line, verb, &tail)) {
+        return NULL;
     }
-    struct {
-        const char *name;
-        ConferenceAction action;
-    } verbs[] = {{"ROOMS", CONFERENCE_LIST},        {"HISTORY", CONFERENCE_HISTORY},
-                 {"NEW", CONFERENCE_UNREAD},        {"POST", CONFERENCE_POST},
-                 {"POSITION", CONFERENCE_POSITION}, {"SEEN", CONFERENCE_SEEN},
-                 {"CREATE", CONFERENCE_CREATE}};
-    size_t word = strcspn(args, " ");
-    unsigned selected = 0;
-    while (selected < sizeof(verbs) / sizeof(*verbs) &&
-           (strlen(verbs[selected].name) != word || strncmp(args, verbs[selected].name, word))) {
-        selected++;
-    }
-    if (selected == sizeof(verbs) / sizeof(*verbs)) {
-        return 0;
-    }
-    q->action = verbs[selected].action;
-    args += word;
-    while (*args == ' ') {
-        args++;
-    }
+    return tail ? tail + strspn(tail, " ") : "";
+}
+
+static int lineconf_parameters(const char *args, ConferenceRequest *q) {
     if (q->action == CONFERENCE_LIST) {
         return optional_cursor(q, args);
     }
@@ -79,6 +64,28 @@ static int parse_lineconf(const char *args, ConferenceRequest *q) {
     return number(&args, &q->cursor, q->action != CONFERENCE_SEEN) && !*args;
 }
 
+static int parse_lineconf(const char *args, ConferenceRequest *q) {
+    memset(q, 0, sizeof(*q));
+    if (!*args) {
+        return 1;
+    }
+    static const struct {
+        const char *name;
+        ConferenceAction action;
+    } verbs[] = {{"ROOMS", CONFERENCE_LIST},        {"HISTORY", CONFERENCE_HISTORY},
+                 {"NEW", CONFERENCE_UNREAD},        {"POST", CONFERENCE_POST},
+                 {"POSITION", CONFERENCE_POSITION}, {"SEEN", CONFERENCE_SEEN},
+                 {"CREATE", CONFERENCE_CREATE}};
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(*verbs); i++) {
+        const char *tail = lineconf_argument(args, verbs[i].name);
+        if (tail) {
+            q->action = verbs[i].action;
+            return lineconf_parameters(tail, q);
+        }
+    }
+    return 0;
+}
+
 /* Callers keep their own submission and reply routes. */
 static OperationRequest *conference_operation(const ConferenceRequest *request) {
     OperationRequest *q = calloc(1, sizeof(*q));
@@ -90,14 +97,11 @@ static OperationRequest *conference_operation(const ConferenceRequest *request) 
 }
 
 int session_impl_conference_command(Session *s, char *line) {
-    if (strncmp(line, "LINECONF", 8) || (line[8] && line[8] != ' ')) {
+    const char *args = lineconf_argument(line, "LINECONF");
+    if (!args) {
         return 0;
     }
     ConferenceRequest request;
-    const char *args = line + 8;
-    while (*args == ' ') {
-        args++;
-    }
     if (!parse_lineconf(args, &request)) {
         session_impl_emit(s, "ERR LINECONF syntax; HELP LINECONF\r\n");
         return 1;
