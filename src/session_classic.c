@@ -3,6 +3,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "bounded_text.h"
+#include "command_word.h"
 #include "session_policy_core.h"
 #include "registration_policy.h"
 #include "menu.h"
@@ -244,20 +245,12 @@ static void classic_batch_input(Session *s, int mode, const char *line) {
     classic_run(s, text);
 }
 
-static void classic_uppercase(char *value) {
-    for (char *p = value; *p; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p -= 32;
-        }
-    }
-}
-
 static void classic_protocol_input(Session *s, int mode, const char *line) {
     unsigned selected = s->connection.transfer_protocol;
     if (*line) {
         char protocol[32];
         snprintf(protocol, sizeof(protocol), "%s", line);
-        classic_uppercase(protocol);
+        command_upper_bytes(protocol, protocol, strlen(protocol));
         if (*line >= '1' && *line <= '8' && !line[1]) {
             selected = (unsigned)(*line - '1');
         } else if (!transfer_protocol_parse(protocol, TRANSFER_UPPER, &selected)) {
@@ -357,8 +350,7 @@ static void classic_preference_input(Session *s, int mode, const char *line) {
         classic_error(s);
         return;
     }
-    strcpy(value, line);
-    classic_uppercase(value);
+    command_upper_bytes(value, line, strlen(line) + 1);
     char text[INPUT_LINE_MAX + 128];
     snprintf(text, sizeof(text), "%s %s", mode == CI_EDITOR ? "EDITOR" : "MENUMODE", value);
     classic_run(s, text);
@@ -912,6 +904,22 @@ static int classic_shortcut(Session *s, const char *line) {
     return 1;
 }
 
+/* Select the return screen only. The command handler validates the argument. */
+static int classic_board_command(const char *line) {
+    if (!strcmp(line, "BOARDS") || command_exact_argument(line, "NOTES", NULL)) {
+        return 1;
+    }
+    /* These keys change screens only with a separator, even for an empty argument. */
+    static const char *const commands[] = {"BOARD", "READ", "SCAN", "POST", "REPLY"};
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        const char *argument;
+        if (command_exact_argument(line, commands[i], &argument) && argument) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int session_impl_classic_commands(Session *s, const char *line) {
     if (!rtbbs(s)->presentation.ui.enabled || rtbbs(s)->presentation.ui.input) {
         return 0;
@@ -938,9 +946,7 @@ int session_impl_classic_commands(Session *s, const char *line) {
         state->presentation.classic_area = CM_MAIN;
         return 0;
     }
-    if (!strcmp(line, "BOARDS") || !strncmp(line, "BOARD ", 6) || !strcmp(line, "NOTES") ||
-        !strncmp(line, "NOTES ", 6) || !strncmp(line, "READ ", 5) || !strncmp(line, "SCAN ", 5) ||
-        !strncmp(line, "POST ", 5) || !strncmp(line, "REPLY ", 6)) {
+    if (classic_board_command(line)) {
         state->presentation.classic_area = CM_BOARD;
     }
     if (!mail_busy && (!strcmp(line, "O") || !strcmp(line, "Q"))) {
