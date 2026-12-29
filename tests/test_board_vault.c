@@ -191,30 +191,33 @@ static void group_publication(void) {
     puts("PASS: vault notification order for named accounts, all slots and empty ranges");
 }
 
+static void check_group_range(unsigned mask, uint32_t last, int all) {
+    prepare(0, 0);
+    GroupEpochScope scope = all ? GROUP_EPOCH_ALL : GROUP_EPOCH_NAMED;
+    GroupEpochChange change = group_epoch_advance(scope, last, 3);
+    assert(change.scope == scope && change.through == last && change.actor_epoch == 103);
+    assert(!publications && name_reads == (all ? 0 : last));
+    board_vault_publish_group_move(&result, change);
+    unsigned expected = 0;
+    for (uint32_t user = 1; user <= last; user++) {
+        if (all || (mask & (1u << (user - 1)))) {
+            assert(expected < advances && advanced[expected] == user);
+            assert(expected < publications && published[expected] == user);
+            expected++;
+        }
+    }
+    assert(advances == expected && publications == expected);
+    assert(name_reads == (all ? 0 : last * 2));
+    assert(result.all_accounts_changed && result.password_changed);
+    assert(result.account_epoch == 103 && !result.board_refresh);
+}
+
 static void sparse_group_ranges(void) {
     for (unsigned mask = 0; mask < 16; mask++) {
         named_slots = mask;
         for (uint32_t last = 0; last <= 4; last++) {
             for (int all = 0; all <= 1; all++) {
-                prepare(0, 0);
-                GroupEpochScope scope = all ? GROUP_EPOCH_ALL : GROUP_EPOCH_NAMED;
-                GroupEpochChange change = group_epoch_advance(scope, last, 3);
-                assert(change.scope == scope && change.through == last &&
-                       change.actor_epoch == 103);
-                assert(!publications && name_reads == (all ? 0 : last));
-                board_vault_publish_group_move(&result, change);
-                unsigned expected = 0;
-                for (uint32_t user = 1; user <= last; user++) {
-                    if (all || (mask & (1u << (user - 1)))) {
-                        assert(expected < advances && advanced[expected] == user);
-                        assert(expected < publications && published[expected] == user);
-                        expected++;
-                    }
-                }
-                assert(advances == expected && publications == expected);
-                assert(name_reads == (all ? 0 : last * 2));
-                assert(result.all_accounts_changed && result.password_changed);
-                assert(result.account_epoch == 103 && !result.board_refresh);
+                check_group_range(mask, last, all);
             }
         }
     }
