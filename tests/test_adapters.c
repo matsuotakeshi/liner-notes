@@ -428,6 +428,35 @@ static int menu_rendered(Session *s, DisplayScreen screen) {
 }
 
 /** A chat notification during editing is specific to RTBBS. */
+static void editor_visibility_case(Session *s, const SessionUiAdapter *profile, unsigned flags) {
+    int editing = flags & 1;
+    int chatting = !!(flags & 2);
+    int connector = !!(flags & 4);
+    s->connection.connector_token[0] = connector ? 'X' : 0;
+    if (profile == session_ui_rtbbs()) {
+        rtbbs(s)->presentation.ui.enabled = 1;
+        rtbbs(s)->editor.editing = editing;
+        rtbbs(s)->conversation.chatting = chatting;
+        assert(menu_rendered(s, DISPLAY_READER_MORE) == !connector);
+        assert(menu_rendered(s, DISPLAY_TALK_SELECT) == !connector);
+        assert(menu_rendered(s, DISPLAY_ONLINE_END) == (!editing || !connector));
+    } else {
+        MmmUi *m = mmm_state(s);
+        m->language = LANGUAGE_EN;
+        m->input = editing ? INPUT_BODY : INPUT_NONE;
+        m->chatting = chatting;
+        if (profile == session_ui_wani_bbs()) {
+            assert(menu_rendered(s, DISPLAY_WANI_SIGNATURE_INSERTED) == !connector);
+            assert(menu_rendered(s, DISPLAY_WANI_SIGNATURE_SAVED) == !editing);
+        }
+    }
+    assert(menu_rendered(s, DISPLAY_MAIN_MENU) == !editing);
+    assert(menu_rendered(s, DISPLAY_SHARED_BODY) == !connector);
+    int overlay = profile == session_ui_rtbbs() && chatting && !connector;
+    assert(menu_rendered(s, DISPLAY_CHAT_LEFT) == (!editing || overlay));
+    assert(menu_rendered(s, DISPLAY_WIRE_IN) == (!editing || overlay));
+}
+
 static void editor_visibility(void) {
     static Session s;
     static Memory output;
@@ -444,32 +473,7 @@ static void editor_visibility(void) {
         s.ui_binding.state = calloc(1, profile->state_size);
         assert(s.ui_binding.state);
         for (unsigned flags = 0; flags < 8; flags++) {
-            int editing = flags & 1;
-            int chatting = !!(flags & 2);
-            int connector = !!(flags & 4);
-            s.connection.connector_token[0] = connector ? 'X' : 0;
-            if (profile == session_ui_rtbbs()) {
-                rtbbs(&s)->presentation.ui.enabled = 1;
-                rtbbs(&s)->editor.editing = editing;
-                rtbbs(&s)->conversation.chatting = chatting;
-                assert(menu_rendered(&s, DISPLAY_READER_MORE) == !connector);
-                assert(menu_rendered(&s, DISPLAY_TALK_SELECT) == !connector);
-                assert(menu_rendered(&s, DISPLAY_ONLINE_END) == (!editing || !connector));
-            } else {
-                MmmUi *m = mmm_state(&s);
-                m->language = LANGUAGE_EN;
-                m->input = editing ? INPUT_BODY : INPUT_NONE;
-                m->chatting = chatting;
-                if (profile == session_ui_wani_bbs()) {
-                    assert(menu_rendered(&s, DISPLAY_WANI_SIGNATURE_INSERTED) == !connector);
-                    assert(menu_rendered(&s, DISPLAY_WANI_SIGNATURE_SAVED) == !editing);
-                }
-            }
-            assert(menu_rendered(&s, DISPLAY_MAIN_MENU) == !editing);
-            assert(menu_rendered(&s, DISPLAY_SHARED_BODY) == !connector);
-            int overlay = profile == session_ui_rtbbs() && chatting && !connector;
-            assert(menu_rendered(&s, DISPLAY_CHAT_LEFT) == (!editing || overlay));
-            assert(menu_rendered(&s, DISPLAY_WIRE_IN) == (!editing || overlay));
+            editor_visibility_case(&s, profile, flags);
         }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
@@ -629,6 +633,27 @@ static void management_navigation(void) {
 }
 
 /* Identical completion tags must not borrow another dialect's cursor rules. */
+static void board_position_actions(Session *s, const SessionUiAdapter *ui, MmmUi *m,
+                                   OperationResult *result) {
+    for (int action = OPEN_BOARD_MENU; action <= OPEN_NEW_OR_INDEX; action++) {
+        m->action = (MmmBoardAction)action;
+        int last = ui == session_ui_wwiv() ? WWIV_SCAN_BOARD : WWIV_IDLE;
+        for (int scan = WWIV_IDLE; scan <= last; scan++) {
+            if (ui == session_ui_wwiv()) {
+                wwiv_state(s)->scan = (WwivScan)scan;
+            }
+            int keep =
+                m->job == JOB_STREAM_READ || m->job == JOB_NOTE_DRAFT ||
+                m->job == JOB_PFILE_APPEND ||
+                (m->job == JOB_BOARD && (action == OPEN_NEW || action == OPEN_NEW_OR_INDEX)) ||
+                (ui == session_ui_wwiv() && scan &&
+                 (m->job == JOB_WWIV_BODY || m->job == JOB_POST)) ||
+                (ui == session_ui_erika_k() && m->job == JOB_ERIKA_BODY);
+            assert(ui->keep_position(s, result) == keep);
+        }
+    }
+}
+
 static void profile_board_position(void) {
     static Session s;
     static OperationResult result;
@@ -647,23 +672,7 @@ static void profile_board_position(void) {
         MmmUi *m = mmm_state(&s);
         for (size_t j = 0; j < sizeof(jobs) / sizeof(jobs[0]); j++) {
             m->job = jobs[j];
-            for (int action = OPEN_BOARD_MENU; action <= OPEN_NEW_OR_INDEX; action++) {
-                m->action = (MmmBoardAction)action;
-                int last = ui == session_ui_wwiv() ? WWIV_SCAN_BOARD : WWIV_IDLE;
-                for (int scan = WWIV_IDLE; scan <= last; scan++) {
-                    if (ui == session_ui_wwiv()) {
-                        wwiv_state(&s)->scan = (WwivScan)scan;
-                    }
-                    int keep = m->job == JOB_STREAM_READ || m->job == JOB_NOTE_DRAFT ||
-                               m->job == JOB_PFILE_APPEND ||
-                               (m->job == JOB_BOARD &&
-                                (action == OPEN_NEW || action == OPEN_NEW_OR_INDEX)) ||
-                               (ui == session_ui_wwiv() && scan &&
-                                (m->job == JOB_WWIV_BODY || m->job == JOB_POST)) ||
-                               (ui == session_ui_erika_k() && m->job == JOB_ERIKA_BODY);
-                    assert(ui->keep_position(&s, &result) == keep);
-                }
-            }
+            board_position_actions(&s, ui, m, &result);
         }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
@@ -1909,6 +1918,42 @@ static void vault_page_output(void) {
 
 /* RTBBS always shows the final cursor. The shared mail screen only shows a
  * continuation for attachment pages that have more rows. */
+static void check_mail_page(Session *s, Memory *output, BoardResult *result, int classic,
+                            int files) {
+    memset(result, 0, sizeof(*result));
+    result->mail_action = files ? 'I' : 'L';
+    result->page.kind = files ? OPERATION_PAGE_MAIL_FILES : OPERATION_PAGE_MAIL;
+    if (files) {
+        MailFilePage *page = &result->page.data.mail_files;
+        page->count = 1;
+        page->rows[0] = (MailFileInfo){.id = 27, .size = 166, .name = "sample.txt"};
+    } else {
+        MailPage *page = &result->page.data.mail;
+        page->count = page->unread = 1;
+        page->next = result->mail_next = 75;
+        page->rows[0] =
+            (MailSummary){.id = 15, .from = "Alice", .to = "Bob", .title = "Note @RESET@"};
+    }
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    reset(output);
+    if (classic) {
+        rtbbs(s)->mail_state.mail_pending = 1;
+        assert(session_impl_mail_result(s, result, view));
+    } else {
+        mmm_mail_result(s, result, view);
+        assert(mmm_view(s)->service_next == 75);
+    }
+    const char *body = (const char *)output->data;
+    if (files) {
+        assert(strstr(body, "sample.txt") && strstr(body, "166"));
+        assert((strstr(body, "MAIL FILES 0") != NULL) == classic);
+        assert(!strstr(body, "files 0"));
+    } else {
+        assert(strstr(body, "Alice") && strstr(body, "Bob") && strstr(body, "Note @RESET@"));
+        assert(strstr(body, classic ? "75" : "#15 *"));
+    }
+}
+
 static void mail_page_output(void) {
     static Session s;
     static Memory output;
@@ -1930,39 +1975,7 @@ static void mail_page_output(void) {
                 rtbbs(&s)->presentation.pager_enabled = 0;
             }
             for (int files = 0; files < 2; files++) {
-                memset(&result, 0, sizeof(result));
-                result.mail_action = files ? 'I' : 'L';
-                result.page.kind = files ? OPERATION_PAGE_MAIL_FILES : OPERATION_PAGE_MAIL;
-                if (files) {
-                    MailFilePage *page = &result.page.data.mail_files;
-                    page->count = 1;
-                    page->rows[0] = (MailFileInfo){.id = 27, .size = 166, .name = "sample.txt"};
-                } else {
-                    MailPage *page = &result.page.data.mail;
-                    page->count = page->unread = 1;
-                    page->next = result.mail_next = 75;
-                    page->rows[0] = (MailSummary){
-                        .id = 15, .from = "Alice", .to = "Bob", .title = "Note @RESET@"};
-                }
-                SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
-                reset(&output);
-                if (classic) {
-                    rtbbs(&s)->mail_state.mail_pending = 1;
-                    assert(session_impl_mail_result(&s, &result, view));
-                } else {
-                    mmm_mail_result(&s, &result, view);
-                    assert(mmm_view(&s)->service_next == 75);
-                }
-                const char *body = (const char *)output.data;
-                if (files) {
-                    assert(strstr(body, "sample.txt") && strstr(body, "166"));
-                    assert((strstr(body, "MAIL FILES 0") != NULL) == classic);
-                    assert(!strstr(body, "files 0"));
-                } else {
-                    assert(strstr(body, "Alice") && strstr(body, "Bob") &&
-                           strstr(body, "Note @RESET@"));
-                    assert(strstr(body, classic ? "75" : "#15 *"));
-                }
+                check_mail_page(&s, &output, &result, classic, files);
             }
             session_dispose(&s);
         }
@@ -3728,6 +3741,29 @@ static void topic_continuation(Session *s, ConferenceReply *page) {
 }
 
 /* TALK keeps the unread acknowledgement separate from its page cursor. */
+static void conference_room_errors(Session *s, Memory *output, ConferenceReply *page, MmmUi *m) {
+    const char *shown = (const char *)output->data;
+    const struct {
+        ConferenceStatus status;
+        const char *message;
+        unsigned room;
+    } errors[] = {
+        {CONFERENCE_DENIED, "Conference access denied", 7},
+        {CONFERENCE_STORAGE, "storage operation failed", 7},
+        {CONFERENCE_MISSING, "not found", 0},
+        {CONFERENCE_INVALID, "Invalid conference input", 0},
+    };
+    for (size_t j = 0; j < sizeof(errors) / sizeof(errors[0]); j++) {
+        reset(output);
+        m->conference_room = 7;
+        m->conference_automatic = 1;
+        page->status = errors[j].status;
+        mmm_conference_result(s, page);
+        assert(!m->conference_automatic && m->conference_room == errors[j].room);
+        assert(strstr(shown, errors[j].message));
+    }
+}
+
 static void conference_pages(void) {
     static Session s;
     static Memory output;
@@ -3786,25 +3822,7 @@ static void conference_pages(void) {
         mmm_conference_result(&s, &page);
         assert(strstr(shown, "No conference lines"));
 
-        const struct {
-            ConferenceStatus status;
-            const char *message;
-            unsigned room;
-        } errors[] = {
-            {CONFERENCE_DENIED, "Conference access denied", 7},
-            {CONFERENCE_STORAGE, "storage operation failed", 7},
-            {CONFERENCE_MISSING, "not found", 0},
-            {CONFERENCE_INVALID, "Invalid conference input", 0},
-        };
-        for (size_t j = 0; j < sizeof(errors) / sizeof(errors[0]); j++) {
-            reset(&output);
-            m->conference_room = 7;
-            m->conference_automatic = 1;
-            page.status = errors[j].status;
-            mmm_conference_result(&s, &page);
-            assert(!m->conference_automatic && m->conference_room == errors[j].room);
-            assert(strstr(shown, errors[j].message));
-        }
+        conference_room_errors(&s, &output, &page, m);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
@@ -4065,6 +4083,65 @@ static void topic_interruption(Session *s, const TopicProfile *profile, Operatio
 }
 
 /* Busy requests expose a second submission without running the worker. */
+static void wani_latest_topic(Session *s, OperationResult *result, MmmTopicCursor *saved,
+                              Memory *output) {
+    ConferenceReply *page = &result->page.data.conference;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    /* TOPIC $ consumes one entry, even when the reverse page has more. */
+    WaniUi *u = s->ui_binding.state;
+    for (unsigned flags = 0; flags < 4; flags++) {
+        s->core.closing = !!(flags & 1);
+        u->topic_latest = 1;
+        page->action = TOPIC_REVERSE;
+        page->count = flags & 2 ? 2 : 0;
+        page->next = 77;
+        page->position = 0;
+        reset(output);
+        wani_result(s, JOB_WANI_TOPIC, result, view);
+        const char *shown = (const char *)output->data;
+        assert((strstr(shown, "first row") != NULL) == !!page->count);
+        assert(!strstr(shown, "second row"));
+        int mark = !s->core.closing && page->count;
+        assert((strstr(shown, "Request unavailable") != NULL) == mark);
+        assert(!u->topic_latest && saved->action == TOPIC_REVERSE);
+        assert(saved->next == (s->core.closing ? 77 : 0));
+        assert(s->core.pending && mmm_view(s)->job == JOB_MAIL);
+    }
+}
+
+static void topic_page_matrix(Session *s, const TopicProfile *profile, OperationResult *result,
+                              MmmTopicCursor *saved, Memory *output) {
+    ConferenceReply *page = &result->page.data.conference;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    for (unsigned flags = 0; flags < 16; flags++) {
+        page->next = flags & 4 ? 0 : 77;
+        page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
+        page->count = flags & 2 ? 2 : 0;
+        page->position = flags & 4 ? 42 : 0;
+        s->core.closing = !!(flags & 8);
+        reset(output);
+        profile->receive(s, profile->job, result, view);
+        const char *shown = (const char *)output->data;
+        const char *first = strstr(shown, "first row");
+        const char *second = strstr(shown, "second row");
+        if (page->count) {
+            assert(first && second && first < second);
+        } else {
+            assert(!first && !second);
+        }
+        assert(saved->action == page->action && saved->next == page->next);
+        if (profile->job == JOB_NET_TOPIC) {
+            assert((strstr(shown, "No topic entries.") != NULL) == !page->count);
+        } else if (profile->job == JOB_VS_TOPIC && !page->count) {
+            assert(!output->size);
+        }
+        int cursor = profile->job == JOB_WANI_TOPIC ? !!page->position : !!page->count;
+        int mark = !s->core.closing && page->action == TOPIC_UNREAD && cursor;
+        assert((strstr(shown, "Request unavailable") != NULL) == mark);
+        assert(s->core.pending && mmm_view(s)->job == JOB_MAIL);
+    }
+}
+
 static void topic_pages(void) {
     static Session s;
     static Memory output;
@@ -4118,55 +4195,10 @@ static void topic_pages(void) {
             assert(saved->action == TOPIC_HISTORY && saved->next == 97);
             assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
         }
-        for (unsigned flags = 0; flags < 16; flags++) {
-            page->next = flags & 4 ? 0 : 77;
-            page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
-            page->count = flags & 2 ? 2 : 0;
-            page->position = flags & 4 ? 42 : 0;
-            s.core.closing = !!(flags & 8);
-            reset(&output);
-            profiles[i].receive(&s, profiles[i].job, &result, view);
-            const char *shown = (const char *)output.data;
-            const char *first = strstr(shown, "first row");
-            const char *second = strstr(shown, "second row");
-            if (page->count) {
-                assert(first && second && first < second);
-            } else {
-                assert(!first && !second);
-            }
-            assert(saved->action == page->action && saved->next == page->next);
-            if (profiles[i].job == JOB_NET_TOPIC) {
-                assert((strstr(shown, "No topic entries.") != NULL) == !page->count);
-            } else if (profiles[i].job == JOB_VS_TOPIC && !page->count) {
-                assert(!output.size);
-            }
-            int cursor = profiles[i].job == JOB_WANI_TOPIC ? !!page->position : !!page->count;
-            int mark = !s.core.closing && page->action == TOPIC_UNREAD && cursor;
-            assert((strstr(shown, "Request unavailable") != NULL) == mark);
-            assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
-        }
+        topic_page_matrix(&s, &profiles[i], &result, saved, &output);
         topic_interruption(&s, &profiles[i], &result, saved, &output);
         if (profiles[i].job == JOB_WANI_TOPIC) {
-            /* TOPIC $ consumes one entry, even when the reverse page has more. */
-            WaniUi *u = s.ui_binding.state;
-            for (unsigned flags = 0; flags < 4; flags++) {
-                s.core.closing = !!(flags & 1);
-                u->topic_latest = 1;
-                page->action = TOPIC_REVERSE;
-                page->count = flags & 2 ? 2 : 0;
-                page->next = 77;
-                page->position = 0;
-                reset(&output);
-                wani_result(&s, JOB_WANI_TOPIC, &result, view);
-                const char *shown = (const char *)output.data;
-                assert((strstr(shown, "first row") != NULL) == !!page->count);
-                assert(!strstr(shown, "second row"));
-                int mark = !s.core.closing && page->count;
-                assert((strstr(shown, "Request unavailable") != NULL) == mark);
-                assert(!u->topic_latest && saved->action == TOPIC_REVERSE);
-                assert(saved->next == (s.core.closing ? 77 : 0));
-                assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
-            }
+            wani_latest_topic(&s, &result, saved, &output);
         }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
@@ -4655,6 +4687,30 @@ static void erika_board_modes(void) {
 }
 
 /** Changing board pages updates selection slots but never selects a board. */
+static void board_page_counts(Session *s, Memory *output, OperationResult *result, MmmUi *m) {
+    ArticleBoardsPage *page = &result->page.data.boards;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    for (int count = 2; count >= 0; count--) {
+        reset(output);
+        m->job = JOB_BOARDS;
+        page->count = (unsigned)count;
+        page->next = count ? 77 : 0;
+        mmm_result(s, result, view, 50, 0);
+        assert(m->job == JOB_NONE && m->parent == 4 && s->core.board == 14);
+        assert(!s->core.pending && !s->core.closing);
+        if (wwiv_active(s)) {
+            assert(wwiv_state(s)->board_next == page->next);
+            assert(m->next == 89 && !m->row_count && m->screen == MAIN_SCREEN);
+        } else {
+            assert(m->row_count == page->count && m->next == page->next);
+            for (unsigned row = 0; row < page->count; row++) {
+                assert(m->rows[row] == page->rows[row].id);
+            }
+            assert(m->listed_groups == (net_cock_active(s) && count == 2));
+        }
+    }
+}
+
 static void board_pages(void) {
     static Session s;
     static Memory output;
@@ -4668,7 +4724,6 @@ static void board_pages(void) {
     ArticleBoardsPage *page = &result.page.data.boards;
     page->rows[0] = (ArticleBoardRow){.id = 41, .title = "General"};
     page->rows[1] = (ArticleBoardRow){.id = 97, .title = "Group", .has_children = 1};
-    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
     const SessionUiAdapter *profiles[] = {
         session_ui_mmm(),       session_ui_mash(),     session_ui_ktbbs(),
         session_ui_big_model(), session_ui_wani_bbs(), session_ui_net_cock(),
@@ -4694,25 +4749,7 @@ static void board_pages(void) {
         assert(root.flat == (ktbbs_active(&s) || wwiv_active(&s) || erika_active(&s)));
         assert(root.map == child.map && root.track_groups == child.track_groups);
         m->parent = 4;
-        for (int count = 2; count >= 0; count--) {
-            reset(&output);
-            m->job = JOB_BOARDS;
-            page->count = (unsigned)count;
-            page->next = count ? 77 : 0;
-            mmm_result(&s, &result, view, 50, 0);
-            assert(m->job == JOB_NONE && m->parent == 4 && s.core.board == 14);
-            assert(!s.core.pending && !s.core.closing);
-            if (wwiv_active(&s)) {
-                assert(wwiv_state(&s)->board_next == page->next);
-                assert(m->next == 89 && !m->row_count && m->screen == MAIN_SCREEN);
-            } else {
-                assert(m->row_count == page->count && m->next == page->next);
-                for (unsigned row = 0; row < page->count; row++) {
-                    assert(m->rows[row] == page->rows[row].id);
-                }
-                assert(m->listed_groups == (net_cock_active(&s) && count == 2));
-            }
-        }
+        board_page_counts(&s, &output, &result, m);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
