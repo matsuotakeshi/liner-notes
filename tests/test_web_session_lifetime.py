@@ -496,6 +496,82 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(list(self.spool.glob('upload-*')))
         self.assertFalse(list((self.spool / 'resumes').iterdir()))
 
+    async def test_background_upload_exposes_progress_until_receipt(self):
+        headers = {**await self.upload_headers(), 'X-Upload-Async': '1'}
+        finishing = asyncio.Event()
+        release = asyncio.Event()
+        digest = hashlib.sha256(b'data').hexdigest()
+
+        async def exchange(command, **kwargs):
+            if command.startswith('FILESTART '):
+                return {'text': 'UPLOAD 45'}
+            if command == 'FILEPUT 45 0 ZGF0YQ==':
+                return {'text': 'RECEIVED 45 4'}
+            self.assertEqual(command, 'FILEFINISH 45')
+            finishing.set()
+            await release.wait()
+            return {'text': f'UPLOADED 45 4 {digest}'}
+
+        self.bridge.exchange = exchange
+        try:
+            response = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+            self.assertEqual(response.status, 202)
+            token = (await response.json())['transfer']
+            await asyncio.wait_for(finishing.wait(), 5)
+            route = '/notes/api/transfer/' + token
+            progress = await self.client.get(route, headers=headers)
+            item = await progress.json()
+            self.assertNotIn('owner', item)
+            self.assertNotIn('result', item)
+            self.assertFalse(item['done'])
+            self.assertEqual((item['phase'], item['sent'], item['id']), ('verifying', 4, 45))
+            self.assertTrue(self.bridge.lock.locked())
+            self.assertEqual(len(list(self.spool.glob('upload-*'))), 1)
+        finally:
+            release.set()
+
+        # Once the locked exchange yields to the next request, cleanup must be visible.
+        async with self.bridge.lock:
+            self.assertFalse(list(self.spool.glob('upload-*')))
+            self.assertFalse(list((self.spool / 'resumes').iterdir()))
+        progress = await self.client.get(route, headers=headers)
+        item = await progress.json()
+        self.assertTrue(item['done'])
+        self.assertEqual(item['http_status'], 200)
+        self.assertEqual(item['result'], dict(id=45, size=4, sha256=digest, transfer=token))
+
+    async def test_background_exception_releases_spool_and_preserves_resume_id(self):
+        headers = {**await self.upload_headers(), 'X-Upload-Async': '1'}
+        for ident, error, code in (
+            (56, asyncio.CancelledError(), 409),
+            (57, RuntimeError('private detail'), 503),
+        ):
+            with self.subTest(code=code):
+                interrupted = asyncio.Event()
+
+                async def exchange(command):
+                    if command.startswith('FILESTART '):
+                        return {'text': f'UPLOAD {ident}'}
+                    interrupted.set()
+                    raise error
+
+                self.bridge.exchange = exchange
+                accepted = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+                self.assertEqual(accepted.status, 202)
+                token = (await accepted.json())['transfer']
+                await asyncio.wait_for(interrupted.wait(), 5)
+                response = await self.client.get('/notes/api/transfer/' + token, headers=headers)
+                item = await response.json()
+                self.assertTrue(item['done'])
+                self.assertIn('completed', item)
+                self.assertEqual(item['http_status'], code)
+                self.assertEqual(item['result']['resume_id'], ident)
+                self.assertNotIn('private detail', item['result']['error'])
+                self.assertFalse(self.bridge.lock.locked())
+                self.assertFalse(list(self.spool.glob('upload-*')))
+                records = await self.client.get('/notes/api/resumes', headers=headers)
+                self.assertIn(ident, [row['id'] for row in (await records.json())['uploads']])
+
     async def test_upload_routes_and_commit_receipt(self):
         self.install_dialogue()
         reply = await self.auth()
