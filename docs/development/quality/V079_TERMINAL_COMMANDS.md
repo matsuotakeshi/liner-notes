@@ -649,3 +649,29 @@ Windows UCRT64 で変更前後に既存の以下の 13 対象を実行し、す�
 変更前後の対象 2 ファイルで GCC の C11 最適化コンパイルと静的解析が成功した。
 clang-format による追加差分はなかった。入力・購読・巡回などの単体試験と分岐順の
 照合を実施した。実際の端末からの連続操作はこのローカル検証には含まない。
+
+## VS の読書と移動、RTBBS の記事番号と管理操作（2026-12-30）
+
+- `22c1a0d6` は VS の R に続く番号と開始位置の入力で昇順読書を共有する。
+  空行での降順開始と開始位置入力中の Q は後者だけの操作。読書中の Q は
+  巡回、関連読書、通常読書の順に帰着先を判定し、巡回中の T と B は巡回履歴を使う。
+- `fd82185a` は全体巡回の判定後に B・NF・F・M の入口を選ぶ。NF は日付と
+  新着条件の設定が成功した場合にパスを、F は選択ファイルを初期化する。
+- `2a65f312` は MOVE・MOVEBRANCH・AUTHOR の第 2 番号と確認語の検査、
+  通常削除・一括削除の確認画面の出力条件をそれぞれ共有する。
+  引数区切りのない構造操作は次の処理へ渡す。空引数は構文エラーとする。
+  一括削除には従来どおり ` CASCADE CONFIRM` が必要で、案内表示だけでは送信しない。
+- `f829f686` は WITHDRAW・RETITLE・READGLOBAL・INFO の対象番号と後続引数を検査する。
+  番号なしの INFO と末尾に空白がある INFO を区別し、改題の空白を保持する。
+- `533fccfb` は監査の ACTOR と ACTORID の相互排他を維持し、ARTICLE と独立して解析する。
+
+Windows UCRT64 で各変更の前後に既存の次の対象を実行し、成功を確認した。
+
+- VS 関連 13 件　`test-vs-input`、`test-erika-k-input`、`test-mmm-input`、`test-mmm-numbers`、`test-board-vs`、`test-board-subscriptions`、`test-traversal-core`、`test-list-navigation-core`、`test-mail-navigation-core`、`test-editor-interface`、`test-bounded-text`、`test-session-core`、`test-session-policy-core`
+- RTBBS 関連 13 件　`test-article-core`、`test-board-management`、`test-board-topology-core`、`test-board-deletions`、`test-catalog-core`、`test-catalog-policy-core`、`test-catalog-group-core`、`test-bounded-text`、`test-mmm-numbers`、`test-traversal-core`、`test-list-navigation-core`、`test-session-core`、`test-session-policy-core`
+- 管理操作の前後に `test-terminal-policy` も成功。対象 4 ファイルの GCC C11 最適化
+  コンパイルと静的解析が成功。clang-format で差分が出た構造操作の表は別コミットとし、
+  整形後に RTBBS 関連 13 件と端末ポリシーを再確認した。
+
+これらは入力や Core の単体試験を含む。端末とワーカーを通す操作、
+`test-adapters` に含まれる拡張コマンド試験、監査フィルターの実接続は Hosted CI で確認する。
