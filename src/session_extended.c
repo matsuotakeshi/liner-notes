@@ -422,7 +422,8 @@ static ParseResult parse_article_listing(const char *arg, int continuation, Boar
 
     const char *filter;
     int descending;
-    if (q->action == EXTRA_SCAN && session_impl_scan_direction(arg, &descending, &filter) && filter) {
+    if (q->action == EXTRA_SCAN && session_impl_scan_direction(arg, &descending, &filter) &&
+        filter) {
         arg = filter;
         q->descending = descending;
         if (descending) {
