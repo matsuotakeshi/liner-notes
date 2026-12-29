@@ -675,6 +675,53 @@ class LaunchTiming:
         return phase
 
 
+def _prepare_run_directory(run, slot, request):
+    run.mkdir(mode=0o700)
+    if slot['drop']:
+        drop = run / 'DORINFO1.DEF'
+        drop.write_text(
+            'Liner notes\r\nSYSOP\r\n\r\nCOM0\r\n0 BAUD,N,8,1\r\n0\r\nLN%09d\r\n\r\n\r\n1\r\n%d\r\n%d\r\n'
+            % (request['user'], request['level'], (slot['seconds'] + 59) // 60),
+            newline='',
+        )
+        os.chmod(drop, 0o600)
+        os.chown(drop, slot['uid'], slot['gid'])
+    os.chown(run, slot['uid'], slot['gid'])
+
+
+def _remove_run_directory(run, slot):
+    if '_nodes' in slot:
+        (run / 'DORINFO1.DEF').unlink(missing_ok=True)
+        run.rmdir()  # unexpected files quarantine the UID and logical node
+        if processes(slot['uid']):
+            raise Rejected('pooled slot still has UID processes')
+    else:
+        with contextlib.suppress(OSError):
+            (run / 'DORINFO1.DEF').unlink()
+            run.rmdir()
+
+
+def _door_environment(slot, request, name, run, *, has_ticket):
+    env = {
+        'PATH': '/usr/local/bin:/usr/bin:/bin',
+        'TERM': 'xterm',
+        'LANG': 'C.UTF-8',
+        'HOME': str(run) if '_nodes' in slot else slot['cwd'],
+        'LINER_USER_ID': str(request['user']),
+        'LINER_USER': name,
+        'LINER_DOOR_ID': str(slot['door']),
+        'LINER_DOOR_NODE': str(slot.get('_export_node', slot['node'])),
+        'LINER_DOOR_DROP_DIR': str(run) if slot['drop'] else '',
+        'COLUMNS': str(request['columns']),
+        'LINES': str(request['rows']),
+    }
+    if '_nodes' in slot:
+        env['TMPDIR'] = str(run)
+    if has_ticket:
+        env['LINER_AUTH_FD'] = '3'  # descriptor number only, never the credential
+    return env
+
+
 def supervise(config, connection, parent_watch=None):
     slot = None
     lock = None
@@ -716,17 +763,7 @@ def supervise(config, connection, parent_watch=None):
         if slot['drop'] or '_nodes' in slot:
             phase = timing.mark('dropfile')
             run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
-            run.mkdir(mode=0o700)
-            if slot['drop']:
-                drop = run / 'DORINFO1.DEF'
-                drop.write_text(
-                    'Liner notes\r\nSYSOP\r\n\r\nCOM0\r\n0 BAUD,N,8,1\r\n0\r\nLN%09d\r\n\r\n\r\n1\r\n%d\r\n%d\r\n'
-                    % (request['user'], request['level'], (slot['seconds'] + 59) // 60),
-                    newline='',
-                )
-                os.chmod(drop, 0o600)
-                os.chown(drop, slot['uid'], slot['gid'])
-            os.chown(run, slot['uid'], slot['gid'])
+            _prepare_run_directory(run, slot, request)
         phase = timing.mark('pty')
         master, slave = pty.openpty()
         fcntl.ioctl(
@@ -734,23 +771,7 @@ def supervise(config, connection, parent_watch=None):
             termios_TIOCSWINSZ(),
             struct.pack('HHHH', request['rows'], request['columns'], 0, 0),
         )
-        env = {
-            'PATH': '/usr/local/bin:/usr/bin:/bin',
-            'TERM': 'xterm',
-            'LANG': 'C.UTF-8',
-            'HOME': str(run) if '_nodes' in slot else slot['cwd'],
-            'LINER_USER_ID': str(request['user']),
-            'LINER_USER': name,
-            'LINER_DOOR_ID': str(slot['door']),
-            'LINER_DOOR_NODE': str(slot.get('_export_node', slot['node'])),
-            'LINER_DOOR_DROP_DIR': str(run) if slot['drop'] else '',
-            'COLUMNS': str(request['columns']),
-            'LINES': str(request['rows']),
-        }
-        if '_nodes' in slot:
-            env['TMPDIR'] = str(run)
-        if token:
-            env['LINER_AUTH_FD'] = '3'  # descriptor number only, never the credential
+        env = _door_environment(slot, request, name, run, has_ticket=ticket_read is not None)
         phase = timing.mark('launch')
         pid = os.fork()
         if pid == 0:
@@ -850,15 +871,8 @@ def supervise(config, connection, parent_watch=None):
             elif slot:
                 raise Rejected('Cleanup scope unavailable; slot stays reserved')
             cleanup_phase = 'dropfile-remove'
-            if run and '_nodes' in slot:
-                (run / 'DORINFO1.DEF').unlink(missing_ok=True)
-                run.rmdir()  # unexpected files quarantine the UID and logical node
-                if processes(slot['uid']):
-                    raise Rejected('pooled slot still has UID processes')
-            elif run:
-                with contextlib.suppress(OSError):
-                    (run / 'DORINFO1.DEF').unlink()
-                    run.rmdir()
+            if run:
+                _remove_run_directory(run, slot)
             cleanup_phase = 'slot-release'
             if lock is not None:
                 os.ftruncate(lock, 0)
