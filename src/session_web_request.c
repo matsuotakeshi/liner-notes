@@ -15,6 +15,11 @@
 
 enum { VIEW_LOGIN_BYTES = 32 };
 
+/** The audit and profile views accept an empty field but never a second word. */
+static int view_login_field(const char *arg) {
+    return bounded_text_line(arg, VIEW_LOGIN_BYTES) && !strchr(arg, ' ');
+}
+
 /** Both article scans and searches use the same scope, author and title grammar. */
 static int article_query(OperationRequest *q, uint32_t board, const char *filter, int action) {
     if (board > CATALOG_MAX || !session_impl_safe_text(filter) ||
@@ -106,7 +111,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
         return 1;
     }
     if (!strcmp(kind, "article_audit")) {
-        if (!bounded_text_line(arg, VIEW_LOGIN_BYTES) || strchr(arg, ' ') || (id && *arg)) {
+        if (!view_login_field(arg) || (id && *arg)) {
             return 0;
         }
         q->op = 'A';
@@ -251,26 +256,8 @@ static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint
     return 1;
 }
 
-static int profile_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+static int profile_listing(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                            const char *arg) {
-    if (!strcmp(kind, "profile")) {
-        if (*arg || !id || id > MEMBER_MAX) {
-            return 0;
-        }
-        q->op = 'Z';
-        q->action = EXTRA_PROFILE;
-        q->number = id;
-        return 1;
-    }
-    if (!strcmp(kind, "profile_login")) {
-        if (id || cursor || !bounded_text_line(arg, VIEW_LOGIN_BYTES) || strchr(arg, ' ')) {
-            return 0;
-        }
-        q->op = 'Z';
-        q->action = EXTRA_PROFILE;
-        strcpy(q->username, arg);
-        return 1;
-    }
     if (cursor > MEMBER_MAX || !session_impl_safe_text(arg)) {
         return 0;
     }
@@ -300,6 +287,30 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
     }
     session_profile_page_request(q, q->scope, 0, start, query);
     return 1;
+}
+
+/** Only a login lookup forbids the cursor outright. Numeric lookups ignore it. */
+static int profile_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                           const char *arg) {
+    if (!strcmp(kind, "profile")) {
+        if (*arg || !id || id > MEMBER_MAX) {
+            return 0;
+        }
+        q->op = 'Z';
+        q->action = EXTRA_PROFILE;
+        q->number = id;
+        return 1;
+    }
+    if (!strcmp(kind, "profile_login")) {
+        if (id || cursor || !view_login_field(arg)) {
+            return 0;
+        }
+        q->op = 'Z';
+        q->action = EXTRA_PROFILE;
+        strcpy(q->username, arg);
+        return 1;
+    }
+    return profile_listing(q, kind, id, cursor, arg);
 }
 
 /* Only activity reports accept ALL, and only in place of a member ID. */
