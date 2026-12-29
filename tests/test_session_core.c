@@ -68,6 +68,26 @@ static void preference_fields(BoardRequest *q) {
     puts("PASS: all four language and pager combinations retain independent request fields");
 }
 
+static unsigned check_pager_bytes(BoardRequest *q, size_t index) {
+    unsigned accepted = 0;
+    for (unsigned byte = 0; byte <= 255; byte++) {
+        for (int extra = 0; extra < 2; extra++) {
+            q->title[0] = (char)byte;
+            q->title[1] = extra ? '0' : 0;
+            MemberPreferences out = {.present = 1, .language = 2, .pager = 3};
+            if (index < 2 && (byte == '0' || byte == '1') && !extra) {
+                assert(preference_decode_fields(q, &out));
+                assert(!out.present && out.language == (int)index && out.pager == (int)byte - '0');
+                accepted++;
+            } else {
+                assert(!preference_decode_fields(q, &out));
+                assert(out.present && out.language == 2 && out.pager == 3);
+            }
+        }
+    }
+    return accepted;
+}
+
 static void preference_payload_bounds(BoardRequest *q) {
     assert(BOARD_PREFERENCES == 'V' && BOARD_PREF_QUERY == 0 && BOARD_PREF_SAVE == 1);
     assert(BOARD_PREF_LOAD == 2 && BOARD_PREF_UI_QUERY == 3 && BOARD_PREF_UI_SAVE == 4);
@@ -78,21 +98,7 @@ static void preference_payload_bounds(BoardRequest *q) {
     unsigned accepted = 0;
     for (size_t i = 0; i < sizeof(cursors) / sizeof(*cursors); i++) {
         q->cursor = cursors[i];
-        for (unsigned byte = 0; byte <= 255; byte++) {
-            for (int extra = 0; extra < 2; extra++) {
-                q->title[0] = (char)byte;
-                q->title[1] = extra ? '0' : 0;
-                MemberPreferences out = {.present = 1, .language = 2, .pager = 3};
-                if (i < 2 && (byte == '0' || byte == '1') && !extra) {
-                    assert(preference_decode_fields(q, &out));
-                    assert(!out.present && out.language == (int)i && out.pager == (int)byte - '0');
-                    accepted++;
-                } else {
-                    assert(!preference_decode_fields(q, &out));
-                    assert(out.present && out.language == 2 && out.pager == 3);
-                }
-            }
-        }
+        accepted += check_pager_bytes(q, i);
     }
     assert(accepted == 4);
     memset(q, 0, sizeof(*q));
@@ -351,11 +357,299 @@ static void ssh_request(OperationRequest *q, OperationRequest *copy) {
     assert(!session_core_init_ssh_auth(q, NULL, "sample", 0));
 }
 
+static void request_snapshot(SessionCore *s, BoardRequest *q, BoardResult *r,
+                             SessionOperationPort port) {
+    Queue *queue = port.context;
+    const BoardRequest *copy = queue->copy;
+    q->op = 'R';
+    q->session = 888;
+    q->slot = 9;
+    q->user = 99;
+    q->user_epoch = 999;
+    q->board = 8;
+    q->board_grants[4] = 888;
+    q->vault_grants[4] = 888;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_ACCEPTED && s->pending);
+    assert(copy->session == 91 && copy->slot == 2 && copy->user == 7 && copy->user_epoch == 11 &&
+           copy->board == 8);
+    assert(copy->board_grants[3] == 5 && !copy->board_grants[4] && copy->vault_grants[8] == 2 &&
+           !copy->vault_grants[4]);
+    assert(copy->board_grants[1024] == 12 && copy->vault_grants[1024] == 17);
+    /* Rejection precedes binding. A queued request owns its previous snapshot. */
+    q->session = 777;
+    q->user_epoch = 123;
+    q->vault_grants[1024] = 18;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_BUSY && queue->calls == 1);
+    assert(q->session == 777 && q->user_epoch == 123 && q->vault_grants[1024] == 18);
+    assert(copy->session == 91 && copy->user_epoch == 11 && copy->vault_grants[1024] == 17);
+    r->session = 92;
+    r->slot = 2;
+    assert(!session_core_complete(s, r, 2000) && s->pending && s->now == 1000);
+    r->session = 91;
+    r->slot = 3;
+    assert(!session_core_complete(s, r, 2000));
+    r->slot = 2;
+    assert(session_core_complete(s, r, 2000) && !s->pending);
+}
+
+static void login_throttle_and_guests(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                      SessionOperationPort port) {
+    Queue *queue = port.context;
+    const BoardRequest *copy = queue->copy;
+    queue->accept = 0;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_UNAVAILABLE && !s->pending);
+    s->closing = 1;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_INACTIVE);
+    s->closing = 0;
+    s->user = 0;
+    s->auth_after = 2100;
+    q->op = 'a';
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_THROTTLED);
+    s->now = 2100;
+    queue->accept = 1;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_ACCEPTED && s->auth_after == 3100);
+    assert(session_core_complete(s, r, 2101));
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_THROTTLED);
+    r->auth = 7;
+    r->user_epoch = 19;
+    r->member_level = 2;
+    strcpy(r->chat_login, "alice");
+    assert(session_core_complete(s, r, 2200));
+    assert(s->user == 7 && s->user_epoch == 19 && s->member_level == 2 &&
+           !strcmp(s->username, "alice") && !s->board_grants[3] && !s->vault_grants[8]);
+    r->auth = -1;
+    assert(session_core_complete(s, r, 2300));
+    assert(!s->user);
+    q->op = 'P';
+    strcpy(s->guest_handle, "visitor");
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_ACCEPTED);
+    assert(!strcmp(copy->username, "visitor"));
+    s->pending = 0;
+    s->login_required = 1;
+    unsigned calls = queue->calls;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_LOGIN_REQUIRED &&
+           queue->calls == calls && !s->pending);
+    q->op = BOARD_SSH_KEY;
+    s->now = s->auth_after;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_ACCEPTED &&
+           queue->calls == calls + 1);
+}
+
+static void position_and_grant_updates(SessionCore *s, BoardResult *r) {
+    /* Lifecycle and results have the same behavior without a Ui or worker. */
+    session_core_init(s, 100, 4, 1, 1);
+    assert(s->active && s->board == 1 && !s->user && !s->username[0]);
+    memset(r, 0, sizeof(*r));
+    r->session = 100;
+    r->slot = 4;
+    r->sigop = -1;
+    r->auth = 9;
+    r->user_epoch = 22;
+    r->chat_admin = 1;
+    r->member_level = 5;
+    strcpy(r->chat_login, "owner");
+    assert(session_core_complete(s, r, 4000));
+    assert(s->user == 9 && s->admin && s->member_level == 5);
+    r->auth = 0;
+    r->board = 3;
+    r->selected = 42;
+    r->sigop = 1;
+    assert(session_core_complete(s, r, 4001));
+    assert(s->board == 3 && s->current == 42 && s->sigop);
+    r->board = 4;
+    r->selected = 99;
+    r->slot = 5;
+    s->pending = 1;
+    assert(!session_core_complete(s, r, 4002) && s->pending && s->board == 3 && s->current == 42);
+    SessionResultView stale = session_core_receive(s, r, 4002, 0);
+    assert(stale.status == SESSION_RESULT_IGNORED && !stale.content && !stale.page &&
+           !stale.effects && s->pending);
+    r->slot = 4;
+    assert(session_core_complete_mode(s, r, 4002, 1));
+    assert(s->board == 3 && s->current == 42);
+    r->board = r->selected = 0;
+    r->service_action = '2';
+    r->board_grant = 1024;
+    r->board_revision = 7;
+    r->feedback.file_unlocked = 1;
+    r->feedback.grant_board = 1024;
+    r->feedback.grant_revision = 8;
+    assert(session_core_complete(s, r, 4003));
+    assert(s->board_grants[1024] == 7 && s->vault_grants[1024] == 8 && s->auth_after == 4003);
+    r->board_grant = 1025;
+    r->feedback.grant_board = 1025;
+    assert(session_core_complete(s, r, 4004));
+    assert(s->board_grants[1024] == 7 && s->vault_grants[1024] == 8);
+    r->board_grant = 0;
+    r->feedback.grant_board = 0;
+    assert(session_core_complete(s, r, 4005));
+    assert(!s->board_grants[0] && !s->vault_grants[0]);
+}
+
+static void actor_epoch_updates(SessionCore *s, BoardResult *r) {
+    r->service_action = 0;
+    r->feedback.file_unlocked = 0;
+    r->password_changed = 1;
+    r->account_user = 10;
+    r->account_epoch = 23;
+    assert(session_core_complete(s, r, 4006));
+    assert(s->user_epoch == 22);
+    r->account_user = 9;
+    r->account_epoch = 21;
+    assert(session_core_complete(s, r, 4007));
+    assert(s->user_epoch == 22);
+    r->account_epoch = 23;
+    assert(session_core_complete(s, r, 4008));
+    assert(s->user_epoch == 23 && s->auth_after == 5008);
+    /* GROUPMOVE reports the calling actor's epoch without a target account. */
+    r->account_user = 0;
+    r->account_epoch = 24;
+    assert(session_core_complete(s, r, 4009));
+    assert(s->user_epoch == 24);
+}
+
+static void result_visibility(SessionCore *s, BoardResult *r) {
+    r->password_changed = 0;
+    r->content.kind = 1;
+    r->content.id = 42;
+    strcpy(r->draft_body, "authorized body");
+    SessionResultView view = session_core_result(r);
+    assert(view.status == SESSION_RESULT_OK && view.content->id == 42 &&
+           view.body == r->draft_body && view.effects == &r->feedback);
+    r->page.kind = OPERATION_PAGE_ARTICLES;
+    r->page.data.articles.count = 1;
+    view = session_core_result(r);
+    assert(view.page && view.page->data.articles.count == 1);
+    r->feedback.failed = 1;
+    r->board = 8;
+    r->selected = 88;
+    r->service_action = '2';
+    r->board_grant = 8;
+    r->board_revision = 1;
+    assert(session_core_complete(s, r, 4010));
+    assert(s->board == 3 && s->current == 42 && !s->board_grants[8]);
+    view = session_core_result(r);
+    assert(view.status == SESSION_RESULT_FAILED && !view.content && !view.body &&
+           !view.attachments && !view.effects && !view.page);
+}
+
+static void logout_and_revocation(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                  SessionOperationPort port) {
+    s->pending = 1;
+    assert(!session_core_logout(s) && s->user == 9);
+    s->pending = 0;
+    assert(session_core_logout(s));
+    assert(s->id == 100 && s->slot == 4);
+    assert(!s->user && !s->user_epoch && !s->username[0] && !s->member_level && !s->admin &&
+           !s->sigop && !s->board_grants[1024] && !s->vault_grants[1024] && s->board == 1);
+    r->feedback.failed = 0;
+    r->board = r->selected = 0;
+    r->service_action = 0;
+    r->auth = 9;
+    r->user_epoch = 24;
+    assert(session_core_complete(s, r, 4011));
+    r->auth = -1;
+    assert(session_core_complete(s, r, 4012));
+    assert(!s->user && !s->username[0] && !s->member_level && !s->admin);
+    r->auth = 9;
+    r->revoked = 1;
+    s->pending = 1;
+    s->wake = 9999;
+    assert(session_core_complete_mode(s, r, 4013, 1));
+    assert(!s->user && s->closing && !s->pending && !s->wake);
+    SessionResultView view = session_core_result(r);
+    assert(view.status == SESSION_RESULT_REVOKED && !view.content && !view.body && !view.effects &&
+           !view.page);
+    assert(!session_core_complete(s, r, 4014));
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_INACTIVE);
+    session_core_init(s, 101, 4, 1, 1);
+    assert(!session_core_complete(s, r, 4015));
+    s->user = 9;
+    s->user_epoch = 24;
+    session_core_abort(s);
+    assert(s->id == 101 && s->slot == 4);
+    assert(!s->active && s->closing && s->user == 9 && s->user_epoch == 24);
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_INACTIVE);
+}
+
+static void failed_attempt_throttle(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                    SessionOperationPort port) {
+    Queue *queue = port.context;
+    session_core_init(s, 102, 4, 1, 1);
+    s->user = 7;
+    s->now = 5000;
+    q->op = 'k';
+    queue->accept = 1;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_ACCEPTED);
+    memset(r, 0, sizeof(*r));
+    r->session = s->id;
+    r->slot = s->slot;
+    r->feedback.failed = 1;
+    assert(!session_core_matches_ssh_auth(s, r));
+    assert(session_core_complete(s, r, 5001));
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_THROTTLED);
+    s->now = 6000;
+    assert(session_core_submit(s, q, port) == SESSION_OPERATION_ACCEPTED);
+}
+
+static void ssh_slot_ownership(SessionCore *s, BoardResult *r) {
+    session_core_init(s, 103, 4, 1, 1);
+    s->pending = 1;
+    r->ssh_auth_request = 1;
+    assert(!session_core_matches_ssh_auth(s, r));
+    r->session = s->id;
+    /* A matching session number alone does not own a different connection slot. */
+    const int other_slots[] = {-1, 0, s->slot - 1, s->slot + 1, CONNECTION_MAX};
+    for (size_t i = 0; i < sizeof(other_slots) / sizeof(other_slots[0]); i++) {
+        r->slot = other_slots[i];
+        assert(!session_core_matches_ssh_auth(s, r));
+        assert(!session_core_complete(s, r, 6001));
+        assert(s->pending && s->active && !s->closing);
+    }
+    r->slot = s->slot;
+    assert(session_core_matches_ssh_auth(s, r));
+    s->pending = 0;
+    assert(!session_core_matches_ssh_auth(s, r));
+}
+
+static void ssh_response_outcomes(SessionCore *s, BoardResult *r) {
+    /* Claim the SSH response before completion, then inspect the resulting identity. */
+    enum { DENIED, ACCEPTED, REVOKED };
+    for (int outcome = DENIED; outcome <= REVOKED; outcome++) {
+        session_core_init(s, 104 + outcome, 4, 1, 1);
+        s->pending = 1;
+        memset(r, 0, sizeof(*r));
+        r->session = s->id;
+        r->slot = s->slot;
+        r->ssh_auth_request = 1;
+        r->auth = outcome == DENIED ? -1 : 73;
+        r->user_epoch = 13;
+        r->previous_login = 512;
+        r->revoked = outcome == REVOKED;
+        assert(session_core_matches_ssh_auth(s, r));
+        assert(session_core_complete(s, r, 6002));
+        assert(!s->pending && !session_core_matches_ssh_auth(s, r));
+        assert(s->closing == (outcome == REVOKED));
+        assert(session_core_ssh_auth_accepted(s, r) == (outcome == ACCEPTED));
+        if (outcome == ACCEPTED) {
+            assert(s->user == 73 && s->user_epoch == 13 && s->previous_login == 512);
+            s->closing = 1;
+            assert(!session_core_ssh_auth_accepted(s, r));
+            s->closing = 0;
+            s->user = 74;
+            assert(!session_core_ssh_auth_accepted(s, r));
+        } else {
+            assert(!s->user && !s->user_epoch && !s->previous_login);
+        }
+    }
+}
+
 int main(void) {
     session_lifetime();
     password_owner();
     mail_notification_owner();
-    BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
+    BoardRequest *q = calloc(1, sizeof(*q));
+    BoardRequest *copy = calloc(1, sizeof(*copy));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
     submission_format();
@@ -374,257 +668,15 @@ int main(void) {
     s.board_grants[1024] = 12;
     Queue queue = {0, 1, copy};
     SessionOperationPort port = {&queue, enqueue};
-    q->op = 'R';
-    q->session = 888;
-    q->slot = 9;
-    q->user = 99;
-    q->user_epoch = 999;
-    q->board = 8;
-    q->board_grants[4] = 888;
-    q->vault_grants[4] = 888;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED && s.pending);
-    assert(copy->session == 91 && copy->slot == 2 && copy->user == 7 && copy->user_epoch == 11 &&
-           copy->board == 8);
-    assert(copy->board_grants[3] == 5 && !copy->board_grants[4] && copy->vault_grants[8] == 2 &&
-           !copy->vault_grants[4]);
-    assert(copy->board_grants[1024] == 12 && copy->vault_grants[1024] == 17);
-    /* Rejection precedes binding. A queued request owns its previous snapshot. */
-    q->session = 777;
-    q->user_epoch = 123;
-    q->vault_grants[1024] = 18;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_BUSY && queue.calls == 1);
-    assert(q->session == 777 && q->user_epoch == 123 && q->vault_grants[1024] == 18);
-    assert(copy->session == 91 && copy->user_epoch == 11 && copy->vault_grants[1024] == 17);
-    r->session = 92;
-    r->slot = 2;
-    assert(!session_core_complete(&s, r, 2000) && s.pending && s.now == 1000);
-    r->session = 91;
-    r->slot = 3;
-    assert(!session_core_complete(&s, r, 2000));
-    r->slot = 2;
-    assert(session_core_complete(&s, r, 2000) && !s.pending);
-    queue.accept = 0;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_UNAVAILABLE && !s.pending);
-    s.closing = 1;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_INACTIVE);
-    s.closing = 0;
-    s.user = 0;
-    s.auth_after = 2100;
-    q->op = 'a';
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_THROTTLED);
-    s.now = 2100;
-    queue.accept = 1;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED && s.auth_after == 3100);
-    assert(session_core_complete(&s, r, 2101));
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_THROTTLED);
-    r->auth = 7;
-    r->user_epoch = 19;
-    r->member_level = 2;
-    strcpy(r->chat_login, "alice");
-    assert(session_core_complete(&s, r, 2200));
-    assert(s.user == 7 && s.user_epoch == 19 && s.member_level == 2 &&
-           !strcmp(s.username, "alice") && !s.board_grants[3] && !s.vault_grants[8]);
-    r->auth = -1;
-    assert(session_core_complete(&s, r, 2300));
-    assert(!s.user);
-    q->op = 'P';
-    strcpy(s.guest_handle, "visitor");
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED);
-    assert(!strcmp(copy->username, "visitor"));
-    s.pending = 0;
-    s.login_required = 1;
-    unsigned calls = queue.calls;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_LOGIN_REQUIRED &&
-           queue.calls == calls && !s.pending);
-    q->op = BOARD_SSH_KEY;
-    s.now = s.auth_after;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED &&
-           queue.calls == calls + 1);
-    /* Lifecycle and results have the same behavior without a Ui or worker. */
-    session_core_init(&s, 100, 4, 1, 1);
-    assert(s.active && s.board == 1 && !s.user && !s.username[0]);
-    memset(r, 0, sizeof(*r));
-    r->session = 100;
-    r->slot = 4;
-    r->sigop = -1;
-    r->auth = 9;
-    r->user_epoch = 22;
-    r->chat_admin = 1;
-    r->member_level = 5;
-    strcpy(r->chat_login, "owner");
-    assert(session_core_complete(&s, r, 4000));
-    assert(s.user == 9 && s.admin && s.member_level == 5);
-    r->auth = 0;
-    r->board = 3;
-    r->selected = 42;
-    r->sigop = 1;
-    assert(session_core_complete(&s, r, 4001));
-    assert(s.board == 3 && s.current == 42 && s.sigop);
-    r->board = 4;
-    r->selected = 99;
-    r->slot = 5;
-    s.pending = 1;
-    assert(!session_core_complete(&s, r, 4002) && s.pending && s.board == 3 && s.current == 42);
-    SessionResultView stale = session_core_receive(&s, r, 4002, 0);
-    assert(stale.status == SESSION_RESULT_IGNORED && !stale.content && !stale.page &&
-           !stale.effects && s.pending);
-    r->slot = 4;
-    assert(session_core_complete_mode(&s, r, 4002, 1));
-    assert(s.board == 3 && s.current == 42);
-    r->board = r->selected = 0;
-    r->service_action = '2';
-    r->board_grant = 1024;
-    r->board_revision = 7;
-    r->feedback.file_unlocked = 1;
-    r->feedback.grant_board = 1024;
-    r->feedback.grant_revision = 8;
-    assert(session_core_complete(&s, r, 4003));
-    assert(s.board_grants[1024] == 7 && s.vault_grants[1024] == 8 && s.auth_after == 4003);
-    r->board_grant = 1025;
-    r->feedback.grant_board = 1025;
-    assert(session_core_complete(&s, r, 4004));
-    assert(s.board_grants[1024] == 7 && s.vault_grants[1024] == 8);
-    r->board_grant = 0;
-    r->feedback.grant_board = 0;
-    assert(session_core_complete(&s, r, 4005));
-    assert(!s.board_grants[0] && !s.vault_grants[0]);
-    r->service_action = 0;
-    r->feedback.file_unlocked = 0;
-    r->password_changed = 1;
-    r->account_user = 10;
-    r->account_epoch = 23;
-    assert(session_core_complete(&s, r, 4006));
-    assert(s.user_epoch == 22);
-    r->account_user = 9;
-    r->account_epoch = 21;
-    assert(session_core_complete(&s, r, 4007));
-    assert(s.user_epoch == 22);
-    r->account_epoch = 23;
-    assert(session_core_complete(&s, r, 4008));
-    assert(s.user_epoch == 23 && s.auth_after == 5008);
-    /* GROUPMOVE reports the calling actor's epoch without a target account. */
-    r->account_user = 0;
-    r->account_epoch = 24;
-    assert(session_core_complete(&s, r, 4009));
-    assert(s.user_epoch == 24);
-    r->password_changed = 0;
-    r->content.kind = 1;
-    r->content.id = 42;
-    strcpy(r->draft_body, "authorized body");
-    SessionResultView view = session_core_result(r);
-    assert(view.status == SESSION_RESULT_OK && view.content->id == 42 &&
-           view.body == r->draft_body && view.effects == &r->feedback);
-    r->page.kind = OPERATION_PAGE_ARTICLES;
-    r->page.data.articles.count = 1;
-    view = session_core_result(r);
-    assert(view.page && view.page->data.articles.count == 1);
-    r->feedback.failed = 1;
-    r->board = 8;
-    r->selected = 88;
-    r->service_action = '2';
-    r->board_grant = 8;
-    r->board_revision = 1;
-    assert(session_core_complete(&s, r, 4010));
-    assert(s.board == 3 && s.current == 42 && !s.board_grants[8]);
-    view = session_core_result(r);
-    assert(view.status == SESSION_RESULT_FAILED && !view.content && !view.body &&
-           !view.attachments && !view.effects && !view.page);
-    s.pending = 1;
-    assert(!session_core_logout(&s) && s.user == 9);
-    s.pending = 0;
-    assert(session_core_logout(&s));
-    assert(s.id == 100 && s.slot == 4);
-    assert(!s.user && !s.user_epoch && !s.username[0] && !s.member_level && !s.admin && !s.sigop &&
-           !s.board_grants[1024] && !s.vault_grants[1024] && s.board == 1);
-    r->feedback.failed = 0;
-    r->board = r->selected = 0;
-    r->service_action = 0;
-    r->auth = 9;
-    r->user_epoch = 24;
-    assert(session_core_complete(&s, r, 4011));
-    r->auth = -1;
-    assert(session_core_complete(&s, r, 4012));
-    assert(!s.user && !s.username[0] && !s.member_level && !s.admin);
-    r->auth = 9;
-    r->revoked = 1;
-    s.pending = 1;
-    s.wake = 9999;
-    assert(session_core_complete_mode(&s, r, 4013, 1));
-    assert(!s.user && s.closing && !s.pending && !s.wake);
-    view = session_core_result(r);
-    assert(view.status == SESSION_RESULT_REVOKED && !view.content && !view.body && !view.effects &&
-           !view.page);
-    assert(!session_core_complete(&s, r, 4014));
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_INACTIVE);
-    session_core_init(&s, 101, 4, 1, 1);
-    assert(!session_core_complete(&s, r, 4015));
-    s.user = 9;
-    s.user_epoch = 24;
-    session_core_abort(&s);
-    assert(s.id == 101 && s.slot == 4);
-    assert(!s.active && s.closing && s.user == 9 && s.user_epoch == 24);
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_INACTIVE);
-    session_core_init(&s, 102, 4, 1, 1);
-    s.user = 7;
-    s.now = 5000;
-    q->op = 'k';
-    queue.accept = 1;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED);
-    memset(r, 0, sizeof(*r));
-    r->session = s.id;
-    r->slot = s.slot;
-    r->feedback.failed = 1;
-    assert(!session_core_matches_ssh_auth(&s, r));
-    assert(session_core_complete(&s, r, 5001));
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_THROTTLED);
-    s.now = 6000;
-    assert(session_core_submit(&s, q, port) == SESSION_OPERATION_ACCEPTED);
-    session_core_init(&s, 103, 4, 1, 1);
-    s.pending = 1;
-    r->ssh_auth_request = 1;
-    assert(!session_core_matches_ssh_auth(&s, r));
-    r->session = s.id;
-    /* A matching session number alone does not own a different connection slot. */
-    const int other_slots[] = {-1, 0, s.slot - 1, s.slot + 1, CONNECTION_MAX};
-    for (size_t i = 0; i < sizeof(other_slots) / sizeof(other_slots[0]); i++) {
-        r->slot = other_slots[i];
-        assert(!session_core_matches_ssh_auth(&s, r));
-        assert(!session_core_complete(&s, r, 6001));
-        assert(s.pending && s.active && !s.closing);
-    }
-    r->slot = s.slot;
-    assert(session_core_matches_ssh_auth(&s, r));
-    s.pending = 0;
-    assert(!session_core_matches_ssh_auth(&s, r));
-    /* Claim the SSH response before completion, then inspect the resulting identity. */
-    enum { DENIED, ACCEPTED, REVOKED };
-    for (int outcome = DENIED; outcome <= REVOKED; outcome++) {
-        session_core_init(&s, 104 + outcome, 4, 1, 1);
-        s.pending = 1;
-        memset(r, 0, sizeof(*r));
-        r->session = s.id;
-        r->slot = s.slot;
-        r->ssh_auth_request = 1;
-        r->auth = outcome == DENIED ? -1 : 73;
-        r->user_epoch = 13;
-        r->previous_login = 512;
-        r->revoked = outcome == REVOKED;
-        assert(session_core_matches_ssh_auth(&s, r));
-        assert(session_core_complete(&s, r, 6002));
-        assert(!s.pending && !session_core_matches_ssh_auth(&s, r));
-        assert(s.closing == (outcome == REVOKED));
-        assert(session_core_ssh_auth_accepted(&s, r) == (outcome == ACCEPTED));
-        if (outcome == ACCEPTED) {
-            assert(s.user == 73 && s.user_epoch == 13 && s.previous_login == 512);
-            s.closing = 1;
-            assert(!session_core_ssh_auth_accepted(&s, r));
-            s.closing = 0;
-            s.user = 74;
-            assert(!session_core_ssh_auth_accepted(&s, r));
-        } else {
-            assert(!s.user && !s.user_epoch && !s.previous_login);
-        }
-    }
+    request_snapshot(&s, q, r, port);
+    login_throttle_and_guests(&s, q, r, port);
+    position_and_grant_updates(&s, r);
+    actor_epoch_updates(&s, r);
+    result_visibility(&s, r);
+    logout_and_revocation(&s, q, r, port);
+    failed_attempt_throttle(&s, q, r, port);
+    ssh_slot_ownership(&s, r);
+    ssh_response_outcomes(&s, r);
     free(q);
     free(copy);
     free(r);
