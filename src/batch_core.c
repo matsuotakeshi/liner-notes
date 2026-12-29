@@ -71,9 +71,11 @@ void batch_replace(BatchSelection *b, const BatchIds *ids) {
     memcpy(b->ids, ids->ids, b->count * sizeof(b->ids[0]));
 }
 void batch_downloaded(BatchSelection *b, uint32_t id) {
-    for (unsigned i = 0; i < b->count; i++)
-        if (b->ids[i] == id)
+    for (unsigned i = 0; i < b->count; i++) {
+        if (b->ids[i] == id) {
             b->done[i] = 1;
+        }
+    }
 }
 /** Skip acknowledged slots from the given position, keeping the two receipt sets separate. */
 static unsigned next_pending(const unsigned char *receipts, unsigned at, unsigned count) {
@@ -112,16 +114,18 @@ int batch_copy_begin(BatchSelection *b, const char *path, uint32_t *id) {
     if (!bounded_text_line(path, BATCH_PATH_MAX) || !*path || !b->count) {
         return -1;
     }
-    if (strcmp(path, b->copy_path))
+    if (strcmp(path, b->copy_path)) {
         memset(b->copied, 0, sizeof(b->copied));
+    }
     strcpy(b->copy_path, path);
     b->copy_at = 0;
     *id = copy_next(b);
     return *id ? 1 : 0;
 }
 uint32_t batch_copy_complete(BatchSelection *b) {
-    if (b->copy_at >= b->count)
+    if (b->copy_at >= b->count) {
         return 0;
+    }
     b->copied[b->copy_at++] = 1;
     return copy_next(b);
 }

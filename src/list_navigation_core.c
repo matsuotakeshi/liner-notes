@@ -15,12 +15,14 @@ void report_navigation_clear(ReportNavigation *r) {
 void report_navigation_complete(ReportNavigation *r, int has_marker, uint32_t next) {
     r->pending = 0;
     r->next = next;
-    if (!has_marker)
+    if (!has_marker) {
         r->kind = REPORT_NONE;
+    }
 }
 int report_navigation_access_refresh(ReportNavigation *r) {
-    if (r->kind != REPORT_BOARDACCESS)
+    if (r->kind != REPORT_BOARDACCESS) {
         return 0;
+    }
     report_navigation_clear(r);
     return 1;
 }
@@ -37,15 +39,17 @@ ProfileWalkQuery profile_walk_next(ProfileWalk *w) {
 }
 void profile_walk_complete(ProfileWalk *w, uint32_t next) {
     w->pending = 0;
-    if (next)
+    if (next) {
         w->query.cursor = next;
-    else
+    } else {
         w->active = 0;
+    }
 }
 void profile_walk_reset(ProfileWalk *w) {
     volatile unsigned char *p = (volatile unsigned char *)w;
-    for (size_t i = 0; i < sizeof(*w); i++)
+    for (size_t i = 0; i < sizeof(*w); i++) {
         p[i] = 0;
+    }
 }
 void vault_navigation_reset(VaultNavigation *v) {
     memset(v, 0, sizeof(*v));
@@ -55,11 +59,13 @@ void vault_navigation_begin(VaultNavigation *v, const char *path) {
     v->selecting = 1;
 }
 int vault_navigation_complete(VaultNavigation *v, int accepted) {
-    if (!v->selecting)
+    if (!v->selecting) {
         return 0;
+    }
     v->selecting = 0;
-    if (!accepted)
+    if (!accepted) {
         return 0;
+    }
     strcpy(v->path, v->selection);
     v->child_view = 0;
     v->count = 0;
@@ -99,7 +105,8 @@ int vault_navigation_parent(const VaultNavigation *v, char out[VAULT_CATEGORY_BY
     }
     strcpy(out, v->path);
     vault_trim_board_path(out);
-    if (!*out)
+    if (!*out) {
         strcpy(out, "-");
+    }
     return 1;
 }

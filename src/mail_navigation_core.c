@@ -4,8 +4,9 @@
 
 int mail_navigation_filter(MailNavigation *s, MailListMode filter, const char *query,
                            uint32_t cursor) {
-    if (filter < MAIL_LIST_ALL || filter > MAIL_LIST_NEWS)
+    if (filter < MAIL_LIST_ALL || filter > MAIL_LIST_NEWS) {
         return 0;
+    }
     if (filter == MAIL_LIST_SEARCH || filter == MAIL_LIST_NEWS) {
         if (!mail_filter_text_valid(query)) {
             return 0;
@@ -18,14 +19,16 @@ int mail_navigation_filter(MailNavigation *s, MailListMode filter, const char *q
 }
 MailListing mail_navigation_listing(const MailNavigation *s) {
     MailListing plan = {.filter = s->filter, .cursor = s->cursor};
-    if (s->filter == MAIL_LIST_SEARCH || s->filter == MAIL_LIST_NEWS)
+    if (s->filter == MAIL_LIST_SEARCH || s->filter == MAIL_LIST_NEWS) {
         strcpy(plan.query, s->query);
+    }
     return plan;
 }
 void mail_navigation_clear_filter(MailNavigation *s) {
     volatile unsigned char *p = (volatile unsigned char *)s->query;
-    for (size_t i = 0; i < sizeof(s->query); i++)
+    for (size_t i = 0; i < sizeof(s->query); i++) {
         p[i] = 0;
+    }
     s->filter = MAIL_LIST_ALL;
     s->cursor = 0;
 }
@@ -42,12 +45,14 @@ void mail_navigation_observe(MailNavigation *s, MailSessionEvent event, uint32_t
         s->current = id;
         s->reading = event != MAIL_EVENT_SEND;
     }
-    if (event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES)
+    if (event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES) {
         s->reading = 0;
+    }
 }
 void mail_navigation_page(MailNavigation *s, MailSessionEvent event, uint32_t next) {
-    if (event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES)
+    if (event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES) {
         s->cursor = next;
+    }
 }
 ReaderPosition mail_navigation_start(int descending) {
     return (ReaderPosition){descending ? UINT32_MAX : 1, descending};

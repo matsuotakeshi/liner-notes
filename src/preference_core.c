@@ -25,22 +25,26 @@ void preference_observed(PreferenceLifecycle *s, const PreferenceValues *v) {
     s->baseline = preference_signature(v);
 }
 int preference_exit_begin(PreferenceLifecycle *s, uint32_t user, PreferenceExit action) {
-    if (!user || s->exit_action == PREF_EXIT_SAVED)
+    if (!user || s->exit_action == PREF_EXIT_SAVED) {
         return 0;
-    if (action != PREF_EXIT_LOGOUT && action != PREF_EXIT_QUIT)
+    }
+    if (action != PREF_EXIT_LOGOUT && action != PREF_EXIT_QUIT) {
         return 0;
+    }
     s->exit_action = action;
     return 1;
 }
 void preference_exit_submitted(PreferenceLifecycle *s, int pending) {
-    if (!pending)
+    if (!pending) {
         s->exit_action = PREF_EXIT_NONE;
+    }
 }
 PreferenceExit preference_exit_complete(PreferenceLifecycle *s, int saved) {
     PreferenceExit action = s->exit_action;
     s->exit_action = PREF_EXIT_NONE;
-    if (!saved || action == PREF_EXIT_NONE)
+    if (!saved || action == PREF_EXIT_NONE) {
         return PREF_EXIT_NONE;
+    }
     s->exit_action = PREF_EXIT_SAVED;
     return action;
 }
