@@ -620,6 +620,52 @@ static void main_menu_input(Session *s, char *line) {
     session_impl_prompt(s);
 }
 
+/* Preserve the owner of interactive input. A reader can relinquish a line
+ * to the ordinary command path after leaving the scan. */
+static int interaction_input(Session *s, char *line) {
+    if (rtbbs(s)->conversation.chatting) {
+        session_impl_chat_input(s, line);
+        return 1;
+    }
+    if (rtbbs(s)->presentation.page[0]) {
+        pager_input(s, line);
+        return 1;
+    }
+    if (rtbbs(s)->conversation.gather.mode) {
+        session_impl_gather_input(s, line);
+        session_impl_prompt(s);
+        return 1;
+    }
+    if (rtbbs(s)->reading.reader.active && reader_input(s, line)) {
+        return 1;
+    }
+    if (rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing ||
+        rtbbs(s)->auth.application.step) {
+        session_rtbbs_command(s, line);
+        session_impl_prompt(s);
+        return 1;
+    }
+    return 0;
+}
+
+/* Shortcuts must not reinterpret a pending field as a menu command. */
+static int menu_shortcut(Session *s, const char *line) {
+    if (awaiting_field(rtbbs(s))) {
+        return 0;
+    }
+    const char *argument;
+    if (command_exact_argument(line, "LANG", &argument)) {
+        language_command(s, argument);
+        return 1;
+    }
+    if (rtbbs(s)->presentation.ui.enabled && !*s->connection.connector_token &&
+        (!strcmp(line, "GAME") || !strcmp(line, "GAMES"))) {
+        enter_games(s);
+        return 1;
+    }
+    return 0;
+}
+
 void session_impl_command(Session *s, char *line) {
     /* A bare command and a trailing space have different meanings for both UI and LANG. */
     const char *argument;
@@ -628,38 +674,8 @@ void session_impl_command(Session *s, char *line) {
         choose_ui(s, argument);
         return;
     }
-    if (rtbbs(s)->conversation.chatting) {
-        session_impl_chat_input(s, line);
+    if (interaction_input(s, line) || menu_shortcut(s, line)) {
         return;
-    }
-    if (rtbbs(s)->presentation.page[0]) {
-        pager_input(s, line);
-        return;
-    }
-    if (rtbbs(s)->conversation.gather.mode) {
-        session_impl_gather_input(s, line);
-        session_impl_prompt(s);
-        return;
-    }
-    if (rtbbs(s)->reading.reader.active && reader_input(s, line)) {
-        return;
-    }
-    if (rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing ||
-        rtbbs(s)->auth.application.step) {
-        session_rtbbs_command(s, line);
-        session_impl_prompt(s);
-        return;
-    }
-    if (!awaiting_field(rtbbs(s))) {
-        if (command_exact_argument(line, "LANG", &argument)) {
-            language_command(s, argument);
-            return;
-        }
-        if (rtbbs(s)->presentation.ui.enabled && !*s->connection.connector_token &&
-            (!strcmp(line, "GAME") || !strcmp(line, "GAMES"))) {
-            enter_games(s);
-            return;
-        }
     }
     if (rtbbs(s)->presentation.game_menu) {
         game_input(s, line);
