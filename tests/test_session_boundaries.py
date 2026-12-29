@@ -46,6 +46,7 @@ PRIVATE_HEADERS = {
     'members.h',
     'member_startup.h',
     'member_index.h',
+    'member_journal.h',
     'member_record.h',
     'catalog.h',
     'vault.h',
@@ -1000,6 +1001,24 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('db_index.h', reachable(SRC / 'members.c'))
         self.assertNotIn('sqlite3_', store)
         self.assertIn('member_index_open (', store)
+
+    def test_member_snapshot_stays_outside_live_updates(self):
+        source = SRC / 'member_snapshot.c'
+        store = tokens((SRC / 'members.c').read_text(encoding='utf-8'))
+        if not source.exists():  # The fixed comparison tree predates this split.
+            self.assertIn('int members_compact (', store)
+            return
+        for target in ('runtime', 'test-adapters', 'memberctl'):
+            self.assertEqual(compile_recipe(target).count('src/member_snapshot.c'), 1, target)
+        self.assertNotIn('members_compact (', store)
+        snapshot = tokens(source.read_text(encoding='utf-8'))
+        self.assertIn('int members_compact (', snapshot)
+        self.assertIn('member_journal_write_row (', snapshot)
+        for name in ('member_index_checkpoint', 'member_index_remember', 'members_close'):
+            self.assertNotIn(name + ' (', snapshot)
+        self.assertTrue(
+            {'session.h', 'session_internal.h', 'db_index.h'}.isdisjoint(reachable(source))
+        )
 
     def test_fixed_member_records_do_not_depend_on_the_live_store(self):
         source = SRC / 'member_record.c'

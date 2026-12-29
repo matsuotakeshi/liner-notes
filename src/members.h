@@ -76,6 +76,11 @@ int members_deleted(uint32_t);
 /** Append a removal for a compatible application or membership after Core authorization.
  * Return 1 after sync, 0 for an invalid account or transition, -1 on append failure. */
 int members_remove(uint32_t id, uint32_t actor, unsigned kind);
+/** Copy an open, locked member journal to a new private file for offline use.
+ * @param output Path that must not exist. Never pass the source as a destination.
+ * @return One after a complete write and sync. On failure return zero and
+ * discard any partial output created by this call. Never remove a preexisting file.
+ */
 int members_compact(const char *output);
 /* Durable rights updates: 1 changed, 2 unchanged, 0 invalid, -1 storage. */
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups);
