@@ -19,7 +19,7 @@ from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
 from .composition import Composition
 from .identity import SessionIdentity
-from .operations import FormAction, UpdateRequest, ViewRequest
+from .operations import FormAction, UpdateRequest, ViewRequest, parse_query
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
@@ -466,36 +466,7 @@ def create_app(config):
     async def query(request):
         session = current(request, mutate=True)
         payload = await object_body(request)
-        kind = payload['kind']
-        # Explicit operations; all of these still pass the core's ACL checks.
-        number = int(payload.get('id', 1))
-        cursor = int(payload.get('cursor', 0 if kind in ('mail', 'tree') else 1))
-        if not 0 <= number <= 2147483646 or not 0 <= cursor <= 2147483646:
-            raise ValueError('Invalid number')
-        commands = {
-            'boards': f'BOARDS {max(cursor, 1)}',
-            'notes': f'NOTES {max(cursor, 1)}',
-            'read': f'READ {number}',
-            'mail': 'MAIL +' if cursor else 'MAIL LIST',
-            'mail_read': f'MAIL READ {number}',
-            'files': f'FILES {max(cursor, 1)}',
-            'profile': f'PROFILEID {number}',
-            'tree': f'TREE {number}' + (f' {cursor}' if cursor else ''),
-            'readglobal': f'READGLOBAL {number}',
-        }
-        if kind not in commands:
-            raise ValueError('Invalid view')
-        path = ''
-        if kind == 'files' and payload.get('path'):
-            path = payload['path']
-            if (
-                not isinstance(path, str)
-                or len(path.encode()) > 48
-                or any(ord(c) < 32 for c in path)
-                or '|' in path
-            ):
-                raise ValueError('Invalid file board')
-            commands[kind] = f'FILESINFROM {max(cursor, 1)} {path}'
+        view, command = parse_query(payload)
         async with session.bridge.lock:
             if (
                 session.bridge.state.get('editing')
@@ -508,13 +479,13 @@ def create_app(config):
                 selected = await session.bridge.exchange('BOARD ' + str(int(payload['board'])))
                 if 'ERR ' in selected['text'] or session.bridge.state.get('secret'):
                     return response(session, selected)
-            if session.bridge.state.get('mail') and kind not in ('mail', 'mail_read'):
+            if session.bridge.state.get('mail') and view.kind not in ('mail', 'mail_read'):
                 await session.bridge.exchange('MAIL EXIT')
             if session.bridge.state.get('core_views') == 1:
-                result = await session.bridge.view(kind, number, cursor, path)
+                result = await view.fetch(session.bridge)
             else:
-                result = await session.bridge.exchange(commands[kind])
-            if kind == 'files':
+                result = await session.bridge.exchange(command)
+            if view.kind == 'files':
                 await file_role(session, payload.get('path', '-'))
         return response(session, result)
 

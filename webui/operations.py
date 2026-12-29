@@ -122,6 +122,41 @@ class ViewRequest:
         return await bridge.view(self.kind, self.ident, self.cursor, self.path)
 
 
+def parse_query(payload) -> tuple[ViewRequest, str]:
+    """Check a direct view request before board selection can alter the session."""
+    kind = payload['kind']
+    # Explicit operations; all of these still pass the core's ACL checks.
+    number = int(payload.get('id', 1))
+    cursor = int(payload.get('cursor', 0 if kind in ('mail', 'tree') else 1))
+    if not 0 <= number <= 2147483646 or not 0 <= cursor <= 2147483646:
+        raise ValueError('Invalid number')
+    commands = {
+        'boards': f'BOARDS {max(cursor, 1)}',
+        'notes': f'NOTES {max(cursor, 1)}',
+        'read': f'READ {number}',
+        'mail': 'MAIL +' if cursor else 'MAIL LIST',
+        'mail_read': f'MAIL READ {number}',
+        'files': f'FILES {max(cursor, 1)}',
+        'profile': f'PROFILEID {number}',
+        'tree': f'TREE {number}' + (f' {cursor}' if cursor else ''),
+        'readglobal': f'READGLOBAL {number}',
+    }
+    if kind not in commands:
+        raise ValueError('Invalid view')
+    path = ''
+    if kind == 'files' and payload.get('path'):
+        path = payload['path']
+        if (
+            not isinstance(path, str)
+            or len(path.encode()) > 48
+            or any(ord(c) < 32 for c in path)
+            or '|' in path
+        ):
+            raise ValueError('Invalid file board')
+        commands[kind] = f'FILESINFROM {max(cursor, 1)} {path}'
+    return ViewRequest(kind, number, cursor, path), commands[kind]
+
+
 @dataclass(frozen=True)
 class UpdateRequest:
     key: str
