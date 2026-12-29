@@ -2132,7 +2132,7 @@ document.documentElement.dataset.theme = localStorage.getItem('ln-web-theme') ||
 translate();
 connect();
 
-async function conferencePage(topic = false) {
+function conferenceSession(topic) {
   const actor = state.user;
   const pageView = topic ? 'topic' : 'conference';
   const withinPage = () => view === pageView && state.user === actor;
@@ -2150,11 +2150,12 @@ async function conferencePage(topic = false) {
     }
     return true;
   }
+  return { topic, actor, pageView, withinPage, tr, read, change };
+}
+
+function conferenceRooms({ tr, read, withinPage }) {
   const roomSelector = el('select', { 'aria-label': tr('会議室', 'Conference room') });
-  const rows = el('div', { class: 'card-pad' });
-  let roomCursor = 0,
-    unread = false,
-    loading = false;
+  let roomCursor = 0;
   async function rooms() {
     const page = await read('rooms', { cursor: roomCursor });
     if (!withinPage()) return;
@@ -2171,17 +2172,10 @@ async function conferencePage(topic = false) {
       moreRooms.disabled = false;
     }
   });
-  if (!topic) await rooms();
-  if (!withinPage()) return;
-  const tabs = el(
-    'div',
-    { class: 'button-row' },
-    topic ? null : roomSelector,
-    topic ? null : moreRooms,
-    button(tr('履歴', 'History'), () => load(false)),
-    button(tr('未読', 'Unread'), () => load(true)),
-  );
+  return { roomSelector, moreRooms, rooms };
+}
 
+function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload) {
   function mutationForm(fields, label, action, values, completed) {
     const form = el(
       'form',
@@ -2218,7 +2212,7 @@ async function conferencePage(topic = false) {
     (form) => ({ room: Number(roomSelector.value), body: form.elements.body.value }),
     () => {
       toast(tr('発言を保存しました。', 'Message saved.'));
-      return load(unread);
+      return reload();
     },
   );
   const manage =
@@ -2239,6 +2233,64 @@ async function conferencePage(topic = false) {
           conferencePage,
         )
       : null;
+  return { post, manage };
+}
+
+function renderConference(session, rows, page, { mode, cursor, room, load }) {
+  const { topic, actor, tr, withinPage, change } = session;
+  const lines = page.lines.map((line) =>
+    el(
+      'article',
+      { class: 'article' },
+      el('div', { class: 'article-meta' }, line.name + ' · ' + line.time),
+      el('div', { class: 'article-body' }, line.text),
+      topic && (line.user === actor || state.admin)
+        ? button(tr('削除', 'Delete'), async () => {
+            if (
+              !withinPage() ||
+              !confirm(tr('この伝言を削除しますか？', 'Delete this notice?'))
+            )
+              return;
+            if ((await change('delete', { cursor: line.id })) && withinPage())
+              await load(mode, cursor);
+          })
+        : null,
+    ),
+  );
+  const controls = [];
+  if (mode && page.through)
+    controls.push(
+      button(tr('ここまで既読にする', 'Mark read through here'), async () => {
+        if ((await change('seen', { room, cursor: page.through })) && withinPage())
+          await load(true);
+      }),
+    );
+  if (page.next) controls.push(button(t('more'), () => load(mode, page.next)));
+  rows.replaceChildren(
+    ...(lines.length ? lines : [empty()]),
+    el('div', { class: 'button-row' }, controls),
+  );
+}
+
+async function conferencePage(topic = false) {
+  const session = conferenceSession(topic);
+  const { pageView, withinPage, tr, read } = session;
+  const { roomSelector, moreRooms, rooms } = conferenceRooms(session);
+  const rows = el('div', { class: 'card-pad' });
+  let unread = false,
+    loading = false;
+  if (!topic) await rooms();
+  if (!withinPage()) return;
+  const tabs = el(
+    'div',
+    { class: 'button-row' },
+    topic ? null : roomSelector,
+    topic ? null : moreRooms,
+    button(tr('履歴', 'History'), () => load(false)),
+    button(tr('未読', 'Unread'), () => load(true)),
+  );
+
+  const { post, manage } = conferenceForms(session, roomSelector, () => load(unread));
 
   async function load(mode, cursor = 0) {
     if (loading) return;
@@ -2249,38 +2301,7 @@ async function conferencePage(topic = false) {
     try {
       const page = await read(mode ? 'unread' : 'history', { room, cursor });
       if (!withinPage()) return;
-      const lines = page.lines.map((line) =>
-        el(
-          'article',
-          { class: 'article' },
-          el('div', { class: 'article-meta' }, line.name + ' · ' + line.time),
-          el('div', { class: 'article-body' }, line.text),
-          topic && (line.user === actor || state.admin)
-            ? button(tr('削除', 'Delete'), async () => {
-                if (
-                  !withinPage() ||
-                  !confirm(tr('この伝言を削除しますか？', 'Delete this notice?'))
-                )
-                  return;
-                if ((await change('delete', { cursor: line.id })) && withinPage())
-                  await load(mode, cursor);
-              })
-            : null,
-        ),
-      );
-      const controls = [];
-      if (mode && page.through)
-        controls.push(
-          button(tr('ここまで既読にする', 'Mark read through here'), async () => {
-            if ((await change('seen', { room, cursor: page.through })) && withinPage())
-              await load(true);
-          }),
-        );
-      if (page.next) controls.push(button(t('more'), () => load(mode, page.next)));
-      rows.replaceChildren(
-        ...(lines.length ? lines : [empty()]),
-        el('div', { class: 'button-row' }, controls),
-      );
+      renderConference(session, rows, page, { mode, cursor, room, load });
     } finally {
       loading = false;
       tabs.querySelectorAll('button,select').forEach((item) => (item.disabled = false));
