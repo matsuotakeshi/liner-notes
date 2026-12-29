@@ -348,14 +348,12 @@ static const char *parse_macro(DisplayParser *parser, const char *p, size_t rema
     int is_control = *p == '@';
     size_t start = is_control ? 1 : 2;
     const char *close = memchr(p + start, is_control ? '@' : '}', remaining - start);
-    if (!close || memchr(p, '\r', (size_t)(close - p)) ||
-        memchr(p, '\n', (size_t)(close - p))) {
+    if (!close || memchr(p, '\r', (size_t)(close - p)) || memchr(p, '\n', (size_t)(close - p))) {
         fail(parser, "unclosed macro");
         return NULL;
     }
     size_t size = (size_t)(close - p) - start;
-    int ok = is_control ? control(parser, p + start, size)
-                        : field_value(parser, p + start, size);
+    int ok = is_control ? control(parser, p + start, size) : field_value(parser, p + start, size);
     return ok ? close + 1 : NULL;
 }
 

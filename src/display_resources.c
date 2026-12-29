@@ -617,7 +617,8 @@ static int load_ui(DisplayResources *catalog, const ResourceSource *source) {
     return 1;
 }
 
-static int load_catalog_defaults(DisplayResources *next, const char *const roots[2], int stock_only) {
+static int load_catalog_defaults(DisplayResources *next, const char *const roots[2],
+                                 int stock_only) {
     next->palettes[DISPLAY_THEME_DEFAULT] = (DisplayPalette){.foreground = {36, 33, 31}};
     next->palettes[DISPLAY_THEME_CONTRAST] = (DisplayPalette){.foreground = {97, 96, 93}};
     next->palettes[DISPLAY_THEME_MONOCHROME] = (DisplayPalette){.monochrome = 1};
@@ -642,7 +643,8 @@ static int load_catalog_defaults(DisplayResources *next, const char *const roots
     return 1;
 }
 
-static int load_catalog_screens(DisplayResources *next, const char *const roots[2], int stock_only) {
+static int load_catalog_screens(DisplayResources *next, const char *const roots[2],
+                                int stock_only) {
     next->site = calloc(catalog_slot_count(next), sizeof(*next->site));
     if (!next->site) {
         return 0;
