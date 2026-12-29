@@ -420,22 +420,39 @@ static void open_mail(Session *s, WwivCommand c) {
     }
 }
 
+/** Request both bits together. Only a successful reply changes the displayed settings. */
+static void save_menu_preferences(Session *s, int quiet, int ansi) {
+    unsigned flags = (quiet ? WWIV_MENU_QUIET : 0u) | (ansi ? WWIV_MENU_ANSI : 0u);
+    wwiv_setting(s, WWIV_MENU_SET, NULL, flags);
+}
+
+static int setup_command(Session *s, WwivCommand c) {
+    if (*c.argument) {
+        return 0;
+    }
+    WwivUi *u = wwiv_state(s);
+    if (wwiv_key(c, "X")) {
+        save_menu_preferences(s, !u->quiet, u->ansi);
+    } else if (wwiv_key(c, "D") || wwiv_key(c, "Y")) {
+        mmm_ui_open_setup(s);
+    } else if (wwiv_key(c, "$")) {
+        u->password = 'o';
+    } else if (wwiv_key(c, "I")) {
+        session_display_version(s);
+        mmm_settings_summary(s);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 static void main_line(Session *s, WwivCommand c, char *line) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
-    if (board_command(s, c)) {
+    if (board_command(s, c) || setup_command(s, c)) {
         return;
     }
-    if (wwiv_key(c, "X") && !*c.argument) {
-        wwiv_setting(s, WWIV_MENU_SET, NULL, (unsigned)(!u->quiet + 2 * u->ansi));
-    } else if ((wwiv_key(c, "D") || wwiv_key(c, "Y")) && !*c.argument) {
-        mmm_ui_open_setup(s);
-    } else if (wwiv_key(c, "$") && !*c.argument) {
-        u->password = 'o';
-    } else if (wwiv_key(c, "I") && !*c.argument) {
-        session_display_version(s);
-        mmm_settings_summary(s);
-    } else if (wwiv_key(c, "U")) {
+    if (wwiv_key(c, "U")) {
         if (*c.argument) {
             mmm_profile(s, c.argument);
         } else {
@@ -516,13 +533,14 @@ static int terminal_command(Session *s, WwivCommand c) {
     }
     WwivCommand toggle = wwiv_command(c.argument);
     WwivUi *u = wwiv_state(s);
-    if (*toggle.argument || (!wwiv_key(toggle, "ON") && !wwiv_key(toggle, "OFF"))) {
+    int enabled = wwiv_key(toggle, "ON");
+    if (*toggle.argument || (!enabled && !wwiv_key(toggle, "OFF"))) {
         mmm_bad_service_command(s);
     } else if (wwiv_key(c, "PAGER")) {
-        u->common.pager = wwiv_key(toggle, "ON");
+        u->common.pager = enabled;
         mmm_settings_summary(s);
     } else {
-        wwiv_setting(s, WWIV_MENU_SET, NULL, (unsigned)(u->quiet + 2 * wwiv_key(toggle, "ON")));
+        save_menu_preferences(s, u->quiet, enabled);
     }
     return 1;
 }
@@ -775,8 +793,8 @@ static void scan_targets(Session *s, const MmmScanList *list) {
 
 static void menu_result(Session *s, const OperationResult *r) {
     WwivUi *u = wwiv_state(s);
-    u->quiet = (r->since & 1) != 0;
-    u->ansi = (r->since & 2) != 0;
+    u->quiet = (r->since & WWIV_MENU_QUIET) != 0;
+    u->ansi = (r->since & WWIV_MENU_ANSI) != 0;
     if (r->service_action == WWIV_MENU_GET) {
         u->all_pending = 1;
         mmm_ui_enter_board(s, "", OPEN_BOARD_MENU);

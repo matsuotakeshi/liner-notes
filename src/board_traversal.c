@@ -247,7 +247,7 @@ void board_wwiv_execute(const BoardRequest *q, BoardResult *r) {
         load_setting(q, MEMBER_CHECK_WWIV_FILES, r);
         break;
     case WWIV_MENU_SET:
-        save_menu_flags(q, MEMBER_CHECK_WWIV_MENU, 3, r);
+        save_menu_flags(q, MEMBER_CHECK_WWIV_MENU, WWIV_MENU_MASK, r);
         break;
     case WWIV_FILE_DATE_SET: {
         uint64_t value;
