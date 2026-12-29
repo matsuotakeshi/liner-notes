@@ -279,3 +279,51 @@ board-mail-pages、list-navigation-core、message-flow-core の 8 本。画面�
 mail-navigation-core を加えた 12 本。いずれも成功した。変更した C ファイル 5 本で
 GCC 16.2 の最適化ビルドと `-fanalyzer`、ヘッダを含む整形検査に成功した。
 これらは接続した端末からの一連の操作を検証する試験とは区別する。
+
+## KTBBS と WANI-BBS の読書、一覧と巡回
+
+### 入力と表示位置
+
+- `f17bac92`。KTBBS は本文のページ送りを優先する。残りの本文がないときだけ、
+  題名を選んで Enter で本文へ移る処理と、記事の移動を使う。
+  N と P は読書方向を基準にし、+ と - は番号の増減方向へ 10 件移動する。
+- `a0f07136`。MMM、KTBBS、BIG-Model で最初のフィールドと引数の境界を共通化した。
+  先頭の空白を読み飛ばすか、タブを区切りとするかは各構文が決める。
+  BIG-Model の入力は書き換えない。KTBBS の拡張名が長すぎる場合も途中で切って実行せず、
+  先頭の区切りを従来どおり空白に戻す。Makefile にはヘッダ依存だけを加えた。
+- `37eb373d`。KTBBS の記事一覧、新着、保管庫で表示番号が現在の件数内にあることを
+  確かめてから配列の位置に変換する。記事一覧の `#` は記事 ID の直接指定として区別する。
+- `93f9dbb2`。KTBBS のメールで Enter と次ページ到着時の先頭行に同じ読書処理を使う。
+  要求を出す前に位置を進め、受付失敗をページ末尾として扱わない。
+  行の保存領域がページ全体を収容できることをコンパイル時に確認する。
+  容量を超えた内部応答は過去の行を選択できないようにし、既存の共通表示処理がエラーを伝える。
+
+### WANI-BBS の要求と状態
+
+- `0984bbda`。通常一覧、ノート索引、ページ一覧、新着の四つに共通の名前を付け、
+  要求を作る側と受け取る側で既存の番号 0～3 を共有した。ページ一覧だけが親の番号を使う。
+- `6100b279`（整形 `9c1ffdc2`）。`read` と `open` の構文を入力層で分けた。
+  `-f` と対象指定は併用不可。新着、索引、新着がなければ索引を表示する指定は
+  `open` だけで一つ選べる。要求が受理されてから巡回状態を変える。購読限定、対象指定、
+  索引だけの巡回は完走しても全体の基準を進めない。
+- `3ac28776`。読書中は元の一覧を基準に番号の意味と続きを決める。`more` は通常検索、
+  ノートのページ、索引を区別する。表紙での Enter と B、本文の相対移動、
+  `=` と `*` の開始位置を分け、既読処理、Q/q と Z/z の違いは維持した。
+
+### 確認範囲
+
+[掲示板とメール](../../manual/ui-ktbbs.md)、[MMM](../../manual/ui-mmm.md)、
+[BIG-Model](../../manual/ui-big-model.md)、[WANI-BBS](../../manual/ui-wani-bbs.md)
+の操作説明と照合した。会員設定、操作キー、保存形式、権限確認は変更していない。
+
+Windows UCRT64 で以下の既存試験を変更前後に実行した。各組に重複を含む。
+
+- KTBBS 読書 10 本。ktbbs-input、mmm-input、mmm-numbers、session-core、terminal-policy、traversal-core、mail-navigation-core、list-navigation-core、message-flow-core、board-mail-pages。
+- フィールド解析 14 本。ktbbs-input、mmm-input、mmm-numbers、big-model-input、wani-bbs-input、net-cock-input、wwiv-input、erika-k-input、terminal-policy、session-core、list-navigation-core、editor-interface、chat-core、board-wani。
+- WANI-BBS 10 本。wani-bbs-input、board-wani、board-subscriptions、mmm-input、mmm-numbers、traversal-core、session-core、list-navigation-core、message-flow-core、editor-interface。
+- KTBBS の行選択とメールは読書の 10 本に transfer-connector-unit、batch-core、ui-format、display-template を追加した。
+
+各組が成功し、変更した C 7 ファイルで GCC 16.2 の最適化ビルドと `-fanalyzer`、
+ヘッダを含む整形検査も通過した。既存の board-wani は 4 種類の一覧を検査する。
+端末からの一連の操作は Hosted CI で別に確認する。不正な内部メール件数を直接渡す試験は
+今回追加していない。
