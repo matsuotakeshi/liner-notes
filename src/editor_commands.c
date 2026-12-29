@@ -31,9 +31,8 @@ DraftCommand editor_draft_command(const char *line) {
     }
     const char *args;
     if (command_exact_argument(line, "/TITLE", &args)) {
-        return (DraftCommand){.kind = DRAFT_MUTATION,
-                              .operation = EDITOR_SET_TITLE,
-                              .text = args ? args : ""};
+        return (DraftCommand){
+            .kind = DRAFT_MUTATION, .operation = EDITOR_SET_TITLE, .text = args ? args : ""};
     }
     if (command_exact_argument(line, "/REPLACE", &args)) {
         return draft_line_edit(EDITOR_REPLACE, args);
