@@ -265,15 +265,16 @@ static void publish_board_guide(BoardResult *response, const char *name, const V
 /** Derive both representations from the same authorized snapshot. */
 static void publish_board_settings(BoardResult *response, const VaultBoard *board) {
     ReplyText out = command_text(response);
-    int extended = *board->display || *board->info || *board->sigop || board->menu || board->order ||
-                   board->keep || board->locked;
-    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board->name ? board->name : "-", board->read,
-                 board->upload);
+    int extended = *board->display || *board->info || *board->sigop || board->menu ||
+                   board->order || board->keep || board->locked;
+    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board->name ? board->name : "-",
+                 board->read, board->upload);
     if (extended) {
         reply_append(
             &out, "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
             board->display, *board->sigop ? board->sigop : "-", board->info,
-            board->menu ? "MENU" : "BOARD", board->order, board->keep, board->locked ? "ON" : "OFF");
+            board->menu ? "MENU" : "BOARD", board->order, board->keep,
+            board->locked ? "ON" : "OFF");
     }
     if (!complete_reply(response, &out)) {
         return;
@@ -810,8 +811,8 @@ static void execute_transfer_line(const Principal *principal, const char *line, 
         return;
     }
     uint32_t started = 0;
-    VaultResult result =
-        transfer_line_result(vault_transfer_backend(store), principal, line, response->text, sizeof(response->text), &started);
+    VaultResult result = transfer_line_result(vault_transfer_backend(store), principal, line,
+                                              response->text, sizeof(response->text), &started);
     response->feedback.failed = result != VAULT_OK;
     if (started) {
         (void)log_upload(principal, started, label, AFTER_RESERVATION, response);
@@ -828,8 +829,9 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
     if (!label) {
         label = download_protocol_name(DOWNLOAD_LINE);
     }
-    if (downloads_command_result(store, &principal, line, label, response->text, sizeof(response->text),
-                                 &response->feedback.failed, &response->feedback.downloaded_file)) {
+    if (downloads_command_result(store, &principal, line, label, response->text,
+                                 sizeof(response->text), &response->feedback.failed,
+                                 &response->feedback.downloaded_file)) {
         return;
     }
     execute_transfer_line(&principal, line, label, response);
