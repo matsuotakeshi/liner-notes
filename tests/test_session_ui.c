@@ -53,12 +53,14 @@ static int prepare(Session *s, const OperationResult *r) {
 static void result(Session *s, const OperationResult *r, SessionResultView view, uint64_t now,
                    int cancelled) {
     assert(!s->core.pending && s->core.now == now && cancelled == preserve_position);
-    if (r->auth > 0)
+    if (r->auth > 0) {
         assert(s->core.user == (uint32_t)r->auth && s->core.user_epoch == r->user_epoch);
-    if (view.status == SESSION_RESULT_FAILED)
+    }
+    if (view.status == SESSION_RESULT_FAILED) {
         assert(!view.effects && !view.content && !view.page && !view.body && !view.attachments);
-    else
+    } else {
         assert(view.effects == &r->feedback);
+    }
     status = view.status;
     received++;
 }
@@ -1238,8 +1240,9 @@ static void check_configured_notices(Session *s, SessionIO io) {
                !strcmp(message, "BYE idle timeout\r\n"));
         session_dispose(s);
         assert(!s->ui_binding.state);
-        for (unsigned index = 0; index < SESSION_UI_MAX; index++)
+        for (unsigned index = 0; index < SESSION_UI_MAX; index++) {
             assert(!s->ui_binding.states[index]);
+        }
     }
 }
 
