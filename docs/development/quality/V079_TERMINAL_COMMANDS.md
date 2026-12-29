@@ -620,3 +620,32 @@ Windows UCRT64、GCC 16.2、C11 で次の既存試験を変更前後に実行し
 C 4 本の最適化ビルドと静的解析、ヘッダを含む整形と表示台帳の照合が成功した。
 既存の設定引数、言語復元、保存時の要求・接続状態の検査を利用し、
 試験コードの追加や変更はしていない。端末経由の確認は Hosted CI で行う。
+
+## WANI-BBS の購読と記事操作、仮想ディレクトリ移動（2026-12-30）
+
+- `bebce223` ではマルチノーツの購読・解除を読書終了の判定より先に処理する。
+  大文字 S は本文表示中には従来どおり一時ファイルへ保存する。
+  記事変更、投稿、検索は読書コマンドが受理しなかった場合に限って調べる。
+- `63c745b5` では仮想ディレクトリ移動が成立しない場合、ノーツ画面で引数が
+  あれば現在の親の下からボードを探す。保管庫内の cd は保管庫側で扱う。
+  system、pool、board の一文字の別名は主画面だけで使える。ゲームの g は独立して扱う。
+
+Windows UCRT64 で変更前後に既存の以下の 13 対象を実行し、すべて成功した。
+
+- `test-wani-bbs-input`
+- `test-erika-k-input`
+- `test-mmm-input`
+- `test-mmm-numbers`
+- `test-board-wani`
+- `test-board-subscriptions`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-mail-navigation-core`
+- `test-editor-interface`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+
+変更前後の対象 2 ファイルで GCC の C11 最適化コンパイルと静的解析が成功した。
+clang-format による追加差分はなかった。入力・購読・巡回などの単体試験と分岐順の
+照合を実施した。実際の端末からの連続操作はこのローカル検証には含まない。
