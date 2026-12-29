@@ -743,3 +743,36 @@ Windows UCRT64 で変更前後に次の既存 14 対象、GCC C11 最適化ビ�
 
 転送コネクタの単体試験にはテスト用のバックエンドを使用した。実際のファイル転送や
 複数接続での会話はこのローカル試験の対象に含まれない。
+
+## 申請情報・読書・一括転送の入力処理（2026-12-30）
+
+比較元 `f315428b`。RTBBS で画面遷移や送信と、入力の解釈を分けた。
+
+- `41307ccc` の更新要求の組み立てはセッションを参照しない。
+  APPLICATIONSET は入力されたキーと大文字・小文字を保ち、既知の項目だけを
+  プロフィール更新へ渡す。MEMBERPROFILE は項目名だけを大文字に変換する。
+  キーと値の上限、項目不明と構文エラーの区別、照会時の表示経路を維持した。
+- `e0d37874` では P と L の読書位置変更を独立させた。先頭で戻れない場合も
+  読書を終了しない。自動読書の中断時に残りの表示を破棄し、空行と STOP は
+  通常の中止案内を出さずにプロンプトへ戻る。その他のコマンドの引き渡しも保つ。
+- `b1eb41c7` ではバッチメニューの 1 文字選択と追加入力を分けた。
+  空行や複数文字は再選択になる。クリアの確認と送信方式の選択を省略しない。
+
+Windows UCRT64 で変更前後に以下の既存 13 本と UI 寿命試験、表示台帳が成功した。
+3 ファイルは GCC C11 最適化ビルド、静的解析と書式を確認した。書式差分はない。
+`test-adapters` で呼ばれる session_extended、session_menu、session_classic の
+入力試験は Hosted CI で確認する。単体試験の成功に実ファイル転送は含めない。
+
+- `test-member-fields`
+- `test-form-flow-core`
+- `test-board-member-pages`
+- `test-terminal-policy`
+- `test-message-flow-core`
+- `test-preference-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-bounded-text`
+- `test-traversal-core`
+- `test-batch-core`
+- `test-vault-query-core`
+- `test-list-navigation-core`
