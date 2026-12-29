@@ -6,6 +6,22 @@ static int word_is(const char *p, size_t n, const char *word) {
     return command_match_name(p, n, word) == COMMAND_NAME_EXACT;
 }
 
+/* Echo sees a byte span, not necessarily a terminated command. Fold the verb
+ * and at most one argument, separated by exactly one literal space. */
+static int uppercase_prefix(const char *line, size_t size, const char *const *words, size_t count) {
+    const char *space = memchr(line, ' ', size);
+    if (!space) {
+        return 1;
+    }
+    size_t length = (size_t)(space - line);
+    for (size_t i = 0; i < count; i++) {
+        if (word_is(line, length, words[i])) {
+            return !memchr(space + 1, ' ', size - length - 1);
+        }
+    }
+    return 0;
+}
+
 int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size) {
     if (c->memo) {
         return 0;
@@ -27,31 +43,15 @@ int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size
         if (size > 1 && line[1] == '/') {
             return 0;
         }
-        const char *space = memchr(line, ' ', size);
-        if (!space) {
-            return 1;
-        }
-        size_t first = (size_t)(space - line);
-        return (word_is(line, first, "/EDITOR") || word_is(line, first, "/LANG") ||
-                word_is(line, first, "/NOTIFY")) &&
-               !memchr(space + 1, ' ', size - first - 1);
+        static const char *const slash[] = {"/EDITOR", "/LANG", "/NOTIFY"};
+        return uppercase_prefix(line, size, slash, sizeof(slash) / sizeof(*slash));
     }
-    const char *space = memchr(line, ' ', size);
-    if (!space) {
-        return 1;
-    }
-    size_t n = (size_t)(space - line), offset = n + 1;
     static const char *const words[] = {
         "MENUMODE",  "BOARDGUEST", "LANG",      "HELP",        "PAGER",    "PREFS", "PROTOCOL",
         "EDITOR",    "MAIL",       "BATCH",     "CHAT",        "TALK",     "NOTES", "USERLOG",
         "USERTABLE", "USERSTATS",  "FILESTATS", "FILEHISTORY", "SHUTDOWN", "AUDIT", "FIND",
         "SCAN",      "NEWS",       "NOTIFY",    "DRAFT",       "BUFFER",   "CHECK"};
-    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (word_is(line, n, words[i])) {
-            return !memchr(line + offset, ' ', size - offset);
-        }
-    }
-    return 0;
+    return uppercase_prefix(line, size, words, sizeof(words) / sizeof(*words));
 }
 
 static char *upper_word(char *p) {
