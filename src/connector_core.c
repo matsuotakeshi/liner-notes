@@ -72,9 +72,7 @@ static int decode_payload(const unsigned char *p, size_t n, ConnectorFrame *fram
         frame->kind = 'L';
         frame->data = p + 1;
         frame->size = n - 1;
-    } else if ((*p == 'R' && n == BINARY_V1_FILE_HEADER) ||
-               (*p == 'W' && n > BINARY_V1_FILE_HEADER &&
-                n <= BINARY_V1_FILE_HEADER + CONNECTOR_WRITE_MAX)) {
+    } else if (binary_v1_file_request(*p, n)) {
         frame->kind = *p;
         frame->id = binary_v1_read_u32(p + BINARY_V1_ID_AT);
         frame->offset = binary_v1_read_u32(p + BINARY_V1_OFFSET_AT);

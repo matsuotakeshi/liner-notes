@@ -70,11 +70,10 @@ int profile_text_valid(unsigned field, const char *text) {
         return 0;
     }
     const ProfileField *rule = &fields[field];
-    size_t size = strlen(text);
-    if (size > rule->maximum || !utf8_plain_valid(text, size, rule->mode)) {
+    if (!utf8_plain_bounded(text, rule->maximum, rule->mode)) {
         return 0;
     }
-    return field != PROFILE_FIELD_BIRTHDAY || !size || birthday_valid(text, size);
+    return field != PROFILE_FIELD_BIRTHDAY || !*text || birthday_valid(text, strlen(text));
 }
 
 int profile_visibility_parse(const char *text, ProfileSpelling spelling, uint32_t *mode) {

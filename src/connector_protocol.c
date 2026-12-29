@@ -1,4 +1,5 @@
 #include "connector_protocol.h"
+#include "bounded_text.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include "member_login.h"
@@ -7,60 +8,81 @@
 #include <stdlib.h>
 #include <openssl/evp.h>
 
-static int wire_safe_text(const char *p) {
-    for (; *p; p++)
-        if ((unsigned char)*p < 32 || (unsigned char)*p == 127)
-            return 0;
-    return 1;
+/* The caller has matched both the verb and the negotiated marker. No byte
+ * beyond the supplied frame is available, even for SYNC. */
+static ConnectorEnvelope envelope_tail(ConnectorEnvelopeKind kind, const char *tail, size_t size) {
+    const ConnectorEnvelope none = {0};
+    if (kind == CONNECTOR_LITERAL) {
+        return size ? none : (ConnectorEnvelope){CONNECTOR_LITERAL, NULL, 0};
+    }
+    if (size < 2 || tail[0] != ' ') {
+        return none;
+    }
+    const char *payload = tail + 1;
+    size_t bytes = size - 1;
+    if (kind == CONNECTOR_SYNC && (bytes != 32 || !hex_lower_valid_span(payload, bytes))) {
+        return none;
+    }
+    return (ConnectorEnvelope){kind, payload, bytes};
 }
+
 ConnectorEnvelope connector_envelope(const char *line, size_t size, const char *token) {
-    ConnectorEnvelope result = {CONNECTOR_NONE, NULL, 0};
+    static const char open_prefix[] = "CONNECTOR OPEN ";
     static const struct {
         const char *prefix;
-        size_t length;
         ConnectorEnvelopeKind kind;
-    } forms[] = {{"CONNECTOR LINKBLOCK ", 20, CONNECTOR_LINKBLOCK},
-                 {"CONNECTOR TRANSFER ", 19, CONNECTOR_TRANSFER},
-                 {"CONNECTOR BLOCK ", 16, CONNECTOR_BLOCK},
-                 {"CONNECTOR DATA ", 15, CONNECTOR_DATA},
-                 {"CONNECTOR VIEW ", 15, CONNECTOR_VIEW},
-                 {"CONNECTOR UPDATE ", 17, CONNECTOR_UPDATE}};
-    if (token && *token) {
-        for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
-            size_t n = forms[i].length;
-            if (size > n + 65 && !memcmp(line, forms[i].prefix, n) &&
-                !memcmp(line + n, token, 64) && line[n + 64] == ' ') {
-                result.kind = forms[i].kind;
-                result.payload = line + n + 65;
-                result.size = size - n - 65;
-                return result;
-            }
-        }
-        if (size == 82 && !memcmp(line, "CONNECTOR LITERAL ", 18) &&
-            !memcmp(line + 18, token, 64)) {
-            result.kind = CONNECTOR_LITERAL;
-            return result;
-        }
-        if (size == 112 && !memcmp(line, "CONNECTOR SYNC ", 15) && !memcmp(line + 15, token, 64) &&
-            line[79] == ' ' && hex_lower_valid_span(line + 80, 32)) {
-            result.kind = CONNECTOR_SYNC;
-            result.payload = line + 80;
-            result.size = 32;
-            return result;
+    } forms[] = {
+        {"CONNECTOR LINKBLOCK ", CONNECTOR_LINKBLOCK}, {"CONNECTOR TRANSFER ", CONNECTOR_TRANSFER},
+        {"CONNECTOR BLOCK ", CONNECTOR_BLOCK},         {"CONNECTOR DATA ", CONNECTOR_DATA},
+        {"CONNECTOR VIEW ", CONNECTOR_VIEW},           {"CONNECTOR UPDATE ", CONNECTOR_UPDATE},
+        {"CONNECTOR LITERAL ", CONNECTOR_LITERAL},     {"CONNECTOR SYNC ", CONNECTOR_SYNC},
+    };
+    const size_t prefix = sizeof(open_prefix) - 1;
+    if (size == prefix + CONNECTOR_MARKER_BYTES && !memcmp(line, open_prefix, prefix) &&
+        hex_lower_valid_span(line + prefix, CONNECTOR_MARKER_BYTES)) {
+        return (ConnectorEnvelope){CONNECTOR_OPEN, line + prefix, CONNECTOR_MARKER_BYTES};
+    }
+    if (!token || !*token) {
+        return (ConnectorEnvelope){0};
+    }
+    for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+        size_t length = strlen(forms[i].prefix);
+        size_t header = length + CONNECTOR_MARKER_BYTES;
+        if (size >= header && !memcmp(line, forms[i].prefix, length) &&
+            !memcmp(line + length, token, CONNECTOR_MARKER_BYTES)) {
+            return envelope_tail(forms[i].kind, line + header, size - header);
         }
     }
-    if (size == 79 && !memcmp(line, "CONNECTOR OPEN ", 15) && hex_lower_valid_span(line + 15, 64)) {
-        result.kind = CONNECTOR_OPEN;
-        result.payload = line + 15;
-        result.size = 64;
-    }
-    return result;
+    return (ConnectorEnvelope){0};
 }
+
+typedef struct {
+    const char *prefix;
+    char action; /* LINKAPPLY carries the action in its payload. */
+} LinkForm;
+
+static const LinkForm *link_form(const char *line) {
+    static const LinkForm forms[] = {
+        {"LINKSNAP ", 'S'},   {"LINKSCAN ", 'M'}, {"LINKPAGE ", 'B'},
+        {"LINKLOOKUP ", 'L'}, {"LINKAPPLY ", 0},
+    };
+    for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+        if (!strncmp(line, forms[i].prefix, strlen(forms[i].prefix))) {
+            return &forms[i];
+        }
+    }
+    return NULL;
+}
+
 int link_wire_command(const char *line) {
-    return !strncmp(line, "LINKSNAP ", 9) || !strncmp(line, "LINKSCAN ", 9) ||
-           !strncmp(line, "LINKPAGE ", 9) || !strncmp(line, "LINKLOOKUP ", 11) ||
-           !strncmp(line, "LINKAPPLY ", 10);
+    return link_form(line) != NULL;
 }
+
+int link_wire_block_command(const char *line) {
+    const LinkForm *form = link_form(line);
+    return form && !form->action;
+}
+
 static int link_decode(const char *in, char *out, size_t capacity) {
     if (!strcmp(in, "-")) {
         out[0] = 0;
@@ -88,74 +110,87 @@ static int link_decode(const char *in, char *out, size_t capacity) {
     free(raw);
     return ok;
 }
+
+/* Split in place, keeping empty fields. The caller clears partial output on failure. */
+static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacity) {
+    enum { APPLY_FIELDS = 9 };
+    char *fields[APPLY_FIELDS + 1];
+    unsigned count = 0;
+    while (at && count <= APPLY_FIELDS) {
+        fields[count++] = at;
+        char *space = strchr(at, ' ');
+        if (space) {
+            *space++ = 0;
+        }
+        at = space;
+    }
+    if (count != APPLY_FIELDS || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
+        !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64)) {
+        return 0;
+    }
+    strcpy(q->origin, fields[0]);
+    strcpy(q->article, fields[1]);
+    const char *end;
+    if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
+        return 0;
+    }
+    if (strcmp(fields[3], "0") && (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
+        return 0;
+    }
+    if (strlen(fields[4]) > 12) {
+        return 0;
+    }
+    end = decimal_prefix64(fields[4], 1, 253402300799ULL, &q->timestamp);
+    if (!end || *end || strlen(fields[5]) != 1 || !strchr("PTDCW", fields[5][0])) {
+        return 0;
+    }
+    q->action = fields[5][0];
+    if (!link_decode(fields[6], q->author, sizeof(q->author)) ||
+        !link_decode(fields[7], q->title, sizeof(q->title)) ||
+        !link_decode(fields[8], output, capacity)) {
+        return 0;
+    }
+    if (!bounded_text_line(q->author, sizeof(q->author) - 1) ||
+        !bounded_text_line(q->title, sizeof(q->title) - 1)) {
+        return 0;
+    }
+    return bounded_text_multiline(output, capacity - 1);
+}
+
 int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacity) {
     memset(q, 0, sizeof(*q));
-    if (!capacity)
+    if (!capacity) {
         return 0;
+    }
     output[0] = 0;
-    if (!strncmp(line, "LINKSNAP ", 9) || !strncmp(line, "LINKSCAN ", 9) ||
-        !strncmp(line, "LINKPAGE ", 9)) {
-        const char *end;
-        if (!decimal_content_prefix(line + 9, &q->cursor, &end) || *end) {
+    const LinkForm *form = link_form(line);
+    if (!form) {
+        return 0;
+    }
+    char *args = line + strlen(form->prefix);
+    q->action = form->action;
+    if (!form->action) {
+        if (!link_apply(args, q, output, capacity)) {
             goto bad;
         }
-        q->action = line[4] == 'P' ? 'B' : line[5] == 'N' ? 'S' : 'M';
-    } else if (!strncmp(line, "LINKLOOKUP ", 11)) {
+    } else if (form->action == 'L') {
         char extra;
-        if (sscanf(line + 11, "%64s %64s %c", q->origin, q->article, &extra) != 2)
+        if (sscanf(args, "%64s %64s %c", q->origin, q->article, &extra) != 2) {
             goto bad;
-        q->action = 'L';
-    } else if (!strncmp(line, "LINKAPPLY ", 10)) {
-        char *fields[10], *at = line + 10;
-        unsigned count = 0;
-        while (at && count < 10) {
-            fields[count++] = at;
-            char *space = strchr(at, ' ');
-            if (space)
-                *space++ = 0;
-            at = space;
         }
-        if (count != 9 || at || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
-            !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64))
-            goto bad;
-        strcpy(q->origin, fields[0]);
-        strcpy(q->article, fields[1]);
+    } else {
         const char *end;
-        if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
+        if (!decimal_content_prefix(args, &q->cursor, &end) || *end) {
             goto bad;
         }
-        if (strcmp(fields[3], "0") &&
-            (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
-            goto bad;
-        }
-        if (!*fields[4] || strlen(fields[4]) > 12)
-            goto bad;
-        for (const char *p = fields[4]; *p; p++)
-            if (*p < '0' || *p > '9')
-                goto bad;
-        q->timestamp = strtoull(fields[4], NULL, 10);
-        if (!q->timestamp || q->timestamp > 253402300799ULL)
-            goto bad;
-        if (strlen(fields[5]) != 1 || !strchr("PTDCW", fields[5][0]))
-            goto bad;
-        q->action = fields[5][0];
-        if (!link_decode(fields[6], q->author, sizeof(q->author)) ||
-            !link_decode(fields[7], q->title, sizeof(q->title)) ||
-            !link_decode(fields[8], output, capacity))
-            goto bad;
-        if (!wire_safe_text(q->author) || !wire_safe_text(q->title))
-            goto bad;
-        for (const unsigned char *p = (const unsigned char *)output; *p; p++)
-            if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127)
-                goto bad;
-    } else
-        goto bad;
+    }
     return 1;
 bad:
     memset(q, 0, sizeof(*q));
     output[0] = 0;
     return 0;
 }
+
 static int registration_json(const ConnectorState *q, char *out, size_t capacity) {
     static const char *const names[] = {[REG_NONE] = "",           [REG_ACTIVE] = "active",
                                         [REG_PENDING] = "pending", [REG_RESERVED] = "reserved",

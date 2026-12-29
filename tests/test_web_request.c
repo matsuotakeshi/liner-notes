@@ -145,8 +145,15 @@ static void rejected_views(OperationRequest *q) {
         {"userstats", 0, 1, ""},
         {"profiles", 0, MEMBER_MAX + 1, "*"},
         {"profile_group", 101, 0, ""},
+        {"profile_group", 0, 0, ""},
+        {"profile_group", 7, 0, "*"},
+        {"profile_find", 0, 0, "GROUP 7"},
         {"profile_login", 0, 0, "two names"},
         {"profile_find", 0, 0, "UNKNOWN name"},
+        {"profile_find", 0, 0, "location Tokyo"},
+        {"profile_find", 0, 0, " LOCATION Tokyo"},
+        {"profile_find", 0, 0, "LOCATION\tTokyo"},
+        {"profile_find", 0, 0, "LOCATION"},
         {"profile_find", 0, 0, "HANDLE "},
         {"profile", 0, 0, ""},
     };
@@ -198,8 +205,14 @@ static void fields(OperationRequest *q) {
     assert(session_web_request(q, "profile_group", 100, 0, ""));
     assert(q->number == 100 && q->scope == 100 && q->cursor == 1 && !strcmp(q->title, "*"));
     memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "profile_group", 1, 8, ""));
+    assert(q->number == 1 && q->scope == 100 && q->cursor == 8 && !strcmp(q->title, "*"));
+    memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "profile_find", 0, 3, "HANDLE A B"));
     assert(q->scope == 1 && q->cursor == 3 && !strcmp(q->title, "A B"));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "profile_find", 0, 0, "LOCATION  Mixed "));
+    assert(q->scope == 3 && q->cursor == 1 && !strcmp(q->title, " Mixed "));
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "files", 4, 0, "docs"));
     assert(q->action == VAULT_CMD_IN && q->number == 1 && !strcmp(q->title, "docs"));
@@ -221,6 +234,26 @@ static void fields(OperationRequest *q) {
 }
 
 static void lengths(OperationRequest *q) {
+    char filter[52];
+    memset(filter, 'p', 49);
+    strcpy(filter + 49, "|x");
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_search", 0, 0, filter));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "file_search", 0, 0, filter + 1));
+    assert(!strcmp(q->body, filter + 1));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_children", 0, 0, "a|b"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_children", 1, 8, "docs"));
+    memset(q, 0, sizeof(*q));
+    assert(session_web_request(q, "file_children", 0, 8, "docs"));
+    assert(q->number == 8 && !q->cursor && !*q->title && !strcmp(q->body, "docs"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "file_search", 0, 0, "bad\tname|query"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "find", 1, 0, "ALL bad\tname query"));
+
     static const struct {
         const char *name;
         size_t limit;
@@ -236,6 +269,10 @@ static void lengths(OperationRequest *q) {
         arg[cases[i].limit] = 0;
         memset(q, 0, sizeof(*q));
         assert(session_web_request(q, cases[i].name, 0, 0, arg));
+        arg[cases[i].limit - 1] = '\t';
+        memset(q, 0, sizeof(*q));
+        assert(!session_web_request(q, cases[i].name, 0, 0, arg));
+        arg[cases[i].limit - 1] = 'x';
         arg[0] = 127;
         memset(q, 0, sizeof(*q));
         assert(!session_web_request(q, cases[i].name, 0, 0, arg));

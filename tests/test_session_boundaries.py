@@ -49,6 +49,11 @@ PRIVATE_HEADERS = {
     'member_record.h',
     'catalog.h',
     'vault.h',
+    'vault_index.h',
+    'vault_lookup.h',
+    'vault_destination.h',
+    'vault_descriptor.h',
+    'vault_live.h',
     'vault_filter.h',
     'vault_policy.h',
     'vault_access.h',
@@ -118,22 +123,36 @@ def make_lines():
     return re.sub(r"\\\n[ \t]*", " ", make).splitlines()
 
 
-def session_units():
+def source_names(variable):
+    """Read one ordinary Makefile list, never evaluate a make expression."""
+    pattern = re.compile(rf"^{re.escape(variable)}\s*([:+?!]*=)\s*(.*)$")
     lists = [
-        match[1].split()
+        match[2].split() if match[1] == "=" else []
         for line in make_lines()
-        if (match := re.match(r"^SESSION_SOURCES\s*=\s*(.+)$", line.split("#", 1)[0]))
+        if (match := pattern.match(line.split("#", 1)[0]))
     ]
     if len(lists) != 1 or not lists[0]:
-        raise AssertionError("Expected one nonempty SESSION_SOURCES assignment")
-    return [ROOT / name for name in lists[0]]
+        raise AssertionError(f"Expected one nonempty {variable} assignment")
+    return lists[0]
+
+
+def session_units():
+    return [ROOT / name for name in source_names('SESSION_SOURCES')]
+
+
+def vault_inputs(words):
+    marker = '$(VAULT_SOURCES)'
+    if marker not in words:
+        return words
+    sources = source_names('VAULT_SOURCES')
+    return [name for word in words for name in (sources if word == marker else [word])]
 
 
 def runtime_units():
     return [SRC / 'runtime.c', *sorted(SRC.glob('runtime_*.c'))]
 
 
-def compile_recipe(target):
+def recipe_words(target):
     for line in make_lines():
         if not line.startswith("\t"):
             continue
@@ -141,6 +160,10 @@ def compile_recipe(target):
         if words and words[0] == "$(CC)" and ("-o", target) in zip(words, words[1:]):
             return words
     raise AssertionError(f"Missing compile recipe for {target}")
+
+
+def compile_recipe(target):
+    return vault_inputs(recipe_words(target))
 
 
 class SessionBoundaries(unittest.TestCase):
@@ -280,6 +303,9 @@ class SessionBoundaries(unittest.TestCase):
         if (ROOT / 'src' / 'transfer_mode.h').is_file():
             dependencies['session_policy_core.c'].add('transfer_mode.h')
             dependencies['transfer_mode.h'] = set()
+        if (ROOT / 'src' / 'transfer_protocol.h').is_file():
+            dependencies['session_policy_core.h'].add('transfer_protocol.h')
+            dependencies['transfer_protocol.h'] = {'stddef.h'}
         for name, allowed in dependencies.items():
             text = (ROOT / 'src' / name).read_text(encoding='utf-8')
             self.assertTrue(set(included_headers(text)) <= allowed, name)
@@ -586,6 +612,79 @@ class SessionBoundaries(unittest.TestCase):
             },
         )
 
+    def test_transfer_request_routing_has_no_terminal_dependencies(self):
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived runtime predates the shared helper entry point.
+            interface = tokens((SRC / 'session_io.h').read_text(encoding='utf-8'))
+            self.assertNotIn('session_transfer_helper_request', interface)
+            return
+        source = SRC / 'session_transfer_request.c'
+        self.assertIn(source, session_units())
+        forbidden = {'session_internal.h', 'session_rtbbs.h', 'session_display.h', 'menu.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        for name in (
+            'session_transfer_line',
+            'session_transfer_mail_line',
+            'session_transfer_block_line',
+            'session_transfer_assign',
+            'session_transfer_frame_request',
+            'session_transfer_helper_request',
+        ):
+            self.assertRegex(body, rf'\b{name} \( [^;{{}}]+ \) \{{')
+        self.assertNotRegex(
+            body, r'\b(?:rtbbs|session_impl_\w+|session_display_\w+|session_submit\w*) \('
+        )
+        self.assertNotIn('-> presentation', body)
+
+    def test_web_update_frame_is_session_free(self):
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived runtime predates the separate UPDATE decoder.
+            self.assertNotIn(SRC / 'session_web_frame.c', session_units())
+            return
+        source = SRC / 'session_web_frame.c'
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
+        caller = tokens((SRC / 'session_web_update.c').read_text(encoding='utf-8'))
+        for name in ('session_web_frame_split', 'session_web_frame_decode'):
+            self.assertEqual(caller.count(f'{name} ('), 1)
+
+    def test_vault_request_preparation_is_shared_and_session_free(self):
+        source = SRC / 'session_vault_request.c'
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived runtime predates the shared vault request builder.
+            self.assertNotIn(source, session_units())
+            return
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
+        for name in ('session_extended.c', 'session_vault.c', 'session_services.c'):
+            caller = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('session_vault_prepare_request (', caller, name)
+        for name in ('session_menu.c', 'session_reading.c', 'session_web_request.c'):
+            caller = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('session_vault_children_request (', caller, name)
+            self.assertNotIn('= VAULT_CMD_CHILDREN', caller, name)
+
+    def test_batch_request_preparation_is_shared_and_session_free(self):
+        if not (SRC / 'runtime_queue.c').is_file():
+            # The archived pre-split runtime predates this shared interface.
+            self.assertNotIn(SRC / 'session_batch_request.c', session_units())
+            return
+        source = SRC / 'session_batch_request.c'
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+        for name in ('session_transfer.c', 'session_web_update.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('session_batch_start_copy (', body, name)
+            self.assertNotIn('batch_copy_begin (', body, name)
+
     def test_worker_completion_cannot_submit_work_or_own_sockets(self):
         source = SRC / 'runtime_completion.c'
         loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
@@ -776,6 +875,7 @@ class SessionBoundaries(unittest.TestCase):
             return
         for name, path in (
             ('vault_bridge.c', 'VAULT_REPLY_COMMAND'),
+            ('vault_bridge.c', 'VAULT_REPLY_BINARY'),
             ('board_mail.c', 'VAULT_REPLY_MAIL_CONTROL'),
             ('transfer_line.c', 'VAULT_REPLY_TRANSFER'),
         ):
@@ -783,7 +883,12 @@ class SessionBoundaries(unittest.TestCase):
             self.assertIn('vault_reply.h', reachable(source), name)
             body = tokens(source.read_text(encoding='utf-8'))
             self.assertRegex(body, rf'vault_error_line \( \w+ , {path} \)', name)
-        for name in ('mail_core.c', 'vault.c', 'vault_management_core.c'):
+        if (SRC / 'runtime_queue.c').is_file():  # After the worker adapter split.
+            adapter = SRC / 'download.c'
+            self.assertIn('vault_reply.h', reachable(adapter))
+            body = tokens(adapter.read_text(encoding='utf-8'))
+            self.assertRegex(body, r'vault_error_line \( \w+ , VAULT_REPLY_TRANSFER \)')
+        for name in ('mail_core.c', 'vault.c', 'vault_management_core.c', 'download_core.c'):
             self.assertNotIn('vault_reply.h', reachable(SRC / name), name)
 
     def test_vault_filters_are_independent_of_storage_and_sessions(self):
@@ -809,7 +914,7 @@ class SessionBoundaries(unittest.TestCase):
                 forbidden | {'session_internal.h', 'db_index.h', 'storage_sqlite.h'}
             )
         )
-        self.assertIn('vault_filter.h', reachable(SRC / 'vault.c'))
+        self.assertIn('vault_filter.h', reachable(SRC / 'vault_browse.c'))
 
     def test_member_field_rules_do_not_depend_on_profile_storage(self):
         source = SRC / 'member_fields.c'
@@ -934,10 +1039,196 @@ class SessionBoundaries(unittest.TestCase):
             return
         for target in VAULT_FILE_TARGETS:
             self.assertEqual(compile_recipe(target).count('src/vault_files.c'), 1, target)
-        allowed = {'vault_files.h', 'storage_sqlite.h'}
+        allowed = {'vault_files.h', 'vault_descriptor.h', 'storage_sqlite.h'}
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
         self.assertIn('vault_files.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_descriptor_operations_stay_in_storage(self):
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('CLOSE (', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
+            return
+        descriptor = SRC / 'vault_descriptor.h'
+        self.assertEqual(set(reachable(descriptor)) & PRIVATE_HEADERS, {'storage_sqlite.h'})
+        self.assertNotIn(descriptor.name, reachable(SRC / 'vault.h'))
+        self.assertNotIn(descriptor.name, reachable(SRC / 'vault_payload.c'))
+        for name in source_names('VAULT_SOURCES'):
+            source = ROOT / name
+            body = tokens(source.read_text(encoding='utf-8'))
+            self.assertNotRegex(
+                body, r'\b(?:_close|_commit|storage_close|storage_sync|close|fsync)\b'
+            )
+            if re.search(r'\bvault_(?:close|sync)_fd \(', body):
+                self.assertIn(descriptor.name, includes(source))
+
+    def test_vault_builds_match_fault_injection_units(self):
+        reference = compile_recipe('test-vault-core')
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertEqual(reference.count('src/vault.c'), 1)
+            return
+        # Fault injection must substitute included units, not also link them.
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        injected = [name.removeprefix('../') for name in includes(faults) if name.endswith('.c')]
+        linked = [
+            name
+            for name in compile_recipe('test-vault-publication')
+            if name.startswith('src/vault')
+        ]
+        units = injected + linked
+        self.assertEqual(len(units), len(set(units)))
+        expected = [name for name in reference if name.startswith('src/vault')]
+        self.assertCountEqual(expected, units)
+        self.assertEqual(source_names('VAULT_SOURCES'), expected)
+        self.assertNotIn('$(VAULT_SOURCES)', recipe_words('test-vault-publication'))
+        for target in VAULT_FILE_TARGETS:
+            if target == 'test-vault-publication':
+                continue
+            prerequisites = [
+                name
+                for line in make_lines()
+                if re.match(rf"^{re.escape(target)}\s*:", line)
+                for name in line.split('#', 1)[0].partition(':')[2].split()
+            ]
+            for words in (prerequisites, recipe_words(target)):
+                self.assertEqual(words.count('$(VAULT_SOURCES)'), 1, target)
+                actual = [name for name in vault_inputs(words) if name in units]
+                self.assertEqual(actual, expected, target)
+
+    def test_vault_index_owns_record_io_and_cache_progress(self):
+        operations = SRC / 'vault.c'
+        body = tokens(operations.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('static int apply_record (', body)
+            return
+        index = SRC / 'vault_index.c'
+        self.assertTrue(index.is_file())
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_index.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_index.c'), 1)
+        self.assertNotIn('vault_index.h', reachable(SRC / 'vault.h'))
+        self.assertIn('vault_index.h', reachable(operations))
+        denied = {'vault_access.h', 'vault_staging.h', 'vault_board_view.h', 'session.h'}
+        self.assertTrue(denied.isdisjoint(reachable(index)))
+        settings = tokens((SRC / 'vault_board_settings.c').read_text(encoding='utf-8'))
+        for caller in (body, settings):
+            for operation in ('begin', 'append_event'):
+                self.assertIn('vault_index_' + operation + ' (', caller)
+            self.assertNotRegex(caller, r'-> (?:broken|loaded|files_db|events_db)\b')
+            self.assertNotRegex(caller, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
+        self.assertIn('vault_index_append_entry (', body)
+        self.assertIn('vault_index_append_guide (', settings)
+
+    def test_vault_readers_share_visibility_without_writing_records(self):
+        operations = SRC / 'vault.c'
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn(
+                'VaultResult vault_list (', tokens(operations.read_text(encoding='utf-8'))
+            )
+            return
+        source = SRC / 'vault_browse.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_browse.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_browse.c'), 1)
+        for caller in (operations, source):
+            self.assertIn('vault_lookup.h', reachable(caller))
+        self.assertNotIn('vault_lookup.h', reachable(SRC / 'vault.h'))
+        self.assertNotIn('vault_staging.h', reachable(source))
+        body = tokens(source.read_text(encoding='utf-8'))
+        self.assertIn('vault_access_existing (', body)
+        self.assertIn('vault_filter_matches (', body)
+        self.assertIn('vault_board_page (', body)
+        self.assertIn('vault_payload_read (', body)
+        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_\w+) \(')
+
+    def test_existing_file_edits_cannot_register_new_files(self):
+        registration = SRC / 'vault.c'
+        original = tokens(registration.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('VaultResult vault_restore (', original)
+            return
+        source = SRC / 'vault_file_edit.c'
+        body = tokens(source.read_text(encoding='utf-8'))
+        for caller in (registration, source):
+            self.assertIn('vault_destination.h', reachable(caller))
+        self.assertNotIn('vault_destination.h', reachable(SRC / 'vault.h'))
+        for op in (
+            'hide',
+            'restore',
+            'category',
+            'reclaim',
+            'description',
+            'rename',
+            'owner',
+            'ascii',
+        ):
+            self.assertIn('VaultResult vault_' + op + ' (', body)
+            self.assertNotIn('VaultResult vault_' + op + ' (', original)
+        for op in (
+            'lock_destination',
+            'access_pair',
+            'access_property',
+            'access_reclaim',
+            'payload_restore',
+            'index_append_event',
+            'discard_file',
+        ):
+            self.assertIn('vault_' + op + ' (', body)
+        self.assertNotRegex(
+            body,
+            r'\b(?:db_at|journal_\w+|vault_index_append_entry|vault_stage_\w+|vault_quota_next) \(',
+        )
+
+    def test_vault_board_settings_own_policy_and_grant_checks(self):
+        files = SRC / 'vault.c'
+        operations = tokens(files.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('VaultResult vault_board_set (', operations)
+            return
+        source = SRC / 'vault_board_settings.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(
+                compile_recipe(target).count('src/vault_board_settings.c'), copies, target
+            )
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_board_settings.c'), 1)
+        self.assertNotIn('board_password.h', reachable(files))
+        self.assertIn('board_password.h', reachable(source))
+        self.assertIn('vault_access.h', reachable(source))
+        self.assertTrue({'session.h', 'vault_staging.h'}.isdisjoint(reachable(source)))
+        body = tokens(source.read_text(encoding='utf-8'))
+        for op in ('board_set', 'board_metadata', 'password', 'unlock', 'log_policy'):
+            self.assertIn('vault_' + op + ' (', body)
+            self.assertNotIn('vault_' + op + ' (', operations)
+        self.assertIn('vault_access_manage (', body)
+        self.assertIn('board_password_check (', body)
+        self.assertNotIn('vault_index_append_entry (', body)
+
+    def test_vault_snapshot_owns_offline_projection(self):
+        operations = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('vault_compact_index (', operations)
+            return
+        snapshot = SRC / 'vault_snapshot.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_snapshot.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_snapshot.c'), 1)
+        denied = {'vault_access.h', 'vault_staging.h', 'vault_board_view.h', 'session.h'}
+        self.assertTrue(denied.isdisjoint(reachable(snapshot)))
+        body = tokens(snapshot.read_text(encoding='utf-8'))
+        for name in ('vault_compact_index', 'vault_file_snapshot'):
+            self.assertIn(name + ' (', body)
+            self.assertNotIn(name + ' (', operations)
+        for source in ('vault_browse.c', 'vault_board_settings.c', 'vault_snapshot.c'):
+            content = tokens((SRC / source).read_text(encoding='utf-8'))
+            self.assertIn('vault_index_next_id (', content)
+        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_record_\w+) \(')
 
     def test_vault_payload_streams_borrow_descriptors_without_index_access(self):
         source = SRC / 'vault_payload.c'
@@ -961,6 +1252,32 @@ class SessionBoundaries(unittest.TestCase):
             body, r'\b(?:_?close|storage_close|storage_sync|_commit|fsync|vault_open) \('
         )
 
+    def test_vault_reservations_use_locked_state_and_live_events(self):
+        registration = SRC / 'vault.c'
+        original = tokens(registration.read_text(encoding='utf-8'))
+        if not (SRC / 'vault_files.c').exists():  # Historical quality baseline.
+            self.assertIn('vault_upload_finish (', original)
+            return
+        source = SRC / 'vault_upload.c'
+        for target in VAULT_FILE_TARGETS:
+            copies = 0 if target == 'test-vault-publication' else 1
+            self.assertEqual(compile_recipe(target).count('src/vault_upload.c'), copies, target)
+        faults = ROOT / 'tests' / 'test_vault_publication.c'
+        self.assertEqual(includes(faults).count('../src/vault_upload.c'), 1)
+        for caller in (registration, source):
+            self.assertIn('vault_live.h', reachable(caller))
+            self.assertIn('vault_access.h', reachable(caller))
+        for name in ('vault.h', 'vault_browse.c', 'vault_snapshot.c', 'vault_index.c'):
+            self.assertNotIn('vault_live.h', reachable(SRC / name))
+        body = tokens(source.read_text(encoding='utf-8'))
+        for op in ('status', 'write', 'write_block', 'finish', 'cancel', 'protocol'):
+            self.assertIn('VaultResult vault_upload_' + op + ' (', body)
+            self.assertNotIn('VaultResult vault_upload_' + op + ' (', original)
+        self.assertIn('VaultResult vault_upload_start_in (', original)
+        self.assertIn('vault_access_existing (', body)
+        self.assertIn('vault_index_append_event (', body)
+        self.assertNotRegex(body, r'\b(?:db_at|journal_\w+|vault_index_append_entry) \(')
+
     def test_vault_staging_keeps_index_and_authorization_in_the_caller(self):
         source = SRC / 'vault_staging.c'
         journal = SRC / 'vault.c'
@@ -973,18 +1290,25 @@ class SessionBoundaries(unittest.TestCase):
             self.assertEqual(compile_recipe(target).count('src/vault_staging.c'), copies, target)
         faults = ROOT / 'tests' / 'test_vault_publication.c'
         self.assertEqual(includes(faults).count('../src/vault_staging.c'), 1)
-        allowed = {'vault_staging.h', 'vault_files.h', 'vault_payload.h', 'storage_sqlite.h'}
+        allowed = {
+            'vault_staging.h',
+            'vault_files.h',
+            'vault_descriptor.h',
+            'vault_payload.h',
+            'storage_sqlite.h',
+        }
         forbidden = (PRIVATE_HEADERS - allowed) | {'session_internal.h', 'session.h'}
         self.assertTrue(set(reachable(source)).isdisjoint(forbidden))
-        self.assertIn('vault_staging.h', reachable(journal))
-        body = tokens(journal.read_text(encoding='utf-8'))
-        for operation in (
-            'vault_create_payload',
-            'vault_link_upload',
-            'vault_payload_resume',
-            'vault_remove_payload',
-        ):
-            self.assertNotIn(operation + ' (', body)
+        for caller in (journal, SRC / 'vault_upload.c', SRC / 'vault_file_edit.c'):
+            self.assertIn('vault_staging.h', reachable(caller))
+            body = tokens(caller.read_text(encoding='utf-8'))
+            for operation in (
+                'vault_create_payload',
+                'vault_link_upload',
+                'vault_payload_resume',
+                'vault_remove_payload',
+            ):
+                self.assertNotIn(operation + ' (', body)
 
     def test_vault_disk_usage_has_no_journal_or_session_state(self):
         source = SRC / 'vault_disk_usage.c'
@@ -1033,7 +1357,7 @@ class SessionBoundaries(unittest.TestCase):
         headers = set(reachable(source))
         self.assertTrue(headers.isdisjoint(forbidden))
         self.assertIn('vault_access.h', headers)
-        self.assertIn('vault_board_view.h', reachable(journal))
+        self.assertIn('vault_board_view.h', reachable(SRC / 'vault_browse.c'))
 
     def test_vault_catalog_has_no_storage_or_session_dependency(self):
         source = SRC / 'vault_catalog.c'

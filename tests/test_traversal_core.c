@@ -105,6 +105,14 @@ static void checkpoints(void) {
     memset(path + 6, 'x', 48);
     path[54] = 0;
     assert(check_traversal_select(&a, path, 1) == 2 && strlen(a.key) == 48);
+    assert(check_traversal_select(&a, "FILES ", 1) == 2 && !*a.key);
+    for (unsigned byte = 1; byte <= 255; byte++) {
+        path[53] = (char)byte;
+        unsigned expected = byte < 32 || byte == 127 || byte == '|' ? 3 : 2;
+        assert(check_traversal_select(&a, path, 1) == expected);
+        assert(expected == 3 ? !*a.key : !strcmp(a.key, path + 6));
+    }
+    path[53] = 'x';
     path[54] = 'x';
     path[55] = 0;
     assert(check_traversal_select(&a, path, 1) == 3);

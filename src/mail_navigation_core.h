@@ -10,12 +10,12 @@ typedef struct {
     uint32_t current, cursor, delete_id;
     int reading;
     MailListMode filter;
-    char query[81];
+    char query[MAIL_FILTER_BYTES + 1];
 } MailNavigation;
 typedef struct {
     MailListMode filter;
     uint32_t cursor;
-    char query[81];
+    char query[MAIL_FILTER_BYTES + 1];
 } MailListing;
 
 /* Failed selection leaves state intact. Adapter validates NEWS date syntax.

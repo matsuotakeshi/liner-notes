@@ -6,6 +6,8 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_vault_request.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "chat.h"
 #include <stdio.h>
@@ -141,11 +143,24 @@ static void finish_editing(Session *s) {
     session_impl_undo_clear(s);
 }
 
+/* Only /EDITOR BETA inside a draft keeps the current position. */
+static int editor_select_mode(SessionEditor *editor, const char *name, uint32_t beta_at) {
+    int line = !strcmp(name, "LINE");
+    if (!line && strcmp(name, "BETA")) {
+        return 0;
+    }
+    editor->editor_line = line;
+    editor->editor_input = RT_EDITOR_IDLE;
+    editor->editor_at = line ? 1 : beta_at;
+    return 1;
+}
+
+int session_editor_set_mode(SessionEditor *editor, const char *name) {
+    return editor_select_mode(editor, name, 1);
+}
+
 int session_impl_editor_mode_command(Session *s, char *line) {
-    if (!strcmp(line, "EDITOR LINE") || !strcmp(line, "EDITOR BETA")) {
-        rtbbs(s)->editor.editor_line = !strcmp(line, "EDITOR LINE");
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        rtbbs(s)->editor.editor_at = 1;
+    if (!strncmp(line, "EDITOR ", 7) && session_editor_set_mode(&rtbbs(s)->editor, line + 7)) {
         editor_mode_notice(s);
         return 1;
     }
@@ -236,7 +251,7 @@ int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
         BoardRequest q = {0};
         q.op = '&';
         q.action = 'M';
-        if (strlen(line) > 80 || !session_impl_safe_text(line)) {
+        if (!bounded_text_line(line, 80)) {
             session_impl_emit(s, "ERR memo\r\n");
             return 1;
         }
@@ -293,7 +308,7 @@ static void editor_chat_request(Session *s, char action, const char *argument) {
         }
     } else if (action == 'M') {
         const char *memo = argument;
-        if (strlen(memo) > 80 || !session_impl_safe_text(memo)) {
+        if (!bounded_text_line(memo, 80)) {
             session_impl_emit(s, "ERR command\r\n");
             return;
         }
@@ -339,12 +354,11 @@ static void save_document(Session *s) {
     SessionEditor *editor = &rtbbs(s)->editor;
     BoardRequest *draft = &editor->draft;
     if (draft->op == 'Y') {
-        if (strlen(draft->body) > 8192) {
+        BoardRequest q;
+        if (!session_vault_pack_guide(&q, draft, draft->title, VAULT_CATEGORY_BYTES)) {
             session_impl_emit(s, "ERR profile text\r\n");
             return;
         }
-        BoardRequest q = *draft;
-        snprintf(q.body, sizeof(q.body), "%.48s|%.8192s", draft->title, draft->body);
         session_impl_submit(s, &q);
         return;
     }
@@ -513,28 +527,25 @@ static void editor_confirm_answer(Session *s, const char *line) {
 }
 
 static int editor_controls(Session *s, const char *line) {
-    if (!strcmp(line, "/E") || !strcmp(line, "/EDITOR LINE")) {
-        rtbbs(s)->editor.editor_line = 1;
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        rtbbs(s)->editor.editor_at = 1;
+    SessionEditor *editor = &rtbbs(s)->editor;
+    const char *mode = NULL;
+    if (!strcmp(line, "/E")) {
+        mode = "LINE";
+    } else if (!strncmp(line, "/EDITOR ", 8)) {
+        mode = line + 8;
+    }
+    if (mode && editor_select_mode(editor, mode, editor->editor_at)) {
         editor_mode_notice(s);
         return 1;
     }
-    if (!strcmp(line, "/EDITOR BETA")) {
-        rtbbs(s)->editor.editor_line = 0;
-        rtbbs(s)->editor.editor_input = RT_EDITOR_IDLE;
-        editor_mode_notice(s);
-        return 1;
-    }
-    if (!strcmp(line, "/?") ||
-        (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line, "?"))) {
+    const int idle_line = editor->editor_line && editor->editor_input == RT_EDITOR_IDLE;
+    if (!strcmp(line, "/?") || (idle_line && !strcmp(line, "?"))) {
         session_rtbbs_help_inline(s, "EDITOR", 0);
         return 1;
     }
-    if (!strcmp(line, "/M") ||
-        (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line, "M"))) {
-        const int numbers = !rtbbs(s)->editor.editor_numbers;
-        rtbbs(s)->editor.editor_numbers = numbers;
+    if (!strcmp(line, "/M") || (idle_line && !strcmp(line, "M"))) {
+        const int numbers = !editor->editor_numbers;
+        editor->editor_numbers = numbers;
         if (!session_rtbbs_display_available(s) ||
             !session_display_emit_menu(s, DISPLAY_EDITOR_NUMBERING,
                                        &(DisplayMenuView){.editor_numbers = numbers})) {
@@ -545,7 +556,7 @@ static int editor_controls(Session *s, const char *line) {
     }
     if (!strcmp(line, "/N")) {
         session_impl_edit_apply(s, EDITOR_CLEAR, 0, 0, NULL);
-        rtbbs(s)->editor.editor_at = 1;
+        editor->editor_at = 1;
         return 1;
     }
     return 0;

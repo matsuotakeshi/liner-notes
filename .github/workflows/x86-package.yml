@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - if: ${{ inputs.mode == 'package' }}
-        run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
+        run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssh-dev libssl-dev
       - if: ${{ inputs.mode == 'package' }}
         env:
           TARGET: ${{ inputs.target }}
@@ -41,7 +41,8 @@ jobs:
           if [[ "$TARGET" == freebsd14-i386 ]]; then
             make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime
           else
-            make -j2 CC=clang LDFLAGS=-static SQLITE_CFLAGS= "SQLITE_LIBS=-lsqlite3 -lm" runtime
+            # Static link-test peer only. Never a distribution runtime.
+            make -j2 CC=clang LDFLAGS=-static SSH_CFLAGS= SSH_LIBS= SQLITE_CFLAGS= "SQLITE_LIBS=-lsqlite3 -lm" runtime
           fi
           mkdir -p build
           python3 tests/test_x86_database.py seed ./runtime --output build/x86-amd64-backup.tar.gz
@@ -129,7 +130,7 @@ jobs:
         with:
           pattern: liner-notes-*-i?86-packages
           path: candidates
-      - run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
+      - run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssh-dev libssl-dev
       - name: Reopen the returned databases with the same source on amd64
         env:
           TARGET: ${{ inputs.target }}

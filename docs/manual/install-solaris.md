@@ -83,7 +83,12 @@ Doorを有効にするときは同じビルドの排他helperを本体と一緒�
 
 `Solaris IPS Package CI`はレビュー済みmainをSolaris 11.4 x86-64でビルドし、`.p5p`を一時IPSイメージへ導入してBBS本体・管理ツールを試します。成功した実行はパッケージと、版・ソースSHA・SHA-256を記録した `SOLARIS-PACKAGE.json` を保存します。公開済みv0.75の配布物とは別の候補です。
 
-パッケージの管理範囲は `/opt/liner-notes` です。稼働設定は同梱の `share/liner-notes/config/*.sample` から必要なものだけを `/etc/liner-notes` にコピーします。データ、アカウント、SMF登録は別途準備します。サイト固有のメニュー・HELPなどは管理領域外に置いて設定から参照します。Pythonは候補のビルドに使ったシステム側の絶対パスが必要です。標準候補に内蔵SSHと認証付きDoor隔離は含めません。
+パッケージの管理範囲は `/opt/liner-notes` です。稼働設定は同梱の `share/liner-notes/config/*.sample` から必要なものだけを `/etc/liner-notes` にコピーします。データ、アカウント、SMF登録は別途準備します。サイト固有のメニュー・HELPなどは管理領域外に置いて設定から参照します。Pythonは候補のビルドに使ったシステム側の絶対パスが必要です。0.78の標準候補に内蔵SSHと認証付きDoor隔離は含めません。
+
+v0.79以降は標準で内蔵SSHを組み込みます。構築時は64ビット版libssh 0.10以上の開発ファイルとpkg-config、
+実行時には同じABIの共有ライブラリが必要です。IPSにCI専用のlibsshは同梱しません。
+導入先で `ldd /opt/liner-notes/sbin/liner-notes` のlibssh解決先を確認してください。
+認証付きDoor隔離の対応範囲は変わりません。
 
 Solaris IPSの実機試験では、Solaris 11.4 CBE x86-64の隔離イメージでアーカイブの
 導入と削除、導入済みBBSでの記事操作、管理ツール起動、SMF定義の構文、削除時の

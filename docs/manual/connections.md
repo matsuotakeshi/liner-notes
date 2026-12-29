@@ -116,8 +116,19 @@ If the connection closes at a password prompt, check that your Telnet client ans
 
 ## 内蔵SSHとの区別
 
-0.75の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
-BBS会員のパスワード・公開鍵で認証します。既存のOS sshdは独立して運用できます。
+v0.79以降の標準ビルドは内蔵SSHを含みます。インストールや更新だけでは待受を開始しません。
+局が専用ホスト秘密鍵とポートを設定すると、会員はBBSのIDとパスワードでログインできます。
+会員側の鍵の作成や登録は不要です。局が `--ssh-member-keys` を指定した場合は公開鍵も併用できます。
+OSのsshdやOSアカウントの設定は変わりません。
+
+例えば局がループバックで2223番を設定した場合、同じホストから
+`ssh -tt -o PreferredAuthentications=password -p 2223 alice@127.0.0.1`
+で接続できます。`alice` は会員IDに置き換えます。初回は局のホスト鍵の指紋を確認し、
+パスワードは接続後の入力欄で入力します。
+
+Starting with v0.79, standard builds include SSH. The listener stays off until the operator
+configures a dedicated host key and port. Sign in with your BBS ID and password.
+Member keys are optional. The BBS does not change OS accounts or the system SSH service.
 
 会員公開鍵一覧には、会員の内部番号と公開鍵のSHA-256指紋を空白で区切って1行ずつ書きます。指紋は小文字の16進数64桁です。行末のコメントは空白の後に `#` で始めます。一致した行より後に書式の誤りがあっても、一覧全体で認証を拒否します。
 
@@ -131,7 +142,7 @@ The built-in SSH service rejects a login if the account is revoked during authen
 画面サイズの変更には既存の端末のサイズ変更通知を使います。2つ目のセッションや
 端末の再割り当て、OSコマンドの実行、SFTP、ポート転送は利用できません。
 
-FreeBSD portsでは `SSH` オプションで有効にします。同梱のFreeBSD pkgの構成は
+FreeBSD Portsの `SSH` オプションはv0.79から既定で有効です。同梱のFreeBSD pkgの構成は
 [FreeBSDへの導入](install-freebsd.md#install-package)を参照してください。RPMとDEBはlibsshを使って構築します。
 詳細な構築・設定・OS別の検証はリポジトリ内の `docs/development/ssh/SSH_TRANSPORT.md` を参照してください。
 

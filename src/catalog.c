@@ -101,18 +101,6 @@ static int parse_acl(char *p, Acl *a) {
     return a->count > 0;
 }
 
-static int board_text(const char *text, size_t capacity) {
-    if (strlen(text) >= capacity) {
-        return 0;
-    }
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (*p < 32 || *p == 127 || *p == '|') {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 typedef enum { BOARD_FILE, BOARD_CHANGE } BoardSource;
 
 /* Files allow forward references. Online changes and journal replay use the live hierarchy. */
@@ -152,8 +140,8 @@ static int parse_board(char *line, BoardSource source, Board *board, uint32_t *n
         !decimal_bounded_field(part[1], 0, CATALOG_MAX, &parent) ||
         !board_parent(source, id, parent) || strlen(part[2]) >= sizeof(board->read_text) ||
         strlen(part[3]) >= sizeof(board->write_text) || !*part[4] ||
-        !board_text(part[4], sizeof(board->title)) ||
-        !board_text(description, sizeof(board->description))) {
+        !bounded_text_pipe_field(part[4], sizeof(board->title) - 1) ||
+        !bounded_text_pipe_field(description, sizeof(board->description) - 1)) {
         return 0;
     }
     memset(board, 0, sizeof(*board));

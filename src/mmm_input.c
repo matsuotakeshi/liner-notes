@@ -253,6 +253,10 @@ int mmm_ui_text_valid(const char *text, size_t limit) {
     return 1;
 }
 
+int mmm_filer_field_valid(const char *value, size_t limit) {
+    return mmm_ui_text_valid(value, limit) && !strchr(value, '|');
+}
+
 MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_file) {
     static const struct {
         const char *verb;
@@ -282,17 +286,19 @@ MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_
         valid = mmm_number(argument, &id);
         break;
     case MMM_FILE_FIND:
-        valid =
-            *argument && mmm_ui_text_valid(argument, MMM_FILE_FILTER_MAX) && !strchr(argument, '|');
+        valid = *argument && mmm_filer_field_valid(argument, MMM_FILE_FILTER_MAX);
         break;
     case MMM_FILE_UNLOCK:
-        valid = mmm_ui_text_valid(argument, MMM_FILE_PATH_MAX) && !strchr(argument, '|');
+        valid = mmm_filer_field_valid(argument, MMM_FILE_PATH_MAX);
         break;
     case MMM_FILE_PUT:
     case MMM_FILE_RESUME:
     case MMM_FILE_PUT_BATCH:
-        valid = mmm_ui_text_valid(argument, MMM_FILE_UPLOAD_MAX) &&
-                (!strchr(argument, '|') || (action == MMM_FILE_PUT && single_file));
+        if (action == MMM_FILE_PUT && single_file) {
+            valid = mmm_ui_text_valid(argument, MMM_FILE_UPLOAD_MAX);
+        } else {
+            valid = mmm_filer_field_valid(argument, MMM_FILE_UPLOAD_MAX);
+        }
         break;
     default:
         break;

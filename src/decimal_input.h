@@ -17,12 +17,12 @@
  * @param[out] out Receives the value only on success.
  * @return Borrowed pointer to the first non-digit, or NULL for absent or out-of-range digits.
  */
-static inline const char *decimal_prefix(const char *text, uint32_t minimum, uint32_t maximum,
-                                         uint32_t *out) {
+static inline const char *decimal_prefix64(const char *text, uint64_t minimum, uint64_t maximum,
+                                           uint64_t *out) {
     if (*text < '0' || *text > '9') {
         return NULL;
     }
-    uint32_t value = 0;
+    uint64_t value = 0;
     do {
         unsigned digit = (unsigned)(*text - '0');
         if (value > maximum / 10 || (value == maximum / 10 && digit > maximum % 10)) {
@@ -36,6 +36,18 @@ static inline const char *decimal_prefix(const char *text, uint32_t minimum, uin
     }
     *out = value;
     return text;
+}
+
+/** Keep the command and cursor API narrow. Check the inclusive upper bound
+ * before converting or publishing the parsed value. */
+static inline const char *decimal_prefix(const char *text, uint32_t minimum, uint32_t maximum,
+                                         uint32_t *out) {
+    uint64_t value;
+    const char *end = decimal_prefix64(text, minimum, maximum, &value);
+    if (end) {
+        *out = (uint32_t)value;
+    }
+    return end;
 }
 
 /**

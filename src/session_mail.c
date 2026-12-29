@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "content_limits.h"
 #include "menu.h"
@@ -381,7 +382,7 @@ static void mail_compose_answer(Session *s, const char *line) {
         return;
     }
     if (state->mail_input == MAIL_INPUT_RECIPIENT) {
-        if (!*line || strlen(line) > 32 || !session_impl_safe_text(line)) {
+        if (!*line || !bounded_text_line(line, 32)) {
             session_impl_emit(s, "ERR command\r\n");
             return;
         }
@@ -389,7 +390,7 @@ static void mail_compose_answer(Session *s, const char *line) {
         state->mail_input = MAIL_INPUT_SUBJECT;
         return;
     }
-    if (!*line || strlen(line) > 80 || !session_impl_safe_text(line)) {
+    if (!*line || !bounded_text_line(line, 80)) {
         session_impl_emit(s, "ERR title 1..80 bytes, no controls\r\n");
         return;
     }
@@ -447,7 +448,7 @@ static MailCommandResult mail_send(Session *s, BoardRequest *q, const char *arg)
         rtbbs(s)->mail_state.mail_input = MAIL_INPUT_SUBJECT;
         return MAIL_HANDLED;
     }
-    if (strlen(space + 1) > 80 || !session_impl_safe_text(space + 1)) {
+    if (!bounded_text_line(space + 1, 80)) {
         return MAIL_INVALID;
     }
     strcpy(q->title, space + 1);
@@ -489,8 +490,7 @@ static MailCommandResult mail_message(Session *s, BoardRequest *q, const char *l
         return MAIL_INVALID;
     }
     q->number = id;
-    if (q->action == 'Q' && *tail == ' ' && strlen(tail + 1) <= 80 &&
-        session_impl_safe_text(tail + 1)) {
+    if (q->action == 'Q' && *tail == ' ' && bounded_text_line(tail + 1, 80)) {
         strcpy(q->title, tail + 1);
     } else if (*tail) {
         return MAIL_INVALID;

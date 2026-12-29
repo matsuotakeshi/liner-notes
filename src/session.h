@@ -1,5 +1,6 @@
 #ifndef SESSION_H
 #define SESSION_H
+#include "app_limits.h"
 #include "connector_core.h"
 #include "display_resources.h"
 #include <stddef.h>
@@ -26,8 +27,8 @@ typedef struct {
     void (*restore_charset)(void *context, TerminalEncoding saved);
     uint64_t session_limit_at; /* Monotonic milliseconds; zero means unlimited. */
     int door;
-    char upload_description[241];
-    char upload_filename[101];
+    char upload_description[VAULT_DESCRIPTION_BYTES + 1];
+    char upload_filename[VAULT_NAME_BYTES + 1];
     int upload_batch;
     unsigned transfer_protocol;
     unsigned zmodem_protocol;

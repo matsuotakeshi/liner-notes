@@ -1,4 +1,5 @@
 #include "transfer_line.h"
+#include "download_line.h"
 #include "vault_reply.h"
 #include <assert.h>
 #include <stdio.h>
@@ -40,6 +41,61 @@ static VaultResult fake(void *context, const Principal *p, const TransferRequest
         sample_digest(r->entry.sha256);
     }
     return VAULT_OK;
+}
+
+static VaultResult status_reply(void *context, const Principal *p, const TransferRequest *q,
+                                TransferReply *reply) {
+    assert(p && q->operation == TRANSFER_STATUS && q->id == 7);
+    reply->upload.state = *(const int *)context;
+    reply->upload.size = 12;
+    reply->upload.received = 9;
+    sample_digest(reply->upload.sha256);
+    return VAULT_OK;
+}
+
+static void upload_states(const Principal *actor) {
+    static const struct {
+        int state;
+        const char *line;
+    } cases[] = {
+        {VAULT_UPLOAD_ACTIVE, "UPLOADSTATUS 7 ACTIVE 9 12 " EXAMPLE_HASH "\r\n"},
+        {VAULT_UPLOAD_COMMITTED, "UPLOADSTATUS 7 COMMITTED 9 12 " EXAMPLE_HASH "\r\n"},
+        {VAULT_UPLOAD_CANCELLED, "UPLOADSTATUS 7 CANCELLED 9 12 " EXAMPLE_HASH "\r\n"},
+        {-1, "UPLOADSTATUS 7 CANCELLED 9 12 " EXAMPLE_HASH "\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        int state = cases[i].state;
+        TransferBackend backend = {&state, status_reply};
+        char line[128];
+        transfer_line_execute(backend, actor, "FILESTATUS 7", line, sizeof(line));
+        assert(!strcmp(line, cases[i].line));
+    }
+}
+
+static void upload_acknowledgements(const Principal *actor) {
+    static const struct {
+        const char *command;
+        const char *line;
+    } cases[] = {{"FILEPUT 7 0 /wA=", "RECEIVED 7 2\r\n"},
+                 {"FILEPUTBLOCK 7 0 /wA=", "RECEIVED 7 2\r\n"},
+                 {"FILECANCEL 7", "UPLOAD CANCELLED 7\r\n"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int calls = 0;
+        TransferBackend backend = {&calls, fake};
+        size_t full = strlen(cases[i].line) + 1;
+        for (size_t cap = 0; cap <= full; cap++) {
+            char line[64];
+            memset(line, '!', sizeof(line));
+            uint32_t started = 42;
+            assert(transfer_line_result(backend, actor, cases[i].command, line, cap, &started) ==
+                   VAULT_OK);
+            assert(!started && line[cap] == '!');
+            if (cap) {
+                assert(!memcmp(line, cases[i].line, cap - 1) && !line[cap - 1]);
+            }
+        }
+        assert((size_t)calls == full + 1);
+    }
 }
 
 static VaultResult reject_status(void *context, const Principal *p, const TransferRequest *q,
@@ -123,12 +179,261 @@ static void check_frames(const Principal *actor) {
     assert(calls == 4);
 }
 
+typedef struct {
+    TransferOperation operation;
+    size_t bytes;
+    unsigned calls;
+} ExpectedRequest;
+
+/* Denial distinguishes a well-formed request from a parser rejection. */
+static VaultResult inspect_request(void *context, const Principal *actor, const TransferRequest *q,
+                                   TransferReply *reply) {
+    ExpectedRequest *expected = context;
+    (void)reply;
+    assert(actor && q->operation == expected->operation && q->count == expected->bytes);
+    expected->calls++;
+    return VAULT_DENIED;
+}
+
+static void command_shapes(const Principal *actor) {
+    static const struct {
+        const char *line;
+        TransferOperation operation;
+        size_t count;
+    } cases[] = {{"FILECHECK -", TRANSFER_CHECK, 0},
+                 {"FILESTART 2 " EXAMPLE_HASH " eA== -", TRANSFER_START, 0},
+                 {"FILESTARTIN 2 " EXAMPLE_HASH " eA== - Y2F0", TRANSFER_START, 0},
+                 {"FILEMETA 7", TRANSFER_INFO, 0},
+                 {"FILEGET 7 5", TRANSFER_READ, 768},
+                 {"FILEGETBLOCK 7 5", TRANSFER_READ, 65536},
+                 {"FILEPUT 7 5 /wA=", TRANSFER_WRITE, 2},
+                 {"FILEPUTBLOCK 7 5 /wA=", TRANSFER_WRITE, 2},
+                 {"FILESTATUS 7", TRANSFER_STATUS, 0},
+                 {"FILEFINISH 7", TRANSFER_FINISH, 0},
+                 {"FILECANCEL 7", TRANSFER_CANCEL, 0}};
+    char out[64];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ExpectedRequest expected = {cases[i].operation, cases[i].count, 0};
+        TransferBackend backend = {&expected, inspect_request};
+        const char *line = cases[i].line;
+        char altered[128];
+        assert(transfer_line_command(line));
+        assert(transfer_line_result(backend, actor, line, out, sizeof(out), NULL) == VAULT_DENIED);
+        snprintf(altered, sizeof(altered), "%s extra", line);
+        assert(transfer_line_result(backend, actor, altered, out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+        strcpy(altered, line);
+        *strrchr(altered, ' ') = 0;
+        assert(transfer_line_command(altered));
+        assert(transfer_line_result(backend, actor, altered, out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+        strcpy(altered, line);
+        *strchr(altered, ' ') = '\t';
+        assert(!transfer_line_command(altered));
+        assert(transfer_line_result(backend, actor, altered, out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+        assert(expected.calls == 1);
+    }
+}
+
+/* Leading zeroes count toward the line limit even though the file ID is 7.
+ * The caller owns the entire line, including separators and the final NUL. */
+static void request_boundaries(const Principal *actor) {
+    static char line[90002];
+    static char original[sizeof(line)];
+    const char prefix[] = "FILEPUTBLOCK ";
+    const char suffix[] = "7 0005 /wA=";
+    ExpectedRequest expected = {TRANSFER_WRITE, 2, 0};
+    TransferBackend backend = {&expected, inspect_request};
+    char out[64];
+    for (size_t length = 89999; length <= 90001; length++) {
+        memset(line, '0', length);
+        memcpy(line, prefix, sizeof(prefix) - 1);
+        memcpy(line + length - (sizeof(suffix) - 1), suffix, sizeof(suffix));
+        memcpy(original, line, length + 1);
+        VaultResult status = transfer_line_result(backend, actor, line, out, sizeof(out), NULL);
+        assert(status == (length <= 90000 ? VAULT_DENIED : VAULT_INVALID));
+        assert(!memcmp(line, original, length + 1));
+    }
+    assert(expected.calls == 2);
+    const char *bad[] = {"FILEPUTBLOCK 7x 5 /wA=",
+                         "FILEPUTBLOCK 7 5x /wA=",
+                         "FILEPUTBLOCK 7  5 /wA=",
+                         "FILEPUTBLOCK 7 5 /wA= ",
+                         "FILESTARTIN 2x " EXAMPLE_HASH " eA== - Y2F0",
+                         "FILESTARTIN 2 " EXAMPLE_HASH " eA== -x Y2F0",
+                         "FILESTARTIN 2 " EXAMPLE_HASH " eA==  Y2F0"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        assert(transfer_line_result(backend, actor, bad[i], out, sizeof(out), NULL) ==
+               VAULT_INVALID);
+    }
+    assert(expected.calls == 2);
+}
+
+/* The limits apply to decoded text. Only valid frames reach the denying backend. */
+static void start_text_limits(const Principal *actor) {
+    ExpectedRequest expected = {TRANSFER_START, 0, 0};
+    TransferBackend backend = {&expected, inspect_request};
+    char name[137];
+    char description[325];
+    for (size_t i = 0; i < 132; i += 4) {
+        memcpy(name + i, "YWFh", 4);
+    }
+    for (size_t i = 0; i < 320; i += 4) {
+        memcpy(description + i, "YWFh", 4);
+    }
+    char line[640];
+    char out[64];
+    for (unsigned i = 0; i < 4; i++) {
+        strcpy(name + 132, (i & 1) ? "YWE=" : "YQ==");    /* 101 or 100 bytes */
+        strcpy(description + 320, (i & 2) ? "YQ==" : ""); /* 241 or 240 bytes */
+        snprintf(line, sizeof(line), "FILESTART 2 " EXAMPLE_HASH " %s %s", name, description);
+        VaultResult result = transfer_line_result(backend, actor, line, out, sizeof(out), NULL);
+        assert(result == (i == 0 ? VAULT_DENIED : VAULT_INVALID));
+        assert(expected.calls == 1);
+    }
+}
+
+/* Encode zero bytes with canonical Base64 padding, including a partial quartet. */
+static void upload_limits(const Principal *actor) {
+    static char line[90001];
+    static const struct {
+        const char *prefix;
+        size_t limit;
+    } cases[] = {{"FILEPUT 7 0 ", 672}, {"FILEPUTBLOCK 7 0 ", 65536}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ExpectedRequest expected = {TRANSFER_WRITE, cases[i].limit, 0};
+        TransferBackend backend = {&expected, inspect_request};
+        strcpy(line, cases[i].prefix);
+        char *payload = line + strlen(line);
+        for (size_t bytes = cases[i].limit; bytes <= cases[i].limit + 1; bytes++) {
+            size_t encoded = (bytes + 2) / 3 * 4;
+            size_t padding = (3 - bytes % 3) % 3;
+            memset(payload, 'A', encoded);
+            memset(payload + encoded - padding, '=', padding);
+            payload[encoded] = 0;
+            char out[64];
+            VaultResult result = transfer_line_result(backend, actor, line, out, sizeof(out), NULL);
+            assert(result == (bytes == cases[i].limit ? VAULT_DENIED : VAULT_INVALID));
+            assert(expected.calls == 1);
+        }
+    }
+}
+
+static VaultResult check_upload_bytes(void *context, const Principal *actor,
+                                      const TransferRequest *q, TransferReply *reply) {
+    unsigned *calls = context;
+    (void)reply;
+    assert(actor && q->operation == TRANSFER_WRITE && q->count == 6145);
+    for (size_t i = 0; i < 3072; i++) {
+        assert(q->bytes[i] == 0 && q->bytes[i + 3072] == 255);
+    }
+    assert(q->bytes[6144] == 1);
+    (*calls)++;
+    return VAULT_DENIED;
+}
+
+static void upload_quartets(const Principal *actor) {
+    char line[8300] = "FILEPUTBLOCK 7 0 ";
+    char *body = line + strlen(line);
+    memset(body, 'A', 4096);
+    memset(body + 4096, '/', 4096);
+    strcpy(body + 8192, "AQ==");
+    unsigned calls = 0;
+    TransferBackend backend = {&calls, check_upload_bytes};
+    char out[64];
+    assert(transfer_line_result(backend, actor, line, out, sizeof(out), NULL) == VAULT_DENIED);
+    /* Mid-stream padding, a damaged later group, whitespace and nonzero
+     * pad bits must never publish a partially decoded request. */
+    static const struct {
+        size_t index;
+        char value;
+    } bad[] = {{4095, '='}, {4096, '\t'}, {8100, '!'}, {8191, '='}, {8193, 'R'}, {8195, '\n'}};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char *at = body + bad[i].index;
+        char saved = *at;
+        *at = bad[i].value;
+        assert(transfer_line_result(backend, actor, line, out, sizeof(out), NULL) == VAULT_INVALID);
+        assert(!strcmp(out, "ERR vault syntax\r\n"));
+        *at = saved;
+    }
+    assert(calls == 1);
+}
+
+static VaultResult read_ff(void *context, const Principal *actor, const TransferRequest *q,
+                           TransferReply *reply) {
+    size_t count = *(size_t *)context;
+    assert(actor && q->operation == TRANSFER_READ && q->count == VAULT_BLOCK);
+    assert(count <= sizeof(reply->bytes));
+    memset(reply->bytes, 0xff, count);
+    reply->count = count;
+    return VAULT_OK;
+}
+
+/* A short destination receives the same NUL-terminated prefix, including
+ * partial quartets or a lone CR. No byte outside capacity may change. */
+static void block_replies(const Principal *actor) {
+    static char out[90001];
+    static char expected[90001];
+    const size_t lengths[] = {0, 1, 2, 3, 3071, 3072, 3073, VAULT_BLOCK - 1, VAULT_BLOCK};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        size_t count = lengths[i];
+        TransferBackend backend = {&count, read_ff};
+        int header = snprintf(expected, sizeof(expected), "FILEDATA 7 5 %zu ", count);
+        assert(header > 0);
+        char *body = expected + header;
+        size_t encoded = (count + 2) / 3 * 4;
+        memset(body, '/', encoded);
+        if (!count) {
+            strcpy(body, "-");
+        } else if (count % 3) {
+            strcpy(body + encoded - 4, count % 3 == 1 ? "/w==" : "//8=");
+        } else {
+            body[encoded] = 0;
+        }
+        strcat(body, "\r\n");
+        size_t length = strlen(expected);
+        const size_t limits[] = {0,
+                                 1,
+                                 12,
+                                 19,
+                                 20,
+                                 21,
+                                 4096,
+                                 4116,
+                                 length - 2,
+                                 length - 1,
+                                 length,
+                                 length + 1,
+                                 sizeof(out) - 1};
+        for (size_t j = 0; j < sizeof(limits) / sizeof(limits[0]); j++) {
+            size_t capacity = limits[j];
+            memset(out, '!', sizeof(out));
+            assert(transfer_line_result(backend, actor, "FILEGETBLOCK 7 5", out, capacity, NULL) ==
+                   VAULT_OK);
+            assert(out[capacity] == '!');
+            if (capacity) {
+                size_t used = capacity > length ? length : capacity - 1;
+                assert(!memcmp(out, expected, used) && !out[used]);
+            }
+        }
+    }
+}
+
 int main(void) {
     int calls = 0;
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
     rejected_transfers(&p);
+    upload_states(&p);
+    upload_acknowledgements(&p);
     check_frames(&p);
+    command_shapes(&p);
+    request_boundaries(&p);
+    start_text_limits(&p);
+    upload_limits(&p);
+    upload_quartets(&p);
+    block_replies(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
     /* The runtime routes metadata, mail and administration separately. */
@@ -141,6 +446,30 @@ int main(void) {
     assert(!transfer_line_file_id("7 "));
     assert(!transfer_line_file_id("0"));
     assert(!transfer_line_file_id(""));
+    const char *tickets[] = {"FILEOPEN", "FILEFETCH", "FILEFETCHBLOCK", "FILEDONE", "FILEABORT"};
+    for (size_t i = 0; i < sizeof(tickets) / sizeof(tickets[0]); i++) {
+        char line[64];
+        assert(transfer_line_command(tickets[i]));
+        DownloadLine bare = download_line_match(tickets[i]);
+        assert(bare.verb != DOWNLOAD_OTHER && !bare.arguments);
+        snprintf(line, sizeof(line), "%s ", tickets[i]);
+        assert(transfer_line_command(line));
+        DownloadLine empty = download_line_match(line);
+        assert(empty.verb == bare.verb && empty.arguments == line + strlen(line));
+        snprintf(line, sizeof(line), "%s  Mixed ", tickets[i]);
+        DownloadLine text = download_line_match(line);
+        assert(text.verb == bare.verb && text.arguments == line + strlen(tickets[i]) + 1);
+        assert(!strcmp(text.arguments, " Mixed "));
+        snprintf(line, sizeof(line), "%sX arg", tickets[i]);
+        assert(!transfer_line_command(line));
+        snprintf(line, sizeof(line), "%s\targ", tickets[i]);
+        assert(!transfer_line_command(line));
+    }
+    assert(!transfer_line_command("fileopen 7"));
+    assert(!transfer_line_command(" FILEGET 7"));
+    assert(!transfer_line_command("FILEGETBLOCKX 7"));
+    assert(!transfer_line_command("FILESTARTI 7"));
+    assert(!transfer_line_command("FILESTARTIN\t7"));
     assert(!transfer_line_command("FILEFETCHB"));
     assert(!transfer_line_command("FILEDONE\t7"));
     assert(transfer_line_command("FILEFETCHBLOCK 7 0"));

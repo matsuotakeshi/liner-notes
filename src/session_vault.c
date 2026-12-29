@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "session_vault_request.h"
 #include "editor_core.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
@@ -11,10 +12,12 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_batch_request.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_display.h"
+#include "session_vault_input.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
@@ -280,128 +283,21 @@ static int render_children(Session *s, const OperationPage *page) {
     return session_display_emit_vault_children(s, &page->data.file_children, view, 1);
 }
 
-typedef enum {
-    VAULT_OPTIONAL_NUMBER,
-    VAULT_NUMBER,
-    VAULT_CONFIRM,
-    VAULT_DESCRIPTION,
-    VAULT_TEXT,
-    VAULT_NUMBER_TEXT
-} VaultArguments;
-
-typedef struct {
-    const char *name;
-    int action;
-    VaultArguments arguments;
-    int display;
-} VaultCommand;
-
-/* A bare name belongs to this handler only for the four optional cursors.
- * An explicit space always starts an argument, even when followed by NUL. */
-static const VaultCommand *vault_command(const char *line, const char **argument) {
-    static const VaultCommand commands[] = {
-        {"FILES", VAULT_CMD_LIST, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILEBOARDS", VAULT_CMD_BOARDS, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILECATEGORIES", VAULT_CMD_CATEGORIES, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILEAUDIT", VAULT_CMD_AUDIT, VAULT_OPTIONAL_NUMBER, 1},
-        {"FILE", VAULT_CMD_INFO, VAULT_NUMBER, 1},
-        {"FILENEWS", VAULT_CMD_NEWS, VAULT_TEXT, 1},
-        {"FILENEWSFROM", VAULT_CMD_NEWS, VAULT_NUMBER_TEXT, 1},
-        {"FILESEARCH", VAULT_CMD_SEARCH, VAULT_TEXT, 1},
-        {"FILESEARCHFROM", VAULT_CMD_SEARCH, VAULT_NUMBER_TEXT, 1},
-        {"FILESIN", VAULT_CMD_IN, VAULT_TEXT, 1},
-        {"FILESINFROM", VAULT_CMD_IN, VAULT_NUMBER_TEXT, 1},
-        {"FILECATEGORY", VAULT_CMD_CATEGORY, VAULT_NUMBER_TEXT, 0},
-        {"FILEDESC", VAULT_CMD_DESCRIPTION, VAULT_DESCRIPTION, 0},
-        {"FILEHIDE", VAULT_CMD_HIDE, VAULT_CONFIRM, 0},
-        {"FILERESTORE", VAULT_CMD_RESTORE, VAULT_CONFIRM, 0},
-        {"FILEDELETE", VAULT_CMD_DELETE, VAULT_CONFIRM, 0},
-    };
-    if (strncmp(line, "FILE", 4)) {
-        return NULL;
-    }
-    const char *space = strchr(line, ' ');
-    size_t length = space ? (size_t)(space - line) : strlen(line);
-    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
-        const VaultCommand *command = &commands[i];
-        if (!space && command->arguments != VAULT_OPTIONAL_NUMBER) {
-            continue;
-        }
-        if (strlen(command->name) == length && !memcmp(line, command->name, length)) {
-            *argument = space ? space + 1 : NULL;
-            return command;
-        }
-    }
-    return NULL;
-}
-
-static int parse_vault_text(BoardRequest *q, const char *text) {
-    int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
-    size_t limit = query ? 129u : VAULT_CATEGORY_BYTES;
-    if (!*text || strlen(text) > limit || !session_impl_safe_text(text)) {
-        return 0;
-    }
-    strcpy(query ? q->body : q->title, text);
-    return 1;
-}
-
-static int parse_vault_description(BoardRequest *q, const char *tail) {
-    if (!*tail) {
-        return 1;
-    }
-    if (*tail != ' ') {
-        return 0;
-    }
-    const char *text = tail + 1;
-    if (strlen(text) > 240 || (*text && !session_impl_safe_text(text))) {
-        return 0;
-    }
-    strcpy(q->body, text);
-    return 1;
-}
-
-static int parse_vault_arguments(BoardRequest *q, VaultArguments kind, const char *argument) {
-    if (!argument) {
-        return kind == VAULT_OPTIONAL_NUMBER;
-    }
-    if (kind == VAULT_TEXT) {
-        return parse_vault_text(q, argument);
-    }
-    const char *tail = NULL;
-    if (!session_impl_number_arg(argument, &q->number, &tail) || q->number > VAULT_ID_MAX) {
-        return 0;
-    }
-    switch (kind) {
-    case VAULT_OPTIONAL_NUMBER:
-    case VAULT_NUMBER:
-        return !*tail;
-    case VAULT_CONFIRM:
-        return !strcmp(tail, " CONFIRM");
-    case VAULT_DESCRIPTION:
-        return parse_vault_description(q, tail);
-    case VAULT_NUMBER_TEXT:
-        return *tail == ' ' && parse_vault_text(q, tail + 1);
-    default:
-        return 0;
-    }
-}
-
 int session_impl_vault_command(Session *s, char *line) {
-    const char *argument = NULL;
-    const VaultCommand *command = vault_command(line, &argument);
-    if (!command) {
+    RtbbsVaultInput input;
+    if (!session_vault_input(RT_VAULT_COMMAND, line, &input)) {
         return 0;
     }
     if (!s->core.board_enabled) {
         session_impl_emit(s, "ERR no board\r\n");
         return 1;
     }
-    BoardRequest q = {.op = 'Y', .action = command->action};
-    if (!parse_vault_arguments(&q, command->arguments, argument)) {
+    BoardRequest q = {0};
+    if (!session_vault_prepare_request(&q, &input)) {
         session_impl_emit(s, "ERR vault syntax\r\n");
     } else {
         session_rtbbs_submit_reply(s, &q,
-                                   command->display ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
+                                   input.display ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
     }
     return 1;
 }

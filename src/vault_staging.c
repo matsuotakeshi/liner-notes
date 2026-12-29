@@ -1,16 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "vault_staging.h"
 #include "vault_files.h"
-#include "storage_sqlite.h"
+#include "vault_descriptor.h"
 #include <string.h>
-#ifdef _WIN32
-#include <io.h>
-#define STAGE_CLOSE _close
-#define STAGE_SYNC _commit
-#else
-#define STAGE_CLOSE storage_close
-#define STAGE_SYNC storage_sync
-#endif
 
 static VaultResult remove_synced(const char *root, uint32_t id, VaultPayloadKind kind) {
     if (!vault_remove_payload(root, id, kind) || !vault_sync_root(root)) {
@@ -47,9 +39,9 @@ VaultResult vault_stage_new(const char *root, const VaultPayloadGuard *guard,
         ok = vault_payload_import(source, target, entry->size, sum);
     }
     if (ok) {
-        ok = !STAGE_SYNC(target);
+        ok = !vault_sync_fd(target);
     }
-    STAGE_CLOSE(target);
+    vault_close_fd(target);
     if (!ok || !vault_sync_root(root)) {
         /* Both the original failure and a failed cleanup report storage failure. */
         (void)vault_discard_file(root, entry->id);
@@ -70,14 +62,14 @@ VaultResult vault_stage_block(const char *root, const VaultPayloadGuard *guard, 
         return result;
     }
     result = vault_payload_resume(guard, part.fd, part.size, offset, bytes, count);
-    if (result == VAULT_OK && (STAGE_SYNC(part.fd) || !vault_sync_root(root))) {
+    if (result == VAULT_OK && (vault_sync_fd(part.fd) || !vault_sync_root(root))) {
         result = VAULT_STORAGE;
     }
     if (result == VAULT_OK) {
         uint32_t end = offset + (uint32_t)count;
         *received = end > part.size ? end : part.size;
     }
-    STAGE_CLOSE(part.fd);
+    vault_close_fd(part.fd);
     return result;
 }
 
@@ -93,7 +85,7 @@ static VaultResult verify_upload(int blob, const VaultEntry *upload) {
     if (r != VAULT_OK) {
         return r;
     }
-    return STAGE_SYNC(blob) ? VAULT_STORAGE : VAULT_OK;
+    return vault_sync_fd(blob) ? VAULT_STORAGE : VAULT_OK;
 }
 
 /** Under the index lock, stage verified data without publishing it in the index.
@@ -107,7 +99,7 @@ VaultResult vault_stage_upload(const char *root, uint32_t id, const VaultEntry *
         return r;
     }
     r = verify_upload(source.fd, upload);
-    STAGE_CLOSE(source.fd);
+    vault_close_fd(source.fd);
     if (r != VAULT_OK) {
         return r;
     }

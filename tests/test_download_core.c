@@ -524,6 +524,151 @@ static void test_protocol_receipts(void) {
     }
 }
 
+/* The transfer router also admits bare verbs. The ticket worker takes
+ * ownership only after a space, then checks access before parsing arguments. */
+static void test_download_dispatch(void) {
+    reset();
+    Principal nobody = {0};
+    static const char *verbs[] = {"FILEOPEN", "FILEFETCH", "FILEFETCHBLOCK", "FILEDONE",
+                                  "FILEABORT"};
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+        char command[64];
+        char output[64] = "untouched";
+        const char *suffix[] = {"", "X arg", "\targ"};
+        for (size_t j = 0; j < sizeof(suffix) / sizeof(suffix[0]); j++) {
+            snprintf(command, sizeof(command), "%s%s", verbs[i], suffix[j]);
+            int failed = 1;
+            uint32_t file = 9;
+            assert(!downloads_command_result(vault, &nobody, command, "LINE", output,
+                                             sizeof(output), &failed, &file));
+            assert(!failed && !file && !strcmp(output, "untouched"));
+        }
+        snprintf(command, sizeof(command), "%s ", verbs[i]);
+        ready = 0;
+        assert(downloads_command(vault, &nobody, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault storage\r\n"));
+        ready = 1;
+        assert(downloads_command(vault, &nobody, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault denied\r\n"));
+        assert(downloads_command(vault, &alice, command, "LINE", output, sizeof(output)));
+        assert(!strcmp(output, "ERR vault syntax\r\n"));
+    }
+    char output[128];
+    assert(!downloads_command(vault, &alice, "FILEGET 1 0", "LINE", output, sizeof(output)));
+    assert(!downloads_command(vault, &alice, "fileopen 1", "LINE", output, sizeof(output)));
+    assert(downloads_command(vault, &alice, "FILEOPEN  1", "LINE", output, sizeof(output)));
+    char token[33];
+    char command[64];
+    assert(sscanf(output, "DOWNLOAD %32s", token) == 1);
+    snprintf(command, sizeof(command), "FILEABORT %s", token);
+    assert(downloads_command(vault, &alice, command, "LINE", output, sizeof(output)));
+    assert(!strcmp(output, "DOWNLOAD ABORTED\r\n"));
+}
+
+static void test_fetch_replies(void) {
+    reset();
+    size = VAULT_BLOCK + 2;
+    DownloadOpened opened = open_file(&alice);
+    char command[96];
+    static char line[90001];
+    int failed;
+    uint32_t notified;
+    snprintf(command, sizeof(command), "FILEFETCHBLOCK %s 0", opened.token);
+    assert(downloads_command_result(vault, &alice, command, "LINE", line, sizeof(line), &failed,
+                                    &notified));
+    const char header[] = "DOWNLOADDATA 0 65536 ";
+    assert(!failed && !notified && !strncmp(line, header, sizeof(header) - 1));
+    assert(strlen(line) == sizeof(header) - 1 + 87384 + 2);
+    /* The test source repeats A through Z. Its final block byte is P. */
+    assert(!strcmp(line + strlen(line) - 6, "UA==\r\n"));
+    snprintf(command, sizeof(command), "FILEFETCH %s 65536", opened.token);
+    const char expected[] = "DOWNLOADDATA 65536 2 UVI=\r\n";
+    for (size_t capacity = 0; capacity <= sizeof(expected); capacity++) {
+        memset(line, '!', sizeof(expected) + 1);
+        assert(downloads_command_result(vault, &alice, command, "LINE", line, capacity, &failed,
+                                        &notified));
+        assert(!failed && !notified && line[capacity] == '!');
+        if (capacity) {
+            assert(!memcmp(line, expected, capacity - 1) && !line[capacity - 1]);
+        }
+    }
+    read_failure = 1;
+    assert(downloads_command_result(vault, &alice, command, "LINE", line, sizeof(line), &failed,
+                                    &notified));
+    assert(failed && !notified && !strcmp(line, "ERR vault storage\r\n"));
+}
+
+static void test_ticket_notification(void) {
+    reset();
+    size = 0;
+    DownloadOpened opened = open_file(&alice);
+    char hash[65], command[160], reply[64];
+    vault_hex(opened.sha256, hash);
+    int failed = 0;
+    uint32_t file = 99;
+
+    /* Neither a trailing field nor a failed receipt write consumes the ticket. */
+    snprintf(command, sizeof(command), "FILEABORT %s extra", opened.token);
+    assert(downloads_command_result(vault, &alice, command, "LINE", reply, sizeof(reply), &failed,
+                                    &file));
+    assert(failed && !file && !strcmp(reply, "ERR vault syntax\r\n"));
+    snprintf(command, sizeof(command), "FILEDONE %s %s", opened.token, hash);
+    write_ok = 0;
+    assert(downloads_command_result(vault, &alice, command, "LINE", reply, sizeof(reply), &failed,
+                                    &file));
+    assert(failed && !file && !receipt_count && !strcmp(reply, "ERR vault storage\r\n"));
+
+    /* Completion and replay notify the worker even if the reply was truncated. */
+    write_ok = 1;
+    for (size_t capacity = 0; capacity <= sizeof("DOWNLOADED 1\r\n"); capacity++) {
+        memset(reply, '!', sizeof(reply));
+        file = 99;
+        failed = 1;
+        assert(downloads_command_result(vault, &alice, command, "LINE", reply, capacity, &failed,
+                                        &file));
+        assert(!failed && file == 1 && receipt_count == 1 && reply[capacity] == '!');
+        if (capacity) {
+            assert(!memcmp(reply, "DOWNLOADED 1\r\n", capacity - 1) && !reply[capacity - 1]);
+        }
+    }
+    assert(commits == 2 && prune_calls == 1);
+}
+
+/* A short buffer still receives the same terminated prefix. No failure
+ * announces a completed download, including a missing ticket. */
+static void check_download_error(const char *line, const char *expected) {
+    char output[80];
+    size_t length = strlen(expected);
+    assert(length + 2 < sizeof(output));
+    for (size_t capacity = 0; capacity <= length + 2; capacity++) {
+        int failed = 0;
+        uint32_t notified = UINT32_MAX;
+        memset(output, '!', sizeof(output));
+        assert(downloads_command_result(vault, &alice, line, "LINE", output, capacity, &failed,
+                                        &notified));
+        assert(failed && !notified && output[capacity] == '!');
+        if (capacity) {
+            size_t used = length < capacity ? length : capacity - 1;
+            assert(!memcmp(output, expected, used) && !output[used]);
+        }
+    }
+}
+
+static void test_download_error_lines(void) {
+    reset();
+    check_download_error("FILEOPEN x", "ERR vault syntax\r\n");
+    check_download_error("FILEOPEN 2", "ERR vault denied\r\n");
+    check_download_error("FILEOPEN 13", "ERR no file\r\n");
+    check_download_error("FILEFETCH 00000000000000000000000000000000 0", "ERR download ticket\r\n");
+    error_file = 1;
+    check_download_error("FILEOPEN 1", "ERR vault storage\r\n");
+    error_file = 0;
+    for (int i = 0; i < 16; i++) {
+        open_file(&alice);
+    }
+    check_download_error("FILEOPEN 1", "ERR vault busy\r\n");
+}
+
 static void test_command_responses(void) {
     reset();
     hash_byte = 0xaf;
@@ -608,6 +753,10 @@ int main(void) {
     test_block_boundary();
     test_report_access();
     test_history_and_stats();
+    test_download_dispatch();
+    test_fetch_replies();
+    test_ticket_notification();
+    test_download_error_lines();
     test_command_responses();
     test_protocol_receipts();
     return 0;

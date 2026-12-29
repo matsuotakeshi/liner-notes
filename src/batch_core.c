@@ -1,4 +1,5 @@
 #include "batch_core.h"
+#include "bounded_text.h"
 #include <string.h>
 void batch_reset(BatchSelection *b) {
     memset(b, 0, sizeof(*b));
@@ -108,11 +109,9 @@ static uint32_t copy_next(BatchSelection *b) {
 
 int batch_copy_begin(BatchSelection *b, const char *path, uint32_t *id) {
     *id = 0;
-    if (!path || !*path || strlen(path) > BATCH_PATH_MAX || !b->count)
+    if (!bounded_text_line(path, BATCH_PATH_MAX) || !*path || !b->count) {
         return -1;
-    for (const unsigned char *p = (const unsigned char *)path; *p; p++)
-        if (*p < 32 || *p == 127)
-            return -1;
+    }
     if (strcmp(path, b->copy_path))
         memset(b->copied, 0, sizeof(b->copied));
     strcpy(b->copy_path, path);

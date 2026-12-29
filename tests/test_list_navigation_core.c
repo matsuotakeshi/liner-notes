@@ -21,6 +21,13 @@ static void reports(void) {
                 snprintf(expected, sizeof(expected), all ? "%s ALL 19" : "%s 42 19", names[kind]);
             assert(report_navigation_command(&r, actual, sizeof(actual)) &&
                    !strcmp(actual, expected));
+            if (kind == REPORT_USERLOG || kind == REPORT_USERTABLE || kind == REPORT_FILEHISTORY ||
+                kind == REPORT_FILESTATS) {
+                ReportArguments fields;
+                assert(report_arguments_parse(strchr(actual, ' ') + 1, 1, &fields));
+                assert(fields.target == (all ? 0u : 42u) && fields.all == all);
+                assert(fields.cursor == 19);
+            }
             for (size_t n = 0; n <= strlen(expected); n++) {
                 strcpy(actual, "sentinel");
                 assert(!report_navigation_command(&r, actual, n));
@@ -148,7 +155,21 @@ static void vaults(void) {
     for (size_t i = 0; i < sizeof(v); i++)
         assert(!p[i]);
 }
+static void report_fields(void) {
+    ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};
+    assert(!report_arguments_parse("", 1, &fields));
+    assert(!report_arguments_parse("ALL 3", 0, &fields));
+    assert(!report_arguments_parse("1 0", 1, &fields));
+    assert(!report_arguments_parse("3 4 ", 1, &fields));
+    assert(fields.target == 2 && fields.cursor == 9 && fields.all == 1);
+    assert(report_arguments_parse(NULL, 0, &fields));
+    assert(!fields.target && !fields.cursor && !fields.all);
+    assert(report_arguments_parse("ALL", 0, &fields));
+    assert(!fields.target && !fields.cursor && fields.all);
+}
+
 int main(void) {
+    report_fields();
     reports();
     profiles();
     vaults();

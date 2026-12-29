@@ -1,6 +1,8 @@
 /* Drive the RTBBS editor with real drafts and observe requests before enqueue. */
 #include "app_limits.h"
 #include "session_internal.h"
+#include "vault_commands.h"
+#include "vault_types.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +54,43 @@ static EditorTrace enter(Session *s, const char *text) {
     assert(handled && !s->core.pending);
     s->connection.io.context = NULL;
     return trace;
+}
+
+static void mode_changes(Session *s) {
+    SessionEditor *e = &rtbbs(s)->editor;
+    EditorTrace trace = {0};
+    s->connection.io.context = &trace;
+    e->editor_at = 7;
+    e->editor_input = RT_EDITOR_APPEND;
+    e->editor_line = 1;
+    char invalid[] = "EDITOR BETA ";
+    char beta[] = "EDITOR BETA";
+    char line[] = "EDITOR LINE";
+    assert(!session_impl_editor_mode_command(s, invalid));
+    assert(e->editor_line && e->editor_at == 7 && e->editor_input == RT_EDITOR_APPEND);
+    assert(!trace.output[0]);
+    assert(session_impl_editor_mode_command(s, beta));
+    assert(!e->editor_line && e->editor_at == 1 && !e->editor_input && trace.output[0]);
+    e->editor_at = 7;
+    assert(session_impl_editor_mode_command(s, line));
+    assert(e->editor_line && e->editor_at == 1 && !e->editing);
+    s->connection.io.context = NULL;
+
+    e->editing = 1;
+    e->draft.op = 'P';
+    enter(s, "A");
+    enter(s, "Draft");
+    assert(e->editor_at == 2 && e->editor_input == RT_EDITOR_APPEND);
+    /* Switching to BETA within a draft keeps the current line position. */
+    assert(enter(s, "/EDITOR BETA").output[0]);
+    assert(!e->editor_line && e->editor_at == 2 && !e->editor_input);
+    assert(enter(s, "/E").output[0]);
+    assert(e->editor_line && e->editor_at == 1 && !e->editor_input);
+    e->editor_at = 2;
+    enter(s, "/EDITOR LINE");
+    assert(e->editor_at == 1 && e->editing && e->undo_available);
+    assert(!strcmp(e->draft.body, "Draft\r\n"));
+    enter(s, "/CANCEL");
 }
 
 static void line_editing(Session *s) {
@@ -165,6 +204,26 @@ static void document_destinations(Session *s) {
     enter(s, "/CANCEL");
 
     e->editing = 1;
+    e->draft.op = 'Y';
+    e->draft.action = VAULT_CMD_BOARDGUIDE;
+    e->draft.number = 7;
+    memset(e->draft.title, 'x', VAULT_CATEGORY_BYTES + 1);
+    e->draft.title[VAULT_CATEGORY_BYTES + 1] = 0;
+    strcpy(e->draft.body, "A|B\r\n");
+    trace = enter(s, "/SAVE");
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_BOARDGUIDE && trace.number == 7);
+    assert(!memcmp(trace.body, e->draft.title, VAULT_CATEGORY_BYTES));
+    assert(!strcmp(trace.body + VAULT_CATEGORY_BYTES, "|A|B\r\n"));
+    assert(e->editing && !strcmp(e->draft.body, "A|B\r\n"));
+    assert(strlen(e->draft.title) == VAULT_CATEGORY_BYTES + 1);
+    memset(e->draft.body, 'x', VAULT_GUIDE_BYTES + 1);
+    e->draft.body[VAULT_GUIDE_BYTES + 1] = 0;
+    trace = enter(s, ".");
+    assert(!trace.op && !strcmp(trace.output, "ERR profile text\r\n"));
+    assert(e->editing && strlen(e->draft.body) == VAULT_GUIDE_BYTES + 1);
+    enter(s, "/CANCEL");
+
+    e->editing = 1;
     e->draft.op = '?';
     enter(s, "Message");
     assert(!enter(s, "/SAVE").op && e->editing);
@@ -203,6 +262,7 @@ void session_editor_test(void) {
     s->core.board_enabled = 1;
     s->core.wake = 1000; /* A busy session keeps the draft available after a rejected submission. */
     state->presentation.ui.language = LANGUAGE_EN;
+    mode_changes(s);
     line_editing(s);
     receive_text(s);
     submission(s);

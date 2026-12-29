@@ -77,6 +77,7 @@ jobs:
       - name: Verify 24 simultaneous BBS transfers and a 1 GiB file over Telnet
         run: |
           set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libssh-dev
           make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime vaultctl
           bin="$RUNNER_TEMP/lrzsz/local/bin"
           python3 tests/test_zmodem_bbs_soak.py ./runtime ./vaultctl "$bin/lrz" "$bin/lsz" | tee bbs-soak.json
@@ -179,7 +180,7 @@ jobs:
       - name: Build and capture interactive terminal menus
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
+          sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev libssh-dev
           make -j2 runtime vaultctl
           python3 tests/test_display_payload.py
           LINER_NOTES_REQUIRE_CHARSETS=1 make test-terminal-charset
@@ -254,6 +255,7 @@ jobs:
       - name: Compare maintained code with the verified baseline
         run: |
           make quality-baseline PYTHON="$RUNNER_TEMP/quality/bin/python"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssh-dev
       - name: Check formatted boundary fixtures and compare runtime behavior
         run: |
           ulimit -c 0

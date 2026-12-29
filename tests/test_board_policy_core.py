@@ -173,6 +173,7 @@ def run(binary, sqlite):
             expect(manager, '/save', b'BOARD INFO SAVED')
             guide = rows(member, 'INFO 3', b'END INFO')
             assert 'Managed guide 日本語'.encode() in guide, guide
+            assert guide[guide.index('Managed guide 日本語'.encode()) + 1] == b'Second line', guide
             password(manager, 2, SECRET)
             expect(
                 manager,
@@ -213,6 +214,7 @@ def run(binary, sqlite):
             enter(member, 3, SECRET)
             guide = rows(member, 'INFO 3', b'END INFO')
             assert 'Managed guide 日本語'.encode() in guide, guide
+            assert guide[guide.index('Managed guide 日本語'.encode()) + 1] == b'Second line', guide
             # Another board's post must survive automatic and forced retention.
             assert cmd(a, 'BOARD 4').startswith(b'BOARD 4')
             outside = post(a, 'outside article', 'outside body')

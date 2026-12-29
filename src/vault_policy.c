@@ -3,6 +3,7 @@
  * @brief Vault quotas, text constraints, board policy grammar and per-rule decisions.
  */
 #include "vault_policy.h"
+#include "decimal_input.h"
 #include "group_bits.h"
 #include "utf8_plain.h"
 #include <stdio.h>
@@ -27,13 +28,11 @@ int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen) {
     if (*seen & field) {
         return 0;
     }
-    uint64_t n = 0;
+    uint64_t n;
     uint64_t maximum = field == QUOTA_BYTES ? UINT64_MAX : VAULT_ID_MAX;
-    for (const char *c = value + 1; *c; c++) {
-        if (*c < '0' || *c > '9' || n > (maximum - (unsigned)(*c - '0')) / 10) {
-            return 0;
-        }
-        n = n * 10 + (unsigned)(*c - '0');
+    const char *end = decimal_prefix64(value + 1, 0, maximum, &n);
+    if (!end || *end) {
+        return 0;
     }
     *seen |= field;
     if (field == QUOTA_FILES) {
@@ -91,9 +90,7 @@ int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t 
 }
 
 int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
-    size_t size = strlen(text);
-    return size <= maximum && (allow_empty || size) &&
-           utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
+    return utf8_plain_bounded(text, maximum, UTF8_SINGLE_LINE) && (allow_empty || *text);
 }
 
 int vault_file_name_valid(const char *name) {

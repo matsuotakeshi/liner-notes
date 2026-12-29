@@ -130,16 +130,22 @@ portsからlrzszを構築する場合は、更新済みの `/usr/ports/comms/lrz
 
 ```sh
 cd comms/liner-notes
-make BATCH=yes OPTIONS_SET="DOCS WEBUI ZMODEM" \
+make BATCH=yes OPTIONS_SET="DOCS WEBUI ZMODEM SSH" \
   DISTDIR="$(realpath ../../distfiles)" install clean
 pkg info liner-notes
 ```
+
+v0.79以降のPortsは標準で `security/libssh` を使います。更新時に以前の選択が残っている場合は
+`make showconfig` で `SSH` を確認してください。明示的に除く場合は `OPTIONS_UNSET=SSH` を使い、`OPTIONS_SET` から SSH を外します。
+配布用pkgを直接追加する場合も、v0.79以降は先に `pkg install libssh` で依存を準備します。
+`liner_notes_ssh_port="0"` は待受停止です。専用鍵を `liner_notes_ssh_host_key` に指定し、
+利用するポートを設定すると会員パスワードで接続できます。`liner_notes_ssh_member_keys` は任意です。
 
 インストール直後はサービスを自動起動しません。配布物の検証済みソースを使う場合は、`distfiles` と `DISTDIR` を指定します。未指定時はGitHub Releasesから取得します。
 
 Web不要なら `OPTIONS_SET="DOCS ZMODEM" OPTIONS_UNSET=WEBUI` を指定します。ZMODEM不要なら `OPTIONS_SET="DOCS WEBUI" OPTIONS_UNSET=ZMODEM` とし、後のlrzsz検査とhelper設定を省略します。保管庫のWeb転送にlrzszは不要です。共有ボードリンクも使う場合は `OPTIONS_SET` に `LINK` を追加し、[BBS間リンクとスター・リング型共有](links.md)の専用会員・鍵・共有設定を行ってください。
 
-**pkgで導入する場合は、上のmake installとどちらか一方を選びます。** 同梱pkgはFreeBSD 15/amd64・Python 3.12用、DOCS/WEBUI/LINK/ZMODEM有効です。本家lrzsz 0.13.1以上の依存が必要です。配布物のルートから実行します。
+**pkgで導入する場合は、上のmake installとどちらか一方を選びます。** 以下の0.78の同梱pkgはFreeBSD 15/amd64・Python 3.12用、DOCS/WEBUI/LINK/ZMODEM有効です。本家lrzsz 0.13.1以上の依存が必要です。配布物のルートから実行します。
 
 ```sh
 pkg install python312 py312-sqlite3 py312-aiohttp py312-cryptography sqlite3

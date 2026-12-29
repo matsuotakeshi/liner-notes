@@ -3,6 +3,7 @@
 #include "session_mmm_internal.h"
 #include "wwiv_input.h"
 #include "wwiv_core.h"
+#include "vault_types.h"
 #include <string.h>
 
 typedef enum { WWIV_IDLE, WWIV_SCAN_ALL, WWIV_SCAN_BOARD } WwivScan;
@@ -40,10 +41,12 @@ typedef struct {
     uint32_t dir_base, dir_selected, dir_next, file_next;
     unsigned dir_count;
     uint32_t file_delete;
-    char dirs[8][49], labels[8][81], dir_label[81], pending_label[81];
+    char dirs[VAULT_PAGE_ENTRIES][VAULT_CATEGORY_BYTES + 1];
+    char labels[VAULT_PAGE_ENTRIES][VAULT_BOARD_DISPLAY_BYTES + 1];
+    char dir_label[VAULT_BOARD_DISPLAY_BYTES + 1], pending_label[VAULT_BOARD_DISPLAY_BYTES + 1];
     uint64_t file_since;
     uint32_t dir_pending;
-    char upload_text[241];
+    char upload_text[MMM_FILE_UPLOAD_MAX + 1];
 } WwivUi;
 
 static inline int wwiv_active(const Session *s) {

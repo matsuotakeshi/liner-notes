@@ -48,14 +48,13 @@ void session_rtbbs_file_prompt(Session *, int input);
  * @return 0 for an unformattable ID list, 1 after handling the display or unavailable notice.
  */
 int session_rtbbs_batch_display(Session *s, const BatchIds *selected, int detailed);
-void session_rtbbs_transfer_unavailable(Session *);
 /**
- * @brief Submit a prepared RTBBS transfer command and disarm it if rejected.
- * @param s Session with mode, file ID, protocol and argument prepared.
- * @param request Borrowed command request. Preserve the caller's worker fields.
- * @note Only for command entry, not the second step of a mail batch result.
+ * @brief Route protocol selection, selected transfers, mail aliases and attachment lists.
+ * @param s Session owning the configured protocol and transfer state.
+ * @param line Borrowed command. Direct Z starts and mail batch starts are handled later.
+ * @return 1 if handled, including a refused transfer, or 0 to continue dispatch.
  */
-void session_rtbbs_submit_transfer(Session *s, OperationRequest *request);
+int session_rtbbs_extended_transfer(Session *s, const char *line);
 /** The default preserves the adapter setting. GAME uses its own list selection rule. */
 typedef enum { RTBBS_DEFAULT_REPLY, RTBBS_DISPLAY_REPLY, RTBBS_GAME_REPLY } RtbbsReplyMode;
 void session_rtbbs_submit_reply(Session *, BoardRequest *, RtbbsReplyMode);
@@ -157,6 +156,9 @@ int session_impl_buffer_result(Session *s, const BoardResult *completion, uint64
 int session_impl_board_editor_result(Session *s, const BoardResult *completion, uint64_t now);
 /** Start or retry at line one. Preserve pending prompts, contents and undo. */
 void session_editor_activate(SessionEditor *editor);
+/** Select LINE or BETA at line one for a terminal or Web setting. Unknown
+ * names leave the editor unchanged. This does not open or discard a draft. */
+int session_editor_set_mode(SessionEditor *editor, const char *name);
 /** End editing and dismiss upload and confirmation prompts. The caller owns
  * cursor resets, draft cleanup, revision handling and undo lifetime. */
 void session_editor_deactivate(SessionEditor *editor);
@@ -195,6 +197,12 @@ void session_impl_chat_input(Session *s, char *line);
 int session_impl_member_rights_command(Session *s, char *line);
 int session_impl_member_directory_command(Session *s, char *line);
 int session_impl_preference_command(Session *s, char *line);
+/** Parse the exact terminal/Web label. Return -1 for an unknown spelling. */
+int session_menu_mode_parse(const char *label);
+/** Borrow the canonical label for the settings summary, defaulting to STANDARD. */
+const char *session_menu_mode_name(int mode);
+/** Set only the mode selector and value on an initialized request. */
+void session_menu_mode_request(OperationRequest *q, int mode);
 int session_impl_menu_settings_command(Session *s, char *line);
 PreferenceValues session_impl_session_preferences(const Session *s);
 void session_impl_preferences_request(const Session *s, BoardRequest *q);
@@ -264,22 +272,6 @@ int session_impl_vault_command(Session *s, char *line);
 int session_impl_vault_children_result(Session *s, const BoardResult *completion, uint64_t now);
 enum { WEB_BATCH_NONE, WEB_BATCH_MATCH, WEB_BATCH_COPY };
 
-/**
- * @brief Replace the current selection from a validated MATCH receipt.
- * @param batch Session selection whose remembered destination must survive.
- * @param feedback Borrowed batch match result, already routed by the caller.
- * @return Original IDs and count for strict response formatting, before capacity limiting.
- */
-BatchIds session_batch_apply_match(BatchSelection *batch, const OperationFeedback *feedback);
-/**
- * @brief Fill just the operation, action, file ID and destination of a batch copy.
- * @param request Caller-owned request with any connector context already set.
- * @param batch Selection with a destination validated by batch_copy_begin.
- * @param next Nonzero file ID selected by batch_copy_begin or batch_copy_complete.
- * @note Does not submit the request or advance the selection. The worker checks access.
- */
-void session_batch_copy_request(OperationRequest *request, const BatchSelection *batch,
-                                uint32_t next);
 /**
  * @brief Handle the current batch copy receipt and request the next item on success.
  * @param s Session owning the RTBBS interaction.

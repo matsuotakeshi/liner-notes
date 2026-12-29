@@ -60,10 +60,29 @@ static VaultTrace enter(Session *s, const char *text, int handled) {
 
 static void queries(Session *s) {
     rtbbs(s)->presentation.ui.enabled = 1;
+    assert(!enter(s, "FILEBOARDINFO path", 0).op && !enter(s, "FILEBOARDSET path", 0).op);
+    assert(!enter(s, "FILEHISTORY ALL 3", 0).op);
+    assert(!enter(s, "FILEBOARD", 0).op && !enter(s, "FILECHILDREN Docs", 0).op);
+    assert(!enter(s, "FILEBOARDOPTIONS Docs|MENU 3", 0).op);
+    assert(!enter(s, "FILERENAME 7 New", 0).op && !enter(s, "FILEUNLOCK Docs", 0).op);
+    assert(!enter(s, "FILETYPE 4", 0).op && !enter(s, "FILECOPY ", 0).op);
+    assert(!enter(s, "FILEBOARDSIGOP Docs|17", 0).op);
+    assert(!enter(s, "files", 0).op && !enter(s, "FILES\t5", 0).op);
+    assert(enter(s, "FILEBOARDS", 1).action == VAULT_CMD_BOARDS);
+    assert(!enter(s, "FILEBOARDS ", 1).op && !enter(s, "FILECATEGORIES ", 1).op);
+    assert(!enter(s, "FILEAUDIT ", 1).op);
     assert(!enter(s, "FILE", 0).op && !enter(s, "FILESTATS 1", 0).op);
     assert(!enter(s, "FILESEARCHFROM", 0).op && !enter(s, "FILESX", 0).op);
     assert(!enter(s, "FILES ", 1).op && !enter(s, "FILE 0", 1).op);
     assert(!enter(s, "FILEAUDIT 2147483647", 1).op);
+    assert(!enter(s, "FILESEARCHFROM 2147483647 term", 1).op);
+    assert(enter(s, "FILESEARCHFROM 2147483646 term", 1).number == 2147483646u);
+    char query[160] = "FILESEARCH ";
+    size_t start = strlen(query);
+    memset(query + start, 'x', 130);
+    assert(!enter(s, query, 1).op);
+    query[start + 129] = 0;
+    assert(strlen(enter(s, query, 1).body) == 129);
     VaultTrace trace = enter(s, "FILES", 1);
     assert(trace.op == 'Y' && trace.action == VAULT_CMD_LIST && !trace.number && trace.structured);
     assert(enter(s, "FILE 2147483646", 1).action == VAULT_CMD_INFO);
@@ -101,6 +120,12 @@ static void changes(Session *s) {
     trace = enter(s, "FILEDESC 7", 1);
     assert(trace.action == VAULT_CMD_DESCRIPTION && !*trace.body);
     assert(!enter(s, "FILEDESC 7X", 1).op);
+    assert(enter(s, "FILEDESC 7 ", 1).action == VAULT_CMD_DESCRIPTION);
+    assert(!enter(s, "FILECATEGORY 7 ", 1).op);
+    assert(!enter(s, "FILECATEGORY 7 title\177", 1).op);
+    assert(!enter(s, "FILEDESC 7 tab\t", 1).op);
+    trace = enter(s, "FILEDESC 7 \200\377", 1);
+    assert(trace.action == VAULT_CMD_DESCRIPTION && !strcmp(trace.body, "\200\377"));
     char line[260] = "FILEDESC 7 ";
     size_t start = strlen(line);
     memset(line + start, 'a', 241);
@@ -199,6 +224,43 @@ static void child_receipts(Session *s) {
     free(result);
 }
 
+static void capture_guide(Session *s, OperationRequest *q) {
+    VaultTrace *trace = s->connection.io.context;
+    const OperationRequest *draft = &rtbbs(s)->editor.draft;
+    assert(q->op == 'Y' && q->action == VAULT_CMD_BOARDGUIDE);
+    assert(strlen(q->body) == 48 + 1 + 8192);
+    assert(!memcmp(q->body, draft->title, 48) && q->body[48] == '|');
+    assert(!strcmp(q->body + 49, draft->body));
+    trace->op = q->op;
+}
+
+static void guide_limits(Session *s) {
+    static const SessionUiAdapter observer = {
+        .name = "rtbbs", .prepare_request = capture_guide, .emit = emit, .prompt = prompt};
+    const SessionUiAdapter *previous = s->ui_binding.active;
+    VaultTrace trace = {0};
+    s->connection.io.context = &trace;
+    s->ui_binding.active = &observer;
+    SessionEditor *editor = &rtbbs(s)->editor;
+    editor->editing = 1;
+    editor->draft.op = 'Y';
+    editor->draft.action = VAULT_CMD_BOARDGUIDE;
+    memset(editor->draft.title, 'd', 48);
+    editor->draft.title[48] = 0;
+    memset(editor->draft.body, 'x', 8192);
+    editor->draft.body[8192] = 0;
+    char save[] = "/SAVE";
+    assert(session_impl_editor_input(s, save) && trace.op == 'Y');
+    assert(editor->editing && !s->core.pending && strlen(editor->draft.body) == 8192);
+    memset(&trace, 0, sizeof(trace));
+    strcpy(editor->draft.body + 8192, "y");
+    assert(session_impl_editor_input(s, save) && !trace.op);
+    assert(!strcmp(trace.output, "ERR profile text\r\n"));
+    assert(editor->editing && strlen(editor->draft.body) == 8193);
+    s->ui_binding.active = previous;
+    s->connection.io.context = NULL;
+}
+
 void session_vault_test(void) {
     static const SessionUiAdapter observer = {
         .name = "rtbbs", .prepare_request = capture, .emit = emit, .prompt = prompt};
@@ -218,6 +280,7 @@ void session_vault_test(void) {
     changes(s);
     receipts(s);
     child_receipts(s);
+    guide_limits(s);
     free(state);
     free(s);
 }

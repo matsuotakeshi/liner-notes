@@ -11,6 +11,7 @@
 #include "application_input.h"
 #include "registration_policy.h"
 #include "vault_commands.h"
+#include "session_vault_request.h"
 #include "chat.h"
 #include "batch_protocol.h"
 #include <openssl/crypto.h>
@@ -569,9 +570,8 @@ static void unlock_file(Session *s, const char *text) {
     }
     OperationRequest *q = mmm_request(s, 'Y');
     if (q) {
-        q->action = VAULT_CMD_UNLOCK;
-        snprintf(q->body, sizeof(q->body), "%s|%s", *m->requested_path ? m->requested_path : "-",
-                 text);
+        const char *path = *m->requested_path ? m->requested_path : "-";
+        session_vault_password_request(q, VAULT_CMD_UNLOCK, path, text);
         mmm_submit(s, q, JOB_FILE_UNLOCK);
     }
 }

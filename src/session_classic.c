@@ -2,6 +2,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_policy_core.h"
 #include "registration_policy.h"
 #include "menu.h"
@@ -282,8 +283,8 @@ static void classic_protocol_input(Session *s, int mode, const char *line) {
 static void classic_upload_input(Session *s, int mode, const char *line) {
     char text[INPUT_LINE_MAX + 128];
     if (mode == CI_FILENAME) {
-        if (!*line || strlen(line) > 100 || strpbrk(line, "/\\:|") ||
-            !session_impl_safe_text(line) || !strcmp(line, ".") || !strcmp(line, "..")) {
+        if (!*line || !bounded_text_line(line, sizeof(s->connection.upload_filename) - 1) ||
+            strpbrk(line, "/\\:|") || !strcmp(line, ".") || !strcmp(line, "..")) {
             session_rtbbs_file_prompt(s, CI_FILENAME);
             return;
         }
@@ -303,7 +304,7 @@ static void classic_upload_input(Session *s, int mode, const char *line) {
         classic_run(s, text);
         return;
     }
-    if (strlen(line) > 240 || !session_impl_safe_text(line) || strchr(line, '|')) {
+    if (!bounded_text_pipe_field(line, sizeof(s->connection.upload_description) - 1)) {
         session_rtbbs_file_prompt(s, CI_UPLOAD);
         return;
     }
@@ -640,9 +641,8 @@ static void classic_settings_summary(Session *s) {
     const unsigned index = s->connection.transfer_protocol;
     const DisplayTransferView transfer = {.protocol =
                                               transfer_protocol_name(index, TRANSFER_UPPER)};
-    const DisplayMenuView view = {.menu_mode = rtbbs(s)->presentation.menu_mode == 0   ? "BEGINNER"
-                                               : rtbbs(s)->presentation.menu_mode == 2 ? "EXPERT"
-                                                                                       : "STANDARD",
+    const DisplayMenuView view = {.menu_mode =
+                                      session_menu_mode_name(rtbbs(s)->presentation.menu_mode),
                                   .line_editor = rtbbs(s)->editor.editor_line,
                                   .editor_numbers = rtbbs(s)->editor.editor_numbers,
                                   .pager_enabled = rtbbs(s)->presentation.pager_enabled,

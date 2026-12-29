@@ -1,4 +1,5 @@
 #include "session_policy_core.h"
+#include "download_protocol.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,6 +33,27 @@ static void protocol_selection(void) {
     assert(transfer_personal_text_mode((unsigned)-1) == PERSONAL_TEXT_UNSUPPORTED);
 }
 
+static void receipt_protocols(void) {
+    static const char *const upper[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
+                                        "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
+    static const DownloadProtocol worker[] = {
+        DOWNLOAD_ZMODEM, DOWNLOAD_XMODEM, DOWNLOAD_YMODEM,     DOWNLOAD_YMODEM_G,
+        DOWNLOAD_MLINK,  DOWNLOAD_TEXT,   DOWNLOAD_XMODEM_SUM, DOWNLOAD_XMODEM_1K,
+    };
+    unsigned index = 99;
+    assert(!transfer_protocol_parse("LINE", TRANSFER_UPPER, &index) && index == 99);
+    assert(DOWNLOAD_LINE == 0 && DOWNLOAD_PROTOCOL_COUNT == 9);
+    assert(!strcmp(download_protocol_name(0), "LINE"));
+    for (unsigned i = 0; i < sizeof(upper) / sizeof(*upper); i++) {
+        assert(transfer_protocol_parse(upper[i], TRANSFER_UPPER, &index) && index == i);
+        assert(!strcmp(transfer_protocol_name(i, TRANSFER_UPPER), upper[i]));
+        assert(worker[i] == i + 1 && download_protocol_parse(upper[i]) == worker[i]);
+        assert(!strcmp(download_protocol_name(worker[i]), upper[i]));
+        const char *lower = transfer_protocol_name(i, TRANSFER_LOWER);
+        assert(download_protocol_parse(lower) == DOWNLOAD_PROTOCOL_COUNT);
+    }
+}
+
 static void selected_transfer_modes(void) {
     for (unsigned protocol = 0; protocol <= 8; protocol++) {
         const int single = protocol == 1 || protocol >= 5;
@@ -50,6 +72,7 @@ static void selected_transfer_modes(void) {
 int main(void) {
     selected_transfer_modes();
     protocol_selection();
+    receipt_protocols();
     const int modes[] = {0, 'a', 'g', 'f', 'v', 'w', 'b', 'o', 'p', 'c'};
     const PasswordAction valid[] = {
         PASSWORD_NONE,         PASSWORD_ACCOUNT,  PASSWORD_ACCOUNT,      PASSWORD_FILE_UNLOCK,
@@ -91,6 +114,12 @@ int main(void) {
         assert(transfer_notice(1, mode, 0, 0) == received[mode]);
         assert(transfer_notice(0, mode, 0, 0) == TRANSFER_FAILED);
         assert(transfer_notice(0, mode, 0, 1) == TRANSFER_RECOVERY);
+        for (int recovery = 2; recovery <= 5; recovery++) {
+            assert(transfer_notice(0, mode, 0, recovery) == TRANSFER_DETAIL);
+            assert(transfer_notice(1, mode, 0, recovery) == received[mode]);
+        }
+        assert(transfer_notice(0, mode, 0, -1) == TRANSFER_RECOVERY);
+        assert(transfer_notice(0, mode, 0, 6) == TRANSFER_RECOVERY);
         for (unsigned protocol = 1; protocol < 8; protocol++) {
             assert(transfer_notice(1, mode, protocol, 0) == TRANSFER_PROTOCOL_OK);
             assert(transfer_notice(0, mode, protocol, 0) == TRANSFER_PROTOCOL_FAILED);

@@ -202,6 +202,11 @@ static void test_vault_menu(Session *s) {
     files->vault.next = 8;
     trace = enter_line(s, "+");
     assert(trace.action == VAULT_CMD_CHILDREN && trace.number == 8 && !trace.prompts);
+    assert(!strcmp(trace.body, "main/sub") && !*trace.title && !trace.cursor);
+    files->vault.path[0] = 0;
+    trace = enter_line(s, "+");
+    assert(trace.action == VAULT_CMD_CHILDREN && trace.number == 8 && !strcmp(trace.body, "-"));
+    strcpy(files->vault.path, "main/sub");
     trace = enter_line(s, "U Case");
     assert(trace.op == '@' && !strcmp(s->connection.zmodem_text, "main/sub|Case"));
     trace = enter_line(s, "U");

@@ -121,6 +121,25 @@ static void frames(void) {
     assert(connector_frame_encode('L', maximum, sizeof(maximum), 1024, wire, sizeof(wire), &n));
     assert(n == 1029 && feed(&r, wire, n, 800, &f) == 1 && f.size == 1023);
 }
+static void file_frame_boundaries(void) {
+    ConnectorReader reader = {0};
+    ConnectorFrame frame;
+    unsigned char wire[1030];
+    unsigned char bytes[8 + 769] = {0, 0, 0, 7, 0, 0, 1, 2};
+    for (size_t length = 0; length <= 769; length++) {
+        size_t used;
+        assert(connector_frame_encode('W', bytes, 8 + length, 1024, wire, sizeof(wire), &used));
+        connector_reader_enter(&reader, 1);
+        int status = feed(&reader, wire, used, 2, &frame);
+        if (length && length <= 768) {
+            assert(status == 1 && frame.kind == 'W' && frame.id == 7 && frame.offset == 258);
+            assert(frame.size == length && !memcmp(frame.data, bytes + 8, length));
+        } else {
+            assert(status == -1 && !frame.kind && !frame.id && !frame.offset && !frame.data);
+        }
+    }
+}
+
 static void invalid_frames(void) {
     ConnectorReader r = {0};
     ConnectorFrame f;
@@ -148,6 +167,23 @@ static void invalid_frames(void) {
         assert(feed(&r, wire, size, 2, &f) == -1);
     }
 }
+static void data_payload(void) {
+    const unsigned char body[] = {0, 'D', 0xff};
+    const unsigned char expected[] = {'D', 1, 2, 3, 4, 0x89, 0xab, 0xcd, 0xef, 0, 'D', 0xff};
+    unsigned char output[sizeof(expected)];
+    for (size_t capacity = 0; capacity < sizeof(output); capacity++) {
+        memset(output, '!', sizeof(output));
+        assert(!binary_v1_data_payload(output, capacity, 0, 0, body, sizeof(body)));
+        for (size_t i = 0; i < sizeof(output); i++) {
+            assert(output[i] == '!');
+        }
+    }
+    assert(!binary_v1_data_payload(output, sizeof(output), 0, 0, body, SIZE_MAX));
+    assert(binary_v1_data_payload(output, sizeof(output), 0x01020304, 0x89abcdef, body,
+                                  sizeof(body)) == sizeof(expected));
+    assert(!memcmp(output, expected, sizeof(expected)));
+}
+
 static void output(void) {
     unsigned char guarded[16];
     size_t written;
@@ -174,7 +210,9 @@ static void output(void) {
 int main(void) {
     blocks();
     frames();
+    file_frame_boundaries();
     invalid_frames();
+    data_payload();
     output();
     puts(
         "PASS connector Core: block ownership/replacement/bounds/deadlines, frame fragmentation/isolation/validation and output encoding");

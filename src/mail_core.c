@@ -320,18 +320,6 @@ static MailOutcome copy_summary(const MailMessage *message, MailSummary *out) {
     return MAIL_CORE_OK;
 }
 
-static int valid_search_text(const char *text) {
-    if (!bounded_text_fits(text, 80) || !*text) {
-        return 0;
-    }
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (*p < 32 || *p == 127) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 /**
  * @brief Borrow a delivered message body for immediate use before the next mailbox read.
  * @pre The caller holds a participant-visible message snapshot.
@@ -434,7 +422,7 @@ MailOutcome mail_core_list(const MailActor *actor, const MailQuery *query, MailP
     }
     if (!query || query->mode < MAIL_LIST_ALL || query->mode > MAIL_LIST_NEWS ||
         query->cursor > CONTENT_ID_MAX ||
-        (query->mode == MAIL_LIST_SEARCH && !valid_search_text(query->query))) {
+        (query->mode == MAIL_LIST_SEARCH && !mail_filter_text_valid(query->query))) {
         return MAIL_CORE_UNAVAILABLE;
     }
     uint32_t total = mailbox_count();

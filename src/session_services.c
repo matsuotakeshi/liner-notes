@@ -12,10 +12,13 @@
 #include "app_limits.h"
 #include "activity_core.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
+#include "command_word.h"
+#include "session_vault_request.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
@@ -85,12 +88,7 @@ int session_impl_message_result(Session *s, const BoardResult *completion, uint6
     return 1;
 }
 
-enum {
-    FILE_BOARD_PATH_BYTES = 48,
-    FILE_BOARD_SETTING_BYTES = 255,
-    BOARD_SETTING_BYTES = 1023,
-    SHUTDOWN_MAX_SECONDS = 86400
-};
+enum { FILE_BOARD_SETTING_BYTES = 255, BOARD_SETTING_BYTES = 1023, SHUTDOWN_MAX_SECONDS = 86400 };
 
 typedef enum {
     SERVICE_UNHANDLED,
@@ -135,7 +133,7 @@ static ServiceRoute board_label_request(BoardRequest *q, const char *arg) {
     while (*tail == ' ') {
         tail++;
     }
-    if (strlen(tail) > MMM_LABEL_MAX || (*tail && !session_impl_safe_text(tail))) {
+    if (!bounded_text_line(tail, MMM_LABEL_MAX)) {
         return SERVICE_INVALID;
     }
     q->op = BOARD_NOTE_VIEW;
@@ -146,84 +144,44 @@ static ServiceRoute board_label_request(BoardRequest *q, const char *arg) {
 }
 
 static ServiceRoute setting_request(BoardRequest *q, const char *text, size_t limit) {
-    if (strlen(text) > limit || !session_impl_safe_text(text)) {
+    if (!bounded_text_line(text, limit)) {
         return SERVICE_INVALID;
     }
     strcpy(q->body, text);
     return SERVICE_SUBMIT;
 }
 
-/* arg begins at the separator. Omission and explicit ALL have distinct user scopes. */
-static int report_arguments(const char *arg, BoardRequest *q, int allow_cursor, int *all) {
-    if (!*arg) {
-        return 1;
-    }
-    const char *tail;
-    arg++;
-    if (!strncmp(arg, "ALL", 3) && (!arg[3] || arg[3] == ' ')) {
-        *all = 1;
-        tail = arg + 3;
-    } else if (!session_impl_number_arg(arg, &q->number, &tail)) {
-        return 0;
-    }
-    if (!*tail) {
-        return 1;
-    }
-    return allow_cursor && *tail == ' ' && session_impl_number_arg(tail + 1, &q->cursor, &tail) &&
-           !*tail;
-}
-
 static ServiceRoute file_service(BoardRequest *q, const char *line) {
-    q->op = 'Y';
-    if (!strncmp(line, "FILEBOARDINFO ", 14)) {
-        const char *path = line + 14;
-        if (strlen(path) > FILE_BOARD_PATH_BYTES || !session_impl_safe_text(path)) {
-            return SERVICE_INVALID;
-        }
-        q->action = VAULT_CMD_BOARDINFO;
-        strcpy(q->title, path);
-        return SERVICE_DISPLAY;
-    }
-    if (!strncmp(line, "FILEBOARDSET ", 13)) {
-        q->action = VAULT_CMD_BOARDSET;
-        return setting_request(q, line + 13, FILE_BOARD_SETTING_BYTES);
-    }
-    const char *arg;
-    if (!strcmp(line, "FILEHISTORY") || !strncmp(line, "FILEHISTORY ", 12)) {
-        q->action = VAULT_CMD_HISTORY;
-        arg = line + 11;
-    } else if (!strcmp(line, "FILESTATS") || !strncmp(line, "FILESTATS ", 10)) {
-        q->action = VAULT_CMD_STATS;
-        arg = line + 9;
-    } else {
+    RtbbsVaultInput input;
+    if (!session_vault_input(RT_VAULT_SERVICE, line, &input)) {
         return SERVICE_UNHANDLED;
     }
-    /* The vault uses number 0 for both omitted and explicit ALL. */
-    int all = 0;
-    if (!report_arguments(arg, q, 1, &all)) {
-        return SERVICE_INVALID;
+    if (input.action == VAULT_CMD_BOARDSET) {
+        q->op = 'Y';
+        q->action = input.action;
+        return setting_request(q, input.argument, FILE_BOARD_SETTING_BYTES);
     }
-    snprintf(q->title, sizeof(q->title), "%u", q->cursor);
-    return SERVICE_DISPLAY;
+    return session_vault_prepare_request(q, &input) ? SERVICE_DISPLAY : SERVICE_INVALID;
 }
 
 static ServiceRoute user_report(BoardRequest *q, const char *line) {
     const char *arg;
-    if (!strcmp(line, "USERLOG") || !strncmp(line, "USERLOG ", 8)) {
+    if (command_exact_argument(line, "USERLOG", &arg)) {
         q->action = 'U';
-        arg = line + 7;
-    } else if (!strcmp(line, "USERTABLE") || !strncmp(line, "USERTABLE ", 10)) {
+    } else if (command_exact_argument(line, "USERTABLE", &arg)) {
         q->action = 'u';
-        arg = line + 9;
-    } else if (!strcmp(line, "USERSTATS") || !strncmp(line, "USERSTATS ", 10)) {
+    } else if (command_exact_argument(line, "USERSTATS", &arg)) {
         q->action = 'V';
-        arg = line + 9;
     } else {
         return SERVICE_UNHANDLED;
     }
-    if (!report_arguments(arg, q, q->action != 'V', &q->notes_unread)) {
+    ReportArguments fields;
+    if (!report_arguments_parse(arg, q->action != 'V', &fields)) {
         return SERVICE_INVALID;
     }
+    q->number = fields.target;
+    q->cursor = fields.cursor;
+    q->notes_unread = fields.all;
     return SERVICE_DISPLAY;
 }
 

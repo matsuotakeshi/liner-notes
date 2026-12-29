@@ -18,6 +18,7 @@ static BoardRequest request = {.user = 11, .user_epoch = 8, .number = 7, .cursor
 static int available = 1;
 static unsigned resolutions;
 static unsigned operations;
+static size_t binary_read_size = SIZE_MAX;
 static unsigned logged;
 static unsigned closed;
 static unsigned download_closed;
@@ -134,6 +135,8 @@ static const char *expected_scope;
 static const char *expected_pattern;
 static VaultSearchField expected_field;
 static int expect_news;
+static int calendar_news;
+static unsigned counter_reads;
 static int full_page;
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
@@ -142,6 +145,11 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     assert(!strcmp(q->pattern, expected_pattern));
     assert(expected_scope ? q->scope && !strcmp(q->scope, expected_scope) : !q->scope);
     assert(q->check_scope == (expected_scope && (q->news || *q->pattern)));
+    if (calendar_news) {
+        assert(q->news && q->date_valid && !q->has_until && q->since > 0);
+        *out = (VaultQueryFiles){.next = 14};
+        return outcome;
+    }
     if (q->news) {
         assert(q->date_valid && q->since == 3 && q->has_until && q->until == 20);
     }
@@ -163,9 +171,10 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     return outcome;
 }
 uint64_t downloads_count(uint32_t id) {
-    assert(outcome == VAULT_OK);
+    assert(outcome == VAULT_OK && operations == 1);
+    counter_reads++;
     if (full_page) {
-        assert(id >= 15 && id <= 22);
+        assert(id >= 15 && id <= 22 && id == 14 + counter_reads);
         return UINT64_MAX - id;
     }
     assert(id == 5);
@@ -226,6 +235,7 @@ VaultResult vault_query_audit(Vault *v, const Principal *p, uint32_t id, VaultQu
 
 static uint32_t text_size = sizeof(sample);
 static unsigned read_error;
+static int replace_pairs;
 VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
     check(v, p);
     assert(id == 7);
@@ -246,6 +256,11 @@ VaultResult vault_read(Vault *v, const Principal *p, uint32_t id, uint32_t offse
     } else {
         *count = VAULT_CHUNK;
         memset(out, 'A', *count);
+        if (replace_pairs) {
+            /* A C1 control consumes two bytes but renders as one. */
+            out[0] = 0xc2;
+            out[1] = 0x80;
+        }
     }
     return VAULT_OK;
 }
@@ -261,8 +276,8 @@ DownloadOutcome download_core_stats(Vault *v, const Principal *p, uint32_t file,
                                     DownloadStats *out) {
     check(v, p);
     assert(file == 7 && cursor == 2);
-    *out = (DownloadStats){.next = 21};
-    return DOWNLOAD_OK;
+    *out = (DownloadStats){.next = 21, .count = 1, .rows = {{7, UINT64_C(4294967298)}}};
+    return outcome == VAULT_OK ? DOWNLOAD_OK : DOWNLOAD_STORAGE;
 }
 int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t file, uint32_t cursor,
                           char *out, size_t size, uint32_t *next) {
@@ -315,8 +330,21 @@ static VaultResult execute(void *ctx, const Principal *p, const TransferRequest 
     } else {
         assert(q->id == 7 && q->offset == 258);
     }
+    assert(q->count == (size_t)request.scope);
+    assert(!memcmp(q->bytes, request.body, q->count));
+    assert(!q->bytes[q->count]);
     transfer_op = q->operation;
-    if (q->operation == TRANSFER_WRITE) {
+    if (q->operation == TRANSFER_READ && binary_read_size != SIZE_MAX) {
+        assert(!q->count);
+        r->count = binary_read_size;
+        for (size_t i = 0; i < r->count; i++) {
+            r->bytes[i] = (unsigned char)i;
+        }
+        return outcome;
+    }
+    if (q->operation == TRANSFER_WRITE && request.scope == 768) {
+        assert(q->count == 768 && !memcmp(q->bytes, request.body, 768));
+    } else if (q->operation == TRANSFER_WRITE) {
         assert(q->count == 3 && !memcmp(q->bytes, "a\0b", 3));
     }
     r->received = 9;
@@ -334,6 +362,7 @@ static void reset(int structured) {
     reply.structured = structured;
     resolutions = 0;
     operations = 0;
+    counter_reads = 0;
     reads = 0;
     logged = 0;
     events[0] = 0;
@@ -478,6 +507,12 @@ static void queries(void) {
     } cases[] = {
         {VAULT_CMD_LIST, "", NULL, VAULT_SEARCH_ALL, "", "FILES", VAULT_LIST_ALL},
         {VAULT_CMD_IN, "-", "", VAULT_SEARCH_ALL, "", "FILESIN -", VAULT_LIST_SCOPE},
+        {VAULT_CMD_IN, "dir", "dir", VAULT_SEARCH_ALL, "", "FILESIN dir", VAULT_LIST_SCOPE},
+        {VAULT_CMD_NEWS, "@3:20", NULL, VAULT_SEARCH_ALL, "", "FILENEWS CHECK", VAULT_LIST_NEWS},
+        {VAULT_CMD_NEWS, "dir|@3:20", "dir", VAULT_SEARCH_ALL, "", "FILENEWS CHECK",
+         VAULT_LIST_NEWS},
+        {VAULT_CMD_SEARCH, "dir|@3:20", "dir", VAULT_SEARCH_ALL, "@3:20", "FILESEARCH dir|@3:20",
+         VAULT_LIST_SEARCH},
         {VAULT_CMD_NEWS, "-|@3:20", "", VAULT_SEARCH_ALL, "", "FILENEWS CHECK", VAULT_LIST_NEWS},
         {VAULT_CMD_SEARCH, "abc", NULL, VAULT_SEARCH_ALL, "abc", "FILESEARCH abc",
          VAULT_LIST_SEARCH},
@@ -496,6 +531,7 @@ static void queries(void) {
                  cases[i].header);
         for (int structured = 0; structured <= 1; structured++) {
             command(cases[i].op, cases[i].arg, structured);
+            assert(operations == 1 && counter_reads == 1);
             assert(!strcmp(reply.text, text) && reply.feedback.page_found &&
                    reply.feedback.page_next == 9);
             if (structured) {
@@ -508,6 +544,9 @@ static void queries(void) {
             }
         }
     }
+    command(VAULT_CMD_NEWS, "|@3:20", 1);
+    failed("ERR vault syntax\r\n");
+    assert(!operations && !counter_reads);
     command(VAULT_CMD_SEARCH, "|abc", 1);
     failed("ERR vault syntax\r\n");
     assert(!operations);
@@ -551,6 +590,52 @@ static void reply_capacity(void) {
     assert(out.failed && !out.used);
 }
 
+static void listing_inputs(void) {
+    expected_field = VAULT_SEARCH_ALL;
+    expected_scope = "apps";
+    expected_pattern = "";
+    expect_news = 1;
+    calendar_news = 1;
+    for (int structured = 0; structured <= 1; structured++) {
+        command(VAULT_CMD_NEWS, "apps|2026-12-01", structured);
+        assert(operations == 1 && !counter_reads && reply.feedback.page_found);
+        assert(!strcmp(reply.text, "FILENEWS apps|2026-12-01\r\nEND NEXT 14\r\n"));
+        assert(reply.feedback.page_next == 14);
+        if (structured) {
+            assert(reply.page.kind == OPERATION_PAGE_FILES && !reply.page.data.files.count);
+            assert(reply.page.data.files.next == 14 && reply.page.vault.kind == VAULT_LIST_NEWS);
+            assert(!strcmp(reply.page.vault.argument, "apps|2026-12-01"));
+        } else {
+            assert(reply.page.kind == OPERATION_PAGE_NONE);
+        }
+        outcome = VAULT_DENIED;
+        command(VAULT_CMD_NEWS, "apps|2026-12-01", structured);
+        failed("ERR vault denied\r\n");
+        assert(operations == 1 && !counter_reads && !reply.feedback.page_next);
+        outcome = VAULT_OK;
+    }
+    calendar_news = 0;
+    expect_news = 0;
+
+    char path[VAULT_CATEGORY_BYTES + 1];
+    memset(path, 'a', sizeof(path) - 1);
+    path[VAULT_CATEGORY_BYTES] = '\0';
+    char argument[VAULT_CATEGORY_BYTES + 8];
+    snprintf(argument, sizeof(argument), "%s|n|m", path);
+    expected_pattern = "n|m";
+    expected_scope = path;
+    expected_field = VAULT_SEARCH_NAME;
+    command(VAULT_CMD_SEARCH_NAME, argument, 1);
+    assert(operations == 1 && counter_reads == 1 && reply.feedback.page_found);
+    assert(!strcmp(reply.page.vault.argument, argument));
+    snprintf(argument, sizeof(argument), "%sx|n|m", path);
+    command(VAULT_CMD_SEARCH_NAME, argument, 1);
+    failed("ERR vault syntax\r\n");
+    assert(!operations && !counter_reads);
+    expected_scope = NULL;
+    puts("PASS: empty calendar page, denied listing, exact scope limit and counter ownership");
+}
+
 static void listing_boundaries(void) {
     expected_scope = NULL;
     expected_pattern = "";
@@ -560,7 +645,7 @@ static void listing_boundaries(void) {
     for (int structured = 0; structured <= 1; structured++) {
         command(VAULT_CMD_LIST, "", structured);
         assert(!reply.feedback.failed && reply.feedback.page_found);
-        assert(reply.feedback.page_next == UINT32_MAX);
+        assert(reply.feedback.page_next == UINT32_MAX && counter_reads == 8);
         assert(reply.page.kind == (structured ? OPERATION_PAGE_FILES : OPERATION_PAGE_NONE));
         const char *line = reply.text;
         assert(!strncmp(line, "FILES\r\n", 7));
@@ -609,6 +694,49 @@ static void listing_boundaries(void) {
     outcome = VAULT_OK;
     puts("PASS: complete pages, child cursors, batch framing and denied queries");
 }
+static void text_pagination(void) {
+    text_size = 10 * VAULT_CHUNK;
+    replace_pairs = 1;
+    for (int structured = 0; structured <= 1; structured++) {
+        outcome = VAULT_DENIED;
+        command(VAULT_CMD_TEXT, "1x", structured);
+        failed("ERR vault denied\r\n");
+        outcome = VAULT_OK;
+        command(VAULT_CMD_TEXT, "1x", structured);
+        failed("ERR vault syntax\r\n");
+        assert(!reads);
+
+        read_error = 8;
+        command(VAULT_CMD_TEXT, "01", structured);
+        failed("ERR vault busy\r\n");
+        assert(reads == 8 && !reply.feedback.page_next);
+        read_error = 0;
+        command(VAULT_CMD_TEXT, "01", structured);
+        uint32_t next = 1 + 8 * VAULT_CHUNK;
+        assert(reads == 8 && reply.feedback.page_found && reply.feedback.page_next == next);
+        const char head[] = "FILETEXT 7 1\r\n";
+        char tail[64];
+        snprintf(tail, sizeof(tail), "\r\nEND TEXT NEXT %u\r\n", next);
+        const char *body = reply.text + sizeof(head) - 1;
+        assert(!memcmp(reply.text, head, sizeof(head) - 1));
+        for (unsigned i = 0; i < 8; i++) {
+            assert(body[i * (VAULT_CHUNK - 1)] == '?');
+        }
+        size_t size = 8 * (VAULT_CHUNK - 1);
+        assert(!strcmp(body + size, tail));
+        if (structured) {
+            const OperationFileText *page = &reply.page.data.file_text;
+            assert(reply.page.kind == OPERATION_PAGE_FILE_TEXT && page->id == 7);
+            assert(page->offset == 1 && page->next == next && page->size == size);
+            assert(!memcmp(page->text, body, size));
+        } else {
+            assert(reply.page.kind == OPERATION_PAGE_NONE);
+        }
+    }
+    replace_pairs = 0;
+    text_size = sizeof(sample);
+}
+
 static void text_and_reports(void) {
     command(VAULT_CMD_TEXT, "0", 1);
     assert(reads == 2 && reply.page.kind == OPERATION_PAGE_FILE_TEXT);
@@ -659,7 +787,24 @@ static void text_and_reports(void) {
     command(VAULT_CMD_HISTORY, "2", 1);
     failed("ERR download report unavailable\r\n");
     assert(reply.feedback.download_report_error == DOWNLOAD_DENIED);
+    assert(operations == 1 && !reply.feedback.page_next);
+    /* Ignore a populated page on error, including its continuation. */
+    command(VAULT_CMD_STATS, "2", 1);
+    failed("ERR download report unavailable\r\n");
+    assert(operations == 1 && !reply.feedback.page_next);
+    assert(reply.feedback.download_report_error == DOWNLOAD_STORAGE);
     outcome = VAULT_OK;
+    command(VAULT_CMD_STATS, "02", 1);
+    assert(operations == 1 && reply.feedback.page_found && reply.feedback.page_next == 21);
+    assert(reply.page.kind == OPERATION_PAGE_DOWNLOAD_STATS);
+    const DownloadStats *stats = &reply.page.data.download_stats;
+    assert(stats->count == 1 && stats->next == 21 && stats->rows[0].file == 7);
+    assert(stats->rows[0].count == UINT64_C(4294967298));
+    for (int structured = 0; structured <= 1; structured++) {
+        command(VAULT_CMD_HISTORY, "2x", structured);
+        failed("ERR vault syntax\r\n");
+        assert(!operations && !reply.feedback.page_next);
+    }
     puts("PASS: split UTF-8, controls, read failure, chunk limit and structured vs legacy history");
 }
 static void upload_log_order(void) {
@@ -696,6 +841,99 @@ static void binary_read_fields(void) {
     request.number = 7;
     request.cursor = 258;
     check_wide_read = 0;
+}
+
+static void binary_chunk_limits(void) {
+    static const size_t lengths[] = {0, 1, 767, 768};
+    const unsigned char header[] = {'D', 0, 0, 0, 7, 0, 0, 1, 2};
+    unsigned char payload[768];
+    for (size_t i = 0; i < sizeof(payload); i++) {
+        payload[i] = (unsigned char)i;
+    }
+    request.action = 'R';
+    request.scope = 0;
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        reset(1);
+        binary_read_size = lengths[i];
+        memset(reply.text, '!', sizeof(reply.text));
+        vault_bridge_binary(identity, &request, &reply);
+        assert(resolutions == 1 && operations == 1 && !reply.feedback.failed);
+        assert(reply.binary_size == sizeof(header) + lengths[i]);
+        assert(!memcmp(reply.text, header, sizeof(header)));
+        assert(!memcmp(reply.text + sizeof(header), payload, lengths[i]));
+        assert(reply.text[reply.binary_size] == '!');
+    }
+    /* A broken backend cannot publish an oversized binary payload. */
+    reset(1);
+    binary_read_size = 769;
+    vault_bridge_binary(identity, &request, &reply);
+    failed("ERR vault storage\r\n");
+    assert(resolutions == 1 && operations == 1);
+    binary_read_size = SIZE_MAX;
+    request.action = 'W';
+    request.scope = 768;
+    memcpy(request.body, payload, sizeof(payload));
+    reset(1);
+    vault_bridge_binary(identity, &request, &reply);
+    assert(resolutions == 1 && operations == 1 && !reply.feedback.failed);
+    assert(!strcmp(reply.text, "RECEIVED 7 9\r\n") && !reply.binary_size);
+    request.scope++;
+    reset(1);
+    vault_bridge_binary(identity, &request, &reply);
+    failed("ERR vault syntax\r\n");
+    assert(resolutions == 1 && !operations);
+}
+
+static void binary_request_limits(void) {
+    const char actions[] = {'S', 'C', 'R', 'W'};
+    const int invalid[] = {-1, 769};
+    for (size_t i = 0; i < sizeof(actions); i++) {
+        request.action = actions[i];
+        for (size_t j = 0; j < sizeof(invalid) / sizeof(invalid[0]); j++) {
+            request.scope = invalid[j];
+            for (int authenticated = 0; authenticated <= 1; authenticated++) {
+                available = authenticated;
+                reset(1);
+                vault_bridge_binary(identity, &request, &reply);
+                failed(authenticated ? "ERR vault syntax\r\n" : "ERR login required\r\n");
+                assert(resolutions == 1 && !operations);
+            }
+        }
+    }
+    /* Internal write requests use the explicit length, never strlen. */
+    request.action = 'W';
+    request.scope = 3;
+    memcpy(request.body, "a\0b!", 4);
+    reset(1);
+    vault_bridge_binary(identity, &request, &reply);
+    assert(resolutions == 1 && operations == 1 && transfer_op == TRANSFER_WRITE);
+    assert(!reply.feedback.failed && !strcmp(reply.text, "RECEIVED 7 9\r\n"));
+}
+
+static void binary_failure_lines(void) {
+    static const struct {
+        VaultResult result;
+        const char *line;
+    } cases[] = {
+        {VAULT_DENIED, "ERR vault denied\r\n"},     {VAULT_NOT_FOUND, "ERR no file\r\n"},
+        {VAULT_INVALID, "ERR vault syntax\r\n"},    {VAULT_BUSY, "ERR vault busy\r\n"},
+        {VAULT_STORAGE, "ERR vault storage\r\n"},   {VAULT_LIMIT, "ERR vault storage\r\n"},
+        {(VaultResult)99, "ERR vault storage\r\n"},
+    };
+    const char actions[] = {'S', 'C', 'R', 'W'};
+    for (size_t i = 0; i < sizeof(actions); i++) {
+        request.action = actions[i];
+        request.scope = actions[i] == 'W' ? 3 : 0;
+        memcpy(request.body, "a\0b", 3);
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            outcome = cases[j].result;
+            reset(1);
+            vault_bridge_binary(identity, &request, &reply);
+            failed(cases[j].line);
+            assert(resolutions == 1 && operations == 1);
+        }
+    }
+    outcome = VAULT_OK;
 }
 
 static void transfer_tests(void) {
@@ -757,9 +995,14 @@ int main(void) {
     board_changes();
     queries();
     reply_capacity();
+    listing_inputs();
     listing_boundaries();
+    text_pagination();
     text_and_reports();
     transfer_tests();
+    binary_request_limits();
+    binary_failure_lines();
+    binary_chunk_limits();
     vault_bridge_close();
     assert(closed == 2 && download_closed == 2);
     return 0;

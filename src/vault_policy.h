@@ -68,8 +68,8 @@ typedef struct {
 /** Check a NUL-terminated vault field for valid UTF-8, byte length and controls. */
 int vault_text_valid(const char *text, size_t maximum, int allow_empty);
 
-/** Byte limits on stored text, excluding the terminator. */
-enum { VAULT_NAME_BYTES = 100, VAULT_DESCRIPTION_BYTES = 240, VAULT_PUBLISHER_BYTES = 79 };
+/** Publisher label in stored records, excluding the terminator. */
+enum { VAULT_PUBLISHER_BYTES = 79 };
 
 /* Values are the existing single-byte journal actions. */
 typedef enum {

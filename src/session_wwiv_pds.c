@@ -3,7 +3,7 @@
 #include "mmm_input.h"
 #include "vault_commands.h"
 #include "session_transfer_keys.h"
-#include <stdio.h>
+#include "session_vault_request.h"
 
 void wwiv_pds_menu(Session *s) {
     if (wwiv_view(s)->pds_batch)
@@ -41,11 +41,10 @@ static void enter_dir(Session *s, uint32_t number) {
 static void files_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
     const MmmUi *m = &u->common;
-    char window[sizeof(m->file_filter)];
+    char window[SESSION_VAULT_WINDOW_BYTES];
     const char *filter = NULL;
     if (m->file_action == VAULT_CMD_NEWS) {
-        snprintf(window, sizeof(window), "@%llu:18446744073709551615",
-                 (unsigned long long)u->file_since);
+        session_vault_news_window(window, u->file_since, UINT64_MAX);
         filter = window;
     } else if (m->file_action == VAULT_CMD_SEARCH_NAME ||
                m->file_action == VAULT_CMD_SEARCH_DESCRIPTION) {
@@ -70,6 +69,26 @@ static void protocol_menu(Session *s, int upload) {
         session_display_menu_or_notice(s, DISPLAY_XMODEM_UPLOAD_HINT, NULL);
 }
 
+/** Build name|bytes|description without changing the original spelling of the
+ * byte count. The destination is separate and remains untouched on rejection. */
+static int xmodem_upload(char *out, size_t capacity, const char *argument,
+                         const char *description) {
+    const char *split = strchr(argument, '|');
+    uint32_t bytes;
+    if (!split || split == argument || !mmm_number(split + 1, &bytes)) {
+        return 0;
+    }
+    size_t length = strlen(argument);
+    size_t desc = strlen(description);
+    if (length >= capacity || desc + 1 >= capacity - length) {
+        return 0;
+    }
+    memcpy(out, argument, length);
+    out[length] = '|';
+    memcpy(out + length + 1, description, desc + 1);
+    return 1;
+}
+
 static void protocol_answer(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     if (wwiv_key(c, "Q")) {
@@ -81,27 +100,24 @@ static void protocol_answer(Session *s, WwivCommand c) {
         mmm_bad_service_command(s);
         return;
     }
+    /* A malformed XMODEM argument leaves the chosen protocol in effect. */
     mmm_ui_select_protocol(s, protocol);
-    if (!u->file_upload)
+    if (!u->file_upload) {
         mmm_ui_transfer(s, VAULT_DOWNLOAD, u->target_id, "");
-    else {
-        char upload[241];
-        if (protocol == PROTOCOL_XMODEM) {
-            const char *split = strchr(c.argument, '|');
-            uint32_t bytes;
-            if (!split || split == c.argument || !mmm_number(split + 1, &bytes) ||
-                strlen(c.argument) + strlen(u->upload_text) + 1 >= sizeof(upload)) {
-                mmm_bad_service_command(s);
-                return;
-            }
-            size_t length = strlen(c.argument), desc = strlen(u->upload_text);
-            memcpy(upload, c.argument, length);
-            upload[length] = '|';
-            memcpy(upload + length + 1, u->upload_text, desc + 1);
-        } else
-            strcpy(upload, u->upload_text);
-        if (!mmm_ui_filer_command(s, "put", upload))
+        return;
+    }
+
+    char combined[sizeof(u->upload_text)];
+    const char *upload = u->upload_text;
+    if (protocol == PROTOCOL_XMODEM) {
+        if (!xmodem_upload(combined, sizeof(combined), c.argument, u->upload_text)) {
             mmm_bad_service_command(s);
+            return;
+        }
+        upload = combined;
+    }
+    if (!mmm_ui_filer_command(s, "put", upload)) {
+        mmm_bad_service_command(s);
     }
 }
 
@@ -112,6 +128,25 @@ static void file_detail(Session *s, uint32_t id, int download) {
     mmm_ui_file_info(s, id, 0);
     if (download && s->core.pending)
         u->question = WWIV_PROTOCOL;
+}
+
+/* Inline D/P arguments and prompted answers use the same submission rules.
+ * Only the caller can distinguish an omitted argument from an empty answer. */
+static void download_id(Session *s, const char *text) {
+    uint32_t id;
+    if (mmm_number(text, &id)) {
+        file_detail(s, id, 1);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void file_date(Session *s, const char *text) {
+    if (strlen(text) == sizeof("YYYY-MM-DD") - 1) {
+        wwiv_setting(s, WWIV_FILE_DATE_SET, text, 0);
+    } else {
+        mmm_bad_service_command(s);
+    }
 }
 
 static void batch_list(Session *s) {
@@ -128,24 +163,23 @@ static void batch_command(Session *s, WwivCommand c) {
     if (wwiv_key(c, "Q")) {
         u->pds_batch = 0;
         wwiv_pds_menu(s);
-    } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id))
+    } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id)) {
         mmm_ui_file_info(s, id, 1);
-    else if (wwiv_key(c, "D") && mmm_number(c.argument, &id)) {
-        batch_remove(b, id);
-    } else if (wwiv_key(c, "C"))
-        batch_reset(b);
-    else if (wwiv_key(c, "L") || wwiv_key(c, ""))
+    } else if (mmm_batch_prune(b, c.key, c.argument)) {
+        return;
+    } else if (wwiv_key(c, "L") || wwiv_key(c, "")) {
         batch_list(s);
-    else if (wwiv_key(c, "?"))
+    } else if (wwiv_key(c, "?")) {
         wwiv_pds_menu(s);
-    else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
-             mmm_ui_transfer_protocol(s, c.argument)) {
+    } else if (wwiv_key(c, "PROTOCOL") && session_helper_transfer_available(s) &&
+               mmm_ui_transfer_protocol(s, c.argument)) {
         return;
     } else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument &&
                session_helper_transfer_available(s)) {
         mmm_ui_batch_choice(s, wwiv_key(c, "O"));
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
@@ -154,19 +188,16 @@ int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
     if (u->common.screen != FILER_SCREEN)
         return 0;
     u->question = WWIV_NO_QUESTION;
-    uint32_t id;
     if (question == WWIV_PROTOCOL)
         protocol_answer(s, c);
     else if (question == WWIV_FILE_ID) {
-        if (mmm_number(raw, &id))
-            file_detail(s, id, 1);
-        else if (!wwiv_key(c, "Q"))
-            mmm_bad_service_command(s);
+        if (!wwiv_key(c, "Q")) {
+            download_id(s, raw);
+        }
     } else if (question == WWIV_FILE_DATE) {
-        if (!wwiv_key(c, "Q") && strlen(raw) == 10)
-            wwiv_setting(s, WWIV_FILE_DATE_SET, raw, 0);
-        else if (!wwiv_key(c, "Q"))
-            mmm_bad_service_command(s);
+        if (!wwiv_key(c, "Q")) {
+            file_date(s, raw);
+        }
     } else if (question == WWIV_FILE_DELETE) {
         if (wwiv_key(c, "Y") && !*c.argument)
             mmm_simple_operation(s, 'Y', VAULT_CMD_DELETE, u->file_delete, JOB_FILES);
@@ -201,30 +232,28 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id))
         file_detail(s, id, 0);
     else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
-        if (mmm_number(c.argument, &id))
-            file_detail(s, id, 1);
-        else if (!*c.argument)
+        if (!*c.argument) {
             u->question = WWIV_FILE_ID;
-        else
-            mmm_bad_service_command(s);
+        } else {
+            download_id(s, c.argument);
+        }
     } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
-               mmm_ui_text_valid(c.argument, 240) && !strchr(c.argument, '|')) {
+               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
         strcpy(u->upload_text, c.argument);
         protocol_menu(s, 1);
     } else if ((wwiv_key(c, "S") || wwiv_key(c, "F")) && *c.argument &&
-               mmm_ui_text_valid(c.argument, 80) && !strchr(c.argument, '|')) {
+               mmm_filer_field_valid(c.argument, MMM_FILE_FILTER_MAX)) {
         strcpy(m->file_filter, c.argument);
         m->file_action = wwiv_key(c, "S") ? VAULT_CMD_SEARCH_NAME : VAULT_CMD_SEARCH_DESCRIPTION;
         files_page(s, 0);
     } else if (wwiv_key(c, "N") && !*c.argument)
         wwiv_setting(s, WWIV_FILE_DATE_GET, NULL, 0);
     else if (wwiv_key(c, "P")) {
-        if (!*c.argument)
+        if (!*c.argument) {
             u->question = WWIV_FILE_DATE;
-        else if (strlen(c.argument) == 10)
-            wwiv_setting(s, WWIV_FILE_DATE_SET, c.argument, 0);
-        else
-            mmm_bad_service_command(s);
+        } else {
+            file_date(s, c.argument);
+        }
     } else if (wwiv_key(c, "X") && !*c.argument) {
         u->pds_batch = 1;
         wwiv_pds_menu(s);

@@ -22,6 +22,10 @@ typedef enum {
 /** Validate the subject and require all requested capability bits. */
 int vault_capable(const Principal *p, unsigned cap);
 
+/** Only operations with an explicit management alternative use this gate.
+ * Members need every requested bit. Board and publisher checks follow under lock. */
+int vault_access_or_manager(const Principal *p, unsigned required);
+
 /** Check delegation from index upwards. Use -1 for global authority only. */
 int vault_access_manage(const VaultCatalog *catalog, const Principal *p, int index);
 

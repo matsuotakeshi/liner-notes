@@ -8,6 +8,7 @@
 #include "batch_core.h"
 #include "editor_core.h"
 #include "mmm_input.h"
+#include "vault_types.h"
 #include "mmm_scan_cursor.h"
 #include "notification_core.h"
 
@@ -649,7 +650,11 @@ int mmm_file_target(const MmmUi *m, const char *argument, uint32_t *id);
 /** Request details for a validated file ID. A batch addition waits for the
  * authorized details before modifying the queue. */
 void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch);
-int mmm_ui_filer_command(Session *s, const char *name, char *arg);
+int mmm_ui_filer_command(Session *s, const char *name, const char *arg);
+/** Handle the common batch submenu edits only. C ignores its argument, D
+ * requires a complete positive ID. Return 0 without changing the selection
+ * for malformed input or another UI-specific command. */
+int mmm_batch_prune(BatchSelection *files, const char *key, const char *argument);
 /** Start a batch from a parsed Y/O choice. Only a started transfer can request logout. */
 void mmm_ui_batch_choice(Session *s, int close_after);
 int mmm_ui_term_command(Session *, char *, char *);
@@ -718,7 +723,7 @@ typedef struct {
     int mail_advance, upload_protocol, expert;
     char find_text[81];
     unsigned file_board_count;
-    char file_boards[15][49];
+    char file_boards[VAULT_CHILD_PAGE_ENTRIES][VAULT_CATEGORY_BYTES + 1];
     MmmArticlePage page;
 } KtbbsUi;
 

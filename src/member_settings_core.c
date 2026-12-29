@@ -173,13 +173,7 @@ MemberOutcome member_core_menu_save(const MemberActor *actor, MemberMenuMode mod
 }
 static int valid_file_scope(const char *scope) {
     enum { MAX_PATH_BYTES = 48 };
-    for (size_t i = 0; scope[i]; i++) {
-        unsigned char c = (unsigned char)scope[i];
-        if (i == MAX_PATH_BYTES || c < 32 || c == 127 || c == '|') {
-            return 0;
-        }
-    }
-    return 1;
+    return bounded_text_pipe_field(scope, MAX_PATH_BYTES);
 }
 
 static int valid_board_scope(const char *scope) {

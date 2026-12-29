@@ -1,4 +1,5 @@
 #include "display_fields.h"
+#include "connection_labels.h"
 #include "member_removal.h"
 #include "net_cock_input.h"
 #include "terminal_pager.h"
@@ -199,32 +200,14 @@ static void peer_fields(const DisplayContext *view, DisplayValue *values) {
     values[109] = flag_field("HAS_PEER_CHOICES", view->menu.peer_choices);
 }
 
-static const char *connection_state(const ConnectionSummary *connection) {
-    static const char *const modes[] = {"BBS",    "EDITOR", "CHAT", "AUTH",
-                                        "BINARY", "ZMODEM", "DOOR"};
-    if (!connection || (unsigned)connection->mode >= sizeof(modes) / sizeof(*modes)) {
-        return NULL;
-    }
-    return modes[connection->mode];
-}
-
-static const char *connection_transport(const ConnectionSummary *connection) {
-    if (!connection) {
-        return NULL;
-    }
-    return connection->telnet == 2 ? "SSH" : (connection->telnet ? "TELNET" : "RAW");
-}
-
 /* Never publish a connection snapshot in a non-admin rendering context. */
 static void admin_fields(const DisplayContext *view, DisplayValue *values) {
     const ConnectionSummary *connection = view->admin ? view->menu.admin_connection : NULL;
     values[110] = number_field("ADMIN_CONNECTION_ID", connection ? connection->id : 0);
     values[111] = text_field("ADMIN_CONNECTION_LOGIN", connection ? connection->login : NULL);
-    values[112] = text_field("ADMIN_CONNECTION_STATE", connection_state(connection));
-    values[113] = text_field("ADMIN_CONNECTION_TRANSPORT", connection_transport(connection));
-    values[114] =
-        text_field("ADMIN_CONNECTION_PEER",
-                   connection ? (*connection->peer ? connection->peer : "unknown") : NULL);
+    values[112] = text_field("ADMIN_CONNECTION_STATE", connection_mode_label(connection));
+    values[113] = text_field("ADMIN_CONNECTION_TRANSPORT", connection_transport_label(connection));
+    values[114] = text_field("ADMIN_CONNECTION_PEER", connection_peer_label(connection));
     values[115] = number_field("ADMIN_CONNECTION_SECONDS", connection ? connection->elapsed : 0);
     values[116] = number_field("ADMIN_CONNECTION_IDLE", connection ? connection->idle : 0);
     values[117] = number_field("ADMIN_CONNECTION_RX", connection ? connection->rx : 0);

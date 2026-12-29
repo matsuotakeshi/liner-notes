@@ -182,7 +182,7 @@ for line in sys.stdin:
             if public is not None:
                 t.auth_publickey(name, public)
             else:
-                t.auth_password(name, password)
+                t.auth_password(name, password, fallback=False)
             assert t.is_authenticated()
             return t
 
@@ -581,6 +581,35 @@ for line in sys.stdin:
             _, errors = server.proc.communicate(timeout=10)
             assert server.proc.returncode == 0, errors
             assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
+        # A dedicated server host key is required, but members need no key file.
+        # Exercise the password-only configuration independently of the mixed suite.
+        ssh_port = port()
+        server = Server(
+            binary,
+            root / 'notes',
+            members=root / 'members',
+            telnet=True,
+            menu=True,
+            language='en',
+            options=['--ssh-port', str(ssh_port), '--ssh-host-key', str(host)],
+        )
+        transports = []
+        try:
+            try:
+                connect(password='wrong-password')
+            except paramiko.AuthenticationException:
+                assert not transports[-1].is_authenticated()
+            else:
+                raise AssertionError('incorrect member password accepted')
+            assert b'PONG' in screen(connect()).cmd('PING')
+        finally:
+            for t in transports:
+                t.close()
+            server.proc.terminate()
+            _, errors = server.proc.communicate(timeout=10)
+            assert server.proc.returncode == 0, errors
+            assert PASSWORD not in errors and 'wrong-password' not in errors, 'credential leaked'
+        print('PASS SSH password-only member login, wrong password rejected, PTY PONG')
     print('SSH integration passed')
 
 

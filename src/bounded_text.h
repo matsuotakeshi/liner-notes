@@ -47,6 +47,24 @@ static inline int bounded_text_copy(char *out, size_t capacity, const char *text
     return 1;
 }
 
+/* The limit excludes the terminator. Callers still decide which fields may
+ * be empty and whether to validate an encoding. */
+static inline int bounded_text_controls(const char *text, size_t limit, int multiline) {
+    if (!text) {
+        return 0;
+    }
+    for (size_t i = 0; text[i]; i++) {
+        unsigned char byte = (unsigned char)text[i];
+        if (i == limit || byte == 127) {
+            return 0;
+        }
+        if (byte < 32 && !(multiline && (byte == '\r' || byte == '\n' || byte == '\t'))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /**
  * @brief Accept an empty or nonempty line without ASCII controls.
  * @param[in] text Borrowed through the first NUL or the first excess byte.
@@ -55,16 +73,17 @@ static inline int bounded_text_copy(char *out, size_t capacity, const char *text
  *         required-field rules belong to the caller.
  */
 static inline int bounded_text_line(const char *text, size_t limit) {
-    if (!text) {
-        return 0;
-    }
-    for (size_t i = 0; text[i]; i++) {
-        unsigned char byte = (unsigned char)text[i];
-        if (i == limit || byte < 32 || byte == 127) {
-            return 0;
-        }
-    }
-    return 1;
+    return bounded_text_controls(text, limit, 0);
+}
+
+/** One column of a pipe-delimited record. Empty columns remain valid. */
+static inline int bounded_text_pipe_field(const char *text, size_t limit) {
+    return bounded_text_line(text, limit) && !strchr(text, '|');
+}
+
+/** Same byte limits as bounded_text_line, allowing CR, LF and horizontal tab. */
+static inline int bounded_text_multiline(const char *text, size_t limit) {
+    return bounded_text_controls(text, limit, 1);
 }
 
 #endif

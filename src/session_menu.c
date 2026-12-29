@@ -4,7 +4,7 @@
 #include "list_navigation_protocol.h"
 #include "session_internal.h"
 #include "session_display.h"
-#include "vault_commands.h"
+#include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -325,16 +325,14 @@ static void enter_vault(Session *s) {
 }
 
 static void vault_children_next(Session *s) {
-    if (!rtbbs(s)->files.vault.next) {
+    const VaultNavigation *vault = &rtbbs_const(s)->files.vault;
+    if (!vault->next) {
         session_impl_emit(s, "END CHILDREN\r\n");
         session_impl_prompt(s);
         return;
     }
     BoardRequest q = {0};
-    q.op = 'Y';
-    q.action = VAULT_CMD_CHILDREN;
-    q.number = rtbbs(s)->files.vault.next;
-    strcpy(q.body, vault_navigation_path(&rtbbs(s)->files.vault));
+    session_vault_children_request(&q, vault_navigation_path(vault), vault->next);
     session_rtbbs_submit_display(s, &q);
 }
 
@@ -418,7 +416,7 @@ static void vault_input(Session *s, const char *line) {
     if (mail_command(line)) {
         rtbbs(s)->files.vault_mode = 0;
     }
-    char parent[49];
+    char parent[VAULT_CATEGORY_BYTES + 1];
     if (!strcmp(line, "0") && vault_navigation_parent(&rtbbs(s)->files.vault, parent)) {
         snprintf(mapped, sizeof(mapped), "FILEBOARD %s", parent);
         session_rtbbs_command(s, mapped);

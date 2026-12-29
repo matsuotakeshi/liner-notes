@@ -1,4 +1,5 @@
 #include "link_core.h"
+#include "bounded_text.h"
 #include "hex_lower.h"
 #include "utf8_scalar.h"
 #include "link_repository.h"
@@ -13,16 +14,6 @@
 #include <string.h>
 #include <openssl/evp.h>
 #include <openssl/crypto.h>
-
-static int text_valid(const char *text, size_t maximum, int empty) {
-    size_t n = strlen(text);
-    if (n > maximum || (!empty && !n))
-        return 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
-        if (*p < 32 || *p == 127)
-            return 0;
-    return 1;
-}
 
 int link_content_hash(const char *body, char out[65]) {
     unsigned char digest[32];
@@ -123,24 +114,20 @@ static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref)
                    !link_repository_on_board(ref.id, input->board))) {
         return LINK_UNAVAILABLE;
     }
-    if (!input->title || !input->body || !input->author || strlen(input->author) > 32 ||
-        strlen(input->body) > CONTENT_BODY) {
+    if (!input->title || !input->body || !input->author || !bounded_text_fits(input->author, 32) ||
+        !bounded_text_fits(input->body, CONTENT_BODY)) {
         return LINK_ACTION;
     }
+    int valid_title = bounded_text_line(input->title, 80);
     if ((input->kind == 'P' || input->kind == 'T' || input->kind == 'C') &&
-        !text_valid(input->title, 80, 0)) {
+        (!valid_title || !*input->title)) {
         return LINK_TITLE;
     }
-    if (!text_valid(input->author, 32, 1) || !text_valid(input->title, 80, 1) || !input->created ||
+    if (!bounded_text_line(input->author, 32) || !valid_title || !input->created ||
         input->created > 253402300799ULL) {
         return LINK_ACTION;
     }
-    for (const unsigned char *p = (const unsigned char *)input->body; *p; p++) {
-        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127) {
-            return LINK_ACTION;
-        }
-    }
-    return LINK_OK;
+    return bounded_text_multiline(input->body, CONTENT_BODY) ? LINK_OK : LINK_ACTION;
 }
 
 static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {

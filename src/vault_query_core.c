@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "vault_query_core.h"
+#include "vault_board_path.h"
 #include "vault.h"
 #include "runtime_limits.h"
 #include "vault_core_result.h"
@@ -109,11 +110,8 @@ VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern,
 static void append_direct_child(VaultQueryChildren *out, const VaultBoard *board,
                                 const char *parent, size_t length) {
     const char *name = board->name;
-    if (!*name || (length && (strncmp(name, parent, length) || name[length] != '/'))) {
-        return;
-    }
-    const char *leaf = length ? name + length + 1 : name;
-    if (strchr(leaf, '/')) {
+    const char *leaf = vault_descendant_path(name, parent, length);
+    if (!leaf || strchr(leaf, '/')) {
         return;
     }
     VaultQueryChild *row = &out->rows[out->count++];

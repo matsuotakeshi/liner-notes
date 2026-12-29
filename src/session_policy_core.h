@@ -1,6 +1,7 @@
 #ifndef SESSION_POLICY_CORE_H
 #define SESSION_POLICY_CORE_H
 #include <stddef.h>
+#include "transfer_protocol.h"
 /* Pure decisions: no Session, secrets, UI, handles, persistence or authorization.
  * Equality flags come from the owning adapter; lengths are bytes, not characters. */
 typedef enum {
@@ -33,17 +34,6 @@ typedef enum {
     TRANSFER_RECOVERY,
     TRANSFER_FAILED
 } TransferNotice;
-/* Protocol indexes are shared by the session preferences and the transfer worker. */
-enum {
-    PROTOCOL_ZMODEM = 0,
-    PROTOCOL_XMODEM = 1,
-    PROTOCOL_YMODEM = 2,
-    PROTOCOL_YMODEM_G = 3,
-    PROTOCOL_MLINK = 4,
-    PROTOCOL_TEXT = 5,
-    PROTOCOL_XMODEM_SUM = 6,
-    PROTOCOL_XMODEM_1K = 7
-};
 typedef enum { TRANSFER_UPPER, TRANSFER_LOWER } TransferSpelling;
 /** @return Borrowed command spelling, or NULL for an unknown protocol index. */
 const char *transfer_protocol_name(unsigned protocol, TransferSpelling spelling);

@@ -7,6 +7,10 @@ int vault_capable(const Principal *p, unsigned cap) {
            (p->capabilities & cap) == cap;
 }
 
+int vault_access_or_manager(const Principal *p, unsigned required) {
+    return vault_capable(p, required) || vault_capable(p, CAP_VAULT_MANAGE);
+}
+
 static int is_board_sigop(const VaultCatalogBoard *board, const Principal *p) {
     return *board->sigop && !strcmp(board->sigop, p->subject);
 }

@@ -1,8 +1,10 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
+#include "command_word.h"
 #include "batch_protocol.h"
 #include "list_navigation_protocol.h"
-#include "traversal_protocol.h"
+#include "session_check_request.h"
+#include "session_profile_request.h"
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
@@ -12,11 +14,12 @@
 #include "app_limits.h"
 #include "content_limits.h"
 #include "session_internal.h"
+#include "bounded_text.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "vault_commands.h"
+#include "session_vault_request.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -25,8 +28,7 @@
 
 /* Match the whole command. A trailing space introduces an empty argument. */
 static int reading_command(const char *line, const char *command) {
-    size_t length = strlen(command);
-    return !strncmp(line, command, length) && (!line[length] || line[length] == ' ');
+    return command_exact_argument(line, command, NULL);
 }
 
 static const char *reading_argument(const char *line) {
@@ -68,7 +70,7 @@ int session_impl_search_command(Session *s, char *line) {
             return 1;
         }
     }
-    if (!query || !*query || strlen(query) > BOARD_TITLE || !session_impl_safe_text(query)) {
+    if (!query || !*query || !bounded_text_line(query, BOARD_TITLE)) {
         session_impl_emit(s, "ERR search query\r\n");
         return 1;
     }
@@ -238,7 +240,7 @@ static void reading_compose(Session *s, const char *line) {
         }
         title++;
     }
-    if (!*title || strlen(title) > BOARD_TITLE || !session_impl_safe_text(title)) {
+    if (!*title || !bounded_text_line(title, BOARD_TITLE)) {
         session_impl_emit(s, "ERR title 1..80 bytes, no controls\r\n");
         return;
     }
@@ -446,9 +448,7 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
     if (rtbbs(s)->files.vault_mode && completion->feedback.file_board_info &&
         completion->feedback.file_menu) {
         BoardRequest q = {0};
-        q.op = 'Y';
-        q.action = VAULT_CMD_CHILDREN;
-        strcpy(q.body, vault_navigation_path(&rtbbs(s)->files.vault));
+        session_vault_children_request(&q, vault_navigation_path(&rtbbs(s)->files.vault), 0);
         session_rtbbs_submit_display(s, &q);
         return 1;
     }
@@ -488,28 +488,7 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
 
 void session_impl_check_page(Session *s) {
     BoardRequest q = {0};
-    q.since = rtbbs(s)->reading.check.since;
-    q.until = rtbbs(s)->reading.check.until;
-    q.cursor = rtbbs(s)->reading.check.cursor;
-    if (rtbbs(s)->reading.check.active == 1) {
-        q.op = 'Z';
-        q.action = EXTRA_NEWS;
-        q.scope = rtbbs(s)->reading.check.scope;
-        strcpy(q.title, "CHECK");
-    } else if (rtbbs(s)->reading.check.active == 2) {
-        q.op = 'm';
-        q.action = 'L';
-        q.number = 5;
-        strcpy(q.title, "CHECK");
-    } else {
-        q.op = 'Y';
-        q.action = VAULT_CMD_NEWS;
-        q.number = rtbbs(s)->reading.check.cursor;
-        snprintf(q.body, sizeof(q.body), "%s%s@%llu:%llu",
-                 *rtbbs(s)->reading.check.key ? rtbbs(s)->reading.check.key : "",
-                 *rtbbs(s)->reading.check.key ? "|" : "", (unsigned long long)q.since,
-                 (unsigned long long)q.until);
-    }
+    session_check_page_request(&q, &rtbbs(s)->reading.check);
     session_impl_submit(s, &q);
     rtbbs(s)->reading.check.pending = s->core.pending;
 }
@@ -517,13 +496,8 @@ void session_impl_check_page(Session *s) {
 void session_impl_profile_continue(Session *s) {
     ProfileWalkQuery plan = profile_walk_next(&rtbbs(s)->reading.profile_walk);
     BoardRequest q = {0};
-    q.op = 'Z';
-    q.action = EXTRA_PROFILES;
+    session_profile_page_request(&q, plan.field, plan.group, plan.cursor, plan.query);
     q.notes_unread = 1;
-    q.scope = plan.field;
-    q.number = plan.group;
-    q.cursor = plan.cursor;
-    strcpy(q.title, plan.query);
     session_impl_submit(s, &q);
 }
 

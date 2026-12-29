@@ -245,14 +245,10 @@ static void subscribe(Session *s, char *arg) {
 
 static void batch_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
-    BatchSelection *selection = &u->common.files;
-    uint32_t id;
     if (same(c.word, "N") || back_key(c.word)) {
         u->in_batch = 0;
-    } else if (same(c.word, "C")) {
-        batch_reset(selection);
-    } else if (same(c.word, "D") && mmm_number(c.argument, &id)) {
-        batch_remove(selection, id);
+    } else if (mmm_batch_prune(&u->common.files, c.word, c.argument)) {
+        return;
     } else if (same(c.word, "Y") || same(c.word, "O")) {
         mmm_ui_batch_choice(s, same(c.word, "O"));
     } else if (!*c.word || same(c.word, "L") || !strcmp(c.word, "?")) {
@@ -642,7 +638,7 @@ static int finish_input(Session *s, char *line) {
     if (u->input == NC_VAULT_UPLOAD) {
         if (same(line, "/CANCEL")) {
             u->input = NC_IDLE;
-        } else if (*line && mmm_ui_text_valid(line, 240) && !strchr(line, '|')) {
+        } else if (*line && mmm_filer_field_valid(line, MMM_FILE_UPLOAD_MAX)) {
             strcpy(u->upload_description, line);
             u->input = NC_IDLE;
             mmm_ui_filer_command(s, "put", u->upload_description);

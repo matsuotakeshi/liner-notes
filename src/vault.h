@@ -57,8 +57,8 @@ VaultResult vault_search(Vault *, const Principal *, uint32_t cursor, const char
 VaultResult vault_category(Vault *, const Principal *, uint32_t id, const char *category);
 VaultResult vault_categories(Vault *, const Principal *, uint32_t cursor,
                              VaultCategory out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next);
-VaultResult vault_audit(Vault *, const Principal *, uint32_t cursor, VaultEvent out[4],
-                        size_t *count, uint32_t *next);
+VaultResult vault_audit(Vault *, const Principal *, uint32_t cursor,
+                        VaultEvent out[VAULT_AUDIT_PAGE_ENTRIES], size_t *count, uint32_t *next);
 /* Caller authenticates on every call. Upload IDs are not bearer credentials.
  * Reservation and finalization are durable. Data is sequential; identical
  * chunk retries are accepted. A successful commit can be retried safely. */

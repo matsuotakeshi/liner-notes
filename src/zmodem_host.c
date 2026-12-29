@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_limits.h"
 #include "zmodem_host.h"
+#include "transfer_protocol.h"
 #include <inttypes.h>
 #include "app_limits.h"
 #include <stdlib.h>
@@ -216,18 +217,18 @@ static const char *helper_action(int mode, unsigned protocol, char *buffer, size
         [ZHOST_RECEIVE_BINARY] = "receive-pfile-bin",
         [ZHOST_SEND_BINARY] = "send-pfile-bin",
     };
-    static const char codes[] = "zxygmtsk";
     const char *action = "receive";
     if (mode >= 0 && (size_t)mode < sizeof(actions) / sizeof(actions[0])) {
         action = actions[mode];
     }
-    if (!protocol) {
-        return action;
-    }
-    if (protocol >= sizeof(codes) - 1) {
+    const TransferProtocolLabels *labels = transfer_protocol_labels(protocol);
+    if (!labels) {
         return NULL;
     }
-    int length = snprintf(buffer, capacity, "%c-%s", codes[protocol], action);
+    if (!labels->helper_prefix) {
+        return action;
+    }
+    int length = snprintf(buffer, capacity, "%c-%s", labels->helper_prefix, action);
     return length >= 0 && (size_t)length < capacity ? buffer : NULL;
 }
 
@@ -391,9 +392,9 @@ static int personal_chunk(ZHost *h) {
 
 static void failed_receipt(ZHost *h) {
     h->done = -1;
-    h->receipt.recovery = 0;
+    h->receipt.recovery = TRANSFER_RECOVERY_NONE;
     if (!strncmp(h->command, "DONE RECOVER ", 13)) {
-        h->receipt.recovery = 1;
+        h->receipt.recovery = TRANSFER_RECOVERY_PARTIAL;
         fprintf(stderr, "ZMODEM recovery: %s\n", h->command + 13);
         return;
     }
@@ -401,11 +402,19 @@ static void failed_receipt(ZHost *h) {
         return;
     }
     /* The session maps these stable receipt codes to transfer messages. */
-    static const char *const reasons[] = {"NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"};
+    static const struct {
+        const char *name;
+        int code;
+    } reasons[] = {
+        {"NO_PENDING", TRANSFER_RECOVERY_NO_PENDING},
+        {"MISMATCH", TRANSFER_RECOVERY_MISMATCH},
+        {"RECEIVER", TRANSFER_RECOVERY_RECEIVER},
+        {"TIMEOUT", TRANSFER_RECOVERY_TIMEOUT},
+    };
     for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); i++) {
-        if (!strcmp(h->command + 10, reasons[i])) {
-            h->receipt.recovery = (int)i + 2;
-            fprintf(stderr, "ZMODEM failure: %s\n", reasons[i]);
+        if (!strcmp(h->command + 10, reasons[i].name)) {
+            h->receipt.recovery = reasons[i].code;
+            fprintf(stderr, "ZMODEM failure: %s\n", reasons[i].name);
             return;
         }
     }
@@ -559,7 +568,7 @@ int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_
         return -1;
     }
     if (now - h->started > (h->idle > 600000 ? h->idle : 600000)) {
-        h->receipt.recovery = 5;
+        h->receipt.recovery = TRANSFER_RECOVERY_TIMEOUT;
         return -1;
     }
     if (!h->exited || !h->eof)

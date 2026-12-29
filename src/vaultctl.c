@@ -1,4 +1,5 @@
 #include "vault.h"
+#include "upload_status.h"
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include <stdio.h>
@@ -15,7 +16,7 @@ static VaultResult print_boards(Vault *v, const Principal *p) {
     VaultResult r;
     uint32_t cursor = 0;
     do {
-        VaultBoard rows[8];
+        VaultBoard rows[VAULT_PAGE_ENTRIES];
         size_t count;
         r = vault_boards(v, p, cursor, rows, &count, &cursor);
         if (r != VAULT_OK) {
@@ -31,7 +32,7 @@ static VaultResult print_audit(Vault *v, const Principal *p) {
     VaultResult r;
     uint32_t cursor = 0;
     do {
-        VaultEvent events[4];
+        VaultEvent events[VAULT_AUDIT_PAGE_ENTRIES];
         size_t count;
         r = vault_audit(v, p, cursor, events, &count, &cursor);
         if (r != VAULT_OK) {
@@ -50,7 +51,7 @@ static VaultResult print_categories(Vault *v, const Principal *p) {
     VaultResult r;
     uint32_t cursor = 0;
     do {
-        VaultCategory rows[8];
+        VaultCategory rows[VAULT_PAGE_ENTRIES];
         size_t count;
         r = vault_categories(v, p, cursor, rows, &count, &cursor);
         if (r != VAULT_OK) {
@@ -69,7 +70,7 @@ static VaultResult print_files(Vault *v, const Principal *p, const char *query,
                                const char *category) {
     uint32_t cursor = 0;
     do {
-        VaultEntry rows[8];
+        VaultEntry rows[VAULT_PAGE_ENTRIES];
         size_t count;
         VaultResult r = query ? vault_search(v, p, cursor, query, category, rows, &count, &cursor)
                               : vault_list(v, p, cursor, rows, &count, &cursor);
@@ -122,11 +123,8 @@ static VaultResult print_upload(Vault *v, const Principal *p, uint32_t id) {
     VaultUpload state;
     VaultResult r = vault_upload_status(v, p, id, &state);
     if (r == VAULT_OK) {
-        printf("UPLOAD %u %s %u %u\n", id,
-               state.state == VAULT_UPLOAD_ACTIVE      ? "ACTIVE"
-               : state.state == VAULT_UPLOAD_COMMITTED ? "COMMITTED"
-                                                       : "CANCELLED",
-               state.received, state.size);
+        printf("UPLOAD %u %s %u %u\n", id, upload_status_label(state.state), state.received,
+               state.size);
     }
     return r;
 }

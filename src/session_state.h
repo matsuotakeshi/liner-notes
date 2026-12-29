@@ -1,5 +1,6 @@
 #ifndef SESSION_STATE_H
 #define SESSION_STATE_H
+#include "app_limits.h"
 #include "notification_core.h"
 #include "connector_core.h"
 #include "batch_core.h"
@@ -20,7 +21,7 @@ typedef struct {
     uint32_t boardpass_target;
     uint32_t board_enter;
     uint32_t board_lock;
-    char filepass_path[49];
+    char filepass_path[VAULT_CATEGORY_BYTES + 1];
     int filepass_setting;
     char old_password[129];
     char new_password[129];

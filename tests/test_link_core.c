@@ -373,6 +373,21 @@ static void create_and_tombstone(void) {
     event.kind = 'W';
     assert(link_core_apply(&actor, &event, &out) == LINK_OK && !out.created && posts == 2);
 }
+static void body_controls(void) {
+    for (unsigned byte = 1; byte <= 255; byte++) {
+        reset();
+        char body[] = {'a', (char)byte, 'b', 0};
+        event.body = body;
+        LinkApplied out;
+        if (byte == '\r' || byte == '\n' || byte == '\t' || (byte >= 32 && byte != 127)) {
+            assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.created);
+            assert(!strcmp(saved_body, body));
+        } else {
+            assert(link_core_apply(&actor, &event, &out) == LINK_ACTION && !intents);
+        }
+    }
+}
+
 static void durable_failures_and_validation(void) {
     LinkApplied out;
     reset();
@@ -392,6 +407,13 @@ static void durable_failures_and_validation(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_STORAGE && recovers == 1);
     zero(&out, sizeof(out));
     reset();
+    event.title = "";
+    assert(link_core_apply(&actor, &event, &out) == LINK_TITLE && !intents);
+    event.author = "012345678901234567890123456789012";
+    assert(link_core_apply(&actor, &event, &out) == LINK_ACTION && !intents);
+    event.author = "\177";
+    assert(link_core_apply(&actor, &event, &out) == LINK_TITLE && !intents);
+    event.author = "alice";
     event.title = "bad\ntitle";
     assert(link_core_apply(&actor, &event, &out) == LINK_TITLE && !intents);
     event.title = "title";
@@ -418,6 +440,7 @@ int main(void) {
     alias_boundaries();
     replay_and_alias();
     create_and_tombstone();
+    body_controls();
     durable_failures_and_validation();
     puts(
         "PASS: 6 link Core groups (admission, lookup, visibility/pages, revisions, checkpoints, durable failures)");

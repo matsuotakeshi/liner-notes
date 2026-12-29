@@ -4,7 +4,7 @@
 #ifndef LINER_JOURNAL_NUMBER_H
 #define LINER_JOURNAL_NUMBER_H
 
-#include <stdint.h>
+#include "decimal_input.h"
 
 /** Read one field without accepting signs, padding or optional whitespace.
  * @param[in,out] cursor Borrowed NUL-terminated input. Advance past a space
@@ -16,20 +16,13 @@
  */
 static inline int journal_number64(const char **cursor, uint64_t limit, char separator,
                                    uint64_t *out) {
-    const char *text = *cursor;
-    if (*text < '0' || *text > '9' || (*text == '0' && text[1] != separator)) {
+    const char *start = *cursor;
+    if (*start == '0' && start[1] != separator) {
         return 0;
     }
-    uint64_t value = 0;
-    do {
-        unsigned digit = (unsigned)(*text - '0');
-        if (value > limit / 10 || (value == limit / 10 && digit > limit % 10)) {
-            return 0;
-        }
-        value = value * 10 + digit;
-        text++;
-    } while (*text >= '0' && *text <= '9');
-    if (*text != separator) {
+    uint64_t value;
+    const char *text = decimal_prefix64(start, 0, limit, &value);
+    if (!text || *text != separator) {
         return 0;
     }
     *out = value;

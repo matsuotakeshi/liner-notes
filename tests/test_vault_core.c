@@ -195,6 +195,17 @@ static void board_group_access(Vault *v, const Principal *manager, const Princip
 
 /* Both rules belong to one value. A bad second rule cannot replace the first. */
 static void policy_value(void) {
+    assert(vault_text_valid("", 0, 1));
+    assert(!vault_text_valid("", 0, 0));
+    assert(!vault_text_valid("x", 0, 1));
+    assert(vault_text_valid("x", SIZE_MAX, 0));
+    assert(!vault_text_valid("a\nb", 3, 1));
+    const char scalar[] = "\xf0\x9f\x98\x80";
+    assert(vault_text_valid(scalar, 4, 0));
+    assert(!vault_text_valid(scalar, 3, 1));
+    assert(!vault_text_valid("\xf0\x9f\x98", 3, 1));
+    assert(!vault_text_valid("\xc2\x9f", 2, 1));
+
     VaultPolicy policy;
     char text[241];
     Principal member = {0};
@@ -957,6 +968,48 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     assert(id == 3 && revision == removed);
 }
 
+/** Audit cursors are one-based event numbers. A page of four is independent
+ * of the eight-row board listing, even when all the events are board edits. */
+static void audit_pages(const char *root, const Principal *manager, const Principal *reader) {
+    char dir[3600];
+    snprintf(dir, sizeof(dir), "%s/audit-pages", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
+    for (unsigned i = 1; i <= 8; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "board%u", i);
+        assert(vault_board_set(v, manager, name, "all", "none") == VAULT_OK);
+    }
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+
+    _Static_assert(VAULT_AUDIT_PAGE_ENTRIES == 4, "four events per audit page");
+    _Static_assert(VAULT_PAGE_ENTRIES == 8, "eight entries per catalog page");
+    VaultEvent events[VAULT_AUDIT_PAGE_ENTRIES + 1] = {0};
+    events[4].sequence = UINT32_MAX;
+    uint32_t cursor = 0;
+    size_t count;
+    for (uint32_t first = 1; first <= 9; first += 4) {
+        assert(vault_audit(v, manager, cursor, events, &count, &cursor) == VAULT_OK);
+        assert(count == (first == 9 ? 1u : 4u));
+        assert(cursor == (first == 9 ? 0 : first + 4));
+        assert(events[4].sequence == UINT32_MAX);
+        for (size_t i = 0; i < count; i++) {
+            assert(events[i].sequence == first + i && events[i].action == 'B');
+        }
+    }
+    cursor = 5;
+    assert(vault_audit(v, reader, cursor, events, &count, &cursor) == VAULT_DENIED);
+    assert(!count && !cursor);
+    assert(vault_audit(v, manager, 6, events, &count, &cursor) == VAULT_OK);
+    assert(count == 4 && !cursor && events[0].sequence == 6 && events[3].sequence == 9);
+    assert(vault_audit(v, manager, 10, events, &count, &cursor) == VAULT_OK);
+    assert(!count && !cursor);
+    vault_close(v);
+}
+
 static void category_pages(const char *root, const char *source, const Principal *manager,
                            const Principal *reader) {
     Vault *v = NULL;
@@ -1063,6 +1116,9 @@ static void quota_policy(void) {
     assert(!vault_quota_apply("max_events=2147483647", &quota, &seen));
     assert(!vault_quota_apply("max_bytes=18446744073709551616", &quota, &seen));
     assert(!vault_quota_apply("max_files=2x", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=+1", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=1 ", &quota, &seen));
+    assert(!vault_quota_apply("max_bytes=00018446744073709551616", &quota, &seen));
     assert(!seen && quota.files == 11 && quota.events == 12 && quota.bytes == 13);
 
     assert(vault_quota_apply("max_events=0009", &quota, &seen));
@@ -1073,6 +1129,9 @@ static void quota_policy(void) {
     assert(vault_quota_apply("max_bytes=4294967297", &quota, &seen));
     assert(quota.files == VAULT_ID_MAX && quota.events == 9 && quota.bytes == UINT64_C(4294967297));
 
+    seen = 0;
+    assert(vault_quota_apply("max_bytes=00018446744073709551615", &quota, &seen));
+    assert(quota.bytes == UINT64_MAX && seen);
     seen = 0;
     assert(vault_quota_apply("max_bytes=0", &quota, &seen));
     assert(vault_quota_apply("max_files=0", &quota, &seen));
@@ -1350,6 +1409,53 @@ static void reserved_events(const char *root, const char *source, const Principa
     check_protocol(v, manager, 2, VAULT_NOT_FOUND, NULL);
     check_protocol(v, manager, 3, VAULT_OK, "COPY");
     vault_close(v);
+}
+
+static void guide_replay(void) {
+    char output[VAULT_GUIDE_BYTES + 1] = "previous";
+    char limit[VAULT_GUIDE_BYTES + 2];
+    memset(limit, 'x', sizeof(limit) - 1);
+    limit[sizeof(limit) - 1] = 0;
+    assert(!vault_guide_valid(limit));
+    limit[VAULT_GUIDE_BYTES] = 0;
+    assert(vault_guide_valid(limit) && vault_guide_valid(""));
+    assert(!vault_guide_valid("a\177b") && !vault_guide_valid("a\302\200b"));
+
+    /* A snapshot may split a scalar. Validate the joined body only at commit. */
+    const char body[] = "\t\xe6\x97\xa5\r\n\xf0\x9f\x98\x80";
+    for (size_t split = 1; split < sizeof(body) - 1; split++) {
+        VaultGuideReader reader = {0};
+        VaultEvent event = {.file = 7, .action = 'i', .actor = "alice", .after = "10"};
+        strcpy(output, "previous");
+        assert(vault_guide_read(&reader, &event, output));
+        event.action = 'j';
+        memcpy(event.after, body, split);
+        event.after[split] = 0;
+        assert(vault_guide_read(&reader, &event, output));
+        assert(reader.used == split && !strcmp(output, "previous"));
+        strcpy(event.after, body + split);
+        assert(vault_guide_read(&reader, &event, output));
+        assert(!strcmp(output, "previous"));
+        event.action = 'k';
+        event.after[0] = 0;
+        assert(vault_guide_read(&reader, &event, output));
+        assert(!reader.board && !strcmp(output, body));
+    }
+
+    VaultGuideReader reader = {0};
+    VaultEvent event = {.file = 7, .action = 'i', .actor = "alice", .after = "2"};
+    assert(vault_guide_read(&reader, &event, output));
+    event.action = 'j';
+    strcpy(event.after, "x\033");
+    assert(!vault_guide_read(&reader, &event, output) && !reader.used);
+    strcpy(event.after, "abc");
+    assert(!vault_guide_read(&reader, &event, output) && !reader.used);
+    strcpy(event.after, "\xe6\x97");
+    assert(vault_guide_read(&reader, &event, output));
+    event.action = 'k';
+    event.after[0] = 0;
+    assert(!vault_guide_read(&reader, &event, output));
+    assert(reader.board == 7 && !strcmp(output, body));
 }
 
 /* A live guide ends each record at a character boundary. A snapshot may
@@ -1972,6 +2078,7 @@ int main(int argc, char **argv) {
     allocation_order(argv[1], argv[2], &foreign);
     protocol_retries(argv[1], argv[2], &foreign);
     reserved_events(argv[1], argv[2], &foreign);
+    guide_replay();
     guide_fragments();
     guide_budget(argv[1], &foreign);
     guide_limits(argv[1], &foreign);
@@ -1986,6 +2093,7 @@ int main(int argc, char **argv) {
     legacy_destination(argv[1], argv[2], &foreign, &reader);
     board_destinations(argv[1], argv[2], &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
+    audit_pages(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
     file_attributes(argv[1], argv[2], &foreign, &reader);
     interrupted_guide(argv[1], &foreign);

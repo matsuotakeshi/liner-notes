@@ -13,7 +13,7 @@ revision=$2
 source_digest=$3
 platform=${4:-freebsd15}
 case "$platform" in
-    freebsd15) release=15; machine=amd64; options="WEBUI LINK ZMODEM" ;;
+    freebsd15) release=15; machine=amd64; options="WEBUI LINK ZMODEM SSH" ;;
     freebsd14-i386) release=14; machine=i386; options="DOCS WEBUI LINK ZMODEM SSH" ;;
     *) echo "Unknown FreeBSD package target" >&2; exit 2 ;;
 esac
@@ -130,9 +130,7 @@ check_pkg "${python_pkg_prefix}sqlite3" ""
 check_pkg "${python_pkg_prefix}aiohttp" "3.11"
 check_pkg "${python_pkg_prefix}cryptography" "43"
 check_pkg "lrzsz" "0.13.1"
-if [ "$platform" = freebsd14-i386 ]; then
-    check_pkg "libssh" "0.10"
-fi
+check_pkg "libssh" "0.10"
 if [ "$missing" -ne 0 ]; then
     echo "CI stopped before stage: install listed prerequisites only on" >&2
     echo "the dedicated FreeBSD $release/$machine verification VM, then rerun the job." >&2
@@ -154,7 +152,7 @@ grep -Fqx "SHA256 ($distfile) = $source_digest" "$port_dir/distinfo" || {
     echo "Ports distinfo and Git source archive are inconsistent" >&2; exit 1;
 }
 
-# Use the existing ports recipe with WebUI, signed link and ZMODEM enabled.
+# Use the existing ports recipe with WebUI, signed link, ZMODEM and SSH enabled.
 # Stage and package as an unprivileged account. Never run "make install".
 make -C "$port_dir" BATCH=yes \
     PORTSDIR=/usr/ports DISTDIR="$work/distfiles" \
@@ -172,6 +170,10 @@ pkg_version=$(pkg query -F "$package" '%n %v')
 [ "$pkg_version" = "liner-notes $version" ] || {
     echo "Generated pkg name/version differs from port" >&2; exit 1;
 }
+if ! pkg query -F "$package" '%dn' | grep -Fxq libssh; then
+    echo "Generated pkg lacks the required libssh dependency" >&2
+    exit 1
+fi
 pkg_origin=$(pkg query -F "$package" '%o') || {
     echo "Cannot inspect generated pkg origin" >&2; exit 1;
 }

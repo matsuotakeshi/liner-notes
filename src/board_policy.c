@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_policy.h"
+#include "bounded_text.h"
 #include "catalog.h"
 #include "members.h"
 #include "journal_number.h"
@@ -57,18 +58,12 @@ static int parse_options(const char *text, Policy *out) {
     return 1;
 }
 
-static int information_valid(const char *s) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127)
-            return 0;
-    return 1;
-}
 static int apply_guide(Policy *policy, const DurableRow *row) {
     JournalTextStatus status = journal_text_next(&guide, row);
     if (status != JOURNAL_TEXT_COMPLETE) {
         return status == JOURNAL_TEXT_MORE;
     }
-    if (!information_valid(guide.text)) {
+    if (!bounded_text_multiline(guide.text, BOARD_INFO_MAX)) {
         return 0;
     }
     memcpy(policy->info, guide.text, guide.used + 1);
@@ -215,10 +210,10 @@ uint32_t policy_unlock(uint32_t b, const char *password) {
 }
 
 int policy_information(uint32_t board, uint32_t actor, const char *body) {
-    size_t bytes = strlen(body);
-    if (bytes > BOARD_INFO_MAX || !information_valid(body)) {
+    if (!bounded_text_multiline(body, BOARD_INFO_MAX)) {
         return -1;
     }
+    size_t bytes = strlen(body);
     DurableRow row = {.actor = actor, .target = board};
     snprintf(row.text, sizeof(row.text), "%zu", bytes);
     return journal_text_write(&row, body, bytes, append_policy);

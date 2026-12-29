@@ -128,7 +128,7 @@ GitHub ActionsのRelease Set Verificationは、同じmainコミットで成功�
 タグ `v0.78` を指定する例は正式公開後に実行します。管理者で依存パッケージを導入します。Python 3.11はOS標準Pythonを置換せず、明示的に指定します。
 
 ```sh
-sudo dnf install clang gcc make openssl-devel sqlite-devel python3.11 git tar gzip telnet
+sudo dnf install clang gcc make openssl-devel sqlite-devel libssh-devel python3.11 git tar gzip telnet
 git clone --branch v0.78 https://github.com/matsuotakeshi/liner-notes.git
 cd liner-notes
 make CC=clang PYTHON=python3.11
@@ -242,7 +242,7 @@ Debian 13（trixie）amd64用に、本体・Web・リンクの3パッケージ�
 
 ```sh
 apt-get update
-apt-get install -y build-essential debhelper clang libssl-dev libsqlite3-dev python3
+apt-get install -y build-essential debhelper clang libssl-dev libsqlite3-dev libssh-dev python3
 dpkg-buildpackage -b -us -uc
 ```
 

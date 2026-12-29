@@ -23,8 +23,29 @@ static void envelopes(void) {
         size_t size = strlen(line);
         ConnectorEnvelope e = connector_envelope(line, size, token);
         assert(e.kind == kinds[i]);
-        if (payload)
+        if (payload) {
             assert(e.size == 7 && !memcmp(e.payload, "payload", 7));
+            assert(e.payload == line + size - 7);
+            line[size - 7] = 0;
+            e = connector_envelope(line, size - 6, token);
+            assert(e.kind == kinds[i] && e.size == 1 && e.payload == line + size - 7);
+            assert(!e.payload[0]);
+            line[size - 7] = 'p';
+            line[size - 8] = '\t';
+            assert(connector_envelope(line, size, token).kind == CONNECTOR_NONE);
+            line[size - 8] = ' ';
+        } else if (kinds[i] == CONNECTOR_LITERAL) {
+            assert(!e.payload && !e.size);
+        } else if (kinds[i] == CONNECTOR_SYNC) {
+            assert(e.size == 32 && e.payload == line + size - 32);
+            line[size - 33] = '\t';
+            assert(connector_envelope(line, size, token).kind == CONNECTOR_NONE);
+            line[size - 33] = ' ';
+        } else {
+            assert(e.size == 64 && e.payload == line + size - 64);
+            assert(connector_envelope(line, size, NULL).kind == CONNECTOR_OPEN);
+            assert(connector_envelope(line, size, "").kind == CONNECTOR_OPEN);
+        }
         for (size_t n = 0; n < size; n++) {
             e = connector_envelope(line, n, token);
             if (!payload || n <= size - 7)
@@ -32,6 +53,7 @@ static void envelopes(void) {
         }
         if (kinds[i] != CONNECTOR_OPEN) {
             assert(connector_envelope(line, size, "").kind == CONNECTOR_NONE);
+            assert(connector_envelope(line, size, NULL).kind == CONNECTOR_NONE);
             char other[65];
             memset(other, 'f', 64);
             other[64] = 0;
@@ -67,12 +89,41 @@ static int parse(const char *input, LinkWireRequest *q, char *body, size_t cap) 
     free(line);
     return ok;
 }
+static void link_body_controls(void) {
+    for (unsigned byte = 0; byte <= 255; byte++) {
+        unsigned char raw[] = {'a', (unsigned char)byte, 'b'};
+        unsigned char encoded[5];
+        assert(EVP_EncodeBlock(encoded, raw, sizeof(raw)) == 4);
+        char line[256], body[4];
+        snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 0 1 P - - %s", token, token,
+                 (char *)encoded);
+        LinkWireRequest q;
+        if (byte == '\r' || byte == '\n' || byte == '\t' || (byte >= 32 && byte != 127)) {
+            assert(parse(line, &q, body, sizeof(body)));
+            assert(!memcmp(body, raw, sizeof(raw)) && !body[3]);
+        } else {
+            assert(!parse(line, &q, body, sizeof(body)));
+            assert(!q.action && !body[0]);
+        }
+    }
+}
+
 static void links(void) {
     LinkWireRequest q;
     char body[128], line[1024];
     const char *commands[] = {"LINKSNAP 1", "LINKSCAN 2147483647", "LINKPAGE 001",
                               "LINKLOOKUP origin article"};
     const char actions[] = "SMBL";
+    const char *verbs[] = {"LINKSNAP", "LINKSCAN", "LINKPAGE", "LINKLOOKUP", "LINKAPPLY"};
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+        assert(!link_wire_command(verbs[i]));
+        snprintf(line, sizeof(line), "%sX 1", verbs[i]);
+        assert(!link_wire_command(line));
+        snprintf(line, sizeof(line), "%s ", verbs[i]);
+        assert(link_wire_command(line));
+        assert(!parse(line, &q, body, sizeof(body)));
+        assert(!q.action && !*body);
+    }
     for (size_t i = 0; i < 4; i++) {
         assert(link_wire_command(commands[i]));
         assert(parse(commands[i], &q, body, sizeof(body)));
@@ -95,6 +146,21 @@ static void links(void) {
         assert(!strcmp(q.author, "alice") &&
                !strcmp(q.title, "\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e") &&
                !strcmp(body, "a\r\nb\t"));
+    }
+    snprintf(line, sizeof(line), "LINKAPPLY %s %s 01 002 000000000001 P - - -", token, token);
+    assert(link_wire_command(line) && parse(line, &q, body, sizeof(body)));
+    assert(q.action == 'P' && q.cursor == 1 && q.parent == 2 && q.timestamp == 1);
+    snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 0 1 P gA== /w== -", token, token);
+    assert(parse(line, &q, body, sizeof(body)));
+    assert(!strcmp(q.author, "\200") && !strcmp(q.title, "\377"));
+    const char *invalid_times[] = {"", "0000000000001", "000", "-1", "+1", "1x", "1.0"};
+    for (size_t i = 0; i < sizeof(invalid_times) / sizeof(invalid_times[0]); i++) {
+        snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 2 %s P - - -", token, token,
+                 invalid_times[i]);
+        memset(&q, 1, sizeof(q));
+        strcpy(body, "previous");
+        assert(!parse(line, &q, body, sizeof(body)));
+        assert(!q.cursor && !q.parent && !q.timestamp && !q.action && !q.origin[0] && !*body);
     }
     const char *tails[] = {
         "7 0 1 P - - -", /* empty strings remain accepted */
@@ -195,6 +261,7 @@ static void snapshot(void) {
 }
 int main(void) {
     envelopes();
+    link_body_controls();
     links();
     large_body();
     snapshot();

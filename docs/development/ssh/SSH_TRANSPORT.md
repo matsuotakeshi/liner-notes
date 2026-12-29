@@ -54,21 +54,27 @@ isolation. Its OS/security acceptance gates remain independent of SSH tests.
 
 ```
 make clean  # when switching an existing checkout between SSH/no-SSH builds
-make SSH_CFLAGS=-DLINER_SSH SSH_LIBS=-lssh
+make
+# Only for an explicit build without the listener, after another clean:
+make clean
+make SSH_CFLAGS= SSH_LIBS=
 ```
 
-Install libssh headers through the OS's normal development package procedure
-(`libssh-devel` on Rocky/Alma, `libssh-dev` on Debian/Ubuntu). Ordinary builds
-without these variables retain the old dependency set and reject SSH activation.
-RPM/DEB builds enable libssh and declare the dependency. FreeBSD Ports adds an
-optional `SSH` build option (off by default); the existing Origin is unchanged.
-Enabling it uses `security/libssh` and `/usr/local` include/library paths.
+From v0.79 the standard runtime requires libssh >= 0.10 with server support
+(`libssh-devel` on Rocky/openSUSE, `libssh-dev` on Debian/Ubuntu). FreeBSD Ports
+defaults to SSH and uses `security/libssh`. Turning that option off clears both
+flags. The FreeBSD package jobs require the libssh dependency in the built package.
+RPM and DEB retain their explicit flags.
 
-Hosted Linux CI builds and runs encrypted interoperability with libssh and
-OpenSSH/Paramiko. Existing native CI still checks the common runtime with its
-installed dependencies. FreeBSD encrypted-runtime and Solaris libssh builds
-remain **unverified** until the trusted-main native environments have the
-dependency and run this test. No VM packages are installed by this PR.
+The Rocky hosted test clears overrides and runs the default build. It tests
+member password authentication with no member key file, a rejected wrong
+password and an interactive PTY round trip, as well as the mixed-key suite.
+The two static database/link interoperability peers and the hosted Solaris
+portability image deliberately use the no-SSH profile. They are not distribution
+binaries or evidence of SSH acceptance. Native Solaris uses the prepared library.
+Only disposable test executables get its private runpath. The IPS build uses
+the private directory for link and test only. Sites must provide a matching
+64-bit libssh at runtime. Validate each target against its own build and job.
 Windows SSH is unsupported. The dedicated SELinux SSH port/key labels and
 positive/negative acceptance fixtures are now implemented as candidates; do not
 call Enforcing SSH acceptance completed until the exact-main native job passes.

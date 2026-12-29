@@ -275,6 +275,9 @@ static void text_boundaries(void) {
     memset(text, 'a', sizeof(text));
     memcpy(text + CHAT_TEXT - 3, "語", 4);
     assert(chat_core_text_valid(text));
+    text[CHAT_TEXT - 1] = 0;
+    assert(!chat_core_text_valid(text));
+    memcpy(text + CHAT_TEXT - 3, "語", 4);
     text[CHAT_TEXT] = 'b';
     text[CHAT_TEXT + 1] = 0;
     assert(!chat_core_text_valid(text));

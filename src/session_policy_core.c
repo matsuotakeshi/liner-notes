@@ -2,33 +2,33 @@
 #include "transfer_mode.h"
 #include <string.h>
 
-/* Keep both command grammars exact. Display aliases are not accepted as commands. */
+/* Session decisions use the same indices as the wire labels. */
 static const struct {
-    const char *upper;
-    const char *lower;
     int single;
     PersonalTextMode personal;
 } protocols[] = {
-    [PROTOCOL_ZMODEM] = {"ZMODEM", "zmodem", 0, PERSONAL_TEXT_NO_SIZE},
-    [PROTOCOL_XMODEM] = {"XMODEM", "xmodem", 1, PERSONAL_TEXT_EXACT_SIZE},
-    [PROTOCOL_YMODEM] = {"YMODEM", "ymodem", 0, PERSONAL_TEXT_NO_SIZE},
-    [PROTOCOL_YMODEM_G] = {"YMODEM-G", "ymodem-g", 0, PERSONAL_TEXT_UNSUPPORTED},
-    [PROTOCOL_MLINK] = {"MLINK", "mlink", 0, PERSONAL_TEXT_UNSUPPORTED},
-    [PROTOCOL_TEXT] = {"TEXT", "text", 1, PERSONAL_TEXT_UNSUPPORTED},
-    [PROTOCOL_XMODEM_SUM] = {"XMODEM-SUM", "xmodem-sum", 1, PERSONAL_TEXT_EXACT_SIZE},
-    [PROTOCOL_XMODEM_1K] = {"XMODEM-1K", "xmodem-1k", 1, PERSONAL_TEXT_EXACT_SIZE},
+    [PROTOCOL_ZMODEM] = {0, PERSONAL_TEXT_NO_SIZE},
+    [PROTOCOL_XMODEM] = {1, PERSONAL_TEXT_EXACT_SIZE},
+    [PROTOCOL_YMODEM] = {0, PERSONAL_TEXT_NO_SIZE},
+    [PROTOCOL_YMODEM_G] = {0, PERSONAL_TEXT_UNSUPPORTED},
+    [PROTOCOL_MLINK] = {0, PERSONAL_TEXT_UNSUPPORTED},
+    [PROTOCOL_TEXT] = {1, PERSONAL_TEXT_UNSUPPORTED},
+    [PROTOCOL_XMODEM_SUM] = {1, PERSONAL_TEXT_EXACT_SIZE},
+    [PROTOCOL_XMODEM_1K] = {1, PERSONAL_TEXT_EXACT_SIZE},
 };
-enum { PROTOCOL_COUNT = sizeof(protocols) / sizeof(protocols[0]) };
+_Static_assert(sizeof(protocols) / sizeof(protocols[0]) == TRANSFER_PROTOCOL_COUNT,
+               "protocol settings must cover all transfer indices");
 
 const char *transfer_protocol_name(unsigned protocol, TransferSpelling spelling) {
-    if (protocol >= PROTOCOL_COUNT) {
+    const TransferProtocolLabels *labels = transfer_protocol_labels(protocol);
+    if (!labels) {
         return NULL;
     }
-    return spelling == TRANSFER_LOWER ? protocols[protocol].lower : protocols[protocol].upper;
+    return spelling == TRANSFER_LOWER ? labels->lower : labels->upper;
 }
 
 int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigned *selection) {
-    for (unsigned i = 0; i < PROTOCOL_COUNT; i++) {
+    for (unsigned i = 0; i < TRANSFER_PROTOCOL_COUNT; i++) {
         if (!strcmp(name, transfer_protocol_name(i, spelling))) {
             *selection = i;
             return 1;
@@ -38,11 +38,12 @@ int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigne
 }
 
 PersonalTextMode transfer_personal_text_mode(unsigned protocol) {
-    return protocol < PROTOCOL_COUNT ? protocols[protocol].personal : PERSONAL_TEXT_UNSUPPORTED;
+    return protocol < TRANSFER_PROTOCOL_COUNT ? protocols[protocol].personal
+                                              : PERSONAL_TEXT_UNSUPPORTED;
 }
 
 int transfer_single_file_only(unsigned protocol) {
-    return protocol >= PROTOCOL_COUNT || protocols[protocol].single;
+    return protocol >= TRANSFER_PROTOCOL_COUNT || protocols[protocol].single;
 }
 
 TransferSelection transfer_check_selection(int mode, unsigned protocol) {
@@ -90,8 +91,9 @@ PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes
     }
 }
 TransferNotice transfer_notice(int success, int receive, unsigned protocol, int recovery) {
-    if (!success && recovery >= 2 && recovery <= 5)
+    if (!success && transfer_recovery_detail(recovery)) {
         return TRANSFER_DETAIL;
+    }
     if (protocol && !recovery)
         return success ? TRANSFER_PROTOCOL_OK : TRANSFER_PROTOCOL_FAILED;
     if (success) {

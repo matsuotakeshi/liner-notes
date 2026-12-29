@@ -15,7 +15,6 @@
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -130,14 +129,11 @@ static void connector_link(Session *s, char *line) {
 }
 
 static void mail_transfer(Session *s, const char *command) {
+    SessionTransferLine transfer = {0};
     if (transfer_available(s)) {
-        SessionTransferLine transfer = session_transfer_line(command);
-        if (transfer.op == BOARD_MAIL_TRANSFER && transfer_line_command(transfer.body)) {
-            connector_transfer(s, transfer);
-            return;
-        }
+        transfer = session_transfer_mail_line(command);
     }
-    session_impl_queue_text(s, "ERR vault syntax\r\n");
+    connector_transfer(s, transfer);
 }
 
 static int block_length(const char *payload, uint32_t *bytes) {
@@ -160,15 +156,16 @@ static void begin_transfer(Session *s, const ConnectorEnvelope *envelope) {
     ConnectorBlock *block = &s->connection.connector_block;
     connector_block_clear(block);
     int is_link = envelope->kind == CONNECTOR_LINKBLOCK;
-    uint32_t maximum = is_link ? CONNECTOR_LINK_BLOCK_MAX : CONNECTOR_FILE_BLOCK_MAX;
-    uint32_t bytes;
-    int available = is_link ? link_available(s) : transfer_available(s);
-    if (!available || !block_length(envelope->payload, &bytes) || bytes > maximum) {
-        session_impl_queue_text(s, is_link ? "ERR link syntax\r\n" : "ERR vault syntax\r\n");
-        return;
-    }
     ConnectorBlockKind kind = is_link ? CONNECTOR_LINK_BLOCK : CONNECTOR_FILE_BLOCK;
-    if (connector_block_begin(block, kind, bytes, s->core.now) < 1) {
+    int available = is_link ? link_available(s) : transfer_available(s);
+    uint32_t bytes;
+    int started = 0;
+    if (available && block_length(envelope->payload, &bytes)) {
+        started = connector_block_begin(block, kind, bytes, s->core.now);
+    }
+    if (!started) {
+        session_impl_queue_text(s, is_link ? "ERR link syntax\r\n" : "ERR vault syntax\r\n");
+    } else if (started < 0) {
         session_abort(s);
     }
 }
@@ -183,12 +180,10 @@ static void finish_block(Session *s, ConnectorBlock *block) {
         session_abort(s);
         return;
     }
-    if (kind == CONNECTOR_LINK_BLOCK && !strncmp(command, "LINKAPPLY ", 10)) {
+    if (kind == CONNECTOR_LINK_BLOCK && link_wire_block_command(command)) {
         connector_link(s, command);
-    } else if (kind == CONNECTOR_FILE_BLOCK &&
-               ((!rtbbs(s)->editor.editing && !strncmp(command, "FILEPUTBLOCK ", 13)) ||
-                !strncmp(command, "MFILEPUTBLOCK ", 14))) {
-        connector_transfer(s, session_transfer_line(command));
+    } else if (kind == CONNECTOR_FILE_BLOCK) {
+        connector_transfer(s, session_transfer_block_line(command, rtbbs(s)->editor.editing));
     } else if (kind == CONNECTOR_UPDATE_BLOCK) {
         session_impl_web_update(s, command);
         OPENSSL_cleanse(command, bytes);
@@ -294,8 +289,10 @@ static int open_connector(Session *s, const char *token) {
         ui->auth.password_mode) {
         return 0;
     }
-    memcpy(s->connection.connector_token, token, 64);
-    s->connection.connector_token[64] = 0;
+    _Static_assert(sizeof(s->connection.connector_token) == CONNECTOR_MARKER_BYTES + 1,
+                   "connector marker needs a terminator");
+    memcpy(s->connection.connector_token, token, CONNECTOR_MARKER_BYTES);
+    s->connection.connector_token[CONNECTOR_MARKER_BYTES] = 0;
     session_impl_queue_text(s, "CONNECTOR READY 1\r\n");
     return 1;
 }
@@ -374,22 +371,9 @@ int session_rtbbs_binary_byte(Session *s, unsigned char byte, uint64_t now) {
         return 1;
     }
     BoardRequest q = {0};
-    if (frame.kind == 'L') {
-        memcpy(q.body, frame.data, frame.size);
-        q.body[frame.size] = 0;
-        if (!transfer_line_command(q.body)) {
-            session_abort(s);
-            return -1;
-        }
-        q.op = '$';
-    } else {
-        q.op = '^';
-        q.action = frame.kind;
-        q.number = frame.id;
-        q.cursor = frame.offset;
-        q.scope = (int)frame.size;
-        if (frame.size)
-            memcpy(q.body, frame.data, frame.size);
+    if (!session_transfer_frame_request(&frame, &q)) {
+        session_abort(s);
+        return -1;
     }
     session_impl_submit(s, &q);
     return 1;

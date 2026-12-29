@@ -6,6 +6,7 @@
 #include <openssl/evp.h>
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #ifdef _WIN32
 #include <io.h>
@@ -20,6 +21,49 @@
 typedef enum { FAIL_PAYLOAD = 1, FAIL_ENTRY, FAIL_COPY_EVENT, FAIL_ASCII } FailureStage;
 static unsigned writes_left, syncs_left;
 static unsigned chunk_limit, reads_left;
+
+/* Trace only the descriptors owned by the units under injection. The
+ * directory sync is a separate operation in vault_files.c. */
+static struct {
+    int enabled;
+    size_t count;
+    int index_fd;
+    int source_fd;
+    char operations[12];
+    int descriptors[12];
+} trace;
+
+static void trace_io(char op, int fd) {
+    if (trace.enabled) {
+        assert(trace.count + 1 < sizeof(trace.operations));
+        trace.operations[trace.count] = op;
+        trace.descriptors[trace.count++] = fd;
+        trace.operations[trace.count] = '\0';
+    }
+}
+
+static int test_open_regular(const char *path, int flags) {
+    int fd = vault_open_regular(path, flags);
+    if (trace.enabled) {
+        assert(fd >= 0);
+        if (flags == O_RDONLY) {
+            trace.source_fd = fd;
+        } else {
+            assert(flags == O_RDWR);
+            trace.index_fd = fd;
+        }
+    }
+    return fd;
+}
+
+static int test_close(int fd) {
+    trace_io('C', fd);
+#ifdef _WIN32
+    return _close(fd);
+#else
+    return storage_close(fd);
+#endif
+}
 
 static int fail_now(unsigned *remaining) {
     if (*remaining && --*remaining == 0) {
@@ -43,11 +87,13 @@ static int test_write(int fd, const void *bytes, unsigned size) {
     return fail_now(&writes_left) ? -1 : _write(fd, bytes, size);
 }
 static int test_sync(int fd) {
+    trace_io('S', fd);
     return fail_now(&syncs_left) ? -1 : _commit(fd);
 }
 #define _read test_read
 #define _write test_write
 #define _commit test_sync
+#define _close test_close
 #else
 static ssize_t test_read(int fd, void *bytes, size_t size) {
     if (chunk_limit && size > chunk_limit) {
@@ -62,6 +108,7 @@ static ssize_t test_write(int fd, const void *bytes, size_t size) {
     return fail_now(&writes_left) ? -1 : storage_write(fd, bytes, size);
 }
 static int test_sync(int fd) {
+    trace_io('S', fd);
     struct stat st;
     assert(!storage_fstat(fd, &st));
     if (S_ISREG(st.st_mode) && fail_now(&syncs_left)) {
@@ -72,28 +119,41 @@ static int test_sync(int fd) {
 #define storage_read test_read
 #define storage_write test_write
 #define storage_sync test_sync
+#define storage_close test_close
 #endif
 
 static unsigned root_syncs_left;
 
 static int test_root_sync(const char *root) {
+    trace_io('D', -1);
     return !fail_now(&root_syncs_left) && vault_sync_root(root);
 }
 
+#define vault_open_regular test_open_regular
 #define vault_sync_root test_root_sync
+#include "vault_descriptor.h"
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
 #include "../src/vault_staging.c"
+#include "../src/vault_index.c"
+#include "../src/vault_snapshot.c"
+#include "../src/vault_browse.c"
+#include "../src/vault_upload.c"
+#include "../src/vault_board_settings.c"
+#include "../src/vault_file_edit.c"
 #include "../src/vault.c"
 #undef vault_sync_root
+#undef vault_open_regular
 #ifdef _WIN32
 #undef _read
 #undef _write
 #undef _commit
+#undef _close
 #else
 #undef storage_read
 #undef storage_write
 #undef storage_sync
+#undef storage_close
 #endif
 
 /* Force short transfers for the index and payload. After a positive prefix,
@@ -135,7 +195,7 @@ static void payload_before_index(const char *root, const char *source) {
     assert(n > 0 && (size_t)n < sizeof(dir));
     assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
     int index_fd;
-    assert(begin(v, &index_fd) == VAULT_OK);
+    assert(vault_index_begin(v, &index_fd) == VAULT_OK);
     VaultEntry entry = {.id = 1, .size = 7};
     unsigned char original[sizeof(entry.sha256)];
     memset(original, 0xa5, sizeof(original));
@@ -148,12 +208,12 @@ static void payload_before_index(const char *root, const char *source) {
         assert(publish_payload(v, op, input, index_fd, &entry) == VAULT_STORAGE);
         assert(syncs_left == (unsigned)copy);
         syncs_left = 0;
-        assert(!CLOSE(input));
+        assert(!vault_close_fd(input));
         assert(!memcmp(entry.sha256, original, sizeof(original)));
         assert(!v->last && !v->event_count);
         assert(vault_open_payload(v->root, entry.id, NULL) < 0 && errno == ENOENT);
     }
-    assert(!CLOSE(index_fd));
+    assert(!vault_close_fd(index_fd));
     vault_close(v);
 }
 
@@ -472,9 +532,9 @@ static void copy_budget(const char *root, const char *source) {
     v->quota.events = 6;
     assert(vault_copy(v, &admin, original.id, "", &copy) == VAULT_OK);
     assert(copy.id == 3 && !copy.ascii && copy.created == original.created);
-    assert(v->event_count == 4 && event_room(v, 1) && !event_room(v, 2));
+    assert(v->event_count == 4 && vault_index_has_room(v, 1) && !vault_index_has_room(v, 2));
     assert(vault_import(v, &admin, source, "last", "", &copy) == VAULT_OK && copy.id == 4);
-    assert(!event_room(v, 1) && vault_upload_cancel(v, &admin, pending) == VAULT_OK);
+    assert(!vault_index_has_room(v, 1) && vault_upload_cancel(v, &admin, pending) == VAULT_OK);
     assert(v->event_count == 6 && !v->active.count);
     vault_close(v);
 }
@@ -869,6 +929,30 @@ static void mismatched_payload(const char *root, const char *source, const char 
     vault_close(v);
 }
 
+/* The old literal search and the hierarchical views use the same names.
+ * News includes descendants even before the catalog is configured. */
+static void category_scopes(void) {
+    const char *parent = "A/\xe3\x81\x82";
+    VaultEntry entry = {0};
+    VaultFilter filter = {.kind = VAULT_FILTER_SEARCH, .query = "", .category = parent};
+    strcpy(entry.category, parent);
+    assert(vault_filter_matches(&filter, &entry, 0));
+    assert(vault_filter_matches(&filter, &entry, 1));
+    strcat(entry.category, "/child/file");
+    assert(!vault_filter_matches(&filter, &entry, 0));
+    assert(vault_filter_matches(&filter, &entry, 1));
+    filter.kind = VAULT_FILTER_NEWS;
+    assert(vault_filter_matches(&filter, &entry, 0));
+    strcpy(entry.category, parent);
+    strcat(entry.category, "x/child");
+    assert(!vault_filter_matches(&filter, &entry, 0));
+    assert(!vault_filter_matches(&filter, &entry, 1));
+    filter.category = "";
+    assert(vault_filter_matches(&filter, &entry, 0));
+    entry.category[0] = 0;
+    assert(vault_filter_matches(&filter, &entry, 1));
+}
+
 /* Legacy file categories can have missing components. A delegation covers
  * exactly the named board and descendants separated by a literal slash. */
 static void delegated_categories(void) {
@@ -1177,7 +1261,7 @@ static void sparse_file_lookups(void) {
     replay_change(v, 4, 'Q', owner.subject, "LINE", "");
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         uint32_t id = cases[i].id;
-        const VaultFileState *entry = indexed_file(v, id);
+        const VaultFileState *entry = vault_lookup_indexed(v, id);
         assert((entry != NULL) == (id == 2));
         const VaultFileState *upload = NULL;
         assert(upload_access(v, &owner, id, UPLOAD_OWNER, &upload) == cases[i].upload);
@@ -1354,13 +1438,14 @@ static void reservation_budget(void) {
     assert(v);
     v->quota.events = 4;
     register_file(v, 1, "test:a", VAULT_RESERVATION);
-    assert(event_room(v, 2) && !event_room(v, 3) && !event_room(v, SIZE_MAX));
+    assert(vault_index_has_room(v, 2) && !vault_index_has_room(v, 3) &&
+           !vault_index_has_room(v, SIZE_MAX));
     register_file(v, 2, "test:b", VAULT_RESERVATION);
-    assert(event_room(v, 0) && !event_room(v, 1));
+    assert(vault_index_has_room(v, 0) && !vault_index_has_room(v, 1));
     v->quota.events = 3;
-    assert(!event_room(v, 0));
+    assert(!vault_index_has_room(v, 0));
     replay_change(v, 1, 'X', "test:a", "", "");
-    assert(v->event_count == 3 && v->active.count == 1 && !event_room(v, 0));
+    assert(v->event_count == 3 && v->active.count == 1 && !vault_index_has_room(v, 0));
 
     /* Call only the entry decoder near the format limit. No huge index is needed. */
     unsigned char row[VAULT_RECORD_BYTES];
@@ -1652,6 +1737,81 @@ static void index_initialization(const char *root) {
     assert(vault_init(dir) == VAULT_OK);
 }
 
+/* A missing path has not changed the cache. Losing the guard in a guide
+ * sequence leaves a prefix that neither this handle nor a new one can use. */
+static void index_recovery_boundary(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY];
+    char path[VAULT_PATH_CAPACITY];
+    char saved[VAULT_PATH_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/recovery", root);
+    assert(n > 0 && (size_t)n < sizeof(dir) && vault_index_path(dir, path));
+    n = snprintf(saved, sizeof(saved), "%s/saved", dir);
+    assert(n > 0 && (size_t)n < sizeof(saved));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    assert(vault_board_set(v, &manager, "", "all", "none") == VAULT_OK);
+
+    VaultBoard board;
+    assert(!rename(path, saved));
+    assert(vault_board_get(v, &manager, "", &board) == VAULT_STORAGE);
+    assert(!v->broken && v->event_count == 1);
+    assert(!rename(saved, path));
+    assert(vault_board_get(v, &manager, "", &board) == VAULT_OK);
+    assert(!board.info[0] && v->event_count == 1);
+
+    unsigned remaining = 1;
+    vault_set_guard(v, allow_until, &remaining);
+    assert(vault_board_metadata(v, &manager, "", 'i', "guide") == VAULT_DENIED);
+    assert(!remaining && v->broken && v->event_count == 2);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_board_get(v, &manager, "", &board) == VAULT_STORAGE);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_STORAGE && !v);
+}
+
+/* Rejecting a write is recoverable. Once I/O starts, only complete records
+ * advance a handle's cursor, even when another handle has a longer prefix. */
+static void index_progress(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/progress", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *writer = NULL, *reader = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &writer) == VAULT_OK);
+    assert(vault_open(dir, &reader) == VAULT_OK);
+    Principal manager = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    unsigned remaining = 0;
+    vault_set_guard(writer, allow_until, &remaining);
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_DENIED);
+    vault_set_guard(writer, NULL, NULL);
+    writer->quota.events = 0;
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_LIMIT);
+    assert(!writer->broken && !writer->event_count && writer->loaded == VAULT_HEADER_BYTES);
+
+    writer->quota.events = 3;
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(writer, &manager, "", "all", "all") == VAULT_OK);
+    assert(writer->event_count == 2);
+    assert(writer->loaded == VAULT_HEADER_BYTES + 2 * VAULT_RECORD_BYTES);
+    int fd = -1;
+    reads_left = 3; /* Header and first row succeed. */
+    assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1 && !reads_left);
+    assert(reader->broken && reader->event_count == 1);
+    assert(reader->loaded == VAULT_HEADER_BYTES + VAULT_RECORD_BYTES);
+    assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1);
+    vault_close(reader);
+    assert(vault_open(dir, &reader) == VAULT_OK);
+    assert(reader->loaded == writer->loaded && reader->event_count == writer->event_count);
+
+    syncs_left = 1;
+    assert(vault_board_set(writer, &manager, "", "all", "none") == VAULT_STORAGE);
+    assert(!syncs_left && writer->broken && writer->event_count == 2);
+    assert(writer->loaded == reader->loaded && vault_index_begin(writer, &fd) == VAULT_STORAGE &&
+           fd == -1);
+    vault_close(reader);
+    vault_close(writer);
+}
+
 /* The reader sees each new record once. After a failed replay its borrowed
  * cache is unusable even if the original file is restored under the same name. */
 static void index_reload(const char *root, const char *source) {
@@ -1674,10 +1834,10 @@ static void index_reload(const char *root, const char *source) {
     enum { SHRUNK, BAD_HEADER, SHORT_TAIL, BAD_RECORD };
     for (int fault = SHRUNK; fault <= BAD_RECORD; fault++) {
         int fd = -1;
-        assert(begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
-        assert(!CLOSE(fd));
-        assert(begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
-        assert(!CLOSE(fd));
+        assert(vault_index_begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
+        assert(!vault_close_fd(fd));
+        assert(vault_index_begin(reader, &fd) == VAULT_OK && reader->event_count == 1);
+        assert(!vault_close_fd(fd));
         file = fopen(path, "wb");
         assert(file);
         unsigned char data[sizeof(saved)];
@@ -1695,10 +1855,10 @@ static void index_reload(const char *root, const char *source) {
         }
         assert(!fclose(file));
         fd = -1;
-        assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1 && reader->broken);
+        assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1 && reader->broken);
         file = fopen(path, "wb");
         assert(file && fwrite(saved, 1, sizeof(saved), file) == sizeof(saved) && !fclose(file));
-        assert(begin(reader, &fd) == VAULT_STORAGE && fd == -1);
+        assert(vault_index_begin(reader, &fd) == VAULT_STORAGE && fd == -1);
         vault_close(reader);
         assert(vault_open(dir, &reader) == VAULT_OK && reader->last == entry.id);
     }
@@ -1741,14 +1901,14 @@ static void upload_file_selection(const char *root) {
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
     assert(source.fd == -1 && errno == ENOENT);
     assert(vault_open_upload_finish(v->root, 1, 0, &source) == VAULT_OK);
-    assert(!source.staged && !CLOSE(source.fd));
+    assert(!source.staged && !vault_close_fd(source.fd));
     assert(vault_file_size(part, &size) == PAYLOAD_PRESENT && !size);
     assert(vault_file_size(bin, &size) == PAYLOAD_ABSENT);
     FILE *out = fopen(part, "wb");
     assert(out && fputs("abc", out) >= 0 && !fclose(out));
     assert(vault_open_upload_part(v->root, 1, 2, &resume) == VAULT_STORAGE);
     assert(vault_open_upload_part(v->root, 1, 3, &resume) == VAULT_OK);
-    assert(resume.size == 3 && !CLOSE(resume.fd));
+    assert(resume.size == 3 && !vault_close_fd(resume.fd));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 3);
 
     out = fopen(bin, "wb");
@@ -1758,11 +1918,248 @@ static void upload_file_selection(const char *root) {
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_OK);
     assert(source.staged && vault_file_size(bin, &size) == PAYLOAD_PRESENT && size == 2);
     assert(vault_check_payload_length(source.fd, 8) == VAULT_INVALID);
-    assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !CLOSE(source.fd));
+    assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !vault_close_fd(source.fd));
     assert(!remove(bin) && !TEST_MKDIR(bin));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
+    vault_close(v);
+}
+
+/* A second handle may change visibility after the reader cached an entry.
+ * Index-only pages and direct payload reads must observe the same grants. */
+static void check_browse_visibility(Vault *v, const Principal *p, int visible) {
+    VaultEntry rows[VAULT_PAGE_ENTRIES];
+    VaultCategory categories[VAULT_PAGE_ENTRIES];
+    size_t count;
+    uint32_t next;
+    size_t expected = visible ? 1 : 0;
+    assert(vault_list(v, p, 0, rows, &count, &next) == VAULT_OK && count == expected && !next);
+    assert(vault_search(v, p, 0, "sample", NULL, rows, &count, &next) == VAULT_OK);
+    assert(count == expected && !next);
+    assert(vault_news(v, p, 0, 0, rows, &count, &next) == VAULT_OK && count == expected && !next);
+    assert(vault_categories(v, p, 0, categories, &count, &next) == VAULT_OK);
+    assert(count == expected && !next);
+    if (visible) {
+        assert(rows[0].id == 1 && categories[0].count == 1);
+    }
+    VaultResult result = visible ? VAULT_OK : VAULT_NOT_FOUND;
+    VaultEntry detail = {.id = 99};
+    char protocol[VAULT_PROTOCOL_BYTES + 1] = "unchanged";
+    unsigned char bytes[8] = {0};
+    assert(vault_info(v, p, 1, &detail) == result);
+    assert(vault_protocol(v, p, 1, protocol) == result);
+    assert(vault_read_block(v, p, 1, 0, bytes, sizeof(bytes), &count) == result);
+    if (visible) {
+        assert(detail.id == 1 && !strcmp(protocol, "UNKNOWN"));
+        assert(count == 7 && !memcmp(bytes, "payload", count));
+    } else {
+        assert(detail.id == 99 && !strcmp(protocol, "unchanged"));
+        assert(!count && !bytes[0]);
+    }
+}
+
+static void browse_after_change(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/browse", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *writer = NULL;
+    Vault *reader = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &writer) == VAULT_OK);
+    Principal admin = {"test:manager", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
+    Principal member = {"test:reader", CAP_VAULT_READ, 0, 0, {0}, {0}};
+    VaultEntry file;
+    assert(vault_board_set(writer, &admin, "", "all", "none") == VAULT_OK);
+    assert(vault_import(writer, &admin, source, "sample", "", &file) == VAULT_OK);
+    assert(vault_open(dir, &reader) == VAULT_OK);
+    check_browse_visibility(reader, &member, 1);
+    assert(vault_board_set(writer, &admin, "", "none", "none") == VAULT_OK);
+    check_browse_visibility(reader, &member, 0);
+    assert(vault_board_set(writer, &admin, "", "all", "none") == VAULT_OK);
+    check_browse_visibility(reader, &member, 1);
+    assert(vault_hide(writer, &admin, file.id) == VAULT_OK);
+    check_browse_visibility(reader, &member, 0);
+    assert(vault_restore(writer, &admin, file.id) == VAULT_OK);
+    check_browse_visibility(reader, &member, 1);
+    vault_close(reader);
+    vault_close(writer);
+}
+
+/* A manager may review or cancel an upload, but cannot resume or publish it
+ * on the owner's behalf. Each retry must observe changes from another handle. */
+static void upload_after_change(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/upload-scope", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *station = NULL;
+    Vault *client = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
+    Principal admin = {.subject = "test:admin",
+                       .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE | CAP_VAULT_UPLOAD};
+    Principal owner = {.subject = "test:sender", .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    assert(vault_board_set(station, &admin, "", "all", "all") == VAULT_OK);
+    VaultEntry sample;
+    assert(vault_import(station, &admin, source, "sample", "", &sample) == VAULT_OK);
+    assert(vault_open(dir, &client) == VAULT_OK);
+    uint32_t id;
+    assert(vault_upload_start(client, &owner, 7, sample.sha256, "file", "", &id) == VAULT_OK);
+    assert(vault_upload_protocol(client, &owner, id, "LINE") == VAULT_OK);
+    assert(vault_upload_protocol(station, &admin, id, "LINE") == VAULT_DENIED);
+    const unsigned char text[] = "payload";
+    uint32_t end;
+    assert(vault_upload_write(client, &owner, id, 0, text, 3, &end) == VAULT_OK && end == 3);
+
+    assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
+    VaultUpload status;
+    assert(vault_upload_status(client, &owner, id, &status) == VAULT_DENIED);
+    assert(vault_upload_write(client, &owner, id, 3, text + 3, 4, &end) == VAULT_DENIED && !end);
+    assert(vault_upload_cancel(client, &owner, id) == VAULT_DENIED);
+    VaultEntry result = {.id = 99};
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_DENIED);
+    assert(vault_upload_status(station, &admin, id, &status) == VAULT_OK);
+    assert(status.state == VAULT_UPLOAD_ACTIVE && status.received == 3);
+    assert(vault_upload_write(station, &admin, id, 3, text + 3, 4, &end) == VAULT_DENIED);
+    assert(vault_upload_finish(station, &admin, id, &result) == VAULT_DENIED && result.id == 99);
+
+    assert(vault_board_set(station, &admin, "", "all", "all") == VAULT_OK);
+    assert(vault_upload_write(client, &owner, id, 3, text + 3, 4, &end) == VAULT_OK && end == 7);
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_OK && result.id == id);
+    uint32_t events = client->event_count;
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_OK);
+    assert(client->event_count == events);
+    assert(vault_hide(station, &admin, id) == VAULT_OK);
+    assert(vault_upload_finish(client, &owner, id, &result) == VAULT_NOT_FOUND);
+    assert(vault_upload_status(station, &admin, id, &status) == VAULT_OK);
+    assert(status.state == VAULT_UPLOAD_COMMITTED && status.received == 7);
+    assert(vault_upload_cancel(station, &admin, id) == VAULT_INVALID);
+    vault_close(client);
+    vault_close(station);
+}
+
+/* A delegated writer must refresh the parent scope even for unchanged ACLs.
+ * Keep the download retention policy tied to the board, including hidden files. */
+static void delegated_board_changes(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/delegation", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *station = NULL;
+    Vault *client = NULL;
+    Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
+    Principal delegate = {.subject = "test:delegate", .capabilities = CAP_VAULT_READ};
+    const char *child = "Docs/Sub";
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
+    assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, "Docs", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, child, "all", "none") == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "Docs", 'o', delegate.subject) == VAULT_OK);
+    VaultEntry file;
+    assert(vault_import_in(station, &admin, source, "manual", "", child, &file) == VAULT_OK);
+    assert(vault_open(dir, &client) == VAULT_OK);
+    unsigned remaining = 1;
+    vault_set_guard(client, allow_until, &remaining);
+    assert(vault_board_set(client, &delegate, child, "all", "none") == VAULT_OK && remaining == 1);
+    assert(vault_board_metadata(client, &delegate, child, 'v', "MENU 0 1") == VAULT_INVALID);
+    assert(vault_board_metadata(client, &delegate, child, 'v', "BOARD 0 17") == VAULT_OK);
+    assert(!remaining);
+    unsigned board;
+    unsigned keep;
+    assert(vault_log_policy(station, file.id, &board, &keep) && board == 3 && keep == 17);
+
+    assert(vault_board_metadata(station, &admin, "Docs", 'o', "") == VAULT_OK);
+    remaining = 1;
+    assert(vault_board_set(client, &delegate, child, "all", "none") == VAULT_DENIED);
+    assert(vault_board_metadata(client, &delegate, child, 'o', delegate.subject) == VAULT_DENIED);
+    assert(vault_board_metadata(client, &delegate, child, 'v', "BOARD 0 1") == VAULT_DENIED);
+    assert(remaining == 1 && client->event_count == station->event_count);
+    assert(vault_hide(station, &admin, file.id) == VAULT_OK);
+    assert(vault_log_policy(client, file.id, &board, &keep) && board == 3 && keep == 17);
+    assert(vault_board_metadata(station, &admin, child, 'v', "BOARD 0 42") == VAULT_OK);
+    assert(vault_log_policy(client, file.id, &board, &keep) && board == 3 && keep == 42);
+    vault_close(client);
+    vault_close(station);
+}
+
+/* Revoking one side of a move must also affect a stale editing handle.
+ * A failed directory sync leaves a deletion, not permission to retry cleanup. */
+static void edits_after_delegation(const char *root, const char *source) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/edit-rights", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *station = NULL;
+    Vault *client = NULL;
+    Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
+    Principal editor = {.subject = "test:editor",
+                        .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &station) == VAULT_OK);
+    assert(vault_board_set(station, &admin, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, "From", "all", "none") == VAULT_OK);
+    assert(vault_board_set(station, &admin, "To", "all", "none") == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "From", 'o', editor.subject) == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "To", 'o', editor.subject) == VAULT_OK);
+    VaultEntry file;
+    assert(vault_import_in(station, &admin, source, "note", "", "From", &file) == VAULT_OK);
+    uint32_t id = file.id;
+    assert(vault_open(dir, &client) == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "To", 'o', "") == VAULT_OK);
+    assert(vault_category(client, &editor, id, "To") == VAULT_DENIED);
+    assert(client->event_count == station->event_count);
+    assert(vault_hide(client, &editor, id) == VAULT_OK);
+    assert(vault_description(client, &editor, id, "edited") == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "From", 'o', "") == VAULT_OK);
+    assert(vault_description(client, &editor, id, "edited") == VAULT_DENIED);
+    assert(vault_hide(client, &editor, id) == VAULT_DENIED);
+    assert(vault_restore(client, &editor, id) == VAULT_DENIED);
+    assert(vault_reclaim(client, &editor, id) == VAULT_DENIED);
+    assert(client->event_count == station->event_count);
+    assert(vault_restore(station, &admin, id) == VAULT_OK);
+    assert(vault_board_metadata(station, &admin, "To", 'o', editor.subject) == VAULT_OK);
+    assert(vault_category(client, &editor, id, "To") == VAULT_DENIED);
+    assert(vault_board_metadata(station, &admin, "From", 'o', editor.subject) == VAULT_OK);
+    assert(vault_category(client, &editor, id, "To") == VAULT_OK);
+    assert(vault_info(client, &editor, id, &file) == VAULT_OK);
+    assert(!strcmp(file.category, "To") && !strcmp(file.description, "edited"));
+
+    root_syncs_left = 1;
+    assert(vault_reclaim(client, &editor, id) == VAULT_STORAGE && !root_syncs_left);
+    assert(vault_board_metadata(station, &admin, "To", 'o', "") == VAULT_OK);
+    root_syncs_left = 2;
+    assert(vault_reclaim(client, &editor, id) == VAULT_DENIED && root_syncs_left == 2);
+    assert(vault_restore(client, &editor, id) == VAULT_NOT_FOUND);
+    assert(vault_rename(client, &editor, id, "retry") == VAULT_NOT_FOUND);
+    assert(vault_reclaim(station, &admin, id) == VAULT_OK && root_syncs_left == 1);
+    assert(client->event_count == station->event_count);
+    root_syncs_left = 0;
+    vault_close(client);
+    vault_close(station);
+}
+
+/* An import closes the payload before syncing its directory. Only a
+ * durable payload can reach index sync. Always release index then source. */
+static void import_descriptors(const char *root, const char *source, unsigned failure) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/import-fd-%u", root, failure);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    Principal admin = {.subject = "test:admin", .capabilities = CAP_VAULT_MANAGE};
+    VaultEntry entry;
+    syncs_left = failure;
+    trace.index_fd = trace.source_fd = -1;
+    trace.count = 0;
+    trace.enabled = 1;
+    VaultResult result = vault_import(v, &admin, source, "note", "data", &entry);
+    trace.enabled = 0;
+    assert(!syncs_left && result == (failure ? VAULT_STORAGE : VAULT_OK));
+    /* S = sync, C = close, D = directory sync (cleanup on payload failure). */
+    assert(!strcmp(trace.operations, failure == 1 ? "SCDCC" : "SCDSCC"));
+    assert(trace.descriptors[0] == trace.descriptors[1]);
+    if (failure != 1) {
+        assert(trace.descriptors[3] == trace.descriptors[4]);
+    }
+    assert(trace.index_fd >= 0 && trace.source_fd >= 0 && trace.index_fd != trace.source_fd);
+    assert(trace.descriptors[trace.count - 2] == trace.index_fd);
+    assert(trace.descriptors[trace.count - 1] == trace.source_fd);
+    assert(trace.descriptors[0] != trace.index_fd && trace.descriptors[0] != trace.source_fd);
     vault_close(v);
 }
 
@@ -1773,6 +2170,9 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    for (unsigned failure = 0; failure <= 2; failure++) {
+        import_descriptors(argv[1], source, failure);
+    }
     fragmented_resume(argv[1], source);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
@@ -1788,6 +2188,12 @@ int main(int argc, char **argv) {
     vault_directory_contract(argv[1], source);
     index_initialization(argv[1]);
     index_reload(argv[1], source);
+    index_progress(argv[1]);
+    browse_after_change(argv[1], source);
+    upload_after_change(argv[1], source);
+    delegated_board_changes(argv[1], source);
+    edits_after_delegation(argv[1], source);
+    index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
     copy_disk_usage(argv[1], source);
@@ -1813,6 +2219,7 @@ int main(int argc, char **argv) {
     replay_uploads();
     replay_copy();
     delegated_categories();
+    category_scopes();
     board_access_paths();
     file_board_pairs();
     full_board_catalog();

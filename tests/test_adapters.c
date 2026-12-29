@@ -1446,6 +1446,8 @@ static void busy_profile_searches(void) {
         {session_ui_mmm(), TERM_SCREEN, "findfield LoCaTiOn Tokyo Bay", "Tokyo Bay", 3, 7},
         {session_ui_mash(), TERM_SCREEN, "findfield bIo 大阪 MiX", "大阪 MiX", 2, 7},
         {session_ui_mmm(), TERM_SCREEN, "ingroup 3", "", 100, 3},
+        {session_ui_mash(), TERM_SCREEN, "ingroup 100", "", 100, 100},
+        {session_ui_mmm(), TERM_SCREEN, "ingroup 101", "", 100, 101},
         {session_ui_mash(), TERM_SCREEN, "more", "old", 2, 7},
         {session_ui_big_model(), TERM_SCREEN, "4", "", 0, 0},
         {session_ui_ktbbs(), MAIN_SCREEN, "U Mix", "Mix", 0, 0},
@@ -1965,6 +1967,158 @@ static void mail_page_output(void) {
             session_dispose(&s);
         }
     }
+}
+
+/* The two prompts differ on empty descriptions. An invalid entry keeps the old text. */
+static void filer_upload_prompts(void) {
+    static Session session;
+    static Memory output;
+    session.core.active = 1;
+    session.core.user = 1;
+    session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.connection.zmodem_available = 1;
+    session.connection.binary_allowed = 1;
+    WwivUi *wwiv = calloc(1, sizeof(*wwiv));
+    NetCockUi *net = calloc(1, sizeof(*net));
+    assert(wwiv && net);
+    wwiv->common.screen = FILER_SCREEN;
+    net->common.screen = FILER_SCREEN;
+    wwiv->common.language = LANGUAGE_EN;
+    net->common.language = LANGUAGE_EN;
+    static const struct {
+        size_t length;
+        char last;
+        int valid;
+    } cases[] = {{0, 0, 1}, {240, 'z', 1}, {241, 'z', 0}, {5, '|', 0}, {5, 127, 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char value[242] = {0};
+        size_t n = cases[i].length;
+        if (n) {
+            memset(value, 'X', n);
+            value[n - 1] = cases[i].last;
+        }
+        session.ui_binding.active = session_ui_wwiv();
+        session.ui_binding.state = wwiv;
+        wwiv->question = WWIV_NO_QUESTION;
+        strcpy(wwiv->upload_text, "old");
+        reset(&output);
+        wwiv_pds_line(&session, (WwivCommand){"U", value});
+        assert(wwiv->question == (cases[i].valid ? WWIV_PROTOCOL : WWIV_NO_QUESTION));
+        assert(!strcmp(wwiv->upload_text, cases[i].valid ? value : "old"));
+
+        session.ui_binding.active = session_ui_net_cock();
+        session.ui_binding.state = net;
+        net->input = NC_VAULT_UPLOAD;
+        strcpy(net->upload_description, "old");
+        reset(&output);
+        net_cock_line(&session, value);
+        int accepted = n && cases[i].valid;
+        assert(net->input == (accepted ? NC_IDLE : NC_VAULT_UPLOAD));
+        assert(!strcmp(net->upload_description, accepted ? value : "old"));
+        assert(!session.connection.zmodem_start && session.core.pending);
+    }
+    session.ui_binding.state = NULL;
+    free(net);
+    free(wwiv);
+}
+
+/* A bare D/P opens a question. Only a prompted Q cancels it. Calendar
+ * validity belongs to the worker, so even ten non-date bytes reach the queue. */
+static void wwiv_pds_answers(Session *session, WwivUi *ui, Memory *output) {
+    static const struct {
+        char key;
+        const char *value;
+        int submits;
+    } cases[] = {{'D', "17", 1},         {'D', "4294967296", 0}, {'D', "Q", 0},
+                 {'P', "2024-02-29", 1}, {'P', "abcdefghij", 1}, {'P', "short", 0},
+                 {'P', "Q", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char raw[32];
+        strcpy(raw, cases[i].value);
+        WwivCommand command = {{cases[i].key, 0}, raw};
+        for (int prompt = 0; prompt <= 1; prompt++) {
+            ui->question = WWIV_NO_QUESTION;
+            ui->target_id = 8;
+            reset(output);
+            if (prompt) {
+                command.argument = "";
+                wwiv_pds_line(session, command);
+                assert(ui->question == (cases[i].key == 'D' ? WWIV_FILE_ID : WWIV_FILE_DATE));
+                assert(wwiv_pds_question(session, wwiv_command(raw), raw));
+            } else {
+                wwiv_pds_line(session, command);
+            }
+            int download = cases[i].key == 'D' && cases[i].submits;
+            assert(ui->question == (download ? WWIV_PROTOCOL : WWIV_NO_QUESTION));
+            assert(ui->target_id == (download ? 17u : 8u));
+            assert((strstr((char *)output->data, "Request unavailable") != NULL) ==
+                   cases[i].submits);
+            assert((output->size == 0) == (prompt && !strcmp(raw, "Q")));
+            assert(session->core.pending && ui->common.job == JOB_MAIL);
+        }
+    }
+}
+
+/* WWIV selects the protocol before checking XMODEM metadata. Only valid
+ * combined arguments reach the busy queue. No transfer may start there. */
+static void wwiv_upload_answers(void) {
+    static Session session;
+    static Memory output;
+    session.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&session.ui_binding.config, "resources/default", NULL));
+    session.core.active = 1;
+    session.core.user = 1;
+    session.core.pending = 1;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    session.connection.zmodem_available = 1;
+    session.connection.binary_allowed = 1;
+    session.ui_binding.active = session_ui_wwiv();
+    WwivUi *ui = calloc(1, sizeof(*ui));
+    assert(ui);
+    session.ui_binding.state = ui;
+    ui->common.screen = FILER_SCREEN;
+    ui->common.language = LANGUAGE_EN;
+    ui->common.job = JOB_MAIL;
+    wwiv_pds_answers(&session, ui, &output);
+    ui->target_id = 0;
+    ui->file_upload = 1;
+    static const struct {
+        char key;
+        const char *argument;
+        size_t description;
+        unsigned protocol;
+        int submits;
+    } cases[] = {
+        {'Q', "", 0, PROTOCOL_ZMODEM, 0},
+        {'Y', "A|1", 0, PROTOCOL_ZMODEM, 0},
+        {'Y', "", 240, PROTOCOL_YMODEM, 1},
+        {'X', "A|1", 236, PROTOCOL_XMODEM, 1},
+        {'X', "A|1", 237, PROTOCOL_XMODEM, 0},
+        {'X', "|1", 0, PROTOCOL_XMODEM, 0},
+        {'X', "A|0", 0, PROTOCOL_XMODEM, 0},
+        {'X', "A|1|2", 0, PROTOCOL_XMODEM, 0},
+        {'X', "A|4294967295", 0, PROTOCOL_XMODEM, 1},
+        {'X', "A|4294967296", 0, PROTOCOL_XMODEM, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char argument[32];
+        strcpy(argument, cases[i].argument);
+        WwivCommand command = {{cases[i].key, 0}, argument};
+        ui->question = WWIV_PROTOCOL;
+        memset(ui->upload_text, 'x', cases[i].description);
+        ui->upload_text[cases[i].description] = 0;
+        session.connection.transfer_protocol = PROTOCOL_ZMODEM;
+        reset(&output);
+        assert(wwiv_pds_question(&session, command, argument));
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].submits);
+        assert(ui->question == WWIV_NO_QUESTION && ui->common.job == JOB_MAIL);
+        assert(session.connection.transfer_protocol == cases[i].protocol);
+        assert(session.core.pending && !session.connection.zmodem_start);
+        assert(!strcmp(argument, cases[i].argument));
+    }
+    session.ui_binding.state = NULL;
+    free(ui);
 }
 
 /* A parent lookup must not replace a pending path or navigate on rejection. */
@@ -2632,6 +2786,52 @@ static void filer_result_cursors(void) {
     mmm_file_result(&s, &result, page, 0);
     assert(ui.service_next == 56 && !strcmp(ui.file_path, "next"));
     assert(strstr((char *)output.data, "[next]"));
+
+    /* Only an explicit selection consumes the detail as a batch result.
+     * A repeated selection refreshes the size without losing the receipt. */
+    reset(&output);
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_DETAIL;
+    VaultEntry *entry = &page->data.file_detail.entry;
+    entry->id = 42;
+    entry->size = 12;
+    strcpy(entry->name, "notes.txt");
+    mmm_file_result(&s, &result, page, 0);
+    assert(!ui.files.count && strstr((char *)output.data, "notes.txt"));
+    mmm_file_result(&s, &result, page, 1);
+    assert(ui.files.count == 1 && ui.files.ids[0] == 42 && ui.files.sizes[0] == 12);
+    batch_downloaded(&ui.files, 42);
+    entry->size = UINT32_MAX;
+    mmm_file_result(&s, &result, page, 1);
+    assert(ui.files.count == 1 && ui.files.sizes[0] == UINT32_MAX && ui.files.done[0]);
+    assert(ui.service_next == 56 && !strcmp(ui.file_path, "next"));
+}
+
+static void wwiv_directory_page(Session *s, BoardResult *result) {
+    static WwivUi ui;
+    s->ui_binding.active = session_ui_wwiv();
+    s->ui_binding.state = &ui;
+    ui.common.language = LANGUAGE_EN;
+    memset(result, 0, sizeof(*result));
+    result->page.kind = OPERATION_PAGE_FILE_BOARDS;
+    VaultQueryBoards *boards = &result->page.data.file_boards;
+    boards->count = sizeof(boards->rows) / sizeof(boards->rows[0]);
+    assert(boards->count == 8);
+    boards->next = 42;
+    for (unsigned i = 1; i < boards->count; i++) {
+        snprintf(boards->rows[i].name, sizeof(boards->rows[i].name), "group%u", i + 1);
+    }
+    VaultBoard *last = &boards->rows[7];
+    memset(last->name, 'p', 48);
+    last->name[48] = 0;
+    memset(last->display, 'L', 80);
+    last->display[80] = 0;
+    wwiv_pds_result(s, JOB_FILES, result, (SessionResultView){.page = &result->page});
+    assert(ui.dir_count == 8 && ui.dir_next == 42);
+    assert(!*ui.dirs[0] && !strcmp(ui.labels[0], "/"));
+    assert(!strcmp(ui.labels[1], "group2"));
+    assert(!strcmp(ui.dirs[7], last->name) && !strcmp(ui.labels[7], last->display));
+    s->ui_binding.state = NULL;
 }
 
 /** Exercise a whole directory page, including the last numbered choice. */
@@ -2674,6 +2874,11 @@ static void directory_pages(void) {
                 const KtbbsUi *k = s.ui_binding.state;
                 assert(k->file_board_count == 15 && !strcmp(k->file_boards[14], "group15"));
                 assert(strstr(shown, "15  group15  Guide"));
+                memset(page->rows[14].name, 'p', 48);
+                page->rows[14].name[48] = 0;
+                ktbbs_remember_file_children(&s, page);
+                assert(k->file_board_count == 15 &&
+                       !strcmp(k->file_boards[14], page->rows[14].name));
                 page->count++;
                 ktbbs_remember_file_children(&s, page);
                 assert(!k->file_board_count);
@@ -2686,6 +2891,8 @@ static void directory_pages(void) {
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
+    reset(&output);
+    wwiv_directory_page(&s, &result);
 }
 
 /* Slash commands apply only during composition. In a replacement prompt
@@ -2984,6 +3191,9 @@ static void vs_file_submenus(void) {
     vs_line(&s, (char[]){"l"});
     const char *first = strstr((char *)output.data, "#42 pending");
     assert(first && strstr(first, "#17 done"));
+    vs_line(&s, (char[]){"D 42x"});
+    vs_line(&s, (char[]){"CLEAR"});
+    assert(files->count == 2 && ui.input == VS_BATCH);
     vs_line(&s, (char[]){"D 42"});
     assert(files->count == 1 && files->ids[0] == 17 && files->done[0]);
     vs_line(&s, (char[]){"C"});
@@ -3027,6 +3237,17 @@ static void batch_list_presentations(void) {
     const char *last = strstr(first, "#17  done");
     assert(last && strstr(last, "Batch download") && net.in_batch);
 
+    /* Only a complete D and a positive decimal argument remove one entry. */
+    BatchSelection initial = *files;
+    net_cock_line(&s, (char[]){"DEL 42"});
+    net_cock_line(&s, (char[]){"D 0"});
+    net_cock_line(&s, (char[]){"D 42x"});
+    assert(files->count == 2);
+    net_cock_line(&s, (char[]){"d 00042"});
+    assert(files->count == 1 && files->ids[0] == 17 && files->done[0] && files->sizes[0] == 13);
+    net_cock_line(&s, (char[]){"c extra"});
+    assert(!files->count && net.in_batch && !s.core.pending);
+
     s.ui_binding.active = session_ui_wwiv();
     s.ui_binding.state = &wwiv;
     wwiv.common.screen = FILER_SCREEN;
@@ -3035,7 +3256,7 @@ static void batch_list_presentations(void) {
     reset(&output);
     wwiv_pds_line(&s, (WwivCommand){"", ""});
     assert(strstr((char *)output.data, "0 selected, 0 bytes"));
-    wwiv.common.files = *files;
+    wwiv.common.files = initial;
     reset(&output);
     wwiv_pds_line(&s, (WwivCommand){"L", ""});
     first = strstr((char *)output.data, "#42  4294967295 B  pending");
@@ -3044,6 +3265,14 @@ static void batch_list_presentations(void) {
     assert(last && strstr(last, "2 selected, 4294967308 bytes"));
     assert(wwiv.pds_batch && !s.core.pending);
     assert(wwiv.common.files.count == 2 && !wwiv.common.files.done[0] && wwiv.common.files.done[1]);
+    files = &wwiv.common.files;
+    wwiv_pds_line(&s, (WwivCommand){"D", "4294967296"});
+    wwiv_pds_line(&s, (WwivCommand){"CANCEL", ""});
+    assert(files->count == 2);
+    wwiv_pds_line(&s, (WwivCommand){"D", "17"});
+    assert(files->count == 1 && files->ids[0] == 42 && files->sizes[0] == UINT32_MAX);
+    wwiv_pds_line(&s, (WwivCommand){"C", "extra"});
+    assert(!files->count && wwiv.pds_batch && !s.core.pending);
 }
 
 /** Quiet mode permits requested help. Automatic reading and password input suppress it. */
@@ -5206,6 +5435,7 @@ int main(int argc, char **argv) {
     file_selection_protocol();
     file_news_selection();
     busy_file_pages();
+    filer_upload_prompts();
     scoped_article_reads();
     busy_wwiv_reader();
     article_search_limits();
@@ -5236,6 +5466,7 @@ int main(int argc, char **argv) {
     shared_member_commands();
     busy_note_commands();
     busy_parent_lookup();
+    wwiv_upload_answers();
     mail_page_output();
     vault_page_output();
     list_delivery();

@@ -58,9 +58,9 @@ static void save_profile_field(const BoardRequest *q, BoardResult *r, unsigned f
 static void find_profiles(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberProfilePage page;
-    MemberProfileQuery query = {q->scope == 100 ? MEMBER_PROFILE_GROUP
-                                : q->scope      ? MEMBER_PROFILE_FIELD
-                                                : MEMBER_PROFILE_ALL,
+    MemberProfileQuery query = {q->scope == PROFILE_GROUP_SCOPE ? MEMBER_PROFILE_GROUP
+                                : q->scope                      ? MEMBER_PROFILE_FIELD
+                                                                : MEMBER_PROFILE_ALL,
                                 q->scope ? q->scope - 1 : 0,
                                 q->number,
                                 q->cursor,
