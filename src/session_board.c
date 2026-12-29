@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "session_display.h"
+#include "command_word.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -55,6 +56,18 @@ static char board_option_action(const char *line, const char **arg) {
     return 0;
 }
 
+/* MOVE, MOVEBRANCH and AUTHOR require a second number and an exact confirmation. */
+static int confirmed_number(const char *tail, uint32_t *number) {
+    const char *end;
+    return *tail == ' ' && session_impl_number_arg(tail + 1, number, &end) &&
+           !strcmp(end, " CONFIRM");
+}
+
+static int prompt_board_delete(Session *s, DisplayScreen screen, uint32_t target) {
+    return session_rtbbs_display_available(s) &&
+           session_display_emit_menu(s, screen, &(DisplayMenuView){.admin_target = target});
+}
+
 static int board_option_tail(BoardRequest *q, const char *tail, uint32_t board) {
     if (q->action == 'O' && *tail == ' ') {
         if (strlen(tail + 1) > 120) {
@@ -81,8 +94,7 @@ static int board_option_tail(BoardRequest *q, const char *tail, uint32_t board) 
     if (q->action == 'M') {
         q->cursor = q->number;
         q->number = board;
-        return *tail == ' ' && session_impl_number_arg(tail + 1, &q->audit_article, &tail) &&
-               !strcmp(tail, " CONFIRM");
+        return confirmed_number(tail, &q->audit_article);
     }
     return !*tail;
 }
@@ -101,9 +113,7 @@ int session_impl_board_options(Session *s, char *line) {
     if (*arg && (*arg != ' ' || !session_impl_number_arg(arg + 1, &q.number, &tail))) {
         goto board_syntax;
     }
-    if (action == 'D' && !*tail && session_rtbbs_display_available(s) &&
-        session_display_emit_menu(s, DISPLAY_ADMIN_BOARD_DELETE,
-                                  &(DisplayMenuView){.admin_target = q.number})) {
+    if (action == 'D' && !*tail && prompt_board_delete(s, DISPLAY_ADMIN_BOARD_DELETE, q.number)) {
         return 1;
     }
     if (!board_option_tail(&q, tail, s->core.board)) {
@@ -126,70 +136,71 @@ board_syntax:
     return 1;
 }
 
-int session_impl_board_structure_command(Session *s, char *line) {
-    if (!strncmp(line, "MOVEBRANCH ", 11)) {
-        BoardRequest q = {0};
-        const char *p;
-        q.op = '(';
-        q.action = 'B';
-        q.number = s->core.board;
-        if (!session_impl_number_arg(line + 11, &q.cursor, &p) || *p++ != ' ' ||
-            !session_impl_number_arg(p, &q.audit_article, &p) || strcmp(p, " CONFIRM")) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        session_impl_submit(s, &q);
-        return 1;
+static int board_access_arguments(BoardRequest *q, const char *arg) {
+    const char *tail;
+    if (!session_impl_number_arg(arg, &q->number, &tail)) {
+        return 0;
     }
-    if (!strncmp(line, "BOARDDELETEALL ", 15)) {
-        BoardRequest q = {0};
-        const char *p;
-        q.op = '}';
-        q.action = 'D';
-        if (!session_impl_number_arg(line + 15, &q.number, &p)) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        if (!*p && session_rtbbs_display_available(s) &&
-            session_display_emit_menu(s, DISPLAY_ADMIN_BOARD_CASCADE,
-                                      &(DisplayMenuView){.admin_target = q.number})) {
-            return 1;
-        }
-        if (strcmp(p, " CASCADE CONFIRM")) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        session_impl_submit(s, &q);
-        return 1;
+    if (q->action == 'o') {
+        return confirmed_number(tail, &q->cursor);
     }
-    if (!strncmp(line, "AUTHOR ", 7) || !strncmp(line, "BOARDGUEST ", 11)) {
-        BoardRequest q = {0};
-        q.op = '}';
-        q.action = line[0] == 'A' ? 'o' : 'p';
-        const char *tail;
-        if (!session_impl_number_arg(line + (q.action == 'o' ? 7 : 11), &q.number, &tail) ||
-            *tail++ != ' ') {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        if (q.action == 'o') {
-            const char *end;
-            if (!session_impl_number_arg(tail, &q.cursor, &end) || strcmp(end, " CONFIRM")) {
-                session_impl_emit(s, "ERR command\r\n");
-                return 1;
-            }
-        } else {
-            if (strcmp(tail, "ON") && strcmp(tail, "OFF")) {
-                session_impl_emit(s, "ERR command\r\n");
-                return 1;
-            }
-            q.cursor = !strcmp(tail, "ON");
-        }
-        session_impl_submit(s, &q);
-        return 1;
+    if (strcmp(tail, " ON") && strcmp(tail, " OFF")) {
+        return 0;
     }
+    q->cursor = !strcmp(tail, " ON");
+    return 1;
+}
 
+/* A bare verb is left for other handlers. A trailing space with an empty
+ * argument matches here and must produce the ordinary syntax error. */
+static char structure_action(const char *line, const char **arg) {
+    static const struct {
+        const char *verb;
+        char action;
+    } commands[] = {
+        {"MOVEBRANCH", 'B'}, {"BOARDDELETEALL", 'D'}, {"AUTHOR", 'o'}, {"BOARDGUEST", 'p'},
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        if (command_exact_argument(line, commands[i].verb, arg) && *arg) {
+            return commands[i].action;
+        }
+    }
     return 0;
+}
+
+int session_impl_board_structure_command(Session *s, char *line) {
+    const char *arg, *tail;
+    char action = structure_action(line, &arg);
+    if (!action) {
+        return 0;
+    }
+    BoardRequest q = {0};
+    q.action = action;
+    q.op = action == 'B' ? '(' : '}';
+    if (action == 'B') {
+        q.number = s->core.board;
+        if (!session_impl_number_arg(arg, &q.cursor, &tail) ||
+            !confirmed_number(tail, &q.audit_article)) {
+            goto board_syntax;
+        }
+    } else if (action == 'D') {
+        if (!session_impl_number_arg(arg, &q.number, &tail)) {
+            goto board_syntax;
+        }
+        if (!*tail && prompt_board_delete(s, DISPLAY_ADMIN_BOARD_CASCADE, q.number)) {
+            return 1;
+        }
+        if (strcmp(tail, " CASCADE CONFIRM")) {
+            goto board_syntax;
+        }
+    } else if (!board_access_arguments(&q, arg)) {
+        goto board_syntax;
+    }
+    session_impl_submit(s, &q);
+    return 1;
+board_syntax:
+    session_impl_emit(s, "ERR command\r\n");
+    return 1;
 }
 
 int session_impl_board_unlock_result(Session *s, const BoardResult *completion, uint64_t now) {
