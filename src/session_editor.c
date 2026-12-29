@@ -239,9 +239,9 @@ int session_impl_board_editor_result(Session *s, const BoardResult *completion, 
     return 0;
 }
 
-int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
-    char *line = *input;
-    if (rtbbs(s)->editor.editing && rtbbs(s)->conversation.memo_input) {
+/* Memo answers consume the entire line, including editor commands. */
+static int editor_memo(Session *s, const char *line, int line_command) {
+    if (rtbbs(s)->conversation.memo_input) {
         rtbbs(s)->conversation.memo_input = 0;
         if (!strcmp(line, "/CANCEL")) {
             return 1;
@@ -251,33 +251,46 @@ int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
         }
         return 1;
     }
-    if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line &&
-        !rtbbs(s)->editor.editor_input && !strcmp(line, "\\")) {
+    if (line_command && !strcmp(line, "\\")) {
         rtbbs(s)->conversation.memo_input = 1;
         editor_notice(s, DISPLAY_EDITOR_MEMO_PROMPT, "Connection memo > ", "接続者メモ > ");
         return 1;
     }
-    if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line &&
-        !rtbbs(s)->editor.editor_input && !rtbbs(s)->editor.editor_confirm &&
+    return 0;
+}
+
+static void editor_buffer_request(Session *s, const char *line) {
+    BoardRequest q = {0};
+    q.op = ')';
+    q.action = !strcmp(line, "/BUFFER") ? 'E' : 'C';
+    q.scope = 1;
+    if (q.action == 'C') {
+        strcpy(q.body, rtbbs(s)->editor.draft.body);
+    }
+    session_impl_submit(s, &q);
+}
+
+int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
+    const SessionEditor *editor = &rtbbs(s)->editor;
+    if (!editor->editing) {
+        return 0;
+    }
+    char *line = *input;
+    int line_command = editor->editor_line && !editor->editor_input;
+    if (editor_memo(s, line, line_command)) {
+        return 1;
+    }
+    if (line_command && !editor->editor_confirm &&
         (!strcmp(line, "W") || !strcmp(line, "T") || !strncmp(line, "T ", 2) ||
          !strcmp(line, "#"))) {
-        snprintf(scratch, (INPUT_LINE_MAX + 2), "/%s", line);
+        snprintf(scratch, INPUT_LINE_MAX + 2, "/%s", line);
         line = scratch;
     }
-
-    if (rtbbs(s)->editor.editing && (!strcmp(line, "/BUFFER") || !strcmp(line, "/TOBUFFER"))) {
-        BoardRequest q = {0};
-        q.op = ')';
-        q.action = !strcmp(line, "/BUFFER") ? 'E' : 'C';
-        q.scope = 1;
-        if (q.action == 'C') {
-            strcpy(q.body, rtbbs(s)->editor.draft.body);
-        }
-        session_impl_submit(s, &q);
+    if (!strcmp(line, "/BUFFER") || !strcmp(line, "/TOBUFFER")) {
+        editor_buffer_request(s, line);
         return 1;
     }
     *input = line;
-
     return 0;
 }
 
