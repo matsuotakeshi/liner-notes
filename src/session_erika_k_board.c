@@ -412,9 +412,8 @@ int erika_board_line(Session *s, ErikaCommand c) {
     } else if ((key(c, "APPEND") || key(c, "REPLY")) && noarg && m->screen == OPEN_SCREEN &&
                u->thread_id && u->thread_board == s->core.board) {
         mmm_ui_prepare_post(s, u->thread_id);
-    } else if (key(c, "BKILL") && erika_k_number(c.argument, &id) && id) {
-        u->target = id;
-        u->prompt = ERIKA_DELETE_ARTICLE;
+    } else if (key(c, "BKILL")) {
+        return erika_prompt_deletion(u, ERIKA_DELETE_ARTICLE, c.argument);
     } else if ((key(c, "A") && noarg && m->screen == MAIN_SCREEN) || key(c, "ASET")) {
         u->scan_setting = key(c, "ASET");
         if (!s->core.user ||

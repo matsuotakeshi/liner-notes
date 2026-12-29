@@ -378,9 +378,30 @@ static int send_mail(Session *s, char *name) {
     return mmm_mail_begin(s, name);
 }
 
+int erika_prompt_deletion(ErikaUi *u, ErikaPrompt prompt, const char *number) {
+    uint32_t id;
+    if (!erika_k_number(number, &id) || !id) {
+        return 0;
+    }
+    switch (prompt) {
+    case ERIKA_DELETE_MAIL:
+        u->shared.screen = MAIL_SCREEN;
+        break;
+    case ERIKA_DELETE_FILE:
+        u->shared.screen = FILER_SCREEN;
+        break;
+    case ERIKA_DELETE_ARTICLE:
+        break;
+    default:
+        return 0;
+    }
+    u->target = id;
+    u->prompt = prompt;
+    return 1;
+}
+
 static int mail_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
-    uint32_t id;
     if (key(c, "MAIL") || key(c, "MX") || key(c, "3")) {
         if (*c.argument) {
             return 0;
@@ -397,12 +418,8 @@ static int mail_line(Session *s, ErikaCommand c) {
         m->screen = MAIL_SCREEN;
         return send_mail(s, c.argument);
     }
-    if (key(c, "MKILL") && erika_k_number(c.argument, &id) && id) {
-        m->screen = MAIL_SCREEN;
-        ErikaUi *u = erika_state(s);
-        u->target = id;
-        u->prompt = ERIKA_DELETE_MAIL;
-        return 1;
+    if (key(c, "MKILL")) {
+        return erika_prompt_deletion(erika_state(s), ERIKA_DELETE_MAIL, c.argument);
     }
     if (m->screen != MAIL_SCREEN) {
         return 0;
@@ -422,7 +439,6 @@ static int mail_line(Session *s, ErikaCommand c) {
 
 static int file_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
-    uint32_t id;
     if (key(c, "FM") || (key(c, "2") && m->screen == MAIN_SCREEN)) {
         if (*c.argument) {
             return 0;
@@ -435,12 +451,8 @@ static int file_line(Session *s, ErikaCommand c) {
         m->screen = FILER_SCREEN;
         return mmm_ui_filer_command(s, action, c.argument);
     }
-    if (key(c, "FKILL") && erika_k_number(c.argument, &id) && id) {
-        m->screen = FILER_SCREEN;
-        ErikaUi *u = erika_state(s);
-        u->target = id;
-        u->prompt = ERIKA_DELETE_FILE;
-        return 1;
+    if (key(c, "FKILL")) {
+        return erika_prompt_deletion(erika_state(s), ERIKA_DELETE_FILE, c.argument);
     }
     return 0;
 }
