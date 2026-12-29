@@ -29,6 +29,40 @@ SessionUiConfig session_ui_default(void) {
     return config;
 }
 
+/* Only search validated adapter names. A missing name maps to count, never a slot. */
+static unsigned adapter_index(const SessionUiConfig *config, const char *name) {
+    for (unsigned i = 0; i < config->count; i++) {
+        if (!strcmp(name, config->adapters[i]->name)) {
+            return i;
+        }
+    }
+    return config->count;
+}
+
+/* Zero cannot name a valid allow list. Reject empty entries, including a final comma. */
+static uint32_t allowed_adapters(const SessionUiConfig *config, const char *allow) {
+    uint32_t mask = 0;
+    for (;;) {
+        const char *end = strchr(allow, ',');
+        size_t length = end ? (size_t)(end - allow) : strlen(allow);
+        if (!length || length > UI_PROFILE_NAME_MAX) {
+            return 0;
+        }
+        char name[UI_PROFILE_NAME_MAX + 1];
+        memcpy(name, allow, length);
+        name[length] = 0;
+        unsigned i = adapter_index(config, name);
+        if (i == config->count || (mask & (UINT32_C(1) << i))) {
+            return 0;
+        }
+        mask |= UINT32_C(1) << i;
+        if (!end) {
+            return mask;
+        }
+        allow = end + 1;
+    }
+}
+
 int session_ui_configure(SessionUiConfig *config, const char *policy, const char *name,
                          const char *allow) {
     if (!config || !config->count || config->count > SESSION_UI_MAX || !policy ||
@@ -50,45 +84,12 @@ int session_ui_configure(SessionUiConfig *config, const char *policy, const char
     } else {
         return 0;
     }
-    unsigned i = 0;
-    for (; i < next.count; i++) {
-        if (!strcmp(name, next.adapters[i]->name)) {
-            break;
-        }
-    }
-    if (i == next.count) {
+    next.default_index = adapter_index(&next, name);
+    if (next.default_index == next.count) {
         return 0;
     }
-    next.default_index = i;
-    next.allowed = 0;
-    const char *p = allow;
-    while (*p) {
-        const char *end = strchr(p, ',');
-        size_t length = end ? (size_t)(end - p) : strlen(p);
-        if (!length || length > UI_PROFILE_NAME_MAX) {
-            return 0;
-        }
-        char part[UI_PROFILE_NAME_MAX + 1];
-        memcpy(part, p, length);
-        part[length] = 0;
-        for (i = 0; i < next.count; i++) {
-            if (!strcmp(part, next.adapters[i]->name)) {
-                break;
-            }
-        }
-        if (i == next.count || (next.allowed & (UINT32_C(1) << i))) {
-            return 0;
-        }
-        next.allowed |= UINT32_C(1) << i;
-        if (!end) {
-            break;
-        }
-        p = end + 1;
-        if (!*p) {
-            return 0;
-        }
-    }
-    if (!session_ui_config_valid(&next)) {
+    next.allowed = allowed_adapters(&next, allow);
+    if (!next.allowed || !session_ui_config_valid(&next)) {
         return 0;
     }
     *config = next;
@@ -143,12 +144,7 @@ SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
         return SESSION_UI_DENIED;
     }
     const SessionUiConfig *c = &s->ui_binding.config;
-    unsigned i;
-    for (i = 0; i < c->count; i++) {
-        if (!strcmp(name, c->adapters[i]->name)) {
-            break;
-        }
-    }
+    unsigned i = adapter_index(c, name);
     if (i == c->count) {
         return SESSION_UI_UNKNOWN;
     }
@@ -719,10 +715,8 @@ const char *session_ui_choice_name(const Session *s, const char *name) {
     }
     /* Numeric profile identifiers remain usable by their exact name. */
     const SessionUiConfig *c = &s->ui_binding.config;
-    for (unsigned i = 0; i < c->count; i++) {
-        if (!strcmp(c->adapters[i]->name, name)) {
-            return name;
-        }
+    if (adapter_index(c, name) != c->count) {
+        return name;
     }
     if (c->policy == SESSION_UI_FIXED || strlen(name) > 2) {
         return name;
