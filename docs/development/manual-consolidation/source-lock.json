@@ -713,7 +713,7 @@
   "src/runtime_socket.c": "07c5a2d7c84b2a9f1a797a06b54146a281b36f89ac8eaa9b706aac3cf7845a8f",
   "src/runtime_socket.h": "7aadd94a9e4df3dac40ab27e95677c377c806494998c2e5ce430778e6d236eb2",
   "src/member_index.c": "39da26ab36291e17e88328fa49cc53ba0f65293956fd2c6fc9f7109e8c5a9fb8",
-  "src/member_index.h": "bbc611ce06eca9b13161da1cbeed954a58bb573e6cfde0f7c99e63839246ec60",
+  "src/member_index.h": "ced6db120ee0398b01ac9e5b2dc2cbcad6195dc7c0120889b3bc9be2a41e9b93",
   "src/session_net_cock_reader.c": "e1d80805d37974b5525cba6d11b005ec503f0a895b9086d91ae18857a2a8d3d4",
   "src/session_wani_bbs_reader.c": "400951cad70e3addf3aa7939133feb9a93102c387146c9335a6038a838da9a90",
   "src/vault_staging.c": "e257677bcd23c19a765d32e5264967a754c452ed6dd275c4324930288e9458e9",
