@@ -86,8 +86,26 @@ static int unsafe(unsigned cp) {
            (cp >= 0x2066 && cp <= 0x2069) || cp == 0x2028 || cp == 0x2029;
 }
 
+enum { MAX_LAYOUT_WIDTH = 240 };
+
+/* Keep a syntactically valid zero distinct from malformed input for diagnostics. */
+static int width_digits(const char *text, size_t size, unsigned *out) {
+    if (!size || size > 3) {
+        return 0;
+    }
+    unsigned value = 0;
+    for (size_t i = 0; i < size; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            return 0;
+        }
+        value = value * 10 + (unsigned)(text[i] - '0');
+    }
+    *out = value;
+    return 1;
+}
+
 static int spaces(DisplayParser *parser, unsigned count, char byte) {
-    char padding[240];
+    char padding[MAX_LAYOUT_WIDTH];
     memset(padding, byte, count);
     return append_text(parser, padding, count);
 }
@@ -103,14 +121,11 @@ static int field_format(DisplayParser *parser, const char *format, size_t size,
     if (size < 2 || size > 4 || !memchr("LRC0", format[0], 4)) {
         return fail(parser, "invalid field format");
     }
-    unsigned width = 0;
-    for (size_t i = 1; i < size; i++) {
-        if (format[i] < '0' || format[i] > '9') {
-            return fail(parser, "invalid field width");
-        }
-        width = width * 10 + (unsigned)(format[i] - '0');
+    unsigned width;
+    if (!width_digits(format + 1, size - 1, &width)) {
+        return fail(parser, "invalid field width");
     }
-    if (!width || width > 240 || (format[0] == '0' && type != DISPLAY_NUMBER)) {
+    if (!width || width > MAX_LAYOUT_WIDTH || (format[0] == '0' && type != DISPLAY_NUMBER)) {
         return fail(parser, "field width or padding is invalid");
     }
     *out = (FieldFormat){width, format[0]};
@@ -186,27 +201,17 @@ static int field_value(DisplayParser *parser, const char *text, size_t size) {
     return render_field(parser, value, format);
 }
 
-static unsigned column_number(const char *text, size_t size) {
-    if (!size || size > 3) {
-        return 0;
-    }
-    unsigned value = 0;
-    for (size_t i = 0; i < size; i++) {
-        if (text[i] < '0' || text[i] > '9') {
-            return 0;
-        }
-        value = value * 10 + (unsigned)(text[i] - '0');
-    }
-    return value;
-}
-
 /* Position the next item by cell offset, or give it a line of its own. */
 static int column_break(DisplayParser *parser, const char *text, size_t size) {
     const char *sep = memchr(text, ':', size);
     size_t offset_size = sep ? (size_t)(sep - text) : size;
-    unsigned offset = column_number(text, offset_size);
-    unsigned minimum = sep ? column_number(sep + 1, size - offset_size - 1) : 2 * offset;
-    if (!offset || offset > 120 || minimum <= offset || minimum > 240) {
+    unsigned offset, minimum;
+    if (!width_digits(text, offset_size, &offset) || !offset || offset > MAX_LAYOUT_WIDTH / 2) {
+        return fail(parser, "invalid column offset or minimum width");
+    }
+    minimum = 2 * offset;
+    if (sep && (!width_digits(sep + 1, size - offset_size - 1, &minimum) || minimum <= offset ||
+                minimum > MAX_LAYOUT_WIDTH)) {
         return fail(parser, "invalid column offset or minimum width");
     }
     if (!parser->output || !parser->visible || !parser->column) {
