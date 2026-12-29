@@ -56,6 +56,33 @@ class WebSession:
     secret_challenge: str = ''
 
 
+@dataclass(frozen=True)
+class StagedUpload:
+    """One completed HTTP body. Only status is shared with progress requests."""
+
+    token: str
+    metadata: UploadMetadata
+    path: Path
+    digest: str
+    status: dict
+
+    def resume_record(self):
+        return {
+            'id': self.status['id'],
+            'kind': self.status['kind'],
+            'name': self.metadata.name,
+            'size': self.status['expected'],
+            'sha256': self.digest,
+            'category': self.metadata.category,
+            'description': self.metadata.description,
+        }
+
+    def complete(self):
+        self.status['done'] = True
+        self.path.unlink(missing_ok=True)
+        self.status['completed'] = time.monotonic()
+
+
 def create_app(config):
     cfg = config['web']
     upstream = config['bbs']
@@ -1126,7 +1153,79 @@ def create_app(config):
             Path(temp).unlink(missing_ok=True)
             transfers.pop(token, None)
             raise
-        return token, status, temp, digest.hexdigest()
+        return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), status)
+
+    async def register_upload(staged, disconnected=None):
+        """Serialize the entire BBS exchange, releasing the spool even on task cancellation."""
+        status = staged.status
+        bridge = status['owner'].bridge
+        total = status['expected']
+        private = status['kind'] == 'mail'
+        try:
+            status['phase'] = 'waiting'
+            async with bridge.lock:
+                position = await begin_upload(
+                    bridge, staged.metadata, total, staged.digest, private=private
+                )
+                ident = position.ident
+                if position.committed:
+                    resumes.remove(bridge.state, status['kind'], ident)
+                    return web.json_response(
+                        {'id': ident, 'size': total, 'sha256': staged.digest, 'already_committed': True}
+                    )
+                status['sent'] = position.received
+                status['id'] = ident
+                status['phase'] = 'sending'
+                resumes.save(bridge.state, staged.resume_record())
+                await send_upload(
+                    bridge,
+                    staged.path,
+                    status,
+                    staged.digest,
+                    timeout=transfer_timeout,
+                    disconnected=disconnected,
+                )
+            status['done'] = True
+            resumes.remove(bridge.state, status['kind'], ident)
+            return web.json_response(
+                {'id': ident, 'size': total, 'sha256': staged.digest, 'transfer': staged.token}
+            )
+        except (BridgeError, OSError, asyncio.TimeoutError) as error:
+            return web.json_response(
+                {
+                    'error': str(error) or 'Transfer interrupted',
+                    'resume_id': status['id'],
+                    'name': staged.metadata.name,
+                    'kind': status['kind'],
+                    'sent': status['sent'],
+                    'expected': total,
+                    'phase': status['phase'],
+                },
+                status=409,
+            )
+        finally:
+            staged.complete()
+
+    async def background_upload(staged):
+        """Keep the pollable result without retaining the initiating HTTP request."""
+        status = staged.status
+        try:
+            result = await register_upload(staged)
+            status['result'] = json.loads(result.body)
+            status['http_status'] = result.status
+        except asyncio.CancelledError:
+            status['result'] = {
+                'error': 'Registration interrupted; check resume records',
+                'resume_id': status['id'],
+            }
+            status['http_status'] = 409
+            raise
+        except Exception:
+            status['result'] = {
+                'error': 'Registration failed; check resume records',
+                'resume_id': status['id'],
+            }
+            status['http_status'] = 503
 
     async def upload(request):
         session = current(request, mutate=True)
@@ -1137,95 +1236,18 @@ def create_app(config):
         asynchronous = request.headers.get('X-Upload-Async') == '1'
         private = request.query.get('kind') == 'mail'
         metadata = UploadMetadata.from_headers(request.headers)
-        token, status, temp, digest = await receive_upload(request, session, metadata, private)
-        total = status['expected']
+        staged = await receive_upload(request, session, metadata, private)
 
         def disconnected():
             return request.transport is None or request.transport.is_closing()
 
-        async def register():
-            try:
-                status['phase'] = 'waiting'
-                async with session.bridge.lock:
-                    position = await begin_upload(
-                        session.bridge, metadata, total, digest, private=private
-                    )
-                    ident = position.ident
-                    if position.committed:
-                        resumes.remove(session.bridge.state, status['kind'], ident)
-                        return web.json_response(
-                            {'id': ident, 'size': total, 'sha256': digest, 'already_committed': True}
-                        )
-                    status['sent'] = position.received
-                    status['id'] = ident
-                    status['phase'] = 'sending'
-                    record = {
-                        'id': ident,
-                        'kind': status['kind'],
-                        'name': metadata.name,
-                        'size': total,
-                        'sha256': digest,
-                        'category': metadata.category,
-                        'description': metadata.description,
-                    }
-                    resumes.save(session.bridge.state, record)
-                    await send_upload(
-                        session.bridge,
-                        temp,
-                        status,
-                        digest,
-                        timeout=transfer_timeout,
-                        disconnected=None if asynchronous else disconnected,
-                    )
-                status['done'] = True
-                resumes.remove(session.bridge.state, status['kind'], ident)
-                return web.json_response(
-                    {'id': ident, 'size': total, 'sha256': digest, 'transfer': token}
-                )
-            except (BridgeError, OSError, asyncio.TimeoutError) as error:
-                return web.json_response(
-                    {
-                        'error': str(error) or 'Transfer interrupted',
-                        'resume_id': status['id'],
-                        'name': metadata.name,
-                        'kind': status['kind'],
-                        'sent': status['sent'],
-                        'expected': total,
-                        'phase': status['phase'],
-                    },
-                    status=409,
-                )
-            finally:
-                status['done'] = True
-                Path(temp).unlink(missing_ok=True)
-                status['completed'] = time.monotonic()
-
         if not asynchronous:
-            return await register()
+            return await register_upload(staged, disconnected)
 
-        async def background():
-            try:
-                result = await register()
-                status['result'] = json.loads(result.body)
-                status['http_status'] = result.status
-            except asyncio.CancelledError:
-                status['result'] = {
-                    'error': 'Registration interrupted; check resume records',
-                    'resume_id': status['id'],
-                }
-                status['http_status'] = 409
-                raise
-            except Exception:
-                status['result'] = {
-                    'error': 'Registration failed; check resume records',
-                    'resume_id': status['id'],
-                }
-                status['http_status'] = 503
-
-        task = asyncio.create_task(background())
+        task = asyncio.create_task(background_upload(staged))
         transfer_tasks.add(task)
         task.add_done_callback(transfer_tasks.discard)
-        return web.json_response({'transfer': token, 'accepted': True}, status=202)
+        return web.json_response({'transfer': staged.token, 'accepted': True}, status=202)
 
     async def transfer_status(request):
         session = current(request)
