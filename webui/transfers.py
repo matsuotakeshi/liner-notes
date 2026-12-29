@@ -204,6 +204,59 @@ async def open_download(bridge, ident, *, private):
     raise BridgeError(result['text'].strip())
 
 
+async def _download_chunk(bridge, source, offset, block):
+    """Require the requested offset, attachment ID when present, and exact decoded length."""
+    suffix = 'BLOCK' if block else ''
+    if source.ticket:
+        command = f'FILEFETCH{suffix} {source.ticket} {offset}'
+        header = f'DOWNLOADDATA {offset}'
+    else:
+        command = f'MFILEGET{suffix} {source.ident} {offset}'
+        header = f'FILEDATA {source.ident} {offset}'
+    result = await bridge.exchange(command)
+    match = re.search(rf'^{header} (\d+) ([A-Za-z0-9+/=]+|-)\r?$', result['text'], re.M)
+    if not match:
+        raise BridgeError('Download response invalid')
+    chunk = base64.b64decode(match[2], validate=True) if match[2] != '-' else b''
+    if not chunk or len(chunk) != int(match[1]) or offset + len(chunk) > source.size:
+        raise BridgeError('Download length invalid')
+    return chunk
+
+
+async def stream_download(bridge, source, write):
+    """Hold the last chunk until the digest and any public download receipt match."""
+    offset = 0
+    computed = hashlib.sha256()
+    last = b''
+    block = bool(bridge.state.get('transfer_block'))
+    while offset < source.size:
+        chunk = await _download_chunk(bridge, source, offset, block)
+        computed.update(chunk)
+        offset += len(chunk)
+        bridge.last_browser = time.monotonic()
+        if offset == source.size:
+            last = chunk
+        else:
+            await write(chunk)
+    if computed.hexdigest() != source.digest:
+        raise BridgeError('Download digest mismatch')
+    if source.ticket:
+        receipt = await bridge.exchange(f'FILEDONE {source.ticket} {source.digest}')
+        if f'DOWNLOADED {source.ident}' not in receipt['text'].splitlines():
+            raise BridgeError('Download completion not confirmed')
+    if last:
+        await write(last)
+
+
+async def abort_download(bridge, source):
+    """A failed abort must not replace the transfer error with a second transport error."""
+    if source.ticket and not bridge.closed:
+        try:
+            await bridge.exchange('FILEABORT ' + source.ticket)
+        except (OSError, BridgeError):
+            pass
+
+
 class ResumeRecords:
     def __init__(self, spool, upstream):
         self.root = Path(spool) / 'resumes'

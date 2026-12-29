@@ -1,7 +1,6 @@
 """HTTP boundary for the BBS connector. BBS files are never opened by this service."""
 
 import asyncio
-import base64
 from collections import deque
 from dataclasses import dataclass, field
 import hashlib
@@ -28,7 +27,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, UploadMetadata, begin_upload, open_download, send_upload
+from .transfers import ResumeRecords, UploadMetadata, abort_download, begin_upload, open_download, send_upload, stream_download
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1317,16 +1316,15 @@ def create_app(config):
             raise web.HTTPForbidden()
         async with session.bridge.lock:
             source = await open_download(session.bridge, ident, private=private)
-            size, digest, ticket = source.size, source.digest, source.ticket
             response_stream = web.StreamResponse(
                 headers={
                     'Content-Type': 'application/octet-stream',
                     'Content-Disposition': f'attachment; filename="file-{ident}.bin"',
-                    'X-File-Size': str(size),
-                    'Content-Length': str(size),
+                    'X-File-Size': str(source.size),
+                    'Content-Length': str(source.size),
                     'Cache-Control': 'no-store',
                     'X-Content-Type-Options': 'nosniff',
-                    'X-Content-SHA256': digest,
+                    'X-Content-SHA256': source.digest,
                 }
             )
             if request.method == 'GET':
@@ -1334,61 +1332,11 @@ def create_app(config):
                     "attachment; filename*=UTF-8''" + quote(body['name'], safe='')
                 )
             await response_stream.prepare(request)
-            offset = 0
-            computed = hashlib.sha256()
-            last = b''
-            block = bool(session.bridge.state.get('transfer_block'))
             try:
-                while offset < size:
-                    result = await session.bridge.exchange(
-                        f'MFILEGET{"BLOCK" if block else ""} {ident} {offset}'
-                        if private
-                        else f'FILEFETCH{"BLOCK" if block else ""} {ticket} {offset}'
-                    )
-                    match = (
-                        re.search(
-                            r'^FILEDATA '
-                            + str(ident)
-                            + ' '
-                            + str(offset)
-                            + r' (\d+) ([A-Za-z0-9+/=]+|-)\r?$',
-                            result['text'],
-                            re.M,
-                        )
-                        if private
-                        else re.search(
-                            r'^DOWNLOADDATA ' + str(offset) + r' (\d+) ([A-Za-z0-9+/=]+|-)\r?$',
-                            result['text'],
-                            re.M,
-                        )
-                    )
-                    if not match:
-                        raise BridgeError('Download response invalid')
-                    chunk = base64.b64decode(match[2], validate=True) if match[2] != '-' else b''
-                    if not chunk or len(chunk) != int(match[1]) or offset + len(chunk) > size:
-                        raise BridgeError('Download length invalid')
-                    computed.update(chunk)
-                    offset += len(chunk)
-                    session.bridge.last_browser = time.monotonic()
-                    if offset == size:
-                        last = chunk
-                    else:
-                        await response_stream.write(chunk)
-                if computed.hexdigest() != digest:
-                    raise BridgeError('Download digest mismatch')
-                if ticket:
-                    receipt = await session.bridge.exchange(f'FILEDONE {ticket} {digest}')
-                    if f'DOWNLOADED {ident}' not in receipt['text'].splitlines():
-                        raise BridgeError('Download completion not confirmed')
-                if last:
-                    await response_stream.write(last)
+                await stream_download(session.bridge, source, response_stream.write)
                 await response_stream.write_eof()
             except BaseException:
-                if ticket and not session.bridge.closed:
-                    try:
-                        await session.bridge.exchange('FILEABORT ' + ticket)
-                    except (OSError, BridgeError):
-                        pass
+                await abort_download(session.bridge, source)
                 if request.transport:
                     request.transport.close()
                 raise
