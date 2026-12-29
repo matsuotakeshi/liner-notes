@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app_limits.h"
 #include "board_features.h"
+#include "command_word.h"
 #include "list_navigation_protocol.h"
 #include "session_internal.h"
 #include "session_display.h"
@@ -57,16 +58,15 @@ static void selection_notice(Session *s, DisplayScreen notice, int interactive, 
 }
 
 /* The selected adapter can change during session_ui_apply_choice. Capture display settings first. */
-static void choose_ui(Session *s, const char *line) {
+static void choose_ui(Session *s, const char *input) {
     int en = rtbbs(s)->presentation.ui.language == LANGUAGE_EN;
     int interactive = session_rtbbs_display_available(s);
-    if (!strcmp(line, "UI")) {
+    if (!input) {
         session_ui_list_choices(s, rtbbs(s)->presentation.ui.enabled);
         session_impl_prompt(s);
         return;
     }
     char name[UI_PROFILE_NAME_MAX + 1];
-    const char *input = line + 3;
     int reset = !strcmp(input, "RESET");
     if (rtbbs(s)->presentation.ui.enabled && !strcmp(input, "CANCEL")) {
         session_impl_prompt(s);
@@ -217,15 +217,15 @@ static int awaiting_field(const SessionRtbbsState *state) {
            state->mail_state.mail_input || state->mail_state.mail.delete_id;
 }
 
-static void language_command(Session *s, const char *line) {
+static void language_command(Session *s, const char *argument) {
     char mapped[MENU_COMMAND_CAPACITY];
     Language *language = &rtbbs(s)->presentation.ui.language;
-    if (line[4] && (session_display_language_list(s, line + 5) ||
-                    session_display_language_save(s, line + 5, *language))) {
+    if (argument && (session_display_language_list(s, argument) ||
+                     session_display_language_save(s, argument, *language))) {
         session_impl_prompt(s);
         return;
     }
-    int selected = !line[4] || session_display_choose_language(s, line + 5, language);
+    int selected = !argument || session_display_choose_language(s, argument, language);
     if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(
             s, selected ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR, NULL);
@@ -615,9 +615,11 @@ static void main_menu_input(Session *s, char *line) {
 }
 
 void session_impl_command(Session *s, char *line) {
-    if ((!strcmp(line, "UI") || !strncmp(line, "UI ", 3)) && !session_secret(s) &&
+    /* A bare command and a trailing space have different meanings for both UI and LANG. */
+    const char *argument;
+    if (command_exact_argument(line, "UI", &argument) && !session_secret(s) &&
         !rtbbs(s)->editor.editing) {
-        choose_ui(s, line);
+        choose_ui(s, argument);
         return;
     }
     if (rtbbs(s)->conversation.chatting) {
@@ -643,8 +645,8 @@ void session_impl_command(Session *s, char *line) {
         return;
     }
     if (!awaiting_field(rtbbs(s))) {
-        if (!strcmp(line, "LANG") || !strncmp(line, "LANG ", 5)) {
-            language_command(s, line);
+        if (command_exact_argument(line, "LANG", &argument)) {
+            language_command(s, argument);
             return;
         }
         if (rtbbs(s)->presentation.ui.enabled && !*s->connection.connector_token &&
