@@ -163,17 +163,40 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
     }
 }
 
-static void configure_view(const BoardRequest *q, BoardResult *r) {
+/** Read-side views and subscription changes both require a live scan target.
+ * Only subscription changes require a member after the target check. */
+static void access_board_setting(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    ArticleBoardEntry entry;
+    ArticleOutcome result = board_scan_target(actor, q->number, &entry);
+    if (result != ARTICLE_OK) {
+        board_post_result(result, r);
+        return;
+    }
     if (q->action == WANI_VIEW_GET) {
         if (!board_wani_view_get(q->number, &r->service_number)) {
             r->feedback.failed = 1;
         }
         return;
     }
-    if (q->action != WANI_VIEW_SET) {
+    if (!q->user || !board_subscription_save(SUBSCRIPTIONS_WANI, q->user, q->number,
+                                             q->action == WANI_SUBSCRIBE)) {
+        r->feedback.failed = 1;
+    }
+}
+
+static void list_subscriptions(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    if (!q->user || members_pending(q->user) ||
+        moderation_session_revoked(q->user, q->user_epoch)) {
         r->feedback.failed = 1;
         return;
     }
+    if (!board_subscription_list(SUBSCRIPTIONS_WANI, actor, r)) {
+        r->feedback.failed = 1;
+    }
+}
+
+/** Layout changes use catalog management rights, including the site-wide default. */
+static void save_view(const BoardRequest *q, BoardResult *r) {
     CatalogActor manager = {q->user, q->user_epoch};
     CatalogOutcome permission =
         q->number ? catalog_core_manage(&manager, q->number) : catalog_core_admin(&manager);
@@ -221,34 +244,14 @@ void board_wani_execute(const BoardRequest *q, BoardResult *r) {
         }
         return;
     }
-    uint32_t board = q->number;
-    ArticleBoardEntry entry;
-    ArticleOutcome result = ARTICLE_OK;
     r->service_action = q->action;
     if (q->action == WANI_VIEW_GET || q->action == WANI_SUBSCRIBE ||
         q->action == WANI_UNSUBSCRIBE) {
-        result = board_scan_target(&article, board, &entry);
-        if (result != ARTICLE_OK) {
-            board_post_result(result, r);
-            return;
-        }
-    }
-    if (q->action == WANI_VIEW_GET || q->action == WANI_VIEW_SET) {
-        configure_view(q, r);
+        access_board_setting(q, r, &article);
+    } else if (q->action == WANI_VIEW_SET) {
+        save_view(q, r);
     } else if (q->action == WANI_SUBSCRIPTIONS) {
-        if (!q->user || members_pending(q->user) ||
-            moderation_session_revoked(q->user, q->user_epoch)) {
-            r->feedback.failed = 1;
-            return;
-        }
-        if (!board_subscription_list(SUBSCRIPTIONS_WANI, &article, r)) {
-            r->feedback.failed = 1;
-        }
-    } else if (q->action == WANI_SUBSCRIBE || q->action == WANI_UNSUBSCRIBE) {
-        if (!q->user || !board_subscription_save(SUBSCRIPTIONS_WANI, q->user, board,
-                                                 q->action == WANI_SUBSCRIBE)) {
-            r->feedback.failed = 1;
-        }
+        list_subscriptions(q, r, &article);
     } else if (q->action >= WANI_SEQUENCE_GET && q->action <= WANI_SEQUENCE_ADVANCE) {
         configure_sequence(q, r);
     } else {
