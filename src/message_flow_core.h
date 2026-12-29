@@ -7,10 +7,10 @@
 #include <stdint.h>
 /** Legacy values shared by the session mode and the outstanding request. */
 enum {
-    GATHER_IDLE = 0, /**< No active mode or no outstanding request. */
+    GATHER_IDLE = 0,           /**< No active mode or no outstanding request. */
     GATHER_READ_THEN_EDIT = 1, /**< Open the editor after the last page. */
-    GATHER_READ_ONLY = 2, /**< Return to the menu after the last page. */
-    GATHER_POSTING = 3 /**< Await the result of saving a draft. */
+    GATHER_READ_ONLY = 2,      /**< Return to the menu after the last page. */
+    GATHER_POSTING = 3         /**< Await the result of saving a draft. */
 };
 /** Session-event-loop state. The draft remains owned by the caller. */
 typedef struct {

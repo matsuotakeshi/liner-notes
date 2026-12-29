@@ -406,7 +406,8 @@ void session_impl_gather_input(Session *s, const char *line) {
         q.cursor = rtbbs(s)->conversation.gather.cursor;
         session_impl_submit(s, &q);
         gather_flow_read_submitted(&rtbbs(s)->conversation.gather,
-                                   rtbbs(s)->conversation.gather.mode == GATHER_READ_ONLY, s->core.pending);
+                                   rtbbs(s)->conversation.gather.mode == GATHER_READ_ONLY,
+                                   s->core.pending);
         break;
     }
     case GATHER_POST:

@@ -17,8 +17,8 @@ enum { VAULT_CHILD_SLOTS = 16 };
 enum { BATCH_CAPACITY = 16 };
 /** GATHER limits for both draft input and stored messages. */
 enum {
-    GATHER_MAX_LINES = 10, /**< The last line triggers submission. */
-    GATHER_LINE_CHARS = 70, /**< Unicode code points, excluding CRLF. */
+    GATHER_MAX_LINES = 10,                    /**< The last line triggers submission. */
+    GATHER_LINE_CHARS = 70,                   /**< Unicode code points, excluding CRLF. */
     GATHER_LINE_BYTES = 4 * GATHER_LINE_CHARS /**< UTF-8 bytes, excluding CRLF and NUL. */
 };
 #endif

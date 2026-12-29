@@ -23,7 +23,7 @@ static ActivityOutcome authorize(const ActivityActor *actor) {
     return ACTIVITY_OK;
 }
 
-_Static_assert(GATHER_MAX_LINES * (GATHER_LINE_BYTES + 2) <= ACTIVITY_BODY,
+_Static_assert(GATHER_MAX_LINES *(GATHER_LINE_BYTES + 2) <= ACTIVITY_BODY,
                "GATHER records must fit all lines including CRLF");
 
 int gather_line_valid(const char *text) {
