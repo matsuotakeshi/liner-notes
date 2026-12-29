@@ -41,29 +41,36 @@ static char helper_path[PATH_MAX];
 static int trusted_helper(const char *path) {
     struct stat st;
     if (stat(path, &st) || !S_ISREG(st.st_mode) || (st.st_uid != 0 && st.st_uid != geteuid()) ||
-        (st.st_mode & (S_IWGRP | S_IWOTH | S_ISUID | S_ISGID)) || access(path, X_OK))
+        (st.st_mode & (S_IWGRP | S_IWOTH | S_ISUID | S_ISGID)) || access(path, X_OK)) {
         return 0;
+    }
     char directory[PATH_MAX];
-    if (strlen(path) >= sizeof(directory))
+    if (strlen(path) >= sizeof(directory)) {
         return 0;
+    }
     strcpy(directory, path);
     for (;;) {
         char *slash = strrchr(directory, '/');
-        if (!slash)
+        if (!slash) {
             return 0;
-        if (slash == directory)
+        }
+        if (slash == directory) {
             slash[1] = 0;
-        else
+        } else {
             *slash = 0;
+        }
         if (stat(directory, &st) || !S_ISDIR(st.st_mode) ||
-            (st.st_uid != 0 && st.st_uid != geteuid()))
+            (st.st_uid != 0 && st.st_uid != geteuid())) {
             return 0;
+        }
         /* A root-owned sticky /tmp does not allow another user to replace
          * this user's private entry. Other writable ancestors are unsafe. */
-        if ((st.st_mode & (S_IWGRP | S_IWOTH)) && !(st.st_uid == 0 && (st.st_mode & S_ISVTX)))
+        if ((st.st_mode & (S_IWGRP | S_IWOTH)) && !(st.st_uid == 0 && (st.st_mode & S_ISVTX))) {
             return 0;
-        if (!strcmp(directory, "/"))
+        }
+        if (!strcmp(directory, "/")) {
             return 1;
+        }
     }
 }
 
@@ -75,8 +82,9 @@ int door_lock_init(const char *program) {
 #elif defined(__linux__)
     image = "/proc/self/exe";
 #endif
-    if (!realpath(image, binary) && !realpath(program, binary))
+    if (!realpath(image, binary) && !realpath(program, binary)) {
         return 0;
+    }
     char *slash = strrchr(binary, '/');
     if (!slash) {
         errno = EINVAL;
@@ -87,10 +95,12 @@ int door_lock_init(const char *program) {
     helper_path[0] = 0;
     for (unsigned i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); ++i) {
         int count = snprintf(candidate, sizeof(candidate), "%s%s", binary, suffixes[i]);
-        if (count < 0 || count >= (int)sizeof(candidate))
+        if (count < 0 || count >= (int)sizeof(candidate)) {
             continue;
-        if (realpath(candidate, helper_path) && trusted_helper(helper_path))
+        }
+        if (realpath(candidate, helper_path) && trusted_helper(helper_path)) {
             return 1;
+        }
         helper_path[0] = 0;
     }
     errno = ENOENT;
@@ -99,24 +109,28 @@ int door_lock_init(const char *program) {
 
 static long long lock_clock(void) {
     struct timespec value;
-    if (clock_gettime(CLOCK_MONOTONIC, &value))
+    if (clock_gettime(CLOCK_MONOTONIC, &value)) {
         return -1;
+    }
     return (long long)value.tv_sec * 1000 + value.tv_nsec / 1000000;
 }
 
 static int wait_ready(int fd, int milliseconds) {
     long long now = lock_clock();
-    if (now < 0)
+    if (now < 0) {
         return -1;
+    }
     long long deadline = now + milliseconds;
     struct pollfd ready = {fd, POLLIN, 0};
     for (;;) {
         int result = poll(&ready, 1, (int)(deadline - now));
-        if (result >= 0 || errno != EINTR)
+        if (result >= 0 || errno != EINTR) {
             return result;
+        }
         now = lock_clock();
-        if (now < 0 || now >= deadline)
+        if (now < 0 || now >= deadline) {
             return -1;
+        }
     }
 }
 
@@ -155,15 +169,18 @@ static void hold_lock(int fd, int watch, int ack, long maxfd) {
      * never drops the active lease or accidentally retains another lease. */
     /* A Door has its own session. Killing the BBS process group must not drop
      * its lease while that Door survives. SMF contracts still contain both. */
-    if (setpgid(0, 0))
+    if (setpgid(0, 0)) {
         _exit(1);
+    }
     int lock = fcntl(fd, F_DUPFD, 6);
     int input = fcntl(watch, F_DUPFD, 6);
     int output = fcntl(ack, F_DUPFD, 6);
-    if (lock < 0 || input < 0 || output < 0)
+    if (lock < 0 || input < 0 || output < 0) {
         _exit(1);
-    if (dup2(lock, 3) < 0 || dup2(input, 4) < 0 || dup2(output, 5) < 0)
+    }
+    if (dup2(lock, 3) < 0 || dup2(input, 4) < 0 || dup2(output, 5) < 0) {
         _exit(1);
+    }
     close(0);
     close(1);
     close(2);
@@ -171,8 +188,9 @@ static void hold_lock(int fd, int watch, int ack, long maxfd) {
     (void)maxfd;
     closefrom(6);
 #else
-    for (int i = 6; i < maxfd; ++i)
+    for (int i = 6; i < maxfd; ++i) {
         close(i);
+    }
 #endif
     signal(SIGTERM, SIG_DFL);
     signal(SIGINT, SIG_DFL);
@@ -198,8 +216,9 @@ int door_lock_acquire(int fd) {
     }
     door_lock_reap();
     Holder *holder = malloc(sizeof(*holder));
-    if (!holder)
+    if (!holder) {
         return -1;
+    }
     int lease[2], ack[2];
     if (pipe(lease)) {
         free(holder);
@@ -214,18 +233,21 @@ int door_lock_acquire(int fd) {
         return -1;
     }
     long maxfd = sysconf(_SC_OPEN_MAX);
-    if (maxfd < 0)
+    if (maxfd < 0) {
         maxfd = 65536;
+    }
     pid_t pid = fork();
     int error = pid < 0 ? errno : 0;
-    if (!pid)
+    if (!pid) {
         hold_lock(fd, lease[0], ack[1], maxfd);
+    }
     close(lease[0]);
     close(ack[1]);
     if (pid > 0) {
         int result = wait_ready(ack[0], 2000);
-        if (result != 1 || read(ack[0], &error, sizeof(error)) != (ssize_t)sizeof(error))
+        if (result != 1 || read(ack[0], &error, sizeof(error)) != (ssize_t)sizeof(error)) {
             error = EIO;
+        }
     }
     if (error) {
         close(ack[0]);

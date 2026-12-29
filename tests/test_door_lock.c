@@ -25,8 +25,9 @@ static int acquire(const char *path) {
     assert(fd >= 0);
     int lease = door_lock_acquire(fd);
     int error = errno;
-    if (lease != fd)
+    if (lease != fd) {
         close(fd);
+    }
     errno = error;
     return lease;
 }
@@ -37,8 +38,9 @@ static void blocked(const char *path) {
 static int eventual(const char *path) {
     for (int i = 0; i < 300; ++i) {
         int lease = acquire(path);
-        if (lease >= 0)
+        if (lease >= 0) {
             return lease;
+        }
         pause_short();
     }
     assert(!"lock did not release");
@@ -212,8 +214,9 @@ int main(int argc, char **argv) {
             execl(argv[0], argv[0], "hold", a, b, c, (char *)NULL);
             _exit(2);
         }
-        for (;;)
+        for (;;) {
             pause();
+        }
     }
     close(control[0]);
     close(ready[1]);
