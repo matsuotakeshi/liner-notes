@@ -343,6 +343,38 @@ static int control(DisplayParser *parser, const char *key, size_t size) {
     return ansi_control(parser, key, size);
 }
 
+/* Called at an unescaped @ or ${ opener. Return a pointer past the macro or NULL. */
+static const char *parse_macro(DisplayParser *parser, const char *p, size_t remaining) {
+    int is_control = *p == '@';
+    size_t start = is_control ? 1 : 2;
+    const char *close = memchr(p + start, is_control ? '@' : '}', remaining - start);
+    if (!close || memchr(p, '\r', (size_t)(close - p)) ||
+        memchr(p, '\n', (size_t)(close - p))) {
+        fail(parser, "unclosed macro");
+        return NULL;
+    }
+    size_t size = (size_t)(close - p) - start;
+    int ok = is_control ? control(parser, p + start, size)
+                        : field_value(parser, p + start, size);
+    return ok ? close + 1 : NULL;
+}
+
+static int finish_template(DisplayParser *parser) {
+    if (parser->depth) {
+        return fail(parser, "missing ENDIF");
+    }
+    if (parser->required) {
+        return fail(parser, "missing unconditional unformatted required field");
+    }
+    if (parser->attributes && !append(parser, "\033[0m", 4)) {
+        return 0;
+    }
+    if (parser->output) {
+        parser->output[parser->used] = 0;
+    }
+    return 1;
+}
+
 static int parse(DisplayParser *parser, const char *p, size_t length) {
     if (parser->error) {
         *parser->error = (DisplayError){0, NULL};
@@ -363,18 +395,10 @@ static int parse(DisplayParser *parser, const char *p, size_t length) {
             }
             p += 2;
         } else if (c == '@' || (c == '$' && remaining >= 2 && p[1] == '{')) {
-            size_t start = c == '@' ? 1 : 2;
-            const char *close = memchr(p + start, c == '@' ? '@' : '}', remaining - start);
-            if (!close || memchr(p, '\r', (size_t)(close - p)) ||
-                memchr(p, '\n', (size_t)(close - p))) {
-                return fail(parser, "unclosed macro");
-            }
-            size_t size = (size_t)(close - p) - start;
-            if (!(c == '@' ? control(parser, p + start, size)
-                           : field_value(parser, p + start, size))) {
+            p = parse_macro(parser, p, remaining);
+            if (!p) {
                 return 0;
             }
-            p = close + 1;
         } else if (c == '\r' || c == '\n') {
             if (!append(parser, "\r\n", 2)) {
                 return 0;
@@ -399,19 +423,7 @@ static int parse(DisplayParser *parser, const char *p, size_t length) {
             p += n;
         }
     }
-    if (parser->depth) {
-        return fail(parser, "missing ENDIF");
-    }
-    if (parser->required) {
-        return fail(parser, "missing unconditional unformatted required field");
-    }
-    if (parser->attributes && !append(parser, "\033[0m", 4)) {
-        return 0;
-    }
-    if (parser->output) {
-        parser->output[parser->used] = 0;
-    }
-    return 1;
+    return finish_template(parser);
 }
 
 int display_template_validate(const char *text, size_t length, const DisplayValue *schema,
