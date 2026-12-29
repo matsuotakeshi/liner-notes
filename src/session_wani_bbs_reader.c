@@ -260,65 +260,84 @@ void wani_reader_scan(Session *s, const MmmScanList *list) {
     wani_request(s, WANI_SEQUENCE_GET, 0, 0, JOB_WANI_WINDOW);
 }
 
-static int reading_pages(const WaniUi *u) {
-    return u->view == WANI_PAGES || (u->view == WANI_ARTICLE && u->back_from_read == WANI_PAGES);
+/* A body keeps the numbering of the list from which it was opened. */
+static WaniView active_list(const WaniUi *u) {
+    if (u->view == WANI_PAGES || (u->view == WANI_ARTICLE && u->back_from_read == WANI_PAGES)) {
+        return WANI_PAGES;
+    }
+    return WANI_INDEX;
 }
 
-static void select_article(Session *s, uint32_t id) {
-    WaniUi *u = wani(s);
-    if (!reading_pages(u)) {
-        open_article(s, id, u->mode == WANI_VIEW_MNOTES ? id : 0, WANI_INDEX);
+static void select_article(Session *s, WaniView target, uint32_t number) {
+    const WaniUi *u = wani_view(s);
+    if (target == WANI_INDEX) {
+        open_article(s, number, u->mode == WANI_VIEW_MNOTES ? number : 0, target);
         return;
     }
-    if (id < u->page_ordinal || id - u->page_ordinal >= u->row_count) {
+    if (number < u->page_ordinal || number - u->page_ordinal >= u->row_count) {
         mmm_bad_service_command(s);
         return;
     }
-    open_article(s, u->row_ids[id - u->page_ordinal], u->root, WANI_PAGES);
+    open_article(s, u->row_ids[number - u->page_ordinal], u->root, target);
 }
 
-static void step_article(Session *s, const char *word) {
+static void more_articles(Session *s, WaniView target) {
     WaniUi *u = wani(s);
-    int body = u->view == WANI_ARTICLE;
-    int down = *word == '*' || *word == 'B';
+    uint32_t next = u->common.next;
+    if (!next) {
+        session_display_menu_or_notice(s, DISPLAY_WANI_INDEX_END, NULL);
+        return;
+    }
+    if (*u->query && u->mode == WANI_VIEW_FLAT) {
+        search_articles(s, u->query, next);
+        return;
+    }
+    if (target == WANI_PAGES) {
+        u->page_ordinal += u->row_count;
+    }
+    list_articles(s, target, next, u->descending, 0);
+}
+
+/* Enter and B move relative to the body. The = and * keys start at an edge. */
+static void step_article(Session *s, WaniView target, char key) {
+    WaniUi *u = wani(s);
+    int down = key == '*' || key == 'B';
     uint32_t cursor = 0;
-    if (body && (!*word || *word == 'B')) {
+    if (!key || key == 'B') {
         if (down && u->article <= 1) {
             mmm_bad_service_command(s);
             return;
         }
+        if (u->mode == WANI_VIEW_MNOTES && !u->parent) {
+            /* At a cover, B retains the unread filter; Enter opens the first page. */
+            if (down) {
+                list_articles(s, WANI_INDEX, 0, 0, 0);
+            } else {
+                u->unread = 0;
+                list_articles(s, WANI_PAGES, 0, 0, 1);
+            }
+            return;
+        }
         cursor = down ? u->article - 1 : u->article + 1;
-    }
-    if (body && u->mode == WANI_VIEW_MNOTES && !u->parent) {
-        if (!*word) {
-            u->unread = 0;
-            list_articles(s, WANI_PAGES, 0, 0, 1);
-            return;
-        }
-        if (*word == 'B') {
-            list_articles(s, WANI_INDEX, 0, 0, 0);
-            return;
-        }
     }
     u->unread = 0;
     u->query[0] = 0;
-    list_articles(s, reading_pages(u) ? WANI_PAGES : WANI_INDEX, cursor, down,
-                  body || u->mode == WANI_VIEW_FLAT);
+    list_articles(s, target, cursor, down, u->view == WANI_ARTICLE || u->mode == WANI_VIEW_FLAT);
 }
 
 static int reading_command(Session *s, const char *word, const char *arg) {
     WaniUi *u = wani(s);
-    MmmUi *m = &u->common;
-    int pages = reading_pages(u);
-    uint32_t id;
-    uint32_t first;
-    uint32_t last;
-    if (mmm_number(word, &id) ||
-        ((wani_equal(word, "r") || wani_equal(word, "l")) && mmm_number(arg, &id))) {
-        select_article(s, id);
+    WaniView target = active_list(u);
+    int is_read = wani_equal(word, "r");
+    int is_list = wani_equal(word, "l");
+    uint32_t number;
+    if (mmm_number(word, &number) || ((is_read || is_list) && mmm_number(arg, &number))) {
+        select_article(s, target, number);
         return 1;
     }
-    if (wani_equal(word, "l") && *arg && !pages &&
+    uint32_t first;
+    uint32_t last;
+    if (is_list && *arg && target == WANI_INDEX &&
         wani_range(arg, u->article, CONTENT_ID_MAX, &first, &last)) {
         u->range_active = 1;
         u->range_end = last;
@@ -327,39 +346,27 @@ static int reading_command(Session *s, const char *word, const char *arg) {
         return 1;
     }
     if (wani_equal(word, "more")) {
-        if (!m->next) {
-            session_display_menu_or_notice(s, DISPLAY_WANI_INDEX_END, NULL);
-            return 1;
-        }
-        if (*u->query && u->mode == WANI_VIEW_FLAT) {
-            search_articles(s, u->query, m->next);
-        } else {
-            if (pages) {
-                u->page_ordinal += u->row_count;
-            }
-            list_articles(s, pages ? WANI_PAGES : WANI_INDEX, m->next, u->descending, 0);
-        }
+        more_articles(s, target);
         return 1;
     }
     if ((!strcmp(word, ".") || !strcmp(word, "X")) && u->view == WANI_ARTICLE) {
-        open_article(s, u->article, pages ? u->root : 0, u->back_from_read);
+        open_article(s, u->article, target == WANI_PAGES ? u->root : 0, u->back_from_read);
         return 1;
     }
     if (wani_equal(word, "i") && u->mode == WANI_VIEW_MNOTES) {
         list_full_index(s);
         return 1;
     }
-    if (wani_equal(word, "l") || wani_equal(word, "r") || wani_equal(word, "dir")) {
+    if (is_list || is_read || wani_equal(word, "dir")) {
         u->query[0] = 0;
         u->unread = 0;
         u->range_active = 0;
-        list_articles(s, pages ? WANI_PAGES : WANI_INDEX, 0, 0,
-                      wani_equal(word, "r") && u->mode == WANI_VIEW_FLAT);
+        list_articles(s, target, 0, 0, is_read && u->mode == WANI_VIEW_FLAT);
         return 1;
     }
     if (!strcmp(word, "=") || !strcmp(word, "*") ||
         (u->view == WANI_ARTICLE && (!*word || !strcmp(word, "B")))) {
-        step_article(s, word);
+        step_article(s, target, *word);
         return 1;
     }
     return 0;
