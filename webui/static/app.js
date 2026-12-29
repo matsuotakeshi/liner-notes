@@ -936,11 +936,7 @@ async function boardPage(cursor = 1) {
       { class: 'board-layout' },
       card(
         el('div', { class: 'card-pad section-heading' }, el('h2', {}, t('board'))),
-        el(
-          'div',
-          { class: 'board-picker' },
-          boardList(boards),
-        ),
+        el('div', { class: 'board-picker' }, boardList(boards)),
       ),
       el(
         'section',
@@ -1064,15 +1060,7 @@ async function mailPage(cursor = 0) {
         ),
       ),
     ),
-    card(
-      el(
-        'div',
-        { class: 'list' },
-        mail.length
-          ? mail.map((m) => mailListRow(m))
-          : empty(),
-      ),
-    ),
+    card(el('div', { class: 'list' }, mail.length ? mail.map((m) => mailListRow(m)) : empty())),
     next ? button(t('more'), () => mailPage(next)) : null,
   );
   dialogue(r.text);
@@ -1140,9 +1128,7 @@ function chooseArticleBoard(initial) {
   if (chosen?.write !== 'yes') {
     if (!initial.selectBoard) {
       toast(
-        lang === 'ja'
-          ? 'このボードには投稿できません。'
-          : 'Posting is not allowed in this board.',
+        lang === 'ja' ? 'このボードには投稿できません。' : 'Posting is not allowed in this board.',
         true,
       );
       return null;
@@ -1515,9 +1501,9 @@ function resumePreview(preview) {
   resumeDraft({
     title: p.title || t('body'),
     body: p.body,
-    attachments: [
-      ...preview.matchAll(/^MAIL ATTACHMENT (\d+) SIZE (\d+) NAME (.*)\r?$/gm),
-    ].map((m) => ({ id: +m[1], size: +m[2], name: m[3].trim() })),
+    attachments: [...preview.matchAll(/^MAIL ATTACHMENT (\d+) SIZE (\d+) NAME (.*)\r?$/gm)].map(
+      (m) => ({ id: +m[1], size: +m[2], name: m[3].trim() }),
+    ),
   });
 }
 
@@ -1539,11 +1525,7 @@ function showMailResults(mailRows) {
   const existing = $('#main .mail-results');
   existing?.remove();
   $('#main').append(
-    el(
-      'div',
-      { class: 'card mail-results result' },
-      ...mailRows.map((m) => mailListRow(m, true)),
-    ),
+    el('div', { class: 'card mail-results result' }, ...mailRows.map((m) => mailListRow(m, true))),
   );
 }
 
@@ -1570,21 +1552,13 @@ function renderActionResult(id, r) {
   } else if (r.data.file_boards?.length) {
     $('#main > .result')?.remove();
     $('#main').append(
-      el(
-        'section',
-        { class: 'card result' },
-        ...r.data.file_boards.map(fileBoardButton),
-      ),
+      el('section', { class: 'card result' }, ...r.data.file_boards.map(fileBoardButton)),
     );
   } else if (r.data.profile) {
     showProfile(r.data.profile);
   } else if (r.data.profiles?.length) {
     $('#main > .result')?.remove();
-    $('#main').append(
-      card(
-        ...r.data.profiles.map(profileButton),
-      ),
-    );
+    $('#main').append(card(...r.data.profiles.map(profileButton)));
   } else if (r.data.mail?.length) {
     showMailResults(r.data.mail);
   } else {
@@ -1835,7 +1809,10 @@ function appendChat(text, own = false) {
   }
 }
 function fileCopy(file) {
-  return itemCopy(file.name, (file.description || '') + ' · ' + file.size.toLocaleString() + ' bytes');
+  return itemCopy(
+    file.name,
+    (file.description || '') + ' · ' + file.size.toLocaleString() + ' bytes',
+  );
 }
 
 function selectableFileRow(file) {
@@ -1892,9 +1869,7 @@ async function filesPage(cursor = 1) {
       el(
         'div',
         { id: 'file-list', class: 'list' },
-        files.length
-          ? files.map(selectableFileRow)
-          : empty(),
+        files.length ? files.map(selectableFileRow) : empty(),
       ),
     ),
     r.data.next ? button(t('more'), () => filesPage(r.data.next)) : null,
@@ -2216,10 +2191,7 @@ function renderConference(session, rows, page, { mode, cursor, room, load }) {
       el('div', { class: 'article-body' }, line.text),
       topic && (line.user === actor || state.admin)
         ? button(tr('削除', 'Delete'), async () => {
-            if (
-              !withinPage() ||
-              !confirm(tr('この伝言を削除しますか？', 'Delete this notice?'))
-            )
+            if (!withinPage() || !confirm(tr('この伝言を削除しますか？', 'Delete this notice?')))
               return;
             if ((await change('delete', { cursor: line.id })) && withinPage())
               await load(mode, cursor);
@@ -2433,9 +2405,7 @@ function fileResultRow(f) {
     { class: 'list-item' },
     fileCopy(f),
     button(t('download'), () => download(f.id, 'public', f.name)),
-    button(lang === 'ja' ? '詳細' : 'Details', () =>
-      execute('file.detail', { id: String(f.id) }),
-    ),
+    button(lang === 'ja' ? '詳細' : 'Details', () => execute('file.detail', { id: String(f.id) })),
   );
 }
 
@@ -2473,8 +2443,7 @@ function collectionResult(r, more = null) {
     rows.push(button(n.title + ' · #' + n.id, () => readArticle(+n.id), 'list-item'));
   for (const n of data.matches || [])
     rows.push(button(n.title + ' · #' + n.id, () => readArticle(+n.id, true), 'list-item'));
-  for (const n of data.tree || [])
-    rows.push(treeResultButton(n, () => readArticle(+n.id)));
+  for (const n of data.tree || []) rows.push(treeResultButton(n, () => readArticle(+n.id)));
   for (const p of data.profiles || []) rows.push(profileButton(p));
   for (const m of data.mail || [])
     rows.push(
@@ -2485,11 +2454,7 @@ function collectionResult(r, more = null) {
     'section',
     { class: 'card result' },
     rows,
-    data.next
-      ? button(t('more'), () =>
-          more ? more(data.next) : nextInputPage(),
-        )
-      : null,
+    data.next ? button(t('more'), () => (more ? more(data.next) : nextInputPage())) : null,
   );
 }
 function template(name) {
