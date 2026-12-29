@@ -2669,6 +2669,64 @@ async function refreshResumes(area) {
     }),
   );
 }
+function showTransferProgress(job, status, progress) {
+  progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
+  status.textContent =
+    job.phase === 'verifying'
+      ? lang === 'ja'
+        ? 'ハッシュ照合・登録確定中…'
+        : 'Verifying and committing…'
+      : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
+        (job.id ? '#' + job.id + ' · ' : '') +
+        progress.value +
+        '%';
+}
+
+function pollUploadProgress(xhr, file, options, status, progress) {
+  let checking = false;
+  const timer = setInterval(async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const r = await api('progress');
+      const item = r.transfers.find(
+        (x) => x.name === file.name && x.kind === (options.kind || 'public') && !x.done,
+      );
+      if (item) showTransferProgress(item, status, progress);
+    } catch {
+      // Progress is advisory. Only the upload response or its job can confirm registration.
+    } finally {
+      checking = false;
+    }
+  }, 1500);
+  xhr.addEventListener('loadend', () => clearInterval(timer));
+}
+
+function createUploadRequest(file, options) {
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', 'api/upload?kind=' + (options.kind || 'public'));
+  xhr.setRequestHeader('X-CSRF-Token', csrf);
+  xhr.setRequestHeader('X-Upload-Async', '1');
+  xhr.setRequestHeader('X-File-Name', encoded(file.name));
+  xhr.setRequestHeader('X-File-Description', encoded(options.description || ''));
+  xhr.setRequestHeader('X-File-Board-Encoded', encoded(options.category || '-'));
+  if (options.resume) xhr.setRequestHeader('X-Upload-Resume', options.resume);
+  return xhr;
+}
+
+function uploadResponse(xhr) {
+  try {
+    return JSON.parse(xhr.responseText);
+  } catch {
+    return {
+      error:
+        lang === 'ja'
+          ? '完了応答を受信できませんでした。再開候補を確認してください。'
+          : 'No completion response. Check the resume list.',
+    };
+  }
+}
+
 async function uploadOne(file, options, results) {
   if (file.size > 1073741824)
     throw new Error(lang === 'ja' ? '1ファイルは1GiBまでです。' : 'Maximum file size is 1 GiB.');
@@ -2677,14 +2735,7 @@ async function uploadOne(file, options, results) {
     row = el('div', { class: 'transfer-row' }, el('span', {}, file.name), progress, status);
   results.append(row);
   return await new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'api/upload?kind=' + (options.kind || 'public'));
-    xhr.setRequestHeader('X-CSRF-Token', csrf);
-    xhr.setRequestHeader('X-Upload-Async', '1');
-    xhr.setRequestHeader('X-File-Name', encoded(file.name));
-    xhr.setRequestHeader('X-File-Description', encoded(options.description || ''));
-    xhr.setRequestHeader('X-File-Board-Encoded', encoded(options.category || '-'));
-    if (options.resume) xhr.setRequestHeader('X-Upload-Resume', options.resume);
+    const xhr = createUploadRequest(file, options);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) {
         progress.value = Math.round((e.loaded / Math.max(1, e.total)) * 100);
@@ -2697,17 +2748,7 @@ async function uploadOne(file, options, results) {
       }
     };
     xhr.onload = async () => {
-      let r;
-      try {
-        r = JSON.parse(xhr.responseText);
-      } catch {
-        r = {
-          error:
-            lang === 'ja'
-              ? '完了応答を受信できませんでした。再開候補を確認してください。'
-              : 'No completion response. Check the resume list.',
-        };
-      }
+      let r = uploadResponse(xhr);
       try {
         let http = xhr.status;
         if (http === 202) {
@@ -2740,33 +2781,7 @@ async function uploadOne(file, options, results) {
       status.textContent = text;
       reject(new Error(text));
     };
-    let checking = false;
-    const timer = setInterval(async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const r = await api('progress');
-        const item = r.transfers.find(
-          (x) => x.name === file.name && x.kind === (options.kind || 'public') && !x.done,
-        );
-        if (item) {
-          progress.value = Math.floor((item.sent / Math.max(1, item.expected)) * 100);
-          status.textContent =
-            item.phase === 'verifying'
-              ? lang === 'ja'
-                ? 'ハッシュ照合・登録確定中…'
-                : 'Verifying and committing…'
-              : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
-                (item.id ? '#' + item.id + ' · ' : '') +
-                progress.value +
-                '%';
-        }
-      } catch {
-      } finally {
-        checking = false;
-      }
-    }, 1500);
-    xhr.addEventListener('loadend', () => clearInterval(timer));
+    pollUploadProgress(xhr, file, options, status, progress);
     xhr.send(file);
   });
 }
@@ -2848,16 +2863,7 @@ async function profileEditor() {
 async function watchTransfer(token, status, progress) {
   for (;;) {
     const job = await api('transfer/' + encodeURIComponent(token));
-    progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
-    status.textContent =
-      job.phase === 'verifying'
-        ? lang === 'ja'
-          ? 'ハッシュ照合・登録確定中…'
-          : 'Verifying and committing…'
-        : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
-          (job.id ? '#' + job.id + ' · ' : '') +
-          progress.value +
-          '%';
+    showTransferProgress(job, status, progress);
     if (job.done) return job;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
