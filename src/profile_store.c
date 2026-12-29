@@ -168,16 +168,19 @@ void profile_store_close(void) {
 
 int profile_store_open(const char *base) {
     profile_store_close();
-    if (!base)
+    if (!base) {
         return 1;
+    }
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s.profile", base);
-    if (n <= 0 || (size_t)n >= sizeof(path))
+    if (n <= 0 || (size_t)n >= sizeof(path)) {
         return 0;
+    }
     if (members_profile_marker(0)) {
         struct stat st;
-        if (storage_stat(path, &st))
+        if (storage_stat(path, &st)) {
             return 0;
+        }
     }
     db_open(&profiles_db, base, "profile-index", 1);
     db_exec(
@@ -257,14 +260,17 @@ int profile_visibility(uint32_t owner, unsigned field, unsigned mode) {
 }
 
 int profile_match(uint32_t u, uint32_t viewer, int field, const char *query) {
-    if (!strcmp(query, "*"))
+    if (!strcmp(query, "*")) {
         return 1;
-    for (unsigned f = 0; f < PROFILE_FIELDS; f++)
+    }
+    for (unsigned f = 0; f < PROFILE_FIELDS; f++) {
         if (field < 0 || (unsigned)field == f) {
             char scratch[16];
             const char *v = profile_visible(u, viewer, f, scratch);
-            if (*v && strstr(v, query))
+            if (*v && strstr(v, query)) {
                 return 1;
+            }
         }
+    }
     return 0;
 }

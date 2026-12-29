@@ -228,8 +228,9 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     if (!vault_capable(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
-    if (size > VAULT_MAX_BYTES)
+    if (size > VAULT_MAX_BYTES) {
         return VAULT_LIMIT;
+    }
     VaultEntry entry = {0};
     if (!vault_board_path_valid(category) || !hash ||
         !prepare_entry(&entry, p, name, description, category)) {

@@ -97,14 +97,16 @@ int activity_repository_read(unsigned cursor, ActivityRecord *out) {
     return 1;
 }
 int activity_repository_append(char kind, uint32_t actor, uint32_t target, const char *text) {
-    if (!text || strlen(text) > DJ_TEXT || !kind || !strchr("GAKSC", kind))
+    if (!text || strlen(text) > DJ_TEXT || !kind || !strchr("GAKSC", kind)) {
         return 0;
+    }
     DurableRow row = {0};
     row.kind = kind;
     row.actor = actor;
     row.target = target;
     strcpy(row.text, text);
-    if (!dj_append(&journal, &row))
+    if (!dj_append(&journal, &row)) {
         return 0;
+    }
     return kind != 'G' || apply(NULL, &row);
 }

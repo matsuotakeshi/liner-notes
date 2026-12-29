@@ -16,8 +16,9 @@ static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *out)
     out->level = (unsigned)access.level;
     out->groups = access.groups[0];
     memcpy(out->group_high, access.groups + 1, sizeof(out->group_high));
-    if (moderation_admin(user))
+    if (moderation_admin(user)) {
         out->capabilities |= CAP_VAULT_MANAGE;
+    }
     return 1;
 }
 IdentityProvider identity_legacy_provider(void) {
