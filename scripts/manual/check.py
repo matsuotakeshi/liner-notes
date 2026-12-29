@@ -2,7 +2,10 @@
 """Check the book, source coverage, redirects and every local URL/fragment."""
 
 from pathlib import Path
-import argparse, hashlib, json, re, sys
+import argparse
+import json
+import re
+import sys
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 from build import ROOT, DOC, convert, sha
@@ -72,7 +75,10 @@ def check(out):
     errors = []
     m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
     book = out / 'manual'
-    fail = lambda text: errors.append(text)
+
+    def fail(text):
+        errors.append(text)
+
     if (DOC / 'LICENSE').read_bytes() != (ROOT / 'LICENSE').read_bytes():
         fail('Canonical license copy differs')
     if set(p['chapter'] for p in m['pages']) != set(range(1, 8)):
