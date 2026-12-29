@@ -3555,20 +3555,9 @@ static void audit_tests(void) {
         "PASS: audit Core manager/SIGOP scope, merged ordering, actor/article filters, bounded paging and atomic failure clearing");
 }
 
-static void import_tests(void) {
-    ArticleActor actor = reset();
-    char scratch[64];
-    writable = 0;
-    assert(article_import_buffer(&actor, 2, 7, scratch, sizeof(scratch)) == ARTICLE_OK);
-    assert(buffer_calls == 1 && buffer_owner == 1 && !strcmp(saved_buffer, persisted_body));
-    for (unsigned i = 0; i < sizeof(scratch); i++) {
-        assert(!scratch[i]);
-    }
-    assert(!mark_calls && !commits && !context);
-    puts(
-        "PASS: article import needs read not post permission; preserves read state and clears successful scratch");
+static void import_access_denials(char *scratch, size_t capacity) {
     for (unsigned i = 0; i < 10; i++) {
-        actor = reset();
+        ArticleActor actor = reset();
         ArticleOutcome expected = ARTICLE_NOT_FOUND;
         uint32_t board = 2;
         if (i == 0) {
@@ -3597,13 +3586,28 @@ static void import_tests(void) {
             policy_error = 1;
             expected = ARTICLE_POLICY_STORAGE;
         }
-        memset(scratch, 'x', sizeof(scratch));
-        assert(article_import_buffer(&actor, board, 7, scratch, sizeof(scratch)) == expected);
+        memset(scratch, 'x', capacity);
+        assert(article_import_buffer(&actor, board, 7, scratch, capacity) == expected);
         assert(!buffer_calls && !body_reads && !strcmp(saved_buffer, "preserved") && !context);
-        for (unsigned j = 0; j < sizeof(scratch); j++) {
+        for (unsigned j = 0; j < capacity; j++) {
             assert(!scratch[j]);
         }
     }
+}
+
+static void import_tests(void) {
+    ArticleActor actor = reset();
+    char scratch[64];
+    writable = 0;
+    assert(article_import_buffer(&actor, 2, 7, scratch, sizeof(scratch)) == ARTICLE_OK);
+    assert(buffer_calls == 1 && buffer_owner == 1 && !strcmp(saved_buffer, persisted_body));
+    for (unsigned i = 0; i < sizeof(scratch); i++) {
+        assert(!scratch[i]);
+    }
+    assert(!mark_calls && !commits && !context);
+    puts(
+        "PASS: article import needs read not post permission; preserves read state and clears successful scratch");
+    import_access_denials(scratch, sizeof(scratch));
     actor = reset();
     locked = 1;
     grants[2] = grant_revision;
