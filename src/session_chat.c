@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "bounded_text.h"
 #include "command_word.h"
+#include "decimal_input.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
@@ -47,15 +48,42 @@ static void chat_submit(Session *s, BoardRequest *request, ChatBusyPrompt on_bus
     }
 }
 
-static void chat_contact(Session *s, char action, const char *text) {
+/** A valid request can still be refused by a busy queue. The submit path
+ * owns the busy response and the pending flag in that case. */
+static int chat_contact(Session *s, char action, const char *text) {
+    if (!bounded_text_line(text, action == 'M' ? CHAT_MEMO_BYTES : CHAT_TEXT)) {
+        return 0;
+    }
     BoardRequest q = {0};
     q.action = action;
-    if (!bounded_text_line(text, q.action == 'M' ? CHAT_MEMO_BYTES : CHAT_TEXT)) {
-        session_impl_emit(s, "ERR command\r\n");
-        return;
-    }
     strcpy(q.body, text);
     chat_submit(s, &q, CHAT_NO_REPROMPT);
+    return 1;
+}
+
+int session_impl_chat_memo(Session *s, const char *text) {
+    return chat_contact(s, 'M', text);
+}
+
+/** Connection numbers use the native unsigned long range, not content ID limits. */
+static int talk_number(const char *text, unsigned long *id) {
+    uint64_t value;
+    const char *end = decimal_prefix64(text, 1, ULONG_MAX, &value);
+    if (!end || *end) {
+        return 0;
+    }
+    *id = (unsigned long)value;
+    return 1;
+}
+
+/** Bind a directly selected connection to its current generation. A missing
+ * generation is passed to the normal target check, never treated as a public post. */
+static int talk_address(const Session *s, BoardRequest *q, const char *target) {
+    if (!talk_number(target, &q->chat_target)) {
+        return 0;
+    }
+    q->chat_generation = chat_target_generation(s->core.id, q->chat_target);
+    return 1;
 }
 
 /** Check membership before parsing a target. Replies reuse the recorded generation. */
@@ -82,12 +110,9 @@ static void chat_enter(Session *s, ChatEntryRequest entry, const char *target) {
         }
         q.chat_target = chat->reply_target;
         q.chat_generation = chat->reply_generation;
-    } else if (target) {
-        if (!session_impl_talk_number(target, &q.chat_target)) {
-            session_impl_emit(s, "ERR command\r\n");
-            return;
-        }
-        q.chat_generation = chat_target_generation(s->core.id, q.chat_target);
+    } else if (target && !talk_address(s, &q, target)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return;
     }
     chat_submit(s, &q, CHAT_NO_REPROMPT);
 }
@@ -103,9 +128,13 @@ int session_impl_conversation_command(Session *s, char *line) {
     } else if (!strcmp(line, "CHAT")) {
         chat_enter(s, REQUEST_ROOM, NULL);
     } else if (command_exact_argument(line, "MEMO", &arg)) {
-        chat_contact(s, 'M', arg ? arg : "");
+        if (!session_impl_chat_memo(s, arg ? arg : "")) {
+            session_impl_emit(s, "ERR command\r\n");
+        }
     } else if (command_exact_argument(line, "CALL", &arg)) {
-        chat_contact(s, 'C', arg ? arg : "SYSOP");
+        if (!chat_contact(s, 'C', arg ? arg : "SYSOP")) {
+            session_impl_emit(s, "ERR command\r\n");
+        }
     } else {
         return 0;
     }
@@ -543,28 +572,6 @@ static void chat_error(Session *s, MessageId id, const char *raw) {
     chat_prompt(s);
 }
 
-int session_impl_talk_number(const char *text, unsigned long *id) {
-    unsigned long value = 0;
-    if (!*text) {
-        return 0;
-    }
-    for (; *text; text++) {
-        if (*text < '0' || *text > '9') {
-            return 0;
-        }
-        unsigned digit = (unsigned)(*text - '0');
-        if (value > (ULONG_MAX - digit) / 10) {
-            return 0;
-        }
-        value = value * 10 + digit;
-    }
-    if (!value) {
-        return 0;
-    }
-    *id = value;
-    return 1;
-}
-
 static void talk_start(Session *s, unsigned long target, uint64_t generation) {
     BoardRequest q = {0};
     q.action = 'T';
@@ -576,7 +583,7 @@ static void talk_start(Session *s, unsigned long target, uint64_t generation) {
     chat_submit(s, &q, CHAT_REPROMPT);
 }
 
-void session_impl_session_status(Session *s) {
+static void chat_session_status(Session *s) {
     char out[320], stamp[80];
     time_t now = time(NULL);
     struct tm *local = localtime(&now);
@@ -613,14 +620,9 @@ static void chat_memo_answer(Session *s, const char *line) {
         chat_prompt(s);
         return;
     }
-    if (!bounded_text_line(line, CHAT_MEMO_BYTES)) {
+    if (!session_impl_chat_memo(s, line)) {
         chat_error(s, MSG_CHAT_INVALID, "CHAT ERROR text\r\n");
-        return;
     }
-    BoardRequest q = {0};
-    q.action = 'M';
-    strcpy(q.body, line);
-    chat_submit(s, &q, CHAT_NO_REPROMPT);
 }
 
 static void chat_memo_prompt(Session *s) {
@@ -639,6 +641,49 @@ static void chat_control(Session *s, int action, const char *body, ChatBusyPromp
     q.action = action;
     snprintf(q.body, sizeof(q.body), "%s", body);
     chat_submit(s, &q, on_busy);
+}
+
+/** The editor remembers its return mode before validating the selected target. */
+static void editor_talk(Session *s, const char *target, int once) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    chat->talk_once = once;
+    chat->talk_return_editor = once;
+    if (!board_feature_enabled("chat")) {
+        session_impl_emit(s, "ERR feature disabled\r\n");
+        return;
+    }
+    BoardRequest q = {0};
+    q.action = 'V';
+    if (target && !talk_address(s, &q, target)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return;
+    }
+    chat_submit(s, &q, CHAT_NO_REPROMPT);
+}
+
+int session_impl_editor_chat(Session *s, const char *line) {
+    if (*line != '/') {
+        return 0;
+    }
+    const char *arg;
+    if (!strcmp(line, "/#") || !strcmp(line, "/STATUS")) {
+        chat_session_status(s);
+    } else if (command_exact_argument(line, "/TALK", &arg)) {
+        editor_talk(s, arg, 0);
+    } else if (command_exact_argument(line, "/T", &arg)) {
+        editor_talk(s, arg, 1);
+    } else if (command_exact_argument(line, "/MEMO", &arg) && arg) {
+        if (!session_impl_chat_memo(s, arg)) {
+            session_impl_emit(s, "ERR command\r\n");
+        }
+    } else if (!strcmp(line, "/CALL")) {
+        chat_control(s, 'C', "SYSOP", CHAT_NO_REPROMPT);
+    } else if (!strcmp(line, "/ONLINE") || !strcmp(line, "/W")) {
+        chat_control(s, 'O', "", CHAT_NO_REPROMPT);
+    } else {
+        return 0;
+    }
+    return 1;
 }
 
 static void chat_close_notice(Session *s, DisplayScreen screen, MessageId message,
@@ -714,7 +759,7 @@ static int talk_command(Session *s, const char *line) {
         talk_start(s, chat->reply_target, chat->reply_generation);
     } else if (!strncmp(line, "T ", 2) || !strncmp(line, "t ", 2) || !strncmp(line, "/TALK ", 6)) {
         unsigned long target;
-        if (!session_impl_talk_number(line + (*line == '/' ? 6 : 2), &target)) {
+        if (!talk_number(line + (*line == '/' ? 6 : 2), &target)) {
             chat->talk_lost = 1;
             chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
             return 1;
@@ -765,7 +810,7 @@ static void chat_send_text(Session *s, const char *line) {
 
 static void talk_target_answer(Session *s, const char *line) {
     unsigned long target;
-    if (!session_impl_talk_number(line, &target)) {
+    if (!talk_number(line, &target)) {
         chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
         return;
     }
@@ -778,7 +823,7 @@ void session_impl_chat_input(Session *s, char *line) {
     } else if (!strcmp(line, "\\") || !strcmp(line, "``")) {
         chat_memo_prompt(s);
     } else if (!strcmp(line, "#")) {
-        session_impl_session_status(s);
+        chat_session_status(s);
     } else if (!strcmp(line, "D") || !strcmp(line, "d")) {
         chat_control(s, 'C', "SYSOP", CHAT_NO_REPROMPT);
     } else if (!strncmp(line, "/KICK ", 6)) {

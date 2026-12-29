@@ -190,8 +190,12 @@ int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t
 NotificationAudience session_rtbbs_notification_audience(const Session *s);
 /** Return zero on rejection or disconnect. Ignored room traffic counts as handled. */
 int session_impl_chat_event(void *context, const ChatEvent *e);
-int session_impl_talk_number(const char *text, unsigned long *id);
-void session_impl_session_status(Session *s);
+/** Submit a borrowed connection memo. Return zero only for invalid text.
+ * Queue refusal is handled by the regular submit path, without retry. */
+int session_impl_chat_memo(Session *s, const char *text);
+/** Consume a recognized editor chat shortcut, including invalid arguments.
+ * Return zero for ordinary text and unrelated editor commands. */
+int session_impl_editor_chat(Session *s, const char *line);
 /**
  * @brief Handle one memo, room or private conversation line.
  * @param s Session owning the conversation, target and connection generation.
