@@ -210,6 +210,27 @@ static RowResult search_row(const Ui *u, const char *row, UiOutput *t) {
     return ROW_UNKNOWN;
 }
 
+static MessageId audit_action_message(const char *action) {
+    static const struct {
+        const char *name;
+        MessageId message;
+    } actions[] = {
+        {"CHAT_KICK", MSG_AUDIT_CHAT_KICK},
+        {"WITHDRAW", MSG_AUDIT_WITHDRAW},
+        {"RETITLE", MSG_AUDIT_RETITLE},
+        {"AUTHOR", MSG_AUDIT_AUTHOR},
+        {"HIDE", MSG_AUDIT_HIDE},
+        {"RESTORE", MSG_AUDIT_RESTORE},
+        {"SUSPEND", MSG_AUDIT_SUSPEND},
+    };
+    for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
+        if (!strcmp(action, actions[i].name)) {
+            return actions[i].message;
+        }
+    }
+    return MSG_AUDIT_RESUME;
+}
+
 static RowResult member_or_audit_row(const Ui *u, const char *row, UiOutput *t) {
     unsigned id, actor, target, board;
     int used = 0;
@@ -223,14 +244,7 @@ static RowResult member_or_audit_row(const Ui *u, const char *row, UiOutput *t) 
     }
     if (u->view == UI_AUDIT && sscanf(row, "EVENT %u %39s %u %32s %15s %u %u", &id, date, &actor,
                                       name, action, &target, &board) == 7) {
-        MessageId label = !strcmp(action, "CHAT_KICK")  ? MSG_AUDIT_CHAT_KICK
-                          : !strcmp(action, "WITHDRAW") ? MSG_AUDIT_WITHDRAW
-                          : !strcmp(action, "RETITLE")  ? MSG_AUDIT_RETITLE
-                          : !strcmp(action, "AUTHOR")   ? MSG_AUDIT_AUTHOR
-                          : !strcmp(action, "HIDE")     ? MSG_AUDIT_HIDE
-                          : !strcmp(action, "RESTORE")  ? MSG_AUDIT_RESTORE
-                          : !strcmp(action, "SUSPEND")  ? MSG_AUDIT_SUSPEND
-                                                        : MSG_AUDIT_RESUME;
+        MessageId label = audit_action_message(action);
         const char *stamp = !strcmp(date, "unknown") ? ui_text(u, MSG_UNKNOWN_DATE) : date;
         if (board) {
             ui_append(t, ui_text(u, MSG_AUDIT_ARTICLE_ROW), id, stamp, actor, name,
@@ -247,8 +261,43 @@ static RowResult member_or_audit_row(const Ui *u, const char *row, UiOutput *t) 
     return ROW_UNKNOWN;
 }
 
+enum { TREE_INDENT_LIMIT = 12 };
+
+static int tree_indent(unsigned depth) {
+    return (int)(depth > TREE_INDENT_LIMIT ? TREE_INDENT_LIMIT : depth) * 2;
+}
+
+static void append_article_link(const Ui *u, UiOutput *t, MessageId message,
+                                unsigned id, unsigned related, const char *title) {
+    if (!ui_render_reply(t, message, &(UiReplyData){.item = id, .related = related, .title = title})) {
+        ui_append(t, ui_text(u, message), id, title, related);
+    }
+}
+
+static RowResult note_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id, count, latest;
+    char updated[40], unread[16];
+    int used = 0;
+    if (sscanf(row, "#%u replies=%u latest=%u updated=%39s unread=%15s %n", &id, &count,
+               &latest, updated, unread, &used) != 5 || !used) {
+        return ROW_UNKNOWN;
+    }
+    const char *date = !strcmp(updated, "unknown") ? NULL : updated;
+    if (!ui_render_reply(t, MSG_NOTE_ROW,
+                         &(UiReplyData){.item = id,
+                                        .number = latest,
+                                        .replies = count,
+                                        .title = row + used,
+                                        .date = date,
+                                        .unread = unread})) {
+        ui_append(t, ui_text(u, MSG_NOTE_ROW), id, row + used, count, latest,
+                  date ? date : ui_text(u, MSG_UNKNOWN_DATE), unread);
+    }
+    return ROW_SHOWN;
+}
+
 static RowResult article_row(const Ui *u, const char *row, UiOutput *t) {
-    unsigned id, parent, depth, count, latest;
+    unsigned id, parent, depth;
     int used = 0;
     char field[40], unread[16];
     if (sscanf(row, "WITHDRAWN %u PARENT %u DEPTH %u", &id, &parent, &depth) == 3) {
@@ -257,57 +306,38 @@ static RowResult article_row(const Ui *u, const char *row, UiOutput *t) {
     }
     if (sscanf(row, "HIDDEN %u PARENT %u DEPTH %u", &id, &parent, &depth) == 3) {
         ui_append(t, ui_text(u, MSG_HIDDEN_ROW),
-                  (int)(u->view == UI_TREE ? (depth > 12 ? 24 : depth * 2) : 0), "", id, parent);
+                  u->view == UI_TREE ? tree_indent(depth) : 0, "", id, parent);
         return ROW_SHOWN;
     }
     if (u->view == UI_BOARDS &&
         sscanf(row, " #%u parent=%u depth=%u write=%39s unread=%15s %n", &id, &parent, &depth,
                field, unread, &used) == 5 &&
         used) {
-        ui_append(t, ui_text(u, MSG_BOARD_UNREAD_ROW), (int)(depth > 12 ? 24 : depth * 2), "", id,
+        ui_append(t, ui_text(u, MSG_BOARD_UNREAD_ROW), tree_indent(depth), "", id,
                   row + used,
                   !strcmp(field, "yes") ? ui_text(u, MSG_WRITABLE) : ui_text(u, MSG_READ_ONLY),
                   unread);
         return ROW_SHOWN;
     }
-    if (u->view == UI_NOTES &&
-        sscanf(row, "#%u replies=%u latest=%u updated=%39s unread=%15s %n", &id, &count, &latest,
-               field, unread, &used) == 5 &&
-        used) {
-        if (!ui_render_reply(t, MSG_NOTE_ROW,
-                             &(UiReplyData){.item = id,
-                                            .number = latest,
-                                            .replies = count,
-                                            .title = row + used,
-                                            .date = !strcmp(field, "unknown") ? NULL : field,
-                                            .unread = unread})) {
-            ui_append(t, ui_text(u, MSG_NOTE_ROW), id, row + used, count, latest,
-                      !strcmp(field, "unknown") ? ui_text(u, MSG_UNKNOWN_DATE) : field, unread);
-        }
-        return ROW_SHOWN;
+    if (u->view == UI_NOTES) {
+        return note_row(u, row, t);
     }
     if (u->view == UI_TREE &&
         sscanf(row, " #%u parent=%u depth=%u %n", &id, &parent, &depth, &used) == 3 && used) {
-        ui_append(t, "%*s%u  %s%s", (int)(depth > 12 ? 24 : depth * 2), "", id, row + used,
-                  depth > 12 ? "" : "\r\n");
-        if (depth > 12) {
+        ui_append(t, "%*s%u  %s%s", tree_indent(depth), "", id, row + used,
+                  depth > TREE_INDENT_LIMIT ? "" : "\r\n");
+        if (depth > TREE_INDENT_LIMIT) {
             ui_append(t, ui_text(u, MSG_DEPTH), depth);
         }
         return ROW_SHOWN;
     }
     if (u->view == UI_UNREAD && sscanf(row, "#%u root=%u %n", &id, &parent, &used) == 2 && used) {
-        if (!ui_render_reply(t, MSG_UNREAD_ROW,
-                             &(UiReplyData){.item = id, .related = parent, .title = row + used})) {
-            ui_append(t, ui_text(u, MSG_UNREAD_ROW), id, row + used, parent);
-        }
+        append_article_link(u, t, MSG_UNREAD_ROW, id, parent, row + used);
         return ROW_SHOWN;
     }
     if ((u->view == UI_LIST || u->view == UI_SEARCH) &&
         sscanf(row, "%u %u %n", &id, &parent, &used) == 2 && used) {
-        if (!ui_render_reply(t, MSG_LIST_ROW,
-                             &(UiReplyData){.item = id, .related = parent, .title = row + used})) {
-            ui_append(t, ui_text(u, MSG_LIST_ROW), id, row + used, parent);
-        }
+        append_article_link(u, t, MSG_LIST_ROW, id, parent, row + used);
         return ROW_SHOWN;
     }
     return ROW_UNKNOWN;
