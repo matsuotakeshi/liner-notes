@@ -1,9 +1,13 @@
 """Real lrzsz XY/G peers and independent RTBBS M-LINK/text fixtures."""
 
-import pathlib, sys, tempfile, socket, threading, hashlib, subprocess, os
+import pathlib
+import sys
+import tempfile
+import socket
+import threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
-from zmodem_connector import ZmodemProcess, TransferFailure
+from zmodem_connector import ZmodemProcess
 from legacy_transfer import LegacyEngine
 from test_zmodem import peer
 

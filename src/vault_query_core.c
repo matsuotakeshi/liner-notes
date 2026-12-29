@@ -154,33 +154,38 @@ VaultResult vault_query_children(Vault *v, const Principal *p, const char *paren
 
 VaultResult vault_query_detail(Vault *v, const Principal *p, uint32_t id, VaultQueryDetail *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     r = vault_info(v, p, id, &out->entry);
-    if (r == VAULT_OK && vault_protocol(v, p, id, out->protocol) != VAULT_OK)
+    if (r == VAULT_OK && vault_protocol(v, p, id, out->protocol) != VAULT_OK) {
         r = VAULT_STORAGE;
+    }
     return vault_core_finish(r, out, sizeof(*out));
 }
 VaultResult vault_query_boards(Vault *v, const Principal *p, uint32_t cursor,
                                VaultQueryBoards *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     return vault_core_finish(vault_boards(v, p, cursor, out->rows, &out->count, &out->next), out,
                              sizeof(*out));
 }
 VaultResult vault_query_categories(Vault *v, const Principal *p, uint32_t cursor,
                                    VaultQueryCategories *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     return vault_core_finish(vault_categories(v, p, cursor, out->rows, &out->count, &out->next),
                              out, sizeof(*out));
 }
 VaultResult vault_query_audit(Vault *v, const Principal *p, uint32_t cursor, VaultQueryAudit *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     return vault_core_finish(vault_audit(v, p, cursor, out->rows, &out->count, &out->next), out,
                              sizeof(*out));
 }

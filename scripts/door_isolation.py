@@ -6,7 +6,23 @@ supplies an executable or working directory. No privilege-changing executable
 is installed setuid. Solaris remains disabled pending contract-based process isolation.
 """
 
-import argparse, array, contextlib, errno, fcntl, json, os, pty, resource, secrets, select, signal, socket, stat, struct, sys, time
+import argparse
+import array
+import contextlib
+import errno
+import fcntl
+import json
+import os
+import pty
+import resource
+import secrets
+import select
+import signal
+import socket
+import stat
+import struct
+import sys
+import time
 from pathlib import Path
 import grp
 import pwd

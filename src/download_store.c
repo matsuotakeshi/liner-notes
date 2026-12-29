@@ -129,8 +129,9 @@ int download_repository_open(const char *directory) {
     download_repository_close();
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s/downloads.dat", directory);
-    if (n > 0 && (size_t)n < sizeof(path))
+    if (n > 0 && (size_t)n < sizeof(path)) {
         strcpy(journal_path, path);
+    }
     return n > 0 && (size_t)n < sizeof(path) && dj_open(&journal, path, "LNDOWN01", apply, NULL);
 }
 void download_repository_close(void) {
@@ -150,11 +151,13 @@ size_t download_repository_count(void) {
     return count;
 }
 int download_repository_get(size_t index, DownloadReceipt *out) {
-    if (!out)
+    if (!out) {
         return 0;
+    }
     memset(out, 0, sizeof(*out));
-    if (!download_repository_ready() || index >= count)
+    if (!download_repository_ready() || index >= count) {
         return 0;
+    }
     *out = receipts[index];
     return 1;
 }

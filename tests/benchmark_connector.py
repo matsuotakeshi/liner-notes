@@ -1,6 +1,14 @@
 """Repeatable loopback transfer benchmark; SHA256 checked in both directions."""
 
-import asyncio, base64, hashlib, json, re, subprocess, sys, tempfile, time
+import asyncio
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

@@ -1,15 +1,19 @@
 """Shared boards through a dedicated, explicitly allowed BBS account."""
 
-import base64, hashlib, ipaddress, re, sys
+import base64
+import hashlib
+import ipaddress
+import re
+import sys
 from pathlib import Path
 
 try:
-    from bbs_transport import Bridge, BridgeError
+    from bbs_transport import Bridge, BridgeError as BridgeError
 except ModuleNotFoundError as error:
     if error.name != 'bbs_transport':
         raise
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'webui'))
-    from bbs_transport import Bridge, BridgeError
+    from bbs_transport import Bridge, BridgeError as BridgeError
 from link_store import canonical
 
 

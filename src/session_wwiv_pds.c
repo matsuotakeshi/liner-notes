@@ -6,9 +6,9 @@
 #include "session_vault_request.h"
 
 void wwiv_pds_menu(Session *s) {
-    if (wwiv_view(s)->pds_batch)
+    if (wwiv_view(s)->pds_batch) {
         session_display_menu_or_notice(s, DISPLAY_FILE_BATCH_MENU, NULL);
-    else {
+    } else {
         session_display_menu_or_notice(s, DISPLAY_FILES_MENU, NULL);
         mmm_extensions_hint(s);
     }
@@ -65,8 +65,9 @@ static void protocol_menu(Session *s, int upload) {
     u->file_upload = upload;
     u->question = WWIV_PROTOCOL;
     session_display_menu_or_notice(s, DISPLAY_PROTOCOL_CHOICES, NULL);
-    if (upload)
+    if (upload) {
         session_display_menu_or_notice(s, DISPLAY_XMODEM_UPLOAD_HINT, NULL);
+    }
 }
 
 /** Build name|bytes|description without changing the original spelling of the
@@ -123,11 +124,13 @@ static void protocol_answer(Session *s, WwivCommand c) {
 
 static void file_detail(Session *s, uint32_t id, int download) {
     WwivUi *u = wwiv_state(s);
-    if (download)
+    if (download) {
         u->target_id = id;
+    }
     mmm_ui_file_info(s, id, 0);
-    if (download && s->core.pending)
+    if (download && s->core.pending) {
         u->question = WWIV_PROTOCOL;
+    }
 }
 
 /* Inline D/P arguments and prompted answers use the same submission rules.
@@ -185,12 +188,13 @@ static void batch_command(Session *s, WwivCommand c) {
 int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
     WwivUi *u = wwiv_state(s);
     WwivQuestion question = u->question;
-    if (u->common.screen != FILER_SCREEN)
+    if (u->common.screen != FILER_SCREEN) {
         return 0;
+    }
     u->question = WWIV_NO_QUESTION;
-    if (question == WWIV_PROTOCOL)
+    if (question == WWIV_PROTOCOL) {
         protocol_answer(s, c);
-    else if (question == WWIV_FILE_ID) {
+    } else if (question == WWIV_FILE_ID) {
         if (!wwiv_key(c, "Q")) {
             download_id(s, raw);
         }
@@ -199,10 +203,12 @@ int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
             file_date(s, raw);
         }
     } else if (question == WWIV_FILE_DELETE) {
-        if (wwiv_key(c, "Y") && !*c.argument)
+        if (wwiv_key(c, "Y") && !*c.argument) {
             mmm_simple_operation(s, 'Y', VAULT_CMD_DELETE, u->file_delete, JOB_FILES);
-    } else
+        }
+    } else {
         return 0;
+    }
     return 1;
 }
 
@@ -214,24 +220,24 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         batch_command(s, c);
         return;
     }
-    if (wwiv_key(c, "?"))
+    if (wwiv_key(c, "?")) {
         wwiv_pds_menu(s);
-    else if (wwiv_key(c, "Q"))
+    } else if (wwiv_key(c, "Q")) {
         wwiv_home(s);
-    else if (wwiv_key(c, "*"))
+    } else if (wwiv_key(c, "*")) {
         list_dirs(s, 0, 0);
-    else if (wwiv_key(c, "MORE") && u->file_next_is_dirs && u->dir_next)
+    } else if (wwiv_key(c, "MORE") && u->file_next_is_dirs && u->dir_next) {
         list_dirs(s, u->dir_next, u->dir_base + u->dir_count);
-    else if (wwiv_key(c, "MORE") && !u->file_next_is_dirs && u->file_next)
+    } else if (wwiv_key(c, "MORE") && !u->file_next_is_dirs && u->file_next) {
         files_page(s, u->file_next);
-    else if (!*c.argument && mmm_number(c.key, &id))
+    } else if (!*c.argument && mmm_number(c.key, &id)) {
         enter_dir(s, id);
-    else if (wwiv_key(c, "L")) {
+    } else if (wwiv_key(c, "L")) {
         m->file_action = VAULT_CMD_IN;
         files_page(s, 0);
-    } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id))
+    } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id)) {
         file_detail(s, id, 0);
-    else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
+    } else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
         if (!*c.argument) {
             u->question = WWIV_FILE_ID;
         } else {
@@ -246,9 +252,9 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         strcpy(m->file_filter, c.argument);
         m->file_action = wwiv_key(c, "S") ? VAULT_CMD_SEARCH_NAME : VAULT_CMD_SEARCH_DESCRIPTION;
         files_page(s, 0);
-    } else if (wwiv_key(c, "N") && !*c.argument)
+    } else if (wwiv_key(c, "N") && !*c.argument) {
         wwiv_setting(s, WWIV_FILE_DATE_GET, NULL, 0);
-    else if (wwiv_key(c, "P")) {
+    } else if (wwiv_key(c, "P")) {
         if (!*c.argument) {
             u->question = WWIV_FILE_DATE;
         } else {
@@ -267,8 +273,9 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
         u->file_delete = id;
         u->question = WWIV_FILE_DELETE;
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static void show_directories(Session *s, const VaultQueryBoards *boards) {
@@ -285,8 +292,9 @@ static void show_directories(Session *s, const VaultQueryBoards *boards) {
                                    .description = u->labels[i]};
     }
     if (!session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS,
-                                   (DisplayListView){.next = boards->next}, rows, boards->count))
+                                   (DisplayListView){.next = boards->next}, rows, boards->count)) {
         session_display_unavailable(s);
+    }
 }
 
 void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
@@ -298,11 +306,12 @@ void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
         if (r->service_action == WWIV_FILE_DATE_GET) {
             m->file_action = VAULT_CMD_NEWS;
             files_page(s, 0);
-        } else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
-    } else if (p && p->kind == OPERATION_PAGE_FILE_BOARDS)
+        }
+    } else if (p && p->kind == OPERATION_PAGE_FILE_BOARDS) {
         show_directories(s, &p->data.file_boards);
-    else if (p && p->kind == OPERATION_PAGE_FILES) {
+    } else if (p && p->kind == OPERATION_PAGE_FILES) {
         u->file_next = p->data.files.next;
         mmm_show_vault_files(s, &p->data.files);
     } else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {

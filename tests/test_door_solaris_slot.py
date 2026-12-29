@@ -1,12 +1,12 @@
 """Portable checks for the Solaris reserved UID release guard."""
 
-from pathlib import Path
 import sys
 import unittest
 from unittest.mock import Mock, patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'solaris'), str(ROOT / 'scripts')]
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'solaris'))
 import door_solaris_slot as slots
 
 

@@ -39,10 +39,12 @@ int session_impl_preference_command(Session *s, char *line) {
         return 1;
     }
     if (!strcmp(line, "PAGER") || !strcmp(line, "PAGER ON") || !strcmp(line, "PAGER OFF")) {
-        if (!strcmp(line, "PAGER ON"))
+        if (!strcmp(line, "PAGER ON")) {
             rtbbs(s)->presentation.pager_enabled = 1;
-        if (!strcmp(line, "PAGER OFF"))
+        }
+        if (!strcmp(line, "PAGER OFF")) {
             rtbbs(s)->presentation.pager_enabled = 0;
+        }
         session_impl_emit(s,
                           rtbbs(s)->presentation.pager_enabled ? "PAGER ON\r\n" : "PAGER OFF\r\n");
         return 1;
@@ -106,8 +108,9 @@ int session_impl_menu_settings_command(Session *s, char *line) {
             BoardRequest q = {0};
             session_menu_mode_request(&q, mode);
             session_impl_submit(s, &q);
-        } else
+        } else {
             session_impl_emit(s, "MENU MODE CHANGED\r\n");
+        }
         return 1;
     }
     if (!s->core.user && (!strcmp(line, "HANDLE") || !strncmp(line, "HANDLE ", 7))) {
@@ -145,11 +148,13 @@ void session_impl_preferences_request(const Session *s, BoardRequest *q) {
 
 int session_rtbbs_disconnect_preferences(const Session *s, BoardRequest *out) {
     PreferenceValues values = session_impl_session_preferences(s);
-    if (out)
+    if (out) {
         memset(out, 0, sizeof(*out));
+    }
     if (!preference_disconnect_needed(&rtbbs_const(s)->presentation.preferences, s->core.user,
-                                      &values))
+                                      &values)) {
         return 0;
+    }
     if (out) {
         out->op = BOARD_PREFERENCES;
         out->number = BOARD_PREF_SAVE;

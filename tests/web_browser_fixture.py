@@ -1,6 +1,10 @@
 """Disposable interactive browser fixture. Terminate to remove all generated state."""
 
-import asyncio, signal, subprocess, sys, tempfile
+import asyncio
+import signal
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from aiohttp import web
 

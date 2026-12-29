@@ -100,8 +100,9 @@ static void personal(const char *path, const char *body, int expected) {
         assert(payload && size == 3 && !memcmp(payload, "a\r\n", size));
     }
     zhost_stop(host);
-    while (zhost_pending() && now() < limit)
+    while (zhost_pending() && now() < limit) {
         zhost_reap(now());
+    }
     assert(!zhost_pending());
 }
 static void wait_for_helper(ZHost *host) {
@@ -268,8 +269,9 @@ static void transfer_capacity(const char *path) {
             assert(hosts[i]);
         }
         assert(!zhost_start(path, 1, 0, "alice", "", 1, now(), 0));
-        for (int i = 0; i < ZMODEM_MAX; i++)
+        for (int i = 0; i < ZMODEM_MAX; i++) {
             zhost_stop(hosts[i]);
+        }
         wait_for_slots();
     }
 }

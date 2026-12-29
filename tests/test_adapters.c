@@ -25,8 +25,9 @@ typedef struct {
 } Memory;
 static int bytes(void *ctx, const unsigned char *p, size_t n) {
     Memory *m = ctx;
-    if (m->fail || n >= sizeof(m->data) - m->size)
+    if (m->fail || n >= sizeof(m->data) - m->size) {
         return 0;
+    }
     memcpy(m->data + m->size, p, n);
     m->size += n;
     m->data[m->size] = 0;
@@ -41,8 +42,9 @@ static void reset(Memory *m) {
 }
 static void feed(Telnet *t, const unsigned char *p, size_t n) {
     unsigned char b;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(telnet_receive(t, p[i], &b) == TN_NONE);
+    }
 }
 /* Check the entire station day without depending on the runner's clock. */
 static void hourly_templates(void) {
@@ -428,6 +430,35 @@ static int menu_rendered(Session *s, DisplayScreen screen) {
 }
 
 /** A chat notification during editing is specific to RTBBS. */
+static void editor_visibility_case(Session *s, const SessionUiAdapter *profile, unsigned flags) {
+    int editing = flags & 1;
+    int chatting = !!(flags & 2);
+    int connector = !!(flags & 4);
+    s->connection.connector_token[0] = connector ? 'X' : 0;
+    if (profile == session_ui_rtbbs()) {
+        rtbbs(s)->presentation.ui.enabled = 1;
+        rtbbs(s)->editor.editing = editing;
+        rtbbs(s)->conversation.chatting = chatting;
+        assert(menu_rendered(s, DISPLAY_READER_MORE) == !connector);
+        assert(menu_rendered(s, DISPLAY_TALK_SELECT) == !connector);
+        assert(menu_rendered(s, DISPLAY_ONLINE_END) == (!editing || !connector));
+    } else {
+        MmmUi *m = mmm_state(s);
+        m->language = LANGUAGE_EN;
+        m->input = editing ? INPUT_BODY : INPUT_NONE;
+        m->chatting = chatting;
+        if (profile == session_ui_wani_bbs()) {
+            assert(menu_rendered(s, DISPLAY_WANI_SIGNATURE_INSERTED) == !connector);
+            assert(menu_rendered(s, DISPLAY_WANI_SIGNATURE_SAVED) == !editing);
+        }
+    }
+    assert(menu_rendered(s, DISPLAY_MAIN_MENU) == !editing);
+    assert(menu_rendered(s, DISPLAY_SHARED_BODY) == !connector);
+    int overlay = profile == session_ui_rtbbs() && chatting && !connector;
+    assert(menu_rendered(s, DISPLAY_CHAT_LEFT) == (!editing || overlay));
+    assert(menu_rendered(s, DISPLAY_WIRE_IN) == (!editing || overlay));
+}
+
 static void editor_visibility(void) {
     static Session s;
     static Memory output;
@@ -444,32 +475,7 @@ static void editor_visibility(void) {
         s.ui_binding.state = calloc(1, profile->state_size);
         assert(s.ui_binding.state);
         for (unsigned flags = 0; flags < 8; flags++) {
-            int editing = flags & 1;
-            int chatting = !!(flags & 2);
-            int connector = !!(flags & 4);
-            s.connection.connector_token[0] = connector ? 'X' : 0;
-            if (profile == session_ui_rtbbs()) {
-                rtbbs(&s)->presentation.ui.enabled = 1;
-                rtbbs(&s)->editor.editing = editing;
-                rtbbs(&s)->conversation.chatting = chatting;
-                assert(menu_rendered(&s, DISPLAY_READER_MORE) == !connector);
-                assert(menu_rendered(&s, DISPLAY_TALK_SELECT) == !connector);
-                assert(menu_rendered(&s, DISPLAY_ONLINE_END) == (!editing || !connector));
-            } else {
-                MmmUi *m = mmm_state(&s);
-                m->language = LANGUAGE_EN;
-                m->input = editing ? INPUT_BODY : INPUT_NONE;
-                m->chatting = chatting;
-                if (profile == session_ui_wani_bbs()) {
-                    assert(menu_rendered(&s, DISPLAY_WANI_SIGNATURE_INSERTED) == !connector);
-                    assert(menu_rendered(&s, DISPLAY_WANI_SIGNATURE_SAVED) == !editing);
-                }
-            }
-            assert(menu_rendered(&s, DISPLAY_MAIN_MENU) == !editing);
-            assert(menu_rendered(&s, DISPLAY_SHARED_BODY) == !connector);
-            int overlay = profile == session_ui_rtbbs() && chatting && !connector;
-            assert(menu_rendered(&s, DISPLAY_CHAT_LEFT) == (!editing || overlay));
-            assert(menu_rendered(&s, DISPLAY_WIRE_IN) == (!editing || overlay));
+            editor_visibility_case(&s, profile, flags);
         }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
@@ -629,6 +635,27 @@ static void management_navigation(void) {
 }
 
 /* Identical completion tags must not borrow another dialect's cursor rules. */
+static void board_position_actions(Session *s, const SessionUiAdapter *ui, MmmUi *m,
+                                   OperationResult *result) {
+    for (int action = OPEN_BOARD_MENU; action <= OPEN_NEW_OR_INDEX; action++) {
+        m->action = (MmmBoardAction)action;
+        int last = ui == session_ui_wwiv() ? WWIV_SCAN_BOARD : WWIV_IDLE;
+        for (int scan = WWIV_IDLE; scan <= last; scan++) {
+            if (ui == session_ui_wwiv()) {
+                wwiv_state(s)->scan = (WwivScan)scan;
+            }
+            int keep =
+                m->job == JOB_STREAM_READ || m->job == JOB_NOTE_DRAFT ||
+                m->job == JOB_PFILE_APPEND ||
+                (m->job == JOB_BOARD && (action == OPEN_NEW || action == OPEN_NEW_OR_INDEX)) ||
+                (ui == session_ui_wwiv() && scan &&
+                 (m->job == JOB_WWIV_BODY || m->job == JOB_POST)) ||
+                (ui == session_ui_erika_k() && m->job == JOB_ERIKA_BODY);
+            assert(ui->keep_position(s, result) == keep);
+        }
+    }
+}
+
 static void profile_board_position(void) {
     static Session s;
     static OperationResult result;
@@ -647,23 +674,7 @@ static void profile_board_position(void) {
         MmmUi *m = mmm_state(&s);
         for (size_t j = 0; j < sizeof(jobs) / sizeof(jobs[0]); j++) {
             m->job = jobs[j];
-            for (int action = OPEN_BOARD_MENU; action <= OPEN_NEW_OR_INDEX; action++) {
-                m->action = (MmmBoardAction)action;
-                int last = ui == session_ui_wwiv() ? WWIV_SCAN_BOARD : WWIV_IDLE;
-                for (int scan = WWIV_IDLE; scan <= last; scan++) {
-                    if (ui == session_ui_wwiv()) {
-                        wwiv_state(&s)->scan = (WwivScan)scan;
-                    }
-                    int keep = m->job == JOB_STREAM_READ || m->job == JOB_NOTE_DRAFT ||
-                               m->job == JOB_PFILE_APPEND ||
-                               (m->job == JOB_BOARD &&
-                                (action == OPEN_NEW || action == OPEN_NEW_OR_INDEX)) ||
-                               (ui == session_ui_wwiv() && scan &&
-                                (m->job == JOB_WWIV_BODY || m->job == JOB_POST)) ||
-                               (ui == session_ui_erika_k() && m->job == JOB_ERIKA_BODY);
-                    assert(ui->keep_position(&s, &result) == keep);
-                }
-            }
+            board_position_actions(&s, ui, m, &result);
         }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
@@ -1909,6 +1920,42 @@ static void vault_page_output(void) {
 
 /* RTBBS always shows the final cursor. The shared mail screen only shows a
  * continuation for attachment pages that have more rows. */
+static void check_mail_page(Session *s, Memory *output, BoardResult *result, int classic,
+                            int files) {
+    memset(result, 0, sizeof(*result));
+    result->mail_action = files ? 'I' : 'L';
+    result->page.kind = files ? OPERATION_PAGE_MAIL_FILES : OPERATION_PAGE_MAIL;
+    if (files) {
+        MailFilePage *page = &result->page.data.mail_files;
+        page->count = 1;
+        page->rows[0] = (MailFileInfo){.id = 27, .size = 166, .name = "sample.txt"};
+    } else {
+        MailPage *page = &result->page.data.mail;
+        page->count = page->unread = 1;
+        page->next = result->mail_next = 75;
+        page->rows[0] =
+            (MailSummary){.id = 15, .from = "Alice", .to = "Bob", .title = "Note @RESET@"};
+    }
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    reset(output);
+    if (classic) {
+        rtbbs(s)->mail_state.mail_pending = 1;
+        assert(session_impl_mail_result(s, result, view));
+    } else {
+        mmm_mail_result(s, result, view);
+        assert(mmm_view(s)->service_next == 75);
+    }
+    const char *body = (const char *)output->data;
+    if (files) {
+        assert(strstr(body, "sample.txt") && strstr(body, "166"));
+        assert((strstr(body, "MAIL FILES 0") != NULL) == classic);
+        assert(!strstr(body, "files 0"));
+    } else {
+        assert(strstr(body, "Alice") && strstr(body, "Bob") && strstr(body, "Note @RESET@"));
+        assert(strstr(body, classic ? "75" : "#15 *"));
+    }
+}
+
 static void mail_page_output(void) {
     static Session s;
     static Memory output;
@@ -1930,39 +1977,7 @@ static void mail_page_output(void) {
                 rtbbs(&s)->presentation.pager_enabled = 0;
             }
             for (int files = 0; files < 2; files++) {
-                memset(&result, 0, sizeof(result));
-                result.mail_action = files ? 'I' : 'L';
-                result.page.kind = files ? OPERATION_PAGE_MAIL_FILES : OPERATION_PAGE_MAIL;
-                if (files) {
-                    MailFilePage *page = &result.page.data.mail_files;
-                    page->count = 1;
-                    page->rows[0] = (MailFileInfo){.id = 27, .size = 166, .name = "sample.txt"};
-                } else {
-                    MailPage *page = &result.page.data.mail;
-                    page->count = page->unread = 1;
-                    page->next = result.mail_next = 75;
-                    page->rows[0] = (MailSummary){
-                        .id = 15, .from = "Alice", .to = "Bob", .title = "Note @RESET@"};
-                }
-                SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
-                reset(&output);
-                if (classic) {
-                    rtbbs(&s)->mail_state.mail_pending = 1;
-                    assert(session_impl_mail_result(&s, &result, view));
-                } else {
-                    mmm_mail_result(&s, &result, view);
-                    assert(mmm_view(&s)->service_next == 75);
-                }
-                const char *body = (const char *)output.data;
-                if (files) {
-                    assert(strstr(body, "sample.txt") && strstr(body, "166"));
-                    assert((strstr(body, "MAIL FILES 0") != NULL) == classic);
-                    assert(!strstr(body, "files 0"));
-                } else {
-                    assert(strstr(body, "Alice") && strstr(body, "Bob") &&
-                           strstr(body, "Note @RESET@"));
-                    assert(strstr(body, classic ? "75" : "#15 *"));
-                }
+                check_mail_page(&s, &output, &result, classic, files);
             }
             session_dispose(&s);
         }
@@ -3728,6 +3743,29 @@ static void topic_continuation(Session *s, ConferenceReply *page) {
 }
 
 /* TALK keeps the unread acknowledgement separate from its page cursor. */
+static void conference_room_errors(Session *s, Memory *output, ConferenceReply *page, MmmUi *m) {
+    const char *shown = (const char *)output->data;
+    const struct {
+        ConferenceStatus status;
+        const char *message;
+        unsigned room;
+    } errors[] = {
+        {CONFERENCE_DENIED, "Conference access denied", 7},
+        {CONFERENCE_STORAGE, "storage operation failed", 7},
+        {CONFERENCE_MISSING, "not found", 0},
+        {CONFERENCE_INVALID, "Invalid conference input", 0},
+    };
+    for (size_t j = 0; j < sizeof(errors) / sizeof(errors[0]); j++) {
+        reset(output);
+        m->conference_room = 7;
+        m->conference_automatic = 1;
+        page->status = errors[j].status;
+        mmm_conference_result(s, page);
+        assert(!m->conference_automatic && m->conference_room == errors[j].room);
+        assert(strstr(shown, errors[j].message));
+    }
+}
+
 static void conference_pages(void) {
     static Session s;
     static Memory output;
@@ -3786,25 +3824,7 @@ static void conference_pages(void) {
         mmm_conference_result(&s, &page);
         assert(strstr(shown, "No conference lines"));
 
-        const struct {
-            ConferenceStatus status;
-            const char *message;
-            unsigned room;
-        } errors[] = {
-            {CONFERENCE_DENIED, "Conference access denied", 7},
-            {CONFERENCE_STORAGE, "storage operation failed", 7},
-            {CONFERENCE_MISSING, "not found", 0},
-            {CONFERENCE_INVALID, "Invalid conference input", 0},
-        };
-        for (size_t j = 0; j < sizeof(errors) / sizeof(errors[0]); j++) {
-            reset(&output);
-            m->conference_room = 7;
-            m->conference_automatic = 1;
-            page.status = errors[j].status;
-            mmm_conference_result(&s, &page);
-            assert(!m->conference_automatic && m->conference_room == errors[j].room);
-            assert(strstr(shown, errors[j].message));
-        }
+        conference_room_errors(&s, &output, &page, m);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
@@ -4065,6 +4085,65 @@ static void topic_interruption(Session *s, const TopicProfile *profile, Operatio
 }
 
 /* Busy requests expose a second submission without running the worker. */
+static void wani_latest_topic(Session *s, OperationResult *result, MmmTopicCursor *saved,
+                              Memory *output) {
+    ConferenceReply *page = &result->page.data.conference;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    /* TOPIC $ consumes one entry, even when the reverse page has more. */
+    WaniUi *u = s->ui_binding.state;
+    for (unsigned flags = 0; flags < 4; flags++) {
+        s->core.closing = !!(flags & 1);
+        u->topic_latest = 1;
+        page->action = TOPIC_REVERSE;
+        page->count = flags & 2 ? 2 : 0;
+        page->next = 77;
+        page->position = 0;
+        reset(output);
+        wani_result(s, JOB_WANI_TOPIC, result, view);
+        const char *shown = (const char *)output->data;
+        assert((strstr(shown, "first row") != NULL) == !!page->count);
+        assert(!strstr(shown, "second row"));
+        int mark = !s->core.closing && page->count;
+        assert((strstr(shown, "Request unavailable") != NULL) == mark);
+        assert(!u->topic_latest && saved->action == TOPIC_REVERSE);
+        assert(saved->next == (s->core.closing ? 77 : 0));
+        assert(s->core.pending && mmm_view(s)->job == JOB_MAIL);
+    }
+}
+
+static void topic_page_matrix(Session *s, const TopicProfile *profile, OperationResult *result,
+                              MmmTopicCursor *saved, Memory *output) {
+    ConferenceReply *page = &result->page.data.conference;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    for (unsigned flags = 0; flags < 16; flags++) {
+        page->next = flags & 4 ? 0 : 77;
+        page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
+        page->count = flags & 2 ? 2 : 0;
+        page->position = flags & 4 ? 42 : 0;
+        s->core.closing = !!(flags & 8);
+        reset(output);
+        profile->receive(s, profile->job, result, view);
+        const char *shown = (const char *)output->data;
+        const char *first = strstr(shown, "first row");
+        const char *second = strstr(shown, "second row");
+        if (page->count) {
+            assert(first && second && first < second);
+        } else {
+            assert(!first && !second);
+        }
+        assert(saved->action == page->action && saved->next == page->next);
+        if (profile->job == JOB_NET_TOPIC) {
+            assert((strstr(shown, "No topic entries.") != NULL) == !page->count);
+        } else if (profile->job == JOB_VS_TOPIC && !page->count) {
+            assert(!output->size);
+        }
+        int cursor = profile->job == JOB_WANI_TOPIC ? !!page->position : !!page->count;
+        int mark = !s->core.closing && page->action == TOPIC_UNREAD && cursor;
+        assert((strstr(shown, "Request unavailable") != NULL) == mark);
+        assert(s->core.pending && mmm_view(s)->job == JOB_MAIL);
+    }
+}
+
 static void topic_pages(void) {
     static Session s;
     static Memory output;
@@ -4118,55 +4197,10 @@ static void topic_pages(void) {
             assert(saved->action == TOPIC_HISTORY && saved->next == 97);
             assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
         }
-        for (unsigned flags = 0; flags < 16; flags++) {
-            page->next = flags & 4 ? 0 : 77;
-            page->action = flags & 1 ? TOPIC_UNREAD : TOPIC_HISTORY;
-            page->count = flags & 2 ? 2 : 0;
-            page->position = flags & 4 ? 42 : 0;
-            s.core.closing = !!(flags & 8);
-            reset(&output);
-            profiles[i].receive(&s, profiles[i].job, &result, view);
-            const char *shown = (const char *)output.data;
-            const char *first = strstr(shown, "first row");
-            const char *second = strstr(shown, "second row");
-            if (page->count) {
-                assert(first && second && first < second);
-            } else {
-                assert(!first && !second);
-            }
-            assert(saved->action == page->action && saved->next == page->next);
-            if (profiles[i].job == JOB_NET_TOPIC) {
-                assert((strstr(shown, "No topic entries.") != NULL) == !page->count);
-            } else if (profiles[i].job == JOB_VS_TOPIC && !page->count) {
-                assert(!output.size);
-            }
-            int cursor = profiles[i].job == JOB_WANI_TOPIC ? !!page->position : !!page->count;
-            int mark = !s.core.closing && page->action == TOPIC_UNREAD && cursor;
-            assert((strstr(shown, "Request unavailable") != NULL) == mark);
-            assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
-        }
+        topic_page_matrix(&s, &profiles[i], &result, saved, &output);
         topic_interruption(&s, &profiles[i], &result, saved, &output);
         if (profiles[i].job == JOB_WANI_TOPIC) {
-            /* TOPIC $ consumes one entry, even when the reverse page has more. */
-            WaniUi *u = s.ui_binding.state;
-            for (unsigned flags = 0; flags < 4; flags++) {
-                s.core.closing = !!(flags & 1);
-                u->topic_latest = 1;
-                page->action = TOPIC_REVERSE;
-                page->count = flags & 2 ? 2 : 0;
-                page->next = 77;
-                page->position = 0;
-                reset(&output);
-                wani_result(&s, JOB_WANI_TOPIC, &result, view);
-                const char *shown = (const char *)output.data;
-                assert((strstr(shown, "first row") != NULL) == !!page->count);
-                assert(!strstr(shown, "second row"));
-                int mark = !s.core.closing && page->count;
-                assert((strstr(shown, "Request unavailable") != NULL) == mark);
-                assert(!u->topic_latest && saved->action == TOPIC_REVERSE);
-                assert(saved->next == (s.core.closing ? 77 : 0));
-                assert(s.core.pending && mmm_view(&s)->job == JOB_MAIL);
-            }
+            wani_latest_topic(&s, &result, saved, &output);
         }
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
@@ -4655,6 +4689,30 @@ static void erika_board_modes(void) {
 }
 
 /** Changing board pages updates selection slots but never selects a board. */
+static void board_page_counts(Session *s, Memory *output, OperationResult *result, MmmUi *m) {
+    ArticleBoardsPage *page = &result->page.data.boards;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result->page};
+    for (int count = 2; count >= 0; count--) {
+        reset(output);
+        m->job = JOB_BOARDS;
+        page->count = (unsigned)count;
+        page->next = count ? 77 : 0;
+        mmm_result(s, result, view, 50, 0);
+        assert(m->job == JOB_NONE && m->parent == 4 && s->core.board == 14);
+        assert(!s->core.pending && !s->core.closing);
+        if (wwiv_active(s)) {
+            assert(wwiv_state(s)->board_next == page->next);
+            assert(m->next == 89 && !m->row_count && m->screen == MAIN_SCREEN);
+        } else {
+            assert(m->row_count == page->count && m->next == page->next);
+            for (unsigned row = 0; row < page->count; row++) {
+                assert(m->rows[row] == page->rows[row].id);
+            }
+            assert(m->listed_groups == (net_cock_active(s) && count == 2));
+        }
+    }
+}
+
 static void board_pages(void) {
     static Session s;
     static Memory output;
@@ -4668,7 +4726,6 @@ static void board_pages(void) {
     ArticleBoardsPage *page = &result.page.data.boards;
     page->rows[0] = (ArticleBoardRow){.id = 41, .title = "General"};
     page->rows[1] = (ArticleBoardRow){.id = 97, .title = "Group", .has_children = 1};
-    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
     const SessionUiAdapter *profiles[] = {
         session_ui_mmm(),       session_ui_mash(),     session_ui_ktbbs(),
         session_ui_big_model(), session_ui_wani_bbs(), session_ui_net_cock(),
@@ -4694,25 +4751,7 @@ static void board_pages(void) {
         assert(root.flat == (ktbbs_active(&s) || wwiv_active(&s) || erika_active(&s)));
         assert(root.map == child.map && root.track_groups == child.track_groups);
         m->parent = 4;
-        for (int count = 2; count >= 0; count--) {
-            reset(&output);
-            m->job = JOB_BOARDS;
-            page->count = (unsigned)count;
-            page->next = count ? 77 : 0;
-            mmm_result(&s, &result, view, 50, 0);
-            assert(m->job == JOB_NONE && m->parent == 4 && s.core.board == 14);
-            assert(!s.core.pending && !s.core.closing);
-            if (wwiv_active(&s)) {
-                assert(wwiv_state(&s)->board_next == page->next);
-                assert(m->next == 89 && !m->row_count && m->screen == MAIN_SCREEN);
-            } else {
-                assert(m->row_count == page->count && m->next == page->next);
-                for (unsigned row = 0; row < page->count; row++) {
-                    assert(m->rows[row] == page->rows[row].id);
-                }
-                assert(m->listed_groups == (net_cock_active(&s) && count == 2));
-            }
-        }
+        board_page_counts(&s, &output, &result, m);
         free(s.ui_binding.state);
         s.ui_binding.state = NULL;
     }
@@ -5416,21 +5455,7 @@ static void article_page_mapping(void) {
     puts("PASS: article pages keep visible IDs across title previews and shorter news pages");
 }
 
-int main(int argc, char **argv) {
-    if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
-        return session_disabled_test(argv[2], argv[3]);
-    }
-    if (argc == 3 && !strcmp(argv[1], "--session-seed"))
-        return session_operations_test(argv[2], 0, 0, 0);
-    if (argc == 5 && !strcmp(argv[1], "--session-verify")) {
-        char *end;
-        unsigned long article = strtoul(argv[3], &end, 10);
-        assert(*argv[3] && !*end && article && article <= UINT32_MAX);
-        unsigned long mail = strtoul(argv[4], &end, 10);
-        assert(*argv[4] && !*end && mail && mail <= UINT32_MAX);
-        return session_operations_test(argv[2], 1, (uint32_t)article, (uint32_t)mail);
-    }
-    assert(argc == 1);
+static void adapter_entry_tests(void) {
     numeric_arguments();
     file_selection_protocol();
     file_news_selection();
@@ -5484,6 +5509,9 @@ int main(int argc, char **argv) {
     failed_job_notices();
     accepted_transfer_notices();
     transfer_preflight_notices();
+}
+
+static void linked_session_tests(void) {
     web_view_test();
     web_request_test();
     web_update_test();
@@ -5499,6 +5527,9 @@ int main(int argc, char **argv) {
     session_services_test();
     session_vault_test();
     session_results_test();
+}
+
+static void localized_report_failures(void) {
     /* Runtime report failures must use the requested language, not raw ERR text. */
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         Ui ui = {.language = (Language)lang, .enabled = 1};
@@ -5513,6 +5544,9 @@ int main(int argc, char **argv) {
         assert(ui_format(&ui, "ERR vault storage\r\n", output, sizeof(output)));
         assert(!strstr(output, expected));
     }
+}
+
+static void telnet_negotiation(void) {
     Memory m = {0};
     Telnet t;
     assert(telnet_init(&t, bytes, &m));
@@ -5549,29 +5583,36 @@ int main(int argc, char **argv) {
     assert(telnet_receive(&t, 255, &b) == 0);
     assert(telnet_receive(&t, 255, &b) == TN_DATA && b == 255);
     puts("PASS: Telnet negotiation, duplicate suppression, NAWS escaping, NVT/binary output");
+}
 
+static void terminal_line_input(void) {
+    Memory m = {0};
     Terminal term;
     reset(&m);
     assert(terminal_init(&term, TERMINAL_PLAIN, bytes, &m));
     const unsigned char input[] = "ECHO 日\177本\r";
     int r = 0;
-    for (size_t i = 0; i < sizeof(input) - 1; i++)
+    for (size_t i = 0; i < sizeof(input) - 1; i++) {
         r = terminal_receive(&term, input[i], 0);
+    }
     assert(r == 1 && !strcmp(term.line, "ECHO 本"));
     terminal_clear(&term);
     assert(terminal_receive(&term, 0, 0) == 0 && term.size == 0);
     reset(&m);
     const unsigned char password[] = "hidden-secret\b!\n";
-    for (size_t i = 0; i < sizeof(password) - 1; i++)
+    for (size_t i = 0; i < sizeof(password) - 1; i++) {
         r = terminal_receive(&term, password[i], 1);
+    }
     assert(r == 1 && !strcmp(term.line, "hidden-secre!"));
     assert(m.size == 2 && !memcmp(m.data, "\r\n", 2));
     terminal_clear(&term);
-    for (size_t i = 0; i < sizeof(term.line); i++)
+    for (size_t i = 0; i < sizeof(term.line); i++) {
         assert(term.line[i] == 0);
+    }
     assert(terminal_init(&term, TERMINAL_RAW, bytes, &m));
-    for (int i = 0; i < INPUT_LINE_MAX; i++)
+    for (int i = 0; i < INPUT_LINE_MAX; i++) {
         assert(terminal_receive(&term, 'a', 0) == 0);
+    }
     assert(terminal_receive(&term, '\r', 0) == 0 && terminal_receive(&term, '\n', 0) == 1 &&
            term.size == INPUT_LINE_MAX);
     terminal_clear(&term);
@@ -5580,7 +5621,10 @@ int main(int argc, char **argv) {
     m.fail = 0;
     puts(
         "PASS: plain terminal adapter, UTF-8 erase, secret input, cleansing and raw maximum-length CRLF boundary");
+}
 
+static void session_language_and_timers(void) {
+    Memory m = {0};
     Session s;
     SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
@@ -5627,6 +5671,13 @@ int main(int argc, char **argv) {
     puts(
         "PASS: transport-free session supports menus, language, timer, stale completion rejection and output failure");
     m.fail = 0;
+}
+
+static void session_revocation(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 88, 3, 1, 1, 0, LANGUAGE_EN);
     s.core.user = 2;
@@ -5642,12 +5693,15 @@ int main(int argc, char **argv) {
     assert(s.core.closing && !s.core.user && !rtbbs(&s)->editor.editing && !s.core.pending &&
            !s.core.wake);
     assert(!rtbbs(&s)->editor.undo_available);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_title); i++)
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_title); i++) {
         assert(!rtbbs(&s)->editor.undo_title[i]);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_body); i++)
+    }
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.undo_body); i++) {
         assert(!rtbbs(&s)->editor.undo_body[i]);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.draft); i++)
+    }
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->editor.draft); i++) {
         assert(((unsigned char *)&rtbbs(&s)->editor.draft)[i] == 0);
+    }
     memset(&result, 0, sizeof(result));
     result.session = 88;
     result.slot = 3;
@@ -5661,6 +5715,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: transport-free revocation clears drafts/timers and rejects delayed authentication completion");
+}
+
+static void password_change_routes(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 99, 4, 1, 1, 0, LANGUAGE_EN);
     s.core.user = 2;
@@ -5670,8 +5731,9 @@ int main(int argc, char **argv) {
     assert(session_line(&s, "new-secret-123", 14, 2002));
     assert(session_secret(&s));
     session_revoke(&s);
-    for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.old_password); i++)
+    for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.old_password); i++) {
         assert(!rtbbs(&s)->auth.old_password[i] && !rtbbs(&s)->auth.new_password[i]);
+    }
     session_dispose(&s);
     reset(&m);
     session_init(&s, io, 100, 4, 1, 1, 0, LANGUAGE_EN);
@@ -5690,6 +5752,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: password change is transport-independent; revocation clears secrets and success advances session epoch");
+}
+
+static void session_paging_dimensions(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 101, 4, 1, 1, 1, LANGUAGE_EN);
     session_dimensions(&s, 241, 101);
@@ -5729,6 +5798,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: adapter-supplied dimensions control paging and revocation clears retained article text");
+}
+
+static void binary_io_deadlines(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    Terminal term;
     reset(&m);
     assert(terminal_init(&term, TERMINAL_RAW, bytes, &m));
     terminal_set_binary(&term, 1);
@@ -5758,6 +5834,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: all raw terminal bytes preserved; binary idle and partial-frame deadlines enforced");
+}
+
+static void partial_connector_blocks(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
     session_init(&s, io, 114, 4, 1, 1, 0, LANGUAGE_EN);
     assert(connector_block_begin(&s.connection.connector_block, CONNECTOR_FILE_BLOCK, 4, 100) == 1);
@@ -5773,6 +5855,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     assert(!s.core.active && !s.connection.connector_block.data);
     puts("PASS: connector partial-block timeout and disposal release session-owned buffers");
+}
+
+static void deferred_mail_delivery(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
     session_init(&s, io, 104, 4, 1, 1, 1, LANGUAGE_EN);
     s.core.user = 2;
@@ -5846,6 +5934,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: deferred mail arrival preserves binary/password/editor/page/worker/chat states, aggregates once, isolates recipient/raw mode and clears on revocation");
+}
+
+static void announcement_order(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     for (unsigned mode = 0; mode < 6; mode++) {
         reset(&m);
         session_init(&s, io, 106 + mode, 4, 1, 1, 1, LANGUAGE_EN);
@@ -5856,8 +5950,9 @@ int main(int argc, char **argv) {
         s.connection.zmodem = mode == 2;
         rtbbs(&s)->auth.password_mode = mode == 3;
         s.core.pending = mode == 4;
-        if (mode == 5)
+        if (mode == 5) {
             strcpy(rtbbs(&s)->presentation.page, "retained page");
+        }
         s.connection.binary_reader.deadline = 60000;
         session_announce(&s, "deferred administrator notice");
         session_mail_arrived(&s, 2);
@@ -5901,6 +5996,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: announcement blockers, delivery order, editor distinction, no replay and failed-output isolation");
+}
+
+static void connector_authorization(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     const char *marker = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     char wire[256];
     reset(&m);
@@ -5937,6 +6038,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: negotiated connector leaves unauthenticated LINK/BLOCK denied, SYNC read-only during secret input, literal state rechecked");
+}
+
+static void draft_editor_history(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
     session_init(&s, io, 121, 4, 1, 1, 0, LANGUAGE_EN);
     s.core.user = 2;
@@ -5984,6 +6091,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session preserves draft case, Undo, ranged listing, prompted search, line replacement and return from write confirmation");
+}
+
+static void batch_transfer_receipts(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 122, 4, 1, 1, 0, LANGUAGE_EN);
     reset(&m);
@@ -6038,54 +6152,166 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session batch auth, individual transfer receipts, partial failure retention, remove/re-add, stale result rejection, copy failure and revocation");
+}
+
+static void check_scan_completion(Session *s, Memory *m, BoardResult *result) {
+    reset(m);
+    assert(session_line(s, "CHECKMODE AUTO", 14, 405));
+    assert(rtbbs(s)->reading.check.automatic);
+    strcpy(rtbbs(s)->reading.check.key, "42:2");
+    rtbbs(s)->reading.check.board = 42;
+    rtbbs(s)->reading.check.scope = 2;
+    check_traversal_begin(&rtbbs(s)->reading.check, 0, 100, 200);
+    rtbbs(s)->reading.check.pending = 1;
+    memset(result, 0, sizeof(*result));
+    result->session = 123;
+    result->slot = 4;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.page_found = 1;
+    result->feedback.page_next = 19;
+    strcpy(result->text, "END NEXT 19\r\n");
+    session_result(s, result, 406);
+    assert(rtbbs(s)->reading.check.cursor == 19 && !rtbbs(s)->reading.check.finished &&
+           rtbbs(s)->reading.check.until == 200);
+    reset(m);
+    assert(session_line(s, "CHECK DONE", 10, 407));
+    assert(strstr((char *)m->data, "ERR finish CHECK NEXT first") &&
+           !rtbbs(s)->reading.check.committing);
+    rtbbs(s)->reading.check.pending = 1;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.page_found = 1;
+    result->feedback.page_next = 0;
+    strcpy(result->text, "END NEXT 0\r\n");
+    session_result(s, result, 408);
+    assert(rtbbs(s)->reading.check.finished);
+    rtbbs(s)->reading.check.committing = 1;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.failed = 1;
+    strcpy(result->text, "ERR settings storage\r\n");
+    session_result(s, result, 409);
+    assert(rtbbs(s)->reading.check.active && !rtbbs(s)->reading.check.automatic &&
+           !rtbbs(s)->reading.check.committing && rtbbs(s)->reading.check.until == 200 &&
+           !strcmp(rtbbs(s)->reading.check.key, "42:2"));
+    rtbbs(s)->reading.check.committing = 1;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.checkpoint_saved = 1;
+    strcpy(result->text, "CHECKPOINT SAVED\r\n");
+    session_result(s, result, 410);
+    assert(!rtbbs(s)->reading.check.active && !rtbbs(s)->reading.check.committing);
+    check_traversal_begin(&rtbbs(s)->reading.check, 0, 300, 400);
+    rtbbs(s)->reading.check.finished = 1;
+    reset(m);
+    assert(session_line(s, "CHECK CANCEL", 12, 411));
+    assert(!rtbbs(s)->reading.check.active && !s->core.pending);
+    check_traversal_begin(&rtbbs(s)->reading.check, 1, 500, 600);
+    rtbbs(s)->reading.check.pending = 1;
+    session_revoke(s);
+    assert(!rtbbs(s)->reading.check.active && !rtbbs(s)->reading.check.pending &&
+           !rtbbs(s)->reading.check.finished && !rtbbs(s)->reading.check.until);
+}
+
+static void check_scan_cancellation(Session *s, Memory *m, BoardResult *result) {
+    reset(m);
+    assert(!rtbbs(s)->reading.check.automatic);
+    s->core.user = 2;
+    rtbbs(s)->reading.scan.op = 'Z';
+    rtbbs(s)->reading.scan.board = 42;
+    rtbbs(s)->reading.scan.scope = 2;
+    strcpy(rtbbs(s)->reading.scan.username, "alice");
+    strcpy(rtbbs(s)->reading.scan.title, "needle");
+    rtbbs(s)->reading.reader.active = 1;
+    s->core.current = 1;
+    assert(session_line(s, "P", 1, 400));
+    assert(rtbbs(s)->reading.scan.descending && !rtbbs(s)->reading.scan.cursor);
+    assert(rtbbs(s)->reading.reader.active && strstr((char *)m->data, "SCAN END"));
+    assert(rtbbs(s)->reading.scan.board == 42 && rtbbs(s)->reading.scan.scope == 2 &&
+           !strcmp(rtbbs(s)->reading.scan.username, "alice") &&
+           !strcmp(rtbbs(s)->reading.scan.title, "needle"));
+    reset(m);
+    assert(session_line(s, "-1", 2, 401));
+    assert(!rtbbs(s)->reading.reader.active && strstr((char *)m->data, "SCAN END"));
+    rtbbs(s)->reading.reader.active = 1;
+    rtbbs(s)->reading.scan.op = 'm';
+    rtbbs(s)->mail_state.mail.current = 1;
+    reset(m);
+    assert(session_line(s, "-", 1, 402));
+    assert(!rtbbs(s)->reading.reader.active && strstr((char *)m->data, "MAIL SCAN END"));
+    rtbbs(s)->reading.reader.active = 1;
+    rtbbs(s)->reading.reader.automatic = 1;
+    s->core.pending = 1;
+    strcpy(rtbbs(s)->presentation.page, "queued text");
+    session_scan_stop(s);
+    assert(!session_auto_read(s) && !rtbbs(s)->reading.reader.active &&
+           rtbbs(s)->reading.reader.cancel_pending && !rtbbs(s)->presentation.page[0]);
+    memset(result, 0, sizeof(*result));
+    result->session = 122;
+    result->slot = 4;
+    result->sequence = 1;
+    result->selected = 11;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    strcpy(result->text, "must not display");
+    reset(m);
+    session_result(s, result, 403);
+    assert(rtbbs(s)->reading.reader.cancel_pending && !m->size);
+    result->session = 123;
+    session_result(s, result, 404);
+    assert(!rtbbs(s)->reading.reader.cancel_pending && !rtbbs(s)->reading.reader.active &&
+           !strstr((char *)m->data, "must not display"));
+}
+
+static void article_result_transitions(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    session_init(&s, io, 126, 4, 1, 1, 0, LANGUAGE_EN);
+    BoardResult result = {0};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    strcpy(rtbbs(&s)->presentation.ui.board_title, "previous board");
+    rtbbs(&s)->presentation.classic_area = CM_MAIN;
+    result.board = 42;
+    result.direct = 1;
+    result.selected = 7;
+    result.sequence = 1;
+    result.sequence_next = 8;
+    strcpy(result.text, "article body\r\n");
+    reset(&m);
+    assert(!session_impl_article_result(&s, &result, view));
+    assert(!rtbbs(&s)->presentation.ui.board_title[0]);
+    assert(rtbbs(&s)->presentation.classic_area == CM_BOARD);
+    assert(rtbbs(&s)->reading.reader.active && rtbbs(&s)->reading.scan.cursor == 8);
+    assert(!strcmp((const char *)m.data, "article body\r\n"));
+
+    /* A failed non-scan lookup stops reading without advancing the cursor. */
+    memset(&result, 0, sizeof(result));
+    rtbbs(&s)->files.file_selecting = 19;
+    result.feedback.failed = 1;
+    result.sequence_next = 99;
+    view.status = SESSION_RESULT_FAILED;
+    strcpy(result.text, "lookup failed\r\n");
+    reset(&m);
+    assert(!session_impl_article_result(&s, &result, view));
+    assert(!rtbbs(&s)->reading.reader.active && rtbbs(&s)->reading.scan.cursor == 8);
+    assert(!rtbbs(&s)->files.file_selecting && !rtbbs(&s)->files.file_selected);
+    assert(!strcmp((const char *)m.data, "lookup failed\r\n"));
+
+    memset(&result, 0, sizeof(result));
+    rtbbs(&s)->files.file_selecting = 20;
+    result.feedback.file_detail = 1;
+    view.status = SESSION_RESULT_OK;
+    assert(!session_impl_article_result(&s, &result, view));
+    assert(!rtbbs(&s)->files.file_selecting && rtbbs(&s)->files.file_selected == 20);
+    assert(rtbbs(&s)->presentation.classic_input == CI_FILE_ACTION);
+    session_dispose(&s);
+}
+
+static void session_scan_boundaries(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 123, 4, 1, 1, 0, LANGUAGE_EN);
-    reset(&m);
-    assert(!rtbbs(&s)->reading.check.automatic);
-    s.core.user = 2;
-    rtbbs(&s)->reading.scan.op = 'Z';
-    rtbbs(&s)->reading.scan.board = 42;
-    rtbbs(&s)->reading.scan.scope = 2;
-    strcpy(rtbbs(&s)->reading.scan.username, "alice");
-    strcpy(rtbbs(&s)->reading.scan.title, "needle");
-    rtbbs(&s)->reading.reader.active = 1;
-    s.core.current = 1;
-    assert(session_line(&s, "P", 1, 400));
-    assert(rtbbs(&s)->reading.scan.descending && !rtbbs(&s)->reading.scan.cursor);
-    assert(rtbbs(&s)->reading.reader.active && strstr((char *)m.data, "SCAN END"));
-    assert(rtbbs(&s)->reading.scan.board == 42 && rtbbs(&s)->reading.scan.scope == 2 &&
-           !strcmp(rtbbs(&s)->reading.scan.username, "alice") &&
-           !strcmp(rtbbs(&s)->reading.scan.title, "needle"));
-    reset(&m);
-    assert(session_line(&s, "-1", 2, 401));
-    assert(!rtbbs(&s)->reading.reader.active && strstr((char *)m.data, "SCAN END"));
-    rtbbs(&s)->reading.reader.active = 1;
-    rtbbs(&s)->reading.scan.op = 'm';
-    rtbbs(&s)->mail_state.mail.current = 1;
-    reset(&m);
-    assert(session_line(&s, "-", 1, 402));
-    assert(!rtbbs(&s)->reading.reader.active && strstr((char *)m.data, "MAIL SCAN END"));
-    rtbbs(&s)->reading.reader.active = 1;
-    rtbbs(&s)->reading.reader.automatic = 1;
-    s.core.pending = 1;
-    strcpy(rtbbs(&s)->presentation.page, "queued text");
-    session_scan_stop(&s);
-    assert(!session_auto_read(&s) && !rtbbs(&s)->reading.reader.active &&
-           rtbbs(&s)->reading.reader.cancel_pending && !rtbbs(&s)->presentation.page[0]);
-    memset(&result, 0, sizeof(result));
-    result.session = 122;
-    result.slot = 4;
-    result.sequence = 1;
-    result.selected = 11;
-    memset(&result.feedback, 0, sizeof(result.feedback));
-    strcpy(result.text, "must not display");
-    reset(&m);
-    session_result(&s, &result, 403);
-    assert(rtbbs(&s)->reading.reader.cancel_pending && !m.size);
-    result.session = 123;
-    session_result(&s, &result, 404);
-    assert(!rtbbs(&s)->reading.reader.cancel_pending && !rtbbs(&s)->reading.reader.active &&
-           !strstr((char *)m.data, "must not display"));
+    check_scan_cancellation(&s, &m, &result);
     rtbbs(&s)->reading.reader.active = 1;
     rtbbs(&s)->reading.reader.automatic = 1;
     session_scan_pause(&s);
@@ -6117,62 +6343,41 @@ int main(int argc, char **argv) {
     rtbbs(&s)->reading.reader.cancel_pending = 0;
     session_tick(&s, 404);
     assert(!session_auto_read(&s)); /* existing tick ends automatic mode */
-    reset(&m);
-    assert(session_line(&s, "CHECKMODE AUTO", 14, 405));
-    assert(rtbbs(&s)->reading.check.automatic);
-    strcpy(rtbbs(&s)->reading.check.key, "42:2");
-    rtbbs(&s)->reading.check.board = 42;
-    rtbbs(&s)->reading.check.scope = 2;
-    check_traversal_begin(&rtbbs(&s)->reading.check, 0, 100, 200);
-    rtbbs(&s)->reading.check.pending = 1;
-    memset(&result, 0, sizeof(result));
-    result.session = 123;
-    result.slot = 4;
-    memset(&result.feedback, 0, sizeof(result.feedback));
-    result.feedback.page_found = 1;
-    result.feedback.page_next = 19;
-    strcpy(result.text, "END NEXT 19\r\n");
-    session_result(&s, &result, 406);
-    assert(rtbbs(&s)->reading.check.cursor == 19 && !rtbbs(&s)->reading.check.finished &&
-           rtbbs(&s)->reading.check.until == 200);
-    reset(&m);
-    assert(session_line(&s, "CHECK DONE", 10, 407));
-    assert(strstr((char *)m.data, "ERR finish CHECK NEXT first") &&
-           !rtbbs(&s)->reading.check.committing);
-    rtbbs(&s)->reading.check.pending = 1;
-    memset(&result.feedback, 0, sizeof(result.feedback));
-    result.feedback.page_found = 1;
-    result.feedback.page_next = 0;
-    strcpy(result.text, "END NEXT 0\r\n");
-    session_result(&s, &result, 408);
-    assert(rtbbs(&s)->reading.check.finished);
-    rtbbs(&s)->reading.check.committing = 1;
-    memset(&result.feedback, 0, sizeof(result.feedback));
-    result.feedback.failed = 1;
-    strcpy(result.text, "ERR settings storage\r\n");
-    session_result(&s, &result, 409);
-    assert(rtbbs(&s)->reading.check.active && !rtbbs(&s)->reading.check.automatic &&
-           !rtbbs(&s)->reading.check.committing && rtbbs(&s)->reading.check.until == 200 &&
-           !strcmp(rtbbs(&s)->reading.check.key, "42:2"));
-    rtbbs(&s)->reading.check.committing = 1;
-    memset(&result.feedback, 0, sizeof(result.feedback));
-    result.feedback.checkpoint_saved = 1;
-    strcpy(result.text, "CHECKPOINT SAVED\r\n");
-    session_result(&s, &result, 410);
-    assert(!rtbbs(&s)->reading.check.active && !rtbbs(&s)->reading.check.committing);
-    check_traversal_begin(&rtbbs(&s)->reading.check, 0, 300, 400);
-    rtbbs(&s)->reading.check.finished = 1;
-    reset(&m);
-    assert(session_line(&s, "CHECK CANCEL", 12, 411));
-    assert(!rtbbs(&s)->reading.check.active && !s.core.pending);
-    check_traversal_begin(&rtbbs(&s)->reading.check, 1, 500, 600);
-    rtbbs(&s)->reading.check.pending = 1;
-    session_revoke(&s);
-    assert(!rtbbs(&s)->reading.check.active && !rtbbs(&s)->reading.check.pending &&
-           !rtbbs(&s)->reading.check.finished && !rtbbs(&s)->reading.check.until);
+    check_scan_completion(&s, &m, &result);
     session_dispose(&s);
     puts(
         "PASS: Session scan filters, mail/article boundaries, stale/cancelled result suppression, Door pause and checkpoint retry/reset");
+}
+
+static void restored_display_dimensions(Session *s, BoardResult *result) {
+    memset(result, 0, sizeof(*result));
+    result->session = 124;
+    result->slot = 4;
+    result->preferences = 1;
+    result->language = LANGUAGE_JA;
+    result->pager = 0;
+    result->editor_preference = 0;
+    result->ui_aux = 4;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    strcpy(result->text, "PREFS LOADED ja OFF\r\n");
+    session_result(s, result, 500);
+    assert(rtbbs(s)->presentation.ui.language == LANGUAGE_JA &&
+           !rtbbs(s)->presentation.pager_enabled && !rtbbs(s)->editor.editor_line &&
+           !rtbbs(s)->editor.editor_numbers && s->connection.transfer_protocol == 2);
+    assert(s->connection.columns == 120 && s->connection.rows == 41 &&
+           !session_disconnect_preferences(s, NULL));
+    result->columns = 999;
+    result->rows = 999;
+    session_result(s, result, 501);
+    assert(s->connection.columns == 80 && s->connection.rows == 24 &&
+           !session_disconnect_preferences(s, NULL));
+}
+
+static void disconnect_snapshot(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 124, 4, 1, 1, 0, LANGUAGE_EN);
     reset(&m);
@@ -6197,27 +6402,7 @@ int main(int argc, char **argv) {
     assert(!session_disconnect_preferences(&s, NULL));
     s.connection.rows = 41;
     assert(session_disconnect_preferences(&s, NULL));
-    memset(&result, 0, sizeof(result));
-    result.session = 124;
-    result.slot = 4;
-    result.preferences = 1;
-    result.language = LANGUAGE_JA;
-    result.pager = 0;
-    result.editor_preference = 0;
-    result.ui_aux = 4;
-    memset(&result.feedback, 0, sizeof(result.feedback));
-    strcpy(result.text, "PREFS LOADED ja OFF\r\n");
-    session_result(&s, &result, 500);
-    assert(rtbbs(&s)->presentation.ui.language == LANGUAGE_JA &&
-           !rtbbs(&s)->presentation.pager_enabled && !rtbbs(&s)->editor.editor_line &&
-           !rtbbs(&s)->editor.editor_numbers && s.connection.transfer_protocol == 2);
-    assert(s.connection.columns == 120 && s.connection.rows == 41 &&
-           !session_disconnect_preferences(&s, NULL));
-    result.columns = 999;
-    result.rows = 999;
-    session_result(&s, &result, 501);
-    assert(s.connection.columns == 80 && s.connection.rows == 24 &&
-           !session_disconnect_preferences(&s, NULL));
+    restored_display_dimensions(&s, &result);
     rtbbs(&s)->presentation.preferences.exit_action = PREF_EXIT_QUIT;
     memset(&result, 0, sizeof(result));
     result.session = 123;
@@ -6254,6 +6439,69 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session disconnect snapshot/epoch, guest/clean exclusion, legacy restore/clamping, stale/save-failure refusal and logout/quit routing");
+}
+
+static void mail_draft_responses(Session *s, Memory *m, BoardResult *result) {
+    rtbbs(s)->mail_state.mail_pending = 1;
+    result->mail_action = 'B';
+    result->mail_to = 3;
+    result->mail_parent = 14;
+    result->mail_revision = 9;
+    strcpy(result->draft_title, "Retained title");
+    strcpy(result->draft_body, "Retained body");
+    session_result(s, result, 607);
+    assert(rtbbs(s)->editor.editing && rtbbs(s)->editor.draft.op == 'm' &&
+           rtbbs(s)->editor.draft.number == 3 && rtbbs(s)->editor.draft.cursor == 14 &&
+           rtbbs(s)->mail_state.mail_revision == 9);
+    assert(!strcmp(rtbbs(s)->editor.draft.body, "Retained body"));
+    rtbbs(s)->mail_state.mail_pending = 1;
+    result->mail_action = 'W';
+    result->mail_revision = 0;
+    session_result(s, result, 608);
+    assert(rtbbs(s)->editor.editing && rtbbs(s)->mail_state.mail_revision == 9 &&
+           !strcmp(rtbbs(s)->editor.draft.body, "Retained body"));
+    rtbbs(s)->mail_state.mail_pending = 1;
+    result->mail_action = 'S';
+    result->mail_id = 0;
+    rtbbs(s)->editor.editor_at = 7;
+    rtbbs(s)->editor.editor_input = RT_EDITOR_REPLACE;
+    session_result(s, result, 609);
+    assert(rtbbs(s)->editor.editor_at == 1);
+    assert(rtbbs(s)->editor.editor_input == RT_EDITOR_IDLE);
+    assert(rtbbs(s)->editor.editing && rtbbs(s)->mail_state.mail.current == 14 &&
+           !strcmp(rtbbs(s)->editor.draft.body, "Retained body"));
+    rtbbs(s)->mail_state.mail_pending = 1;
+    result->mail_action = 'S';
+    result->mail_id = 15;
+    session_result(s, result, 610);
+    assert(!rtbbs(s)->editor.editing && !rtbbs(s)->editor.draft.body[0] &&
+           rtbbs(s)->mail_state.mail.current == 15 && !rtbbs(s)->mail_state.mail.reading);
+    rtbbs(s)->editor.editing = 1;
+    strcpy(rtbbs(s)->editor.draft.body, "saved body");
+    rtbbs(s)->mail_state.mail_pending = 1;
+    result->mail_action = 'W';
+    result->mail_id = 0;
+    result->mail_revision = 10;
+    session_result(s, result, 611);
+    assert(!rtbbs(s)->editor.editing && !rtbbs(s)->editor.draft.body[0] &&
+           !rtbbs(s)->mail_state.mail_revision);
+    rtbbs(s)->mail_state.mail.current = 14;
+    rtbbs(s)->mail_state.mail.reading = 1;
+    mail_navigation_confirm(&rtbbs(s)->mail_state.mail, 14);
+    reset(m);
+    assert(session_line(s, "n", 1, 612));
+    assert(!rtbbs(s)->mail_state.mail.delete_id && rtbbs(s)->mail_state.mail.current == 14 &&
+           !s->core.pending);
+    mail_navigation_confirm(&rtbbs(s)->mail_state.mail, 14);
+    session_revoke(s);
+    assert(!rtbbs(s)->mail_state.mail.delete_id && !rtbbs(s)->mail_state.mail_mode);
+}
+
+static void mail_response_identity(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     /* Exercise response mapping and identity checks, not just pure Core calls. */
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
@@ -6316,63 +6564,84 @@ int main(int argc, char **argv) {
         session_result(&s, &result, 606);
         assert(rtbbs(&s)->mail_state.mail.cursor ==
                77); /* Only an awaited mail listing changes cursor. */
-        rtbbs(&s)->mail_state.mail_pending = 1;
-        result.mail_action = 'B';
-        result.mail_to = 3;
-        result.mail_parent = 14;
-        result.mail_revision = 9;
-        strcpy(result.draft_title, "Retained title");
-        strcpy(result.draft_body, "Retained body");
-        session_result(&s, &result, 607);
-        assert(rtbbs(&s)->editor.editing && rtbbs(&s)->editor.draft.op == 'm' &&
-               rtbbs(&s)->editor.draft.number == 3 && rtbbs(&s)->editor.draft.cursor == 14 &&
-               rtbbs(&s)->mail_state.mail_revision == 9);
-        assert(!strcmp(rtbbs(&s)->editor.draft.body, "Retained body"));
-        rtbbs(&s)->mail_state.mail_pending = 1;
-        result.mail_action = 'W';
-        result.mail_revision = 0;
-        session_result(&s, &result, 608);
-        assert(rtbbs(&s)->editor.editing && rtbbs(&s)->mail_state.mail_revision == 9 &&
-               !strcmp(rtbbs(&s)->editor.draft.body, "Retained body"));
-        rtbbs(&s)->mail_state.mail_pending = 1;
-        result.mail_action = 'S';
-        result.mail_id = 0;
-        rtbbs(&s)->editor.editor_at = 7;
-        rtbbs(&s)->editor.editor_input = RT_EDITOR_REPLACE;
-        session_result(&s, &result, 609);
-        assert(rtbbs(&s)->editor.editor_at == 1);
-        assert(rtbbs(&s)->editor.editor_input == RT_EDITOR_IDLE);
-        assert(rtbbs(&s)->editor.editing && rtbbs(&s)->mail_state.mail.current == 14 &&
-               !strcmp(rtbbs(&s)->editor.draft.body, "Retained body"));
-        rtbbs(&s)->mail_state.mail_pending = 1;
-        result.mail_action = 'S';
-        result.mail_id = 15;
-        session_result(&s, &result, 610);
-        assert(!rtbbs(&s)->editor.editing && !rtbbs(&s)->editor.draft.body[0] &&
-               rtbbs(&s)->mail_state.mail.current == 15 && !rtbbs(&s)->mail_state.mail.reading);
-        rtbbs(&s)->editor.editing = 1;
-        strcpy(rtbbs(&s)->editor.draft.body, "saved body");
-        rtbbs(&s)->mail_state.mail_pending = 1;
-        result.mail_action = 'W';
-        result.mail_id = 0;
-        result.mail_revision = 10;
-        session_result(&s, &result, 611);
-        assert(!rtbbs(&s)->editor.editing && !rtbbs(&s)->editor.draft.body[0] &&
-               !rtbbs(&s)->mail_state.mail_revision);
-        rtbbs(&s)->mail_state.mail.current = 14;
-        rtbbs(&s)->mail_state.mail.reading = 1;
-        mail_navigation_confirm(&rtbbs(&s)->mail_state.mail, 14);
-        reset(&m);
-        assert(session_line(&s, "n", 1, 612));
-        assert(!rtbbs(&s)->mail_state.mail.delete_id && rtbbs(&s)->mail_state.mail.current == 14 &&
-               !s.core.pending);
-        mail_navigation_confirm(&rtbbs(&s)->mail_state.mail, 14);
-        session_revoke(&s);
-        assert(!rtbbs(&s)->mail_state.mail.delete_id && !rtbbs(&s)->mail_state.mail_mode);
+        mail_draft_responses(&s, &m, &result);
         session_dispose(&s);
     }
     puts(
         "PASS: Japanese/English mail response mapping, stale identity refusal, filter retention, cursor ownership, draft failure/success and confirmation revocation");
+}
+
+static void profile_and_vault_responses(Session *s, BoardResult *result) {
+    rtbbs(s)->reading.profile_walk.active = 1;
+    profile_walk_begin(&rtbbs(s)->reading.profile_walk, 100, 7, "*");
+    result->session = 139;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.page_found = 1;
+    result->feedback.page_next = 12;
+    strcpy(result->text, "END NEXT 12\r\n");
+    session_result(s, result, 703);
+    assert(rtbbs(s)->reading.profile_walk.pending && !rtbbs(s)->reading.profile_walk.query.cursor);
+    result->session = 140;
+    session_result(s, result, 704);
+    assert(rtbbs(s)->reading.profile_walk.active && !rtbbs(s)->reading.profile_walk.pending &&
+           rtbbs(s)->reading.profile_walk.query.cursor == 12);
+    assert(rtbbs(s)->reading.profile_walk.query.field == 100 &&
+           rtbbs(s)->reading.profile_walk.query.group == 7 &&
+           !strcmp(rtbbs(s)->reading.profile_walk.query.query, "*"));
+    rtbbs(s)->reading.profile_walk.pending = 1;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.page_found = 1;
+    result->feedback.page_next = 0;
+    strcpy(result->text, "END NEXT 0\r\n");
+    session_result(s, result, 705);
+    assert(!rtbbs(s)->reading.profile_walk.active && !rtbbs(s)->reading.profile_walk.pending);
+    rtbbs(s)->presentation.classic_input = 0;
+    strcpy(rtbbs(s)->files.vault.path, "public");
+    vault_navigation_begin(&rtbbs(s)->files.vault, "restricted");
+    rtbbs(s)->files.file_selected = 4;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.failed = 1;
+    strcpy(result->text, "ERR access denied\r\n");
+    session_result(s, result, 706);
+    assert(!rtbbs(s)->files.vault.selecting && !strcmp(rtbbs(s)->files.vault.path, "public") &&
+           rtbbs(s)->files.file_selected == 4);
+    vault_navigation_begin(&rtbbs(s)->files.vault, "games");
+    result->session = 139;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.file_board_info = 1;
+    strcpy(result->text, "FILEBOARDSETTING games\r\n");
+    session_result(s, result, 707);
+    assert(rtbbs(s)->files.vault.selecting && !strcmp(rtbbs(s)->files.vault.path, "public"));
+    result->session = 140;
+    session_result(s, result, 708);
+    assert(!rtbbs(s)->files.vault.selecting && !strcmp(rtbbs(s)->files.vault.path, "games") &&
+           !rtbbs(s)->files.file_selected && rtbbs(s)->files.vault_mode &&
+           !rtbbs(s)->mail_state.mail_mode);
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.file_children = 1;
+    result->feedback.child_count = 1;
+    result->feedback.child_next = 17;
+    strcpy(result->feedback.children[0], "games/tools");
+    strcpy(result->text,
+           "FILECHILDREN games\r\nCHILD 1 games/tools|Tools\r\nEND CHILDREN NEXT 17\r\n");
+    session_result(s, result, 709);
+    assert(rtbbs(s)->files.vault.child_view && rtbbs(s)->files.vault.count == 1 &&
+           rtbbs(s)->files.vault.next == 17);
+    assert(!strcmp(vault_children_select(&rtbbs(s)->files.vault, 1), "games/tools"));
+    profile_walk_begin(&rtbbs(s)->reading.profile_walk, 3, 0, "private-query");
+    rtbbs(s)->reading.profile_walk.active = 1;
+    session_revoke(s);
+    assert(!rtbbs(s)->reading.profile_walk.active && !rtbbs(s)->reading.profile_walk.pending &&
+           !rtbbs(s)->reading.profile_walk.query.query[0]);
+    assert(!rtbbs(s)->files.vault.path[0] && !rtbbs(s)->files.vault.count &&
+           !rtbbs(s)->files.vault.child_view);
+}
+
+static void report_response_identity(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
         session_init(&s, io, 140, 4, 1, 1, 1, (Language)lang);
@@ -6421,76 +6690,44 @@ int main(int argc, char **argv) {
         session_result(&s, &result, 702);
         assert(!rtbbs(&s)->reading.report.pending && !rtbbs(&s)->reading.report.next &&
                rtbbs(&s)->reading.report.kind == REPORT_NONE);
-        rtbbs(&s)->reading.profile_walk.active = 1;
-        profile_walk_begin(&rtbbs(&s)->reading.profile_walk, 100, 7, "*");
-        result.session = 139;
-        memset(&result.feedback, 0, sizeof(result.feedback));
-        result.feedback.page_found = 1;
-        result.feedback.page_next = 12;
-        strcpy(result.text, "END NEXT 12\r\n");
-        session_result(&s, &result, 703);
-        assert(rtbbs(&s)->reading.profile_walk.pending &&
-               !rtbbs(&s)->reading.profile_walk.query.cursor);
-        result.session = 140;
-        session_result(&s, &result, 704);
-        assert(rtbbs(&s)->reading.profile_walk.active && !rtbbs(&s)->reading.profile_walk.pending &&
-               rtbbs(&s)->reading.profile_walk.query.cursor == 12);
-        assert(rtbbs(&s)->reading.profile_walk.query.field == 100 &&
-               rtbbs(&s)->reading.profile_walk.query.group == 7 &&
-               !strcmp(rtbbs(&s)->reading.profile_walk.query.query, "*"));
-        rtbbs(&s)->reading.profile_walk.pending = 1;
-        memset(&result.feedback, 0, sizeof(result.feedback));
-        result.feedback.page_found = 1;
-        result.feedback.page_next = 0;
-        strcpy(result.text, "END NEXT 0\r\n");
-        session_result(&s, &result, 705);
-        assert(!rtbbs(&s)->reading.profile_walk.active && !rtbbs(&s)->reading.profile_walk.pending);
-        rtbbs(&s)->presentation.classic_input = 0;
-        strcpy(rtbbs(&s)->files.vault.path, "public");
-        vault_navigation_begin(&rtbbs(&s)->files.vault, "restricted");
-        rtbbs(&s)->files.file_selected = 4;
-        memset(&result.feedback, 0, sizeof(result.feedback));
-        result.feedback.failed = 1;
-        strcpy(result.text, "ERR access denied\r\n");
-        session_result(&s, &result, 706);
-        assert(!rtbbs(&s)->files.vault.selecting &&
-               !strcmp(rtbbs(&s)->files.vault.path, "public") &&
-               rtbbs(&s)->files.file_selected == 4);
-        vault_navigation_begin(&rtbbs(&s)->files.vault, "games");
-        result.session = 139;
-        memset(&result.feedback, 0, sizeof(result.feedback));
-        result.feedback.file_board_info = 1;
-        strcpy(result.text, "FILEBOARDSETTING games\r\n");
-        session_result(&s, &result, 707);
-        assert(rtbbs(&s)->files.vault.selecting && !strcmp(rtbbs(&s)->files.vault.path, "public"));
-        result.session = 140;
-        session_result(&s, &result, 708);
-        assert(!rtbbs(&s)->files.vault.selecting && !strcmp(rtbbs(&s)->files.vault.path, "games") &&
-               !rtbbs(&s)->files.file_selected && rtbbs(&s)->files.vault_mode &&
-               !rtbbs(&s)->mail_state.mail_mode);
-        memset(&result.feedback, 0, sizeof(result.feedback));
-        result.feedback.file_children = 1;
-        result.feedback.child_count = 1;
-        result.feedback.child_next = 17;
-        strcpy(result.feedback.children[0], "games/tools");
-        strcpy(result.text,
-               "FILECHILDREN games\r\nCHILD 1 games/tools|Tools\r\nEND CHILDREN NEXT 17\r\n");
-        session_result(&s, &result, 709);
-        assert(rtbbs(&s)->files.vault.child_view && rtbbs(&s)->files.vault.count == 1 &&
-               rtbbs(&s)->files.vault.next == 17);
-        assert(!strcmp(vault_children_select(&rtbbs(&s)->files.vault, 1), "games/tools"));
-        profile_walk_begin(&rtbbs(&s)->reading.profile_walk, 3, 0, "private-query");
-        rtbbs(&s)->reading.profile_walk.active = 1;
-        session_revoke(&s);
-        assert(!rtbbs(&s)->reading.profile_walk.active &&
-               !rtbbs(&s)->reading.profile_walk.pending &&
-               !rtbbs(&s)->reading.profile_walk.query.query[0]);
-        assert(!rtbbs(&s)->files.vault.path[0] && !rtbbs(&s)->files.vault.count &&
-               !rtbbs(&s)->files.vault.child_view);
+        profile_and_vault_responses(&s, &result);
         session_dispose(&s);
     }
     puts(
         "PASS: Japanese/English report invalidation, profile continuation, vault acceptance/denial, stale completion and revocation isolation");
+}
+
+static void sysop_mail_responses(Session *s, BoardResult *result) {
+    rtbbs(s)->editor.draft.op = '?';
+    strcpy(rtbbs(s)->editor.draft.body, "retry body");
+    sysop_mail_submitted(&rtbbs(s)->conversation.sysop_mail, 1);
+    result->session = 149;
+    result->service_action = 'M';
+    session_result(s, result, 809);
+    assert(rtbbs(s)->conversation.sysop_mail.pending && !rtbbs(s)->conversation.sysop_mail.after &&
+           !strcmp(rtbbs(s)->editor.draft.body, "retry body"));
+    result->session = 150;
+    result->service_action = 0;
+    memset(&result->feedback, 0, sizeof(result->feedback));
+    result->feedback.failed = 1;
+    strcpy(result->text, "ERR no administrator\r\n");
+    session_result(s, result, 810);
+    assert(rtbbs(s)->editor.editing && !rtbbs(s)->conversation.sysop_mail.pending &&
+           !rtbbs(s)->conversation.sysop_mail.after &&
+           !strcmp(rtbbs(s)->editor.draft.body, "retry body"));
+    sysop_mail_submitted(&rtbbs(s)->conversation.sysop_mail, 1);
+    result->service_action = 'M';
+    session_result(s, result, 811);
+    assert(!rtbbs(s)->editor.editing && !rtbbs(s)->editor.draft.body[0] &&
+           !rtbbs(s)->conversation.sysop_mail.pending &&
+           rtbbs(s)->conversation.sysop_mail.after == 30811);
+}
+
+static void gather_response_identity(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
         session_init(&s, io, 150, 4, 1, 1, 1, (Language)lang);
@@ -6553,34 +6790,17 @@ int main(int argc, char **argv) {
         assert(session_line(&s, "/CANCEL", 7, 808));
         assert(!rtbbs(&s)->conversation.gather.mode && !rtbbs(&s)->conversation.gather.lines &&
                !rtbbs(&s)->editor.draft.body[0]);
-        rtbbs(&s)->editor.draft.op = '?';
-        strcpy(rtbbs(&s)->editor.draft.body, "retry body");
-        sysop_mail_submitted(&rtbbs(&s)->conversation.sysop_mail, 1);
-        result.session = 149;
-        result.service_action = 'M';
-        session_result(&s, &result, 809);
-        assert(rtbbs(&s)->conversation.sysop_mail.pending &&
-               !rtbbs(&s)->conversation.sysop_mail.after &&
-               !strcmp(rtbbs(&s)->editor.draft.body, "retry body"));
-        result.session = 150;
-        result.service_action = 0;
-        memset(&result.feedback, 0, sizeof(result.feedback));
-        result.feedback.failed = 1;
-        strcpy(result.text, "ERR no administrator\r\n");
-        session_result(&s, &result, 810);
-        assert(rtbbs(&s)->editor.editing && !rtbbs(&s)->conversation.sysop_mail.pending &&
-               !rtbbs(&s)->conversation.sysop_mail.after &&
-               !strcmp(rtbbs(&s)->editor.draft.body, "retry body"));
-        sysop_mail_submitted(&rtbbs(&s)->conversation.sysop_mail, 1);
-        result.service_action = 'M';
-        session_result(&s, &result, 811);
-        assert(!rtbbs(&s)->editor.editing && !rtbbs(&s)->editor.draft.body[0] &&
-               !rtbbs(&s)->conversation.sysop_mail.pending &&
-               rtbbs(&s)->conversation.sysop_mail.after == 30811);
+        sysop_mail_responses(&s, &result);
         session_dispose(&s);
     }
     puts(
         "PASS: Japanese/English Gather and SYSOPMAIL state, stale completion refusal, failed-body retention and successful cleanup");
+}
+
+static void application_review_routes(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
         session_init(&s, io, 160, 4, 1, 1, 1, (Language)lang);
@@ -6592,15 +6812,17 @@ int main(int argc, char **argv) {
         assert(session_line(&s, "bad\tvalue", 9, 901));
         assert(rtbbs(&s)->auth.application.step == 2 &&
                !strstr(rtbbs(&s)->auth.application.body, "bad"));
-        for (unsigned i = 1; i < 14; i++)
+        for (unsigned i = 1; i < 14; i++) {
             assert(session_line(&s, "", 0, 902 + i));
+        }
         assert(rtbbs(&s)->auth.application.step == 15 && !session_secret(&s));
         assert(session_line(&s, "N", 1, 920));
         assert(rtbbs(&s)->auth.application.step == 15 && !session_secret(&s));
         assert(session_line(&s, "e", 1, 921));
         assert(rtbbs(&s)->auth.application.step == 1 && !rtbbs(&s)->auth.application.body[0]);
-        for (unsigned i = 0; i < 14; i++)
+        for (unsigned i = 0; i < 14; i++) {
             assert(session_line(&s, i == 6 ? "MixedHandle" : "", i == 6 ? 11 : 0, 922 + i));
+        }
         assert(rtbbs(&s)->auth.application.step == 15 &&
                !strstr(rtbbs(&s)->auth.application.body, "PrivateName") &&
                strstr(rtbbs(&s)->auth.application.body, "HANDLE|MixedHandle\n"));
@@ -6610,14 +6832,16 @@ int main(int argc, char **argv) {
         /* Invalid password still consumes/clears the staged application as before. */
         assert(session_line(&s, "short", 5, 941));
         assert(!session_secret(&s) && !rtbbs(&s)->auth.application.body[0]);
-        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++)
+        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++) {
             assert(!rtbbs(&s)->auth.application.body[i]);
+        }
         application_form_begin(&rtbbs(&s)->auth.application);
         assert(session_line(&s, "Secret", 6, 1942));
         assert(session_line(&s, "/cancel", 7, 1943));
         assert(!rtbbs(&s)->auth.application.step);
-        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++)
+        for (size_t i = 0; i < sizeof(rtbbs(&s)->auth.application.body); i++) {
             assert(!rtbbs(&s)->auth.application.body[i]);
+        }
         profile_form_target(&rtbbs(&s)->reading.profile_form, 42);
         profile_form_select(&rtbbs(&s)->reading.profile_form, 0, 8);
         session_revoke(&s);
@@ -6626,31 +6850,42 @@ int main(int argc, char **argv) {
     }
     puts(
         "PASS: Japanese/English application review/restart/validation, secret-input handoff, personal-data erase and profile target revocation");
+}
+
+static void cancel_secret_modes(Session *s, Memory *m, SessionIO io, Language lang, int menu) {
+    const char *modes = "agfvw bopc";
+    for (const char *mode = modes; *mode; mode++) {
+        if (*mode == ' ') {
+            continue;
+        }
+        reset(m);
+        m->fail = 0;
+        session_init(s, io, 170, 4, 1, 1, menu, lang);
+        rtbbs(s)->presentation.pager_enabled = 0;
+        rtbbs(s)->auth.password_mode = *mode;
+        strcpy(rtbbs(s)->auth.old_password, "old-SeCrEt");
+        strcpy(rtbbs(s)->auth.new_password, "new-SeCrEt");
+        reset(m);
+        assert(session_line(s, "/CANCEL", 7, 1000));
+        assert(!rtbbs(s)->auth.password_mode && !s->core.pending && !s->core.closing);
+        assert(!strstr((char *)m->data, "old-SeCrEt") && !strstr((char *)m->data, "new-SeCrEt"));
+        assert(s->core.auth_after == ((menu && (*mode == 'a' || *mode == 'g')) ? 0u : 2000u));
+        if (*mode == 'o' || *mode == 'p' || *mode == 'c') {
+            assert(!rtbbs(s)->auth.old_password[0] && !rtbbs(s)->auth.new_password[0]);
+        }
+        session_dispose(s);
+    }
+}
+
+static void secret_dialog_routes(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     /* Exercise public entry points across the new independently linked modules. */
-    for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++)
+    for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         for (int menu = 0; menu <= 1; menu++) {
-            const char *modes = "agfvw bopc";
-            for (const char *mode = modes; *mode; mode++) {
-                if (*mode == ' ')
-                    continue;
-                reset(&m);
-                m.fail = 0;
-                session_init(&s, io, 170, 4, 1, 1, menu, (Language)lang);
-                rtbbs(&s)->presentation.pager_enabled = 0;
-                rtbbs(&s)->auth.password_mode = *mode;
-                strcpy(rtbbs(&s)->auth.old_password, "old-SeCrEt");
-                strcpy(rtbbs(&s)->auth.new_password, "new-SeCrEt");
-                reset(&m);
-                assert(session_line(&s, "/CANCEL", 7, 1000));
-                assert(!rtbbs(&s)->auth.password_mode && !s.core.pending && !s.core.closing);
-                assert(!strstr((char *)m.data, "old-SeCrEt") &&
-                       !strstr((char *)m.data, "new-SeCrEt"));
-                assert(s.core.auth_after ==
-                       ((menu && (*mode == 'a' || *mode == 'g')) ? 0u : 2000u));
-                if (*mode == 'o' || *mode == 'p' || *mode == 'c')
-                    assert(!rtbbs(&s)->auth.old_password[0] && !rtbbs(&s)->auth.new_password[0]);
-                session_dispose(&s);
-            }
+            cancel_secret_modes(&s, &m, io, lang, menu);
             reset(&m);
             session_init(&s, io, 171, 4, 1, 1, menu, (Language)lang);
             rtbbs(&s)->presentation.pager_enabled = 0;
@@ -6705,8 +6940,16 @@ int main(int argc, char **argv) {
                    !s.connection.zmodem);
             session_dispose(&s);
         }
+    }
     puts(
         "PASS: RAW/menu Japanese/English secret-dialog routing, editor precedence, stale completions and transfer/binary precedence");
+}
+
+static void typed_effects(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 180, 4, 1, 1, 0, LANGUAGE_EN);
     rtbbs(&s)->presentation.pager_enabled = 0;
@@ -6737,6 +6980,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: typed effects resist misleading display markers and preserve independent cursor/grants");
+}
+
+static void ui_identity_boundaries(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 190, 5, 1, 1, 0, LANGUAGE_EN);
     assert(session_line(&s, "LOGIN pendingname", 17, 7000));
@@ -6773,7 +7023,9 @@ int main(int argc, char **argv) {
     assert(!s.core.user && !s.core.username[0] && !s.core.member_level && !s.core.vault_grants[4]);
     session_dispose(&s);
     puts("PASS: UI routing cannot own identity/epoch/grants; unverified login remains separate");
+}
 
+static void adapter_navigation_tests(void) {
     service_menu_routes();
     filer_result_cursors();
     directory_pages();
@@ -6825,5 +7077,50 @@ int main(int argc, char **argv) {
     stream_controls();
     vs_page_progress();
     article_page_mapping();
+}
+
+int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
+        return session_disabled_test(argv[2], argv[3]);
+    }
+    if (argc == 3 && !strcmp(argv[1], "--session-seed")) {
+        return session_operations_test(argv[2], 0, 0, 0);
+    }
+    if (argc == 5 && !strcmp(argv[1], "--session-verify")) {
+        char *end;
+        unsigned long article = strtoul(argv[3], &end, 10);
+        assert(*argv[3] && !*end && article && article <= UINT32_MAX);
+        unsigned long mail = strtoul(argv[4], &end, 10);
+        assert(*argv[4] && !*end && mail && mail <= UINT32_MAX);
+        return session_operations_test(argv[2], 1, (uint32_t)article, (uint32_t)mail);
+    }
+    assert(argc == 1);
+    adapter_entry_tests();
+    linked_session_tests();
+    localized_report_failures();
+    telnet_negotiation();
+    terminal_line_input();
+    session_language_and_timers();
+    session_revocation();
+    password_change_routes();
+    session_paging_dimensions();
+    binary_io_deadlines();
+    partial_connector_blocks();
+    deferred_mail_delivery();
+    announcement_order();
+    connector_authorization();
+    draft_editor_history();
+    batch_transfer_receipts();
+    session_scan_boundaries();
+    article_result_transitions();
+    disconnect_snapshot();
+    mail_response_identity();
+    report_response_identity();
+    gather_response_identity();
+    application_review_routes();
+    secret_dialog_routes();
+    typed_effects();
+    ui_identity_boundaries();
+    adapter_navigation_tests();
     return 0;
 }

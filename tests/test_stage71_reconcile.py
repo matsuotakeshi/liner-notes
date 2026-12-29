@@ -1,12 +1,17 @@
 """Reconcile real public/private reservations, including a lost start reply."""
 
 from pathlib import Path
-import hashlib, json, subprocess, sys, tempfile
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector, MailConnector, RemoteError
 from transfer_spool import reconcile

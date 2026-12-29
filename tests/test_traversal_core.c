@@ -9,7 +9,7 @@
 static void navigation(void) {
     const uint32_t ids[] = {0, 1, 2, 50, 10000, CONTENT_ID_MAX - 1, CONTENT_ID_MAX};
     const uint32_t steps[] = {1, 2, 49, 10000, CONTENT_ID_MAX, CONTENT_ID_MAX + 1};
-    for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++)
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++) {
         for (int dir = 0; dir < 2; dir++) {
             uint32_t id = ids[i];
             ReaderPosition p = reader_move(READER_REPEAT, id, dir, 1);
@@ -26,6 +26,7 @@ static void navigation(void) {
                 assert(p.descending && p.cursor == (id > step ? id - step : 0));
             }
         }
+    }
     ReaderState a = {1, 1, 0}, b = a;
     reader_stop(&a, 1);
     assert(!a.active && !a.automatic && a.cancel_pending);
@@ -44,7 +45,7 @@ static void navigation(void) {
     reader_complete(&a, 1, 0, 0);
     assert(!a.active);
 }
-static void checkpoints(void) {
+static void checkpoint_commit_and_retry(void) {
     const char *kinds[] = {"ARTICLES", "ARTICLES ALL", "ARTICLES HERE",     "ARTICLES SUBTREE",
                            "MAIL",     "FILES",        "FILES tools/日本語"};
     const unsigned numbers[] = {0, 0, 0, 0, 1, 2, 2};
@@ -91,6 +92,9 @@ static void checkpoints(void) {
         assert(!c.active && !c.pending && !c.finished && !c.since && !c.until && !c.cursor &&
                c.automatic);
     }
+}
+
+static void checkpoint_isolation_and_parsing(void) {
     CheckTraversal a = {0}, b = {0};
     assert(check_traversal_select(&a, "ARTICLES HERE", 1) == 0);
     assert(check_traversal_select(&b, "ARTICLES SUBTREE", 2) == 0);
@@ -99,8 +103,9 @@ static void checkpoints(void) {
     check_traversal_page(&a, 1, 0);
     assert(!b.finished && b.until == 40 && !strcmp(b.key, "2:2"));
     const char *bad[] = {"articles", "ARTICLES OTHER", "FILES a|b", "FILES a\nb", "FILES a\177b"};
-    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++)
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         assert(check_traversal_select(&a, bad[i], 1) == 3);
+    }
     char path[56] = "FILES ";
     memset(path + 6, 'x', 48);
     path[54] = 0;
@@ -123,6 +128,11 @@ static void checkpoints(void) {
     assert(a.finished && !a.cursor);
     check_traversal_response(&a, "END NEXT 2147483647");
     assert(a.cursor == 2147483647u && !a.finished);
+}
+
+static void checkpoints(void) {
+    checkpoint_commit_and_retry();
+    checkpoint_isolation_and_parsing();
 }
 static void ordered_scans(void) {
     MmmScanCursor scan;

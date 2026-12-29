@@ -92,8 +92,9 @@ void session_rtbbs_cleanup(Session *s, int reason, int notify) {
         rtbbs(s)->presentation.menu_mode = 1;
         rtbbs(s)->presentation.ui.language = language;
         rtbbs(s)->presentation.ui.enabled = menu;
-        if (notify)
+        if (notify) {
             session_impl_emit(s, "ERR session revoked\r\n");
+        }
     }
 }
 static void notify(Session *s, MessageId id, uint32_t number, const char *body) {
@@ -101,15 +102,17 @@ static void notify(Session *s, MessageId id, uint32_t number, const char *body) 
     if (session_display_announcement(s, id, number, body, text, sizeof(text))) {
         /* The notification queue supplies the line ending. */
         size_t n = strlen(text);
-        if (n >= 2 && !strcmp(text + n - 2, "\r\n"))
+        if (n >= 2 && !strcmp(text + n - 2, "\r\n")) {
             text[n - 2] = 0;
+        }
         session_announce(s, text);
     }
 }
 static int notice(const Session *s, SessionNotice kind, unsigned number, uint64_t bytes,
                   uint64_t total, char *out, size_t size) {
-    if (session_rtbbs_display_available(s))
+    if (session_rtbbs_display_available(s)) {
         return session_display_terminal_notice(s, kind, number, bytes, total, out, size);
+    }
     /* RAW and connector clients retain their versioned wire responses. */
     const Ui *ui = &rtbbs_const(s)->presentation.ui;
     int ja = ui->language == LANGUAGE_JA, n;
@@ -249,8 +252,9 @@ void session_rtbbs_count_notice(Session *s, MessageId id, uint32_t count, uint32
         return;
     }
     if (session_rtbbs_display_available(s)) {
-        if (id == MSG_MAIL_ARRIVED)
+        if (id == MSG_MAIL_ARRIVED) {
             session_impl_queue_text(s, "\r\n");
+        }
         session_display_menu_or_notice(s, screen, &view);
     } else {
         char text[512];
@@ -267,9 +271,9 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         return;
     }
     if (rtbbs(s)->reading.reader.automatic && s->core.active && !s->core.pending) {
-        if (rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor)
+        if (rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor) {
             session_rtbbs_submit_scan(s, &rtbbs(s)->reading.scan);
-        else {
+        } else {
             rtbbs(s)->reading.reader.automatic = 0;
             session_impl_prompt(s);
         }
@@ -279,12 +283,13 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         now >= rtbbs(s)->editor.editor_deadline && !s->core.pending) {
         rtbbs(s)->editor.editor_upload = 0;
         rtbbs(s)->editor.editor_input = 0;
-        if (session_rtbbs_display_available(s))
+        if (session_rtbbs_display_available(s)) {
             session_display_menu_or_notice(s, DISPLAY_EDITOR_RECEIVE_COMPLETE, NULL);
-        else
+        } else {
             session_impl_queue_text(s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
                                            ? "受信終了。編集を続けられます。\r\n"
                                            : "Text received. Continue editing.\r\n");
+        }
         session_impl_prompt(s);
     }
     NotificationAudience audience = notification_audience(s);
@@ -335,21 +340,25 @@ void session_rtbbs_prepare_request(Session *s, OperationRequest *q) {
     if (q->op == BOARD_PREFERENCES) {
         session_impl_preferences_request(s, q);
     }
-    if (q != &rtbbs(s)->reading.scan)
+    if (q != &rtbbs(s)->reading.scan) {
         q->board = s->core.board;
-    if (q->op == 'Z' && q->until && rtbbs(s)->reading.check.active == 1)
+    }
+    if (q->op == 'Z' && q->until && rtbbs(s)->reading.check.active == 1) {
         q->board = rtbbs(s)->reading.check.board;
-    if (q->op == 'v')
+    }
+    if (q->op == 'v') {
         rtbbs(s)->presentation.ui.unread_root = q->number;
+    }
 }
 
 void session_impl_submit(Session *s, BoardRequest *q) {
     s->ui_binding.active->prepare_request(s, q);
     SessionOperationStatus result = session_submit(s, q);
-    if (result == SESSION_OPERATION_THROTTLED)
+    if (result == SESSION_OPERATION_THROTTLED) {
         session_impl_emit(s, "ERR try later\r\n");
-    else if (result == SESSION_OPERATION_LOGIN_REQUIRED)
+    } else if (result == SESSION_OPERATION_LOGIN_REQUIRED) {
         session_impl_emit(s, "ERR login required\r\n");
-    else if (result != SESSION_OPERATION_ACCEPTED)
+    } else if (result != SESSION_OPERATION_ACCEPTED) {
         session_impl_emit(s, "ERR board busy\r\n");
+    }
 }

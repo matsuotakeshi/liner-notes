@@ -449,7 +449,9 @@ class Diagnostics(unittest.TestCase):
 
 def real_accounts():
     """Only inside the disposable hosted Rocky container, never a host setup."""
-    import os, pwd, grp
+    import os
+    import pwd
+    import grp
 
     if (
         os.environ.get('CI_SELINUX_DISPOSABLE') != '1'
@@ -949,7 +951,8 @@ class ConfinedEntry(unittest.TestCase):
             trace.assert_not_called()
 
     def trace_error(self, filename, function, number, broken_log=False):
-        import contextlib, io
+        import contextlib
+        import io
 
         path = str(Path(self.entry.__file__).with_name(filename))
         code = compile(

@@ -90,8 +90,9 @@ static int apply(void *unused, const DurableRow *r) {
         return parse_options(r->text, p);
     }
     if (r->kind == 'D') {
-        if (*r->text || r->target == 1 || p->deleted)
+        if (*r->text || r->target == 1 || p->deleted) {
             return 0;
+        }
         p->deleted = 1;
         return 1;
     }
@@ -163,11 +164,14 @@ const char *policy_info(uint32_t b) {
     return boards[b].info;
 }
 int policy_locked(uint32_t b, uint32_t user) {
-    if (catalog_manage(b, user))
+    if (catalog_manage(b, user)) {
         return 0;
-    for (uint32_t p = b; p; p = catalog_parent(p))
-        if (boards[p].revision && (!unlocked || unlocked[p] != boards[p].revision))
+    }
+    for (uint32_t p = b; p; p = catalog_parent(p)) {
+        if (boards[p].revision && (!unlocked || unlocked[p] != boards[p].revision)) {
             return (int)p;
+        }
+    }
     return 0;
 }
 
@@ -223,11 +227,13 @@ int policy_delete(uint32_t b, uint32_t actor) {
     return append(b, actor, 'D', "");
 }
 int policy_settings(uint32_t b, BoardPolicySettings *out) {
-    if (!out)
+    if (!out) {
         return 0;
+    }
     memset(out, 0, sizeof(*out));
-    if (!catalog_exists(b) || policy_broken())
+    if (!catalog_exists(b) || policy_broken()) {
         return 0;
+    }
     const Policy *p = &boards[b];
     out->menu = p->menu;
     out->password_set = p->revision != 0;

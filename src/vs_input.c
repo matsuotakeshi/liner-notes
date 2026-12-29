@@ -80,56 +80,69 @@ VsEditInput vs_edit_parse(char *line, int confirming) {
 
 static int token(const char **p, char *out, size_t capacity) {
     size_t n = strcspn(*p, ";");
-    if (!n || n >= capacity)
+    if (!n || n >= capacity) {
         return 0;
-    for (size_t i = 0; i < n; i++)
-        if ((unsigned char)(*p)[i] < 32 || (*p)[i] == 127)
+    }
+    for (size_t i = 0; i < n; i++) {
+        if ((unsigned char)(*p)[i] < 32 || (*p)[i] == 127) {
             return 0;
+        }
+    }
     memcpy(out, *p, n);
     out[n] = 0;
     *p += n;
-    if (**p)
+    if (**p) {
         (*p)++;
+    }
     return 1;
 }
 
 VsDirect vs_direct(const char *line) {
     VsDirect out = {0};
     const unsigned char *command = (const unsigned char *)line + strspn(line, " \t");
-    if (letter(&command) != 'D')
+    if (letter(&command) != 'D') {
         return out;
+    }
     int separated = *command == ';';
-    if (separated)
+    if (separated) {
         command++;
+    }
     unsigned char key = letter(&command);
     if (key == 'J') {
         out.kind = VS_DIRECT_JUMP;
         return out;
     }
-    if (key != 'W' && key != 'R')
+    if (key != 'W' && key != 'R') {
         return out;
+    }
     const char *p = (const char *)command;
-    if (separated && *p++ != ';')
+    if (separated && *p++ != ';') {
         return out;
-    if (!token(&p, out.board, sizeof(out.board)))
+    }
+    if (!token(&p, out.board, sizeof(out.board))) {
         return out;
+    }
     if (key == 'R') {
         char id[12];
-        if (!token(&p, id, sizeof(id)))
+        if (!token(&p, id, sizeof(id))) {
             return out;
+        }
         for (const char *d = id; *d; d++) {
-            if (*d < '0' || *d > '9' || out.parent > (2147483646u - (unsigned)(*d - '0')) / 10)
+            if (*d < '0' || *d > '9' || out.parent > (2147483646u - (unsigned)(*d - '0')) / 10) {
                 return (VsDirect){0};
+            }
             out.parent = out.parent * 10 + (unsigned)(*d - '0');
         }
-        if (!out.parent)
+        if (!out.parent) {
             return (VsDirect){0};
+        }
         if (!(command_ascii_upper((unsigned char)p[0]) == 'Y' && p[1] == 0) &&
             !token(&p, out.title, sizeof(out.title))) {
             return (VsDirect){0};
         }
-    } else if (!token(&p, out.title, sizeof(out.title)))
+    } else if (!token(&p, out.title, sizeof(out.title))) {
         return (VsDirect){0};
+    }
     if (command_ascii_upper((unsigned char)*p) != 'Y' || p[1]) {
         return (VsDirect){0};
     }

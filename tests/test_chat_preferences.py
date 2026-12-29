@@ -1,10 +1,16 @@
 """Durable chat controls, shared account state and journal failure behavior."""
 
-import os, pathlib, signal, struct, subprocess, sys, tempfile
+import os
+import pathlib
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
 from test_board import Server
 from test_runtime import Client
-from test_members import auth, PASSWORD
-from test_chat import join, until
+from test_members import auth
+from test_chat import join
 from test_talk import command, roster
 from test_chat_controls import settings
 
@@ -32,6 +38,7 @@ def run(binary):
             clients = [a, b, c, b2]
             bid = b.greeting.split()[1].decode()
             b2id = b2.greeting.split()[1].decode()
+            assert bid != b2id, 'two logins for bob must have distinct connection IDs'
             for x in clients:
                 roster(x)
             settings(b, '/MUTE alice')

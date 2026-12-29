@@ -1,7 +1,12 @@
 """Build a fresh, isolated chroot for 0.73 package lifecycle tests only."""
 
 from pathlib import Path
-import hashlib, json, os, shutil, subprocess, time
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import time
 
 base = Path(__file__).resolve().parents[1]
 assert base == Path('/home/takeshi/liner-notes-release74-20261104') and os.getuid() == 0

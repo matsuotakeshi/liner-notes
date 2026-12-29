@@ -507,23 +507,7 @@ static void check_editor_ranges(void) {
     assert(!mmm_range("$", 0, &first, &last, &except, &tail));
 }
 
-int main(void) {
-    check_editor_commands();
-    check_editor_ranges();
-    check_mash_aliases();
-    check_scanlist_update();
-    check_filer_commands();
-    check_filer_limits();
-    check_mail_numbers();
-    check_reader_keys();
-    check_stream_keys();
-    check_number_fields();
-    check_number_modes();
-    check_command_arguments();
-    check_personal_commands();
-    check_personal_size();
-    check_main_choices();
-    check_extensions();
+static void check_mash_menu_and_wire(void) {
     MashInput wire = mash_parse("  !\t12 Keep My Case");
     assert(wire.command == MASH_WIRE && !strcmp(wire.argument, "12 Keep My Case"));
     assert(mash_parse("!uname -a").command == MASH_UNKNOWN);
@@ -536,6 +520,9 @@ int main(void) {
     assert(!strcmp(mash_menu_command(0, 14), "talk -n"));
     assert(!mash_menu_command(0, 11) && !mash_menu_command(0, UINT32_MAX));
     assert(!strcmp(mash_menu_command(1, 4), "games") && !mash_menu_command(1, 5));
+}
+
+static void check_command_availability(void) {
     assert(parse("bbs", 1).command == MMM_UNKNOWN);
     assert(parse("notes", 0).command == MMM_UNKNOWN);
     assert(parse("mail", 0).command == MMM_UNKNOWN);
@@ -557,6 +544,9 @@ int main(void) {
     assert(open.command == MMM_OPEN && !strcmp(open.argument, "-i Music.Synth"));
     assert(parse("open -?", 1).usage);
     assert(parse("4294967296", 1).command == MMM_UNKNOWN);
+}
+
+static void check_open_options(void) {
     MmmOpen spec;
     char open_new[] = "-S @Synth", open_or[] = "-x\tRetro music", open_bad[] = "-s -x #3",
          single[] = "-i -b42 #3";
@@ -573,6 +563,9 @@ int main(void) {
     assert(mmm_open_parse(continuous_all, &spec) && spec.continuous && spec.all);
     assert(!mmm_open_parse(all_only, &spec));
     assert(!mmm_open_parse(conflicting, &spec));
+}
+
+static void check_scan_targets(void) {
     MmmScanTargets scan;
     char ordered[] = "  #3\t@Synth 7 ", invalid[] = "#3 @ #2";
     assert(mmm_scanlist_parse(ordered, &scan) && scan.count == 3 && scan.targets[0].board == 3 &&
@@ -584,6 +577,9 @@ int main(void) {
     assert(scan.targets[1].mode == MMM_SCAN_INDEX && scan.targets[1].board == 7);
     assert(scan.targets[2].exclude && scan.targets[2].board == 2);
     assert(!mmm_scanlist_parse(bad_mode, &scan));
+}
+
+static void check_range_transforms(void) {
     uint32_t first, last;
     int except;
     const char *rest;
@@ -600,7 +596,9 @@ int main(void) {
     assert(editor_apply(&doc, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK);
     assert(editor_transform(&doc, 2, 2, 1, NULL, NULL) == EDITOR_OK);
     assert(!strcmp(body, "alpha def\r\n"));
+}
 
+static void check_terminal_key_mode(void) {
     Terminal term;
     assert(terminal_init(&term, TERMINAL_PLAIN, sink, NULL));
     term.keys = 1;
@@ -614,5 +612,31 @@ int main(void) {
     assert(!terminal_receive(&term, '\n', 0));
     assert(!terminal_receive(&term, 'a', 1));
     assert(terminal_receive(&term, '\r', 1) == TERMINAL_LINE && term.size == 1);
+}
+
+int main(void) {
+    check_editor_commands();
+    check_editor_ranges();
+    check_mash_aliases();
+    check_scanlist_update();
+    check_filer_commands();
+    check_filer_limits();
+    check_mail_numbers();
+    check_reader_keys();
+    check_stream_keys();
+    check_number_fields();
+    check_number_modes();
+    check_command_arguments();
+    check_personal_commands();
+    check_personal_size();
+    check_main_choices();
+    check_extensions();
+    check_mash_menu_and_wire();
+    check_command_availability();
+    check_open_options();
+    check_scan_targets();
+    check_range_transforms();
+
+    check_terminal_key_mode();
     return 0;
 }

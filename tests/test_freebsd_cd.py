@@ -11,9 +11,10 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'ci')]
+sys.path.insert(0, str(ROOT / 'ci'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 import deploy_policy as policy
 import deploy_release as controller
 from deploy_transaction import rollout

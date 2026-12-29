@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import signal
 import subprocess
 import sys
 import tarfile
@@ -20,8 +19,8 @@ from unittest.mock import Mock, patch
 
 
 import yaml
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import (
     all_passed,
@@ -705,13 +704,13 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(all_passed(good, targets, SHA))
         for bad in (good[:-1], good + [good[0]], [good[0], good[0], good[2]]):
             self.assertFalse(all_passed(bad, targets, SHA))
-        for patch in (
+        for overrides in (
             {"status": "failed"},
             {"status": "cancelled"},
             {"status": "skipped"},
             {"source_sha": "b" * 40},
         ):
-            self.assertFalse(all_passed([dict(good[0], **patch), *good[1:]], targets, SHA))
+            self.assertFalse(all_passed([dict(good[0], **overrides), *good[1:]], targets, SHA))
 
     def test_worker_receipt_must_match_exact_os_commit_and_success(self):
         with tempfile.TemporaryDirectory() as folder:

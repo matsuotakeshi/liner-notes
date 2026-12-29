@@ -10,8 +10,9 @@ int terminal_init(Terminal *t, TerminalMode mode, ByteSink write, void *context)
     return mode != TERMINAL_TELNET || telnet_init(&t->telnet, write, context);
 }
 int terminal_write(Terminal *t, const unsigned char *data, size_t size) {
-    if (t->binary && !terminal_binary_ready(t))
+    if (t->binary && !terminal_binary_ready(t)) {
         return 0;
+    }
     return t->mode == TERMINAL_TELNET ? telnet_write(&t->telnet, data, size)
                                       : t->write(t->context, data, size);
 }
@@ -25,42 +26,47 @@ void terminal_dispose(Terminal *t) {
     OPENSSL_cleanse(t, sizeof(*t));
 }
 void terminal_set_text_encoding(Terminal *t, int enabled) {
-    if (t->text_encoding != enabled)
+    if (t->text_encoding != enabled) {
         terminal_clear(t);
+    }
     t->text_encoding = enabled;
 }
 static int legacy_text(const Terminal *t) {
     return t->text_encoding && t->charset.encoding != CHARSET_UTF8 && !t->binary;
 }
 int terminal_write_text(Terminal *t, const unsigned char *data, size_t size) {
-    if (!legacy_text(t))
+    if (!legacy_text(t)) {
         return terminal_write(t, data, size);
+    }
 
     unsigned char output[1024];
     size_t used = 0;
     while (size) {
         if (used > sizeof(output) - 8) {
-            if (!terminal_write(t, output, used))
+            if (!terminal_write(t, output, used)) {
                 return 0;
+            }
             used = 0;
         }
         if (*data < 128) {
             /* ANSI and line controls are ASCII and pass through verbatim. */
             output[used++] = *data++;
             size--;
-        } else
+        } else {
             used += terminal_charset_print(&t->charset, &data, &size, output + used);
+        }
     }
     return !used || terminal_write(t, output, used);
 }
 static unsigned erase_span_width(const unsigned char *p, size_t n) {
     unsigned cp = p[0];
-    if (n >= 2 && (p[0] & 0xe0) == 0xc0)
+    if (n >= 2 && (p[0] & 0xe0) == 0xc0) {
         cp = ((p[0] & 31) << 6) | (p[1] & 63);
-    else if (n >= 3 && (p[0] & 0xf0) == 0xe0)
+    } else if (n >= 3 && (p[0] & 0xf0) == 0xe0) {
         cp = ((p[0] & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63);
-    else if (n >= 4 && (p[0] & 0xf8) == 0xf0)
+    } else if (n >= 4 && (p[0] & 0xf8) == 0xf0) {
         cp = ((p[0] & 7) << 18) | ((p[1] & 63) << 12) | ((p[2] & 63) << 6) | (p[3] & 63);
+    }
     return terminal_erase_width(cp);
 }
 static int erase(Terminal *t, int echo) {
@@ -68,11 +74,13 @@ static int erase(Terminal *t, int echo) {
         terminal_charset_reset(&t->charset);
         return 1;
     }
-    if (!t->size)
+    if (!t->size) {
         return 1;
+    }
     size_t start = t->size - 1;
-    while (start && ((unsigned char)t->line[start] & 0xc0) == 0x80)
+    while (start && ((unsigned char)t->line[start] & 0xc0) == 0x80) {
         start--;
+    }
     unsigned width = erase_span_width((unsigned char *)t->line + start, t->size - start);
     OPENSSL_cleanse(t->line + start, t->size - start);
     t->size = start;

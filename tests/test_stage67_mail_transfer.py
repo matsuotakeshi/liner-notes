@@ -1,13 +1,18 @@
 """Actual selected-protocol mail payloads, with public vault disabled."""
 
-import pathlib, sys, tempfile, subprocess, shlex, hashlib
+import pathlib
+import sys
+import tempfile
+import shlex
+import hashlib
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import MailConnector, RemoteError
 from test_zmodem_mail import MailCommands

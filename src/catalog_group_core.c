@@ -34,8 +34,9 @@ static CatalogGroupOutcome authorize(const CatalogActor *actor) {
 CatalogGroupOutcome catalog_group_delegate(const CatalogActor *actor, uint32_t board,
                                            unsigned group) {
     CatalogGroupOutcome result = authorize(actor);
-    if (result != GROUP_CORE_OK)
+    if (result != GROUP_CORE_OK) {
         return result;
+    }
     if (!catalog_exists(board) || group > GROUP_NUMBER_MAX ||
         (group && !catalog_group(board, group))) {
         return GROUP_CORE_INVALID;
@@ -46,24 +47,28 @@ CatalogGroupOutcome catalog_group_delegate(const CatalogActor *actor, uint32_t b
 }
 CatalogGroupOutcome catalog_group_move(const CatalogActor *actor, uint32_t board, unsigned from,
                                        unsigned to, CatalogGroupChange *out) {
-    if (!out)
+    if (!out) {
         return GROUP_CORE_INVALID;
+    }
     memset(out, 0, sizeof(*out));
     CatalogGroupOutcome result = authorize(actor);
-    if (result != GROUP_CORE_OK)
+    if (result != GROUP_CORE_OK) {
         return result;
+    }
     if (!catalog_exists(board) || !group_move_valid(from, to) || !catalog_group(board, from)) {
         return GROUP_CORE_INVALID;
     }
     uint32_t total = members_count();
-    if (total > MEMBER_MAX)
+    if (total > MEMBER_MAX) {
         return GROUP_CORE_MEMBER_STORAGE;
+    }
     /* Recovery must never inherit an intent that requires truncating an ACL. */
     if (!catalog_group_move_fits(board, from, to)) {
         return GROUP_CORE_INVALID;
     }
-    if (!catalog_group_repository_move(actor->user, board, from, to))
+    if (!catalog_group_repository_move(actor->user, board, from, to)) {
         return GROUP_CORE_SETTINGS_STORAGE;
+    }
     *out = group_epoch_advance(GROUP_EPOCH_ALL, total, actor->user);
     return GROUP_CORE_OK;
 }

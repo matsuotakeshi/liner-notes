@@ -13,9 +13,11 @@ import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / 'ci'), str(ROOT / 'scripts')]
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'ci'))
+sys.path.insert(0, str(ROOT))
 from test_board import Server
 from selinux_native import (
     bbs_probe,

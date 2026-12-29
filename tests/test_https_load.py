@@ -4,12 +4,21 @@ Creates synthetic data, checks TLS/size/SHA256, and records responsiveness.
 Run on a disposable Linux test host with httpd/mod_ssl installed, as root.
 """
 
-import argparse, asyncio, base64, hashlib, json, os, socket, ssl, subprocess, sys, time
+import argparse
+import asyncio
+import base64
+import hashlib
+import json
+import socket
+import ssl
+import subprocess
+import sys
+import time
 from pathlib import Path
 import aiohttp
 from aiohttp import web
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
@@ -192,7 +201,9 @@ async def exercise(a):
                 await asyncio.sleep(0.25)
 
         monitor = asyncio.create_task(monitoring())
-        encode = lambda s: base64.b64encode(s.encode()).decode()
+
+        def encode(s):
+            return base64.b64encode(s.encode()).decode()
 
         async def upload(i, c):
             t = time.monotonic()

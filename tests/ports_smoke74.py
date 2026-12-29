@@ -1,7 +1,11 @@
 """Executed inside the private package chroot; uses disposable BBS data."""
 
 from pathlib import Path
-import os, pwd, sys, subprocess, tempfile
+import os
+import pwd
+import sys
+import subprocess
+import tempfile
 
 sys.path.insert(0, '/usr/local/share/liner-notes/scripts')
 from test_board import Server, post, read

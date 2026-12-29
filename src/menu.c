@@ -160,8 +160,9 @@ int banner_load(const char *path) {
     banner[0] = 0;
     FILE *f = fopen(path, "rb");
     have_banner = f != NULL;
-    if (!f)
+    if (!f) {
         return errno == ENOENT;
+    }
     unsigned char input[4097];
     return read_document(f, input, sizeof(input), banner, sizeof(banner), DOCUMENT_LEGACY_BANNER);
 }
@@ -178,15 +179,20 @@ int help_explicit(void) {
     return explicit_help;
 }
 const char *help_text(Language language, const char *topic) {
-    if (language < 0 || language >= LANGUAGE_COUNT)
+    if (language < 0 || language >= LANGUAGE_COUNT) {
         return NULL;
-    if (!*topic)
+    }
+    if (!*topic) {
         topic = "INDEX";
-    if (!strcmp(topic, "TALK"))
+    }
+    if (!strcmp(topic, "TALK")) {
         topic = "CHAT";
-    for (unsigned i = 0; i < HELP_TOPICS; i++)
-        if (!strcmp(topic, help_topics[i]))
+    }
+    for (unsigned i = 0; i < HELP_TOPICS; i++) {
+        if (!strcmp(topic, help_topics[i])) {
             return helps[language][i][0] ? helps[language][i] : NULL;
+        }
+    }
     return NULL;
 }
 static int load_topic(const char *directory, int required, Language language, unsigned i) {
@@ -264,12 +270,14 @@ int site_load(const char *info, const char *bye) {
 
 static char hourly_messages[24][8192];
 const char *hourly_greeting(unsigned hour) {
-    if (hour > 23)
+    if (hour > 23) {
         return "";
+    }
     for (unsigned i = 0; i < 24; i++) {
         unsigned h = (hour + 24 - i) % 24;
-        if (*hourly_messages[h])
+        if (*hourly_messages[h]) {
             return hourly_messages[h];
+        }
     }
     return "";
 }
@@ -304,12 +312,14 @@ int login_text_load(const char *directory) {
     const char *names[] = {"welcome.txt", "systemnews.txt", "birthday.txt"};
     for (unsigned i = 0; i < 3; i++) {
         char path[4096];
-        if (snprintf(path, sizeof(path), "%s/%s", directory, names[i]) >= (int)sizeof(path))
+        if (snprintf(path, sizeof(path), "%s/%s", directory, names[i]) >= (int)sizeof(path)) {
             return 0;
+        }
         FILE *f = fopen(path, "rb");
         if (!f) {
-            if (errno == ENOENT)
+            if (errno == ENOENT) {
                 continue;
+            }
             return 0;
         }
         unsigned char input[4097];

@@ -31,15 +31,17 @@ ssize_t write(int fd, const void *data, size_t size) {
         if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
             off_t pos = lseek(fd, 0, SEEK_CUR);
             int flags = fcntl(fd, F_GETFL);
-            if (flags >= 0 && (flags & O_APPEND))
+            if (flags >= 0 && (flags & O_APPEND)) {
                 pos = st.st_size;
+            }
             if (pos >= 0) {
                 if ((uint64_t)pos >= ceiling) {
                     errno = EFBIG;
                     return -1;
                 }
-                if (size > ceiling - (uint64_t)pos)
+                if (size > ceiling - (uint64_t)pos) {
                     size = (size_t)(ceiling - (uint64_t)pos);
+                }
             }
         }
     }

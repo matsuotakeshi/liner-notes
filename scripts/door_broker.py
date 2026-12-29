@@ -6,7 +6,17 @@ UID. Its live socket owns authorization lifetime. Consumer UIDs are dedicated
 game servers. A TCP listener and unauthenticated protocol are not provided.
 """
 
-import argparse, asyncio, contextlib, ctypes, json, os, signal, socket, stat, struct, sys
+import argparse
+import asyncio
+import contextlib
+import ctypes
+import json
+import os
+import signal
+import socket
+import stat
+import struct
+import sys
 from pathlib import Path
 from door_broker_core import Broker, Denied, identity, positive
 

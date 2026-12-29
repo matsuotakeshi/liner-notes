@@ -1,7 +1,10 @@
 """Case-aware Telnet UI, preserved content/secrets, board management and admin idle."""
 
-import pathlib, sys, tempfile, time, socket
-from test_board import Server, post
+import pathlib
+import sys
+import tempfile
+import time
+from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_stage58 import cmd

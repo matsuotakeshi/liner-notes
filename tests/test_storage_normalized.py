@@ -1,12 +1,124 @@
 """Real C-created schema-5 records, independent Python export and atomic copy."""
 
 from pathlib import Path
-import contextlib, hashlib, io, os, sqlite3, subprocess, sys, tempfile, unittest
+import contextlib
+import io
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
-import database_tools, normalized_fields, structured_db
+import database_tools
+import normalized_fields
+import notes_compact
+import structured_db
+
+
+class LogicalExport(unittest.TestCase):
+    """Exercise the Python exporter without a native fixture generator."""
+
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript(
+            """
+            CREATE TABLE storage_meta(id, version);
+            INSERT INTO storage_meta VALUES(1,5);
+            CREATE TABLE mail_records(stream,offset,length,record_id,parent_id,actor_id,
+                recipient_id,created_at,title,body,login,salt,password_hash,attributes,
+                event_type,sender_id);
+            CREATE TABLE mail_format(stream,offset,draft_consumed,attachment_count,sequence,checksum);
+            CREATE TABLE mail_attachments(stream,offset,ordinal,file_id);
+            """
+        )
+
+    def add_mail(self, offset, ident):
+        # A compact 'u' row with a one-byte body and two attachments in wire order.
+        data = bytearray(133)
+        data[0] = ord('u')
+        data[2] = 2
+        for pos, value in ((8, ident), (12, 2), (16, 3), (20, 4), (32, 1), (36, 5), (40, 1)):
+            notes_compact.put(data, pos, value)
+        data[124] = ord('a')
+        notes_compact.put(data, 125, 11)
+        notes_compact.put(data, 129, 7)
+        wire = notes_compact.sealed(data)
+        self.db.execute(
+            "INSERT INTO mail_records VALUES(1,?,?,?,0,2,4,?,'','a','','','',x'',?,3)",
+            (offset, len(wire), ident, 2**32 + 5, ord('u')),
+        )
+        self.db.execute(
+            'INSERT INTO mail_format VALUES(1,?,0,2,0,?)',
+            (offset, int.from_bytes(wire[-4:], 'little')),
+        )
+        self.db.executemany(
+            'INSERT INTO mail_attachments VALUES(1,?,?,?)', [(offset, 1, 7), (offset, 0, 11)]
+        )
+        return wire
+
+    def test_schema_four_and_five_export_identical_mail(self):
+        expected = b'LNMAIL01' + self.add_mail(8, 1)
+        for version in (5, 4):
+            with self.subTest(version=version):
+                if version == 4:
+                    self.db.execute('UPDATE storage_meta SET version=4')
+                    self.db.execute(
+                        'UPDATE mail_records SET attributes=?', (expected[8:52] + expected[-4:],)
+                    )
+                output = io.BytesIO()
+                structured_db.export(self.db, 1, 2, b'LNMAIL01', len(expected), output)
+                self.assertEqual(output.getvalue(), expected)
+
+    def test_corrupt_second_row_is_not_written(self):
+        prefix = b'LNMAIL01' + self.add_mail(8, 1)
+        offset = len(prefix)
+        total = offset + len(self.add_mail(offset, 2))
+        self.db.commit()
+        for update, reason in (
+            ('mail_records SET record_id=4294967296', 'normalized identity'),
+            ('mail_records SET sender_id=1.0', 'normalized identity'),
+            ('mail_records SET created_at=-1', 'normalized timestamp'),
+            ('mail_records SET event_type=256', 'normalized event'),
+            ("mail_records SET attributes=x'00'", 'Duplicated normalized'),
+            ('mail_format SET sequence=2.5', 'normalized field'),
+            ('mail_format SET attachment_count=17', 'attachment count'),
+            ('mail_attachments SET ordinal=2', 'attachment relationship'),
+            ('mail_format SET checksum=checksum+1', 'checksum mismatch'),
+        ):
+            with self.subTest(update=update):
+                self.db.execute(f'UPDATE {update} WHERE offset=?', (offset,))
+                output = io.BytesIO()
+                with self.assertRaisesRegex(ValueError, reason):
+                    structured_db.export(self.db, 1, 2, b'LNMAIL01', total, output)
+                self.assertEqual(output.getvalue(), prefix)
+                self.db.rollback()
+
+    def test_fixed_event_sizes_and_checksum_boundary(self):
+        for kind, length in ((4, 4096), (15, 32), (16, 512)):
+            with self.subTest(kind=kind):
+                data = bytearray(length - 4)
+                data[0] = ord('E')
+                notes_compact.put(data, 4, 1)
+                wire = notes_compact.sealed(data)
+                checksum = int.from_bytes(wire[-4:], 'little')
+                row = [1, 8, ord('E'), 1, 0, 0, 0, b'', checksum, 0, 0]
+                self.assertEqual(structured_db.event_encode(kind, row), wire)
+                row[8] ^= 1
+                with self.assertRaisesRegex(ValueError, 'Event checksum mismatch'):
+                    structured_db.event_encode(kind, row)
+
+    def test_vault_integer_inputs_exclude_booleans(self):
+        for value in (True, 1.0, '1'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'vault fields'):
+                structured_db.vault_encode(
+                    (ord('A'), value, 0, 0, bytes(32), '', '', '', '', '', '', b'')
+                )
 
 
 class Normalized(unittest.TestCase):

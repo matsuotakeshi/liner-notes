@@ -1,0 +1,145 @@
+"""Check the member journal API contract against C declarations and generated documentation."""
+
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+import xml.etree.ElementTree as ET
+
+import c_metrics
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCES = ("members.h", "member_journal.h", "member_index.h", "member_snapshot.c")
+COMPACTION = {
+    "members_compact",
+    "snapshot_account",
+    "snapshot_member_state",
+    "member_journal_write_row",
+}
+
+
+def has_text(element):
+    return element is not None and bool("".join(element.itertext()).strip())
+
+
+def check_function(function):
+    """Check documented parameter names, descriptions and return contracts in the XML."""
+    name = function.findtext("name")
+    if not has_text(function.find("briefdescription")):
+        raise ValueError(f"{name}: missing brief")
+    parameters = [
+        param.findtext("declname")
+        for param in function.findall("param")
+        if param.findtext("type") != "void" or param.find("declname") is not None
+    ]
+    documented = []
+    for item in function.findall(".//parameterlist[@kind='param']/parameteritem"):
+        if not has_text(item.find("parameterdescription")):
+            raise ValueError(f"{name}: empty parameter description")
+        documented.extend(node.text for node in item.findall("parameternamelist/parametername"))
+    if not all(parameters) or not all(documented) or sorted(parameters) != sorted(documented):
+        raise ValueError(f"{name}: expected parameters {parameters}, documented {documented}")
+    returns = function.findall(".//simplesect[@kind='return']")
+    returns.extend(function.findall(".//parameterlist[@kind='retval']//parameterdescription"))
+    if function.findtext("type") != "void" and (not returns or not all(map(has_text, returns))):
+        raise ValueError(f"{name}: missing return value")
+
+
+def expected_functions(parser, path):
+    functions, declarations, warnings = c_metrics.measure(
+        parser, path.read_bytes(), path.suffix == ".h"
+    )
+    if any(kind != "C-block" for kind, _ in warnings):
+        raise ValueError(f"{path}: cannot establish the declaration inventory")
+    return {name for kind, _, name in declarations if kind == "prototype"} | {
+        name for name, *_ in functions
+    }
+
+
+def check_links(sections, targets):
+    """The journal's @see entries link to documented functions in this set."""
+    for section in sections:
+        links = section.findall(".//ref")
+        if not links or any(link.get("refid") not in targets for link in links):
+            raise ValueError(f"unresolved API reference: {''.join(section.itertext()).strip()}")
+
+
+def check_file(output, refid, expected, targets):
+    """Require the generated file page as well as the functions it should document."""
+    if not (output / "html" / f"{refid}.html").is_file():
+        raise ValueError(f"{refid}: missing HTML page")
+    document = ET.parse(output / "xml" / f"{refid}.xml")
+    functions = document.findall(".//memberdef[@kind='function']")
+    missing = expected - {function.findtext("name") for function in functions}
+    if missing:
+        raise ValueError(f"{refid}: missing functions {sorted(missing)}")
+    check_links(document.findall(".//simplesect[@kind='see']"), targets)
+    for function in functions:
+        check_function(function)
+
+
+def check_graph(html):
+    """Accept different Doxygen anchor hashes and Graphviz line breaks."""
+    for path in html.glob("*_cgraph.svg"):
+        graph = ET.parse(path)
+        labels = {
+            group.findtext("{*}title"): "".join(
+                node.text or "" for node in group.findall(".//{*}text")
+            )
+            for group in graph.findall(".//{*}g[@class='node']")
+        }
+        children = set()
+        for edge in graph.findall(".//{*}g[@class='edge']"):
+            source, _, target = edge.findtext("{*}title", "").partition("->")
+            if labels.get(source) == "members_compact":
+                children.add(labels.get(target))
+        if COMPACTION - {"members_compact"} <= children:
+            return
+    raise ValueError("missing compaction SVG call graph")
+
+
+def verify(output):
+    index = ET.parse(output / "xml" / "index.xml")
+    files = {
+        item.findtext("name"): item.attrib["refid"]
+        for item in index.findall("compound[@kind='file']")
+    }
+    targets = {item.attrib["refid"] for item in index.findall(".//member[@kind='function']")}
+    parser = c_metrics.new_parser()
+    symbols = set()
+    for name in SOURCES:
+        if name not in files:
+            raise ValueError(f"{name}: missing from documentation")
+        expected = expected_functions(parser, ROOT / "src" / name)
+        # Doxygen may coalesce the definition with its documented public declaration.
+        required = expected
+        if name == "member_snapshot.c" and "members_compact" in symbols:
+            required = expected - {"members_compact"}
+        check_file(output, files[name], required, targets)
+        symbols.update(expected)
+    check_graph(output / "html")
+    print(f"Member journal API: {len(symbols)} functions, HTML, XML and compaction graph verified")
+
+
+def main():
+    """Build from scratch so a stale graph or XML file cannot satisfy the checks."""
+    artifacts = ROOT / "build" / "quality"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    config = (ROOT / "Doxyfile").read_text(encoding="utf-8")
+    with TemporaryDirectory(dir=artifacts.parent) as scratch:
+        output = Path(scratch) / "api"
+        subprocess.run(
+            ["doxygen", "-"],
+            input=config + f"\nOUTPUT_DIRECTORY = {output.relative_to(ROOT).as_posix()}\n",
+            encoding="utf-8",
+            check=True,
+            cwd=ROOT,
+            timeout=120,
+        )
+        verify(output)
+        archive = shutil.make_archive(str(Path(scratch) / "member-api"), "zip", output)
+        Path(archive).replace(artifacts / "member-api.zip")
+
+
+if __name__ == "__main__":
+    main()

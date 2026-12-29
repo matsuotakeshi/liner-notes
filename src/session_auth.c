@@ -46,10 +46,11 @@ int session_impl_application_input(Session *s, char *line) {
             session_impl_emit(s, "PASSWORD\r\n");
             break;
         case APPLICATION_CONFIRM_PROMPT:
-            if (session_rtbbs_display_available(s))
+            if (session_rtbbs_display_available(s)) {
                 session_display_menu_or_notice(s, DISPLAY_AUTH_APPLICATION_CONFIRM, NULL);
-            else
+            } else {
                 session_impl_queue_text(s, "Y / E / /CANCEL > ");
+            }
             break;
         case APPLICATION_INVALID:
             session_impl_emit(s, "ERR application value\r\n");
@@ -60,13 +61,14 @@ int session_impl_application_input(Session *s, char *line) {
             break;
         case APPLICATION_REVIEW:
             session_impl_queue_text(s, rtbbs(s)->auth.application.body);
-            if (session_rtbbs_display_available(s))
+            if (session_rtbbs_display_available(s)) {
                 session_display_menu_or_notice(s, DISPLAY_AUTH_APPLICATION_REVIEW, NULL);
-            else
+            } else {
                 session_impl_queue_text(
                     s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
                            ? "この内容で申請しますか？ Y:確定 E:入力し直す /CANCEL:中止 > "
                            : "Submit these details? Y:confirm E:edit /CANCEL:abort > ");
+            }
             break;
         default:
             break;
@@ -299,8 +301,9 @@ int session_impl_account_command(Session *s, char *line) {
             session_impl_emit(s, "ERR username\r\n");
             return 1;
         }
-        if (automatic && session_rtbbs_display_available(s))
+        if (automatic && session_rtbbs_display_available(s)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_AUTO, NULL);
+        }
         strcpy(rtbbs(s)->auth.login, automatic ? "" : name);
         if (line[0] == 'R' && members_detailed_form()) {
             application_form_begin(&rtbbs(s)->auth.application);
@@ -310,9 +313,9 @@ int session_impl_account_command(Session *s, char *line) {
         rtbbs(s)->auth.password_mode = line[0] == 'L' ? 'a' : 'g';
         session_impl_emit(s, "PASSWORD\r\n");
     } else if (!strcmp(line, "ACCOUNT")) {
-        if (!s->core.user)
+        if (!s->core.user) {
             session_impl_emit(s, "ERR login required\r\n");
-        else {
+        } else {
             snprintf(out, sizeof(out), "ACCOUNT %u %s\r\n", s->core.user, s->core.username);
             session_impl_emit(s, out);
         }
@@ -328,8 +331,9 @@ int session_impl_account_command(Session *s, char *line) {
             return 1;
         }
         session_impl_emit(s, "LOGGED OUT\r\n");
-    } else
+    } else {
         return 0;
+    }
     return 1;
 }
 
@@ -348,19 +352,22 @@ int session_impl_authentication_result(Session *s, const BoardResult *completion
         rtbbs(s)->editor.editor_line = loaded.editor;
         rtbbs(s)->editor.editor_numbers = (int)loaded.line_numbers;
         s->connection.transfer_protocol = loaded.transfer_protocol;
-        if (completion->columns && completion->rows)
+        if (completion->columns && completion->rows) {
             session_dimensions(s, loaded.columns, loaded.rows);
+        }
     }
-    if (completion->auth > 0)
+    if (completion->auth > 0) {
         session_display_restore_language(s, completion->display_language,
                                          &rtbbs(s)->presentation.ui.language);
+    }
     if (completion->auth) {
         session_impl_selection_reset(s);
         mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);
         notification_mail_reset(&rtbbs(s)->conversation.notifications);
     }
-    if (completion->auth > 0)
+    if (completion->auth > 0) {
         session_mail_notify_result(s, completion);
+    }
     if (completion->auth > 0) {
         rtbbs(s)->presentation.menu_mode = completion->menu_mode;
         rtbbs(s)->presentation.menu_shown = 0;
@@ -375,8 +382,9 @@ int session_impl_authentication_result(Session *s, const BoardResult *completion
             session_display_station(s, (DisplayScreen)(DISPLAY_GREETING_00 + hour),
                                     hourly_greeting(hour));
         }
-        if (completion->birthday)
+        if (completion->birthday) {
             session_display_station(s, DISPLAY_BIRTHDAY, login_text(2));
+        }
     }
     if (completion->auth > 0 || completion->preferences) {
         PreferenceValues values = session_impl_session_preferences(s);
@@ -403,10 +411,11 @@ int session_impl_account_flags_result(Session *s, const BoardResult *completion,
         rtbbs(s)->auth.password_mode = 'p';
     }
     if (completion->auth > 0 && rtbbs(s)->presentation.ui.enabled && s->core.admin) {
-        if (session_rtbbs_display_available(s))
+        if (session_rtbbs_display_available(s)) {
             session_display_menu_or_notice(s, DISPLAY_RT_LOGIN_ADMIN, NULL);
-        else
+        } else {
             session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_MENU_ADMIN));
+        }
     }
 
     return 0;

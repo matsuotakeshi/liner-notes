@@ -72,14 +72,16 @@ static CatalogActor reset(void) {
     total = 5;
     last_slot = 0;
     saved_group = saved_from = saved_to = 0;
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 8; i++) {
         epochs[i] = 8;
+    }
     return (CatalogActor){1, 8};
 }
 static void zero(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 /* Only valid, distinct numbers may reach the board's ACL. Groups 10 and 100
  * belong to board 2 and a destination of 99 exceeds its line limit. */
@@ -108,10 +110,8 @@ static void group_move_boundaries(void) {
     }
 }
 
-int main(void) {
-    group_move_boundaries();
+static void check_delegation(void) {
     CatalogActor actor = reset();
-    CatalogGroupChange out;
     assert(catalog_group_delegate(&actor, 2, 10) == GROUP_CORE_OK && saved_group == 10);
     assert(catalog_group_delegate(&actor, 2, 100) == GROUP_CORE_OK && saved_group == 100);
     assert(catalog_group_delegate(&actor, 3, 0) == GROUP_CORE_OK && saved_group == 0 &&
@@ -131,15 +131,18 @@ int main(void) {
            writes_delegate == 1);
     puts(
         "PASS: missing/inherited-only/out-of-range group rejected; persistence failure propagated");
+}
 
-    actor = reset();
-    memset(&out, 0xff, sizeof(out));
-    assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_OK);
+static void check_group_move(CatalogGroupChange *out) {
+    CatalogActor actor = reset();
+    memset(out, 0xff, sizeof(*out));
+    assert(catalog_group_move(&actor, 2, 10, 11, out) == GROUP_CORE_OK);
     assert(saved_from == 10 && saved_to == 11 && writes_move == 1 && changes == 5 &&
            last_slot == 5);
-    assert(out.through == 5 && out.actor_epoch == 9 && out.scope == GROUP_EPOCH_ALL);
-    for (unsigned i = 1; i <= total; i++)
+    assert(out->through == 5 && out->actor_epoch == 9 && out->scope == GROUP_EPOCH_ALL);
+    for (unsigned i = 1; i <= total; i++) {
         assert(epochs[i] == 9);
+    }
     puts(
         "PASS: commit precedes inclusive-slot invalidation and initiating-session epoch publication");
 
@@ -147,32 +150,37 @@ int main(void) {
                                    {2, 10, 101}, {2, 10, 10}, {2, 11, 12}, {2, 10, 99}};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
         actor = reset();
-        memset(&out, 0xff, sizeof(out));
-        assert(catalog_group_move(&actor, invalid[i][0], invalid[i][1], invalid[i][2], &out) ==
+        memset(out, 0xff, sizeof(*out));
+        assert(catalog_group_move(&actor, invalid[i][0], invalid[i][1], invalid[i][2], out) ==
                GROUP_CORE_INVALID);
-        zero(&out, sizeof(out));
+        zero(out, sizeof(*out));
         assert(!writes_move && !changes);
     }
     actor = reset();
-    assert(catalog_group_move(&actor, 2, 100, 1, &out) == GROUP_CORE_OK && saved_from == 100 &&
+    assert(catalog_group_move(&actor, 2, 100, 1, out) == GROUP_CORE_OK && saved_from == 100 &&
            saved_to == 1);
     assert(catalog_group_move(&actor, 2, 10, 11, NULL) == GROUP_CORE_INVALID);
     puts(
         "PASS: migration source/destination boundaries, exact source ACL and invalid-output handling");
+}
 
-    actor = reset();
+static void failed_group_move(CatalogGroupChange *out) {
+    CatalogActor actor = reset();
     save_move = 0;
-    memset(&out, 0xff, sizeof(out));
-    assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_SETTINGS_STORAGE);
-    zero(&out, sizeof(out));
+    memset(out, 0xff, sizeof(*out));
+    assert(catalog_group_move(&actor, 2, 10, 11, out) == GROUP_CORE_SETTINGS_STORAGE);
+    zero(out, sizeof(*out));
     assert(writes_move == 1 && !changes);
     actor = reset();
     total = MEMBER_MAX + 1u;
-    assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_MEMBER_STORAGE);
+    assert(catalog_group_move(&actor, 2, 10, 11, out) == GROUP_CORE_MEMBER_STORAGE);
     assert(!writes_move && !changes);
-    zero(&out, sizeof(out));
+    zero(out, sizeof(*out));
     puts("PASS: failed/partially durable migration publishes no successful connection refresh");
+}
 
+static void group_authority_checks(CatalogGroupChange *out) {
+    CatalogActor actor;
     const CatalogOutcome errors[] = {
         CATALOG_CORE_DENIED,         CATALOG_CORE_LOGIN_REQUIRED,     CATALOG_CORE_REVOKED,
         CATALOG_CORE_MEMBER_STORAGE, CATALOG_CORE_MODERATION_STORAGE, CATALOG_CORE_POLICY_STORAGE,
@@ -184,12 +192,12 @@ int main(void) {
     for (unsigned i = 0; i < sizeof(errors) / sizeof(*errors); i++) {
         actor = reset();
         permission = errors[i];
-        memset(&out, 0xff, sizeof(out));
+        memset(out, 0xff, sizeof(*out));
         assert(catalog_group_delegate(&actor, 2, 10) == expected[i]);
-        assert(catalog_group_move(&actor, 2, 10, 11, &out) == expected[i]);
+        assert(catalog_group_move(&actor, 2, 10, 11, out) == expected[i]);
         assert(authority_calls == 2 && !scope_reads && !writes_delegate && !writes_move &&
                !changes);
-        zero(&out, sizeof(out));
+        zero(out, sizeof(*out));
     }
     puts(
         "PASS: every call checks current administrator/identity/storage before target or mutation");
@@ -197,14 +205,23 @@ int main(void) {
     actor = reset();
     ready = 0;
     assert(catalog_group_delegate(&actor, 2, 10) == GROUP_CORE_SETTINGS_STORAGE);
-    assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_SETTINGS_STORAGE);
+    assert(catalog_group_move(&actor, 2, 10, 11, out) == GROUP_CORE_SETTINGS_STORAGE);
     assert(!writes_move && !writes_delegate && !changes);
-    zero(&out, sizeof(out));
+    zero(out, sizeof(*out));
     actor = reset();
     assert(catalog_group_delegate(&actor, 2, 10) == GROUP_CORE_OK);
     permission = CATALOG_CORE_REVOKED;
-    assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_REVOKED && !writes_move &&
+    assert(catalog_group_move(&actor, 2, 10, 11, out) == GROUP_CORE_REVOKED && !writes_move &&
            !changes);
     puts("PASS: unavailable settings and authority revoked between calls fail closed");
+}
+
+int main(void) {
+    group_move_boundaries();
+    CatalogGroupChange out;
+    check_delegation();
+    check_group_move(&out);
+    failed_group_move(&out);
+    group_authority_checks(&out);
     return 0;
 }

@@ -9,8 +9,8 @@ import tempfile
 
 import aiohttp
 from aiohttp import web
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app

@@ -22,12 +22,13 @@ static void private_mail(void) {
     assert(notification_mail_take(&state, &a) == 2 && !notification_mail_take(&state, &a));
     for (unsigned mode = 0; mode < 3; mode++) {
         a = member(7);
-        if (mode == 0)
+        if (mode == 0) {
             a.active = 0;
-        else if (mode == 1)
+        } else if (mode == 1) {
             a.closing = 1;
-        else
+        } else {
             a.interactive = 0;
+        }
         notification_mail_arrived(&state, &a, 7);
         assert(!state.mail.arrivals);
         state.mail.arrivals = 1;
@@ -115,12 +116,13 @@ static void announcements(void) {
     NotificationAudience a = member(7);
     for (unsigned mode = 0; mode < 3; mode++) {
         a = member(7);
-        if (mode == 0)
+        if (mode == 0) {
             a.active = 0;
-        else if (mode == 1)
+        } else if (mode == 1) {
             a.closing = 1;
-        else
+        } else {
             a.interactive = 0;
+        }
         assert(!notification_announce(&state, &a, "rejected") && !*state.announcements);
     }
     a = member(0);

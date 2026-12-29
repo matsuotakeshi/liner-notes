@@ -41,16 +41,18 @@ static int rows_flush(Store *s);
 static int connection(sqlite3 **db) {
     if (sqlite3_open_v2(database, db,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-                        NULL) != SQLITE_OK)
+                        NULL) != SQLITE_OK) {
         return 0;
+    }
     sqlite3_busy_timeout(*db, 5000);
     return sql(*db, "PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;PRAGMA cache_size=-512;");
 }
 static Store *lookup(int fd) {
     pthread_mutex_lock(&registry);
     Store *s = handles;
-    while (s && s->fd != fd)
+    while (s && s->fd != fd) {
         s = s->next;
+    }
     pthread_mutex_unlock(&registry);
     return s;
 }
@@ -450,10 +452,12 @@ ssize_t storage_read(int fd, void *data, size_t bytes) {
 
 off_t storage_seek(int fd, off_t offset, int whence) {
     Store *s = lookup(fd);
-    if (!s)
+    if (!s) {
         return lseek(fd, offset, whence);
-    if (whence == SEEK_END && !s->dirty && !length_refresh(s))
+    }
+    if (whence == SEEK_END && !s->dirty && !length_refresh(s)) {
         return -1;
+    }
     sqlite3_int64 base = whence == SEEK_SET   ? 0
                          : whence == SEEK_CUR ? s->position
                          : whence == SEEK_END ? s->length
@@ -467,10 +471,12 @@ off_t storage_seek(int fd, off_t offset, int whence) {
 }
 int storage_fstat(int fd, struct stat *st) {
     Store *s = lookup(fd);
-    if (!s)
+    if (!s) {
         return fstat(fd, st);
-    if (!s->dirty && !length_refresh(s))
+    }
+    if (!s->dirty && !length_refresh(s)) {
         return -1;
+    }
     memset(st, 0, sizeof(*st));
     st->st_mode = 0100000 | 0600;
     st->st_nlink = 1;
@@ -715,19 +721,22 @@ int storage_open(const char *path, int flags, mode_t mode) {
 }
 
 int storage_stat(const char *path, struct stat *st) {
-    if (owner < 0)
+    if (owner < 0) {
         return stat(path, st);
+    }
     int fd = storage_open(path, O_RDONLY, 0);
-    if (fd < 0)
+    if (fd < 0) {
         return -1;
+    }
     int rc = storage_fstat(fd, st);
     storage_close(fd);
     return rc;
 }
 int storage_probe(const char *path, void *out, size_t n) {
     int fd = storage_open(path, O_RDONLY, 0);
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
+    }
     int ok = storage_read(fd, out, n) == (ssize_t)n;
     storage_close(fd);
     return ok;
@@ -920,14 +929,17 @@ static int rows_flush(Store *s) {
     return ok && delete_stream_blocks(s);
 }
 void storage_shutdown(void) {
-    while (handles)
+    while (handles) {
         storage_close(handles->fd);
+    }
     if (owner >= 0) {
         sqlite3 *db = NULL;
-        if (connection(&db))
+        if (connection(&db)) {
             sqlite3_wal_checkpoint_v2(db, NULL, SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL);
-        if (db)
+        }
+        if (db) {
             sqlite3_close(db);
+        }
         close(owner);
         owner = -1;
     }

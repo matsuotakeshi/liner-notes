@@ -1,12 +1,16 @@
 """Signed checkpoints catch up a real BBS, including a missing withdrawn parent."""
 
-import asyncio, sys, tempfile
+import asyncio
+import sys
+import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / 'scripts')]
+from liner_test_paths import ROOT
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT))
 from test_board import Server
-from webui.bridge import Bridge, response_data
+from webui.bridge import Bridge
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_bbs import Core, apply_pending
 

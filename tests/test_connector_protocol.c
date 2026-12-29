@@ -48,8 +48,9 @@ static void envelopes(void) {
         }
         for (size_t n = 0; n < size; n++) {
             e = connector_envelope(line, n, token);
-            if (!payload || n <= size - 7)
+            if (!payload || n <= size - 7) {
                 assert(e.kind == CONNECTOR_NONE);
+            }
         }
         if (kinds[i] != CONNECTOR_OPEN) {
             assert(connector_envelope(line, size, "").kind == CONNECTOR_NONE);
@@ -59,8 +60,9 @@ static void envelopes(void) {
             other[64] = 0;
             assert(connector_envelope(line, size, other).kind == CONNECTOR_NONE);
         }
-        if (!payload)
+        if (!payload) {
             assert(connector_envelope(line, size + 1, token).kind == CONNECTOR_NONE);
+        }
     }
     snprintf(line, sizeof(line), "CONNECTOR OPEN %s", token);
     line[15] = 'A';
@@ -171,8 +173,9 @@ static void links(void) {
         snprintf(line, sizeof(line), "LINKAPPLY %s %s %s", token, token, tails[i]);
         int ok = parse(line, &q, body, sizeof(body));
         assert(ok == (i == 0));
-        if (!ok)
+        if (!ok) {
             assert(!q.action && !q.origin[0] && !body[0]);
+        }
     }
     snprintf(line, sizeof(line), "LINKAPPLY %s %s 1 0 1 P - - YWI=", token, token);
     assert(!parse(line, &q, body, 2) && !body[0]);
@@ -194,10 +197,11 @@ static void large_body(void) {
         sprintf(line, "LINKAPPLY %s %s 1 0 1 P - - %s", token, token, encoded);
         int ok = link_wire_parse(line, &q, out, size + 1);
         assert(ok == (n == size));
-        if (ok)
+        if (ok) {
             assert(strlen(out) == size && !memcmp(out, raw, size));
-        else
+        } else {
             assert(!q.action && !out[0]);
+        }
     }
     free(raw);
     free(encoded);
@@ -238,8 +242,9 @@ static void snapshot(void) {
     assert(connector_state_format(&q, nonce, out, sizeof(out)) && !strcmp(out, expected));
     size_t n = strlen(expected);
     assert(connector_state_format(&q, nonce, out, n + 1));
-    for (size_t cap = 1; cap <= n; cap++)
+    for (size_t cap = 1; cap <= n; cap++) {
         assert(!connector_state_format(&q, nonce, out, cap) && !out[0]);
+    }
     assert(!connector_state_format(&q, nonce, out, 0));
     RegistrationReceipt receipt = {.status = REG_PENDING, .automatic = 1, .login = "ln00042"};
     q.registration = &receipt;

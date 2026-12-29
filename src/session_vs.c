@@ -60,8 +60,9 @@ static void start_post(Session *s, uint32_t parent) {
     u->posting = 1;
     u->input = VS_IDLE;
     mmm_ui_prepare_post(s, parent);
-    if (!s->core.pending)
+    if (!s->core.pending) {
         u->posting = 0;
+    }
 }
 
 static int normalize_date(const char *text, char day[11]) {
@@ -88,16 +89,17 @@ static void pointer(Session *s, VsCommand c) {
             bad(s);
             return;
         }
-    } else if (key(c, "T"))
+    } else if (key(c, "T")) {
         stamp = 0;
-    else if (key(c, "B")) {
+    } else if (key(c, "B")) {
         time_t now = time(NULL);
-        if (now < 0)
+        if (now < 0) {
             return;
+        }
         stamp = (uint64_t)now;
-    } else if (key(c, "L"))
+    } else if (key(c, "L")) {
         stamp = s->core.previous_login;
-    else if (key(c, "D")) {
+    } else if (key(c, "D")) {
         if (!*c.argument) {
             u->input = VS_POINTER_DATE;
             return;
@@ -436,22 +438,25 @@ static int extensions(Session *s, VsCommand c) {
 
 static void set_mask(Session *s, char *argument, uint32_t board) {
     VsCommand c = vs_command(argument);
-    if (!board && mmm_number(c.key, &board))
+    if (!board && mmm_number(c.key, &board)) {
         c = vs_command(c.argument);
-    if (board && (key(c, "ON") || key(c, "OFF")))
+    }
+    if (board && (key(c, "ON") || key(c, "OFF"))) {
         vs_request_setting(s, VS_MASK_SET, board, key(c, "OFF"), 0, 0);
-    else
+    } else {
         bad(s);
+    }
 }
 
 static void pointer_open(Session *s, uint32_t board, char *arg) {
     VsUi *u = vs(s);
     u->position_board = board;
     u->input = VS_POINTER_MENU;
-    if (*arg)
+    if (*arg) {
         pointer(s, vs_command(arg));
-    else
+    } else {
         vs_menu(s, 1);
+    }
 }
 
 static void direct_menu(Session *s, VsCommand c) {
@@ -607,13 +612,14 @@ static int pending_input(Session *s, VsCommand c, char *line) {
 static int direct_chain(Session *s, char *line) {
     const char *start = line + strspn(line, " \t");
     VsDirect direct = vs_direct(start);
-    if (direct.kind == VS_DIRECT_INVALID && !strchr(start, ';'))
+    if (direct.kind == VS_DIRECT_INVALID && !strchr(start, ';')) {
         return 0;
-    if (direct.kind == VS_DIRECT_JUMP)
+    }
+    if (direct.kind == VS_DIRECT_JUMP) {
         jump(s);
-    else if (direct.kind == VS_DIRECT_INVALID)
+    } else if (direct.kind == VS_DIRECT_INVALID) {
         bad(s);
-    else {
+    } else {
         VsUi *u = vs(s);
         u->direct = direct;
         open_post_board(s);

@@ -420,21 +420,7 @@ static void block_replies(const Principal *actor) {
     }
 }
 
-int main(void) {
-    int calls = 0;
-    TransferBackend backend = {&calls, fake};
-    Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
-    rejected_transfers(&p);
-    upload_states(&p);
-    upload_acknowledgements(&p);
-    check_frames(&p);
-    command_shapes(&p);
-    request_boundaries(&p);
-    start_text_limits(&p);
-    upload_limits(&p);
-    upload_quartets(&p);
-    block_replies(&p);
-    char out[2048];
+static void line_commands(void) {
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
     /* The runtime routes metadata, mail and administration separately. */
     assert(!transfer_line_command("ADMIN"));
@@ -475,22 +461,28 @@ int main(void) {
     assert(transfer_line_command("FILEFETCHBLOCK 7 0"));
     assert(transfer_line_command("FILEOPEN 7"));
     assert(transfer_line_command("FILEDONE 7"));
+}
+
+static void line_dispatch(const Principal *actor) {
+    int calls = 0;
+    TransferBackend backend = {&calls, fake};
+    char out[2048];
     transfer_line_execute(
-        backend, &p,
+        backend, actor,
         "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 eA== -", out,
         sizeof(out));
     assert(!strcmp(out, "UPLOAD 7\r\n"));
-    transfer_line_execute(backend, &p, "FILEPUT 7 0 /wA=", out, sizeof(out));
+    transfer_line_execute(backend, actor, "FILEPUT 7 0 /wA=", out, sizeof(out));
     assert(!strcmp(out, "RECEIVED 7 2\r\n"));
-    transfer_line_execute(backend, &p, "FILEGET 7 0", out, sizeof(out));
+    transfer_line_execute(backend, actor, "FILEGET 7 0", out, sizeof(out));
     assert(!strcmp(out, "FILEDATA 7 0 2 /wA=\r\n"));
-    transfer_line_execute(backend, &p, "FILESTATUS 7", out, sizeof(out));
+    transfer_line_execute(backend, actor, "FILESTATUS 7", out, sizeof(out));
     assert(!strcmp(out, "UPLOADSTATUS 7 ACTIVE 2 2 " EXAMPLE_HASH "\r\n"));
-    transfer_line_execute(backend, &p, "FILEMETA 7", out, sizeof(out));
+    transfer_line_execute(backend, actor, "FILEMETA 7", out, sizeof(out));
     assert(!strcmp(out, "FILE 7 2 " EXAMPLE_HASH "\r\nEND FILE\r\n"));
-    transfer_line_execute(backend, &p, "FILEFINISH 7", out, sizeof(out));
+    transfer_line_execute(backend, actor, "FILEFINISH 7", out, sizeof(out));
     assert(!strcmp(out, "UPLOADED 7 2 " EXAMPLE_HASH "\r\n"));
-    transfer_line_execute(backend, &p, "FILECANCEL 7", out, sizeof(out));
+    transfer_line_execute(backend, actor, "FILECANCEL 7", out, sizeof(out));
     assert(!strcmp(out, "UPLOAD CANCELLED 7\r\n"));
     int before = calls;
     const char *bad[] = {
@@ -513,10 +505,26 @@ int main(void) {
         "FILESTART 2 bad eA== -",
         "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 AA== -"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
-        transfer_line_execute(backend, &p, bad[i], out, sizeof(out));
+        transfer_line_execute(backend, actor, bad[i], out, sizeof(out));
         assert(!strcmp(out, "ERR vault syntax\r\n"));
     }
     assert(calls == before);
+}
+
+int main(void) {
+    Principal actor = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
+    rejected_transfers(&actor);
+    upload_states(&actor);
+    upload_acknowledgements(&actor);
+    check_frames(&actor);
+    command_shapes(&actor);
+    request_boundaries(&actor);
+    start_text_limits(&actor);
+    upload_limits(&actor);
+    upload_quartets(&actor);
+    block_replies(&actor);
+    line_commands();
+    line_dispatch(&actor);
     puts(
         "PASS: line connector uses replaceable backend, preserves byte payload/principal and rejects malformed frames before dispatch");
     return 0;

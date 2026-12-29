@@ -157,6 +157,44 @@ def history():
     return journal(events), journal(expected)
 
 
+def interleaved_snapshot(binary, source):
+    accounts = [account(1, b'alpha'), account(2, b'beta'), account(3, b'gamma')]
+    mute = row('M', flags=b'\1', values=[(12, 3)])
+    first = row('R', values=[(8, 4096), (12, 1)])
+    last = row('R', 3, values=[(8, 4095), (12, 1)])
+    removal = row('X', 2, values=[(8, 4), (12, 3), (16, 45)])
+    latest = b'large\r\n' * 170
+    events = accounts + [
+        draft('D', 1, b'old\r\n'),
+        draft('d', 1, b'discard\r\n', member=2),
+        last,
+        draft('D', 1, b'short\r\n', member=3),
+        mute,
+        removal,
+        row('p', 3),
+        draft('d', 2, latest),
+        first,
+    ]
+    # All names precede references. Keep drafts with their owners and the marker last.
+    expected = journal(
+        accounts
+        + [
+            row('L', values=[(8, 2), (16, 1)]),
+            mute,
+            first,
+            draft('d', 1, latest),
+            removal,
+            row('L', 3, values=[(8, 2), (16, 3)]),
+            last,
+            draft('d', 1, b'short\r\n', member=3),
+            row('p'),
+        ]
+    )
+    compact(binary, source, journal(events), expected)
+    compact(binary, source, expected, expected)
+    print('PASS: interleaved drafts, retired owner, later actor and repeat snapshot')
+
+
 def draft_lengths(binary, source):
     owner = account(1, b'owner')
     level = row('L', values=[(8, 2), (16, 1)])
@@ -834,6 +872,7 @@ def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
         snapshot_creation(binary, source)
+        interleaved_snapshot(binary, source)
         raw, expected = history()
         compact(binary, source, raw, expected)
         compact(binary, source, raw, expected)

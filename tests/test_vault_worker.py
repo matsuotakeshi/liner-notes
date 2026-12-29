@@ -1,8 +1,9 @@
-import shlex, os
+# Deterministic blocked hash: BBS stays responsive; revocation prevents publication.
 
-"""Deterministic blocked hash: BBS stays responsive; revocation prevents publication."""
-import hashlib
+import shlex
 import os
+
+import hashlib
 import pathlib
 import subprocess
 import sys

@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 """Liner notes shared-board link daemon (opt-in, separate from the BBS)."""
 
-import argparse, asyncio, json, logging, os, secrets, signal, sqlite3, stat, tomllib, time
+import argparse
+import asyncio
+import json
+import logging
+import os
+import secrets
+import signal
+import sqlite3
+import stat
+import tomllib
+import time
 from posix_locks import file_lock
 from pathlib import Path
 from contextlib import closing

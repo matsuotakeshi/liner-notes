@@ -257,8 +257,9 @@ void mmm_manage_menu(Session *s) {
         mmm_bad_service_command(s);
         return;
     }
-    if (session_display_emit(s, DISPLAY_MANAGEMENT_MENU))
+    if (session_display_emit(s, DISPLAY_MANAGEMENT_MENU)) {
         return;
+    }
     if (s->ui_binding.active == session_ui_mmm()) {
         mmm_manage_panel(s);
         return;
@@ -453,8 +454,9 @@ void mmm_render_profile(Session *s, const OperationPage *page) {
     if (page && page->kind == OPERATION_PAGE_PROFILES) {
         const MemberProfilePage *profiles = &page->data.profiles;
         mmm_state(s)->profile_next = profiles->next;
-        if (!profiles->count)
+        if (!profiles->count) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_PROFILE_EMPTY, NULL);
+        }
         for (unsigned i = 0; i < profiles->count; i++) {
             const MemberProfileRow *row = &profiles->rows[i];
             const DisplayListRow view = {

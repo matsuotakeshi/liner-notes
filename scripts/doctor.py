@@ -243,7 +243,7 @@ def assignments(text):
     return values, dynamic
 
 
-def options(text):
+def _parse_options(text):
     args = shlex.split(text, posix=True)
     out = {}
     while args and args[0].startswith('--'):
@@ -265,6 +265,44 @@ def options(text):
         raise ValueError('port/paths')
     out['port'] = int(args[0])
     out.update(zip(('board', 'members', 'catalog'), args[1:]))
+    return out
+
+
+def _validate_range(out, key, low, high, reason):
+    if key not in out:
+        return
+    value = out[key]
+    if not value.isascii() or not value.isdigit() or not low <= int(value) <= high:
+        raise ValueError(reason)
+
+
+def _validate_ui(out):
+    if not any(key in out for key in ('ui-policy', 'ui-default', 'ui-allow')):
+        return
+    profiles = out.get('ui-allow', 'rtbbs').split(',')
+    if (
+        any(not re.fullmatch(r'[a-z0-9-]{1,31}', value) for value in profiles)
+        or len(set(profiles)) != len(profiles)
+        or out.get('ui-default', 'rtbbs') not in profiles
+    ):
+        raise ValueError('UI default/allowlist')
+
+
+def _validate_ssh(out):
+    for key, low, high in [
+        ('ssh-port', 0, 65535),
+        ('ssh-attempts', 1, 20),
+        ('ssh-timeout', 1, 300),
+    ]:
+        _validate_range(out, key, low, high, 'SSH number')
+    if 'ssh-bind' in out:
+        ipaddress.IPv4Address(out['ssh-bind'])
+    if int(out.get('ssh-port', 0)) and not out.get('ssh-host-key'):
+        raise ValueError('SSH host key required')
+
+
+def options(text):
+    out = _parse_options(text)
     ipaddress.IPv4Address(out.get('bind', '127.0.0.1'))
     for key, allowed in [
         ('ui-policy', {'FIXED', 'MEMBERS', 'ALL'}),
@@ -285,31 +323,9 @@ def options(text):
         ('time-grace', 1000000),
         ('gather-count', 1000),
     ]:
-        if key in out and (
-            not out[key].isascii() or not out[key].isdigit() or int(out[key]) > maximum
-        ):
-            raise ValueError('number')
-    if any(key in out for key in ('ui-policy', 'ui-default', 'ui-allow')):
-        profiles = out.get('ui-allow', 'rtbbs').split(',')
-        if (
-            any(not re.fullmatch(r'[a-z0-9-]{1,31}', value) for value in profiles)
-            or len(set(profiles)) != len(profiles)
-            or out.get('ui-default', 'rtbbs') not in profiles
-        ):
-            raise ValueError('UI default/allowlist')
-    for key, low, high in [
-        ('ssh-port', 0, 65535),
-        ('ssh-attempts', 1, 20),
-        ('ssh-timeout', 1, 300),
-    ]:
-        if key in out and (
-            not out[key].isascii() or not out[key].isdigit() or not low <= int(out[key]) <= high
-        ):
-            raise ValueError('SSH number')
-    if 'ssh-bind' in out:
-        ipaddress.IPv4Address(out['ssh-bind'])
-    if int(out.get('ssh-port', 0)) and not out.get('ssh-host-key'):
-        raise ValueError('SSH host key required')
+        _validate_range(out, key, 0, maximum, 'number')
+    _validate_ui(out)
+    _validate_ssh(out)
     if 'id-digits' in out and (len(out['id-digits']) != 1 or out['id-digits'] not in '12345678'):
         raise ValueError('id digits')
     if 'disable' in out and out['disable'] not in {'chat', 'mail', 'vault'}:
@@ -324,6 +340,11 @@ def options(text):
         ):
             raise ValueError('level duration')
     return out
+
+
+def _report_field(value):
+    # Only caller-defined details enter output, never exception text or source lines.
+    return re.sub(r'[\x00-\x1f\x7f]', '?', str(value))[:2048]
 
 
 class Doctor:
@@ -353,17 +374,15 @@ class Doctor:
 
     def add(self, group, code, status='ok', location='', detail=''):
         index = 0 if self.language == 'ja' else 1
-        # Only caller-defined details enter output, never exception text or source lines.
-        safe = lambda value: re.sub(r'[\x00-\x1f\x7f]', '?', str(value))[:2048]
         self.results.append(
             dict(
                 check=group,
                 code=code,
                 status=status,
-                location=safe(location),
+                location=_report_field(location),
                 message=TEXT[code][index],
                 remedy=FIX.get(code, FIX['default'])[index],
-                detail=safe(detail),
+                detail=_report_field(detail),
             )
         )
 

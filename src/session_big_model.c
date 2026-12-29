@@ -158,14 +158,17 @@ void big_model_menu(Session *s, int requested) {
         session_display_menu_or_notice(s, DISPLAY_SIGN_IN_MENU, NULL);
         return;
     }
-    if (ui->quiet && !requested)
+    if (ui->quiet && !requested) {
         return;
-    if (mmm_custom_submenu(s, ui->shared.screen))
+    }
+    if (mmm_custom_submenu(s, ui->shared.screen)) {
         return;
+    }
     switch (ui->shared.screen) {
     case MAIN_SCREEN:
-        if (mmm_custom_main(s))
+        if (mmm_custom_main(s)) {
             return;
+        }
         big_model_frame(s, DISPLAY_PANEL_BIG_MAIN);
         session_display_menu_or_notice(s, DISPLAY_BIG_MAIN_GUIDE, NULL);
         mmm_extensions_hint(s);
@@ -202,8 +205,9 @@ void big_model_menu(Session *s, int requested) {
 void big_model_help(Session *s, const char *topic) {
     (void)topic;
     big_model_menu(s, 1);
-    if (big_view(s)->shared.screen == MAIN_SCREEN)
+    if (big_view(s)->shared.screen == MAIN_SCREEN) {
         session_display_menu_or_notice(s, DISPLAY_UI_HELP_DETAILS, NULL);
+    }
 }
 
 static void main_menu(Session *s) {
@@ -277,8 +281,9 @@ void big_model_header(Session *s, uint32_t id, uint64_t timestamp, const char *a
     ArticleSummary article = {.id = id};
     BigArticleFields fields;
     DisplayListRow row = article_fields(s, digits, &article, timestamp, author, title, 1, &fields);
-    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, view, &row, 1))
+    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, view, &row, 1)) {
         session_display_unavailable(s);
+    }
 }
 
 static void read_article(Session *s, uint32_t id) {
@@ -308,10 +313,11 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
     BigModelUi *ui = big(s);
     MmmUi *m = &ui->shared;
     if (read_first) {
-        if (page->count)
+        if (page->count) {
             read_article(s, page->rows[0].id);
-        else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_BIG_READ_LAST, NULL);
+        }
         return;
     }
     if (ui->list == BIG_MODEL_NEWS && !page->count && continue_news(s, page->next)) {
@@ -324,8 +330,9 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
     unsigned digits = 5;
     for (unsigned i = 0; i < page->count; i++) {
         unsigned needed = big_model_number_width(page->rows[i].id);
-        if (needed > digits)
+        if (needed > digits) {
             digits = needed;
+        }
     }
     DisplayListView view = article_layout(s, digits);
     view.scan = ui->list == BIG_MODEL_NEWS;
@@ -343,8 +350,9 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
         rows[i] =
             article_fields(s, digits, row, row->created, row->author, row->title, 0, &fields[i]);
     }
-    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, view, rows, page->count))
+    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, view, rows, page->count)) {
         session_display_unavailable(s);
+    }
 }
 
 static void list_page(Session *s, uint32_t cursor) {
@@ -403,8 +411,9 @@ static void big_model_window(Session *s, uint64_t since, uint64_t until, const M
 static void news(Session *s, ArticleScope scope, int unread, int use_list) {
     BigModelUi *ui = big(s);
     OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
+    if (!q) {
         return;
+    }
     q->action = 'c';
     q->scope = use_list;
     if (mmm_submit(s, q, JOB_BIG_MODEL_WINDOW)) {
@@ -524,8 +533,9 @@ static void password_line(Session *s, char *line) {
 
 static int input_line(Session *s, char *line) {
     BigModelUi *ui = big(s);
-    if (ui->input == BIG_MODEL_READY)
+    if (ui->input == BIG_MODEL_READY) {
         return 0;
+    }
     if (big_model_secret(s)) {
         password_line(s, line);
         return 1;
@@ -540,15 +550,17 @@ static int input_line(Session *s, char *line) {
         if (mmm_number(line, &number) && number <= ui->recipient_count) {
             ui->destination = ui->recipients[number - 1];
             ui->input = BIG_MODEL_TELEGRAM;
-        } else
+        } else {
             mmm_bad_service_command(s);
+        }
         break;
     case BIG_MODEL_TELEGRAM:
         if (big_model_telegram_valid(line)) {
             mmm_telegram_send(s, ui->destination, line);
             finish_input(ui);
-        } else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_BIG_TELEGRAM_LIMIT, NULL);
+        }
         break;
     case BIG_MODEL_TERM_DATE:
         if (!strcasecmp(line, "reset")) {
@@ -557,8 +569,9 @@ static int input_line(Session *s, char *line) {
         } else if (big_model_date(line, &ui->override_since)) {
             ui->override_date = 1;
             ui->input = BIG_MODEL_READY;
-        } else
+        } else {
             mmm_bad_service_command(s);
+        }
         break;
     default:
         break;
@@ -582,36 +595,37 @@ static void board_line(Session *s, const char *line, int key, char *arg) {
     MmmUi *m = &ui->shared;
     uint32_t id;
     if (!strcmp(line, "0")) {
-        if (m->screen == OPEN_SCREEN)
+        if (m->screen == OPEN_SCREEN) {
             m->screen = ui->article_return;
-        else if (m->screen == BOARD_SCREEN)
+        } else if (m->screen == BOARD_SCREEN) {
             mmm_ui_boards(s, 0);
-        else
+        } else {
             m->screen = BOARD_SCREEN;
-    } else if (mmm_number(line, &id) || (key == 'R' && mmm_number(arg, &id)))
+        }
+    } else if (mmm_number(line, &id) || (key == 'R' && mmm_number(arg, &id))) {
         read_article(s, id);
-    else if (key == 'R' || key == 'L') {
-        if (m->screen == INDEX_SCREEN && key == 'L' && m->next)
+    } else if (key == 'R' || key == 'L') {
+        if (m->screen == INDEX_SCREEN && key == 'L' && m->next) {
             list_page(s, m->next);
-        else if (m->screen == INDEX_SCREEN && key == 'L')
+        } else if (m->screen == INDEX_SCREEN && key == 'L') {
             session_display_menu_or_notice(s, DISPLAY_BIG_LIST_END, NULL);
-        else {
+        } else {
             ui->list = BIG_MODEL_BOARD;
             list_page(s, 0);
         }
-    } else if (key == 'B')
+    } else if (key == 'B') {
         mmm_ui_subboards(s, s->core.board);
-    else if (key == 'W')
+    } else if (key == 'W') {
         mmm_ui_prepare_post(s, 0);
-    else if (m->screen == OPEN_SCREEN && key == 'A')
+    } else if (m->screen == OPEN_SCREEN && key == 'A') {
         mmm_ui_prepare_post(s, m->article);
-    else if (m->screen == OPEN_SCREEN && key == 'G' && m->note_parent)
+    } else if (m->screen == OPEN_SCREEN && key == 'G' && m->note_parent) {
         read_article(s, m->note_parent);
-    else if (m->screen == OPEN_SCREEN && (key == 'N' || key == 'P' || !*line))
+    } else if (m->screen == OPEN_SCREEN && (key == 'N' || key == 'P' || !*line)) {
         move_article(s, key == 'P');
-    else if (key == 'N' || key == 'X')
+    } else if (key == 'N' || key == 'X') {
         news(s, key == 'X' ? ARTICLE_SUBTREE : ARTICLE_HERE, 1, 0);
-    else if (key == 'S' && *arg && mmm_ui_text_valid(arg, 80)) {
+    } else if (key == 'S' && *arg && mmm_ui_text_valid(arg, 80)) {
         ui->list = BIG_MODEL_FIND;
         strcpy(ui->query, arg);
         list_page(s, 0);
@@ -625,8 +639,9 @@ static void board_line(Session *s, const char *line, int key, char *arg) {
         ui->until = 0;
         ui->unread = 0;
         list_page(s, 0);
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static void sig_line(Session *s, const char *line, int key) {
@@ -635,14 +650,16 @@ static void sig_line(Session *s, const char *line, int key) {
     if (!strcmp(line, "0")) {
         if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
-        } else
+        } else {
             main_menu(s);
-    } else if (key == 'L' && m->next)
+        }
+    } else if (key == 'L' && m->next) {
         mmm_ui_boards(s, m->next);
-    else if (mmm_number(line, &index) && index <= m->row_count) {
+    } else if (mmm_number(line, &index) && index <= m->row_count) {
         mmm_ui_board_menu(s, m->rows[index - 1]);
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static int named_service(Session *s, char *line) {

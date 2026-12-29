@@ -33,10 +33,11 @@ int session_impl_binary_result(Session *s, const BoardResult *completion, uint64
         return 1;
     }
     if (s->connection.binary) {
-        if (completion->binary_size)
+        if (completion->binary_size) {
             session_impl_binary_frame(s, 0, completion->text, completion->binary_size);
-        else
+        } else {
             session_impl_binary_frame(s, 'T', completion->text, strlen(completion->text));
+        }
         connector_reader_touch(&s->connection.binary_reader, now);
         return 1;
     }
@@ -67,8 +68,9 @@ static ClassicInput classic_input_state(const Session *s) {
 }
 
 int session_rtbbs_uppercase(const Session *s, const char *line, size_t size) {
-    if (s->connection.connector_token[0] && size >= 10 && !memcmp(line, "CONNECTOR ", 10))
+    if (s->connection.connector_token[0] && size >= 10 && !memcmp(line, "CONNECTOR ", 10)) {
         return 0;
+    }
     ClassicInput state = classic_input_state(s);
     return classic_input_uppercase(&state, line, size);
 }
@@ -350,23 +352,26 @@ int session_impl_connector_line(Session *s, char *line, size_t size) {
 }
 
 int session_rtbbs_binary_byte(Session *s, unsigned char byte, uint64_t now) {
-    if (!s->connection.binary || !session_ready(s))
+    if (!s->connection.binary || !session_ready(s)) {
         return 0;
+    }
     ConnectorFrame frame;
     int received = connector_reader_feed(&s->connection.binary_reader, byte, now, &frame);
     if (received < 0) {
         session_abort(s);
         return -1;
     }
-    if (!received)
+    if (!received) {
         return 0;
+    }
     if (frame.kind == 'Q') {
         session_impl_binary_frame(s, 'E', "", 0);
         s->connection.binary = 0;
         rtbbs(s)->presentation.ui.enabled = s->connection.binary_menu;
         session_impl_queue_text(s, "BINARY CLOSED\r\n");
-        if (rtbbs(s)->presentation.ui.enabled)
+        if (rtbbs(s)->presentation.ui.enabled) {
             session_impl_show_menu(s, 1);
+        }
         session_impl_prompt(s);
         return 1;
     }

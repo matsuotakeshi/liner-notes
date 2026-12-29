@@ -1,6 +1,10 @@
 """Read-only upgrade inventory. Never replaces configuration or starts a daemon."""
 
-import argparse, json, os, stat, sqlite3
+import argparse
+import json
+import os
+import stat
+import sqlite3
 from pathlib import Path
 
 

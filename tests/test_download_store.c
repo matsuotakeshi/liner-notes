@@ -28,8 +28,9 @@ VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *e)
     (void)v;
     (void)p;
     assert(id == 2);
-    if (!readable)
+    if (!readable) {
         return VAULT_DENIED;
+    }
     memset(e, 0, sizeof(*e));
     e->id = id;
     e->sha256[0] = 7;
@@ -88,8 +89,9 @@ static void retry_completion(const char *directory, int restart_before_retry) {
     for (size_t i = 0; i < download_repository_count(); i++) {
         DownloadReceipt row;
         assert(download_repository_get(i, &row));
-        if (!strcmp(row.token, ticket.token))
+        if (!strcmp(row.token, ticket.token)) {
             matches++;
+        }
     }
     assert(matches == 1 && downloads_count(2) == before + 1);
     downloads_close();
@@ -316,6 +318,25 @@ static void check_journal_prepare(const char *path) {
     assert(!DJ_CLOSE(fd));
 }
 
+static void check_saturated_replay(const char *directory, const char *path, const char *legacy) {
+    Durable log;
+    assert(dj_open(&log, path, "LNDOWN01", NULL, NULL));
+    assert(dj_snapshot(&log, 'S', 0, 65, 0, "18446744073709551614"));
+    assert(dj_snapshot(&log, 'D', 0, 65, 42, legacy));
+    assert(dj_snapshot(&log, 'd', 0, 1, 43, "member:2 0123456789abcdef0123456789abcdef 0 UNKNOWN"));
+    dj_close(&log);
+    assert(download_repository_open(directory));
+    assert(downloads_count(65) == UINT64_MAX && !downloads_count(64) && downloads_count(1) == 1);
+    DownloadReceipt item = receipt(9, 65, "LINE");
+    assert(!download_repository_append(&item) && download_repository_ready());
+    assert(download_repository_count() == 2 && download_repository_get(0, &item));
+    assert(item.at == 42 && item.size == 123 && !strcmp(item.protocol, "UNKNOWN"));
+    assert(download_repository_get(1, &item) && item.at == 43 && !item.size);
+    assert(!strcmp(item.subject, "member:2") && !strcmp(item.protocol, "UNKNOWN"));
+    download_repository_close();
+    puts("PASS: receipt replay validation, sparse totals and saturation");
+}
+
 /* All rows have a correct envelope and checksum. Refusal must come from the
  * receipt store rather than from the generic journal reader. */
 static void check_replay(const char *directory) {
@@ -384,21 +405,7 @@ static void check_replay(const char *directory) {
     download_repository_close();
     assert(!remove(path));
 
-    assert(dj_open(&log, path, "LNDOWN01", NULL, NULL));
-    assert(dj_snapshot(&log, 'S', 0, 65, 0, "18446744073709551614"));
-    assert(dj_snapshot(&log, 'D', 0, 65, 42, legacy));
-    assert(dj_snapshot(&log, 'd', 0, 1, 43, "member:2 0123456789abcdef0123456789abcdef 0 UNKNOWN"));
-    dj_close(&log);
-    assert(download_repository_open(directory));
-    assert(downloads_count(65) == UINT64_MAX && !downloads_count(64) && downloads_count(1) == 1);
-    DownloadReceipt item = receipt(9, 65, "LINE");
-    assert(!download_repository_append(&item) && download_repository_ready());
-    assert(download_repository_count() == 2 && download_repository_get(0, &item));
-    assert(item.at == 42 && item.size == 123 && !strcmp(item.protocol, "UNKNOWN"));
-    assert(download_repository_get(1, &item) && item.at == 43 && !item.size);
-    assert(!strcmp(item.subject, "member:2") && !strcmp(item.protocol, "UNKNOWN"));
-    download_repository_close();
-    puts("PASS: receipt replay validation, sparse totals and saturation");
+    check_saturated_replay(directory, path, legacy);
 }
 
 /* Change limits without an append. Two files share a board, while file
@@ -440,36 +447,8 @@ static void check_policy_change(const char *directory) {
     puts("PASS: unchanged, tightened and reapplied limits across file boards");
 }
 
-int main(int argc, char **argv) {
-    assert(argc == 2 || argc == 3);
-    if (argc == 3 && !strcmp(argv[2], "--replay")) {
-        check_replay(argv[1]);
-        return 0;
-    }
-    if (argc == 3 && !strcmp(argv[2], "--blocked-replacement")) {
-        blocked_replacement(argv[1]);
-        return 0;
-    }
-    if (argc == 3 && !strcmp(argv[2], "--policy-change")) {
-        check_policy_change(argv[1]);
-        return 0;
-    }
-    check_append_limits();
-#ifndef _WIN32
-    if (argc == 3)
-        assert(storage_init(argv[2]));
-#endif
-    char path[4096];
-    assert(snprintf(path, sizeof(path), "%s/downloads.dat", argv[1]) > 0);
-    if (argc == 2) {
-        char probe[4096];
-        int n = snprintf(probe, sizeof(probe), "%s/prepare.dat", argv[1]);
-        assert(n > 0 && (size_t)n < sizeof(probe));
-        check_snapshot_limits(probe);
-        assert(!remove(probe));
-        check_journal_prepare(probe);
-        assert(!remove(probe));
-    }
+/* Leave the reopened repository ready for the retention checks. */
+static void check_protocol_history(const char *directory, const char *path) {
     /* Real legacy D row, before transfer protocol was recorded. */
     Durable old = {-1, 0, 0};
     assert(dj_open(&old, path, "LNDOWN01", NULL, NULL));
@@ -480,7 +459,7 @@ int main(int argc, char **argv) {
     assert(dj_append(&old, &legacy));
     dj_close(&old);
     check_legacy_record(path, &legacy);
-    assert(download_repository_open(argv[1]) && download_repository_ready());
+    assert(download_repository_open(directory) && download_repository_ready());
     DownloadReceipt row;
     assert(download_repository_get(0, &row));
     assert(!strcmp(row.protocol, "UNKNOWN") && row.file == 1 && downloads_count(1) == 1);
@@ -501,16 +480,20 @@ int main(int argc, char **argv) {
            downloads_count(2) == 1);
     download_repository_close();
     assert(!download_repository_ready());
-    assert(download_repository_open(argv[1]));
+    assert(download_repository_open(directory));
     for (unsigned i = 0; i < 9; i++) {
         assert(download_repository_get(i + 1, &row));
         assert(!strcmp(row.protocol, protocols[i]));
     }
     assert(downloads_count(1) == 10 && downloads_count(2) == 1);
     puts("PASS: legacy D/new d journal replay, all protocols, cumulative totals and restart");
+}
 
+/* Close the repository before checking the retained records on disk. */
+static void check_retained_window(const char *directory, const char *path) {
+    DownloadReceipt row;
     keep_limit = 2;
-    interrupted_selection(argv[1]);
+    interrupted_selection(directory);
     DownloadReceipt kept[3];
     for (unsigned i = 0; i < 3; i++) {
         assert(download_repository_get(i + 8, &kept[i]));
@@ -523,6 +506,75 @@ int main(int argc, char **argv) {
     assert(download_repository_get(2, &row) && row.file == 2);
     download_repository_close();
     check_retained_records(path, kept);
+}
+
+static void check_prune_retry(const char *directory) {
+    /* Preserve the existing partial-commit boundary. A failed prune can follow
+     * a durable receipt. It is not a rollback and must not be reported as one. */
+    policy_ok = 0;
+    DownloadReceipt row = receipt(12, 2, "TEXT");
+    assert(download_repository_append(&row));
+    assert(!downloads_prune(NULL));
+    assert(downloads_count(2) == 2);
+    download_repository_close();
+    policy_ok = 1;
+    assert(download_repository_open(directory));
+    assert(downloads_count(2) == 2);
+    download_repository_close();
+    retry_completion(directory, 0);
+    retry_completion(directory, 1);
+    check_receipt_growth(directory);
+    puts("PASS: failed retention, live retry, restart and replay count the same receipt once");
+}
+
+static void check_damaged_tail(const char *directory, const char *path) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0);
+    long long before = (long long)DJ_SEEK(fd, 0, SEEK_END);
+    assert(before > 8);
+    assert(DJ_WRITE(fd, "bad", 3) == 3);
+    assert(!DJ_SYNC(fd));
+    assert(!DJ_CLOSE(fd));
+    assert(!download_repository_open(directory));
+    download_repository_close();
+    fd = DJ_OPEN(path);
+    assert(fd >= 0 && (long long)DJ_SEEK(fd, 0, SEEK_END) == before + 3);
+    assert(!DJ_CLOSE(fd));
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2 || argc == 3);
+    if (argc == 3 && !strcmp(argv[2], "--replay")) {
+        check_replay(argv[1]);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[2], "--blocked-replacement")) {
+        blocked_replacement(argv[1]);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[2], "--policy-change")) {
+        check_policy_change(argv[1]);
+        return 0;
+    }
+    check_append_limits();
+#ifndef _WIN32
+    if (argc == 3) {
+        assert(storage_init(argv[2]));
+    }
+#endif
+    char path[4096];
+    assert(snprintf(path, sizeof(path), "%s/downloads.dat", argv[1]) > 0);
+    if (argc == 2) {
+        char probe[4096];
+        int n = snprintf(probe, sizeof(probe), "%s/prepare.dat", argv[1]);
+        assert(n > 0 && (size_t)n < sizeof(probe));
+        check_snapshot_limits(probe);
+        assert(!remove(probe));
+        check_journal_prepare(probe);
+        assert(!remove(probe));
+    }
+    check_protocol_history(argv[1], path);
+    check_retained_window(argv[1], path);
 #ifndef _WIN32
     if (argc == 3) {
         storage_shutdown();
@@ -536,34 +588,8 @@ int main(int argc, char **argv) {
     puts(
         "PASS: actual retention replacement, S summaries, per-board windows, cumulative totals after reopen");
 
-    /* Preserve the existing partial-commit boundary. A failed prune can follow
-     * a durable receipt. It is not a rollback and must not be reported as one. */
-    policy_ok = 0;
-    row = receipt(12, 2, "TEXT");
-    assert(download_repository_append(&row));
-    assert(!downloads_prune(NULL));
-    assert(downloads_count(2) == 2);
-    download_repository_close();
-    policy_ok = 1;
-    assert(download_repository_open(argv[1]));
-    assert(downloads_count(2) == 2);
-    download_repository_close();
-    retry_completion(argv[1], 0);
-    retry_completion(argv[1], 1);
-    check_receipt_growth(argv[1]);
-    puts("PASS: failed retention, live retry, restart and replay count the same receipt once");
-    int fd = DJ_OPEN(path);
-    assert(fd >= 0);
-    long long before = (long long)DJ_SEEK(fd, 0, SEEK_END);
-    assert(before > 8);
-    assert(DJ_WRITE(fd, "bad", 3) == 3);
-    assert(!DJ_SYNC(fd));
-    assert(!DJ_CLOSE(fd));
-    assert(!download_repository_open(argv[1]));
-    download_repository_close();
-    fd = DJ_OPEN(path);
-    assert(fd >= 0 && (long long)DJ_SEEK(fd, 0, SEEK_END) == before + 3);
-    assert(!DJ_CLOSE(fd));
+    check_prune_retry(argv[1]);
+    check_damaged_tail(argv[1], path);
 #ifndef _WIN32
     storage_shutdown();
 #endif

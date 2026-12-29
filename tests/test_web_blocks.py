@@ -1,6 +1,12 @@
 """Bounded connector blocks preserve legacy limits and per-operation permissions."""
 
-import asyncio, base64, hashlib, re, subprocess, sys, tempfile
+import asyncio
+import base64
+import hashlib
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -12,7 +18,10 @@ async def run(server):
     a = await Bridge('127.0.0.1', server.port).open()
     b = await Bridge('127.0.0.1', server.port).open()
     guest = await Bridge('127.0.0.1', server.port).open()
-    enc = lambda data: base64.b64encode(data).decode()
+
+    def enc(data):
+        return base64.b64encode(data).decode()
+
     data = bytes(range(256)) * 256 + b'x'
     digest = hashlib.sha256(data).hexdigest()
     try:

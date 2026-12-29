@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 from http.cookies import SimpleCookie
 from pathlib import Path
 import sys
@@ -239,6 +240,54 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await result.json())['state']['user'])
         self.assertFalse(self.app['sessions'])
         self.assertTrue(self.bridge.closed)
+
+    async def test_upload_routes_and_commit_receipt(self):
+        self.install_dialogue()
+        reply = await self.auth()
+        headers = {
+            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
+            'X-CSRF-Token': (await reply.json())['csrf'],
+            'X-File-Name': '44GCLnR4dA==',  # あ.txt
+        }
+        digest = hashlib.sha256(b'data').hexdigest()
+        for kind, board, description, expected in (
+            ('public', '-', '', f'FILESTART 4 {digest} 44GCLnR4dA== -'),
+            (
+                'public',
+                '6LOH5paZ',
+                '5qaC6KaB',
+                f'FILESTARTIN 4 {digest} 44GCLnR4dA== 5qaC6KaB 6LOH5paZ',
+            ),
+            ('mail', '6LOH5paZ', '', f'MFILESTART 4 {digest} 44GCLnR4dA== -'),
+        ):
+            with self.subTest(kind=kind, board=board):
+                fields = {**headers, 'X-File-Description': description}
+                if board != '-':
+                    fields['X-File-Board-Encoded'] = board
+                self.bridge.exchange = AsyncMock(
+                    side_effect=[
+                        {'text': 'UPLOAD 7'},
+                        {'text': 'RECEIVED 7 4'},
+                        {'text': f'UPLOADED 7 4 {digest}'},
+                    ]
+                )
+                response = await self.client.post(
+                    '/notes/api/upload', params={'kind': kind}, headers=fields, data=b'data'
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual((await response.json())['id'], 7)
+                prefix = 'MFILE' if kind == 'mail' else 'FILE'
+                self.assertEqual(
+                    [item.args[0] for item in self.bridge.exchange.await_args_list],
+                    [expected, f'{prefix}PUT 7 0 ZGF0YQ==', f'{prefix}FINISH 7'],
+                )
+
+        self.bridge.exchange = AsyncMock(
+            side_effect=[{'text': 'UPLOAD 8'}, {'text': 'RECEIVED 8 4'}, {'text': ''}]
+        )
+        failed = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+        self.assertEqual(failed.status, 409)
+        self.assertEqual((await failed.json())['resume_id'], 8)
 
     async def test_spool_failure_releases_admission(self):
         self.install_dialogue()

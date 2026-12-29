@@ -1,4 +1,7 @@
-import pathlib, sys, tempfile, re
+import pathlib
+import sys
+import tempfile
+import re
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark

@@ -353,6 +353,108 @@ static void payload_checks(Vault *v, const Principal *owner) {
     puts("PASS: two-block vault digest, short upload, corrupt tail and per-block guard checks");
 }
 
+/* Each scenario owns the open handle during restarts and returns the live one. */
+static Vault *resume_and_publish(const char *root, Vault *v, const Principal *owner,
+                                 const Principal *other, const Principal *admin,
+                                 const unsigned char abc[32], const unsigned char empty[32]) {
+    Principal revoked = *owner;
+    revoked.capabilities = CAP_VAULT_READ;
+    uint32_t first, second, id, next;
+    VaultEntry e, rows[8];
+    size_t count;
+    VaultUpload state;
+    reservation_errors(v, owner, &revoked);
+    entry_metadata(v, owner, admin);
+    assert(vault_upload_start(v, admin, 3, abc, "x", "", &id) == VAULT_DENIED);
+    assert(vault_upload_start(v, owner, 3, abc, "x", "description", &first) == VAULT_OK);
+    assert(vault_upload_start(v, owner, 0, empty, "zero", "", &second) == VAULT_OK);
+    assert(vault_upload_start(v, owner, 0, empty, "third", "", &id) == VAULT_LIMIT);
+    assert(vault_list(v, owner, 0, rows, &count, &next) == VAULT_OK && count == 0);
+    assert(vault_upload_write(v, other, first, 0, (const unsigned char *)"abc", 3, &next) ==
+           VAULT_DENIED);
+    assert(vault_upload_status(v, other, first, &state) == VAULT_DENIED);
+    assert(vault_upload_cancel(v, other, first) == VAULT_DENIED);
+    assert(vault_upload_finish(v, other, first, &e) == VAULT_DENIED);
+    assert(vault_upload_write(v, owner, first, 2, (const unsigned char *)"c", 1, &next) ==
+           VAULT_INVALID);
+    assert(vault_upload_write(v, owner, first, 0, (const unsigned char *)"ab", 2, &next) ==
+               VAULT_OK &&
+           next == 2);
+    vault_close(v);
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_upload_status(v, owner, first, &state) == VAULT_OK && state.received == 2 &&
+           state.state == VAULT_UPLOAD_ACTIVE);
+    assert(vault_upload_write(v, &revoked, first, 0, (const unsigned char *)"abc", 3, &next) ==
+           VAULT_DENIED);
+    assert(vault_upload_finish(v, &revoked, first, &e) == VAULT_DENIED);
+    assert(vault_upload_write(v, owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
+               VAULT_OK &&
+           next == 3);
+    assert(vault_upload_write(v, owner, first, 0, (const unsigned char *)"abd", 3, &next) ==
+           VAULT_INVALID);
+    assert(vault_upload_write(v, owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
+               VAULT_OK &&
+           next == 3);
+    assert(vault_upload_finish(v, owner, second, &e) == VAULT_OK && e.id == second && e.size == 0);
+    /* Denial at publication leaves a staged payload. A fresh authorized finish
+     * must verify those same bytes before committing the reservation once. */
+    unsigned calls = 1;
+    vault_set_guard(v, allow_first_block, &calls);
+    assert(vault_upload_finish(v, owner, first, &e) == VAULT_DENIED && calls == 2);
+    vault_close(v);
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_upload_status(v, owner, first, &state) == VAULT_OK &&
+           state.state == VAULT_UPLOAD_ACTIVE && state.received == 3);
+    assert(vault_info(v, owner, first, &e) == VAULT_NOT_FOUND);
+    assert(vault_upload_write(v, owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
+           VAULT_INVALID);
+    assert(!next);
+    assert(vault_upload_finish(v, other, first, &e) == VAULT_DENIED);
+    assert(vault_upload_finish(v, owner, first, &e) == VAULT_OK && e.id == first &&
+           !strcmp(e.publisher, owner->subject));
+    assert(vault_upload_finish(v, owner, first, &e) == VAULT_OK && e.id == first);
+    assert(vault_upload_cancel(v, owner, first) == VAULT_INVALID);
+    assert(vault_upload_write(v, owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
+           VAULT_INVALID);
+    assert(vault_list(v, owner, 0, rows, &count, &next) == VAULT_OK && count == 2);
+    return v;
+}
+
+static Vault *pending_limits(const char *root, Vault *v, const Principal *owner,
+                             const Principal *admin, const unsigned char empty[32]) {
+    VaultUpload state;
+    uint32_t id;
+    Principal principals[VAULT_UPLOADS / 2];
+    uint32_t ids[VAULT_UPLOADS];
+    for (int i = 0; i < VAULT_UPLOADS / 2; i++) {
+        memset(&principals[i], 0, sizeof(principals[i]));
+        snprintf(principals[i].subject, sizeof(principals[i].subject), "provider:%d", i);
+        principals[i].capabilities = CAP_VAULT_UPLOAD;
+        for (int j = 0; j < 2; j++) {
+            assert(vault_upload_start(v, &principals[i], 0, empty, "pending", "",
+                                      &ids[i * 2 + j]) == VAULT_OK);
+        }
+    }
+    uint32_t last = vault_last_id(v);
+    id = UINT32_MAX;
+    assert(vault_upload_start(v, owner, 0, empty, "over-limit", "", &id) == VAULT_LIMIT);
+    assert(!id && vault_last_id(v) == last);
+    vault_close(v);
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_upload_cancel(v, admin, ids[1]) == VAULT_OK);
+    assert(vault_upload_start(v, &principals[1], 0, empty, "third", "", &id) == VAULT_LIMIT);
+    assert(!id && vault_last_id(v) == last);
+    assert(vault_upload_start(v, owner, 0, empty, "replacement", "", &id) == VAULT_OK);
+    assert(id == last + 1 && vault_upload_cancel(v, owner, id) == VAULT_OK);
+    for (int i = 0; i < VAULT_UPLOADS; i++) {
+        assert(vault_upload_cancel(v, admin, ids[i]) == VAULT_OK);
+    }
+    assert(vault_upload_cancel(v, admin, ids[0]) == VAULT_OK);
+    assert(vault_upload_status(v, admin, ids[0], &state) == VAULT_OK &&
+           state.state == VAULT_UPLOAD_CANCELLED);
+    return v;
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[2], "--busy")) {
         Vault *locked = NULL;
@@ -372,95 +474,13 @@ int main(int argc, char **argv) {
     assert(vault_open(argv[1], &v) == VAULT_OK);
     Principal owner = {"future-account:alice", CAP_VAULT_READ | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
     Principal other = {"future-account:bob", CAP_VAULT_READ | CAP_VAULT_UPLOAD, 0, 0, {0}, {0}};
-    Principal admin = {"local-admin:1", CAP_VAULT_MANAGE, 0, 0, {0}, {0}}, revoked = owner;
-    revoked.capabilities = CAP_VAULT_READ;
+    Principal admin = {"local-admin:1", CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     unsigned char abc[32], empty[32];
     sha("abc", abc);
     sha("", empty);
-    uint32_t first, second, id, next;
-    VaultEntry e, rows[8];
-    size_t count;
-    VaultUpload state;
-    reservation_errors(v, &owner, &revoked);
-    entry_metadata(v, &owner, &admin);
-    assert(vault_upload_start(v, &admin, 3, abc, "x", "", &id) == VAULT_DENIED);
-    assert(vault_upload_start(v, &owner, 3, abc, "x", "description", &first) == VAULT_OK);
-    assert(vault_upload_start(v, &owner, 0, empty, "zero", "", &second) == VAULT_OK);
-    assert(vault_upload_start(v, &owner, 0, empty, "third", "", &id) == VAULT_LIMIT);
-    assert(vault_list(v, &owner, 0, rows, &count, &next) == VAULT_OK && count == 0);
-    assert(vault_upload_write(v, &other, first, 0, (const unsigned char *)"abc", 3, &next) ==
-           VAULT_DENIED);
-    assert(vault_upload_status(v, &other, first, &state) == VAULT_DENIED);
-    assert(vault_upload_cancel(v, &other, first) == VAULT_DENIED);
-    assert(vault_upload_finish(v, &other, first, &e) == VAULT_DENIED);
-    assert(vault_upload_write(v, &owner, first, 2, (const unsigned char *)"c", 1, &next) ==
-           VAULT_INVALID);
-    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"ab", 2, &next) ==
-               VAULT_OK &&
-           next == 2);
-    vault_close(v);
-    assert(vault_open(argv[1], &v) == VAULT_OK);
-    assert(vault_upload_status(v, &owner, first, &state) == VAULT_OK && state.received == 2 &&
-           state.state == VAULT_UPLOAD_ACTIVE);
-    assert(vault_upload_write(v, &revoked, first, 0, (const unsigned char *)"abc", 3, &next) ==
-           VAULT_DENIED);
-    assert(vault_upload_finish(v, &revoked, first, &e) == VAULT_DENIED);
-    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
-               VAULT_OK &&
-           next == 3);
-    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"abd", 3, &next) ==
-           VAULT_INVALID);
-    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
-               VAULT_OK &&
-           next == 3);
-    assert(vault_upload_finish(v, &owner, second, &e) == VAULT_OK && e.id == second && e.size == 0);
-    /* Denial at publication leaves a staged payload. A fresh authorized finish
-     * must verify those same bytes before committing the reservation once. */
-    unsigned calls = 1;
-    vault_set_guard(v, allow_first_block, &calls);
-    assert(vault_upload_finish(v, &owner, first, &e) == VAULT_DENIED && calls == 2);
-    vault_close(v);
-    assert(vault_open(argv[1], &v) == VAULT_OK);
-    assert(vault_upload_status(v, &owner, first, &state) == VAULT_OK &&
-           state.state == VAULT_UPLOAD_ACTIVE && state.received == 3);
-    assert(vault_info(v, &owner, first, &e) == VAULT_NOT_FOUND);
-    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
-           VAULT_INVALID);
-    assert(!next);
-    assert(vault_upload_finish(v, &other, first, &e) == VAULT_DENIED);
-    assert(vault_upload_finish(v, &owner, first, &e) == VAULT_OK && e.id == first &&
-           !strcmp(e.publisher, owner.subject));
-    assert(vault_upload_finish(v, &owner, first, &e) == VAULT_OK && e.id == first);
-    assert(vault_upload_cancel(v, &owner, first) == VAULT_INVALID);
-    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
-           VAULT_INVALID);
-    assert(vault_list(v, &owner, 0, rows, &count, &next) == VAULT_OK && count == 2);
-    Principal principals[VAULT_UPLOADS / 2];
-    uint32_t ids[VAULT_UPLOADS];
-    for (int i = 0; i < VAULT_UPLOADS / 2; i++) {
-        memset(&principals[i], 0, sizeof(principals[i]));
-        snprintf(principals[i].subject, sizeof(principals[i].subject), "provider:%d", i);
-        principals[i].capabilities = CAP_VAULT_UPLOAD;
-        for (int j = 0; j < 2; j++)
-            assert(vault_upload_start(v, &principals[i], 0, empty, "pending", "",
-                                      &ids[i * 2 + j]) == VAULT_OK);
-    }
-    uint32_t last = vault_last_id(v);
-    id = UINT32_MAX;
-    assert(vault_upload_start(v, &owner, 0, empty, "over-limit", "", &id) == VAULT_LIMIT);
-    assert(!id && vault_last_id(v) == last);
-    vault_close(v);
-    assert(vault_open(argv[1], &v) == VAULT_OK);
-    assert(vault_upload_cancel(v, &admin, ids[1]) == VAULT_OK);
-    assert(vault_upload_start(v, &principals[1], 0, empty, "third", "", &id) == VAULT_LIMIT);
-    assert(!id && vault_last_id(v) == last);
-    assert(vault_upload_start(v, &owner, 0, empty, "replacement", "", &id) == VAULT_OK);
-    assert(id == last + 1 && vault_upload_cancel(v, &owner, id) == VAULT_OK);
-    for (int i = 0; i < VAULT_UPLOADS; i++)
-        assert(vault_upload_cancel(v, &admin, ids[i]) == VAULT_OK);
-    assert(vault_upload_cancel(v, &admin, ids[0]) == VAULT_OK);
-    assert(vault_upload_status(v, &admin, ids[0], &state) == VAULT_OK &&
-           state.state == VAULT_UPLOAD_CANCELLED);
+    v = resume_and_publish(argv[1], v, &owner, &other, &admin, abc, empty);
+    v = pending_limits(argv[1], v, &owner, &admin, empty);
+    uint32_t id;
     reservation_access(v, &owner, &admin);
     reservation_review(v, &owner, &admin, &other);
     resume_offsets(v, &owner);

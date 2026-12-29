@@ -53,12 +53,14 @@ static int prepare(Session *s, const OperationResult *r) {
 static void result(Session *s, const OperationResult *r, SessionResultView view, uint64_t now,
                    int cancelled) {
     assert(!s->core.pending && s->core.now == now && cancelled == preserve_position);
-    if (r->auth > 0)
+    if (r->auth > 0) {
         assert(s->core.user == (uint32_t)r->auth && s->core.user_epoch == r->user_epoch);
-    if (view.status == SESSION_RESULT_FAILED)
+    }
+    if (view.status == SESSION_RESULT_FAILED) {
         assert(!view.effects && !view.content && !view.page && !view.body && !view.attachments);
-    else
+    } else {
         assert(view.effects == &r->feedback);
+    }
     status = view.status;
     received++;
 }
@@ -818,15 +820,7 @@ static void check_telegram_numbers(void) {
     free(list);
 }
 
-void session_ui_adapter_test(void) {
-    check_displayed_peers();
-    check_telegram_numbers();
-    Session *s = calloc(1, sizeof(*s));
-    OperationResult *r = calloc(1, sizeof(*r));
-    assert(s && r);
-    size_t written = 0;
-    SessionIO io = {&written, output, NULL, NULL};
-    SessionUiConfig c = session_ui_default();
+static void check_registry_defaults(SessionUiConfig c) {
     assert(c.policy == SESSION_UI_FIXED && c.count == 10 && c.allowed == 1 &&
            !strcmp(c.adapters[0]->name, "rtbbs"));
     assert(c.adapters[1] == session_ui_mmm());
@@ -864,6 +858,9 @@ void session_ui_adapter_test(void) {
                                 "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs"));
     assert(vs.default_index == 7 && vs.allowed == 255 && vs.adapters[7] == session_ui_vs());
     assert(!session_ui_configure(&vs, "FIXED", "vs", "rtbbs,mmm"));
+}
+
+static void check_profile_readers(Session *s, OperationResult *r, SessionUiConfig c) {
     SessionUiConfig wwiv = c;
     assert(session_ui_configure(&wwiv, "ALL", "wwiv",
                                 "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
@@ -896,6 +893,10 @@ void session_ui_adapter_test(void) {
            erika.adapters[9] == session_ui_erika_k());
     assert(session_ui_config_valid(&c));
     check_append_receipt(s, erika);
+}
+
+static void check_profile_connections(Session *s, OperationResult *r, SessionIO io,
+                                      SessionUiConfig c, const size_t *written) {
     SessionUiConfig profiles = c;
     assert(
         session_ui_configure(&profiles, "ALL", "mmm",
@@ -903,11 +904,11 @@ void session_ui_adapter_test(void) {
     for (unsigned i = 1; i < profiles.count; i++) {
         profiles.default_index = i;
         assert(session_init_ui(s, io, 500, 1, 1, 1, 1, LANGUAGE_EN, &profiles));
-        size_t before = written;
+        size_t before = *written;
         s->connection.zmodem_receive = 2;
         session_transfer_receipt(s, 0);
         session_transfer_receipt(s, 17);
-        assert(written == before);
+        assert(*written == before);
         check_input_snapshot(s);
         check_profile_guard(s);
         session_dispose(s);
@@ -918,32 +919,21 @@ void session_ui_adapter_test(void) {
     for (unsigned i = 0; i < profiles.count; i++) {
         profiles.default_index = i;
         assert(session_init_ui(s, io, 500, 1, 1, 1, 1, LANGUAGE_EN, &profiles));
-        size_t before = written;
+        size_t before = *written;
         session_chat_kick(s);
-        assert(s->core.closing && written > before);
+        assert(s->core.closing && *written > before);
         r->session = s->core.id;
         r->slot = s->core.slot;
         assert(!session_core_matches(&s->core, r));
-        before = written;
+        before = *written;
         session_chat_kick(s);
-        assert(written == before);
+        assert(*written == before);
         session_dispose(s);
     }
-    written = 0;
-    SessionUiAdapter alt = *session_ui_rtbbs();
-    alt.name = "test-alt";
-    alt.enter = enter;
-    alt.leave = leave;
-    alt.line = line;
-    alt.keep_position = prepare;
-    alt.result = result;
-    alt.door_finish = door;
-    alt.tick = tick;
-    alt.uppercase = uppercase;
-    c.adapters[1] = &alt;
-    c.count = 2;
-    c.allowed = 3;
-    assert(session_ui_config_valid(&c));
+}
+
+static void check_rejected_bindings(Session *s, SessionIO io, SessionUiConfig c,
+                                    const SessionUiAdapter *alt, const size_t *written) {
     SessionUiConfig bad = c;
     bad.count = 0;
     assert(!session_ui_config_valid(&bad));
@@ -965,16 +955,19 @@ void session_ui_adapter_test(void) {
     bad = c;
     bad.adapters[1] = bad.adapters[0];
     assert(!session_ui_config_valid(&bad));
-    SessionUiAdapter broken = alt;
+    SessionUiAdapter broken = *alt;
     broken.help = NULL;
     bad = c;
     bad.adapters[1] = &broken;
     assert(!session_ui_config_valid(&bad));
-    broken = alt;
+    broken = *alt;
     broken.name = "invalid UI";
     assert(!session_ui_config_valid(&bad));
     assert(!session_init_ui(s, io, 500, 1, 0, 0, 1, LANGUAGE_EN, &bad));
-    assert(!s->core.active && !written);
+    assert(!s->core.active && !*written);
+}
+
+static void check_selection_policy(Session *s, SessionIO io, SessionUiConfig c) {
     session_init(s, io, 500, 1, 0, 0, 1, LANGUAGE_EN);
     assert(!strcmp(session_ui_name(s), "rtbbs"));
     assert(session_ui_select(s, "mmm") == SESSION_UI_DENIED);
@@ -1006,6 +999,9 @@ void session_ui_adapter_test(void) {
     assert(s->ui_binding.config.allowed == 3 && s->ui_binding.config.policy == SESSION_UI_ALL);
     assert(session_ui_select(s, NULL) == SESSION_UI_INVALID);
     assert(session_ui_select(s, "MMM") == SESSION_UI_UNKNOWN);
+}
+
+static void check_busy_selection(Session *s) {
     /* Each barrier leaves the old adapter and state intact. */
 #define BUSY(field, value)                                                                         \
     do {                                                                                           \
@@ -1061,6 +1057,9 @@ void session_ui_adapter_test(void) {
     assert(connector_block_begin(&s->connection.connector_block, CONNECTOR_FILE_BLOCK, 2, 10) == 1);
     assert(session_ui_select(s, "test-alt") == SESSION_UI_BUSY);
     connector_block_clear(&s->connection.connector_block);
+}
+
+static void check_selected_callbacks(Session *s) {
     strcpy(rtbbs(s)->editor.draft.body, "retained buffer");
     s->connection.rows = 35;
     assert(session_ui_select(s, "test-alt") == SESSION_UI_SELECTED && !s->core.user);
@@ -1084,6 +1083,9 @@ void session_ui_adapter_test(void) {
     assert(s->core.now == 100 && ticks == 0 && s->core.active);
     session_tick(s, 101);
     assert(ticks == 1);
+}
+
+static void check_result_dispatch(Session *s, OperationResult *r) {
     s->core.pending = 1;
     r->session = 499;
     r->slot = 1;
@@ -1119,15 +1121,18 @@ void session_ui_adapter_test(void) {
     session_door_finish(s);
     assert(doors == 1 && !s->connection.door);
     session_dispose(s);
-    c = session_ui_default();
+}
+
+static void check_deadlines_and_rendering(Session *s, SessionIO io, const SessionUiAdapter *alt) {
+    SessionUiConfig c = session_ui_default();
     c.count = 2;
-    c.adapters[1] = &alt;
+    c.adapters[1] = alt;
     c.allowed = 3;
     c.default_index = 1;
     assert(session_init_ui(s, io, 501, 1, 0, 0, 0, LANGUAGE_JA, &c));
     assert(!strcmp(session_ui_name(s), "test-alt"));
     assert(connector_block_begin(&s->connection.connector_block, CONNECTOR_FILE_BLOCK, 2, 10) == 1);
-    before = ticks;
+    unsigned before = ticks;
     session_tick(s, UINT64_MAX);
     assert(!s->core.active && ticks == before);
     session_dispose(s);
@@ -1140,7 +1145,7 @@ void session_ui_adapter_test(void) {
     assert(!s->core.active && !s->connection.connector_block.data && ticks == before);
     session_dispose(s);
     /* Reuse only the RTBBS input adapter; its UI events go to the selected renderer. */
-    SessionUiAdapter renderer = alt;
+    SessionUiAdapter renderer = *alt;
     renderer.line = session_ui_rtbbs()->line;
     renderer.menu = menu;
     renderer.prompt = prompt;
@@ -1150,6 +1155,9 @@ void session_ui_adapter_test(void) {
     assert(session_line(s, "HELP", 4, 200) && helps == 1 && prompts);
     assert(session_line(s, "MENU", 4, 201) && menus == 1);
     session_dispose(s);
+}
+
+static void check_missing_notices(Session *s, SessionIO io) {
     /* No display tree is installed yet. The renderer handles a missing notice
      * without aborting a Door launch, progress update or the session timer. */
     SessionUiConfig config = session_ui_default();
@@ -1176,6 +1184,9 @@ void session_ui_adapter_test(void) {
             session_dispose(s);
         }
     }
+}
+
+static void check_configured_notices(Session *s, SessionIO io) {
     session_display_configure_stock("./runtime", 0);
     for (int language = LANGUAGE_JA; language < LANGUAGE_COUNT; language++) {
         session_init(s, io, 503, 1, 0, 0, 1, (Language)language);
@@ -1229,9 +1240,47 @@ void session_ui_adapter_test(void) {
                !strcmp(message, "BYE idle timeout\r\n"));
         session_dispose(s);
         assert(!s->ui_binding.state);
-        for (unsigned index = 0; index < SESSION_UI_MAX; index++)
+        for (unsigned index = 0; index < SESSION_UI_MAX; index++) {
             assert(!s->ui_binding.states[index]);
+        }
     }
+}
+
+void session_ui_adapter_test(void) {
+    check_displayed_peers();
+    check_telegram_numbers();
+    Session *s = calloc(1, sizeof(*s));
+    OperationResult *r = calloc(1, sizeof(*r));
+    assert(s && r);
+    size_t written = 0;
+    SessionIO io = {&written, output, NULL, NULL};
+    SessionUiConfig c = session_ui_default();
+    check_registry_defaults(c);
+    check_profile_readers(s, r, c);
+    check_profile_connections(s, r, io, c, &written);
+    written = 0;
+    SessionUiAdapter alt = *session_ui_rtbbs();
+    alt.name = "test-alt";
+    alt.enter = enter;
+    alt.leave = leave;
+    alt.line = line;
+    alt.keep_position = prepare;
+    alt.result = result;
+    alt.door_finish = door;
+    alt.tick = tick;
+    alt.uppercase = uppercase;
+    c.adapters[1] = &alt;
+    c.count = 2;
+    c.allowed = 3;
+    assert(session_ui_config_valid(&c));
+    check_rejected_bindings(s, io, c, &alt, &written);
+    check_selection_policy(s, io, c);
+    check_busy_selection(s);
+    check_selected_callbacks(s);
+    check_result_dispatch(s, r);
+    check_deadlines_and_rendering(s, io, &alt);
+    check_missing_notices(s, io);
+    check_configured_notices(s, io);
     check_stock_runtime_notices(s, io);
     free(r);
     free(s);

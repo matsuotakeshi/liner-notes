@@ -30,8 +30,7 @@ static void rejects(const char *src, unsigned line) {
     assert(!out[0]);
 }
 
-int main(void) {
-    DisplayCapabilities plain = {0}, color = {.ansi = 1, .bell = 1};
+static void palette_roles(void) {
     const DisplayPalette vivid = {.foreground = {[DISPLAY_STYLE_TITLE] = 96}};
     const DisplayPalette mono = {.monochrome = 1};
     renders("@STYLE TITLE@title", (DisplayCapabilities){.ansi = 1, .palette = &vivid},
@@ -41,6 +40,9 @@ int main(void) {
     renders("@BOLD@plain color@RESET@", (DisplayCapabilities){.ansi = 1, .palette = &mono},
             "\033[1mplain color\033[0m");
     renders("@STYLE TITLE@title", (DisplayCapabilities){.palette = &vivid}, "title");
+}
+
+static void field_formats(DisplayCapabilities plain) {
     renders("\xef\xbb\xbf"
             "Hello @IF IS_MEMBER@${USER_NO:04}@ELSE@guest@ENDIF@\n"
             "@IF OTHER@wrong@ELSE@@IF IS_MEMBER@${USER_NAME:L4}@ENDIF@@ENDIF@\r\n$$ @@",
@@ -54,12 +56,22 @@ int main(void) {
     rejects("test\n@IF OTHER@${USER_NO:R1x}@ENDIF@", 2);
     rejects("${USER_NO:L000}", 1);
     rejects("${USER_NO:L0240}", 1);
+}
+
+static void ansi_controls(DisplayCapabilities plain, DisplayCapabilities color) {
     renders("@CLEAR@@FG:+CYAN@@BG:RED@@BOLD@@UNDERLINE@@BLINK@@REVERSE@abc@ERASE_LINE@@BELL@",
             color, "\033[2J\033[H\033[96m\033[41m\033[1m\033[4m\033[5m\033[7mabc\033[2K\a\033[0m");
     renders("@FG:+CYAN@abc@RESET@@BELL@", plain, "abc");
     renders("@IF OTHER@@FG:RED@@ENDIF@plain", color, "plain");
+    renders("@BOLD@AB@IF OTHER@@CLEAR@@RESET@@BELL@@ENDIF@@COL 4@C", color, "\033[1mAB  C\033[0m");
+    renders("@BG:+WHITE@A@FG:BLACK@B@RESET@", color, "\033[107mA\033[30mB\033[0m");
+    renders("@BELL@@BOLD@x@RESET@", (DisplayCapabilities){.bell = 1}, "\ax");
+    rejects("ok\n@IF OTHER@@BG:+ORANGE@@ENDIF@", 2);
     renders("@RESET@@BOLD@title@RESET@@CLEAR@@UNDERLINE@@FG:RED@text",
             (DisplayCapabilities){.ansi = DISPLAY_ANSI_BOLD_ONLY}, "\033[1mtitle\033[0mtext");
+}
+
+static void column_layout(DisplayCapabilities plain) {
     DisplayCapabilities narrow = {.ansi = 1, .width = 4};
     renders("@FG:RED@AB山田e\xcc\x81@RESET@", narrow, "\033[31mAB山\r\n田e\xcc\x81\033[0m");
     renders("ABCD${COMBINING}x\nABCD@CLEAR@次", narrow,
@@ -78,6 +90,9 @@ int main(void) {
     rejects("@COL x@", 1);
     rejects("@COL 121@", 1);
     rejects("@IF OTHER@@COL 0@@ENDIF@", 1);
+}
+
+static void template_validation(DisplayCapabilities plain) {
     rejects("line\r\n${UNKNOWN}", 2);
     rejects("@IF IS_MEMBER@ok@ELSE@${UNKNOWN}@ENDIF@", 1);
     rejects("@IF USER_NAME@x@ENDIF@", 1);
@@ -103,6 +118,9 @@ int main(void) {
     rejects("${USER_NAME:R241}", 1);
     rejects("${USER_NAME:}", 1);
     rejects("${USER_NAME\n}", 1);
+}
+
+static void template_bounds(DisplayCapabilities plain) {
     char small[4] = "foo";
     DisplayError error;
     assert(!display_template_render("abcdef", 6, NULL, 0, plain, small, sizeof(small), &error));
@@ -111,5 +129,15 @@ int main(void) {
                                     sizeof(small), &error));
     const char embedded[] = {'x', 0, 'y'};
     assert(!display_template_validate(embedded, sizeof(embedded), NULL, 0, &error));
+}
+
+int main(void) {
+    DisplayCapabilities plain = {0}, color = {.ansi = 1, .bell = 1};
+    palette_roles();
+    field_formats(plain);
+    ansi_controls(plain, color);
+    column_layout(plain);
+    template_validation(plain);
+    template_bounds(plain);
     return 0;
 }

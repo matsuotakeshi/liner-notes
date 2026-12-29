@@ -15,8 +15,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 import yaml
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
 from change_scope import classify, documentation, transfer_soak
 from native_receipts import matrix_for

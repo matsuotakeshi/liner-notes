@@ -16,13 +16,13 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'ci')]
+sys.path.insert(0, str(ROOT / 'ci'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 import deploy_policy as policy
 from deploy_transaction import apply_host, atomic_json, rollout
 from deploy_backup_store import receive
@@ -58,15 +58,17 @@ from cryptography.hazmat.primitives.serialization import (
 
 
 def release():
-    packages = lambda extension: {
-        n: {
-            'filename': n + '-0.75-1.' + extension,
-            'sha256': 'a' * 64,
-            'size': 1,
-            'version': '0.75-1',
+    def packages(extension):
+        return {
+            n: {
+                'filename': n + '-0.75-1.' + extension,
+                'sha256': 'a' * 64,
+                'size': 1,
+                'version': '0.75-1',
+            }
+            for n in ('liner-notes', 'liner-notes-web', 'liner-notes-link')
         }
-        for n in ('liner-notes', 'liner-notes-web', 'liner-notes-link')
-    }
+
     return {
         'schema': 1,
         'source_sha': 'b' * 40,

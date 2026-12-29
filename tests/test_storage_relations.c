@@ -558,8 +558,9 @@ static void exercise(int version) {
         record_put32(r + 36, 1720000000);
         memcpy(r + 44, "title", 5);
         memcpy(r + 124, "hello", 5);
-        for (unsigned i = 0; i < count; i++)
+        for (unsigned i = 0; i < count; i++) {
             record_put32(r + 129 + 4 * i, 200 + i);
+        }
         record_put32(r + n - 4, event_sum(r, n));
         assert(row_size(2, r) == n);
         assert((size_t)at + n <= sizeof(expected));
@@ -664,8 +665,9 @@ static void exercise(int version) {
     sqlite3_close(db);
 }
 int main(int argc, char **argv) {
-    if (argc == 2)
+    if (argc == 2) {
         output_prefix = argv[1];
+    }
     record_boundaries();
     article_and_draft_frames();
     puts("PASS: article and draft frame boundaries in the SQLite codec");

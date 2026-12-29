@@ -11,8 +11,8 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_vault import downloader
+from liner_test_paths import ROOT
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector, Protocol
 
@@ -62,7 +62,9 @@ def run(binary, ctl):
         empty_hash = hashlib.sha256(b'').hexdigest()
         s = Server(binary, data, **args, menu=True, telnet=True)
         admin = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
-        connect = lambda user: LineConnector('127.0.0.1', s.port, user, PASSWORD)
+
+        def connect(user):
+            return LineConnector('127.0.0.1', s.port, user, PASSWORD)
 
         def send(path=state, **kwargs):
             return uploader.upload('127.0.0.1', s.port, 'bob', PASSWORD, source, path, **kwargs)

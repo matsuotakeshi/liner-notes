@@ -24,10 +24,11 @@
 #include <openssl/crypto.h>
 
 static void chat_notice(Session *s, DisplayScreen screen, const char *raw) {
-    if (session_rtbbs_display_available(s))
+    if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, screen, NULL);
-    else
+    } else {
         session_impl_queue_text(s, raw);
+    }
 }
 static void chat_prompt(Session *s);
 static void chat_error(Session *s, MessageId id, const char *raw);
@@ -375,23 +376,26 @@ int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t
 }
 
 static void chat_prompt(Session *s) {
-    if (!rtbbs(s)->presentation.ui.enabled || !s->core.active)
+    if (!rtbbs(s)->presentation.ui.enabled || !s->core.active) {
         return;
+    }
     DisplayScreen screen = DISPLAY_CHAT_PROMPT;
-    if (rtbbs(s)->conversation.talk_select)
+    if (rtbbs(s)->conversation.talk_select) {
         screen = DISPLAY_TALK_SELECT;
-    else if (rtbbs(s)->conversation.talk_lost)
+    } else if (rtbbs(s)->conversation.talk_lost) {
         screen = DISPLAY_TALK_BLOCKED;
-    else if (rtbbs(s)->conversation.talk_target)
+    } else if (rtbbs(s)->conversation.talk_target) {
         screen = DISPLAY_TALK_PROMPT;
+    }
     const DisplayMenuView view = {
         .talk_target = screen == DISPLAY_TALK_PROMPT ? rtbbs(s)->conversation.talk_target : 0};
     char text[DISPLAY_OUTPUT_MAX];
     rtbbs(s)->conversation.chat_prompting = 1;
-    if (session_display_render_menu(s, screen, &view, 0, text, sizeof(text)))
+    if (session_display_render_menu(s, screen, &view, 0, text, sizeof(text))) {
         session_impl_queue_text(s, text);
-    else
+    } else {
         session_display_unavailable(s);
+    }
     rtbbs(s)->conversation.chat_prompting = 0;
 }
 
@@ -401,35 +405,41 @@ int session_impl_chat_event(void *context, const ChatEvent *e) {
         s->connection.door) {
         return 0;
     }
-    if (e->kind == 'X' && e->connection != rtbbs(s)->conversation.talk_target)
+    if (e->kind == 'X' && e->connection != rtbbs(s)->conversation.talk_target) {
         return 1;
+    }
     if ((e->kind == 'I' || e->kind == 'C') && !rtbbs(s)->conversation.chatting &&
         (rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing || s->connection.binary ||
          s->connection.zmodem || s->core.pending || rtbbs(s)->presentation.page[0] ||
          rtbbs(s)->presentation.ui.input || rtbbs(s)->presentation.classic_input ||
-         rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id || s->core.wake))
+         rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id || s->core.wake)) {
         return 0;
+    }
     if ((e->kind == 'J' || e->kind == 'S') &&
-        (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk))
+        (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk)) {
         return 1;
+    }
     if ((e->kind == 'L' || e->kind == 'X') &&
         (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk) &&
-        e->connection != rtbbs(s)->conversation.talk_target)
+        e->connection != rtbbs(s)->conversation.talk_target) {
         return 1;
+    }
     char text[DISPLAY_OUTPUT_MAX];
-    if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target)
+    if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target) {
         rtbbs(s)->conversation.talk_lost = 1;
+    }
     if (session_rtbbs_display_available(s)) {
-        if (!session_display_render_chat_event(s, e, text, sizeof(text)))
+        if (!session_display_render_chat_event(s, e, text, sizeof(text))) {
             return 0;
+        }
     } else {
-        if (e->kind == 'A')
+        if (e->kind == 'A') {
             snprintf(text, sizeof(text), "CHAT RECEIVE %s\r\n", e->text);
-        else if (e->kind == 'M')
+        } else if (e->kind == 'M') {
             snprintf(text, sizeof(text), "CHAT MUTED %s\r\n", e->login);
-        else if (e->kind == 'E')
+        } else if (e->kind == 'E') {
             strcpy(text, "CHAT END\r\n");
-        else
+        } else {
             snprintf(text, sizeof(text), "CHAT %s %lu %u %s\t%s\t%s\r\n",
                      e->kind == 'C'                       ? "SYSOP CALL"
                      : e->kind == 'I'                     ? "PRIVATE FROM"
@@ -439,6 +449,7 @@ int session_impl_chat_event(void *context, const ChatEvent *e) {
                      : e->kind == 'W'                     ? "WHO"
                                                           : "SAY",
                      e->connection, e->user, e->login, e->name, e->text);
+        }
     }
     if (e->kind == 'I') {
         rtbbs(s)->conversation.reply_target = e->connection;
@@ -446,12 +457,13 @@ int session_impl_chat_event(void *context, const ChatEvent *e) {
     }
     rtbbs(s)->conversation.chat_notice = 1;
     session_impl_queue_text(s, text);
-    if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target)
+    if ((e->kind == 'L' || e->kind == 'X') && e->connection == rtbbs(s)->conversation.talk_target) {
         chat_notice(s, DISPLAY_GUIDE_RT_TALK_GONE, "CHAT TALK GONE\r\n");
+    }
     if (!e->replay && !(e->kind == 'O' && rtbbs(s)->conversation.talk_once)) {
-        if (rtbbs(s)->conversation.chatting)
+        if (rtbbs(s)->conversation.chatting) {
             chat_prompt(s);
-        else {
+        } else {
             rtbbs(s)->conversation.chat_prompting = 1;
             session_impl_prompt(s);
             rtbbs(s)->conversation.chat_prompting = 0;
@@ -498,18 +510,22 @@ static void chat_error(Session *s, MessageId id, const char *raw) {
 
 int session_impl_talk_number(const char *text, unsigned long *id) {
     unsigned long value = 0;
-    if (!*text)
+    if (!*text) {
         return 0;
+    }
     for (; *text; text++) {
-        if (*text < '0' || *text > '9')
+        if (*text < '0' || *text > '9') {
             return 0;
+        }
         unsigned digit = (unsigned)(*text - '0');
-        if (value > (ULONG_MAX - digit) / 10)
+        if (value > (ULONG_MAX - digit) / 10) {
             return 0;
+        }
         value = value * 10 + digit;
     }
-    if (!value)
+    if (!value) {
         return 0;
+    }
     *id = value;
     return 1;
 }
@@ -529,10 +545,11 @@ void session_impl_session_status(Session *s) {
     char out[320], stamp[80];
     time_t now = time(NULL);
     struct tm *local = localtime(&now);
-    if (local)
+    if (local) {
         strftime(stamp, sizeof(stamp), date_pattern(), local);
-    else
+    } else {
         strcpy(stamp, "unknown");
+    }
     snprintf(
         out, sizeof(out),
         "STATUS\r\nTIME %s\r\nCONNECTION %lu / SECONDS %llu / ONLINE %u\r\nMEMBER %u / LEVEL %u / BOARD %u\r\n",

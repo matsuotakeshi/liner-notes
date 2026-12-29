@@ -115,8 +115,9 @@ static CatalogActor reset(void) {
 }
 static void zero(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 static void records_make(unsigned n) {
     count = n;
@@ -129,12 +130,9 @@ static void records_make(unsigned n) {
                  "2|1|all|member|title%u|description", i);
     }
 }
-int main(void) {
+static void settings_snapshot(void) {
     CatalogActor actor = reset();
     CatalogConfig info;
-    CatalogRoles roles;
-    CatalogHistory page;
-    uint32_t id;
     assert(catalog_core_manage(&actor, 2) == CATALOG_CORE_OK);
     assert(catalog_core_manage(&actor, 3) == CATALOG_CORE_DENIED);
     assert(catalog_core_info(&actor, 2, &info) == CATALOG_CORE_OK && info.id == 2 &&
@@ -151,9 +149,12 @@ int main(void) {
     assert(catalog_core_admin(&actor) == CATALOG_CORE_OK);
     admin = 0;
     puts("PASS: settings snapshot ownership, actual-board authority and failed-output clearing");
+}
 
+static void update_authority_and_input(const char *text) {
+    CatalogActor actor;
+    uint32_t id;
     actor = reset();
-    const char *text = "002|1|all|member|title|description";
     assert(catalog_core_update(&actor, text, &id) == CATALOG_CORE_OK && id == 2 && saves == 1 &&
            !strcmp(saved, text));
     config.parent = 3;
@@ -196,7 +197,11 @@ int main(void) {
     assert(!id && decode_calls == 1 && saves == 1);
     puts("PASS: only a terminated specification within the byte limit reaches decode");
     puts("PASS: invalid/oversized input and durable failures do not return an updated board ID");
+}
 
+static void role_list_visibility(void) {
+    CatalogActor actor;
+    CatalogRoles roles;
     actor = reset();
     assigned[2] = 7;
     assert(catalog_core_roles(&actor, &roles) == CATALOG_CORE_OK && roles.count == 1 &&
@@ -208,12 +213,17 @@ int main(void) {
     assert(catalog_core_roles(&actor, &roles) == CATALOG_CORE_STORAGE);
     zero(&roles, sizeof(roles));
     role_failure = 0;
-    for (unsigned i = 1; i <= CATALOG_MAX; i++)
+    for (unsigned i = 1; i <= CATALOG_MAX; i++) {
         present[i] = 1;
+    }
     assert(catalog_core_roles(&actor, &roles) == CATALOG_CORE_OK && roles.count == CATALOG_MAX);
     assert(roles.rows[CATALOG_MAX - 1].board == CATALOG_MAX);
     puts("PASS: complete bounded role list, ordinary-member empty view and atomic read failure");
+}
 
+static void history_page_boundaries(void) {
+    CatalogActor actor;
+    CatalogHistory page;
     actor = reset();
     records_make(20);
     records[20].board = 3;
@@ -234,8 +244,9 @@ int main(void) {
 
     actor = reset();
     records_make(300);
-    for (unsigned i = 1; i <= 300; i++)
+    for (unsigned i = 1; i <= 300; i++) {
         records[i].board = 3;
+    }
     assert(catalog_core_history(&actor, 2, 0, &page) == CATALOG_CORE_OK && !page.count &&
            page.next == 45 && history_reads == 256);
     managed[2] = 0;
@@ -247,7 +258,14 @@ int main(void) {
     assert(catalog_core_history(&actor, 2, 0, &page) == CATALOG_CORE_STORAGE && history_reads == 3);
     zero(&page, sizeof(page));
     puts("PASS: 256-candidate history bound, authority revocation and no partial data on failure");
+}
 
+static void catalog_rejections(const char *text) {
+    CatalogActor actor;
+    CatalogConfig info;
+    CatalogRoles roles;
+    CatalogHistory page;
+    uint32_t id;
     for (unsigned mode = 0; mode < 8; mode++) {
         actor = reset();
         CatalogOutcome wanted = CATALOG_CORE_REVOKED;
@@ -298,5 +316,14 @@ int main(void) {
         assert(!info_reads && !role_reads && !history_reads && !decode_calls && !saves);
     }
     puts("PASS: all catalog APIs recheck identity/storage before reads or writes");
+}
+
+int main(void) {
+    const char *text = "002|1|all|member|title|description";
+    settings_snapshot();
+    update_authority_and_input(text);
+    role_list_visibility();
+    history_page_boundaries();
+    catalog_rejections(text);
     return 0;
 }

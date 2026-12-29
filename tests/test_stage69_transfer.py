@@ -1,7 +1,12 @@
 """Actual Telnet XMODEM checksum/CRC/1K transfers and durable protocol fields."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, shlex, hashlib, binascii
+import sys
+import tempfile
+import subprocess
+import shlex
+import hashlib
+import binascii
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -9,7 +14,8 @@ from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
 from test_stage61_protocols import fixture, exact
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector
 from zmodem_connector import ZmodemProcess

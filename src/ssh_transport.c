@@ -32,16 +32,19 @@ struct LnSsh {
 };
 LnSshServer *ln_ssh_server(const LnSshConfig *c) {
     if (!c || !c->host_key || !c->port || c->port > 65535 || !c->attempts || c->attempts > 20 ||
-        !c->timeout || c->timeout > 300)
+        !c->timeout || c->timeout > 300) {
         return NULL;
+    }
     /* Host private key must not be shared-readable or symlinked. */
     struct stat st;
     if (lstat(c->host_key, &st) || !S_ISREG(st.st_mode) || (st.st_mode & 077) ||
-        (st.st_uid != 0 && st.st_uid != geteuid()))
+        (st.st_uid != 0 && st.st_uid != geteuid())) {
         return NULL;
+    }
     LnSshServer *s = calloc(1, sizeof(*s));
-    if (!s)
+    if (!s) {
         return NULL;
+    }
     s->bind = ssh_bind_new();
     int config = 0;
     if (!s->bind ||
@@ -67,8 +70,9 @@ LnSshServer *ln_ssh_server(const LnSshConfig *c) {
 }
 void ln_ssh_server_free(LnSshServer *s) {
     if (s) {
-        if (s->bind)
+        if (s->bind) {
             ssh_bind_free(s->bind);
+        }
         free(s);
     }
 }
@@ -77,13 +81,15 @@ int ln_ssh_listener(const LnSshServer *s) {
 }
 LnSsh *ln_ssh_accept(LnSshServer *server, int fd, uint64_t now, LnSshAuth auth, void *context) {
     LnSsh *s = calloc(1, sizeof(*s));
-    if (!s)
+    if (!s) {
         return NULL;
+    }
     s->session = ssh_new();
     int copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (!s->session || copy < 0) {
-        if (copy >= 0)
+        if (copy >= 0) {
             close(copy);
+        }
         ln_ssh_free(s);
         return NULL;
     }
@@ -105,14 +111,18 @@ LnSsh *ln_ssh_accept(LnSshServer *server, int fd, uint64_t now, LnSshAuth auth, 
     return s;
 }
 void ln_ssh_free(LnSsh *s) {
-    if (!s)
+    if (!s) {
         return;
-    if (s->pending)
+    }
+    if (s->pending) {
         ssh_message_free(s->pending);
-    if (s->channel)
+    }
+    if (s->channel) {
         ssh_channel_free(s->channel);
-    if (s->session)
+    }
+    if (s->session) {
         ssh_free(s->session);
+    }
     free(s);
 }
 int ln_ssh_ready(const LnSsh *s) {
@@ -122,8 +132,9 @@ int ln_ssh_auth_pending(const LnSsh *s) {
     return s && s->pending;
 }
 int ln_ssh_auth_result(LnSsh *s, int accepted) {
-    if (!s || !s->pending || s->dead)
+    if (!s || !s->pending || s->dead) {
         return 0;
+    }
     int rc = accepted ? ssh_message_auth_reply_success(s->pending, 0)
                       : ssh_message_reply_default(s->pending);
     ssh_message_free(s->pending);
@@ -132,20 +143,23 @@ int ln_ssh_auth_result(LnSsh *s, int accepted) {
         s->dead = 1;
         return 0;
     }
-    if (accepted)
+    if (accepted) {
         s->authenticated = 1;
-    else if (s->attempts >= s->max_attempts)
+    } else if (s->attempts >= s->max_attempts) {
         s->dead = 1;
+    }
     return !s->dead;
 }
 static int key_proof(ssh_message m, char out[65]) {
-    if (ssh_message_auth_publickey_state(m) != SSH_PUBLICKEY_STATE_VALID)
+    if (ssh_message_auth_publickey_state(m) != SSH_PUBLICKEY_STATE_VALID) {
         return 0;
+    }
     unsigned char *hash = NULL;
     size_t len = 0;
     if (ssh_get_publickey_hash(ssh_message_auth_pubkey(m), SSH_PUBLICKEY_HASH_SHA256, &hash,
-                               &len) != SSH_OK)
+                               &len) != SSH_OK) {
         return 0;
+    }
     if (len == 32) {
         hex_lower_encode(out, hash, len);
     }
@@ -154,10 +168,12 @@ static int key_proof(ssh_message m, char out[65]) {
 }
 static int dimensions(LnSsh *s, ssh_message m) {
     int w = ssh_message_channel_request_pty_width(m), h = ssh_message_channel_request_pty_height(m);
-    if (w <= 0 || h <= 0 || w > 65535 || h > 65535)
+    if (w <= 0 || h <= 0 || w > 65535 || h > 65535) {
         return 0;
-    if (!s->pty || s->columns != (unsigned)w || s->rows != (unsigned)h)
+    }
+    if (!s->pty || s->columns != (unsigned)w || s->rows != (unsigned)h) {
         s->resized = 1;
+    }
     s->columns = (unsigned)w;
     s->rows = (unsigned)h;
     return 1;
@@ -293,23 +309,29 @@ int ln_ssh_read(LnSsh *s, void *buf, size_t n) {
     if (rc == SSH_AGAIN) {
         return 0;
     }
-    if (rc == SSH_ERROR || (rc == 0 && ssh_channel_is_eof(s->channel)))
+    if (rc == SSH_ERROR || (rc == 0 && ssh_channel_is_eof(s->channel))) {
         return -1;
+    }
     return rc;
 }
 int ln_ssh_write(LnSsh *s, const void *buf, size_t n) {
-    if (!ln_ssh_ready(s))
+    if (!ln_ssh_ready(s)) {
         return 0;
+    }
     /* Bound the libssh output queue by channel window and transport backpressure. */
-    if (ssh_get_status(s->session) & SSH_WRITE_PENDING)
+    if (ssh_get_status(s->session) & SSH_WRITE_PENDING) {
         return 0;
+    }
     uint32_t window = ssh_channel_window_size(s->channel);
-    if (n > window)
+    if (n > window) {
         n = window;
-    if (n > 16384)
+    }
+    if (n > 16384) {
         n = 16384;
-    if (!n)
+    }
+    if (!n) {
         return 0;
+    }
     int rc = ssh_channel_write(s->channel, buf, (uint32_t)n);
     return rc == SSH_AGAIN ? 0 : rc;
 }
@@ -317,8 +339,9 @@ int ln_ssh_wants_write(const LnSsh *s) {
     return s && (ssh_get_status(s->session) & SSH_WRITE_PENDING);
 }
 int ln_ssh_dimensions(LnSsh *s, unsigned *w, unsigned *h) {
-    if (!s || !s->resized)
+    if (!s || !s->resized) {
         return 0;
+    }
     s->resized = 0;
     *w = s->columns;
     *h = s->rows;

@@ -133,7 +133,7 @@ int door_core_add(DoorCatalog *catalog, const char *source, DoorPathCheck check,
 }
 void door_core_list(const DoorCatalog *catalog, unsigned level, DoorListing *listing) {
     memset(listing, 0, sizeof(*listing));
-    for (unsigned i = 0; i < catalog->count; i++)
+    for (unsigned i = 0; i < catalog->count; i++) {
         if (level >= catalog->games[i].level) {
             const DoorSpec *game = &catalog->games[i];
             DoorSummary *item = &listing->games[listing->count++];
@@ -141,11 +141,14 @@ void door_core_list(const DoorCatalog *catalog, unsigned level, DoorListing *lis
             item->seconds = game->seconds;
             strcpy(item->title, game->title);
         }
+    }
 }
 const DoorSpec *door_core_find(const DoorCatalog *catalog, unsigned id) {
-    for (unsigned i = 0; i < catalog->count; i++)
-        if (catalog->games[i].id == id)
+    for (unsigned i = 0; i < catalog->count; i++) {
+        if (catalog->games[i].id == id) {
             return &catalog->games[i];
+        }
+    }
     return NULL;
 }
 const DoorSpec *door_core_launch(const DoorCatalog *catalog, unsigned id, unsigned level,

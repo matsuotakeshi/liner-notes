@@ -7,7 +7,14 @@ compatibility with the audited compactors.
 """
 
 from pathlib import Path
-import contextlib, hashlib, json, os, shutil, sqlite3, tempfile, subprocess
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import tempfile
+import subprocess
 import maintenance
 
 BLOCK = 4096

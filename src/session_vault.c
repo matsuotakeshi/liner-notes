@@ -318,8 +318,9 @@ int session_impl_vault_children_result(Session *s, const BoardResult *completion
 }
 
 static int copy_receipt(Session *s, const OperationFeedback *feedback) {
-    if (!feedback->file_copied || !session_rtbbs_display_available(s))
+    if (!feedback->file_copied || !session_rtbbs_display_available(s)) {
         return 0;
+    }
     const DisplayListRow row = {.id = feedback->copied_destination,
                                 .parent = feedback->copied_source};
     session_display_menu_or_notice(s, DISPLAY_RTBBS_FILE_COPIED, &(DisplayMenuView){.row = &row});

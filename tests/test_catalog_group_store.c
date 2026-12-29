@@ -40,10 +40,12 @@ int catalog_replace_group(uint32_t board, uint32_t actor, unsigned from, unsigne
         scalar(
             "SELECT count(*) FROM group_moves WHERE board=2 AND actor=1 AND source=10 AND destination=11 AND done=0") ==
         1);
-    if (acl_failure)
+    if (acl_failure) {
         return 0;
-    if (acl_done)
+    }
+    if (acl_done) {
         return 2;
+    }
     acl_done = 1;
     acl_changes++;
     return 1;
@@ -59,8 +61,9 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     }
     assert(actor == 1 && from == 10 && to == 11 && acl_done);
     member_calls++;
-    if (member_failure)
+    if (member_failure) {
         return -1;
+    }
     if (!member_done) {
         member_changes++;
         member_done = 1;
@@ -68,8 +71,9 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     return 1;
 }
 static void reset(void) {
-    if (features_db)
+    if (features_db) {
         assert(sqlite3_close(features_db) == SQLITE_OK);
+    }
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     features_broken = 0;
     sql("CREATE TABLE delegated(board INTEGER,gid INTEGER,PRIMARY KEY(board,gid));CREATE TABLE group_moves(board INTEGER PRIMARY KEY,actor INTEGER,source INTEGER,destination INTEGER,done INTEGER);");
@@ -160,8 +164,7 @@ static void recover_multiple_moves(void) {
     puts("PASS: group recovery resumes pending moves after a later completion fails");
 }
 
-int main(void) {
-    assert(!catalog_group_repository_ready());
+static void check_delegation(void) {
     reset();
     assert(catalog_group_repository_delegate(1, 2, 10));
     assert(catalog_group_repository_delegate(1, 2, 10));
@@ -173,7 +176,9 @@ int main(void) {
     assert(scalar("SELECT count(*) FROM delegated") == 1);
     assert(scalar("SELECT board FROM delegated") == 3);
     puts("PASS: existing delegation schema, duplicate add, clear and board isolation");
+}
 
+static void recover_move_intent(void) {
     reset();
     source();
     assert(catalog_group_repository_move(1, 2, 10, 11));
@@ -196,7 +201,9 @@ int main(void) {
     assert(catalog_group_repository_recover());
     complete();
     puts("PASS: existing destination coalesces and startup recovers an untouched intent");
+}
 
+static void recover_acl_failure(void) {
     reset();
     source();
     acl_failure = 1;
@@ -209,7 +216,9 @@ int main(void) {
     assert(catalog_group_repository_recover());
     complete();
     puts("PASS: ACL failure leaves intent pending and broken store refuses subsequent writes");
+}
 
+static void recover_member_failure(void) {
     reset();
     source();
     member_failure = 1;
@@ -223,7 +232,9 @@ int main(void) {
     assert(acl_changes == 1 && member_changes == 1 && acl_calls == 2);
     puts(
         "PASS: restart after ACL-only progress reapplies idempotent work without losing the intent");
+}
 
+static void recover_completion_failure(void) {
     reset();
     source();
     sql("CREATE TRIGGER fail_done BEFORE UPDATE OF done ON group_moves BEGIN SELECT RAISE(ABORT,'test-only');END;");
@@ -239,10 +250,9 @@ int main(void) {
     assert(acl_changes == 1 && member_changes == 1);
     puts(
         "PASS: completion failure rolls back delegation plus done marker, retaining external progress");
+}
 
-    interrupted_delegation();
-    recover_multiple_moves();
-
+static void refuse_unwritable_storage(void) {
     reset();
     source();
     sql("PRAGMA query_only=ON");
@@ -254,6 +264,24 @@ int main(void) {
     sql("DROP TABLE delegated");
     assert(!catalog_group_repository_delegate(1, 2, 10));
     puts("PASS: read-only/schema failure does not publish an intent or call external writers");
+}
+
+int main(void) {
+    assert(!catalog_group_repository_ready());
+    check_delegation();
+
+    recover_move_intent();
+
+    recover_acl_failure();
+
+    recover_member_failure();
+
+    recover_completion_failure();
+
+    interrupted_delegation();
+    recover_multiple_moves();
+
+    refuse_unwritable_storage();
 
     assert(sqlite3_close(features_db) == SQLITE_OK);
     features_db = NULL;

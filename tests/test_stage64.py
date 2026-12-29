@@ -1,16 +1,20 @@
 """Stage64 scope, privacy, SQLite replay and maintenance acceptance tests."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, time, sqlite3, hashlib, contextlib
-from test_board import Server, post, read
+import sys
+import tempfile
+import subprocess
+import sqlite3
+import contextlib
+from test_board import Server, post
 from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import auth
 from test_stage58 import cmd as _cmd, rows
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 import notes_compact
-from transfer_connectors import MailConnector, LineConnector
 
 
 def cmd(c, text):
@@ -97,8 +101,8 @@ def run(binary, vaultctl):
             other = post(a, 'needle other', 'other article')
             assert cmd(g, 'BOARD 2').startswith(b'BOARD 2')
             found = rows(g, 'FIND SUBTREE * needle')
-            assert any(l.startswith(str(first).encode() + b' ') for l in found) and not any(
-                l.startswith(str(other).encode() + b' ') for l in found
+            assert any(line.startswith(str(first).encode() + b' ') for line in found) and not any(
+                line.startswith(str(other).encode() + b' ') for line in found
             ), found
             assert cmd(g, 'MEMBERPROFILE 3 MACHINE bad') == b'ERR profile permission or value'
             assert cmd(a, 'MEMBERPROFILE 3 MACHINE X68000') == b'PROFILE SAVED'
@@ -117,11 +121,11 @@ def run(binary, vaultctl):
             b.send(b'CHECK ARTICLES\n')
             data = []
             while True:
-                l = b.line()
-                data.append(l)
-                if l.startswith(b'CHECK NEXT /'):
+                line = b.line()
+                data.append(line)
+                if line.startswith(b'CHECK NEXT /'):
                     break
-            assert any(l.startswith(b'NEWS ') for l in data), data
+            assert any(line.startswith(b'NEWS ') for line in data), data
             assert cmd(b, 'CHECK CANCEL') == b'CHECK CANCELLED'
             b.send(b'CHECK ARTICLES\n')
             while not b.line().startswith(b'CHECK NEXT /'):

@@ -1,6 +1,10 @@
 """File board hierarchy, live ACL enforcement and private upload publication."""
 
-import base64, hashlib, pathlib, subprocess, sys, tempfile
+import hashlib
+import pathlib
+import subprocess
+import sys
+import tempfile
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -135,7 +139,8 @@ def run(binary, ctl):
             assert len(page(b, 'FILESIN private')[1]) == 1  # no prefix collision
             cli('board-set', v, 'private2', 'none', 'member')
             denied(lambda: c.finish(ident))
-            import importlib.util, json
+            import importlib.util
+            import json
 
             spec = importlib.util.spec_from_file_location(
                 'boards_upload',

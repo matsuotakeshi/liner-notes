@@ -69,8 +69,9 @@ const char *policy_info(uint32_t board) {
 int policy_information(uint32_t board, uint32_t actor, const char *body) {
     assert(board == 2 && actor == 1 && body && prepares);
     info_writes++;
-    if (strlen(body) > BOARD_INFO_MAX)
+    if (strlen(body) > BOARD_INFO_MAX) {
         return -1;
+    }
     return info_ok;
 }
 uint32_t policy_log_keep(uint32_t board) {
@@ -98,30 +99,30 @@ static CatalogActor reset(void) {
 }
 static void zero(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 static void make_records(unsigned n) {
     count = n;
-    for (unsigned i = 0; i < n; i++)
+    for (unsigned i = 0; i < n; i++) {
         records[i] = (BoardAccessRecord){i + 1, 2, 100 + i, 3, 1000 + i, i % 2 ? 'R' : 'P'};
+    }
 }
-int main(void) {
+static void read_policy_snapshot(BoardPolicySettings *snapshot) {
     CatalogActor actor = reset();
-    BoardPolicySettings snapshot;
-    BoardAccessPage page;
-    char body[BOARD_INFO_MAX + 1];
-    int attempted;
-    assert(catalog_policy_get(&actor, 2, &snapshot) == CATALOG_CORE_OK && snapshot.password_set &&
-           snapshot.order == 7);
+    assert(catalog_policy_get(&actor, 2, snapshot) == CATALOG_CORE_OK && snapshot->password_set &&
+           snapshot->order == 7);
     settings.order = 9;
-    assert(snapshot.order == 7 && !prepares);
+    assert(snapshot->order == 7 && !prepares);
     settings_ok = 0;
-    assert(catalog_policy_get(&actor, 2, &snapshot) == CATALOG_CORE_POLICY_STORAGE);
-    zero(&snapshot, sizeof(snapshot));
+    assert(catalog_policy_get(&actor, 2, snapshot) == CATALOG_CORE_POLICY_STORAGE);
+    zero(snapshot, sizeof(*snapshot));
     puts("PASS: policy snapshot owns only public values and clears failed reads");
+}
 
-    actor = reset();
+static void check_policy_update_order(void) {
+    CatalogActor actor = reset();
     assert(catalog_policy_set(&actor, 2, "BOARD 1 0 0 2") == CATALOG_CORE_OK && prepares == 1 &&
            option_writes == 1 && prunes == 1);
     actor = reset();
@@ -144,8 +145,10 @@ int main(void) {
            prunes == 1);
     puts(
         "PASS: menu admission, format preparation, durable options and retention failure ordering");
+}
 
-    actor = reset();
+static void check_password_writes(void) {
+    CatalogActor actor = reset();
     assert(catalog_password_prepare(&actor, 2) == CATALOG_CORE_OK && !prepares && !password_writes);
     assert(catalog_password_set(&actor, 2, "test-only-password") == CATALOG_CORE_OK &&
            !strcmp(password_value, "test-only-password"));
@@ -157,7 +160,12 @@ int main(void) {
     assert(catalog_password_set(&actor, 2, "test-only-password") == CATALOG_CORE_POLICY_STORAGE &&
            !password_writes);
     puts("PASS: password prompt does not write; save/clear prepare storage and propagate failures");
+}
 
+static void check_board_information(void) {
+    CatalogActor actor;
+    char body[BOARD_INFO_MAX + 1];
+    int attempted;
     actor = reset();
     assert(catalog_information_get(&actor, 2, body, sizeof(body)) == CATALOG_CORE_OK &&
            !strcmp(body, information));
@@ -197,28 +205,31 @@ int main(void) {
            !attempted);
     puts(
         "PASS: guide ownership, 8192-byte bounds and editor outcome distinguishes write/preparation failures");
+}
 
-    actor = reset();
+static void check_access_history(BoardAccessPage *page) {
+    CatalogActor actor = reset();
     make_records(20);
     records[19].board = 3;
     keep = 10;
-    assert(catalog_access_page(&actor, 2, 0, &page) == CATALOG_CORE_OK && page.count == 8 &&
-           page.rows[0].sequence == 19 && page.next == 12);
-    assert(catalog_access_page(&actor, 2, page.next, &page) == CATALOG_CORE_OK && page.count == 2 &&
-           !page.next && page.rows[1].sequence == 10);
+    assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_OK && page->count == 8 &&
+           page->rows[0].sequence == 19 && page->next == 12);
+    assert(catalog_access_page(&actor, 2, page->next, page) == CATALOG_CORE_OK &&
+           page->count == 2 && !page->next && page->rows[1].sequence == 10);
     keep = 0;
-    assert(catalog_access_page(&actor, 2, 0, &page) == CATALOG_CORE_OK && !page.count &&
-           !page.next);
-    assert(catalog_access_page(&actor, 2, 22, &page) == CATALOG_CORE_CURSOR);
-    zero(&page, sizeof(page));
+    assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_OK && !page->count &&
+           !page->next);
+    assert(catalog_access_page(&actor, 2, 22, page) == CATALOG_CORE_CURSOR);
+    zero(page, sizeof(*page));
     actor = reset();
     make_records(300);
-    for (unsigned i = 1; i < 300; i++)
+    for (unsigned i = 1; i < 300; i++) {
         records[i].board = 3;
-    assert(catalog_access_page(&actor, 2, 0, &page) == CATALOG_CORE_OK && !page.count &&
-           page.next == 45);
-    assert(catalog_access_page(&actor, 2, page.next, &page) == CATALOG_CORE_OK && page.count == 1 &&
-           page.rows[0].sequence == 1 && !page.next);
+    }
+    assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_OK && !page->count &&
+           page->next == 45);
+    assert(catalog_access_page(&actor, 2, page->next, page) == CATALOG_CORE_OK &&
+           page->count == 1 && page->rows[0].sequence == 1 && !page->next);
     puts("PASS: access retention, descending cursors, zero retention and 256-candidate page bound");
 
     actor = reset();
@@ -226,19 +237,24 @@ int main(void) {
     keep = 2;
     read_failure = 7;
     /* Lower bound needs rows 9 and 8; then reading the displayed window is safe. */
-    assert(catalog_access_page(&actor, 2, 0, &page) == CATALOG_CORE_OK && page.count == 2);
+    assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_OK && page->count == 2);
     keep = 10;
-    assert(catalog_access_page(&actor, 2, 0, &page) == CATALOG_CORE_POLICY_STORAGE);
-    zero(&page, sizeof(page));
+    assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_POLICY_STORAGE);
+    zero(page, sizeof(*page));
     actor = reset();
     make_records(10);
     keep = 10;
     fail_on_call = 13;
-    assert(catalog_access_page(&actor, 2, 0, &page) == CATALOG_CORE_POLICY_STORAGE &&
+    assert(catalog_access_page(&actor, 2, 0, page) == CATALOG_CORE_POLICY_STORAGE &&
            record_reads == 13);
-    zero(&page, sizeof(page));
+    zero(page, sizeof(*page));
     puts("PASS: access read failure returns no partial audit metadata");
+}
 
+static void policy_rejections(BoardPolicySettings *snapshot, BoardAccessPage *page) {
+    CatalogActor actor;
+    char body[BOARD_INFO_MAX + 1];
+    int attempted;
     CatalogOutcome failures[] = {CATALOG_CORE_LOGIN_REQUIRED,
                                  CATALOG_CORE_REVOKED,
                                  CATALOG_CORE_DENIED,
@@ -251,16 +267,16 @@ int main(void) {
         authority = failures[i];
         memset(body, 1, sizeof(body));
         attempted = 9;
-        assert(catalog_policy_get(&actor, 2, &snapshot) == authority);
-        zero(&snapshot, sizeof(snapshot));
+        assert(catalog_policy_get(&actor, 2, snapshot) == authority);
+        zero(snapshot, sizeof(*snapshot));
         assert(catalog_policy_set(&actor, 2, "BOARD 1 0 0 2") == authority);
         assert(catalog_password_prepare(&actor, 2) == authority);
         assert(catalog_password_set(&actor, 2, "test-only-password") == authority);
         assert(catalog_information_get(&actor, 2, body, sizeof(body)) == authority);
         zero(body, sizeof(body));
         assert(catalog_information_set(&actor, 2, "new", &attempted) == authority && !attempted);
-        assert(catalog_access_page(&actor, 2, 0, &page) == authority);
-        zero(&page, sizeof(page));
+        assert(catalog_access_page(&actor, 2, 0, page) == authority);
+        zero(page, sizeof(*page));
         assert(auth_calls == 7 && !prepares && !option_writes && !prunes && !password_writes &&
                !info_writes && !record_reads && !settings_reads);
     }
@@ -270,5 +286,16 @@ int main(void) {
     assert(catalog_policy_set(&actor, 2, "BOARD 1 0 0 2") == CATALOG_CORE_POLICY_STORAGE &&
            !prepares);
     puts("PASS: every policy operation reauthorizes before storage or secret processing");
+}
+
+int main(void) {
+    BoardPolicySettings snapshot;
+    BoardAccessPage page;
+    read_policy_snapshot(&snapshot);
+    check_policy_update_order();
+    check_password_writes();
+    check_board_information();
+    check_access_history(&page);
+    policy_rejections(&snapshot, &page);
     return 0;
 }

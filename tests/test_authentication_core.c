@@ -29,8 +29,9 @@ static unsigned handle_reads;
 static AuthenticationRequest request = {AUTH_LOGIN, "alice", "test-password", NULL};
 static void zero(const void *v, size_t n) {
     const unsigned char *p = v;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(!p[i]);
+    }
 }
 static void reset(void) {
     policy_bad = access_bad = 0;
@@ -128,9 +129,11 @@ const char *profile_key(unsigned field) {
     return keys[field];
 }
 int profile_field(const char *key) {
-    for (int i = 0; i < PROFILE_FIELDS; i++)
-        if (!strcmp(keys[i], key))
+    for (int i = 0; i < PROFILE_FIELDS; i++) {
+        if (!strcmp(keys[i], key)) {
             return i;
+        }
+    }
     return -1;
 }
 int profile_text_valid(unsigned field, const char *value) {

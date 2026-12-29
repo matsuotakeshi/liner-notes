@@ -1,7 +1,11 @@
 """Finish package validation inside the guarded release chroot."""
 
 from pathlib import Path
-import hashlib, json, os, shutil, subprocess
+import hashlib
+import json
+import os
+import shutil
+import subprocess
 
 base = Path(__file__).resolve().parents[1]
 root = base / 'port-check/pkgroot'

@@ -1,7 +1,11 @@
 """Persist all three checkpoints and replay an interrupted group migration."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, sqlite3, time
+import sys
+import tempfile
+import subprocess
+import sqlite3
+import time
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth

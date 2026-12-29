@@ -1,10 +1,16 @@
 """Three real BBS runtimes: ring/star, reply IDs, edits, withdrawals, replay."""
 
-import asyncio, hashlib, sqlite3, subprocess, sys, tempfile
+import asyncio
+import hashlib
+import sqlite3
+import subprocess
+import sys
+import tempfile
 from contextlib import closing
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes

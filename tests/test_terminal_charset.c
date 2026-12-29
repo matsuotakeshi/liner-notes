@@ -294,27 +294,19 @@ static void probe_codecs(void) {
     assert(!terminal_charset_list(NULL, 0));
 }
 
-int main(void) {
-    probe_codecs();
-    erase_widths();
-    input_boundaries();
-    interrupt_input();
-    prompt_negotiation();
-    binary_handoff();
+static void encoding_names(void) {
     TerminalEncoding encoding;
     assert(terminal_encoding_parse("shift_jis", &encoding) && encoding == CHARSET_SHIFT_JIS);
     assert(!terminal_encoding_parse("CP932//IGNORE", &encoding));
     assert(!terminal_encoding_parse("ISO-2022-JP", &encoding));
+}
 
-    Terminal t;
-    Capture out = {0};
-    assert(terminal_init(&t, TERMINAL_PLAIN, capture, &out));
-    terminal_set_text_encoding(&t, 1);
+static void japanese_codecs(Terminal *term, Capture *capture_out) {
     const TerminalEncoding japanese[] = {CHARSET_CP932, CHARSET_SHIFT_JIS, CHARSET_EUC_JP};
     const unsigned char input[][2] = {{0x82, 0xa0}, {0x82, 0xa0}, {0xa4, 0xa2}};
     unsigned available = 0;
     for (size_t i = 0; i < sizeof(japanese) / sizeof(japanese[0]); i++) {
-        if (!terminal_charset_set(&t.charset, japanese[i])) {
+        if (!terminal_charset_set(&term->charset, japanese[i])) {
             printf("Unavailable iconv codec: %s\n", terminal_encoding_name(japanese[i]));
             continue;
         }
@@ -324,63 +316,87 @@ int main(void) {
         const unsigned char *cursor = broken;
         size_t left = sizeof(broken);
         unsigned char encoded[8];
-        assert(terminal_charset_print(&t.charset, &cursor, &left, encoded) == 1);
+        assert(terminal_charset_print(&term->charset, &cursor, &left, encoded) == 1);
         assert(encoded[0] == '?' && left == 1 && cursor == broken + 3);
-        assert(terminal_receive(&t, input[i][0], 0) == 0 && out.size == 0);
-        assert(terminal_receive(&t, input[i][1], 0) == 0);
-        assert(out.size == 2 && !memcmp(out.data, input[i], 2));
-        assert(t.size == 3 && !memcmp(t.line, "\xe3\x81\x82", 3));
-        assert(terminal_receive(&t, 127, 0) == 0 && !t.size && out.size == 8);
-        assert(terminal_receive(&t, input[i][0], 1) == 0);
-        assert(terminal_receive(&t, '\n', 1) == TERMINAL_ENCODING_ERROR && !t.size &&
-               out.size == 10);
-        assert(terminal_receive(&t, input[i][0], 1) == 0);
-        assert(terminal_receive(&t, input[i][1], 1) == 0 && out.size == 10);
-        terminal_clear(&t);
-        out.size = 0;
+        assert(terminal_receive(term, input[i][0], 0) == 0 && capture_out->size == 0);
+        assert(terminal_receive(term, input[i][1], 0) == 0);
+        assert(capture_out->size == 2 && !memcmp(capture_out->data, input[i], 2));
+        assert(term->size == 3 && !memcmp(term->line, "\xe3\x81\x82", 3));
+        assert(terminal_receive(term, 127, 0) == 0 && !term->size && capture_out->size == 8);
+        assert(terminal_receive(term, input[i][0], 1) == 0);
+        assert(terminal_receive(term, '\n', 1) == TERMINAL_ENCODING_ERROR && !term->size &&
+               capture_out->size == 10);
+        assert(terminal_receive(term, input[i][0], 1) == 0);
+        assert(terminal_receive(term, input[i][1], 1) == 0 && capture_out->size == 10);
+        terminal_clear(term);
+        capture_out->size = 0;
         static const unsigned char screen[] = "\x1b[31m\xe3\x81\x82\xf0\x9f\x99\x82\x1b[0m";
-        assert(terminal_write_text(&t, screen, sizeof(screen) - 1));
-        assert(out.size == 12 && !memcmp(out.data, "\x1b[31m", 5) &&
-               !memcmp(out.data + 5, input[i], 2) && !memcmp(out.data + 7, "?\x1b[0m", 5));
-        out.size = 0;
+        assert(terminal_write_text(term, screen, sizeof(screen) - 1));
+        assert(capture_out->size == 12 && !memcmp(capture_out->data, "\x1b[31m", 5) &&
+               !memcmp(capture_out->data + 5, input[i], 2) &&
+               !memcmp(capture_out->data + 7, "?\x1b[0m", 5));
+        capture_out->size = 0;
     }
-    if (getenv("LINER_NOTES_REQUIRE_CHARSETS"))
+    if (getenv("LINER_NOTES_REQUIRE_CHARSETS")) {
         assert(available == 3);
+    }
+}
 
-    if (terminal_charset_set(&t.charset, CHARSET_CP932)) {
-        t.uppercase = 1;
-        assert(terminal_receive(&t, 0x83, 1) == 0);
-        assert(terminal_receive(&t, 0x61, 1) == 0);
-        assert(t.size == 3 && !memcmp(t.line, "\xe3\x83\x82", 3));
-        terminal_clear(&t);
-        assert(terminal_receive(&t, 0x87, 1) == 0);
-        assert(terminal_receive(&t, 0x40, 1) == 0);
-        assert(t.size == 3 && !memcmp(t.line, "\xe2\x91\xa0", 3));
-        terminal_clear(&t);
-        assert(terminal_receive(&t, 0x82, 1) == 0);
-        assert(terminal_receive(&t, 0x20, 1) == 0);
-        assert(terminal_receive(&t, 'X', 1) == 0 && !t.size);
-        assert(terminal_receive(&t, '\n', 1) == TERMINAL_ENCODING_ERROR);
-        assert(terminal_receive(&t, 0x82, 1) == 0);
-        assert(terminal_receive(&t, 0, 1) == 0);
-        assert(terminal_receive(&t, 0xa0, 1) == 0);
-        assert(terminal_receive(&t, '\n', 1) == TERMINAL_ENCODING_ERROR);
-        out.size = 0;
+static void cp932_binary_switch(Terminal *term, Capture *capture_out) {
+    if (terminal_charset_set(&term->charset, CHARSET_CP932)) {
+        term->uppercase = 1;
+        assert(terminal_receive(term, 0x83, 1) == 0);
+        assert(terminal_receive(term, 0x61, 1) == 0);
+        assert(term->size == 3 && !memcmp(term->line, "\xe3\x83\x82", 3));
+        terminal_clear(term);
+        assert(terminal_receive(term, 0x87, 1) == 0);
+        assert(terminal_receive(term, 0x40, 1) == 0);
+        assert(term->size == 3 && !memcmp(term->line, "\xe2\x91\xa0", 3));
+        terminal_clear(term);
+        assert(terminal_receive(term, 0x82, 1) == 0);
+        assert(terminal_receive(term, 0x20, 1) == 0);
+        assert(terminal_receive(term, 'X', 1) == 0 && !term->size);
+        assert(terminal_receive(term, '\n', 1) == TERMINAL_ENCODING_ERROR);
+        assert(terminal_receive(term, 0x82, 1) == 0);
+        assert(terminal_receive(term, 0, 1) == 0);
+        assert(terminal_receive(term, 0xa0, 1) == 0);
+        assert(terminal_receive(term, '\n', 1) == TERMINAL_ENCODING_ERROR);
+        capture_out->size = 0;
         const unsigned char opaque[] = {0xff, 0x87, 0x40, 0, 0x18};
-        assert(terminal_receive(&t, 0x82, 1) == 0);
-        terminal_set_binary(&t, 1);
-        assert(!t.charset.used && terminal_write_text(&t, opaque, sizeof(opaque)));
-        assert(out.size == sizeof(opaque) && !memcmp(out.data, opaque, sizeof(opaque)));
+        assert(terminal_receive(term, 0x82, 1) == 0);
+        terminal_set_binary(term, 1);
+        assert(!term->charset.used && terminal_write_text(term, opaque, sizeof(opaque)));
+        assert(capture_out->size == sizeof(opaque) &&
+               !memcmp(capture_out->data, opaque, sizeof(opaque)));
         for (size_t i = 0; i < sizeof(opaque); i++) {
             unsigned char byte = 0;
-            assert(terminal_binary_receive(&t, opaque[i], &byte) == 1 && byte == opaque[i]);
+            assert(terminal_binary_receive(term, opaque[i], &byte) == 1 && byte == opaque[i]);
         }
-        terminal_set_binary(&t, 0);
-        terminal_set_text_encoding(&t, 0);
-        out.size = 0;
-        assert(terminal_write_text(&t, opaque, sizeof(opaque)));
-        assert(out.size == sizeof(opaque) && !memcmp(out.data, opaque, sizeof(opaque)));
+        terminal_set_binary(term, 0);
+        terminal_set_text_encoding(term, 0);
+        capture_out->size = 0;
+        assert(terminal_write_text(term, opaque, sizeof(opaque)));
+        assert(capture_out->size == sizeof(opaque) &&
+               !memcmp(capture_out->data, opaque, sizeof(opaque)));
     }
+}
+
+int main(void) {
+    probe_codecs();
+    erase_widths();
+    input_boundaries();
+    interrupt_input();
+    prompt_negotiation();
+    binary_handoff();
+    encoding_names();
+
+    Terminal t;
+    Capture out = {0};
+    assert(terminal_init(&t, TERMINAL_PLAIN, capture, &out));
+    terminal_set_text_encoding(&t, 1);
+    japanese_codecs(&t, &out);
+
+    cp932_binary_switch(&t, &out);
     terminal_dispose(&t);
     puts("PASS: terminal codec framing, editing, substitution, ANSI and byte transport");
     return 0;

@@ -1,6 +1,7 @@
 """Duplicate attachment names stay unique, UTF-8-valid and within 100 bytes."""
 
-import sys, tempfile
+import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))

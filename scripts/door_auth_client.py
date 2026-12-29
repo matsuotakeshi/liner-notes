@@ -4,7 +4,9 @@ A game server runs under its configured consumer UID; a Door has no issuer API.
 The Door sends its one-use credential to that server over a protected channel.
 """
 
-import json, socket, time
+import json
+import socket
+import time
 from door_broker import peer_uid
 
 
@@ -58,7 +60,7 @@ def request(path, operation, *, bbs, door, token, broker_uid, timeout=3):
             if result.get('ok') is not True:
                 raise AuthorizationError('authorization denied')
             return result['result']
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError):
         raise AuthorizationError('authorization unavailable') from None
 
 

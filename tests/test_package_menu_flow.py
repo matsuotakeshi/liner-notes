@@ -6,7 +6,8 @@ import shutil
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / "ci"))
 from freebsd_fixture_config import prepare_assets, text_samples
 from test_board import Server, post
@@ -119,7 +120,7 @@ def run(binary, converter):
         )
         assert bad.returncode != 0 and "Build/install dbconvert" in bad.stderr, bad
         restored = root / "restored"
-        result = subprocess.run(
+        subprocess.run(
             restore_command(archive, restored, installed_tools),
             check=True,
             capture_output=True,

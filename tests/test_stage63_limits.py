@@ -1,7 +1,11 @@
 """Configured vault quotas above former ID/event/total-byte limits."""
 
 from pathlib import Path
-import hashlib, struct, subprocess, sys, tempfile
+import hashlib
+import struct
+import subprocess
+import sys
+import tempfile
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

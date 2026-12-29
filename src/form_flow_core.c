@@ -15,8 +15,9 @@ void application_form_begin(ApplicationForm *f) {
 }
 void application_form_clear(ApplicationForm *f) {
     volatile unsigned char *p = (volatile unsigned char *)f;
-    for (size_t n = 0; n < sizeof(*f); n++)
+    for (size_t n = 0; n < sizeof(*f); n++) {
         p[n] = 0;
+    }
 }
 const char *application_form_field(const ApplicationForm *f) {
     return f->step >= 1 && (unsigned)f->step <= APPLICATION_FORM_FIELDS
@@ -25,8 +26,9 @@ const char *application_form_field(const ApplicationForm *f) {
 }
 ApplicationEffect application_form_input(ApplicationForm *f, ApplicationInput input,
                                          const char *value, int valid) {
-    if (!f->step)
+    if (!f->step) {
         return APPLICATION_INACTIVE;
+    }
     if (input == APPLICATION_CANCEL) {
         application_form_clear(f);
         return APPLICATION_ABORTED;
@@ -43,15 +45,19 @@ ApplicationEffect application_form_input(ApplicationForm *f, ApplicationInput in
         return APPLICATION_CONFIRM_PROMPT;
     }
     const char *field = application_form_field(f);
-    if (!field || !valid || strlen(value) > 320)
+    if (!field || !valid || strlen(value) > 320) {
         return APPLICATION_INVALID;
-    for (const unsigned char *p = (const unsigned char *)value; *p; p++)
-        if (*p < 32 || *p == 127)
+    }
+    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
+        if (*p < 32 || *p == 127) {
             return APPLICATION_INVALID;
+        }
+    }
     size_t used = strlen(f->body), key_size = strlen(field), value_size = strlen(value);
     size_t required = key_size + value_size + 2;
-    if (used >= sizeof(f->body) || required >= sizeof(f->body) - used)
+    if (used >= sizeof(f->body) || required >= sizeof(f->body) - used) {
         return APPLICATION_INVALID;
+    }
     /* The complete record and its terminator fit; do not format/truncate it. */
     char *out = f->body + used;
     memcpy(out, field, key_size);
@@ -83,8 +89,9 @@ void profile_form_target(ProfileForm *f, uint32_t target) {
     f->target = target;
 }
 int profile_form_select(ProfileForm *f, int search, uint32_t selection) {
-    if (!selection || selection > profile_form_count(search))
+    if (!selection || selection > profile_form_count(search)) {
         return 0;
+    }
     f->field = selection - 1;
     return 1;
 }

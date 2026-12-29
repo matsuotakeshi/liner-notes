@@ -41,23 +41,27 @@ int main(void) {
     if (!gmtime_r(&stamp, &calendar) || calendar.tm_year != expected.tm_year ||
         calendar.tm_mon != expected.tm_mon || calendar.tm_mday != expected.tm_mday ||
         calendar.tm_hour != expected.tm_hour || calendar.tm_min != expected.tm_min ||
-        calendar.tm_sec != expected.tm_sec)
+        calendar.tm_sec != expected.tm_sec) {
         return 1;
+    }
 
     /* Sparse temporary file, with a byte written beyond signed 32-bit off_t. */
     const off_t offset = INT64_C(2147483648) + 37;
     FILE *file = tmpfile();
-    if (!file)
+    if (!file) {
         return 1;
+    }
     int fd = fileno(file);
     struct stat record;
     int failed =
         pwrite(fd, "X", 1, offset) != 1 || fstat(fd, &record) || record.st_size != offset + 1;
     char value = 0;
-    if (!failed)
+    if (!failed) {
         failed = pread(fd, &value, 1, offset) != 1 || value != 'X';
-    if (fclose(file) || failed)
+    }
+    if (fclose(file) || failed) {
         return 1;
+    }
     printf("PASS: ELF32 x86, UTC %s, and sparse file offsets beyond 2 GiB\n", timestamp);
     return 0;
 }

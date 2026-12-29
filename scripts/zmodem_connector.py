@@ -483,7 +483,8 @@ class ZmodemProcess:
         return staged_files(directory, required=True)
 
     def _verify_resume_receiver(self):
-        import json, hashlib
+        import json
+        import hashlib
 
         executable = pathlib.Path(self.executable(self.receiver))
         marker = pathlib.Path(

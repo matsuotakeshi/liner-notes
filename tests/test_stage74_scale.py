@@ -1,9 +1,13 @@
 """10,050 signed articles: bounded snapshot/bootstrap, compact and replay."""
 
-import hashlib, json, resource, sys, tempfile, time
+import json
+import resource
+import sys
+import tempfile
+import time
 from pathlib import Path
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_maintenance import snapshot, bootstrap
@@ -16,7 +20,10 @@ with tempfile.TemporaryDirectory(prefix='ln74-scale-') as tmp:
     origins = {
         n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)
     }
-    peers = lambda n: {k: v for k, v in origins.items() if k != n}
+
+    def peers(n):
+        return {k: v for k, v in origins.items() if k != n}
+
     before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     t = time.monotonic()
     a = Store(p / 'a', keys[0], origins, peers(ids[0]), max_bytes=1024**3)

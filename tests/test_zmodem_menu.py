@@ -2,7 +2,15 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from test_zmodem_workflows import spool_contents
-import hashlib, os, pathlib, select, shlex, subprocess, sys, tempfile, time
+import hashlib
+import os
+import pathlib
+import select
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from test_board import Server

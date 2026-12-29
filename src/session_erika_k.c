@@ -37,45 +37,46 @@ int erika_ready(const Session *s) {
 int erika_prompt(Session *s) {
     const ErikaUi *u = erika_view(s);
     const MmmUi *m = &u->shared;
-    if (u->restore_settings)
+    if (u->restore_settings) {
         return 1;
+    }
     DisplayScreen screen;
-    if (!s->core.user && u->prompt == ERIKA_REGISTER_ID && !m->input)
+    if (!s->core.user && u->prompt == ERIKA_REGISTER_ID && !m->input) {
         screen = DISPLAY_REGISTER_ID_PROMPT;
-    else if (m->input == INPUT_LOGIN || (!s->core.user && !m->input))
+    } else if (m->input == INPUT_LOGIN || (!s->core.user && !m->input)) {
         screen = DISPLAY_ID_PROMPT;
-    else if (m->input == INPUT_PASSWORD)
+    } else if (m->input == INPUT_PASSWORD) {
         screen = DISPLAY_AUTH_PASSWORD_PROMPT;
-    else if (m->input == INPUT_TITLE)
+    } else if (m->input == INPUT_TITLE) {
         screen = DISPLAY_EDITOR_TITLE_PROMPT;
-    else if (m->input == INPUT_BODY)
+    } else if (m->input == INPUT_BODY) {
         screen = DISPLAY_EDITOR_BODY_PROMPT;
-    else if (m->input == INPUT_EDITOR)
+    } else if (m->input == INPUT_EDITOR) {
         screen = DISPLAY_EDITOR_PROMPT;
-    else if (m->input)
+    } else if (m->input) {
         return 0;
-    else if (u->prompt == ERIKA_TELEGRAM)
+    } else if (u->prompt == ERIKA_TELEGRAM) {
         screen = DISPLAY_DIALOG_TELEGRAM_TEXT;
-    else if (u->prompt == ERIKA_CALL_SCREEN)
+    } else if (u->prompt == ERIKA_CALL_SCREEN) {
         screen = DISPLAY_TELEGRAM_PROMPT;
-    else if (u->prompt == ERIKA_CHAT_PICK)
+    } else if (u->prompt == ERIKA_CHAT_PICK) {
         screen = DISPLAY_DIALOG_CHAT_ROOM;
-    else if (u->prompt == ERIKA_BODY_MORE || u->prompt == ERIKA_THREAD_MORE)
+    } else if (u->prompt == ERIKA_BODY_MORE || u->prompt == ERIKA_THREAD_MORE) {
         screen = DISPLAY_APPEND_PROMPT;
-    else if (u->prompt == ERIKA_PASS_OLD)
+    } else if (u->prompt == ERIKA_PASS_OLD) {
         screen = DISPLAY_AUTH_PASSWORD_CURRENT;
-    else if (u->prompt == ERIKA_PASS_NEW)
+    } else if (u->prompt == ERIKA_PASS_NEW) {
         screen = DISPLAY_AUTH_PASSWORD_NEW;
-    else if (u->prompt == ERIKA_PASS_REPEAT)
+    } else if (u->prompt == ERIKA_PASS_REPEAT) {
         screen = DISPLAY_AUTH_PASSWORD_CONFIRM;
-    else if (u->prompt == ERIKA_MAIL_TO)
+    } else if (u->prompt == ERIKA_MAIL_TO) {
         screen = DISPLAY_DIALOG_MAIL_TO;
-    else if (u->prompt == ERIKA_DELETE_ARTICLE || u->prompt == ERIKA_DELETE_MAIL ||
-             u->prompt == ERIKA_DELETE_FILE)
+    } else if (u->prompt == ERIKA_DELETE_ARTICLE || u->prompt == ERIKA_DELETE_MAIL ||
+               u->prompt == ERIKA_DELETE_FILE) {
         screen = DISPLAY_DELETE_CONFIRM;
-    else if (u->advance)
+    } else if (u->advance) {
         return 1;
-    else if (m->screen == NOTES_SCREEN) {
+    } else if (m->screen == NOTES_SCREEN) {
         const DisplayMenuView view = {.list = {.parent = m->parent}};
         session_display_menu_or_notice(s, DISPLAY_BOARD_SELECT_PROMPT, &view);
         return 1;
@@ -154,12 +155,14 @@ void erika_menu(Session *s, int requested) {
         screen = DISPLAY_GAMES_MENU;
         break;
     case MANAGE_SCREEN:
-        if (!mmm_custom_submenu(s, m->screen))
+        if (!mmm_custom_submenu(s, m->screen)) {
             mmm_manage_panel(s);
+        }
         return;
     case TALK_SCREEN:
-        if (!mmm_custom_submenu(s, m->screen))
+        if (!mmm_custom_submenu(s, m->screen)) {
             mmm_conference_menu(s);
+        }
         return;
     default:
         return;
@@ -181,8 +184,9 @@ void erika_editor_help(Session *s) {
 static int save_flags(Session *s, unsigned mask, int set) {
     const ErikaUi *u = erika_view(s);
     OperationRequest *q = mmm_request(s, BOARD_ERIKA);
-    if (!q)
+    if (!q) {
         return 0;
+    }
     q->action = ERIKA_MODE_SAVE;
     q->number = set ? u->flags | mask : u->flags & ~mask;
     return mmm_submit(s, q, JOB_ERIKA_SETTINGS);
@@ -199,8 +203,9 @@ void erika_enter(Session *s, const OperationResult *result) {
         char date[32];
         const DisplayMenuView view = {.previous_login = erika_date(s->core.previous_login, date)};
         session_display_wrapped_menu(s, DISPLAY_ERIKA_PREVIOUS_ACCESS, &view);
-        if (result->mail_notice)
+        if (result->mail_notice) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_NEW_MAIL, NULL);
+        }
         session_display_station(s, DISPLAY_SYSTEM_NEWS, login_text(1));
         erika_restore_settings(s);
     }
@@ -216,8 +221,9 @@ void erika_restore_settings(Session *s) {
     OperationRequest *q = mmm_request(s, BOARD_ERIKA);
     if (q) {
         q->action = ERIKA_MODE_LOAD;
-        if (mmm_submit(s, q, JOB_ERIKA_SETTINGS))
+        if (mmm_submit(s, q, JOB_ERIKA_SETTINGS)) {
             return;
+        }
     }
     erika_menu(s, 0);
     mmm_prompt(s);
@@ -234,8 +240,9 @@ static void connections(Session *s) {
 static void call_open(Session *s) {
     erika_stop(s);
     ErikaUi *u = erika_state(s);
-    if (u->shared.screen != CHAT_SCREEN)
+    if (u->shared.screen != CHAT_SCREEN) {
         u->call_return = u->shared.screen;
+    }
     u->shared.screen = MAIN_SCREEN;
     u->prompt = ERIKA_CALL_SCREEN;
     u->destination = (MmmTelegramTarget){0};
@@ -334,23 +341,25 @@ int erika_chat_notice(Session *s, const ChatEvent *event) {
     const DisplayMenuView view = {.peer = &sender,
                                   .telegram_text = event->text,
                                   .telegram_bell = (u->flags & ERIKA_BELL) != 0};
-    if (!session_display_emit_menu(s, DISPLAY_ERIKA_INCOMING_TELEGRAM, &view))
+    if (!session_display_emit_menu(s, DISPLAY_ERIKA_INCOMING_TELEGRAM, &view)) {
         return 0;
+    }
     mmm_prompt(s);
     return s->core.active;
 }
 
 void erika_telegram_result(Session *s, int result) {
-    if (result > 0)
+    if (result > 0) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_DELIVERED, NULL);
-    else if (result == -3)
+    } else if (result == -3) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_REFUSED, NULL);
-    else if (result == -2)
+    } else if (result == -2) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_NOT_DELIVERED, NULL);
-    else if (result == -1)
+    } else if (result == -1) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_RATE_LIMIT, NULL);
-    else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_REJECTED, NULL);
+    }
 }
 
 static void home(Session *s) {
@@ -373,8 +382,9 @@ static int mail_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
     uint32_t id;
     if (key(c, "MAIL") || key(c, "MX") || key(c, "3")) {
-        if (*c.argument)
+        if (*c.argument) {
             return 0;
+        }
         m->screen = MAIL_SCREEN;
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
         return 1;
@@ -394,14 +404,16 @@ static int mail_line(Session *s, ErikaCommand c) {
         u->prompt = ERIKA_DELETE_MAIL;
         return 1;
     }
-    if (m->screen != MAIL_SCREEN)
+    if (m->screen != MAIL_SCREEN) {
         return 0;
+    }
     if (key(c, "UNREAD") || key(c, "SENT")) {
         mmm_mail_list(s, key(c, "UNREAD") ? MAIL_LIST_UNREAD : MAIL_LIST_SENT, 0);
         return 1;
     }
-    if (key(c, "REPLY"))
+    if (key(c, "REPLY")) {
         return mmm_ui_mail_command(s, "reply", c.argument);
+    }
     if (key(c, "MORE")) {
         return mmm_mail_more(s);
     }
@@ -412,8 +424,9 @@ static int file_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
     uint32_t id;
     if (key(c, "FM") || (key(c, "2") && m->screen == MAIN_SCREEN)) {
-        if (*c.argument)
+        if (*c.argument) {
             return 0;
+        }
         mmm_ui_open_filer(s, c.argument);
         return 1;
     }
@@ -436,28 +449,31 @@ static int settings(Session *s, ErikaCommand c) {
     ErikaCommand value = erika_k_command(c.argument);
     MmmUi *m = mmm_state(s);
     if (key(c, "LANG") && !*value.argument) {
-        if (key(value, "JA"))
+        if (key(value, "JA")) {
             m->language = LANGUAGE_JA;
-        else if (key(value, "EN"))
+        } else if (key(value, "EN")) {
             m->language = LANGUAGE_EN;
-        else
+        } else {
             return 0;
+        }
         erika_menu(s, 1);
     } else if ((key(c, "PAGER") || key(c, "ANSI")) && !*value.argument &&
                (key(value, "ON") || key(value, "OFF"))) {
-        if (key(c, "ANSI"))
+        if (key(c, "ANSI")) {
             return save_flags(s, ERIKA_ANSI, key(value, "ON"));
+        }
         m->pager = key(value, "ON");
-    } else if (key(c, "MENU") && !*value.argument && (key(value, "FULL") || key(value, "QUIET")))
+    } else if (key(c, "MENU") && !*value.argument && (key(value, "FULL") || key(value, "QUIET"))) {
         return save_flags(s, ERIKA_QUIET, key(value, "QUIET"));
-    else if (key(c, "SIZE"))
+    } else if (key(c, "SIZE")) {
         return mmm_ui_term_command(s, "size", c.argument);
-    else if (key(c, "SAVE") && !*c.argument)
+    } else if (key(c, "SAVE") && !*c.argument) {
         return mmm_ui_term_command(s, "save", c.argument);
-    else if (key(c, "LOAD") && !*c.argument)
+    } else if (key(c, "LOAD") && !*c.argument) {
         return mmm_ui_term_command(s, "load", c.argument);
-    else
+    } else {
         return 0;
+    }
     return 1;
 }
 
@@ -679,28 +695,32 @@ void erika_line(Session *s, char *line) {
 
 void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView view) {
     ErikaUi *u = erika_state(s);
-    if (erika_board_result(s, job, r, view))
+    if (erika_board_result(s, job, r, view)) {
         return;
+    }
     if (view.status != SESSION_RESULT_OK) {
-        if (job == JOB_ERIKA_SETTINGS)
+        if (job == JOB_ERIKA_SETTINGS) {
             erika_menu(s, 0);
+        }
         return;
     }
     if (job == JOB_ERIKA_SETTINGS &&
         (r->service_action == ERIKA_MODE_LOAD || r->service_action == ERIKA_MODE_SAVE)) {
         unsigned old = u->flags;
         u->flags = r->service_number & ERIKA_MODE_MASK;
-        if (r->service_action == ERIKA_MODE_LOAD)
+        if (r->service_action == ERIKA_MODE_LOAD) {
             erika_menu(s, 0);
-        else if ((old ^ u->flags) & ERIKA_BELL)
+        } else if ((old ^ u->flags) & ERIKA_BELL) {
             session_display_menu_or_notice(s,
                                            u->flags & ERIKA_BELL ? DISPLAY_GUIDE_ERIKA_BELL_ON
                                                                  : DISPLAY_GUIDE_ERIKA_BELL_OFF,
                                            NULL);
-        else {
+        } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED, NULL);
-            if ((old & ERIKA_QUIET) && !(u->flags & ERIKA_QUIET) && u->shared.screen == MAIN_SCREEN)
+            if ((old & ERIKA_QUIET) && !(u->flags & ERIKA_QUIET) &&
+                u->shared.screen == MAIN_SCREEN) {
                 erika_menu(s, 1);
+            }
         }
     } else if (job == JOB_ERIKA_SYSOP_MAIL) {
         u->sysop_mail = 0;
@@ -723,8 +743,9 @@ void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResul
                 session_display_wrapped_menu(s, DISPLAY_ACTIVITY_TABLE_ROW,
                                              &(DisplayMenuView){.row = &display});
             }
-            if (page->next)
+            if (page->next) {
                 session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_HISTORY_NEXT, NULL);
+            }
         }
     }
 }

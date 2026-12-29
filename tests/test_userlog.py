@@ -1,6 +1,9 @@
 """Controlled-clock connection-ledger checks without real-time sleeps."""
 
-import pathlib, subprocess, sys, tempfile
+import pathlib
+import subprocess
+import sys
+import tempfile
 
 with tempfile.TemporaryDirectory(prefix="userlog-unit-") as directory:
     root = pathlib.Path(directory)

@@ -19,8 +19,9 @@
 enum { TICKET_FD = 3, STATUS_FD = 4, KEEP_END = 5 };
 
 static int decimal(const char *value, int minimum) {
-    if (!*value || strspn(value, "0123456789") != strlen(value))
+    if (!*value || strspn(value, "0123456789") != strlen(value)) {
         return -1;
+    }
     errno = 0;
     long number = strtol(value, NULL, 10);
     return errno || number < minimum || number > INT_MAX ? -1 : (int)number;
@@ -64,69 +65,86 @@ static int restrict_privileges(void) {
              priv_delset(allowed, PRIV_PROC_SESSION) == 0 && setpflags(PRIV_PFEXEC, 0) == 0 &&
              setpflags(PRIV_PFEXEC_AUTH, 0) == 0;
         const priv_ptype_t sets[] = {PRIV_INHERITABLE, PRIV_EFFECTIVE, PRIV_PERMITTED, PRIV_LIMIT};
-        for (size_t i = 0; ok && i < sizeof(sets) / sizeof(sets[0]); i++)
+        for (size_t i = 0; ok && i < sizeof(sets) / sizeof(sets[0]); i++) {
             ok = setppriv(PRIV_SET, sets[i], allowed) == 0 && getppriv(sets[i], actual) == 0 &&
                  priv_isequalset(allowed, actual);
+        }
     }
-    if (actual)
+    if (actual) {
         priv_freeset(actual);
-    if (allowed)
+    }
+    if (allowed) {
         priv_freeset(allowed);
+    }
     return ok;
 }
 
 int main(int argc, char **argv) {
-    if (argc != 6)
+    if (argc != 6) {
         return 64;
+    }
     int uid = decimal(argv[1], 1);
     int fds[4];
-    if (uid < 1)
+    if (uid < 1) {
         return 64;
+    }
     for (size_t i = 0; i < sizeof(fds) / sizeof(fds[0]); i++) {
         fds[i] = decimal(argv[i + 2], TICKET_FD);
-        if (fds[i] < TICKET_FD)
+        if (fds[i] < TICKET_FD) {
             return 64;
-        for (size_t j = 0; j < i; j++)
-            if (fds[i] == fds[j])
+        }
+        for (size_t j = 0; j < i; j++) {
+            if (fds[i] == fds[j]) {
                 return 64;
+            }
+        }
     }
-    if (getuid() != 0 || geteuid() != 0)
+    if (getuid() != 0 || geteuid() != 0) {
         return 77;
+    }
 
     int root = fds[0], tty = fds[1], ticket = fds[2], status = fds[3];
     struct stat ticket_info, status_info;
-    if (!channel(status, O_WRONLY, &status_info))
+    if (!channel(status, O_WRONLY, &status_info)) {
         return 65;
+    }
     if (!channel(ticket, O_RDONLY, &ticket_info) || same_file(&ticket_info, &status_info) ||
-        !isatty(tty))
+        !isatty(tty)) {
         fail(status, "ERR channels\n");
+    }
     int status_copy = fcntl(status, F_DUPFD_CLOEXEC, KEEP_END);
     int ticket_copy = fcntl(ticket, F_DUPFD_CLOEXEC, KEEP_END);
     int tty_copy = fcntl(tty, F_DUPFD_CLOEXEC, KEEP_END);
-    if (status_copy < 0 || ticket_copy < 0 || tty_copy < 0)
+    if (status_copy < 0 || ticket_copy < 0 || tty_copy < 0) {
         fail(status, "ERR duplicate\n");
+    }
     if (signal(SIGTERM, SIG_DFL) == SIG_ERR || signal(SIGINT, SIG_DFL) == SIG_ERR ||
-        login_tty(tty_copy) != 0)
+        login_tty(tty_copy) != 0) {
         fail(status_copy, "ERR tty\n");
-    if (!enter_root(root))
+    }
+    if (!enter_root(root)) {
         fail(status_copy, "ERR root\n");
-    if (dup2(ticket_copy, TICKET_FD) < 0 || fcntl(status_copy, F_DUP2FD_CLOEXEC, STATUS_FD) < 0)
+    }
+    if (dup2(ticket_copy, TICKET_FD) < 0 || fcntl(status_copy, F_DUP2FD_CLOEXEC, STATUS_FD) < 0) {
         fail(status_copy, "ERR descriptors\n");
+    }
     closefrom(KEEP_END);
 
     const struct rlimit files = {64, 64}, core = {0, 0};
     if (setrlimit(RLIMIT_NOFILE, &files) || setrlimit(RLIMIT_CORE, &core) || setgroups(0, NULL) ||
         setgid((gid_t)uid) || setuid((uid_t)uid) || getuid() != (uid_t)uid ||
         geteuid() != (uid_t)uid || getgid() != (gid_t)uid || getegid() != (gid_t)uid ||
-        getgroups(0, NULL) != 0 || !restrict_privileges())
+        getgroups(0, NULL) != 0 || !restrict_privileges()) {
         fail(STATUS_FD, "ERR credentials\n");
+    }
     umask(077);
 
     /* PREPARED acknowledges the boundary only. The caller must still verify
      * exec and the launched program's own readiness. */
     const char prepared[] = "PREPARED\n";
-    if (write(STATUS_FD, prepared, sizeof(prepared) - 1) != sizeof(prepared) - 1)
+    if (write(STATUS_FD, prepared, sizeof(prepared) - 1) != sizeof(prepared) - 1) {
         _exit(126);
+    }
     char *args[] = {"/door", NULL};
     char *environment[] = {"PATH=/usr/bin:/bin", "TERM=xterm", "LINER_AUTH_FD=3", NULL};
     execve(args[0], args, environment);

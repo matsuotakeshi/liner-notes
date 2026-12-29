@@ -1,7 +1,6 @@
 """Multi-attachment durability/privacy, account lifecycle, connection status and full compaction."""
 
 import hashlib
-import json
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +15,8 @@ from test_ui import Menu
 from test_stage60 import password, enter
 from test_audit import history
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import MailConnector, RemoteError
 import maintenance

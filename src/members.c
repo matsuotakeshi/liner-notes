@@ -4,7 +4,7 @@
 #include "runtime_limits.h"
 #include "member_record.h"
 #include "member_removal.h"
-#include "member_index.h"
+#include "member_journal.h"
 #include "member_login.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
@@ -24,7 +24,6 @@ int members_rtbbs_policy;
 #include <openssl/crypto.h>
 #include "journal_lock.h"
 #include "journal_io.h"
-#include "journal_retention.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -91,7 +90,7 @@ int members_first_id(const char *name) {
 /** Seal one complete member record, including the four reserved checksum bytes.
  * The caller handles positioning, synchronization and any failed-store state.
  */
-static int write_member_row(int out, unsigned char *row, size_t size) {
+int member_journal_write_row(int out, unsigned char *row, size_t size) {
     return member_record_seal(row, size) && journal_write_exact(out, row, size);
 }
 
@@ -99,7 +98,7 @@ static int append_size(unsigned char *row, size_t size) {
     if (broken || SEEK(fd, 0, SEEK_END) < 0) {
         return 0;
     }
-    if (!write_member_row(fd, row, size) || SYNC(fd)) {
+    if (!member_journal_write_row(fd, row, size) || SYNC(fd)) {
         broken = 1;
         return 0;
     }
@@ -539,8 +538,9 @@ void members_close(void) {
         member_index_checkpoint(fd, count, profile_required);
     }
     member_index_close();
-    if (fd >= 0)
+    if (fd >= 0) {
         CLOSE(fd);
+    }
     fd = -1;
     count = 0;
     broken = 0;
@@ -749,7 +749,7 @@ int members_password(uint32_t user, const char *current, const char *replacement
 
 /* Project the existing cache fields without changing the cached User layout.
  * A legacy update only replaces language and pager; compaction needs the merged value. */
-static PreferenceRecord preference_values(const User *user) {
+PreferenceRecord member_journal_preferences(const User *user) {
     return (PreferenceRecord){.language = user->language,
                               .pager = user->pager,
                               .editor = user->editor,
@@ -762,7 +762,7 @@ static int same_preferences(const User *user, const PreferenceRecord *value, int
     if (!user->preferences) {
         return 0;
     }
-    PreferenceRecord current = preference_values(user);
+    PreferenceRecord current = member_journal_preferences(user);
     if (current.language != value->language || current.pager != value->pager) {
         return 0;
     }
@@ -793,7 +793,7 @@ int members_read_preferences(uint32_t user, PreferenceRecord *out) {
     if (!stored || !stored->preferences) {
         return 0;
     }
-    *out = preference_values(stored);
+    *out = member_journal_preferences(stored);
     return 1;
 }
 
@@ -817,7 +817,7 @@ int members_save_preferences(uint32_t user, int language, int pager) {
 
 /** Borrow the caller's account slot for both live reads and compaction.
  * An empty slot still carries the revision of the last removal. */
-static int read_indexed_draft(const DraftIndex *d, MemberDraft *draft) {
+int member_journal_read_draft(const DraftIndex *d, MemberDraft *draft) {
     memset(draft, 0, sizeof(*draft));
     if (!member_index_read_draft(fd, d, draft->body, sizeof(draft->body))) {
         broken = 1;
@@ -832,10 +832,10 @@ static int read_indexed_draft(const DraftIndex *d, MemberDraft *draft) {
 
 int members_draft(uint32_t user, MemberDraft *draft) {
     const User *owner = allocated_user(user);
-    return owner && read_indexed_draft(&owner->draft, draft);
+    return owner && member_journal_read_draft(&owner->draft, draft);
 }
 
-static MemberDraftRecord draft_fields(const MemberDraft *draft) {
+MemberDraftRecord member_journal_draft_fields(const MemberDraft *draft) {
     return (MemberDraftRecord){
         .board = draft->board,
         .parent = draft->parent,
@@ -894,7 +894,7 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
     if (remove) {
         return append_draft(user, current, NULL, revision);
     }
-    MemberDraftRecord value = draft_fields(draft);
+    MemberDraftRecord value = member_journal_draft_fields(draft);
     if (!member_record_draft_valid(&value)) {
         return -1;
     }
@@ -1099,151 +1099,22 @@ int members_save_ui_preferences(uint32_t user, int language, int pager, int edit
 }
 
 int members_profile_marker(uint32_t user) {
-    if (!user)
+    if (!user) {
         return profile_required;
-    if (profile_required)
+    }
+    if (profile_required) {
         return 1;
-    if (!members_name(user))
+    }
+    if (!members_name(user)) {
         return 0;
+    }
     unsigned char row[MEMBER_ROW_BYTES];
     member_record_profile(row, user);
-    if (!append(row))
+    if (!append(row)) {
         return 0;
+    }
     profile_required = 1;
     return 1;
-}
-
-/* Offline snapshot; source stays locked and untouched. Internal setting/draft
- * revisions restart because no live sessions may retain them across this copy. */
-static int snapshot_account(int out, unsigned char *row, uint32_t id, const User *user) {
-    member_record_account(row, id, user->pending, user->name, user->salt, user->hash);
-    return write_member_row(out, row, MEMBER_ROW_BYTES);
-}
-
-static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
-    member_record_level(row, id, id, user->level, user->groups, 0);
-    if (!write_member_row(out, row, MEMBER_ROW_BYTES)) {
-        return 0;
-    }
-    if (!user->group_high[0] && !user->group_high[1] && !user->group_high[2]) {
-        return 1;
-    }
-    uint32_t words[4];
-    group_bits_copy(words, user->groups, user->group_high);
-    member_record_groups(row, id, id, words, 0);
-    return write_member_row(out, row, MEMBER_ROW_BYTES);
-}
-
-static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const User *user) {
-    if (!user->preferences) {
-        return 1;
-    }
-    PreferenceRecord value = preference_values(user);
-    member_record_preferences(row, id, &value);
-    return write_member_row(out, row, MEMBER_ROW_BYTES);
-}
-
-static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
-                                 uint32_t target) {
-    const NotificationRecord event = {.tag = tag, .enabled = 1, .target = target};
-    member_record_notification(row, id, event);
-    return write_member_row(out, row, MEMBER_ROW_BYTES);
-}
-
-static int snapshot_notifications(int out, unsigned char *row, uint32_t id, const User *user) {
-    if (user->chat_deny && !snapshot_notification(out, row, id, 'C', 0)) {
-        return 0;
-    }
-    for (unsigned i = 0; i < CHAT_MUTE_CAPACITY; i++) {
-        if (user->muted[i] && !snapshot_notification(out, row, id, 'M', user->muted[i])) {
-            return 0;
-        }
-    }
-    return !user->mail_notify_deny || snapshot_notification(out, row, id, 'N', 0);
-}
-
-static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t start,
-                              unsigned char bits) {
-    for (unsigned bit = 0; bit < 8; bit++) {
-        if (bits & (1u << bit)) {
-            member_record_seen(row, id, start + bit, 1);
-            if (!write_member_row(out, row, MEMBER_ROW_BYTES)) {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-
-/** Visit each 4096-article bitmap once and emit set bits in article order.
- * The borrowed page is used only until the next read page lookup.
- */
-static int snapshot_seen(int out, unsigned char *row, uint32_t id, uint32_t last_seen) {
-    size_t bytes = (size_t)last_seen / 8 + 1;
-    for (size_t offset = 0; offset < bytes; offset += SEEN_PAGE_BYTES) {
-        const unsigned char *page = member_index_page(id, (uint32_t)(offset * 8));
-        for (size_t i = 0; i < SEEN_PAGE_BYTES && offset + i < bytes; i++) {
-            if (page[i] &&
-                !snapshot_seen_byte(out, row, id, (uint32_t)((offset + i) * 8), page[i])) {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-
-static int snapshot_draft(int out, unsigned char *row, uint32_t id, const DraftIndex *index) {
-    MemberDraft draft;
-    int ok = read_indexed_draft(index, &draft);
-    if (ok) {
-        /* Snapshots always restart at revision one, even for short drafts. */
-        MemberDraftRecord value = draft_fields(&draft);
-        size_t size = member_record_draft(row, id, 1, &value, MEMBER_DRAFT_SNAPSHOT);
-        ok = write_member_row(out, row, size);
-    }
-    OPENSSL_cleanse(&draft, sizeof(draft));
-    return ok;
-}
-
-static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
-    const User *user = member_index_user(id - 1);
-    if (user->deleted) {
-        member_record_removal(row, id, user->deleted, user->removed_actor, user->removed_time);
-        return write_member_row(out, row, MEMBER_ROW_BYTES);
-    }
-    return snapshot_rights(out, row, id, user) && snapshot_preferences(out, row, id, user) &&
-           snapshot_notifications(out, row, id, user) &&
-           snapshot_seen(out, row, id, user->last_seen) &&
-           (!user->draft.board || snapshot_draft(out, row, id, &user->draft));
-}
-
-int members_compact(const char *output) {
-    if (fd < 0 || broken) {
-        return 0;
-    }
-    int out = journal_snapshot_create(output);
-    if (out < 0) {
-        return 0;
-    }
-    int ok = WRITE(out, "RTMEMB01", 8) == 8;
-    unsigned char row[CONTENT_BODY + MEMBER_ROW_BYTES];
-    /* Actors and muted targets may have larger IDs than the member referring to them. */
-    for (uint32_t id = 1; ok && id <= count; id++) {
-        ok = snapshot_account(out, row, id, member_index_user(id - 1));
-    }
-    for (uint32_t id = 1; ok && id <= count; id++) {
-        ok = snapshot_member_state(out, row, id);
-    }
-    if (ok && profile_required) {
-        member_record_profile(row, 1);
-        ok = write_member_row(out, row, MEMBER_ROW_BYTES);
-    }
-    if (ok) {
-        ok = SYNC(out) == 0;
-    }
-    CLOSE(out);
-    OPENSSL_cleanse(row, sizeof(row));
-    return ok;
 }
 
 /* Key proofs are only submitted by the SSH transport after libssh verifies the

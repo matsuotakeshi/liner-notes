@@ -292,18 +292,19 @@ int session_impl_traversal_result(Session *s, const BoardResult *completion, uin
         check_traversal_page(&rtbbs(s)->reading.check, completion->feedback.page_found,
                              completion->feedback.page_next);
         session_impl_emit(s, completion->text);
-        if (session_rtbbs_display_available(s))
+        if (session_rtbbs_display_available(s)) {
             session_display_menu_or_notice(s,
                                            rtbbs(s)->reading.check.automatic
                                                ? DISPLAY_RT_CHECK_AUTOMATIC
                                                : DISPLAY_RT_CHECK_MANUAL,
                                            NULL);
-        else
+        } else {
             session_impl_queue_text(
                 s, rtbbs(s)->reading.check.automatic ? "CHECK NEXT / CHECK CANCEL (AUTO)\r\n"
                    : rtbbs(s)->presentation.ui.language == LANGUAGE_JA
                        ? "CHECK NEXT: 続き / CHECK DONE: 確認日時を保存 / CHECK CANCEL: 中断\r\n"
                        : "CHECK NEXT / CHECK DONE / CHECK CANCEL\r\n");
+        }
         session_impl_prompt(s);
         return 1;
     }
@@ -320,8 +321,9 @@ int session_impl_profile_walk_result(Session *s, const BoardResult *completion, 
         if (page.next) {
             rtbbs(s)->presentation.classic_input = CI_PROF_NEXT;
             session_display_menu_or_notice(s, DISPLAY_PROFILE_NEXT_INPUT, NULL);
-        } else
+        } else {
             session_impl_prompt(s);
+        }
         return 1;
     }
 
@@ -357,10 +359,11 @@ int session_impl_report_result(Session *s, const BoardResult *completion, uint64
                                        : DISPLAY_GUIDE_RT_ERR_DOWNLOAD_REPORT;
             session_display_menu_or_notice(s, screen, NULL);
         } else if (!rendered && result->kind != OPERATION_PAGE_NONE &&
-                   !completion->feedback.failed && session_rtbbs_display_available(s))
+                   !completion->feedback.failed && session_rtbbs_display_available(s)) {
             session_display_unavailable(s);
-        else if (!rendered)
+        } else if (!rendered) {
             session_impl_emit(s, completion->text);
+        }
         session_impl_prompt(s);
         return 1;
     }
@@ -383,10 +386,11 @@ void session_impl_load_article_draft(Session *s, const OperationResult *completi
 }
 
 void session_rtbbs_submit_scan(Session *s, BoardRequest *request) {
-    if (request->op == 'm')
+    if (request->op == 'm') {
         session_rtbbs_submit_display(s, request);
-    else
+    } else {
         session_impl_submit(s, request);
+    }
 }
 
 /* Preparation binds the current board only for a fresh request. Copy it after
@@ -409,15 +413,18 @@ void session_rtbbs_scan_end(Session *s) {
     session_impl_emit(s, mail ? "MAIL SCAN END\r\n" : "SCAN END\r\n");
 }
 
-int session_impl_article_result(Session *s, const BoardResult *completion, SessionResultView view) {
+static void update_reader_state(Session *s, const BoardResult *completion) {
     if (completion->board) {
-        if (completion->direct)
+        if (completion->direct) {
             rtbbs(s)->presentation.ui.board_title[0] = 0;
+        }
     }
-    if (completion->draft_loaded)
+    if (completion->draft_loaded) {
         session_impl_load_article_draft(s, completion);
-    if (completion->draft_revision)
+    }
+    if (completion->draft_revision) {
         rtbbs(s)->editor.draft_revision = completion->draft_revision;
+    }
     if (completion->editing) {
         session_editor_activate(&rtbbs(s)->editor);
     }
@@ -429,22 +436,70 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
         rtbbs(s)->files.file_selecting = 0;
     }
     if (completion->selected) {
-        if (!rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->files.vault_mode)
+        if (!rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->files.vault_mode) {
             rtbbs(s)->presentation.classic_area = CM_BOARD;
+        }
     }
     reader_complete(&rtbbs(s)->reading.reader, completion->sequence,
                     completion->selected || completion->mail_id, completion->feedback.failed);
-    if (completion->sequence)
+    if (completion->sequence) {
         rtbbs(s)->reading.scan.cursor = completion->sequence_next;
+    }
+}
+
+static void display_article_completion(Session *s, const BoardResult *completion,
+                                       SessionResultView view) {
     const int mail_scan = completion->sequence && rtbbs(s)->reading.scan.op == 'm';
     if (completion->registration.status != REG_NONE && session_rtbbs_display_available(s) &&
-        (completion->registration.status != REG_ACTIVE || completion->registration.automatic))
+        (completion->registration.status != REG_ACTIVE || completion->registration.automatic)) {
         session_display_registration(s, &completion->registration);
-    else if (completion->feedback.failed ||
-             (!(mail_scan && session_rtbbs_mail_scan_display(s, view)) &&
-              !session_rtbbs_catalog_display(s, &completion->page) &&
-              !session_rtbbs_vault_display(s, &completion->page)))
+    } else if (completion->feedback.failed ||
+               (!(mail_scan && session_rtbbs_mail_scan_display(s, view)) &&
+                !session_rtbbs_catalog_display(s, &completion->page) &&
+                !session_rtbbs_vault_display(s, &completion->page))) {
         session_impl_emit(s, completion->text);
+    }
+}
+
+static void display_login_notices(Session *s, const BoardResult *completion) {
+    if (completion->auth > 0) {
+        session_rtbbs_count_notice(s, MSG_LOGIN_UNREAD, completion->unread_articles_notice,
+                                   completion->unread_boards_notice);
+        if (board_feature_enabled("mail")) {
+            session_rtbbs_count_notice(s, MSG_MAIL_NOTICE, completion->mail_notice, 0);
+        }
+    }
+    if (completion->auth > 0 && completion->mail_draft_notice) {
+        session_rtbbs_count_notice(s, MSG_MAIL_DRAFT_NOTICE, completion->mail_draft_notice, 0);
+    }
+    if (completion->auth > 0 && completion->saved_draft_notice) {
+        session_rtbbs_count_notice(s, MSG_DRAFT_NOTICE, completion->saved_draft_notice, 0);
+    }
+}
+
+static void follow_article_selection(Session *s, const BoardResult *completion) {
+    int next = rtbbs(s)->presentation.ui.next_after_seen;
+    rtbbs(s)->presentation.ui.next_after_seen = 0;
+    if (next && completion->feedback.seen) {
+        char cmd[] = "NEW";
+        session_rtbbs_command(s, cmd);
+    } else if (completion->board && !completion->draft_loaded && !completion->direct) {
+        if (completion->service_action == '7') {
+            BoardRequest q = {0};
+            q.op = 'b';
+            q.action = 'C';
+            q.number = completion->board;
+            session_rtbbs_submit_display(s, &q);
+        } else {
+            char cmd[] = "LIST";
+            session_rtbbs_command(s, cmd);
+        }
+    }
+}
+
+int session_impl_article_result(Session *s, const BoardResult *completion, SessionResultView view) {
+    update_reader_state(s, completion);
+    display_article_completion(s, completion, view);
     if (rtbbs(s)->files.vault_mode && completion->feedback.file_board_info &&
         completion->feedback.file_menu) {
         BoardRequest q = {0};
@@ -453,33 +508,8 @@ int session_impl_article_result(Session *s, const BoardResult *completion, Sessi
         return 1;
     }
     if (rtbbs(s)->presentation.ui.enabled && s->core.active) {
-        if (completion->auth > 0) {
-            session_rtbbs_count_notice(s, MSG_LOGIN_UNREAD, completion->unread_articles_notice,
-                                       completion->unread_boards_notice);
-            if (board_feature_enabled("mail"))
-                session_rtbbs_count_notice(s, MSG_MAIL_NOTICE, completion->mail_notice, 0);
-        }
-        if (completion->auth > 0 && completion->mail_draft_notice)
-            session_rtbbs_count_notice(s, MSG_MAIL_DRAFT_NOTICE, completion->mail_draft_notice, 0);
-        if (completion->auth > 0 && completion->saved_draft_notice)
-            session_rtbbs_count_notice(s, MSG_DRAFT_NOTICE, completion->saved_draft_notice, 0);
-        int next = rtbbs(s)->presentation.ui.next_after_seen;
-        rtbbs(s)->presentation.ui.next_after_seen = 0;
-        if (next && completion->feedback.seen) {
-            char cmd[] = "NEW";
-            session_rtbbs_command(s, cmd);
-        } else if (completion->board && !completion->draft_loaded && !completion->direct) {
-            if (completion->service_action == '7') {
-                BoardRequest q = {0};
-                q.op = 'b';
-                q.action = 'C';
-                q.number = completion->board;
-                session_rtbbs_submit_display(s, &q);
-            } else {
-                char cmd[] = "LIST";
-                session_rtbbs_command(s, cmd);
-            }
-        }
+        display_login_notices(s, completion);
+        follow_article_selection(s, completion);
         session_impl_prompt(s);
     }
 

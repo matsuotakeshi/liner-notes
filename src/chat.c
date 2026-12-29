@@ -13,20 +13,23 @@ static int log_enabled(void *context) {
 static ChatCore room = {.persistence = {NULL, save_public, log_enabled}};
 static int replay_public(void *ctx, const DurableRow *row) {
     (void)ctx;
-    if (row->kind != 'S' || !row->actor || row->actor > MEMBER_MAX)
+    if (row->kind != 'S' || !row->actor || row->actor > MEMBER_MAX) {
         return 0;
+    }
     ChatEvent event = {0};
     const char *a = strchr(row->text, '\t'), *b = a ? strchr(a + 1, '\t') : NULL;
-    if (!a || !b || a - row->text > 32 || b - a - 1 > 80 || strlen(b + 1) > CHAT_TEXT)
+    if (!a || !b || a - row->text > 32 || b - a - 1 > 80 || strlen(b + 1) > CHAT_TEXT) {
         return 0;
+    }
     memcpy(event.login, row->text, (size_t)(a - row->text));
     memcpy(event.name, a + 1, (size_t)(b - a - 1));
     strcpy(event.text, b + 1);
     event.user = row->actor;
     event.kind = 'S';
     if (!chat_text_valid(event.login) || !chat_text_valid(event.name) ||
-        !chat_text_valid(event.text))
+        !chat_text_valid(event.text)) {
         return 0;
+    }
     return chat_core_restore_public(&room, &event);
 }
 int chat_log_open(const char *path) {
@@ -37,8 +40,9 @@ void chat_log_close(void) {
 }
 static int save_public(void *context, const ChatEvent *e) {
     (void)context;
-    if (public_log.fd < 0)
+    if (public_log.fd < 0) {
         return 1;
+    }
     DurableRow row = {0};
     row.kind = 'S';
     row.actor = e->user;

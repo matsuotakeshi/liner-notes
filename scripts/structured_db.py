@@ -1,6 +1,7 @@
 """Streaming logical export of schema-2 domain rows (one body at a time)."""
 
-import hashlib, struct
+import hashlib
+import struct
 
 TABLES = {1: 'article_records', 2: 'mail_records', 3: 'member_records'}
 TABLES.update(
@@ -42,7 +43,7 @@ def vault_encode(row):
         checksum,
     ) = row
     if (
-        any(type(x) != int or x < 0 for x in (event, ident, size, created))
+        any(type(x) is not int or x < 0 for x in (event, ident, size, created))
         or not 1 <= event <= 255
         or ident > 2147483647
         or size > 0xFFFFFFFF
@@ -93,6 +94,14 @@ def vault_encode(row):
     return bytes(r)
 
 
+def _record_checksum(record):
+    """Both stream formats reserve the last four bytes for the checksum."""
+    value = 2166136261
+    for c in record[:-4]:
+        value = ((value ^ c) * 16777619) & 0xFFFFFFFF
+    return value
+
+
 def event_encode(kind, row):
     stream, offset, event, sequence, actor, target, created, text, checksum, flags, context = row
     text = text.encode('utf8') if isinstance(text, str) else text
@@ -122,10 +131,7 @@ def event_encode(kind, row):
         put(16 if kind == 16 else 24, len(text))
         at = 20 if kind == 16 else 28
         r[at : at + len(text)] = text
-    value = 2166136261
-    for c in r[:-4]:
-        value = ((value ^ c) * 16777619) & 0xFFFFFFFF
-    if checksum != value:
+    if checksum != _record_checksum(r):
         raise ValueError('Event checksum mismatch')
     put(size - 4, checksum)
     return bytes(r)
@@ -239,6 +245,44 @@ def encode(kind, row):
     return bytes(r)
 
 
+def _normalized_row(db, stream, offset, kind, row):
+    """Validate schema-5 scalar fields before reconstructing attributes."""
+    from normalized_fields import attributes
+
+    if type(row[14]) is not int or not 0 <= row[14] <= 255 or (kind == 1 and row[14] != 0):
+        raise ValueError('Invalid normalized event')
+    if row[13] != b'':
+        raise ValueError('Duplicated normalized attributes')
+    for i in (3, 4, 5, 6, 15):
+        if type(row[i]) is not int or not 0 <= row[i] <= 0xFFFFFFFF:
+            raise ValueError('Invalid normalized identity')
+    if type(row[7]) is not int or not 0 <= row[7] <= 0x7FFFFFFFFFFFFFFF:
+        raise ValueError('Invalid normalized timestamp')
+    return (*row[:13], attributes(db, stream, offset, kind, row[14]), *row[14:])
+
+
+def _mail_with_attachments(db, stream, row):
+    """Reinsert ordered file IDs immediately before the trailing checksum."""
+    attr = row[13]
+    if len(attr) != 48:
+        raise ValueError('Invalid normalized mail header')
+    count = attr[2] if chr(attr[0]) in 'ux' else int(chr(attr[0]) in 'tv')
+    if count > 16:
+        raise ValueError('Invalid attachment count')
+    attachments = list(
+        db.execute(
+            'SELECT ordinal,file_id FROM mail_attachments WHERE stream=? AND offset=? ORDER BY ordinal',
+            (stream, row[1]),
+        )
+    )
+    if len(attachments) != count or any(
+        i != ordinal or not 1 <= file <= 2147483647 for i, (ordinal, file) in enumerate(attachments)
+    ):
+        raise ValueError('Invalid attachment relationship')
+    attr = attr[:44] + b''.join(struct.pack('<I', file) for _, file in attachments) + attr[44:]
+    return (*row[:13], attr, *row[14:])
+
+
 def export(db, stream, kind, magic, length, out):
     offset = 8
     out.write(magic)
@@ -279,46 +323,12 @@ def export(db, stream, kind, magic, length, out):
         if row[1] != offset:
             raise ValueError('Missing structured record')
         if version >= 5:
-            from normalized_fields import attributes
-
-            if type(row[14]) != int or not 0 <= row[14] <= 255 or (kind == 1 and row[14] != 0):
-                raise ValueError('Invalid normalized event')
-            if row[13] != b'':
-                raise ValueError('Duplicated normalized attributes')
-            for i in (3, 4, 5, 6, 15):
-                if type(row[i]) != int or not 0 <= row[i] <= 0xFFFFFFFF:
-                    raise ValueError('Invalid normalized identity')
-            if type(row[7]) != int or not 0 <= row[7] <= 0x7FFFFFFFFFFFFFFF:
-                raise ValueError('Invalid normalized timestamp')
-            row = (*row[:13], attributes(db, stream, offset, kind, row[14]), *row[14:])
+            row = _normalized_row(db, stream, offset, kind, row)
         if kind == 2 and version >= 4:
-            attr = row[13]
-            if len(attr) != 48:
-                raise ValueError('Invalid normalized mail header')
-            count = attr[2] if chr(attr[0]) in 'ux' else int(chr(attr[0]) in 'tv')
-            if count > 16:
-                raise ValueError('Invalid attachment count')
-            attachments = list(
-                db.execute(
-                    'SELECT ordinal,file_id FROM mail_attachments WHERE stream=? AND offset=? ORDER BY ordinal',
-                    (stream, row[1]),
-                )
-            )
-            if len(attachments) != count or any(
-                i != ordinal or not 1 <= file <= 2147483647
-                for i, (ordinal, file) in enumerate(attachments)
-            ):
-                raise ValueError('Invalid attachment relationship')
-            attr = (
-                attr[:44] + b''.join(struct.pack('<I', file) for _, file in attachments) + attr[44:]
-            )
-            row = (*row[:13], attr, *row[14:])
+            row = _mail_with_attachments(db, stream, row)
         encoded = encode(kind, row)
         if version >= 5:
-            checksum = 2166136261
-            for byte in encoded[:-4]:
-                checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
-            if checksum != int.from_bytes(encoded[-4:], 'little'):
+            if _record_checksum(encoded) != int.from_bytes(encoded[-4:], 'little'):
                 raise ValueError('Normalized record checksum mismatch')
         out.write(encoded)
         offset += len(encoded)

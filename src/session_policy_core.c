@@ -63,14 +63,17 @@ TransferSelection transfer_check_selection(int mode, unsigned protocol) {
 
 PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes, int old,
                                     int new_value) {
-    if (!mode)
+    if (!mode) {
         return PASSWORD_NONE;
+    }
     int special = mode == 'f' || mode == 'v' || mode == 'w' || mode == 'b' || mode == 'o' ||
                   mode == 'p' || mode == 'c';
-    if (cancel && (special || menu))
+    if (cancel && (special || menu)) {
         return PASSWORD_CANCEL;
-    if (bytes < 8 || bytes > 128)
+    }
+    if (bytes < 8 || bytes > 128) {
         return PASSWORD_LENGTH;
+    }
     switch (mode) {
     case 'f':
         return PASSWORD_FILE_UNLOCK;
@@ -94,8 +97,9 @@ TransferNotice transfer_notice(int success, int receive, unsigned protocol, int 
     if (!success && transfer_recovery_detail(recovery)) {
         return TRANSFER_DETAIL;
     }
-    if (protocol && !recovery)
+    if (protocol && !recovery) {
         return success ? TRANSFER_PROTOCOL_OK : TRANSFER_PROTOCOL_FAILED;
+    }
     if (success) {
         switch (receive) {
         case MAIL_UPLOAD_BATCH:

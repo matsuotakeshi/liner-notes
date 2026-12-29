@@ -1,7 +1,10 @@
 """FreeBSD rc-process adapter for the isolated integration fixture."""
 
 from pathlib import Path
-import os, signal, subprocess, time
+import os
+import signal
+import subprocess
+import time
 
 
 class RcProcess:

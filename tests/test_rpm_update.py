@@ -1,6 +1,9 @@
 """Disposable-host update checks; never run on an existing production install."""
 
-import argparse, hashlib, json, subprocess
+import argparse
+import hashlib
+import json
+import subprocess
 from pathlib import Path
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -22,9 +25,14 @@ assets += [
     )
     if p.exists()
 ]
-pid = lambda: subprocess.check_output(
-    ['systemctl', 'show', 'liner-notes', '--property=MainPID', '--value'], text=True
-).strip()
+
+
+def pid():
+    return subprocess.check_output(
+        ['systemctl', 'show', 'liner-notes', '--property=MainPID', '--value'], text=True
+    ).strip()
+
+
 if a.phase == 'prepare':
     if a.record.exists():
         raise SystemExit('Do not overwrite an existing update record')

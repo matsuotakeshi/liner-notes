@@ -82,9 +82,10 @@ static void catalog_execute(const BoardRequest *q, BoardResult *r) {
         }
         OPERATION_PAGE(r, BOARD_ROLES, board_roles, roles);
         size_t used = (size_t)snprintf(r->text, sizeof(r->text), "SIGOPS\r\n");
-        for (unsigned i = 0; i < roles.count; i++)
+        for (unsigned i = 0; i < roles.count; i++) {
             used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "SIGOP %u %u\r\n",
                                      roles.rows[i].board, roles.rows[i].user);
+        }
         snprintf(r->text + used, sizeof(r->text) - used, "END SIGOPS\r\n");
     } else {
         CatalogHistory history;

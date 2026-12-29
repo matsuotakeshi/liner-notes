@@ -1,6 +1,9 @@
 """Mail draft reminders respect authentication, owner, locale and persistence."""
 
-import pathlib, sys, tempfile, time
+import pathlib
+import sys
+import tempfile
+import time
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -37,7 +40,10 @@ def run(binary):
             a.close()
             b.close()
             s.close()
-        snapshot = lambda: tuple(f.read_bytes() for f in [data, members, p / 'members.mail'])
+
+        def snapshot():
+            return tuple(f.read_bytes() for f in [data, members, p / 'members.mail'])
+
         before = snapshot()
         s = Server(binary, data, members=members, menu=True, language='ja')
         a = Menu(s.port)

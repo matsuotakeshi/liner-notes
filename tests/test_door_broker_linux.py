@@ -1,19 +1,33 @@
 """Root-only test in a hosted Linux container or an admitted disposable FreeBSD jail."""
 
 from pathlib import Path
-import contextlib, fcntl, json, multiprocessing, os, re, shutil, signal, socket, sqlite3, stat, subprocess, sys, tempfile, time
+import contextlib
+import fcntl
+import json
+import multiprocessing
+import os
+import re
+import shutil
+import signal
+import socket
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import time
 from test_board import Server
 from test_telnet import Client
+from door_rc_process import RcProcess
 
 ROOT = Path(__file__).resolve().parents[1]
 BBS, BROKER, GAME, SLOT1, SLOT2 = 64501, 64502, 64503, 64504, 64505
 
-from door_rc_process import RcProcess
-
 
 def freebsd_fixture_accounts(*, reuse=False):
     # No host accounts are provisioned: run() has verified the CI jail identity.
-    import grp, pwd
+    import grp
+    import pwd
 
     if reuse:
         account = pwd.getpwnam('ln_broker_ci')
@@ -536,6 +550,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
             clients[0].send(b'f')
             out = clients[0].until(b'KEY> ')
             child = int(re.search(rb'CHILD (\d+)', out)[1])
+            assert child > 0, 'expected a detached child PID before disconnect'
             clients[0].close()
             for _ in range(100):
                 if not processes(SLOT1):

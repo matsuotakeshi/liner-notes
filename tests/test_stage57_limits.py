@@ -1,6 +1,12 @@
 """Expanded account/board/file/line/connection limits, real persisted upper IDs."""
 
-import pathlib, sys, tempfile, subprocess, struct, hashlib, socket
+import pathlib
+import sys
+import tempfile
+import subprocess
+import struct
+import hashlib
+import socket
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth

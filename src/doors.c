@@ -67,10 +67,12 @@ static void door_clean(Door *d) {
         unlink(path);
         rmdir(d->run);
     }
-    if (d->lock >= 0)
+    if (d->lock >= 0) {
         door_lock_release(d->lock);
-    if (d->remote >= 0)
+    }
+    if (d->remote >= 0) {
         close(d->remote);
+    }
     free(d);
 }
 int doors_pending(void) {
@@ -86,25 +88,29 @@ void doors_reap(void) {
             if (isolated_done(d)) {
                 *link = d->next;
                 door_clean(d);
-            } else
+            } else {
                 link = &d->next;
+            }
             continue;
         }
         if (door_clock() >= d->stop_until) {
             kill(-d->pid, SIGKILL);
-            if (!d->exited)
+            if (!d->exited) {
                 kill(d->pid, SIGKILL);
+            }
         }
         if (!d->exited) {
             pid_t p = waitpid(d->pid, &status, WNOHANG);
-            if (p == d->pid || (p < 0 && errno == ECHILD))
+            if (p == d->pid || (p < 0 && errno == ECHILD)) {
                 d->exited = 1;
+            }
         }
         if (d->exited && kill(-d->pid, 0) < 0 && errno == ESRCH) {
             *link = d->next;
             door_clean(d);
-        } else
+        } else {
             link = &d->next;
+        }
     }
 }
 /* Slot locks are shared by all runtimes using this same working directory.
@@ -115,8 +121,9 @@ static int door_slot(Door *d, const DoorSpec *g, unsigned *node) {
         struct stat st;
         snprintf(path, sizeof(path), "%s/.liner-door-slot-%u", g->dir, n);
         int fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW, 0600);
-        if (fd < 0)
+        if (fd < 0) {
             return 0;
+        }
         if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
             (st.st_mode & 077) || st.st_nlink != 1) {
             close(fd);
@@ -125,16 +132,18 @@ static int door_slot(Door *d, const DoorSpec *g, unsigned *node) {
         }
         int lease = door_lock_acquire(fd);
         if (lease >= 0) {
-            if (lease != fd)
+            if (lease != fd) {
                 close(fd);
+            }
             d->lock = lease;
             *node = n;
             return 1;
         }
         int e = errno;
         close(fd);
-        if (e != EWOULDBLOCK && e != EAGAIN)
+        if (e != EWOULDBLOCK && e != EAGAIN) {
             return 0;
+        }
     }
     errno = EBUSY;
     return 0;
@@ -148,8 +157,9 @@ static int door_drop(Door *d, const DoorSpec *g, uint32_t user, unsigned level) 
     char path[1240];
     snprintf(path, sizeof(path), "%s/DORINFO1.DEF", d->run);
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
+    }
     FILE *f = fdopen(fd, "w");
     if (!f) {
         close(fd);
@@ -162,26 +172,31 @@ static int door_drop(Door *d, const DoorSpec *g, uint32_t user, unsigned level) 
             f,
             "Liner notes\r\nSYSOP\r\n\r\nCOM0\r\n0 BAUD,N,8,1\r\n0\r\nLN%09u\r\n\r\n\r\n1\r\n%u\r\n%u\r\n",
             user, level, (g->seconds + 59) / 60) > 0;
-    if (fclose(f))
+    if (fclose(f)) {
         ok = 0;
+    }
     return ok;
 }
 /* A Door may tighten the limits the service inherited, never raise them. */
 static int door_limit(int resource, rlim_t soft, rlim_t hard) {
     struct rlimit limit;
-    if (getrlimit(resource, &limit) < 0)
+    if (getrlimit(resource, &limit) < 0) {
         return 0;
-    if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > soft)
+    }
+    if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > soft) {
         limit.rlim_cur = soft;
-    if (limit.rlim_max == RLIM_INFINITY || limit.rlim_max > hard)
+    }
+    if (limit.rlim_max == RLIM_INFINITY || limit.rlim_max > hard) {
         limit.rlim_max = hard;
+    }
     return setrlimit(resource, &limit) == 0;
 }
 static int door_paths_valid(void *context, const DoorSpec *game) {
     struct stat st;
     (void)context;
-    if (game->route == DOOR_ROUTE_AREAPC88 || isolation_enabled())
-        return 1; /* The launcher validates private game paths. */
+    if (game->route == DOOR_ROUTE_AREAPC88 || isolation_enabled()) {
+        return 1;
+    } /* The launcher validates private game paths. */
     return !stat(game->exe, &st) && S_ISREG(st.st_mode) && !access(game->exe, X_OK) &&
            !stat(game->dir, &st) && S_ISDIR(st.st_mode);
 }
@@ -349,10 +364,12 @@ int door_resize(Door *d, unsigned columns, unsigned rows) {
         return 0;
     }
     struct winsize current = {0};
-    if (ioctl(d->fd, TIOCGWINSZ, &current))
+    if (ioctl(d->fd, TIOCGWINSZ, &current)) {
         return 0;
-    if (current.ws_col == columns && current.ws_row == rows)
+    }
+    if (current.ws_col == columns && current.ws_row == rows) {
         return 1;
+    }
     current.ws_col = (unsigned short)columns;
     current.ws_row = (unsigned short)rows;
     return ioctl(d->fd, TIOCSWINSZ, &current) == 0;
@@ -360,11 +377,13 @@ int door_resize(Door *d, unsigned columns, unsigned rows) {
 int door_input(Door *d, unsigned char c) {
     if (d->after_cr) {
         d->after_cr = 0;
-        if (c == '\n' || c == 0)
+        if (c == '\n' || c == 0) {
             return 1;
+        }
     }
-    if (!door_room(d))
+    if (!door_room(d)) {
         return 0;
+    }
     d->terminal_select = 0;
     d->after_cr = c == '\r';
     d->input[d->used++] = c;
@@ -372,15 +391,17 @@ int door_input(Door *d, unsigned char c) {
 }
 int door_pump(Door *d, int (*write_bytes)(void *, const unsigned char *, size_t), void *context,
               uint64_t now) {
-    if (now >= d->until)
+    if (now >= d->until) {
         return -1;
+    }
     if (d->used) {
         ssize_t n = write(d->fd, d->input, d->used);
         if (n > 0) {
             memmove(d->input, d->input + n, d->used - (size_t)n);
             d->used -= (size_t)n;
-        } else if (n < 0 && errno != EAGAIN && errno != EINTR && errno != EIO)
+        } else if (n < 0 && errno != EAGAIN && errno != EINTR && errno != EIO) {
             return -1;
+        }
     }
     unsigned char buffer[4096];
     ssize_t n = read(d->fd, buffer, sizeof(buffer));
@@ -396,14 +417,17 @@ int door_pump(Door *d, int (*write_bytes)(void *, const unsigned char *, size_t)
                 d->input[d->used++] = '\r';
             }
         }
-        if (!write_bytes(context, buffer, (size_t)n))
+        if (!write_bytes(context, buffer, (size_t)n)) {
             return -1;
+        }
         return 0;
     }
-    if (n < 0 && errno != EAGAIN && errno != EINTR && errno != EIO)
+    if (n < 0 && errno != EAGAIN && errno != EINTR && errno != EIO) {
         return -1;
-    if (d->remote >= 0)
+    }
+    if (d->remote >= 0) {
         return isolated_done(d) ? 1 : 0;
+    }
     int status;
     pid_t p = waitpid(d->pid, &status, WNOHANG);
     if (p == d->pid || (p < 0 && errno == ECHILD)) {
@@ -413,8 +437,9 @@ int door_pump(Door *d, int (*write_bytes)(void *, const unsigned char *, size_t)
     return 0;
 }
 void door_stop(Door *d) {
-    if (!d)
+    if (!d) {
         return;
+    }
     if (d->remote >= 0) {
 #if defined(__linux__) || defined(__FreeBSD__)
         shutdown(d->remote, SHUT_WR);
@@ -430,8 +455,9 @@ void door_stop(Door *d) {
      * The main event loop never blocks; ignored hangups get a bounded grace. */
     d->stop_until = door_clock() + 250;
     kill(-d->pid, SIGHUP);
-    if (!d->exited)
+    if (!d->exited) {
         kill(d->pid, SIGHUP);
+    }
     close(d->fd);
     d->fd = -1;
     d->next = reaping;

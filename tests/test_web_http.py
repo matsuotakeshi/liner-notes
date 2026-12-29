@@ -338,7 +338,10 @@ async def exercise(bbs, tmp):
         ), r
         payload = bytes(range(256)) * 13 + b'\x00\xff'
         digest = hashlib.sha256(payload).hexdigest()
-        enc = lambda x: base64.b64encode(x.encode()).decode()
+
+        def enc(x):
+            return base64.b64encode(x.encode()).decode()
+
         headers = {
             'X-File-Name': enc('日本語.bin'),
             'X-File-Description': enc('Web test'),

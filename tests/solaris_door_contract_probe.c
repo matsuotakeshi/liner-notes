@@ -27,8 +27,9 @@ static void require(int ok, const char *where) {
 }
 static int basic_limit(void) {
     priv_set_t *basic = priv_allocset(), *actual = priv_allocset();
-    if (!basic || !actual)
+    if (!basic || !actual) {
         return 0;
+    }
     priv_basicset(basic);
     int ok = setpflags(PRIV_PFEXEC, 0) == 0 && setpflags(PRIV_PFEXEC_AUTH, 0) == 0;
     ok = ok && setppriv(PRIV_SET, PRIV_INHERITABLE, basic) == 0;
@@ -59,11 +60,13 @@ int main(int argc, char **argv) {
     if (child == 0) {
         close(channel[0]);
         close(watchdog[1]);
-        if (ct_tmpl_clear(tmpl) != 0)
+        if (ct_tmpl_clear(tmpl) != 0) {
             _exit(121);
+        }
         close(tmpl);
-        if (setsid() < 0 || !basic_limit())
+        if (setsid() < 0 || !basic_limit()) {
             _exit(122);
+        }
         int escape = -1;
         if (nested) {
             /* An ordinary Door can attempt a second contract without NOORPHAN.
@@ -72,23 +75,28 @@ int main(int argc, char **argv) {
             escape = open("/system/contract/process/template", O_RDWR);
             if (escape < 0 || ct_tmpl_set_critical(escape, 0) != 0 ||
                 ct_tmpl_set_informative(escape, 0) != 0 || ct_pr_tmpl_set_fatal(escape, 0) != 0 ||
-                ct_pr_tmpl_set_param(escape, 0) != 0 || ct_tmpl_activate(escape) != 0)
+                ct_pr_tmpl_set_param(escape, 0) != 0 || ct_tmpl_activate(escape) != 0) {
                 _exit(127);
+            }
         }
         pid_t descendant = fork();
-        if (descendant < 0)
+        if (descendant < 0) {
             _exit(123);
+        }
         if (escape >= 0) {
-            if (ct_tmpl_clear(escape) != 0)
+            if (ct_tmpl_clear(escape) != 0) {
                 _exit(128);
+            }
             close(escape);
         }
         if (descendant == 0) {
-            if (setsid() < 0)
+            if (setsid() < 0) {
                 _exit(124);
+            }
             signal(SIGHUP, SIG_IGN);
-            if (write(channel[1], "R", 1) != 1)
+            if (write(channel[1], "R", 1) != 1) {
                 _exit(125);
+            }
             if (nested) {
                 /* This synthetic escape is bounded even if the harness dies:
                  * only the original harness owns the watchdog write end.
@@ -99,8 +107,9 @@ int main(int argc, char **argv) {
                 _exit(0);
             }
         }
-        for (;;)
-            pause(); /* Both retain the pipe until contract cleanup. */
+        for (;;) {
+            pause();
+        } /* Both retain the pipe until contract cleanup. */
     }
     close(channel[1]);
     close(watchdog[0]);
@@ -140,10 +149,11 @@ int main(int argc, char **argv) {
     int result;
     require(waitpid(child, &result, 0) == child, "reap leader");
     require(WIFSIGNALED(result) && WTERMSIG(result) == SIGKILL, "contract termination");
-    if (nested)
+    if (nested) {
         puts("PROBE COMPLETE nested-contract observation; not a containment acceptance");
-    else
+    } else {
         puts("PASS Solaris owned-contract cleanup and basic privilege limit primitives");
+    }
     puts(
         "ISOLATION NOT VERIFIED: new-contract escape and non-root set-ID execution need separate denial tests");
     return 0;

@@ -35,7 +35,8 @@ unsigned check_traversal_select(CheckTraversal *c, const char *kind, uint32_t bo
 void check_traversal_response(CheckTraversal *c, const char *text) {
     const char *end = strstr(text, "END NEXT ");
     unsigned next = 0;
-    if (end)
+    if (end) {
         sscanf(end, "END NEXT %u", &next);
+    }
     check_traversal_page(c, end != NULL, next);
 }

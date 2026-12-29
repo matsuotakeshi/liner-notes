@@ -5,7 +5,13 @@ No root *.md glob is a publication source. Historical records are never rendered
 """
 
 from pathlib import Path
-import argparse, hashlib, html, json, re, shutil, zipfile
+import argparse
+import hashlib
+import html
+import json
+import re
+import shutil
+import zipfile
 from urllib.parse import urlsplit
 import markdown
 from markdown.extensions.toc import slugify_unicode

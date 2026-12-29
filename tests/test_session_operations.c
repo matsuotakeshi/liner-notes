@@ -57,13 +57,15 @@ static void exchange(SessionCore *s, BoardRequest *q, BoardResult *r, const char
     stage(name);
     SessionOperationStatus accepted =
         session_core_submit(s, q, (SessionOperationPort){NULL, enqueue});
-    if (accepted != SESSION_OPERATION_ACCEPTED)
+    if (accepted != SESSION_OPERATION_ACCEPTED) {
         fprintf(stderr, "SESSION-API submit rejected status=%d op=%d action=%d\n", (int)accepted,
                 (int)q->op, q->action);
+    }
     assert(accepted == SESSION_OPERATION_ACCEPTED);
     wait_for_result(q, r, name, s);
-    if (r->session != s->id || r->slot != s->slot)
+    if (r->session != s->id || r->slot != s->slot) {
         fprintf(stderr, "SESSION-API mismatched completion phase=%s step=%s\n", phase, name);
+    }
     SessionResultView received = session_core_receive(s, r, s->now + 1000, 0);
     assert(received.status != SESSION_RESULT_IGNORED);
     s->now += 1000;
@@ -762,8 +764,9 @@ static void shared_and_personal_modes(SessionCore *s, BoardRequest *q, BoardResu
 static void wwiv_file_date(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
     memset(q, 0, sizeof(*q));
     q->op = BOARD_WWIV;
-    uint64_t earlier;
+    uint64_t earlier = UINT64_MAX;
     assert(date_filter("1999-01-01", &earlier));
+    assert(earlier != UINT64_MAX);
     if (!verify) {
         q->action = WWIV_FILE_DATE_SET;
         strcpy(q->title, "2000-02-29");
@@ -1897,6 +1900,52 @@ static void rejected_credentials(SessionCore *s, BoardRequest *q, BoardResult *r
     }
 }
 
+static void guest_feature_routes(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                 const char *feature) {
+    static const struct {
+        char op;
+        int action;
+        const char *gate;
+    } routes[] = {
+        {'m', 0, "mail"},
+        {BOARD_MAIL_TRANSFER, 0, "mail"},
+        {'@', BOARD_BINARY_MAIL, "mail"},
+        {'@', BOARD_BINARY_VAULT, "vault"},
+        {'Y', VAULT_CMD_LIST, "vault"},
+        {'$', 0, "vault"},
+        {'^', 0, "vault"},
+        {'&', 0, "chat"},
+    };
+    for (size_t i = 0; i < sizeof(routes) / sizeof(*routes); i++) {
+        memset(q, 0, sizeof(*q));
+        q->op = routes[i].op;
+        q->action = routes[i].action;
+        exchange(s, q, r, "feature-guest");
+        int disabled = !strcmp(feature, routes[i].gate);
+        assert(r->feedback.failed && !r->binary_enter && !r->deferred);
+        assert(!strcmp(r->text, disabled ? "ERR feature disabled\r\n" : "ERR login required\r\n"));
+    }
+}
+
+static void binary_feature_routes(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                  const char *feature) {
+    static const char *const gates[] = {[BOARD_BINARY_VAULT] = "vault",
+                                        [BOARD_BINARY_MAIL] = "mail",
+                                        [BOARD_BINARY_PERSONAL] = NULL};
+    for (int action = BOARD_BINARY_VAULT; action <= BOARD_BINARY_PERSONAL; action++) {
+        memset(q, 0, sizeof(*q));
+        q->op = '@';
+        q->action = action;
+        exchange(s, q, r, "feature-binary");
+        int disabled = gates[action] && !strcmp(gates[action], feature);
+        assert(r->binary_enter == !disabled && r->feedback.failed == disabled);
+        assert(!r->deferred && !r->revoked);
+        if (disabled) {
+            assert(!strcmp(r->text, "ERR feature disabled\r\n"));
+        }
+    }
+}
+
 /* Use a fresh process per switch. The station configuration is immutable
  * once the worker starts. Check both denial priority and independent paths. */
 int session_disabled_test(const char *directory, const char *feature) {
@@ -1916,29 +1965,7 @@ int session_disabled_test(const char *directory, const char *feature) {
     BoardRequest *q = calloc(1, sizeof(*q));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && r);
-    static const struct {
-        char op;
-        int action;
-        const char *gate;
-    } routes[] = {
-        {'m', 0, "mail"},
-        {BOARD_MAIL_TRANSFER, 0, "mail"},
-        {'@', BOARD_BINARY_MAIL, "mail"},
-        {'@', BOARD_BINARY_VAULT, "vault"},
-        {'Y', VAULT_CMD_LIST, "vault"},
-        {'$', 0, "vault"},
-        {'^', 0, "vault"},
-        {'&', 0, "chat"},
-    };
-    for (size_t i = 0; i < sizeof(routes) / sizeof(*routes); i++) {
-        memset(q, 0, sizeof(*q));
-        q->op = routes[i].op;
-        q->action = routes[i].action;
-        exchange(&s, q, r, "feature-guest");
-        int disabled = !strcmp(feature, routes[i].gate);
-        assert(r->feedback.failed && !r->binary_enter && !r->deferred);
-        assert(!strcmp(r->text, disabled ? "ERR feature disabled\r\n" : "ERR login required\r\n"));
-    }
+    guest_feature_routes(&s, q, r, feature);
 
     memset(q, 0, sizeof(*q));
     q->op = 'a';
@@ -1958,27 +1985,252 @@ int session_disabled_test(const char *directory, const char *feature) {
         assert(!r->feedback.failed && !r->feedback.mail_batch && !r->feedback.count);
         assert(!strcmp(r->text, "MAIL ERROR unavailable\r\n"));
     }
-    static const char *const gates[] = {[BOARD_BINARY_VAULT] = "vault",
-                                        [BOARD_BINARY_MAIL] = "mail",
-                                        [BOARD_BINARY_PERSONAL] = NULL};
-    for (int action = BOARD_BINARY_VAULT; action <= BOARD_BINARY_PERSONAL; action++) {
-        memset(q, 0, sizeof(*q));
-        q->op = '@';
-        q->action = action;
-        exchange(&s, q, r, "feature-binary");
-        int disabled = gates[action] && !strcmp(gates[action], feature);
-        assert(r->binary_enter == !disabled && r->feedback.failed == disabled);
-        assert(!r->deferred && !r->revoked);
-        if (disabled) {
-            assert(!strcmp(r->text, "ERR feature disabled\r\n"));
-        }
-    }
+    binary_feature_routes(&s, q, r, feature);
     assert(session_core_logout(&s));
     board_stop();
     free(q);
     free(r);
     stage("feature-verified");
     return 0;
+}
+
+static void verify_persisted_session(SessionCore *s, BoardRequest *q, BoardResult *r, int verify,
+                                     uint32_t expected_article, uint32_t expected_mail) {
+    assert(expected_article && expected_mail);
+    rejected_credentials(s, q, r);
+    memset(q, 0, sizeof(*q));
+    q->op = 'a';
+    strcpy(q->username, "apiuser");
+    strcpy(q->password, "api-test-password");
+    exchange(s, q, r, "login-after-restart");
+    assert(!strcmp(r->chat_login, "apiuser") && !strcmp(r->chat_name, "Test Handle"));
+    assert(!r->feedback.failed && r->auth > 0);
+    assert(!r->ssh_auth_request && !strcmp(r->ui_profile, "wwiv"));
+    assert(s->user == r->chat_user && s->user == r->mail_notify_user);
+    assert(r->registration.status == REG_NONE && !r->registration.login[0]);
+    assert(!strcmp(s->username, "apiuser") && s->user_epoch == r->user_epoch);
+    assert(!strcmp(r->display_language, "en") && r->saved_theme == DISPLAY_THEME_CONTRAST);
+    assert(r->saved_charset == CHARSET_EUC_JP);
+    assert(r->preferences && r->language == 1 && r->pager == 1);
+    assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
+    assert(r->mail_notify_deny && r->mail_notify_revision);
+    uint32_t notification_revision = r->mail_notify_revision;
+    stage("disconnect-preferences-restored");
+    article_draft_after_restart(s, q, r, expected_article, r->saved_draft_notice);
+    check_scanlists(s, q, r, RETAINED_LISTS);
+    erika_settings(s, q, r, 1);
+    wwiv_file_date(s, q, r, 1);
+    shared_and_personal_modes(s, q, r, 1);
+    member_preferences(s, q, r, 1);
+    mail_notification_after_restart(s, q, r, notification_revision);
+    chat_after_restart(s, q, r);
+    vault_requests(s, q, r);
+    conference_requests(s, q, r, verify);
+    memset(q, 0, sizeof(*q));
+    q->op = 'R';
+    q->board = 1;
+    q->number = expected_article;
+    exchange(s, q, r, "article-after-restart");
+    assert(!r->feedback.failed && r->content.kind == 1 && r->content.id == expected_article &&
+           !strcmp(r->content.title, "API article") && strstr(r->draft_body, "END NEXT 999"));
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'R';
+    q->number = expected_mail;
+    exchange(s, q, r, "mail-after-restart");
+    assert(!r->feedback.failed && r->content.kind == 2 && r->content.id == expected_mail &&
+           !strcmp(r->content.title, "API mail") && strstr(r->draft_body, "private body"));
+    assert(session_core_logout(s));
+    assert(!s->user && !s->user_epoch && !s->username[0]);
+}
+
+static void register_session_member(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    q->op = 'g';
+    strcpy(q->username, "apiuser");
+    strcpy(q->password, "api-test-password");
+    exchange(s, q, r, "register");
+    assert(r->auth > 0 && s->user > 0);
+    assert(r->registration.status == REG_ACTIVE && !strcmp(r->registration.login, "apiuser"));
+    assert(r->user_epoch == s->user_epoch && !strcmp(r->chat_login, s->username));
+    assert(!strcmp(r->chat_name, s->username));
+    assert(!r->ui_profile[0] && !r->display_language[0]);
+    assert(r->saved_theme == DISPLAY_THEME_UNSET && r->saved_charset == CHARSET_UNSET);
+    memset(q, 0, sizeof(*q));
+    q->op = '&';
+    q->action = 'p';
+    q->number = CHAT_PREF_QUERY;
+    exchange(s, q, r, "chat-login-before-handle");
+    assert(!r->feedback.failed && r->chat_user == s->user);
+    assert(!strcmp(r->chat_login, s->username) && !strcmp(r->chat_name, s->username));
+}
+
+static uint32_t seed_article_and_read_state(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'P';
+    q->board = 1;
+    strcpy(q->title, "API article");
+    strcpy(q->body, "END NEXT 999\r\nFILEBOARD UNLOCKED 7 999\r\n");
+    exchange(s, q, r, "post");
+    assert(!r->feedback.failed && r->selected);
+    uint32_t article = r->selected;
+    article_header_requests(s, q, r, article);
+    memset(q, 0, sizeof(*q));
+    q->op = 'R';
+    q->board = 1;
+    q->number = article;
+    exchange(s, q, r, "read");
+    assert(s->current == article && s->board == 1);
+    assert(r->content.kind == 1 && r->content.id == article &&
+           !strcmp(r->content.title, "API article"));
+    assert(strstr(r->draft_body, "END NEXT 999") && !r->feedback.page_found &&
+           !r->feedback.file_unlocked);
+    memset(q, 0, sizeof(*q));
+    q->op = 's';
+    q->board = 1;
+    q->number = article;
+    exchange(s, q, r, "mark-seen");
+    assert(r->feedback.seen && !r->feedback.failed);
+    memset(q, 0, sizeof(*q));
+    q->op = 'v';
+    q->board = 1;
+    exchange(s, q, r, "unread-after-mark");
+    assert(r->page.kind == OPERATION_PAGE_UNREAD && !r->page.data.unread.count);
+    assert(!strcmp(r->text, "UNREAD 0\r\nEND NEXT 0\r\n"));
+    assert(r->feedback.page_found && !r->feedback.page_next && !r->feedback.seen);
+    unread_requests(s, q, r, article);
+    return article;
+}
+
+static void check_article_and_profile_pages(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                            uint32_t article) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'L';
+    q->board = 1;
+    q->number = 1;
+    exchange(s, q, r, "list");
+    check_article_listing(r, "LIST 1", article, 0);
+    assert(r->feedback.page_found && !r->feedback.page_next);
+    SessionResultView listed = session_core_result(r);
+    assert(listed.page && listed.page->kind == OPERATION_PAGE_ARTICLES &&
+           listed.page->data.articles.count == 1 &&
+           listed.page->data.articles.rows[0].id == article);
+    memset(q, 0, sizeof(*q));
+    q->op = 'f';
+    q->board = 1;
+    strcpy(q->title, "API");
+    exchange(s, q, r, "search-page");
+    check_article_listing(r, "SEARCH API", article, 0);
+    assert(r->page.kind == OPERATION_PAGE_ARTICLES && r->page.data.articles.count == 1);
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->action = 3;
+    q->board = 1;
+    strcpy(q->title, "API");
+    exchange(s, q, r, "find-empty-author-denied");
+    SessionResultView invalid_find = session_core_result(r);
+    assert(r->feedback.failed && r->page.kind == OPERATION_PAGE_NONE &&
+           invalid_find.status == SESSION_RESULT_FAILED && !invalid_find.page &&
+           !invalid_find.content && !invalid_find.body);
+    /* FIND requires an explicit author or the all-authors wildcard, unlike SEARCH. */
+    strcpy(q->username, "*");
+    exchange(s, q, r, "find-page");
+    check_article_listing(r, "FIND HERE * API", article, 1);
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES &&
+           r->page.data.articles.count == 1 && r->page.data.articles.rows[0].id == article);
+    board_selection(s, q, r);
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->action = 7;
+    q->number = s->user;
+    exchange(s, q, r, "profile-view");
+    assert(r->page.kind == OPERATION_PAGE_PROFILE && r->page.data.profile.user == s->user);
+    /* Existing terminal requests do not allocate a structured payload. */
+    s->structured = 0;
+    memset(q, 0, sizeof(*q));
+    q->op = 'L';
+    q->board = 1;
+    q->number = 1;
+    exchange(s, q, r, "legacy-list");
+    check_article_listing(r, "LIST 1", article, 0);
+    assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
+    s->structured = 1;
+}
+
+static void check_member_services(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article,
+                                  int verify) {
+    wwiv_settings(s, q, r);
+    shared_and_personal_modes(s, q, r, 0);
+    note_requests(s, q, r, article);
+    article_target_denials(s, q, r, article);
+    rejected_article_requests(s, q, r, article);
+    extended_article_requests(s, q, r, article);
+    profile_requests(s, q, r, article);
+    member_change_denials(s, q, r);
+    terminal_preferences(s, q, r);
+    display_settings(s, q, r);
+    member_preferences(s, q, r, 0);
+    chat_requests(s, q, r);
+    dispatch_denials(s, q, r);
+    revoked_requests(s, q, r);
+    extended_requests(s, q, r);
+    management_denials(s, q, r);
+    vault_requests(s, q, r);
+    conference_requests(s, q, r, verify);
+}
+
+static uint32_t seed_mail_and_check_guest_denials(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    SessionCore guest = {
+        .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
+    memset(q, 0, sizeof(*q));
+    q->op = 'P';
+    q->board = 1;
+    q->user = s->user;
+    q->user_epoch = s->user_epoch;
+    strcpy(q->title, "must fail");
+    strcpy(q->body, "forged actor\r\n");
+    exchange(&guest, q, r, "guest-post-denied");
+    assert(r->feedback.failed && !r->selected && !q->user);
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'S';
+    q->number = s->user;
+    strcpy(
+        q->title,
+        "API mail"); /* The internal operation API requires the same canonical CRLF body as the editor. */
+    strcpy(q->body, "private body");
+    exchange(s, q, r, "malformed-mail-denied");
+    assert(r->feedback.failed && !r->mail_id);
+    strcpy(q->body, "private body\r\n");
+    exchange(s, q, r, "send-mail");
+    assert(!r->feedback.failed && r->mail_id);
+    uint32_t mail = r->mail_id;
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'R';
+    q->number = mail;
+    exchange(s, q, r, "read-mail");
+    assert(r->content.kind == 2 && r->content.id == mail && strstr(r->draft_body, "private body"));
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'L';
+    exchange(s, q, r, "mail-page");
+    assert(r->page.kind == OPERATION_PAGE_MAIL && r->page.data.mail.count == 1 &&
+           r->page.data.mail.rows[0].id == mail);
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'R';
+    q->number = mail;
+    exchange(&guest, q, r, "guest-mail-denied");
+    SessionResultView denied = session_core_result(r);
+    assert(denied.status == SESSION_RESULT_FAILED && !denied.content && !denied.body);
+    assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
+           !strstr(r->draft_body, "private body"));
+    mail_requests(s, q, r, mail);
+    mail_notification_requests(s, q, r);
+    enable_signature(s, q, r);
+    mail_draft_requests(s, q, r);
+    signed_mail(s, q, r, mail);
+    return mail;
 }
 
 int session_operations_test(const char *directory, int verify, uint32_t expected_article,
@@ -2004,52 +2256,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && r);
     if (verify) {
-        assert(expected_article && expected_mail);
-        rejected_credentials(&s, q, r);
-        memset(q, 0, sizeof(*q));
-        q->op = 'a';
-        strcpy(q->username, "apiuser");
-        strcpy(q->password, "api-test-password");
-        exchange(&s, q, r, "login-after-restart");
-        assert(!strcmp(r->chat_login, "apiuser") && !strcmp(r->chat_name, "Test Handle"));
-        assert(!r->feedback.failed && r->auth > 0);
-        assert(!r->ssh_auth_request && !strcmp(r->ui_profile, "wwiv"));
-        assert(s.user == r->chat_user && s.user == r->mail_notify_user);
-        assert(r->registration.status == REG_NONE && !r->registration.login[0]);
-        assert(!strcmp(s.username, "apiuser") && s.user_epoch == r->user_epoch);
-        assert(!strcmp(r->display_language, "en") && r->saved_theme == DISPLAY_THEME_CONTRAST);
-        assert(r->saved_charset == CHARSET_EUC_JP);
-        assert(r->preferences && r->language == 1 && r->pager == 1);
-        assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
-        assert(r->mail_notify_deny && r->mail_notify_revision);
-        uint32_t notification_revision = r->mail_notify_revision;
-        stage("disconnect-preferences-restored");
-        article_draft_after_restart(&s, q, r, expected_article, r->saved_draft_notice);
-        check_scanlists(&s, q, r, RETAINED_LISTS);
-        erika_settings(&s, q, r, 1);
-        wwiv_file_date(&s, q, r, 1);
-        shared_and_personal_modes(&s, q, r, 1);
-        member_preferences(&s, q, r, 1);
-        mail_notification_after_restart(&s, q, r, notification_revision);
-        chat_after_restart(&s, q, r);
-        vault_requests(&s, q, r);
-        conference_requests(&s, q, r, verify);
-        memset(q, 0, sizeof(*q));
-        q->op = 'R';
-        q->board = 1;
-        q->number = expected_article;
-        exchange(&s, q, r, "article-after-restart");
-        assert(!r->feedback.failed && r->content.kind == 1 && r->content.id == expected_article &&
-               !strcmp(r->content.title, "API article") && strstr(r->draft_body, "END NEXT 999"));
-        memset(q, 0, sizeof(*q));
-        q->op = 'm';
-        q->action = 'R';
-        q->number = expected_mail;
-        exchange(&s, q, r, "mail-after-restart");
-        assert(!r->feedback.failed && r->content.kind == 2 && r->content.id == expected_mail &&
-               !strcmp(r->content.title, "API mail") && strstr(r->draft_body, "private body"));
-        assert(session_core_logout(&s));
-        assert(!s.user && !s.user_epoch && !s.username[0]);
+        verify_persisted_session(&s, q, r, verify, expected_article, expected_mail);
         stage("stop");
         board_stop();
         vault_bridge_close();
@@ -2059,176 +2266,11 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         puts("PASS: fresh-process login and original article/mail IDs and content preserved");
         return 0;
     }
-    q->op = 'g';
-    strcpy(q->username, "apiuser");
-    strcpy(q->password, "api-test-password");
-    exchange(&s, q, r, "register");
-    assert(r->auth > 0 && s.user > 0);
-    assert(r->registration.status == REG_ACTIVE && !strcmp(r->registration.login, "apiuser"));
-    assert(r->user_epoch == s.user_epoch && !strcmp(r->chat_login, s.username));
-    assert(!strcmp(r->chat_name, s.username));
-    assert(!r->ui_profile[0] && !r->display_language[0]);
-    assert(r->saved_theme == DISPLAY_THEME_UNSET && r->saved_charset == CHARSET_UNSET);
-    memset(q, 0, sizeof(*q));
-    q->op = '&';
-    q->action = 'p';
-    q->number = CHAT_PREF_QUERY;
-    exchange(&s, q, r, "chat-login-before-handle");
-    assert(!r->feedback.failed && r->chat_user == s.user);
-    assert(!strcmp(r->chat_login, s.username) && !strcmp(r->chat_name, s.username));
-    memset(q, 0, sizeof(*q));
-    q->op = 'P';
-    q->board = 1;
-    strcpy(q->title, "API article");
-    strcpy(q->body, "END NEXT 999\r\nFILEBOARD UNLOCKED 7 999\r\n");
-    exchange(&s, q, r, "post");
-    assert(!r->feedback.failed && r->selected);
-    uint32_t article = r->selected;
-    article_header_requests(&s, q, r, article);
-    memset(q, 0, sizeof(*q));
-    q->op = 'R';
-    q->board = 1;
-    q->number = article;
-    exchange(&s, q, r, "read");
-    assert(s.current == article && s.board == 1);
-    assert(r->content.kind == 1 && r->content.id == article &&
-           !strcmp(r->content.title, "API article"));
-    assert(strstr(r->draft_body, "END NEXT 999") && !r->feedback.page_found &&
-           !r->feedback.file_unlocked);
-    memset(q, 0, sizeof(*q));
-    q->op = 's';
-    q->board = 1;
-    q->number = article;
-    exchange(&s, q, r, "mark-seen");
-    assert(r->feedback.seen && !r->feedback.failed);
-    memset(q, 0, sizeof(*q));
-    q->op = 'v';
-    q->board = 1;
-    exchange(&s, q, r, "unread-after-mark");
-    assert(r->page.kind == OPERATION_PAGE_UNREAD && !r->page.data.unread.count);
-    assert(!strcmp(r->text, "UNREAD 0\r\nEND NEXT 0\r\n"));
-    assert(r->feedback.page_found && !r->feedback.page_next && !r->feedback.seen);
-    unread_requests(&s, q, r, article);
-    memset(q, 0, sizeof(*q));
-    q->op = 'L';
-    q->board = 1;
-    q->number = 1;
-    exchange(&s, q, r, "list");
-    check_article_listing(r, "LIST 1", article, 0);
-    assert(r->feedback.page_found && !r->feedback.page_next);
-    SessionResultView listed = session_core_result(r);
-    assert(listed.page && listed.page->kind == OPERATION_PAGE_ARTICLES &&
-           listed.page->data.articles.count == 1 &&
-           listed.page->data.articles.rows[0].id == article);
-    memset(q, 0, sizeof(*q));
-    q->op = 'f';
-    q->board = 1;
-    strcpy(q->title, "API");
-    exchange(&s, q, r, "search-page");
-    check_article_listing(r, "SEARCH API", article, 0);
-    assert(r->page.kind == OPERATION_PAGE_ARTICLES && r->page.data.articles.count == 1);
-    memset(q, 0, sizeof(*q));
-    q->op = 'Z';
-    q->action = 3;
-    q->board = 1;
-    strcpy(q->title, "API");
-    exchange(&s, q, r, "find-empty-author-denied");
-    SessionResultView invalid_find = session_core_result(r);
-    assert(r->feedback.failed && r->page.kind == OPERATION_PAGE_NONE &&
-           invalid_find.status == SESSION_RESULT_FAILED && !invalid_find.page &&
-           !invalid_find.content && !invalid_find.body);
-    /* FIND requires an explicit author or the all-authors wildcard, unlike SEARCH. */
-    strcpy(q->username, "*");
-    exchange(&s, q, r, "find-page");
-    check_article_listing(r, "FIND HERE * API", article, 1);
-    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES &&
-           r->page.data.articles.count == 1 && r->page.data.articles.rows[0].id == article);
-    board_selection(&s, q, r);
-    memset(q, 0, sizeof(*q));
-    q->op = 'Z';
-    q->action = 7;
-    q->number = s.user;
-    exchange(&s, q, r, "profile-view");
-    assert(r->page.kind == OPERATION_PAGE_PROFILE && r->page.data.profile.user == s.user);
-    /* Existing terminal requests do not allocate a structured payload. */
-    s.structured = 0;
-    memset(q, 0, sizeof(*q));
-    q->op = 'L';
-    q->board = 1;
-    q->number = 1;
-    exchange(&s, q, r, "legacy-list");
-    check_article_listing(r, "LIST 1", article, 0);
-    assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
-    s.structured = 1;
-    wwiv_settings(&s, q, r);
-    shared_and_personal_modes(&s, q, r, 0);
-    note_requests(&s, q, r, article);
-    article_target_denials(&s, q, r, article);
-    rejected_article_requests(&s, q, r, article);
-    extended_article_requests(&s, q, r, article);
-    profile_requests(&s, q, r, article);
-    member_change_denials(&s, q, r);
-    terminal_preferences(&s, q, r);
-    display_settings(&s, q, r);
-    member_preferences(&s, q, r, 0);
-    chat_requests(&s, q, r);
-    dispatch_denials(&s, q, r);
-    revoked_requests(&s, q, r);
-    extended_requests(&s, q, r);
-    management_denials(&s, q, r);
-    vault_requests(&s, q, r);
-    conference_requests(&s, q, r, verify);
-    SessionCore guest = {
-        .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
-    memset(q, 0, sizeof(*q));
-    q->op = 'P';
-    q->board = 1;
-    q->user = s.user;
-    q->user_epoch = s.user_epoch;
-    strcpy(q->title, "must fail");
-    strcpy(q->body, "forged actor\r\n");
-    exchange(&guest, q, r, "guest-post-denied");
-    assert(r->feedback.failed && !r->selected && !q->user);
-    memset(q, 0, sizeof(*q));
-    q->op = 'm';
-    q->action = 'S';
-    q->number = s.user;
-    strcpy(
-        q->title,
-        "API mail"); /* The internal operation API requires the same canonical CRLF body as the editor. */
-    strcpy(q->body, "private body");
-    exchange(&s, q, r, "malformed-mail-denied");
-    assert(r->feedback.failed && !r->mail_id);
-    strcpy(q->body, "private body\r\n");
-    exchange(&s, q, r, "send-mail");
-    assert(!r->feedback.failed && r->mail_id);
-    uint32_t mail = r->mail_id;
-    memset(q, 0, sizeof(*q));
-    q->op = 'm';
-    q->action = 'R';
-    q->number = mail;
-    exchange(&s, q, r, "read-mail");
-    assert(r->content.kind == 2 && r->content.id == mail && strstr(r->draft_body, "private body"));
-    memset(q, 0, sizeof(*q));
-    q->op = 'm';
-    q->action = 'L';
-    exchange(&s, q, r, "mail-page");
-    assert(r->page.kind == OPERATION_PAGE_MAIL && r->page.data.mail.count == 1 &&
-           r->page.data.mail.rows[0].id == mail);
-    memset(q, 0, sizeof(*q));
-    q->op = 'm';
-    q->action = 'R';
-    q->number = mail;
-    exchange(&guest, q, r, "guest-mail-denied");
-    SessionResultView denied = session_core_result(r);
-    assert(denied.status == SESSION_RESULT_FAILED && !denied.content && !denied.body);
-    assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
-           !strstr(r->draft_body, "private body"));
-    mail_requests(&s, q, r, mail);
-    mail_notification_requests(&s, q, r);
-    enable_signature(&s, q, r);
-    mail_draft_requests(&s, q, r);
-    signed_mail(&s, q, r, mail);
+    register_session_member(&s, q, r);
+    uint32_t article = seed_article_and_read_state(&s, q, r);
+    check_article_and_profile_pages(&s, q, r, article);
+    check_member_services(&s, q, r, article, verify);
+    uint32_t mail = seed_mail_and_check_guest_denials(&s, q, r);
     article_preparation(&s, q, r, article);
     reply_requests(&s, q, r, article);
     article_draft_requests(&s, q, r, article);

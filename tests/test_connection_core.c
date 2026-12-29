@@ -482,8 +482,9 @@ static void reports(void) {
         memset(guarded, '!', sizeof(guarded));
         assert(!connection_protocol_list(rows, 2, guarded + 1, size));
         assert(guarded[0] == '!' && guarded[size + 1] == '!');
-        if (size)
+        if (size) {
             assert(!guarded[1]);
+        }
     }
     assert(connection_protocol_list(rows, 2, out, length + 1));
     assert(connection_protocol_list(NULL, 0, out, sizeof(out)) &&

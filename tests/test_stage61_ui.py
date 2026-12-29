@@ -1,6 +1,11 @@
 """Level limits, admin exemption, public logs, retention, external help and menu order."""
 
-import pathlib, sys, tempfile, time, shutil, socket, subprocess
+import pathlib
+import sys
+import tempfile
+import time
+import shutil
+import subprocess
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -105,8 +110,6 @@ def run(binary):
                 time.sleep(1.05)
                 a.cmd('LOGIN admin', '> ')
                 a.cmd(PASSWORD)
-                bodyprompt = '本文 > ' if lang == 'ja' else 'Body > '
-                editorprompt = 'Edit > '
                 # Raw PREFS file has a versioned UI record and login loaded it; test actual editor next.
                 result = a.cmd('POST saved editor', ending='> ')
                 assert 'TEXT EDIT (' in result, result

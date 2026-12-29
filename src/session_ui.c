@@ -13,7 +13,6 @@
 
 _Static_assert(SESSION_UI_MAX < sizeof(uint32_t) * CHAR_BIT,
                "UI mask validation shifts by the registered adapter count");
-#include <openssl/crypto.h>
 
 SessionUiConfig session_ui_default(void) {
     SessionUiConfig config = {.count = 10, .allowed = 1, .policy = SESSION_UI_FIXED};
@@ -33,51 +32,65 @@ SessionUiConfig session_ui_default(void) {
 int session_ui_configure(SessionUiConfig *config, const char *policy, const char *name,
                          const char *allow) {
     if (!config || !config->count || config->count > SESSION_UI_MAX || !policy ||
-        !ui_profile_valid(name) || !allow || !*allow || strlen(allow) > SESSION_UI_ALLOW_MAX)
+        !ui_profile_valid(name) || !allow || !*allow || strlen(allow) > SESSION_UI_ALLOW_MAX) {
         return 0;
-    for (unsigned i = 0; i < config->count; i++)
-        if (!config->adapters[i] || !ui_profile_valid(config->adapters[i]->name))
+    }
+    for (unsigned i = 0; i < config->count; i++) {
+        if (!config->adapters[i] || !ui_profile_valid(config->adapters[i]->name)) {
             return 0;
+        }
+    }
     SessionUiConfig next = *config;
-    if (!strcmp(policy, "FIXED"))
+    if (!strcmp(policy, "FIXED")) {
         next.policy = SESSION_UI_FIXED;
-    else if (!strcmp(policy, "MEMBERS"))
+    } else if (!strcmp(policy, "MEMBERS")) {
         next.policy = SESSION_UI_MEMBERS;
-    else if (!strcmp(policy, "ALL"))
+    } else if (!strcmp(policy, "ALL")) {
         next.policy = SESSION_UI_ALL;
-    else
+    } else {
         return 0;
+    }
     unsigned i = 0;
-    for (; i < next.count; i++)
-        if (!strcmp(name, next.adapters[i]->name))
+    for (; i < next.count; i++) {
+        if (!strcmp(name, next.adapters[i]->name)) {
             break;
-    if (i == next.count)
+        }
+    }
+    if (i == next.count) {
         return 0;
+    }
     next.default_index = i;
     next.allowed = 0;
     const char *p = allow;
     while (*p) {
         const char *end = strchr(p, ',');
         size_t length = end ? (size_t)(end - p) : strlen(p);
-        if (!length || length > UI_PROFILE_NAME_MAX)
+        if (!length || length > UI_PROFILE_NAME_MAX) {
             return 0;
+        }
         char part[UI_PROFILE_NAME_MAX + 1];
         memcpy(part, p, length);
         part[length] = 0;
-        for (i = 0; i < next.count; i++)
-            if (!strcmp(part, next.adapters[i]->name))
+        for (i = 0; i < next.count; i++) {
+            if (!strcmp(part, next.adapters[i]->name)) {
                 break;
-        if (i == next.count || (next.allowed & (UINT32_C(1) << i)))
+            }
+        }
+        if (i == next.count || (next.allowed & (UINT32_C(1) << i))) {
             return 0;
+        }
         next.allowed |= UINT32_C(1) << i;
-        if (!end)
+        if (!end) {
             break;
+        }
         p = end + 1;
-        if (!*p)
+        if (!*p) {
             return 0;
+        }
     }
-    if (!session_ui_config_valid(&next))
+    if (!session_ui_config_valid(&next)) {
         return 0;
+    }
     *config = next;
     return 1;
 }
@@ -86,8 +99,9 @@ int session_ui_config_valid(const SessionUiConfig *config) {
     if (!config || !config->count || config->count > SESSION_UI_MAX ||
         config->default_index >= config->count || config->policy < SESSION_UI_FIXED ||
         config->policy > SESSION_UI_ALL || (config->allowed >> config->count) ||
-        !(config->allowed & (UINT32_C(1) << config->default_index)))
+        !(config->allowed & (UINT32_C(1) << config->default_index))) {
         return 0;
+    }
     for (unsigned i = 0; i < config->count; i++) {
         const SessionUiAdapter *a = config->adapters[i];
         if (!a || !a->state_size || !a->snapshot || !a->cleanup || !a->connector_line ||
@@ -97,11 +111,14 @@ int session_ui_config_valid(const SessionUiConfig *config) {
             !a->mail_notify || !a->transfer_receipt || !a->transfer_finish || !a->notice ||
             !ui_profile_valid(a->name) || !a->enter || !a->leave || !a->can_leave || !a->line ||
             !a->keep_position || !a->result || !a->emit || !a->prompt || !a->menu || !a->help ||
-            !a->uppercase || !a->tick || !a->door_finish)
+            !a->uppercase || !a->tick || !a->door_finish) {
             return 0;
-        for (unsigned j = 0; j < i; j++)
-            if (!strcmp(a->name, config->adapters[j]->name))
+        }
+        for (unsigned j = 0; j < i; j++) {
+            if (!strcmp(a->name, config->adapters[j]->name)) {
                 return 0;
+            }
+        }
     }
     return 1;
 }
@@ -118,61 +135,76 @@ int session_ui_command_ready(const Session *s) {
 }
 
 SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
-    if (!s->ui_binding.active || !name)
+    if (!s->ui_binding.active || !name) {
         return SESSION_UI_INVALID;
+    }
     if (s->connection.legacy_connector ||
-        (*s->connection.connector_token && strcmp(name, s->ui_binding.active->name)))
+        (*s->connection.connector_token && strcmp(name, s->ui_binding.active->name))) {
         return SESSION_UI_DENIED;
+    }
     const SessionUiConfig *c = &s->ui_binding.config;
     unsigned i;
-    for (i = 0; i < c->count; i++)
-        if (!strcmp(name, c->adapters[i]->name))
+    for (i = 0; i < c->count; i++) {
+        if (!strcmp(name, c->adapters[i]->name)) {
             break;
-    if (i == c->count)
+        }
+    }
+    if (i == c->count) {
         return SESSION_UI_UNKNOWN;
+    }
     if (!(c->allowed & (UINT32_C(1) << i)) ||
         (c->policy == SESSION_UI_FIXED && c->adapters[i] != s->ui_binding.active) ||
-        (c->policy == SESSION_UI_MEMBERS && !s->core.user))
+        (c->policy == SESSION_UI_MEMBERS && !s->core.user)) {
         return SESSION_UI_DENIED;
+    }
     /* Common security/transport barriers apply even to a permissive UI adapter. */
-    if (!session_ui_command_ready(s))
+    if (!session_ui_command_ready(s)) {
         return SESSION_UI_BUSY;
-    if (c->adapters[i] == s->ui_binding.active)
+    }
+    if (c->adapters[i] == s->ui_binding.active) {
         return SESSION_UI_UNCHANGED;
+    }
     return SESSION_UI_SELECTED;
 }
 SessionUiSelection session_ui_select(Session *s, const char *name) {
     SessionUiSelection result = session_ui_preflight(s, name);
-    if (result != SESSION_UI_SELECTED)
+    if (result != SESSION_UI_SELECTED) {
         return result;
+    }
     const SessionUiConfig *c = &s->ui_binding.config;
     unsigned i = 0;
-    while (strcmp(name, c->adapters[i]->name))
+    while (strcmp(name, c->adapters[i]->name)) {
         i++;
+    }
     SessionUiSnapshot view = session_ui_snapshot(s);
-    if (!session_ui_allocate(s, i))
+    if (!session_ui_allocate(s, i)) {
         return SESSION_UI_INVALID;
+    }
     s->ui_binding.active->leave(s);
     s->ui_binding.active = c->adapters[i];
     s->ui_binding.state = s->ui_binding.states[i];
     s->core.login_required = s->ui_binding.active->login_required;
     s->ui_binding.active->enter(s, 0, view.menu, view.language);
-    if (s->core.user)
+    if (s->core.user) {
         s->ui_binding.active->mail_notify(s, s->core.user, s->core.mail_notify_deny,
                                           s->core.mail_notify_revision);
+    }
     return SESSION_UI_SELECTED;
 }
 
 int session_ui_legacy_connector(Session *s) {
     const SessionUiAdapter *active = s->ui_binding.active;
-    if (!active->login_required || s->core.user || session_secret(s) || !active->can_leave(s))
+    if (!active->login_required || s->core.user || session_secret(s) || !active->can_leave(s)) {
         return 0;
+    }
     const SessionUiConfig *c = &s->ui_binding.config;
     unsigned i = 0;
-    while (i < c->count && c->adapters[i] != session_ui_rtbbs())
+    while (i < c->count && c->adapters[i] != session_ui_rtbbs()) {
         i++;
-    if (i == c->count || !session_ui_allocate(s, i))
+    }
+    if (i == c->count || !session_ui_allocate(s, i)) {
         return 0;
+    }
     Language language = session_ui_snapshot(s).language;
     active->leave(s);
     s->connection.legacy_connector = 1;
@@ -185,8 +217,9 @@ int session_ui_legacy_connector(Session *s) {
 }
 
 static void restore_choice(Session *s) {
-    if (!s->ui_binding.restore_pending || s->ui_binding.explicit_choice)
+    if (!s->ui_binding.restore_pending || s->ui_binding.explicit_choice) {
         return;
+    }
     const SessionUiConfig *c = &s->ui_binding.config;
     const char *fallback = c->adapters[c->default_index]->name;
     const char *name = c->policy != SESSION_UI_FIXED && *s->ui_binding.preferred
@@ -194,10 +227,12 @@ static void restore_choice(Session *s) {
                            : fallback;
     SessionUiSelection result = session_ui_select(s, name);
     if (result != SESSION_UI_SELECTED && result != SESSION_UI_UNCHANGED &&
-        result != SESSION_UI_BUSY)
+        result != SESSION_UI_BUSY) {
         result = session_ui_select(s, fallback);
-    if (result != SESSION_UI_BUSY)
+    }
+    if (result != SESSION_UI_BUSY) {
         s->ui_binding.restore_pending = 0;
+    }
 }
 
 /* Restoring the terminal encoding may close the connection. Do not rebind chat afterwards. */
@@ -319,28 +354,32 @@ static int choice_is_available(const Session *s, const char *name) {
 
 int session_ui_menu_choice_available(const Session *s) {
     const SessionUiConfig *c = &s->ui_binding.config;
-    if (c->policy == SESSION_UI_FIXED)
+    if (c->policy == SESSION_UI_FIXED) {
         return 0;
+    }
     for (unsigned i = 0; i < c->count; i++) {
         const SessionUiAdapter *adapter = c->adapters[i];
-        if (adapter != s->ui_binding.active && choice_is_available(s, adapter->name))
+        if (adapter != s->ui_binding.active && choice_is_available(s, adapter->name)) {
             return 1;
+        }
     }
     return 0;
 }
 
 static TerminalDimensions menu_dimensions(const Session *s) {
     TerminalDimensions size = terminal_dimensions(s->connection.columns, s->connection.rows);
-    if (size.columns > 100)
+    if (size.columns > 100) {
         size.columns = 100;
+    }
     return size;
 }
 
 static void menu_line(Session *s, const char *line, TerminalDimensions size) {
     char page[1024];
     size_t offset = 0;
-    while (terminal_pager_render(line, &offset, size.columns, size.rows, page, sizeof(page)) > 0)
+    while (terminal_pager_render(line, &offset, size.columns, size.rows, page, sizeof(page)) > 0) {
         session_impl_queue_text(s, page);
+    }
     session_impl_queue_text(s, page);
 }
 
@@ -387,25 +426,30 @@ void session_menu_heading(Session *s, const char *en, const char *ja) {
 
 void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem *items,
                         size_t count) {
-    if (!max_columns || !count)
+    if (!max_columns || !count) {
         return;
+    }
     TerminalDimensions size = menu_dimensions(s);
     const int japanese = session_ui_snapshot(s).language == LANGUAGE_JA;
     unsigned key_width = 0, label_width = 0;
     for (size_t i = 0; i < count; i++) {
         unsigned key = terminal_text_width(items[i].key);
         unsigned label = terminal_text_width(japanese ? items[i].ja : items[i].en);
-        if (key > key_width)
+        if (key > key_width) {
             key_width = key;
-        if (label > label_width)
+        }
+        if (label > label_width) {
             label_width = label;
+        }
     }
     const unsigned stride = key_width + 2 + label_width + 3;
     unsigned columns = (size.columns - 1 + 3) / stride;
-    if (!columns)
+    if (!columns) {
         columns = 1;
-    if (columns > max_columns)
+    }
+    if (columns > max_columns) {
         columns = max_columns;
+    }
     for (size_t i = 0; i < count; i++) {
         const char *label = japanese ? items[i].ja : items[i].en;
         const unsigned width = terminal_text_width(items[i].key);
@@ -413,9 +457,9 @@ void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem 
         snprintf(entry, sizeof(entry), "%s%*s%s", items[i].key, (int)(key_width - width + 2), "",
                  label);
         menu_line(s, entry, size);
-        if ((i + 1) % columns == 0 || i + 1 == count)
+        if ((i + 1) % columns == 0 || i + 1 == count) {
             session_impl_queue_text(s, "\r\n");
-        else {
+        } else {
             char gap[103];
             unsigned fill = label_width - terminal_text_width(label);
             memset(gap, ' ', fill);
@@ -439,10 +483,12 @@ static unsigned group_width(const SessionMenuGroup *group, int japanese, unsigne
         const SessionMenuItem *item = &group->items[i];
         unsigned k = terminal_text_width(item->key),
                  l = terminal_text_width(japanese ? item->ja : item->en);
-        if (k > *key)
+        if (k > *key) {
             *key = k;
-        if (l > label)
+        }
+        if (l > label) {
             label = l;
+        }
     }
     unsigned heading = terminal_text_width(japanese ? group->ja : group->en) + 2;
     unsigned entry = *key + 2 + label;
@@ -456,8 +502,9 @@ static char *take_column(char **fields) {
     char *value = *fields;
     if (value) {
         char *next = strchr(value, '~');
-        if (next)
+        if (next) {
             *next++ = 0;
+        }
         *fields = next;
     }
     return value;
@@ -485,14 +532,17 @@ int session_menu_panel_rows(char *text, SessionPanelRow *rows, size_t *count, si
     char *line = text;
     while (line && *line) {
         char *next = strchr(line, '\n');
-        if (next)
+        if (next) {
             *next++ = 0;
+        }
         size_t n = strlen(line);
-        if (n && line[n - 1] == '\r')
+        if (n && line[n - 1] == '\r') {
             line[--n] = 0;
+        }
         if (!*title) {
-            if (!n || n > 160)
+            if (!n || n > 160) {
                 return 0;
+            }
             *title = line;
         } else if (n) {
             if (*count == limit) {
@@ -603,8 +653,9 @@ void session_menu_groups(Session *s, const char *en, const char *ja, const Sessi
 }
 
 void session_ui_menu_hint(Session *s) {
-    if (session_ui_menu_choice_available(s))
+    if (session_ui_menu_choice_available(s)) {
         session_display_menu_or_notice(s, DISPLAY_UI_HINT, NULL);
+    }
 }
 
 static void list_ui_choices(Session *s, int interactive,
@@ -626,8 +677,9 @@ static void list_ui_choices(Session *s, int interactive,
     for (unsigned i = 0; i < c->count; i++) {
         const char *name = c->adapters[i]->name;
         if (interactive) {
-            if (c->policy == SESSION_UI_FIXED || !choice_is_available(s, name))
+            if (c->policy == SESSION_UI_FIXED || !choice_is_available(s, name)) {
                 continue;
+            }
             if (display) {
                 choices[number++] = name;
                 continue;
@@ -638,16 +690,18 @@ static void list_ui_choices(Session *s, int interactive,
             continue;
         } else {
             if (!(c->allowed & (UINT32_C(1) << i)) ||
-                (c->policy == SESSION_UI_FIXED && i != c->default_index))
+                (c->policy == SESSION_UI_FIXED && i != c->default_index)) {
                 continue;
+            }
             snprintf(line, sizeof(line), "  UI %s\r\n", name);
         }
         session_impl_queue_text(s, line);
     }
-    if (number && display)
+    if (number && display) {
         display(s, choices, number);
-    else if (number)
+    } else if (number) {
         session_display_menu_or_notice(s, DISPLAY_UI_CHOICE_GUIDE, NULL);
+    }
 }
 
 void session_ui_list_choices(Session *s, int interactive) {
@@ -660,22 +714,28 @@ void session_ui_list_choices_with(Session *s,
 }
 
 const char *session_ui_choice_name(const Session *s, const char *name) {
-    if (!*name || strspn(name, "0123456789") != strlen(name))
+    if (!*name || strspn(name, "0123456789") != strlen(name)) {
         return name;
+    }
     /* Numeric profile identifiers remain usable by their exact name. */
     const SessionUiConfig *c = &s->ui_binding.config;
-    for (unsigned i = 0; i < c->count; i++)
-        if (!strcmp(c->adapters[i]->name, name))
+    for (unsigned i = 0; i < c->count; i++) {
+        if (!strcmp(c->adapters[i]->name, name)) {
             return name;
-    if (c->policy == SESSION_UI_FIXED || strlen(name) > 2)
+        }
+    }
+    if (c->policy == SESSION_UI_FIXED || strlen(name) > 2) {
         return name;
+    }
     unsigned target = (unsigned)strtoul(name, NULL, 10);
-    if (!target)
+    if (!target) {
         return name;
+    }
     for (unsigned i = 0; i < c->count; i++) {
         const char *candidate = c->adapters[i]->name;
-        if (choice_is_available(s, candidate) && --target == 0)
+        if (choice_is_available(s, candidate) && --target == 0) {
             return candidate;
+        }
     }
     return name;
 }
@@ -689,11 +749,13 @@ SessionUiSelection session_ui_choose(Session *s, const char *name) {
     return result;
 }
 int session_ui_save_choice(Session *s, const char *name) {
-    if (!s->core.user || !name || (*name && !ui_profile_valid(name)))
+    if (!s->core.user || !name || (*name && !ui_profile_valid(name))) {
         return 0;
+    }
     OperationRequest *q = calloc(1, sizeof(*q));
-    if (!q)
+    if (!q) {
         return 0;
+    }
     q->op = BOARD_PREFERENCES;
     q->number = BOARD_PREF_UI_SAVE;
     strcpy(q->title, name);
@@ -773,8 +835,9 @@ void session_door_finish(Session *s) {
     }
 }
 void session_tick_deadlines(Session *s, uint64_t now) {
-    if (!s->core.connected_at)
+    if (!s->core.connected_at) {
         s->core.connected_at = now;
+    }
     s->core.now = now;
     /* Framing deadlines cannot be bypassed by a UI or an automatic read. */
     if (connector_block_expired(&s->connection.connector_block, now)) {
@@ -800,41 +863,7 @@ SessionUiSnapshot session_ui_snapshot(const Session *s) {
     SessionUiSnapshot empty = {0};
     return s->ui_binding.active && s->ui_binding.state ? s->ui_binding.active->snapshot(s) : empty;
 }
-int session_ui_allocate(Session *s, unsigned index) {
-    if (index >= s->ui_binding.config.count)
-        return 0;
-    if (!s->ui_binding.states[index])
-        s->ui_binding.states[index] = calloc(1, s->ui_binding.config.adapters[index]->state_size);
-    if (!s->ui_binding.state)
-        s->ui_binding.state = s->ui_binding.states[index];
-    return s->ui_binding.states[index] != NULL;
-}
-static void dispose_state(Session *s, unsigned index) {
-    if (!s->ui_binding.states[index])
-        return;
-    const SessionUiAdapter *active = s->ui_binding.active;
-    void *state = s->ui_binding.state;
-    s->ui_binding.active = s->ui_binding.config.adapters[index];
-    s->ui_binding.state = s->ui_binding.states[index];
-    int current = s->ui_binding.state == state;
-    s->ui_binding.active->cleanup(s, current ? 0 : 2, 0);
-    OPENSSL_cleanse(s->ui_binding.state, s->ui_binding.active->state_size);
-    free(s->ui_binding.state);
-    s->ui_binding.states[index] = NULL;
-    s->ui_binding.active = active;
-    s->ui_binding.state = current ? NULL : state;
-}
-void session_ui_discard_inactive(Session *s) {
-    for (unsigned i = 0; i < s->ui_binding.config.count; i++)
-        if (s->ui_binding.states[i] != s->ui_binding.state)
-            dispose_state(s, i);
-}
-void session_ui_dispose(Session *s) {
-    for (unsigned i = 0; i < s->ui_binding.config.count; i++)
-        dispose_state(s, i);
-    s->ui_binding.state = NULL;
-    s->ui_binding.active = NULL;
-}
+
 int session_auto_read(const Session *s) {
     return session_ui_snapshot(s).automatic;
 }
@@ -843,8 +872,9 @@ int session_binary_byte(Session *s, unsigned char byte, uint64_t now) {
 }
 int session_disconnect_preferences(const Session *s, BoardRequest *q) {
     if (!s->ui_binding.state) {
-        if (q)
+        if (q) {
             memset(q, 0, sizeof(*q));
+        }
         return 0;
     }
     return s->ui_binding.active->preferences(s, q);
@@ -941,8 +971,9 @@ void session_zmodem_finish(Session *s, int ok, unsigned id, uint64_t size, int r
 }
 int session_notice(const Session *s, SessionNotice kind, unsigned number, uint64_t bytes,
                    uint64_t total, char *out, size_t size) {
-    if (!s->ui_binding.state || !out || !size)
+    if (!s->ui_binding.state || !out || !size) {
         return 0;
+    }
     return s->ui_binding.active->notice(s, kind, number, bytes, total, out, size);
 }
 
@@ -952,7 +983,8 @@ int session_chat_event(void *context, const ChatEvent *event) {
         return 0;
     }
     if ((s->connection.zmodem || s->connection.door) &&
-        (event->kind != 'I' || s->ui_binding.active != session_ui_vs()))
+        (event->kind != 'I' || s->ui_binding.active != session_ui_vs())) {
         return 0;
+    }
     return s->ui_binding.active->chat_event(s, event);
 }

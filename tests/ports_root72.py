@@ -1,7 +1,12 @@
 """Private chroot package registry setup for a release test, not a host install."""
 
 from pathlib import Path
-import subprocess, tempfile, hashlib, os, shutil, re, json
+import subprocess
+import hashlib
+import os
+import shutil
+import re
+import json
 
 base = Path(__file__).resolve().parents[1]
 assert base == Path('/home/takeshi/liner-notes-release72-20261103') and os.getuid() == 0

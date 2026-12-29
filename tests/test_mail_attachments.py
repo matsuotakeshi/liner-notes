@@ -1,6 +1,10 @@
 """Private attachment transport, durable drafts, access and reference reclamation."""
 
-import hashlib, pathlib, sys, tempfile, subprocess, importlib.util, json
+import hashlib
+import pathlib
+import sys
+import tempfile
+import subprocess
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -9,7 +13,7 @@ from test_mail import check_mail_records, read
 from test_ui import Menu
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
-from transfer_connectors import MailConnector, LineConnector, RemoteError
+from transfer_connectors import MailConnector, RemoteError
 from notes_compact import compact
 
 

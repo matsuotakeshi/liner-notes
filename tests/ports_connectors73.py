@@ -1,9 +1,15 @@
 """Run installed Web/link/admin tools as the BBS user in the package chroot."""
 
 from pathlib import Path
-import asyncio, os, pwd, sys, subprocess, tempfile
+import asyncio
+import os
+import pwd
+import sys
+import subprocess
+import tempfile
 
-sys.path[:0] = ['/usr/local/share/liner-notes/web', '/usr/local/share/liner-notes/scripts']
+sys.path.insert(0, '/usr/local/share/liner-notes/scripts')
+sys.path.insert(0, '/usr/local/share/liner-notes/web')
 import aiohttp
 from aiohttp import web
 from webui.app import create_app

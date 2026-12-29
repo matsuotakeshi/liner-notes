@@ -1,9 +1,18 @@
 """Two real BBSes and two separate mutually authenticated link daemons."""
 
-import argparse, asyncio, hashlib, json, os, socket, subprocess, sys, tempfile, time
+import argparse
+import asyncio
+import hashlib
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 from test_board import Server
@@ -111,7 +120,10 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             cfg = d / 'link.toml'
             configs.append(cfg)
             other = dirs[1 - i]
-            q = lambda x: json.dumps(str(x))
+
+            def q(x):
+                return json.dumps(str(x))
+
             cfg.write_text(
                 f'''[node]
 identity = {q(d / 'identity')}

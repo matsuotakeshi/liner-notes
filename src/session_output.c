@@ -29,17 +29,19 @@ void session_impl_page_clear(Session *s) {
 }
 
 void session_rtbbs_simple_notice(Session *s, DisplayScreen screen, MessageId legacy) {
-    if (session_rtbbs_display_available(s))
+    if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, screen, NULL);
-    else
+    } else {
         session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, legacy));
+    }
 }
 
 void session_rtbbs_page_prompt(Session *s) {
-    if (session_rtbbs_display_available(s))
+    if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, DISPLAY_READER_MORE, NULL);
-    else
+    } else {
         session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_PAGER_MORE));
+    }
 }
 
 void session_impl_page_next(Session *s) {
@@ -52,10 +54,11 @@ void session_impl_page_next(Session *s) {
         return;
     }
     session_impl_queue_text(s, out);
-    if (more)
+    if (more) {
         session_rtbbs_page_prompt(s);
-    else
+    } else {
         session_impl_page_clear(s);
+    }
 }
 
 static int page_lists(const Session *s) {
@@ -93,10 +96,11 @@ void session_rtbbs_submit_display(Session *s, BoardRequest *request) {
 }
 
 void session_rtbbs_queue_display(Session *s, const char *text, int paginate) {
-    if (paginate)
+    if (paginate) {
         queue_list_page(s, text);
-    else
+    } else {
         session_impl_queue_text(s, text);
+    }
 }
 
 static const char *tree_indent(unsigned depth) {
@@ -213,8 +217,9 @@ static int history_date(Session *s, uint64_t stamp, char text[80]) {
 }
 
 int session_rtbbs_board_history_display(Session *s, const CatalogHistory *history) {
-    if (!session_rtbbs_display_available(s) || history->count > DISPLAY_LIST_MAX)
+    if (!session_rtbbs_display_available(s) || history->count > DISPLAY_LIST_MAX) {
         return 0;
+    }
     DisplayListRow rows[DISPLAY_LIST_MAX];
     char dates[DISPLAY_LIST_MAX][80];
     for (unsigned i = 0; i < history->count; i++) {
@@ -232,15 +237,17 @@ int session_rtbbs_board_history_display(Session *s, const CatalogHistory *histor
     int paginate = page_lists(s);
     const DisplayListView view = {.next = history->next, .show_footer = 1};
     if (!session_display_render_list(s, DISPLAY_BOARD_HISTORY_ROWS, view, rows, history->count,
-                                     !paginate, text, sizeof(text)))
+                                     !paginate, text, sizeof(text))) {
         return 0;
+    }
     session_rtbbs_queue_display(s, text, paginate);
     return 1;
 }
 
 int session_rtbbs_board_access_display(Session *s, const BoardAccessPage *page) {
-    if (!session_rtbbs_display_available(s) || page->count > DISPLAY_LIST_MAX)
+    if (!session_rtbbs_display_available(s) || page->count > DISPLAY_LIST_MAX) {
         return 0;
+    }
     DisplayListRow rows[DISPLAY_LIST_MAX];
     char dates[DISPLAY_LIST_MAX][80], text[DISPLAY_OUTPUT_MAX];
     for (unsigned i = 0; i < page->count; i++) {
@@ -258,8 +265,9 @@ int session_rtbbs_board_access_display(Session *s, const BoardAccessPage *page) 
     int paginate = page_lists(s);
     const DisplayListView view = {.parent = page->board, .next = page->next, .show_footer = 1};
     if (!session_display_render_list(s, DISPLAY_BOARD_ACCESS_ROWS, view, rows, page->count,
-                                     !paginate, text, sizeof(text)))
+                                     !paginate, text, sizeof(text))) {
         return 0;
+    }
     session_rtbbs_queue_display(s, text, paginate);
     return 1;
 }
@@ -267,15 +275,17 @@ int session_rtbbs_board_access_display(Session *s, const BoardAccessPage *page) 
 int session_rtbbs_download_display(Session *s, const OperationPage *page) {
     int history = page->kind == OPERATION_PAGE_DOWNLOAD_HISTORY;
     if ((!history && page->kind != OPERATION_PAGE_DOWNLOAD_STATS) ||
-        !session_rtbbs_display_available(s))
+        !session_rtbbs_display_available(s)) {
         return 0;
+    }
     const DownloadHistory *log = &page->data.download_history;
     const DownloadStats *stats = &page->data.download_stats;
     size_t count = history ? log->count : stats->count;
     DisplayListRow rows[DISPLAY_LIST_MAX];
     char dates[DISPLAY_LIST_MAX][80], text[DISPLAY_OUTPUT_MAX];
-    if (count > DISPLAY_LIST_MAX)
+    if (count > DISPLAY_LIST_MAX) {
         return 0;
+    }
     for (size_t i = 0; i < count; i++) {
         if (history) {
             const DownloadHistoryRow *r = &log->rows[i];
@@ -289,27 +299,30 @@ int session_rtbbs_download_display(Session *s, const OperationPage *page) {
                                        .author = r->subject,
                                        .date = dates[i],
                                        .protocol = r->protocol};
-        } else
+        } else {
             rows[i] =
                 (DisplayListRow){.id = stats->rows[i].file, .downloads = stats->rows[i].count};
+        }
     }
     const DisplayListView view = {.next = history ? (uint32_t)log->next : stats->next,
                                   .show_footer = 1};
     const int paginate = page_lists(s);
     if (session_display_render_list(
             s, history ? DISPLAY_DOWNLOAD_HISTORY_ROWS : DISPLAY_DOWNLOAD_STATS_ROWS, view, rows,
-            count, !paginate, text, sizeof(text)))
+            count, !paginate, text, sizeof(text))) {
         session_rtbbs_queue_display(s, text, paginate);
-    else
+    } else {
         session_impl_queue_text(
             s, message_text(session_ui_snapshot(s).language, MSG_MENU_UNAVAILABLE));
+    }
     return 1;
 }
 
 int session_display_activity_page(Session *s, const OperationPage *page) {
     const int classic = s->ui_binding.active == session_ui_rtbbs();
-    if (classic && !session_rtbbs_display_available(s))
+    if (classic && !session_rtbbs_display_available(s)) {
         return 0;
+    }
     if (page->kind == OPERATION_PAGE_USERSTATS) {
         const UserlogReport *stats = &page->data.userlog;
         char date[80];
@@ -324,11 +337,13 @@ int session_display_activity_page(Session *s, const OperationPage *page) {
         return 1;
     }
     const int table = page->kind == OPERATION_PAGE_USERTABLE;
-    if (!table && page->kind != OPERATION_PAGE_USERLOG)
+    if (!table && page->kind != OPERATION_PAGE_USERLOG) {
         return 0;
+    }
     const unsigned count = table ? page->data.usertable.count : page->data.userlog.count;
-    if (count > DISPLAY_LIST_MAX)
+    if (count > DISPLAY_LIST_MAX) {
         return 0;
+    }
 
     DisplayActivityView activity[DISPLAY_LIST_MAX];
     DisplayListRow rows[DISPLAY_LIST_MAX];
@@ -374,10 +389,11 @@ int session_display_activity_page(Session *s, const OperationPage *page) {
                                   .timezone = date_zone()};
     const int paginate = classic && page_lists(s);
     char text[CONTENT_DISPLAY];
-    if (session_display_render_list(s, kind, view, rows, count, !paginate, text, sizeof(text)))
+    if (session_display_render_list(s, kind, view, rows, count, !paginate, text, sizeof(text))) {
         session_rtbbs_queue_display(s, text, paginate);
-    else
+    } else {
         session_display_unavailable(s);
+    }
     return 1;
 }
 
@@ -471,13 +487,15 @@ void session_rtbbs_emit(Session *s, const char *text) {
 static const char *legacy_menu(Session *s) {
     char hints[8192] = "";
     int admin = s->core.user && s->core.admin;
-    if (admin && !session_display_render(s, DISPLAY_RT_LOGIN_ADMIN, 0, hints, sizeof(hints)))
+    if (admin && !session_display_render(s, DISPLAY_RT_LOGIN_ADMIN, 0, hints, sizeof(hints))) {
         return NULL;
+    }
     if (s->core.user && s->core.sigop) {
         size_t used = strlen(hints);
         if (!session_display_render(s, DISPLAY_RT_MENU_SIGOP_HINT, 0, hints + used,
-                                    sizeof(hints) - used))
+                                    sizeof(hints) - used)) {
             return NULL;
+        }
     }
     return ui_menu(&rtbbs(s)->presentation.ui, admin, hints);
 }
@@ -495,18 +513,20 @@ void session_rtbbs_menu(Session *s, int explicit_request) {
         static const DisplayScreen resources[] = {DISPLAY_BOARD_MENU,    DISPLAY_READER_MENU,
                                                   DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
                                                   DISPLAY_ADMIN_MENU,    DISPLAY_SIGOP_MENU};
-        if (session_display_emit(s, resources[part]))
+        if (session_display_emit(s, resources[part])) {
             return;
+        }
         const char *text = menu_section_text(rtbbs(s)->presentation.ui.language, part);
         if (!text) {
             session_rtbbs_help(s, help_topics[part]);
             return;
         }
         if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-            s->connection.columns >= 20 && s->connection.columns < 80)
+            s->connection.columns >= 20 && s->connection.columns < 80) {
             session_menu_wrap(s, text);
-        else
+        } else {
             session_impl_queue_text(s, text);
+        }
         return;
     }
     if (explicit_request || !rtbbs(s)->presentation.menu_mode ||
@@ -518,14 +538,16 @@ void session_rtbbs_menu(Session *s, int explicit_request) {
                                         ui_text(&rtbbs(s)->presentation.ui, MSG_MENU_UNAVAILABLE));
                 session_rtbbs_help(s, "");
             } else if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-                       s->connection.columns >= 20 && s->connection.columns < 80)
+                       s->connection.columns >= 20 && s->connection.columns < 80) {
                 session_menu_wrap(s, text);
-            else
+            } else {
                 session_impl_queue_text(s, text);
+            }
         }
         session_ui_menu_hint(s);
-        if (s->core.user)
+        if (s->core.user) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_RT_TOPIC_HINT, NULL);
+        }
     }
     rtbbs(s)->presentation.menu_shown = 1;
 }
@@ -565,17 +587,17 @@ static void rtbbs_terminal_input_prompt(Session *s) {
     const SessionRtbbsState *state = rtbbs_const(s);
     const Ui *ui = &state->presentation.ui;
     DisplayScreen screen;
-    if (state->auth.password_mode)
+    if (state->auth.password_mode) {
         screen = DISPLAY_AUTH_PASSWORD_PROMPT;
-    else if (ui->input == UI_SEARCH_INPUT)
+    } else if (ui->input == UI_SEARCH_INPUT) {
         screen = DISPLAY_RT_INPUT_SEARCH;
-    else if (state->editor.editing)
+    } else if (state->editor.editing) {
         screen = DISPLAY_EDITOR_BODY_PROMPT;
-    else if (ui->input == UI_LOGIN || ui->input == UI_REGISTER)
+    } else if (ui->input == UI_LOGIN || ui->input == UI_REGISTER) {
         screen = DISPLAY_RT_INPUT_NAME;
-    else if (ui->input == UI_POST || ui->input == UI_REPLY)
+    } else if (ui->input == UI_POST || ui->input == UI_REPLY) {
         screen = ui->input == UI_REPLY ? DISPLAY_RT_INPUT_REPLY : DISPLAY_RT_INPUT_POST;
-    else {
+    } else {
         const DisplayMenuView view = {.prompt_area = ui->input ? NULL : prompt_area(state),
                                       .prompt_user =
                                           s->core.user ? s->core.username : s->core.guest_handle,

@@ -56,8 +56,9 @@ static void configuration(void) {
                          "26|0|30|-|-|Lobby|none:257|route=areapc88",
                          "26|0|30|-|-|Lobby|dorinfo1:2|route=areapc88",
                          "9|0|30|/game|/work|Duplicate ID"};
-    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++)
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         invalid(bad[i]);
+    }
     door_core_clear(&catalog);
     checks = 0;
     assert(add(""));
@@ -124,8 +125,9 @@ static void selection(void) {
         memset(guarded, '!', sizeof(guarded));
         assert(!door_protocol_list(&listing, guarded + 1, size));
         assert(guarded[0] == '!' && guarded[size + 1] == '!');
-        if (size)
+        if (size) {
             assert(!guarded[1]);
+        }
     }
     assert(door_protocol_list(&listing, output, length + 1));
     door_core_clear(&catalog);
@@ -191,8 +193,9 @@ static void loading(void) {
     file = tmpfile();
     assert(file);
     fputs("1|0|30|/game|/work|Valid\n#", file);
-    for (unsigned i = 0; i < DOOR_CONFIG_LINE_SIZE; i++)
+    for (unsigned i = 0; i < DOOR_CONFIG_LINE_SIZE; i++) {
         fputc('x', file);
+    }
     fputc('\n', file);
     rewind(file);
     assert(!door_config_read(&catalog, file, paths, &checks));

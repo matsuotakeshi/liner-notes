@@ -5,10 +5,12 @@
 VaultResult vault_manage_file(Vault *v, const Principal *p, uint32_t id,
                               const VaultFileChange *change) {
     VaultResult r = vault_core_context(v, p);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!change)
+    }
+    if (!change) {
         return VAULT_INVALID;
+    }
     switch (change->kind) {
     case VAULT_FILE_DESCRIPTION:
         return change->text ? vault_description(v, p, id, change->text) : VAULT_INVALID;
@@ -32,26 +34,31 @@ VaultResult vault_manage_file(Vault *v, const Principal *p, uint32_t id,
 VaultResult vault_manage_copy(Vault *v, const Principal *p, uint32_t id, const char *destination,
                               VaultEntry *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!destination)
+    }
+    if (!destination) {
         return VAULT_INVALID;
+    }
     return vault_core_finish(vault_copy(v, p, id, destination, out), out, sizeof(*out));
 }
 VaultResult vault_manage_policy(Vault *v, const Principal *p, const char *name, const char *read,
                                 const char *upload) {
     VaultResult r = vault_core_context(v, p);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!name || !read || !upload)
+    }
+    if (!name || !read || !upload) {
         return VAULT_INVALID;
+    }
     return vault_board_set(v, p, name, read, upload);
 }
 VaultBoardUpdate vault_manage_board(Vault *v, const Principal *p, const char *name,
                                     VaultBoardField field, const char *value) {
     VaultBoardUpdate out = {vault_core_context(v, p), 0};
-    if (out.result != VAULT_OK)
+    if (out.result != VAULT_OK) {
         return out;
+    }
     if (!name || !value) {
         out.result = VAULT_INVALID;
         return out;
@@ -84,31 +91,38 @@ VaultBoardUpdate vault_manage_board(Vault *v, const Principal *p, const char *na
 VaultResult vault_manage_inspect(Vault *v, const Principal *p, const char *name, int for_edit,
                                  VaultBoard *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!name)
+    }
+    if (!name) {
         return VAULT_INVALID;
+    }
     r = vault_board_get(v, p, name, out);
-    if (r == VAULT_OK && for_edit && !out->can_manage)
+    if (r == VAULT_OK && for_edit && !out->can_manage) {
         r = VAULT_DENIED;
+    }
     return vault_core_finish(r, out, sizeof(*out));
 }
 VaultResult vault_manage_password(Vault *v, const Principal *p, const char *name,
                                   const char *password) {
     VaultResult r = vault_core_context(v, p);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!name || !password)
+    }
+    if (!name || !password) {
         return VAULT_INVALID;
+    }
     return vault_password(v, p, name, password);
 }
 VaultResult vault_manage_unlock(Vault *v, const Principal *p, const char *name,
                                 const char *password, VaultBoardGrant *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!name || !password)
+    }
+    if (!name || !password) {
         return VAULT_INVALID;
+    }
     return vault_core_finish(vault_unlock(v, p, name, password, &out->board, &out->revision), out,
                              sizeof(*out));
 }

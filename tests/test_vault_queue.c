@@ -95,6 +95,83 @@ static void check_admission(void) {
     vault_worker_session(0, 7, 0);
 }
 
+static void check_resolved_arguments(BoardRequest *request, Principal *principal,
+                                     BoardResult *result) {
+    request->user = request->user_epoch = 1;
+    request->op = 'Y';
+    request->action = VAULT_CMD_BOARDSIGOP;
+    request->session = 1;
+    vault_worker_session(0, 1, 1);
+    char target[] = "archive|legacy-member:3";
+    strcpy(request->body, "supplied");
+    strcpy(principal->subject, "legacy-member:1");
+    assert(!vault_worker_submit(request, principal, NULL));
+    assert(vault_worker_submit(request, principal, target));
+    assert(!strcmp(request->body, "supplied"));
+    memset(target, 0, sizeof(target));
+    memset(request->body, 0, sizeof(request->body));
+    memset(principal->subject, 0, sizeof(principal->subject));
+    assert(jobs[0].state == 1 && !strcmp(jobs[0].request.body, "archive|legacy-member:3"));
+    assert(!strcmp(jobs[0].principal.subject, "legacy-member:1"));
+    jobs[0].state = 3;
+    assert(vault_worker_poll(result));
+    assert(!jobs[0].state && !jobs[0].request.body[0] && !jobs[0].principal.subject[0]);
+    request->action = VAULT_CMD_OWNER;
+    static char oversized[sizeof(request->body) + 1];
+    memset(oversized, 'x', sizeof(request->body));
+    assert(!vault_worker_submit(request, principal, oversized));
+    assert(!jobs[0].state);
+    assert(!vault_worker_submit(request, principal, NULL));
+    assert(vault_worker_submit(request, principal, "legacy-member:3"));
+    assert(!strcmp(jobs[0].request.body, "legacy-member:3"));
+    jobs[0].state = 3;
+    assert(vault_worker_poll(result));
+}
+
+static void fill_transfer_and_ordinary_slots(BoardRequest *request, const Principal *principal) {
+    request->action = 0;
+    request->op = '$';
+    strcpy(request->body, "transfer");
+    assert(!vault_worker_submit(request, principal, "unused"));
+    for (int i = 0; i < ZMODEM_MAX; i++) {
+        request->slot = i;
+        request->session = request->zcontrol = i + 1;
+        vault_worker_session(i, request->session, 1);
+        assert(vault_worker_submit(request, principal, NULL));
+    }
+    assert(!vault_worker_submit(request, principal, NULL));
+    assert(!strcmp(jobs[ORDINARY_JOBS].request.body, "transfer"));
+    request->zcontrol = 0;
+    for (int i = 0; i < 16; i++) {
+        request->slot = ZMODEM_MAX + i;
+        request->session = request->slot + 1;
+        vault_worker_session(request->slot, request->session, 1);
+        assert(vault_worker_submit(request, principal, NULL));
+    }
+    assert(!vault_worker_submit(request, principal, NULL));
+}
+
+static void check_revocation_at_capacity(BoardRequest *request, const Principal *principal,
+                                         BoardResult *result) {
+    /* Queue saturation does not delay a newer account epoch. */
+    request->user_epoch = 2;
+    uint64_t ticket = next_ticket;
+    assert(!vault_worker_submit(request, principal, NULL));
+    assert(next_ticket == ticket && !guard(&jobs[0]));
+    jobs[JOBS - 1].state = 3;
+    assert(vault_worker_poll(result));
+    assert(!vault_worker_submit(request, principal, NULL));
+    request->zcontrol = request->session;
+    assert(vault_worker_submit(request, principal, NULL));
+    /* Stop revokes an already admitted request and blocks the next one
+     * even if a dedicated slot is available and the session is current. */
+    assert(valid_locked(&jobs[JOBS - 1].request));
+    ending = 1;
+    assert(!valid_locked(&jobs[JOBS - 1].request));
+    jobs[JOBS - 1].state = JOB_FREE;
+    assert(!vault_worker_submit(request, principal, NULL));
+}
+
 int main(void) {
     static BoardRequest request;
     static Principal principal;
@@ -105,72 +182,9 @@ int main(void) {
 #endif
     running = healthy = 1;
     check_admission();
-    request.user = request.user_epoch = 1;
-    request.op = 'Y';
-    request.action = VAULT_CMD_BOARDSIGOP;
-    request.session = 1;
-    vault_worker_session(0, 1, 1);
-    char target[] = "archive|legacy-member:3";
-    strcpy(request.body, "supplied");
-    strcpy(principal.subject, "legacy-member:1");
-    assert(!vault_worker_submit(&request, &principal, NULL));
-    assert(vault_worker_submit(&request, &principal, target));
-    assert(!strcmp(request.body, "supplied"));
-    memset(target, 0, sizeof(target));
-    memset(request.body, 0, sizeof(request.body));
-    memset(principal.subject, 0, sizeof(principal.subject));
-    assert(jobs[0].state == 1 && !strcmp(jobs[0].request.body, "archive|legacy-member:3"));
-    assert(!strcmp(jobs[0].principal.subject, "legacy-member:1"));
-    jobs[0].state = 3;
-    assert(vault_worker_poll(&result));
-    assert(!jobs[0].state && !jobs[0].request.body[0] && !jobs[0].principal.subject[0]);
-    request.action = VAULT_CMD_OWNER;
-    static char oversized[sizeof(request.body) + 1];
-    memset(oversized, 'x', sizeof(request.body));
-    assert(!vault_worker_submit(&request, &principal, oversized));
-    assert(!jobs[0].state);
-    assert(!vault_worker_submit(&request, &principal, NULL));
-    assert(vault_worker_submit(&request, &principal, "legacy-member:3"));
-    assert(!strcmp(jobs[0].request.body, "legacy-member:3"));
-    jobs[0].state = 3;
-    assert(vault_worker_poll(&result));
-    request.action = 0;
-    request.op = '$';
-    strcpy(request.body, "transfer");
-    assert(!vault_worker_submit(&request, &principal, "unused"));
-    for (int i = 0; i < ZMODEM_MAX; i++) {
-        request.slot = i;
-        request.session = request.zcontrol = i + 1;
-        vault_worker_session(i, request.session, 1);
-        assert(vault_worker_submit(&request, &principal, NULL));
-    }
-    assert(!vault_worker_submit(&request, &principal, NULL));
-    assert(!strcmp(jobs[ORDINARY_JOBS].request.body, "transfer"));
-    request.zcontrol = 0;
-    for (int i = 0; i < 16; i++) {
-        request.slot = ZMODEM_MAX + i;
-        request.session = request.slot + 1;
-        vault_worker_session(request.slot, request.session, 1);
-        assert(vault_worker_submit(&request, &principal, NULL));
-    }
-    assert(!vault_worker_submit(&request, &principal, NULL));
-    /* Queue saturation does not delay a newer account epoch. */
-    request.user_epoch = 2;
-    uint64_t ticket = next_ticket;
-    assert(!vault_worker_submit(&request, &principal, NULL));
-    assert(next_ticket == ticket && !guard(&jobs[0]));
-    jobs[JOBS - 1].state = 3;
-    assert(vault_worker_poll(&result));
-    assert(!vault_worker_submit(&request, &principal, NULL));
-    request.zcontrol = request.session;
-    assert(vault_worker_submit(&request, &principal, NULL));
-    /* Stop revokes an already admitted request and blocks the next one
-     * even if a dedicated slot is available and the session is current. */
-    assert(valid_locked(&jobs[JOBS - 1].request));
-    ending = 1;
-    assert(!valid_locked(&jobs[JOBS - 1].request));
-    jobs[JOBS - 1].state = JOB_FREE;
-    assert(!vault_worker_submit(&request, &principal, NULL));
+    check_resolved_arguments(&request, &principal, &result);
+    fill_transfer_and_ordinary_slots(&request, &principal);
+    check_revocation_at_capacity(&request, &principal, &result);
 #ifdef _WIN32
     DeleteCriticalSection(&worker.mutex);
 #endif

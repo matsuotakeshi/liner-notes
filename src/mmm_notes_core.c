@@ -5,8 +5,9 @@
 #include <string.h>
 
 static ArticleOutcome authorize(const ArticleActor *actor) {
-    if (!actor || !actor->user)
+    if (!actor || !actor->user) {
         return ARTICLE_LOGIN_REQUIRED;
+    }
     IdentityProvider identity = identity_legacy_provider();
     Principal principal;
     return identity.resolve(identity.context, actor->user, actor->epoch, &principal)
@@ -17,38 +18,45 @@ static ArticleOutcome authorize(const ArticleActor *actor) {
 ArticleOutcome mmm_signature_get(const ArticleActor *actor, MmmSignature *out) {
     memset(out, 0, sizeof(*out));
     ArticleOutcome status = authorize(actor);
-    if (status != ARTICLE_OK)
+    if (status != ARTICLE_OK) {
         return status;
+    }
     return mmm_signature_load(actor->user, out) ? ARTICLE_OK : ARTICLE_SETTINGS_STORAGE;
 }
 
 ArticleOutcome mmm_signature_set(const ArticleActor *actor, int action, const char *text,
                                  MmmSignature *out) {
     ArticleOutcome status = mmm_signature_get(actor, out);
-    if (status != ARTICLE_OK)
+    if (status != ARTICLE_OK) {
         return status;
+    }
     if (action == 'g') {
         size_t size = strlen(text);
-        if (size > MMM_SIGNATURE_MAX)
+        if (size > MMM_SIGNATURE_MAX) {
             return ARTICLE_INVALID_QUERY;
+        }
         for (size_t i = 0; i < size; i++) {
             unsigned char c = (unsigned char)text[i];
-            if (c == '\r' && i + 1 < size && text[i + 1] == '\n')
+            if (c == '\r' && i + 1 < size && text[i + 1] == '\n') {
                 i++;
-            else if (c < 32 || c == 127)
+            } else if (c < 32 || c == 127) {
                 return ARTICLE_INVALID_QUERY;
+            }
         }
-        if (size && (size < 2 || memcmp(text + size - 2, "\r\n", 2)))
+        if (size && (size < 2 || memcmp(text + size - 2, "\r\n", 2))) {
             return ARTICLE_INVALID_QUERY;
+        }
         strcpy(out->body, text);
-        if (!size)
+        if (!size) {
             out->automatic = 0;
-    } else if (action == 'a' && *out->body)
+        }
+    } else if (action == 'a' && *out->body) {
         out->automatic = 1;
-    else if (action == 'n')
+    } else if (action == 'n') {
         out->automatic = 0;
-    else
+    } else {
         return ARTICLE_INVALID_QUERY;
+    }
     return mmm_signature_store(actor->user, out) ? ARTICLE_OK : ARTICLE_SETTINGS_STORAGE;
 }
 
@@ -56,42 +64,51 @@ static int canonical_label(const char *label, char out[MMM_LABEL_MAX + 1]) {
     size_t n = 0;
     for (; n <= MMM_LABEL_MAX && label[n]; n++) {
         unsigned char c = (unsigned char)label[n];
-        if (c >= 'A' && c <= 'Z')
+        if (c >= 'A' && c <= 'Z') {
             c = (unsigned char)(c + 'a' - 'A');
+        }
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-              (n && (c == '_' || c == '-' || c == '.'))))
+              (n && (c == '_' || c == '-' || c == '.')))) {
             return 0;
-        if (n < MMM_LABEL_MAX)
+        }
+        if (n < MMM_LABEL_MAX) {
             out[n] = (char)c;
+        }
     }
-    if (!n || n > MMM_LABEL_MAX)
+    if (!n || n > MMM_LABEL_MAX) {
         return 0;
+    }
     out[n] = 0;
     return 1;
 }
 
 static ArticleOutcome find_label(const char *name, uint32_t *board) {
     char label[MMM_LABEL_MAX + 1];
-    if (!canonical_label(name, label))
+    if (!canonical_label(name, label)) {
         return ARTICLE_INVALID_QUERY;
-    if (!mmm_notes_label_lookup(label, board))
+    }
+    if (!mmm_notes_label_lookup(label, board)) {
         return ARTICLE_SETTINGS_STORAGE;
+    }
     return *board ? ARTICLE_OK : ARTICLE_BOARD_DENIED;
 }
 
 ArticleOutcome mmm_note_label_resolve(const ArticleActor *actor, const char *name, uint32_t *out) {
     *out = 0;
     ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    if (result != ARTICLE_OK) {
         return result;
+    }
     uint32_t board;
     result = find_label(name, &board);
-    if (result != ARTICLE_OK)
+    if (result != ARTICLE_OK) {
         return result;
+    }
     ArticleBoardEntry entry;
     result = article_enter_board(actor, board, &entry);
-    if (result == ARTICLE_OK)
+    if (result == ARTICLE_OK) {
         *out = entry.id;
+    }
     return result;
 }
 
@@ -99,27 +116,35 @@ ArticleOutcome mmm_note_label(const ArticleActor *actor, uint32_t board, const c
                               char out[MMM_LABEL_MAX + 1]) {
     *out = 0;
     ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    if (result != ARTICLE_OK) {
         return result;
-    if (!moderation_admin(actor->user))
+    }
+    if (!moderation_admin(actor->user)) {
         return ARTICLE_ADMIN_REQUIRED;
-    if (!board || board > CATALOG_MAX)
+    }
+    if (!board || board > CATALOG_MAX) {
         return ARTICLE_BOARD_DENIED;
+    }
     if (!replacement) {
-        if (!catalog_known(board))
+        if (!catalog_known(board)) {
             return ARTICLE_BOARD_DENIED;
+        }
         return mmm_notes_label_get(board, out) ? ARTICLE_OK : ARTICLE_SETTINGS_STORAGE;
     }
     char label[MMM_LABEL_MAX + 1] = "";
-    if (*replacement && !canonical_label(replacement, label))
+    if (*replacement && !canonical_label(replacement, label)) {
         return ARTICLE_INVALID_QUERY;
-    if (!strcmp(label, "none"))
+    }
+    if (!strcmp(label, "none")) {
         label[0] = 0;
-    if (*label && !catalog_exists(board))
+    }
+    if (*label && !catalog_exists(board)) {
         return ARTICLE_BOARD_DENIED;
+    }
     int saved = mmm_notes_label_save(board, label);
-    if (saved != 1)
+    if (saved != 1) {
         return saved < 0 ? ARTICLE_INVALID_QUERY : ARTICLE_SETTINGS_STORAGE;
+    }
     strcpy(out, label);
     return ARTICLE_OK;
 }
@@ -136,11 +161,13 @@ static int match_pattern(const char *pattern, const char *text) {
         } else if (star) {
             pattern = star + 1;
             text = ++retry;
-        } else
+        } else {
             return 0;
+        }
     }
-    while (*pattern == '*')
+    while (*pattern == '*') {
         pattern++;
+    }
     return !*pattern;
 }
 
@@ -150,10 +177,12 @@ static int glob_label(const char *text) {
 
 static int lower_pattern(char *pattern) {
     for (char *p = pattern; *p; p++) {
-        if (*p >= 'A' && *p <= 'Z')
+        if (*p >= 'A' && *p <= 'Z') {
             *p = (char)(*p + 'a' - 'A');
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr("*?_.-", *p)))
+        }
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr("*?_.-", *p))) {
             return 0;
+        }
     }
     return *pattern != 0;
 }
@@ -282,21 +311,25 @@ static ArticleOutcome expand_rules(const ArticleActor *actor, const MmmScanTarge
 ArticleOutcome mmm_note_scanlist(const ArticleActor *actor, MmmScanList *out) {
     memset(out, 0, sizeof(*out));
     ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    if (result != ARTICLE_OK) {
         return result;
+    }
     MmmScanTargets rules;
-    if (!mmm_notes_scan_rules_load(actor->user, &rules))
+    if (!mmm_notes_scan_rules_load(actor->user, &rules)) {
         return ARTICLE_SETTINGS_STORAGE;
+    }
     if (rules.count) {
         result = expand_rules(actor, &rules, out);
-        if (result != ARTICLE_OK)
+        if (result != ARTICLE_OK) {
             memset(out, 0, sizeof(*out));
+        }
         return result;
     }
     uint32_t boards[MMM_SCAN_MAX];
     unsigned count;
-    if (!mmm_notes_scanlist_load(actor->user, boards, &count))
+    if (!mmm_notes_scanlist_load(actor->user, boards, &count)) {
         return ARTICLE_SETTINGS_STORAGE;
+    }
     return saved_scan_boards(actor, boards, count, SCAN_NOTES, out);
 }
 
@@ -333,16 +366,18 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTa
         MmmBoardTarget *target = &rules.targets[i];
         enhanced |= target->exclude || target->mode != MMM_SCAN_NEW;
         if (!target->board && glob_label(target->label)) {
-            if (!lower_pattern(target->label))
+            if (!lower_pattern(target->label)) {
                 return ARTICLE_INVALID_QUERY;
+            }
             enhanced = 1;
             continue;
         }
         uint32_t board = target->board;
         if (!board) {
             result = find_label(target->label, &board);
-            if (result != ARTICLE_OK)
+            if (result != ARTICLE_OK) {
                 return result;
+            }
             target->board = board;
             target->label[0] = 0;
         }
@@ -356,10 +391,12 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTa
     if (enhanced) {
         MmmScanList expanded = {0};
         result = expand_rules(actor, &rules, &expanded);
-        if (result != ARTICLE_OK)
+        if (result != ARTICLE_OK) {
             return result;
-        for (unsigned i = 0; i < expanded.count; i++)
+        }
+        for (unsigned i = 0; i < expanded.count; i++) {
             boards[i] = expanded.rows[i].board;
+        }
         return mmm_notes_scanlist_replace(actor->user, boards, expanded.count, &rules)
                    ? ARTICLE_OK
                    : ARTICLE_SETTINGS_STORAGE;
@@ -377,12 +414,14 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor, const MmmScanTa
 ArticleOutcome flat_scanlist(const ArticleActor *actor, FlatScanProfile profile, MmmScanList *out) {
     memset(out, 0, sizeof(*out));
     ArticleOutcome result = authorize(actor);
-    if (result != ARTICLE_OK)
+    if (result != ARTICLE_OK) {
         return result;
+    }
     uint32_t boards[MMM_SCAN_MAX];
     unsigned count;
-    if (!flat_scanlist_load(profile, actor->user, boards, &count))
+    if (!flat_scanlist_load(profile, actor->user, boards, &count)) {
         return ARTICLE_SETTINGS_STORAGE;
+    }
     return saved_scan_boards(actor, boards, count, SCAN_FLAT, out);
 }
 
@@ -395,8 +434,9 @@ ArticleOutcome flat_scanlist_save(const ArticleActor *actor, FlatScanProfile pro
     uint32_t boards[MMM_SCAN_MAX];
     for (unsigned i = 0; i < list->count; i++) {
         const MmmBoardTarget *target = &list->targets[i];
-        if (!target->board || *target->label || target->exclude || target->mode != MMM_SCAN_NEW)
+        if (!target->board || *target->label || target->exclude || target->mode != MMM_SCAN_NEW) {
             return ARTICLE_INVALID_QUERY;
+        }
         if (scan_board_repeated(boards, i, target->board)) {
             return ARTICLE_INVALID_QUERY;
         }

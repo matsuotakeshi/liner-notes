@@ -1,10 +1,16 @@
 """Stage59 real authorization boundaries, credential revocation, and idle handling."""
 
-import hashlib, importlib.util, json, os, pathlib, shutil, subprocess, sys, tempfile, time
+import hashlib
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import assert_password_record, auth, PASSWORD
-from test_stage58 import cmd, rows, stats, counts, receive
+from test_stage58 import cmd, rows, counts, receive
 from test_telnet import Client as Telnet
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))

@@ -1,7 +1,12 @@
 """Durable private mail drafts, conflict handling and atomic send consumption."""
 
-import pathlib, sys, tempfile, subprocess, os, signal
-from test_board import Server, post
+import pathlib
+import sys
+import tempfile
+import subprocess
+import os
+import signal
+from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet

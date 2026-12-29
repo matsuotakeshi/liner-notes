@@ -1,6 +1,7 @@
 """Binary peer fixture used by Telnet connector tests; stdout is protocol only."""
 
-import pathlib, sys
+import pathlib
+import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from legacy_transfer import LegacyEngine

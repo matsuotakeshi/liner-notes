@@ -1,4 +1,10 @@
-import pathlib, sys, tempfile, subprocess, os, signal, struct
+import pathlib
+import sys
+import tempfile
+import subprocess
+import os
+import signal
+import struct
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD

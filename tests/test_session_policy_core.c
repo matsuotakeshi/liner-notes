@@ -78,20 +78,22 @@ int main(void) {
         PASSWORD_NONE,         PASSWORD_ACCOUNT,  PASSWORD_ACCOUNT,      PASSWORD_FILE_UNLOCK,
         PASSWORD_FILE_CONFIRM, PASSWORD_MISMATCH, PASSWORD_BOARD_UNLOCK, PASSWORD_STORE_OLD,
         PASSWORD_STORE_NEW,    PASSWORD_MISMATCH};
-    for (unsigned i = 0; i < sizeof(modes) / sizeof(*modes); i++)
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(*modes); i++) {
         for (int menu = 0; menu <= 1; menu++) {
             int mode = modes[i];
             assert(password_flow_action(mode, menu, 0, 8, 0, 0) == valid[i]);
             assert(password_flow_action(mode, menu, 0, 128, 0, 0) == valid[i]);
             const size_t invalid[] = {0, 7, 129, SIZE_MAX};
-            for (unsigned n = 0; n < 4; n++)
+            for (unsigned n = 0; n < 4; n++) {
                 assert(password_flow_action(mode, menu, 0, invalid[n], 1, 1) ==
                        (mode ? PASSWORD_LENGTH : PASSWORD_NONE));
+            }
             assert(password_flow_action(mode, menu, 1, 7, 0, 0) ==
                    (!mode                                     ? PASSWORD_NONE
                     : (!menu && (mode == 'a' || mode == 'g')) ? PASSWORD_LENGTH
                                                               : PASSWORD_CANCEL));
         }
+    }
     assert(password_flow_action('p', 1, 0, 8, 1, 0) == PASSWORD_UNCHANGED);
     assert(password_flow_action('p', 1, 0, 8, 0, 1) == PASSWORD_STORE_NEW);
     assert(password_flow_action('c', 1, 0, 8, 0, 1) == PASSWORD_CHANGE);

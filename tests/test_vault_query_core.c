@@ -21,17 +21,19 @@ static uint32_t last_cursor;
 static VaultSearchField last_field;
 static void zero(const void *out, size_t n) {
     const unsigned char *s = out;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(!s[i]);
+    }
 }
 static void limit(const char *key, const char *value) {
 #ifdef _WIN32
     assert(!_putenv_s(key, value));
 #else
-    if (*value)
+    if (*value) {
         assert(!setenv(key, value, 1));
-    else
+    } else {
         assert(!unsetenv(key));
+    }
 #endif
 }
 static void reset(void) {
@@ -72,10 +74,12 @@ VaultResult vault_search_field(Vault *vault, const Principal *p, uint32_t cursor
     size_t start = cursor ? cursor - 1 : 0;
     *count = 0;
     *next = 0;
-    while (start < file_count && *count < 8)
+    while (start < file_count && *count < 8) {
         out[(*count)++] = files[start++];
-    if (start < file_count)
+    }
+    if (start < file_count) {
         *next = (uint32_t)start + 1;
+    }
     return !(p->capabilities & CAP_VAULT_READ) ? VAULT_DENIED
            : cursor == fail_cursor             ? VAULT_STORAGE
                                                : backend;
@@ -103,10 +107,12 @@ VaultResult vault_boards(Vault *vault, const Principal *p, uint32_t cursor, Vaul
     size_t start = cursor ? cursor - 1 : 0;
     *count = 0;
     *next = 0;
-    while (start < board_count && *count < 8)
+    while (start < board_count && *count < 8) {
         out[(*count)++] = boards[start++];
-    if (start < board_count)
+    }
+    if (start < board_count) {
         *next = (uint32_t)start + 1;
+    }
     return !(p->capabilities & CAP_VAULT_READ) ? VAULT_DENIED
            : cursor == fail_cursor             ? VAULT_STORAGE
                                                : backend;
@@ -240,8 +246,9 @@ static void matching(void) {
     zero(&out, sizeof(out));
     reset();
     fill(16);
-    for (size_t i = 0; i < 16; i++)
+    for (size_t i = 0; i < 16; i++) {
         files[i].size = 1073741824u;
+    }
     assert(vault_query_match(v, &member, "*", NULL, &out) == VAULT_OK &&
            out.bytes == VAULT_BATCH_BYTES);
     files[15].size++;
@@ -285,8 +292,9 @@ static void children(void) {
     reset();
     board_count = 18;
     VaultQueryChildren out;
-    for (size_t i = 1; i < board_count; i++)
+    for (size_t i = 1; i < board_count; i++) {
         snprintf(boards[i].name, sizeof(boards[i].name), "child%u", (unsigned)i);
+    }
     strcpy(boards[1].display, "Title");
     assert(vault_query_children(v, &member, "", 0, &out) == VAULT_OK && out.count == 15 &&
            out.next == 17);

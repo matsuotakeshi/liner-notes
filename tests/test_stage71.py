@@ -1,5 +1,11 @@
 from pathlib import Path
-import hashlib, importlib.util, json, os, sqlite3, subprocess, sys, tempfile
+import hashlib
+import importlib.util
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
 from unittest.mock import patch
 from test_board import Server, post, read
 from test_runtime import Client
@@ -7,9 +13,12 @@ from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
-import transfer_spool, transfer_connectors, upgrade_check
+import transfer_spool
+import transfer_connectors
+import upgrade_check
 
 
 def receipt_checks(base):
@@ -180,7 +189,6 @@ def database_reader(binary, base):
         assert d.execute(
             'SELECT count(*) FROM blocks WHERE stream IN (SELECT stream FROM record_streams)'
         ).fetchone() == (0,)
-    export = base / 'export'
     # Export must be outside the instance root; this fixture uses a dedicated child root.
     external = base.parent / (base.name + '-export')
     try:

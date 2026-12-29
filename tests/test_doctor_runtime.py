@@ -1,6 +1,12 @@
 """Diagnose both current runtime SQLite formats without modifying their files."""
 
-import argparse, hashlib, json, os, subprocess, sys, tempfile, time
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

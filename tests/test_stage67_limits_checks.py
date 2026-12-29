@@ -1,14 +1,21 @@
 """Operating quotas preserve old data; checkpoints follow displayed results."""
 
 from pathlib import Path
-import sys, tempfile, subprocess, sqlite3, time, os, hashlib
+import sys
+import tempfile
+import subprocess
+import sqlite3
+import time
+import os
+import hashlib
 from test_board import Server, post, read
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_stage58 import cmd
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector, RemoteError
 

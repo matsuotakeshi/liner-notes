@@ -2,7 +2,13 @@
 
 from pathlib import Path
 from test_zmodem_workflows import spool_contents
-import sys, tempfile, subprocess, shlex, hashlib, time, os
+import sys
+import tempfile
+import subprocess
+import shlex
+import hashlib
+import time
+import os
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

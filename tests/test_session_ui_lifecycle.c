@@ -40,9 +40,9 @@ static void enter(Session *s, int initial, int menu, Language language) {
 static void cleanup(Session *s, int reason, int notify) {
     (void)notify;
     assert(s->ui_binding.state);
-    if (reason == 2)
+    if (reason == 2) {
         discarded++;
-    else if (reason == 1) {
+    } else if (reason == 1) {
         assert(!s->core.user && s->core.closing);
         revoked++;
     }
@@ -148,8 +148,9 @@ static void result(Session *s, const OperationResult *r, SessionResultView view,
                    int cancelled) {
     (void)cancelled;
     assert(s->core.now == now && !s->core.pending);
-    if (r->auth > 0)
+    if (r->auth > 0) {
         assert(s->core.user == (uint32_t)r->auth && s->core.user_epoch == r->user_epoch);
+    }
     assert(view.status == SESSION_RESULT_OK);
     delivered++;
 }
@@ -187,8 +188,9 @@ static const char *test_source(const Session *s, size_t *size) {
     return "a\0b";
 }
 static int receive_personal(Session *s, const char *text, size_t size) {
-    if (size >= sizeof(state(s)->draft))
+    if (size >= sizeof(state(s)->draft)) {
         return 0;
+    }
     memcpy(state(s)->draft, text, size);
     state(s)->draft[size] = 0;
     return 1;
@@ -200,8 +202,9 @@ static int notice(const Session *s, SessionNotice kind, unsigned number, uint64_
     (void)number;
     (void)bytes;
     (void)total;
-    if (size < 5)
+    if (size < 5) {
         return 0;
+    }
     strcpy(out, "test");
     return 1;
 }
@@ -358,8 +361,9 @@ typedef struct {
 } Captured;
 static int capture(void *context, const char *text, size_t size) {
     Captured *output = context;
-    if (size >= sizeof(output->text) - output->length)
+    if (size >= sizeof(output->text) - output->length) {
         return 0;
+    }
     memcpy(output->text + output->length, text, size);
     output->length += size;
     output->text[output->length] = 0;
@@ -653,6 +657,28 @@ static void display_permissions(SessionIO io) {
     session_dispose(&s);
 }
 
+static void restore_last_profile(Session *s, SessionIO io, SessionUiConfig *config,
+                                 const char *last) {
+    config->default_index = 0;
+    assert(session_init_ui(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, config));
+    OperationResult *completion = calloc(1, sizeof(*completion));
+    assert(completion);
+    completion->session = 77;
+    completion->slot = 2;
+    completion->auth = 12;
+    completion->user_epoch = 3;
+    strcpy(completion->ui_profile, last);
+    session_result(s, completion, 100);
+    assert(!strcmp(session_ui_name(s), last));
+    assert(session_ui_save_choice(s, last));
+    completion->auth = 0;
+    completion->feedback.ui_profile_saved = 1;
+    session_result(s, completion, 101);
+    assert(!strcmp(s->ui_binding.preferred, last));
+    free(completion);
+    session_dispose(s);
+}
+
 static void registration_limits(SessionIO io) {
     Session s;
     SessionUiConfig config = session_ui_default();
@@ -690,30 +716,15 @@ static void registration_limits(SessionIO io) {
     session_ui_list_choices(&s, 1);
     assert(!strstr(output.text, last) && !strstr(output.text, "UI RESET"));
     s.ui_binding.config.policy = SESSION_UI_ALL;
-    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
         assert(session_ui_select(&s, names[i]) == SESSION_UI_SELECTED);
+    }
     session_dispose(&s);
-    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
         assert(!s.ui_binding.states[i]);
+    }
 
-    config.default_index = 0;
-    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
-    OperationResult *completion = calloc(1, sizeof(*completion));
-    assert(completion);
-    completion->session = 77;
-    completion->slot = 2;
-    completion->auth = 12;
-    completion->user_epoch = 3;
-    strcpy(completion->ui_profile, names[15]);
-    session_result(&s, completion, 100);
-    assert(!strcmp(session_ui_name(&s), names[15]));
-    assert(session_ui_save_choice(&s, names[15]));
-    completion->auth = 0;
-    completion->feedback.ui_profile_saved = 1;
-    session_result(&s, completion, 101);
-    assert(!strcmp(s.ui_binding.preferred, names[15]));
-    free(completion);
-    session_dispose(&s);
+    restore_last_profile(&s, io, &config, names[15]);
 
     assert(!session_ui_configure(&config, "ALL", names[15], names[0]));
     allow[SESSION_UI_ALLOW_MAX] = 'x';
@@ -930,6 +941,182 @@ static void owned_submissions(void) {
     assert(requests == before + 2 && s.core.pending);
 }
 
+static void check_profile_allow_list(const SessionUiConfig *config) {
+    SessionUiConfig parsed = *config;
+    assert(session_ui_configure(&parsed, "MEMBERS", "second", "first,second"));
+    assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1 && parsed.allowed == 3);
+    assert(!session_ui_configure(&parsed, "ALL", "first", "second"));
+    assert(!session_ui_configure(&parsed, "ALL", "first", "first,first"));
+    assert(!session_ui_configure(&parsed, "ALL", "first", "first,"));
+    assert(!session_ui_configure(&parsed, "ALL", "missing", "first"));
+    assert(!session_ui_configure(&parsed, "ALL", "first", "mmm"));
+    assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1);
+}
+
+static void check_active_events(Session *s, const State *first, ChatEvent *event) {
+    unsigned before = state(s)->events, old = first->events;
+    assert(session_chat_event(s, event));
+    assert(state(s)->events == before + 1 && first->events == old);
+    state(s)->view.secret = 1;
+    assert(session_secret(s) && !session_uppercase(s, "x", 1));
+    assert(session_ui_select(s, "first") == SESSION_UI_BUSY);
+    state(s)->view.secret = 0;
+    state(s)->view.editing = 1;
+    assert(session_ui_select(s, "first") == SESSION_UI_BUSY);
+    state(s)->view.editing = 0;
+    before = state(s)->events;
+    session_scan_pause(s);
+    session_scan_stop(s);
+    /* A refresh belongs to the active adapter. The saved UI must retain
+     * its draft and receive neither kind of invalidation. */
+    assert(!state(s)->access_changes && !state(s)->board_changes);
+    session_board_refresh(s);
+    assert(state(s)->board_changes == 1 && !state(s)->access_changes);
+    session_access_refresh(s);
+    assert(state(s)->board_changes == 1 && state(s)->access_changes == 1);
+    assert(!first->access_changes && !first->board_changes &&
+           !strcmp(first->draft, "private to first"));
+    session_announce(s, "hello");
+    session_notify(s, MSG_ADMIN_NOTICE, 0, "hello");
+    session_mail_arrived(s, 12);
+    session_mail_notify(s, 12, 0, 1);
+    s->connection.zmodem_receive = 2;
+    session_transfer_receipt(s, 17);
+    session_tick(s, 50);
+    assert(session_line(s, "hello", 5, 51));
+    session_door_finish(s);
+    s->connection.zmodem = s->connection.zmodem_start = 1;
+    session_zmodem_finish(s, 1, 4, 8, 0);
+    assert(state(s)->events == before + 13 && first->events == old);
+    mail_preference_events(s);
+}
+
+static void check_personal_transfer_owner(Session *s) {
+    s->connection.zmodem = 1;
+    s->connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
+    assert(session_ui_select(s, "first") == SESSION_UI_BUSY);
+    stale_personal_transfer(s);
+    SessionTransferOwner owner = session_transfer_owner(s);
+    SessionTransferOwner old_session = owner;
+    old_session.session = 76;
+    SessionTransferOwner old_epoch = owner;
+    old_epoch.epoch = 2;
+    SessionTransferOwner other_member = owner;
+    other_member.user = 11;
+    assert(!session_personal_received(s, old_session, "old session", 11));
+    assert(!session_personal_received(s, old_epoch, "old epoch", 9));
+    assert(!session_personal_received(s, other_member, "other member", 12));
+    assert(!strcmp(state(s)->draft, "private to second"));
+    assert(session_personal_received(s, owner, "new personal file", 17));
+    session_zmodem_finish(s, 1, 0, 0, 0);
+    assert(!session_personal_received(s, owner, "late", 4));
+    assert(!strcmp(state(s)->draft, "new personal file"));
+    s->connection.zmodem = 1;
+    s->connection.zmodem_receive = ZHOST_SEND_BINARY;
+    size_t length;
+    assert(!session_personal_received(s, owner, "overwrite", 9));
+    assert(!session_personal_source(s, old_session, &length));
+    assert(!session_personal_source(s, other_member, &length));
+    assert(!session_personal_source(s, old_epoch, &length));
+    const char *source = session_personal_source(s, owner, &length);
+    assert(source && length == 3 && !memcmp(source, "a\0b", 3));
+    s->connection.zmodem = 0;
+    assert(!session_personal_source(s, owner, &length));
+}
+
+static void check_identity_replacement(Session *s, OperationRequest *q, OperationResult *r) {
+    assert(session_disconnect_preferences(s, q) && q->user == 12 && q->user_epoch == 3);
+    q->user = 999;
+    q->user_epoch = 999;
+    q->op = 'P';
+    assert(session_submit(s, q) == SESSION_OPERATION_ACCEPTED && requests == 1);
+    r->session = 78;
+    r->slot = 2;
+    r->auth = 9;
+    r->user_epoch = 4;
+    r->chat_admin = 1;
+    r->mail_notify_user = 9;
+    r->mail_notify_revision = 1;
+    r->mail_notify_deny = 1;
+    session_result(s, r, 52);
+    assert(!s->core.mail_notify_deny && s->core.mail_notify_revision == 18);
+    assert(!delivered && s->core.user == 12 && s->ui_binding.states[0]);
+    r->session = 77;
+    session_result(s, r, 53);
+    assert(s->core.mail_notify_deny && s->core.mail_notify_revision == 1);
+    assert(delivered == 1 && s->core.user == 9 && !s->ui_binding.states[0] && discarded == 1);
+    assert(registered_chat == 77 && registered_admin);
+}
+
+static void check_logout_and_teardown(Session *s, ChatEvent *event) {
+    assert(session_ui_select(s, "first") == SESSION_UI_SELECTED && !state(s)->draft[0]);
+    strcpy(state(s)->draft, "active member draft");
+    s->ui_binding.restore_pending = 1;
+    s->connection.connector_check =
+        (CheckTraversal){.active = 1, .finished = 1, .board = 1, .until = 1234};
+    s->connection.connector_check_user = s->core.user;
+    s->connection.connector_check_epoch = s->core.user_epoch;
+    assert(session_logout(s) && !s->core.user && !s->ui_binding.states[1] && discarded == 2);
+    assert(!s->core.mail_notify_deny && !s->core.mail_notify_revision);
+    assert(!*state(s)->draft && !registered_chat && !registered_admin);
+    assert(!s->connection.connector_check.active && !s->connection.connector_check.finished &&
+           !s->connection.connector_check.until && !s->connection.connector_check_user &&
+           !s->connection.connector_check_epoch);
+    assert(!s->ui_binding.restore_pending && !s->ui_binding.preferred[0] &&
+           !s->ui_binding.explicit_choice);
+    assert(!session_chat_event(s, event));
+    assert(session_ui_select(s, "second") == SESSION_UI_SELECTED);
+    s->core.user = 9;
+    session_revoke(s);
+    assert(!s->core.user && s->core.closing && !s->ui_binding.states[0] && revoked == 1);
+    session_dispose(s);
+    assert(!s->ui_binding.state && !s->ui_binding.active && cleaned == 6);
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
+        assert(!s->ui_binding.states[i]);
+    }
+    session_dispose(s);
+    assert(cleaned == 6); /* idempotent teardown */
+}
+
+static void check_profile_restoration(Session *s, SessionIO io, SessionUiConfig *config,
+                                      OperationRequest *q, OperationResult *r) {
+    config->count = 0;
+    assert(!session_init_ui(s, io, 78, 0, 1, 1, 1, LANGUAGE_EN, config));
+    assert(!s->core.active && !session_disconnect_preferences(s, q));
+    session_dispose(s);
+    config->count = 2;
+    for (unsigned mode = 0; mode < 5; mode++) {
+        config->policy = mode == 2 ? SESSION_UI_FIXED : SESSION_UI_MEMBERS;
+        config->allowed = mode == 3 ? 1 : 3;
+        assert(session_init_ui(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, config));
+        if (mode == 4) {
+            s->ui_binding.config.policy = SESSION_UI_ALL;
+            assert(session_ui_choose(s, "first") == SESSION_UI_UNCHANGED);
+        }
+        memset(r, 0, sizeof(*r));
+        r->session = 77;
+        r->slot = 2;
+        r->auth = 12;
+        r->user_epoch = 3;
+        strcpy(r->ui_profile, mode == 1 ? "missing" : "second");
+        session_result(s, r, 100);
+        assert(!strcmp(session_ui_name(s), mode == 0 ? "second" : "first"));
+        assert(!strcmp(s->ui_binding.preferred,
+                       r->ui_profile)); /* restriction does not erase preference */
+        if (mode == 0) {
+            assert(session_ui_save_choice(s, "second") && s->core.pending);
+            r->auth = 0;
+            r->feedback.ui_profile_saved = 1;
+            session_result(s, r, 101);
+            assert(!s->core.pending && !strcmp(s->ui_binding.preferred, "second"));
+            choice_confirmation(s, r);
+        }
+        session_chat_kick(s);
+        assert(s->core.closing && !registered_chat && !session_core_matches(&s->core, r));
+        session_dispose(s);
+    }
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -945,15 +1132,7 @@ int main(int argc, char **argv) {
     config.count = 2;
     config.allowed = 3;
     config.policy = SESSION_UI_ALL;
-    SessionUiConfig parsed = config;
-    assert(session_ui_configure(&parsed, "MEMBERS", "second", "first,second"));
-    assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1 && parsed.allowed == 3);
-    assert(!session_ui_configure(&parsed, "ALL", "first", "second"));
-    assert(!session_ui_configure(&parsed, "ALL", "first", "first,first"));
-    assert(!session_ui_configure(&parsed, "ALL", "first", "first,"));
-    assert(!session_ui_configure(&parsed, "ALL", "missing", "first"));
-    assert(!session_ui_configure(&parsed, "ALL", "first", "mmm"));
-    assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1);
+    check_profile_allow_list(&config);
     assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
     assert(sizeof(State) < 128 && s.ui_binding.state && !s.ui_binding.states[1]);
     invalid_result_lists(&s);
@@ -971,159 +1150,17 @@ int main(int argc, char **argv) {
     s.core.user = 12;
     s.core.user_epoch = 3;
     ChatEvent event = {0};
-    unsigned before = state(&s)->events, old = first->events;
-    assert(session_chat_event(&s, &event));
-    assert(state(&s)->events == before + 1 && first->events == old);
-    state(&s)->view.secret = 1;
-    assert(session_secret(&s) && !session_uppercase(&s, "x", 1));
-    assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
-    state(&s)->view.secret = 0;
-    state(&s)->view.editing = 1;
-    assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
-    state(&s)->view.editing = 0;
-    before = state(&s)->events;
-    session_scan_pause(&s);
-    session_scan_stop(&s);
-    /* A refresh belongs to the active adapter. The saved UI must retain
-     * its draft and receive neither kind of invalidation. */
-    assert(!state(&s)->access_changes && !state(&s)->board_changes);
-    session_board_refresh(&s);
-    assert(state(&s)->board_changes == 1 && !state(&s)->access_changes);
-    session_access_refresh(&s);
-    assert(state(&s)->board_changes == 1 && state(&s)->access_changes == 1);
-    assert(!first->access_changes && !first->board_changes &&
-           !strcmp(first->draft, "private to first"));
-    session_announce(&s, "hello");
-    session_notify(&s, MSG_ADMIN_NOTICE, 0, "hello");
-    session_mail_arrived(&s, 12);
-    session_mail_notify(&s, 12, 0, 1);
-    s.connection.zmodem_receive = 2;
-    session_transfer_receipt(&s, 17);
-    session_tick(&s, 50);
-    assert(session_line(&s, "hello", 5, 51));
-    session_door_finish(&s);
-    s.connection.zmodem = s.connection.zmodem_start = 1;
-    session_zmodem_finish(&s, 1, 4, 8, 0);
-    assert(state(&s)->events == before + 13 && first->events == old);
-    mail_preference_events(&s);
-    s.connection.zmodem = 1;
-    s.connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
-    assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
-    stale_personal_transfer(&s);
-    SessionTransferOwner owner = session_transfer_owner(&s);
-    SessionTransferOwner old_session = owner;
-    old_session.session = 76;
-    SessionTransferOwner old_epoch = owner;
-    old_epoch.epoch = 2;
-    SessionTransferOwner other_member = owner;
-    other_member.user = 11;
-    assert(!session_personal_received(&s, old_session, "old session", 11));
-    assert(!session_personal_received(&s, old_epoch, "old epoch", 9));
-    assert(!session_personal_received(&s, other_member, "other member", 12));
-    assert(!strcmp(state(&s)->draft, "private to second"));
-    assert(session_personal_received(&s, owner, "new personal file", 17));
-    session_zmodem_finish(&s, 1, 0, 0, 0);
-    assert(!session_personal_received(&s, owner, "late", 4));
-    assert(!strcmp(state(&s)->draft, "new personal file"));
-    s.connection.zmodem = 1;
-    s.connection.zmodem_receive = ZHOST_SEND_BINARY;
-    size_t length;
-    assert(!session_personal_received(&s, owner, "overwrite", 9));
-    assert(!session_personal_source(&s, old_session, &length));
-    assert(!session_personal_source(&s, other_member, &length));
-    assert(!session_personal_source(&s, old_epoch, &length));
-    const char *source = session_personal_source(&s, owner, &length);
-    assert(source && length == 3 && !memcmp(source, "a\0b", 3));
-    s.connection.zmodem = 0;
-    assert(!session_personal_source(&s, owner, &length));
+    check_active_events(&s, first, &event);
+    check_personal_transfer_owner(&s);
     char out[32];
     assert(session_notice(&s, SESSION_NOTICE_DOOR, 0, 0, 0, out, sizeof(out)) &&
            !strcmp(out, "test"));
     OperationRequest *q = calloc(1, sizeof(*q));
     OperationResult *r = calloc(1, sizeof(*r));
     assert(q && r);
-    assert(session_disconnect_preferences(&s, q) && q->user == 12 && q->user_epoch == 3);
-    q->user = 999;
-    q->user_epoch = 999;
-    q->op = 'P';
-    assert(session_submit(&s, q) == SESSION_OPERATION_ACCEPTED && requests == 1);
-    r->session = 78;
-    r->slot = 2;
-    r->auth = 9;
-    r->user_epoch = 4;
-    r->chat_admin = 1;
-    r->mail_notify_user = 9;
-    r->mail_notify_revision = 1;
-    r->mail_notify_deny = 1;
-    session_result(&s, r, 52);
-    assert(!s.core.mail_notify_deny && s.core.mail_notify_revision == 18);
-    assert(!delivered && s.core.user == 12 && s.ui_binding.states[0]);
-    r->session = 77;
-    session_result(&s, r, 53);
-    assert(s.core.mail_notify_deny && s.core.mail_notify_revision == 1);
-    assert(delivered == 1 && s.core.user == 9 && !s.ui_binding.states[0] && discarded == 1);
-    assert(registered_chat == 77 && registered_admin);
-    assert(session_ui_select(&s, "first") == SESSION_UI_SELECTED && !state(&s)->draft[0]);
-    strcpy(state(&s)->draft, "active member draft");
-    s.ui_binding.restore_pending = 1;
-    s.connection.connector_check =
-        (CheckTraversal){.active = 1, .finished = 1, .board = 1, .until = 1234};
-    s.connection.connector_check_user = s.core.user;
-    s.connection.connector_check_epoch = s.core.user_epoch;
-    assert(session_logout(&s) && !s.core.user && !s.ui_binding.states[1] && discarded == 2);
-    assert(!s.core.mail_notify_deny && !s.core.mail_notify_revision);
-    assert(!*state(&s)->draft && !registered_chat && !registered_admin);
-    assert(!s.connection.connector_check.active && !s.connection.connector_check.finished &&
-           !s.connection.connector_check.until && !s.connection.connector_check_user &&
-           !s.connection.connector_check_epoch);
-    assert(!s.ui_binding.restore_pending && !s.ui_binding.preferred[0] &&
-           !s.ui_binding.explicit_choice);
-    assert(!session_chat_event(&s, &event));
-    assert(session_ui_select(&s, "second") == SESSION_UI_SELECTED);
-    s.core.user = 9;
-    session_revoke(&s);
-    assert(!s.core.user && s.core.closing && !s.ui_binding.states[0] && revoked == 1);
-    session_dispose(&s);
-    assert(!s.ui_binding.state && !s.ui_binding.active && cleaned == 6);
-    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
-        assert(!s.ui_binding.states[i]);
-    session_dispose(&s);
-    assert(cleaned == 6); /* idempotent teardown */
-    config.count = 0;
-    assert(!session_init_ui(&s, io, 78, 0, 1, 1, 1, LANGUAGE_EN, &config));
-    assert(!s.core.active && !session_disconnect_preferences(&s, q));
-    session_dispose(&s);
-    config.count = 2;
-    for (unsigned mode = 0; mode < 5; mode++) {
-        config.policy = mode == 2 ? SESSION_UI_FIXED : SESSION_UI_MEMBERS;
-        config.allowed = mode == 3 ? 1 : 3;
-        assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
-        if (mode == 4) {
-            s.ui_binding.config.policy = SESSION_UI_ALL;
-            assert(session_ui_choose(&s, "first") == SESSION_UI_UNCHANGED);
-        }
-        memset(r, 0, sizeof(*r));
-        r->session = 77;
-        r->slot = 2;
-        r->auth = 12;
-        r->user_epoch = 3;
-        strcpy(r->ui_profile, mode == 1 ? "missing" : "second");
-        session_result(&s, r, 100);
-        assert(!strcmp(session_ui_name(&s), mode == 0 ? "second" : "first"));
-        assert(!strcmp(s.ui_binding.preferred,
-                       r->ui_profile)); /* restriction does not erase preference */
-        if (mode == 0) {
-            assert(session_ui_save_choice(&s, "second") && s.core.pending);
-            r->auth = 0;
-            r->feedback.ui_profile_saved = 1;
-            session_result(&s, r, 101);
-            assert(!s.core.pending && !strcmp(s.ui_binding.preferred, "second"));
-            choice_confirmation(&s, r);
-        }
-        session_chat_kick(&s);
-        assert(s.core.closing && !registered_chat && !session_core_matches(&s.core, r));
-        session_dispose(&s);
-    }
+    check_identity_replacement(&s, q, r);
+    check_logout_and_teardown(&s, &event);
+    check_profile_restoration(&s, io, &config, q, r);
     registration_limits(io);
     panel_rows();
     menu_layout();

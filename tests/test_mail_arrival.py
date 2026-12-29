@@ -1,6 +1,10 @@
 """Live private mail notifications and safe Telnet prompt restoration."""
 
-import pathlib, sys, tempfile, time, select
+import pathlib
+import sys
+import tempfile
+import time
+import select
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -22,7 +26,7 @@ def quiet(c):
 
 
 def send(c, target='bob'):
-    out = c.cmd('MAIL SEND ' + target + ' secret-title', b'Body > ')
+    c.cmd('MAIL SEND ' + target + ' secret-title', b'Body > ')
     c.cmd('secret-body', b'Body > ')
     assert b'saved and sent' in c.cmd('.', MP)
 

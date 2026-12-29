@@ -152,8 +152,9 @@ int session_impl_board_structure_command(Session *s, char *line) {
         }
         if (!*p && session_rtbbs_display_available(s) &&
             session_display_emit_menu(s, DISPLAY_ADMIN_BOARD_CASCADE,
-                                      &(DisplayMenuView){.admin_target = q.number}))
+                                      &(DisplayMenuView){.admin_target = q.number})) {
             return 1;
+        }
         if (strcmp(p, " CASCADE CONFIRM")) {
             session_impl_emit(s, "ERR command\r\n");
             return 1;

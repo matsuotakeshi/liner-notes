@@ -1,10 +1,15 @@
-import pathlib, sys, tempfile, subprocess, os, signal, struct
+import pathlib
+import sys
+import tempfile
+import subprocess
+import os
+import signal
+import struct
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD, unread
 from test_moderation import expect
 from test_preview import preview
-from test_ui import Menu
 from test_telnet import Client as TelnetClient
 
 

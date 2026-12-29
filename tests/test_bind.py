@@ -1,7 +1,6 @@
 """Explicit external IPv4 binding without changing the default listener."""
 
 import pathlib
-import socket
 import subprocess
 import sys
 import tempfile

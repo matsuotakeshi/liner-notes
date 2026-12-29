@@ -21,11 +21,13 @@ static void cleanup(void) {
 int session_display_configure(const SessionUiConfig *config, const char *standard,
                               const char *local) {
     const char *uis[SESSION_UI_MAX];
-    for (unsigned i = 0; i < config->count; i++)
+    for (unsigned i = 0; i < config->count; i++) {
         uis[i] = config->adapters[i]->name;
+    }
     int first = resources == NULL;
-    if (!display_resources_load(&resources, standard, local, uis, config->count))
+    if (!display_resources_load(&resources, standard, local, uis, config->count)) {
         return 0;
+    }
     if (first && atexit(cleanup)) {
         cleanup();
         return 0;
@@ -41,8 +43,9 @@ static void cleanup_stock(void) {
 void session_display_configure_stock(const char *program, int ansi) {
     /* Terminal policy applies even when there is no explicit resource root. */
     use_ansi = ansi;
-    if (display_resources_load_stock(&stock_menus, program) && atexit(cleanup_stock))
+    if (display_resources_load_stock(&stock_menus, program) && atexit(cleanup_stock)) {
         cleanup_stock();
+    }
 }
 
 static Language legacy_language(const char *code) {
@@ -75,18 +78,21 @@ void session_display_init_language(Session *s) {
 }
 
 int session_display_choose_language(Session *s, const char *tag, Language *legacy) {
-    if (!session_ui_snapshot(s).menu)
+    if (!session_ui_snapshot(s).menu) {
         return language_parse(tag, legacy);
-    if (!display_language_select(resources, tag, s->connection.display_language))
+    }
+    if (!display_language_select(resources, tag, s->connection.display_language)) {
         return 0;
+    }
     *legacy = legacy_language(s->connection.display_language);
     return 1;
 }
 
 const char *session_display_language(const Session *s, Language legacy) {
     const char *code = s->connection.display_language;
-    if (*code && legacy == legacy_language(code))
+    if (*code && legacy == legacy_language(code)) {
         return code;
+    }
     return language_code(legacy);
 }
 
@@ -99,8 +105,9 @@ int session_display_language_list(Session *s, const char *arg) {
     size_t count = display_language_list(resources, codes), used = 0;
     for (size_t i = 0; i < count; i++) {
         size_t length = strlen(codes[i]);
-        if (i)
+        if (i) {
             list[used++] = ' ';
+        }
         memcpy(list + used, codes[i], length);
         used += length;
     }
@@ -111,12 +118,14 @@ int session_display_language_list(Session *s, const char *arg) {
 }
 
 void session_display_restore_language(Session *s, const char *tag, Language *legacy) {
-    if (!*tag || !session_ui_snapshot(s).menu)
+    if (!*tag || !session_ui_snapshot(s).menu) {
         return;
+    }
     if (!session_display_choose_language(s, tag, legacy)) {
         session_display_init_language(s);
-        if (*default_language)
+        if (*default_language) {
             *legacy = legacy_language(default_language);
+        }
     }
 }
 
@@ -538,8 +547,9 @@ int session_display_announcement(const Session *s, MessageId id, uint32_t second
 int session_display_render_charset_notice(const Session *s, DisplayScreen screen, const char *codec,
                                           char *text, size_t capacity) {
     if (screen != DISPLAY_GUIDE_CHARSET_RESTORED &&
-        screen != DISPLAY_GUIDE_CHARSET_RESTORE_FAILED && screen != DISPLAY_GUIDE_CHARSET_RETRY)
+        screen != DISPLAY_GUIDE_CHARSET_RESTORE_FAILED && screen != DISPLAY_GUIDE_CHARSET_RETRY) {
         return 0;
+    }
     const SessionUiSnapshot ui = session_ui_snapshot(s);
     if (!ui.menu || session_binary_output(s) || session_uses_connector(s)) {
         return 0;
@@ -608,8 +618,9 @@ int session_display_emit_transfer(Session *s, DisplayScreen screen,
 
 int session_display_transfer_progress(const Session *s, unsigned percent, uint64_t bytes,
                                       uint64_t total, char *text, size_t capacity) {
-    if (!s->connection.zmodem || *s->connection.connector_token)
+    if (!s->connection.zmodem || *s->connection.connector_token) {
         return 0;
+    }
     const DisplayTransferView transfer = {.percent = percent, .bytes = bytes, .total = total};
     /* Runtime calls this only for the registration notice on the drained wire. */
     return render_menu(s, DISPLAY_TRANSFER_PROGRESS, &(DisplayMenuView){.transfer = &transfer}, 0,
@@ -620,8 +631,9 @@ int session_display_transfer_progress(const Session *s, unsigned percent, uint64
  * Suppressed notices produce no bytes on a protected stream. */
 int session_display_terminal_notice(const Session *s, SessionNotice kind, unsigned percent,
                                     uint64_t bytes, uint64_t total, char *out, size_t size) {
-    if (!size)
+    if (!size) {
         return 0;
+    }
     out[0] = 0;
     const SessionUiSnapshot ui = session_ui_snapshot(s);
     if (ui.secret || !notice_stream_available(s, kind)) {
@@ -710,8 +722,9 @@ int session_display_render_help(Session *s, DisplayScreen screen, int have_legac
 
 int session_display_emit_menu(Session *s, DisplayScreen screen, const DisplayMenuView *menu) {
     char text[DISPLAY_OUTPUT_MAX];
-    if (!session_display_render_menu(s, screen, menu, 1, text, sizeof(text)))
+    if (!session_display_render_menu(s, screen, menu, 1, text, sizeof(text))) {
         return 0;
+    }
     session_impl_queue_text(s, text);
     return 1;
 }
@@ -729,8 +742,9 @@ void session_display_registration(Session *s, const RegistrationReceipt *receipt
     DisplayScreen screen;
     switch (receipt->status) {
     case REG_ACTIVE:
-        if (!receipt->automatic)
+        if (!receipt->automatic) {
             return;
+        }
         screen = DISPLAY_GUIDE_REG_ACTIVE;
         break;
     case REG_PENDING:
@@ -757,10 +771,11 @@ void session_display_registration(Session *s, const RegistrationReceipt *receipt
     const DisplayMenuView view = {.issued_id = receipt->login};
     char text[DISPLAY_OUTPUT_MAX];
     int rendered = session_display_render_menu(s, screen, &view, 0, text, sizeof(text));
-    if (rendered)
+    if (rendered) {
         session_impl_queue_text(s, text);
-    else
+    } else {
         session_display_unavailable(s);
+    }
     /* Catalog validation guarantees the entire ID in every receipt.
      * Keep the typed login available even without a usable catalog. */
     if (!rendered && *receipt->login) {
@@ -782,12 +797,13 @@ void session_display_station(Session *s, DisplayScreen screen, const char *legac
     }
     char text[DISPLAY_OUTPUT_MAX];
     if (render_menu(s, screen, NULL, 1, 0, legacy ? MENU_CONFIGURED : MENU_ALL_RESOURCES, text,
-                    sizeof(text)))
+                    sizeof(text))) {
         session_impl_queue_text(s, text);
-    else if (legacy)
+    } else if (legacy) {
         session_impl_queue_text(s, legacy);
-    else if (screen == DISPLAY_SYSINFO)
+    } else if (screen == DISPLAY_SYSINFO) {
         session_display_unavailable(s);
+    }
 }
 
 void session_display_unavailable(Session *s) {
@@ -796,10 +812,11 @@ void session_display_unavailable(Session *s) {
 
 void session_display_wrapped_menu(Session *s, DisplayScreen screen, const DisplayMenuView *view) {
     char text[DISPLAY_OUTPUT_MAX];
-    if (session_display_render_menu(s, screen, view, 1, text, sizeof(text)))
+    if (session_display_render_menu(s, screen, view, 1, text, sizeof(text))) {
         session_menu_wrap(s, text);
-    else
+    } else {
         session_display_unavailable(s);
+    }
 }
 
 void session_display_menu_or_notice(Session *s, DisplayScreen screen, const DisplayMenuView *view) {

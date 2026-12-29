@@ -96,9 +96,11 @@ static int reserve_event(void) {
     return 1;
 }
 static Live *connection(uint32_t id) {
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
-        if (live[i].id == id)
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        if (live[i].id == id) {
             return &live[i];
+        }
+    }
     return NULL;
 }
 /* Summary rows precede connection events and must be in canonical form. */
@@ -314,37 +316,46 @@ int userlog_connect(int slot, const char *transport, uint64_t now) {
 }
 
 int userlog_update(int slot, uint32_t user, uint64_t now) {
-    if (!enabled)
+    if (!enabled) {
         return 1;
-    if (slot < 0 || slot >= CONNECTION_MAX || user > MEMBER_MAX)
+    }
+    if (slot < 0 || slot >= CONNECTION_MAX || user > MEMBER_MAX) {
         return 0;
+    }
     Live *l = &live[slot];
-    if (!l->id)
+    if (!l->id) {
         return 1;
+    }
     if (l->user != user) {
         if (l->user &&
-            !append('O', l, now >= l->start ? now - l->start : l->elapsed, NULL, l->user))
+            !append('O', l, now >= l->start ? now - l->start : l->elapsed, NULL, l->user)) {
             return 0;
+        }
         if (user) {
-            if (!append('L', l, 0, "", user))
+            if (!append('L', l, 0, "", user)) {
                 return 0;
+            }
             l->start = l->checkpoint = now;
         }
     } else if (user && now >= l->checkpoint && now - l->checkpoint >= 60000) {
-        if (!append('T', l, now - l->start, NULL, user))
+        if (!append('T', l, now - l->start, NULL, user)) {
             return 0;
+        }
         l->checkpoint = now;
     }
     return !journal.broken;
 }
 int userlog_disconnect(int slot, uint64_t now) {
-    if (!enabled)
+    if (!enabled) {
         return 1;
-    if (slot < 0 || slot >= CONNECTION_MAX)
+    }
+    if (slot < 0 || slot >= CONNECTION_MAX) {
         return 0;
+    }
     Live *l = &live[slot];
-    if (!l->id)
+    if (!l->id) {
         return 1;
+    }
     int ok = append('E', l, l->user && now >= l->start ? now - l->start : 0, NULL, l->user);
     return ok && userlog_maintain();
 }

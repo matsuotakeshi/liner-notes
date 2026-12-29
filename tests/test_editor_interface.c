@@ -41,8 +41,9 @@ static void draft_commands(void) {
         assert(q.kind == cases[i].kind);
         if (q.kind == DRAFT_MUTATION) {
             assert(q.operation == cases[i].op && q.line == cases[i].line);
-            if (cases[i].payload)
+            if (cases[i].payload) {
                 assert(!strcmp(q.text, cases[i].payload));
+            }
         }
     }
     assert(editor_command_word("/SAVE draft", "/SAVE"));
@@ -107,8 +108,9 @@ static void line_commands(void) {
         assert(q.kind == cases[i].kind);
         if (q.kind != LINE_INVALID && q.kind != LINE_HELP) {
             assert(q.first == cases[i].first && q.last == cases[i].last);
-            if (cases[i].query)
+            if (cases[i].query) {
                 assert(!strcmp(q.query, cases[i].query));
+            }
         }
     }
     assert(editor_line_command("E", 4, 0).first == 1);
@@ -127,8 +129,9 @@ typedef struct {
 static int write_line(void *context, const char *text) {
     Sink *s = context;
     s->calls++;
-    if (s->fail)
+    if (s->fail) {
         return 0;
+    }
     size_t n = strlen(text);
     assert(n < sizeof(s->bytes) - s->used);
     memcpy(s->bytes + s->used, text, n + 1);
@@ -156,8 +159,9 @@ static void views(void) {
     const char *expected =
         "DRAFT LINES 3\r\nTITLE Mixed\r\nLINE 1 alpha alpha\r\nLINE 2 Beta\r\nLINE 3 alpha\r\nEND DRAFT\r\n";
     assert(editor_view_draft(&d, out, sizeof(out)) == EDITOR_VIEW_OK && !strcmp(out, expected));
-    for (size_t cap = 1; cap <= strlen(expected); cap++)
+    for (size_t cap = 1; cap <= strlen(expected); cap++) {
         assert(editor_view_draft(&d, out, cap) == EDITOR_VIEW_CAPACITY && !*out);
+    }
     assert(editor_view_draft(&d, out, strlen(expected) + 1) == EDITOR_VIEW_OK);
     assert(editor_view_draft(&d, out, 0) == EDITOR_VIEW_CAPACITY);
     assert(editor_view_lines(&d, 2, 3, 1, out, sizeof(out)) == EDITOR_VIEW_OK &&

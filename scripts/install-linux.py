@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Install Linux programs/assets; preserve configuration and never start services."""
 
-import argparse, json, os, re, shlex, sys, tempfile
+import argparse
+import json
+import os
+import re
+import shlex
+import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -48,44 +48,43 @@ static void selection(void) {
     batch_reset(&b);
     BatchSelection zero = {0};
     assert(!memcmp(&b, &zero, sizeof(b)));
-    for (unsigned i = 1; i <= 16; i++)
+    for (unsigned i = 1; i <= 16; i++) {
         assert(batch_add(&b, i, 100));
+    }
     before = b;
     assert(!batch_add(&b, 17, 100) && !memcmp(&b, &before, sizeof(b)));
     BatchIds all = batch_ids(&b, 0);
     assert(all.count == 16 && all.ids[15] == 16);
 }
-/** Remove any position before, at or after the next copy, including a finished copy. */
-static void remove_during_copy(void) {
-    for (unsigned count = 1; count <= BATCH_CAPACITY; count++) {
-        for (unsigned cursor = 0; cursor <= count; cursor++) {
-            BatchSelection original = {0};
-            for (unsigned i = 0; i < count; i++) {
-                assert(batch_add_sized(&original, i + 1, BATCH_CAPACITY, 100 + i));
-                if (i % 2) {
-                    batch_downloaded(&original, i + 1);
-                }
-            }
-            uint32_t next;
-            assert(batch_copy_begin(&original, "dest", &next) == 1 && next == 1);
-            for (unsigned i = 0; i < cursor; i++) {
-                batch_copy_complete(&original);
-            }
-            for (unsigned removed = 0; removed < count; removed++) {
-                BatchSelection b = original;
-                batch_remove(&b, removed + 1);
-                assert(b.count == count - 1 && b.copy_at == cursor - (removed < cursor));
-                assert(!strcmp(b.copy_path, "dest"));
-                for (unsigned i = 0; i < b.count; i++) {
-                    unsigned old = i + (i >= removed);
-                    assert(b.ids[i] == old + 1 && b.sizes[i] == 100 + old);
-                    assert(b.done[i] == old % 2 && b.copied[i] == (old < cursor));
-                }
-                assert(!b.ids[b.count] && !b.sizes[b.count]);
-                assert(!b.done[b.count] && !b.copied[b.count]);
-            }
+static void remove_at_copy_cursor(unsigned count, unsigned cursor) {
+    BatchSelection original = {0};
+    for (unsigned i = 0; i < count; i++) {
+        assert(batch_add_sized(&original, i + 1, BATCH_CAPACITY, 100 + i));
+        if (i % 2) {
+            batch_downloaded(&original, i + 1);
         }
     }
+    uint32_t next;
+    assert(batch_copy_begin(&original, "dest", &next) == 1 && next == 1);
+    for (unsigned i = 0; i < cursor; i++) {
+        batch_copy_complete(&original);
+    }
+    for (unsigned removed = 0; removed < count; removed++) {
+        BatchSelection b = original;
+        batch_remove(&b, removed + 1);
+        assert(b.count == count - 1 && b.copy_at == cursor - (removed < cursor));
+        assert(!strcmp(b.copy_path, "dest"));
+        for (unsigned i = 0; i < b.count; i++) {
+            unsigned old = i + (i >= removed);
+            assert(b.ids[i] == old + 1 && b.sizes[i] == 100 + old);
+            assert(b.done[i] == old % 2 && b.copied[i] == (old < cursor));
+        }
+        assert(!b.ids[b.count] && !b.sizes[b.count]);
+        assert(!b.done[b.count] && !b.copied[b.count]);
+    }
+}
+
+static void duplicate_batch_ids(void) {
     /* Legacy input may repeat an ID. Refresh/remove the first, acknowledge all. */
     BatchSelection b = {0};
     batch_replace(&b, &(BatchIds){{5, 8, 5}, 3});
@@ -94,6 +93,16 @@ static void remove_during_copy(void) {
     assert(b.done[0] && !b.done[1] && b.done[2]);
     batch_remove(&b, 5);
     assert(b.count == 2 && b.ids[0] == 8 && b.ids[1] == 5 && b.done[1] && !b.sizes[1]);
+}
+
+/** Remove any position before, at or after the next copy, including a finished copy. */
+static void remove_during_copy(void) {
+    for (unsigned count = 1; count <= BATCH_CAPACITY; count++) {
+        for (unsigned cursor = 0; cursor <= count; cursor++) {
+            remove_at_copy_cursor(count, cursor);
+        }
+    }
+    duplicate_batch_ids();
 }
 
 static void transfer_and_copy(void) {
@@ -121,9 +130,10 @@ static void transfer_and_copy(void) {
     memset(long_path, 'p', 49);
     long_path[49] = 0;
     const char *bad[] = {"", long_path, "bad\npath", "bad\177path"};
-    for (unsigned i = 0; i < 4; i++)
+    for (unsigned i = 0; i < 4; i++) {
         assert(batch_copy_begin(&b, bad[i], &next) == -1 && !next &&
                !memcmp(&before, &b, sizeof(b)));
+    }
     assert(batch_copy_begin(&b, NULL, &next) == -1 && !next && !memcmp(&before, &b, sizeof(b)));
     BatchSelection boundary = b;
     assert(batch_copy_begin(&boundary, "\200\377", &next) == 1 && next == 1);
@@ -161,22 +171,25 @@ static void protocol(void) {
                  {" 1 1", 2},
                  {"1 2", 0},
                  {" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17", 16}};
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         assert(batch_response_ids(cases[i].input).count == cases[i].count);
+    }
     BatchIds partial = batch_response_ids(" 000001 2147483647 2147483648 5");
     assert(partial.count == 2 && partial.ids[0] == 1 && partial.ids[1] == 2147483647u);
     BatchIds ids = batch_response_ids(" 7 8 9");
     char out[192];
     assert(batch_format_ids(&ids, out, sizeof(out)) && !strcmp(out, "7,8,9"));
-    for (size_t n = 1; n <= 5; n++)
+    for (size_t n = 1; n <= 5; n++) {
         assert(!batch_format_ids(&ids, out, n) && !*out);
+    }
     assert(batch_format_ids(&ids, out, 6));
     assert(!batch_format_ids(&ids, out, 0));
     ids.count = 0;
     assert(batch_format_ids(&ids, out, 1) && !*out);
     ids.count = 16;
-    for (unsigned i = 0; i < 16; i++)
+    for (unsigned i = 0; i < 16; i++) {
         ids.ids[i] = UINT32_MAX;
+    }
     assert(batch_format_ids(&ids, out, sizeof(out)) && strlen(out) == 175);
     char attachments[176] = "previous";
     assert(!batch_format_attachments(ids.ids, 0, attachments, sizeof(attachments)));
@@ -247,18 +260,22 @@ static void completion_orders(void) {
      * IDs in original order, regardless of reverse/repeated completion. */
     for (unsigned mask = 0; mask < 65536; mask++) {
         BatchSelection b = {0};
-        for (unsigned n = 1; n <= 16; n++)
+        for (unsigned n = 1; n <= 16; n++) {
             assert(batch_add(&b, n, 16));
-        for (unsigned n = 16; n; n--)
+        }
+        for (unsigned n = 16; n; n--) {
             if (mask & (1u << (n - 1))) {
                 batch_downloaded(&b, n);
                 batch_downloaded(&b, n);
             }
+        }
         BatchIds pending = batch_ids(&b, 1);
         unsigned at = 0;
-        for (unsigned n = 1; n <= 16; n++)
-            if (!(mask & (1u << (n - 1))))
+        for (unsigned n = 1; n <= 16; n++) {
+            if (!(mask & (1u << (n - 1)))) {
                 assert(pending.ids[at++] == n);
+            }
+        }
         assert(at == pending.count);
         check_retry(&b, mask);
         assert(!batch_download_complete(&b, 0));

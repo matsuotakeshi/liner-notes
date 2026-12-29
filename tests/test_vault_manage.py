@@ -1,9 +1,14 @@
-import pathlib, sys, tempfile, subprocess, hashlib, struct, datetime
+import pathlib
+import sys
+import tempfile
+import subprocess
+import hashlib
+import struct
+import datetime
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_notes import page
-from test_vault_catalog import run as old_catalog
 from test_telnet import Client as Telnet
 
 

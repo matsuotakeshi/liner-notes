@@ -1,12 +1,18 @@
 """Persistent per-member arrival settings, multi-session propagation and journal failures."""
 
-import pathlib, sys, tempfile, subprocess, struct, os, signal
+import pathlib
+import sys
+import tempfile
+import subprocess
+import struct
+import os
+import signal
 import socket
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_talk import command
-from test_mail_arrival import send, notice, quiet, EN, JA, MP
+from test_mail_arrival import send, notice, quiet, JA, MP
 from test_telnet import Client as Telnet, disconnected
 
 

@@ -1,7 +1,10 @@
 """Real resume checker can be rerun, and failed validation preserves its receipt."""
 
 from pathlib import Path
-import json, subprocess, sys, tempfile
+import json
+import subprocess
+import sys
+import tempfile
 
 receiver, sender = sys.argv[1:]
 tool = Path(__file__).resolve().parents[1] / 'ports/test-resume.py'

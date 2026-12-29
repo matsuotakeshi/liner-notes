@@ -30,16 +30,19 @@ GatherEffect gather_flow_input(GatherFlow *g, GatherInput input, const char *tex
         return input == GATHER_INPUT_NEXT ? GATHER_NEXT_PAGE : GATHER_NO_EFFECT;
     }
     if (input != GATHER_INPUT_FINISH) {
-        if (!valid)
+        if (!valid) {
             return GATHER_INVALID;
+        }
         size_t used = strlen(body), size = strlen(text);
-        if (used >= capacity || capacity - used < 3 || size > capacity - used - 3)
+        if (used >= capacity || capacity - used < 3 || size > capacity - used - 3) {
             return GATHER_INVALID;
+        }
         memcpy(body + used, text, size);
         memcpy(body + used + size, "\r\n", 3);
         g->lines++;
-        if (g->lines < 10)
+        if (g->lines < 10) {
             return GATHER_NO_EFFECT;
+        }
     }
     if (!g->lines) {
         g->mode = 0;
@@ -48,8 +51,9 @@ GatherEffect gather_flow_input(GatherFlow *g, GatherInput input, const char *tex
     return GATHER_POST;
 }
 GatherEffect gather_flow_complete(GatherFlow *g, GatherResponse response, uint32_t next) {
-    if (!g->pending)
+    if (!g->pending) {
         return GATHER_NO_EFFECT;
+    }
     int mode = g->pending;
     g->pending = 0;
     if (response == GATHER_RESPONSE_PAGE) {
@@ -68,22 +72,27 @@ int sysop_mail_ready(const SysopMailFlow *m, uint64_t now) {
     return now >= m->after;
 }
 int sysop_mail_title_valid(const char *title) {
-    if (!title || !*title || strlen(title) > 80)
+    if (!title || !*title || strlen(title) > 80) {
         return 0;
-    for (const unsigned char *p = (const unsigned char *)title; *p; p++)
-        if (*p < 32 || *p == 127)
+    }
+    for (const unsigned char *p = (const unsigned char *)title; *p; p++) {
+        if (*p < 32 || *p == 127) {
             return 0;
+        }
+    }
     return 1;
 }
 void sysop_mail_submitted(SysopMailFlow *m, int accepted) {
     m->pending = !!accepted;
 }
 SysopMailEffect sysop_mail_complete(SysopMailFlow *m, int sent, uint64_t now) {
-    if (!m->pending)
+    if (!m->pending) {
         return SYSOP_MAIL_NONE;
+    }
     m->pending = 0;
-    if (!sent)
+    if (!sent) {
         return SYSOP_MAIL_RETRY;
+    }
     m->after = now + 30000;
     return SYSOP_MAIL_SENT;
 }

@@ -4,7 +4,15 @@ Only for the disposable host seeded by test_rpm_systemd.py. Changes its test
 configuration, keeps originals, and never connects to an external peer.
 """
 
-import argparse, asyncio, json, os, pwd, grp, shutil, subprocess, sys, time
+import argparse
+import asyncio
+import json
+import os
+import pwd
+import grp
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 import aiohttp
 

@@ -1,5 +1,10 @@
 from pathlib import Path
-import sys, tempfile, subprocess, time, sqlite3, os
+import sys
+import tempfile
+import subprocess
+import time
+import sqlite3
+import os
 from test_board import Server, read, post
 from test_runtime import Client
 from test_members import auth

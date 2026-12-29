@@ -20,8 +20,9 @@ static int member_key_allowed(const char *path, uint32_t id, const char *hash) {
     return 0;
 #else
     int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
+    }
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > 1024 * 1024 || (st.st_mode & 022) ||
         (st.st_uid != 0 && st.st_uid != geteuid())) {
@@ -41,10 +42,12 @@ static int member_key_allowed(const char *path, uint32_t id, const char *hash) {
             break;
         }
         char *p = line;
-        while (*p == ' ' || *p == '\t')
+        while (*p == ' ' || *p == '\t') {
             p++;
-        if (!*p || *p == '#' || *p == '\n' || *p == '\r')
+        }
+        if (!*p || *p == '#' || *p == '\n' || *p == '\r') {
             continue;
+        }
         if (*p < '1' || *p > '9') {
             valid = 0;
             break;
@@ -56,25 +59,29 @@ static int member_key_allowed(const char *path, uint32_t id, const char *hash) {
             break;
         }
         p = end;
-        while (*p == ' ' || *p == '\t')
+        while (*p == ' ' || *p == '\t') {
             p++;
+        }
         size_t len = strcspn(p, " \t\r\n");
         if (len != 64 || !hex_lower_valid_span(p, len)) {
             valid = 0;
             break;
         }
         end = p + len;
-        while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n')
+        while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') {
             end++;
+        }
         if (*end && *end != '#') {
             valid = 0;
             break;
         }
-        if (n == id && !memcmp(p, hash, 64))
+        if (n == id && !memcmp(p, hash, 64)) {
             allowed = 1;
+        }
     }
-    if (ferror(f))
+    if (ferror(f)) {
         valid = 0;
+    }
     fclose(f);
     return valid && allowed;
 #endif

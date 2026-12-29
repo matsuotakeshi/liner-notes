@@ -5,7 +5,20 @@ Uses a loopback Telnet listener; no account, password or application data is
 persisted here. One process owns one device. Binary payloads are not inspected.
 """
 
-import argparse, contextlib, fcntl, ipaddress, logging, os, select, signal, socket, stat, struct, sys, termios, time
+import argparse
+import contextlib
+import fcntl
+import ipaddress
+import logging
+import os
+import select
+import signal
+import socket
+import stat
+import struct
+import sys
+import termios
+import time
 
 LIMIT = 131072
 

@@ -22,12 +22,15 @@ int big_model_date(const char *value, uint64_t *since) {
 }
 
 int big_model_telegram_valid(const char *text) {
-    if (!chat_core_text_valid(text))
+    if (!chat_core_text_valid(text)) {
         return 0;
+    }
     unsigned length = 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
-        if ((*p & 0xc0) != 0x80 && ++length > 21)
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if ((*p & 0xc0) != 0x80 && ++length > 21) {
             return 0;
+        }
+    }
     return 1;
 }
 

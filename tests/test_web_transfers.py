@@ -1,6 +1,15 @@
 """Large HTTP transfers and recovery against a disposable real BBS."""
 
-import asyncio, base64, hashlib, json, os, socket, subprocess, sys, tempfile, time
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 import aiohttp
 from aiohttp import web
@@ -56,7 +65,9 @@ async def exercise(server, root, fixture):
             assert r.status == 200, await r.text()
             return await r.json()
 
-    encode = lambda x: base64.b64encode(x.encode()).decode()
+    def encode(x):
+        return base64.b64encode(x.encode()).decode()
+
     headers = {
         'X-File-Name': encode('resume.bin'),
         'X-File-Description': encode('HTTP transfer regression'),

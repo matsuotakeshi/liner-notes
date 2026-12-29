@@ -53,8 +53,9 @@ int batch_format_attachments(const uint32_t *ids, unsigned count, char *out, siz
 int batch_download_receipt(const char *text, uint32_t *id) {
     unsigned value = 0;
     *id = 0;
-    if (sscanf(text, "DOWNLOADED %u", &value) != 1)
+    if (sscanf(text, "DOWNLOADED %u", &value) != 1) {
         return 0;
+    }
     *id = value;
     return 1;
 }

@@ -36,14 +36,63 @@ SessionOperationStatus session_submit_owned(Session *s, OperationRequest *q) {
     return status;
 }
 
+int session_ui_allocate(Session *s, unsigned index) {
+    if (index >= s->ui_binding.config.count) {
+        return 0;
+    }
+    if (!s->ui_binding.states[index]) {
+        s->ui_binding.states[index] = calloc(1, s->ui_binding.config.adapters[index]->state_size);
+    }
+    if (!s->ui_binding.state) {
+        s->ui_binding.state = s->ui_binding.states[index];
+    }
+    return s->ui_binding.states[index] != NULL;
+}
+
+/* Cleanup runs with the binding of the adapter that owns each saved state. */
+static void dispose_state(Session *s, unsigned index) {
+    if (!s->ui_binding.states[index]) {
+        return;
+    }
+    const SessionUiAdapter *active = s->ui_binding.active;
+    void *state = s->ui_binding.state;
+    s->ui_binding.active = s->ui_binding.config.adapters[index];
+    s->ui_binding.state = s->ui_binding.states[index];
+    int current = s->ui_binding.state == state;
+    s->ui_binding.active->cleanup(s, current ? 0 : 2, 0);
+    OPENSSL_cleanse(s->ui_binding.state, s->ui_binding.active->state_size);
+    free(s->ui_binding.state);
+    s->ui_binding.states[index] = NULL;
+    s->ui_binding.active = active;
+    s->ui_binding.state = current ? NULL : state;
+}
+
+void session_ui_discard_inactive(Session *s) {
+    for (unsigned i = 0; i < s->ui_binding.config.count; i++) {
+        if (s->ui_binding.states[i] != s->ui_binding.state) {
+            dispose_state(s, i);
+        }
+    }
+}
+
+void session_ui_dispose(Session *s) {
+    for (unsigned i = 0; i < s->ui_binding.config.count; i++) {
+        dispose_state(s, i);
+    }
+    s->ui_binding.state = NULL;
+    s->ui_binding.active = NULL;
+}
+
 int session_init_ui(Session *s, SessionIO io, unsigned long id, int slot, int boards, int members,
                     int menu, Language language, const SessionUiConfig *config) {
     SessionUiConfig defaults = session_ui_default();
-    if (!config)
+    if (!config) {
         config = &defaults;
+    }
     memset(s, 0, sizeof(*s));
-    if (!session_ui_config_valid(config) || !io.write)
+    if (!session_ui_config_valid(config) || !io.write) {
         return 0;
+    }
     s->ui_binding.config = *config;
     s->ui_binding.active = config->adapters[config->default_index];
     s->connection.io = io;
@@ -69,8 +118,9 @@ void session_init(Session *s, SessionIO io, unsigned long id, int slot, int boar
 void session_dispose(Session *s) {
     connector_block_clear(&s->connection.connector_block);
     session_core_abort(&s->core);
-    if (s->ui_binding.state)
+    if (s->ui_binding.state) {
         chat_disconnect(s->core.id);
+    }
     session_ui_dispose(s);
     OPENSSL_cleanse(s, sizeof(*s));
 }
@@ -85,8 +135,9 @@ int session_secret(const Session *s) {
 }
 
 int session_line(Session *s, const char *text, size_t size, uint64_t now) {
-    if (!session_ready(s))
+    if (!session_ready(s)) {
         return 0;
+    }
     if (size > ln_limit("INPUT", INPUT_LINE_MAX) || memchr(text, 0, size)) {
         session_abort(s);
         return 0;
@@ -109,8 +160,9 @@ int session_line(Session *s, const char *text, size_t size, uint64_t now) {
 }
 
 void session_key(Session *s, unsigned char key, uint64_t now) {
-    if (!session_ready(s) || !session_keys(s))
+    if (!session_ready(s) || !session_keys(s)) {
         return;
+    }
     s->core.now = now;
     s->ui_binding.active->key(s, key);
 }
@@ -123,20 +175,25 @@ void session_revoke(Session *s) {
     chat_disconnect(s->core.id);
     board_conference_session(s->core.slot, 0, 0, 0);
     session_ui_discard_inactive(s);
-    if (s->ui_binding.active && s->ui_binding.state)
+    if (s->ui_binding.active && s->ui_binding.state) {
         s->ui_binding.active->cleanup(s, 1, notify && !transport);
-    if (transport)
+    }
+    if (transport) {
         session_abort(s);
+    }
 }
 int session_logout(Session *s) {
-    if (!session_core_logout(&s->core))
+    if (!session_core_logout(&s->core)) {
         return 0;
+    }
     session_display_init_theme(s);
-    if (s->connection.restore_charset)
+    if (s->connection.restore_charset) {
         s->connection.restore_charset(s->connection.io.context, CHARSET_UNSET);
+    }
     chat_disconnect(s->core.id);
-    if (s->ui_binding.state)
+    if (s->ui_binding.state) {
         s->ui_binding.active->cleanup(s, SESSION_UI_LOGOUT, 0);
+    }
     s->connection.connector_check = (CheckTraversal){0};
     s->connection.connector_check_user = 0;
     s->connection.connector_check_epoch = 0;
@@ -155,13 +212,15 @@ void session_impl_binary_frame(Session *s, unsigned char kind, const void *data,
         session_abort(s);
         return;
     }
-    if (!s->connection.io.write(s->connection.io.context, (char *)frame, written))
+    if (!s->connection.io.write(s->connection.io.context, (char *)frame, written)) {
         session_abort(s);
+    }
 }
 
 void session_impl_queue_text(Session *s, const char *text) {
-    if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text)))
+    if (s->core.active && !s->connection.io.write(s->connection.io.context, text, strlen(text))) {
         session_abort(s);
+    }
 }
 
 void session_send_probe(Session *s) {

@@ -13,7 +13,8 @@ from test_mail import listing, read
 from test_stage58 import cmd
 from test_talk import command
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / "scripts"))
 from transfer_connectors import MailConnector, RemoteError
 

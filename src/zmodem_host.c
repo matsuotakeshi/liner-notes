@@ -125,8 +125,9 @@ int zhost_pending(void) {
     return active != 0;
 }
 int zhost_control_fd(const ZHost *h) {
-    if (!h || h->waiting || h->control_eof || (h->done && !h->personal))
+    if (!h || h->waiting || h->control_eof || (h->done && !h->personal)) {
         return -1;
+    }
     return h->control;
 }
 static uint64_t clock_now;
@@ -306,19 +307,23 @@ int zhost_room(ZHost *h) {
     return h->input_size < sizeof(h->input);
 }
 int zhost_input(ZHost *h, unsigned char byte) {
-    if (h->input_size == sizeof(h->input))
+    if (h->input_size == sizeof(h->input)) {
         return 0;
+    }
     h->input[h->input_size++] = byte;
     return 1;
 }
 static int flush(int fd, void *buffer, size_t *size) {
-    if (!*size)
+    if (!*size) {
         return 1;
+    }
     ssize_t n = write(fd, buffer, *size);
-    if (n < 0)
+    if (n < 0) {
         return again();
-    if (!n)
+    }
+    if (!n) {
         return 0;
+    }
     memmove(buffer, (char *)buffer + n, *size - (size_t)n);
     *size -= (size_t)n;
     return 1;
@@ -330,8 +335,9 @@ void zhost_submitted(ZHost *h) {
     h->waiting = 2;
 }
 int zhost_answer(ZHost *h, const char *text) {
-    if (h->waiting != 2 || h->answer_size || strlen(text) >= sizeof(h->answer))
+    if (h->waiting != 2 || h->answer_size || strlen(text) >= sizeof(h->answer)) {
         return 0;
+    }
     strcpy(h->answer, text);
     h->answer_size = strlen(text);
     h->waiting = 0;
@@ -342,8 +348,9 @@ int zhost_answer(ZHost *h, const char *text) {
  * No file name, offset or member identifier is accepted from it. */
 int zhost_personal_source(ZHost *h, const char *data, size_t size) {
     if (!h || h->personal != ZHOST_SEND_BINARY || h->source_ready || !data ||
-        size > ZHOST_PERSONAL_MAX)
+        size > ZHOST_PERSONAL_MAX) {
         return 0;
+    }
     memcpy(h->payload, data, size);
     h->personal_size = size;
     h->source_ready = 1;
@@ -353,8 +360,9 @@ int zhost_personal_source(ZHost *h, const char *data, size_t size) {
 static int personal_next(ZHost *h) {
     enum { CHUNK_BYTES = 500 };
     _Static_assert(5 + 2 * CHUNK_BYTES + 1 <= sizeof(h->answer), "personal DATA frame");
-    if (h->personal != ZHOST_SEND_BINARY || !h->source_ready || h->source_end || h->answer_size)
+    if (h->personal != ZHOST_SEND_BINARY || !h->source_ready || h->source_end || h->answer_size) {
         return 0;
+    }
     if (h->sent == h->personal_size) {
         memcpy(h->answer, "END\n", 4);
         h->answer_size = 4;
@@ -378,8 +386,9 @@ static int personal_next(ZHost *h) {
 static int personal_chunk(ZHost *h) {
     size_t length = h->command_size - 6;
     if (!zhost_personal_receive(h->personal) || !length || length % 2 ||
-        length / 2 > ZHOST_PERSONAL_MAX - h->personal_size)
+        length / 2 > ZHOST_PERSONAL_MAX - h->personal_size) {
         return 0;
+    }
     for (size_t i = 6; i < h->command_size; i += 2) {
         int byte = hex_lower_decode_byte(h->command + i);
         if (byte < 0 || (h->personal == ZHOST_RECEIVE_PERSONAL && byte == 0)) {
@@ -541,28 +550,34 @@ int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_
                uint64_t now) {
     if (!h->exited) {
         pid_t p = waitpid(h->pid, &h->status, WNOHANG);
-        if (p == h->pid)
+        if (p == h->pid) {
             h->exited = 1;
-        else if (p < 0 && errno != EINTR)
+        } else if (p < 0 && errno != EINTR) {
             return -1;
+        }
     }
     size_t pending_input = h->input_size;
-    if (!h->exited && !flush(h->wire, h->input, &h->input_size))
+    if (!h->exited && !flush(h->wire, h->input, &h->input_size)) {
         return -1;
-    if (h->input_size < pending_input)
+    }
+    if (h->input_size < pending_input) {
         h->started = now;
-    if (!flush(h->control, h->answer, &h->answer_size))
+    }
+    if (!flush(h->control, h->answer, &h->answer_size)) {
         return -1;
+    }
     unsigned char data[1024];
     ssize_t n = read(h->wire, data, sizeof(data));
     if (n > 0) {
         h->started = now;
-        if (!write_bytes(context, data, (size_t)n))
+        if (!write_bytes(context, data, (size_t)n)) {
             return -1;
-    } else if (!n)
+        }
+    } else if (!n) {
         h->eof = 1;
-    else if (!again())
+    } else if (!again()) {
         return -1;
+    }
     h->wire_drained = n <= 0;
     if (zhost_control_fd(h) >= 0 && !pump_control(h, now)) {
         return -1;
@@ -571,15 +586,18 @@ int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_
         h->receipt.recovery = TRANSFER_RECOVERY_TIMEOUT;
         return -1;
     }
-    if (!h->exited || !h->eof)
+    if (!h->exited || !h->eof) {
         return 0;
-    if (h->waiting)
-        return -1; /* The helper exited with an unanswered request. */
+    }
+    if (h->waiting) {
+        return -1;
+    } /* The helper exited with an unanswered request. */
     /* Wire EOF does not drain the separate control socket. A progress record
      * can consume this pump iteration while the final receipt is still queued.
      * Personal transfers also check for unexpected bytes after their receipt. */
-    if (!h->control_eof && (!h->done || h->personal))
+    if (!h->control_eof && (!h->done || h->personal)) {
         return 0;
+    }
     int ok = h->done == 1 && WIFEXITED(h->status) && WEXITSTATUS(h->status) == 0;
     h->personal_ok = zhost_personal_receive(h->personal) && ok;
     return ok ? 1 : -1;
@@ -592,30 +610,34 @@ ZHostReceipt zhost_receipt(const ZHost *host) {
     return host ? host->receipt : (ZHostReceipt){0};
 }
 int zhost_progress(ZHost *h, uint64_t *bytes, uint64_t *total) {
-    if (!h || !h->progress || !h->wire_drained)
+    if (!h || !h->progress || !h->wire_drained) {
         return 0;
+    }
     *bytes = h->progress_bytes;
     *total = h->progress_total;
     h->progress = 0;
     return 1;
 }
 void zhost_stop(ZHost *h) {
-    if (!h)
+    if (!h) {
         return;
+    }
     close(h->wire);
     close(h->control);
     if (h->exited) {
         kill(-h->pid, SIGKILL);
-        if (active)
+        if (active) {
             active--;
+        }
     } else {
         kill(-h->pid, SIGTERM);
-        for (int i = 0; i < ZMODEM_MAX; i++)
+        for (int i = 0; i < ZMODEM_MAX; i++) {
             if (!retired[i].pid) {
                 retired[i].pid = h->pid;
                 retired[i].at = clock_now;
                 break;
             }
+        }
     }
     OPENSSL_cleanse(h, sizeof(*h) + (h->personal ? ZHOST_PERSONAL_MAX + 1u : 0));
     free(h);

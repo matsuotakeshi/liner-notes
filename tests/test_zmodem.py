@@ -18,7 +18,7 @@ from test_members import auth, PASSWORD
 from test_zmodem_workflows import fails
 from transfer_connectors import LineConnector
 import vault_zmodem as gateway
-from zmodem_connector import ZmodemProcess, TransferFailure
+from zmodem_connector import ZmodemProcess
 from transfer_terminal_fixture import terminal_baseline, assert_timeout_cleanup
 
 
@@ -220,7 +220,7 @@ def run(binary, ctl, receiver, sender):
             assert not spool_contents(spool)
             journal = (vault / 'index.dat').read_bytes()
             # Timeout restores terminal flags and reaps the receiver process.
-            import pty, termios
+            import pty
 
             master, slave = pty.openpty()
             before = terminal_baseline(slave)
