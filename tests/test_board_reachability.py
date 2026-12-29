@@ -104,7 +104,9 @@ def tree(client, profile):
 
 
 def erika_tree(client, message):
-    numbered = lambda page: [int(n) for n in re.findall(rb"(?m)^\[[1-8]\].* \(#([0-9]+)\)", page)]
+    def numbered(page):
+        return [int(n) for n in re.findall(rb"(?m)^\[[1-8]\].* \(#([0-9]+)\)", page)]
+
     root = client.cmd("BM", b"BOARD> ")
     assert numbered(root) == [1, 6, 12, 14, 15, 16], root
     assert b"+ General" in root and all(name not in root for name in PRIVATE), root

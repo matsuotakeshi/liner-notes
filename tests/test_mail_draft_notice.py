@@ -40,7 +40,10 @@ def run(binary):
             a.close()
             b.close()
             s.close()
-        snapshot = lambda: tuple(f.read_bytes() for f in [data, members, p / 'members.mail'])
+
+        def snapshot():
+            return tuple(f.read_bytes() for f in [data, members, p / 'members.mail'])
+
         before = snapshot()
         s = Server(binary, data, members=members, menu=True, language='ja')
         a = Menu(s.port)

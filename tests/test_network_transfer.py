@@ -62,7 +62,9 @@ def run(binary, ctl):
         empty_hash = hashlib.sha256(b'').hexdigest()
         s = Server(binary, data, **args, menu=True, telnet=True)
         admin = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
-        connect = lambda user: LineConnector('127.0.0.1', s.port, user, PASSWORD)
+
+        def connect(user):
+            return LineConnector('127.0.0.1', s.port, user, PASSWORD)
 
         def send(path=state, **kwargs):
             return uploader.upload('127.0.0.1', s.port, 'bob', PASSWORD, source, path, **kwargs)

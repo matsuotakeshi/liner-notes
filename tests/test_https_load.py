@@ -201,7 +201,9 @@ async def exercise(a):
                 await asyncio.sleep(0.25)
 
         monitor = asyncio.create_task(monitoring())
-        encode = lambda s: base64.b64encode(s.encode()).decode()
+
+        def encode(s):
+            return base64.b64encode(s.encode()).decode()
 
         async def upload(i, c):
             t = time.monotonic()

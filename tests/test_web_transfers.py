@@ -65,7 +65,9 @@ async def exercise(server, root, fixture):
             assert r.status == 200, await r.text()
             return await r.json()
 
-    encode = lambda x: base64.b64encode(x.encode()).decode()
+    def encode(x):
+        return base64.b64encode(x.encode()).decode()
+
     headers = {
         'X-File-Name': encode('resume.bin'),
         'X-File-Description': encode('HTTP transfer regression'),

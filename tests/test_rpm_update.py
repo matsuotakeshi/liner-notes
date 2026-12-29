@@ -25,9 +25,14 @@ assets += [
     )
     if p.exists()
 ]
-pid = lambda: subprocess.check_output(
-    ['systemctl', 'show', 'liner-notes', '--property=MainPID', '--value'], text=True
-).strip()
+
+
+def pid():
+    return subprocess.check_output(
+        ['systemctl', 'show', 'liner-notes', '--property=MainPID', '--value'], text=True
+    ).strip()
+
+
 if a.phase == 'prepare':
     if a.record.exists():
         raise SystemExit('Do not overwrite an existing update record')

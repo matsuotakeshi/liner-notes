@@ -57,15 +57,17 @@ from cryptography.hazmat.primitives.serialization import (
 
 
 def release():
-    packages = lambda extension: {
-        n: {
-            'filename': n + '-0.75-1.' + extension,
-            'sha256': 'a' * 64,
-            'size': 1,
-            'version': '0.75-1',
+    def packages(extension):
+        return {
+            n: {
+                'filename': n + '-0.75-1.' + extension,
+                'sha256': 'a' * 64,
+                'size': 1,
+                'version': '0.75-1',
+            }
+            for n in ('liner-notes', 'liner-notes-web', 'liner-notes-link')
         }
-        for n in ('liner-notes', 'liner-notes-web', 'liner-notes-link')
-    }
+
     return {
         'schema': 1,
         'source_sha': 'b' * 40,

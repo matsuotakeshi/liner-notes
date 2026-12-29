@@ -18,7 +18,10 @@ async def run(server):
     a = await Bridge('127.0.0.1', server.port).open()
     b = await Bridge('127.0.0.1', server.port).open()
     guest = await Bridge('127.0.0.1', server.port).open()
-    enc = lambda data: base64.b64encode(data).decode()
+
+    def enc(data):
+        return base64.b64encode(data).decode()
+
     data = bytes(range(256)) * 256 + b'x'
     digest = hashlib.sha256(data).hexdigest()
     try:

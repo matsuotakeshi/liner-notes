@@ -26,7 +26,10 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 class Mirror(unittest.TestCase):
     def test_preserves_every_non_uri_line_and_is_idempotent(self):
         actual = mirror.rewrite_sources(SOURCE)
-        unchanged = lambda s: [line for line in s.splitlines() if not line.startswith('URIs:')]
+
+        def unchanged(s):
+            return [line for line in s.splitlines() if not line.startswith('URIs:')]
+
         self.assertEqual(unchanged(actual), unchanged(SOURCE))
         self.assertEqual(actual.count('URIs: ' + mirror.MIRROR), 2)
         self.assertEqual(mirror.rewrite_sources(actual), actual)

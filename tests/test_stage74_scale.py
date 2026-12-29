@@ -20,7 +20,10 @@ with tempfile.TemporaryDirectory(prefix='ln74-scale-') as tmp:
     origins = {
         n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)
     }
-    peers = lambda n: {k: v for k, v in origins.items() if k != n}
+
+    def peers(n):
+        return {k: v for k, v in origins.items() if k != n}
+
     before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     t = time.monotonic()
     a = Store(p / 'a', keys[0], origins, peers(ids[0]), max_bytes=1024**3)

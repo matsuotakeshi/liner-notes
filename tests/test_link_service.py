@@ -120,7 +120,10 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             cfg = d / 'link.toml'
             configs.append(cfg)
             other = dirs[1 - i]
-            q = lambda x: json.dumps(str(x))
+
+            def q(x):
+                return json.dumps(str(x))
+
             cfg.write_text(
                 f'''[node]
 identity = {q(d / 'identity')}

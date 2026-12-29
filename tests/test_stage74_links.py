@@ -21,7 +21,10 @@ class Checkpoints(unittest.TestCase):
                 n: dict(public=public_bytes(k.public_key()), boards={board})
                 for n, k in zip(ids, keys)
             }
-            peers = lambda n: {k: v for k, v in origins.items() if k != n}
+
+            def peers(n):
+                return {k: v for k, v in origins.items() if k != n}
+
             a = Store(root / 'a', keys[0], origins, peers(ids[0]))
             b = Store(root / 'b', keys[1], origins, peers(ids[1]))
             secret = 'REMOVED-BODY-74-MUST-NOT-SURVIVE'
