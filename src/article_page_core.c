@@ -631,7 +631,7 @@ static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board,
     }
     if (thread) {
         ArticleMetadata article;
-        if (!article_repository_find(thread, &article) || article.board != board) {
+        if (!article_find_on_board(board, thread, &article)) {
             return ARTICLE_NOT_FOUND;
         }
         root = article.root;

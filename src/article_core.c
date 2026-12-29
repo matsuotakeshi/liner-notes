@@ -76,7 +76,7 @@ ArticleOutcome article_check_selection(const ArticleActor *actor, uint32_t board
     }
     if (selection == ARTICLE_SELECT_REQUIRED || (selection != ARTICLE_SELECT_BOARD && id)) {
         ArticleMetadata item;
-        if (!article_repository_find(id, &item) || item.board != board) {
+        if (!article_find_on_board(board, id, &item)) {
             return ARTICLE_NOT_FOUND;
         }
         /* Explicit marks historically reject hidden targets before the login
@@ -261,8 +261,7 @@ static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board
         return ARTICLE_STORAGE;
     }
     ArticleMetadata source;
-    if (!current || current > count || !article_repository_find(current, &source) ||
-        source.board != board) {
+    if (!current || current > count || !article_find_on_board(board, current, &source)) {
         return ARTICLE_NOT_FOUND;
     }
     uint32_t target = related_id(&source, direction);
@@ -270,7 +269,7 @@ static ArticleOutcome navigate_article(const ArticleActor *actor, uint32_t board
     for (uint32_t visited = 0; target; visited++) {
         ArticleMetadata article;
         if (visited >= count || target == current || target > count ||
-            !article_repository_find(target, &article) || article.board != board ||
+            !article_find_on_board(board, target, &article) ||
             (direction != ARTICLE_PARENT && article.parent != parent)) {
             return ARTICLE_STORAGE;
         }
@@ -312,7 +311,7 @@ typedef enum { THREAD_TREE, THREAD_INDEX } ThreadView;
 static ArticleOutcome thread_entry(ThreadWalk *walk, ThreadView view, uint32_t root, uint32_t id,
                                    ArticleMetadata *article) {
     if (++walk->visited > walk->count || id > walk->count ||
-        !article_repository_find(id, article) || article->board != walk->board ||
+        !article_find_on_board(walk->board, id, article) ||
         article->root != root) {
         return ARTICLE_STORAGE;
     }
@@ -335,7 +334,7 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
         return ARTICLE_STORAGE;
     }
     ArticleMetadata article;
-    if (!article_repository_find(target, &article) || article.board != board) {
+    if (!article_find_on_board(board, target, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     uint32_t root = article.root;
@@ -390,7 +389,7 @@ static ArticleOutcome mark_seen(const ArticleActor *actor, uint32_t board, uint3
         return result;
     }
     ArticleMetadata article;
-    if (!article_repository_find(id, &article) || article.board != board) {
+    if (!article_find_on_board(board, id, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     result = article_require_visible(id);
@@ -532,7 +531,7 @@ static ArticleOutcome import_buffer(const ArticleActor *actor, uint32_t board, u
         return ARTICLE_STORAGE;
     }
     ArticleMetadata metadata;
-    if (!article_repository_find(id, &metadata) || metadata.board != board) {
+    if (!article_find_on_board(board, id, &metadata)) {
         return ARTICLE_NOT_FOUND;
     }
     ArticleView view;

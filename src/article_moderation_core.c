@@ -164,7 +164,7 @@ static ArticleOutcome authorize(const ArticleActor *actor, uint32_t board, uint3
     }
     const char *name = members_name(actor->user);
     ArticleMetadata article;
-    if (!article_repository_find(id, &article) || article.board != board ||
+    if (!article_find_on_board(board, id, &article) ||
         !catalog_read(board, actor->user)) {
         return ARTICLE_NOT_FOUND;
     }
@@ -298,7 +298,7 @@ static ArticleOutcome moderate(const ArticleActor *actor, uint32_t board, uint32
         return ARTICLE_ADMIN_REQUIRED;
     }
     ArticleMetadata article;
-    if (!article_repository_find(id, &article) || article.board != board ||
+    if (!article_find_on_board(board, id, &article) ||
         !catalog_read(board, actor->user)) {
         return ARTICLE_NOT_FOUND;
     }

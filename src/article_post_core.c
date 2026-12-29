@@ -12,7 +12,7 @@ static ArticleOutcome check_parent(uint32_t board, uint32_t parent) {
         return ARTICLE_OK;
     }
     ArticleMetadata article;
-    if (!article_repository_find(parent, &article) || article.board != board) {
+    if (!article_find_on_board(board, parent, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     return article_require_visible(parent);

@@ -84,6 +84,17 @@ static inline ArticleOutcome article_check_board(const ArticleActor *actor, Arti
 }
 
 /**
+ * @brief Find an article on the specified board without checking access or visibility.
+ * @param[in] board Required board ID.
+ * @param[in] id Article ID to look up.
+ * @param[out] article Caller-owned metadata. Use only on success.
+ * @return Nonzero on a match. Callers distinguish missing targets from broken links.
+ */
+static inline int article_find_on_board(uint32_t board, uint32_t id, ArticleMetadata *article) {
+    return article_repository_find(id, article) && article->board == board;
+}
+
+/**
  * @brief Distinguish hidden articles from storage failures after checking scope.
  * @param[in] id Existing article in the selected board.
  * @return ARTICLE_STORAGE on lookup failure, ARTICLE_HIDDEN if unavailable, else ARTICLE_OK.
