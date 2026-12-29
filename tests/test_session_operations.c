@@ -57,13 +57,15 @@ static void exchange(SessionCore *s, BoardRequest *q, BoardResult *r, const char
     stage(name);
     SessionOperationStatus accepted =
         session_core_submit(s, q, (SessionOperationPort){NULL, enqueue});
-    if (accepted != SESSION_OPERATION_ACCEPTED)
+    if (accepted != SESSION_OPERATION_ACCEPTED) {
         fprintf(stderr, "SESSION-API submit rejected status=%d op=%d action=%d\n", (int)accepted,
                 (int)q->op, q->action);
+    }
     assert(accepted == SESSION_OPERATION_ACCEPTED);
     wait_for_result(q, r, name, s);
-    if (r->session != s->id || r->slot != s->slot)
+    if (r->session != s->id || r->slot != s->slot) {
         fprintf(stderr, "SESSION-API mismatched completion phase=%s step=%s\n", phase, name);
+    }
     SessionResultView received = session_core_receive(s, r, s->now + 1000, 0);
     assert(received.status != SESSION_RESULT_IGNORED);
     s->now += 1000;
