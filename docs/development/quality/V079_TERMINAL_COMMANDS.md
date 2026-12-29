@@ -122,3 +122,20 @@ Web 試験には SUBTREE での投稿者と題名の受け渡し、方向の余�
 末尾空白付きのメール方向、会員 ID と ALL の同時指定、userstats の続き位置の拒否を含む。
 変更した C 3 ファイルの `-fanalyzer` とヘッダを含む 4 ファイルの整形検査も通過した。
 端末の実際の要求と結果の照合は Hosted CI のアダプター試験で確認する。
+
+## RTBBS の管理操作と引数の境界
+
+`766d9308` で回線切断と停止の要求をそれぞれ分離し、`a8e2ec7f` で改行を整えた。
+
+- BOARDLABEL、BOARDSET、BOARDINFO、BOARDLOG、SIGOP、SYSOPMAIL、ANNOUNCE、DISCONNECT、
+  SHUTDOWN は共通のコマンド照合で最初の半角空白の直後から引数を渡す。
+  BOARDLOG は単独なら先頭から読む。空白の後に番号がなければ入力エラーとする。
+- 回線番号だけの切断と NOW だけの停止は RTBBS の確認表示で止める。表示できない場合は拒否する。
+  即時実行には従来の確認語を末尾まで正確に指定する必要がある。
+  停止予告は 1〜86400 秒と理由を検査し、CANCEL は予告の解除を要求する。
+  認可、監査記録と実行順は Activity Core が引き続き管理する。
+
+Windows UCRT64 の GCC 16.2 で変更前、構造変更後、整形後に activity、connection、message-flow、
+list-navigation、chat、notification、session の既存 Core 試験 7 本が成功した。
+`session_services.c` と `activity_core.c` の `-fanalyzer` も通過した。
+コマンドから要求への変換と確認語の拒否は Hosted CI の `test_session_services.c` で確認する。
