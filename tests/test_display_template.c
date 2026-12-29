@@ -63,6 +63,10 @@ static void ansi_controls(DisplayCapabilities plain, DisplayCapabilities color) 
             color, "\033[2J\033[H\033[96m\033[41m\033[1m\033[4m\033[5m\033[7mabc\033[2K\a\033[0m");
     renders("@FG:+CYAN@abc@RESET@@BELL@", plain, "abc");
     renders("@IF OTHER@@FG:RED@@ENDIF@plain", color, "plain");
+    renders("@BOLD@AB@IF OTHER@@CLEAR@@RESET@@BELL@@ENDIF@@COL 4@C", color, "\033[1mAB  C\033[0m");
+    renders("@BG:+WHITE@A@FG:BLACK@B@RESET@", color, "\033[107mA\033[30mB\033[0m");
+    renders("@BELL@@BOLD@x@RESET@", (DisplayCapabilities){.bell = 1}, "\ax");
+    rejects("ok\n@IF OTHER@@BG:+ORANGE@@ENDIF@", 2);
     renders("@RESET@@BOLD@title@RESET@@CLEAR@@UNDERLINE@@FG:RED@text",
             (DisplayCapabilities){.ansi = DISPLAY_ANSI_BOLD_ONLY}, "\033[1mtitle\033[0mtext");
 }
