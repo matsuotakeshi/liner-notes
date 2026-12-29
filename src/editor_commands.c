@@ -26,8 +26,9 @@ DraftCommand editor_draft_command(const char *line) {
     int replace = editor_command_word(line, "/REPLACE"),
         remove = editor_command_word(line, "/DELETE"),
         insert = editor_command_word(line, "/INSERT");
-    if (!replace && !remove && !insert)
+    if (!replace && !remove && !insert) {
         return q;
+    }
     size_t prefix = replace ? 8 : 7;
     uint32_t number;
     const char *tail;

@@ -18,8 +18,9 @@ void notification_mail_preference(NotificationState *state, uint32_t current, ui
     }
     state->mail.revision = revision;
     state->mail.denied = deny;
-    if (deny)
+    if (deny) {
         notification_mail_discard(state);
+    }
 }
 void notification_mail_arrived(NotificationState *state, const NotificationAudience *audience,
                                uint32_t recipient) {
@@ -27,25 +28,30 @@ void notification_mail_arrived(NotificationState *state, const NotificationAudie
         audience->user == recipient &&
         (audience->interactive ||
          ((audience->blocked & NOTICE_BINARY) && audience->restore_interactive)) &&
-        state->mail.arrivals < UINT32_MAX)
+        state->mail.arrivals < UINT32_MAX) {
         state->mail.arrivals++;
+    }
 }
 uint32_t notification_mail_take(NotificationState *state, const NotificationAudience *audience) {
     if (state->mail.denied || !audience->user || !audience->interactive || !audience->active ||
-        audience->closing || (audience->blocked & mail_blocks))
+        audience->closing || (audience->blocked & mail_blocks)) {
         return 0;
+    }
     uint32_t count = state->mail.arrivals;
     notification_mail_discard(state);
     return count;
 }
 int notification_announce(NotificationState *state, const NotificationAudience *audience,
                           const char *text) {
-    if (!audience->active || audience->closing || !audience->interactive)
+    if (!audience->active || audience->closing || !audience->interactive) {
         return 0;
+    }
     size_t used = strlen(state->announcements), size = strlen(text);
     /* Preserve the previous queue's spare byte and all-or-nothing append. */
-    if (used + 3 >= sizeof(state->announcements) || size >= sizeof(state->announcements) - used - 3)
+    if (used + 3 >= sizeof(state->announcements) ||
+        size >= sizeof(state->announcements) - used - 3) {
         return 0;
+    }
     memcpy(state->announcements + used, text, size);
     strcpy(state->announcements + used + size, "\r\n");
     return 1;

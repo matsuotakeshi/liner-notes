@@ -3,15 +3,18 @@
 
 ReaderPosition reader_move(ReaderMove move, uint32_t id, int descending, uint32_t distance) {
     ReaderPosition p = {id, descending};
-    if (move == READER_REPEAT)
+    if (move == READER_REPEAT) {
         return p;
+    }
     p.descending = move == READER_PREVIOUS ? !descending : move == READER_BACKWARD;
-    if (move == READER_PREVIOUS)
+    if (move == READER_PREVIOUS) {
         distance = 1;
-    if (p.descending)
+    }
+    if (p.descending) {
         p.cursor = id > distance ? id - distance : 0;
-    else
+    } else {
         p.cursor = id <= CONTENT_ID_MAX && distance <= CONTENT_ID_MAX - id ? id + distance : 0;
+    }
     return p;
 }
 void reader_stop(ReaderState *r, int pending) {
@@ -29,10 +32,11 @@ int reader_cancel_completion(ReaderState *r, int sequence) {
     return cancelled;
 }
 void reader_complete(ReaderState *r, int sequence, int selected, int failed) {
-    if (sequence)
+    if (sequence) {
         r->active = !!selected;
-    else if (failed)
+    } else if (failed) {
         r->active = 0;
+    }
 }
 void check_traversal_reset(CheckTraversal *c) {
     c->active = c->pending = c->finished = 0;
@@ -53,8 +57,9 @@ void check_traversal_page(CheckTraversal *c, int has_end, uint32_t next) {
 }
 int check_traversal_commit(const CheckTraversal *c, CheckCommit *out) {
     memset(out, 0, sizeof(*out));
-    if (!c->active || !c->finished)
+    if (!c->active || !c->finished) {
         return 0;
+    }
     out->kind = (unsigned)c->active - 1;
     out->until = c->until;
     memcpy(out->key, c->key, sizeof(out->key));
@@ -62,10 +67,11 @@ int check_traversal_commit(const CheckTraversal *c, CheckCommit *out) {
 }
 void check_traversal_committed(CheckTraversal *c, int saved) {
     c->committing = 0;
-    if (saved)
+    if (saved) {
         c->active = 0;
-    else
+    } else {
         c->automatic = 0;
+    }
 }
 int check_traversal_auto_ready(const CheckTraversal *c, int page, int pending, int closing,
                                int drained) {
