@@ -123,9 +123,8 @@ static BoardTopologyOutcome delete_subtree(const CatalogActor *actor, uint32_t b
             plan[count++] = (BoardDeletion){b, catalog_depth(b)};
         }
     }
-    return board_topology_repository_cascade(actor->user, plan, count)
-               ? TOPOLOGY_OK
-               : TOPOLOGY_SETTINGS_STORAGE;
+    return board_topology_repository_cascade(actor->user, plan, count) ? TOPOLOGY_OK
+                                                                       : TOPOLOGY_SETTINGS_STORAGE;
 }
 
 BoardTopologyOutcome board_topology_delete(const CatalogActor *actor, uint32_t board, int cascade) {
@@ -172,7 +171,8 @@ static BoardTopologyOutcome check_move_capacity(uint32_t to, uint32_t root, uint
         if (i != root && !board_topology_repository_article(i, &article)) {
             return TOPOLOGY_POLICY_STORAGE;
         }
-        int selected = branch ? board_branch_select(&scan, i, article.parent, in_branch) : article.root == root;
+        int selected = branch ? board_branch_select(&scan, i, article.parent, in_branch)
+                              : article.root == root;
         if (selected < 0) {
             return TOPOLOGY_POLICY_STORAGE;
         }
