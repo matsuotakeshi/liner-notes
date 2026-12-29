@@ -6,6 +6,7 @@
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
+#include "command_word.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
 #include "runtime_limits.h"
@@ -272,65 +273,81 @@ int session_impl_password_change_command(Session *s, char *line) {
     return 0;
 }
 
+/* The command dispatcher has already distinguished a missing argument
+ * from a supplied (possibly empty) login. Registration policy stays live. */
+static void begin_account_entry(Session *s, int registering, const char *name) {
+    if (!s->core.member_mode) {
+        session_impl_emit(s, "ERR members disabled\r\n");
+        return;
+    }
+    if (s->core.user) {
+        session_impl_emit(s, "ERR logout first\r\n");
+        return;
+    }
+    if (s->core.now < s->core.auth_after) {
+        session_impl_emit(s, "ERR try later\r\n");
+        return;
+    }
+    int automatic = registering && members_auto_ids();
+    if (registering && session_rtbbs_display_available(s) && members_registration_closed()) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_CLOSED, NULL);
+        return;
+    }
+    /* Automatic assignment may omit a name. Still check a supplied legacy argument. */
+    if (name[0] ? !member_login_valid(name) : !automatic) {
+        session_impl_emit(s, "ERR username\r\n");
+        return;
+    }
+    if (automatic && session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_AUTO, NULL);
+    }
+    strcpy(rtbbs(s)->auth.login, automatic ? "" : name);
+    if (registering && members_detailed_form()) {
+        application_form_begin(&rtbbs(s)->auth.application);
+        application_prompt(s);
+        return;
+    }
+    rtbbs(s)->auth.password_mode = registering ? 'g' : 'a';
+    session_impl_emit(s, "PASSWORD\r\n");
+}
+
+/* Only a completed preference save may resume logout. A failed submission stops here. */
+static void request_logout(Session *s) {
+    if (preference_exit_begin(&rtbbs(s)->presentation.preferences, s->core.user,
+                              PREF_EXIT_LOGOUT)) {
+        session_rtbbs_command(s, "PREFS SAVE");
+        preference_exit_submitted(&rtbbs(s)->presentation.preferences, s->core.pending);
+        return;
+    }
+    if (!session_logout(s)) {
+        session_impl_emit(s, "ERR board busy\r\n");
+        return;
+    }
+    session_impl_emit(s, "LOGGED OUT\r\n");
+}
+
 int session_impl_account_command(Session *s, char *line) {
-    char out[128];
-    int bare = !strcmp(line, "REGISTER") &&
-               (members_auto_ids() ||
-                (rtbbs(s)->presentation.ui.enabled && members_registration_closed()));
-    if (bare || !strncmp(line, "LOGIN ", 6) || !strncmp(line, "REGISTER ", 9)) {
-        if (!s->core.member_mode) {
-            session_impl_emit(s, "ERR members disabled\r\n");
-            return 1;
-        }
-        if (s->core.user) {
-            session_impl_emit(s, "ERR logout first\r\n");
-            return 1;
-        }
-        if (s->core.now < s->core.auth_after) {
-            session_impl_emit(s, "ERR try later\r\n");
-            return 1;
-        }
-        int automatic = line[0] == 'R' && members_auto_ids();
-        if (line[0] == 'R' && session_rtbbs_display_available(s) && members_registration_closed()) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_CLOSED, NULL);
-            return 1;
-        }
-        const char *name = bare ? "" : line + (line[0] == 'L' ? 6 : 9);
-        /* Automatic assignment may omit a name. Still check a supplied legacy argument. */
-        if (name[0] ? !member_login_valid(name) : !automatic) {
-            session_impl_emit(s, "ERR username\r\n");
-            return 1;
-        }
-        if (automatic && session_rtbbs_display_available(s)) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_AUTO, NULL);
-        }
-        strcpy(rtbbs(s)->auth.login, automatic ? "" : name);
-        if (line[0] == 'R' && members_detailed_form()) {
-            application_form_begin(&rtbbs(s)->auth.application);
-            application_prompt(s);
-            return 1;
-        }
-        rtbbs(s)->auth.password_mode = line[0] == 'L' ? 'a' : 'g';
-        session_impl_emit(s, "PASSWORD\r\n");
-    } else if (!strcmp(line, "ACCOUNT")) {
+    const char *name;
+    if (command_exact_argument(line, "LOGIN", &name) && name) {
+        begin_account_entry(s, 0, name);
+        return 1;
+    }
+    if (command_exact_argument(line, "REGISTER", &name) &&
+        (name || members_auto_ids() ||
+         (rtbbs(s)->presentation.ui.enabled && members_registration_closed()))) {
+        begin_account_entry(s, 1, name ? name : "");
+        return 1;
+    }
+    if (!strcmp(line, "ACCOUNT")) {
         if (!s->core.user) {
             session_impl_emit(s, "ERR login required\r\n");
         } else {
+            char out[128];
             snprintf(out, sizeof(out), "ACCOUNT %u %s\r\n", s->core.user, s->core.username);
             session_impl_emit(s, out);
         }
     } else if (!strcmp(line, "LOGOUT")) {
-        if (preference_exit_begin(&rtbbs(s)->presentation.preferences, s->core.user,
-                                  PREF_EXIT_LOGOUT)) {
-            session_rtbbs_command(s, "PREFS SAVE");
-            preference_exit_submitted(&rtbbs(s)->presentation.preferences, s->core.pending);
-            return 1;
-        }
-        if (!session_logout(s)) {
-            session_impl_emit(s, "ERR board busy\r\n");
-            return 1;
-        }
-        session_impl_emit(s, "LOGGED OUT\r\n");
+        request_logout(s);
     } else {
         return 0;
     }
