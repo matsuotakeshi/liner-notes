@@ -452,18 +452,42 @@ static int reading_exit(Session *s, const char *word) {
     }
 }
 
+/* Uppercase S saves an article in body view, but subscribes at the index. */
+static int subscription_command(Session *s, const WaniUi *u, const char *word) {
+    if (u->mode != WANI_VIEW_MNOTES) {
+        return 0;
+    }
+    if (!strcmp(word, "S") && u->view != WANI_ARTICLE) {
+        wani_request(s, WANI_SUBSCRIBE, s->core.board, 0, JOB_WANI_CONFIG);
+        return 1;
+    }
+    if (!strcmp(word, "U")) {
+        wani_request(s, WANI_UNSUBSCRIBE, s->core.board, 0, JOB_WANI_CONFIG);
+        return 1;
+    }
+    return 0;
+}
+
+static int article_command(Session *s, const char *word, char *arg) {
+    if (!strcmp(word, "D") || !strcmp(word, "e") || !strcmp(word, "E")) {
+        change_article(s, *word == 'D', arg);
+        return 1;
+    }
+    if (wani_equal(word, "w") || wani_equal(word, "post")) {
+        compose_article(s, wani_equal(word, "post"));
+        return 1;
+    }
+    if (wani_equal(word, "f") || wani_equal(word, "find")) {
+        search_articles(s, arg, 0);
+        return 1;
+    }
+    return 0;
+}
+
 void wani_board_key(Session *s, const char *word, char *arg) {
     WaniUi *u = wani(s);
     int body = u->view == WANI_ARTICLE;
-    if (!strcmp(word, "S") && !body && u->mode == WANI_VIEW_MNOTES) {
-        wani_request(s, WANI_SUBSCRIBE, s->core.board, 0, JOB_WANI_CONFIG);
-        return;
-    }
-    if (!strcmp(word, "U") && u->mode == WANI_VIEW_MNOTES) {
-        wani_request(s, WANI_UNSUBSCRIBE, s->core.board, 0, JOB_WANI_CONFIG);
-        return;
-    }
-    if (reading_exit(s, word)) {
+    if (subscription_command(s, u, word) || reading_exit(s, word)) {
         return;
     }
     if (!strcmp(word, ".") && u->mode == WANI_VIEW_MNOTES && body && !u->parent) {
@@ -475,19 +499,7 @@ void wani_board_key(Session *s, const char *word, char *arg) {
         wani_open_mail(s, *word == 'R' ? u->author : arg);
         return;
     }
-    if (reading_command(s, word, arg)) {
-        return;
-    }
-    if (!strcmp(word, "D") || !strcmp(word, "e") || !strcmp(word, "E")) {
-        change_article(s, *word == 'D', arg);
-        return;
-    }
-    if (wani_equal(word, "w") || wani_equal(word, "post")) {
-        compose_article(s, wani_equal(word, "post"));
-        return;
-    }
-    if (wani_equal(word, "f") || wani_equal(word, "find")) {
-        search_articles(s, arg, 0);
+    if (reading_command(s, word, arg) || article_command(s, word, arg)) {
         return;
     }
     if (!strcmp(word, "S") && body) {
