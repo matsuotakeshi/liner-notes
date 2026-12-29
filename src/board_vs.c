@@ -9,6 +9,14 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Stored scopes are shared by both directions. Only the timestamp and
+ * presence marker match the reset in reset_positions. */
+enum { VS_KEY_BYTES = 24 };
+static const char stamp_format[] = "%u:0";
+static const char present_format[] = "position:%u";
+static const char mask_format[] = "mask:%u";
+static const char mode_key[] = "mode";
+
 static sqlite3_stmt *vs_statement(const char *sql, uint32_t user) {
     sqlite3_stmt *s = feature_key_stmt(sql, user);
     if (s && sqlite3_bind_int(s, 2, MEMBER_CHECK_VS) != SQLITE_OK) {
@@ -80,9 +88,9 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
             board_post_result(result, r);
             return;
         }
-        char key[24];
+        char key[VS_KEY_BYTES];
         uint64_t masked = 0;
-        snprintf(key, sizeof(key), "mask:%u", b);
+        snprintf(key, sizeof(key), mask_format, b);
         if (!reader) {
             reader = feature_scoped_reader(q->user, MEMBER_CHECK_VS);
         }
@@ -117,14 +125,14 @@ static int read_position(uint32_t user, uint32_t board, uint64_t fallback, uint6
         *out = fallback;
         return 1;
     }
-    char key[24];
+    char key[VS_KEY_BYTES];
     uint64_t since = 0;
     uint64_t present = 0;
     sqlite3_stmt *reader = feature_scoped_reader(user, MEMBER_CHECK_VS);
-    snprintf(key, sizeof(key), "%u:0", board);
+    snprintf(key, sizeof(key), stamp_format, board);
     int ok = feature_read_scope(reader, key, &since);
     if (ok) {
-        snprintf(key, sizeof(key), "position:%u", board);
+        snprintf(key, sizeof(key), present_format, board);
         ok = feature_read_scope(reader, key, &present);
     }
     if (sqlite3_finalize(reader) != SQLITE_OK || !ok) {
@@ -135,12 +143,12 @@ static int read_position(uint32_t user, uint32_t board, uint64_t fallback, uint6
 }
 
 static int write_position(sqlite3_stmt *s, uint32_t board, uint64_t stamp) {
-    char key[24];
-    snprintf(key, sizeof(key), "%u:0", board);
+    char key[VS_KEY_BYTES];
+    snprintf(key, sizeof(key), stamp_format, board);
     if (!write_vs_value(s, key, stamp)) {
         return 0;
     }
-    snprintf(key, sizeof(key), "position:%u", board);
+    snprintf(key, sizeof(key), present_format, board);
     return write_vs_value(s, key, 1);
 }
 
@@ -214,6 +222,24 @@ static int save_positions(const BoardRequest *q, const ArticleActor *actor, cons
     return 0;
 }
 
+/** The mode is a member preference, not a board number. Publish only a
+ * valid stored value or a value whose write has succeeded. */
+static void configure_mode(const BoardRequest *q, BoardResult *r) {
+    uint64_t mode = 0;
+    if (q->action == VS_MODE_SET) {
+        mode = q->number;
+        if (mode > 1 || !vs_put(q->user, mode_key, mode)) {
+            r->feedback.failed = 1;
+            return;
+        }
+    } else if (!member_settings_repository_check_get(q->user, MEMBER_CHECK_VS, mode_key, &mode) ||
+               mode > 1) {
+        r->feedback.failed = 1;
+        return;
+    }
+    r->service_number = (uint32_t)mode;
+}
+
 void board_vs_execute(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
     r->service_action = q->action;
@@ -227,22 +253,8 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
     if (board_member_failed(valid, r)) {
         return;
     }
-    if (q->action == VS_MODE_GET) {
-        uint64_t mode = 0;
-        if (!member_settings_repository_check_get(q->user, MEMBER_CHECK_VS, "mode", &mode) ||
-            mode > 1) {
-            r->feedback.failed = 1;
-        } else {
-            r->service_number = (uint32_t)mode;
-        }
-        return;
-    }
-    if (q->action == VS_MODE_SET) {
-        if (q->number > 1 || !vs_put(q->user, "mode", q->number)) {
-            r->feedback.failed = 1;
-        } else {
-            r->service_number = q->number;
-        }
+    if (q->action == VS_MODE_GET || q->action == VS_MODE_SET) {
+        configure_mode(q, r);
         return;
     }
     if (q->action == VS_TARGETS) {
@@ -259,8 +271,8 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
         }
     }
     if (q->action == VS_MASK_SET && board && (q->scope == 0 || q->scope == 1)) {
-        char key[24];
-        snprintf(key, sizeof(key), "mask:%u", board);
+        char key[VS_KEY_BYTES];
+        snprintf(key, sizeof(key), mask_format, board);
         if (!vs_put(q->user, key, (uint64_t)q->scope)) {
             r->feedback.failed = 1;
         }
