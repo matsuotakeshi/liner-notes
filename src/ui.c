@@ -545,8 +545,8 @@ static void append_profile_fields(const Ui *u, const char *wire, UiOutput *t) {
             continue;
         }
         const char *label = fields[i].legacy_ja
-            ? (u->language == LANGUAGE_JA ? fields[i].legacy_ja : fields[i].key)
-            : ui_text(u, fields[i].label);
+                                ? (u->language == LANGUAGE_JA ? fields[i].legacy_ja : fields[i].key)
+                                : ui_text(u, fields[i].label);
         ui_append(t, "%s: %.*s\r\n", label, (int)strcspn(value, "\r\n"), value);
     }
 }

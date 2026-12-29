@@ -293,12 +293,12 @@ static void history_row(const Ui *u, const char *row, UiOutput *t) {
                           : kind == 'X' ? MSG_LOG_CRASH
                                         : MSG_LOG_END;
         report_stamp(at, stamp);
-        ui_append(t, ui_text(u, MSG_USERLOG_ROW), id, connection, user, ui_text(u, label),
-                  stamp, elapsed);
+        ui_append(t, ui_text(u, MSG_USERLOG_ROW), id, connection, user, ui_text(u, label), stamp,
+                  elapsed);
     } else if (sscanf(row, "DOWNLOADCOUNT %u %llu", &file, &value) == 2) {
         ui_append(t, ui_text(u, MSG_DOWNLOAD_COUNT), file, value);
-    } else if (sscanf(row, "DOWNLOADROW %u %u %79s %llu %u %11s", &id, &file, subject, &at,
-                      &bytes, protocol) == 6) {
+    } else if (sscanf(row, "DOWNLOADROW %u %u %79s %llu %u %11s", &id, &file, subject, &at, &bytes,
+                      protocol) == 6) {
         report_stamp(at, stamp);
         ui_append(t, ui_text(u, MSG_DOWNLOAD_ROW), id, file, subject, stamp, bytes);
         ui_append(t, "  %s\r\n", protocol);
