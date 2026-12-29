@@ -550,15 +550,9 @@ static MailCommandResult mail_request(Session *s, BoardRequest *q, const char *l
         char action;
         uint32_t number;
     } fixed[] = {
-        {"NOTIFY", 'U', 0},
-        {"NOTIFY ON", 'U', 1},
-        {"NOTIFY OFF", 'U', 2},
-        {"DRAFT", 'F', 0},
-        {"RESUME", 'O', 0},
-        {"N", 'N', 0},
-        {"NEXT", 'N', 0},
-        {"T", 'T', 0},
-        {"LATEST", 'T', 0},
+        {"NOTIFY", 'U', 0}, {"NOTIFY ON", 'U', 1}, {"NOTIFY OFF", 'U', 2},
+        {"DRAFT", 'F', 0},  {"RESUME", 'O', 0},    {"N", 'N', 0},
+        {"NEXT", 'N', 0},   {"T", 'T', 0},         {"LATEST", 'T', 0},
     };
     for (size_t i = 0; i < sizeof(fixed) / sizeof(*fixed); i++) {
         if (!strcmp(line, fixed[i].line)) {
@@ -585,7 +579,8 @@ static MailCommandResult mail_request(Session *s, BoardRequest *q, const char *l
         if (!session_impl_audit_number(arg, &q->mail_revision)) {
             return MAIL_INVALID;
         }
-    } else if (command_exact_argument(line, "E", &arg) || command_exact_argument(line, "SEND", &arg)) {
+    } else if (command_exact_argument(line, "E", &arg) ||
+               command_exact_argument(line, "SEND", &arg)) {
         if (arg) {
             return mail_send(s, q, arg);
         }
@@ -633,7 +628,8 @@ int session_impl_mail_command(Session *s, char *input) {
     }
     /* GET and SCAN precede delete confirmation, but are data during composition. */
     const char *number = NULL;
-    if (!state->mail_input && (!strcmp(line, "G") || command_exact_argument(line, "GET", &number))) {
+    if (!state->mail_input &&
+        (!strcmp(line, "G") || command_exact_argument(line, "GET", &number))) {
         mail_get(s, number);
         return 1;
     }
