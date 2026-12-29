@@ -529,7 +529,8 @@ static int load_messages(DisplayResources *catalog, const ResourceSource *source
         if (which == DISPLAY_SCREEN_COUNT) {
             return resource_error(root, relative, line, "unknown message ID");
         }
-        if (source->stock_only && which >= DISPLAY_ERROR_COMMAND && which <= DISPLAY_ERROR_FEATURE) {
+        if (source->stock_only && which >= DISPLAY_ERROR_COMMAND &&
+            which <= DISPLAY_ERROR_FEATURE) {
             continue;
         }
         DisplayResource *item = slot(catalog, source->layer, source->ui, lang, which);
