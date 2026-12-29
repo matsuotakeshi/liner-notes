@@ -722,6 +722,64 @@ def _door_environment(slot, request, name, run, *, has_ticket):
     return env
 
 
+def _exec_door(slot, env, slave, ticket_read, gate_read, gate_write):
+    # Only the forked child reaches this point. Wait for scope admission before setup.
+    if gate_read is not None:
+        os.close(gate_write)
+        if os.read(gate_read, 1) != b'1':
+            os._exit(126)
+        os.close(gate_read)
+    os.setsid()
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    import termios
+
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+    for fd in (0, 1, 2):
+        os.dup2(slave, fd)
+    if ticket_read is not None:
+        os.dup2(ticket_read, 3)
+        os.set_inheritable(3, True)
+    os.closerange(4 if ticket_read is not None else 3, resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+    os.setgroups([])
+    os.setgid(slot['gid'])
+    os.setuid(slot['uid'])
+    if os.getuid() != slot['uid'] or os.geteuid() != slot['uid']:
+        os._exit(126)
+    # Prevent a Door from acquiring a different UID through setuid exec.
+    no_new_privileges()
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+    resource.setrlimit(resource.RLIMIT_CPU, (slot['seconds'], slot['seconds'] + 1))
+    os.chdir(slot['cwd'])
+    os.execve(slot['exe'], [slot['exe']], env)
+
+
+def _monitor_door(pid, seconds, connection, issuer, parent_watch):
+    connection.settimeout(None)
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        sockets = (
+            [connection]
+            + ([issuer] if issuer else [])
+            + ([parent_watch] if parent_watch is not None else [])
+        )
+        readable, _, _ = select.select(sockets, [], [], 0.1)
+        if readable:
+            break  # EOF, STOP, unexpected data or Broker death all revoke
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            if status:
+                print(
+                    json.dumps(
+                        dict(event='door-exit', status=os.waitstatus_to_exitcode(status))
+                    ),
+                    file=sys.stderr,
+                    flush=True,
+                )
+            break
+
+
 def supervise(config, connection, parent_watch=None):
     slot = None
     lock = None
@@ -729,7 +787,6 @@ def supervise(config, connection, parent_watch=None):
     master = None
     slave = None
     ticket_read = None
-    pid = None
     run = None
     scope = None
     gate_read = None
@@ -776,36 +833,9 @@ def supervise(config, connection, parent_watch=None):
         pid = os.fork()
         if pid == 0:
             try:
-                if gate_read is not None:
-                    os.close(gate_write)
-                    if os.read(gate_read, 1) != b'1':
-                        os._exit(126)
-                    os.close(gate_read)
-                os.setsid()
-                signal.signal(signal.SIGTERM, signal.SIG_DFL)
-                signal.signal(signal.SIGINT, signal.SIG_DFL)
-                import termios
-
-                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-                for fd in (0, 1, 2):
-                    os.dup2(slave, fd)
-                if ticket_read is not None:
-                    os.dup2(ticket_read, 3)
-                    os.set_inheritable(3, True)
-                os.closerange(4 if token else 3, resource.getrlimit(resource.RLIMIT_NOFILE)[0])
-                os.setgroups([])
-                os.setgid(slot['gid'])
-                os.setuid(slot['uid'])
-                if os.getuid() != slot['uid'] or os.geteuid() != slot['uid']:
-                    os._exit(126)
-                # Prevent a Door from acquiring a different UID through setuid exec.
-                no_new_privileges()
-                resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-                resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-                resource.setrlimit(resource.RLIMIT_CPU, (slot['seconds'], slot['seconds'] + 1))
-                os.chdir(slot['cwd'])
-                os.execve(slot['exe'], [slot['exe']], env)
-            except BaseException:
+                _exec_door(slot, env, slave, ticket_read, gate_read, gate_write)
+            finally:
+                # A failed exec must never fall through to the parent handoff.
                 os._exit(126)
         if gate_read is not None:
             os.close(gate_read)
@@ -826,29 +856,7 @@ def supervise(config, connection, parent_watch=None):
         os.close(master)
         master = None
         phase = timing.mark('running')
-        connection.settimeout(None)
-        until = time.monotonic() + slot['seconds']
-        while time.monotonic() < until:
-            sockets = (
-                [connection]
-                + ([issuer] if issuer else [])
-                + ([parent_watch] if parent_watch is not None else [])
-            )
-            readable, _, _ = select.select(sockets, [], [], 0.1)
-            if readable:
-                break  # EOF, STOP, unexpected data or Broker death all revoke
-            done, status = os.waitpid(pid, os.WNOHANG)
-            if done:
-                if status:
-                    print(
-                        json.dumps(
-                            dict(event='door-exit', status=os.waitstatus_to_exitcode(status))
-                        ),
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                pid = None
-                break
+        _monitor_door(pid, slot['seconds'], connection, issuer, parent_watch)
     except (OSError, ValueError, KeyError, TypeError) as error:
         failure_event('launch-rejected', phase, error)
         with contextlib.suppress(OSError):
