@@ -7,20 +7,44 @@ int display_panel_definition(DisplayScreen screen) {
            screen == DISPLAY_PANEL_BIG_MAIN || screen == DISPLAY_PANEL_BIG_SETTINGS;
 }
 
+static int shared_by_all(DisplayScreen screen) {
+    return (screen >= DISPLAY_NOTE_CONTENT_HEADING && screen <= DISPLAY_SCAN_SEQUENCE_NOTICE) ||
+           screen == DISPLAY_CHARSET_HELP || screen == DISPLAY_CHARSET_LIST ||
+           screen == DISPLAY_TRANSFER_PROGRESS || screen == DISPLAY_TRANSFER_UNAVAILABLE ||
+           (screen >= DISPLAY_SESSION_DOOR && screen <= DISPLAY_SESSION_IDLE_CLOSED) ||
+           screen == DISPLAY_GAME_ROW || screen == DISPLAY_GAME_EMPTY ||
+           (screen >= DISPLAY_PROFILE_MEMBER_ROW && screen <= DISPLAY_TOPIC_NEXT_ALL);
+}
+
+/* RTBBS does not use the shared defaults for these screens. */
+static int shared_except_rtbbs(DisplayScreen screen) {
+    return (screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
+           screen == DISPLAY_ONLINE_ROW || screen == DISPLAY_EDITOR_NEXT_LINE ||
+           screen == DISPLAY_BOARD_ENTER_HEADING ||
+           (screen >= DISPLAY_BOARD_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
+           (screen >= DISPLAY_FILES_HEADING && screen <= DISPLAY_DIRECTORIES_FOOTER) ||
+           (screen >= DISPLAY_CONFERENCE_INPUT_LIMIT && screen <= DISPLAY_CONFERENCE_STORAGE_ERROR) ||
+           (screen >= DISPLAY_CONFERENCE_ROOM_ROW && screen <= DISPLAY_CONFERENCE_SEEN) ||
+           (screen >= DISPLAY_SCAN_HEADING && screen <= DISPLAY_SCAN_FOOTER) ||
+           (screen >= DISPLAY_MAIL_LIST_HEADING && screen <= DISPLAY_MAIL_FILES_FOOTER) ||
+           screen == DISPLAY_MAIL_LIST_FOOTER || screen == DISPLAY_MAIL_MESSAGE_ATTACHMENT ||
+           screen == DISPLAY_FILE_DETAIL ||
+           (screen >= DISPLAY_MMM_SIGNED_IN && screen <= DISPLAY_MMM_TERMINAL_SIZE) ||
+           (screen >= DISPLAY_TRANSFER_READY && screen <= DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
+           (screen >= DISPLAY_TRANSFER_COMPLETE && screen <= DISPLAY_TRANSFER_PERSONAL_FAILED);
+}
+
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui, DisplayScreen screen) {
-    if (strcmp(ui, "rtbbs") && ((screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
-                                screen == DISPLAY_ONLINE_ROW)) {
+    if (shared_by_all(screen)) {
         return 1;
     }
-    if ((screen >= DISPLAY_NOTE_CONTENT_HEADING && screen <= DISPLAY_SCAN_SEQUENCE_NOTICE) ||
-        (screen == DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui, "wwiv"))) {
-        return 1;
+    if (shared_except_rtbbs(screen)) {
+        return strcmp(ui, "rtbbs") != 0;
     }
-    if (screen == DISPLAY_CHARSET_HELP || screen == DISPLAY_CHARSET_LIST ||
-        screen == DISPLAY_TRANSFER_PROGRESS || screen == DISPLAY_TRANSFER_UNAVAILABLE) {
-        return 1;
+    if (screen == DISPLAY_SCAN_BOARD_TARGET) {
+        return !strcmp(ui, "wwiv");
     }
     if (screen >= DISPLAY_ADMIN_CONNECTIONS_HEADING && screen <= DISPLAY_ADMIN_CONNECTIONS_FOOTER) {
         return !strcmp(ui, "rtbbs");
@@ -28,45 +52,11 @@ static int shared_stock_menu(const char *ui, DisplayScreen screen) {
     if (screen == DISPLAY_NET_PREVIEW_HEADING) {
         return !strcmp(ui, "net-cock");
     }
-    if ((screen == DISPLAY_EDITOR_NEXT_LINE || screen == DISPLAY_BOARD_ENTER_HEADING) &&
-        strcmp(ui, "rtbbs")) {
-        return 1;
+    if (screen >= DISPLAY_PEERS_HEADING && screen <= DISPLAY_PEERS_FOOTER) {
+        return !strcmp(ui, "vs") || !strcmp(ui, "net-cock") || !strcmp(ui, "erika-k");
     }
-    if (screen >= DISPLAY_SESSION_DOOR && screen <= DISPLAY_SESSION_IDLE_CLOSED) {
-        return 1;
-    }
-    if (screen == DISPLAY_GAME_ROW || screen == DISPLAY_GAME_EMPTY ||
-        (screen >= DISPLAY_PROFILE_MEMBER_ROW && screen <= DISPLAY_TOPIC_NEXT_ALL)) {
-        return 1;
-    }
-    if (strcmp(ui, "rtbbs") &&
-        ((screen >= DISPLAY_BOARD_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
-         (screen >= DISPLAY_FILES_HEADING && screen <= DISPLAY_DIRECTORIES_FOOTER))) {
-        return 1;
-    }
-    if ((!strcmp(ui, "vs") || !strcmp(ui, "net-cock") || !strcmp(ui, "erika-k")) &&
-        screen >= DISPLAY_PEERS_HEADING && screen <= DISPLAY_PEERS_FOOTER) {
-        return 1;
-    }
-    if (strcmp(ui, "rtbbs") &&
-        ((screen >= DISPLAY_CONFERENCE_INPUT_LIMIT && screen <= DISPLAY_CONFERENCE_STORAGE_ERROR) ||
-         (screen >= DISPLAY_TRANSFER_COMPLETE && screen <= DISPLAY_TRANSFER_PERSONAL_FAILED))) {
-        return 1;
-    }
-    if (strcmp(ui, "rtbbs") &&
-        ((screen >= DISPLAY_CONFERENCE_ROOM_ROW && screen <= DISPLAY_CONFERENCE_SEEN) ||
-         (screen >= DISPLAY_SCAN_HEADING && screen <= DISPLAY_SCAN_FOOTER) ||
-         (screen >= DISPLAY_MAIL_LIST_HEADING && screen <= DISPLAY_MAIL_FILES_FOOTER) ||
-         screen == DISPLAY_MAIL_LIST_FOOTER || screen == DISPLAY_MAIL_MESSAGE_ATTACHMENT ||
-         screen == DISPLAY_FILE_DETAIL)) {
-        return 1;
-    }
-    if (!strcmp(ui, "erika-k") &&
-        (screen == DISPLAY_APPEND_HEADING || screen == DISPLAY_APPEND_END)) {
-        return 1;
-    }
-    if (screen >= DISPLAY_MMM_SIGNED_IN && screen <= DISPLAY_MMM_TERMINAL_SIZE) {
-        return strcmp(ui, "rtbbs") != 0;
+    if (screen == DISPLAY_APPEND_HEADING || screen == DISPLAY_APPEND_END) {
+        return !strcmp(ui, "erika-k");
     }
     if (screen == DISPLAY_PERSONAL_FILE_USAGE) {
         return !strcmp(ui, "mmm") || !strcmp(ui, "mash");
@@ -81,12 +71,7 @@ static int shared_stock_menu(const char *ui, DisplayScreen screen) {
     if (screen == DISPLAY_AUTH_PASSWORD_RETRY) {
         return !strcmp(ui, "wani-bbs") || !strcmp(ui, "net-cock");
     }
-    if (strcmp(ui, "rtbbs") &&
-        ((screen >= DISPLAY_TRANSFER_READY && screen <= DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
-         screen == DISPLAY_TRANSFER_PERSONAL_READY)) {
-        return 1;
-    }
-    return !strcmp(ui, "net-cock") && screen >= DISPLAY_TRANSFER_COMPLETE &&
+    return !strcmp(ui, "net-cock") && screen >= DISPLAY_TRANSFER_RESUME_PROTOCOL &&
            screen <= DISPLAY_TRANSFER_BATCH_COMPLETE;
 }
 
