@@ -375,19 +375,16 @@ static int reading_command(Session *s, const char *word, const char *arg) {
 static void change_article(Session *s, int remove, const char *arg) {
     const WaniUi *u = wani_view(s);
     uint32_t id = u->view == WANI_ARTICLE ? u->article : 0;
-    size_t length = strcspn(arg, " \t");
-    if (length > 0 && length < 12) {
-        uint32_t first;
-        char number[12];
-        memcpy(number, arg, length);
-        number[length] = 0;
-        if (mmm_number(number, &first)) {
-            id = first;
-            arg += length;
-            arg += strspn(arg, " \t");
+    /* The original ID field accepts at most eleven digits, including
+     * leading zeroes. Otherwise the entire argument belongs to this article. */
+    enum { WANI_CHANGE_ID_DIGITS = 11 };
+    if (strcspn(arg, " \t") <= WANI_CHANGE_ID_DIGITS) {
+        const char *tail = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
+        if (tail) {
+            arg = tail;
         }
     }
-    if (!id || (remove ? strcmp(arg, "confirm") : !*arg || !mmm_ui_text_valid(arg, 80))) {
+    if (!id || (remove ? strcmp(arg, "confirm") : !*arg || !mmm_ui_text_valid(arg, BOARD_TITLE))) {
         session_display_menu_or_notice(s, DISPLAY_WANI_CHANGE_USAGE, NULL);
         return;
     }
