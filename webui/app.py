@@ -62,6 +62,31 @@ class WebSession:
     secret_mode: int = 0
     secret_challenge: str = ''
 
+    def issue_download(self, ident, name, kind):
+        """Reserve a one-use browser link, not a BBS transfer or permission."""
+        now = time.monotonic()
+        self.downloads = {
+            key: item for key, item in self.downloads.items() if item['expiry'] > now
+        }
+        if len(self.downloads) >= 16:
+            raise BridgeError('Download ticket capacity reached')
+        token = secrets.token_urlsafe(32)
+        self.downloads[token] = {
+            'id': ident,
+            'kind': kind,
+            'name': name,
+            'expiry': now + 60,
+        }
+        return token
+
+    def take_download(self, token):
+        """Consume before contacting the BBS, even if the download later fails."""
+        item = self.downloads.pop(token, None)
+        # GET accepts the exact deadline unless a new issue has already pruned it.
+        if not item or item['expiry'] < time.monotonic():
+            return None
+        return item
+
 
 @dataclass(frozen=True)
 class StagedUpload:
@@ -1295,26 +1320,14 @@ def create_app(config):
             or any(c in name for c in '/\\\r\n\0')
         ):
             raise ValueError('Invalid filename')
-        now = time.monotonic()
-        session.downloads = {
-            key: item for key, item in session.downloads.items() if item['expiry'] > now
-        }
-        if len(session.downloads) >= 16:
-            raise BridgeError('Download ticket capacity reached')
-        token = secrets.token_urlsafe(32)
-        session.downloads[token] = {
-            'id': ident,
-            'kind': body.get('kind'),
-            'name': name,
-            'expiry': now + 60,
-        }
+        token = session.issue_download(ident, name, body.get('kind'))
         return web.json_response({'url': base + 'api/download/' + token})
 
     async def download(request):
         session = current(request, mutate=request.method == 'POST')
         if request.method == 'GET':
-            body = session.downloads.pop(request.match_info['ticket'], None)
-            if not body or body['expiry'] < time.monotonic():
+            body = session.take_download(request.match_info['ticket'])
+            if body is None:
                 raise web.HTTPNotFound()
         else:
             body = await object_body(request)
