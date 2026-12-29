@@ -44,7 +44,7 @@ static void navigation(void) {
     reader_complete(&a, 1, 0, 0);
     assert(!a.active);
 }
-static void checkpoints(void) {
+static void checkpoint_commit_and_retry(void) {
     const char *kinds[] = {"ARTICLES", "ARTICLES ALL", "ARTICLES HERE",     "ARTICLES SUBTREE",
                            "MAIL",     "FILES",        "FILES tools/日本語"};
     const unsigned numbers[] = {0, 0, 0, 0, 1, 2, 2};
@@ -91,6 +91,9 @@ static void checkpoints(void) {
         assert(!c.active && !c.pending && !c.finished && !c.since && !c.until && !c.cursor &&
                c.automatic);
     }
+}
+
+static void checkpoint_isolation_and_parsing(void) {
     CheckTraversal a = {0}, b = {0};
     assert(check_traversal_select(&a, "ARTICLES HERE", 1) == 0);
     assert(check_traversal_select(&b, "ARTICLES SUBTREE", 2) == 0);
@@ -123,6 +126,11 @@ static void checkpoints(void) {
     assert(a.finished && !a.cursor);
     check_traversal_response(&a, "END NEXT 2147483647");
     assert(a.cursor == 2147483647u && !a.finished);
+}
+
+static void checkpoints(void) {
+    checkpoint_commit_and_retry();
+    checkpoint_isolation_and_parsing();
 }
 static void ordered_scans(void) {
     MmmScanCursor scan;
