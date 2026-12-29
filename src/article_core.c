@@ -26,6 +26,11 @@ ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size
     return result;
 }
 
+int article_scan_count(uint32_t *count) {
+    *count = article_repository_count();
+    return *count <= CONTENT_ID_MAX;
+}
+
 ArticleOutcome article_lookup_seen(uint32_t user, uint32_t id, int *seen) {
     int value = members_seen(user, id);
     if (members_broken()) {
@@ -255,8 +260,8 @@ typedef struct {
 } ThreadWalk;
 
 static int begin_walk(ThreadWalk *walk, uint32_t board) {
-    *walk = (ThreadWalk){.board = board, .count = article_repository_count()};
-    return walk->count <= CONTENT_ID_MAX;
+    *walk = (ThreadWalk){.board = board};
+    return article_scan_count(&walk->count);
 }
 
 /* Check the link budget and board here. Parent, root and visibility rules

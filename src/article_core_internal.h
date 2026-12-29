@@ -26,6 +26,13 @@ ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size
                                    size_t capacity);
 
 /**
+ * @brief Read the upper bound for a scan, leaving room for a one-past cursor.
+ * @param[out] count Last article ID, or zero for an empty repository. Use only on success.
+ * @return Nonzero for a representable bound. Posting limits are checked separately.
+ */
+int article_scan_count(uint32_t *count);
+
+/**
  * @brief Check read state after scope and visibility checks, without marking the article.
  * @param[in] user User ID as selected by the caller's browsing policy.
  * @param[in] id Visible article ID.

@@ -3,7 +3,6 @@
 #include "catalog.h"
 #include "moderation.h"
 #include "board_policy.h"
-#include "content_limits.h"
 #include "store_limits.h"
 #include <string.h>
 
@@ -126,8 +125,8 @@ static ArticleOutcome board_unread_counts(const ArticleActor *actor, BoardUnread
     if (!user) {
         return ARTICLE_OK;
     }
-    uint32_t count = article_repository_count();
-    if (count > CONTENT_ID_MAX) {
+    uint32_t count;
+    if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
     for (uint32_t id = 1; id <= count; id++) {

@@ -82,8 +82,8 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
             return ARTICLE_NOT_FOUND;
         }
     }
-    uint32_t count = article_repository_count();
-    if (count > CONTENT_ID_MAX) {
+    uint32_t count;
+    if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
     PageScan scan = page_scan(start, descending, 1, count);
@@ -155,8 +155,8 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
     if (!ok || entry.parent) {
         return ARTICLE_OK;
     }
-    uint32_t count = article_repository_count();
-    if (count > CONTENT_ID_MAX) {
+    uint32_t count;
+    if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
     if (!entry.child) {
@@ -314,8 +314,8 @@ static ArticleOutcome board_page(const ArticleActor *actor, uint32_t board, uint
     if (kind == SEARCH_BOARD && !article_plain_text(query, ARTICLE_TITLE_BYTES)) {
         return finish_page(ARTICLE_INVALID_QUERY, out);
     }
-    uint32_t count = article_repository_count();
-    if (count > CONTENT_ID_MAX) {
+    uint32_t count;
+    if (!article_scan_count(&count)) {
         return finish_page(ARTICLE_STORAGE, out);
     }
     uint32_t id = start ? start : 1;
@@ -367,8 +367,8 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
     if (scope == ARTICLE_HERE && !catalog_read(board, user)) {
         return ARTICLE_BOARD_DENIED;
     }
-    uint32_t count = article_repository_count();
-    if (count > CONTENT_ID_MAX) {
+    uint32_t count;
+    if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
     PageScan scan = page_scan(start, 0, 1, count);
@@ -467,9 +467,9 @@ static ArticleOutcome prepare_filter_range(const ArticleActor *actor, const Arti
     if (result != ARTICLE_OK) {
         return result;
     }
-    uint32_t count = article_repository_count();
+    uint32_t count;
     uint32_t id = start ? start : 1;
-    if (count > CONTENT_ID_MAX) {
+    if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
     if (descending && id > count) {
@@ -624,9 +624,9 @@ static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board,
     if (result != ARTICLE_OK) {
         return result;
     }
-    uint32_t count = article_repository_count();
+    uint32_t count;
     uint32_t root = 0;
-    if (count > CONTENT_ID_MAX) {
+    if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
     if (thread) {
