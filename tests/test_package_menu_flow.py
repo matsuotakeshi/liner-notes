@@ -120,7 +120,7 @@ def run(binary, converter):
         )
         assert bad.returncode != 0 and "Build/install dbconvert" in bad.stderr, bad
         restored = root / "restored"
-        result = subprocess.run(
+        subprocess.run(
             restore_command(archive, restored, installed_tools),
             check=True,
             capture_output=True,

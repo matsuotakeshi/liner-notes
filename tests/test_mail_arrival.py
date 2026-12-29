@@ -26,7 +26,7 @@ def quiet(c):
 
 
 def send(c, target='bob'):
-    out = c.cmd('MAIL SEND ' + target + ' secret-title', b'Body > ')
+    c.cmd('MAIL SEND ' + target + ' secret-title', b'Body > ')
     c.cmd('secret-body', b'Body > ')
     assert b'saved and sent' in c.cmd('.', MP)
 

@@ -110,8 +110,6 @@ def run(binary):
                 time.sleep(1.05)
                 a.cmd('LOGIN admin', '> ')
                 a.cmd(PASSWORD)
-                bodyprompt = '本文 > ' if lang == 'ja' else 'Body > '
-                editorprompt = 'Edit > '
                 # Raw PREFS file has a versioned UI record and login loaded it; test actual editor next.
                 result = a.cmd('POST saved editor', ending='> ')
                 assert 'TEXT EDIT (' in result, result

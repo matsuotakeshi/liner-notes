@@ -101,8 +101,8 @@ def run(binary, vaultctl):
             other = post(a, 'needle other', 'other article')
             assert cmd(g, 'BOARD 2').startswith(b'BOARD 2')
             found = rows(g, 'FIND SUBTREE * needle')
-            assert any(l.startswith(str(first).encode() + b' ') for l in found) and not any(
-                l.startswith(str(other).encode() + b' ') for l in found
+            assert any(line.startswith(str(first).encode() + b' ') for line in found) and not any(
+                line.startswith(str(other).encode() + b' ') for line in found
             ), found
             assert cmd(g, 'MEMBERPROFILE 3 MACHINE bad') == b'ERR profile permission or value'
             assert cmd(a, 'MEMBERPROFILE 3 MACHINE X68000') == b'PROFILE SAVED'
@@ -121,11 +121,11 @@ def run(binary, vaultctl):
             b.send(b'CHECK ARTICLES\n')
             data = []
             while True:
-                l = b.line()
-                data.append(l)
-                if l.startswith(b'CHECK NEXT /'):
+                line = b.line()
+                data.append(line)
+                if line.startswith(b'CHECK NEXT /'):
                     break
-            assert any(l.startswith(b'NEWS ') for l in data), data
+            assert any(line.startswith(b'NEWS ') for line in data), data
             assert cmd(b, 'CHECK CANCEL') == b'CHECK CANCELLED'
             b.send(b'CHECK ARTICLES\n')
             while not b.line().startswith(b'CHECK NEXT /'):
