@@ -817,6 +817,32 @@ void session_web_batch_report(Session *s, const char *nonce) {
     report_end(s, &out);
 }
 
+static void render_chat_settings(ReplyText *out, const ChatPreferences *preferences) {
+    reply_append(out, "[\"receive\",\"%s\"]", preferences->deny ? "OFF" : "ON");
+    for (unsigned i = 0;
+         i < sizeof(preferences->muted) / sizeof(*preferences->muted); i++) {
+        if (!preferences->muted[i][0]) {
+            continue;
+        }
+        reply_append(out, ",[\"muted\",");
+        string(out, preferences->muted[i]);
+        reply_append(out, "]");
+    }
+}
+
+static void render_presence(ReplyText *out, const ChatPresence *presence) {
+    for (unsigned i = 0; i < presence->count; i++) {
+        const ChatPresenceRow *row = &presence->rows[i];
+        reply_append(out, "%s[\"%lu\",", i ? "," : "", row->connection);
+        string(out, row->login);
+        reply_append(out, ",");
+        string(out, row->name);
+        reply_append(out, ",");
+        string(out, row->memo);
+        reply_append(out, "]");
+    }
+}
+
 void session_web_chat_report(Session *s, const char *nonce, const OperationResult *r,
                              int preferences) {
     ReplyText out = {0};
@@ -825,16 +851,7 @@ void session_web_chat_report(Session *s, const char *nonce, const OperationResul
             session_abort(s);
             return;
         }
-        reply_append(&out, "[\"receive\",\"%s\"]", r->chat_preferences.deny ? "OFF" : "ON");
-        for (unsigned i = 0;
-             i < sizeof(r->chat_preferences.muted) / sizeof(*r->chat_preferences.muted); i++) {
-            if (!r->chat_preferences.muted[i][0]) {
-                continue;
-            }
-            reply_append(&out, ",[\"muted\",");
-            string(&out, r->chat_preferences.muted[i]);
-            reply_append(&out, "]");
-        }
+        render_chat_settings(&out, &r->chat_preferences);
     } else {
         ChatPresence *presence = malloc(sizeof(*presence));
         if (!presence) {
@@ -852,16 +869,7 @@ void session_web_chat_report(Session *s, const char *nonce, const OperationResul
             session_abort(s);
             return;
         }
-        for (unsigned i = 0; i < presence->count; i++) {
-            const ChatPresenceRow *row = &presence->rows[i];
-            reply_append(&out, "%s[\"%lu\",", i ? "," : "", row->connection);
-            string(&out, row->login);
-            reply_append(&out, ",");
-            string(&out, row->name);
-            reply_append(&out, ",");
-            string(&out, row->memo);
-            reply_append(&out, "]");
-        }
+        render_presence(&out, presence);
         free(presence);
     }
     report_end(s, &out);
