@@ -64,56 +64,6 @@ static int text_valid(const char *text, int multiline) {
     return 1;
 }
 
-static int conference_action(OperationRequest *q, const char *kind, uint32_t room,
-                             uint32_t cursor) {
-    ConferenceRequest *request = &q->conference;
-    size_t length = strlen(q->body);
-    if (!strncmp(kind, "topic.", 6)) {
-        if (room) {
-            return 0;
-        }
-        if (!strcmp(kind, "topic.post")) {
-            if (cursor || !length || length > CONFERENCE_TEXT) {
-                return 0;
-            }
-            request->action = TOPIC_POST;
-            memcpy(request->text, q->body, length + 1);
-        } else {
-            if (!cursor || length) {
-                return 0;
-            }
-            if (!strcmp(kind, "topic.seen")) {
-                request->action = TOPIC_SEEN;
-            } else if (!strcmp(kind, "topic.delete")) {
-                request->action = TOPIC_DELETE;
-            } else {
-                return 0;
-            }
-        }
-    } else if (!strcmp(kind, "conference.seen")) {
-        if (!cursor || length) {
-            return 0;
-        }
-        request->action = CONFERENCE_SEEN;
-    } else {
-        if (!room || cursor || !length || length > CONFERENCE_TEXT) {
-            return 0;
-        }
-        if (!strcmp(kind, "conference.post")) {
-            request->action = CONFERENCE_POST;
-        } else if (!strcmp(kind, "conference.create")) {
-            request->action = CONFERENCE_CREATE;
-        } else {
-            return 0;
-        }
-        memcpy(request->text, q->body, length + 1);
-    }
-    request->room = room;
-    request->cursor = cursor;
-    q->op = BOARD_CONFERENCE;
-    return 1;
-}
-
 static int switch_value(const char *value) {
     if (!strcmp(value, "ON")) {
         return 1;
@@ -564,10 +514,71 @@ static int parse_frame(Session *s, char *payload, WebUpdate *update) {
     return 1;
 }
 
+/** These frames can carry a body and numeric arguments. The operation
+ * still decides which numbers and whether a body are allowed. */
+static int plain_update_fields(const OperationRequest *q, const WebUpdateFrame *u) {
+    return !u->board && !u->flag && !*q->username && !*q->title && !q->mail_attachments.count;
+}
+
+/** Gated by the exact operation name and explicit confirmation. Ownership
+ * checks remain with the selected transfer operation. */
+static UpdateResult cancel_upload(OperationRequest *q, const WebUpdateFrame *u, char op) {
+    if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
+        *q->title || *q->body || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    q->op = op;
+    q->action = 'C';
+    q->number = u->id;
+    return UPDATE_SUBMIT;
+}
+
+/** Seen and delete take a cursor instead of text. TOPIC has no room number.
+ * At this boundary conference.seen accepts both zero and a specific room. */
+static UpdateResult conference_update(OperationRequest *q, const WebUpdateFrame *u) {
+    if (!plain_update_fields(q, u)) {
+        return UPDATE_INVALID;
+    }
+    ConferenceRequest *request = &q->conference;
+    const char *kind = u->kind;
+    if (u->arg) {
+        if (*q->body) {
+            return UPDATE_INVALID;
+        }
+        if (!strcmp(kind, "conference.seen")) {
+            request->action = CONFERENCE_SEEN;
+        } else if (!u->id && !strcmp(kind, "topic.seen")) {
+            request->action = TOPIC_SEEN;
+        } else if (!u->id && !strcmp(kind, "topic.delete")) {
+            request->action = TOPIC_DELETE;
+        } else {
+            return UPDATE_INVALID;
+        }
+    } else {
+        size_t length = strlen(q->body);
+        if (!length || length > CONFERENCE_TEXT) {
+            return UPDATE_INVALID;
+        }
+        if (!u->id && !strcmp(kind, "topic.post")) {
+            request->action = TOPIC_POST;
+        } else if (u->id && !strcmp(kind, "conference.post")) {
+            request->action = CONFERENCE_POST;
+        } else if (u->id && !strcmp(kind, "conference.create")) {
+            request->action = CONFERENCE_CREATE;
+        } else {
+            return UPDATE_INVALID;
+        }
+        memcpy(request->text, q->body, length + 1);
+    }
+    request->room = u->id;
+    request->cursor = u->arg;
+    q->op = BOARD_CONFERENCE;
+    return UPDATE_SUBMIT;
+}
+
 static UpdateResult chat_update(const Session *s, OperationRequest *q, const WebUpdate *update) {
     const WebUpdateFrame *u = &update->frame;
-    if (u->board || u->id || u->arg || u->flag || *q->title || *q->username ||
-        q->mail_attachments.count) {
+    if (u->id || u->arg || !plain_update_fields(q, u)) {
         return UPDATE_INVALID;
     }
     q->op = '&';
@@ -719,10 +730,21 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *upd
     return batch_selection_update(q, u, batch, op);
 }
 
+/** Local preferences take effect immediately. Check login before inspecting payload fields. */
+static UpdateResult local_update(Session *s, const OperationRequest *q, const WebUpdateFrame *u,
+                                 LocalSetting setting) {
+    if (!s->core.user) {
+        return UPDATE_LOGIN;
+    }
+    if (!plain_update_fields(q, u) || !apply_local_setting(s, setting, u->id, u->arg, q->body)) {
+        return UPDATE_INVALID;
+    }
+    return UPDATE_PREFERENCES;
+}
+
 static UpdateResult settings_update(OperationRequest *q, WebUpdate *update) {
     const WebUpdateFrame *u = &update->frame;
-    if (u->board || u->id || u->arg || u->flag || *q->username || *q->title ||
-        q->mail_attachments.count) {
+    if (u->id || u->arg || !plain_update_fields(q, u)) {
         return UPDATE_INVALID;
     }
     if (!strcmp(u->kind, "settings.load")) {
@@ -748,41 +770,30 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
     if (!strcmp(kind, "chat_send") || update->chat_pref) {
         return chat_update(s, q, update);
     }
-    if (!strcmp(kind, "file.upload_cancel") || !strcmp(kind, "mail.upload_cancel")) {
-        if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
-            *q->title || *q->body || q->mail_attachments.count) {
-            return UPDATE_INVALID;
-        }
-        q->op = !strcmp(kind, "mail.upload_cancel") ? BOARD_MAIL_TRANSFER : '^';
-        q->action = 'C';
-        q->number = u->id;
-        return UPDATE_SUBMIT;
+    if (!strcmp(kind, "file.upload_cancel")) {
+        return cancel_upload(q, u, '^');
+    }
+    if (!strcmp(kind, "mail.upload_cancel")) {
+        return cancel_upload(q, u, BOARD_MAIL_TRANSFER);
     }
     if (!strncmp(kind, "file.batch_", strlen("file.batch_"))) {
         return batch_update(s, q, update);
     }
     LocalSetting setting = local_setting(kind);
     if (setting != WEB_LOCAL_NONE) {
-        if (!s->core.user) {
-            return UPDATE_LOGIN;
-        }
-        if (u->board || u->flag || *q->username || *q->title || q->mail_attachments.count ||
-            !apply_local_setting(s, setting, u->id, u->arg, q->body)) {
-            return UPDATE_INVALID;
-        }
-        return UPDATE_PREFERENCES;
+        return local_update(s, q, u, setting);
     }
     if (!strcmp(kind, "settings.load") || !strcmp(kind, "settings.menu")) {
         return settings_update(q, update);
     }
-    if (!strncmp(kind, "conference.", 11) || !strncmp(kind, "topic.", 6)) {
-        if (u->board || u->flag || *q->title || *q->username || q->mail_attachments.count ||
-            !conference_action(q, kind, u->id, u->arg)) {
-            return UPDATE_INVALID;
-        }
-    } else if (strchr(kind, '.')) {
+    if (!strncmp(kind, "conference.", strlen("conference.")) ||
+        !strncmp(kind, "topic.", strlen("topic."))) {
+        return conference_update(q, u);
+    }
+    if (strchr(kind, '.')) {
         return named_update(q, u);
-    } else if (u->arg || (strcmp(kind, "mail") && *q->username) ||
+    }
+    if (u->arg || (strcmp(kind, "mail") && *q->username) ||
                !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
         return UPDATE_INVALID;
     }
