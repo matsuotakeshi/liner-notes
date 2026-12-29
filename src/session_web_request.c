@@ -165,21 +165,43 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
 }
 
 /** Legacy mailbox listings accept an unused ID. Search and date filters require zero. */
-static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+static int mail_listing(OperationRequest *q, MailListMode mode, uint32_t id, uint32_t cursor,
                         const char *arg) {
-    q->op = 'm';
-    if (!strcmp(kind, "mail_search") || !strcmp(kind, "mail_news")) {
-        int news = !strcmp(kind, "mail_news");
+    if (mail_list_uses_filter(mode)) {
         uint64_t stamp;
-        if (id || !mail_filter_text_valid(arg) || (news && !date_filter(arg, &stamp))) {
+        if (id || !mail_filter_text_valid(arg) ||
+            (mode == MAIL_LIST_NEWS && !date_filter(arg, &stamp))) {
             return 0;
         }
-        q->action = 'L';
-        q->number = news ? MAIL_LIST_NEWS : MAIL_LIST_SEARCH;
-        q->cursor = cursor;
         _Static_assert(sizeof(q->title) > MAIL_FILTER_BYTES, "mail filter must fit the request");
         strcpy(q->title, arg);
-        return 1;
+    } else if (*arg) {
+        return 0;
+    }
+    q->action = 'L';
+    q->number = mode;
+    q->cursor = cursor;
+    return 1;
+}
+
+static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                        const char *arg) {
+    static const struct {
+        const char *kind;
+        MailListMode mode;
+    } lists[] = {
+        {"mail", MAIL_LIST_ALL},
+        {"mail_inbox", MAIL_LIST_INBOX},
+        {"mail_sent", MAIL_LIST_SENT},
+        {"mail_unread", MAIL_LIST_UNREAD},
+        {"mail_search", MAIL_LIST_SEARCH},
+        {"mail_news", MAIL_LIST_NEWS},
+    };
+    q->op = 'm';
+    for (size_t i = 0; i < sizeof(lists) / sizeof(*lists); i++) {
+        if (!strcmp(kind, lists[i].kind)) {
+            return mail_listing(q, lists[i].mode, id, cursor, arg);
+        }
     }
     if (*arg) {
         return 0;
@@ -194,14 +216,6 @@ static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint
     } else if (!strcmp(kind, "mail_read") && id) {
         q->action = 'R';
         q->number = id;
-    } else if (!strcmp(kind, "mail") || !strcmp(kind, "mail_inbox") || !strcmp(kind, "mail_sent") ||
-               !strcmp(kind, "mail_unread")) {
-        q->action = 'L';
-        q->cursor = cursor;
-        q->number = !strcmp(kind, "mail_inbox")    ? MAIL_LIST_INBOX
-                    : !strcmp(kind, "mail_sent")   ? MAIL_LIST_SENT
-                    : !strcmp(kind, "mail_unread") ? MAIL_LIST_UNREAD
-                                                   : MAIL_LIST_ALL;
     } else {
         return 0;
     }
@@ -259,23 +273,29 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
     return 1;
 }
 
-static int member_report(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
-                         const char *arg) {
-    if (!strcmp(kind, "userlog") || !strcmp(kind, "userstats") || !strcmp(kind, "usertable")) {
-        if (id > MEMBER_MAX || (*arg && (id || strcmp(arg, "ALL"))) ||
-            (!strcmp(kind, "userstats") && cursor)) {
-            return 0;
-        }
-        q->op = '!';
-        q->action = !strcmp(kind, "usertable") ? 'u' : !strcmp(kind, "userstats") ? 'V' : 'U';
-        q->number = id;
-        q->cursor = cursor;
-        q->notes_unread = !!*arg;
-        return 1;
-    }
-    if (*arg) {
+/* Only activity reports accept ALL, and only in place of a member ID. */
+static int activity_report(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                           const char *arg) {
+    if (id > MEMBER_MAX || (*arg && (id || strcmp(arg, "ALL")))) {
         return 0;
     }
+    if (!strcmp(kind, "userlog")) {
+        q->action = 'U';
+    } else if (!strcmp(kind, "usertable")) {
+        q->action = 'u';
+    } else if (!strcmp(kind, "userstats") && !cursor) {
+        q->action = 'V';
+    } else {
+        return 0;
+    }
+    q->op = '!';
+    q->number = id;
+    q->cursor = cursor;
+    q->notes_unread = !!*arg;
+    return 1;
+}
+
+static int member_report(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor) {
     if (!strcmp(kind, "application") && id && id <= MEMBER_MAX && !cursor) {
         q->op = '}';
         q->action = 'A';
@@ -373,9 +393,11 @@ int session_web_request(OperationRequest *q, const char *kind, uint32_t id, uint
     if (has_prefix(kind, "profile")) {
         return profile_request(q, kind, id, cursor, arg);
     }
-    if (has_prefix(kind, "user") || has_prefix(kind, "application") ||
-        !strcmp(kind, "member_list")) {
-        return member_report(q, kind, id, cursor, arg);
+    if (has_prefix(kind, "user")) {
+        return activity_report(q, kind, id, cursor, arg);
+    }
+    if (has_prefix(kind, "application") || !strcmp(kind, "member_list")) {
+        return !*arg && member_report(q, kind, id, cursor);
     }
     if (has_prefix(kind, "topic_") || has_prefix(kind, "conf_")) {
         return !*arg && conference_request(q, kind, id, cursor);
