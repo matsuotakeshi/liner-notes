@@ -18,8 +18,9 @@
 int link_content_hash(const char *body, char out[65]) {
     unsigned char digest[32];
     unsigned size = 0;
-    if (!EVP_Digest(body, strlen(body), digest, &size, EVP_sha256(), NULL) || size != 32)
+    if (!EVP_Digest(body, strlen(body), digest, &size, EVP_sha256(), NULL) || size != 32) {
         return 0;
+    }
     hex_lower_encode(out, digest, size);
     return 1;
 }
@@ -29,55 +30,67 @@ static LinkOutcome storage(void) {
 }
 static LinkOutcome admit(const LinkActor *actor, uint32_t board) {
     LinkOutcome health = link_repository_health();
-    if (health != LINK_OK)
+    if (health != LINK_OK) {
         return health;
-    if (!actor)
+    }
+    if (!actor) {
         return LINK_DENIED;
+    }
     policy_context(actor->grants);
     if (actor->user && moderation_session_revoked(actor->user, actor->epoch)) {
         return LINK_REVOKED;
     }
     if (!link_repository_enabled(board, actor->user) || !members_name(actor->user) ||
-        !catalog_read(board, actor->user))
+        !catalog_read(board, actor->user)) {
         return LINK_DENIED;
+    }
     return LINK_OK;
 }
 LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery query, uint32_t start,
                            LinkPage *out, char *body, size_t capacity) {
-    if (body && capacity)
+    if (body && capacity) {
         OPENSSL_cleanse(body, capacity);
-    if (!out)
+    }
+    if (!out) {
         return LINK_ACTION;
+    }
     memset(out, 0, sizeof(*out));
     LinkOutcome result = admit(actor, board);
-    if (result != LINK_OK)
+    if (result != LINK_OK) {
         return result;
-    if (query != LINK_METADATA && query != LINK_SNAPSHOT && query != LINK_BATCH)
+    }
+    if (query != LINK_METADATA && query != LINK_SNAPSHOT && query != LINK_BATCH) {
         return LINK_ACTION;
+    }
     uint32_t id = start ? start : 1;
     unsigned limit = query == LINK_BATCH ? 32 : 1;
     for (unsigned n = 0; n < limit; n++) {
         LinkItem item = {0};
         int found = link_repository_next(board, id, &item);
-        if (found < 0)
+        if (found < 0) {
             goto failure;
+        }
         if (!found) {
             out->end = 1;
             return LINK_OK;
         }
-        if (item.state != LINK_LIVE)
+        if (item.state != LINK_LIVE) {
             item.title[0] = 0;
+        }
         if (query == LINK_SNAPSHOT && item.state == LINK_LIVE &&
-            (!body || !capacity || !link_repository_body(item.id, body, capacity, &out->body_size)))
+            (!body || !capacity ||
+             !link_repository_body(item.id, body, capacity, &out->body_size))) {
             goto failure;
+        }
         out->items[out->count++] = item;
         id = item.id + 1;
     }
     return LINK_OK;
 failure:
     memset(out, 0, sizeof(*out));
-    if (body && capacity)
+    if (body && capacity) {
         OPENSSL_cleanse(body, capacity);
+    }
     return storage();
 }
 static LinkOutcome lookup(uint32_t board, const char *origin, const char *key, LinkReference *out) {
@@ -93,8 +106,9 @@ static LinkOutcome lookup(uint32_t board, const char *origin, const char *key, L
 }
 LinkOutcome link_core_lookup(const LinkActor *actor, uint32_t board, const char *origin,
                              const char *key, LinkReference *out) {
-    if (!out)
+    if (!out) {
         return LINK_ACTION;
+    }
     memset(out, 0, sizeof(*out));
     LinkOutcome result = admit(actor, board);
     return result == LINK_OK ? lookup(board, origin, key, out) : result;

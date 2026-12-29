@@ -89,17 +89,21 @@ static int link_decode(const char *in, char *out, size_t capacity) {
         return 1;
     }
     size_t n = strlen(in);
-    if (!n || n % 4 || n > 4 * ((capacity - 1 + 2) / 3))
+    if (!n || n % 4 || n > 4 * ((capacity - 1 + 2) / 3)) {
         return 0;
+    }
     unsigned char *raw = malloc(n / 4 * 3 + 1);
-    if (!raw)
+    if (!raw) {
         return 0;
+    }
     int length = EVP_DecodeBlock(raw, (const unsigned char *)in, (int)n);
     if (length >= 0) {
-        if (in[n - 1] == '=')
+        if (in[n - 1] == '=') {
             length--;
-        if (n > 1 && in[n - 2] == '=')
+        }
+        if (n > 1 && in[n - 2] == '=') {
             length--;
+        }
     }
     int ok = length >= 0 && (size_t)length < capacity &&
              !memchr(raw, 0, (size_t)(length < 0 ? 0 : length));
@@ -203,8 +207,9 @@ static int registration_json(const ConnectorState *q, char *out, size_t capacity
     }
     if ((unsigned)receipt->status >= sizeof(names) / sizeof(*names) ||
         !memchr(receipt->login, 0, sizeof(receipt->login)) ||
-        !member_login_characters(receipt->login))
+        !member_login_characters(receipt->login)) {
         return 0;
+    }
     int n = snprintf(out, capacity,
                      ",\"auto_id\":%d,\"registration_closed\":%d,\"registration_detailed\":%d"
                      ",\"registration_status\":\"%s\",\"issued_id\":\"%s\"",
@@ -214,8 +219,9 @@ static int registration_json(const ConnectorState *q, char *out, size_t capacity
 }
 
 int connector_state_format(const ConnectorState *q, const char *nonce, char *out, size_t capacity) {
-    if (!capacity)
+    if (!capacity) {
         return 0;
+    }
     char registration[224];
     if (!registration_json(q, registration, sizeof(registration))) {
         out[0] = 0;

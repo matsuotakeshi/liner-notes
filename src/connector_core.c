@@ -6,8 +6,9 @@ void connector_block_clear(ConnectorBlock *block) {
     /* A partially received update can contain private mail. */
     if (block->data && block->kind == CONNECTOR_UPDATE_BLOCK) {
         volatile char *p = block->data;
-        for (size_t i = 0; i < block->used; i++)
+        for (size_t i = 0; i < block->used; i++) {
             p[i] = 0;
+        }
     }
     free(block->data);
     memset(block, 0, sizeof(*block));
@@ -19,11 +20,13 @@ int connector_block_begin(ConnectorBlock *block, ConnectorBlockKind kind, size_t
                      : kind == CONNECTOR_LINK_BLOCK   ? CONNECTOR_LINK_BLOCK_MAX
                      : kind == CONNECTOR_UPDATE_BLOCK ? CONNECTOR_UPDATE_BLOCK_MAX
                                                       : 0;
-    if (!size || size > maximum)
+    if (!size || size > maximum) {
         return 0;
+    }
     block->data = malloc(size + 1);
-    if (!block->data)
+    if (!block->data) {
         return -1;
+    }
     block->size = size;
     block->kind = kind;
     block->deadline = now + 60000;
@@ -34,14 +37,16 @@ int connector_block_append(ConnectorBlock *block, const char *data, size_t size)
         connector_block_clear(block);
         return -1;
     }
-    if (size)
+    if (size) {
         memcpy(block->data + block->used, data, size);
+    }
     block->used += size;
     return block->used == block->size;
 }
 char *connector_block_take(ConnectorBlock *block, ConnectorBlockKind *kind) {
-    if (!block->data || block->used != block->size)
+    if (!block->data || block->used != block->size) {
         return NULL;
+    }
     char *data = block->data;
     data[block->used] = 0;
     *kind = block->kind;
