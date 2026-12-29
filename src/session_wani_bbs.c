@@ -158,14 +158,16 @@ static int navigate(Session *s, const char *path) {
             u->view = WANI_HOME_BOARD;
             u->traversal = 0;
             mmm_ui_boards(s, 0);
-        } else if (m->screen == MAIL_SCREEN || m->screen == MANAGE_SCREEN)
+        } else if (m->screen == MAIL_SCREEN || m->screen == MANAGE_SCREEN) {
             mmm_ui_open_setup(s);
-        else
+        } else {
             home(s);
+        }
         return 1;
     }
-    if (*path == '/')
+    if (*path == '/') {
         path++;
+    }
     if (wani_equal(path, "board")) {
         mmm_ui_root_boards(s);
         return 1;
@@ -203,8 +205,9 @@ static void layout(Session *s, char *arg) {
         return;
     }
     if (*c.argument) {
-        if (wani_equal(c.word, "default"))
+        if (wani_equal(c.word, "default")) {
             id = 0;
+        }
         c.word = c.argument;
     }
     int mode = wani_equal(c.word, "flat")      ? WANI_VIEW_FLAT

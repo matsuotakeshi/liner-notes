@@ -14,12 +14,14 @@
 
 int wwiv_setting(Session *s, WwivCoreAction action, const char *value, unsigned number) {
     OperationRequest *q = mmm_request(s, BOARD_WWIV);
-    if (!q)
+    if (!q) {
         return 0;
+    }
     q->action = action;
     q->number = number;
-    if (value)
+    if (value) {
         snprintf(q->title, sizeof(q->title), "%s", value);
+    }
     return mmm_submit(s, q, JOB_WWIV_SETTING);
 }
 
@@ -50,8 +52,9 @@ void wwiv_tick(Session *s) {
         }
         return;
     }
-    if (!u->restore)
+    if (!u->restore) {
         return;
+    }
     u->restore = 0;
     if (!wwiv_setting(s, WWIV_MENU_GET, NULL, 0)) {
         wwiv_menu(s, 0);
@@ -204,34 +207,35 @@ static void reading_line(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
     uint32_t id;
-    if (wwiv_key(c, "Q") && !*c.argument)
+    if (wwiv_key(c, "Q") && !*c.argument) {
         wwiv_home(s);
-    else if (wwiv_key(c, "B") && !*c.argument && u->scan == WWIV_SCAN_ALL)
+    } else if (wwiv_key(c, "B") && !*c.argument && u->scan == WWIV_SCAN_ALL) {
         scan_next_board(s);
-    else if (wwiv_key(c, "") && (u->scan || m->article || u->reading))
+    } else if (wwiv_key(c, "") && (u->scan || m->article || u->reading)) {
         next_message(s, u->cursor);
-    else if (wwiv_key(c, "") && u->title_list && u->title_next)
+    } else if (wwiv_key(c, "") && u->title_list && u->title_next) {
         title_page(s, u->title_next);
-    else if (wwiv_key(c, "T") && !*c.argument) {
+    } else if (wwiv_key(c, "T") && !*c.argument) {
         u->filter[0] = 0;
         title_page(s, 0);
-    } else if (wwiv_key(c, "MORE") && !*c.argument && u->title_next)
+    } else if (wwiv_key(c, "MORE") && !*c.argument && u->title_next) {
         title_page(s, u->title_next);
-    else if (!*c.argument && mmm_number(c.key, &id))
+    } else if (!*c.argument && mmm_number(c.key, &id)) {
         read_id(s, id);
-    else if (wwiv_key(c, "R") && m->article && !*c.argument)
+    } else if (wwiv_key(c, "R") && m->article && !*c.argument) {
         read_id(s, m->article);
-    else if (wwiv_key(c, "A") && m->article && !*c.argument && board_feature_enabled("mail") &&
-             *u->author) {
+    } else if (wwiv_key(c, "A") && m->article && !*c.argument && board_feature_enabled("mail") &&
+               *u->author) {
         mmm_mail_begin(s, u->author);
-    } else if (wwiv_key(c, "P") && !*c.argument)
+    } else if (wwiv_key(c, "P") && !*c.argument) {
         post(s, 0);
-    else if (wwiv_key(c, "REPLY") && m->article && !*c.argument)
+    } else if (wwiv_key(c, "REPLY") && m->article && !*c.argument) {
         post(s, m->article);
-    else if (wwiv_key(c, "?"))
+    } else if (wwiv_key(c, "?")) {
         wwiv_menu(s, 1);
-    else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static void await_body_output(Session *s) {
@@ -249,9 +253,9 @@ static void page_body(Session *s) {
     int more = terminal_pager_render(u->article_page, &u->page_offset, s->connection.columns,
                                      s->connection.rows, out, sizeof(out));
     session_impl_queue_text(s, out);
-    if (more > 0)
+    if (more > 0) {
         u->question = WWIV_PAGE_MORE;
-    else {
+    } else {
         u->question = WWIV_NO_QUESTION;
         u->page_offset = 0;
         OPENSSL_cleanse(u->article_page, sizeof(u->article_page));
@@ -272,13 +276,13 @@ static void mail_send(Session *s, char *name) {
 static void mail_line(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     uint32_t id;
-    if (wwiv_key(c, "Q"))
+    if (wwiv_key(c, "Q")) {
         wwiv_home(s);
-    else if (wwiv_key(c, "?"))
+    } else if (wwiv_key(c, "?")) {
         wwiv_menu(s, 1);
-    else if (wwiv_key(c, "L"))
+    } else if (wwiv_key(c, "L")) {
         mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
-    else if (wwiv_key(c, "MORE") && mmm_mail_more(s)) {
+    } else if (wwiv_key(c, "MORE") && mmm_mail_more(s)) {
         return;
     } else if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
         u->target_id = id;
@@ -286,18 +290,19 @@ static void mail_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "D") && !u->mail_sent && u->mail_id && !*c.argument) {
         u->target_id = u->mail_id;
         u->question = WWIV_DELETE_MAIL;
-    } else if (wwiv_key(c, "I") && !u->mail_sent)
+    } else if (wwiv_key(c, "I") && !u->mail_sent) {
         mmm_ui_mail_command(s, "next", c.argument);
-    else if (wwiv_key(c, "R") && u->mail_id)
+    } else if (wwiv_key(c, "R") && u->mail_id) {
         mmm_mail_numbered(s, MMM_MAIL_READ, u->mail_id);
-    else if (wwiv_key(c, "A") && !u->mail_sent && u->mail_id)
+    } else if (wwiv_key(c, "A") && !u->mail_sent && u->mail_id) {
         mmm_mail_numbered(s, MMM_MAIL_REPLY, u->mail_id);
-    else if (wwiv_key(c, "E"))
+    } else if (wwiv_key(c, "E")) {
         mail_send(s, c.argument);
-    else if (!*c.argument && mmm_number(c.key, &id))
+    } else if (!*c.argument && mmm_number(c.key, &id)) {
         mmm_mail_numbered(s, MMM_MAIL_READ, id);
-    else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static void scan_settings(Session *s, char *arg) {
@@ -330,8 +335,9 @@ static void search(Session *s, const char *text) {
     } else if (!*text || mmm_ui_text_valid(text, 80)) {
         strcpy(u->filter, text);
         title_page(s, 0);
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 int wwiv_secret(const Session *s) {
@@ -680,16 +686,18 @@ void wwiv_board(Session *s) {
     if (u->all_pending) {
         u->all_pending = 0;
         wwiv_menu(s, 0);
-    } else if (*u->common.board_title)
+    } else if (*u->common.board_title) {
         session_menu_wrap(s, u->common.board_title);
+    }
 }
 
 static void board_page(Session *s, const ArticleBoardsPage *p) {
     WwivUi *u = wwiv_state(s);
     u->common.screen = MAIN_SCREEN;
     u->board_next = p->next;
-    if (!session_display_emit_boards(s, p, 0, 0))
+    if (!session_display_emit_boards(s, p, 0, 0)) {
         session_display_unavailable(s);
+    }
 }
 
 static void titles_result(Session *s, const ArticlePage *p) {
@@ -704,8 +712,9 @@ static void titles_result(Session *s, const ArticlePage *p) {
                                    .own = !strcmp(article->author, s->core.username)};
     }
     if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, (DisplayListView){.next = p->next},
-                                   rows, p->count))
+                                   rows, p->count)) {
         session_display_unavailable(s);
+    }
 }
 
 static void today_history(Session *s, const UserlogSessionPage *p) {
@@ -729,8 +738,9 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
             break;
         }
         char when[12];
-        if (!strftime(when, sizeof(when), "%H:%M:%S", &login))
+        if (!strftime(when, sizeof(when), "%H:%M:%S", &login)) {
             continue;
+        }
         const DisplayActivityView activity = {.date = when,
                                               .member = item->user,
                                               .transport = item->transport,
@@ -739,8 +749,9 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
         session_display_wrapped_menu(s, DISPLAY_ACTIVITY_TABLE_ROW,
                                      &(DisplayMenuView){.row = &row});
     }
-    if (u->log_next)
+    if (u->log_next) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_HISTORY_MORE, NULL);
+    }
 }
 
 static void scan_targets(Session *s, const MmmScanList *list) {

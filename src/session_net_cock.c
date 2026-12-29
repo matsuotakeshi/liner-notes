@@ -116,27 +116,30 @@ static void select_line(Session *s, NetInput c) {
     if (back_key(c.word)) {
         if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
-        } else
+        } else {
             net_cock_home(s);
-    } else if (!strcmp(c.word, "?") || !strcmp(c.word, ".") || !*c.word)
+        }
+    } else if (!strcmp(c.word, "?") || !strcmp(c.word, ".") || !*c.word) {
         mmm_ui_boards(s, 0);
-    else if (same(c.word, "MORE") && m->next)
+    } else if (same(c.word, "MORE") && m->next) {
         mmm_ui_boards(s, m->next);
-    else if (same(c.word, "GROUP") && mmm_number(c.argument, &id) && id <= m->row_count)
+    } else if (same(c.word, "GROUP") && mmm_number(c.argument, &id) && id <= m->row_count) {
         mmm_ui_subboards(s, m->rows[id - 1]);
-    else if (c.word[0] && !c.word[1] && strchr("ABCDEFGHIJKLMNOabcdefghijklmno", c.word[0]) &&
-             !m->parent) {
+    } else if (c.word[0] && !c.word[1] && strchr("ABCDEFGHIJKLMNOabcdefghijklmno", c.word[0]) &&
+               !m->parent) {
         unsigned index = (unsigned)(c.word[0] >= 'a' ? c.word[0] - 'a' : c.word[0] - 'A');
-        if (index < m->row_count)
+        if (index < m->row_count) {
             mmm_ui_subboards(s, m->rows[index]);
-        else
+        } else {
             invalid(s);
+        }
     } else if (mmm_number(c.word, &id) && !*c.argument && id <= m->row_count) {
         net_cock_choose_board_id(s, m->rows[id - 1]);
-    } else if (!*c.argument)
+    } else if (!*c.argument) {
         choose_board(s, c.word, u->write_board);
-    else
+    } else {
         invalid(s);
+    }
 }
 
 int net_cock_editor(Session *s, char *text) {
@@ -203,9 +206,9 @@ static void move_pointer(Session *s, char *arg) {
             return;
         }
         value = (uint64_t)now;
-    } else if (same(arg, "L"))
+    } else if (same(arg, "L")) {
         value = s->core.previous_login;
-    else if (!same(arg, "T")) {
+    } else if (!same(arg, "T")) {
         NetInput date = net_cock_split(arg);
         if (!same(date.word, "D") || !date_filter(date.argument, &value)) {
             invalid(s);
@@ -292,8 +295,9 @@ static void vault_line(Session *s, NetInput c) {
     if (mmm_number(c.word, &id) && !*c.argument) {
         mmm_ui_file_info(s, id, 0);
     } else if (!mmm_ui_filer_command(s, same(c.word, "RETRY") ? "put" : c.word,
-                                     same(c.word, "RETRY") ? u->upload_description : c.argument))
+                                     same(c.word, "RETRY") ? u->upload_description : c.argument)) {
         invalid(s);
+    }
 }
 
 static void private_line(Session *s, char *arg) {
@@ -811,8 +815,9 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
     if (r->service_action == NET_MODE || r->service_action == NET_SET_MODE) {
         u->mode = r->service_number != 0;
         u->restore_mode = 0;
-        if (r->service_action == NET_SET_MODE)
+        if (r->service_action == NET_SET_MODE) {
             session_display_menu_or_notice(s, DISPLAY_NET_MODE_SAVED, NULL);
+        }
         net_cock_menu(s, 0);
     } else if (r->service_action == NET_LOOKUP && r->service_number) {
         net_cock_choose_board_id(s, r->service_number);
@@ -842,8 +847,9 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
     } else if (r->service_action == NET_WITHDRAW) {
         session_display_menu_or_notice(s, DISPLAY_NET_WITHDRAWN, NULL);
         net_cock_next_article(s);
-    } else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_NET_SETTING_SAVED, NULL);
+    }
 }
 
 static void failed_job(NetCockUi *u, MmmJob job) {
