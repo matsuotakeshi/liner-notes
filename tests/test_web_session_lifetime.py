@@ -462,6 +462,40 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(self.bridge.state['editing'])
 
+    async def test_upload_exits_mail_under_lock_before_start_refusal(self):
+        headers = await self.upload_headers()
+        self.bridge.state.update(mail=1, editing=0)
+        commands = []
+
+        async def exchange(command):
+            self.assertTrue(self.bridge.lock.locked())
+            commands.append(command)
+            return {'text': 'denied\r\n'}
+
+        self.bridge.exchange = exchange
+        failed = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+        self.assertEqual(failed.status, 409)
+        digest = hashlib.sha256(b'data').hexdigest()
+        self.assertEqual(commands, ['MAIL EXIT', f'FILESTART 4 {digest} bm90ZS50eHQ= -'])
+        result = await failed.json()
+        self.assertEqual((result['phase'], result['resume_id'], result['error']), ('waiting', 0, 'denied'))
+        self.assertFalse(self.bridge.lock.locked())
+        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+
+    async def test_failed_resume_record_write_stops_before_upstream_put(self):
+        headers = await self.upload_headers()
+        self.bridge.exchange = AsyncMock(return_value={'text': 'UPLOAD 18\r\n'})
+        with patch('webui.transfers.os.replace', side_effect=OSError('fixture: save failed')):
+            failed = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+        self.assertEqual(failed.status, 409)
+        result = await failed.json()
+        self.assertEqual((result['phase'], result['resume_id'], result['sent']), ('sending', 18, 0))
+        self.bridge.exchange.assert_awaited_once()
+        self.assertFalse(self.bridge.lock.locked())
+        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+
     async def test_upload_routes_and_commit_receipt(self):
         self.install_dialogue()
         reply = await self.auth()
