@@ -15,11 +15,7 @@ static inline unsigned char command_ascii_lower(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
 }
 
-typedef enum {
-    COMMAND_NAME_DIFFERENT,
-    COMMAND_NAME_PREFIX,
-    COMMAND_NAME_EXACT
-} CommandNameMatch;
+typedef enum { COMMAND_NAME_DIFFERENT, COMMAND_NAME_PREFIX, COMMAND_NAME_EXACT } CommandNameMatch;
 
 /**
  * @brief Compare a verb span with a command name, folding only ASCII letters.
@@ -29,7 +25,8 @@ typedef enum {
  * @return Exact match, strict prefix (including an empty prefix), or mismatch.
  *         The caller decides whether to accept abbreviations.
  */
-static inline CommandNameMatch command_match_name(const char *word, size_t length, const char *name) {
+static inline CommandNameMatch command_match_name(const char *word, size_t length,
+                                                  const char *name) {
     for (size_t i = 0; i < length; i++) {
         if (!name[i] || command_ascii_upper((unsigned char)word[i]) !=
                             command_ascii_upper((unsigned char)name[i])) {
