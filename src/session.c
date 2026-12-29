@@ -37,19 +37,23 @@ SessionOperationStatus session_submit_owned(Session *s, OperationRequest *q) {
 }
 
 int session_ui_allocate(Session *s, unsigned index) {
-    if (index >= s->ui_binding.config.count)
+    if (index >= s->ui_binding.config.count) {
         return 0;
-    if (!s->ui_binding.states[index])
+    }
+    if (!s->ui_binding.states[index]) {
         s->ui_binding.states[index] = calloc(1, s->ui_binding.config.adapters[index]->state_size);
-    if (!s->ui_binding.state)
+    }
+    if (!s->ui_binding.state) {
         s->ui_binding.state = s->ui_binding.states[index];
+    }
     return s->ui_binding.states[index] != NULL;
 }
 
 /* Cleanup runs with the binding of the adapter that owns each saved state. */
 static void dispose_state(Session *s, unsigned index) {
-    if (!s->ui_binding.states[index])
+    if (!s->ui_binding.states[index]) {
         return;
+    }
     const SessionUiAdapter *active = s->ui_binding.active;
     void *state = s->ui_binding.state;
     s->ui_binding.active = s->ui_binding.config.adapters[index];
@@ -64,14 +68,17 @@ static void dispose_state(Session *s, unsigned index) {
 }
 
 void session_ui_discard_inactive(Session *s) {
-    for (unsigned i = 0; i < s->ui_binding.config.count; i++)
-        if (s->ui_binding.states[i] != s->ui_binding.state)
+    for (unsigned i = 0; i < s->ui_binding.config.count; i++) {
+        if (s->ui_binding.states[i] != s->ui_binding.state) {
             dispose_state(s, i);
+        }
+    }
 }
 
 void session_ui_dispose(Session *s) {
-    for (unsigned i = 0; i < s->ui_binding.config.count; i++)
+    for (unsigned i = 0; i < s->ui_binding.config.count; i++) {
         dispose_state(s, i);
+    }
     s->ui_binding.state = NULL;
     s->ui_binding.active = NULL;
 }
