@@ -15,12 +15,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-BBS = pwd.getpwnam("nobody")
 sys.path.insert(0, str(ROOT / "scripts"))
 from door_isolation import config_read
 
+BBS = pwd.getpwnam("nobody")
 DOOR = None
 
 

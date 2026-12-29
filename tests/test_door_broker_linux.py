@@ -18,11 +18,10 @@ import tempfile
 import time
 from test_board import Server
 from test_telnet import Client
+from door_rc_process import RcProcess
 
 ROOT = Path(__file__).resolve().parents[1]
 BBS, BROKER, GAME, SLOT1, SLOT2 = 64501, 64502, 64503, 64504, 64505
-
-from door_rc_process import RcProcess
 
 
 def freebsd_fixture_accounts(*, reuse=False):
