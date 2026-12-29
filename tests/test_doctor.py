@@ -215,6 +215,37 @@ class DoctorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 doctor.options(text)
 
+    def test_connection_option_boundaries_and_first_failure(self):
+        valid = (
+            '--ssh-port 65535 --ssh-host-key "/test/key file" --ssh-attempts 20 '
+            '--ssh-timeout 300 --ui-default erika-k --ui-allow rtbbs,erika-k '
+            '--max-mail 2147483646 1 "board file" members catalog'
+        )
+        opts = doctor.options(valid)
+        self.assertEqual(opts['ssh-host-key'], '/test/key file')
+        self.assertEqual(opts['ui-default'], 'erika-k')
+        self.assertEqual(opts['port'], 1)
+        self.assertEqual(opts['board'], 'board file')
+        self.assertEqual(doctor.options('--ssh-port 0 65535')['port'], 65535)
+        for text, reason in (
+            ('--ssh-port 1 --ui-allow rtbbs,rtbbs 23', 'UI default/allowlist'),
+            ('--ui-default mmm --ui-allow rtbbs 23', 'UI default/allowlist'),
+            ('--ssh-attempts ０１ --ssh-port 22 23', 'SSH number'),
+            ('--ssh-port 22 --id-digits 0 23', 'SSH host key required'),
+            ('--max-mail 2147483647 --ssh-timeout 301 23', 'number'),
+            ('--ui-policy invalid --max-mail x 23', 'enum'),
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError) as error:
+                    doctor.options(text)
+                self.assertEqual(str(error.exception), reason)
+
+    def test_report_controls_and_limit_are_applied_to_both_fields(self):
+        obj = self.instance()
+        obj.add('config', 'ok', location='a\n\t\x7fb', detail='項' * 2047 + '\x00end')
+        self.assertEqual(obj.results[-1]['location'], 'a???b')
+        self.assertEqual(obj.results[-1]['detail'], '項' * 2047 + '?')
+
     def test_database_flag_order_and_explicit_override(self):
         parsed = doctor.options('--database-structured /old.sqlite --database /actual.sqlite 2222')
         self.assertEqual(parsed['database'], '/actual.sqlite')
