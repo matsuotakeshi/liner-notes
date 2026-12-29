@@ -23,7 +23,8 @@ static int shared_except_rtbbs(DisplayScreen screen) {
            screen == DISPLAY_BOARD_ENTER_HEADING ||
            (screen >= DISPLAY_BOARD_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
            (screen >= DISPLAY_FILES_HEADING && screen <= DISPLAY_DIRECTORIES_FOOTER) ||
-           (screen >= DISPLAY_CONFERENCE_INPUT_LIMIT && screen <= DISPLAY_CONFERENCE_STORAGE_ERROR) ||
+           (screen >= DISPLAY_CONFERENCE_INPUT_LIMIT &&
+            screen <= DISPLAY_CONFERENCE_STORAGE_ERROR) ||
            (screen >= DISPLAY_CONFERENCE_ROOM_ROW && screen <= DISPLAY_CONFERENCE_SEEN) ||
            (screen >= DISPLAY_SCAN_HEADING && screen <= DISPLAY_SCAN_FOOTER) ||
            (screen >= DISPLAY_MAIL_LIST_HEADING && screen <= DISPLAY_MAIL_FILES_FOOTER) ||
