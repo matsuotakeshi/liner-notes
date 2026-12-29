@@ -168,6 +168,28 @@ static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {
     snprintf(alias, capacity, "@%.8s:%.*s", event->origin, (int)author_size, event->author);
 }
 
+/* Before recording intent, resolve the local target. Use validate-only
+ * posting for new articles. Existing checkpoints must match the stored article. */
+static LinkOutcome preflight_target(const LinkActor *actor, const LinkEvent *event,
+                                    const char *alias, const char *hash, uint32_t *id) {
+    if (!*id) {
+        if (event->parent && !link_repository_on_board(event->parent, event->board)) {
+            return LINK_PARENT;
+        }
+        return link_repository_post(actor, event, alias, 1, id);
+    }
+    if (event->kind == 'C') {
+        int match = link_repository_matches(*id, event, alias, hash);
+        if (match < 0) {
+            return storage();
+        }
+        if (!match) {
+            return LINK_CONFLICT;
+        }
+    }
+    return LINK_OK;
+}
+
 /* Validate creation before recording intent. Publish the reference only
  * after the actual post (if needed) and recovery have both succeeded. */
 static LinkOutcome apply_successor(const LinkActor *actor, const LinkEvent *input,
@@ -183,23 +205,9 @@ static LinkOutcome apply_successor(const LinkActor *actor, const LinkEvent *inpu
         return storage();
     }
     format_alias(&event, alias, sizeof(alias));
-    if (!create && event.kind == 'C') {
-        int match = link_repository_matches(ref.id, &event, alias, hash);
-        if (match < 0) {
-            return storage();
-        }
-        if (!match) {
-            return LINK_CONFLICT;
-        }
-    }
-    if (create) {
-        if (event.parent && !link_repository_on_board(event.parent, event.board)) {
-            return LINK_PARENT;
-        }
-        LinkOutcome result = link_repository_post(actor, &event, alias, 1, &ref.id);
-        if (result != LINK_OK) {
-            return result;
-        }
+    LinkOutcome result = preflight_target(actor, &event, alias, hash, &ref.id);
+    if (result != LINK_OK) {
+        return result;
     }
     if (!link_repository_intent(actor, &event, ref.id, alias, hash)) {
         return storage();
