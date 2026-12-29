@@ -503,3 +503,44 @@ Windows UCRT64 の GCC 16.2、C11 で変更前後に次の既存 15 試験が成
 対象 C 3 本の最適化ビルドと静的解析、ヘッダを含む整形検査、表示台帳を
 照合した。上記は個別機能の試験で、実際のメニュー操作と登録の一連の試験は
 Hosted CI の `test-adapters` と実 BBS の試験を別途参照する。テスト変更なし。
+
+## WANI-BBS・絵理香K版・MMM/MASH の読書操作と応答（2026-12-30）
+
+`e4caa987` から、入力時の対象選択と非同期の結果処理を次の単位で整理した。
+
+- WANI-BBS（`7d6183d0`、`59cc83c6`）では、改題・撤回の先頭番号を
+  MMM の数値処理で読む。先頭ゼロを含む 11 桁の上限と、番号が成立しない
+  ときに引数を消費しない規則を保つ。撤回は引き続き `confirm` が必要。
+  一覧では単一番号、索引範囲、再表示の順で判断する。表紙のページ一覧や
+  本文からのメール返信は、一覧の操作より先に受け付ける。
+- 絵理香K版（`c5e06afd`）では、アペンド一覧・本文・既読応答の対象を
+  自動進行と結果処理で共用する。中断後の応答は失敗も含めて消費し、
+  表示前に本文の可視状態、ボード、ルートと本文の有無を確認する。
+  巡回索引の失敗による次の探索と、ボード一覧の失敗による停止は区別する。
+- MMM/MASH（`96fe4d65`、`c850413f`）では、索引と本文で異なる投稿先、
+  再表示、未読の開始位置を各画面で決める。索引からは新規投稿、
+  本文からは MMM がルート、MASH が表示中の記事への返信となる。
+  絞り込みで空のページは続きがあれば先に読む。返信の番号は表示対象の
+  行数で数え、検索終了時には別ノートへ進めない。BIG-Model と KTBBS の
+  専用表示への引き渡しは従来どおり優先する。
+
+Windows UCRT64、GCC 16.2、C11 で変更前後に次の既存 13 試験を実行した。
+
+`test-wani-bbs-input`、
+`test-erika-k-input`、
+`test-mmm-input`、
+`test-mmm-numbers`、
+`test-board-wani`、
+`test-board-subscriptions`、
+`test-traversal-core`、
+`test-list-navigation-core`、
+`test-mail-navigation-core`、
+`test-editor-interface`、
+`test-bounded-text`、
+`test-session-core`、
+`test-session-policy-core`。
+
+対象 4 本の最適化ビルド、GCC 静的解析、整形検査と表示台帳を確認した。
+MMM の変更前後には `test-session-ui-lifecycle` も通過した。
+既存テストは変更していない。これらは入力・Core・状態の寿命の確認で、
+端末からの一連の操作は対象コミットの Hosted CI で別に確認する。
