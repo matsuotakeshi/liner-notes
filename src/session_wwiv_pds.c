@@ -261,6 +261,32 @@ static int listing_command(Session *s, WwivCommand c) {
     return 1;
 }
 
+/* Opening the batch list does not require a transfer helper. The batch
+ * handler checks availability when a protocol or transfer is requested. */
+static int transfer_command(Session *s, WwivCommand c) {
+    WwivUi *u = wwiv_state(s);
+    if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
+        if (!*c.argument) {
+            u->question = WWIV_FILE_ID;
+        } else {
+            download_id(s, c.argument);
+        }
+    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
+               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
+        strcpy(u->upload_text, c.argument);
+        protocol_menu(s, 1);
+    } else if (wwiv_key(c, "X") && !*c.argument) {
+        u->pds_batch = 1;
+        wwiv_pds_menu(s);
+        batch_list(s);
+    } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s)) {
+        return mmm_ui_filer_command(s, "resume", c.argument);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 void wwiv_pds_line(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     uint32_t id;
@@ -276,22 +302,7 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         return;
     } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id)) {
         file_detail(s, id, 0);
-    } else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
-        if (!*c.argument) {
-            u->question = WWIV_FILE_ID;
-        } else {
-            download_id(s, c.argument);
-        }
-    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
-               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
-        strcpy(u->upload_text, c.argument);
-        protocol_menu(s, 1);
-    } else if (wwiv_key(c, "X") && !*c.argument) {
-        u->pds_batch = 1;
-        wwiv_pds_menu(s);
-        batch_list(s);
-    } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s) &&
-               mmm_ui_filer_command(s, "resume", c.argument)) {
+    } else if (transfer_command(s, c)) {
         return;
     } else if (wwiv_key(c, "UNLOCK") && !*c.argument &&
                mmm_ui_filer_command(s, "unlock", c.argument)) {
