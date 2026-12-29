@@ -999,87 +999,103 @@ class Doctor:
         try:
             cfg = tomllib.loads(self.read(file).decode('utf-8'))
             web, bbs = cfg['web'], cfg['bbs']
-            origin = urlsplit(web['origin'].rstrip('/'))
-            if (
-                origin.scheme not in {'http', 'https'}
-                or not origin.netloc
-                or origin.path
-                or origin.query
-                or origin.fragment
-                or origin.username
-            ):
-                raise ValueError('origin')
-            if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', web.get('base_path', '/notes/')):
-                raise ValueError('base')
-            for port in (web.get('port', 8088), bbs['port']):
-                if type(port) is not int or not 1 <= port <= 65535:
-                    raise ValueError('port')
-            if not web.get('secure_cookies', True) and web.get('listen', '127.0.0.1') not in {
-                '127.0.0.1',
-                '::1',
-            }:
-                raise ValueError('cookie')
-            ZoneInfo(web.get('timezone', 'Asia/Tokyo'))
+            self._validate_web_settings(web, bbs)
             self.add('config', 'ok', location=file)
             self.listener('config', 'web', web.get('port', 8088))
             if bbs.get('host') in {'127.0.0.1', 'localhost'} and bbs['port'] != self.core.get(
                 'port'
             ):
                 self.add('config', 'mismatch', 'error', file)
-            for key in ('spool', 'messages', 'templates'):
-                if key in web:
-                    value = str(PurePosixPath(file).parent / web[key])
-                    self.item(
-                        'config',
-                        value,
-                        user='liner_notes_web',
-                        directory=True,
-                        writable=key == 'spool',
-                        private=key == 'spool',
-                        optional=key == 'templates',
-                    )
-                    if key == 'templates':
-                        for name in ('index.html', 'components.html'):
-                            template = str(PurePosixPath(value) / name)
-                            if not self.path(template).exists():
-                                template = (
-                                    self.prefix + '/share/liner-notes/web/webui/templates/' + name
-                                )
-                            if self.item('config', template, user='liner_notes_web'):
-                                try:
-                                    self.read(template, 2097152).decode('utf-8')
-                                except (UnicodeError, ValueError):
-                                    self.add('config', 'syntax', 'error', template)
-                    if key == 'messages':
-                        for name in ('ja.json', 'en.json'):
-                            message = str(PurePosixPath(value) / name)
-                            if self.item('config', message, user='liner_notes_web'):
-                                content = json.loads(self.read(message, 65536).decode('utf-8'))
-                                if not isinstance(content, dict) or any(
-                                    not isinstance(content.get(k, ''), str)
-                                    for k in (
-                                        'name',
-                                        'tagline',
-                                        'banner',
-                                        'welcome',
-                                        'news',
-                                        'goodbye',
-                                        'system',
-                                        'birthday',
-                                    )
-                                ):
-                                    raise ValueError('messages')
-                                greetings = content.get('greetings', {})
-                                if not isinstance(greetings, dict) or not all(
-                                    isinstance(v, str) for v in greetings.values()
-                                ):
-                                    raise ValueError('greetings')
+            self._check_web_resources(file, web)
             if importlib.util.find_spec('aiohttp') is None:
                 self.add('config', 'library', 'error', detail='aiohttp')
         except (KeyError, TypeError, ValueError, UnicodeError):
             self.add('config', 'syntax', 'error', file)
         except OSError:
             self.add('config', 'unreadable', 'error', file)
+
+    @staticmethod
+    def _validate_web_settings(web, bbs):
+        origin = urlsplit(web['origin'].rstrip('/'))
+        if (
+            origin.scheme not in {'http', 'https'}
+            or not origin.netloc
+            or origin.path
+            or origin.query
+            or origin.fragment
+            or origin.username
+        ):
+            raise ValueError('origin')
+        if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', web.get('base_path', '/notes/')):
+            raise ValueError('base')
+        for port in (web.get('port', 8088), bbs['port']):
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError('port')
+        if not web.get('secure_cookies', True) and web.get('listen', '127.0.0.1') not in {
+            '127.0.0.1',
+            '::1',
+        }:
+            raise ValueError('cookie')
+        ZoneInfo(web.get('timezone', 'Asia/Tokyo'))
+
+    def _check_web_resources(self, file, web):
+        for key in ('spool', 'messages', 'templates'):
+            if key not in web:
+                continue
+            value = str(PurePosixPath(file).parent / web[key])
+            self.item(
+                'config',
+                value,
+                user='liner_notes_web',
+                directory=True,
+                writable=key == 'spool',
+                private=key == 'spool',
+                optional=key == 'templates',
+            )
+            if key == 'templates':
+                self._check_web_templates(value)
+            elif key == 'messages':
+                self._check_web_messages(value)
+
+    def _check_web_templates(self, directory):
+        """Use the packaged template only when the corresponding local file is missing."""
+        for name in ('index.html', 'components.html'):
+            template = str(PurePosixPath(directory) / name)
+            if not self.path(template).exists():
+                template = (
+                    self.prefix + '/share/liner-notes/web/webui/templates/' + name
+                )
+            if self.item('config', template, user='liner_notes_web'):
+                try:
+                    self.read(template, 2097152).decode('utf-8')
+                except (UnicodeError, ValueError):
+                    self.add('config', 'syntax', 'error', template)
+
+    def _check_web_messages(self, directory):
+        for name in ('ja.json', 'en.json'):
+            message = str(PurePosixPath(directory) / name)
+            if not self.item('config', message, user='liner_notes_web'):
+                continue
+            content = json.loads(self.read(message, 65536).decode('utf-8'))
+            if not isinstance(content, dict) or any(
+                not isinstance(content.get(k, ''), str)
+                for k in (
+                    'name',
+                    'tagline',
+                    'banner',
+                    'welcome',
+                    'news',
+                    'goodbye',
+                    'system',
+                    'birthday',
+                )
+            ):
+                raise ValueError('messages')
+            greetings = content.get('greetings', {})
+            if not isinstance(greetings, dict) or not all(
+                isinstance(v, str) for v in greetings.values()
+            ):
+                raise ValueError('greetings')
 
     @staticmethod
     def _snapshot_metadata(sources):
