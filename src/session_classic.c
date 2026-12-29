@@ -584,9 +584,6 @@ static int classic_mail_key(Session *s, const char *line) {
         classic_run(s, "MAIL SCAN DESC");
         return 1;
     }
-    if (!strcmp(line, "0") || !strcmp(line, "EXIT")) {
-        rtbbs(s)->presentation.classic_area = CM_MAIN;
-    }
     return 0;
 }
 
@@ -616,9 +613,6 @@ static int classic_vault_key(Session *s, const char *line) {
         s->connection.upload_batch = !strcmp(line, "UB");
         session_rtbbs_file_prompt(s, CI_PROTOCOL);
         return 1;
-    }
-    if (!strcmp(line, "0") || !strcmp(line, "EXIT")) {
-        rtbbs(s)->presentation.classic_area = CM_MAIN;
     }
     return 0;
 }
@@ -920,6 +914,25 @@ static int classic_board_command(const char *line) {
     return 0;
 }
 
+/* The service still owns the exit command. Only reset the displayed area
+ * when neither a dialog nor a shortcut consumed it. */
+static int classic_service_key(Session *s, const char *line, int mail_busy) {
+    if (rtbbs(s)->mail_state.mail_mode) {
+        if (mail_busy) {
+            return 0;
+        }
+        if (classic_mail_key(s, line)) {
+            return 1;
+        }
+    } else if (classic_vault_key(s, line)) {
+        return 1;
+    }
+    if (!strcmp(line, "0") || !strcmp(line, "EXIT")) {
+        rtbbs(s)->presentation.classic_area = CM_MAIN;
+    }
+    return 0;
+}
+
 int session_impl_classic_commands(Session *s, const char *line) {
     if (!rtbbs(s)->presentation.ui.enabled || rtbbs(s)->presentation.ui.input) {
         return 0;
@@ -953,11 +966,8 @@ int session_impl_classic_commands(Session *s, const char *line) {
         classic_ask(s, CI_EXIT, MSG_EXIT_CONFIRM);
         return 1;
     }
-    if (state->mail_state.mail_mode) {
-        return mail_busy ? 0 : classic_mail_key(s, line);
-    }
-    if (state->files.vault_mode) {
-        return classic_vault_key(s, line);
+    if (state->mail_state.mail_mode || state->files.vault_mode) {
+        return classic_service_key(s, line, mail_busy);
     }
     if (classic_navigation(s, line)) {
         return 1;
