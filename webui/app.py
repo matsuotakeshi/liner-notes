@@ -1,7 +1,6 @@
 """HTTP boundary for the BBS connector. BBS files are never opened by this service."""
 
 import asyncio
-import base64
 from collections import deque
 from dataclasses import dataclass, field
 import hashlib
@@ -28,7 +27,15 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, upload_start
+from .transfers import (
+    ResumeRecords,
+    UploadMetadata,
+    abort_download,
+    begin_upload,
+    open_download,
+    send_upload,
+    stream_download,
+)
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -54,6 +61,82 @@ class WebSession:
     games: list = field(default_factory=list)
     secret_mode: int = 0
     secret_challenge: str = ''
+
+    def issue_download(self, ident, name, kind):
+        """Reserve a one-use browser link, not a BBS transfer or permission."""
+        now = time.monotonic()
+        self.downloads = {key: item for key, item in self.downloads.items() if item['expiry'] > now}
+        if len(self.downloads) >= 16:
+            raise BridgeError('Download ticket capacity reached')
+        token = secrets.token_urlsafe(32)
+        self.downloads[token] = {
+            'id': ident,
+            'kind': kind,
+            'name': name,
+            'expiry': now + 60,
+        }
+        return token
+
+    def take_download(self, token):
+        """Consume before contacting the BBS, even if the download later fails."""
+        item = self.downloads.pop(token, None)
+        # GET accepts the exact deadline unless a new issue has already pruned it.
+        if not item or item['expiry'] < time.monotonic():
+            return None
+        return item
+
+
+@dataclass(frozen=True)
+class UploadProgress:
+    """Keep session identity out of the browser-visible progress dictionary."""
+
+    owner: WebSession
+    status: dict
+
+    def expired(self):
+        return self.status['done'] and time.monotonic() - self.status.get('completed', 0) > 1800
+
+    def reserved_bytes(self):
+        if self.status['done']:
+            return 0
+        return self.status['expected'] - self.status['received']
+
+    def active_resume(self, session, row):
+        # Progress and admission are session-local, but resume records follow the member.
+        return (
+            not self.status['done']
+            and self.status['id'] == row['id']
+            and self.status['kind'] == row['kind']
+            and self.owner.bridge.state.get('user') == session.bridge.state.get('user')
+        )
+
+
+@dataclass(frozen=True)
+class StagedUpload:
+    """One completed HTTP body. The progress registry never holds the spool path."""
+
+    token: str
+    metadata: UploadMetadata
+    path: Path
+    digest: str
+    progress: UploadProgress
+
+    def resume_record(self):
+        status = self.progress.status
+        return {
+            'id': status['id'],
+            'kind': status['kind'],
+            'name': self.metadata.name,
+            'size': status['expected'],
+            'sha256': self.digest,
+            'category': self.metadata.category,
+            'description': self.metadata.description,
+        }
+
+    def complete(self):
+        self.progress.status['done'] = True
+        self.path.unlink(missing_ok=True)
+        self.progress.status['completed'] = time.monotonic()
 
 
 def create_app(config):
@@ -1079,64 +1162,21 @@ def create_app(config):
     async def progress(request):
         session = current(request)
         return web.json_response(
-            {
-                'transfers': [
-                    {k: v for k, v in item.items() if k != 'owner'}
-                    for item in transfers.values()
-                    if item['owner'] is session
-                ]
-            }
+            {'transfers': [item.status for item in transfers.values() if item.owner is session]}
         )
 
-    async def upload(request):
-        session = current(request, mutate=True)
-        if not session.bridge.state.get('user'):
-            raise web.HTTPForbidden()
-        if sum(not t['done'] and t['owner'] is session for t in transfers.values()) >= 2:
-            raise BridgeError('Two uploads are already active')
-        asynchronous = request.headers.get('X-Upload-Async') == '1'
-        private = request.query.get('kind') == 'mail'
-        name = request.headers.get('X-File-Name', '')
-        # Names are UTF-8 base64 so non-ASCII names survive HTTP headers.
-        name = base64.b64decode(name, validate=True).decode('utf-8')
-        description = request.headers.get('X-File-Description', '')
-        description = (
-            base64.b64decode(description, validate=True).decode('utf-8') if description else ''
-        )
-        category = request.headers.get('X-File-Board', '')
-        if request.headers.get('X-File-Board-Encoded'):
-            category = base64.b64decode(
-                request.headers['X-File-Board-Encoded'], validate=True
-            ).decode('utf-8')
-        if category == '-':
-            category = ''
-        resume = int(request.headers.get('X-Upload-Resume', '0'))
-        if not 0 <= resume <= 2147483646:
-            raise ValueError('Invalid resume ID')
-        if (
-            not name
-            or len(name.encode()) > 100
-            or any(c in name for c in '/\\\r\n\0')
-            or name in ('.', '..')
-        ):
-            raise ValueError('Invalid filename')
-        if (
-            len(description.encode()) > 240
-            or len(category.encode()) > 48
-            or any(ord(c) < 32 for c in description + category)
-        ):
-            raise ValueError('Invalid description or board')
+    async def receive_upload(request, session, metadata, private):
+        """Reserve capacity before yielding. Registration owns the file only after a full read."""
         total = request.content_length
         if total is None or not 0 <= total <= upload_limit:
             raise web.HTTPRequestEntityTooLarge(max_size=upload_limit, actual_size=total or 0)
         used = sum(x.stat().st_size for x in spool.iterdir() if x.is_file())
-        reserved = sum(t['expected'] - t['received'] for t in transfers.values() if not t['done'])
+        reserved = sum(t.reserved_bytes() for t in transfers.values())
         if used + reserved + total > spool_limit:
             raise BridgeError('Web transfer spool capacity reached')
         token = secrets.token_urlsafe(24)
         status = {
-            'owner': session,
-            'name': name,
+            'name': metadata.name,
             'kind': 'mail' if private else 'public',
             'expected': total,
             'received': 0,
@@ -1147,7 +1187,8 @@ def create_app(config):
         }
         digest = hashlib.sha256()
         fd, temp = tempfile.mkstemp(prefix='upload-', dir=spool)
-        transfers[token] = status
+        entry = UploadProgress(session, status)
+        transfers[token] = entry
         try:
             with os.fdopen(fd, 'wb') as stream:
                 async for chunk in request.content.iter_chunked(65536):
@@ -1162,186 +1203,119 @@ def create_app(config):
             Path(temp).unlink(missing_ok=True)
             transfers.pop(token, None)
             raise
+        return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), entry)
 
-        async def register():
-            try:
-                prefix = 'MFILE' if private else 'FILE'
-                status['phase'] = 'waiting'
-                async with session.bridge.lock:
-                    mail_editor = (
-                        private
-                        and session.bridge.state.get('editor_kind') == 109
-                        and session.bridge.state.get('transfer_block')
-                    )
-                    if (session.bridge.state.get('editing') and not mail_editor) or any(
-                        session.bridge.state.get(k) for k in ('secret', 'chat', 'gather')
-                    ):
-                        raise BridgeError('Finish the current dialogue before transferring')
-                    if session.bridge.state.get('mail') and not session.bridge.state.get('editing'):
-                        await session.bridge.exchange('MAIL EXIT')
-                    start = upload_start(
-                        total, digest.hexdigest(), name, description, category, private=private
-                    )
-                    if resume:
-                        ident = resume
-                        if session.bridge.state.get('core_session_controls') == 1:
-                            result = await session.bridge.view(
-                                'mail_upload' if private else 'upload_status', ident, 0
-                            )
-                            upload_state = result['data'].get('upload')
-                        else:
-                            result = await session.bridge.exchange(f'{prefix}STATUS {ident}')
-                            match = re.search(
-                                r'^UPLOADSTATUS '
-                                + str(ident)
-                                + r' (ACTIVE|COMMITTED|CANCELLED) (\d+) (\d+) ([a-f0-9]{64})\r?$',
-                                result['text'],
-                                re.M,
-                            )
-                            upload_state = (
-                                dict(
-                                    id=ident,
-                                    state=match[1],
-                                    received=int(match[2]),
-                                    size=int(match[3]),
-                                    sha256=match[4],
-                                )
-                                if match
-                                else None
-                            )
-                        if not upload_state:
-                            raise BridgeError(result['text'].strip())
-                        if (
-                            upload_state['id'] != ident
-                            or upload_state['state'] not in ('ACTIVE', 'COMMITTED')
-                            or upload_state['size'] != total
-                            or upload_state['sha256'] != digest.hexdigest()
-                            or not 0 <= upload_state['received'] <= total
-                        ):
-                            raise BridgeError('Resume file differs or upload was cancelled')
-                        if upload_state['state'] == 'COMMITTED':
-                            resumes.remove(session.bridge.state, status['kind'], ident)
-                            return web.json_response(
-                                {
-                                    'id': ident,
-                                    'size': total,
-                                    'sha256': digest.hexdigest(),
-                                    'already_committed': True,
-                                }
-                            )
-                        status['sent'] = upload_state['received']
-                    else:
-                        result = await session.bridge.exchange(start)
-                        match = re.search(r'^UPLOAD (\d+)\r?$', result['text'], re.M)
-                        if not match:
-                            raise BridgeError(result['text'].strip())
-                        ident = int(match[1])
-                    status['id'] = ident
-                    status['phase'] = 'sending'
-                    record = {
-                        'id': ident,
-                        'kind': status['kind'],
-                        'name': name,
-                        'size': total,
-                        'sha256': digest.hexdigest(),
-                        'category': category,
-                        'description': description,
-                    }
-                    resumes.save(session.bridge.state, record)
-                    block = bool(session.bridge.state.get('transfer_block'))
-                    with open(temp, 'rb') as source:
-                        source.seek(status['sent'])
-                        while chunk := source.read(65536 if block else 672):
-                            if not asynchronous and (
-                                request.transport is None or request.transport.is_closing()
-                            ):
-                                raise BridgeError(f'Upload interrupted; resume ID {ident}')
-                            result = await session.bridge.exchange(
-                                f'{prefix}PUT{"BLOCK" if block else ""} {ident} {status["sent"]} '
-                                + base64.b64encode(chunk).decode()
-                            )
-                            expected = f'RECEIVED {ident} {status["sent"] + len(chunk)}'
-                            if expected not in result['text'].splitlines():
-                                raise BridgeError(result['text'].strip())
-                            status['sent'] += len(chunk)
-                            session.bridge.last_browser = time.monotonic()
-                    status['phase'] = 'verifying'
-                    result = await session.bridge.exchange(
-                        f'{prefix}FINISH {ident}', timeout=transfer_timeout
-                    )
-                    receipt = f'UPLOADED {ident} {total} {digest.hexdigest()}'
-                    if receipt not in result['text'].splitlines():
-                        raise BridgeError(
-                            'Upload commit was not confirmed: ' + result['text'].strip()
-                        )
-                status['done'] = True
-                resumes.remove(session.bridge.state, status['kind'], ident)
-                return web.json_response(
-                    {'id': ident, 'size': total, 'sha256': digest.hexdigest(), 'transfer': token}
+    async def register_upload(staged, disconnected=None):
+        """Serialize the entire BBS exchange, releasing the spool even on task cancellation."""
+        status = staged.progress.status
+        bridge = staged.progress.owner.bridge
+        total = status['expected']
+        private = status['kind'] == 'mail'
+        try:
+            status['phase'] = 'waiting'
+            async with bridge.lock:
+                position = await begin_upload(
+                    bridge, staged.metadata, total, staged.digest, private=private
                 )
-            except (BridgeError, OSError, asyncio.TimeoutError) as error:
-                return web.json_response(
-                    {
-                        'error': str(error) or 'Transfer interrupted',
-                        'resume_id': status['id'],
-                        'name': name,
-                        'kind': status['kind'],
-                        'sent': status['sent'],
-                        'expected': total,
-                        'phase': status['phase'],
-                    },
-                    status=409,
+                ident = position.ident
+                if position.committed:
+                    resumes.remove(bridge.state, status['kind'], ident)
+                    return web.json_response(
+                        {
+                            'id': ident,
+                            'size': total,
+                            'sha256': staged.digest,
+                            'already_committed': True,
+                        }
+                    )
+                status['sent'] = position.received
+                status['id'] = ident
+                status['phase'] = 'sending'
+                resumes.save(bridge.state, staged.resume_record())
+                await send_upload(
+                    bridge,
+                    staged.path,
+                    status,
+                    staged.digest,
+                    timeout=transfer_timeout,
+                    disconnected=disconnected,
                 )
-            finally:
-                status['done'] = True
-                Path(temp).unlink(missing_ok=True)
-                status['completed'] = time.monotonic()
+            status['done'] = True
+            resumes.remove(bridge.state, status['kind'], ident)
+            return web.json_response(
+                {'id': ident, 'size': total, 'sha256': staged.digest, 'transfer': staged.token}
+            )
+        except (BridgeError, OSError, asyncio.TimeoutError) as error:
+            return web.json_response(
+                {
+                    'error': str(error) or 'Transfer interrupted',
+                    'resume_id': status['id'],
+                    'name': staged.metadata.name,
+                    'kind': status['kind'],
+                    'sent': status['sent'],
+                    'expected': total,
+                    'phase': status['phase'],
+                },
+                status=409,
+            )
+        finally:
+            staged.complete()
+
+    async def background_upload(staged):
+        """Keep the pollable result without retaining the initiating HTTP request."""
+        status = staged.progress.status
+        try:
+            result = await register_upload(staged)
+            status['result'] = json.loads(result.body)
+            status['http_status'] = result.status
+        except asyncio.CancelledError:
+            status['result'] = {
+                'error': 'Registration interrupted; check resume records',
+                'resume_id': status['id'],
+            }
+            status['http_status'] = 409
+            raise
+        except Exception:
+            status['result'] = {
+                'error': 'Registration failed; check resume records',
+                'resume_id': status['id'],
+            }
+            status['http_status'] = 503
+
+    async def upload(request):
+        session = current(request, mutate=True)
+        if not session.bridge.state.get('user'):
+            raise web.HTTPForbidden()
+        if sum(not t.status['done'] and t.owner is session for t in transfers.values()) >= 2:
+            raise BridgeError('Two uploads are already active')
+        asynchronous = request.headers.get('X-Upload-Async') == '1'
+        private = request.query.get('kind') == 'mail'
+        metadata = UploadMetadata.from_headers(request.headers)
+        staged = await receive_upload(request, session, metadata, private)
+
+        def disconnected():
+            return request.transport is None or request.transport.is_closing()
 
         if not asynchronous:
-            return await register()
+            return await register_upload(staged, disconnected)
 
-        async def background():
-            try:
-                result = await register()
-                status['result'] = json.loads(result.body)
-                status['http_status'] = result.status
-            except asyncio.CancelledError:
-                status['result'] = {
-                    'error': 'Registration interrupted; check resume records',
-                    'resume_id': status['id'],
-                }
-                status['http_status'] = 409
-                raise
-            except Exception:
-                status['result'] = {
-                    'error': 'Registration failed; check resume records',
-                    'resume_id': status['id'],
-                }
-                status['http_status'] = 503
-
-        task = asyncio.create_task(background())
+        task = asyncio.create_task(background_upload(staged))
         transfer_tasks.add(task)
         task.add_done_callback(transfer_tasks.discard)
-        return web.json_response({'transfer': token, 'accepted': True}, status=202)
+        return web.json_response({'transfer': staged.token, 'accepted': True}, status=202)
 
     async def transfer_status(request):
         session = current(request)
         item = transfers.get(request.match_info['token'])
-        if not item or item['owner'] is not session:
+        if not item or item.owner is not session:
             raise web.HTTPNotFound()
-        return web.json_response({k: v for k, v in item.items() if k != 'owner'})
+        return web.json_response(item.status)
 
     async def resume_list(request):
         session = current(request)
         rows = resumes.list(session.bridge.state)
         for row in rows:
-            row['active'] = any(
-                not t['done']
-                and t['id'] == row['id']
-                and t['kind'] == row['kind']
-                and t['owner'].bridge.state.get('user') == session.bridge.state.get('user')
-                for t in transfers.values()
-            )
+            row['active'] = any(t.active_resume(session, row) for t in transfers.values())
         return web.json_response({'uploads': rows})
 
     async def download_ticket(request):
@@ -1358,26 +1332,14 @@ def create_app(config):
             or any(c in name for c in '/\\\r\n\0')
         ):
             raise ValueError('Invalid filename')
-        now = time.monotonic()
-        session.downloads = {
-            key: item for key, item in session.downloads.items() if item['expiry'] > now
-        }
-        if len(session.downloads) >= 16:
-            raise BridgeError('Download ticket capacity reached')
-        token = secrets.token_urlsafe(32)
-        session.downloads[token] = {
-            'id': ident,
-            'kind': body.get('kind'),
-            'name': name,
-            'expiry': now + 60,
-        }
+        token = session.issue_download(ident, name, body.get('kind'))
         return web.json_response({'url': base + 'api/download/' + token})
 
     async def download(request):
         session = current(request, mutate=request.method == 'POST')
         if request.method == 'GET':
-            body = session.downloads.pop(request.match_info['ticket'], None)
-            if not body or body['expiry'] < time.monotonic():
+            body = session.take_download(request.match_info['ticket'])
+            if body is None:
                 raise web.HTTPNotFound()
         else:
             body = await object_body(request)
@@ -1385,40 +1347,17 @@ def create_app(config):
         private = body.get('kind') == 'mail'
         if not session.bridge.state.get('user') or not 1 <= ident <= 2147483646:
             raise web.HTTPForbidden()
-        prefix = 'MFILE' if private else 'FILE'
-        ticket = None
         async with session.bridge.lock:
-            if any(session.bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
-                raise BridgeError('Finish the current dialogue before transferring')
-            if session.bridge.state.get('mail'):
-                await session.bridge.exchange('MAIL EXIT')
-            result = await session.bridge.exchange(
-                f'{prefix}META {ident}' if private else f'FILEOPEN {ident}'
-            )
-            match = (
-                re.search(
-                    r'^FILE ' + str(ident) + r' (\d+) ([a-f0-9]{64})\r?$', result['text'], re.M
-                )
-                if private
-                else re.search(
-                    r'^DOWNLOAD ([a-f0-9]{32}) (\d+) ([a-f0-9]{64})\r?$', result['text'], re.M
-                )
-            )
-            if not match:
-                raise BridgeError(result['text'].strip())
-            if private:
-                size, digest = int(match[1]), match[2]
-            else:
-                ticket, size, digest = match[1], int(match[2]), match[3]
+            source = await open_download(session.bridge, ident, private=private)
             response_stream = web.StreamResponse(
                 headers={
                     'Content-Type': 'application/octet-stream',
                     'Content-Disposition': f'attachment; filename="file-{ident}.bin"',
-                    'X-File-Size': str(size),
-                    'Content-Length': str(size),
+                    'X-File-Size': str(source.size),
+                    'Content-Length': str(source.size),
                     'Cache-Control': 'no-store',
                     'X-Content-Type-Options': 'nosniff',
-                    'X-Content-SHA256': digest,
+                    'X-Content-SHA256': source.digest,
                 }
             )
             if request.method == 'GET':
@@ -1426,61 +1365,11 @@ def create_app(config):
                     "attachment; filename*=UTF-8''" + quote(body['name'], safe='')
                 )
             await response_stream.prepare(request)
-            offset = 0
-            computed = hashlib.sha256()
-            last = b''
-            block = bool(session.bridge.state.get('transfer_block'))
             try:
-                while offset < size:
-                    result = await session.bridge.exchange(
-                        f'MFILEGET{"BLOCK" if block else ""} {ident} {offset}'
-                        if private
-                        else f'FILEFETCH{"BLOCK" if block else ""} {ticket} {offset}'
-                    )
-                    match = (
-                        re.search(
-                            r'^FILEDATA '
-                            + str(ident)
-                            + ' '
-                            + str(offset)
-                            + r' (\d+) ([A-Za-z0-9+/=]+|-)\r?$',
-                            result['text'],
-                            re.M,
-                        )
-                        if private
-                        else re.search(
-                            r'^DOWNLOADDATA ' + str(offset) + r' (\d+) ([A-Za-z0-9+/=]+|-)\r?$',
-                            result['text'],
-                            re.M,
-                        )
-                    )
-                    if not match:
-                        raise BridgeError('Download response invalid')
-                    chunk = base64.b64decode(match[2], validate=True) if match[2] != '-' else b''
-                    if not chunk or len(chunk) != int(match[1]) or offset + len(chunk) > size:
-                        raise BridgeError('Download length invalid')
-                    computed.update(chunk)
-                    offset += len(chunk)
-                    session.bridge.last_browser = time.monotonic()
-                    if offset == size:
-                        last = chunk
-                    else:
-                        await response_stream.write(chunk)
-                if computed.hexdigest() != digest:
-                    raise BridgeError('Download digest mismatch')
-                if ticket:
-                    receipt = await session.bridge.exchange(f'FILEDONE {ticket} {digest}')
-                    if f'DOWNLOADED {ident}' not in receipt['text'].splitlines():
-                        raise BridgeError('Download completion not confirmed')
-                if last:
-                    await response_stream.write(last)
+                await stream_download(session.bridge, source, response_stream.write)
                 await response_stream.write_eof()
             except BaseException:
-                if ticket and not session.bridge.closed:
-                    try:
-                        await session.bridge.exchange('FILEABORT ' + ticket)
-                    except (OSError, BridgeError):
-                        pass
+                await abort_download(session.bridge, source)
                 if request.transport:
                     request.transport.close()
                 raise
@@ -1523,7 +1412,7 @@ def create_app(config):
             while True:
                 await asyncio.sleep(15)
                 for token, item in list(transfers.items()):
-                    if item['done'] and time.monotonic() - item.get('completed', 0) > 1800:
+                    if item.expired():
                         transfers.pop(token, None)
                 for ident, session in list(sessions.items()):
                     if (
