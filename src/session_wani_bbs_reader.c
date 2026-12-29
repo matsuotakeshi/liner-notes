@@ -119,35 +119,24 @@ int wani_board_enter(Session *s) {
     return wani_request(s, WANI_VIEW_GET, s->core.board, 0, JOB_WANI_MODE);
 }
 
-int wani_start_scan(Session *s, char *args, int mode) {
-    WaniUi *u = wani(s);
-    int subscribed = 0, option = 0;
-    while (*args == '-') {
-        WaniCommand c = wani_command(args);
-        if (!strcmp(c.word, "-f") && !subscribed) {
-            subscribed = 1;
-        } else if (mode && !option && c.word[1] && !c.word[2] && strchr("six", c.word[1])) {
-            option = 1;
-            mode = c.word[1] == 'i' ? 2 : c.word[1] == 'x' ? 3 : 1;
-        } else {
-            return 0;
-        }
-        args = c.argument;
-    }
-    if ((subscribed && *args) || !mmm_ui_text_valid(args, 80)) {
+int wani_start_scan(Session *s, char *args, int open_notes) {
+    WaniScanInput scan;
+    if (!wani_scan_input(args, open_notes, &scan) || !mmm_ui_text_valid(scan.targets, 80)) {
         return 0;
     }
     OperationRequest *q = mmm_request(s, BOARD_WANI);
     if (!q) {
         return 1;
     }
-    q->action = subscribed ? WANI_SUBSCRIPTIONS : WANI_SCAN_TARGETS;
-    strcpy(q->title, args);
+    q->action = scan.subscribed ? WANI_SUBSCRIPTIONS : WANI_SCAN_TARGETS;
+    strcpy(q->title, scan.targets);
     if (mmm_submit(s, q, JOB_WANI_SCAN)) {
-        u->scan_kind = mode;
+        WaniUi *u = wani(s);
+        u->scan_kind = scan.kind;
         u->traversal = 1;
         u->until = 0;
-        u->scan_mark = !subscribed && !*args && mode != 2;
+        /* Only an unrestricted scan other than index-only can advance the sequence. */
+        u->scan_mark = !scan.subscribed && !*scan.targets && scan.kind != WANI_SCAN_INDEX;
     }
     return 1;
 }
@@ -201,7 +190,7 @@ void wani_reader_page(Session *s, const ArticlePage *page) {
         return;
     }
     if (!page->count && u->view == WANI_INDEX && u->traversal && u->unread) {
-        if (u->scan_kind == 3) {
+        if (u->scan_kind == WANI_SCAN_FALLBACK) {
             list_full_index(s);
         } else {
             next_target(s);
@@ -237,11 +226,11 @@ void wani_reader_mode(Session *s, uint32_t mode) {
         return;
     }
     u->opening = 0;
-    if ((u->scan_kind == 0) != (u->mode == WANI_VIEW_FLAT)) {
+    if ((u->scan_kind == WANI_SCAN_FLAT) != (u->mode == WANI_VIEW_FLAT)) {
         next_target(s);
         return;
     }
-    u->unread = u->scan_kind != 2;
+    u->unread = u->scan_kind != WANI_SCAN_INDEX;
     list_articles(s, WANI_INDEX, 0, 0, 0);
 }
 

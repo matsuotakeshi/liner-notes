@@ -13,7 +13,9 @@ typedef struct {
     uint32_t mode, root, article, parent, row_ids[8], page_ordinal, range_end;
     unsigned row_count;
     int opening, read_first, descending, unread, range_active, returning, password_step, topic_step;
-    int traversal, scan_kind, scan_mark, topic_latest, editor_cancel;
+    int traversal;
+    WaniScanKind scan_kind;
+    int scan_mark, topic_latest, editor_cancel;
     MmmTopicCursor topic;
     uint64_t since, until;
     uint32_t scan[MMM_SCAN_MAX];
@@ -55,7 +57,8 @@ int wani_request(Session *s, int action, uint32_t number, int scope, MmmJob job)
 void wani_open_mail(Session *s, char *recipient);
 void wani_save_personal(Session *s, uint32_t id, int mail);
 /** Parse a mutable scan command. Return zero for invalid options. */
-int wani_start_scan(Session *s, char *args, int mode);
+/** A recognized scan is consumed even when no request slot is available. */
+int wani_start_scan(Session *s, char *args, int open_notes);
 /** Dispatch board keys only after global commands have declined the line. */
 void wani_board_key(Session *s, const char *word, char *arg);
 /** Apply typed results to the current reader. No result pointers are retained. */

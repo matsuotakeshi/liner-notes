@@ -9,6 +9,36 @@ WaniCommand wani_command(char *line) {
     return (WaniCommand){token.word, token.argument};
 }
 
+int wani_scan_input(char *args, int open_notes, WaniScanInput *out) {
+    WaniScanKind kind = open_notes ? WANI_SCAN_NOTES : WANI_SCAN_FLAT;
+    int subscribed = 0;
+    int mode_given = 0;
+    while (*args == '-') {
+        WaniCommand option = wani_command(args);
+        args = option.argument;
+        if (!strcmp(option.word, "-f") && !subscribed) {
+            subscribed = 1;
+            continue;
+        }
+        if (!open_notes || mode_given) {
+            return 0;
+        }
+        if (!strcmp(option.word, "-i")) {
+            kind = WANI_SCAN_INDEX;
+        } else if (!strcmp(option.word, "-x")) {
+            kind = WANI_SCAN_FALLBACK;
+        } else if (strcmp(option.word, "-s")) {
+            return 0;
+        }
+        mode_given = 1;
+    }
+    if (subscribed && *args) {
+        return 0;
+    }
+    *out = (WaniScanInput){kind, subscribed, args};
+    return 1;
+}
+
 int wani_equal(const char *a, const char *b) {
     return command_match_name(a, strlen(a), b) == COMMAND_NAME_EXACT;
 }
