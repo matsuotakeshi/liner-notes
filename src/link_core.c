@@ -125,6 +125,26 @@ LinkOutcome link_core_lookup(const LinkActor *actor, uint32_t board, const char 
     LinkOutcome result = admit(actor, board);
     return result == LINK_OK ? lookup(board, origin, key, out) : result;
 }
+
+/* Validate the original fields before creating any withdrawal placeholder.
+ * Empty required titles have a separate result from missing field pointers. */
+static LinkOutcome validate_event_fields(const LinkEvent *input) {
+    if (!input->title || !input->body || !input->author || !bounded_text_fits(input->author, 32) ||
+        !bounded_text_fits(input->body, CONTENT_BODY)) {
+        return LINK_ACTION;
+    }
+    int valid_title = bounded_text_line(input->title, 80);
+    if ((input->kind == 'P' || input->kind == 'T' || input->kind == 'C') &&
+        (!valid_title || !*input->title)) {
+        return LINK_TITLE;
+    }
+    if (!bounded_text_line(input->author, 32) || !valid_title || !input->created ||
+        input->created > 253402300799ULL) {
+        return LINK_ACTION;
+    }
+    return bounded_text_multiline(input->body, CONTENT_BODY) ? LINK_OK : LINK_ACTION;
+}
+
 /* Only a new revision reaches these checks. A replay returns the stored
  * reference after the same access checks as a new event. */
 static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref) {
@@ -140,20 +160,7 @@ static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref)
                    !link_repository_on_board(ref.id, input->board))) {
         return LINK_UNAVAILABLE;
     }
-    if (!input->title || !input->body || !input->author || !bounded_text_fits(input->author, 32) ||
-        !bounded_text_fits(input->body, CONTENT_BODY)) {
-        return LINK_ACTION;
-    }
-    int valid_title = bounded_text_line(input->title, 80);
-    if ((input->kind == 'P' || input->kind == 'T' || input->kind == 'C') &&
-        (!valid_title || !*input->title)) {
-        return LINK_TITLE;
-    }
-    if (!bounded_text_line(input->author, 32) || !valid_title || !input->created ||
-        input->created > 253402300799ULL) {
-        return LINK_ACTION;
-    }
-    return bounded_text_multiline(input->body, CONTENT_BODY) ? LINK_OK : LINK_ACTION;
+    return validate_event_fields(input);
 }
 
 static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {
