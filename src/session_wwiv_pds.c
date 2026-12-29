@@ -38,6 +38,12 @@ static void enter_dir(Session *s, uint32_t number) {
     }
 }
 
+/** Keep the directory page available for selection when resetting file pagination. */
+static void reset_file_listing(WwivUi *u) {
+    u->file_next = 0;
+    u->file_next_is_dirs = 0;
+}
+
 static void files_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
     const MmmUi *m = &u->common;
@@ -51,8 +57,7 @@ static void files_page(Session *s, uint32_t cursor) {
         filter = m->file_filter;
     }
     if (mmm_submit_file_page(s, cursor, filter)) {
-        u->file_next = 0;
-        u->file_next_is_dirs = 0;
+        reset_file_listing(u);
     }
 }
 
@@ -212,6 +217,18 @@ int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
     return 1;
 }
 
+static void continue_listing(Session *s) {
+    const WwivUi *u = wwiv_view(s);
+    uint32_t next = u->file_next_is_dirs ? u->dir_next : u->file_next;
+    if (!next) {
+        mmm_bad_service_command(s);
+    } else if (u->file_next_is_dirs) {
+        list_dirs(s, next, u->dir_base + u->dir_count);
+    } else {
+        files_page(s, next);
+    }
+}
+
 static int listing_command(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
@@ -219,15 +236,7 @@ static int listing_command(Session *s, WwivCommand c) {
     if (wwiv_key(c, "*")) {
         list_dirs(s, 0, 0);
     } else if (wwiv_key(c, "MORE")) {
-        /* Only the most recent listing owns MORE, even if the other cursor is set. */
-        uint32_t next = u->file_next_is_dirs ? u->dir_next : u->file_next;
-        if (!next) {
-            mmm_bad_service_command(s);
-        } else if (u->file_next_is_dirs) {
-            list_dirs(s, next, u->dir_base + u->dir_count);
-        } else {
-            files_page(s, next);
-        }
+        continue_listing(s);
     } else if (!*c.argument && mmm_number(c.key, &number)) {
         enter_dir(s, number);
     } else if (wwiv_key(c, "L")) {
@@ -314,30 +323,39 @@ static void show_directories(Session *s, const VaultQueryBoards *boards) {
     }
 }
 
-void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
+static void date_result(Session *s, const OperationResult *r) {
+    WwivUi *u = wwiv_state(s);
+    u->file_since = r->since;
+    if (r->service_action == WWIV_FILE_DATE_GET) {
+        u->common.file_action = VAULT_CMD_NEWS;
+        files_page(s, 0);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
+    }
+}
+
+static void directory_entered(Session *s) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
+    strcpy(m->file_path, m->requested_path);
+    u->dir_selected = u->dir_pending;
+    strcpy(u->dir_label, u->pending_label);
+    reset_file_listing(u);
+    wwiv_pds_menu(s);
+}
+
+void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
+    WwivUi *u = wwiv_state(s);
     const OperationPage *p = result.page;
     if (job == JOB_WWIV_SETTING) {
-        u->file_since = r->since;
-        if (r->service_action == WWIV_FILE_DATE_GET) {
-            m->file_action = VAULT_CMD_NEWS;
-            files_page(s, 0);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
-        }
+        date_result(s, r);
     } else if (p && p->kind == OPERATION_PAGE_FILE_BOARDS) {
         show_directories(s, &p->data.file_boards);
     } else if (p && p->kind == OPERATION_PAGE_FILES) {
         u->file_next = p->data.files.next;
         mmm_show_vault_files(s, &p->data.files);
     } else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {
-        strcpy(m->file_path, m->requested_path);
-        u->dir_selected = u->dir_pending;
-        strcpy(u->dir_label, u->pending_label);
-        u->file_next = 0;
-        u->file_next_is_dirs = 0;
-        wwiv_pds_menu(s);
+        directory_entered(s);
     } else {
         int detail = p && p->kind == OPERATION_PAGE_FILE_DETAIL;
         mmm_file_result(s, r, p, detail && job == JOB_FILE_ADD);

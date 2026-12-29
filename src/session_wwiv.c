@@ -585,7 +585,8 @@ static void menu_result(Session *s, const OperationResult *r) {
     }
 }
 
-static void setting_result(Session *s, const OperationResult *r, const OperationPage *p) {
+static void setting_result(Session *s, const OperationResult *r, SessionResultView result) {
+    const OperationPage *p = result.page;
     switch (r->service_action) {
     case WWIV_MENU_GET:
     case WWIV_MENU_SET:
@@ -601,7 +602,7 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
         break;
     case WWIV_FILE_DATE_GET:
     case WWIV_FILE_DATE_SET:
-        wwiv_pds_result(s, JOB_WWIV_SETTING, r, (SessionResultView){0});
+        wwiv_pds_result(s, JOB_WWIV_SETTING, r, result);
         break;
     }
 }
@@ -649,7 +650,7 @@ void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         }
         break;
     case JOB_WWIV_SETTING:
-        setting_result(s, r, p);
+        setting_result(s, r, result);
         break;
     case JOB_MAIL:
         if (c && c->kind == 2) {
