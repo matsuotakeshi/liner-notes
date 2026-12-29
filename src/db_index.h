@@ -104,39 +104,46 @@ static inline void db_die(DbIndex *d) {
     exit(EXIT_FAILURE);
 }
 static inline void db_exec(DbIndex *d, const char *sql) {
-    if (sqlite3_exec(d->sql, sql, NULL, NULL, NULL) != SQLITE_OK)
+    if (sqlite3_exec(d->sql, sql, NULL, NULL, NULL) != SQLITE_OK) {
         db_die(d);
+    }
 }
 static inline void db_open_mode(DbIndex *d, const char *base, const char *suffix, size_t size,
                                 int cached) {
     char path[4096] = "";
     if (d->sql ||
-        (base && snprintf(path, sizeof(path), "%s.%s.sqlite", base, suffix) >= (int)sizeof(path)))
+        (base && snprintf(path, sizeof(path), "%s.%s.sqlite", base, suffix) >= (int)sizeof(path))) {
         db_die(d);
+    }
 #ifndef _WIN32
     struct stat st;
-    if (!lstat(path, &st) && !S_ISREG(st.st_mode))
+    if (!lstat(path, &st) && !S_ISREG(st.st_mode)) {
         db_die(d);
+    }
 #endif
     if (sqlite3_open_v2(base ? path : "", &d->sql,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_PRIVATECACHE,
-                        NULL) != SQLITE_OK)
+                        NULL) != SQLITE_OK) {
         db_die(d);
+    }
 #ifndef _WIN32
-    if (base && chmod(path, 0600))
+    if (base && chmod(path, 0600)) {
         db_die(d);
+    }
 #endif
     d->size = size;
     db_exec(
         d,
         "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA cache_size=-2048; BEGIN; CREATE TABLE IF NOT EXISTS cells(id INTEGER PRIMARY KEY, value BLOB NOT NULL);CREATE TABLE IF NOT EXISTS checkpoint(id INTEGER PRIMARY KEY,signature BLOB,metadata BLOB,cellsize INTEGER,format INTEGER);");
-    if (!cached)
+    if (!cached) {
         db_exec(d, "DELETE FROM cells;DELETE FROM checkpoint;");
+    }
     if (sqlite3_prepare_v2(d->sql, "SELECT value FROM cells WHERE id=?", -1, &d->get, NULL) !=
             SQLITE_OK ||
         sqlite3_prepare_v2(d->sql, "INSERT OR REPLACE INTO cells VALUES(?,?)", -1, &d->put, NULL) !=
-            SQLITE_OK)
+            SQLITE_OK) {
         db_die(d);
+    }
 }
 static inline void db_open(DbIndex *d, const char *base, const char *suffix, size_t size) {
     db_open_mode(d, base, suffix, size, 0);
@@ -301,13 +308,15 @@ static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *
     }
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(d->sql, "INSERT OR REPLACE INTO checkpoint VALUES(1,?,?,?,6501)", -1, &q,
-                           NULL) != SQLITE_OK)
+                           NULL) != SQLITE_OK) {
         db_die(d);
+    }
     sqlite3_bind_blob(q, 1, signature->digest, (int)sizeof(signature->digest), SQLITE_STATIC);
     sqlite3_bind_blob(q, 2, meta, (int)size, SQLITE_STATIC);
     sqlite3_bind_int64(q, 3, (sqlite3_int64)d->size);
-    if (sqlite3_step(q) != SQLITE_DONE)
+    if (sqlite3_step(q) != SQLITE_DONE) {
         db_die(d);
+    }
     sqlite3_finalize(q);
 }
 
@@ -392,10 +401,12 @@ static inline void *db_at(DbIndex *d, uint64_t id) {
 }
 
 static inline void db_flush(DbIndex *d) {
-    if (!d->sql)
+    if (!d->sql) {
         return;
-    for (unsigned i = 0; i < DB_CELLS; i++)
+    }
+    for (unsigned i = 0; i < DB_CELLS; i++) {
         db_save(d, &d->cells[i]);
+    }
 }
 
 /* Each slot belongs to one connection. Release it before replacing the table or closing. */
@@ -437,8 +448,9 @@ static inline void db_statements_finalize(DbIndex *d, sqlite3_stmt **slots, unsi
 }
 
 static inline void db_close(DbIndex *d) {
-    if (!d->sql)
+    if (!d->sql) {
         return;
+    }
     db_flush(d);
     db_statements_finalize(d, d->search, DB_SEARCH_OPERATIONS);
     db_exec(d, "COMMIT");

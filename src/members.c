@@ -538,8 +538,9 @@ void members_close(void) {
         member_index_checkpoint(fd, count, profile_required);
     }
     member_index_close();
-    if (fd >= 0)
+    if (fd >= 0) {
         CLOSE(fd);
+    }
     fd = -1;
     count = 0;
     broken = 0;
@@ -1098,16 +1099,20 @@ int members_save_ui_preferences(uint32_t user, int language, int pager, int edit
 }
 
 int members_profile_marker(uint32_t user) {
-    if (!user)
+    if (!user) {
         return profile_required;
-    if (profile_required)
+    }
+    if (profile_required) {
         return 1;
-    if (!members_name(user))
+    }
+    if (!members_name(user)) {
         return 0;
+    }
     unsigned char row[MEMBER_ROW_BYTES];
     member_record_profile(row, user);
-    if (!append(row))
+    if (!append(row)) {
         return 0;
+    }
     profile_required = 1;
     return 1;
 }
