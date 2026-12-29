@@ -12,8 +12,7 @@ let state = {},
   selectedBoard = 1,
   selectedTitle = '',
   messages = {},
-  socket,
-  busy = 0;
+  socket;
 let selectedFileBoard = '-';
 let currentArticle = null,
   currentMessage = null,
@@ -303,7 +302,6 @@ function nav() {
 }
 async function api(path, data, { showError = true, ...options } = {}) {
   const requestedCsrf = csrf;
-  busy++;
   try {
     const headers = { ...options.headers };
     if (data !== undefined) {
@@ -344,8 +342,6 @@ async function api(path, data, { showError = true, ...options } = {}) {
   } catch (error) {
     if (showError) toast(error.message, true);
     throw error;
-  } finally {
-    busy--;
   }
 }
 async function handleResult(r, { show = true } = {}) {
