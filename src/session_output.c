@@ -501,8 +501,8 @@ static const char *legacy_menu(Session *s) {
 }
 
 static void queue_legacy_menu(Session *s, const char *text) {
-    if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-        s->connection.columns >= 20 && s->connection.columns < 80) {
+    if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary && s->connection.columns >= 20 &&
+        s->connection.columns < 80) {
         session_menu_wrap(s, text);
     } else {
         session_impl_queue_text(s, text);
