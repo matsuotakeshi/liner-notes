@@ -336,7 +336,7 @@ DISPLAY_VS_POST_PARENT_PROMPT	menus/direct-reply-prompt.txt	session_vs_display.c
 DISPLAY_VS_DIRECT_PROMPT	menus/direct-write-prompt.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_VS_DIRECT_MENU	menus/direct-write.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_WANI_DIRECTORY_PROMPT	menus/directory-prompt.txt	session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_EDITOR_BODY_PROMPT	menus/editor-body-prompt.txt	session_display.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_output.c, session_wwiv_display.c	UI	―	―	UI	―	―	UI	―	UI	UI
+DISPLAY_EDITOR_BODY_PROMPT	menus/editor-body-prompt.txt	session_display.c, session_mmm_menu.c, session_output.c	UI	―	―	UI	―	―	UI	―	UI	UI
 DISPLAY_EDITOR_CANCEL_PROMPT	menus/editor-cancel-prompt.txt	session_display.c, session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_EDITOR_CLEAR_BUFFER	menus/editor-clear-buffer.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_EDITOR_CLEAR_CHOICE	menus/editor-clear-choice.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
@@ -344,7 +344,7 @@ DISPLAY_EDITOR_CONFIRM_PROMPT	menus/editor-confirm-prompt.txt	session_display.c,
 DISPLAY_EDITOR_CONFIRM	menus/editor-confirm.txt	session_display.c, session_net_cock_display.c, session_vs_editor.c	―	―	―	―	―	―	UI	UI	―	―
 DISPLAY_EDITOR_MEMO_PROMPT	menus/editor-memo-prompt.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_EDITOR_MODE	menus/editor-mode.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_EDITOR_PROMPT	menus/editor-prompt.txt	session_display.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_output.c, session_vs_display.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	UI	―	UI	UI	UI	UI	UI
+DISPLAY_EDITOR_PROMPT	menus/editor-prompt.txt	session_display.c, session_mmm_menu.c, session_output.c, session_vs_display.c, session_wani_bbs_display.c	UI	―	―	UI	―	UI	UI	UI	UI	UI
 DISPLAY_EDITOR_RETRY_CONFIRM	menus/editor-retry-confirm.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_EDITOR_SEARCH_PROMPT	menus/editor-search-prompt.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_EDITOR_TITLE_CONFIRM	menus/editor-title-confirm.txt	session_display.c, session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―

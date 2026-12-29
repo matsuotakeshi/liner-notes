@@ -544,3 +544,39 @@ Windows UCRT64、GCC 16.2、C11 で変更前後に次の既存 13 試験を実�
 MMM の変更前後には `test-session-ui-lifecycle` も通過した。
 既存テストは変更していない。これらは入力・Core・状態の寿命の確認で、
 端末からの一連の操作は対象コミットの Hosted CI で別に確認する。
+
+## 4 UI の本文入力と編集待ち、絵理香K版の質問（2026-12-30）
+
+`bcd7cf5c` を基準に、`705b1b58` で KTBBS、NET-COCK、WWIV、絵理香K版の
+本文入力と編集コマンドのプロンプトを `mmm_editor_prompt` にまとめた。
+この関数はそれ以外の入力を扱わず、既存の共有入力に委ねる。各 UI の
+テンプレートは従来のままで、表示台帳では 2 行の直接参照元だけが変わる。
+
+- KTBBS の題名確認、NET-COCK の題名入力と編集確定の確認は各 UI が先に扱う。
+  WWIV は読書結果の処理待ちを優先し、題名は共有入力で扱う。
+- 絵理香K版（`425add48`）はログインと入会 ID を区別し、入力中の行を優先する。
+  電報・チャット・読書・パスワード変更・削除確認の質問を画面 ID に対応させた。
+  設定復元中は表示を抑え、自動読書中も明示的な質問は表示する。
+  フォーラム選択には従来どおり親ボード番号を渡す。
+
+Windows UCRT64、GCC 16.2、C11 で変更前後に以下の既存試験を実行した。
+
+`test-ui-format`、
+`test-display-template`、
+`test-display-catalog`、
+`test-preference-core`、
+`test-terminal-policy`、
+`test-session-core`、
+`test-session-policy-core`、
+`test-mmm-input`、
+`test-erika-k-input`、
+`test-net-cock-input`、
+`test-ktbbs-input`、
+`test-wwiv-input`、
+`test-editor-interface`、
+`test-session-ui-lifecycle`。
+
+表示台帳の初回照合で参照元の差を検出し、既存の生成処理で更新後に再照合した。
+対象 C 5 本の最適化ビルドと静的解析、ヘッダを含む整形検査に合格した。
+テストコードは変更していない。端末上の操作確認は Hosted CI の
+`test-adapters` と実 BBS の試験で区別して確認する。
