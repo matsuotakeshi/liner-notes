@@ -719,25 +719,37 @@ static void render_content(ReplyText *out, const OperationContent *r, const char
     reply_append(out, "}");
 }
 
+/* Reserve six bytes per possible escape, including for a concealed body.
+ * An oversized body must abort the reply even if another field would win.
+ * The vault bounds file text to the fixed OperationFileText buffer. */
+static size_t view_capacity(size_t body, const OperationPage *page) {
+    if (body > CONTENT_BODY) {
+        return 0;
+    }
+    size_t base = VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * body;
+    if (!page) {
+        return base;
+    }
+    switch (page->kind) {
+    case OPERATION_PAGE_FILE_TEXT:
+        return base + JSON_ESCAPE_BYTES * page->data.file_text.size;
+    case OPERATION_PAGE_CONNECTIONS:
+        return base + VIEW_BASE_BYTES;
+    case OPERATION_PAGE_GATHER:
+        return base + JSON_ESCAPE_BYTES * sizeof(page->data.gather);
+    case OPERATION_PAGE_APPLICATION:
+        return base + JSON_ESCAPE_BYTES * sizeof(page->data.application);
+    default:
+        return base;
+    }
+}
+
 void session_web_view_reply(Session *s, const char *nonce, const char *text, SessionResultView view,
                             const CheckTraversal *check) {
-    size_t body = view.content ? view.content->size : 0;
-    if (body > CONTENT_BODY) {
+    size_t capacity = view_capacity(view.content ? view.content->size : 0, view.page);
+    if (!capacity) {
         session_abort(s);
         return;
-    }
-    size_t capacity = VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * body;
-    if (view.page && view.page->kind == OPERATION_PAGE_FILE_TEXT) {
-        capacity += JSON_ESCAPE_BYTES * view.page->data.file_text.size;
-    }
-    if (view.page && view.page->kind == OPERATION_PAGE_CONNECTIONS) {
-        capacity += VIEW_BASE_BYTES;
-    }
-    if (view.page && view.page->kind == OPERATION_PAGE_GATHER) {
-        capacity += JSON_ESCAPE_BYTES * sizeof(view.page->data.gather);
-    }
-    if (view.page && view.page->kind == OPERATION_PAGE_APPLICATION) {
-        capacity += JSON_ESCAPE_BYTES * sizeof(view.page->data.application);
     }
     int content =
         view.content && (view.content->kind == 2 || view.content->state == ARTICLE_VISIBLE);
@@ -844,12 +856,9 @@ void session_web_chat_report(Session *s, const char *nonce, const OperationResul
 
 void session_web_draft_report(Session *s, const char *nonce, const OperationResult *r) {
     size_t size = strlen(r->draft_body);
-    if (size > CONTENT_BODY) {
-        session_abort(s);
-        return;
-    }
+    size_t capacity = view_capacity(size, NULL);
     ReplyText out;
-    if (!start_frame(&out, VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * size, nonce, "")) {
+    if (!capacity || !start_frame(&out, capacity, nonce, "")) {
         session_abort(s);
         return;
     }
