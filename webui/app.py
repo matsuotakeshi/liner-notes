@@ -17,6 +17,7 @@ from urllib.parse import urlsplit, quote
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
+from .composition import Composition
 from .operations import FormAction, UpdateRequest, ViewRequest
 from .presentation import Presentation
 from .terminal import relay
@@ -704,131 +705,19 @@ def create_app(config):
     async def compose(request):
         session = current(request, mutate=True)
         payload = await object_body(request)
-        text = payload.get('body', '')
-        title = payload.get('title', '')
-        kind = payload.get('kind', 'article')
-        if not isinstance(text, str) or not isinstance(title, str):
-            raise ValueError('Invalid text')
-        text = text.replace('\r\n', '\n')
-        lines = text.split('\n')
-        if text.endswith('\n'):
-            lines.pop()
-        allow_empty = kind == 'editing' and session.bridge.state.get('editor_kind') in (40, 41, 89)
-        if not text and allow_empty:
-            lines = []
-        if (not text and not allow_empty) or any(
-            len(line.encode()) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in line)
-            for line in lines
-        ):
-            raise BridgeError('Body lines must be text, at most 4096 bytes per line')
-        if sum(len(line.encode()) + 2 for line in lines) > 262144:
-            raise BridgeError('Body exceeds 256 KiB')
-        if (
-            not title
-            or len(title.encode()) > 80
-            or any(ord(c) < 32 or ord(c) == 127 for c in title)
-        ):
-            raise BridgeError('Title must be 1–80 bytes')
-        attachments = payload.get('attachments', [])
-        if (
-            not isinstance(attachments, list)
-            or len(attachments) > 16
-            or any(type(x) is not int or not 1 <= x <= 2147483646 for x in attachments)
-        ):
-            raise ValueError('Invalid attachments')
+        composition = Composition.parse(payload, session.bridge.state)
         async with session.bridge.lock:
             if session.bridge.state.get('secret'):
                 raise BridgeError('Finish or cancel the current password prompt first')
             if session.bridge.state.get('core_updates') == 1:
-                if kind not in ('article', 'mail', 'reply_mail', 'editing'):
-                    raise ValueError('Invalid compose kind')
-                if kind == 'editing' and not session.bridge.state.get('editing'):
-                    raise BridgeError('No active editor')
-                recipient = payload.get('recipient', '') if kind == 'mail' else ''
-                if kind == 'mail' and (
-                    not isinstance(recipient, str)
-                    or not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient)
-                ):
-                    raise ValueError('Invalid recipient')
-                board = int(payload.get('board') or 0) if kind == 'article' else 0
-                parent = int(payload.get('parent') or 0) if kind in ('article', 'reply_mail') else 0
-                if (
-                    not 0 <= board <= 1024
-                    or not 0 <= parent <= 2147483646
-                    or (kind == 'reply_mail' and not parent)
-                ):
-                    raise ValueError('Invalid number')
-                result = await session.bridge.update(
-                    kind,
-                    board=board,
-                    id=parent,
-                    flag=payload.get('draft') is True,
-                    recipient=recipient,
-                    title=title,
-                    body=''.join(line + '\r\n' for line in lines),
-                    attachments=tuple(dict.fromkeys(attachments)),
-                )
-                return response(session, result)
-            if kind == 'editing':
-                if not session.bridge.state.get('editing'):
-                    raise BridgeError('No active editor')
-                # Replace using core editing operations; do not discard a saved draft on error.
-                if session.bridge.state.get('editor_kind') not in (40, 41, 89):
-                    await session.bridge.exchange('/TITLE ' + title)
-                result = await session.bridge.exchange('/N')
-                if 'ERR ' in result['text']:
-                    return response(session, result)
-            else:
-                if any(
-                    session.bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')
-                ):
-                    raise BridgeError('Finish the current dialogue first')
-                if session.bridge.state.get('mail') and kind == 'article':
-                    await session.bridge.exchange('MAIL EXIT')
-                if kind == 'mail':
-                    recipient = payload.get('recipient', '')
-                    if not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient):
-                        raise ValueError('Invalid recipient')
-                    command = 'MAIL SEND ' + recipient + ' ' + title
-                elif kind == 'reply_mail':
-                    command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
-                elif kind == 'article':
-                    if payload.get('board'):
-                        selected = await session.bridge.exchange(
-                            'BOARD ' + str(int(payload['board']))
-                        )
-                        if 'ERR ' in selected['text'] or session.bridge.state.get('secret'):
-                            return response(session, selected)
-                    command = (
-                        'REPLY ' + str(int(payload['parent'])) + ' '
-                        if payload.get('parent')
-                        else 'POST '
-                    ) + title
-                else:
-                    raise ValueError('Invalid compose kind')
-                result = await session.bridge.exchange(command)
-                if not session.bridge.state.get('editing'):
-                    return response(session, result)
-            for line in lines:
-                result = await session.bridge.literal(line)
-                if 'ERR ' in result['text']:
-                    return response(session, result)
-            if session.bridge.state.get('editor_kind') == 109:
-                result = await session.bridge.exchange('/DETACH')
-                if 'ERR ' in result['text'] or 'MAIL ERROR' in result['text']:
-                    return response(session, result)
-            for ident in attachments:
-                result = await session.bridge.exchange('/ATTACH ' + str(ident))
-                if 'ERR ' in result['text'] or 'MAIL ERROR' in result['text']:
-                    return response(session, result)
-            result = await session.bridge.exchange('/SAVE' if payload.get('draft') else '.')
-            if (
-                payload.get('draft')
-                and result['text'].startswith('DRAFT STORED ')
-                and session.bridge.state.get('editing')
-            ):
-                finished = await session.bridge.exchange('/CANCEL')
-                result['state'] = finished['state']
+                return response(session, await composition.update(session.bridge))
+            stopped = await composition.open_editor(session.bridge)
+            if stopped is not None:
+                return response(session, stopped)
+            stopped = await composition.write_editor(session.bridge)
+            if stopped is not None:
+                return response(session, stopped)
+            result = await composition.finish_editor(session.bridge)
         return response(session, result)
 
     async def messages(request):
