@@ -161,6 +161,35 @@ static int in_branch(uint32_t id, uint32_t root) {
     }
     return 0;
 }
+
+/* Use the same upper bound as the eventual journal entry. The root was
+ * already read for admission. Selection includes removed ancestors. */
+static BoardTopologyOutcome check_move_capacity(uint32_t to, uint32_t root, uint32_t through,
+                                                int branch, BoardTopologyArticle article) {
+    BoardUsage usage = {0};
+    BoardBranchScan scan = {.root = root};
+    for (uint32_t i = root; i <= through; i++) {
+        if (i != root && !board_topology_repository_article(i, &article)) {
+            return TOPOLOGY_POLICY_STORAGE;
+        }
+        int selected = branch ? board_branch_select(&scan, i, article.parent, in_branch) : article.root == root;
+        if (selected < 0) {
+            return TOPOLOGY_POLICY_STORAGE;
+        }
+        if (selected && !include_article(&usage, &article)) {
+            return TOPOLOGY_POLICY_STORAGE;
+        }
+    }
+    int fits = check_capacity(to, usage);
+    if (fits < 0) {
+        return TOPOLOGY_POLICY_STORAGE;
+    }
+    if (!fits) {
+        return TOPOLOGY_FULL;
+    }
+    return TOPOLOGY_OK;
+}
+
 BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t from, uint32_t root,
                                          uint32_t to, int branch) {
     BoardTopologyOutcome result = prepare_managed_change(actor, from);
@@ -179,27 +208,9 @@ BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t fro
         policy_menu(to) || from == to) {
         return TOPOLOGY_MOVE_TARGET;
     }
-    BoardUsage usage = {0};
-    BoardBranchScan scan = {.root = root};
-    BoardTopologyArticle a = first;
-    for (uint32_t i = root; i <= through; i++) {
-        if (i != root && !board_topology_repository_article(i, &a)) {
-            return TOPOLOGY_POLICY_STORAGE;
-        }
-        int selected = branch ? board_branch_select(&scan, i, a.parent, in_branch) : a.root == root;
-        if (selected < 0) {
-            return TOPOLOGY_POLICY_STORAGE;
-        }
-        if (selected && !include_article(&usage, &a)) {
-            return TOPOLOGY_POLICY_STORAGE;
-        }
-    }
-    int fits = check_capacity(to, usage);
-    if (fits < 0) {
-        return TOPOLOGY_POLICY_STORAGE;
-    }
-    if (!fits) {
-        return TOPOLOGY_FULL;
+    result = check_move_capacity(to, root, through, branch, first);
+    if (result != TOPOLOGY_OK) {
+        return result;
     }
     return board_topology_repository_move(actor->user, from, to, root, through, branch != 0)
                ? TOPOLOGY_OK
