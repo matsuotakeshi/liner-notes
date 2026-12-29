@@ -39,6 +39,15 @@ int ktbbs_id(const char *text, uint32_t *number) {
     return decimal_field(text, 1, number);
 }
 
+int ktbbs_row_index(const char *text, unsigned count, unsigned *index) {
+    uint32_t number;
+    if (!ktbbs_id(text, &number) || number > count) {
+        return 0;
+    }
+    *index = number - 1;
+    return 1;
+}
+
 int ktbbs_date(const char *text, char normalized[11]) {
     /* Two-digit dates use the 1970–2069 window. Calendar validation is shared. */
     if (strlen(text) == 8 && digit(text[0]) && digit(text[1]) && text[2] == '/' && digit(text[3]) &&

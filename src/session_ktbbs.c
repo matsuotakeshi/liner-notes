@@ -326,10 +326,10 @@ static void file_board_answer(Session *s, const char *line) {
         k->question = KT_FILE_NEWS;
         return;
     }
-    uint32_t id;
+    unsigned index;
     int list = !strcmp(line, "?");
     const char *path =
-        ktbbs_id(line, &id) && id <= k->file_board_count ? k->file_boards[id - 1] : line;
+        ktbbs_row_index(line, k->file_board_count, &index) ? k->file_boards[index] : line;
     mmm_file_enter(s, list || !*line ? "-" : path);
     k->question = list ? KT_FILE_BOARD : KT_READY;
 }
@@ -746,9 +746,11 @@ static void enter_command(Session *s, KtbbsInput input) {
 static void article_command(Session *s, const char *line, KtbbsInput input) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
+    unsigned index;
     uint32_t id;
-    if (m->screen == INDEX_SCREEN && *line != '#' && ktbbs_id(line, &id) && id <= m->row_count) {
-        id = m->rows[id - 1];
+    /* In an article index, # addresses the article itself, not a displayed row. */
+    if (m->screen == INDEX_SCREEN && *line != '#' && ktbbs_row_index(line, m->row_count, &index)) {
+        id = m->rows[index];
     } else if (*line != '#' || !ktbbs_id(line, &id)) {
         board_line(s, input);
         return;
@@ -760,11 +762,11 @@ static void article_command(Session *s, const char *line, KtbbsInput input) {
 static void new_command(Session *s, const char *line, int key) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    uint32_t id;
+    unsigned index;
     if (key == '0') {
         main_menu(s);
-    } else if (ktbbs_id(line, &id) && id <= m->row_count) {
-        mmm_read_global_article(s, m->rows[id - 1], JOB_NEW_READ);
+    } else if (ktbbs_row_index(line, m->row_count, &index)) {
+        mmm_read_global_article(s, m->rows[index], JOB_NEW_READ);
     } else if (key == '\r' && k->news_at < m->row_count) {
         mmm_read_global_article(s, m->rows[k->news_at++], JOB_NEW_READ);
     } else if ((key == 'L' || key == '\r') && m->service_next) {
