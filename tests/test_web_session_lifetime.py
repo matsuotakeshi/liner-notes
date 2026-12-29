@@ -798,6 +798,51 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 request.transport.close.assert_called_once_with()
                 self.assertFalse(self.bridge.lock.locked())
 
+    async def test_download_ticket_limits_and_expiry(self):
+        headers = await self.member_headers()
+        path = '/notes/api/download-ticket'
+        self.bridge.exchange = AsyncMock(return_value={'text': 'not available'})
+        with patch('webui.app.time') as clock:
+            clock.monotonic.return_value = 100
+            urls = []
+            for ident in range(1, 17):
+                response = await self.client.post(path, headers=headers, json={'id': ident})
+                self.assertEqual(response.status, 200)
+                urls.append((await response.json())['url'])
+            self.assertEqual(len(set(urls)), 16)
+            full = await self.client.post(path, headers=headers, json={'id': 17})
+            self.assertEqual(full.status, 409)
+            self.assertEqual((await full.json())['error'], 'Download ticket capacity reached')
+            invalid = await self.client.post(path, headers=headers, json={'id': 17, 'name': '../a'})
+            self.assertEqual(invalid.status, 400)
+
+            # At the exact deadline a GET still consumes the ticket, even on upstream refusal.
+            clock.monotonic.return_value = 160
+            refused = await self.client.get(urls[0], headers=headers)
+            self.assertEqual(refused.status, 409)
+            repeated = await self.client.get(urls[0], headers=headers)
+            self.assertEqual(repeated.status, 404)
+            fresh = await self.client.post(path, headers=headers, json={'id': 17})
+            self.assertEqual(fresh.status, 200)
+            pruned = await self.client.get(urls[1], headers=headers)
+            self.assertEqual(pruned.status, 404)
+            clock.monotonic.return_value = 221
+            expired = await self.client.get((await fresh.json())['url'], headers=headers)
+            self.assertEqual(expired.status, 404)
+        self.bridge.exchange.assert_awaited_once_with('FILEOPEN 1')
+
+    async def test_guest_download_link_is_retired_at_login(self):
+        response = await self.client.post(
+            '/notes/api/download-ticket', headers=self.headers, json={'id': 14}
+        )
+        self.assertEqual(response.status, 200)
+        url = (await response.json())['url']
+        headers = await self.member_headers()
+        self.bridge.exchange = AsyncMock()
+        stale = await self.client.get(url, headers=headers)
+        self.assertEqual(stale.status, 404)
+        self.bridge.exchange.assert_not_awaited()
+
     async def test_spool_failure_releases_admission(self):
         self.install_dialogue()
         reply = await self.auth()
