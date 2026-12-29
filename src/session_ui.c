@@ -135,7 +135,8 @@ int session_ui_command_ready(const Session *s) {
            !s->connection.binary_reader.used && s->ui_binding.active->can_leave(s);
 }
 
-SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
+/* Publish a slot only for a permitted change. Probes do not allocate UI state. */
+static SessionUiSelection check_selection(const Session *s, const char *name, unsigned *slot) {
     if (!s->ui_binding.active || !name) {
         return SESSION_UI_INVALID;
     }
@@ -160,18 +161,23 @@ SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
     if (c->adapters[i] == s->ui_binding.active) {
         return SESSION_UI_UNCHANGED;
     }
+    if (slot) {
+        *slot = i;
+    }
     return SESSION_UI_SELECTED;
 }
+
+SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
+    return check_selection(s, name, NULL);
+}
+
 SessionUiSelection session_ui_select(Session *s, const char *name) {
-    SessionUiSelection result = session_ui_preflight(s, name);
+    unsigned i;
+    SessionUiSelection result = check_selection(s, name, &i);
     if (result != SESSION_UI_SELECTED) {
         return result;
     }
     const SessionUiConfig *c = &s->ui_binding.config;
-    unsigned i = 0;
-    while (strcmp(name, c->adapters[i]->name)) {
-        i++;
-    }
     SessionUiSnapshot view = session_ui_snapshot(s);
     if (!session_ui_allocate(s, i)) {
         return SESSION_UI_INVALID;
