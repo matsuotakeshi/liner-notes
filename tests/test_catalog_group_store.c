@@ -160,8 +160,7 @@ static void recover_multiple_moves(void) {
     puts("PASS: group recovery resumes pending moves after a later completion fails");
 }
 
-int main(void) {
-    assert(!catalog_group_repository_ready());
+static void check_delegation(void) {
     reset();
     assert(catalog_group_repository_delegate(1, 2, 10));
     assert(catalog_group_repository_delegate(1, 2, 10));
@@ -173,7 +172,9 @@ int main(void) {
     assert(scalar("SELECT count(*) FROM delegated") == 1);
     assert(scalar("SELECT board FROM delegated") == 3);
     puts("PASS: existing delegation schema, duplicate add, clear and board isolation");
+}
 
+static void recover_move_intent(void) {
     reset();
     source();
     assert(catalog_group_repository_move(1, 2, 10, 11));
@@ -196,7 +197,9 @@ int main(void) {
     assert(catalog_group_repository_recover());
     complete();
     puts("PASS: existing destination coalesces and startup recovers an untouched intent");
+}
 
+static void recover_acl_failure(void) {
     reset();
     source();
     acl_failure = 1;
@@ -209,7 +212,9 @@ int main(void) {
     assert(catalog_group_repository_recover());
     complete();
     puts("PASS: ACL failure leaves intent pending and broken store refuses subsequent writes");
+}
 
+static void recover_member_failure(void) {
     reset();
     source();
     member_failure = 1;
@@ -223,7 +228,9 @@ int main(void) {
     assert(acl_changes == 1 && member_changes == 1 && acl_calls == 2);
     puts(
         "PASS: restart after ACL-only progress reapplies idempotent work without losing the intent");
+}
 
+static void recover_completion_failure(void) {
     reset();
     source();
     sql("CREATE TRIGGER fail_done BEFORE UPDATE OF done ON group_moves BEGIN SELECT RAISE(ABORT,'test-only');END;");
@@ -239,10 +246,9 @@ int main(void) {
     assert(acl_changes == 1 && member_changes == 1);
     puts(
         "PASS: completion failure rolls back delegation plus done marker, retaining external progress");
+}
 
-    interrupted_delegation();
-    recover_multiple_moves();
-
+static void refuse_unwritable_storage(void) {
     reset();
     source();
     sql("PRAGMA query_only=ON");
@@ -254,6 +260,24 @@ int main(void) {
     sql("DROP TABLE delegated");
     assert(!catalog_group_repository_delegate(1, 2, 10));
     puts("PASS: read-only/schema failure does not publish an intent or call external writers");
+}
+
+int main(void) {
+    assert(!catalog_group_repository_ready());
+    check_delegation();
+
+    recover_move_intent();
+
+    recover_acl_failure();
+
+    recover_member_failure();
+
+    recover_completion_failure();
+
+    interrupted_delegation();
+    recover_multiple_moves();
+
+    refuse_unwritable_storage();
 
     assert(sqlite3_close(features_db) == SQLITE_OK);
     features_db = NULL;
