@@ -580,3 +580,43 @@ Windows UCRT64、GCC 16.2、C11 で変更前後に以下の既存試験を実行
 対象 C 5 本の最適化ビルドと静的解析、ヘッダを含む整形検査に合格した。
 テストコードは変更していない。端末上の操作確認は Hosted CI の
 `test-adapters` と実 BBS の試験で区別して確認する。
+
+## RTBBS と MMM 系の言語設定、プロフィール操作（2026-12-30）
+
+`1f405b2a` からの変更。設定の操作と各 UI の表示を次のように分担する。
+
+- `a6132292` で言語一覧、保存要求、言語選択の解釈を
+  `session_display_language_command` にまとめた。引数の省略と空文字列は区別する。
+  メニューが有効なときだけ全大文字または全小文字の LIST と SAVE を特別扱いする。
+  RESET を新しい操作として解釈しない。
+- 一覧・保存は未ログインや即時の要求失敗も含め、呼び出し側から
+  選択結果を重ねて表示しない。保存の成否は従来の処理で通知する。
+  RTBBS 固有の互換応答とプロンプト、MMM 系の表示資源を維持した。
+- `d1f7669c` でプロフィール照会、検索条件、フィールドの更新を端末設定から分けた。
+  検索語の上限は終端を除いた保存欄の 80 バイト。項目の可視性や更新権限の
+  確認は引き続きワーカーが担う。整形は `f1025299`。
+
+Windows UCRT64、GCC 16.2、C11 で次の既存試験を変更前後に実行した。
+
+`test-session-policy-core`、
+`test-terminal-policy`、
+`test-session-core`、
+`test-authentication-core`、
+`test-form-flow-core`、
+`test-member-fields`、
+`test-message-flow-core`、
+`test-list-navigation-core`、
+`test-preference-core`、
+`test-display-template`、
+`test-display-catalog`、
+`test-connector-core`、
+`test-mail-navigation-core`、
+`test-ui-format`、
+`test-terminal-codec`、
+`test-mmm-input`、
+`test-mmm-numbers`、
+`test-session-ui-lifecycle`。
+
+C 4 本の最適化ビルドと静的解析、ヘッダを含む整形と表示台帳の照合が成功した。
+既存の設定引数、言語復元、保存時の要求・接続状態の検査を利用し、
+試験コードの追加や変更はしていない。端末経由の確認は Hosted CI で行う。
