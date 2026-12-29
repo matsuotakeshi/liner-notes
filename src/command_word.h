@@ -15,6 +15,30 @@ static inline unsigned char command_ascii_lower(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
 }
 
+typedef enum {
+    COMMAND_NAME_DIFFERENT,
+    COMMAND_NAME_PREFIX,
+    COMMAND_NAME_EXACT
+} CommandNameMatch;
+
+/**
+ * @brief Compare a verb span with a command name, folding only ASCII letters.
+ * @param word Borrowed non-NULL input. The argument may follow the verb.
+ * @param length Number of verb bytes, excluding any separator and terminator.
+ * @param name Borrowed non-NULL, NUL-terminated name.
+ * @return Exact match, strict prefix (including an empty prefix), or mismatch.
+ *         The caller decides whether to accept abbreviations.
+ */
+static inline CommandNameMatch command_match_name(const char *word, size_t length, const char *name) {
+    for (size_t i = 0; i < length; i++) {
+        if (!name[i] || command_ascii_upper((unsigned char)word[i]) !=
+                            command_ascii_upper((unsigned char)name[i])) {
+            return COMMAND_NAME_DIFFERENT;
+        }
+    }
+    return name[length] ? COMMAND_NAME_PREFIX : COMMAND_NAME_EXACT;
+}
+
 /** Fold exactly count bytes. The spans must be identical or disjoint.
  * The caller decides whether the span includes the terminating NUL. */
 static inline void command_upper_bytes(char *dst, const char *src, size_t count) {

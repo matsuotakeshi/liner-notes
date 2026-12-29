@@ -1,5 +1,6 @@
 #include "net_cock_input.h"
 #include "command_word.h"
+#include <string.h>
 
 typedef struct {
     const char *name;
@@ -30,23 +31,8 @@ static const CommandName shortcuts[] = {
     {"PA", NC_PASS},  {"CL", NC_CLS},    {"C", NC_CHAT},    {"CS", NC_CSET},   {"T", NC_TSET},
     {"A", NC_ACCESS}, {"V", NC_VERSION}, {"O", NC_OFF},     {"?", NC_HELP}};
 
-typedef enum { NAME_DIFFERENT, NAME_PREFIX, NAME_EXACT } NameMatch;
-
-/* Fold ASCII only. Stop at the first difference or the end of the input. */
-static NameMatch match_name(const char *input, const char *name) {
-    while (*input) {
-        if (command_ascii_upper((unsigned char)*input) !=
-            command_ascii_upper((unsigned char)*name)) {
-            return NAME_DIFFERENT;
-        }
-        input++;
-        name++;
-    }
-    return *name ? NAME_PREFIX : NAME_EXACT;
-}
-
 int net_cock_equal(const char *a, const char *b) {
-    return match_name(a, b) == NAME_EXACT;
+    return command_match_name(a, strlen(a), b) == COMMAND_NAME_EXACT;
 }
 
 NetInput net_cock_split(char *line) {
@@ -60,19 +46,20 @@ NetCommand net_cock_command(const char *word) {
     }
     /* Keep the first ordinary prefix only as a fallback. Later exact names
      * and historic shortcuts still win. Management requires an exact name. */
+    size_t length = strlen(word);
     NetCommand fallback = NC_UNKNOWN;
     for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
         const CommandName *entry = &commands[i];
-        NameMatch match = match_name(word, entry->name);
-        if (match == NAME_EXACT) {
+        CommandNameMatch match = command_match_name(word, length, entry->name);
+        if (match == COMMAND_NAME_EXACT) {
             return entry->command;
         }
-        if (match == NAME_PREFIX && fallback == NC_UNKNOWN && entry->command < NC_BMAKE) {
+        if (match == COMMAND_NAME_PREFIX && fallback == NC_UNKNOWN && entry->command < NC_BMAKE) {
             fallback = entry->command;
         }
     }
     for (unsigned i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); i++) {
-        if (net_cock_equal(word, shortcuts[i].name)) {
+        if (command_match_name(word, length, shortcuts[i].name) == COMMAND_NAME_EXACT) {
             return shortcuts[i].command;
         }
     }

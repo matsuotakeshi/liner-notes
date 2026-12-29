@@ -113,22 +113,10 @@ MashInput mash_parse(const char *line) {
                     {"bye", MASH_BYE},           {"!", MASH_WIRE},        {"$", MASH_SYSOP},
                     {"version", MASH_VERSION},   {"v", MASH_VERSION},     {"c", MASH_CHAT}};
     line = skip_space(line);
-    const char *end = line;
-    while (*end && !space(*end)) {
-        end++;
-    }
-    const char *arg = skip_space(end);
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
-        const char *name = commands[i].name;
-        if ((size_t)(end - line) != strlen(name)) {
-            continue;
-        }
-        const char *p = line;
-        while (p != end && command_ascii_lower(*p) == *name) {
-            p++;
-            name++;
-        }
-        if (p == end) {
+    size_t length = strcspn(line, " \t");
+    const char *arg = skip_space(line + length);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        if (command_match_name(line, length, commands[i].name) == COMMAND_NAME_EXACT) {
             return (MashInput){commands[i].command, arg};
         }
     }

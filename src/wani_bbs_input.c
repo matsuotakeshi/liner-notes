@@ -2,6 +2,7 @@
 #include "decimal_input.h"
 #include "command_word.h"
 #include <stddef.h>
+#include <string.h>
 
 WaniCommand wani_command(char *line) {
     CommandWord token = command_word_split(line);
@@ -9,11 +10,7 @@ WaniCommand wani_command(char *line) {
 }
 
 int wani_equal(const char *a, const char *b) {
-    while (*a && command_ascii_lower((unsigned char)*a) == command_ascii_lower((unsigned char)*b)) {
-        a++;
-        b++;
-    }
-    return !*a && !*b;
+    return command_match_name(a, strlen(a), b) == COMMAND_NAME_EXACT;
 }
 
 typedef struct {
