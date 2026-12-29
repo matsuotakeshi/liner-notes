@@ -61,8 +61,7 @@ class Composition:
             raise BridgeError('No active editor')
         recipient = payload.get('recipient', '') if kind == 'mail' else ''
         if kind == 'mail' and (
-            not isinstance(recipient, str)
-            or not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient)
+            not isinstance(recipient, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient)
         ):
             raise ValueError('Invalid recipient')
         board = int(payload.get('board') or 0) if kind == 'article' else 0
@@ -99,9 +98,7 @@ class Composition:
             if 'ERR ' in result['text']:
                 return result
         else:
-            if any(
-                bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')
-            ):
+            if any(bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
                 raise BridgeError('Finish the current dialogue first')
             if bridge.state.get('mail') and kind == 'article':
                 await bridge.exchange('MAIL EXIT')
@@ -114,9 +111,7 @@ class Composition:
                 command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
             elif kind == 'article':
                 if payload.get('board'):
-                    selected = await bridge.exchange(
-                        'BOARD ' + str(int(payload['board']))
-                    )
+                    selected = await bridge.exchange('BOARD ' + str(int(payload['board'])))
                     if 'ERR ' in selected['text'] or bridge.state.get('secret'):
                         return selected
                 command = (
