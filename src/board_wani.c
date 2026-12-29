@@ -99,9 +99,8 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
         }
         ArticleBoardEntry entry;
         /* Name resolution also visits menus and granted password boards. */
-        ArticleOutcome outcome = q->action == WANI_RESOLVE
-                                     ? article_enter_board(actor, id, &entry)
-                                     : board_scan_target(actor, id, &entry);
+        ArticleOutcome outcome = q->action == WANI_RESOLVE ? article_enter_board(actor, id, &entry)
+                                                           : board_scan_target(actor, id, &entry);
         if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
