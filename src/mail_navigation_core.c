@@ -7,7 +7,7 @@ int mail_navigation_filter(MailNavigation *s, MailListMode filter, const char *q
     if (filter < MAIL_LIST_ALL || filter > MAIL_LIST_NEWS) {
         return 0;
     }
-    if (filter == MAIL_LIST_SEARCH || filter == MAIL_LIST_NEWS) {
+    if (mail_list_uses_filter(filter)) {
         if (!mail_filter_text_valid(query)) {
             return 0;
         }
@@ -19,7 +19,7 @@ int mail_navigation_filter(MailNavigation *s, MailListMode filter, const char *q
 }
 MailListing mail_navigation_listing(const MailNavigation *s) {
     MailListing plan = {.filter = s->filter, .cursor = s->cursor};
-    if (s->filter == MAIL_LIST_SEARCH || s->filter == MAIL_LIST_NEWS) {
+    if (mail_list_uses_filter(s->filter)) {
         strcpy(plan.query, s->query);
     }
     return plan;
@@ -40,17 +40,21 @@ uint32_t mail_navigation_confirmed(MailNavigation *s, int yes) {
     s->delete_id = 0;
     return yes ? id : 0;
 }
+static int mail_page_event(MailSessionEvent event) {
+    return event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES;
+}
+
 void mail_navigation_observe(MailNavigation *s, MailSessionEvent event, uint32_t id) {
     if (id) {
         s->current = id;
         s->reading = event != MAIL_EVENT_SEND;
     }
-    if (event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES) {
+    if (mail_page_event(event)) {
         s->reading = 0;
     }
 }
 void mail_navigation_page(MailNavigation *s, MailSessionEvent event, uint32_t next) {
-    if (event == MAIL_EVENT_LIST || event == MAIL_EVENT_FILES) {
+    if (mail_page_event(event)) {
         s->cursor = next;
     }
 }

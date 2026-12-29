@@ -8,6 +8,7 @@
 #include "batch_core.h"
 #include "editor_core.h"
 #include "mmm_input.h"
+#include "mail_query.h"
 #include "vault_types.h"
 #include "mmm_scan_cursor.h"
 #include "notification_core.h"
@@ -221,7 +222,7 @@ typedef struct {
     uint32_t mail_to, mail_parent, mail_revision, service_next, file_text_id;
     MailAttachments attachments;
     MailListMode mail_mode;
-    char mail_filter[81], profile_filter[81];
+    char mail_filter[MAIL_FILTER_BYTES + 1], profile_filter[81];
     unsigned profile_scope;
     uint32_t profile_group, profile_next;
     NotificationState notifications;

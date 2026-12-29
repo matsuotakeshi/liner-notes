@@ -174,13 +174,13 @@ static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint
     if (!strcmp(kind, "mail_search") || !strcmp(kind, "mail_news")) {
         int news = !strcmp(kind, "mail_news");
         uint64_t stamp;
-        if (id || !*arg || !bounded_text_line(arg, BOARD_TITLE) ||
-            (news && !date_filter(arg, &stamp))) {
+        if (id || !mail_filter_text_valid(arg) || (news && !date_filter(arg, &stamp))) {
             return 0;
         }
         q->action = 'L';
         q->number = news ? MAIL_LIST_NEWS : MAIL_LIST_SEARCH;
         q->cursor = cursor;
+        _Static_assert(sizeof(q->title) > MAIL_FILTER_BYTES, "mail filter must fit the request");
         strcpy(q->title, arg);
         return 1;
     }

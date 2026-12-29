@@ -13,7 +13,7 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
         q->action = 'L';
         q->number = (uint32_t)mode;
         q->cursor = cursor;
-        if (mode == MAIL_LIST_SEARCH || mode == MAIL_LIST_NEWS) {
+        if (mail_list_uses_filter(mode)) {
             strcpy(q->title, mmm_view(s)->mail_filter);
         }
         if (mmm_submit(s, q, JOB_MAIL)) {
@@ -103,7 +103,7 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         mmm_mail_list(s, MAIL_LIST_UNREAD, 0);
     } else if (!strcmp(name, "more")) {
         return mmm_mail_more(s);
-    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
+    } else if (!strcmp(name, "find") && mail_filter_text_valid(arg)) {
         strcpy(m->mail_filter, arg);
         mmm_mail_list(s, MAIL_LIST_SEARCH, 0);
     } else if (!strcmp(name, "news")) {
