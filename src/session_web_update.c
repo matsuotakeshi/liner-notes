@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app_limits.h"
+#include "group_bits.h"
 #include "command_word.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
@@ -133,7 +134,7 @@ typedef struct {
     size_t limit;
 } WebAction;
 
-enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5 };
+enum { WEB_LEVEL_MAX = 5 };
 
 static const WebAction actions[] = {
     {"board.seen", 's', 0, 0, 0, 0},
@@ -151,7 +152,7 @@ static const WebAction actions[] = {
     {"admin.board_delete_tree", '}', 'D', 1, 0, 0},
     {"admin.board_guest", '}', 'p', 0, 0, 3},
     {"admin.sigop_group", '}', 'G', 1, 1, 0},
-    {"admin.board_set", '!', 'b', 0, 0, 1023},
+    {"admin.board_set", '!', 'b', 0, 0, BOARD_SETTING_BYTES},
     {"admin.board_options", '(', 'O', 0, 0, 120},
     {"admin.board_pass_clear", '(', 'C', 1, 0, 0},
     {"admin.board_group", '}', 'g', 1, 1, 3},
@@ -181,7 +182,7 @@ static const WebAction actions[] = {
     {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
     {"admin.file_owner", 'Y', VAULT_CMD_OWNER, 1, 1, 0},
     {"admin.file_name", 'Y', VAULT_CMD_BOARDNAME, 0, 0, VAULT_BOARD_DISPLAY_BYTES},
-    {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, 255},
+    {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, FILE_BOARD_SETTING_BYTES},
     {"admin.file_options", 'Y', VAULT_CMD_OPTIONS, 0, 0, 110},
     {"admin.file_pass_clear", 'Y', VAULT_CMD_PASSWORD, 1, 0, 0},
     {"admin.file_sigop", 'Y', VAULT_CMD_BOARDSIGOP, 1, 0, 10},
@@ -244,10 +245,10 @@ static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t 
         return 0;
     }
     if (q->op == ')' && q->action == 'G') {
-        return id <= WEB_GROUP_MAX && arg <= WEB_GROUP_MAX;
+        return group_number_valid(id) && group_number_valid(arg);
     }
     if ((q->op == '%' && strchr("GD", q->action)) || (q->op == '}' && q->action == 'G')) {
-        return arg <= WEB_GROUP_MAX;
+        return group_number_valid(arg);
     }
     return 1;
 }
@@ -264,8 +265,8 @@ static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t s
         q->cursor = (uint32_t)on;
     }
     if (q->op == '}' && q->action == 'g') {
-        return arg <= WEB_GROUP_MAX && session_web_frame_number(q->body, &q->audit_actor) &&
-               q->audit_actor && q->audit_actor <= WEB_GROUP_MAX;
+        return group_number_valid(arg) && session_web_frame_number(q->body, &q->audit_actor) &&
+               group_number_valid(q->audit_actor);
     }
     if (q->op == '!' && q->action == 's') {
         return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
@@ -593,7 +594,7 @@ static UpdateResult admin_update(OperationRequest *q, const WebUpdateFrame *u) {
         }
         q->action = 'A';
     } else if (!strcmp(u->kind, "admin.shutdown")) {
-        if (!u->id || u->id > 86400 || !chat_text_valid(q->body)) {
+        if (!u->id || u->id > SHUTDOWN_MAX_SECONDS || !chat_text_valid(q->body)) {
             return UPDATE_INVALID;
         }
         q->action = 'S';

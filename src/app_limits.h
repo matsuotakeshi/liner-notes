@@ -15,6 +15,12 @@ enum { VAULT_NAME_BYTES = 100, VAULT_DESCRIPTION_BYTES = 240 };
 /* Legacy navigation accepts a sixteenth slot even though a query returns at most 15. */
 enum { VAULT_CHILD_SLOTS = 16 };
 enum { BATCH_CAPACITY = 16 };
+/** Service request limits shared by terminal commands and Web forms. */
+enum {
+    BOARD_SETTING_BYTES = 1023, /**< BOARDSET payload, excluding the terminator. */
+    FILE_BOARD_SETTING_BYTES = 255, /**< FILEBOARDSET payload, excluding the terminator. */
+    SHUTDOWN_MAX_SECONDS = 86400 /**< Longest scheduled shutdown notice. */
+};
 /** GATHER limits for both draft input and stored messages. */
 enum {
     GATHER_MAX_LINES = 10,                    /**< The last line triggers submission. */

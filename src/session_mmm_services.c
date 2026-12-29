@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
+#include "app_limits.h"
 #include "utf8_scalar.h"
 #include "session_display.h"
 #include "display_line.h"
@@ -338,7 +339,7 @@ static int management_fields(ManagementArgument kind, const char *arg, uint32_t 
         return group && mmm_number(group, &fields->cursor);
     }
     case MANAGE_BOARD_TEXT:
-        if (!*arg || !mmm_ui_text_valid(arg, 1023)) {
+        if (!*arg || !mmm_ui_text_valid(arg, BOARD_SETTING_BYTES)) {
             return 0;
         }
         fields->body = arg;
