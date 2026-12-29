@@ -1,4 +1,5 @@
 #include "activity_core.h"
+#include "app_limits.h"
 #include "activity_repository.h"
 #include "members.h"
 #include "moderation.h"
@@ -21,6 +22,10 @@ static ActivityOutcome authorize(const ActivityActor *actor) {
     }
     return ACTIVITY_OK;
 }
+
+_Static_assert(GATHER_MAX_LINES * (GATHER_LINE_BYTES + 2) <= ACTIVITY_BODY,
+               "GATHER records must fit all lines including CRLF");
+
 int gather_line_valid(const char *text) {
     if (!text) {
         return 0;
@@ -37,7 +42,7 @@ int gather_line_valid(const char *text) {
             n++;
         }
     }
-    return n <= 70;
+    return n <= GATHER_LINE_CHARS;
 }
 int activity_gather_valid(const char *body) {
     if (!body) {
@@ -47,10 +52,10 @@ int activity_gather_valid(const char *body) {
     const char *p = body;
     while (*p) {
         const char *e = strstr(p, "\r\n");
-        if (!e || e - p > 280 || ++lines > 10) {
+        if (!e || e - p > GATHER_LINE_BYTES || ++lines > GATHER_MAX_LINES) {
             return 0;
         }
-        char line[281];
+        char line[GATHER_LINE_BYTES + 1];
         memcpy(line, p, (size_t)(e - p));
         line[e - p] = 0;
         if (!gather_line_valid(line)) {

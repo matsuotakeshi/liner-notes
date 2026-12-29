@@ -654,7 +654,7 @@ check: test-catalog-group-core test-catalog-group-store
 
 .PHONY: test-activity-core test-activity-store
 runtime test-adapters: src/activity_core.h src/activity_repository.h
-test-activity-core: tests/test_activity_core.c src/activity_core.c src/activity_core.h src/activity_repository.h src/moderation.h
+test-activity-core: tests/test_activity_core.c src/activity_core.c src/activity_core.h src/activity_repository.h src/moderation.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_activity_core.c src/activity_core.c -o test-activity-core
 	./test-activity-core
 test-activity-store: tests/test_activity_store.c src/activity_store.c src/activity_core.h src/activity_repository.h src/durable.h
@@ -968,7 +968,7 @@ check: test-list-navigation-core
 
 runtime test-adapters: src/message_flow_core.h
 .PHONY: test-message-flow-core
-test-message-flow-core: tests/test_message_flow_core.c src/message_flow_core.c src/message_flow_core.h
+test-message-flow-core: tests/test_message_flow_core.c src/message_flow_core.c src/message_flow_core.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_message_flow_core.c src/message_flow_core.c -o test-message-flow-core
 	./test-message-flow-core
 check: test-message-flow-core
