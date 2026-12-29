@@ -90,8 +90,28 @@ int mmm_mail_begin(Session *s, const char *recipient) {
     return 1;
 }
 
+/* Save the original query before submission. Only mmm_mail_list changes
+ * the active mode, and only after the worker accepts the request. */
+static int filtered_mail(Session *s, MailListMode mode, const char *arg) {
+    uint64_t since;
+    if (!mail_filter_text_valid(arg) || (mode == MAIL_LIST_NEWS && !date_filter(arg, &since))) {
+        return 0;
+    }
+    strcpy(mmm_state(s)->mail_filter, arg);
+    mmm_mail_list(s, mode, 0);
+    return 1;
+}
+
+static int upload_mail(Session *s, TransferMode mode, const char *arg) {
+    size_t limit = mode == MAIL_UPLOAD ? MMM_FILE_UPLOAD_MAX : 80;
+    if (!mmm_ui_text_valid(arg, limit)) {
+        return 0;
+    }
+    mmm_ui_transfer(s, mode, 0, arg);
+    return 1;
+}
+
 int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
-    MmmUi *m = mmm_state(s);
     if (!*name || !strcmp(name, "inbox")) {
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
     } else if (!strcmp(name, "sent")) {
@@ -100,16 +120,10 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         mmm_mail_list(s, MAIL_LIST_UNREAD, 0);
     } else if (!strcmp(name, "more")) {
         return mmm_mail_more(s);
-    } else if (!strcmp(name, "find") && mail_filter_text_valid(arg)) {
-        strcpy(m->mail_filter, arg);
-        mmm_mail_list(s, MAIL_LIST_SEARCH, 0);
+    } else if (!strcmp(name, "find")) {
+        return filtered_mail(s, MAIL_LIST_SEARCH, arg);
     } else if (!strcmp(name, "news")) {
-        uint64_t since;
-        if (!date_filter(arg, &since)) {
-            return 0;
-        }
-        strcpy(m->mail_filter, arg);
-        mmm_mail_list(s, MAIL_LIST_NEWS, 0);
+        return filtered_mail(s, MAIL_LIST_NEWS, arg);
     } else if (!strcmp(name, "notify")) {
         unsigned mode = 0;
         if (!strcmp(arg, "on")) {
@@ -126,11 +140,12 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         mmm_simple_operation(s, 'm', 'N', 0, JOB_MAIL);
     } else if (!strcmp(name, "send")) {
         return mmm_mail_begin(s, arg);
-    } else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240)) {
-        mmm_ui_transfer(s, MAIL_UPLOAD, 0, arg);
-    } else if ((!strcmp(name, "uploadbatch") || !strcmp(name, "resumebatch")) &&
-               mmm_ui_text_valid(arg, 80)) {
-        mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
+    } else if (!strcmp(name, "upload")) {
+        return upload_mail(s, MAIL_UPLOAD, arg);
+    } else if (!strcmp(name, "uploadbatch")) {
+        return upload_mail(s, MAIL_UPLOAD_BATCH, arg);
+    } else if (!strcmp(name, "resumebatch")) {
+        return upload_mail(s, MAIL_RESUME_BATCH, arg);
     } else {
         MmmMailNumber input = mmm_mail_number(name, arg);
         return mmm_mail_numbered(s, input.action, input.number);
