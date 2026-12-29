@@ -946,6 +946,26 @@ static void extension_line(Session *s, char *line) {
     }
 }
 
+/* Chat preserves the original text. In the conference only 0 falls through
+ * to the shared return command. Both follow the signed-in help shortcut. */
+static int conversation_line(Session *s, const MmmUi *m, char *line) {
+    if ((m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN ||
+         m->screen == NEW_SCREEN || m->screen == CHAT_SCREEN) &&
+        !strcmp(line, "!")) {
+        friends(s);
+        return 1;
+    }
+    if (m->screen == CHAT_SCREEN) {
+        chat_line(s, line);
+        return 1;
+    }
+    if (m->screen == TALK_SCREEN && strcmp(line, "0")) {
+        mmm_conference_line(s, line);
+        return 1;
+    }
+    return 0;
+}
+
 void big_model_line(Session *s, char *line) {
     BigModelUi *ui = big(s);
     MmmUi *m = &ui->shared;
@@ -968,21 +988,7 @@ void big_model_line(Session *s, char *line) {
         big_model_help(s, "");
         return;
     }
-    if ((m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN ||
-         m->screen == NEW_SCREEN || m->screen == CHAT_SCREEN) &&
-        !strcmp(line, "!")) {
-        friends(s);
-        return;
-    }
-    if (m->screen == CHAT_SCREEN) {
-        chat_line(s, line);
-        return;
-    }
-    if (m->screen == TALK_SCREEN && strcmp(line, "0")) {
-        mmm_conference_line(s, line);
-        return;
-    }
-    if (return_command(s, line)) {
+    if (conversation_line(s, m, line) || return_command(s, line)) {
         return;
     }
     BigModelCommand command = big_model_command(line);
