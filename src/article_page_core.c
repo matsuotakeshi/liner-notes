@@ -29,6 +29,24 @@ static void add_summary(ArticlePage *out, uint32_t id, const ArticleMetadata *ar
     row->created = article->created;
 }
 
+/* Called only after visibility and query checks. A skipped row still
+ * consumes scan budget. An unrestricted page never reads member state. */
+static ArticleOutcome add_by_read_state(ArticlePage *out, uint32_t id, const ArticleMetadata *article,
+                                        uint32_t user, int unread_only) {
+    if (unread_only) {
+        int seen;
+        ArticleOutcome result = article_lookup_seen(user, id, &seen);
+        if (result != ARTICLE_OK) {
+            return result;
+        }
+        if (seen) {
+            return ARTICLE_OK;
+        }
+    }
+    add_summary(out, id, article);
+    return ARTICLE_OK;
+}
+
 /* A skipped candidate consumes scan budget but no output row. LIST and
  * single-hit SCAN have different limits and do not use this page policy. */
 static int page_has_room(const ArticlePage *page, unsigned scanned) {
@@ -100,17 +118,10 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
         if (query && !strstr(entry.title, query)) {
             continue;
         }
-        if (unread) {
-            int seen;
-            ArticleOutcome state = article_lookup_seen(actor->user, current, &seen);
-            if (state != ARTICLE_OK) {
-                return state;
-            }
-            if (seen) {
-                continue;
-            }
+        result = add_by_read_state(out, current, &entry, actor->user, unread);
+        if (result != ARTICLE_OK) {
+            return result;
         }
-        add_summary(out, current, &entry);
     }
     out->next = scan.next;
     return ARTICLE_OK;
@@ -383,17 +394,10 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
             (until && article.created > until)) {
             continue;
         }
-        if (unread) {
-            int seen;
-            ArticleOutcome state = article_lookup_seen(user, id, &seen);
-            if (state != ARTICLE_OK) {
-                return state;
-            }
-            if (seen) {
-                continue;
-            }
+        result = add_by_read_state(out, id, &article, user, unread);
+        if (result != ARTICLE_OK) {
+            return result;
         }
-        add_summary(out, id, &article);
     }
     out->next = scan.next;
     return ARTICLE_OK;
