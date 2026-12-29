@@ -225,6 +225,45 @@ static int color(DisplayParser *parser, unsigned code) {
     return append(parser, escape, (size_t)n);
 }
 
+static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
+    static const struct {
+        const char *name, *escape;
+        int effect;
+    } ansi[] = {{"RESET", "\033[0m", -1},    {"BOLD", "\033[1m", 1},
+                {"UNDERLINE", "\033[4m", 1}, {"BLINK", "\033[5m", 1},
+                {"REVERSE", "\033[7m", 1},   {"CLEAR", "\033[2J\033[H", 0},
+                {"ERASE_LINE", "\033[2K", 0}};
+    for (size_t i = 0; i < sizeof(ansi) / sizeof(*ansi); i++) {
+        if (!equals(key, size, ansi[i].name))
+            continue;
+        if (!parser->caps.ansi || !parser->visible)
+            return 1;
+        if (parser->caps.ansi == DISPLAY_ANSI_BOLD_ONLY && !equals(key, size, "BOLD") &&
+            !(ansi[i].effect < 0 && parser->attributes))
+            return 1;
+        if (ansi[i].effect < 0 && !parser->attributes && parser->caps.palette &&
+            parser->caps.palette->monochrome)
+            return 1;
+        if (ansi[i].effect)
+            parser->attributes = ansi[i].effect > 0;
+        if (equals(key, size, "CLEAR"))
+            parser->column = 0;
+        return append(parser, ansi[i].escape, strlen(ansi[i].escape));
+    }
+    static const char *const colors[] = {"BLACK", "RED",     "GREEN", "YELLOW",
+                                         "BLUE",  "MAGENTA", "CYAN",  "WHITE"};
+    if (size > 3 && (!memcmp(key, "FG:", 3) || !memcmp(key, "BG:", 3))) {
+        int bright = key[3] == '+';
+        for (unsigned i = 0; i < sizeof(colors) / sizeof(*colors); i++) {
+            if (!equals(key + 3 + bright, size - 3 - (size_t)bright, colors[i]))
+                continue;
+            unsigned base = key[0] == 'F' ? 30 : 40;
+            return color(parser, base + i + (bright ? 60 : 0));
+        }
+    }
+    return fail(parser, "unknown control macro");
+}
+
 static int control(DisplayParser *parser, const char *key, size_t size) {
     if (size > 6 && !memcmp(key, "STYLE ", 6)) {
         int role = display_style_role(key + 6, size - 6);
@@ -268,42 +307,7 @@ static int control(DisplayParser *parser, const char *key, size_t size) {
     }
     if (equals(key, size, "BELL"))
         return !parser->caps.bell || append(parser, "\a", 1);
-    static const struct {
-        const char *name, *escape;
-        int effect;
-    } ansi[] = {{"RESET", "\033[0m", -1},    {"BOLD", "\033[1m", 1},
-                {"UNDERLINE", "\033[4m", 1}, {"BLINK", "\033[5m", 1},
-                {"REVERSE", "\033[7m", 1},   {"CLEAR", "\033[2J\033[H", 0},
-                {"ERASE_LINE", "\033[2K", 0}};
-    for (size_t i = 0; i < sizeof(ansi) / sizeof(*ansi); i++) {
-        if (!equals(key, size, ansi[i].name))
-            continue;
-        if (!parser->caps.ansi || !parser->visible)
-            return 1;
-        if (parser->caps.ansi == DISPLAY_ANSI_BOLD_ONLY && !equals(key, size, "BOLD") &&
-            !(ansi[i].effect < 0 && parser->attributes))
-            return 1;
-        if (ansi[i].effect < 0 && !parser->attributes && parser->caps.palette &&
-            parser->caps.palette->monochrome)
-            return 1;
-        if (ansi[i].effect)
-            parser->attributes = ansi[i].effect > 0;
-        if (equals(key, size, "CLEAR"))
-            parser->column = 0;
-        return append(parser, ansi[i].escape, strlen(ansi[i].escape));
-    }
-    static const char *const colors[] = {"BLACK", "RED",     "GREEN", "YELLOW",
-                                         "BLUE",  "MAGENTA", "CYAN",  "WHITE"};
-    if (size > 3 && (!memcmp(key, "FG:", 3) || !memcmp(key, "BG:", 3))) {
-        int bright = key[3] == '+';
-        for (unsigned i = 0; i < sizeof(colors) / sizeof(*colors); i++) {
-            if (!equals(key + 3 + bright, size - 3 - (size_t)bright, colors[i]))
-                continue;
-            unsigned base = key[0] == 'F' ? 30 : 40;
-            return color(parser, base + i + (bright ? 60 : 0));
-        }
-    }
-    return fail(parser, "unknown control macro");
+    return ansi_control(parser, key, size);
 }
 
 static int parse(DisplayParser *parser, const char *p, size_t length) {
