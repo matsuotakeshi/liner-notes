@@ -2,7 +2,6 @@
 """Build RPM/SRPM in a new workspace without installing or starting anything."""
 
 import argparse
-import os
 from pathlib import Path
 import subprocess
 import tarfile

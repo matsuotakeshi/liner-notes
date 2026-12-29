@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Validate and export a Liner notes activity/chat/user/download/catalog journal as JSON lines."""
 
-import argparse, json, struct
+import argparse
+import json
+import struct
 from pathlib import Path
 
 
