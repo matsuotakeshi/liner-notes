@@ -3,7 +3,12 @@ M-LINK framing follows TRANSSYS.PAS Mdownload/Mupload: M/header CR/M/data/E.
 The engines have no account or vault storage access; callbacks recheck access.
 """
 
-import binascii, datetime, os, pathlib, select, time
+import binascii
+import datetime
+import os
+import pathlib
+import select
+import time
 from zmodem_connector import (
     TransferFailure,
     safe_name,
@@ -13,7 +18,7 @@ from zmodem_connector import (
     MAX_BATCH_BYTES,
     MAX_BATCH_FILES,
     raw_terminal,
-    ZmodemProcess,
+    ZmodemProcess as ZmodemProcess,
 )
 
 

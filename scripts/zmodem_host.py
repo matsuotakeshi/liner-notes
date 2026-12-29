@@ -3,7 +3,15 @@ No password, journal path, or network listener is provided to this process.
 """
 
 import time
-import argparse, os, pathlib, signal, socket, sys, hashlib, tempfile, stat, unicodedata
+import argparse
+import os
+import pathlib
+import signal
+import socket
+import hashlib
+import tempfile
+import stat
+import unicodedata
 from transfer_connectors import (
     Protocol,
     LineConnector,

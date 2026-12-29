@@ -126,7 +126,7 @@ def runtime_receive(
     A fresh upload archives an interrupted wire transfer instead of blocking all
     later ZUPLOADs. Uncertain publication still requires an explicit resume.
     """
-    import json, stat
+    import json
     from zmodem_connector import staged_file, staged_files
 
     _upload.metadata('received.bin', description if description is not None else '')

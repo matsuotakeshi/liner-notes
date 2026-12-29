@@ -2,22 +2,18 @@
 """Bounded Telnet/RAW vault download. Use an SSH tunnel on untrusted networks."""
 
 import argparse
-import base64
 import getpass
 import hashlib
 import os
 import pathlib
-import re
-import socket
 import sys
 import tempfile
-import time
 
 
 # Support direct execution and importlib-based integration tests.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from transfer_connectors import (
-    Protocol,
+    Protocol as Protocol,
     LineConnector,
     CONNECTORS,
     download_begin,

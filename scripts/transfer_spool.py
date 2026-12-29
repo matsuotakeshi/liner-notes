@@ -1,6 +1,17 @@
 """Manage private, inactive transfer staging without touching published payloads."""
 
-import argparse, contextlib, hashlib, json, os, re, shutil, stat, time, getpass, sys, tempfile
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import time
+import getpass
+import sys
+import tempfile
 from pathlib import Path
 from posix_locks import file_lock, namespace_lock
 
