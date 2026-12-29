@@ -59,27 +59,46 @@ static BoardTopologyOutcome prepare_managed_change(const CatalogActor *actor, ui
     }
     return authority(catalog_core_admin(actor));
 }
-int board_topology_capacity(uint32_t board, uint32_t extra_count, uint64_t extra_bytes) {
+
+typedef struct {
+    uint64_t count;
+    uint64_t bytes;
+} BoardUsage;
+
+/* Removed ancestors still participate in branch selection. They do not
+ * consume destination quota. Hidden articles count like any other row. */
+static int include_article(BoardUsage *usage, const BoardTopologyArticle *article) {
+    if (article->removed) {
+        return 1;
+    }
+    if (UINT64_MAX - usage->bytes < article->bytes) {
+        return 0;
+    }
+    usage->count++;
+    usage->bytes += article->bytes;
+    return 1;
+}
+
+static int check_capacity(uint32_t board, BoardUsage usage) {
     if (healthy() != TOPOLOGY_OK) {
         return -1;
     }
-    uint64_t bytes = extra_bytes, count = extra_count;
     uint32_t through = board_topology_repository_count();
     for (uint32_t i = 1; i <= through; i++) {
         BoardTopologyArticle a;
         if (!board_topology_repository_article(i, &a)) {
             return -1;
         }
-        if (a.board == board && !a.removed) {
-            if (UINT64_MAX - bytes < a.bytes) {
-                return -1;
-            }
-            count++;
-            bytes += a.bytes;
+        if (a.board == board && !include_article(&usage, &a)) {
+            return -1;
         }
     }
-    return (!policy_max_articles(board) || count <= policy_max_articles(board)) &&
-           (!policy_max_bytes(board) || bytes <= policy_max_bytes(board));
+    return (!policy_max_articles(board) || usage.count <= policy_max_articles(board)) &&
+           (!policy_max_bytes(board) || usage.bytes <= policy_max_bytes(board));
+}
+
+int board_topology_capacity(uint32_t board, uint32_t extra_count, uint64_t extra_bytes) {
+    return check_capacity(board, (BoardUsage){.count = extra_count, .bytes = extra_bytes});
 }
 
 /* Unlike empty deletion, cascade requires admin before format preparation.
@@ -160,8 +179,7 @@ BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t fro
         policy_menu(to) || from == to) {
         return TOPOLOGY_MOVE_TARGET;
     }
-    uint32_t count = 0;
-    uint64_t bytes = 0;
+    BoardUsage usage = {0};
     BoardBranchScan scan = {.root = root};
     BoardTopologyArticle a = first;
     for (uint32_t i = root; i <= through; i++) {
@@ -172,12 +190,11 @@ BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t fro
         if (selected < 0) {
             return TOPOLOGY_POLICY_STORAGE;
         }
-        if (selected && !a.removed) {
-            count++;
-            bytes += a.bytes;
+        if (selected && !include_article(&usage, &a)) {
+            return TOPOLOGY_POLICY_STORAGE;
         }
     }
-    int fits = board_topology_capacity(to, count, bytes);
+    int fits = check_capacity(to, usage);
     if (fits < 0) {
         return TOPOLOGY_POLICY_STORAGE;
     }
