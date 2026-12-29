@@ -128,10 +128,15 @@ class TestUploadAdmission(SessionFixture):
                 self.assertEqual(third.status, 409)
                 self.assertEqual((await third.json())['error'], 'Two uploads are already active')
                 shared = await self.client.post(
-                    route, headers={**headers, 'X-CSRF-Token': other.csrf}, cookies=cookies, data=b'x'
+                    route,
+                    headers={**headers, 'X-CSRF-Token': other.csrf},
+                    cookies=cookies,
+                    data=b'x',
                 )
                 self.assertEqual(shared.status, 409)
-                self.assertEqual((await shared.json())['error'], 'Web transfer spool capacity reached')
+                self.assertEqual(
+                    (await shared.json())['error'], 'Web transfer spool capacity reached'
+                )
             finally:
                 release.set()
                 replies = await asyncio.gather(*pending)
