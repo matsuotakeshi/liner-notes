@@ -515,6 +515,75 @@ static void tombstone(const ArticleView *view, const char *body, size_t size,
         assert(body[i] == 0);
     assert(!body_reads && !commits && !publications && !context);
 }
+static void read_failures(ArticleView *view, char *body, size_t capacity) {
+    ArticleActor actor = reset();
+    locked = 1;
+    grants[2] = 9;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_OK);
+    grant_revision++;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_NOT_FOUND);
+    cleared(view, body, capacity);
+    assert(body_reads == 1);
+    actor = reset();
+    epoch++;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_REVOKED);
+    cleared(view, body, capacity);
+    assert(!body_reads);
+    actor = reset();
+    suspended = 1;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_REVOKED);
+    cleared(view, body, capacity);
+    assert(!body_reads);
+    actor = reset();
+    actor.user = 99;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_REVOKED);
+    cleared(view, body, capacity);
+    assert(!body_reads);
+
+    actor = reset();
+    assert(article_read(&actor, 7, 0, view, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL);
+    cleared(view, body, 0);
+    assert(!body_reads);
+    assert(article_read(&actor, 7, 0, view, body, stored.body_size) == ARTICLE_BUFFER_TOO_SMALL);
+    cleared(view, body, stored.body_size);
+    assert(!body_reads);
+    assert(article_read(&actor, 7, 0, view, body, stored.body_size + 1) == ARTICLE_OK);
+    assert(!strcmp(body, persisted_body));
+    assert(article_read(&actor, 7, 0, NULL, body, capacity) == ARTICLE_INVALID_READ);
+    for (size_t i = 0; i < capacity; i++)
+        assert(!body[i]);
+    actor = reset();
+    stored.body_size = CONTENT_BODY + 1;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_STORAGE);
+    cleared(view, body, capacity);
+    assert(!body_reads);
+    actor = reset();
+    body_ok = 0;
+    assert(article_read(&actor, 7, 0, view, body, capacity) == ARTICLE_STORAGE);
+    cleared(view, body, capacity);
+    assert(body_reads == 1);
+    actor = reset();
+    hidden = -1;
+    assert(article_read(&actor, 7, 1, view, body, capacity) == ARTICLE_ADMIN_REQUIRED);
+    manager = 1;
+    assert(article_read(&actor, 7, 1, view, body, capacity) == ARTICLE_STORAGE);
+    cleared(view, body, capacity);
+    assert(!body_reads);
+    denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_STORAGE);
+
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome expected[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                                 ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 4; i++) {
+        actor = reset();
+        *errors[i] = 1;
+        memset(body, 'x', capacity);
+        assert(article_read(&actor, 7, 0, view, body, capacity) == expected[i]);
+        cleared(view, body, capacity);
+        assert(!body_reads);
+    }
+}
+
 static void read_tests(void) {
     ArticleActor actor = reset();
     ArticleView view;
@@ -579,77 +648,45 @@ static void read_tests(void) {
     assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_OK);
     tombstone(&view, body, sizeof(body), ARTICLE_WITHDRAWN);
 
-    actor = reset();
-    locked = 1;
-    grants[2] = 9;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_OK);
-    grant_revision++;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_NOT_FOUND);
-    cleared(&view, body, sizeof(body));
-    assert(body_reads == 1);
-    actor = reset();
-    epoch++;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_REVOKED);
-    cleared(&view, body, sizeof(body));
-    assert(!body_reads);
-    actor = reset();
-    suspended = 1;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_REVOKED);
-    cleared(&view, body, sizeof(body));
-    assert(!body_reads);
-    actor = reset();
-    actor.user = 99;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_REVOKED);
-    cleared(&view, body, sizeof(body));
-    assert(!body_reads);
-
-    actor = reset();
-    assert(article_read(&actor, 7, 0, &view, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL);
-    cleared(&view, body, 0);
-    assert(!body_reads);
-    assert(article_read(&actor, 7, 0, &view, body, stored.body_size) == ARTICLE_BUFFER_TOO_SMALL);
-    cleared(&view, body, stored.body_size);
-    assert(!body_reads);
-    assert(article_read(&actor, 7, 0, &view, body, stored.body_size + 1) == ARTICLE_OK);
-    assert(!strcmp(body, persisted_body));
-    assert(article_read(&actor, 7, 0, NULL, body, sizeof(body)) == ARTICLE_INVALID_READ);
-    for (size_t i = 0; i < sizeof(body); i++)
-        assert(!body[i]);
-    actor = reset();
-    stored.body_size = CONTENT_BODY + 1;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_STORAGE);
-    cleared(&view, body, sizeof(body));
-    assert(!body_reads);
-    actor = reset();
-    body_ok = 0;
-    assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_STORAGE);
-    cleared(&view, body, sizeof(body));
-    assert(body_reads == 1);
-    actor = reset();
-    hidden = -1;
-    assert(article_read(&actor, 7, 1, &view, body, sizeof(body)) == ARTICLE_ADMIN_REQUIRED);
-    manager = 1;
-    assert(article_read(&actor, 7, 1, &view, body, sizeof(body)) == ARTICLE_STORAGE);
-    cleared(&view, body, sizeof(body));
-    assert(!body_reads);
-    denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_STORAGE);
-
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome expected[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                                 ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 4; i++) {
-        actor = reset();
-        *errors[i] = 1;
-        memset(body, 'x', sizeof(body));
-        assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == expected[i]);
-        cleared(&view, body, sizeof(body));
-        assert(!body_reads);
-    }
+    read_failures(&view, body, sizeof(body));
     puts(
         "PASS: structured reads, guest/inspection ACL, tombstone non-disclosure, owned output and failure cleansing");
 }
+typedef ArticleOutcome (*Moderate)(const ArticleActor *, uint32_t, uint32_t);
+
+static void moderation_publication(Moderate apply, unsigned op) {
+    ArticleActor actor;
+    /* Imported/local articles, including hidden descendants, use only the
+         * local moderation journal. No origin lookup/withdrawal event needed. */
+    for (int origin = -1; origin <= 1; origin++) {
+        actor = reset();
+        actor.user = 2;
+        manager = 1;
+        writable = 0;
+        imported = origin;
+        hidden = 1;
+        moderation_entries = UINT32_MAX - 3;
+        extras_entries = 1;
+        local_hidden = (int)op;
+        assert(apply(&actor, 2, 7) == ARTICLE_OK);
+        assert(moderation_writes == 1 && local_hidden == (op == 0) && journal_actor == 2);
+        assert(!commits && !publications && !body_reads && !context && !removed);
+        /* Restore does not override the visibility of an ancestor. */
+        ArticleView view;
+        char body[64];
+        assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_OK);
+        tombstone(&view, body, sizeof(body), ARTICLE_CONCEALED);
+    }
+    actor = reset();
+    manager = 1;
+    moderation_commit_ok = 0;
+    local_hidden = (int)op;
+    assert(apply(&actor, 2, 7) == ARTICLE_MODERATION_WRITE);
+    assert(local_hidden == (int)op && moderation_writes == 1 && !context);
+    assert(!commits && !publications && !body_reads);
+}
+
 static void moderation_tests(void) {
-    typedef ArticleOutcome (*Moderate)(const ArticleActor *, uint32_t, uint32_t);
     Moderate operations[] = {article_hide, article_restore};
     for (unsigned op = 0; op < 2; op++) {
         Moderate apply = operations[op];
@@ -710,34 +747,7 @@ static void moderation_tests(void) {
             *errors[i] = 1;
             denied(apply(&actor, 2, 7), expected[i]);
         }
-        /* Imported/local articles, including hidden descendants, use only the
-         * local moderation journal. No origin lookup/withdrawal event needed. */
-        for (int origin = -1; origin <= 1; origin++) {
-            actor = reset();
-            actor.user = 2;
-            manager = 1;
-            writable = 0;
-            imported = origin;
-            hidden = 1;
-            moderation_entries = UINT32_MAX - 3;
-            extras_entries = 1;
-            local_hidden = (int)op;
-            assert(apply(&actor, 2, 7) == ARTICLE_OK);
-            assert(moderation_writes == 1 && local_hidden == (op == 0) && journal_actor == 2);
-            assert(!commits && !publications && !body_reads && !context && !removed);
-            /* Restore does not override the visibility of an ancestor. */
-            ArticleView view;
-            char body[64];
-            assert(article_read(&actor, 7, 0, &view, body, sizeof(body)) == ARTICLE_OK);
-            tombstone(&view, body, sizeof(body), ARTICLE_CONCEALED);
-        }
-        actor = reset();
-        manager = 1;
-        moderation_commit_ok = 0;
-        local_hidden = (int)op;
-        assert(apply(&actor, 2, 7) == ARTICLE_MODERATION_WRITE);
-        assert(local_hidden == (int)op && moderation_writes == 1 && !context);
-        assert(!commits && !publications && !body_reads);
+        moderation_publication(apply, op);
     }
     puts(
         "PASS: local moderation authority, revoked identity/grants, withdrawn rejection, audit bounds and write failure");
@@ -2521,6 +2531,100 @@ static void unread_cleared(const ArticleUnreadPage *page) {
     for (unsigned i = 0; i <= 300; i++)
         assert(!body_probes[i]);
 }
+static void unread_authority(ArticleUnreadPage *page) {
+    ArticleActor actor = tree_reset(3);
+    assert(article_unread(NULL, 2, 0, 0, page) == ARTICLE_LOGIN_REQUIRED);
+    unread_cleared(page);
+    denied(article_mark_seen(NULL, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
+    actor.user = 0;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_LOGIN_REQUIRED);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
+    actor.user = 99;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_REVOKED);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_REVOKED);
+    actor.user = 1;
+    epoch++;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_REVOKED);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_REVOKED);
+    epoch--;
+    suspended = 1;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_REVOKED);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_REVOKED);
+    suspended = 0;
+    readable = 0;
+    manager = 1;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_BOARD_DENIED);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_BOARD_DENIED);
+    readable = 1;
+    locked = 1;
+    grants[2] = 9;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_OK);
+    grant_revision++;
+    assert(article_unread(&actor, 2, 0, 2, page) == ARTICLE_BOARD_DENIED);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_BOARD_DENIED);
+    locked = 0;
+    page_items[2].board = 3;
+    assert(article_unread(&actor, 2, 2, 0, page) == ARTICLE_NOT_FOUND);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 2, 1), ARTICLE_NOT_FOUND);
+    assert(article_unread(&actor, 2, 4, 0, page) == ARTICLE_NOT_FOUND);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 4, 1), ARTICLE_NOT_FOUND);
+    denied(article_mark_seen(&actor, 2, 0, 1), ARTICLE_NOT_FOUND);
+    page_hidden[1] = 1;
+    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_HIDDEN);
+    denied(article_mark_seen(&actor, 2, 1, 0), ARTICLE_HIDDEN);
+
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 4; i++) {
+        actor = tree_reset(3);
+        *errors[i] = 1;
+        assert(article_unread(&actor, 2, 0, 0, page) == wanted[i]);
+        unread_cleared(page);
+        denied(article_mark_seen(&actor, 2, 1, 1), wanted[i]);
+    }
+}
+
+static void unread_storage_failures(ArticleUnreadPage *page) {
+    ArticleActor actor = tree_reset(12);
+    visibility_error = 12;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    unread_cleared(page);
+    denied(article_mark_seen(&actor, 2, 12, 1), ARTICLE_STORAGE);
+    visibility_error = 0;
+    missing_id = 12;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    unread_cleared(page);
+    missing_id = 0;
+    seen_error = 12;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_READ_STATE_STORAGE);
+    unread_cleared(page);
+    actor = tree_reset(3);
+    page_items[2].root = 0;
+    assert(article_unread(&actor, 2, 2, 0, page) == ARTICLE_STORAGE);
+    unread_cleared(page);
+    page_count = UINT32_MAX;
+    assert(article_unread(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    unread_cleared(page);
+    assert(article_unread(&actor, 2, 0, 0, NULL) == ARTICLE_INVALID_READ);
+    for (int seen = 0; seen < 2; seen++) {
+        actor = tree_reset(3);
+        mark_ok = 0;
+        read_flags[1][1] = (unsigned char)!seen;
+        assert(article_mark_seen(&actor, 2, 1, seen) == ARTICLE_READ_STATE_STORAGE);
+        assert(mark_calls == 1 && read_flags[1][1] == !seen && !context && !commits &&
+               !moderation_writes);
+    }
+}
+
 static void unread_tests(void) {
     ArticleUnreadPage page;
     ArticleActor actor = tree_reset(12);
@@ -2572,94 +2676,8 @@ static void unread_tests(void) {
     assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_OK);
     unread_cleared(&page);
 
-    actor = tree_reset(3);
-    assert(article_unread(NULL, 2, 0, 0, &page) == ARTICLE_LOGIN_REQUIRED);
-    unread_cleared(&page);
-    denied(article_mark_seen(NULL, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
-    actor.user = 0;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_LOGIN_REQUIRED);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
-    actor.user = 99;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_REVOKED);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_REVOKED);
-    actor.user = 1;
-    epoch++;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_REVOKED);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_REVOKED);
-    epoch--;
-    suspended = 1;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_REVOKED);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_REVOKED);
-    suspended = 0;
-    readable = 0;
-    manager = 1;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_BOARD_DENIED);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_BOARD_DENIED);
-    readable = 1;
-    locked = 1;
-    grants[2] = 9;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_OK);
-    grant_revision++;
-    assert(article_unread(&actor, 2, 0, 2, &page) == ARTICLE_BOARD_DENIED);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_BOARD_DENIED);
-    locked = 0;
-    page_items[2].board = 3;
-    assert(article_unread(&actor, 2, 2, 0, &page) == ARTICLE_NOT_FOUND);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 2, 1), ARTICLE_NOT_FOUND);
-    assert(article_unread(&actor, 2, 4, 0, &page) == ARTICLE_NOT_FOUND);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 4, 1), ARTICLE_NOT_FOUND);
-    denied(article_mark_seen(&actor, 2, 0, 1), ARTICLE_NOT_FOUND);
-    page_hidden[1] = 1;
-    denied(article_mark_seen(&actor, 2, 1, 1), ARTICLE_HIDDEN);
-    denied(article_mark_seen(&actor, 2, 1, 0), ARTICLE_HIDDEN);
-
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 4; i++) {
-        actor = tree_reset(3);
-        *errors[i] = 1;
-        assert(article_unread(&actor, 2, 0, 0, &page) == wanted[i]);
-        unread_cleared(&page);
-        denied(article_mark_seen(&actor, 2, 1, 1), wanted[i]);
-    }
-    actor = tree_reset(12);
-    visibility_error = 12;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    unread_cleared(&page);
-    denied(article_mark_seen(&actor, 2, 12, 1), ARTICLE_STORAGE);
-    visibility_error = 0;
-    missing_id = 12;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    unread_cleared(&page);
-    missing_id = 0;
-    seen_error = 12;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_READ_STATE_STORAGE);
-    unread_cleared(&page);
-    actor = tree_reset(3);
-    page_items[2].root = 0;
-    assert(article_unread(&actor, 2, 2, 0, &page) == ARTICLE_STORAGE);
-    unread_cleared(&page);
-    page_count = UINT32_MAX;
-    assert(article_unread(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    unread_cleared(&page);
-    assert(article_unread(&actor, 2, 0, 0, NULL) == ARTICLE_INVALID_READ);
-    for (int seen = 0; seen < 2; seen++) {
-        actor = tree_reset(3);
-        mark_ok = 0;
-        read_flags[1][1] = (unsigned char)!seen;
-        assert(article_mark_seen(&actor, 2, 1, seen) == ARTICLE_READ_STATE_STORAGE);
-        assert(mark_calls == 1 && read_flags[1][1] == !seen && !context && !commits &&
-               !moderation_writes);
-    }
+    unread_authority(&page);
+    unread_storage_failures(&page);
     puts(
         "PASS: member-owned read state, unread scope/pagination, explicit marks, revoked authority and failure clearing");
 }
@@ -2725,6 +2743,101 @@ static void thread_walk_tests(void) {
     puts("PASS: thread visit budget, hidden links and distinct index parent checks");
 }
 
+static void notes_access_checks(ArticleNotesPage *page) {
+    ArticleActor actor = notes_reset(3);
+    memset(read_flags[1], 1, sizeof(read_flags[1]));
+    assert(article_notes(&actor, 2, 0, 1, page) == ARTICLE_OK);
+    assert(page->unread_known && !page->total && !page->count && !page->next);
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_OK);
+    assert(page->total == 3 && !page->rows[0].unread);
+    page_items[1].created = 0;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_OK);
+    assert(!page->rows[0].updated);
+    actor.user = 99;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_REVOKED);
+    notes_cleared(page);
+    actor.user = 1;
+    epoch++;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_REVOKED);
+    notes_cleared(page);
+    epoch--;
+    suspended = 1;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_REVOKED);
+    notes_cleared(page);
+    suspended = 0;
+    readable = 0;
+    manager = 1;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_BOARD_DENIED);
+    notes_cleared(page);
+    readable = 1;
+    locked = 1;
+    grants[2] = 9;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_OK);
+    grant_revision++;
+    assert(article_notes(&actor, 2, 2, 0, page) == ARTICLE_BOARD_DENIED);
+    notes_cleared(page);
+
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 4; i++) {
+        actor = notes_reset(7);
+        *errors[i] = 1;
+        assert(article_notes(&actor, 2, 0, 0, page) == wanted[i]);
+        notes_cleared(page);
+    }
+}
+
+static void notes_repository_bounds(ArticleNotesPage *page) {
+    ArticleActor actor = notes_reset(7);
+    visibility_error = 7;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    visibility_error = 0;
+    missing_id = 7;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    missing_id = 0;
+    seen_error = 7;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_READ_STATE_STORAGE);
+    notes_cleared(page);
+    actor = notes_reset(7);
+    page_items[7].root = 6;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    actor = tree_reset(3);
+    tree_next_ids[3] = 2;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    assert(tree_steps <= 3);
+    actor = tree_reset(3);
+    page_hidden[2] = page_hidden[3] = 1;
+    tree_next_ids[3] = 2;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    assert(tree_steps <= 3);
+    actor = tree_reset(3);
+    page_items[2].board = 3;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    actor = tree_reset(3);
+    tree_next_ids[3] = 4;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    actor = notes_reset(300);
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_OK);
+    assert(page->total == 300 && page->count == 5 && page->next == 6 && tree_steps == 300 &&
+           seen_calls == 300);
+    actor = tree_reset(300);
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_OK);
+    assert(page->total == 1 && page->rows[0].replies == 299 && page->rows[0].latest == 300 &&
+           page->rows[0].unread == 300 && tree_steps == 300);
+    page_count = UINT32_MAX;
+    assert(article_notes(&actor, 2, 0, 0, page) == ARTICLE_STORAGE);
+    notes_cleared(page);
+    assert(article_notes(&actor, 2, 0, 0, NULL) == ARTICLE_INVALID_READ);
+}
+
 static void notes_tests(void) {
     ArticleNotesPage page;
     ArticleActor actor = notes_reset(10);
@@ -2779,95 +2892,8 @@ static void notes_tests(void) {
     actor = notes_reset(0);
     assert(article_notes(NULL, 2, 0, 0, &page) == ARTICLE_OK);
     notes_cleared(&page);
-    actor = notes_reset(3);
-    memset(read_flags[1], 1, sizeof(read_flags[1]));
-    assert(article_notes(&actor, 2, 0, 1, &page) == ARTICLE_OK);
-    assert(page.unread_known && !page.total && !page.count && !page.next);
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_OK);
-    assert(page.total == 3 && !page.rows[0].unread);
-    page_items[1].created = 0;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_OK);
-    assert(!page.rows[0].updated);
-    actor.user = 99;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_REVOKED);
-    notes_cleared(&page);
-    actor.user = 1;
-    epoch++;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_REVOKED);
-    notes_cleared(&page);
-    epoch--;
-    suspended = 1;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_REVOKED);
-    notes_cleared(&page);
-    suspended = 0;
-    readable = 0;
-    manager = 1;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_BOARD_DENIED);
-    notes_cleared(&page);
-    readable = 1;
-    locked = 1;
-    grants[2] = 9;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_OK);
-    grant_revision++;
-    assert(article_notes(&actor, 2, 2, 0, &page) == ARTICLE_BOARD_DENIED);
-    notes_cleared(&page);
-
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 4; i++) {
-        actor = notes_reset(7);
-        *errors[i] = 1;
-        assert(article_notes(&actor, 2, 0, 0, &page) == wanted[i]);
-        notes_cleared(&page);
-    }
-    actor = notes_reset(7);
-    visibility_error = 7;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    visibility_error = 0;
-    missing_id = 7;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    missing_id = 0;
-    seen_error = 7;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_READ_STATE_STORAGE);
-    notes_cleared(&page);
-    actor = notes_reset(7);
-    page_items[7].root = 6;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    actor = tree_reset(3);
-    tree_next_ids[3] = 2;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    assert(tree_steps <= 3);
-    actor = tree_reset(3);
-    page_hidden[2] = page_hidden[3] = 1;
-    tree_next_ids[3] = 2;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    assert(tree_steps <= 3);
-    actor = tree_reset(3);
-    page_items[2].board = 3;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    actor = tree_reset(3);
-    tree_next_ids[3] = 4;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    actor = notes_reset(300);
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_OK);
-    assert(page.total == 300 && page.count == 5 && page.next == 6 && tree_steps == 300 &&
-           seen_calls == 300);
-    actor = tree_reset(300);
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_OK);
-    assert(page.total == 1 && page.rows[0].replies == 299 && page.rows[0].latest == 300 &&
-           page.rows[0].unread == 300 && tree_steps == 300);
-    page_count = UINT32_MAX;
-    assert(article_notes(&actor, 2, 0, 0, &page) == ARTICLE_STORAGE);
-    notes_cleared(&page);
-    assert(article_notes(&actor, 2, 0, 0, NULL) == ARTICLE_INVALID_READ);
+    notes_access_checks(&page);
+    notes_repository_bounds(&page);
     puts(
         "PASS: structured thread summaries, visible statistics, member unread filter, guest pages, revoked authority and bounded traversal");
 }
@@ -2916,6 +2942,143 @@ static void draft_destination_tests(void) {
     assert(draft_reads == 8 && draft_writes == 3 && !context);
     assert(!commits && !publications && !mark_calls && !seen_calls);
     puts("PASS: draft replacement checks the destination and preserves revision-only operations");
+}
+
+static void draft_access_rechecks(ArticleDraftView *view, char *body, size_t capacity,
+                                  uint32_t *revision) {
+    ArticleActor actor = draft_reset();
+    assert(article_draft_save(&actor, 2, 7, "draft", "secret\r\n", 0, revision) == ARTICLE_OK);
+    unsigned before = draft_writes;
+    writable = 0;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_BOARD_DENIED, view,
+                body, capacity);
+    assert(article_draft_save(&actor, 2, 7, "x", "", 1, revision) == ARTICLE_BOARD_DENIED);
+    writable = 1;
+    locked = 1;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_BOARD_DENIED, view,
+                body, capacity);
+    grants[2] = (uint32_t)grant_revision;
+    assert(article_draft_resume(&actor, view, body, capacity) == ARTICLE_OK);
+    grant_revision++;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_BOARD_DENIED, view,
+                body, capacity);
+    locked = 0;
+    hidden = 1;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_HIDDEN, view, body,
+                capacity);
+    assert(article_draft_save(&actor, 2, 7, "x", "", 1, revision) == ARTICLE_HIDDEN && !*revision);
+    hidden = -1;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_STORAGE, view, body,
+                capacity);
+    hidden = 0;
+    stored.board = 3;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_NOT_FOUND, view, body,
+                capacity);
+    stored.board = 2;
+    saved_copies[1].parent = 8;
+    draft_error(article_draft_resume(&actor, view, body, capacity), ARTICLE_NOT_FOUND, view, body,
+                capacity);
+    saved_copies[1].parent = 7;
+    draft_error(article_draft_resume(&actor, view, body, 8), ARTICLE_BUFFER_TOO_SMALL, view, body,
+                8);
+    assert(article_draft_resume(&actor, view, body, 9) == ARTICLE_OK &&
+           !strcmp(body, "secret\r\n"));
+    assert(article_draft_resume(&actor, view, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL &&
+           !view->revision);
+    assert(draft_writes == before && saved_copies[1].revision == 1);
+}
+
+static void draft_service_failures(ArticleDraftView *view, char *body, size_t capacity,
+                                   uint32_t *revision) {
+    ArticleActor actor;
+    /* All entry points reject guests, revoked/unknown identities and broken stores. */
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome failures[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                                 ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 9; i++) {
+        actor = draft_reset();
+        ArticleOutcome want = ARTICLE_REVOKED;
+        if (i < 4) {
+            *errors[i] = 1;
+            want = failures[i];
+        } else if (i == 4) {
+            actor.user = 0;
+            want = ARTICLE_LOGIN_REQUIRED;
+        } else if (i == 5)
+            epoch++;
+        else if (i == 6)
+            suspended = 1;
+        else if (i == 7)
+            actor.user = 99;
+        else {
+            draft_read_error = 1;
+            want = ARTICLE_MEMBER_STORAGE;
+        }
+        assert(article_draft_status(&actor, revision) == want && !*revision);
+        draft_error(article_draft_resume(&actor, view, body, capacity), want, view, body, capacity);
+        assert(article_draft_save(&actor, 2, 0, "x", "", 0, revision) == want && !*revision);
+        assert(article_draft_remove(&actor, 1, revision) == want && !*revision);
+        assert(!draft_writes && !context);
+    }
+    /* Inject read failure independently at every entry, including partial body. */
+    for (unsigned op = 0; op < 4; op++) {
+        actor = draft_reset();
+        draft_read_error = 1;
+        ArticleOutcome result;
+        if (op == 0)
+            result = article_draft_status(&actor, revision);
+        else if (op == 1)
+            result = article_draft_resume(&actor, view, body, capacity);
+        else if (op == 2)
+            result = article_draft_save(&actor, 2, 0, "x", "", 0, revision);
+        else
+            result = article_draft_remove(&actor, 1, revision);
+        assert(result == ARTICLE_MEMBER_STORAGE && draft_reads == 1 && !draft_writes && !context);
+        if (op == 1)
+            draft_error(result, ARTICLE_MEMBER_STORAGE, view, body, capacity);
+        else
+            assert(!*revision);
+    }
+}
+
+static void draft_limits_and_write_failures(ArticleDraftView *view, char *body, size_t capacity,
+                                            uint32_t *revision) {
+    ArticleActor actor = draft_reset();
+    assert(article_draft_status(NULL, revision) == ARTICLE_LOGIN_REQUIRED && !*revision);
+    assert(article_draft_save(&actor, 2, 0, NULL, "", 0, revision) == ARTICLE_INVALID_DRAFT &&
+           !*revision);
+    assert(article_draft_save(&actor, 2, 0, "", "", 0, revision) == ARTICLE_INVALID_DRAFT);
+    assert(article_draft_save(&actor, 2, 0, "x", NULL, 0, revision) == ARTICLE_INVALID_DRAFT);
+    char title[82];
+    memset(title, 'x', 81);
+    title[81] = 0;
+    assert(article_draft_save(&actor, 2, 0, title, "", 0, revision) == ARTICLE_INVALID_DRAFT);
+    static char large[CONTENT_BODY + 2];
+    memset(large, 'x', sizeof(large) - 1);
+    large[sizeof(large) - 1] = 0;
+    assert(article_draft_save(&actor, 2, 0, "x", large, 0, revision) == ARTICLE_INVALID_DRAFT &&
+           !draft_writes);
+    title[80] = 0;
+    large[CONTENT_BODY - 2] = '\r';
+    large[CONTENT_BODY - 1] = '\n';
+    large[CONTENT_BODY] = 0;
+    assert(article_draft_save(&actor, 2, 0, title, large, 0, revision) == ARTICLE_OK &&
+           *revision == 1);
+    memset(large, 0x7f, sizeof(large));
+    assert(article_draft_resume(&actor, view, large, sizeof(large)) == ARTICLE_OK &&
+           strlen(large) == CONTENT_BODY && strlen(view->title) == 80);
+    draft_write_error = 1;
+    assert(article_draft_save(&actor, 2, 0, "failure", "", 1, revision) == ARTICLE_MEMBER_STORAGE &&
+           !*revision);
+    assert(article_draft_remove(&actor, 1, revision) == ARTICLE_MEMBER_STORAGE && !*revision);
+    assert(saved_copies[1].revision == 1 && !context);
+    assert(article_draft_status(&actor, NULL) == ARTICLE_INVALID_DRAFT);
+    assert(article_draft_save(&actor, 2, 0, "x", "", 1, NULL) == ARTICLE_INVALID_DRAFT);
+    assert(article_draft_remove(&actor, 1, NULL) == ARTICLE_INVALID_DRAFT);
+    memset(body, 0x7f, capacity);
+    assert(article_draft_resume(&actor, NULL, body, capacity) == ARTICLE_INVALID_DRAFT);
+    for (unsigned i = 0; i < capacity; i++)
+        assert(!body[i]);
 }
 
 static void draft_tests(void) {
@@ -2970,135 +3133,96 @@ static void draft_tests(void) {
     /* Save is not a post: no article publication, quota reservation or read marks. */
     assert(!commits && !publications && !mark_calls && !seen_calls);
 
-    actor = draft_reset();
-    assert(article_draft_save(&actor, 2, 7, "draft", "secret\r\n", 0, &revision) == ARTICLE_OK);
-    before = draft_writes;
-    writable = 0;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_BOARD_DENIED,
-                &view, body, sizeof(body));
-    assert(article_draft_save(&actor, 2, 7, "x", "", 1, &revision) == ARTICLE_BOARD_DENIED);
-    writable = 1;
-    locked = 1;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_BOARD_DENIED,
-                &view, body, sizeof(body));
-    grants[2] = (uint32_t)grant_revision;
-    assert(article_draft_resume(&actor, &view, body, sizeof(body)) == ARTICLE_OK);
-    grant_revision++;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_BOARD_DENIED,
-                &view, body, sizeof(body));
-    locked = 0;
-    hidden = 1;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_HIDDEN, &view,
-                body, sizeof(body));
-    assert(article_draft_save(&actor, 2, 7, "x", "", 1, &revision) == ARTICLE_HIDDEN && !revision);
-    hidden = -1;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_STORAGE, &view,
-                body, sizeof(body));
-    hidden = 0;
-    stored.board = 3;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_NOT_FOUND, &view,
-                body, sizeof(body));
-    stored.board = 2;
-    saved_copies[1].parent = 8;
-    draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), ARTICLE_NOT_FOUND, &view,
-                body, sizeof(body));
-    saved_copies[1].parent = 7;
-    draft_error(article_draft_resume(&actor, &view, body, 8), ARTICLE_BUFFER_TOO_SMALL, &view, body,
-                8);
-    assert(article_draft_resume(&actor, &view, body, 9) == ARTICLE_OK &&
-           !strcmp(body, "secret\r\n"));
-    assert(article_draft_resume(&actor, &view, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL &&
-           !view.revision);
-    assert(draft_writes == before && saved_copies[1].revision == 1);
+    draft_access_rechecks(&view, body, sizeof(body), &revision);
 
-    /* All entry points reject guests, revoked/unknown identities and broken stores. */
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome failures[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                                 ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 9; i++) {
-        actor = draft_reset();
-        ArticleOutcome want = ARTICLE_REVOKED;
-        if (i < 4) {
-            *errors[i] = 1;
-            want = failures[i];
-        } else if (i == 4) {
-            actor.user = 0;
-            want = ARTICLE_LOGIN_REQUIRED;
-        } else if (i == 5)
-            epoch++;
-        else if (i == 6)
-            suspended = 1;
-        else if (i == 7)
-            actor.user = 99;
-        else {
-            draft_read_error = 1;
-            want = ARTICLE_MEMBER_STORAGE;
-        }
-        assert(article_draft_status(&actor, &revision) == want && !revision);
-        draft_error(article_draft_resume(&actor, &view, body, sizeof(body)), want, &view, body,
-                    sizeof(body));
-        assert(article_draft_save(&actor, 2, 0, "x", "", 0, &revision) == want && !revision);
-        assert(article_draft_remove(&actor, 1, &revision) == want && !revision);
-        assert(!draft_writes && !context);
-    }
-    /* Inject read failure independently at every entry, including partial body. */
-    for (unsigned op = 0; op < 4; op++) {
-        actor = draft_reset();
-        draft_read_error = 1;
-        ArticleOutcome result;
-        if (op == 0)
-            result = article_draft_status(&actor, &revision);
-        else if (op == 1)
-            result = article_draft_resume(&actor, &view, body, sizeof(body));
-        else if (op == 2)
-            result = article_draft_save(&actor, 2, 0, "x", "", 0, &revision);
-        else
-            result = article_draft_remove(&actor, 1, &revision);
-        assert(result == ARTICLE_MEMBER_STORAGE && draft_reads == 1 && !draft_writes && !context);
-        if (op == 1)
-            draft_error(result, ARTICLE_MEMBER_STORAGE, &view, body, sizeof(body));
-        else
-            assert(!revision);
-    }
-    actor = draft_reset();
-    assert(article_draft_status(NULL, &revision) == ARTICLE_LOGIN_REQUIRED && !revision);
-    assert(article_draft_save(&actor, 2, 0, NULL, "", 0, &revision) == ARTICLE_INVALID_DRAFT &&
-           !revision);
-    assert(article_draft_save(&actor, 2, 0, "", "", 0, &revision) == ARTICLE_INVALID_DRAFT);
-    assert(article_draft_save(&actor, 2, 0, "x", NULL, 0, &revision) == ARTICLE_INVALID_DRAFT);
-    char title[82];
-    memset(title, 'x', 81);
-    title[81] = 0;
-    assert(article_draft_save(&actor, 2, 0, title, "", 0, &revision) == ARTICLE_INVALID_DRAFT);
-    static char large[CONTENT_BODY + 2];
-    memset(large, 'x', sizeof(large) - 1);
-    large[sizeof(large) - 1] = 0;
-    assert(article_draft_save(&actor, 2, 0, "x", large, 0, &revision) == ARTICLE_INVALID_DRAFT &&
-           !draft_writes);
-    title[80] = 0;
-    large[CONTENT_BODY - 2] = '\r';
-    large[CONTENT_BODY - 1] = '\n';
-    large[CONTENT_BODY] = 0;
-    assert(article_draft_save(&actor, 2, 0, title, large, 0, &revision) == ARTICLE_OK &&
-           revision == 1);
-    memset(large, 0x7f, sizeof(large));
-    assert(article_draft_resume(&actor, &view, large, sizeof(large)) == ARTICLE_OK &&
-           strlen(large) == CONTENT_BODY && strlen(view.title) == 80);
-    draft_write_error = 1;
-    assert(article_draft_save(&actor, 2, 0, "failure", "", 1, &revision) ==
-               ARTICLE_MEMBER_STORAGE &&
-           !revision);
-    assert(article_draft_remove(&actor, 1, &revision) == ARTICLE_MEMBER_STORAGE && !revision);
-    assert(saved_copies[1].revision == 1 && !context);
-    assert(article_draft_status(&actor, NULL) == ARTICLE_INVALID_DRAFT);
-    assert(article_draft_save(&actor, 2, 0, "x", "", 1, NULL) == ARTICLE_INVALID_DRAFT);
-    assert(article_draft_remove(&actor, 1, NULL) == ARTICLE_INVALID_DRAFT);
-    memset(body, 0x7f, sizeof(body));
-    assert(article_draft_resume(&actor, NULL, body, sizeof(body)) == ARTICLE_INVALID_DRAFT);
-    for (unsigned i = 0; i < sizeof(body); i++)
-        assert(!body[i]);
+    draft_service_failures(&view, body, sizeof(body), &revision);
+    draft_limits_and_write_failures(&view, body, sizeof(body), &revision);
     puts(
         "PASS: saved draft Core ownership, revision conflicts, ACL/parent rechecks, failed-output clearing and body boundaries");
+}
+
+static void entry_denials(ArticleBoardEntry *entry, ArticleBoardInfo *info, char *text,
+                          size_t capacity) {
+    ArticleActor actor;
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 7; i++) {
+        actor = discovery_reset();
+        ArticleOutcome expected = ARTICLE_REVOKED;
+        if (i < 4) {
+            *errors[i] = 1;
+            expected = wanted[i];
+        } else if (i == 4)
+            epoch++;
+        else if (i == 5)
+            suspended = 1;
+        else
+            actor.user = 99;
+        unsigned before = entry_metadata_reads;
+        assert(article_enter_board(&actor, 2, entry) == expected);
+        discovery_cleared(entry, sizeof(*entry));
+        memset(text, 0x7f, capacity);
+        assert(article_board_info(&actor, 2, info, text, capacity) == expected);
+        discovery_cleared(info, sizeof(*info));
+        discovery_cleared(text, capacity);
+        assert(entry_metadata_reads == before);
+    }
+}
+
+static void entry_metadata_failures(ArticleBoardEntry *entry, ArticleBoardInfo *info, char *text,
+                                    size_t capacity) {
+    ArticleActor actor = discovery_reset();
+    entry_information = "1234";
+    assert(article_board_info(&actor, 2, info, text, 4) == ARTICLE_BUFFER_TOO_SMALL);
+    discovery_cleared(info, sizeof(*info));
+    discovery_cleared(text, 4);
+    assert(article_board_info(&actor, 2, info, text, 5) == ARTICLE_OK && !strcmp(text, "1234"));
+    assert(article_board_info(&actor, 2, info, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL);
+    assert(article_enter_board(&actor, 2, NULL) == ARTICLE_INVALID_READ);
+    memset(text, 0x7f, capacity);
+    assert(article_board_info(&actor, 2, NULL, text, capacity) == ARTICLE_INVALID_READ);
+    discovery_cleared(text, capacity);
+    static char long_info[BOARD_INFO_MAX + 2], long_output[BOARD_INFO_MAX + 2], description[322],
+        title[82];
+    memset(long_info, 'x', BOARD_INFO_MAX + 1);
+    long_info[BOARD_INFO_MAX + 1] = 0;
+    entry_information = long_info;
+    assert(article_board_info(&actor, 2, info, long_output, sizeof(long_output)) ==
+           ARTICLE_POLICY_STORAGE);
+    discovery_cleared(info, sizeof(*info));
+    discovery_cleared(long_output, sizeof(long_output));
+    long_info[BOARD_INFO_MAX] = 0;
+    memset(description, 'd', 320);
+    description[320] = 0;
+    entry_description = description;
+    memset(title, 't', 80);
+    title[80] = 0;
+    entry_title_override = title;
+    assert(article_board_info(&actor, 2, info, long_output, sizeof(long_output)) == ARTICLE_OK);
+    assert(info->information_size == BOARD_INFO_MAX && strlen(info->description) == 320 &&
+           strlen(info->title) == 80);
+    assert(!strcmp(long_output, long_info));
+    description[320] = 'd';
+    description[321] = 0;
+    assert(article_board_info(&actor, 2, info, long_output, sizeof(long_output)) ==
+           ARTICLE_STORAGE);
+    discovery_cleared(info, sizeof(*info));
+    discovery_cleared(long_output, sizeof(long_output));
+    description[320] = 0;
+    title[80] = 't';
+    title[81] = 0;
+    assert(article_enter_board(&actor, 2, entry) == ARTICLE_STORAGE);
+    discovery_cleared(entry, sizeof(*entry));
+    assert(article_board_info(&actor, 2, info, text, capacity) == ARTICLE_STORAGE);
+    discovery_cleared(info, sizeof(*info));
+    entry_lock_fault = CATALOG_MAX + 1;
+    assert(article_enter_board(&actor, 2, entry) == ARTICLE_POLICY_STORAGE);
+    discovery_cleared(entry, sizeof(*entry));
+    entry_lock_fault = -1;
+    assert(article_enter_board(&actor, 2, entry) == ARTICLE_POLICY_STORAGE);
+    discovery_cleared(entry, sizeof(*entry));
+    assert(!context);
 }
 
 static void entry_tests(void) {
@@ -3166,81 +3290,8 @@ static void entry_tests(void) {
     discovery_cleared(&entry, sizeof(entry));
     assert(!mark_calls && !seen_calls && !body_reads && !commits && !publications);
 
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 7; i++) {
-        actor = discovery_reset();
-        ArticleOutcome expected = ARTICLE_REVOKED;
-        if (i < 4) {
-            *errors[i] = 1;
-            expected = wanted[i];
-        } else if (i == 4)
-            epoch++;
-        else if (i == 5)
-            suspended = 1;
-        else
-            actor.user = 99;
-        before = entry_metadata_reads;
-        assert(article_enter_board(&actor, 2, &entry) == expected);
-        discovery_cleared(&entry, sizeof(entry));
-        memset(text, 0x7f, sizeof(text));
-        assert(article_board_info(&actor, 2, &info, text, sizeof(text)) == expected);
-        discovery_cleared(&info, sizeof(info));
-        discovery_cleared(text, sizeof(text));
-        assert(entry_metadata_reads == before);
-    }
-    actor = discovery_reset();
-    entry_information = "1234";
-    assert(article_board_info(&actor, 2, &info, text, 4) == ARTICLE_BUFFER_TOO_SMALL);
-    discovery_cleared(&info, sizeof(info));
-    discovery_cleared(text, 4);
-    assert(article_board_info(&actor, 2, &info, text, 5) == ARTICLE_OK && !strcmp(text, "1234"));
-    assert(article_board_info(&actor, 2, &info, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL);
-    assert(article_enter_board(&actor, 2, NULL) == ARTICLE_INVALID_READ);
-    memset(text, 0x7f, sizeof(text));
-    assert(article_board_info(&actor, 2, NULL, text, sizeof(text)) == ARTICLE_INVALID_READ);
-    discovery_cleared(text, sizeof(text));
-    static char long_info[BOARD_INFO_MAX + 2], long_output[BOARD_INFO_MAX + 2], description[322],
-        title[82];
-    memset(long_info, 'x', BOARD_INFO_MAX + 1);
-    long_info[BOARD_INFO_MAX + 1] = 0;
-    entry_information = long_info;
-    assert(article_board_info(&actor, 2, &info, long_output, sizeof(long_output)) ==
-           ARTICLE_POLICY_STORAGE);
-    discovery_cleared(&info, sizeof(info));
-    discovery_cleared(long_output, sizeof(long_output));
-    long_info[BOARD_INFO_MAX] = 0;
-    memset(description, 'd', 320);
-    description[320] = 0;
-    entry_description = description;
-    memset(title, 't', 80);
-    title[80] = 0;
-    entry_title_override = title;
-    assert(article_board_info(&actor, 2, &info, long_output, sizeof(long_output)) == ARTICLE_OK);
-    assert(info.information_size == BOARD_INFO_MAX && strlen(info.description) == 320 &&
-           strlen(info.title) == 80);
-    assert(!strcmp(long_output, long_info));
-    description[320] = 'd';
-    description[321] = 0;
-    assert(article_board_info(&actor, 2, &info, long_output, sizeof(long_output)) ==
-           ARTICLE_STORAGE);
-    discovery_cleared(&info, sizeof(info));
-    discovery_cleared(long_output, sizeof(long_output));
-    description[320] = 0;
-    title[80] = 't';
-    title[81] = 0;
-    assert(article_enter_board(&actor, 2, &entry) == ARTICLE_STORAGE);
-    discovery_cleared(&entry, sizeof(entry));
-    assert(article_board_info(&actor, 2, &info, text, sizeof(text)) == ARTICLE_STORAGE);
-    discovery_cleared(&info, sizeof(info));
-    entry_lock_fault = CATALOG_MAX + 1;
-    assert(article_enter_board(&actor, 2, &entry) == ARTICLE_POLICY_STORAGE);
-    discovery_cleared(&entry, sizeof(entry));
-    entry_lock_fault = -1;
-    assert(article_enter_board(&actor, 2, &entry) == ARTICLE_POLICY_STORAGE);
-    discovery_cleared(&entry, sizeof(entry));
-    assert(!context);
+    entry_denials(&entry, &info, text, sizeof(text));
+    entry_metadata_failures(&entry, &info, text, sizeof(text));
     puts(
         "PASS: board entry/INFO Core ACL, ancestor password challenge, revoked grants, menu destinations and owned bounded output");
 }
@@ -3295,6 +3346,90 @@ static ArticleActor audit_reset(void) {
     audit_rows[12].target = 3;
     return actor;
 }
+static void audit_access_denials(ArticleAuditPage *page) {
+    ArticleActor actor = audit_reset();
+    for (unsigned which = 0; which < 3; which++) {
+        ArticleActor denied = actor;
+        if (which == 0)
+            denied.user = 0;
+        else if (which == 1)
+            denied.epoch++;
+        else
+            denied.user = 99;
+        assert(article_audit(&denied, 2, 0, 0, 0, NULL, page) ==
+               (which ? ARTICLE_REVOKED : ARTICLE_ADMIN_REQUIRED));
+        discovery_cleared(page, sizeof(*page));
+        assert(!audit_reads);
+    }
+    assert(article_audit(&actor, 3, 0, 0, 0, NULL, page) == ARTICLE_ADMIN_REQUIRED);
+    assert(article_audit(&actor, 2, 13, 0, 0, NULL, page) == ARTICLE_INVALID_CURSOR);
+    assert(article_audit(&actor, 2, 0, 0, 99, NULL, page) == ARTICLE_INVALID_QUERY);
+    assert(article_audit(&actor, 2, 0, 0, 0, "missing", page) == ARTICLE_INVALID_QUERY);
+    assert(article_audit(&actor, 2, 0, 0, 2, "bob", page) == ARTICLE_INVALID_QUERY);
+    discovery_cleared(page, sizeof(*page));
+    assert(!audit_reads);
+    lookup_error = 1;
+    assert(article_audit(&actor, 2, 0, 0, 0, "bob", page) == ARTICLE_MEMBER_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+}
+
+static void audit_errors_and_lookahead(ArticleAuditPage *page) {
+    ArticleActor actor = audit_reset();
+    audit_extra_failure = 10;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_EXTRAS_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+    actor = audit_reset();
+    audit_mod_failure = 5;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_MODERATION_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+    actor = audit_reset();
+    audit_mod_sequence[10] = 6;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_MODERATION_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+    actor = audit_reset();
+    audit_rows[10].actor = 99;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_MEMBER_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+    actor = audit_reset();
+    audit_rows[10].kind = '?';
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_EXTRAS_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome failures[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                                 ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 4; i++) {
+        actor = audit_reset();
+        *errors[i] = 1;
+        assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == failures[i]);
+        discovery_cleared(page, sizeof(*page));
+        assert(!audit_reads);
+    }
+    actor = audit_reset();
+    moderation_entries = UINT32_MAX;
+    extras_entries = 1;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_STORAGE);
+    discovery_cleared(page, sizeof(*page));
+    assert(!audit_reads);
+    actor = audit_reset();
+    moderation_entries = extras_entries = 0;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, page) == ARTICLE_OK);
+    discovery_cleared(page, sizeof(*page));
+    /* Filtered sparse pages still stop at 256 scanned events, not 256 matches. */
+    actor = audit_reset();
+    moderation_entries = 0;
+    extras_entries = 300;
+    memset(audit_mod_sequence, 0, sizeof(audit_mod_sequence));
+    for (unsigned i = 1; i <= 300; i++)
+        audit_rows[i] = (ModerationEntry){i, 1, 2, 1, 0, 'T', 0};
+    audit_rows[1].actor = 2;
+    assert(article_audit(&actor, 2, 0, 0, 2, NULL, page) == ARTICLE_OK && page->start == 300 &&
+           !page->count && page->next == 44 && audit_reads == 256);
+    assert(article_audit(&actor, 2, page->next, 0, 2, NULL, page) == ARTICLE_OK &&
+           page->count == 1 && page->rows[0].sequence == 1 && !page->next && audit_reads == 300);
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, NULL) == ARTICLE_INVALID_READ);
+    assert(!context);
+}
+
 static void audit_tests(void) {
     ArticleActor actor = audit_reset();
     ArticleAuditPage page, by_id;
@@ -3347,84 +3482,8 @@ static void audit_tests(void) {
     assert(audit_reads == reads);
     assert(!body_reads && !mark_calls && !seen_calls && !commits && !publications);
 
-    actor = audit_reset();
-    for (unsigned which = 0; which < 3; which++) {
-        ArticleActor denied = actor;
-        if (which == 0)
-            denied.user = 0;
-        else if (which == 1)
-            denied.epoch++;
-        else
-            denied.user = 99;
-        assert(article_audit(&denied, 2, 0, 0, 0, NULL, &page) ==
-               (which ? ARTICLE_REVOKED : ARTICLE_ADMIN_REQUIRED));
-        discovery_cleared(&page, sizeof(page));
-        assert(!audit_reads);
-    }
-    assert(article_audit(&actor, 3, 0, 0, 0, NULL, &page) == ARTICLE_ADMIN_REQUIRED);
-    assert(article_audit(&actor, 2, 13, 0, 0, NULL, &page) == ARTICLE_INVALID_CURSOR);
-    assert(article_audit(&actor, 2, 0, 0, 99, NULL, &page) == ARTICLE_INVALID_QUERY);
-    assert(article_audit(&actor, 2, 0, 0, 0, "missing", &page) == ARTICLE_INVALID_QUERY);
-    assert(article_audit(&actor, 2, 0, 0, 2, "bob", &page) == ARTICLE_INVALID_QUERY);
-    discovery_cleared(&page, sizeof(page));
-    assert(!audit_reads);
-    lookup_error = 1;
-    assert(article_audit(&actor, 2, 0, 0, 0, "bob", &page) == ARTICLE_MEMBER_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    actor = audit_reset();
-    audit_extra_failure = 10;
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_EXTRAS_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    actor = audit_reset();
-    audit_mod_failure = 5;
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_MODERATION_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    actor = audit_reset();
-    audit_mod_sequence[10] = 6;
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_MODERATION_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    actor = audit_reset();
-    audit_rows[10].actor = 99;
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_MEMBER_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    actor = audit_reset();
-    audit_rows[10].kind = '?';
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_EXTRAS_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome failures[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                                 ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 4; i++) {
-        actor = audit_reset();
-        *errors[i] = 1;
-        assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == failures[i]);
-        discovery_cleared(&page, sizeof(page));
-        assert(!audit_reads);
-    }
-    actor = audit_reset();
-    moderation_entries = UINT32_MAX;
-    extras_entries = 1;
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_STORAGE);
-    discovery_cleared(&page, sizeof(page));
-    assert(!audit_reads);
-    actor = audit_reset();
-    moderation_entries = extras_entries = 0;
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_OK);
-    discovery_cleared(&page, sizeof(page));
-    /* Filtered sparse pages still stop at 256 scanned events, not 256 matches. */
-    actor = audit_reset();
-    moderation_entries = 0;
-    extras_entries = 300;
-    memset(audit_mod_sequence, 0, sizeof(audit_mod_sequence));
-    for (unsigned i = 1; i <= 300; i++)
-        audit_rows[i] = (ModerationEntry){i, 1, 2, 1, 0, 'T', 0};
-    audit_rows[1].actor = 2;
-    assert(article_audit(&actor, 2, 0, 0, 2, NULL, &page) == ARTICLE_OK && page.start == 300 &&
-           !page.count && page.next == 44 && audit_reads == 256);
-    assert(article_audit(&actor, 2, page.next, 0, 2, NULL, &page) == ARTICLE_OK &&
-           page.count == 1 && page.rows[0].sequence == 1 && !page.next && audit_reads == 300);
-    assert(article_audit(&actor, 2, 0, 0, 0, NULL, NULL) == ARTICLE_INVALID_READ);
-    assert(!context);
+    audit_access_denials(&page);
+    audit_errors_and_lookahead(&page);
     puts(
         "PASS: audit Core manager/SIGOP scope, merged ordering, actor/article filters, bounded paging and atomic failure clearing");
 }
@@ -3507,57 +3566,8 @@ static void import_tests(void) {
     assert(article_import_buffer(&actor, 2, 7, NULL, 0) == ARTICLE_BUFFER_TOO_SMALL);
     puts("PASS: article import body/store failure, invalid scratch and preserved former buffer");
 }
-static void management_tests(void) {
-    ArticleActor actor = reset();
-    manager = 1;
-    assert(article_author_set(&actor, 7, 2) == ARTICLE_OK);
-    assert(author_publications == 1 && journal_actor == 1 && journal_kind == 'A' &&
-           !strcmp(journal_text, "bob"));
-    actor = reset();
-    manager = 1;
-    commit_ok = 0;
-    assert(article_author_set(&actor, 7, 2) == ARTICLE_SETTINGS_STORAGE && !author_publications);
-    actor = reset();
-    manager = 1;
-    pending_target = 2;
-    denied(article_author_set(&actor, 7, 2), ARTICLE_MANAGEMENT_INVALID);
-    pending_target = 0;
-    disabled_target = 2;
-    denied(article_author_set(&actor, 7, 2), ARTICLE_MANAGEMENT_INVALID);
-    denied(article_author_set(&actor, 7, 99), ARTICLE_MANAGEMENT_INVALID);
-    actor = reset();
-    manager = 1;
-    hidden = 1;
-    denied(article_author_set(&actor, 7, 2), ARTICLE_ADMIN_REQUIRED);
-    hidden = -1;
-    denied(article_author_set(&actor, 7, 2), ARTICLE_STORAGE);
-    actor = reset();
-    denied(article_author_set(&actor, 7, 2), ARTICLE_ADMIN_REQUIRED);
-    manager = 1;
-    denied(article_author_set(&actor, 99, 2), ARTICLE_ADMIN_REQUIRED);
-    actor = reset();
-    manager = 1;
-    imported = 1;
-    assert(article_author_set(&actor, 7, 2) == ARTICLE_OK && journal_kind == 'A');
-    puts("PASS: author ownership validates target/actual board and publishes after journal only");
-
-    actor = reset();
-    manager = 1;
-    assert(article_guest_set(&actor, 2, 1) == ARTICLE_OK && guest_publications == 1);
-    assert(article_guest_set(&actor, 2, 0) == ARTICLE_OK && guest_publications == 2);
-    actor = reset();
-    manager = 1;
-    guest_ok = 0;
-    assert(article_guest_set(&actor, 2, 1) == ARTICLE_SETTINGS_STORAGE && !guest_publications);
-    actor = reset();
-    manager = 1;
-    denied(article_guest_set(&actor, 2, 2), ARTICLE_MANAGEMENT_INVALID);
-    denied(article_guest_set(&actor, 3, 1), ARTICLE_ADMIN_REQUIRED);
-    manager = 0;
-    denied(article_guest_set(&actor, 2, 1), ARTICLE_ADMIN_REQUIRED);
-    assert(!guest_saves);
-    puts("PASS: guest posting policy enforces scope and durable-before-visible ordering");
-
+static void role_changes_and_management_failures(void) {
+    ArticleActor actor;
     ArticleRoleChange change;
     actor = reset();
     board_present[2] = 1;
@@ -3623,6 +3633,60 @@ static void management_tests(void) {
                !change.current_epoch);
     }
     puts("PASS: management rejects stale/guest/suspended actors and broken stores before mutation");
+}
+
+static void management_tests(void) {
+    ArticleActor actor = reset();
+    manager = 1;
+    assert(article_author_set(&actor, 7, 2) == ARTICLE_OK);
+    assert(author_publications == 1 && journal_actor == 1 && journal_kind == 'A' &&
+           !strcmp(journal_text, "bob"));
+    actor = reset();
+    manager = 1;
+    commit_ok = 0;
+    assert(article_author_set(&actor, 7, 2) == ARTICLE_SETTINGS_STORAGE && !author_publications);
+    actor = reset();
+    manager = 1;
+    pending_target = 2;
+    denied(article_author_set(&actor, 7, 2), ARTICLE_MANAGEMENT_INVALID);
+    pending_target = 0;
+    disabled_target = 2;
+    denied(article_author_set(&actor, 7, 2), ARTICLE_MANAGEMENT_INVALID);
+    denied(article_author_set(&actor, 7, 99), ARTICLE_MANAGEMENT_INVALID);
+    actor = reset();
+    manager = 1;
+    hidden = 1;
+    denied(article_author_set(&actor, 7, 2), ARTICLE_ADMIN_REQUIRED);
+    hidden = -1;
+    denied(article_author_set(&actor, 7, 2), ARTICLE_STORAGE);
+    actor = reset();
+    denied(article_author_set(&actor, 7, 2), ARTICLE_ADMIN_REQUIRED);
+    manager = 1;
+    denied(article_author_set(&actor, 99, 2), ARTICLE_ADMIN_REQUIRED);
+    actor = reset();
+    manager = 1;
+    imported = 1;
+    assert(article_author_set(&actor, 7, 2) == ARTICLE_OK && journal_kind == 'A');
+    puts("PASS: author ownership validates target/actual board and publishes after journal only");
+
+    actor = reset();
+    manager = 1;
+    assert(article_guest_set(&actor, 2, 1) == ARTICLE_OK && guest_publications == 1);
+    assert(article_guest_set(&actor, 2, 0) == ARTICLE_OK && guest_publications == 2);
+    actor = reset();
+    manager = 1;
+    guest_ok = 0;
+    assert(article_guest_set(&actor, 2, 1) == ARTICLE_SETTINGS_STORAGE && !guest_publications);
+    actor = reset();
+    manager = 1;
+    denied(article_guest_set(&actor, 2, 2), ARTICLE_MANAGEMENT_INVALID);
+    denied(article_guest_set(&actor, 3, 1), ARTICLE_ADMIN_REQUIRED);
+    manager = 0;
+    denied(article_guest_set(&actor, 2, 1), ARTICLE_ADMIN_REQUIRED);
+    assert(!guest_saves);
+    puts("PASS: guest posting policy enforces scope and durable-before-visible ordering");
+
+    role_changes_and_management_failures();
 }
 
 static void thread_access_tests(void) {
