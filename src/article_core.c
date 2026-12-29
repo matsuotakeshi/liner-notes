@@ -456,15 +456,12 @@ static ArticleOutcome note_summary(ThreadWalk *walk, uint32_t user, uint32_t roo
 static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, uint32_t start,
                                      int unread_only, uint64_t since, uint64_t until,
                                      ArticleNotesPage *out) {
-    ArticleOutcome result =
-        article_check_actor(actor, unread_only ? ARTICLE_MEMBER_ONLY : ARTICLE_ALLOW_GUEST);
+    ArticleAccess access = unread_only ? ARTICLE_MEMBER_ONLY : ARTICLE_ALLOW_GUEST;
+    ArticleOutcome result = article_check_board(actor, access, board);
     if (result != ARTICLE_OK) {
         return result;
     }
     uint32_t user = actor ? actor->user : 0;
-    if (!catalog_read(board, user)) {
-        return ARTICLE_BOARD_DENIED;
-    }
     ThreadWalk walk;
     if (!begin_walk(&walk, board)) {
         return ARTICLE_STORAGE;
@@ -497,7 +494,7 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
         if (id < start) {
             continue;
         }
-        if (out->count < 5) {
+        if (out->count < sizeof(out->rows) / sizeof(out->rows[0])) {
             out->rows[out->count++] = row;
         } else if (!out->next) {
             out->next = id;
