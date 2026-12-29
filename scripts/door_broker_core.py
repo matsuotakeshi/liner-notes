@@ -5,7 +5,10 @@ consume/check only. No database, passwords, signing keys or game logic here.
 """
 
 from dataclasses import dataclass
-import hashlib, re, secrets, time
+import hashlib
+import re
+import secrets
+import time
 
 
 class Denied(ValueError):
