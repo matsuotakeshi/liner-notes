@@ -117,25 +117,30 @@ typedef struct {
     char *argument;
 } CommandWord;
 
-/** Borrow spans of a NUL-terminated line. Only space and tab separate words.
- * An absent word or argument points at the terminating NUL.
- */
-static inline CommandWord command_word_scan(char *line) {
-    char *word = line + strspn(line, " \t");
-    size_t length = strcspn(word, " \t");
-    char *end = word + length;
-    return (CommandWord){word, length, end + strspn(end, " \t")};
+/** Locate a field at byte zero without changing the line. A leading separator
+ * yields an empty field. Skip separators only between the field and argument. */
+static inline CommandWord command_field_scan(char *line, const char *separators) {
+    size_t length = strcspn(line, separators);
+    char *end = line + length;
+    return (CommandWord){line, length, end + strspn(end, separators)};
 }
 
-/** Split a writable line in place, replacing only the first separator after
- * the word. Both returned pointers borrow the original storage.
- */
-static inline CommandWord command_word_split(char *line) {
-    CommandWord token = command_word_scan(line);
-    if (token.word[token.length]) {
-        token.word[token.length] = '\0';
+/** Terminate just the field in a writable line. Both pointers borrow its storage. */
+static inline CommandWord command_field_split(char *line, const char *separators) {
+    CommandWord token = command_field_scan(line, separators);
+    if (line[token.length]) {
+        line[token.length] = '\0';
     }
     return token;
+}
+
+/** Command grammars that ignore leading spaces and tabs start at the first word. */
+static inline CommandWord command_word_scan(char *line) {
+    return command_field_scan(line + strspn(line, " \t"), " \t");
+}
+
+static inline CommandWord command_word_split(char *line) {
+    return command_field_split(line + strspn(line, " \t"), " \t");
 }
 
 /** Copy the ASCII-folded word into a separate zeroed key of at least two bytes.

@@ -581,25 +581,17 @@ static int named_command(Session *s, MmmScreen area, char *name, char *argument)
 }
 
 static int extension(Session *s, char *line, MmmScreen area) {
+    CommandWord token = command_field_split(line, " \t");
     char name[32];
-    size_t n = strcspn(line, " \t");
-    char *end = line + n;
-    int split = *end != 0;
-    char *argument = end;
-    if (split) {
-        *end = 0;
-        argument = end + 1 + strspn(end + 1, " \t");
-    }
     int handled = 0;
-    if (n < sizeof(name)) {
-        for (size_t i = 0; i <= n; i++) {
-            char c = line[i];
-            name[i] = (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
-        }
-        handled = named_command(s, area, name, argument);
+    if (token.length < sizeof(name)) {
+        memcpy(name, token.word, token.length + 1);
+        command_lowercase(name);
+        handled = named_command(s, area, name, token.argument);
     }
     /* Unclaimed input, including overlong words, keeps the legacy space separator. */
-    if (split) {
+    char *end = token.word + token.length;
+    if (end != token.argument) {
         *end = ' ';
     }
     return handled;

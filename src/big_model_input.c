@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "big_model_input.h"
 #include "chat_core.h"
+#include "command_word.h"
 #include "date_display.h"
 #include "date_filter.h"
 #include <ctype.h>
@@ -8,9 +9,9 @@
 #include <string.h>
 
 BigModelCommand big_model_command(char *line) {
-    char *argument = line + strcspn(line, " \t");
-    int key = argument == line + 1 ? toupper((unsigned char)*line) : 0;
-    return (BigModelCommand){key, argument + strspn(argument, " \t")};
+    CommandWord token = command_field_scan(line, " \t");
+    int key = token.length == 1 ? toupper((unsigned char)*line) : 0;
+    return (BigModelCommand){key, token.argument};
 }
 
 int big_model_date(const char *value, uint64_t *since) {

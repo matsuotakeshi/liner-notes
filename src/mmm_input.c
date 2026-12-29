@@ -294,17 +294,8 @@ MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_
     return (MmmFileInput){action, id};
 }
 
-static char *split_word(char *text, const char *separators) {
-    char *end = text + strcspn(text, separators);
-    if (*end) {
-        *end++ = 0;
-        end += strspn(end, separators);
-    }
-    return end;
-}
-
 static char *split_verb(char *line, const char *separators) {
-    char *argument = split_word(line, separators);
+    char *argument = command_field_split(line, separators).argument;
     command_lowercase(line);
     return argument;
 }
@@ -314,9 +305,9 @@ char *mmm_split_verb(char *line) {
 }
 
 char *mmm_split_profile_field(char *line) {
-    char *value = split_word(line, " \t");
-    command_upper_bytes(line, line, strlen(line));
-    return value;
+    CommandWord field = command_field_split(line, " \t");
+    command_upper_bytes(field.word, field.word, field.length);
+    return field.argument;
 }
 
 /* Service names are deliberately narrower than the full mail and filer grammars. */
@@ -418,7 +409,7 @@ static int open_option(const char *option, MmmOpen *out) {
 int mmm_open_parse(char *arg, MmmOpen *out) {
     *out = (MmmOpen){.mode = MMM_OPEN_INDEX};
     while (*arg == '-') {
-        char *next = split_word(arg, " \t");
+        char *next = command_field_split(arg, " \t").argument;
         if (!open_option(arg, out)) {
             return 0;
         }
@@ -463,7 +454,7 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
         if (out->count == MMM_SCAN_MAX) {
             return 0;
         }
-        char *next = split_word(arg, " \t");
+        char *next = command_field_split(arg, " \t").argument;
         MmmScanMode mode = MMM_SCAN_NEW;
         if (!strcmp(arg, "-i") || !strcmp(arg, "-s") || !strcmp(arg, "-x")) {
             mode = arg[1] == 'i'   ? MMM_SCAN_INDEX
@@ -473,7 +464,7 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
                 return 0;
             }
             arg = next;
-            next = split_word(arg, " \t");
+            next = command_field_split(arg, " \t").argument;
         }
         MmmBoardTarget *target = &out->targets[out->count++];
         if (!scan_target(arg, mode, target)) {
