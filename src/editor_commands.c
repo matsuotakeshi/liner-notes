@@ -1,47 +1,50 @@
 #include "editor_commands.h"
+#include "command_word.h"
 #include "decimal_input.h"
 #include <string.h>
 
 int editor_command_word(const char *line, const char *word) {
-    size_t n = strlen(word);
-    return !strncmp(line, word, n) && (!line[n] || line[n] == ' ');
+    return command_exact_argument(line, word, NULL);
 }
-DraftCommand editor_draft_command(const char *line) {
-    DraftCommand q = {0};
-    if (!strcmp(line, "/UNDO")) {
-        q.kind = DRAFT_MUTATION;
-        q.operation = EDITOR_UNDO;
-        return q;
-    }
-    if (!strcmp(line, "/LINES")) {
-        q.kind = DRAFT_LINES;
-        return q;
-    }
-    if (editor_command_word(line, "/TITLE")) {
-        q.kind = DRAFT_MUTATION;
-        q.operation = EDITOR_SET_TITLE;
-        q.text = line[6] ? line + 7 : "";
-        return q;
-    }
-    int replace = editor_command_word(line, "/REPLACE"),
-        remove = editor_command_word(line, "/DELETE"),
-        insert = editor_command_word(line, "/INSERT");
-    if (!replace && !remove && !insert) {
-        return q;
-    }
-    size_t prefix = replace ? 8 : 7;
+
+/* Do not skip extra spaces. After the number only INSERT and REPLACE
+ * accept a separator, and all following bytes belong to the new line. */
+static DraftCommand draft_line_edit(EditorOperation operation, const char *args) {
     uint32_t number;
     const char *tail;
-    q.kind = DRAFT_INVALID;
-    if (!line[prefix] || !decimal_content_prefix(line + prefix + 1, &number, &tail) ||
-        (remove && *tail) || (!remove && *tail && *tail != ' ')) {
-        return q;
+    if (!args || !decimal_content_prefix(args, &number, &tail) ||
+        (*tail && (operation == EDITOR_DELETE || *tail != ' '))) {
+        return (DraftCommand){.kind = DRAFT_INVALID};
     }
-    q.kind = DRAFT_MUTATION;
-    q.operation = insert ? EDITOR_INSERT : replace ? EDITOR_REPLACE : EDITOR_DELETE;
-    q.line = number;
-    q.text = !remove && *tail ? tail + 1 : "";
-    return q;
+    return (DraftCommand){.kind = DRAFT_MUTATION,
+                          .operation = operation,
+                          .line = number,
+                          .text = *tail ? tail + 1 : ""};
+}
+
+DraftCommand editor_draft_command(const char *line) {
+    if (!strcmp(line, "/UNDO")) {
+        return (DraftCommand){.kind = DRAFT_MUTATION, .operation = EDITOR_UNDO};
+    }
+    if (!strcmp(line, "/LINES")) {
+        return (DraftCommand){.kind = DRAFT_LINES};
+    }
+    const char *args;
+    if (command_exact_argument(line, "/TITLE", &args)) {
+        return (DraftCommand){.kind = DRAFT_MUTATION,
+                              .operation = EDITOR_SET_TITLE,
+                              .text = args ? args : ""};
+    }
+    if (command_exact_argument(line, "/REPLACE", &args)) {
+        return draft_line_edit(EDITOR_REPLACE, args);
+    }
+    if (command_exact_argument(line, "/DELETE", &args)) {
+        return draft_line_edit(EDITOR_DELETE, args);
+    }
+    if (command_exact_argument(line, "/INSERT", &args)) {
+        return draft_line_edit(EDITOR_INSERT, args);
+    }
+    return (DraftCommand){.kind = DRAFT_UNHANDLED};
 }
 
 LineCommand editor_search_command(uint32_t count, uint32_t first, uint32_t last,
@@ -92,10 +95,7 @@ LineCommand editor_line_command(const char *line, uint32_t count, uint32_t curre
         }
         return q;
     }
-    char key = *line;
-    if (key >= 'a' && key <= 'z') {
-        key -= 32;
-    }
+    unsigned char key = command_ascii_upper((unsigned char)*line);
     if (key == 'N' && !line[1]) {
         q.kind = LINE_NEW;
         return q;
