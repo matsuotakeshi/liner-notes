@@ -1,11 +1,55 @@
 """Upload commands and private resume metadata. File bytes and permissions remain owned by the BBS."""
 
 import base64
+from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
+
+
+@dataclass(frozen=True)
+class UploadMetadata:
+    name: str
+    description: str
+    category: str
+    resume: int
+
+    @classmethod
+    def from_headers(cls, headers):
+        """Validate browser metadata in wire order before reserving spool space."""
+        name = headers.get('X-File-Name', '')
+        # Names are UTF-8 base64 so non-ASCII names survive HTTP headers.
+        name = base64.b64decode(name, validate=True).decode('utf-8')
+        description = headers.get('X-File-Description', '')
+        description = (
+            base64.b64decode(description, validate=True).decode('utf-8') if description else ''
+        )
+        category = headers.get('X-File-Board', '')
+        if headers.get('X-File-Board-Encoded'):
+            category = base64.b64decode(
+                headers['X-File-Board-Encoded'], validate=True
+            ).decode('utf-8')
+        if category == '-':
+            category = ''
+        resume = int(headers.get('X-Upload-Resume', '0'))
+        if not 0 <= resume <= 2147483646:
+            raise ValueError('Invalid resume ID')
+        if (
+            not name
+            or len(name.encode()) > 100
+            or any(c in name for c in '/\\\r\n\0')
+            or name in ('.', '..')
+        ):
+            raise ValueError('Invalid filename')
+        if (
+            len(description.encode()) > 240
+            or len(category.encode()) > 48
+            or any(ord(c) < 32 for c in description + category)
+        ):
+            raise ValueError('Invalid description or board')
+        return cls(name, description, category, resume)
 
 
 def _metadata_token(value):

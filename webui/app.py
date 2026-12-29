@@ -28,7 +28,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, upload_start
+from .transfers import ResumeRecords, UploadMetadata, upload_start
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1088,44 +1088,8 @@ def create_app(config):
             }
         )
 
-    async def upload(request):
-        session = current(request, mutate=True)
-        if not session.bridge.state.get('user'):
-            raise web.HTTPForbidden()
-        if sum(not t['done'] and t['owner'] is session for t in transfers.values()) >= 2:
-            raise BridgeError('Two uploads are already active')
-        asynchronous = request.headers.get('X-Upload-Async') == '1'
-        private = request.query.get('kind') == 'mail'
-        name = request.headers.get('X-File-Name', '')
-        # Names are UTF-8 base64 so non-ASCII names survive HTTP headers.
-        name = base64.b64decode(name, validate=True).decode('utf-8')
-        description = request.headers.get('X-File-Description', '')
-        description = (
-            base64.b64decode(description, validate=True).decode('utf-8') if description else ''
-        )
-        category = request.headers.get('X-File-Board', '')
-        if request.headers.get('X-File-Board-Encoded'):
-            category = base64.b64decode(
-                request.headers['X-File-Board-Encoded'], validate=True
-            ).decode('utf-8')
-        if category == '-':
-            category = ''
-        resume = int(request.headers.get('X-Upload-Resume', '0'))
-        if not 0 <= resume <= 2147483646:
-            raise ValueError('Invalid resume ID')
-        if (
-            not name
-            or len(name.encode()) > 100
-            or any(c in name for c in '/\\\r\n\0')
-            or name in ('.', '..')
-        ):
-            raise ValueError('Invalid filename')
-        if (
-            len(description.encode()) > 240
-            or len(category.encode()) > 48
-            or any(ord(c) < 32 for c in description + category)
-        ):
-            raise ValueError('Invalid description or board')
+    async def receive_upload(request, session, metadata, private):
+        """Reserve capacity before yielding. Registration owns the file only after a full read."""
         total = request.content_length
         if total is None or not 0 <= total <= upload_limit:
             raise web.HTTPRequestEntityTooLarge(max_size=upload_limit, actual_size=total or 0)
@@ -1136,7 +1100,7 @@ def create_app(config):
         token = secrets.token_urlsafe(24)
         status = {
             'owner': session,
-            'name': name,
+            'name': metadata.name,
             'kind': 'mail' if private else 'public',
             'expected': total,
             'received': 0,
@@ -1162,6 +1126,19 @@ def create_app(config):
             Path(temp).unlink(missing_ok=True)
             transfers.pop(token, None)
             raise
+        return token, status, temp, digest.hexdigest()
+
+    async def upload(request):
+        session = current(request, mutate=True)
+        if not session.bridge.state.get('user'):
+            raise web.HTTPForbidden()
+        if sum(not t['done'] and t['owner'] is session for t in transfers.values()) >= 2:
+            raise BridgeError('Two uploads are already active')
+        asynchronous = request.headers.get('X-Upload-Async') == '1'
+        private = request.query.get('kind') == 'mail'
+        metadata = UploadMetadata.from_headers(request.headers)
+        token, status, temp, digest = await receive_upload(request, session, metadata, private)
+        total = status['expected']
 
         async def register():
             try:
@@ -1180,10 +1157,10 @@ def create_app(config):
                     if session.bridge.state.get('mail') and not session.bridge.state.get('editing'):
                         await session.bridge.exchange('MAIL EXIT')
                     start = upload_start(
-                        total, digest.hexdigest(), name, description, category, private=private
+                        total, digest, metadata.name, metadata.description, metadata.category, private=private
                     )
-                    if resume:
-                        ident = resume
+                    if metadata.resume:
+                        ident = metadata.resume
                         if session.bridge.state.get('core_session_controls') == 1:
                             result = await session.bridge.view(
                                 'mail_upload' if private else 'upload_status', ident, 0
@@ -1215,7 +1192,7 @@ def create_app(config):
                             upload_state['id'] != ident
                             or upload_state['state'] not in ('ACTIVE', 'COMMITTED')
                             or upload_state['size'] != total
-                            or upload_state['sha256'] != digest.hexdigest()
+                            or upload_state['sha256'] != digest
                             or not 0 <= upload_state['received'] <= total
                         ):
                             raise BridgeError('Resume file differs or upload was cancelled')
@@ -1225,7 +1202,7 @@ def create_app(config):
                                 {
                                     'id': ident,
                                     'size': total,
-                                    'sha256': digest.hexdigest(),
+                                    'sha256': digest,
                                     'already_committed': True,
                                 }
                             )
@@ -1241,11 +1218,11 @@ def create_app(config):
                     record = {
                         'id': ident,
                         'kind': status['kind'],
-                        'name': name,
+                        'name': metadata.name,
                         'size': total,
-                        'sha256': digest.hexdigest(),
-                        'category': category,
-                        'description': description,
+                        'sha256': digest,
+                        'category': metadata.category,
+                        'description': metadata.description,
                     }
                     resumes.save(session.bridge.state, record)
                     block = bool(session.bridge.state.get('transfer_block'))
@@ -1269,7 +1246,7 @@ def create_app(config):
                     result = await session.bridge.exchange(
                         f'{prefix}FINISH {ident}', timeout=transfer_timeout
                     )
-                    receipt = f'UPLOADED {ident} {total} {digest.hexdigest()}'
+                    receipt = f'UPLOADED {ident} {total} {digest}'
                     if receipt not in result['text'].splitlines():
                         raise BridgeError(
                             'Upload commit was not confirmed: ' + result['text'].strip()
@@ -1277,14 +1254,14 @@ def create_app(config):
                 status['done'] = True
                 resumes.remove(session.bridge.state, status['kind'], ident)
                 return web.json_response(
-                    {'id': ident, 'size': total, 'sha256': digest.hexdigest(), 'transfer': token}
+                    {'id': ident, 'size': total, 'sha256': digest, 'transfer': token}
                 )
             except (BridgeError, OSError, asyncio.TimeoutError) as error:
                 return web.json_response(
                     {
                         'error': str(error) or 'Transfer interrupted',
                         'resume_id': status['id'],
-                        'name': name,
+                        'name': metadata.name,
                         'kind': status['kind'],
                         'sent': status['sent'],
                         'expected': total,
