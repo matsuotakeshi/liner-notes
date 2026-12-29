@@ -410,6 +410,32 @@ static int finish_template(DisplayParser *parser) {
     return 1;
 }
 
+/** Source line numbers advance even in hidden branches. A soft wrap is not
+ * a source line. Validate every literal scalar before consulting visibility. */
+static const char *parse_literal(DisplayParser *parser, const char *p, size_t remaining) {
+    if (*p == '\r' || *p == '\n') {
+        if (!append(parser, "\r\n", 2)) {
+            return NULL;
+        }
+        if (parser->visible) {
+            parser->column = 0;
+        }
+        parser->line++;
+        return p + (*p == '\r' && remaining >= 2 && p[1] == '\n' ? 2 : 1);
+    }
+    unsigned cp;
+    size_t n = utf8_scalar((const unsigned char *)p, remaining, &cp);
+    if (!n) {
+        fail(parser, "invalid UTF-8");
+        return NULL;
+    }
+    if (unsafe(cp)) {
+        fail(parser, "literal control character is not allowed");
+        return NULL;
+    }
+    return append_text(parser, p, n) ? p + n : NULL;
+}
+
 static int parse(DisplayParser *parser, const char *p, size_t length) {
     if (parser->error) {
         *parser->error = (DisplayError){0, NULL};
@@ -422,40 +448,16 @@ static int parse(DisplayParser *parser, const char *p, size_t length) {
         p += 3;
     }
     while (p < end) {
-        unsigned char c = (unsigned char)*p;
         size_t remaining = (size_t)(end - p);
-        if ((c == '$' || c == '@') && remaining >= 2 && p[1] == (char)c) {
-            if (!append_text(parser, p, 1)) {
-                return 0;
-            }
-            p += 2;
-        } else if (c == '@' || (c == '$' && remaining >= 2 && p[1] == '{')) {
+        if ((*p == '$' || *p == '@') && remaining >= 2 && p[1] == *p) {
+            p = append_text(parser, p, 1) ? p + 2 : NULL;
+        } else if (*p == '@' || (*p == '$' && remaining >= 2 && p[1] == '{')) {
             p = parse_macro(parser, p, remaining);
-            if (!p) {
-                return 0;
-            }
-        } else if (c == '\r' || c == '\n') {
-            if (!append(parser, "\r\n", 2)) {
-                return 0;
-            }
-            if (parser->visible) {
-                parser->column = 0;
-            }
-            p += c == '\r' && remaining >= 2 && p[1] == '\n' ? 2 : 1;
-            parser->line++;
         } else {
-            unsigned cp;
-            size_t n = utf8_scalar((const unsigned char *)p, remaining, &cp);
-            if (!n) {
-                return fail(parser, "invalid UTF-8");
-            }
-            if (unsafe(cp)) {
-                return fail(parser, "literal control character is not allowed");
-            }
-            if (!append_text(parser, p, n)) {
-                return 0;
-            }
-            p += n;
+            p = parse_literal(parser, p, remaining);
+        }
+        if (!p) {
+            return 0;
         }
     }
     return finish_template(parser);
