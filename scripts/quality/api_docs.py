@@ -56,7 +56,15 @@ def expected_functions(parser, path):
     }
 
 
-def check_file(output, refid, expected):
+def check_links(sections, targets):
+    """The journal's @see entries link to documented functions in this set."""
+    for section in sections:
+        links = section.findall(".//ref")
+        if not links or any(link.get("refid") not in targets for link in links):
+            raise ValueError(f"unresolved API reference: {''.join(section.itertext()).strip()}")
+
+
+def check_file(output, refid, expected, targets):
     """Require the generated file page as well as the functions it should document."""
     if not (output / "html" / f"{refid}.html").is_file():
         raise ValueError(f"{refid}: missing HTML page")
@@ -65,6 +73,7 @@ def check_file(output, refid, expected):
     missing = expected - {function.findtext("name") for function in functions}
     if missing:
         raise ValueError(f"{refid}: missing functions {sorted(missing)}")
+    check_links(document.findall(".//simplesect[@kind='see']"), targets)
     for function in functions:
         check_function(function)
 
@@ -74,10 +83,17 @@ def check_graph(html):
     for path in html.glob("*_cgraph.svg"):
         graph = ET.parse(path)
         labels = {
-            "".join(node.text or "" for node in group.findall(".//{*}text"))
+            group.findtext("{*}title"): "".join(
+                node.text or "" for node in group.findall(".//{*}text")
+            )
             for group in graph.findall(".//{*}g[@class='node']")
         }
-        if COMPACTION <= labels:
+        children = set()
+        for edge in graph.findall(".//{*}g[@class='edge']"):
+            source, _, target = edge.findtext("{*}title", "").partition("->")
+            if labels.get(source) == "members_compact":
+                children.add(labels.get(target))
+        if COMPACTION - {"members_compact"} <= children:
             return
     raise ValueError("missing compaction SVG call graph")
 
@@ -88,6 +104,7 @@ def verify(output):
         item.findtext("name"): item.attrib["refid"]
         for item in index.findall("compound[@kind='file']")
     }
+    targets = {item.attrib["refid"] for item in index.findall(".//member[@kind='function']")}
     parser = c_metrics.new_parser()
     symbols = set()
     for name in SOURCES:
@@ -98,7 +115,7 @@ def verify(output):
         required = expected
         if name == "member_snapshot.c" and "members_compact" in symbols:
             required = expected - {"members_compact"}
-        check_file(output, files[name], required)
+        check_file(output, files[name], required, targets)
         symbols.update(expected)
     check_graph(output / "html")
     print(f"Member journal API: {len(symbols)} functions, HTML, XML and compaction graph verified")
