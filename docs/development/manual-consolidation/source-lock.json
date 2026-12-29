@@ -403,7 +403,7 @@
   "src/zmodem_host.c": "a565519b1390cdb7efda056bfece98c9b84197991ce2ba09e8db8854883d6cac",
   "src/zmodem_host.h": "3896a3fba9a214d29cb9c98c5ec02903b52cc14ff306a1f13ae01e250ff76685",
   "src/session_web_update.c": "5dd004c9c23cd1986925972495b1fc2b5baed3278b75a49eb4f88180e197f087",
-  "src/session_web_view.c": "842c8a93ca118fd780d3d71831041764871aab56b2ced65d40a0da8ce4eb656d",
+  "src/session_web_view.c": "3872beb838f25878f467bd1778b434825c521a5d9f26d226fba77099238a0adf",
   "tests/test_web_connector.py": "1f2f2430792c589c9c068d4248aeaa50ee6fae04c0a2ba75983a453419d713bd",
   "tests/test_web_http.py": "0225051c44b1a74f6b04c6d88a500b6b96e292353d5e9afec42c0033538c15b9",
   "ci/solaris_package.py": "c11b3e61a6e56c3caca00fce33bce13e8275fe6c560da523737c2db04337625a",

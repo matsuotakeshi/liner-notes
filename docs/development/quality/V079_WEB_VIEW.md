@@ -121,3 +121,28 @@ C 試験、Web 帳票 3 件、`decode_typed_reply`、`check_update_limits` が�
 対象ファイルは GCC 16.2.0 の C11、最適化と静的解析で警告なし。
 `tests/test_web_view.c` はローカルではコンパイルのみ。実際の VIEW 応答の
 バイト比較と切断時の確認は Hosted CI の `test-adapters` に委ねる。
+
+## Web の巡回要求と即時応答（2026-12-30）
+
+基準 `c580f65e`、構造変更 `6b51c975`、整形 `a31162d3`。
+
+- `web_check` は受信フレームを借用し、利用者と認証世代の再照合、未ログイン拒否、
+  引数のない取消への即時応答を担当する。後で応答する場合だけ nonce を保存する。
+- `submit_check` は開始・次ページ・位置保存の各要求を検査して送る。
+  開始要求の受付後にだけ新しい巡回と利用者情報を確定する。
+  次ページと保存の待機フラグは、それぞれの送信結果で更新する。
+  受付拒否では従来の混雑応答を返す。通常の VIEW と CHECK での失敗通知の違いを維持した。
+
+Windows UCRT64 で変更前後と整形後に `web_request_test` と以下の既存 8 本が成功。
+対象 C の GCC C11 最適化ビルド、静的解析、書式も確認した。
+巡回の HTTP 経由の開始・取消・次ページ・保存は
+`tests/test_web_http.py` の Hosted CI で確認する。ローカルでの実通信は含まない。
+
+- `test-list-navigation-core`
+- `test-member-fields`
+- `test-mail-navigation-core`
+- `test-bounded-text`
+- `test-traversal-core`
+- `test-connector-core`
+- `test-connector-protocol`
+- `test-session-core`
