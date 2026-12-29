@@ -43,8 +43,9 @@ int report_arguments_parse(const char *arg, int allow_cursor, ReportArguments *o
 int report_navigation_command(const ReportNavigation *r, char *out, size_t capacity) {
     const char *name = NULL;
     char target[32] = "";
-    if (!capacity)
+    if (!capacity) {
         return 0;
+    }
     out[0] = 0;
     switch (r->kind) {
     case REPORT_BOARDLOG:
@@ -72,10 +73,11 @@ int report_navigation_command(const ReportNavigation *r, char *out, size_t capac
         return 0;
     }
     if (r->kind != REPORT_BOARDLOG) {
-        if (r->all)
+        if (r->all) {
             strcpy(target, " ALL");
-        else
+        } else {
             snprintf(target, sizeof(target), " %u", r->target);
+        }
     }
     int n = snprintf(out, capacity, "%s%s %u", name, target, r->next);
     if (n < 0 || (size_t)n >= capacity) {
@@ -92,8 +94,9 @@ void vault_children_response(VaultNavigation *v, const char *text) {
         unsigned index = 0, next = 0;
         _Static_assert(VAULT_CATEGORY_BYTES == 48, "match the legacy CHILD field width");
         char path[VAULT_CATEGORY_BYTES + 1];
-        if (sscanf(row, "CHILD %u %48[^|]", &index, path) == 2)
+        if (sscanf(row, "CHILD %u %48[^|]", &index, path) == 2) {
             vault_children_row(v, index, path);
+        }
         if (sscanf(row, "END CHILDREN NEXT %u", &next) == 1) {
             v->next = next;
             break;
