@@ -1,4 +1,4 @@
-"""Upload commands and private resume metadata. File bytes and permissions remain owned by the BBS."""
+"""Web transfer commands and private resume metadata. The BBS owns storage and permissions."""
 
 import base64
 from dataclasses import dataclass
@@ -174,6 +174,34 @@ async def send_upload(bridge, path, status, digest, *, timeout, disconnected=Non
     receipt = f'UPLOADED {ident} {status["expected"]} {digest}'
     if receipt not in result['text'].splitlines():
         raise BridgeError('Upload commit was not confirmed: ' + result['text'].strip())
+
+
+@dataclass(frozen=True)
+class DownloadSource:
+    """Only a public file has a BBS ticket. Mail operations use the attachment ID."""
+
+    ident: int
+    size: int
+    digest: str
+    ticket: str | None = None
+
+
+async def open_download(bridge, ident, *, private):
+    """Read the BBS transfer metadata before the caller commits HTTP headers."""
+    await prepare_transfer(bridge)
+    if private:
+        result = await bridge.exchange(f'MFILEMETA {ident}')
+        match = re.search(rf'^FILE {ident} (\d+) ([a-f0-9]{{64}})\r?$', result['text'], re.M)
+        if match:
+            return DownloadSource(ident, int(match[1]), match[2])
+    else:
+        result = await bridge.exchange(f'FILEOPEN {ident}')
+        match = re.search(
+            r'^DOWNLOAD ([a-f0-9]{32}) (\d+) ([a-f0-9]{64})\r?$', result['text'], re.M
+        )
+        if match:
+            return DownloadSource(ident, int(match[2]), match[3], match[1])
+    raise BridgeError(result['text'].strip())
 
 
 class ResumeRecords:

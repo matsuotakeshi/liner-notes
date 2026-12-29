@@ -28,7 +28,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, UploadMetadata, begin_upload, send_upload
+from .transfers import ResumeRecords, UploadMetadata, begin_upload, open_download, send_upload
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1315,31 +1315,9 @@ def create_app(config):
         private = body.get('kind') == 'mail'
         if not session.bridge.state.get('user') or not 1 <= ident <= 2147483646:
             raise web.HTTPForbidden()
-        prefix = 'MFILE' if private else 'FILE'
-        ticket = None
         async with session.bridge.lock:
-            if any(session.bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
-                raise BridgeError('Finish the current dialogue before transferring')
-            if session.bridge.state.get('mail'):
-                await session.bridge.exchange('MAIL EXIT')
-            result = await session.bridge.exchange(
-                f'{prefix}META {ident}' if private else f'FILEOPEN {ident}'
-            )
-            match = (
-                re.search(
-                    r'^FILE ' + str(ident) + r' (\d+) ([a-f0-9]{64})\r?$', result['text'], re.M
-                )
-                if private
-                else re.search(
-                    r'^DOWNLOAD ([a-f0-9]{32}) (\d+) ([a-f0-9]{64})\r?$', result['text'], re.M
-                )
-            )
-            if not match:
-                raise BridgeError(result['text'].strip())
-            if private:
-                size, digest = int(match[1]), match[2]
-            else:
-                ticket, size, digest = match[1], int(match[2]), match[3]
+            source = await open_download(session.bridge, ident, private=private)
+            size, digest, ticket = source.size, source.digest, source.ticket
             response_stream = web.StreamResponse(
                 headers={
                     'Content-Type': 'application/octet-stream',
