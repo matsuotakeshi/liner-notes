@@ -96,6 +96,55 @@ class SessionFixture(unittest.IsolatedAsyncioTestCase):
         }
 
 
+class TestUploadAdmission(SessionFixture):
+    web_options = {'max_spool_bytes': 8}
+
+    async def test_pending_bodies_count_against_session_and_shared_spool_limits(self):
+        headers = await self.upload_headers()
+        self.bridge.exchange = AsyncMock(side_effect=BridgeError('fixture: refused'))
+        peer = Bridge('unused', 1)
+        peer.state.update(user=2, username='bob')
+        other = WebSession(peer, member=2)
+        self.app['sessions']['second'] = other
+        cookies = {next(iter(SimpleCookie(headers['Cookie']))): 'second'}
+        route = '/notes/api/upload'
+        waiting = asyncio.Queue()
+        release = asyncio.Event()
+
+        async def delayed_body(size):
+            waiting.put_nowait(None)
+            await release.wait()
+            yield b'x'  # Short read releases both the spool file and the reservation.
+
+        pending = []
+        with patch('aiohttp.StreamReader.iter_chunked', side_effect=delayed_body):
+            try:
+                for _ in range(2):
+                    request = self.client.post(route, headers=headers, data=b'data')
+                    pending.append(asyncio.ensure_future(request))
+                    await asyncio.wait_for(waiting.get(), 5)
+                self.assertEqual(len(list(self.spool.glob('upload-*'))), 2)
+                third = await self.client.post(route, headers=headers, data=b'x')
+                self.assertEqual(third.status, 409)
+                self.assertEqual((await third.json())['error'], 'Two uploads are already active')
+                shared = await self.client.post(
+                    route, headers={**headers, 'X-CSRF-Token': other.csrf}, cookies=cookies, data=b'x'
+                )
+                self.assertEqual(shared.status, 409)
+                self.assertEqual((await shared.json())['error'], 'Web transfer spool capacity reached')
+            finally:
+                release.set()
+                replies = await asyncio.gather(*pending)
+
+        self.assertEqual([r.status for r in replies], [400, 400])
+        self.bridge.exchange.assert_not_awaited()
+        self.assertFalse(list(self.spool.glob('upload-*')))
+        retry = await self.client.post(route, headers=headers, data=b'12345678')
+        self.assertEqual(retry.status, 409)
+        self.assertEqual((await retry.json())['error'], 'fixture: refused')
+        self.bridge.exchange.assert_awaited_once()
+
+
 class TestSessionLifetime(SessionFixture):
     async def test_registration_validation_reports_the_field_without_contacting_the_bbs(self):
         self.bridge.exchange = AsyncMock()
