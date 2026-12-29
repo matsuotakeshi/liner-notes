@@ -469,3 +469,37 @@ build 配下のパスで直接起動すると、変更前から標準リソー�
 - `da7d1972` は条件式の折り返しのみ。Windows UCRT64・GCC 16.2 で各変更の前後と整形後に
   表示テンプレート、カタログ、UI 書式、端末入力規則、端末文字コードの
   既存 5 試験、`-O2` コンパイル、`-fanalyzer` が成功した。
+
+## RTBBS のコマンド引数と画面ごとの入力（2026-12-30）
+
+比較元は `76c9af23`。[会員登録](../../manual/accounts.md) と
+[個人設定](../../manual/personal-settings.md) の操作を維持した。
+
+- `a6168a59` で UI と LANG に `command_exact_argument` を使用した。
+  単独入力は引数なし、コマンド直後に半角空白がある場合は空の文字列も含めて
+  その後ろ全体を扱う。切替前の表示言語と対話状態を先に取得する順序は同じ。
+- `e85f5427` でログイン・登録開始とログアウトをアカウントコマンドの識別から
+  分離した。LOGIN は区切りが必要。REGISTER 単独は自動採番時、または
+  メニュー有効で登録停止中の案内を出す場合に受け付ける。従来の ID 付き登録も
+  ID の検査を維持する。待ち時間、詳細フォームと秘密入力への移行は変更しない。
+- `cbaf8937` で LOGOUT と QUIT に先立つ設定保存の要求を共有した。保存を
+  試みたときは要求がキューに入らなかった場合も一度処理を止める。再開は
+  保存成功時だけ。ログアウトと通信の切断は従来どおり別々に処理する。
+- `e7fa3617` で残りの表示と中断を分けた。連続読書とページ停止解除では
+  残りを出力してからページを消去する。HELP を閉じるときは巡回状態を保つ。
+- `3bcb6f4c` で入力処理中の画面とメニューの近道を分けた。UI 選択に続き、
+  チャット、ページ停止、GATHER、読書、パスワード・編集・申請の順に扱う。
+  読書を抜けて通常入力へ渡す行は再利用し、項目入力中は LANG と GAME の
+  近道で入力を奪わない。認可は引き続き Core で行う。
+
+Windows UCRT64 の GCC 16.2、C11 で変更前後に次の既存 15 試験が成功した。
+
+`test-session-policy-core`、`test-terminal-policy`、`test-session-core`、
+`test-authentication-core`、`test-form-flow-core`、`test-member-fields`、
+`test-message-flow-core`、`test-list-navigation-core`、`test-preference-core`、
+`test-display-template`、`test-display-catalog`、`test-connector-core`、
+`test-mail-navigation-core`、`test-ui-format`、`test-terminal-codec`。
+
+対象 C 3 本の最適化ビルドと静的解析、ヘッダを含む整形検査、表示台帳を
+照合した。上記は個別機能の試験で、実際のメニュー操作と登録の一連の試験は
+Hosted CI の `test-adapters` と実 BBS の試験を別途参照する。テスト変更なし。
