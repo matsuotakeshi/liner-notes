@@ -82,17 +82,10 @@ static ArticleOutcome copy_audit_row(const ModerationEntry *entry, uint32_t id,
     return ARTICLE_OK;
 }
 
-static ArticleOutcome audit_page(const ArticleActor *actor, uint32_t board, uint32_t start,
-                                 uint32_t article, uint32_t operator_id, const char *operator_name,
-                                 ArticleAuditPage *out) {
-    ArticleOutcome result = article_check_actor(actor, ARTICLE_ALLOW_GUEST);
-    if (result != ARTICLE_OK) {
-        return result;
-    }
-    uint32_t user = actor ? actor->user : 0;
-    if (!user || !catalog_manage(board, user)) {
-        return ARTICLE_ADMIN_REQUIRED;
-    }
+/* Resolve only after board management permission has been checked.
+ * A zero ID without a name leaves the audit unrestricted by operator. */
+static ArticleOutcome resolve_audit_operator(uint32_t *id, const char *operator_name) {
+    uint32_t operator_id = *id;
     if (operator_name && *operator_name) {
         if (operator_id ||
             article_text_length(operator_name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
@@ -108,6 +101,25 @@ static ArticleOutcome audit_page(const ArticleActor *actor, uint32_t board, uint
     }
     if (operator_id && !members_name(operator_id)) {
         return ARTICLE_INVALID_QUERY;
+    }
+    *id = operator_id;
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome audit_page(const ArticleActor *actor, uint32_t board, uint32_t start,
+                                 uint32_t article, uint32_t operator_id, const char *operator_name,
+                                 ArticleAuditPage *out) {
+    ArticleOutcome result = article_check_actor(actor, ARTICLE_ALLOW_GUEST);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
+    uint32_t user = actor ? actor->user : 0;
+    if (!user || !catalog_manage(board, user)) {
+        return ARTICLE_ADMIN_REQUIRED;
+    }
+    result = resolve_audit_operator(&operator_id, operator_name);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     uint32_t mod_count = moderation_count();
     uint64_t total = (uint64_t)mod_count + extras_audit_count();
