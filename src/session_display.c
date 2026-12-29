@@ -340,30 +340,29 @@ static unsigned menu_width(const Session *s, DisplayScreen screen) {
     return width;
 }
 
-static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
-                       int ansi, int progress, MenuSources sources, char *text, size_t capacity) {
-    if ((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
-        s->connection.binary || s->connection.legacy_connector) {
-        return 0;
+/* Only the drained progress channel may render while ZMODEM is active.
+ * A connector token alone does not disable ordinary terminal menus. */
+static int menu_stream_available(const Session *s, int progress) {
+    if (progress) {
+        return !s->connection.door && !s->connection.binary && !s->connection.legacy_connector;
     }
-    SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu) {
-        return 0;
-    }
-    if (ui.secret || (ui.editing && editing_notice(screen))) {
-        if (*s->connection.connector_token || menu || (ui.secret && !credential_screen(screen))) {
-            return 0;
-        }
-        return render_restricted(s, ui.language, screen, sources, text, capacity);
-    }
-    if (!editor_allows_menu(s, ui, screen) || !role_allows_menu(s, screen, menu)) {
-        return 0;
-    }
+    return !session_binary_output(s) && !s->connection.legacy_connector;
+}
+
+/* A suppressed credential prompt must not trigger an unavailable-menu notice either. */
+static int restricted_notice_allowed(const Session *s, DisplayScreen screen,
+                                     const DisplayMenuView *menu, int secret) {
+    return !menu && !*s->connection.connector_token && (!secret || credential_screen(screen));
+}
+
+static int render_regular_menu(const Session *s, Language language, DisplayScreen screen,
+                               const DisplayMenuView *menu, int ansi, MenuSources sources,
+                               char *text, size_t capacity) {
     int ansi_mode = menu_ansi(s, screen, menu, ansi);
     unsigned width = menu_width(s, screen);
     DisplayContext view = {
         .ui = session_ui_name(s),
-        .language = session_display_language(s, ui.language),
+        .language = session_display_language(s, language),
         .user = s->core.user ? s->core.username : "",
         .automatic_id = members_auto_ids(),
         .registration_closed = members_registration_closed(),
@@ -382,6 +381,27 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
                  .width = width,
                  .bell = screen == DISPLAY_ERIKA_INCOMING_TELEGRAM && menu && menu->telegram_bell}};
     return render_context(sources, screen, &view, text, capacity);
+}
+
+static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
+                       int ansi, int progress, MenuSources sources, char *text, size_t capacity) {
+    if ((!resources && !stock_menus) || !menu_stream_available(s, progress)) {
+        return 0;
+    }
+    SessionUiSnapshot ui = session_ui_snapshot(s);
+    if (!ui.menu) {
+        return 0;
+    }
+    if (ui.secret || (ui.editing && editing_notice(screen))) {
+        if (!restricted_notice_allowed(s, screen, menu, ui.secret)) {
+            return 0;
+        }
+        return render_restricted(s, ui.language, screen, sources, text, capacity);
+    }
+    if (!editor_allows_menu(s, ui, screen) || !role_allows_menu(s, screen, menu)) {
+        return 0;
+    }
+    return render_regular_menu(s, ui.language, screen, menu, ansi, sources, text, capacity);
 }
 
 int session_display_prefer_panel(const Session *s, DisplayScreen menu, DisplayScreen panel) {
@@ -817,8 +837,8 @@ void session_display_wrapped_menu(Session *s, DisplayScreen screen, const Displa
 
 void session_display_menu_or_notice(Session *s, DisplayScreen screen, const DisplayMenuView *view) {
     const SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || session_binary_output(s) || s->connection.legacy_connector ||
-        (ui.secret && (view || *s->connection.connector_token || !credential_screen(screen)))) {
+    if (!ui.menu || !menu_stream_available(s, 0) ||
+        (ui.secret && !restricted_notice_allowed(s, screen, view, ui.secret))) {
         return;
     }
     if (!session_display_emit_menu(s, screen, view)) {
