@@ -22,6 +22,7 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.spool = Path(tmp.name)
         self.bridge = Bridge('unused', 1)
         self.bridge.state = dict(user=0)
         cfg = {
@@ -240,6 +241,67 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await result.json())['state']['user'])
         self.assertFalse(self.app['sessions'])
         self.assertTrue(self.bridge.closed)
+
+    async def upload_headers(self):
+        self.install_dialogue()
+        reply = await self.auth()
+        self.assertEqual(reply.status, 200)
+        return {
+            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
+            'X-CSRF-Token': (await reply.json())['csrf'],
+            'X-File-Name': base64.b64encode(b'note.txt').decode(),
+        }
+
+    async def test_upload_headers_fail_before_admission(self):
+        headers = await self.upload_headers()
+        self.bridge.exchange = AsyncMock()
+
+        def encoded(value):
+            return base64.b64encode(value.encode()).decode()
+
+        for key, value, error in (
+            ('X-Upload-Resume', '-1', 'Invalid resume ID'),
+            ('X-Upload-Resume', '2147483647', 'Invalid resume ID'),
+            ('X-File-Name', encoded('../note'), 'Invalid filename'),
+            ('X-File-Name', encoded('\u3042' * 34), 'Invalid filename'),
+            ('X-File-Description', encoded('\u3042' * 81), 'Invalid description or board'),
+            ('X-File-Board-Encoded', encoded('a\nb'), 'Invalid description or board'),
+            ('X-File-Board', 'b' * 49, 'Invalid description or board'),
+        ):
+            with self.subTest(key=key, error=error):
+                response = await self.client.post(
+                    '/notes/api/upload', headers={**headers, key: value}, data=b'data'
+                )
+                self.assertEqual(response.status, 400)
+                self.assertEqual((await response.json())['error'], 'Invalid request: ' + error)
+        progress = await self.client.get('/notes/api/progress', headers=headers)
+        self.assertEqual((await progress.json())['transfers'], [])
+        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.bridge.exchange.assert_not_awaited()
+
+    async def test_upload_body_mismatch_releases_spool_and_progress(self):
+        headers = await self.upload_headers()
+        self.bridge.exchange = AsyncMock()
+        for body, error in (
+            (b'abc', 'Incomplete HTTP upload'),
+            (b'abcde', 'Upload exceeds declared size'),
+        ):
+            with self.subTest(error=error):
+                async def chunks(size):
+                    self.assertEqual(size, 65536)
+                    yield body[:2]
+                    yield body[2:]
+
+                with patch('aiohttp.StreamReader.iter_chunked', side_effect=chunks):
+                    response = await self.client.post(
+                        '/notes/api/upload', headers=headers, data=b'data'
+                    )
+                    self.assertEqual(response.status, 400)
+                    self.assertEqual((await response.json())['error'], 'Invalid request: ' + error)
+                progress = await self.client.get('/notes/api/progress', headers=headers)
+                self.assertEqual((await progress.json())['transfers'], [])
+                self.assertFalse(list(self.spool.glob('upload-*')))
+        self.bridge.exchange.assert_not_awaited()
 
     async def test_upload_routes_and_commit_receipt(self):
         self.install_dialogue()
