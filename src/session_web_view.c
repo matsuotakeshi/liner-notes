@@ -43,7 +43,8 @@ static const char *submit_check(Session *s, OperationRequest *q, const WebViewFr
     if (!strcmp(frame->kind, "check_start")) {
         CheckTraversal next = {0};
         if (board > CATALOG_MAX || !session_impl_safe_text(frame->argument) ||
-            !session_check_start_request(q, &next, frame->argument, board ? board : s->core.board)) {
+            !session_check_start_request(q, &next, frame->argument,
+                                         board ? board : s->core.board)) {
             return syntax;
         }
         status = submit_view(s, q);
@@ -82,7 +83,8 @@ static void web_check(Session *s, OperationRequest *q, const WebViewFrame *frame
         error = "ERR login required\r\n";
     } else if (!board && !*frame->argument && !strcmp(frame->kind, "check_cancel")) {
         check_traversal_reset(check);
-        session_web_view_reply(s, frame->nonce, "CHECK CANCELLED\r\n", (SessionResultView){0}, check);
+        session_web_view_reply(s, frame->nonce, "CHECK CANCELLED\r\n", (SessionResultView){0},
+                               check);
         return;
     } else {
         error = submit_check(s, q, frame, board);
