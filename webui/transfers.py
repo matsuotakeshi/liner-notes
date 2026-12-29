@@ -31,9 +31,9 @@ class UploadMetadata:
         )
         category = headers.get('X-File-Board', '')
         if headers.get('X-File-Board-Encoded'):
-            category = base64.b64decode(
-                headers['X-File-Board-Encoded'], validate=True
-            ).decode('utf-8')
+            category = base64.b64decode(headers['X-File-Board-Encoded'], validate=True).decode(
+                'utf-8'
+            )
         if category == '-':
             category = ''
         resume = int(headers.get('X-Upload-Resume', '0'))

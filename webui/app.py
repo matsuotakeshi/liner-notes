@@ -1157,7 +1157,12 @@ def create_app(config):
                     if session.bridge.state.get('mail') and not session.bridge.state.get('editing'):
                         await session.bridge.exchange('MAIL EXIT')
                     start = upload_start(
-                        total, digest, metadata.name, metadata.description, metadata.category, private=private
+                        total,
+                        digest,
+                        metadata.name,
+                        metadata.description,
+                        metadata.category,
+                        private=private,
                     )
                     if metadata.resume:
                         ident = metadata.resume

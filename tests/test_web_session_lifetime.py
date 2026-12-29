@@ -287,6 +287,7 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             (b'abcde', 'Upload exceeds declared size'),
         ):
             with self.subTest(error=error):
+
                 async def chunks(size):
                     self.assertEqual(size, 65536)
                     yield body[:2]
@@ -305,7 +306,9 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
 
     async def test_upload_resume_rejects_unmatched_or_cancelled_state_before_sending(self):
         headers = {**await self.upload_headers(), 'X-Upload-Resume': '7'}
-        state = dict(id=7, state='ACTIVE', received=2, size=4, sha256=hashlib.sha256(b'data').hexdigest())
+        state = dict(
+            id=7, state='ACTIVE', received=2, size=4, sha256=hashlib.sha256(b'data').hexdigest()
+        )
         self.bridge.state['core_session_controls'] = 1
         self.bridge.exchange = AsyncMock()
         for mismatch in (
@@ -317,13 +320,19 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             {'sha256': '0' * 64},
         ):
             with self.subTest(mismatch=mismatch):
-                self.bridge.view = AsyncMock(return_value={'data': {'upload': {**state, **mismatch}}})
-                response = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+                self.bridge.view = AsyncMock(
+                    return_value={'data': {'upload': {**state, **mismatch}}}
+                )
+                response = await self.client.post(
+                    '/notes/api/upload', headers=headers, data=b'data'
+                )
                 self.bridge.view.assert_awaited_once_with('upload_status', 7, 0)
                 self.assertEqual(response.status, 409)
                 payload = await response.json()
                 self.assertEqual(payload['error'], 'Resume file differs or upload was cancelled')
-                self.assertEqual((payload['phase'], payload['resume_id'], payload['sent']), ('waiting', 0, 0))
+                self.assertEqual(
+                    (payload['phase'], payload['resume_id'], payload['sent']), ('waiting', 0, 0)
+                )
         self.bridge.exchange.assert_not_awaited()
         self.assertFalse(list(self.spool.glob('upload-*')))
         self.assertFalse(list((self.spool / 'resumes').iterdir()))
