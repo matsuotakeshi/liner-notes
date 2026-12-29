@@ -23,19 +23,25 @@ static inline void door_launch_diagnostic(const char *phase, int error) {
 /* The wire reader still consumes exactly three bytes. ERR and DON are prefixes,
  * not claims that a complete ERR\n or DONE\n frame was received. */
 static inline const char *door_reply_kind(const char *reply, long length) {
-    if (length < 0)
+    if (length < 0) {
         return "IO_ERROR";
-    if (!length)
+    }
+    if (!length) {
         return "EOF";
-    if (length < 3)
+    }
+    if (length < 3) {
         return "SHORT";
+    }
     if (length == 3) {
-        if (!memcmp(reply, "OK\n", 3))
+        if (!memcmp(reply, "OK\n", 3)) {
             return "OK";
-        if (!memcmp(reply, "ERR", 3))
+        }
+        if (!memcmp(reply, "ERR", 3)) {
             return "ERR_PREFIX";
-        if (!memcmp(reply, "DON", 3))
+        }
+        if (!memcmp(reply, "DON", 3)) {
             return "DONE_PREFIX";
+        }
     }
     return "OTHER";
 }
