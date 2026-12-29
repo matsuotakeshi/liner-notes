@@ -568,6 +568,15 @@ typedef struct {
 MmmBoardListing mmm_board_listing(const Session *s);
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
+/**
+ * @brief Handle UI, DRAFT, LOGOUT and TALK on screens that opt into all four.
+ * @param s Session after the adapter's screen and prompt checks.
+ * @param key Separate, ASCII-uppercase key from the adapter.
+ * @param argument Case-preserving argument borrowed from line.
+ * @param line Original writable input. A handler may split it in place.
+ * @return One for a recognized key even on rejection, zero without changing input otherwise.
+ */
+int mmm_direct_extension(Session *s, const char *key, char *argument, char *line);
 /** Render the usage entry for a parsed command with a help topic. */
 void mmm_command_usage(Session *s, MmmCommand cmd);
 /** Handle a parsed board or note command. Arguments are borrowed and may

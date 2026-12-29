@@ -453,12 +453,8 @@ static void main_line(Session *s, WwivCommand c, char *line) {
         mmm_games(s, 0);
     } else if (wwiv_key(c, "O") && !*c.argument) {
         mmm_off(s, 1);
-    } else if (wwiv_key(c, "DRAFT")) {
-        mmm_ui_note_draft_command(s, c.argument);
-    } else if (wwiv_key(c, "UI")) {
-        mmm_ui_choose_profile(s, c.argument);
-    } else if (wwiv_key(c, "LOGOUT") || wwiv_key(c, "TALK")) {
-        mmm_ui_shared_command(s, line);
+    } else if (mmm_direct_extension(s, c.key, c.argument, line)) {
+        return;
     } else if (wwiv_key(c, "TOPIC") && session_topic_command(s, line)) {
         return;
     } else if (board_feature_enabled("mail") &&

@@ -544,6 +544,20 @@ void mmm_ui_shared_command(Session *s, char *text) {
     }
 }
 
+int mmm_direct_extension(Session *s, const char *key, char *argument, char *line) {
+    if (!strcmp(key, "UI")) {
+        mmm_ui_choose_profile(s, argument);
+    } else if (!strcmp(key, "DRAFT")) {
+        mmm_ui_note_draft_command(s, argument);
+    } else if (!strcmp(key, "LOGOUT") || !strcmp(key, "TALK")) {
+        /* Let the active service parse the original line, including its separators. */
+        mmm_ui_shared_command(s, line);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 static void reset_adapter_state(Session *s, Language language) {
     OPENSSL_cleanse(mmm_state(s), s->ui_binding.active->state_size);
     mmm_state(s)->language = language;
