@@ -154,8 +154,9 @@ OperationRequest *mmm_seen_request(Session *s, MmmReadReceipt receipt) {
 }
 
 int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
-    if (!q)
+    if (!q) {
         return 0;
+    }
     const MmmProfileOps *ops = q->op == 'k' ? profile_ops(s) : NULL;
     const int password_change = ops && ops->password_notices;
     SessionOperationStatus result = session_submit_owned(s, q);
@@ -163,16 +164,17 @@ int mmm_submit(Session *s, OperationRequest *q, MmmJob job) {
         mmm_state(s)->job = job;
         return 1;
     }
-    if (password_change)
+    if (password_change) {
         session_display_menu_or_notice(s,
                                        result == SESSION_OPERATION_THROTTLED
                                            ? DISPLAY_AUTH_PASSWORD_RETRY
                                            : DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,
                                        NULL);
-    else if (result == SESSION_OPERATION_THROTTLED)
+    } else if (result == SESSION_OPERATION_THROTTLED) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_TRY_AGAIN, NULL);
-    else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_REQUEST_UNAVAILABLE, NULL);
+    }
     return 0;
 }
 
@@ -246,53 +248,61 @@ void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ACCOUNT_ID, NULL);
         return;
     }
-    if (automatic)
+    if (automatic) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_REG_AUTO, NULL);
+    }
     strcpy(m->login, automatic ? "" : name);
     m->auth_op = mode == AUTH_REGISTER ? 'g' : 'a';
-    if (mode == AUTH_REGISTER && members_detailed_form())
+    if (mode == AUTH_REGISTER && members_detailed_form()) {
         application_form_begin(&m->application);
-    else
+    } else {
         m->input = INPUT_PASSWORD;
+    }
 }
 
 static void application_value(Session *s, const char *line) {
     MmmUi *m = mmm_state(s);
     ApplicationEffect result =
         application_form_answer(&m->application, application_input_key(line), line);
-    if (result == APPLICATION_PASSWORD)
+    if (result == APPLICATION_PASSWORD) {
         m->input = INPUT_PASSWORD;
-    if (result == APPLICATION_REVIEW)
+    }
+    if (result == APPLICATION_REVIEW) {
         session_impl_queue_text(s, m->application.body);
-    if (result == APPLICATION_INVALID)
+    }
+    if (result == APPLICATION_INVALID) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_INVALID_APPLICATION_FIELD, NULL);
+    }
 }
 
 static void return_to_parent(Session *s) {
     MmmUi *m = mmm_state(s);
     m->row_count = 0;
     m->next = 0;
-    if (m->screen == MASH_OTHERS_SCREEN)
+    if (m->screen == MASH_OTHERS_SCREEN) {
         m->screen = MAIN_SCREEN;
-    else if (m->screen == BOARD_SCREEN)
+    } else if (m->screen == BOARD_SCREEN) {
         mmm_ui_boards(s, 0);
-    else if (mmm_pop_board_parent(m)) {
+    } else if (mmm_pop_board_parent(m)) {
         mmm_ui_boards(s, 0);
-    } else
+    } else {
         m->screen = MAIN_SCREEN;
+    }
 }
 
 void mmm_ui_choose_profile(Session *s, char *arg) {
     if (!*arg) {
-        if (mmm_original_profile(s))
+        if (mmm_original_profile(s)) {
             session_ui_list_choices_with(s, mmm_ui_choice_panel);
-        else
+        } else {
             session_ui_list_choices(s, 1);
+        }
         return;
     }
     command_lowercase(arg);
-    if (!strcmp(arg, "cancel"))
+    if (!strcmp(arg, "cancel")) {
         return;
+    }
     int reset = !strcmp(arg, "reset");
     const char *name = reset ? NULL : session_ui_choice_name(s, arg);
     SessionUiChoice choice = session_ui_apply_choice(s, name, reset);
@@ -544,8 +554,9 @@ void mmm_ui_shared_logout(Session *s) {
     Language language = mmm_view(s)->language;
     mmm_ui_shared_command(s, cmd);
     /* These adapters also discard state populated by the signed-out menu. */
-    if (!s->core.user)
+    if (!s->core.user) {
         reset_adapter_state(s, language);
+    }
 }
 
 /* LN commands and UI switching share private input guards, not screen eligibility. */
@@ -706,8 +717,9 @@ static void cleanup(Session *s, int reason, int notify_revocation) {
     Language language = mmm_view(s)->language;
     mmm_clear_article_page(s);
     reset_adapter_state(s, language);
-    if (reason == 1 && notify_revocation)
+    if (reason == 1 && notify_revocation) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_SESSION_REVOKED, NULL);
+    }
 }
 
 static void noop(Session *s) {
@@ -784,8 +796,9 @@ static void transfer_receipt(Session *s, uint32_t file) {
     batch_downloaded(&mmm_state(s)->files, file);
 }
 void door_finish(Session *s) {
-    if (mmm_view(s)->screen == GAMES_SCREEN)
+    if (mmm_view(s)->screen == GAMES_SCREEN) {
         mmm_games(s, 0);
+    }
     mmm_prompt(s);
 }
 static void tick(Session *s, uint64_t now) {
@@ -829,8 +842,9 @@ static void notify(Session *s, MessageId id, uint32_t number, const char *body) 
     char text[2048];
     if (!session_secret(s) && !s->connection.door && !s->connection.binary &&
         !s->connection.zmodem &&
-        session_display_announcement(s, id, number, body, text, sizeof(text)))
+        session_display_announcement(s, id, number, body, text, sizeof(text))) {
         session_impl_queue_text(s, text);
+    }
 }
 
 /* A separate adapter identity gives each dialect its own session-owned state. */

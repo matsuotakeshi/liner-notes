@@ -34,26 +34,29 @@ static void main_menu(Session *s) {
 
 int ktbbs_editor_line(Session *s, char **text) {
     MmmUi *m = mmm_state(s);
-    if (m->input != INPUT_EDITOR && m->input != INPUT_KTBBS_CONFIRM)
+    if (m->input != INPUT_EDITOR && m->input != INPUT_KTBBS_CONFIRM) {
         return 0;
+    }
     KtbbsInput input = ktbbs_input(*text);
     if (m->input == INPUT_EDITOR && !strcasecmp(*text, "save")) {
         *text = "s";
         return 0;
     }
-    if (*input.argument)
+    if (*input.argument) {
         return 0;
+    }
     if (input.key == '0') {
         mmm_finish_composition(m);
         return 1;
     }
     if (m->input == INPUT_KTBBS_CONFIRM) {
-        if (input.key == 'Y')
+        if (input.key == 'Y') {
             m->input = INPUT_BODY;
-        else if (input.key == 'N')
+        } else if (input.key == 'N') {
             m->input = INPUT_TITLE;
-        else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_KT_TITLE_CHOICE, NULL);
+        }
         return 1;
     }
     switch (input.key) {
@@ -83,16 +86,18 @@ static void choose_board(Session *s, MmmBoardAction action, const char *argument
     m->screen = NOTES_SCREEN;
     mmm_reset_board_path(m);
     m->row_count = m->next = 0;
-    if (*argument)
+    if (*argument) {
         ktbbs_line(s, (char *)argument);
+    }
 }
 
 int ktbbs_board_ready(Session *s) {
     KtbbsUi *k = kt(s);
     k->question = KT_READY;
     k->title_mode = k->find_active = 0;
-    if (!k->reply_after_board)
+    if (!k->reply_after_board) {
         return 0;
+    }
     k->reply_after_board = 0;
     k->question = KT_REPLY_ID;
     return 1;
@@ -113,8 +118,9 @@ void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only) 
     size_t displayed = title_only && page->count ? 1 : page->count;
     if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS,
                                    (DisplayListView){.titles_only = title_only, .next = page->next},
-                                   rows, displayed))
+                                   rows, displayed)) {
         session_display_unavailable(s);
+    }
 }
 
 int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page) {
@@ -156,13 +162,15 @@ int ktbbs_keys(const Session *s) {
 void ktbbs_key(Session *s, unsigned char ch) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    if (ch >= 'a' && ch <= 'z')
+    if (ch >= 'a' && ch <= 'z') {
         ch -= 32;
+    }
     if (k->page.body) {
-        if (ch == '0' || ch == 4)
+        if (ch == '0' || ch == 4) {
             mmm_clear_article_page(s);
-        else if (ch == ' ' || ch == '\r' || ch == '\n')
+        } else if (ch == ' ' || ch == '\r' || ch == '\n') {
             mmm_next_article_page(s);
+        }
         mmm_prompt(s);
         return;
     }
@@ -171,30 +179,32 @@ void ktbbs_key(Session *s, unsigned char ch) {
         k->selected_title = 0;
         m->screen = BOARD_SCREEN;
         ktbbs_menu(s, 1);
-    } else if (ch == '?' || ch == 'H')
+    } else if (ch == '?' || ch == 'H') {
         ktbbs_help(s, "read");
-    else if (ch == 'D' && !k->selected_title && m->note_parent)
+    } else if (ch == 'D' && !k->selected_title && m->note_parent) {
         mmm_ui_read_article(s, m->note_parent);
-    else if (ch == 'R' && id)
+    } else if (ch == 'R' && id) {
         mmm_ui_prepare_post(s, id);
-    else if ((ch == '\r' || ch == '\n' || ch == ' ') && k->selected_title) {
+    } else if ((ch == '\r' || ch == '\n' || ch == ' ') && k->selected_title) {
         k->selected_title = 0;
         mmm_ui_read_article(s, id);
     } else if (id && (ch == '\r' || ch == '\n' || ch == ' ' || ch == 'N' || ch == 'P' ||
                       ch == '+' || ch == '-')) {
         int reverse = k->reverse;
         unsigned step = 1;
-        if (ch == 'P')
+        if (ch == 'P') {
             reverse = !reverse;
+        }
         if (ch == '+' || ch == '-') {
             reverse = ch == '-';
             step = 10;
         }
-        if (reverse && id <= step)
+        if (reverse && id <= step) {
             session_display_menu_or_notice(s, DISPLAY_KT_FIRST_ARTICLE, NULL);
-        else
+        } else {
             browse(s, k->title_mode ? BROWSE_KTBBS_TITLE : BROWSE_FLAT_BODY,
                    reverse ? id - step : id + step, reverse);
+        }
     }
     mmm_prompt(s);
 }
@@ -203,10 +213,12 @@ void ktbbs_mail_page(Session *s, const MailPage *page) {
     KtbbsUi *k = kt(s);
     k->mail_count = page->count;
     k->mail_at = 0;
-    for (unsigned i = 0; i < page->count; i++)
+    for (unsigned i = 0; i < page->count; i++) {
         k->mail_rows[i] = page->rows[i].id;
-    if (k->mail_advance && k->mail_count)
+    }
+    if (k->mail_advance && k->mail_count) {
         mmm_mail_numbered(s, MMM_MAIL_READ, k->mail_rows[k->mail_at++]);
+    }
     k->mail_advance = 0;
 }
 
@@ -221,17 +233,19 @@ void ktbbs_remember_file_children(Session *s, const VaultQueryChildren *page) {
         return;
     }
     k->file_board_count = (unsigned)page->count;
-    for (unsigned i = 0; i < k->file_board_count; i++)
+    for (unsigned i = 0; i < k->file_board_count; i++) {
         strcpy(k->file_boards[i], page->rows[i].name);
+    }
 }
 
 static void news(Session *s, const char *text) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
     int continuous = *text == '@';
-    if (continuous)
+    if (continuous) {
         while (*++text == ' ' || *text == '\t') {
         }
+    }
     char date[11];
     uint64_t stamp = 0;
     if (*text && (!ktbbs_date(text, date) || !date_filter(date, &stamp))) {
