@@ -100,7 +100,8 @@ static void save_language(Session *s, Language legacy) {
     }
 }
 
-LanguageCommandResult session_display_language_command(Session *s, const char *arg, Language *legacy) {
+LanguageCommandResult session_display_language_command(Session *s, const char *arg,
+                                                       Language *legacy) {
     if (!arg) {
         return LANGUAGE_SELECTED;
     }

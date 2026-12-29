@@ -150,11 +150,7 @@ int session_display_theme_command(Session *, const char *);
 int session_display_choose_language(Session *, const char *, Language *);
 const char *session_display_language(const Session *, Language);
 void session_display_language_list(Session *);
-typedef enum {
-    LANGUAGE_HANDLED,
-    LANGUAGE_SELECTED,
-    LANGUAGE_INVALID
-} LanguageCommandResult;
+typedef enum { LANGUAGE_HANDLED, LANGUAGE_SELECTED, LANGUAGE_INVALID } LanguageCommandResult;
 /** NULL reports the current language. Empty text is an explicit argument.
  * LIST and SAVE handle their own output, including errors and queued saves.
  * Other results leave the selection notice and prompt to the caller. */

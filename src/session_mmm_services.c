@@ -152,7 +152,8 @@ static int profile_command(Session *s, const char *name, char *arg) {
         mmm_profile(s, arg);
     } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
         mmm_ui_profile_search(s, m->profile_next);
-    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, sizeof(m->profile_filter) - 1)) {
+    } else if (!strcmp(name, "find") && *arg &&
+               mmm_ui_text_valid(arg, sizeof(m->profile_filter) - 1)) {
         return mmm_profile_start(s, 0, arg, m->profile_group);
     } else if (!strcmp(name, "ingroup")) {
         uint32_t group;
@@ -174,7 +175,8 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         LanguageCommandResult result = session_display_language_command(s, arg, &m->language);
         if (result != LANGUAGE_HANDLED) {
             session_display_menu_or_notice(
-                s, result == LANGUAGE_SELECTED ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR, NULL);
+                s, result == LANGUAGE_SELECTED ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR,
+                NULL);
         }
     } else if (!strcmp(name, "size")) {
         uint32_t cols;
