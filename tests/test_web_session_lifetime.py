@@ -242,13 +242,18 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.app['sessions'])
         self.assertTrue(self.bridge.closed)
 
-    async def upload_headers(self):
+    async def member_headers(self):
         self.install_dialogue()
         reply = await self.auth()
         self.assertEqual(reply.status, 200)
         return {
             'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
             'X-CSRF-Token': (await reply.json())['csrf'],
+        }
+
+    async def upload_headers(self):
+        return {
+            **await self.member_headers(),
             'X-File-Name': base64.b64encode(b'note.txt').decode(),
         }
 
@@ -638,6 +643,97 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         failed = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
         self.assertEqual(failed.status, 409)
         self.assertEqual((await failed.json())['resume_id'], 8)
+
+    async def test_download_rejects_active_dialogue_and_wrong_mail_metadata(self):
+        headers = await self.member_headers()
+        self.bridge.exchange = AsyncMock()
+        self.bridge.state.update(editor_kind=109, transfer_block=65536)
+        path = '/notes/api/download'
+        body = {'id': 14, 'kind': 'mail'}
+        for mode in ('editing', 'secret', 'chat', 'gather'):
+            with self.subTest(mode=mode):
+                self.bridge.state[mode] = 1
+                response = await self.client.post(path, headers=headers, json=body)
+                self.assertEqual(response.status, 409)
+                self.assertEqual(
+                    (await response.json())['error'],
+                    'Finish the current dialogue before transferring',
+                )
+                self.bridge.state[mode] = 0
+        self.bridge.exchange.assert_not_awaited()
+
+        digest = hashlib.sha256(b'data').hexdigest()
+        self.bridge.exchange.return_value = {'text': f'FILE 140 4 {digest}\r\n'}
+        response = await self.client.post(path, headers=headers, json=body)
+        self.assertEqual(response.status, 409)
+        self.bridge.exchange.assert_awaited_once_with('MFILEMETA 14')
+        self.assertFalse(self.bridge.lock.locked())
+
+    async def test_attachment_download_uses_private_protocol_and_one_use_url(self):
+        headers = await self.member_headers()
+        self.bridge.state.update(mail=1, transfer_block=65536)
+        digest = hashlib.sha256(b'data').hexdigest()
+        self.bridge.exchange = AsyncMock(
+            side_effect=[
+                {'text': 'OK'},
+                {'text': f'FILE 14 4 {digest}\r\n'},
+                {'text': 'FILEDATA 14 0 2 ZGE='},
+                {'text': 'FILEDATA 14 2 2 dGE='},
+            ]
+        )
+        issued = await self.client.post(
+            '/notes/api/download-ticket',
+            headers=headers,
+            json={'id': 14, 'kind': 'mail', 'name': '\u3042 b.bin'},
+        )
+        url = (await issued.json())['url']
+        response = await self.client.get(url, headers=headers)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(await response.read(), b'data')
+        self.assertEqual(response.headers['X-Content-SHA256'], digest)
+        self.assertEqual(response.headers['Content-Disposition'], "attachment; filename*=UTF-8''%E3%81%82%20b.bin")
+        again = await self.client.get(url, headers=headers)
+        self.assertEqual(again.status, 404)
+        self.assertEqual(
+            [call.args[0] for call in self.bridge.exchange.await_args_list],
+            ['MAIL EXIT', 'MFILEMETA 14', 'MFILEGETBLOCK 14 0', 'MFILEGETBLOCK 14 2'],
+        )
+
+    async def test_public_download_checks_receipt_before_last_write(self):
+        headers = await self.member_headers()
+        ticket = 'ab' * 16
+        digest = hashlib.sha256(b'data').hexdigest()
+        events = []
+        answers = {
+            'FILEOPEN 14': f'DOWNLOAD {ticket} 4 {digest}',
+            f'FILEFETCH {ticket} 0': 'DOWNLOADDATA 0 2 ZGE=',
+            f'FILEFETCH {ticket} 2': 'DOWNLOADDATA 2 2 dGE=',
+            f'FILEDONE {ticket} {digest}': 'DOWNLOADED 14\r\n',
+        }
+
+        async def exchange(command):
+            self.assertTrue(self.bridge.lock.locked())
+            events.append(command)
+            return {'text': answers[command]}
+
+        write = web.StreamResponse.write
+
+        async def trace_write(stream, data):
+            events.append(data)
+            await write(stream, data)
+
+        self.bridge.exchange = exchange
+        with patch.object(web.StreamResponse, 'write', trace_write):
+            response = await self.client.post('/notes/api/download', headers=headers, json={'id': 14})
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.read(), b'data')
+        self.assertEqual(response.headers['X-File-Size'], '4')
+        self.assertEqual(response.headers['Content-Disposition'], 'attachment; filename="file-14.bin"')
+        self.assertEqual(
+            events,
+            ['FILEOPEN 14', f'FILEFETCH {ticket} 0', b'da', f'FILEFETCH {ticket} 2',
+             f'FILEDONE {ticket} {digest}', b'ta'],
+        )
 
     async def test_spool_failure_releases_admission(self):
         self.install_dialogue()
