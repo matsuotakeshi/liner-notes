@@ -167,32 +167,49 @@ static void continue_reader(Session *s) {
     }
 }
 
+/* Repeating a page or stepping back keeps the reader open even at the
+ * boundary. Forward continuation closes it when the cursor runs out. */
+static void revisit_page(Session *s, ReaderMove move) {
+    SessionReading *reading = &rtbbs(s)->reading;
+    reading->reader.automatic = 0;
+    move_reader(s, move, 1);
+    if (reading->scan.cursor) {
+        session_rtbbs_submit_scan(s, &reading->scan);
+    } else {
+        session_impl_emit(s, "SCAN END\r\n");
+    }
+}
+
+/* Automatic reading consumes Enter and STOP without the manual stop notice.
+ * Other input still belongs to the reader after discarding the queued page. */
+static int interrupt_automatic_reader(Session *s, const char *line) {
+    SessionReading *reading = &rtbbs(s)->reading;
+    if (!reading->reader.automatic) {
+        return 0;
+    }
+    reading->reader.automatic = 0;
+    session_impl_page_clear(s);
+    if (*line && strcmp(line, "STOP")) {
+        return 0;
+    }
+    reading->reader.active = 0;
+    session_impl_prompt(s);
+    return 1;
+}
+
 /* Other commands leave the reader and continue through the normal input path. */
 static int reader_input(Session *s, const char *line) {
     SessionReading *reading = &rtbbs(s)->reading;
     if (!strcmp(line, "P") || !strcmp(line, "L")) {
-        reading->reader.automatic = 0;
-        ReaderMove move = *line == 'P' ? READER_PREVIOUS : READER_REPEAT;
-        move_reader(s, move, 1);
-        if (reading->scan.cursor) {
-            session_rtbbs_submit_scan(s, &reading->scan);
-        } else {
-            session_impl_emit(s, "SCAN END\r\n");
-        }
+        revisit_page(s, *line == 'P' ? READER_PREVIOUS : READER_REPEAT);
         return 1;
     }
     if (!strcmp(line, "F")) {
         reading->reader.automatic = 1;
         return 1;
     }
-    if (reading->reader.automatic) {
-        reading->reader.automatic = 0;
-        session_impl_page_clear(s);
-        if (!*line || !strcmp(line, "STOP")) {
-            reading->reader.active = 0;
-            session_impl_prompt(s);
-            return 1;
-        }
+    if (interrupt_automatic_reader(s, line)) {
+        return 1;
     }
     if (*line == '+' || *line == '-') {
         uint32_t distance;
