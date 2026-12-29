@@ -608,6 +608,21 @@ static int mail_dispatch(Session *s, const char *line) {
     return 1;
 }
 
+/* GET and SCAN precede delete confirmation, but are data during composition. */
+static int mail_read_shortcut(Session *s, const char *line) {
+    const char *number = NULL;
+    if (!strcmp(line, "G") || command_exact_argument(line, "GET", &number)) {
+        mail_get(s, number);
+        return 1;
+    }
+    if (!strcmp(line, "F") || !strcmp(line, "SCAN") || !strcmp(line, "SCAN ASC") ||
+        !strcmp(line, "SCAN DESC")) {
+        mail_scan(s, !strcmp(line, "SCAN DESC"));
+        return 1;
+    }
+    return 0;
+}
+
 int session_impl_mail_command(Session *s, char *input) {
     SessionMailState *state = &rtbbs(s)->mail_state;
     const char *line = input;
@@ -624,16 +639,7 @@ int session_impl_mail_command(Session *s, char *input) {
         state->mail_mode = 1;
         line = arg ? arg : "L";
     }
-    /* GET and SCAN precede delete confirmation, but are data during composition. */
-    const char *number = NULL;
-    if (!state->mail_input &&
-        (!strcmp(line, "G") || command_exact_argument(line, "GET", &number))) {
-        mail_get(s, number);
-        return 1;
-    }
-    if (!state->mail_input && (!strcmp(line, "F") || !strcmp(line, "SCAN") ||
-                               !strcmp(line, "SCAN ASC") || !strcmp(line, "SCAN DESC"))) {
-        mail_scan(s, !strcmp(line, "SCAN DESC"));
+    if (!state->mail_input && mail_read_shortcut(s, line)) {
         return 1;
     }
     if (state->mail.delete_id) {
