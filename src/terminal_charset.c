@@ -1,4 +1,5 @@
 #include "terminal_charset.h"
+#include "command_word.h"
 #include "utf8_scalar.h"
 #include <string.h>
 #include <openssl/crypto.h>
@@ -15,21 +16,13 @@
 static const char *const names[CHARSET_COUNT] = {"UTF-8", "CP932", "Shift_JIS", "EUC-JP"};
 
 const char *terminal_encoding_name(TerminalEncoding encoding) {
-    return (unsigned)encoding < CHARSET_COUNT ? names[encoding] : NULL;
-}
-
-static unsigned char ascii_upper(unsigned char byte) {
-    return byte >= 'a' && byte <= 'z' ? (unsigned char)(byte - 'a' + 'A') : byte;
+    return terminal_encoding_valid(encoding) ? names[encoding] : NULL;
 }
 
 int terminal_encoding_parse(const char *name, TerminalEncoding *encoding) {
+    size_t length = strlen(name);
     for (unsigned i = 0; i < CHARSET_COUNT; i++) {
-        const char *a = name, *b = names[i];
-        while (*a && ascii_upper((unsigned char)*a) == ascii_upper((unsigned char)*b)) {
-            a++;
-            b++;
-        }
-        if (!*a && !*b) {
+        if (command_match_name(name, length, names[i]) == COMMAND_NAME_EXACT) {
             *encoding = (TerminalEncoding)i;
             return 1;
         }
@@ -56,6 +49,40 @@ void terminal_charset_close(TerminalCharset *charset) {
 
 static size_t convert(void *, const unsigned char *, size_t, unsigned char out[8]);
 
+#ifdef TERMINAL_HAS_ICONV
+/* Some iconv tables alias CP932 to Shift_JIS. Require a Windows extension
+ * in both directions before advertising CP932. */
+static int supports_cp932(iconv_t input, iconv_t output) {
+    static const unsigned char windows[] = {0x87, 0x40};
+    static const unsigned char utf8[] = {0xe2, 0x91, 0xa0};
+    unsigned char bytes[8];
+    return convert(input, windows, sizeof(windows), bytes) == sizeof(utf8) &&
+           !memcmp(bytes, utf8, sizeof(utf8)) &&
+           convert(output, utf8, sizeof(utf8), bytes) == sizeof(windows) &&
+           !memcmp(bytes, windows, sizeof(windows));
+}
+
+/* Hand off both descriptors together. The live decoder may hold a partial character. */
+static int open_converters(TerminalCharset *next, TerminalEncoding encoding, const char *name) {
+    iconv_t input = iconv_open("UTF-8", name);
+    if (input == (iconv_t)-1) {
+        return 0;
+    }
+    iconv_t output = iconv_open(name, "UTF-8");
+    if (output == (iconv_t)-1) {
+        iconv_close(input);
+        return 0;
+    }
+    if (encoding == CHARSET_CP932 && !supports_cp932(input, output)) {
+        iconv_close(input);
+        iconv_close(output);
+        return 0;
+    }
+    *next = (TerminalCharset){.encoding = encoding, .input = input, .output = output};
+    return 1;
+}
+#endif
+
 int terminal_charset_set(TerminalCharset *charset, TerminalEncoding encoding) {
     const char *name = terminal_encoding_name(encoding);
     if (!name) {
@@ -70,34 +97,12 @@ int terminal_charset_set(TerminalCharset *charset, TerminalEncoding encoding) {
     }
 
 #ifdef TERMINAL_HAS_ICONV
-    iconv_t input = iconv_open("UTF-8", name);
-    if (input == (iconv_t)-1) {
+    TerminalCharset next;
+    if (!open_converters(&next, encoding, name)) {
         return 0;
-    }
-    iconv_t output = iconv_open(name, "UTF-8");
-    if (output == (iconv_t)-1) {
-        iconv_close(input);
-        return 0;
-    }
-    if (encoding == CHARSET_CP932) {
-        /* Some iconv tables alias CP932 to Shift_JIS. Require a Windows
-         * extension in both directions before advertising CP932. */
-        static const unsigned char windows[] = {0x87, 0x40};
-        static const unsigned char utf8[] = {0xe2, 0x91, 0xa0};
-        unsigned char bytes[8];
-        if (convert(input, windows, sizeof(windows), bytes) != sizeof(utf8) ||
-            memcmp(bytes, utf8, sizeof(utf8)) ||
-            convert(output, utf8, sizeof(utf8), bytes) != sizeof(windows) ||
-            memcmp(bytes, windows, sizeof(windows))) {
-            iconv_close(input);
-            iconv_close(output);
-            return 0;
-        }
     }
     terminal_charset_close(charset);
-    charset->encoding = encoding;
-    charset->input = input;
-    charset->output = output;
+    *charset = next;
     return 1;
 #else
     return 0;
