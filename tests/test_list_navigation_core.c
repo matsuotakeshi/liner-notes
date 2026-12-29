@@ -10,10 +10,11 @@ static void check_report_command(int kind, int all, const char *name) {
     assert(r.next == 8 && r.pending);
     report_navigation_complete(&r, 1, 19);
     assert(!r.pending && r.next == 19);
-    if (kind == REPORT_BOARDLOG)
+    if (kind == REPORT_BOARDLOG) {
         strcpy(expected, "BOARDLOG 19");
-    else
+    } else {
         snprintf(expected, sizeof(expected), all ? "%s ALL 19" : "%s 42 19", name);
+    }
     assert(report_navigation_command(&r, actual, sizeof(actual)) && !strcmp(actual, expected));
     if (kind == REPORT_USERLOG || kind == REPORT_USERTABLE || kind == REPORT_FILEHISTORY ||
         kind == REPORT_FILESTATS) {
@@ -25,18 +26,20 @@ static void check_report_command(int kind, int all, const char *name) {
     for (size_t n = 0; n <= strlen(expected); n++) {
         strcpy(actual, "sentinel");
         assert(!report_navigation_command(&r, actual, n));
-        if (n)
+        if (n) {
             assert(!actual[0]);
-        else
+        } else {
             assert(!strcmp(actual, "sentinel"));
+        }
     }
     r.pending = 1;
     int affected = report_navigation_access_refresh(&r);
     assert(affected == (kind == REPORT_BOARDACCESS) && r.pending);
-    if (affected)
+    if (affected) {
         assert(r.kind == REPORT_NONE && !r.next);
-    else
+    } else {
         assert(r.kind == (ReportKind)kind && r.next == 19);
+    }
     report_navigation_clear(&r);
     assert(r.kind == REPORT_NONE && !r.next && r.pending);
     report_navigation_complete(&r, 1, 23);
@@ -72,11 +75,12 @@ static void reports(void) {
     const char *names[] = {"",          "BOARDLOG",    "USERLOG", "USERTABLE", "FILEHISTORY",
                            "FILESTATS", "BOARDACCESS", "FILETYPE"};
     unsigned cases = 0;
-    for (int kind = REPORT_BOARDLOG; kind <= REPORT_FILETEXT; kind++)
+    for (int kind = REPORT_BOARDLOG; kind <= REPORT_FILETEXT; kind++) {
         for (int all = 0; all < 2; all++) {
             check_report_command(kind, all, names[kind]);
             cases++;
         }
+    }
     assert(cases == 14);
     report_continuations();
 }
@@ -104,8 +108,9 @@ static void profiles(void) {
     assert(plan.field == 100 && plan.group == 100 && !plan.cursor && !strcmp(plan.query, "*"));
     profile_walk_reset(&w);
     const unsigned char *p = (const unsigned char *)&w;
-    for (size_t i = 0; i < sizeof(w); i++)
+    for (size_t i = 0; i < sizeof(w); i++) {
         assert(!p[i]);
+    }
 }
 static void vaults(void) {
     VaultNavigation v = {0}, other = {0};
@@ -159,8 +164,9 @@ static void vaults(void) {
     assert(v.count == 16);
     vault_navigation_reset(&v);
     const unsigned char *p = (const unsigned char *)&v;
-    for (size_t i = 0; i < sizeof(v); i++)
+    for (size_t i = 0; i < sizeof(v); i++) {
         assert(!p[i]);
+    }
 }
 static void report_fields(void) {
     ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};

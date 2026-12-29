@@ -40,10 +40,12 @@ int catalog_replace_group(uint32_t board, uint32_t actor, unsigned from, unsigne
         scalar(
             "SELECT count(*) FROM group_moves WHERE board=2 AND actor=1 AND source=10 AND destination=11 AND done=0") ==
         1);
-    if (acl_failure)
+    if (acl_failure) {
         return 0;
-    if (acl_done)
+    }
+    if (acl_done) {
         return 2;
+    }
     acl_done = 1;
     acl_changes++;
     return 1;
@@ -59,8 +61,9 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     }
     assert(actor == 1 && from == 10 && to == 11 && acl_done);
     member_calls++;
-    if (member_failure)
+    if (member_failure) {
         return -1;
+    }
     if (!member_done) {
         member_changes++;
         member_done = 1;
@@ -68,8 +71,9 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     return 1;
 }
 static void reset(void) {
-    if (features_db)
+    if (features_db) {
         assert(sqlite3_close(features_db) == SQLITE_OK);
+    }
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     features_broken = 0;
     sql("CREATE TABLE delegated(board INTEGER,gid INTEGER,PRIMARY KEY(board,gid));CREATE TABLE group_moves(board INTEGER PRIMARY KEY,actor INTEGER,source INTEGER,destination INTEGER,done INTEGER);");

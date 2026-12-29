@@ -25,8 +25,9 @@ static void application_capacity(ApplicationForm *form) {
     assert(application_form_input(form, APPLICATION_VALUE, "x", 1) == APPLICATION_PROMPT);
     assert(form->step == 2 && strlen(form->body) == sizeof(form->body) - 1);
     assert(!memcmp(form->body + prefix, record, sizeof(record)));
-    for (size_t i = 0; i < prefix; i++)
+    for (size_t i = 0; i < prefix; i++) {
         assert(form->body[i] == 'p');
+    }
     application_form_begin(form);
     memset(form->body, 'p', prefix + 1);
     form->body[prefix + 1] = 0;
@@ -77,23 +78,27 @@ static void application_tests(void) {
     assert(application_form_input(&f, APPLICATION_CONFIRM, "Y", 1) == APPLICATION_INACTIVE);
     application_form_clear(&f);
     const unsigned char *bytes = (const unsigned char *)&f;
-    for (size_t i = 0; i < sizeof(f); i++)
+    for (size_t i = 0; i < sizeof(f); i++) {
         assert(bytes[i] == 0);
+    }
     application_form_begin(&f);
     assert(application_form_input(&f, APPLICATION_VALUE, "personal", 1) == APPLICATION_PROMPT);
     assert(application_form_input(&f, APPLICATION_CANCEL, "/CANCEL", 1) == APPLICATION_ABORTED);
-    for (size_t i = 0; i < sizeof(f); i++)
+    for (size_t i = 0; i < sizeof(f); i++) {
         assert(bytes[i] == 0);
+    }
     application_form_begin(&f);
     empty_fields(&f);
     assert(application_form_input(&f, APPLICATION_CANCEL, "/CANCEL", 1) == APPLICATION_ABORTED);
-    for (size_t i = 0; i < sizeof(f); i++)
+    for (size_t i = 0; i < sizeof(f); i++) {
         assert(bytes[i] == 0);
+    }
     application_form_begin(&f);
     too_long[320] = 0;
-    for (unsigned i = 0; i < 14; i++)
+    for (unsigned i = 0; i < 14; i++) {
         assert(application_form_input(&f, APPLICATION_VALUE, too_long, 1) ==
                (i == 13 ? APPLICATION_REVIEW : APPLICATION_PROMPT));
+    }
     assert(strlen(f.body) < sizeof(f.body) && strstr(f.body, "SYSOPNOTE|"));
     assert(!other.step && !other.body[0]);
     application_capacity(&f);
@@ -103,7 +108,7 @@ static void profile_tests(void) {
                           "WEBSITE", "CONTACT", "MACHINE",  "BIRTHDAY",   "REALNAME",
                           "KANA",    "ADDRESS", "PHONE",    "GROUP"};
     ProfileForm f = {0}, other = {0};
-    for (int search = 0; search <= 1; search++)
+    for (int search = 0; search <= 1; search++) {
         for (unsigned n = 1; n <= profile_form_count(search); n++) {
             profile_form_target(&f, 42);
             assert(profile_form_select(&f, search, n));
@@ -120,6 +125,7 @@ static void profile_tests(void) {
             assert(q.kind == (search ? PROFILE_FORM_SEARCH : PROFILE_FORM_SELF) && !q.target &&
                    f.field == n - 1);
         }
+    }
     assert(profile_form_count(0) == 13 && profile_form_count(1) == 14);
     assert(!profile_form_field(14) && !profile_form_field(UINT32_MAX));
     assert(!other.target && !other.field);

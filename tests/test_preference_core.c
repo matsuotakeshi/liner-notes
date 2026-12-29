@@ -61,10 +61,11 @@ static void check_preference_encoding(unsigned bits, unsigned protocol, unsigned
 
 static void check_preference_sizes(unsigned bits, unsigned protocol, const unsigned widths[3],
                                    const unsigned heights[3]) {
-    for (unsigned x = 0; x < 3; x++)
+    for (unsigned x = 0; x < 3; x++) {
         for (unsigned y = 0; y < 3; y++) {
             check_preference_encoding(bits, protocol, widths[x], heights[y]);
         }
+    }
 }
 
 static void exit_lifecycle(void) {
@@ -97,9 +98,11 @@ static void exit_lifecycle(void) {
 
 int main(void) {
     const unsigned widths[] = {20, 80, 240}, heights[] = {5, 24, 100};
-    for (unsigned bits = 0; bits < 16; bits++)
-        for (unsigned protocol = 0; protocol < 7; protocol++)
+    for (unsigned bits = 0; bits < 16; bits++) {
+        for (unsigned protocol = 0; protocol < 7; protocol++) {
             check_preference_sizes(bits, protocol, widths, heights);
+        }
+    }
     exit_lifecycle();
     puts(
         "PASS: 1008 preference encodings, legacy dimensions, per-field dirty checks, exit queue/save failures, recursion guard and session isolation");

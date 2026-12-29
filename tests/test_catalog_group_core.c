@@ -72,14 +72,16 @@ static CatalogActor reset(void) {
     total = 5;
     last_slot = 0;
     saved_group = saved_from = saved_to = 0;
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 8; i++) {
         epochs[i] = 8;
+    }
     return (CatalogActor){1, 8};
 }
 static void zero(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 /* Only valid, distinct numbers may reach the board's ACL. Groups 10 and 100
  * belong to board 2 and a destination of 99 exceeds its line limit. */
@@ -138,8 +140,9 @@ static void check_group_move(CatalogGroupChange *out) {
     assert(saved_from == 10 && saved_to == 11 && writes_move == 1 && changes == 5 &&
            last_slot == 5);
     assert(out->through == 5 && out->actor_epoch == 9 && out->scope == GROUP_EPOCH_ALL);
-    for (unsigned i = 1; i <= total; i++)
+    for (unsigned i = 1; i <= total; i++) {
         assert(epochs[i] == 9);
+    }
     puts(
         "PASS: commit precedes inclusive-slot invalidation and initiating-session epoch publication");
 
