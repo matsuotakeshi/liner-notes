@@ -12,6 +12,7 @@
 #include <ucred.h>
 #endif
 #include "door_diagnostics.h"
+#include "hex_lower.h"
 #include "door_handoff.inc"
 
 typedef struct {
@@ -78,6 +79,39 @@ static int door_service_deadlines(int fd) {
     return setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &reply, sizeof(reply));
 }
 
+/** Encode one launcher request after the caller validates the name and peer.
+ * The nonce is exactly 16 bytes. The caller owns the output and must check the
+ * snprintf length before sending any part of the frame.
+ */
+static int door_service_frame(char *data, size_t capacity, const DoorServiceRequest *request,
+                              const unsigned char random[16]) {
+    char session[64];
+    char hexname[65];
+    size_t name_bytes = strlen(request->name);
+    if (name_bytes > (sizeof(hexname) - 1) / 2) {
+        return -1;
+    }
+    size_t prefix = hex_lower_encode(session, random, 16);
+    snprintf(session + prefix, sizeof(session) - prefix, ".%lu", request->session);
+    hex_lower_encode(hexname, (const unsigned char *)request->name, name_bytes);
+    char route[100] = "";
+    /* Keep the two-slot request compatible with the original supervisor. */
+    if (request->area && request->slots == 2) {
+        snprintf(route, sizeof(route),
+                 ",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u", request->seconds,
+                 request->minimum_level);
+    } else if (request->area) {
+        snprintf(route, sizeof(route),
+                 ",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u,\"slots\":%u",
+                 request->seconds, request->minimum_level, request->slots);
+    }
+    return snprintf(
+        data, capacity,
+        "{\"door\":%u,\"user\":%u,\"level\":%u,\"columns\":%u,\"rows\":%u,\"namehex\":\"%s\",\"session\":\"%s\",\"generation\":%u%s}\n",
+        request->door, request->user, request->level, request->columns, request->rows, hexname,
+        session, request->epoch, route);
+}
+
 /* Success returns the PTY and transfers the still-open service socket.
  * Failure closes both; identifying the service precedes writing BBS fields.
  */
@@ -112,33 +146,8 @@ static int door_service_start(const char *path, const DoorServiceRequest *reques
     if (RAND_bytes(random, sizeof(random)) != 1) {
         return door_service_failed(fd, "isolation-random", 0);
     }
-    char session[64], hexname[65];
-    for (unsigned i = 0; i < 16; i++) {
-        snprintf(session + 2 * i, 3, "%02x", random[i]);
-    }
-    snprintf(session + 32, sizeof(session) - 32, ".%lu", request->session);
-    size_t namesize = strlen(request->name);
-    for (size_t i = 0; i < namesize; i++) {
-        snprintf(hexname + 2 * i, 3, "%02x", (unsigned char)request->name[i]);
-    }
-    hexname[2 * namesize] = 0;
-    char route[100] = "";
-    /* Keep the two-slot request compatible with the original supervisor. */
-    if (request->area && request->slots == 2) {
-        snprintf(route, sizeof(route),
-                 ",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u", request->seconds,
-                 request->minimum_level);
-    } else if (request->area) {
-        snprintf(route, sizeof(route),
-                 ",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u,\"slots\":%u",
-                 request->seconds, request->minimum_level, request->slots);
-    }
     char data[512];
-    int size = snprintf(
-        data, sizeof(data),
-        "{\"door\":%u,\"user\":%u,\"level\":%u,\"columns\":%u,\"rows\":%u,\"namehex\":\"%s\",\"session\":\"%s\",\"generation\":%u%s}\n",
-        request->door, request->user, request->level, request->columns, request->rows, hexname,
-        session, request->epoch, route);
+    int size = door_service_frame(data, sizeof(data), request, random);
     if (size < 0 || size >= (int)sizeof(data)) {
         return door_service_failed(fd, "isolation-encode", 0);
     }
