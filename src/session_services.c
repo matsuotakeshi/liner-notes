@@ -186,29 +186,30 @@ static ServiceRoute user_report(BoardRequest *q, const char *line) {
 }
 
 static ServiceRoute board_service(BoardRequest *q, const char *line) {
+    const char *arg;
     const char *tail;
-    if (!strncmp(line, "BOARDLABEL ", 11)) {
-        return board_label_request(q, line + 11);
+    if (command_exact_argument(line, "BOARDLABEL", &arg) && arg) {
+        return board_label_request(q, arg);
     }
-    if (!strncmp(line, "BOARDSET ", 9)) {
+    if (command_exact_argument(line, "BOARDSET", &arg) && arg) {
         q->action = 'b';
-        return setting_request(q, line + 9, BOARD_SETTING_BYTES);
+        return setting_request(q, arg, BOARD_SETTING_BYTES);
     }
-    if (!strncmp(line, "BOARDINFO ", 10)) {
+    if (command_exact_argument(line, "BOARDINFO", &arg) && arg) {
         q->action = 'i';
-        if (!session_impl_number_arg(line + 10, &q->number, &tail) || *tail) {
+        if (!session_impl_number_arg(arg, &q->number, &tail) || *tail) {
             return SERVICE_INVALID;
         }
-    } else if (!strcmp(line, "BOARDLOG") || !strncmp(line, "BOARDLOG ", 9)) {
+    } else if (command_exact_argument(line, "BOARDLOG", &arg)) {
         q->action = 'j';
-        if (line[8] && (!session_impl_number_arg(line + 9, &q->cursor, &tail) || *tail)) {
+        if (arg && (!session_impl_number_arg(arg, &q->cursor, &tail) || *tail)) {
             return SERVICE_INVALID;
         }
     } else if (!strcmp(line, "SIGOPS")) {
         q->action = 'v';
-    } else if (!strncmp(line, "SIGOP ", 6)) {
+    } else if (command_exact_argument(line, "SIGOP", &arg) && arg) {
         q->action = 's';
-        if (!session_impl_number_arg(line + 6, &q->number, &tail) || *tail != ' ') {
+        if (!session_impl_number_arg(arg, &q->number, &tail) || *tail != ' ') {
             return SERVICE_INVALID;
         }
         if (strcmp(tail + 1, "NONE") &&
@@ -222,55 +223,65 @@ static ServiceRoute board_service(BoardRequest *q, const char *line) {
     return SERVICE_DISPLAY;
 }
 
-static ServiceRoute connection_service(Session *s, BoardRequest *q, const char *line) {
-    if (!strcmp(line, "CONNECTIONS")) {
-        q->action = 'L';
-        return SERVICE_DISPLAY;
+static ServiceRoute disconnect_request(Session *s, BoardRequest *q, const char *arg) {
+    const char *tail;
+    q->action = 'K';
+    if (!session_impl_number_arg(arg, &q->number, &tail)) {
+        return SERVICE_INVALID;
     }
-    if (!strncmp(line, "ANNOUNCE ", 9)) {
-        q->action = 'A';
-        if (!chat_text_valid(line + 9)) {
-            return SERVICE_INVALID;
-        }
-        strcpy(q->body, line + 9);
-        return SERVICE_SUBMIT;
+    if (!*tail && session_rtbbs_display_available(s) &&
+        session_display_emit_menu(s, DISPLAY_DISCONNECT_CONFIRM,
+                                  &(DisplayMenuView){.admin_target = q->number})) {
+        return SERVICE_HANDLED;
     }
-    if (!strncmp(line, "DISCONNECT ", 11)) {
-        const char *tail;
-        q->action = 'K';
-        if (!session_impl_number_arg(line + 11, &q->number, &tail)) {
-            return SERVICE_INVALID;
-        }
-        if (!*tail && session_rtbbs_display_available(s) &&
-            session_display_emit_menu(s, DISPLAY_DISCONNECT_CONFIRM,
-                                      &(DisplayMenuView){.admin_target = q->number})) {
-            return SERVICE_HANDLED;
-        }
-        return !strcmp(tail, " CONFIRM") ? SERVICE_SUBMIT : SERVICE_INVALID;
-    }
-    if (!strcmp(line, "SHUTDOWN NOW")) {
+    return !strcmp(tail, " CONFIRM") ? SERVICE_SUBMIT : SERVICE_INVALID;
+}
+
+static ServiceRoute shutdown_request(Session *s, BoardRequest *q, const char *arg) {
+    if (!strcmp(arg, "NOW")) {
         if (session_rtbbs_display_available(s) &&
             session_display_emit(s, DISPLAY_SHUTDOWN_CONFIRM)) {
             return SERVICE_HANDLED;
         }
         return SERVICE_INVALID;
     }
-    if (!strcmp(line, "SHUTDOWN CANCEL")) {
+    if (!strcmp(arg, "CANCEL")) {
         q->action = 'C';
-    } else if (!strcmp(line, "SHUTDOWN NOW CONFIRM")) {
+    } else if (!strcmp(arg, "NOW CONFIRM")) {
         q->action = 'S';
-    } else if (!strncmp(line, "SHUTDOWN ", 9)) {
+    } else {
         const char *tail;
         q->action = 'S';
-        if (!session_impl_number_arg(line + 9, &q->number, &tail) ||
+        if (!session_impl_number_arg(arg, &q->number, &tail) ||
             q->number > SHUTDOWN_MAX_SECONDS || *tail != ' ' || !chat_text_valid(tail + 1)) {
             return SERVICE_INVALID;
         }
         strcpy(q->body, tail + 1);
-    } else {
-        return SERVICE_UNHANDLED;
     }
     return SERVICE_SUBMIT;
+}
+
+static ServiceRoute connection_service(Session *s, BoardRequest *q, const char *line) {
+    if (!strcmp(line, "CONNECTIONS")) {
+        q->action = 'L';
+        return SERVICE_DISPLAY;
+    }
+    const char *arg;
+    if (command_exact_argument(line, "ANNOUNCE", &arg) && arg) {
+        q->action = 'A';
+        if (!chat_text_valid(arg)) {
+            return SERVICE_INVALID;
+        }
+        strcpy(q->body, arg);
+        return SERVICE_SUBMIT;
+    }
+    if (command_exact_argument(line, "DISCONNECT", &arg) && arg) {
+        return disconnect_request(s, q, arg);
+    }
+    if (command_exact_argument(line, "SHUTDOWN", &arg) && arg) {
+        return shutdown_request(s, q, arg);
+    }
+    return SERVICE_UNHANDLED;
 }
 
 static void begin_service_report(Session *s, const BoardRequest *q) {
@@ -316,8 +327,9 @@ static ServiceRoute service_request(Session *s, BoardRequest *q, const char *lin
 }
 
 int session_impl_service_command(Session *s, char *line) {
-    if (!strncmp(line, "SYSOPMAIL ", 10)) {
-        sysop_mail_begin(s, line + 10);
+    const char *arg;
+    if (command_exact_argument(line, "SYSOPMAIL", &arg) && arg) {
+        sysop_mail_begin(s, arg);
         return 1;
     }
     BoardRequest q = {0};
