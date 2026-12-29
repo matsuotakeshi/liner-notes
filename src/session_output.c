@@ -500,33 +500,55 @@ static const char *legacy_menu(Session *s) {
     return ui_menu(&rtbbs(s)->presentation.ui, admin, hints);
 }
 
+static void queue_legacy_menu(Session *s, const char *text) {
+    if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
+        s->connection.columns >= 20 && s->connection.columns < 80) {
+        session_menu_wrap(s, text);
+    } else {
+        session_impl_queue_text(s, text);
+    }
+}
+
+static MenuSection current_section(const Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    switch (state->presentation.classic_area) {
+    case CM_BOARD:
+        return state->presentation.ui.view == UI_ARTICLE ? MENU_SECTION_READER : MENU_SECTION_BOARD;
+    case CM_SETTINGS:
+        return MENU_SECTION_SETTINGS;
+    case CM_PROFILE:
+        return MENU_SECTION_PROFILE;
+    default:
+        return s->core.admin ? MENU_SECTION_ADMIN : MENU_SECTION_SIGOP;
+    }
+}
+
+static void show_section(Session *s, MenuSection part) {
+    static const struct {
+        DisplayScreen screen;
+        const char *help;
+    } sections[] = {
+        [MENU_SECTION_BOARD] = {DISPLAY_BOARD_MENU, "READ"},
+        [MENU_SECTION_READER] = {DISPLAY_READER_MENU, "READ"},
+        [MENU_SECTION_SETTINGS] = {DISPLAY_SETTINGS_MENU, "SETTINGS"},
+        [MENU_SECTION_PROFILE] = {DISPLAY_PROFILE_MENU, "PROFILE"},
+        [MENU_SECTION_ADMIN] = {DISPLAY_ADMIN_MENU, "ADMIN"},
+        [MENU_SECTION_SIGOP] = {DISPLAY_SIGOP_MENU, "SIGOP"},
+    };
+    if (session_display_emit(s, sections[part].screen)) {
+        return;
+    }
+    const char *text = menu_section_text(rtbbs(s)->presentation.ui.language, part);
+    if (text) {
+        queue_legacy_menu(s, text);
+    } else {
+        session_rtbbs_help(s, sections[part].help);
+    }
+}
+
 void session_rtbbs_menu(Session *s, int explicit_request) {
     if (rtbbs(s)->presentation.classic_area) {
-        unsigned part = rtbbs(s)->presentation.classic_area == CM_BOARD
-                            ? (rtbbs(s)->presentation.ui.view == UI_ARTICLE ? 1 : 0)
-                        : rtbbs(s)->presentation.classic_area == CM_SETTINGS ? 2
-                        : rtbbs(s)->presentation.classic_area == CM_PROFILE  ? 3
-                        : s->core.admin                                      ? 4
-                                                                             : 5;
-        static const char *const help_topics[] = {"READ",    "READ",  "SETTINGS",
-                                                  "PROFILE", "ADMIN", "SIGOP"};
-        static const DisplayScreen resources[] = {DISPLAY_BOARD_MENU,    DISPLAY_READER_MENU,
-                                                  DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
-                                                  DISPLAY_ADMIN_MENU,    DISPLAY_SIGOP_MENU};
-        if (session_display_emit(s, resources[part])) {
-            return;
-        }
-        const char *text = menu_section_text(rtbbs(s)->presentation.ui.language, part);
-        if (!text) {
-            session_rtbbs_help(s, help_topics[part]);
-            return;
-        }
-        if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-            s->connection.columns >= 20 && s->connection.columns < 80) {
-            session_menu_wrap(s, text);
-        } else {
-            session_impl_queue_text(s, text);
-        }
+        show_section(s, current_section(s));
         return;
     }
     if (explicit_request || !rtbbs(s)->presentation.menu_mode ||
@@ -537,11 +559,8 @@ void session_rtbbs_menu(Session *s, int explicit_request) {
                 session_impl_queue_text(s,
                                         ui_text(&rtbbs(s)->presentation.ui, MSG_MENU_UNAVAILABLE));
                 session_rtbbs_help(s, "");
-            } else if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-                       s->connection.columns >= 20 && s->connection.columns < 80) {
-                session_menu_wrap(s, text);
             } else {
-                session_impl_queue_text(s, text);
+                queue_legacy_menu(s, text);
             }
         }
         session_ui_menu_hint(s);

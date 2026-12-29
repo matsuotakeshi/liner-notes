@@ -5,7 +5,14 @@
 #include <errno.h>
 
 static char menus[LANGUAGE_COUNT][8192];
-static const char *section_names[] = {"board", "reader", "settings", "profile", "admin", "sigop"};
+static const char *const section_names[] = {
+    [MENU_SECTION_BOARD] = "board",
+    [MENU_SECTION_READER] = "reader",
+    [MENU_SECTION_SETTINGS] = "settings",
+    [MENU_SECTION_PROFILE] = "profile",
+    [MENU_SECTION_ADMIN] = "admin",
+    [MENU_SECTION_SIGOP] = "sigop",
+};
 enum { SECTION_COUNT = sizeof(section_names) / sizeof(*section_names) };
 static char sections[LANGUAGE_COUNT][SECTION_COUNT][8192];
 const char *menu_section_text(Language language, unsigned section) {

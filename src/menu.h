@@ -1,6 +1,16 @@
 #ifndef MENU_H
 #define MENU_H
 #include "messages.h"
+/* Keep the existing section numbers used by menu_section_text. */
+typedef enum {
+    MENU_SECTION_BOARD,
+    MENU_SECTION_READER,
+    MENU_SECTION_SETTINGS,
+    MENU_SECTION_PROFILE,
+    MENU_SECTION_ADMIN,
+    MENU_SECTION_SIGOP
+} MenuSection;
+
 /* Startup-only immutable UTF-8 menus. Missing default files use built-in text. */
 int menu_load(const char *directory, int required);
 const char *menu_text(Language language);
