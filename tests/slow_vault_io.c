@@ -20,11 +20,13 @@ ssize_t read(int fd, void *buf, size_t size) {
     if (inode && gate && marker && !fstat(fd, &st) &&
         (unsigned long long)st.st_ino == strtoull(inode, NULL, 10)) {
         int mark = open(marker, O_WRONLY | O_CREAT, 0600);
-        if (mark >= 0)
+        if (mark >= 0) {
             close(mark);
+        }
         struct timespec delay = {0, 10000000};
-        while (!access(gate, F_OK))
+        while (!access(gate, F_OK)) {
             nanosleep(&delay, NULL);
+        }
     }
     return original_read(fd, buf, size);
 }
