@@ -253,6 +253,18 @@ class Bridge:
         result['data'] = payload['data']
         return result
 
+    def _update_lines(self, payload):
+        """Frame one ASCII update within both the operation and negotiated line limits."""
+        if len(payload) > 2 * 262144 + 512:
+            raise BridgeError('Connector operation exceeds limit')
+        prefix = f'CONNECTOR DATA {self.token} '
+        start = f'CONNECTOR UPDATE {self.token} {len(payload)}'
+        line_limit = min(4096, self.state['input_limit'])
+        chunk = line_limit - len(prefix)
+        if line_limit < max(112, len(start)) or chunk < 1:
+            raise BridgeError('Connector input limit is too low')
+        return [start] + [prefix + payload[at : at + chunk] for at in range(0, len(payload), chunk)]
+
     async def update(
         self,
         kind,
@@ -268,7 +280,6 @@ class Bridge:
     ):
         """Submit one named Core operation; caller owns lock, and never retries it."""
         nonce = secrets.token_hex(16)
-        encode = lambda value: value.encode('utf-8').hex()
         payload = '|'.join(
             (
                 nonce,
@@ -278,20 +289,12 @@ class Bridge:
                 str(arg),
                 str(int(flag)),
                 ','.join(map(str, attachments)),
-                encode(recipient),
-                encode(title),
-                encode(body),
+                recipient.encode('utf-8').hex(),
+                title.encode('utf-8').hex(),
+                body.encode('utf-8').hex(),
             )
         )
-        if len(payload) > 2 * 262144 + 512:
-            raise BridgeError('Connector operation exceeds limit')
-        prefix = f'CONNECTOR DATA {self.token} '
-        start = f'CONNECTOR UPDATE {self.token} {len(payload)}'
-        line_limit = min(4096, self.state['input_limit'])
-        chunk = line_limit - len(prefix)
-        if line_limit < max(112, len(start)) or chunk < 1:
-            raise BridgeError('Connector input limit is too low')
-        sent = [start] + [prefix + payload[at : at + chunk] for at in range(0, len(payload), chunk)]
+        sent = self._update_lines(payload)
         result = await self._exchange_lines(sent, limit=2100000, strip_block_echo=True)
         marker = re.search(
             r'(?:^|(?<=\r\n))CONNECTOR UPDATE '

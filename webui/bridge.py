@@ -1,7 +1,11 @@
 """Web presentation of the shared unprivileged BBS transport."""
 
 import re
-from .bbs_transport import Bridge, BridgeError, TelnetDecoder
+from .bbs_transport import (
+    Bridge as Bridge,
+    BridgeError as BridgeError,
+    TelnetDecoder as TelnetDecoder,
+)
 from .reports import parse_report
 
 
