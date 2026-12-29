@@ -1081,38 +1081,72 @@ class Doctor:
         except OSError:
             self.add('config', 'unreadable', 'error', file)
 
+    @staticmethod
+    def _snapshot_metadata(sources):
+        """Fingerprint the database and sidecars without following links."""
+        result = {}
+        for p in sources:
+            try:
+                s = p.lstat()
+                if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+                    raise ValueError('unsafe database')
+                result[p] = fingerprint(s)
+            except FileNotFoundError:
+                result[p] = None
+        return result
+
+    @staticmethod
+    def _inspect_snapshot(copy, kind, deadline):
+        """Open only the private copy and apply a common deadline to SQLite checks."""
+        with closing(
+            sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)
+        ) as db:
+            db.execute('PRAGMA query_only=ON')
+            db.execute('PRAGMA trusted_schema=OFF')
+            db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+            if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                raise ValueError('integrity')
+            tables = {
+                r[0]
+                for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if kind == 'core':
+                if not {'storage_meta', 'streams', 'blocks'} <= tables:
+                    raise ValueError('schema')
+                versions = list(db.execute('SELECT version FROM storage_meta WHERE id=1'))
+                if len(versions) != 1 or versions[0][0] not in (1, 2, 3, 4, 5):
+                    raise ValueError('version')
+                if versions[0][0] == 5:
+                    from normalized_fields import validate_relations
+
+                    validate_relations(db)
+            elif not {'events', 'cursors'} <= tables:
+                raise ValueError('link schema')
+            if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
+                raise ValueError('foreign key')
+
     def snapshot_database(self, group, value, kind):
         """Never give SQLite the source path: locks/SHM/WAL exist only in temp copy."""
         path = self.path(value)
-        sources = [path, Path(str(path) + '-wal'), Path(str(path) + '-journal')]
+        wal = Path(str(path) + '-wal')
+        journal = Path(str(path) + '-journal')
+        sources = (path, wal, journal)
         before = None
-
-        def metadata():
-            result = {}
-            for p in sources:
-                try:
-                    s = p.lstat()
-                    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
-                        raise ValueError('unsafe database')
-                    result[p] = fingerprint(s)
-                except FileNotFoundError:
-                    result[p] = None
-            return result
 
         def failed(code, status='error'):
             try:
-                changed = before is not None and metadata() != before
+                changed = before is not None and self._snapshot_metadata(sources) != before
             except (OSError, ValueError):
                 changed = before is not None
             self.add(group, 'busy' if changed else code, 'warning' if changed else status, value)
 
         try:
             deadline = time.monotonic() + self.args.database_timeout
-            before = metadata()
+            before = self._snapshot_metadata(sources)
             if before[path] is None:
                 self.add(group, 'missing', 'error', value)
                 return
-            if before[sources[2]] and before[sources[2]][2]:
+            if before[journal] and before[journal][2]:
                 self.add(group, 'busy', 'warning', value)
                 return
             size = sum(v[2] for v in before.values() if v)
@@ -1125,7 +1159,7 @@ class Doctor:
                     self.add(group, 'space', 'warning', value)
                     return
                 copy = Path(temporary) / 'snapshot.sqlite'
-                for src in sources[:2]:
+                for src in (path, wal):
                     if before[src] is None:
                         continue
                     dst = copy if src == path else Path(str(copy) + '-wal')
@@ -1147,36 +1181,11 @@ class Doctor:
                                 return
                             out.write(block)
                             remaining -= len(block)
-                if metadata() != before:
+                if self._snapshot_metadata(sources) != before:
                     self.add(group, 'busy', 'warning', value)
                     return
-                with closing(
-                    sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)
-                ) as db:
-                    db.execute('PRAGMA query_only=ON')
-                    db.execute('PRAGMA trusted_schema=OFF')
-                    db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-                    if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
-                        raise ValueError('integrity')
-                    tables = {
-                        r[0]
-                        for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
-                    }
-                    if kind == 'core':
-                        if not {'storage_meta', 'streams', 'blocks'} <= tables:
-                            raise ValueError('schema')
-                        versions = list(db.execute('SELECT version FROM storage_meta WHERE id=1'))
-                        if len(versions) != 1 or versions[0][0] not in (1, 2, 3, 4, 5):
-                            raise ValueError('version')
-                        if versions[0][0] == 5:
-                            from normalized_fields import validate_relations
-
-                            validate_relations(db)
-                    elif not {'events', 'cursors'} <= tables:
-                        raise ValueError('link schema')
-                    if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
-                        raise ValueError('foreign key')
-                if metadata() != before:
+                self._inspect_snapshot(copy, kind, deadline)
+                if self._snapshot_metadata(sources) != before:
                     self.add(group, 'busy', 'warning', value)
                 else:
                     self.add(
