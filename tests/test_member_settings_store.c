@@ -12,8 +12,7 @@ static void sql(const char *text) {
     assert(sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK);
 }
 
-static void mmm_names_and_order(void) {
-    sql(MMM_NOTES_SCHEMA);
+static void unique_board_names(void) {
     char label[MMM_LABEL_MAX + 1];
     uint32_t board;
     assert(mmm_notes_label_get(2, label) && !*label);
@@ -24,6 +23,21 @@ static void mmm_names_and_order(void) {
     assert(mmm_notes_label_lookup("audio", &board) && board == 2);
     assert(mmm_notes_label_save(2, "") == 1);
     assert(mmm_notes_label_lookup("audio", &board) && !board);
+}
+
+static void signature_round_trip(void) {
+    MmmSignature signature = {.body = "Tester\r\n", .automatic = 1}, loaded;
+    assert(mmm_signature_store(1, &signature));
+    assert(mmm_signature_load(1, &loaded) && loaded.automatic &&
+           !strcmp(loaded.body, signature.body));
+    assert(mmm_signature_load(2, &loaded) && !loaded.automatic && !*loaded.body);
+    assert(mmm_signature_store(1, &loaded));
+    assert(mmm_signature_load(1, &loaded) && !*loaded.body);
+}
+
+static void mmm_names_and_order(void) {
+    sql(MMM_NOTES_SCHEMA);
+    unique_board_names();
 
     uint32_t boards[MMM_SCAN_MAX];
     unsigned count = 99;
@@ -91,13 +105,7 @@ static void mmm_names_and_order(void) {
     puts("PASS: late MMM rule failure and flat scanlist rollback preserve the caller transaction");
     assert(mmm_notes_scanlist_replace(1, NULL, 0, NULL));
     assert(mmm_notes_scan_rules_load(1, &restored) && !restored.count);
-    MmmSignature signature = {.body = "Tester\r\n", .automatic = 1}, loaded;
-    assert(mmm_signature_store(1, &signature));
-    assert(mmm_signature_load(1, &loaded) && loaded.automatic &&
-           !strcmp(loaded.body, signature.body));
-    assert(mmm_signature_load(2, &loaded) && !loaded.automatic && !*loaded.body);
-    assert(mmm_signature_store(1, &loaded));
-    assert(mmm_signature_load(1, &loaded) && !*loaded.body);
+    signature_round_trip();
     assert(mmm_notes_scanlist_load(1, boards, &count) && !count);
     assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL, 1, boards, &count) && count == 3);
     assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL, 1, NULL, 0));
@@ -279,18 +287,7 @@ static void check_member_keys(void) {
     puts("PASS: independent VS cursors, explicit rewind and member setting removal");
 }
 
-int main(void) {
-    assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
-    sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
-    sql(UI_PREFERENCE_SCHEMA);
-    mmm_names_and_order();
-    scan_order_and_rule_delete();
-    check_scan_owners();
-    check_note_text();
-    sql(MEMBER_LOCALE_SCHEMA);
-    malformed_display_settings();
-    check_member_keys();
-    char tag[LOCALE_TAG_SIZE];
+static void language_round_trip(char tag[LOCALE_TAG_SIZE]) {
     assert(member_settings_repository_language_get(1, tag) && !*tag);
     assert(member_settings_repository_language_save(1, "de-AT"));
     assert(!member_settings_repository_language_save(1, "de-at"));
@@ -298,7 +295,9 @@ int main(void) {
     assert(!member_settings_repository_language_save(0, "ja"));
     assert(member_settings_repository_language_get(1, tag) && !strcmp(tag, "de-AT"));
     assert(member_settings_repository_language_get(2, tag) && !*tag);
+}
 
+static void display_settings_round_trip(void) {
     sql(MEMBER_CHARSET_SCHEMA);
     TerminalEncoding encoding;
     assert(member_settings_repository_charset_get(1, &encoding) && encoding == CHARSET_UNSET);
@@ -340,7 +339,9 @@ int main(void) {
     assert(member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_DEFAULT);
     assert(member_settings_repository_charset_get(2, &encoding) && encoding == CHARSET_UTF8);
     puts("PASS: malformed theme and charset rows are not missing preferences");
+}
 
+static void preferred_ui_rollback(void) {
     char profile[32];
     assert(member_settings_repository_ui_get(1, profile) && !*profile);
     assert(member_settings_repository_ui_save(1, "future-ui"));
@@ -353,6 +354,54 @@ int main(void) {
     assert(!member_settings_repository_ui_save(0, "rtbbs"));
     assert(member_settings_repository_ui_save(1, ""));
     assert(member_settings_repository_ui_get(1, profile) && !*profile);
+}
+
+static void read_only_preferences(char tag[LOCALE_TAG_SIZE], unsigned mode, uint64_t stamp) {
+    sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_language_save(1, "ja"));
+    assert(!member_settings_repository_ui_save(1, "mmm"));
+    assert(!member_settings_repository_sequencer_set(1, 3, 30));
+    assert(!member_settings_repository_check_save(1, 3, "", 700));
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    assert(member_settings_repository_language_get(1, tag) && !strcmp(tag, "de-AT"));
+    char saved_ui[32];
+    assert(member_settings_repository_ui_get(1, saved_ui) && !*saved_ui);
+    assert(member_settings_repository_check_get(1, 3, "", &stamp) && stamp == 50);
+    assert(!member_settings_repository_menu_save(1, 0));
+    assert(!member_settings_repository_check_save(1, 0, "2:0", 600));
+    assert(member_settings_repository_menu_get(1, &mode) && mode == 2);
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
+    sql("PRAGMA query_only=OFF");
+}
+
+static void reject_unreadable_preferences(void) {
+    unsigned mode;
+    uint64_t stamp;
+    const char *bad[] = {"-1", "'broken'", "1.5", "NULL"};
+    for (unsigned i = 0; i < 4; i++) {
+        char command[256];
+        snprintf(command, sizeof(command), "UPDATE menu_preferences SET value=%s", bad[i]);
+        sql(command);
+        mode = 99;
+        assert(!member_settings_repository_menu_get(1, &mode) && !mode);
+        if (i < 3) {
+            snprintf(command, sizeof(command), "UPDATE news_scoped SET stamp=%s", bad[i]);
+            sql(command);
+            stamp = 99;
+            assert(!member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
+        }
+    }
+    sql("DROP TABLE news;DROP TABLE menu_preferences");
+    stamp = 99;
+    assert(!member_settings_repository_check_get(1, 0, "", &stamp) && !stamp);
+    mode = 99;
+    assert(!member_settings_repository_menu_get(1, &mode) && !mode);
+    features_broken = 1;
+    assert(!member_settings_repository_ready());
+    assert(!member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
+}
+
+static void menu_and_checkpoints(char tag[LOCALE_TAG_SIZE]) {
     unsigned mode = 99;
     uint64_t stamp = 99;
     assert(member_settings_repository_menu_get(1, &mode) && mode == 1);
@@ -399,43 +448,28 @@ int main(void) {
     assert(member_settings_repository_menu_get(1, &mode) && mode == 2);
     assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
     puts("PASS: monotonic/idempotent commits, SQLite integer bounds and rollback preservation");
-    sql("PRAGMA query_only=ON");
-    assert(!member_settings_repository_language_save(1, "ja"));
-    assert(!member_settings_repository_ui_save(1, "mmm"));
-    assert(!member_settings_repository_sequencer_set(1, 3, 30));
-    assert(!member_settings_repository_check_save(1, 3, "", 700));
-    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
-    assert(member_settings_repository_language_get(1, tag) && !strcmp(tag, "de-AT"));
-    char saved_ui[32];
-    assert(member_settings_repository_ui_get(1, saved_ui) && !*saved_ui);
-    assert(member_settings_repository_check_get(1, 3, "", &stamp) && stamp == 50);
-    assert(!member_settings_repository_menu_save(1, 0));
-    assert(!member_settings_repository_check_save(1, 0, "2:0", 600));
-    assert(member_settings_repository_menu_get(1, &mode) && mode == 2);
-    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
-    sql("PRAGMA query_only=OFF");
-    const char *bad[] = {"-1", "'broken'", "1.5", "NULL"};
-    for (unsigned i = 0; i < 4; i++) {
-        char command[256];
-        snprintf(command, sizeof(command), "UPDATE menu_preferences SET value=%s", bad[i]);
-        sql(command);
-        mode = 99;
-        assert(!member_settings_repository_menu_get(1, &mode) && !mode);
-        if (i < 3) {
-            snprintf(command, sizeof(command), "UPDATE news_scoped SET stamp=%s", bad[i]);
-            sql(command);
-            stamp = 99;
-            assert(!member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
-        }
-    }
-    sql("DROP TABLE news;DROP TABLE menu_preferences");
-    stamp = 99;
-    assert(!member_settings_repository_check_get(1, 0, "", &stamp) && !stamp);
-    mode = 99;
-    assert(!member_settings_repository_menu_get(1, &mode) && !mode);
-    features_broken = 1;
-    assert(!member_settings_repository_ready());
-    assert(!member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
+    read_only_preferences(tag, mode, stamp);
+    reject_unreadable_preferences();
+}
+
+int main(void) {
+    assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
+    sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
+    sql(UI_PREFERENCE_SCHEMA);
+    mmm_names_and_order();
+    scan_order_and_rule_delete();
+    check_scan_owners();
+    check_note_text();
+    sql(MEMBER_LOCALE_SCHEMA);
+    malformed_display_settings();
+    check_member_keys();
+    char tag[LOCALE_TAG_SIZE];
+    language_round_trip(tag);
+
+    display_settings_round_trip();
+
+    preferred_ui_rollback();
+    menu_and_checkpoints(tag);
     assert(sqlite3_next_stmt(features_db, NULL) == NULL);
     assert(sqlite3_close(features_db) == SQLITE_OK);
     features_db = NULL;
