@@ -115,10 +115,29 @@ static int link_decode(const char *in, char *out, size_t capacity) {
     return ok;
 }
 
-/* Split in place, keeping empty fields. The caller clears partial output on failure. */
-static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacity) {
-    enum { APPLY_FIELDS = 9 };
-    char *fields[APPLY_FIELDS + 1];
+/* The wire format permits the end cursor. Zero is a separate literal
+ * only in the parent field of a root article. */
+static int link_cursor(const char *text, uint32_t *value) {
+    const char *end;
+    return decimal_content_prefix(text, value, &end) && !*end;
+}
+
+enum {
+    APPLY_ORIGIN,
+    APPLY_ARTICLE,
+    APPLY_CURSOR,
+    APPLY_PARENT,
+    APPLY_TIME,
+    APPLY_ACTION,
+    APPLY_AUTHOR,
+    APPLY_TITLE,
+    APPLY_BODY,
+    APPLY_FIELDS
+};
+
+/* Borrow fields in place, including empty ones. Reserve one extra slot
+ * to detect excess arguments without accepting a truncated request. */
+static int split_apply(char *at, const char *fields[APPLY_FIELDS + 1]) {
     unsigned count = 0;
     while (at && count <= APPLY_FIELDS) {
         fields[count++] = at;
@@ -128,30 +147,42 @@ static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacit
         }
         at = space;
     }
-    if (count != APPLY_FIELDS || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
-        !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64)) {
+    return count == APPLY_FIELDS;
+}
+
+static int apply_metadata(const char *const *fields, LinkWireRequest *q) {
+    if (!hex_lower_valid_field(fields[APPLY_ORIGIN], 64) ||
+        !hex_lower_valid_field(fields[APPLY_ARTICLE], 64)) {
         return 0;
     }
-    strcpy(q->origin, fields[0]);
-    strcpy(q->article, fields[1]);
-    const char *end;
-    if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
+    strcpy(q->origin, fields[APPLY_ORIGIN]);
+    strcpy(q->article, fields[APPLY_ARTICLE]);
+    if (!link_cursor(fields[APPLY_CURSOR], &q->cursor) ||
+        (strcmp(fields[APPLY_PARENT], "0") && !link_cursor(fields[APPLY_PARENT], &q->parent))) {
         return 0;
     }
-    if (strcmp(fields[3], "0") && (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
+    if (strlen(fields[APPLY_TIME]) > 12) {
         return 0;
     }
-    if (strlen(fields[4]) > 12) {
+    const char *end = decimal_prefix64(fields[APPLY_TIME], 1, 253402300799ULL, &q->timestamp);
+    const char *action = fields[APPLY_ACTION];
+    if (!end || *end || strlen(action) != 1 || !strchr("PTDCW", action[0])) {
         return 0;
     }
-    end = decimal_prefix64(fields[4], 1, 253402300799ULL, &q->timestamp);
-    if (!end || *end || strlen(fields[5]) != 1 || !strchr("PTDCW", fields[5][0])) {
+    q->action = action[0];
+    return 1;
+}
+
+/* Decode into caller-owned buffers only after checking the complete header.
+ * link_wire_parse clears partial results on every failure. */
+static int link_apply(char *at, LinkWireRequest *q, char *output, size_t capacity) {
+    const char *fields[APPLY_FIELDS + 1];
+    if (!split_apply(at, fields) || !apply_metadata(fields, q)) {
         return 0;
     }
-    q->action = fields[5][0];
-    if (!link_decode(fields[6], q->author, sizeof(q->author)) ||
-        !link_decode(fields[7], q->title, sizeof(q->title)) ||
-        !link_decode(fields[8], output, capacity)) {
+    if (!link_decode(fields[APPLY_AUTHOR], q->author, sizeof(q->author)) ||
+        !link_decode(fields[APPLY_TITLE], q->title, sizeof(q->title)) ||
+        !link_decode(fields[APPLY_BODY], output, capacity)) {
         return 0;
     }
     if (!bounded_text_line(q->author, sizeof(q->author) - 1) ||
@@ -182,11 +213,8 @@ int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacit
         if (sscanf(args, "%64s %64s %c", q->origin, q->article, &extra) != 2) {
             goto bad;
         }
-    } else {
-        const char *end;
-        if (!decimal_content_prefix(args, &q->cursor, &end) || *end) {
-            goto bad;
-        }
+    } else if (!link_cursor(args, &q->cursor)) {
+        goto bad;
     }
     return 1;
 bad:
