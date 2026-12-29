@@ -201,7 +201,7 @@
   "src/authentication_core.c": "29c1e5b73e0b6285d3e0e7745a8c5d61b63244ec1e6d1b3b4050d9dd6dbbe228",
   "src/authentication_form.c": "95d220572c2eec3463b34dc941ad4d79be84fc3e293f43589a5dfbef79e95cf2",
   "help/en/account.txt": "fc48c2bf79fa91a7c1c38b56f72dff8dc66c9c39220e4c9cb164f5f897ecc1a3",
-  "src/link_core.c": "2df21caf3ee29fe2d804e949c8d92ab54ccda1fc89e58f71e45c3c75596db161",
+  "src/link_core.c": "22238b0f9b2558189913b64abd0ee949df440d6795430eeb137472a0ca00c96d",
   "src/link_core.h": "b288d63c3e17af67240f16896ce4b99b43b7da165885d65b99268767dfc1a857",
   "src/link_repository.h": "b96c018f74432242c7bc82db181e9799f58843dba283fbd9c67256a8094b6a45",
   "help/en/admin.txt": "4cc0374cbe126f84a5cf08567361ff1b03fa2306f50c1a455f8edab08f1fa892",
