@@ -339,7 +339,7 @@
   "scripts/door_broker.py": "5a5411c519369e202446febfc3b30d6683886ac2089572be534a675becdf768d",
   "scripts/door_broker_core.py": "42bf25eb7d6904cc93e7e89e9b10d61674c5e3d774576c189723b86d12870230",
   "scripts/door_auth_client.py": "f94624ec41b1e839d5e36b00523668cc20475f1a01ecd5e648b677e9f3f5d433",
-  "scripts/door_isolation.py": "e5ef0ec59b83fca557394911d915400b2989d1ef4eb86ae338562031883a698d",
+  "scripts/door_isolation.py": "8177e928cd5f1e8e744c78cdef4f4f654d5a427a8747d2f537ac55ab9bdbd6a6",
   "scripts/door_processes.py": "c0f65b720590726b13467211d2226e4b2415d45d8d45b0f46ce010c4e38ededa",
   "src/door_handoff.inc": "b5162ba44a32a6dbca2082608c30fec5961d13439ea44650689cf6c3ea56adc2",
   "src/door_isolation.inc": "d4621af684f9fcb521c70486f63fa430afe725c2b6f20095e7f7428adaa4a767",
