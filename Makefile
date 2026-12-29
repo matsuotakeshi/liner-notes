@@ -1169,7 +1169,7 @@ test-big-model: test-big-model-input runtime vaultctl dbconvert liner-notes-door
 	$(PYTHON) tests/test_big_model_ui.py ./runtime ./vaultctl ./dbconvert
 	$(PYTHON) tests/test_big_model_menu_layout.py ./runtime
 
-test-big-model-input: tests/test_big_model_input.c src/big_model_input.c src/big_model_input.h src/chat_core.c src/date_filter.h
+test-big-model-input: tests/test_big_model_input.c src/big_model_input.c src/big_model_input.h src/chat_core.c src/date_filter.h src/date_display.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_big_model_input.c src/big_model_input.c src/chat_core.c -o test-big-model-input
 	./test-big-model-input
 .PHONY: test-ktbbs test-ktbbs-input

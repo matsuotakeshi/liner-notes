@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "big_model_input.h"
 #include "chat_core.h"
+#include "date_display.h"
 #include "date_filter.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -37,18 +38,10 @@ int big_model_telegram_valid(const char *text) {
 void big_model_article_time(uint64_t timestamp, char date[9], char clock[9]) {
     memcpy(date, "--/--/--", 9);
     memcpy(clock, "--:--:--", 9);
-    time_t when = (time_t)timestamp;
     struct tm civil;
-    if (timestamp && when >= 0 && (uint64_t)when == timestamp) {
-#ifdef _WIN32
-        int valid = localtime_s(&civil, &when) == 0;
-#else
-        int valid = localtime_r(&when, &civil) != NULL;
-#endif
-        if (valid) {
-            strftime(date, 9, "%y-%m-%d", &civil);
-            strftime(clock, 9, "%H:%M:%S", &civil);
-        }
+    if (date_display_known(timestamp, &civil)) {
+        strftime(date, 9, "%y-%m-%d", &civil);
+        strftime(clock, 9, "%H:%M:%S", &civil);
     }
 }
 
