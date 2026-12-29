@@ -243,36 +243,60 @@ static int color(DisplayParser *parser, unsigned code) {
     return append(parser, escape, (size_t)n);
 }
 
+typedef enum {
+    EFFECT_RESET,
+    EFFECT_BOLD,
+    EFFECT_ATTRIBUTE,
+    EFFECT_CLEAR,
+    EFFECT_ERASE_LINE
+} AnsiEffect;
+
+/* Apply capability checks before changing either the column or the reset obligation. */
+static int emit_ansi(DisplayParser *parser, AnsiEffect effect, const char *escape) {
+    if (!parser->caps.ansi || !parser->visible) {
+        return 1;
+    }
+    if (parser->caps.ansi == DISPLAY_ANSI_BOLD_ONLY && effect != EFFECT_BOLD &&
+        !(effect == EFFECT_RESET && parser->attributes)) {
+        return 1;
+    }
+    switch (effect) {
+    case EFFECT_RESET:
+        if (!parser->attributes && parser->caps.palette && parser->caps.palette->monochrome) {
+            return 1;
+        }
+        parser->attributes = 0;
+        break;
+    case EFFECT_BOLD:
+    case EFFECT_ATTRIBUTE:
+        parser->attributes = 1;
+        break;
+    case EFFECT_CLEAR:
+        parser->column = 0;
+        break;
+    case EFFECT_ERASE_LINE:
+        break;
+    }
+    return append(parser, escape, strlen(escape));
+}
+
 static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
     static const struct {
         const char *name, *escape;
-        int effect;
-    } ansi[] = {{"RESET", "\033[0m", -1},    {"BOLD", "\033[1m", 1},
-                {"UNDERLINE", "\033[4m", 1}, {"BLINK", "\033[5m", 1},
-                {"REVERSE", "\033[7m", 1},   {"CLEAR", "\033[2J\033[H", 0},
-                {"ERASE_LINE", "\033[2K", 0}};
+        AnsiEffect effect;
+    } ansi[] = {
+        {"RESET", "\033[0m", EFFECT_RESET},
+        {"BOLD", "\033[1m", EFFECT_BOLD},
+        {"UNDERLINE", "\033[4m", EFFECT_ATTRIBUTE},
+        {"BLINK", "\033[5m", EFFECT_ATTRIBUTE},
+        {"REVERSE", "\033[7m", EFFECT_ATTRIBUTE},
+        {"CLEAR", "\033[2J\033[H", EFFECT_CLEAR},
+        {"ERASE_LINE", "\033[2K", EFFECT_ERASE_LINE},
+    };
     for (size_t i = 0; i < sizeof(ansi) / sizeof(*ansi); i++) {
-        if (!equals(key, size, ansi[i].name)) {
-            continue;
+        if (equals(key, size, ansi[i].name)) {
+            return emit_ansi(parser, ansi[i].effect, ansi[i].escape);
         }
-        if (!parser->caps.ansi || !parser->visible) {
-            return 1;
-        }
-        if (parser->caps.ansi == DISPLAY_ANSI_BOLD_ONLY && !equals(key, size, "BOLD") &&
-            !(ansi[i].effect < 0 && parser->attributes)) {
-            return 1;
-        }
-        if (ansi[i].effect < 0 && !parser->attributes && parser->caps.palette &&
-            parser->caps.palette->monochrome) {
-            return 1;
-        }
-        if (ansi[i].effect) {
-            parser->attributes = ansi[i].effect > 0;
-        }
-        if (equals(key, size, "CLEAR")) {
-            parser->column = 0;
-        }
-        return append(parser, ansi[i].escape, strlen(ansi[i].escape));
     }
     static const char *const colors[] = {"BLACK", "RED",     "GREEN", "YELLOW",
                                          "BLUE",  "MAGENTA", "CYAN",  "WHITE"};
