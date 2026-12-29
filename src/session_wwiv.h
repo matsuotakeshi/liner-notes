@@ -80,6 +80,19 @@ void wwiv_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void wwiv_board(Session *);
 void wwiv_refresh(Session *);
 int wwiv_keep_board(const Session *);
+
+/** Return nonzero when the BBS command selects a read, scan, post or withdrawal. */
+int wwiv_reader_command(Session *s, WwivCommand command);
+/** Handle a line on an active title, article or news screen. */
+void wwiv_reading_line(Session *s, WwivCommand command);
+/** Answer WWIV_PAGE_MORE or WWIV_SEARCH using the original, borrowed search text. */
+void wwiv_reader_answer(Session *s, WwivCommand command, const char *line);
+/** Use the borrowed list to start a pending scan or display the member's choices. */
+void wwiv_scan_targets(Session *s, const MmmScanList *list);
+/** Consume reader completions, including errors. Return zero for unrelated jobs.
+ * The result is borrowed for this call only. */
+int wwiv_reader_result(Session *s, MmmJob job, SessionResultView result);
+
 void wwiv_pds_line(Session *, WwivCommand);
 void wwiv_pds_menu(Session *);
 void wwiv_pds_result(Session *, MmmJob, const OperationResult *, SessionResultView);
