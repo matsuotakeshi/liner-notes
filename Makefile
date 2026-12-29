@@ -888,7 +888,7 @@ test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/class
 check: test-terminal-policy
 
 # Shared command words and decimal input for arguments, cursors and vault filenames.
-test-mmm-numbers test-mmm-input test-vs-input: src/command_word.h
+test-ktbbs-input test-mmm-numbers test-mmm-input test-vs-input: src/command_word.h
 runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input test-net-cock-input test-board-wani: src/command_word.h
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
 runtime test-adapters test-connector-protocol test-member-core memberctl: src/member_login.h
@@ -897,6 +897,7 @@ memberctl: src/hex_lower.h src/journal_retention.h
 vaultctl test-vault-core test-upload-core test-transfer-connector test-vault-publication: src/decimal_input.h src/content_limits.h
 test-userlog test-stage61-userlog test-download-store: src/decimal_input.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
+test-ktbbs-input test-vs-input: src/decimal_input.h src/content_limits.h
 
 # Connector wire parsing and typed state snapshot (no Session/store dependency).
 runtime test-adapters: src/connector_protocol.h

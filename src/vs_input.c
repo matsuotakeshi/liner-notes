@@ -1,5 +1,6 @@
 #include "vs_input.h"
 #include "command_word.h"
+#include "decimal_input.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -97,6 +98,11 @@ static int token(const char **p, char *out, size_t capacity) {
     return 1;
 }
 
+/* A reply can omit its title only when the final confirmation is all that remains. */
+static int direct_confirmation(const char *text) {
+    return command_ascii_upper((unsigned char)text[0]) == 'Y' && text[1] == 0;
+}
+
 VsDirect vs_direct(const char *line) {
     VsDirect out = {0};
     const unsigned char *command = (const unsigned char *)line + strspn(line, " \t");
@@ -127,23 +133,14 @@ VsDirect vs_direct(const char *line) {
         if (!token(&p, id, sizeof(id))) {
             return out;
         }
-        for (const char *d = id; *d; d++) {
-            if (*d < '0' || *d > '9' || out.parent > (2147483646u - (unsigned)(*d - '0')) / 10) {
-                return (VsDirect){0};
-            }
-            out.parent = out.parent * 10 + (unsigned)(*d - '0');
-        }
-        if (!out.parent) {
+        if (!decimal_bounded_field(id, 1, CONTENT_ID_MAX, &out.parent)) {
             return (VsDirect){0};
         }
-        if (!(command_ascii_upper((unsigned char)p[0]) == 'Y' && p[1] == 0) &&
-            !token(&p, out.title, sizeof(out.title))) {
-            return (VsDirect){0};
-        }
-    } else if (!token(&p, out.title, sizeof(out.title))) {
+    }
+    if ((key == 'W' || !direct_confirmation(p)) && !token(&p, out.title, sizeof(out.title))) {
         return (VsDirect){0};
     }
-    if (command_ascii_upper((unsigned char)*p) != 'Y' || p[1]) {
+    if (!direct_confirmation(p)) {
         return (VsDirect){0};
     }
     out.kind = key == 'W' ? VS_DIRECT_BASE : VS_DIRECT_REPLY;
