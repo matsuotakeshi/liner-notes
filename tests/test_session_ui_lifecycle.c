@@ -40,9 +40,9 @@ static void enter(Session *s, int initial, int menu, Language language) {
 static void cleanup(Session *s, int reason, int notify) {
     (void)notify;
     assert(s->ui_binding.state);
-    if (reason == 2)
+    if (reason == 2) {
         discarded++;
-    else if (reason == 1) {
+    } else if (reason == 1) {
         assert(!s->core.user && s->core.closing);
         revoked++;
     }
@@ -148,8 +148,9 @@ static void result(Session *s, const OperationResult *r, SessionResultView view,
                    int cancelled) {
     (void)cancelled;
     assert(s->core.now == now && !s->core.pending);
-    if (r->auth > 0)
+    if (r->auth > 0) {
         assert(s->core.user == (uint32_t)r->auth && s->core.user_epoch == r->user_epoch);
+    }
     assert(view.status == SESSION_RESULT_OK);
     delivered++;
 }
@@ -187,8 +188,9 @@ static const char *test_source(const Session *s, size_t *size) {
     return "a\0b";
 }
 static int receive_personal(Session *s, const char *text, size_t size) {
-    if (size >= sizeof(state(s)->draft))
+    if (size >= sizeof(state(s)->draft)) {
         return 0;
+    }
     memcpy(state(s)->draft, text, size);
     state(s)->draft[size] = 0;
     return 1;
@@ -200,8 +202,9 @@ static int notice(const Session *s, SessionNotice kind, unsigned number, uint64_
     (void)number;
     (void)bytes;
     (void)total;
-    if (size < 5)
+    if (size < 5) {
         return 0;
+    }
     strcpy(out, "test");
     return 1;
 }
@@ -358,8 +361,9 @@ typedef struct {
 } Captured;
 static int capture(void *context, const char *text, size_t size) {
     Captured *output = context;
-    if (size >= sizeof(output->text) - output->length)
+    if (size >= sizeof(output->text) - output->length) {
         return 0;
+    }
     memcpy(output->text + output->length, text, size);
     output->length += size;
     output->text[output->length] = 0;
@@ -712,11 +716,13 @@ static void registration_limits(SessionIO io) {
     session_ui_list_choices(&s, 1);
     assert(!strstr(output.text, last) && !strstr(output.text, "UI RESET"));
     s.ui_binding.config.policy = SESSION_UI_ALL;
-    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
         assert(session_ui_select(&s, names[i]) == SESSION_UI_SELECTED);
+    }
     session_dispose(&s);
-    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
         assert(!s.ui_binding.states[i]);
+    }
 
     restore_last_profile(&s, io, &config, names[15]);
 
@@ -1065,8 +1071,9 @@ static void check_logout_and_teardown(Session *s, ChatEvent *event) {
     assert(!s->core.user && s->core.closing && !s->ui_binding.states[0] && revoked == 1);
     session_dispose(s);
     assert(!s->ui_binding.state && !s->ui_binding.active && cleaned == 6);
-    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
         assert(!s->ui_binding.states[i]);
+    }
     session_dispose(s);
     assert(cleaned == 6); /* idempotent teardown */
 }
