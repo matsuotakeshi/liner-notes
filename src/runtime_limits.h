@@ -11,8 +11,9 @@ static inline uint64_t ln_limit_default(const char *name, uint64_t maximum, uint
     char key[80];
     snprintf(key, sizeof(key), "LINER_LIMIT_%s", name);
     const char *v = getenv(key);
-    if (!v || !*v)
+    if (!v || !*v) {
         return fallback;
+    }
     char *end;
     unsigned long long n = strtoull(v, &end, 10);
     return !*end && n && n <= maximum ? (uint64_t)n : fallback;
@@ -44,8 +45,9 @@ static inline int ln_limits_load(const char *path) {
                   {"batch_files", "BATCH_FILES", BATCH_CAPACITY},
                   {"batch_bytes", "BATCH_BYTES", VAULT_BATCH_BYTES}};
     FILE *f = fopen(path, "r");
-    if (!f)
+    if (!f) {
         return 0;
+    }
     char line[256];
     unsigned seen = 0;
     int ok = 1;
@@ -56,8 +58,9 @@ static inline int ln_limits_load(const char *path) {
             break;
         }
         line[n] = 0;
-        if (!*line || *line == '#')
+        if (!*line || *line == '#') {
             continue;
+        }
         char *sep = strchr(line, '=');
         if (!sep) {
             ok = 0;
@@ -65,9 +68,11 @@ static inline int ln_limits_load(const char *path) {
         }
         *sep++ = 0;
         unsigned i;
-        for (i = 0; i < sizeof(fields) / sizeof(*fields); i++)
-            if (!strcmp(line, fields[i].key))
+        for (i = 0; i < sizeof(fields) / sizeof(*fields); i++) {
+            if (!strcmp(line, fields[i].key)) {
                 break;
+            }
+        }
         if (i == sizeof(fields) / sizeof(*fields) || (seen & (1u << i)) || !*sep ||
             strspn(sep, "0123456789") != strlen(sep)) {
             ok = 0;
@@ -82,18 +87,22 @@ static inline int ln_limits_load(const char *path) {
         char key[80];
         snprintf(key, sizeof(key), "LINER_LIMIT_%s", fields[i].env);
 #ifdef _WIN32
-        if (_putenv_s(key, sep))
+        if (_putenv_s(key, sep)) {
             ok = 0;
+        }
 #else
-        if (setenv(key, sep, 1))
+        if (setenv(key, sep, 1)) {
             ok = 0;
+        }
 #endif
         seen |= 1u << i;
     }
-    if (ferror(f))
+    if (ferror(f)) {
         ok = 0;
-    if (fclose(f))
+    }
+    if (fclose(f)) {
         ok = 0;
+    }
     return ok;
 }
 #endif
