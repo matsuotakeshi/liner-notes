@@ -303,6 +303,76 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(list(self.spool.glob('upload-*')))
         self.bridge.exchange.assert_not_awaited()
 
+    async def test_upload_resume_rejects_unmatched_or_cancelled_state_before_sending(self):
+        headers = {**await self.upload_headers(), 'X-Upload-Resume': '7'}
+        state = dict(id=7, state='ACTIVE', received=2, size=4, sha256=hashlib.sha256(b'data').hexdigest())
+        self.bridge.state['core_session_controls'] = 1
+        self.bridge.exchange = AsyncMock()
+        for mismatch in (
+            {'id': 8},
+            {'state': 'CANCELLED'},
+            {'received': -1},
+            {'received': 5},
+            {'size': 3},
+            {'sha256': '0' * 64},
+        ):
+            with self.subTest(mismatch=mismatch):
+                self.bridge.view = AsyncMock(return_value={'data': {'upload': {**state, **mismatch}}})
+                response = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+                self.bridge.view.assert_awaited_once_with('upload_status', 7, 0)
+                self.assertEqual(response.status, 409)
+                payload = await response.json()
+                self.assertEqual(payload['error'], 'Resume file differs or upload was cancelled')
+                self.assertEqual((payload['phase'], payload['resume_id'], payload['sent']), ('waiting', 0, 0))
+        self.bridge.exchange.assert_not_awaited()
+        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+
+    async def test_mail_resume_uses_confirmed_offset_then_recovers_committed_receipt(self):
+        headers = {**await self.upload_headers(), 'X-Upload-Resume': '7'}
+        digest = hashlib.sha256(b'data').hexdigest()
+        path = '/notes/api/upload?kind=mail'
+        self.bridge.exchange = AsyncMock(
+            side_effect=[
+                {'text': f'UPLOADSTATUS 7 ACTIVE 2 4 {digest}\r\n'},
+                {'text': 'RECEIVED 7 4'},
+                {'text': f'UPLOADED 8 4 {digest}'},
+            ]
+        )
+        failed = await self.client.post(path, headers=headers, data=b'data')
+        self.assertEqual(failed.status, 409)
+        self.assertEqual((await failed.json())['resume_id'], 7)
+        self.assertEqual(
+            [item.args[0] for item in self.bridge.exchange.await_args_list],
+            ['MFILESTATUS 7', 'MFILEPUT 7 2 dGE=', 'MFILEFINISH 7'],
+        )
+        records = await self.client.get('/notes/api/resumes', headers=headers)
+        self.assertEqual([row['id'] for row in (await records.json())['uploads']], [7])
+
+        committed = dict(id=7, state='COMMITTED', received=4, size=4, sha256=digest)
+        self.bridge.state['core_session_controls'] = 1
+        self.bridge.view = AsyncMock(return_value={'data': {'upload': committed}})
+        self.bridge.exchange = AsyncMock()
+        recovered = await self.client.post(path, headers=headers, data=b'data')
+        self.assertEqual(recovered.status, 200)
+        self.assertEqual(
+            await recovered.json(), dict(id=7, size=4, sha256=digest, already_committed=True)
+        )
+        self.bridge.view.assert_awaited_once_with('mail_upload', 7, 0)
+        self.bridge.exchange.assert_not_awaited()
+        records = await self.client.get('/notes/api/resumes', headers=headers)
+        self.assertEqual((await records.json())['uploads'], [])
+        self.assertFalse(list(self.spool.glob('upload-*')))
+
+    async def test_legacy_resume_requires_the_requested_id(self):
+        headers = {**await self.upload_headers(), 'X-Upload-Resume': '7'}
+        reply = f'UPLOADSTATUS 77 ACTIVE 0 4 {hashlib.sha256(b"data").hexdigest()}'
+        self.bridge.exchange = AsyncMock(return_value={'text': reply + '\r\n'})
+        response = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+        self.assertEqual(response.status, 409)
+        self.assertEqual((await response.json())['error'], reply)
+        self.bridge.exchange.assert_awaited_once_with('FILESTATUS 7')
+
     async def test_upload_routes_and_commit_receipt(self):
         self.install_dialogue()
         reply = await self.auth()
