@@ -737,6 +737,18 @@ class Doctor:
         )
         if self.system not in {'FreeBSD', 'Linux', 'SunOS'}:
             self.add('config', 'unsupported', 'warning')
+        self._check_program_version()
+        self._check_package_version()
+        binary = self.path(self.program)
+        self._check_elf_dependencies(binary)
+        self._check_running_program(binary)
+        self.listener('config', 'core', self.core.get('port', 2222))
+        self._check_config_files()
+        if 'web' in self.enabled:
+            self.check_web()
+
+    def _check_program_version(self):
+        """Inspect the configured binary and systemd path without starting the program."""
         self.item('config', self.program, executable=True)
         try:
             binary_data = self.read(self.program, 16777216)
@@ -780,6 +792,8 @@ class Doctor:
                 self.program,
                 detail='systemd ExecStart differs; use --program for an intentional override',
             )
+
+    def _check_package_version(self):
         for name in ('openssl', 'sqlite3'):
             self.add('config', 'ok', detail=name + ' (Python runtime)')
         for tool, args in [
@@ -798,7 +812,9 @@ class Doctor:
                 'warning',
                 detail='package version unavailable; executable is not run',
             )
-        binary = self.path(self.program)
+
+    def _check_elf_dependencies(self, binary):
+        """Report dependencies from the dynamic section and loader cache without ldd."""
         result = self.command('readelf', ['-d', str(binary)]) if binary.is_file() else None
         if result and result[0] == 0:
             needed = re.findall(r'\(NEEDED\).*?\[([A-Za-z0-9_.+\-]+)\]', result[1])
@@ -828,6 +844,8 @@ class Doctor:
                 location=self.program,
                 detail='ELF dependencies inspected without ldd or executing the binary; custom loader paths may need review',
             )
+
+    def _check_running_program(self, binary):
         pid = self.pid.get('core')
         if pid and self.system == 'Linux' and not self.staged:
             try:
@@ -852,7 +870,8 @@ class Doctor:
                 self.add('config', 'mismatch', 'error', self.program)
             else:
                 self.add('config', 'ok', location=self.program, detail='running executable matches')
-        self.listener('config', 'core', self.core.get('port', 2222))
+
+    def _check_config_files(self):
         for field in ('limits', 'menu-dir', 'help-dir', 'admins', 'link-accounts'):
             value = self.core.get(field)
             if value:
@@ -871,8 +890,6 @@ class Doctor:
                 )
             except (ValueError, UnicodeError, OSError):
                 self.add('config', 'syntax', 'error', self.core['admins'])
-        if 'web' in self.enabled:
-            self.check_web()
 
     def check_limits(self, value):
         maxima = dict(
