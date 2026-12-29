@@ -1586,99 +1586,11 @@ class Doctor:
             for line in lines:
                 if not line or line.startswith('#'):
                     continue
-                parts = line.split('|')
-                if len(parts) not in (6, 7, 8) or len(line.encode()) >= 4095 or len(ids) >= 32:
-                    raise ValueError('door syntax')
-                ident, level, seconds, exe, directory, title = parts[:6]
-                if (
-                    not all(x.isdigit() for x in (ident, level, seconds))
-                    or not 1 <= int(ident) <= 86400
-                    or not 0 <= int(level) <= 5
-                    or not 1 <= int(seconds) <= 86400
-                    or int(ident) in ids
-                ):
-                    raise ValueError('door numbers')
-                ids.add(int(ident))
-                if (
-                    not title
-                    or len(title.encode()) > 160
-                    or any(ord(c) < 32 or ord(c) == 127 for c in title)
-                ):
-                    raise ValueError('door title')
+                parts = self._door_fields(line, ids)
                 if len(parts) == 8:
-                    slots = re.fullmatch(r'none:([1-9][0-9]{0,2})', parts[6])
-                    if (
-                        int(ident) != 26
-                        or (exe, directory) != ('-', '-')
-                        or not slots
-                        or int(slots[1]) > 256
-                        or parts[7] != 'route=areapc88'
-                    ):
-                        raise ValueError('AREA-PC88 route')
-                    self.add(
-                        'doors',
-                        'limited',
-                        'warning',
-                        file,
-                        detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately',
-                    )
-                    continue
-                if (
-                    not PurePosixPath(exe).is_absolute()
-                    or not PurePosixPath(directory).is_absolute()
-                    or len(exe.encode()) > 1023
-                    or len(directory.encode()) > 1023
-                ):
-                    raise ValueError('door fields')
-                drop, slots = 'none', 0
-                if len(parts) == 7:
-                    match = re.fullmatch(r'(none|dorinfo1):([1-9][0-9]*)', parts[6])
-                    if not match or not 1 <= int(match[2]) <= 32:
-                        raise ValueError('slots')
-                    drop, slots = match[1], int(match[2])
-                executable_ok = self.item('doors', exe, user=door_user, executable=True)
-                self.item('doors', directory, user=door_user, directory=True, writable=True)
-                if self.user == 'root':
-                    self.add(
-                        'doors',
-                        'permission',
-                        'error',
-                        file,
-                        detail='runtime refuses Door execution as root',
-                    )
-                try:
-                    if not executable_ok:
-                        continue
-                    with open_regular(self.path(exe)) as stream:
-                        first = stream.readline(4096)
-                    if first.startswith(b'#!'):
-                        interpreter = first[2:].decode().strip().split()[0]
-                        self.item('doors', interpreter, user=door_user, executable=True)
-                    if PurePosixPath(exe).name == 'door_clans.sh':
-                        for name in ('clans', 'clans.cfg'):
-                            self.item(
-                                'doors',
-                                str(PurePosixPath(directory) / name),
-                                user=door_user,
-                                executable=name == 'clans',
-                            )
-                        if drop != 'dorinfo1' or not slots:
-                            self.add(
-                                'doors',
-                                'syntax',
-                                'error',
-                                file,
-                                detail='Clans wrapper requires dorinfo1 and a slot',
-                            )
-                    self.add(
-                        'doors',
-                        'limited',
-                        'warning',
-                        location=exe,
-                        detail=f'drop={drop}; slots={slots}; external game/runtime dependencies require operator review; not executed',
-                    )
-                except (UnicodeError, ValueError):
-                    self.add('doors', 'limited', 'warning', exe)
+                    self._check_area_route(file, parts)
+                else:
+                    self._check_local_door(file, parts, door_user)
             self.add(
                 'doors',
                 'ok',
@@ -1689,6 +1601,109 @@ class Doctor:
             self.add('doors', 'syntax', 'error', file)
         except OSError:
             self.add('doors', 'unreadable', 'error', file)
+
+    @staticmethod
+    def _door_fields(line, ids):
+        """Validate the common catalog columns and reserve the numeric ID for this scan."""
+        parts = line.split('|')
+        if len(parts) not in (6, 7, 8) or len(line.encode()) >= 4095 or len(ids) >= 32:
+            raise ValueError('door syntax')
+        ident, level, seconds, _, _, title = parts[:6]
+        if (
+            not all(x.isdigit() for x in (ident, level, seconds))
+            or not 1 <= int(ident) <= 86400
+            or not 0 <= int(level) <= 5
+            or not 1 <= int(seconds) <= 86400
+            or int(ident) in ids
+        ):
+            raise ValueError('door numbers')
+        ids.add(int(ident))
+        if (
+            not title
+            or len(title.encode()) > 160
+            or any(ord(c) < 32 or ord(c) == 127 for c in title)
+        ):
+            raise ValueError('door title')
+        return parts
+
+    def _check_area_route(self, file, parts):
+        """A dedicated service route has no local executable to inspect."""
+        ident, exe, directory = parts[0], parts[3], parts[4]
+        slots = re.fullmatch(r'none:([1-9][0-9]{0,2})', parts[6])
+        if (
+            int(ident) != 26
+            or (exe, directory) != ('-', '-')
+            or not slots
+            or int(slots[1]) > 256
+            or parts[7] != 'route=areapc88'
+        ):
+            raise ValueError('AREA-PC88 route')
+        self.add(
+            'doors',
+            'limited',
+            'warning',
+            file,
+            detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately',
+        )
+
+    def _check_local_door(self, file, parts, door_user):
+        exe, directory = parts[3:5]
+        if (
+            not PurePosixPath(exe).is_absolute()
+            or not PurePosixPath(directory).is_absolute()
+            or len(exe.encode()) > 1023
+            or len(directory.encode()) > 1023
+        ):
+            raise ValueError('door fields')
+        drop, slots = 'none', 0
+        if len(parts) == 7:
+            match = re.fullmatch(r'(none|dorinfo1):([1-9][0-9]*)', parts[6])
+            if not match or not 1 <= int(match[2]) <= 32:
+                raise ValueError('slots')
+            drop, slots = match[1], int(match[2])
+        executable_ok = self.item('doors', exe, user=door_user, executable=True)
+        self.item('doors', directory, user=door_user, directory=True, writable=True)
+        if self.user == 'root':
+            self.add(
+                'doors',
+                'permission',
+                'error',
+                file,
+                detail='runtime refuses Door execution as root',
+            )
+        try:
+            if not executable_ok:
+                return
+            with open_regular(self.path(exe)) as stream:
+                first = stream.readline(4096)
+            if first.startswith(b'#!'):
+                interpreter = first[2:].decode().strip().split()[0]
+                self.item('doors', interpreter, user=door_user, executable=True)
+            if PurePosixPath(exe).name == 'door_clans.sh':
+                for name in ('clans', 'clans.cfg'):
+                    self.item(
+                        'doors',
+                        str(PurePosixPath(directory) / name),
+                        user=door_user,
+                        executable=name == 'clans',
+                    )
+                if drop != 'dorinfo1' or not slots:
+                    self.add(
+                        'doors',
+                        'syntax',
+                        'error',
+                        file,
+                        detail='Clans wrapper requires dorinfo1 and a slot',
+                    )
+            self.add(
+                'doors',
+                'limited',
+                'warning',
+                location=exe,
+                detail=f'drop={drop}; slots={slots}; external game/runtime dependencies require operator review; not executed',
+            )
+        except (UnicodeError, ValueError):
+            self.add('doors', 'limited', 'warning', exe)
 
     def check_transfers(self):
         helper = self.core.get('zmodem-helper')
