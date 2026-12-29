@@ -190,12 +190,9 @@ static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint
         const char *kind;
         MailListMode mode;
     } lists[] = {
-        {"mail", MAIL_LIST_ALL},
-        {"mail_inbox", MAIL_LIST_INBOX},
-        {"mail_sent", MAIL_LIST_SENT},
-        {"mail_unread", MAIL_LIST_UNREAD},
-        {"mail_search", MAIL_LIST_SEARCH},
-        {"mail_news", MAIL_LIST_NEWS},
+        {"mail", MAIL_LIST_ALL},           {"mail_inbox", MAIL_LIST_INBOX},
+        {"mail_sent", MAIL_LIST_SENT},     {"mail_unread", MAIL_LIST_UNREAD},
+        {"mail_search", MAIL_LIST_SEARCH}, {"mail_news", MAIL_LIST_NEWS},
     };
     q->op = 'm';
     for (size_t i = 0; i < sizeof(lists) / sizeof(*lists); i++) {
