@@ -47,7 +47,9 @@ class SessionIdentity:
                 raise web.HTTPUnauthorized(text='Session changed')
             return reply
         finally:
-            if session.bridge.state.get('user') != session.member and self.sessions.pop(ident, None):
+            if session.bridge.state.get('user') != session.member and self.sessions.pop(
+                ident, None
+            ):
                 await self._close_terminal(session)
                 await session.bridge.close()
 
