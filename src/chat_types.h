@@ -35,7 +35,7 @@ typedef struct {
     int in_chat;              /**< Nonzero while in the public room. */
     char login[33];           /**< Member login. */
     char name[81];            /**< Display name. */
-    char memo[CHAT_MEMO_BYTES + 1];            /**< One-line memo, possibly empty. */
+    char memo[CHAT_MEMO_BYTES + 1]; /**< One-line memo, possibly empty. */
 } ChatPresenceRow;
 
 /** @brief Snapshot in peer slot order. Only rows below count are valid. */
