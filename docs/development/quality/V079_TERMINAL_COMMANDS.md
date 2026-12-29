@@ -412,3 +412,47 @@ Windows UCRT64 で変更前後の既存 12 本
 （editor-interface、editor-core、mmm-input、mmm-numbers、wwiv-input、erika-k-input、terminal-policy、message-flow-core、mail-navigation-core、session-core、form-flow-core、member-fields）が成功した。
 editor-interface は省略範囲、検索語の大文字小文字と先頭空白、行末と挿入位置、
 空文書、不正な行番号・範囲を含む。GCC 16.2 の最適化ビルド、`-fanalyzer` と整形検査も通過した。
+
+## UI 選択・入力エコーと標準画面（2026-12-30）
+
+比較元は `fec67df1`。起動時の設定値、登録順、コマンド、端末の出力仕様に変更はない。
+
+- `91230d96` では、起動時の既定 UI と許可一覧、接続中の選択、数字だけの
+  識別子の完全一致に同じ登録名検索を使う。未登録名には登録数を返す。
+  空項目、重複、未登録名を含む許可一覧は受理せず、既定 UI が許可対象に
+  含まれることも確認してから設定全体を差し替える。数字だけの登録名は
+  メニューの表示番号より優先し、番号に読み替えて許可判定をやり直すことはない。
+- `636a3887` では、事前判定で切替可能と確定したときだけ、選択先の添字を
+  引き渡す。接続方式、許可範囲、会員・入力状態、同じ UI かどうかの確認順を
+  保つ。切替時に名前を再検索せず、旧画面の状態取得、切替先の領域確保、
+  退出、入場、メール通知の順に処理する。領域確保に失敗した場合は退出しない。
+- `4c185636` では、RTBBS の通常入力と会話・編集時のスラッシュコマンドで、
+  受信済みのバイト範囲から動詞と第 1 引数の大文字化を判定する処理を共有した。
+  引数も対象になる動詞の一覧は別に保つ。区切りは半角空白で、2 個目以降は
+  対象外。秘密入力、本文、`//` の扱いは従来どおり。
+- `63f12e61` では表示条件の開始と分岐・終了を独立させた。非表示の枝でも
+  変数の型、入れ子の上限、重複する ELSE を検査する。`da09252e` では ANSI の
+  固定制御列ごとに属性と桁位置への作用を定義した。表示可否と端末能力を
+  確認してから作用を適用する。CLEAR は桁位置を戻し、ERASE_LINE は保つ。
+  色指定と終了時のリセットは従来どおり。`dcb4a5b4` は表の整形のみ。
+- `a4aa295d` は RTBBS の標準画面選択で、単独指定 67 項目と両端を含む
+  17 範囲を分けた。重複を除いた画面数を表す値ではない。共通画面の優先順、
+  局別ディレクトリ指定時の動作、画面定義ファイルは変更していない。
+
+Windows UCRT64、GCC 16.2、C11 で対象ごとに変更前後の既存試験を実行した。
+最終状態で再実行したのは `test-session-ui-lifecycle` と下記 18 本で、全て成功した。
+ライフサイクル試験の実行ファイルは build 配下に置き、標準リソースを
+Makefile と同じ位置から解決するため、リポジトリ直下でプログラム名
+（`argv[0]`）を `./test-session-ui-lifecycle` にして起動した。
+build 配下のパスで直接起動すると、変更前から標準リソースを参照できず
+登録上限の試験で失敗する。カタログ試験での不正バナーの診断は既存の拒否例。
+
+`test-session-core`、`test-terminal-policy`、`test-preference-core`、
+`test-connector-core`、`test-display-template`、`test-display-catalog`、
+`test-authentication-core`、`test-message-flow-core`、`test-form-flow-core`、
+`test-member-fields`、`test-list-navigation-core`、`test-activity-core`、
+`test-editor-interface`、`test-editor-core`、`test-terminal-codec`、
+`test-notification-core`、`test-chat-core`、`test-ui-format`。
+
+試験コードは変更していない。変更した C 4 本で警告をエラーにした
+`-O2` コンパイル、GCC `-fanalyzer`、clang-format の照合も成功した。
