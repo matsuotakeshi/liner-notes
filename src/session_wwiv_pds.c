@@ -212,41 +212,27 @@ int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
     return 1;
 }
 
-void wwiv_pds_line(Session *s, WwivCommand c) {
+static int listing_command(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
-    uint32_t id;
-    if (u->pds_batch) {
-        batch_command(s, c);
-        return;
-    }
-    if (wwiv_key(c, "?")) {
-        wwiv_pds_menu(s);
-    } else if (wwiv_key(c, "Q")) {
-        wwiv_home(s);
-    } else if (wwiv_key(c, "*")) {
+    uint32_t number;
+    if (wwiv_key(c, "*")) {
         list_dirs(s, 0, 0);
-    } else if (wwiv_key(c, "MORE") && u->file_next_is_dirs && u->dir_next) {
-        list_dirs(s, u->dir_next, u->dir_base + u->dir_count);
-    } else if (wwiv_key(c, "MORE") && !u->file_next_is_dirs && u->file_next) {
-        files_page(s, u->file_next);
-    } else if (!*c.argument && mmm_number(c.key, &id)) {
-        enter_dir(s, id);
+    } else if (wwiv_key(c, "MORE")) {
+        /* Only the most recent listing owns MORE, even if the other cursor is set. */
+        uint32_t next = u->file_next_is_dirs ? u->dir_next : u->file_next;
+        if (!next) {
+            mmm_bad_service_command(s);
+        } else if (u->file_next_is_dirs) {
+            list_dirs(s, next, u->dir_base + u->dir_count);
+        } else {
+            files_page(s, next);
+        }
+    } else if (!*c.argument && mmm_number(c.key, &number)) {
+        enter_dir(s, number);
     } else if (wwiv_key(c, "L")) {
         m->file_action = VAULT_CMD_IN;
         files_page(s, 0);
-    } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id)) {
-        file_detail(s, id, 0);
-    } else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
-        if (!*c.argument) {
-            u->question = WWIV_FILE_ID;
-        } else {
-            download_id(s, c.argument);
-        }
-    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
-               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
-        strcpy(u->upload_text, c.argument);
-        protocol_menu(s, 1);
     } else if ((wwiv_key(c, "S") || wwiv_key(c, "F")) && *c.argument &&
                mmm_filer_field_valid(c.argument, MMM_FILE_FILTER_MAX)) {
         strcpy(m->file_filter, c.argument);
@@ -260,6 +246,37 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         } else {
             file_date(s, c.argument);
         }
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+void wwiv_pds_line(Session *s, WwivCommand c) {
+    WwivUi *u = wwiv_state(s);
+    uint32_t id;
+    if (u->pds_batch) {
+        batch_command(s, c);
+        return;
+    }
+    if (wwiv_key(c, "?")) {
+        wwiv_pds_menu(s);
+    } else if (wwiv_key(c, "Q")) {
+        wwiv_home(s);
+    } else if (listing_command(s, c)) {
+        return;
+    } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id)) {
+        file_detail(s, id, 0);
+    } else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
+        if (!*c.argument) {
+            u->question = WWIV_FILE_ID;
+        } else {
+            download_id(s, c.argument);
+        }
+    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
+               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
+        strcpy(u->upload_text, c.argument);
+        protocol_menu(s, 1);
     } else if (wwiv_key(c, "X") && !*c.argument) {
         u->pds_batch = 1;
         wwiv_pds_menu(s);
