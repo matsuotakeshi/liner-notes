@@ -105,7 +105,8 @@ MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_
 static MailOutcome copy_draft_payload(const MailMessage *draft, int resume, MailDraft *out,
                                       char *body, size_t capacity) {
     if (!bounded_text_copy(out->title, sizeof(out->title), draft->title) ||
-        !bounded_text_copy(out->recipient, sizeof(out->recipient), members_name(draft->recipient))) {
+        !bounded_text_copy(out->recipient, sizeof(out->recipient),
+                           members_name(draft->recipient))) {
         return MAIL_CORE_STORAGE;
     }
     if (resume) {
