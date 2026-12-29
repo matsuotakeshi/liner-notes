@@ -1,5 +1,6 @@
 """Compile the diagnostic helper; Unix also exercises the real isolation client."""
 
+import json
 import os
 from pathlib import Path
 import shlex
@@ -120,6 +121,73 @@ int main(int argc,char **argv) {
                 self.assertEqual(
                     self.execute(self.reply, enabled, 'private-ticket', 3, 0).stderr, ''
                 )
+
+    @unittest.skipUnless(
+        sys.platform.startswith(('linux', 'freebsd')), 'Unix isolation client only'
+    )
+    def test_launcher_frames_preserve_route_and_byte_encoding(self):
+        binary = self.compile(
+            'door-frames',
+            '''
+#define _GNU_SOURCE
+#ifdef __FreeBSD__
+#define __BSD_VISIBLE 1
+#endif
+#include "door_service_client.inc"
+
+int main(void) {
+    (void)door_service_start;
+    const unsigned char nonce[16] = {0, 0xab, 0xff, 1};
+    char data[512];
+    char name[34];
+    DoorServiceRequest request = {
+        .door = 7, .level = 2, .columns = 80, .rows = 24, .seconds = 3600,
+        .minimum_level = 1, .user = 9, .epoch = 42, .session = 123, .name = name
+    };
+    for (size_t n = 0; n <= 32; n++) {
+        memset(name, 0xff, n);
+        name[n] = 0;
+        const unsigned slots[] = {0, 2, 256};
+        for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
+            request.area = slots[i] != 0;
+            request.slots = slots[i];
+            int size = door_service_frame(data, sizeof(data), &request, nonce);
+            if (size < 0 || (size_t)size >= sizeof(data) || data[size]) {
+                return 1;
+            }
+            if (fwrite(data, 1, (size_t)size, stdout) != (size_t)size) {
+                return 2;
+            }
+        }
+    }
+    memset(name, 'n', 33);
+    name[33] = 0;
+    return door_service_frame(data, sizeof(data), &request, nonce) < 0 ? 0 : 3;
+}
+''',
+            ('-lcrypto',),
+        )
+        result = self.execute(binary, None)
+        self.assertEqual(result.stderr, '')
+        expected = []
+        for length in range(33):
+            for slots in (0, 2, 256):
+                frame = {
+                    'door': 7,
+                    'user': 9,
+                    'level': 2,
+                    'columns': 80,
+                    'rows': 24,
+                    'namehex': 'ff' * length,
+                    'session': '00abff01' + '00' * 12 + '.123',
+                    'generation': 42,
+                }
+                if slots:
+                    frame.update(route='areapc88', seconds=3600, minimum_level=1)
+                if slots == 256:
+                    frame['slots'] = slots
+                expected.append(json.dumps(frame, separators=(',', ':')) + '\n')
+        self.assertEqual(result.stdout, ''.join(expected))
 
     @unittest.skipUnless(
         sys.platform.startswith(('linux', 'freebsd')), 'Unix isolation client only'
