@@ -147,6 +147,39 @@ static void leave_room(Session *s, int exit) {
     mmm_menu(s, 1);
 }
 
+/* Room selection accepts a bare number or a single numbered command. */
+static int room_selection(const char *verb, const char *arg, uint32_t *room) {
+    if (!*arg) {
+        return mmm_number(verb, room);
+    }
+    return (!strcmp(verb, "e") || !strcmp(verb, "enter") || !strcmp(verb, "look")) &&
+           mmm_number(arg, room);
+}
+
+/* These commands never take arguments. A recognized command consumes the
+ * input even if submitting its request fails. */
+static int browse_conference(Session *s, const char *verb) {
+    const MmmUi *m = mmm_view(s);
+    if (!*verb || !strcmp(verb, "?")) {
+        mmm_conference_menu(s);
+    } else if (!strcmp(verb, "r") || !strcmp(verb, "report") || !strcmp(verb, "ra") ||
+               !strcmp(verb, "scan")) {
+        read_page(s, m->conference_room ? CONFERENCE_HISTORY : CONFERENCE_LIST, m->conference_room,
+                  0);
+    } else if (!strcmp(verb, "n") || !strcmp(verb, "new")) {
+        read_page(s, CONFERENCE_UNREAD, m->conference_room, 1);
+    } else if (!strcmp(verb, "more") && m->conference_next) {
+        submit(s, m->conference_action, m->conference_scope, m->conference_next, NULL);
+    } else if (!strcmp(verb, "a") && m->conference_mark) {
+        submit(s, CONFERENCE_SEEN, m->conference_scope, m->conference_mark, NULL);
+    } else if (!strcmp(verb, "position") && m->conference_room) {
+        submit(s, CONFERENCE_POSITION, m->conference_room, 0, NULL);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 int mmm_conference_line(Session *s, char *line) {
     MmmUi *m = mmm_state(s);
     if (m->conference_room && *line && *line != '/' && *line != '\\') {
@@ -160,32 +193,18 @@ int mmm_conference_line(Session *s, char *line) {
     if (*line == '/' || *line == '\\') {
         line++;
     }
-    char *arg = mmm_split_verb(line);
+    const char *arg = mmm_split_verb(line);
     uint32_t room;
+    /* Leaving remains possible while the unread scan is running. */
     if (!*arg && (!strcmp(line, "q") || !strcmp(line, "quit") || !strcmp(line, "."))) {
         leave_room(s, 1);
     } else if (!*arg && m->conference_room && (!strcmp(line, "l") || !strcmp(line, "leave"))) {
         leave_room(s, 0);
     } else if (m->conference_automatic) {
         session_display_menu_or_notice(s, DISPLAY_CONFERENCE_SCAN_RUNNING, NULL);
-    } else if (!*arg && (!*line || !strcmp(line, "?"))) {
-        mmm_conference_menu(s);
-    } else if (!*arg && (!strcmp(line, "r") || !strcmp(line, "report") || !strcmp(line, "ra") ||
-                         !strcmp(line, "scan"))) {
-        read_page(s, m->conference_room ? CONFERENCE_HISTORY : CONFERENCE_LIST, m->conference_room,
-                  0);
-    } else if (!*arg && (!strcmp(line, "n") || !strcmp(line, "new"))) {
-        read_page(s, CONFERENCE_UNREAD, m->conference_room, 1);
-    } else if (!*arg && !strcmp(line, "more") && m->conference_next) {
-        submit(s, m->conference_action, m->conference_scope, m->conference_next, NULL);
-    } else if (!*arg && !strcmp(line, "a") && m->conference_mark) {
-        submit(s, CONFERENCE_SEEN, m->conference_scope, m->conference_mark, NULL);
-    } else if (!*arg && !strcmp(line, "position") && m->conference_room) {
-        submit(s, CONFERENCE_POSITION, m->conference_room, 0, NULL);
-    } else if (!m->conference_room &&
-               ((!*arg && mmm_number(line, &room)) ||
-                ((!strcmp(line, "e") || !strcmp(line, "enter") || !strcmp(line, "look")) &&
-                 mmm_number(arg, &room)))) {
+    } else if (!*arg && browse_conference(s, line)) {
+        return 1;
+    } else if (!m->conference_room && room_selection(line, arg, &room)) {
         m->conference_room = room;
         read_page(s, CONFERENCE_HISTORY, room, 0);
     } else {
