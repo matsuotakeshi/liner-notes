@@ -310,6 +310,14 @@ int session_impl_door_command(Session *s, char *line);
 void session_impl_command(Session *s, char *line);
 void session_rtbbs_command(Session *s, char *line);
 /**
+ * @brief Submit a required preference save before leaving RTBBS.
+ * @param s Session owning the current preferences and pending operation.
+ * @param action PREF_EXIT_LOGOUT or PREF_EXIT_QUIT.
+ * @return 1 if the caller must stop here, even when submission failed.
+ *         Only a successful save resumes the action. Zero permits immediate exit.
+ */
+int session_rtbbs_defer_exit(Session *s, PreferenceExit action);
+/**
  * @brief Apply a validated Gather or SYSOP mail response once.
  * @param s Session owning the interaction and draft.
  * @param completion Borrowed result valid for this call.

@@ -313,10 +313,7 @@ static void begin_account_entry(Session *s, int registering, const char *name) {
 
 /* Only a completed preference save may resume logout. A failed submission stops here. */
 static void request_logout(Session *s) {
-    if (preference_exit_begin(&rtbbs(s)->presentation.preferences, s->core.user,
-                              PREF_EXIT_LOGOUT)) {
-        session_rtbbs_command(s, "PREFS SAVE");
-        preference_exit_submitted(&rtbbs(s)->presentation.preferences, s->core.pending);
+    if (session_rtbbs_defer_exit(s, PREF_EXIT_LOGOUT)) {
         return;
     }
     if (!session_logout(s)) {
