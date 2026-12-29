@@ -50,7 +50,8 @@ static void next_subscription(const BoardRequest *q, BoardResult *r, const Artic
 }
 
 /** Header-only reading never publishes the metadata of a hidden article. */
-static ArticleOutcome read_header(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+static ArticleOutcome read_header(const BoardRequest *q, BoardResult *r,
+                                  const ArticleActor *actor) {
     ArticleView view;
     ArticleOutcome outcome = article_header(actor, q->board, q->number, &view);
     if (outcome != ARTICLE_OK) {
