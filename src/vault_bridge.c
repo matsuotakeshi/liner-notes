@@ -250,6 +250,43 @@ static void change_board(const VaultCommand *cmd, BoardResult *response) {
     board_result(response, update.result);
 }
 
+/** The editor keeps the original path token, including the root alias. */
+static void publish_board_guide(BoardResult *response, const char *name, const VaultBoard *board) {
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILEBOARD EDIT %s\r\n%s", name, board->info);
+    if (!complete_reply(response, &out)) {
+        return;
+    }
+    response->feedback.file_guide = 1;
+    snprintf(response->draft_title, sizeof(response->draft_title), "%s", name);
+    snprintf(response->draft_body, sizeof(response->draft_body), "%s", board->info);
+}
+
+/** Derive both representations from the same authorized snapshot. */
+static void publish_board_settings(BoardResult *response, const VaultBoard *board) {
+    ReplyText out = command_text(response);
+    int extended = *board->display || *board->info || *board->sigop || board->menu || board->order ||
+                   board->keep || board->locked;
+    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board->name ? board->name : "-", board->read,
+                 board->upload);
+    if (extended) {
+        reply_append(
+            &out, "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
+            board->display, *board->sigop ? board->sigop : "-", board->info,
+            board->menu ? "MENU" : "BOARD", board->order, board->keep, board->locked ? "ON" : "OFF");
+    }
+    if (!complete_reply(response, &out)) {
+        return;
+    }
+    response->feedback.file_board_info = 1;
+    response->feedback.file_menu = board->menu;
+    if (response->structured) {
+        response->page.kind = OPERATION_PAGE_FILE_BOARD_INFO;
+        response->page.data.file_board_info.board = *board;
+        response->page.data.file_board_info.extended = extended;
+    }
+}
+
 static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     int edit = cmd->operation == VAULT_CMD_BOARDEDIT;
     VaultBoard board;
@@ -258,36 +295,10 @@ static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     if (!command_ok(response, result)) {
         return;
     }
-    ReplyText out = command_text(response);
     if (edit) {
-        reply_append(&out, "FILEBOARD EDIT %s\r\n%s", cmd->argument, board.info);
-        if (!complete_reply(response, &out)) {
-            return;
-        }
-        response->feedback.file_guide = 1;
-        snprintf(response->draft_title, sizeof(response->draft_title), "%s", cmd->argument);
-        snprintf(response->draft_body, sizeof(response->draft_body), "%s", board.info);
-        return;
-    }
-    int extended = *board.display || *board.info || *board.sigop || board.menu || board.order ||
-                   board.keep || board.locked;
-    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board.name ? board.name : "-", board.read,
-                 board.upload);
-    if (extended) {
-        reply_append(
-            &out, "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
-            board.display, *board.sigop ? board.sigop : "-", board.info,
-            board.menu ? "MENU" : "BOARD", board.order, board.keep, board.locked ? "ON" : "OFF");
-    }
-    if (!complete_reply(response, &out)) {
-        return;
-    }
-    response->feedback.file_board_info = 1;
-    response->feedback.file_menu = board.menu;
-    if (response->structured) {
-        response->page.kind = OPERATION_PAGE_FILE_BOARD_INFO;
-        response->page.data.file_board_info.board = board;
-        response->page.data.file_board_info.extended = extended;
+        publish_board_guide(response, cmd->argument, &board);
+    } else {
+        publish_board_settings(response, &board);
     }
 }
 
