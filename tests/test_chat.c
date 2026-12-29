@@ -11,7 +11,8 @@ static int notify(void *context, const ChatEvent *e) {
     seen[n++] = *e;
     return 1;
 }
-int main(void) {
+
+static void public_history(void) {
     assert(chat_text_valid("日本語"));
     assert(!chat_text_valid("\xc0\xaf"));
     assert(!chat_text_valid("\xed\xa0\x80"));
@@ -41,6 +42,9 @@ int main(void) {
     assert(!chat_say(1, "stale", 99999));
     puts(
         "PASS: independent chat room, UTF-8/control validation, rate bound, 20-event history, participants and empty-room cleanup");
+}
+
+static void private_delivery(void) {
     n = 0;
     assert(chat_join(10, 1, "alice", "Alice", notify, NULL));
     assert(chat_join(20, 2, "bob", "Bob", notify, NULL));
@@ -82,6 +86,9 @@ int main(void) {
     chat_leave(40);
     puts(
         "PASS: private routing has only two recipients, no shared history, shared rate limit and no stale target fallback");
+}
+
+static void preference_revisions(void) {
     n = 0;
     ChatPreferences prefs = {0};
     prefs.revision = 2;
@@ -105,6 +112,9 @@ int main(void) {
     chat_leave(51);
     chat_leave(60);
     puts("PASS: account snapshots update all peers and reject stale settings revisions");
+}
+
+static void connection_limit(void) {
     ChatPreferences clean = {0};
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
         assert(chat_register(1000 + i, i + 1, "test", "Test", notify, NULL, &clean));
@@ -116,5 +126,12 @@ int main(void) {
     }
     printf("PASS: %u registered chat peers; overflow refused and peers cleaned up\n",
            (unsigned)CONNECTION_MAX);
+}
+
+int main(void) {
+    public_history();
+    private_delivery();
+    preference_revisions();
+    connection_limit();
     return 0;
 }
