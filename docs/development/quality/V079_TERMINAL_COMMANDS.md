@@ -230,3 +230,25 @@ Windows UCRT64 で変更前後にチャットの 6 本と connector-protocol、e
 vs-input、message-flow-core の計 11 本が成功した。対象の C 2 ファイルは GCC 16.2 の
 `-fanalyzer` と `-O2 -Wall -Wextra -Werror`、ヘッダを含む整形検査を通過した。
 エディタとチャットをまたぐ実行は Hosted CI のアダプター試験で照合する。
+
+## 一行会議と絵理香K版・WWIV のコマンド受付
+
+- `b643f31d`。MMM 系の一行会議で、部屋番号の解釈と引数なしの閲覧操作を分けた。
+  入室後の接頭辞なしの文は従来どおり発言として扱う。未読巡回中も退室と終了を先に受け付ける。
+  続きと既読確認はそれぞれ元の範囲と位置を使い、送信を拒否されても別の操作として扱わない。
+- `e1fa702f`。絵理香K版の `MKILL`、`FKILL`、`BKILL` は正の番号を確認した後だけ削除確認に進む。
+  メールとファイルはそれぞれの画面に移り、記事では現在の画面を保つ。確認時の引数なしの
+  `Y`、取消時の対象解除、各操作の認可と実行は従来の経路を使う。
+- `a9bcf07f`。絵理香K版と WWIV の両方で受け付けていた 4 コマンドを共通化した。
+  `UI` と `DRAFT` は元の引数、`LOGOUT` と `TALK` は区切りを残した行を渡す。
+  どの画面で受け付けるか、他のコマンドとの優先順位は各 UI が決める。
+- `0a66c4bc`。WWIV の PDS でディレクトリ、ファイル、検索と基準日の指定をまとめた。
+  `MORE` は現在の一覧の続きだけを使う。もう片方に位置が残っていても切り替えない。
+  バッチ操作の優先、転送方式の選択と削除確認の手順は変更していない。
+
+Windows UCRT64 で各変更の前後に関連する既存試験を実施し、最後に次の 14 本を再実行して成功した。
+mmm-input、mmm-numbers、wwiv-input、erika-k-input、session-core、editor-core、chat-core、
+session-conference、activity-core、conference-core、batch-core、list-navigation-core、
+transfer-connector-unit、mail-navigation-core。変更した C 6 ファイルでは GCC 16.2 の
+`-fanalyzer` と `-O2 -Wall -Wextra -Werror`、ヘッダを含む 8 ファイルでは整形検査に成功した。
+画面を通した確認は Hosted CI の test-adapters と各 UI の接続試験で行う。
