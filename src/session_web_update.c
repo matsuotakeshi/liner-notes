@@ -639,7 +639,8 @@ static UpdateResult batch_match_update(OperationRequest *q, WebUpdate *update) {
 }
 
 /** A resumed copy may already be complete. Only queued work needs a copy result. */
-static UpdateResult batch_copy_update(OperationRequest *q, WebUpdate *update, BatchSelection *batch) {
+static UpdateResult batch_copy_update(OperationRequest *q, WebUpdate *update,
+                                      BatchSelection *batch) {
     const WebUpdateFrame *u = &update->frame;
     if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
         return UPDATE_INVALID;
