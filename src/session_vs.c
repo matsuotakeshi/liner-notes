@@ -176,17 +176,34 @@ static void read_position(Session *s, VsCommand c) {
     bad(s);
 }
 
+static void leave_reader(Session *s) {
+    VsUi *u = vs(s);
+    if (u->scan) {
+        vs_home(s);
+    } else if (u->read_related) {
+        u->read_related = 0;
+        u->selector_root = 0;
+    } else {
+        u->common.screen = BOARD_SCREEN;
+    }
+}
+
+/* T and B follow the scan history, not the ordinary selector cursor. */
+static void scan_position(Session *s, VsCommand c) {
+    const VsUi *u = vs_view(s);
+    if (key(c, "T") && u->related && u->root) {
+        vs_read_body(s, u->root);
+    } else if (key(c, "B") && u->news_previous) {
+        vs_read_body(s, u->news_previous);
+    } else {
+        bad(s);
+    }
+}
+
 static void read_command(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     if (key(c, "Q")) {
-        if (u->scan) {
-            vs_home(s);
-        } else if (u->read_related) {
-            u->read_related = 0;
-            u->selector_root = 0;
-        } else {
-            u->common.screen = BOARD_SCREEN;
-        }
+        leave_reader(s);
         return;
     }
     if (key(c, "J") || key(c, "DJ")) {
@@ -210,16 +227,10 @@ static void read_command(Session *s, VsCommand c) {
         return;
     }
     if (u->scan) {
-        if (key(c, "T") && u->related && u->root) {
-            vs_read_body(s, u->root);
-        } else if (key(c, "B") && u->news_previous) {
-            vs_read_body(s, u->news_previous);
-        } else {
-            bad(s);
-        }
-        return;
+        scan_position(s, c);
+    } else {
+        read_position(s, c);
     }
-    read_position(s, c);
 }
 
 static void titles(Session *s, char *arg) {
@@ -558,9 +569,19 @@ static void withdraw_answer(Session *s, VsCommand c) {
     mmm_withdraw_confirmed(s, u->current);
 }
 
+/* A numbered R command and an answer to its prompt start in ascending order. */
+static int read_number(Session *s, const char *number) {
+    uint32_t id;
+    if (!mmm_number(number, &id)) {
+        return 0;
+    }
+    vs(s)->descending = 0;
+    vs_read_body(s, id);
+    return 1;
+}
+
 static int pending_input(Session *s, VsCommand c, char *line) {
     VsUi *u = vs(s);
-    uint32_t id;
     switch (u->input) {
     case VS_DIRECT_MENU:
         direct_menu(s, c);
@@ -574,10 +595,7 @@ static int pending_input(Session *s, VsCommand c, char *line) {
         if (!*line) {
             u->descending = 1;
             vs_request_page(s, VS_SELECT, 0, 0, 1, 0);
-        } else if (mmm_number(line, &id)) {
-            u->descending = 0;
-            vs_read_body(s, id);
-        } else if (!key(c, "Q")) {
+        } else if (!read_number(s, line) && !key(c, "Q")) {
             bad(s);
         }
         return 1;
@@ -698,7 +716,6 @@ static void directory_command(Session *s, VsCommand c, char *line) {
 static void board_command(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
-    uint32_t id;
     if (traversal_command(s, c, s->core.board)) {
         return;
     }
@@ -713,10 +730,7 @@ static void board_command(Session *s, VsCommand c) {
         u->read_related = 0;
         if (!*c.argument) {
             u->input = VS_READ_START;
-        } else if (mmm_number(c.argument, &id)) {
-            u->descending = 0;
-            vs_read_body(s, id);
-        } else {
+        } else if (!read_number(s, c.argument)) {
             bad(s);
         }
     } else if (key(c, "L")) {
