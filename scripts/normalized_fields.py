@@ -4,7 +4,7 @@ Only format/checksum metadata is retained. No arbitrary byte-offset/value store.
 The journal identity is (stream,offset), never a mutable user or message ID.
 """
 
-import argparse, struct
+import argparse
 from pathlib import Path
 
 # table, parent, event codes (empty for all), attribute size, named integer fields
@@ -145,7 +145,7 @@ def attributes(db, stream, offset, kind, event):
         out[0] = event
     for (name, at, width), value in zip(fields, row):
         if (
-            type(value) != int
+            type(value) is not int
             or not 0 <= value < 1 << (width * 8)
             or (width == 8 and value > 0x7FFFFFFFFFFFFFFF)
         ):
@@ -160,7 +160,7 @@ def attributes(db, stream, offset, kind, event):
         )
         maximum = 32 if chr(event) == 'L' else 100 if chr(event) == 'G' else 0
         for (group,) in groups:
-            if type(group) != int or not 1 <= group <= maximum:
+            if type(group) is not int or not 1 <= group <= maximum:
                 raise ValueError('Invalid member group relationship')
             at = 12 if chr(event) == 'L' else 8 + 4 * ((group - 1) // 32)
             value = int.from_bytes(out[at : at + 4], 'little') | (1 << ((group - 1) % 32))
