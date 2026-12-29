@@ -49,12 +49,8 @@ int erika_prompt(Session *s) {
         screen = DISPLAY_AUTH_PASSWORD_PROMPT;
     } else if (m->input == INPUT_TITLE) {
         screen = DISPLAY_EDITOR_TITLE_PROMPT;
-    } else if (m->input == INPUT_BODY) {
-        screen = DISPLAY_EDITOR_BODY_PROMPT;
-    } else if (m->input == INPUT_EDITOR) {
-        screen = DISPLAY_EDITOR_PROMPT;
-    } else if (m->input) {
-        return 0;
+    } else if (m->input != INPUT_NONE) {
+        return mmm_editor_prompt(s);
     } else if (u->prompt == ERIKA_TELEGRAM) {
         screen = DISPLAY_DIALOG_TELEGRAM_TEXT;
     } else if (u->prompt == ERIKA_CALL_SCREEN) {

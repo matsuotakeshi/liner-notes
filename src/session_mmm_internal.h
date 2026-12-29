@@ -387,6 +387,9 @@ int mmm_custom_main(Session *s);
 void mmm_application_prompt(Session *s, const ApplicationForm *form);
 /** Use the input specification only when the active dialect declined its own prompt. */
 void mmm_shared_prompt(Session *s, DisplayScreen prompt);
+/** Show the dialect's body or edit prompt. Return zero for all other inputs,
+ * including titles and confirmations, so the caller can choose its own fallback. */
+int mmm_editor_prompt(Session *s);
 /** Menu fallback for MMM and MASH, after dialect dispatch. */
 void mmm_default_menu(Session *s);
 /** Request the active menu before rendering the shared help hints. */

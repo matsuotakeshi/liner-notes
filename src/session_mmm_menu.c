@@ -325,6 +325,22 @@ void mmm_shared_prompt(Session *s, DisplayScreen prompt) {
     }
 }
 
+int mmm_editor_prompt(Session *s) {
+    DisplayScreen screen;
+    switch (mmm_view(s)->input) {
+    case INPUT_BODY:
+        screen = DISPLAY_EDITOR_BODY_PROMPT;
+        break;
+    case INPUT_EDITOR:
+        screen = DISPLAY_EDITOR_PROMPT;
+        break;
+    default:
+        return 0;
+    }
+    session_display_menu_or_notice(s, screen, NULL);
+    return 1;
+}
+
 void mmm_area_prompt(Session *s, MmmScreen screen) {
     const MmmLayout *layout = layout_for(screen);
     if (layout && layout->area_prompt != DISPLAY_SCREEN_COUNT) {

@@ -30,12 +30,8 @@ int ktbbs_prompt(Session *s) {
     DisplayScreen prompt;
     if (m->input == INPUT_KTBBS_CONFIRM) {
         prompt = DISPLAY_EDITOR_TITLE_CONFIRM;
-    } else if (m->input == INPUT_BODY) {
-        prompt = DISPLAY_EDITOR_BODY_PROMPT;
-    } else if (m->input == INPUT_EDITOR) {
-        prompt = DISPLAY_EDITOR_PROMPT;
     } else if (m->input != INPUT_NONE) {
-        return 0;
+        return mmm_editor_prompt(s);
     } else if (k->page.body) {
         prompt = DISPLAY_READER_MORE;
     } else if (k->question != KT_READY) {
