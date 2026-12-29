@@ -172,7 +172,7 @@
   "src/catalog_policy_core.c": "5127eeaa28f6a1fc18af0d1846aaba01fa06c9f86f17d48d5fd681755f959594",
   "src/catalog_policy_core.h": "f72a7b06b29fc4800d10dbdae5669b8638d06eb777262cb8ea1cdc49cb89f1ea",
   "src/board_policy_repository.h": "47cb03da7ff4b983917ca6e7ecb21baceb754a0190fd2de71508cc780819b247",
-  "src/board_topology_core.c": "727ebfa08641366a7abaac9e20caeb4e0707840668954c5f4c515d01913a4dd9",
+  "src/board_topology_core.c": "da3d82c729ac29327d2c3ddc9ac387f4c5318d2b79acbe30f58c69fcae328002",
   "src/board_topology_core.h": "d196e867ab3cbe07bffdb20df7efd955f191ff89f36a9f663cfb6230ed55065b",
   "src/board_topology_repository.h": "21ce1944b226f18147cc8e657172b150eaec1ee5a0f6e780b3a21b9537be5fad",
   "src/catalog_group_core.c": "3113c4e55bbc79b21b6d999a0f8ca06f767143e11ce82e8ce934b8d7e5c3d1a7",
