@@ -23,37 +23,44 @@ typedef struct {
 } DisplayParser;
 
 static int fail(DisplayParser *parser, const char *message) {
-    if (parser->output && parser->capacity)
+    if (parser->output && parser->capacity) {
         parser->output[0] = 0;
-    if (parser->error)
+    }
+    if (parser->error) {
         *parser->error = (DisplayError){parser->line, message};
+    }
     return 0;
 }
 
 static int append(DisplayParser *parser, const char *text, size_t size) {
-    if (!parser->visible || !parser->output)
+    if (!parser->visible || !parser->output) {
         return 1;
-    if (size >= parser->capacity - parser->used)
+    }
+    if (size >= parser->capacity - parser->used) {
         return fail(parser, "expanded output limit exceeded");
+    }
     memcpy(parser->output + parser->used, text, size);
     parser->used += size;
     return 1;
 }
 
 static int append_text(DisplayParser *parser, const char *text, size_t size) {
-    if (!parser->output || !parser->visible)
+    if (!parser->output || !parser->visible) {
         return 1;
+    }
     while (size) {
         size_t n;
         unsigned cells = terminal_cell_width((const unsigned char *)text, size, &n);
         if (parser->caps.width && parser->column && cells &&
             (parser->column >= parser->caps.width || cells > parser->caps.width - parser->column)) {
-            if (!append(parser, "\r\n", 2))
+            if (!append(parser, "\r\n", 2)) {
                 return 0;
+            }
             parser->column = 0;
         }
-        if (!append(parser, text, n))
+        if (!append(parser, text, n)) {
             return 0;
+        }
         parser->column += cells;
         text += n;
         size -= n;
@@ -66,9 +73,11 @@ static int equals(const char *p, size_t size, const char *key) {
 }
 
 static const DisplayValue *field(DisplayParser *parser, const char *p, size_t size) {
-    for (size_t i = 0; i < parser->count; i++)
-        if (equals(p, size, parser->values[i].name))
+    for (size_t i = 0; i < parser->count; i++) {
+        if (equals(p, size, parser->values[i].name)) {
             return &parser->values[i];
+        }
+    }
     return NULL;
 }
 
@@ -178,12 +187,14 @@ static int field_value(DisplayParser *parser, const char *text, size_t size) {
 }
 
 static unsigned column_number(const char *text, size_t size) {
-    if (!size || size > 3)
+    if (!size || size > 3) {
         return 0;
+    }
     unsigned value = 0;
     for (size_t i = 0; i < size; i++) {
-        if (text[i] < '0' || text[i] > '9')
+        if (text[i] < '0' || text[i] > '9') {
             return 0;
+        }
         value = value * 10 + (unsigned)(text[i] - '0');
     }
     return value;
@@ -195,32 +206,39 @@ static int column_break(DisplayParser *parser, const char *text, size_t size) {
     size_t offset_size = sep ? (size_t)(sep - text) : size;
     unsigned offset = column_number(text, offset_size);
     unsigned minimum = sep ? column_number(sep + 1, size - offset_size - 1) : 2 * offset;
-    if (!offset || offset > 120 || minimum <= offset || minimum > 240)
+    if (!offset || offset > 120 || minimum <= offset || minimum > 240) {
         return fail(parser, "invalid column offset or minimum width");
-    if (!parser->output || !parser->visible || !parser->column)
+    }
+    if (!parser->output || !parser->visible || !parser->column) {
         return 1;
-    if (parser->column < offset && (!parser->caps.width || parser->caps.width >= minimum))
+    }
+    if (parser->column < offset && (!parser->caps.width || parser->caps.width >= minimum)) {
         return spaces(parser, offset - parser->column, ' ');
+    }
     parser->column = 0;
     return append(parser, "\r\n", 2);
 }
 
 int display_style_role(const char *name, size_t size) {
     static const char *const roles[] = {"TITLE", "ACCENT", "WARNING"};
-    for (int i = 0; i < DISPLAY_STYLE_COUNT; i++)
-        if (equals(name, size, roles[i]))
+    for (int i = 0; i < DISPLAY_STYLE_COUNT; i++) {
+        if (equals(name, size, roles[i])) {
             return i;
+        }
+    }
     return -1;
 }
 
 static int color(DisplayParser *parser, unsigned code) {
     if (!code || parser->caps.ansi != DISPLAY_ANSI_FULL || !parser->visible ||
-        (parser->caps.palette && parser->caps.palette->monochrome))
+        (parser->caps.palette && parser->caps.palette->monochrome)) {
         return 1;
+    }
     char escape[10];
     int n = snprintf(escape, sizeof(escape), "\033[%um", code);
-    if (n < 0 || (size_t)n >= sizeof(escape))
+    if (n < 0 || (size_t)n >= sizeof(escape)) {
         return fail(parser, "could not format color");
+    }
     parser->attributes = 1;
     return append(parser, escape, (size_t)n);
 }
@@ -234,20 +252,26 @@ static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
                 {"REVERSE", "\033[7m", 1},   {"CLEAR", "\033[2J\033[H", 0},
                 {"ERASE_LINE", "\033[2K", 0}};
     for (size_t i = 0; i < sizeof(ansi) / sizeof(*ansi); i++) {
-        if (!equals(key, size, ansi[i].name))
+        if (!equals(key, size, ansi[i].name)) {
             continue;
-        if (!parser->caps.ansi || !parser->visible)
+        }
+        if (!parser->caps.ansi || !parser->visible) {
             return 1;
+        }
         if (parser->caps.ansi == DISPLAY_ANSI_BOLD_ONLY && !equals(key, size, "BOLD") &&
-            !(ansi[i].effect < 0 && parser->attributes))
+            !(ansi[i].effect < 0 && parser->attributes)) {
             return 1;
+        }
         if (ansi[i].effect < 0 && !parser->attributes && parser->caps.palette &&
-            parser->caps.palette->monochrome)
+            parser->caps.palette->monochrome) {
             return 1;
-        if (ansi[i].effect)
+        }
+        if (ansi[i].effect) {
             parser->attributes = ansi[i].effect > 0;
-        if (equals(key, size, "CLEAR"))
+        }
+        if (equals(key, size, "CLEAR")) {
             parser->column = 0;
+        }
         return append(parser, ansi[i].escape, strlen(ansi[i].escape));
     }
     static const char *const colors[] = {"BLACK", "RED",     "GREEN", "YELLOW",
@@ -255,8 +279,9 @@ static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
     if (size > 3 && (!memcmp(key, "FG:", 3) || !memcmp(key, "BG:", 3))) {
         int bright = key[3] == '+';
         for (unsigned i = 0; i < sizeof(colors) / sizeof(*colors); i++) {
-            if (!equals(key + 3 + bright, size - 3 - (size_t)bright, colors[i]))
+            if (!equals(key + 3 + bright, size - 3 - (size_t)bright, colors[i])) {
                 continue;
+            }
             unsigned base = key[0] == 'F' ? 30 : 40;
             return color(parser, base + i + (bright ? 60 : 0));
         }
@@ -267,36 +292,43 @@ static int ansi_control(DisplayParser *parser, const char *key, size_t size) {
 static int control(DisplayParser *parser, const char *key, size_t size) {
     if (size > 6 && !memcmp(key, "STYLE ", 6)) {
         int role = display_style_role(key + 6, size - 6);
-        if (role < 0)
+        if (role < 0) {
             return fail(parser, "unknown style role");
+        }
         return color(parser, parser->caps.palette ? parser->caps.palette->foreground[role] : 0);
     }
-    if (size >= 4 && !memcmp(key, "COL ", 4))
+    if (size >= 4 && !memcmp(key, "COL ", 4)) {
         return column_break(parser, key + 4, size - 4);
+    }
     if (equals(key, size, "RULE")) {
         unsigned width = parser->caps.width ? parser->caps.width : 79;
-        if (width > 99)
+        if (width > 99) {
             width = 99;
+        }
         return parser->column >= width || spaces(parser, width - parser->column, '-');
     }
     if (size > 3 && !memcmp(key, "IF ", 3)) {
         const DisplayValue *flag = field(parser, key + 3, size - 3);
-        if (!flag || flag->type != DISPLAY_FLAG)
+        if (!flag || flag->type != DISPLAY_FLAG) {
             return fail(parser, "unknown condition flag");
-        if (parser->depth == DISPLAY_CONDITION_DEPTH)
+        }
+        if (parser->depth == DISPLAY_CONDITION_DEPTH) {
             return fail(parser, "conditions nested too deeply");
+        }
         int condition = parser->output && flag->value.flag != 0;
         parser->branches[parser->depth++] = (DisplayBranch){parser->visible, condition, 0};
         parser->visible = parser->visible && condition;
         return 1;
     }
     if (equals(key, size, "ELSE") || equals(key, size, "ENDIF")) {
-        if (!parser->depth)
+        if (!parser->depth) {
             return fail(parser, "condition terminator without IF");
+        }
         DisplayBranch *branch = &parser->branches[parser->depth - 1];
         if (equals(key, size, "ELSE")) {
-            if (branch->alternative)
+            if (branch->alternative) {
                 return fail(parser, "duplicate ELSE");
+            }
             branch->alternative = 1;
             parser->visible = branch->parent && !branch->condition;
         } else {
@@ -305,64 +337,80 @@ static int control(DisplayParser *parser, const char *key, size_t size) {
         }
         return 1;
     }
-    if (equals(key, size, "BELL"))
+    if (equals(key, size, "BELL")) {
         return !parser->caps.bell || append(parser, "\a", 1);
+    }
     return ansi_control(parser, key, size);
 }
 
 static int parse(DisplayParser *parser, const char *p, size_t length) {
-    if (parser->error)
+    if (parser->error) {
         *parser->error = (DisplayError){0, NULL};
-    if (length > DISPLAY_SOURCE_MAX)
+    }
+    if (length > DISPLAY_SOURCE_MAX) {
         return fail(parser, "template size limit exceeded");
+    }
     const char *end = p + length;
-    if (length >= 3 && !memcmp(p, "\xef\xbb\xbf", 3))
+    if (length >= 3 && !memcmp(p, "\xef\xbb\xbf", 3)) {
         p += 3;
+    }
     while (p < end) {
         unsigned char c = (unsigned char)*p;
         size_t remaining = (size_t)(end - p);
         if ((c == '$' || c == '@') && remaining >= 2 && p[1] == (char)c) {
-            if (!append_text(parser, p, 1))
+            if (!append_text(parser, p, 1)) {
                 return 0;
+            }
             p += 2;
         } else if (c == '@' || (c == '$' && remaining >= 2 && p[1] == '{')) {
             size_t start = c == '@' ? 1 : 2;
             const char *close = memchr(p + start, c == '@' ? '@' : '}', remaining - start);
             if (!close || memchr(p, '\r', (size_t)(close - p)) ||
-                memchr(p, '\n', (size_t)(close - p)))
+                memchr(p, '\n', (size_t)(close - p))) {
                 return fail(parser, "unclosed macro");
+            }
             size_t size = (size_t)(close - p) - start;
             if (!(c == '@' ? control(parser, p + start, size)
-                           : field_value(parser, p + start, size)))
+                           : field_value(parser, p + start, size))) {
                 return 0;
+            }
             p = close + 1;
         } else if (c == '\r' || c == '\n') {
-            if (!append(parser, "\r\n", 2))
+            if (!append(parser, "\r\n", 2)) {
                 return 0;
-            if (parser->visible)
+            }
+            if (parser->visible) {
                 parser->column = 0;
+            }
             p += c == '\r' && remaining >= 2 && p[1] == '\n' ? 2 : 1;
             parser->line++;
         } else {
             unsigned cp;
             size_t n = utf8_scalar((const unsigned char *)p, remaining, &cp);
-            if (!n)
+            if (!n) {
                 return fail(parser, "invalid UTF-8");
-            if (unsafe(cp))
+            }
+            if (unsafe(cp)) {
                 return fail(parser, "literal control character is not allowed");
-            if (!append_text(parser, p, n))
+            }
+            if (!append_text(parser, p, n)) {
                 return 0;
+            }
             p += n;
         }
     }
-    if (parser->depth)
+    if (parser->depth) {
         return fail(parser, "missing ENDIF");
-    if (parser->required)
+    }
+    if (parser->required) {
         return fail(parser, "missing unconditional unformatted required field");
-    if (parser->attributes && !append(parser, "\033[0m", 4))
+    }
+    if (parser->attributes && !append(parser, "\033[0m", 4)) {
         return 0;
-    if (parser->output)
+    }
+    if (parser->output) {
         parser->output[parser->used] = 0;
+    }
     return 1;
 }
 
@@ -394,9 +442,11 @@ int display_template_render(const char *text, size_t length, const DisplayValue 
                             .error = error,
                             .line = 1,
                             .visible = 1};
-    if (!output || !capacity)
+    if (!output || !capacity) {
         return fail(&parser, "output buffer unavailable");
-    if (parser.caps.width && parser.caps.width < 2)
+    }
+    if (parser.caps.width && parser.caps.width < 2) {
         parser.caps.width = 2;
+    }
     return parse(&parser, text, length);
 }

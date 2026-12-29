@@ -15,13 +15,15 @@ int telnet_init(Telnet *t, ByteSink write, void *context) {
     const int ours[] = {ECHO, SGA, BINARY}, theirs[] = {SGA, BINARY, NAWS};
     for (size_t i = 0; i < 3; i++) {
         t->local[ours[i]] = REQUESTED;
-        if (!control(t, WILL, ours[i]))
+        if (!control(t, WILL, ours[i])) {
             return 0;
+        }
     }
     for (size_t i = 0; i < 3; i++) {
         t->remote[theirs[i]] = REQUESTED;
-        if (!control(t, DO, theirs[i]))
+        if (!control(t, DO, theirs[i])) {
             return 0;
+        }
     }
     return 1;
 }
@@ -34,28 +36,35 @@ static int negotiate(Telnet *t, int verb, unsigned option) {
     int allowed = option == BINARY || option == SGA || (local ? option == ECHO : option == NAWS);
     if (positive) {
         if (!allowed) {
-            if (*state != REFUSED && !control(t, local ? WONT : DONT, (int)option))
+            if (*state != REFUSED && !control(t, local ? WONT : DONT, (int)option)) {
                 return 0;
+            }
             *state = REFUSED;
         } else {
-            if (*state != YES && *state != REQUESTED && !control(t, local ? WILL : DO, (int)option))
+            if (*state != YES && *state != REQUESTED &&
+                !control(t, local ? WILL : DO, (int)option)) {
                 return 0;
+            }
             *state = YES;
         }
     } else {
-        if (*state == YES && !control(t, local ? WONT : DONT, (int)option))
+        if (*state == YES && !control(t, local ? WONT : DONT, (int)option)) {
             return 0;
+        }
         *state = NO;
-        if (!local && option == NAWS)
+        if (!local && option == NAWS) {
             t->width = t->height = 0;
+        }
     }
     return 1;
 }
 static int sub_byte(Telnet *t, unsigned char byte) {
-    if (t->sub_size >= 1024)
+    if (t->sub_size >= 1024) {
         return 0;
-    if (t->sub_size < sizeof(t->sub))
+    }
+    if (t->sub_size < sizeof(t->sub)) {
         t->sub[t->sub_size] = byte;
+    }
     t->sub_size++;
     return 1;
 }
@@ -80,10 +89,11 @@ int telnet_receive(Telnet *t, unsigned char byte, unsigned char *data) {
         } else if (byte == SB) {
             t->state = SUB_OPTION;
             t->sub_size = 0;
-        } else if (byte == 247)
+        } else if (byte == 247) {
             return TN_ERASE;
-        else if (byte == 248)
+        } else if (byte == 248) {
             return TN_KILL;
+        }
         return TN_NONE;
     case OPTION:
         t->state = DATA;
@@ -103,8 +113,9 @@ int telnet_receive(Telnet *t, unsigned char byte, unsigned char *data) {
             t->state = SUB_DATA;
             return sub_byte(t, byte) ? TN_NONE : -1;
         }
-        if (byte != SE)
+        if (byte != SE) {
             return -1;
+        }
         t->state = DATA;
         if (t->option == NAWS && t->remote[NAWS] == YES && t->sub_size == 4) {
             t->width = (unsigned)t->sub[0] * 256 + t->sub[1];
@@ -125,8 +136,9 @@ int telnet_write(Telnet *t, const unsigned char *data, size_t size) {
     size_t used = 0;
     for (size_t i = 0; i < size; i++) {
         if (used > sizeof(out) - 4) {
-            if (!t->write(t->context, out, used))
+            if (!t->write(t->context, out, used)) {
                 return 0;
+            }
             used = 0;
         }
         unsigned char b = data[i];
@@ -136,13 +148,15 @@ int telnet_write(Telnet *t, const unsigned char *data, size_t size) {
         } else if (t->local[BINARY] != YES && b == '\r') {
             out[used++] = '\r';
             out[used++] = i + 1 < size && data[i + 1] == '\n' ? '\n' : 0;
-            if (out[used - 1] == '\n')
+            if (out[used - 1] == '\n') {
                 i++;
+            }
         } else if (t->local[BINARY] != YES && b == '\n') {
             out[used++] = '\r';
             out[used++] = '\n';
-        } else
+        } else {
             out[used++] = b;
+        }
     }
     return !used || t->write(t->context, out, used);
 }

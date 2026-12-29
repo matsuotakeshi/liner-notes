@@ -26,8 +26,9 @@ unsigned terminal_text_width(const char *text) {
         /* Layout strings may include SGR (e.g. bold or reset). */
         if (p[0] == 27 && p[1] == '[') {
             const unsigned char *end = p + 2;
-            while ((*end >= '0' && *end <= '9') || *end == ';' || *end == ':')
+            while ((*end >= '0' && *end <= '9') || *end == ';' || *end == ':') {
                 end++;
+            }
             if (*end == 'm') {
                 p = end + 1;
                 continue;
@@ -46,8 +47,9 @@ size_t terminal_cells_prefix(const char *text, size_t length, unsigned width) {
         size_t bytes;
         unsigned cells =
             terminal_cell_width((const unsigned char *)text + offset, length - offset, &bytes);
-        if (cells > width - used)
+        if (cells > width - used) {
             break;
+        }
         used += cells;
         offset += bytes;
     }
@@ -56,11 +58,13 @@ size_t terminal_cells_prefix(const char *text, size_t length, unsigned width) {
 
 /* Rendered menu templates may contain complete SGR and screen-control sequences. */
 static size_t menu_control_bytes(const char *p, size_t length) {
-    if (length < 3 || p[0] != '\033' || p[1] != '[')
+    if (length < 3 || p[0] != '\033' || p[1] != '[') {
         return 0;
+    }
     size_t i = 2;
-    while (i < length && ((p[i] >= '0' && p[i] <= '9') || p[i] == ';'))
+    while (i < length && ((p[i] >= '0' && p[i] <= '9') || p[i] == ';')) {
         i++;
+    }
     return i < length && (p[i] == 'm' || p[i] == 'J' || p[i] == 'H' || p[i] == 'K') ? i + 1 : 0;
 }
 
@@ -75,13 +79,15 @@ size_t terminal_wrap_prefix(const char *text, size_t length, unsigned width) {
                 continue;
             }
         }
-        if (text[offset] == ' ' && offset && text[offset - 1] != ' ')
+        if (text[offset] == ' ' && offset && text[offset - 1] != ' ') {
             word_end = offset;
+        }
         size_t bytes;
         unsigned cells =
             terminal_cell_width((const unsigned char *)text + offset, length - offset, &bytes);
-        if (used + cells > width)
+        if (used + cells > width) {
             break;
+        }
         used += cells;
         offset += bytes;
     }
@@ -90,8 +96,9 @@ size_t terminal_wrap_prefix(const char *text, size_t length, unsigned width) {
 int terminal_pager_render(const char *text, size_t *offset, unsigned columns, unsigned rows,
                           char *out, size_t capacity) {
     if (capacity < 5) {
-        if (capacity)
+        if (capacity) {
             *out = 0;
+        }
         return -1;
     }
     TerminalDimensions size = terminal_dimensions(columns, rows);
