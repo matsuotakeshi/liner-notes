@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from x86_release_notes import RELEASE_NOTES_FILENAME, verify_release_notes

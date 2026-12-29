@@ -11,7 +11,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'ci'))
 from native_remote import host_lock
 from freebsd_package_lease import runner

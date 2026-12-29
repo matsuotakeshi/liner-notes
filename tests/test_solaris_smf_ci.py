@@ -11,7 +11,8 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / "ci"))
 import solaris_smf_control as control
 import solaris_smf_lifecycle as lifecycle

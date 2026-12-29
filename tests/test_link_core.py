@@ -11,8 +11,10 @@ import sqlite3
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+from liner_test_paths import ROOT
+
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 from link_bbs import Core
 from webui.bridge import Bridge
 from test_board import Server

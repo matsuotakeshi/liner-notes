@@ -8,8 +8,10 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / 'scripts')]
+from liner_test_paths import ROOT
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.bridge import Bridge
 from link_bbs import Core

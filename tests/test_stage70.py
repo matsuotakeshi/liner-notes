@@ -14,7 +14,8 @@ from test_mail import send
 from test_stage58 import cmd
 from test_telnet import Client as Telnet
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from posix_locks import file_lock
 import transfer_spool

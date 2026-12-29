@@ -11,7 +11,8 @@ from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd as _cmd, rows
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 import notes_compact
 

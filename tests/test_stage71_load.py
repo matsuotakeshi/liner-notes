@@ -16,7 +16,8 @@ from test_mail import send
 from test_stage58 import cmd, rows
 from test_stage63_memory import rss
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector
 

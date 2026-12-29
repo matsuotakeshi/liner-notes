@@ -6,7 +6,8 @@ import shutil
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / "ci"))
 from freebsd_fixture_config import prepare_assets, text_samples
 from test_board import Server, post

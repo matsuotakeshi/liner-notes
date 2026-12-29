@@ -14,7 +14,8 @@ from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
 from test_stage61_protocols import fixture, exact
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector
 from zmodem_connector import ZmodemProcess

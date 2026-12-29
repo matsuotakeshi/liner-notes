@@ -8,7 +8,8 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'ci'))
 from freebsd_fixture_libraries import parse_dynamic_libraries, seed_libraries, verify_libraries
 
