@@ -9,10 +9,6 @@ let state = {},
   connected = false,
   view = 'home',
   boards = [],
-  notes = [],
-  mail = [],
-  files = [],
-  next = 0,
   selectedBoard = 1,
   selectedTitle = '',
   messages = {},
@@ -233,9 +229,6 @@ function clearPrivateView() {
   notices.length = 0;
   chatHistory.length = 0;
   boards = [];
-  notes = [];
-  mail = [];
-  files = [];
   currentArticle = null;
   currentMessage = null;
   selectedBoard = 1;
@@ -931,8 +924,8 @@ async function boardPage(cursor = 1) {
   if (!boards.length) await loadBoards();
   const r = await api('query', { kind: 'notes', board: selectedBoard, cursor });
   if (view !== 'board') return;
-  notes = r.data.notes;
-  next = r.data.next;
+  const notes = r.data.notes;
+  const next = r.data.next;
   main(
     heading('board', t('boardSub'), [
       button(t('operations'), () => actionDialog('board')),
@@ -1053,8 +1046,8 @@ async function mailPage(cursor = 0) {
     return;
   }
   const r = await api('query', { kind: 'mail', cursor });
-  mail = r.data.mail;
-  next = r.data.next;
+  const mail = r.data.mail;
+  const next = r.data.next;
   main(
     heading('mail', t('mailSub'), [
       button(t('operations'), () => actionDialog('mail')),
@@ -1863,7 +1856,7 @@ function selectableFileRow(file) {
 async function filesPage(cursor = 1) {
   if (!state.user) return loginRequired(t('files'));
   const r = await api('query', { kind: 'files', cursor, path: selectedFileBoard });
-  files = r.data.files || [];
+  const files = r.data.files || [];
   const area = template('upload');
   area.querySelector('[name=category]').value = selectedFileBoard;
   area.querySelector('[data-upload]').onclick = () => uploadFiles(area);
