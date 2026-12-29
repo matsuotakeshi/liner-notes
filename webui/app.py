@@ -27,7 +27,15 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, UploadMetadata, abort_download, begin_upload, open_download, send_upload, stream_download
+from .transfers import (
+    ResumeRecords,
+    UploadMetadata,
+    abort_download,
+    begin_upload,
+    open_download,
+    send_upload,
+    stream_download,
+)
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)

@@ -691,7 +691,10 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(await response.read(), b'data')
         self.assertEqual(response.headers['X-Content-SHA256'], digest)
-        self.assertEqual(response.headers['Content-Disposition'], "attachment; filename*=UTF-8''%E3%81%82%20b.bin")
+        self.assertEqual(
+            response.headers['Content-Disposition'],
+            "attachment; filename*=UTF-8''%E3%81%82%20b.bin",
+        )
         again = await self.client.get(url, headers=headers)
         self.assertEqual(again.status, 404)
         self.assertEqual(
@@ -724,15 +727,25 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
 
         self.bridge.exchange = exchange
         with patch.object(web.StreamResponse, 'write', trace_write):
-            response = await self.client.post('/notes/api/download', headers=headers, json={'id': 14})
+            response = await self.client.post(
+                '/notes/api/download', headers=headers, json={'id': 14}
+            )
             self.assertEqual(response.status, 200)
             self.assertEqual(await response.read(), b'data')
         self.assertEqual(response.headers['X-File-Size'], '4')
-        self.assertEqual(response.headers['Content-Disposition'], 'attachment; filename="file-14.bin"')
+        self.assertEqual(
+            response.headers['Content-Disposition'], 'attachment; filename="file-14.bin"'
+        )
         self.assertEqual(
             events,
-            ['FILEOPEN 14', f'FILEFETCH {ticket} 0', b'da', f'FILEFETCH {ticket} 2',
-             f'FILEDONE {ticket} {digest}', b'ta'],
+            [
+                'FILEOPEN 14',
+                f'FILEFETCH {ticket} 0',
+                b'da',
+                f'FILEFETCH {ticket} 2',
+                f'FILEDONE {ticket} {digest}',
+                b'ta',
+            ],
         )
 
     async def test_download_error_after_headers_aborts_only_public_tickets(self):
@@ -740,7 +753,8 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         headers = await self.member_headers()
         cookies = {k: v.value for k, v in SimpleCookie(headers['Cookie']).items()}
         route = next(
-            entry for entry in self.app.router.routes()
+            entry
+            for entry in self.app.router.routes()
             if entry.method == 'POST' and entry.resource.canonical == '/notes/api/download'
         )
         self.bridge.state['transfer_block'] = 65536
@@ -775,7 +789,9 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 with patch.object(web, 'StreamResponse', return_value=stream):
                     with self.assertRaisesRegex(BridgeError, 'Download ' + error):
                         await route.handler(request)
-                self.assertEqual([item.args[0] for item in self.bridge.exchange.await_args_list], commands)
+                self.assertEqual(
+                    [item.args[0] for item in self.bridge.exchange.await_args_list], commands
+                )
                 stream.prepare.assert_awaited_once_with(request)
                 stream.write.assert_not_awaited()
                 stream.write_eof.assert_not_awaited()
