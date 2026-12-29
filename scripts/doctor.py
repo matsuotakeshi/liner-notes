@@ -1814,6 +1814,13 @@ class Doctor:
             )
             return
         self.add('selinux', 'ok', detail='Enforcing')
+        policy_required = self._selinux_policy_required()
+        self._check_selinux_domains(policy_required)
+        for path, expected in self._selinux_labels():
+            self._check_selinux_label(path, expected, policy_required)
+
+    def _selinux_policy_required(self):
+        """An installed policy makes confinement mandatory even without the strict flag."""
         modules = self.command('semodule', ['-l'])
         policy_required = self.args.require_selinux
         if not modules or modules[0] != 0:
@@ -1835,6 +1842,9 @@ class Doctor:
         else:
             policy_required = True
             self.add('selinux', 'ok', detail='liner_notes policy module')
+        return policy_required
+
+    def _check_selinux_domains(self, policy_required):
         for feature, domain in [
             ('core', 'liner_notes_t'),
             ('web', 'liner_notes_web_t'),
@@ -1858,6 +1868,9 @@ class Doctor:
                 )
             except (OSError, ValueError, UnicodeError, IndexError):
                 self.add('selinux', 'unreadable', 'warning', detail=feature)
+
+    def _selinux_labels(self):
+        """Collect all expected labels before inspecting the live system."""
         labels = [(self.program, 'liner_notes_exec_t'), (self.data_dir, 'liner_notes_data_t')]
         if 'transfers' in self.enabled:
             labels.append(
@@ -1885,32 +1898,34 @@ class Doctor:
                     (cfg['bbs']['password_file'], 'liner_notes_link_secret_t'),
                     (cfg['node']['database'], 'liner_notes_link_data_t'),
                 ]
-        for path, expected in labels:
-            current = self.command('ls', ['-Zd', '--', path])
-            mapping = self.command('matchpathcon', ['-n', path])
-            if current and current[0] == 0:
-                tokens = current[1].split()
-                context = next(
-                    (x for x in tokens if re.fullmatch(r'[^: ]+:[^: ]+:[^: ]+:.*', x)), ''
-                )
-                actual = context.split(':')[2] if context else ''
+        return labels
+
+    def _check_selinux_label(self, path, expected, policy_required):
+        current = self.command('ls', ['-Zd', '--', path])
+        mapping = self.command('matchpathcon', ['-n', path])
+        if current and current[0] == 0:
+            tokens = current[1].split()
+            context = next(
+                (x for x in tokens if re.fullmatch(r'[^: ]+:[^: ]+:[^: ]+:.*', x)), ''
+            )
+            actual = context.split(':')[2] if context else ''
+            self.add(
+                'selinux',
+                'ok' if actual == expected else 'selinux',
+                'ok' if actual == expected else 'error' if policy_required else 'warning',
+                path,
+                'type=' + actual,
+            )
+            if mapping and mapping[0] == 0 and mapping[1].strip() != context:
                 self.add(
                     'selinux',
-                    'ok' if actual == expected else 'selinux',
-                    'ok' if actual == expected else 'error' if policy_required else 'warning',
+                    'selinux',
+                    'warning',
                     path,
-                    'type=' + actual,
+                    detail='label differs from configured mapping; local override is not changed',
                 )
-                if mapping and mapping[0] == 0 and mapping[1].strip() != context:
-                    self.add(
-                        'selinux',
-                        'selinux',
-                        'warning',
-                        path,
-                        detail='label differs from configured mapping; local override is not changed',
-                    )
-            else:
-                self.add('selinux', 'unreadable', 'warning', path)
+        else:
+            self.add('selinux', 'unreadable', 'warning', path)
 
     def run(self):
         self.load()
