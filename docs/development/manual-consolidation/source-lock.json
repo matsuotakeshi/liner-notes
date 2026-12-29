@@ -402,7 +402,7 @@
   "scripts/zmodem_host.py": "6330f02b5652abed6fa3b088f1c96070c1788d04522d6494d7dccf78f5c0edfa",
   "src/zmodem_host.c": "a565519b1390cdb7efda056bfece98c9b84197991ce2ba09e8db8854883d6cac",
   "src/zmodem_host.h": "3896a3fba9a214d29cb9c98c5ec02903b52cc14ff306a1f13ae01e250ff76685",
-  "src/session_web_update.c": "cf8e6b567d3ba631890f7353fa87a9da55422034040706ae5b655bd8de031186",
+  "src/session_web_update.c": "b2202ac784865222c7c098bb6a24d9d2e9fda4e99c4b363f7cb12a2c473ed126",
   "src/session_web_view.c": "842c8a93ca118fd780d3d71831041764871aab56b2ced65d40a0da8ce4eb656d",
   "tests/test_web_connector.py": "1f2f2430792c589c9c068d4248aeaa50ee6fae04c0a2ba75983a453419d713bd",
   "tests/test_web_http.py": "0225051c44b1a74f6b04c6d88a500b6b96e292353d5e9afec42c0033538c15b9",

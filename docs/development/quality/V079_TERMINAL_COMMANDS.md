@@ -178,3 +178,17 @@ big-model-input、session-conference、activity-core の既存 6 本が成功し
 接続番号の再利用、設定の版比較、保存失敗時の公開発言、履歴とミュート、送信間隔を含む。
 C 3 ファイルの `-fanalyzer` と変更したヘッダを含む整形検査も通過した。
 端末の実際のチャット、接続者メモ、GATHER、管理操作の通し試験は同じ変更を含む Hosted CI で確認する。
+
+## Web の一括操作
+
+`b0fa969a`、整形 `2d184f74`。ログイン、保管庫の有効状態、共通フィールドを確認した後、
+選択の変更、パターン照合、コピーをそれぞれ専用の処理に渡す。選択の変更はその場で完了し、
+照合はワーカーに依頼する。コピーでは不正な指定、再開時に全件処理済み、処理の続行を区別する。
+引数、応答、対象の保持と権限確認に変更はない。
+
+Windows UCRT64 で変更前、構造変更後、整形後に batch-core、connector-protocol、connector-core、
+preference-core、traversal-core、bounded-text、chat-core、session-core と `web_request_test` が成功した。
+一括処理の既存試験には完了済みの組み合わせ 65,536 通りとコピー再開を含む。
+`session_web_update.c` の GCC 16.2 `-fanalyzer` と整形検査が成功した。
+`test_web_update.c` は単独でコンパイルし、実行は Session 全体をリンクする Hosted CI の
+`test-adapters` で確認する。
