@@ -57,11 +57,13 @@ int wani_match(const char *pattern, const char *name) {
         } else if (retry) {
             pattern = retry;
             name = ++start;
-        } else
+        } else {
             return 0;
+        }
     }
-    while (*pattern == '*')
+    while (*pattern == '*') {
         pattern++;
+    }
     return !*pattern;
 }
 
@@ -82,16 +84,20 @@ static int endpoint(const char **text, uint32_t current, uint32_t last, uint32_t
 
 int wani_range(const char *text, uint32_t current, uint32_t last, uint32_t *first, uint32_t *end) {
     uint32_t lo = 1, hi = last;
-    if (*text != ',' && !endpoint(&text, current, last, &lo))
+    if (*text != ',' && !endpoint(&text, current, last, &lo)) {
         return 0;
+    }
     if (*text == ',') {
         text++;
-        if (*text && !endpoint(&text, current, last, &hi))
+        if (*text && !endpoint(&text, current, last, &hi)) {
             return 0;
-    } else
+        }
+    } else {
         hi = lo;
-    if (*text || !hi)
+    }
+    if (*text || !hi) {
         return 0;
+    }
     *first = lo;
     *end = hi;
     return 1;

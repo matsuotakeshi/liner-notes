@@ -153,23 +153,27 @@ static void show_panel(Session *s, DisplayScreen screen, const DisplayMenuView *
     SessionPanelRow rows[64] = {0};
     size_t used = 0;
     char *title = NULL;
-    if (count > SESSION_UI_MAX)
+    if (count > SESSION_UI_MAX) {
         return;
+    }
     for (unsigned i = 0; i < count; i++) {
         const DisplayListRow choice = {.number = i + 1, .title = choices[i]};
         if (!session_display_render_menu(s, DISPLAY_MMM_SELECTOR_KEY,
                                          &(DisplayMenuView){.row = &choice}, 0, numbers[i],
-                                         sizeof(numbers[i])))
+                                         sizeof(numbers[i]))) {
             goto invalid;
+        }
         size_t length = strcspn(numbers[i], "\r\n\t");
-        if (!length || length > 48 || (numbers[i][length] && strcmp(numbers[i] + length, "\r\n")))
+        if (!length || length > 48 || (numbers[i][length] && strcmp(numbers[i] + length, "\r\n"))) {
             goto invalid;
+        }
         numbers[i][length] = 0;
         rows[used++].items[0] = (SessionMenuItem){numbers[i], choices[i], choices[i]};
     }
     if (!session_display_render_menu(s, screen, view, 0, text, sizeof(text)) ||
-        !session_menu_panel_rows(text, rows, &used, sizeof(rows) / sizeof(rows[0]), &title))
+        !session_menu_panel_rows(text, rows, &used, sizeof(rows) / sizeof(rows[0]), &title)) {
         goto invalid;
+    }
     mmm_panel(s, title, rows, used);
     return;
 invalid:
@@ -182,13 +186,15 @@ void mmm_editor_panel(Session *s) {
     const DisplayMenuView view = {.editor_draft = draft,
                                   .editor_import = !m->pfile_editing,
                                   .editor_attachments = draft && m->mail_to};
-    if (!session_display_emit_menu(s, DISPLAY_EDITOR_HELP, &view))
+    if (!session_display_emit_menu(s, DISPLAY_EDITOR_HELP, &view)) {
         show_panel(s, DISPLAY_PANEL_EDITOR, &view, NULL, 0);
+    }
 }
 
 void mmm_manage_panel(Session *s) {
-    if (s->core.admin || s->core.sigop)
+    if (s->core.admin || s->core.sigop) {
         show_panel(s, DISPLAY_PANEL_MANAGEMENT, NULL, NULL, 0);
+    }
 }
 
 void mmm_extensions_panel(Session *s) {
@@ -450,15 +456,18 @@ int mmm_custom_main(Session *s) {
 static int framed_menu(Session *s) {
     const MmmUi *m = mmm_view(s);
     DisplayScreen screen = mmm_native_panel(s);
-    if (screen == DISPLAY_SCREEN_COUNT)
+    if (screen == DISPLAY_SCREEN_COUNT) {
         return 0;
+    }
     const DisplayMenuView view = {.reading = {.children = m->board_has_children},
                                   .ui_choice = session_ui_menu_choice_available(s)};
     show_panel(s, screen, &view, NULL, 0);
-    if (screen == DISPLAY_PANEL_SETTINGS)
+    if (screen == DISPLAY_PANEL_SETTINGS) {
         session_display_menu_or_notice(s, DISPLAY_MMM_SETTINGS_HELP, NULL);
-    if (screen == DISPLAY_PANEL_CHAT)
+    }
+    if (screen == DISPLAY_PANEL_CHAT) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_INPUT, NULL);
+    }
     return 1;
 }
 

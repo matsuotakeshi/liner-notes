@@ -1,58 +1,73 @@
 #include "classic_input.h"
 #include <string.h>
 static int word_is(const char *p, size_t n, const char *word) {
-    if (strlen(word) != n)
+    if (strlen(word) != n) {
         return 0;
+    }
     for (size_t i = 0; i < n; i++) {
         unsigned c = (unsigned char)p[i];
-        if (c >= 'a' && c <= 'z')
+        if (c >= 'a' && c <= 'z') {
             c -= 32;
-        if (c != (unsigned char)word[i])
+        }
+        if (c != (unsigned char)word[i]) {
             return 0;
+        }
     }
     return 1;
 }
 int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size) {
-    if (c->memo)
+    if (c->memo) {
         return 0;
-    if (c->selection)
+    }
+    if (c->selection) {
         return 1;
-    if (c->application || c->classic)
+    }
+    if (c->application || c->classic) {
         return 0;
-    if (c->secret || c->input || c->mail_input || c->paging || c->binary || c->transfer)
+    }
+    if (c->secret || c->input || c->mail_input || c->paging || c->binary || c->transfer) {
         return 0;
+    }
     if (c->editing || c->chatting || c->gather || c->talk) {
-        if (!size || line[0] != '/')
+        if (!size || line[0] != '/') {
             return !c->chatting && c->editing && c->line_editor && !c->editor_input &&
                    !memchr(line, ' ', size);
-        if (size > 1 && line[1] == '/')
+        }
+        if (size > 1 && line[1] == '/') {
             return 0;
+        }
         const char *space = memchr(line, ' ', size);
-        if (!space)
+        if (!space) {
             return 1;
+        }
         size_t first = (size_t)(space - line);
         return (word_is(line, first, "/EDITOR") || word_is(line, first, "/LANG") ||
                 word_is(line, first, "/NOTIFY")) &&
                !memchr(space + 1, ' ', size - first - 1);
     }
     const char *space = memchr(line, ' ', size);
-    if (!space)
+    if (!space) {
         return 1;
+    }
     size_t n = (size_t)(space - line), offset = n + 1;
     const char *words[] = {
         "MENUMODE",  "BOARDGUEST", "LANG",      "HELP",        "PAGER",    "PREFS", "PROTOCOL",
         "EDITOR",    "MAIL",       "BATCH",     "CHAT",        "TALK",     "NOTES", "USERLOG",
         "USERTABLE", "USERSTATS",  "FILESTATS", "FILEHISTORY", "SHUTDOWN", "AUDIT", "FIND",
         "SCAN",      "NEWS",       "NOTIFY",    "DRAFT",       "BUFFER",   "CHECK"};
-    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++)
-        if (word_is(line, n, words[i]))
+    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (word_is(line, n, words[i])) {
             return !memchr(line + offset, ' ', size - offset);
+        }
+    }
     return 0;
 }
 static char *upper_word(char *p) {
-    for (; *p && *p != ' '; p++)
-        if (*p >= 'a' && *p <= 'z')
+    for (; *p && *p != ' '; p++) {
+        if (*p >= 'a' && *p <= 'z') {
             *p -= 32;
+        }
+    }
     return *p ? p + 1 : p;
 }
 static void upper_text(char *text) {

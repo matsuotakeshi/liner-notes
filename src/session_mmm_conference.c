@@ -93,8 +93,9 @@ void mmm_topic_result(Session *s, MmmJob job, MmmTopicCursor *cursor, const Oper
 static int submit(Session *s, ConferenceAction action, uint32_t room, uint32_t cursor,
                   const char *text) {
     OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);
-    if (!q)
+    if (!q) {
         return 0;
+    }
     q->conference.action = action;
     q->conference.room = room;
     q->conference.cursor = cursor;
@@ -128,12 +129,13 @@ void mmm_conference_enter(Session *s, const char *arg) {
     MmmUi *m = mmm_state(s);
     m->screen = TALK_SCREEN;
     m->conference_room = 0;
-    if (!strcmp(arg, "-n"))
+    if (!strcmp(arg, "-n")) {
         read_page(s, CONFERENCE_UNREAD, 0, 1);
-    else {
+    } else {
         mmm_conference_menu(s);
-        if (!*arg)
+        if (!*arg) {
             read_page(s, CONFERENCE_LIST, 0, 0);
+        }
     }
 }
 
@@ -148,44 +150,47 @@ static void leave_room(Session *s, int exit) {
 int mmm_conference_line(Session *s, char *line) {
     MmmUi *m = mmm_state(s);
     if (m->conference_room && *line && *line != '/' && *line != '\\') {
-        if (m->conference_automatic)
+        if (m->conference_automatic) {
             session_display_menu_or_notice(s, DISPLAY_CONFERENCE_SCAN_WAIT, NULL);
-        else
+        } else {
             submit(s, CONFERENCE_POST, m->conference_room, 0, line);
+        }
         return 1;
     }
-    if (*line == '/' || *line == '\\')
+    if (*line == '/' || *line == '\\') {
         line++;
+    }
     char *arg = mmm_split_verb(line);
     uint32_t room;
-    if (!*arg && (!strcmp(line, "q") || !strcmp(line, "quit") || !strcmp(line, ".")))
+    if (!*arg && (!strcmp(line, "q") || !strcmp(line, "quit") || !strcmp(line, "."))) {
         leave_room(s, 1);
-    else if (!*arg && m->conference_room && (!strcmp(line, "l") || !strcmp(line, "leave")))
+    } else if (!*arg && m->conference_room && (!strcmp(line, "l") || !strcmp(line, "leave"))) {
         leave_room(s, 0);
-    else if (m->conference_automatic)
+    } else if (m->conference_automatic) {
         session_display_menu_or_notice(s, DISPLAY_CONFERENCE_SCAN_RUNNING, NULL);
-    else if (!*arg && (!*line || !strcmp(line, "?")))
+    } else if (!*arg && (!*line || !strcmp(line, "?"))) {
         mmm_conference_menu(s);
-    else if (!*arg && (!strcmp(line, "r") || !strcmp(line, "report") || !strcmp(line, "ra") ||
-                       !strcmp(line, "scan")))
+    } else if (!*arg && (!strcmp(line, "r") || !strcmp(line, "report") || !strcmp(line, "ra") ||
+                         !strcmp(line, "scan"))) {
         read_page(s, m->conference_room ? CONFERENCE_HISTORY : CONFERENCE_LIST, m->conference_room,
                   0);
-    else if (!*arg && (!strcmp(line, "n") || !strcmp(line, "new")))
+    } else if (!*arg && (!strcmp(line, "n") || !strcmp(line, "new"))) {
         read_page(s, CONFERENCE_UNREAD, m->conference_room, 1);
-    else if (!*arg && !strcmp(line, "more") && m->conference_next)
+    } else if (!*arg && !strcmp(line, "more") && m->conference_next) {
         submit(s, m->conference_action, m->conference_scope, m->conference_next, NULL);
-    else if (!*arg && !strcmp(line, "a") && m->conference_mark)
+    } else if (!*arg && !strcmp(line, "a") && m->conference_mark) {
         submit(s, CONFERENCE_SEEN, m->conference_scope, m->conference_mark, NULL);
-    else if (!*arg && !strcmp(line, "position") && m->conference_room)
+    } else if (!*arg && !strcmp(line, "position") && m->conference_room) {
         submit(s, CONFERENCE_POSITION, m->conference_room, 0, NULL);
-    else if (!m->conference_room &&
-             ((!*arg && mmm_number(line, &room)) ||
-              ((!strcmp(line, "e") || !strcmp(line, "enter") || !strcmp(line, "look")) &&
-               mmm_number(arg, &room)))) {
+    } else if (!m->conference_room &&
+               ((!*arg && mmm_number(line, &room)) ||
+                ((!strcmp(line, "e") || !strcmp(line, "enter") || !strcmp(line, "look")) &&
+                 mmm_number(arg, &room)))) {
         m->conference_room = room;
         read_page(s, CONFERENCE_HISTORY, room, 0);
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
     return 1;
 }
 
@@ -280,8 +285,9 @@ void mmm_conference_result(Session *s, const ConferenceReply *page) {
 void mmm_conference_tick(Session *s) {
     MmmUi *m = mmm_state(s);
     if (m->conference_next &&
-        submit(s, CONFERENCE_UNREAD, m->conference_scope, m->conference_next, NULL))
+        submit(s, CONFERENCE_UNREAD, m->conference_scope, m->conference_next, NULL)) {
         return;
+    }
     m->conference_automatic = 0;
     if (m->conference_mark) {
         conference_hint(s, DISPLAY_CONFERENCE_MARK_HINT, DISPLAY_DIALOG_CONFERENCE_ACK);

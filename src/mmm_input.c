@@ -114,20 +114,23 @@ MashInput mash_parse(const char *line) {
                     {"version", MASH_VERSION},   {"v", MASH_VERSION},     {"c", MASH_CHAT}};
     line = skip_space(line);
     const char *end = line;
-    while (*end && !space(*end))
+    while (*end && !space(*end)) {
         end++;
+    }
     const char *arg = skip_space(end);
     for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
         const char *name = commands[i].name;
-        if ((size_t)(end - line) != strlen(name))
+        if ((size_t)(end - line) != strlen(name)) {
             continue;
+        }
         const char *p = line;
         while (p != end && command_ascii_lower(*p) == *name) {
             p++;
             name++;
         }
-        if (p == end)
+        if (p == end) {
             return (MashInput){commands[i].command, arg};
+        }
     }
     return (MashInput){0};
 }
@@ -137,8 +140,9 @@ const char *mash_menu_command(int others, uint32_t n) {
                                        "filer", "others", "off",         "whoami", "manual",
                                        "map",   NULL,     "readnews -n", "new -n", "talk -n"};
     static const char *const online[] = {NULL, "who", "chat", "talk", "games"};
-    if (others)
+    if (others) {
         return n < sizeof(online) / sizeof(*online) ? online[n] : NULL;
+    }
     return n < sizeof(main) / sizeof(*main) ? main[n] : NULL;
 }
 
@@ -395,32 +399,38 @@ int mmm_open_parse(char *arg, MmmOpen *out) {
     *out = (MmmOpen){.mode = MMM_OPEN_INDEX};
     while (*arg == '-') {
         char *next = split_word(arg, " \t");
-        if (!arg[1])
+        if (!arg[1]) {
             return 0;
+        }
         switch (command_ascii_lower(arg[1])) {
         case 'i':
-            if (arg[2])
+            if (arg[2]) {
                 return 0;
+            }
             break;
         case 'n':
-            if (arg[2] || out->continuous)
+            if (arg[2] || out->continuous) {
                 return 0;
+            }
             out->continuous = 1;
             break;
         case 'a':
-            if (arg[2] || out->all)
+            if (arg[2] || out->all) {
                 return 0;
+            }
             out->all = 1;
             break;
         case 's':
         case 'x':
-            if (arg[2] || out->mode != MMM_OPEN_INDEX)
+            if (arg[2] || out->mode != MMM_OPEN_INDEX) {
                 return 0;
+            }
             out->mode = command_ascii_lower(arg[1]) == 's' ? MMM_OPEN_NEW : MMM_OPEN_NEW_OR_INDEX;
             break;
         case 'b':
-            if (out->mode != MMM_OPEN_INDEX || !mmm_number(arg + 2, &out->article))
+            if (out->mode != MMM_OPEN_INDEX || !mmm_number(arg + 2, &out->article)) {
                 return 0;
+            }
             out->mode = MMM_OPEN_ARTICLE;
             break;
         default:
@@ -434,36 +444,41 @@ int mmm_open_parse(char *arg, MmmOpen *out) {
 
 int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
     memset(out, 0, sizeof(*out));
-    while (space(*arg))
+    while (space(*arg)) {
         arg++;
+    }
     while (*arg) {
-        if (out->count == MMM_SCAN_MAX)
+        if (out->count == MMM_SCAN_MAX) {
             return 0;
+        }
         char *next = split_word(arg, " \t");
         MmmScanMode mode = MMM_SCAN_NEW;
         if (!strcmp(arg, "-i") || !strcmp(arg, "-s") || !strcmp(arg, "-x")) {
             mode = arg[1] == 'i'   ? MMM_SCAN_INDEX
                    : arg[1] == 'x' ? MMM_SCAN_FALLBACK
                                    : MMM_SCAN_NEW;
-            if (!*next)
+            if (!*next) {
                 return 0;
+            }
             arg = next;
             next = split_word(arg, " \t");
         }
         MmmBoardTarget *target = &out->targets[out->count++];
         target->mode = mode;
         if (*arg == '!') {
-            if (mode != MMM_SCAN_NEW)
+            if (mode != MMM_SCAN_NEW) {
                 return 0;
+            }
             target->exclude = 1;
             arg++;
         }
-        if (*arg == '*' && !arg[1])
+        if (*arg == '*' && !arg[1]) {
             strcpy(target->label, "*");
-        else if (*arg == '@') {
+        } else if (*arg == '@') {
             size_t n = strlen(arg + 1);
-            if (!n || n > MMM_LABEL_MAX)
+            if (!n || n > MMM_LABEL_MAX) {
                 return 0;
+            }
             memcpy(target->label, arg + 1, n + 1);
         } else if (!mmm_board_number(arg, &target->board)) {
             return 0;
