@@ -11,8 +11,8 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_vault import downloader
+from liner_test_paths import ROOT
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import LineConnector, Protocol
 

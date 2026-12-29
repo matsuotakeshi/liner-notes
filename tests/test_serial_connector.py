@@ -12,8 +12,8 @@ import sys
 import tempfile
 import termios
 import time
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import serial_connector as sc
 from test_board import Server

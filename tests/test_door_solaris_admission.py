@@ -7,9 +7,10 @@ import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "solaris"), str(ROOT / "scripts")]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "solaris"))
 import door_solaris_admission as admission
 
 EXEC_ROOT = "/var/db/liner-notes/door-root"

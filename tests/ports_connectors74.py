@@ -8,7 +8,8 @@ import sys
 import subprocess
 import tempfile
 
-sys.path[:0] = ['/usr/local/share/liner-notes/web', '/usr/local/share/liner-notes/scripts']
+sys.path.insert(0, '/usr/local/share/liner-notes/scripts')
+sys.path.insert(0, '/usr/local/share/liner-notes/web')
 import aiohttp
 from aiohttp import web
 from webui.app import create_app

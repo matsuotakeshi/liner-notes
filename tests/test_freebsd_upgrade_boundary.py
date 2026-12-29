@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
 from freebsd_upgrade_root import (
     select_package_run,

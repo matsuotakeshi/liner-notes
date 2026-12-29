@@ -4,9 +4,10 @@ import asyncio
 from pathlib import Path
 import sys
 import tempfile
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'ci'), str(ROOT)]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'ci'))
 from selinux_ssh import key_fixture, probe, check_bootstrap_ssh_audit
 from selinux_native import bbs_probe
 from test_selinux_bootstrap import UnconfinedLinkFixture

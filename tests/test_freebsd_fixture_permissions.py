@@ -9,8 +9,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
 from freebsd_fixture_permissions import (
     package_install_argv,

@@ -10,8 +10,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import door_processes as dp
 from door_broker import peer_uid

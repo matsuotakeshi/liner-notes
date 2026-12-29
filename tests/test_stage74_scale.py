@@ -6,8 +6,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_maintenance import snapshot, bootstrap

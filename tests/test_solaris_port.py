@@ -13,8 +13,8 @@ import sys
 import unittest
 from unittest.mock import patch
 import yaml
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ci"))
 import native_ci
 import native_remote

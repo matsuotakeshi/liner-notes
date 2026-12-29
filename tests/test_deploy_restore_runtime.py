@@ -7,8 +7,8 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from deploy_host import trusted
 from deploy_restore import health_probes, verify_application

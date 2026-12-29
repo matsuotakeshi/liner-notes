@@ -8,8 +8,8 @@ import sys
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from webui import app
 from webui.commands import COMMANDS, BridgeError

@@ -16,8 +16,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
 import solaris_door_boundary as fixture
 

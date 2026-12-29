@@ -19,9 +19,10 @@ import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'ci')]
+sys.path.insert(0, str(ROOT / 'ci'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 import deploy_policy as policy
 from deploy_transaction import apply_host, atomic_json, rollout
 from deploy_backup_store import receive

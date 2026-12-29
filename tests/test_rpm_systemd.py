@@ -8,8 +8,8 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from liner_test_paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from webui.bridge import Bridge, response_data
 
