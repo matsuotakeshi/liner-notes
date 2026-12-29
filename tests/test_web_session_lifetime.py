@@ -382,6 +382,86 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await response.json())['error'], reply)
         self.bridge.exchange.assert_awaited_once_with('FILESTATUS 7')
 
+    async def test_upload_stops_at_last_confirmed_chunk(self):
+        headers = await self.upload_headers()
+        for block, size, command in ((0, 672, 'FILEPUT'), (65536, 65536, 'FILEPUTBLOCK')):
+            with self.subTest(block=block):
+                self.bridge.state['transfer_block'] = block
+                data = b'x' * size + b'end'
+                self.bridge.exchange = AsyncMock(
+                    side_effect=[
+                        {'text': 'UPLOAD 12'},
+                        {'text': f'RECEIVED 12 {size}\r\n'},
+                        {'text': f'RECEIVED 12 {len(data)}0'},
+                    ]
+                )
+                response = await self.client.post('/notes/api/upload', headers=headers, data=data)
+                self.assertEqual(response.status, 409)
+                payload = await response.json()
+                self.assertEqual(payload['phase'], 'sending')
+                self.assertEqual(payload['sent'], size)
+                self.assertEqual(payload['resume_id'], 12)
+                self.assertEqual(payload['expected'], len(data))
+                calls = self.bridge.exchange.await_args_list
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(
+                    calls[1].args, (f'{command} 12 0 ' + base64.b64encode(data[:size]).decode(),)
+                )
+                self.assertEqual(calls[2].args, (f'{command} 12 {size} ZW5k',))
+                self.assertFalse(list(self.spool.glob('upload-*')))
+                records = await self.client.get('/notes/api/resumes', headers=headers)
+                record, = (await records.json())['uploads']
+                self.assertEqual(record['id'], 12)
+                self.assertFalse(record['active'])
+
+    async def test_empty_upload_finish_timeout_keeps_recovery_record(self):
+        headers = await self.upload_headers()
+        self.bridge.exchange = AsyncMock(side_effect=[{'text': 'UPLOAD 23'}, asyncio.TimeoutError()])
+        response = await self.client.post('/notes/api/upload', headers=headers, data=b'')
+        self.assertEqual(response.status, 409)
+        self.bridge.exchange.assert_awaited_with('FILEFINISH 23', timeout=120)
+        self.assertEqual(self.bridge.exchange.await_count, 2)
+        self.assertEqual(
+            await response.json(),
+            dict(error='Transfer interrupted', resume_id=23, name='note.txt', kind='public',
+                 sent=0, expected=0, phase='verifying'),
+        )
+        self.assertFalse(list(self.spool.glob('upload-*')))
+        records = await self.client.get('/notes/api/resumes', headers=headers)
+        self.assertEqual([row['id'] for row in (await records.json())['uploads']], [23])
+
+    async def test_mail_upload_respects_dialogue_and_block_capability(self):
+        headers = await self.upload_headers()
+        self.bridge.state.update(editing=1, editor_kind=109)
+        self.bridge.exchange = AsyncMock()
+        for block, kind, secret in ((0, 'mail', 0), (65536, 'public', 0), (65536, 'mail', 1)):
+            with self.subTest(block=block, kind=kind, secret=secret):
+                self.bridge.state.update(transfer_block=block, secret=secret)
+                response = await self.client.post(
+                    '/notes/api/upload', params={'kind': kind}, headers=headers, data=b'data'
+                )
+                self.assertEqual(response.status, 409)
+                self.assertEqual((await response.json())['phase'], 'waiting')
+                self.assertFalse(list(self.spool.glob('upload-*')))
+        self.bridge.exchange.assert_not_awaited()
+
+        digest = hashlib.sha256(b'data').hexdigest()
+        self.bridge.state.update(transfer_block=65536, secret=0, mail=1)
+        self.bridge.exchange = AsyncMock(
+            side_effect=[
+                {'text': 'UPLOAD 34'},
+                {'text': 'RECEIVED 34 4'},
+                {'text': f'UPLOADED 34 4 {digest}'},
+            ]
+        )
+        response = await self.client.post('/notes/api/upload?kind=mail', headers=headers, data=b'data')
+        self.assertEqual(response.status, 200)
+        self.assertEqual(
+            [item.args[0] for item in self.bridge.exchange.await_args_list],
+            [f'MFILESTART 4 {digest} bm90ZS50eHQ= -', 'MFILEPUTBLOCK 34 0 ZGF0YQ==', 'MFILEFINISH 34'],
+        )
+        self.assertTrue(self.bridge.state['editing'])
+
     async def test_upload_routes_and_commit_receipt(self):
         self.install_dialogue()
         reply = await self.auth()
