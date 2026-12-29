@@ -686,7 +686,7 @@ static int named_service(Session *s, char *line) {
     return mmm_named_service(s, mmm_view(s)->screen, line, argument);
 }
 
-static int settings_line(Session *s, char *line, int key, char *arg) {
+static int settings_line(Session *s, char *line, BigModelCommand command) {
     if (!strcmp(line, "1")) {
         mmm_simple_operation(s, '}', 'v', big(s)->quiet ? MEMBER_MENU_STANDARD : MEMBER_MENU_EXPERT,
                              JOB_BIG_MODEL_MENU);
@@ -707,8 +707,8 @@ static int settings_line(Session *s, char *line, int key, char *arg) {
         big(s)->input = BIG_MODEL_TERM_DATE;
         return 1;
     }
-    if (key == '6' && *arg) {
-        return mmm_save_scanlist(s, arg, JOB_BIG_MODEL_LIST_SAVE);
+    if (command.key == '6' && *command.argument) {
+        return mmm_save_scanlist(s, command.argument, JOB_BIG_MODEL_LIST_SAVE);
     }
     if (!strcmp(line, "7")) {
         mmm_simple_operation(s, BOARD_NOTE_VIEW, 'd', 0, JOB_BIG_MODEL_LIST);
@@ -733,51 +733,62 @@ static int settings_line(Session *s, char *line, int key, char *arg) {
     return named_service(s, line);
 }
 
-static int service(Session *s, char *line, int key, char *arg) {
-    MmmUi *m = mmm_state(s);
-    if (m->screen == MAIL_SCREEN) {
-        if (key == 'N' || (key == 'R' && !*arg)) {
-            mmm_mail_list(s, key == 'N' ? MAIL_LIST_UNREAD : MAIL_LIST_INBOX, 0);
-            return 1;
-        }
-        if (key == 'R') {
+static int mail_line(Session *s, char *line, BigModelCommand command) {
+    char *arg = command.argument;
+    switch (command.key) {
+    case 'N':
+        mmm_mail_list(s, MAIL_LIST_UNREAD, 0);
+        return 1;
+    case 'R':
+        if (*arg) {
             return mmm_ui_mail_command(s, "read", arg);
         }
-        if (key == 'W') {
-            return mmm_mail_begin(s, arg);
-        }
-        if (key == 'A') {
-            return mmm_ui_mail_command(s, "reply", arg);
-        }
-        if (key == 'K') {
-            return mmm_ui_mail_command(s, "delete", arg);
-        }
-        if (key == 'L') {
-            return mmm_mail_more(s);
-        }
-    } else if (m->screen == FILER_SCREEN) {
-        if (key == 'L') {
-            return mmm_ui_filer_command(s, "list", arg);
-        }
-        if (key == 'S') {
-            return mmm_ui_filer_command(s, "find", arg);
-        }
-        if (key == 'I') {
-            return mmm_ui_filer_command(s, "info", arg);
-        }
-        if (key == 'D') {
-            return mmm_ui_filer_command(s, "get", arg);
-        }
-        if (key == 'U') {
-            return mmm_ui_filer_command(s, "put", arg);
-        }
-        if (key == 'R') {
-            return mmm_ui_filer_command(s, "resume", arg);
-        }
-    } else if (m->screen == TERM_SCREEN) {
-        return settings_line(s, line, key, arg);
+        mmm_mail_list(s, MAIL_LIST_INBOX, 0);
+        return 1;
+    case 'W':
+        return mmm_mail_begin(s, arg);
+    case 'A':
+        return mmm_ui_mail_command(s, "reply", arg);
+    case 'K':
+        return mmm_ui_mail_command(s, "delete", arg);
+    case 'L':
+        return mmm_mail_more(s);
+    default:
+        return named_service(s, line);
     }
-    return named_service(s, line);
+}
+
+static int filer_line(Session *s, char *line, BigModelCommand command) {
+    const char *arg = command.argument;
+    switch (command.key) {
+    case 'L':
+        return mmm_ui_filer_command(s, "list", arg);
+    case 'S':
+        return mmm_ui_filer_command(s, "find", arg);
+    case 'I':
+        return mmm_ui_filer_command(s, "info", arg);
+    case 'D':
+        return mmm_ui_filer_command(s, "get", arg);
+    case 'U':
+        return mmm_ui_filer_command(s, "put", arg);
+    case 'R':
+        return mmm_ui_filer_command(s, "resume", arg);
+    default:
+        return named_service(s, line);
+    }
+}
+
+static int service(Session *s, char *line, BigModelCommand command) {
+    switch (mmm_view(s)->screen) {
+    case MAIL_SCREEN:
+        return mail_line(s, line, command);
+    case FILER_SCREEN:
+        return filer_line(s, line, command);
+    case TERM_SCREEN:
+        return settings_line(s, line, command);
+    default:
+        return named_service(s, line);
+    }
 }
 
 static void friends(Session *s) {
@@ -997,7 +1008,7 @@ void big_model_line(Session *s, char *line) {
         extension_line(s, line);
         break;
     default:
-        if (!service(s, line, command.key, command.argument)) {
+        if (!service(s, line, command)) {
             mmm_bad_service_command(s);
         }
         break;
