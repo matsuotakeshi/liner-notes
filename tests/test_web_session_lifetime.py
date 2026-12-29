@@ -15,7 +15,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app, MAX_EVENT_STREAMS
-from webui.bbs_transport import Bridge
+from webui.bbs_transport import Bridge, BridgeError
 
 
 class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
@@ -734,6 +734,53 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             ['FILEOPEN 14', f'FILEFETCH {ticket} 0', b'da', f'FILEFETCH {ticket} 2',
              f'FILEDONE {ticket} {digest}', b'ta'],
         )
+
+    async def test_download_error_after_headers_aborts_only_public_tickets(self):
+        # Inspect writes at the HTTP boundary: clients cannot rely on a JSON error after prepare.
+        headers = await self.member_headers()
+        cookies = {k: v.value for k, v in SimpleCookie(headers['Cookie']).items()}
+        route = next(
+            entry for entry in self.app.router.routes()
+            if entry.method == 'POST' and entry.resource.canonical == '/notes/api/download'
+        )
+        self.bridge.state['transfer_block'] = 65536
+        ticket = 'cd' * 16
+        digest = hashlib.sha256(b'data').hexdigest()
+        cases = (
+            ('mail', 'FILEDATA 15 0 4 ZGF0YQ==', 'response invalid'),
+            ('public', 'DOWNLOADDATA 1 4 ZGF0YQ==', 'response invalid'),
+            ('public', 'DOWNLOADDATA 0 0 -', 'length invalid'),
+            ('public', 'DOWNLOADDATA 0 3 ZGF0YQ==', 'length invalid'),
+            ('public', 'DOWNLOADDATA 0 5 ZGF0YSE=', 'length invalid'),
+            ('public', 'DOWNLOADDATA 0 4 dGVzdA==', 'digest mismatch'),
+            ('public', 'DOWNLOADDATA 0 4 ZGF0YQ==', 'completion not confirmed'),
+        )
+        for kind, data, error in cases:
+            with self.subTest(kind=kind, data=data):
+                request = Mock(method='POST', headers=headers, cookies=cookies)
+                request.json = AsyncMock(return_value={'id': 14, 'kind': kind})
+                stream = Mock(prepare=AsyncMock(), write=AsyncMock(), write_eof=AsyncMock())
+                if kind == 'mail':
+                    commands = ['MFILEMETA 14', 'MFILEGETBLOCK 14 0']
+                    replies = [{'text': f'FILE 14 4 {digest}'}, {'text': data}]
+                else:
+                    commands = ['FILEOPEN 14', f'FILEFETCHBLOCK {ticket} 0']
+                    replies = [{'text': f'DOWNLOAD {ticket} 4 {digest}'}, {'text': data}]
+                    if error == 'completion not confirmed':
+                        commands.append(f'FILEDONE {ticket} {digest}')
+                        replies.append({'text': 'DOWNLOADED 140'})
+                    commands.append(f'FILEABORT {ticket}')
+                    replies.append(OSError('abort unavailable'))
+                self.bridge.exchange = AsyncMock(side_effect=replies)
+                with patch.object(web, 'StreamResponse', return_value=stream):
+                    with self.assertRaisesRegex(BridgeError, 'Download ' + error):
+                        await route.handler(request)
+                self.assertEqual([item.args[0] for item in self.bridge.exchange.await_args_list], commands)
+                stream.prepare.assert_awaited_once_with(request)
+                stream.write.assert_not_awaited()
+                stream.write_eof.assert_not_awaited()
+                request.transport.close.assert_called_once_with()
+                self.assertFalse(self.bridge.lock.locked())
 
     async def test_spool_failure_releases_admission(self):
         self.install_dialogue()
