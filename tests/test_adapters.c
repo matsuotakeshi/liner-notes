@@ -5416,21 +5416,7 @@ static void article_page_mapping(void) {
     puts("PASS: article pages keep visible IDs across title previews and shorter news pages");
 }
 
-int main(int argc, char **argv) {
-    if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
-        return session_disabled_test(argv[2], argv[3]);
-    }
-    if (argc == 3 && !strcmp(argv[1], "--session-seed"))
-        return session_operations_test(argv[2], 0, 0, 0);
-    if (argc == 5 && !strcmp(argv[1], "--session-verify")) {
-        char *end;
-        unsigned long article = strtoul(argv[3], &end, 10);
-        assert(*argv[3] && !*end && article && article <= UINT32_MAX);
-        unsigned long mail = strtoul(argv[4], &end, 10);
-        assert(*argv[4] && !*end && mail && mail <= UINT32_MAX);
-        return session_operations_test(argv[2], 1, (uint32_t)article, (uint32_t)mail);
-    }
-    assert(argc == 1);
+static void adapter_entry_tests(void) {
     numeric_arguments();
     file_selection_protocol();
     file_news_selection();
@@ -5484,6 +5470,9 @@ int main(int argc, char **argv) {
     failed_job_notices();
     accepted_transfer_notices();
     transfer_preflight_notices();
+}
+
+static void linked_session_tests(void) {
     web_view_test();
     web_request_test();
     web_update_test();
@@ -5499,6 +5488,9 @@ int main(int argc, char **argv) {
     session_services_test();
     session_vault_test();
     session_results_test();
+}
+
+static void localized_report_failures(void) {
     /* Runtime report failures must use the requested language, not raw ERR text. */
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         Ui ui = {.language = (Language)lang, .enabled = 1};
@@ -5513,6 +5505,9 @@ int main(int argc, char **argv) {
         assert(ui_format(&ui, "ERR vault storage\r\n", output, sizeof(output)));
         assert(!strstr(output, expected));
     }
+}
+
+static void telnet_negotiation(void) {
     Memory m = {0};
     Telnet t;
     assert(telnet_init(&t, bytes, &m));
@@ -5549,7 +5544,10 @@ int main(int argc, char **argv) {
     assert(telnet_receive(&t, 255, &b) == 0);
     assert(telnet_receive(&t, 255, &b) == TN_DATA && b == 255);
     puts("PASS: Telnet negotiation, duplicate suppression, NAWS escaping, NVT/binary output");
+}
 
+static void terminal_line_input(void) {
+    Memory m = {0};
     Terminal term;
     reset(&m);
     assert(terminal_init(&term, TERMINAL_PLAIN, bytes, &m));
@@ -5580,7 +5578,10 @@ int main(int argc, char **argv) {
     m.fail = 0;
     puts(
         "PASS: plain terminal adapter, UTF-8 erase, secret input, cleansing and raw maximum-length CRLF boundary");
+}
 
+static void session_language_and_timers(void) {
+    Memory m = {0};
     Session s;
     SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
@@ -5627,6 +5628,13 @@ int main(int argc, char **argv) {
     puts(
         "PASS: transport-free session supports menus, language, timer, stale completion rejection and output failure");
     m.fail = 0;
+}
+
+static void session_revocation(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 88, 3, 1, 1, 0, LANGUAGE_EN);
     s.core.user = 2;
@@ -5661,6 +5669,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: transport-free revocation clears drafts/timers and rejects delayed authentication completion");
+}
+
+static void password_change_routes(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 99, 4, 1, 1, 0, LANGUAGE_EN);
     s.core.user = 2;
@@ -5690,6 +5705,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: password change is transport-independent; revocation clears secrets and success advances session epoch");
+}
+
+static void session_paging_dimensions(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 101, 4, 1, 1, 1, LANGUAGE_EN);
     session_dimensions(&s, 241, 101);
@@ -5729,6 +5751,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: adapter-supplied dimensions control paging and revocation clears retained article text");
+}
+
+static void binary_io_deadlines(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    Terminal term;
     reset(&m);
     assert(terminal_init(&term, TERMINAL_RAW, bytes, &m));
     terminal_set_binary(&term, 1);
@@ -5758,6 +5787,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: all raw terminal bytes preserved; binary idle and partial-frame deadlines enforced");
+}
+
+static void partial_connector_blocks(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
     session_init(&s, io, 114, 4, 1, 1, 0, LANGUAGE_EN);
     assert(connector_block_begin(&s.connection.connector_block, CONNECTOR_FILE_BLOCK, 4, 100) == 1);
@@ -5773,6 +5808,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     assert(!s.core.active && !s.connection.connector_block.data);
     puts("PASS: connector partial-block timeout and disposal release session-owned buffers");
+}
+
+static void deferred_mail_delivery(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
     session_init(&s, io, 104, 4, 1, 1, 1, LANGUAGE_EN);
     s.core.user = 2;
@@ -5846,6 +5887,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: deferred mail arrival preserves binary/password/editor/page/worker/chat states, aggregates once, isolates recipient/raw mode and clears on revocation");
+}
+
+static void announcement_order(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     for (unsigned mode = 0; mode < 6; mode++) {
         reset(&m);
         session_init(&s, io, 106 + mode, 4, 1, 1, 1, LANGUAGE_EN);
@@ -5901,6 +5948,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: announcement blockers, delivery order, editor distinction, no replay and failed-output isolation");
+}
+
+static void connector_authorization(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     const char *marker = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     char wire[256];
     reset(&m);
@@ -5937,6 +5990,12 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: negotiated connector leaves unauthenticated LINK/BLOCK denied, SYNC read-only during secret input, literal state rechecked");
+}
+
+static void draft_editor_history(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     reset(&m);
     session_init(&s, io, 121, 4, 1, 1, 0, LANGUAGE_EN);
     s.core.user = 2;
@@ -5984,6 +6043,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session preserves draft case, Undo, ranged listing, prompted search, line replacement and return from write confirmation");
+}
+
+static void batch_transfer_receipts(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 122, 4, 1, 1, 0, LANGUAGE_EN);
     reset(&m);
@@ -6038,6 +6104,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session batch auth, individual transfer receipts, partial failure retention, remove/re-add, stale result rejection, copy failure and revocation");
+}
+
+static void session_scan_boundaries(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 123, 4, 1, 1, 0, LANGUAGE_EN);
     reset(&m);
@@ -6173,6 +6246,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session scan filters, mail/article boundaries, stale/cancelled result suppression, Door pause and checkpoint retry/reset");
+}
+
+static void disconnect_snapshot(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 124, 4, 1, 1, 0, LANGUAGE_EN);
     reset(&m);
@@ -6254,6 +6334,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: Session disconnect snapshot/epoch, guest/clean exclusion, legacy restore/clamping, stale/save-failure refusal and logout/quit routing");
+}
+
+static void mail_response_identity(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     /* Exercise response mapping and identity checks, not just pure Core calls. */
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
@@ -6373,6 +6460,13 @@ int main(int argc, char **argv) {
     }
     puts(
         "PASS: Japanese/English mail response mapping, stale identity refusal, filter retention, cursor ownership, draft failure/success and confirmation revocation");
+}
+
+static void report_response_identity(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
         session_init(&s, io, 140, 4, 1, 1, 1, (Language)lang);
@@ -6491,6 +6585,13 @@ int main(int argc, char **argv) {
     }
     puts(
         "PASS: Japanese/English report invalidation, profile continuation, vault acceptance/denial, stale completion and revocation isolation");
+}
+
+static void gather_response_identity(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
         session_init(&s, io, 150, 4, 1, 1, 1, (Language)lang);
@@ -6581,6 +6682,12 @@ int main(int argc, char **argv) {
     }
     puts(
         "PASS: Japanese/English Gather and SYSOPMAIL state, stale completion refusal, failed-body retention and successful cleanup");
+}
+
+static void application_review_routes(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         reset(&m);
         session_init(&s, io, 160, 4, 1, 1, 1, (Language)lang);
@@ -6626,6 +6733,13 @@ int main(int argc, char **argv) {
     }
     puts(
         "PASS: Japanese/English application review/restart/validation, secret-input handoff, personal-data erase and profile target revocation");
+}
+
+static void secret_dialog_routes(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     /* Exercise public entry points across the new independently linked modules. */
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++)
         for (int menu = 0; menu <= 1; menu++) {
@@ -6707,6 +6821,13 @@ int main(int argc, char **argv) {
         }
     puts(
         "PASS: RAW/menu Japanese/English secret-dialog routing, editor precedence, stale completions and transfer/binary precedence");
+}
+
+static void typed_effects(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 180, 4, 1, 1, 0, LANGUAGE_EN);
     rtbbs(&s)->presentation.pager_enabled = 0;
@@ -6737,6 +6858,13 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts(
         "PASS: typed effects resist misleading display markers and preserve independent cursor/grants");
+}
+
+static void ui_identity_boundaries(void) {
+    Memory m = {0};
+    Session s;
+    SessionIO io = {&m, text, NULL, NULL};
+    BoardResult result;
     reset(&m);
     session_init(&s, io, 190, 5, 1, 1, 0, LANGUAGE_EN);
     assert(session_line(&s, "LOGIN pendingname", 17, 7000));
@@ -6773,7 +6901,9 @@ int main(int argc, char **argv) {
     assert(!s.core.user && !s.core.username[0] && !s.core.member_level && !s.core.vault_grants[4]);
     session_dispose(&s);
     puts("PASS: UI routing cannot own identity/epoch/grants; unverified login remains separate");
+}
 
+static void adapter_navigation_tests(void) {
     service_menu_routes();
     filer_result_cursors();
     directory_pages();
@@ -6825,5 +6955,48 @@ int main(int argc, char **argv) {
     stream_controls();
     vs_page_progress();
     article_page_mapping();
+}
+
+int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
+        return session_disabled_test(argv[2], argv[3]);
+    }
+    if (argc == 3 && !strcmp(argv[1], "--session-seed"))
+        return session_operations_test(argv[2], 0, 0, 0);
+    if (argc == 5 && !strcmp(argv[1], "--session-verify")) {
+        char *end;
+        unsigned long article = strtoul(argv[3], &end, 10);
+        assert(*argv[3] && !*end && article && article <= UINT32_MAX);
+        unsigned long mail = strtoul(argv[4], &end, 10);
+        assert(*argv[4] && !*end && mail && mail <= UINT32_MAX);
+        return session_operations_test(argv[2], 1, (uint32_t)article, (uint32_t)mail);
+    }
+    assert(argc == 1);
+    adapter_entry_tests();
+    linked_session_tests();
+    localized_report_failures();
+    telnet_negotiation();
+    terminal_line_input();
+    session_language_and_timers();
+    session_revocation();
+    password_change_routes();
+    session_paging_dimensions();
+    binary_io_deadlines();
+    partial_connector_blocks();
+    deferred_mail_delivery();
+    announcement_order();
+    connector_authorization();
+    draft_editor_history();
+    batch_transfer_receipts();
+    session_scan_boundaries();
+    disconnect_snapshot();
+    mail_response_identity();
+    report_response_identity();
+    gather_response_identity();
+    application_review_routes();
+    secret_dialog_routes();
+    typed_effects();
+    ui_identity_boundaries();
+    adapter_navigation_tests();
     return 0;
 }
