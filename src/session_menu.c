@@ -145,11 +145,7 @@ static void pager_input(Session *s, const char *line) {
 
 static void move_reader(Session *s, ReaderMove move, uint32_t distance) {
     SessionReading *reading = &rtbbs(s)->reading;
-    ReaderPosition next =
-        reading->scan.op == 'm'
-            ? mail_navigation_move(&rtbbs(s)->mail_state.mail, move, reading->scan.descending,
-                                   distance)
-            : reader_move(move, s->core.current, reading->scan.descending, distance);
+    ReaderPosition next = session_rtbbs_reader_position(s, &reading->scan, move, distance);
     reading->scan.cursor = next.cursor;
     reading->scan.descending = next.descending;
 }
@@ -193,12 +189,8 @@ static int reader_input(Session *s, const char *line) {
         }
     }
     if (*line == '+' || *line == '-') {
-        uint32_t distance = 1;
-        const char *tail;
-        if (line[1] &&
-            (!session_impl_number_arg(line + 1, &distance, &tail) || *tail || !distance)) {
-            session_impl_emit(s, "ERR relative distance\r\n");
-            session_impl_prompt(s);
+        uint32_t distance;
+        if (!session_rtbbs_relative_distance(s, line + 1, &distance)) {
             return 1;
         }
         ReaderMove move = *line == '-' ? READER_BACKWARD : READER_FORWARD;

@@ -385,6 +385,29 @@ void session_impl_load_article_draft(Session *s, const OperationResult *completi
     session_editor_activate(&rtbbs(s)->editor);
 }
 
+int session_rtbbs_relative_distance(Session *s, const char *digits, uint32_t *distance) {
+    if (!*digits) {
+        *distance = 1;
+        return 1;
+    }
+    const char *tail;
+    if (session_impl_number_arg(digits, distance, &tail) && !*tail && *distance) {
+        return 1;
+    }
+    session_impl_emit(s, "ERR relative distance\r\n");
+    session_impl_prompt(s);
+    return 0;
+}
+
+ReaderPosition session_rtbbs_reader_position(const Session *s, const BoardRequest *scan,
+                                            ReaderMove move, uint32_t distance) {
+    if (scan->op == 'm') {
+        return mail_navigation_move(&rtbbs_const(s)->mail_state.mail, move, scan->descending,
+                                    distance);
+    }
+    return reader_move(move, s->core.current, scan->descending, distance);
+}
+
 void session_rtbbs_submit_scan(Session *s, BoardRequest *request) {
     if (request->op == 'm') {
         session_rtbbs_submit_display(s, request);

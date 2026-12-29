@@ -52,34 +52,31 @@ static void classic_ask(Session *s, int input, MessageId message) {
 }
 
 static void classic_read(Session *s, int descending, uint32_t distance, int repeat) {
-    uint32_t current =
-        rtbbs(s)->mail_state.mail_mode ? rtbbs(s)->mail_state.mail.current : s->core.current;
+    SessionRtbbsState *state = rtbbs(s);
+    const int mail = state->mail_state.mail_mode;
+    uint32_t current = mail ? state->mail_state.mail.current : s->core.current;
     if (!current) {
         session_impl_emit(s, "ERR no current article\r\n");
         session_impl_prompt(s);
         return;
     }
     BoardRequest q = {0};
-    q.op = rtbbs(s)->mail_state.mail_mode ? 'm' : 'Z';
-    q.action = rtbbs(s)->mail_state.mail_mode ? 'f' : EXTRA_SCAN;
+    q.op = mail ? 'm' : 'Z';
+    q.action = mail ? 'f' : EXTRA_SCAN;
     q.descending = descending;
-    if (rtbbs(s)->mail_state.mail_mode) {
-        q.scope = (int)rtbbs(s)->presentation.ui.language + 1;
+    if (mail) {
+        q.scope = (int)state->presentation.ui.language + 1;
     }
     strcpy(q.username, "*");
     strcpy(q.title, "*");
     ReaderMove move = repeat ? READER_REPEAT : descending ? READER_BACKWARD : READER_FORWARD;
-    ReaderPosition next =
-        rtbbs(s)->mail_state.mail_mode
-            ? mail_navigation_move(&rtbbs(s)->mail_state.mail, move, descending, distance)
-            : reader_move(move, current, descending, distance);
-    q.cursor = next.cursor;
+    q.cursor = session_rtbbs_reader_position(s, &q, move, distance).cursor;
     if (!q.cursor) {
         session_impl_emit(s, "SCAN END\r\n");
         session_impl_prompt(s);
         return;
     }
-    rtbbs(s)->presentation.classic_direction = descending;
+    state->presentation.classic_direction = descending;
     session_rtbbs_start_scan(s, &q);
 }
 
@@ -567,11 +564,7 @@ static int classic_reader_key(Session *s, const char *line) {
     if (!*line || !strcmp(line, "P") || !strcmp(line, "L") || !strcmp(line, "F") || *line == '+' ||
         *line == '-') {
         uint32_t distance = 1;
-        const char *tail;
-        if ((*line == '+' || *line == '-') && line[1] &&
-            (!session_impl_number_arg(line + 1, &distance, &tail) || *tail || !distance)) {
-            session_impl_emit(s, "ERR relative distance\r\n");
-            session_impl_prompt(s);
+        if ((*line == '+' || *line == '-') && !session_rtbbs_relative_distance(s, line + 1, &distance)) {
             return 1;
         }
         int direction = *line == 'P' || *line == '-' ? 1
