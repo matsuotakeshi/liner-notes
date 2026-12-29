@@ -520,19 +520,27 @@ static int profile_command(Session *s, const WaniCommand *c) {
     return 0;
 }
 
+static void change_directory(Session *s, const MmmUi *m, const char *path) {
+    if (navigate(s, path)) {
+        return;
+    }
+    if (m->screen == NOTES_SCREEN && *path) {
+        board_name(s, path, m->parent);
+        return;
+    }
+    mmm_bad_service_command(s);
+}
+
+static int directory_alias(const MmmUi *m, const char *word, const char *name, const char *alias) {
+    return wani_equal(word, name) || (wani_equal(word, alias) && m->screen == MAIN_SCREEN);
+}
+
 static int navigation_command(Session *s, const WaniCommand *c) {
     MmmUi *m = &wani(s)->common;
     const char *word = c->word;
     char *arg = c->argument;
     if (wani_equal(word, "cd") && m->screen != FILER_SCREEN) {
-        if (navigate(s, arg)) {
-            return 1;
-        }
-        if (m->screen == NOTES_SCREEN && *arg) {
-            board_name(s, arg, m->parent);
-            return 1;
-        }
-        mmm_bad_service_command(s);
+        change_directory(s, m, arg);
         return 1;
     }
     if (wani_equal(word, "open") || wani_equal(word, "read") || wani_equal(word, "fastread") ||
@@ -546,16 +554,16 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         mmm_game_selection(s, arg);
         return 1;
     }
-    if (wani_equal(word, "system") || (wani_equal(word, "s") && m->screen == MAIN_SCREEN)) {
+    if (directory_alias(m, word, "system", "s")) {
         mmm_ui_open_setup(s);
         return 1;
     }
-    if (wani_equal(word, "pool") || (wani_equal(word, "p") && m->screen == MAIN_SCREEN)) {
+    if (directory_alias(m, word, "pool", "p")) {
         m->screen = FILER_SCREEN;
         mmm_file_enter(s, arg);
         return 1;
     }
-    if (wani_equal(word, "board") || (wani_equal(word, "b") && m->screen == MAIN_SCREEN)) {
+    if (directory_alias(m, word, "board", "b")) {
         if (*arg) {
             board_name(s, arg, 0);
         } else {
