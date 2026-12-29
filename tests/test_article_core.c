@@ -1904,6 +1904,186 @@ static void find_current_board(void) {
     puts("PASS: current board FIND keeps field, cursor and visibility constraints");
 }
 
+static void find_scan_visibility(ArticleActor *actor, ArticleFilter *filter, ArticlePage *page,
+                                 ArticleScan *scan) {
+    *actor = page_reset(6);
+    probe_user = 1;
+    other_readable = 1;
+    for (unsigned i = 1; i <= 6; i++)
+        strcpy(page_items[i].author, i == 5 ? "bob" : "alice");
+    strcpy(page_items[1].title, "needle-title");
+    strcpy(page_bodies[2], "body needle");
+    page_hidden[2] = 1;
+    page_items[3].board = 3;
+    strcpy(page_bodies[3], "body needle");
+    page_items[4].board = 4;
+    strcpy(page_bodies[4], "body needle");
+    page_items[5].parent = 1;
+    strcpy(page_bodies[5], "body needle");
+    *filter = (ArticleFilter){2, ARTICLE_SUBTREE, "alice", "needle"};
+    assert(article_find(actor, filter, 0, page) == ARTICLE_OK);
+    assert(page->count == 2 && page->rows[0].id == 1 && page->rows[1].id == 3 &&
+           page->rows[1].board == 3);
+    assert(!body_probes[1] && !body_probes[2] && body_probes[3] && !body_probes[4] &&
+           !body_probes[5]);
+    filter->scope = ARTICLE_ALL;
+    assert(article_scan(actor, filter, UINT32_MAX, 1, scan) == ARTICLE_OK);
+    assert(scan->article.id == 4 && scan->next == 3);
+    assert(article_scan(actor, filter, scan->next, 1, scan) == ARTICLE_OK);
+    assert(scan->article.id == 3 && scan->next == 2);
+    page_hidden[3] = 1; /* visibility rechecked when the cursor is reused */
+    assert(article_scan(actor, filter, 3, 1, scan) == ARTICLE_OK);
+    assert(scan->article.id == 1 && !scan->next);
+    probe_user = 0;
+    assert(article_find(NULL, filter, 0, page) == ARTICLE_OK);
+    assert(page->count == 1 && page->rows[0].id == 1);
+    actor->user = 2;
+    probe_user = 2;
+    assert(article_scan(actor, filter, UINT32_MAX, 1, scan) == ARTICLE_OK);
+    assert(scan->article.id == 1);
+    filter->author = "bob";
+    assert(article_find(actor, filter, 0, page) == ARTICLE_OK);
+    assert(page->count == 1 && page->rows[0].id == 5 && page->rows[0].parent == 1);
+    filter->query = "Needle";
+    assert(article_scan(actor, filter, 0, 0, scan) == ARTICLE_OK);
+    scan_cleared(scan);
+    filter->author = "*";
+    filter->query = "*";
+    readable = 0;
+    manager = 1;
+    assert(article_find(actor, filter, 0, page) == ARTICLE_OK);
+    page_cleared(page); /* manager cannot read private results */
+    actor->user = 1;
+    probe_user = 1;
+    assert(article_find(actor, filter, 0, page) == ARTICLE_OK);
+    assert(page->count == 1 && page->rows[0].id == 4);
+    filter->scope = ARTICLE_HERE;
+    filter_empty(actor, filter, ARTICLE_BOARD_DENIED);
+    readable = 1;
+    locked = 1;
+    filter_empty(actor, filter, ARTICLE_BOARD_DENIED);
+    grants[2] = (uint32_t)grant_revision;
+    assert(article_scan(actor, filter, 0, 0, scan) == ARTICLE_OK);
+    assert(scan->article.id == 1);
+    grant_revision++;
+    filter_empty(actor, filter, ARTICLE_BOARD_DENIED);
+    locked = 0;
+}
+
+static void rejected_filters(ArticleActor actor, ArticleFilter filter, ArticlePage *page) {
+    filter_empty(&actor, NULL, ARTICLE_INVALID_QUERY);
+    filter.scope = (ArticleScope)3;
+    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
+    filter.scope = ARTICLE_ALL;
+    const char *bad[] = {NULL, "", "unknown", "Alice", "bad\nname"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
+        filter.author = bad[i];
+        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
+    }
+    filter.author = "*";
+    const char *bad_query[] = {NULL, "", "bad\nterm", "bad\177term"};
+    for (unsigned i = 0; i < sizeof(bad_query) / sizeof(*bad_query); i++) {
+        filter.query = bad_query[i];
+        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
+    }
+    char query[82];
+    memset(query, 'q', 81);
+    query[81] = 0;
+    filter.query = query;
+    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
+    query[80] = 0;
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_OK);
+    page_cleared(page);
+    filter.query = "*";
+    epoch++;
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
+    epoch--;
+    suspended = 1;
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
+    suspended = 0;
+    actor.user = 99;
+    filter_empty(&actor, &filter, ARTICLE_REVOKED);
+    actor.user = 1;
+    filter.author = "alice";
+    lookup_error = 1;
+    filter_empty(&actor, &filter, ARTICLE_MEMBER_STORAGE);
+    lookup_error = member_error = 0;
+    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+    for (unsigned i = 0; i < 4; i++) {
+        *errors[i] = 1;
+        filter_empty(&actor, &filter, wanted[i]);
+        *errors[i] = 0;
+    }
+}
+
+static void find_scan_window(ArticlePage *page, ArticleScan *scan) {
+    ArticleActor actor = page_reset(300);
+    ArticleFilter filter = {2, ARTICLE_ALL, "*", "needle"};
+    strcpy(page_items[300].title, "needle");
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_OK);
+    assert(!page->count && page->next == 257 && candidate_calls == 256);
+    assert(article_find(&actor, &filter, page->next, page) == ARTICLE_OK);
+    assert(page->count == 1 && page->rows[0].id == 300 && !page->next);
+    assert(article_scan(&actor, &filter, 0, 0, scan) == ARTICLE_OK);
+    assert(scan->article.id == 300 && !scan->next);
+    strcpy(page_items[300].title, "no match");
+    strcpy(page_items[1].title, "needle");
+    assert(article_scan(&actor, &filter, UINT32_MAX, 1, scan) == ARTICLE_OK);
+    assert(scan->article.id == 1 && !scan->next);
+    indexed = 1;
+    candidates[1] = candidates[300] = 1;
+    strcpy(page_items[300].title, "needle");
+    candidate_calls = 0;
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_OK);
+    assert(page->count == 2 && candidate_calls == 2);
+    assert(article_scan(&actor, &filter, 299, 1, scan) == ARTICLE_OK);
+    assert(scan->article.id == 1);
+    memset(candidates, 0, sizeof(candidates));
+    assert(article_scan(&actor, &filter, UINT32_MAX, 1, scan) == ARTICLE_OK);
+    scan_cleared(scan);
+    bad_candidate = 301;
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
+    bad_candidate = 1;
+    assert(article_find(&actor, &filter, 2, page) == ARTICLE_STORAGE);
+    page_cleared(page);
+    assert(article_scan(&actor, &filter, 2, 0, scan) == ARTICLE_STORAGE);
+    scan_cleared(scan);
+    bad_candidate = 3;
+    assert(article_scan(&actor, &filter, 2, 1, scan) == ARTICLE_STORAGE);
+    scan_cleared(scan);
+    bad_candidate = 0;
+    indexed = 0;
+    missing_id = 2;
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_STORAGE);
+    page_cleared(page);
+    assert(article_scan(&actor, &filter, 2, 0, scan) == ARTICLE_STORAGE);
+    scan_cleared(scan);
+    missing_id = 0;
+    visibility_error = 2;
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_STORAGE);
+    page_cleared(page);
+    assert(article_scan(&actor, &filter, 2, 0, scan) == ARTICLE_STORAGE);
+    scan_cleared(scan);
+    visibility_error = 0;
+    body_error = 2;
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_STORAGE);
+    page_cleared(page);
+    assert(article_scan(&actor, &filter, 2, 0, scan) == ARTICLE_STORAGE);
+    scan_cleared(scan);
+    body_error = 0;
+    page_count = CONTENT_ID_MAX + 1;
+    filter_empty(&actor, &filter, ARTICLE_STORAGE);
+    actor = page_reset(0);
+    filter = (ArticleFilter){2, ARTICLE_ALL, "*", "*"};
+    assert(article_find(&actor, &filter, 0, page) == ARTICLE_OK);
+    page_cleared(page);
+    assert(article_scan(&actor, &filter, UINT32_MAX, 1, scan) == ARTICLE_OK);
+    scan_cleared(scan);
+    assert(!mark_calls && !seen_calls && !body_reads);
+}
+
 static void find_scan_tests(void) {
     ArticlePage page;
     ArticleScan scan;
@@ -1931,178 +2111,11 @@ static void find_scan_tests(void) {
     assert(article_find(&actor, &filter, 0, NULL) == ARTICLE_INVALID_READ);
     assert(article_scan(&actor, &filter, 0, 0, NULL) == ARTICLE_INVALID_READ);
 
-    actor = page_reset(6);
-    probe_user = 1;
-    other_readable = 1;
-    for (unsigned i = 1; i <= 6; i++)
-        strcpy(page_items[i].author, i == 5 ? "bob" : "alice");
-    strcpy(page_items[1].title, "needle-title");
-    strcpy(page_bodies[2], "body needle");
-    page_hidden[2] = 1;
-    page_items[3].board = 3;
-    strcpy(page_bodies[3], "body needle");
-    page_items[4].board = 4;
-    strcpy(page_bodies[4], "body needle");
-    page_items[5].parent = 1;
-    strcpy(page_bodies[5], "body needle");
-    filter = (ArticleFilter){2, ARTICLE_SUBTREE, "alice", "needle"};
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    assert(page.count == 2 && page.rows[0].id == 1 && page.rows[1].id == 3 &&
-           page.rows[1].board == 3);
-    assert(!body_probes[1] && !body_probes[2] && body_probes[3] && !body_probes[4] &&
-           !body_probes[5]);
-    filter.scope = ARTICLE_ALL;
-    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 4 && scan.next == 3);
-    assert(article_scan(&actor, &filter, scan.next, 1, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 3 && scan.next == 2);
-    page_hidden[3] = 1; /* visibility rechecked when the cursor is reused */
-    assert(article_scan(&actor, &filter, 3, 1, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 1 && !scan.next);
-    probe_user = 0;
-    assert(article_find(NULL, &filter, 0, &page) == ARTICLE_OK);
-    assert(page.count == 1 && page.rows[0].id == 1);
-    actor.user = 2;
-    probe_user = 2;
-    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 1);
-    filter.author = "bob";
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    assert(page.count == 1 && page.rows[0].id == 5 && page.rows[0].parent == 1);
-    filter.query = "Needle";
-    assert(article_scan(&actor, &filter, 0, 0, &scan) == ARTICLE_OK);
-    scan_cleared(&scan);
-    filter.author = "*";
-    filter.query = "*";
-    readable = 0;
-    manager = 1;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    page_cleared(&page); /* manager cannot read private results */
-    actor.user = 1;
-    probe_user = 1;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    assert(page.count == 1 && page.rows[0].id == 4);
-    filter.scope = ARTICLE_HERE;
-    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
-    readable = 1;
-    locked = 1;
-    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
-    grants[2] = (uint32_t)grant_revision;
-    assert(article_scan(&actor, &filter, 0, 0, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 1);
-    grant_revision++;
-    filter_empty(&actor, &filter, ARTICLE_BOARD_DENIED);
-    locked = 0;
+    find_scan_visibility(&actor, &filter, &page, &scan);
 
-    filter_empty(&actor, NULL, ARTICLE_INVALID_QUERY);
-    filter.scope = (ArticleScope)3;
-    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
-    filter.scope = ARTICLE_ALL;
-    const char *bad[] = {NULL, "", "unknown", "Alice", "bad\nname"};
-    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
-        filter.author = bad[i];
-        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
-    }
-    filter.author = "*";
-    const char *bad_query[] = {NULL, "", "bad\nterm", "bad\177term"};
-    for (unsigned i = 0; i < sizeof(bad_query) / sizeof(*bad_query); i++) {
-        filter.query = bad_query[i];
-        filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
-    }
-    char query[82];
-    memset(query, 'q', 81);
-    query[81] = 0;
-    filter.query = query;
-    filter_empty(&actor, &filter, ARTICLE_INVALID_QUERY);
-    query[80] = 0;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    page_cleared(&page);
-    filter.query = "*";
-    epoch++;
-    filter_empty(&actor, &filter, ARTICLE_REVOKED);
-    epoch--;
-    suspended = 1;
-    filter_empty(&actor, &filter, ARTICLE_REVOKED);
-    suspended = 0;
-    actor.user = 99;
-    filter_empty(&actor, &filter, ARTICLE_REVOKED);
-    actor.user = 1;
-    filter.author = "alice";
-    lookup_error = 1;
-    filter_empty(&actor, &filter, ARTICLE_MEMBER_STORAGE);
-    lookup_error = member_error = 0;
-    int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-    ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                               ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-    for (unsigned i = 0; i < 4; i++) {
-        *errors[i] = 1;
-        filter_empty(&actor, &filter, wanted[i]);
-        *errors[i] = 0;
-    }
+    rejected_filters(actor, filter, &page);
 
-    actor = page_reset(300);
-    filter = (ArticleFilter){2, ARTICLE_ALL, "*", "needle"};
-    strcpy(page_items[300].title, "needle");
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    assert(!page.count && page.next == 257 && candidate_calls == 256);
-    assert(article_find(&actor, &filter, page.next, &page) == ARTICLE_OK);
-    assert(page.count == 1 && page.rows[0].id == 300 && !page.next);
-    assert(article_scan(&actor, &filter, 0, 0, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 300 && !scan.next);
-    strcpy(page_items[300].title, "no match");
-    strcpy(page_items[1].title, "needle");
-    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 1 && !scan.next);
-    indexed = 1;
-    candidates[1] = candidates[300] = 1;
-    strcpy(page_items[300].title, "needle");
-    candidate_calls = 0;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    assert(page.count == 2 && candidate_calls == 2);
-    assert(article_scan(&actor, &filter, 299, 1, &scan) == ARTICLE_OK);
-    assert(scan.article.id == 1);
-    memset(candidates, 0, sizeof(candidates));
-    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
-    scan_cleared(&scan);
-    bad_candidate = 301;
-    filter_empty(&actor, &filter, ARTICLE_STORAGE);
-    bad_candidate = 1;
-    assert(article_find(&actor, &filter, 2, &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-    assert(article_scan(&actor, &filter, 2, 0, &scan) == ARTICLE_STORAGE);
-    scan_cleared(&scan);
-    bad_candidate = 3;
-    assert(article_scan(&actor, &filter, 2, 1, &scan) == ARTICLE_STORAGE);
-    scan_cleared(&scan);
-    bad_candidate = 0;
-    indexed = 0;
-    missing_id = 2;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-    assert(article_scan(&actor, &filter, 2, 0, &scan) == ARTICLE_STORAGE);
-    scan_cleared(&scan);
-    missing_id = 0;
-    visibility_error = 2;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-    assert(article_scan(&actor, &filter, 2, 0, &scan) == ARTICLE_STORAGE);
-    scan_cleared(&scan);
-    visibility_error = 0;
-    body_error = 2;
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-    assert(article_scan(&actor, &filter, 2, 0, &scan) == ARTICLE_STORAGE);
-    scan_cleared(&scan);
-    body_error = 0;
-    page_count = CONTENT_ID_MAX + 1;
-    filter_empty(&actor, &filter, ARTICLE_STORAGE);
-    actor = page_reset(0);
-    filter = (ArticleFilter){2, ARTICLE_ALL, "*", "*"};
-    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
-    page_cleared(&page);
-    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_OK);
-    scan_cleared(&scan);
-    assert(!mark_calls && !seen_calls && !body_reads);
+    find_scan_window(&page, &scan);
     puts(
         "PASS: FIND/SCAN exact filters, per-result ACL, ordered index bounds, owned pages and failure clearing");
 }
@@ -2247,6 +2260,169 @@ static void news_tests(void) {
     puts(
         "PASS: NEWS scope/ACL, timestamp bounds, paging, no body reads, revoked grants and atomic errors");
 }
+static void search_query_bounds(ArticlePage *page) {
+    ArticleActor actor = page_reset(10);
+    for (unsigned i = 1; i <= 10; i++)
+        strcpy(page_items[i].title, "needle");
+    assert(article_search(NULL, 2, 0, "needle", page) == ARTICLE_OK);
+    assert(!page->total && page->count == 8 && page->next == 9 && candidate_calls == 8);
+    assert(article_search(&actor, 2, page->next, "needle", page) == ARTICLE_OK);
+    assert(page->count == 2 && !page->next && page->rows[0].id == 9 && page->rows[1].id == 10);
+    assert(article_search(&actor, 2, 11, "needle", page) == ARTICLE_OK);
+    page_cleared(page);
+    assert(article_search(&actor, 2, 12, "needle", page) == ARTICLE_INVALID_CURSOR);
+    page_cleared(page);
+    assert(article_search(&actor, 2, UINT32_MAX, "needle", page) == ARTICLE_INVALID_CURSOR);
+    page_cleared(page);
+    const char *bad[] = {NULL, "", "bad\tquery", "bad\177query"};
+    for (unsigned i = 0; i < 4; i++) {
+        assert(article_search(&actor, 2, 0, bad[i], page) == ARTICLE_INVALID_QUERY);
+        page_cleared(page);
+    }
+    char query[82];
+    memset(query, 'x', 81);
+    query[81] = 0;
+    assert(article_search(&actor, 2, 0, query, page) == ARTICLE_INVALID_QUERY);
+    page_cleared(page);
+    query[80] = 0;
+    strcpy(page_items[1].title, query);
+    assert(article_search(&actor, 2, 0, query, page) == ARTICLE_OK);
+    assert(page->count == 1 && page->rows[0].id == 1);
+
+    actor = page_reset(4);
+    strcpy(page_items[1].title, "needle");
+    strcpy(page_bodies[2], "a needle here");
+    strcpy(page_bodies[3], "needle");
+    page_hidden[3] = 1;
+    strcpy(page_bodies[4], "needle");
+    page_items[4].board = 3;
+    assert(article_search(&actor, 2, 0, "needle", page) == ARTICLE_OK);
+    assert(page->count == 2 && page->rows[0].id == 1 && page->rows[1].id == 2 && !page->next);
+    assert(!body_probes[1] && body_probes[2] == 1 && !body_probes[3] && !body_probes[4]);
+    assert(article_search(&actor, 2, 0, "Needle", page) == ARTICLE_OK);
+    page_cleared(page);
+    page_hidden[1] = page_hidden[2] = 1;
+    assert(article_search(&actor, 2, 0, "needle", page) == ARTICLE_OK);
+    page_cleared(page);
+    page_hidden[2] = 0;
+    assert(article_search(&actor, 2, 0, "needle", page) == ARTICLE_OK);
+    assert(page->count == 1 && page->rows[0].id == 2);
+}
+
+static void search_window_and_wildcard(ArticlePage *page) {
+    ArticleActor actor = page_reset(300);
+    strcpy(page_items[300].title, "x");
+    assert(article_search(&actor, 2, 0, "x", page) == ARTICLE_OK);
+    assert(!page->count && page->next == 257 && candidate_calls == 256);
+    assert(article_search(&actor, 2, page->next, "x", page) == ARTICLE_OK);
+    assert(page->count == 1 && !page->next && page->rows[0].id == 300 && candidate_calls == 300);
+    indexed = 1;
+    candidate_calls = 0;
+    candidates[275] = candidates[300] = 1;
+    strcpy(page_bodies[275], "needle");
+    strcpy(page_items[300].title, "needle");
+    assert(article_search(&actor, 2, 1, "needle", page) == ARTICLE_OK);
+    assert(page->count == 2 && !page->next && page->rows[0].id == 275 && page->rows[1].id == 300);
+    assert(candidate_calls == 2);
+    bad_candidate = 2;
+    assert(article_search(&actor, 2, 3, "needle", page) == ARTICLE_STORAGE);
+    page_cleared(page);
+    bad_candidate = 301;
+    assert(article_search(&actor, 2, 3, "needle", page) == ARTICLE_STORAGE);
+    page_cleared(page);
+
+    actor = page_reset(3);
+    readable = 0;
+    assert(article_search(&actor, 2, 0, NULL, page) == ARTICLE_BOARD_DENIED);
+    page_cleared(page);
+    readable = 1;
+    page_count = UINT32_MAX;
+    assert(article_search(&actor, 2, 0, NULL, page) == ARTICLE_INVALID_QUERY);
+    page_cleared(page);
+    assert(article_list(&actor, 2, 0, page) == ARTICLE_STORAGE);
+    page_cleared(page);
+
+    /* A single star is literal in SEARCH. Only FIND and SCAN treat it as a wildcard. */
+    actor = page_reset(3);
+    strcpy(page_items[1].title, "a*b");
+    strcpy(page_bodies[3], "*");
+    body_error = 1;
+    assert(article_search(&actor, 2, 0, "*", page) == ARTICLE_OK);
+    assert(page->count == 2 && page->rows[0].id == 1 && page->rows[1].id == 3);
+    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
+    ArticleFilter all = {2, ARTICLE_HERE, "*", "*"};
+    assert(article_find(&actor, &all, 0, page) == ARTICLE_OK && page->count == 3);
+    ArticleScan scan;
+    assert(article_scan(&actor, &all, 2, 0, &scan) == ARTICLE_OK && scan.article.id == 2);
+    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
+}
+
+static void page_access_failures(ArticlePage *page) {
+    ArticleActor actor;
+    for (int search = 0; search < 2; search++) {
+        actor = page_reset(3);
+        strcpy(page_items[1].title, "needle");
+#define PAGE()                                                                                     \
+    (search ? article_search(&actor, 2, 0, "needle", page) : article_list(&actor, 2, 0, page))
+        assert(PAGE() == ARTICLE_OK);
+        epoch++;
+        assert(PAGE() == ARTICLE_REVOKED);
+        page_cleared(page);
+        epoch--;
+        suspended = 1;
+        assert(PAGE() == ARTICLE_REVOKED);
+        page_cleared(page);
+        suspended = 0;
+        actor.user = 99;
+        assert(PAGE() == ARTICLE_REVOKED);
+        page_cleared(page);
+        actor.user = 1;
+        manager = 1;
+        readable = 0;
+        assert(PAGE() == ARTICLE_BOARD_DENIED);
+        page_cleared(page);
+        readable = 1;
+        locked = 1;
+        assert(PAGE() == ARTICLE_BOARD_DENIED);
+        page_cleared(page);
+        grants[2] = 9;
+        assert(PAGE() == ARTICLE_OK);
+        grant_revision++;
+        assert(PAGE() == ARTICLE_BOARD_DENIED);
+        page_cleared(page);
+        locked = 0;
+        visibility_error = 2;
+        assert(PAGE() == ARTICLE_STORAGE);
+        page_cleared(page);
+        visibility_error = 0;
+        missing_id = 2;
+        assert(PAGE() == ARTICLE_STORAGE);
+        page_cleared(page);
+        missing_id = 0;
+        page_count = UINT32_MAX;
+        assert(PAGE() == ARTICLE_STORAGE);
+        page_cleared(page);
+        page_count = 3;
+        int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
+        ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
+                                   ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
+        for (unsigned i = 0; i < 4; i++) {
+            *errors[i] = 1;
+            assert(PAGE() == wanted[i]);
+            page_cleared(page);
+            *errors[i] = 0;
+        }
+#undef PAGE
+    }
+    actor = page_reset(2);
+    strcpy(page_items[1].title, "needle");
+    body_error = 2;
+    assert(article_search(&actor, 2, 0, "needle", page) == ARTICLE_STORAGE);
+    page_cleared(page);
+    assert(article_list(&actor, 2, 0, NULL) == ARTICLE_INVALID_READ);
+    assert(article_search(&actor, 2, 0, "needle", NULL) == ARTICLE_INVALID_READ);
+}
+
 static void page_tests(void) {
     ArticlePage page;
     ArticleActor actor = page_reset(9);
@@ -2297,161 +2473,10 @@ static void page_tests(void) {
     assert(article_search(NULL, 2, 0, "needle", &page) == ARTICLE_OK);
     page_cleared(&page);
 
-    actor = page_reset(10);
-    for (unsigned i = 1; i <= 10; i++)
-        strcpy(page_items[i].title, "needle");
-    assert(article_search(NULL, 2, 0, "needle", &page) == ARTICLE_OK);
-    assert(!page.total && page.count == 8 && page.next == 9 && candidate_calls == 8);
-    assert(article_search(&actor, 2, page.next, "needle", &page) == ARTICLE_OK);
-    assert(page.count == 2 && !page.next && page.rows[0].id == 9 && page.rows[1].id == 10);
-    assert(article_search(&actor, 2, 11, "needle", &page) == ARTICLE_OK);
-    page_cleared(&page);
-    assert(article_search(&actor, 2, 12, "needle", &page) == ARTICLE_INVALID_CURSOR);
-    page_cleared(&page);
-    assert(article_search(&actor, 2, UINT32_MAX, "needle", &page) == ARTICLE_INVALID_CURSOR);
-    page_cleared(&page);
-    const char *bad[] = {NULL, "", "bad\tquery", "bad\177query"};
-    for (unsigned i = 0; i < 4; i++) {
-        assert(article_search(&actor, 2, 0, bad[i], &page) == ARTICLE_INVALID_QUERY);
-        page_cleared(&page);
-    }
-    char query[82];
-    memset(query, 'x', 81);
-    query[81] = 0;
-    assert(article_search(&actor, 2, 0, query, &page) == ARTICLE_INVALID_QUERY);
-    page_cleared(&page);
-    query[80] = 0;
-    strcpy(page_items[1].title, query);
-    assert(article_search(&actor, 2, 0, query, &page) == ARTICLE_OK);
-    assert(page.count == 1 && page.rows[0].id == 1);
+    search_query_bounds(&page);
 
-    actor = page_reset(4);
-    strcpy(page_items[1].title, "needle");
-    strcpy(page_bodies[2], "a needle here");
-    strcpy(page_bodies[3], "needle");
-    page_hidden[3] = 1;
-    strcpy(page_bodies[4], "needle");
-    page_items[4].board = 3;
-    assert(article_search(&actor, 2, 0, "needle", &page) == ARTICLE_OK);
-    assert(page.count == 2 && page.rows[0].id == 1 && page.rows[1].id == 2 && !page.next);
-    assert(!body_probes[1] && body_probes[2] == 1 && !body_probes[3] && !body_probes[4]);
-    assert(article_search(&actor, 2, 0, "Needle", &page) == ARTICLE_OK);
-    page_cleared(&page);
-    page_hidden[1] = page_hidden[2] = 1;
-    assert(article_search(&actor, 2, 0, "needle", &page) == ARTICLE_OK);
-    page_cleared(&page);
-    page_hidden[2] = 0;
-    assert(article_search(&actor, 2, 0, "needle", &page) == ARTICLE_OK);
-    assert(page.count == 1 && page.rows[0].id == 2);
-
-    actor = page_reset(300);
-    strcpy(page_items[300].title, "x");
-    assert(article_search(&actor, 2, 0, "x", &page) == ARTICLE_OK);
-    assert(!page.count && page.next == 257 && candidate_calls == 256);
-    assert(article_search(&actor, 2, page.next, "x", &page) == ARTICLE_OK);
-    assert(page.count == 1 && !page.next && page.rows[0].id == 300 && candidate_calls == 300);
-    indexed = 1;
-    candidate_calls = 0;
-    candidates[275] = candidates[300] = 1;
-    strcpy(page_bodies[275], "needle");
-    strcpy(page_items[300].title, "needle");
-    assert(article_search(&actor, 2, 1, "needle", &page) == ARTICLE_OK);
-    assert(page.count == 2 && !page.next && page.rows[0].id == 275 && page.rows[1].id == 300);
-    assert(candidate_calls == 2);
-    bad_candidate = 2;
-    assert(article_search(&actor, 2, 3, "needle", &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-    bad_candidate = 301;
-    assert(article_search(&actor, 2, 3, "needle", &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-
-    actor = page_reset(3);
-    readable = 0;
-    assert(article_search(&actor, 2, 0, NULL, &page) == ARTICLE_BOARD_DENIED);
-    page_cleared(&page);
-    readable = 1;
-    page_count = UINT32_MAX;
-    assert(article_search(&actor, 2, 0, NULL, &page) == ARTICLE_INVALID_QUERY);
-    page_cleared(&page);
-    assert(article_list(&actor, 2, 0, &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-
-    /* A single star is literal in SEARCH. Only FIND and SCAN treat it as a wildcard. */
-    actor = page_reset(3);
-    strcpy(page_items[1].title, "a*b");
-    strcpy(page_bodies[3], "*");
-    body_error = 1;
-    assert(article_search(&actor, 2, 0, "*", &page) == ARTICLE_OK);
-    assert(page.count == 2 && page.rows[0].id == 1 && page.rows[1].id == 3);
-    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
-    ArticleFilter all = {2, ARTICLE_HERE, "*", "*"};
-    assert(article_find(&actor, &all, 0, &page) == ARTICLE_OK && page.count == 3);
-    ArticleScan scan;
-    assert(article_scan(&actor, &all, 2, 0, &scan) == ARTICLE_OK && scan.article.id == 2);
-    assert(!body_probes[1] && body_probes[2] == 1 && body_probes[3] == 1);
-
-    for (int search = 0; search < 2; search++) {
-        actor = page_reset(3);
-        strcpy(page_items[1].title, "needle");
-#define PAGE()                                                                                     \
-    (search ? article_search(&actor, 2, 0, "needle", &page) : article_list(&actor, 2, 0, &page))
-        assert(PAGE() == ARTICLE_OK);
-        epoch++;
-        assert(PAGE() == ARTICLE_REVOKED);
-        page_cleared(&page);
-        epoch--;
-        suspended = 1;
-        assert(PAGE() == ARTICLE_REVOKED);
-        page_cleared(&page);
-        suspended = 0;
-        actor.user = 99;
-        assert(PAGE() == ARTICLE_REVOKED);
-        page_cleared(&page);
-        actor.user = 1;
-        manager = 1;
-        readable = 0;
-        assert(PAGE() == ARTICLE_BOARD_DENIED);
-        page_cleared(&page);
-        readable = 1;
-        locked = 1;
-        assert(PAGE() == ARTICLE_BOARD_DENIED);
-        page_cleared(&page);
-        grants[2] = 9;
-        assert(PAGE() == ARTICLE_OK);
-        grant_revision++;
-        assert(PAGE() == ARTICLE_BOARD_DENIED);
-        page_cleared(&page);
-        locked = 0;
-        visibility_error = 2;
-        assert(PAGE() == ARTICLE_STORAGE);
-        page_cleared(&page);
-        visibility_error = 0;
-        missing_id = 2;
-        assert(PAGE() == ARTICLE_STORAGE);
-        page_cleared(&page);
-        missing_id = 0;
-        page_count = UINT32_MAX;
-        assert(PAGE() == ARTICLE_STORAGE);
-        page_cleared(&page);
-        page_count = 3;
-        int *errors[] = {&member_error, &moderation_error, &policy_error, &extras_error};
-        ArticleOutcome wanted[] = {ARTICLE_MEMBER_STORAGE, ARTICLE_MODERATION_STORAGE,
-                                   ARTICLE_POLICY_STORAGE, ARTICLE_EXTRAS_STORAGE};
-        for (unsigned i = 0; i < 4; i++) {
-            *errors[i] = 1;
-            assert(PAGE() == wanted[i]);
-            page_cleared(&page);
-            *errors[i] = 0;
-        }
-#undef PAGE
-    }
-    actor = page_reset(2);
-    strcpy(page_items[1].title, "needle");
-    body_error = 2;
-    assert(article_search(&actor, 2, 0, "needle", &page) == ARTICLE_STORAGE);
-    page_cleared(&page);
-    assert(article_list(&actor, 2, 0, NULL) == ARTICLE_INVALID_READ);
-    assert(article_search(&actor, 2, 0, "needle", NULL) == ARTICLE_INVALID_READ);
+    search_window_and_wildcard(&page);
+    page_access_failures(&page);
     puts(
         "PASS: structured pages, visible totals, pagination/index bounds, ACL/grant revocation and failure non-disclosure");
 }
@@ -3735,17 +3760,7 @@ static void audit_filter_order_tests(void) {
     puts("PASS: audit filtering precedes action decoding and distinguishes failing stores");
 }
 
-int main(void) {
-    selection_tests();
-    direct_board_tests();
-    profile_author_tests();
-    thread_access_tests();
-    sparse_thread_tests();
-    ordered_page_limits();
-    indexed_page_limits();
-    page_cursor_tests();
-    audit_filter_order_tests();
-    import_tests();
+static void article_edit_authority(void) {
     ArticleActor actor = reset();
     denied(article_withdraw(NULL, 2, 7, 1), ARTICLE_LOGIN_REQUIRED);
     actor.user = 0;
@@ -3783,9 +3798,11 @@ int main(void) {
     stored.author[0] = 0;
     actor.user = 1;
     denied(article_withdraw(&actor, 2, 7, 1), ARTICLE_OWNER_REQUIRED);
+}
 
+static void withdrawal_rechecks(void) {
     /* Confirmation never grants authority for a subsequent request. */
-    actor = reset();
+    ArticleActor actor = reset();
     assert(article_withdraw(&actor, 2, 7, 0) == ARTICLE_CONFIRM);
     assert(!commits && !context);
     epoch++;
@@ -3830,8 +3847,10 @@ int main(void) {
     writable = 0;
     denied(article_retitle(&actor, 2, 7, "new"), ARTICLE_POSTING_DENIED);
     assert(article_withdraw(&actor, 2, 7, 1) == ARTICLE_OK);
+}
 
-    actor = reset();
+static void title_and_commit_failures(void) {
+    ArticleActor actor = reset();
     denied(article_retitle(&actor, 2, 7, NULL), ARTICLE_INVALID_TITLE);
     denied(article_retitle(&actor, 2, 7, ""), ARTICLE_INVALID_TITLE);
     denied(article_retitle(&actor, 2, 7, "bad\rtitle"), ARTICLE_INVALID_TITLE);
@@ -3869,16 +3888,9 @@ int main(void) {
         denied(article_withdraw(&actor, 2, 7, 1), expected[i]);
         denied(article_retitle(&actor, 2, 7, "new"), expected[i]);
     }
-    puts(
-        "PASS: typed article Core identity/ACL, revoked grants, origin authority, validation and durable publication");
-    read_tests();
-    moderation_tests();
-    page_tests();
-    summary_tests();
-    tree_tests();
-    unread_tests();
-    notes_tests();
-    thread_walk_tests();
+}
+
+static void related_and_append_visibility(void) {
     ArticlePage vs_page;
     ArticleActor vs_reader = notes_reset(7);
     page_items[1].child = 3;
@@ -3903,6 +3915,35 @@ int main(void) {
     assert(!vs_page.count);
     assert(article_append_page(&vs_reader, 2, 1, 0, &vs_page) == ARTICLE_BOARD_DENIED &&
            !vs_page.count);
+}
+
+int main(void) {
+    selection_tests();
+    direct_board_tests();
+    profile_author_tests();
+    thread_access_tests();
+    sparse_thread_tests();
+    ordered_page_limits();
+    indexed_page_limits();
+    page_cursor_tests();
+    audit_filter_order_tests();
+    import_tests();
+    article_edit_authority();
+
+    withdrawal_rechecks();
+
+    title_and_commit_failures();
+    puts(
+        "PASS: typed article Core identity/ACL, revoked grants, origin authority, validation and durable publication");
+    read_tests();
+    moderation_tests();
+    page_tests();
+    summary_tests();
+    tree_tests();
+    unread_tests();
+    notes_tests();
+    thread_walk_tests();
+    related_and_append_visibility();
     scoped_visibility_tests();
     news_tests();
     filter_error_order();
