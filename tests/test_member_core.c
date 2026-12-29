@@ -57,8 +57,9 @@ int member_settings_repository_charset_get(uint32_t user, TerminalEncoding *out)
 }
 int member_settings_repository_charset_save(uint32_t user, TerminalEncoding encoding) {
     settings_user = user;
-    if (!settings_save_ok)
+    if (!settings_save_ok) {
         return 0;
+    }
     saved_charset = encoding;
     settings_writes++;
     return 1;
@@ -72,16 +73,18 @@ int member_settings_repository_theme_get(uint32_t user, DisplayTheme *out) {
 }
 int member_settings_repository_theme_save(uint32_t user, DisplayTheme theme) {
     settings_user = user;
-    if (!settings_save_ok)
+    if (!settings_save_ok) {
         return 0;
+    }
     saved_theme = theme;
     settings_writes++;
     return 1;
 }
 int member_settings_repository_ui_save(uint32_t user, const char *name) {
     settings_user = user;
-    if (!settings_save_ok)
+    if (!settings_save_ok) {
         return 0;
+    }
     strcpy(saved_ui, name);
     settings_writes++;
     return 1;
@@ -101,8 +104,9 @@ int member_settings_repository_menu_get(uint32_t user, unsigned *out) {
 }
 int member_settings_repository_menu_save(uint32_t user, unsigned mode) {
     settings_user = user;
-    if (!settings_save_ok)
+    if (!settings_save_ok) {
         return 0;
+    }
     settings_mode = mode;
     settings_writes++;
     return 1;
@@ -121,10 +125,12 @@ int member_settings_repository_check_save(uint32_t user, unsigned kind, const ch
     settings_user = user;
     settings_kind = kind;
     strcpy(settings_scope, scope);
-    if (!settings_save_ok)
+    if (!settings_save_ok) {
         return 0;
-    if (stamp > settings_stamp)
+    }
+    if (stamp > settings_stamp) {
         settings_stamp = stamp;
+    }
     settings_writes++;
     return 1;
 }
@@ -134,8 +140,9 @@ int member_settings_repository_sequencer_set(uint32_t user, unsigned kind, uint6
            kind == MEMBER_CHECK_WWIV_FILES || kind == MEMBER_CHECK_ERIKA_MODE);
     settings_user = user;
     settings_kind = kind;
-    if (!settings_save_ok)
+    if (!settings_save_ok) {
         return 0;
+    }
     settings_stamp = stamp;
     settings_writes++;
     return 1;
@@ -165,8 +172,9 @@ int application_repository_save(uint32_t user, ApplicationNoteField field, const
     assert(value && strlen(value) <= 320);
     application_saves++;
     application_target = user;
-    if (!application_save_ok)
+    if (!application_save_ok) {
         return 0;
+    }
     application_notes[user].present[field] = 1;
     strcpy(application_notes[user].values[field], value);
     return 1;
@@ -174,24 +182,29 @@ int application_repository_save(uint32_t user, ApplicationNoteField field, const
 const char *profile_value(uint32_t owner, unsigned field) {
     assert(owner > 0 && owner < 15 && field <= PROFILE_BUFFER);
     profile_read_count++;
-    if (field + 1 == profile_read_failure)
+    if (field + 1 == profile_read_failure) {
         profile_error = 1;
-    if (!profile_values[owner][field])
+    }
+    if (!profile_values[owner][field]) {
         return NULL;
+    }
     snprintf(profile_scratch, sizeof(profile_scratch), "%s", profile_values[owner][field]);
     return profile_scratch;
 }
 const char *profile_visible(uint32_t owner, uint32_t viewer, unsigned field, char scratch[16]) {
     assert(owner > 0 && owner < 15 && viewer > 0 && viewer < 15 && field < PROFILE_FIELDS);
     profile_read_count++;
-    if (field + 1 == profile_read_failure)
+    if (field + 1 == profile_read_failure) {
         profile_error = 1;
-    if (!members_active(owner) || !members_active(viewer))
+    }
+    if (!members_active(owner) || !members_active(viewer)) {
         return "";
+    }
     const char *value = profile_values[owner][field];
     if (owner != viewer && !moderation_admin(viewer)) {
-        if (!profile_access[owner][field])
+        if (!profile_access[owner][field]) {
             return "";
+        }
         if (field == 8 && profile_access[owner][field] == 2 && strlen(value) == 10) {
             memcpy(scratch, value + 5, 6);
             return scratch;
@@ -202,15 +215,18 @@ const char *profile_visible(uint32_t owner, uint32_t viewer, unsigned field, cha
 }
 int profile_match(uint32_t owner, uint32_t viewer, int field, const char *query) {
     profile_match_count++;
-    if (!strcmp(query, "*"))
+    if (!strcmp(query, "*")) {
         return 1;
-    for (unsigned f = 0; f < PROFILE_FIELDS; f++)
+    }
+    for (unsigned f = 0; f < PROFILE_FIELDS; f++) {
         if (field < 0 || f == (unsigned)field) {
             char scratch[16];
             const char *v = profile_visible(owner, viewer, f, scratch);
-            if (*v && strstr(v, query))
+            if (*v && strstr(v, query)) {
                 return 1;
+            }
         }
+    }
     return 0;
 }
 static unsigned profile_sets, profile_modes, profile_writes, profile_field_seen, profile_mode_seen;
@@ -227,8 +243,9 @@ int profile_set(uint32_t user, unsigned field, const char *text) {
     profile_owner = user;
     profile_field_seen = field;
     profile_borrowed = text;
-    if (profile_result == 1)
+    if (profile_result == 1) {
         profile_writes++;
+    }
     return profile_result;
 }
 int profile_visibility(uint32_t user, unsigned field, unsigned mode) {
@@ -238,8 +255,9 @@ int profile_visibility(uint32_t user, unsigned field, unsigned mode) {
     profile_owner = user;
     profile_field_seen = field;
     profile_mode_seen = mode;
-    if (profile_result == 1)
+    if (profile_result == 1) {
         profile_writes++;
+    }
     return profile_result;
 }
 int profile_admin_set(uint32_t actor, uint32_t target, unsigned field, const char *text) {
@@ -293,11 +311,13 @@ int members_save_ui_preferences(uint32_t user, int language, int pager, int edit
     prefs_calls++;
     prefs_user = user;
     if (language < 0 || language > 1 || pager < 0 || pager > 1 || editor < 0 || editor > 1 ||
-        columns < 20 || columns > 240 || rows < 5 || rows > 100 || aux > 15)
+        columns < 20 || columns > 240 || rows < 5 || rows > 100 || aux > 15) {
         return 0;
+    }
     MemberPreferences value = {1, language, pager, editor, columns, rows, aux};
-    if (!memcmp(&saved_preferences[user], &value, sizeof(value)))
+    if (!memcmp(&saved_preferences[user], &value, sizeof(value))) {
         return 1;
+    }
     if (!commit_ok) {
         member_error = 1;
         return 0;
@@ -314,18 +334,22 @@ void members_mail_notify(uint32_t user, int *deny, uint32_t *revision) {
     notify_reads++;
     *deny = notify_deny[user];
     *revision = notify_revision[user];
-    if (notify_read_failure == 1)
+    if (notify_read_failure == 1) {
         member_error = 1;
-    if (notify_read_failure == 2)
+    }
+    if (notify_read_failure == 2) {
         moderation_error = 1;
+    }
 }
 int members_set_mail_notify(uint32_t user, int deny) {
     assert(user && user < 15 && members_active(user) && (deny == 0 || deny == 1));
     notify_calls++;
-    if (notify_deny[user] == deny)
+    if (notify_deny[user] == deny) {
         return 1;
-    if (notify_revision[user] == UINT32_MAX)
+    }
+    if (notify_revision[user] == UINT32_MAX) {
         return 0;
+    }
     if (!commit_ok) {
         member_error = 1;
         return 0;
@@ -362,20 +386,23 @@ void members_chat_preferences(uint32_t user, ChatPreferences *out) {
     chat_reads++;
     chat_owner = user;
     *out = chat_saved[user];
-    if (chat_read_failure == 1)
+    if (chat_read_failure == 1) {
         member_error = 1;
-    if (chat_read_failure == 2)
+    }
+    if (chat_read_failure == 2) {
         moderation_error = 1;
+    }
 }
 int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *login) {
     assert(user && user < 15);
     chat_updates++;
     chat_owner = user;
     chat_action = action;
-    if (login)
+    if (login) {
         strcpy(chat_login, login);
-    else
+    } else {
         chat_login[0] = 0;
+    }
     return chat_update_result;
 }
 static unsigned password_calls, reset_calls, password_writes;
@@ -383,8 +410,9 @@ static const char *test_current = "test-current-password", *test_new = "test-new
 int members_password(uint32_t user, const char *current, const char *replacement) {
     assert(members_active(user) && !moderation_suspended(user));
     password_calls++;
-    if (strcmp(current, test_current) || !strcmp(current, replacement))
+    if (strcmp(current, test_current) || !strcmp(current, replacement)) {
         return 0;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
@@ -398,8 +426,9 @@ int members_reset_password(uint32_t user, uint32_t actor, const char *replacemen
            !moderation_protected(user));
     assert(strlen(replacement) >= 8 && strlen(replacement) <= 128);
     reset_calls++;
-    if (!members_active(user))
+    if (!members_active(user)) {
         return -1;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
@@ -415,8 +444,9 @@ int members_remove(uint32_t user, uint32_t actor, unsigned kind) {
     assert(!moderation_protected(user) &&
            ((kind == MEMBER_RETIRE && user == actor) || (actor == 1 && admin && user != actor)));
     remove_calls++;
-    if (kind < 1 || kind > 4 || (kind <= 2 ? !pending[user] : pending[user]))
+    if (kind < 1 || kind > 4 || (kind <= 2 ? !pending[user] : pending[user])) {
         return 0;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
@@ -438,19 +468,21 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     assert(actor == 1 && admin && !moderation_suspended(actor));
     assert(from && from <= 100 && to && to <= 100 && from != to);
     move_calls++;
-    if (move_result != 1)
+    if (move_result != 1) {
         return move_result;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
     }
     move_writes++;
     changed_actor = actor;
-    for (uint32_t user = 1; user <= count && user < 15; user++)
+    for (uint32_t user = 1; user <= count && user < 15; user++) {
         if (members_in_group(user, from)) {
             group_words[user][(from - 1) / 32] &= ~(1u << ((from - 1) % 32));
             group_words[user][(to - 1) / 32] |= 1u << ((to - 1) % 32);
         }
+    }
     return 1;
 }
 static uint32_t seen_board, seen_user;
@@ -471,17 +503,19 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
                                      user != protected_target));
     assert(group && group <= 100 && (add == 0 || add == 1));
     group_calls++;
-    if (members_in_group(user, group) == add)
+    if (members_in_group(user, group) == add) {
         return 2;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
     }
     uint32_t mask = 1u << ((group - 1) % 32);
-    if (add)
+    if (add) {
         group_words[user][(group - 1) / 32] |= mask;
-    else
+    } else {
         group_words[user][(group - 1) / 32] &= ~mask;
+    }
     group_writes++;
     changed_user = user;
     changed_actor = actor;
@@ -507,8 +541,9 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     assert(actor == 1 && admin && !moderation_suspended(actor) && members_active(user));
     assert(level >= 0 && level <= 5 && groups == group_words[user][0]);
     level_calls++;
-    if (levels[user] == level)
+    if (levels[user] == level) {
         return 2;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
@@ -526,8 +561,9 @@ int members_active(uint32_t id) {
 int members_approve(uint32_t user, uint32_t actor) {
     assert(actor == 1 && admin && !moderation_suspended(actor));
     approval_calls++;
-    if (!members_pending(user))
+    if (!members_pending(user)) {
         return 0;
+    }
     if (!commit_ok) {
         member_error = 1;
         return -1;
@@ -565,8 +601,9 @@ int moderation_suspend(uint32_t user, uint32_t actor, int suspend) {
         moderation_error = 1;
         return 0;
     }
-    if (suspended[user] == suspend)
+    if (suspended[user] == suspend) {
         return 1;
+    }
     durable_writes++;
     mod_count++;
     suspended[user] = (unsigned char)suspend;
@@ -587,12 +624,15 @@ uint32_t members_count(void) {
     return count;
 }
 const char *members_name(uint32_t id) {
-    if (id && id == kick_read_failure)
+    if (id && id == kick_read_failure) {
         member_error = 1;
-    if (id != 1)
+    }
+    if (id != 1) {
         target_reads++;
-    if (id == MEMBER_MAX && count == MEMBER_MAX)
+    }
+    if (id == MEMBER_MAX && count == MEMBER_MAX) {
         return "last";
+    }
     return id && id < 15 && present[id] ? names[id] : NULL;
 }
 /* Match the fixture's allocated names independently of account reads. */
@@ -609,8 +649,9 @@ uint32_t members_find(const char *name) {
 }
 
 int members_pending(uint32_t id) {
-    if (id == (uint32_t)read_failure)
+    if (id == (uint32_t)read_failure) {
         member_error = 1;
+    }
     return members_active(id) ? pending[id] : 0;
 }
 int moderation_suspended(uint32_t id) {
@@ -638,16 +679,18 @@ static void reset_settings(void) {
 }
 
 static void reset_profiles_and_applications(void) {
-    for (unsigned u = 0; u < 15; u++)
+    for (unsigned u = 0; u < 15; u++) {
         profile_values[u][PROFILE_BUFFER] = "";
+    }
     memset(application_notes, 0, sizeof(application_notes));
     application_reads = application_saves = application_target = 0;
     application_load_ok = application_save_ok = 1;
-    for (unsigned u = 0; u < 15; u++)
+    for (unsigned u = 0; u < 15; u++) {
         for (unsigned f = 0; f < PROFILE_FIELDS; f++) {
             profile_values[u][f] = "";
             profile_access[u][f] = f < 7;
         }
+    }
     profile_read_count = profile_match_count = profile_admin_calls = profile_read_failure =
         profile_admin_actor = 0;
     profile_scratch[0] = 0;
@@ -695,8 +738,9 @@ static MemberActor reset(void) {
     group_calls = group_writes = delegation_checks = group_checks = 0;
     sigop_enabled = group_enabled = 1;
     seen_board = seen_user = 0;
-    for (unsigned i = 0; i < 15; i++)
+    for (unsigned i = 0; i < 15; i++) {
         levels[i] = 2;
+    }
     memset(retired, 0, sizeof(retired));
     memset(epoch_changes, 0, sizeof(epoch_changes));
     mod_count = extra_count = 0;
@@ -711,8 +755,9 @@ static MemberActor reset(void) {
     present[0] = 0;
     memset(pending, 0, sizeof(pending));
     memset(suspended, 0, sizeof(suspended));
-    for (unsigned i = 1; i < 15; i++)
+    for (unsigned i = 1; i < 15; i++) {
         snprintf(names[i], sizeof(names[i]), "user%u", i);
+    }
     present[3] = present[10] = 0;
     pending[5] = 1;
     suspended[6] = 1;
@@ -720,8 +765,9 @@ static MemberActor reset(void) {
 }
 static void cleared(const void *data, size_t size) {
     const unsigned char *p = data;
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size; i++) {
         assert(!p[i]);
+    }
 }
 typedef enum {
     ROLE_CASE_GUEST,
@@ -797,8 +843,9 @@ static void directory_tests(void) {
     assert(member_core_list(&actor, 0, &page) == MEMBER_CORE_OK && page.count == 8 &&
            page.next == 11);
     const uint32_t ids[] = {1, 2, 4, 5, 6, 7, 8, 9};
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 8; i++) {
         assert(page.rows[i].id == ids[i]);
+    }
     assert(page.rows[3].state == MEMBER_STATE_PENDING &&
            page.rows[4].state == MEMBER_STATE_SUSPENDED);
     assert(member_core_list(&actor, page.next, &page) == MEMBER_CORE_OK && page.count == 4 &&
@@ -837,13 +884,13 @@ static void denial_tests(void) {
     for (unsigned i = 0; i < 6; i++) {
         MemberActor actor = reset();
         MemberOutcome expected = MEMBER_CORE_ADMIN_REQUIRED;
-        if (i == 0)
+        if (i == 0) {
             actor.user = 0;
-        else if (i == 1)
+        } else if (i == 1) {
             actor.user = 2;
-        else if (i == 2)
+        } else if (i == 2) {
             admin = 0;
-        else if (i == 3) {
+        } else if (i == 3) {
             epoch++;
             expected = MEMBER_CORE_REVOKED;
         } else if (i == 4) {
@@ -877,10 +924,11 @@ static void failure_tests(void) {
     for (unsigned i = 0; i < 2; i++) {
         MemberActor actor = reset();
         MemberOutcome expected = i ? MEMBER_CORE_MODERATION_STORAGE : MEMBER_CORE_STORAGE;
-        if (i)
+        if (i) {
             moderation_error = 1;
-        else
+        } else {
             member_error = 1;
+        }
         assert(member_core_role(&actor, &role) == expected && role == MEMBER_ROLE_NONE);
         assert(member_core_list(&actor, 0, &page) == expected);
         cleared(&page, sizeof(page));
@@ -948,13 +996,13 @@ static void suspension_denials(void) {
     for (unsigned i = 0; i < 6; i++) {
         MemberActor actor = reset();
         MemberOutcome want = MEMBER_CORE_ADMIN_REQUIRED;
-        if (i == 0)
+        if (i == 0) {
             actor.user = 0;
-        else if (i == 1)
+        } else if (i == 1) {
             actor.user = 2;
-        else if (i == 2)
+        } else if (i == 2) {
             admin = 0;
-        else if (i == 3) {
+        } else if (i == 3) {
             actor.epoch--;
             want = MEMBER_CORE_REVOKED;
         } else if (i == 4) {
@@ -1078,13 +1126,15 @@ static void application_pages(void) {
     assert(page.count == 1 && page.rows[0].id == 5 && page.rows[0].state == MEMBER_STATE_PENDING &&
            !page.next);
     assert(!strcmp(page.rows[0].name, "user5"));
-    for (unsigned i = 2; i < 15; i++)
+    for (unsigned i = 2; i < 15; i++) {
         pending[i] = 1;
+    }
     assert(member_core_applications(&actor, 0, &page) == MEMBER_CORE_OK && page.count == 8 &&
            page.next == 12);
     const uint32_t ids[] = {2, 4, 5, 6, 7, 8, 9, 11};
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 8; i++) {
         assert(page.rows[i].id == ids[i] && page.rows[i].state == MEMBER_STATE_PENDING);
+    }
     assert(member_core_applications(&actor, page.next, &page) == MEMBER_CORE_OK &&
            page.count == 3 && !page.next);
     assert(page.rows[0].id == 12 && page.rows[2].id == 14);
@@ -1206,11 +1256,11 @@ static void application_denials(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.user = 2;
-        else if (i == 2)
+        } else if (i == 2) {
             admin = 0;
-        else if (i == 3) {
+        } else if (i == 3) {
             actor.epoch--;
             want = MEMBER_CORE_REVOKED;
         } else if (i == 4) {
@@ -1275,8 +1325,9 @@ static void rights_queries(void) {
     assert(member_core_rights(&actor, 2, &rights) == MEMBER_CORE_OK && rights.user == 2 &&
            rights.level == 2);
     assert(rights.state == MEMBER_STATE_ACTIVE);
-    for (unsigned i = 0; i < 100; i++)
+    for (unsigned i = 0; i < 100; i++) {
         assert(rights.groups[i] == (i == 0 || i == 31 || i == 32 || i == 95 || i == 99));
+    }
     group_words[2][0] = 0;
     assert(rights.groups[0] && rights.groups[31]); /* owned snapshot */
     assert(access_reads == 1);
@@ -1307,13 +1358,13 @@ static void rights_failures(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.epoch--;
-        else if (i == 2)
+        } else if (i == 2) {
             suspended[1] = 1;
-        else if (i == 3)
+        } else if (i == 3) {
             actor.user = 99;
-        else if (i == 4) {
+        } else if (i == 4) {
             member_error = 1;
             want = MEMBER_CORE_STORAGE;
         } else if (i == 5) {
@@ -1460,11 +1511,11 @@ static void level_denials(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.user = 2;
-        else if (i == 2)
+        } else if (i == 2) {
             admin = 0;
-        else if (i == 3) {
+        } else if (i == 3) {
             actor.epoch--;
             want = MEMBER_CORE_REVOKED;
         } else if (i == 4) {
@@ -1518,8 +1569,9 @@ static void group_updates(void) {
         cleared(&change, sizeof(change));
         assert(group_writes == changed && credential_changes == changed);
     }
-    for (unsigned group = 1; group <= 100; group++)
+    for (unsigned group = 1; group <= 100; group++) {
         assert(members_in_group(4, group));
+    }
     for (unsigned group = 1; group <= 100; group++) {
         assert(member_core_group(&actor, UINT32_MAX, 4, group, 0, &change) == MEMBER_CORE_OK);
         changed++;
@@ -1527,8 +1579,9 @@ static void group_updates(void) {
         assert(member_core_group(&actor, UINT32_MAX, 4, group, 0, &change) == MEMBER_CORE_OK);
         cleared(&change, sizeof(change));
         assert(group_writes == changed && credential_changes == changed);
-        for (unsigned rest = group + 1; rest <= 100; rest++)
+        for (unsigned rest = group + 1; rest <= 100; rest++) {
             assert(members_in_group(4, rest));
+        }
     }
     assert(changed_user == 4 && changed_actor == 1 && levels[4] == 2 && !delegation_checks &&
            !group_checks);
@@ -1593,13 +1646,13 @@ static void group_failures(void) {
         } else if (i == 1) {
             actor.user = 4;
             want = MEMBER_CORE_ADMIN_REQUIRED;
-        } else if (i == 2)
+        } else if (i == 2) {
             actor.epoch--;
-        else if (i == 3)
+        } else if (i == 3) {
             suspended[1] = 1;
-        else if (i == 4)
+        } else if (i == 4) {
             actor.user = 99;
-        else if (i == 5) {
+        } else if (i == 5) {
             member_error = 1;
             want = MEMBER_CORE_STORAGE;
         } else {
@@ -1645,8 +1698,9 @@ static void lifecycle_success(void) {
         MemberChange change;
         MemberRole role;
         uint32_t target = kind <= 2 ? 5 : 4;
-        if (kind == MEMBER_RETIRE)
+        if (kind == MEMBER_RETIRE) {
             actor.user = target;
+        }
         /* RETIRE ignores a supplied other-member target, even a protected ID. */
         uint32_t supplied = kind == MEMBER_RETIRE ? 7 : target;
         char original[34];
@@ -1680,8 +1734,9 @@ static void lifecycle_denials(void) {
         assert(member_core_remove(NULL, 5, kind, &change) ==
                (kind == MEMBER_RETIRE ? MEMBER_CORE_NOT_FOUND : MEMBER_CORE_ADMIN_REQUIRED));
         actor.user = 2;
-        if (kind != MEMBER_RETIRE)
+        if (kind != MEMBER_RETIRE) {
             assert(member_core_remove(&actor, 5, kind, &change) == MEMBER_CORE_ADMIN_REQUIRED);
+        }
         actor.user = 1;
         actor.epoch--;
         assert(member_core_remove(&actor, 5, kind, &change) == MEMBER_CORE_REVOKED);
@@ -1713,8 +1768,9 @@ static void lifecycle_denials(void) {
     assert(member_core_remove(&actor, 4, UINT32_MAX, &change) == MEMBER_CORE_STATE);
     assert(member_core_remove(&actor, 4, MEMBER_DELETE, NULL) == MEMBER_CORE_INVALID);
     assert(!remove_calls);
-    for (unsigned kind = 1; kind <= 2; kind++)
+    for (unsigned kind = 1; kind <= 2; kind++) {
         assert(member_core_remove(&actor, 4, kind, &change) == MEMBER_CORE_STATE);
+    }
     assert(member_core_remove(&actor, 5, MEMBER_DELETE, &change) == MEMBER_CORE_STATE);
     assert(!remove_writes && !credential_changes && !retired[4] && !retired[5]);
     cleared(&change, sizeof(change));
@@ -1725,8 +1781,9 @@ static void lifecycle_failures(void) {
         MemberActor actor = reset();
         MemberChange change;
         uint32_t target = kind <= 2 ? 5 : 4;
-        if (kind == MEMBER_RETIRE)
+        if (kind == MEMBER_RETIRE) {
             actor.user = target;
+        }
         member_error = 1;
         assert(member_core_remove(&actor, target, kind, &change) == MEMBER_CORE_STORAGE);
         member_error = 0;
@@ -1790,13 +1847,13 @@ static void reset_authority(void) {
         MemberActor actor = reset();
         assert(member_core_reset_check(&actor, 4) == MEMBER_CORE_OK);
         MemberOutcome want = MEMBER_CORE_ADMIN_REQUIRED;
-        if (i == 0)
+        if (i == 0) {
             actor.user = 0;
-        else if (i == 1)
+        } else if (i == 1) {
             actor.user = 2;
-        else if (i == 2)
+        } else if (i == 2) {
             admin = 0;
-        else if (i == 3) {
+        } else if (i == 3) {
             actor.epoch--;
             want = MEMBER_CORE_REVOKED;
         } else if (i == 4) {
@@ -1892,12 +1949,13 @@ static void password_failures(void) {
         } else if (i == 1) {
             moderation_error = 1;
             want = MEMBER_CORE_MODERATION_STORAGE;
-        } else if (i == 2)
+        } else if (i == 2) {
             actor.epoch--;
-        else if (i == 3)
+        } else if (i == 3) {
             retired[1] = 1;
-        else
+        } else {
             pending[1] = 1;
+        }
         assert(member_core_password(&actor, test_current, test_new, &change) == want);
         cleared(&change, sizeof(change));
         assert(member_core_reset_password(&actor, 4, test_new, &change) == want);
@@ -1967,15 +2025,15 @@ static void preference_authority(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.epoch--;
-        else if (i == 2)
+        } else if (i == 2) {
             suspended[1] = 1;
-        else if (i == 3)
+        } else if (i == 3) {
             pending[1] = 1;
-        else if (i == 4)
+        } else if (i == 4) {
             retired[1] = 1;
-        else if (i == 5) {
+        } else if (i == 5) {
             member_error = 1;
             want = MEMBER_CORE_STORAGE;
         } else {
@@ -2017,20 +2075,21 @@ static void preference_failures(void) {
     cleared(&out, sizeof(out));
     for (unsigned i = 0; i < 7; i++) {
         input = (MemberPreferences){0, 0, 0, 0, 80, 24, 0};
-        if (i == 0)
+        if (i == 0) {
             input.editor = -1;
-        else if (i == 1)
+        } else if (i == 1) {
             input.editor = 2;
-        else if (i == 2)
+        } else if (i == 2) {
             input.columns = 19;
-        else if (i == 3)
+        } else if (i == 3) {
             input.columns = 241;
-        else if (i == 4)
+        } else if (i == 4) {
             input.rows = 4;
-        else if (i == 5)
+        } else if (i == 5) {
             input.rows = 101;
-        else
+        } else {
             input.aux = 16;
+        }
         assert(member_core_save_preferences(&actor, &input, &out) == MEMBER_CORE_STORAGE);
         cleared(&out, sizeof(out));
     }
@@ -2089,22 +2148,23 @@ static void notification_authority(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.epoch--;
-        else if (i == 2)
+        } else if (i == 2) {
             suspended[1] = 1;
-        else if (i == 3)
+        } else if (i == 3) {
             pending[1] = 1;
-        else if (i == 4)
+        } else if (i == 4) {
             retired[1] = 1;
-        else if (i == 5) {
+        } else if (i == 5) {
             member_error = 1;
             want = MEMBER_CORE_STORAGE;
         } else if (i == 6) {
             moderation_error = 1;
             want = MEMBER_CORE_MODERATION_STORAGE;
-        } else
+        } else {
             actor.user = 99;
+        }
         for (unsigned action = 0; action < 3; action++) {
             memset(&out, 0x7f, sizeof(out));
             assert(member_core_mail_notify(&actor, (MemberNotifyAction)action, &out) == want);
@@ -2180,8 +2240,9 @@ static void chat_kick_success(void) {
            mod_count == 2);
     /* An order is audited even without a live connection, and changes no state. */
     for (unsigned target = 4; target <= 6; target++) {
-        if (target == 4)
+        if (target == 4) {
             retired[target] = 1;
+        }
         assert(member_core_chat_kick(&actor, names[target], &out) == MEMBER_CORE_OK &&
                out.user == target);
     }
@@ -2241,19 +2302,20 @@ static void chat_kick_authority(void) {
         } else if (i == 1) {
             actor.user = 2;
             want = MEMBER_CORE_ADMIN_REQUIRED;
-        } else if (i == 2)
+        } else if (i == 2) {
             actor.epoch--;
-        else if (i == 3)
+        } else if (i == 3) {
             suspended[1] = 1;
-        else if (i == 4)
+        } else if (i == 4) {
             pending[1] = 1;
-        else if (i == 5)
+        } else if (i == 5) {
             retired[1] = 1;
-        else if (i == 6) {
+        } else if (i == 6) {
             admin = 0;
             want = MEMBER_CORE_ADMIN_REQUIRED;
-        } else
+        } else {
             actor.user = 99;
+        }
         memset(&out, 0x7f, sizeof(out));
         assert(member_core_chat_kick(&actor, "user4", &out) == want);
         cleared(&out, sizeof(out));
@@ -2286,19 +2348,19 @@ static void chat_kick_failures(void) {
         MemberActor actor = reset();
         MemberChatKick out;
         MemberOutcome want = MEMBER_CORE_STORAGE;
-        if (i == 0)
+        if (i == 0) {
             member_error = 1;
-        else if (i == 1) {
+        } else if (i == 1) {
             moderation_error = 1;
             want = MEMBER_CORE_MODERATION_STORAGE;
         } else if (i == 2) {
             extras_error = 1;
             want = MEMBER_CORE_EXTRAS_STORAGE;
-        } else if (i == 3)
+        } else if (i == 3) {
             count = MEMBER_MAX + 1u;
-        else if (i == 4)
+        } else if (i == 4) {
             kick_read_failure = 2;
-        else if (i == 5) {
+        } else if (i == 5) {
             mod_count = UINT32_MAX;
             want = MEMBER_CORE_MODERATION_UNCERTAIN;
         } else if (i == 6) {
@@ -2334,12 +2396,14 @@ static void chat_settings_snapshots(void) {
     assert(chat_owner == 2 && !chat_updates);
     chat_saved[2].deny = 1;
     chat_saved[2].revision = UINT32_MAX;
-    for (unsigned i = 0; i < 32; i++)
+    for (unsigned i = 0; i < 32; i++) {
         snprintf(chat_saved[2].muted[i], 33, "muted%u", i);
+    }
     assert(member_core_chat_preferences(&actor, CHAT_PREF_QUERY, NULL, &out) == MEMBER_CORE_OK);
     assert(out.deny && out.revision == UINT32_MAX && !chat_updates);
-    for (unsigned i = 0; i < 32; i++)
+    for (unsigned i = 0; i < 32; i++) {
         assert(!strcmp(out.muted[i], chat_saved[2].muted[i]));
+    }
     chat_saved[2].muted[31][0] = 'X';
     assert(!strcmp(out.muted[31], "muted31"));
     for (unsigned a = CHAT_PREF_RECEIVE_ON; a <= CHAT_PREF_UNMUTE; a++) {
@@ -2370,22 +2434,23 @@ static void chat_settings_authority(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.epoch--;
-        else if (i == 2)
+        } else if (i == 2) {
             suspended[1] = 1;
-        else if (i == 3)
+        } else if (i == 3) {
             pending[1] = 1;
-        else if (i == 4)
+        } else if (i == 4) {
             retired[1] = 1;
-        else if (i == 5) {
+        } else if (i == 5) {
             member_error = 1;
             want = MEMBER_CORE_STORAGE;
         } else if (i == 6) {
             moderation_error = 1;
             want = MEMBER_CORE_MODERATION_STORAGE;
-        } else
+        } else {
             actor.user = 99;
+        }
         for (unsigned a = CHAT_PREF_QUERY; a <= CHAT_PREF_UNMUTE; a++) {
             memset(&out, 0x7f, sizeof(out));
             assert(member_core_chat_preferences(&actor, (ChatPreferenceAction)a,
@@ -2432,7 +2497,7 @@ static void chat_settings_failures(void) {
         cleared(&out, sizeof(out));
         assert(chat_updates == 1 && !chat_reads && !credential_changes);
     }
-    for (int failure = 1; failure <= 2; failure++)
+    for (int failure = 1; failure <= 2; failure++) {
         for (unsigned a = 0; a < 2; a++) {
             MemberActor actor = reset();
             ChatPreferences out;
@@ -2446,6 +2511,7 @@ static void chat_settings_failures(void) {
             cleared(&out, sizeof(out));
             assert(chat_updates == a && !credential_changes);
         }
+    }
     puts(
         "PASS: rejected/failed chat updates and partial-read clearing without successful publication");
 }
@@ -2457,8 +2523,9 @@ static void group_move_success(void) {
         retired[8] = 1;
         for (unsigned user = 1; user < 15; user++) {
             group_words[user][(other - 1) / 32] |= 1u << ((other - 1) % 32);
-            if (user != 9)
+            if (user != 9) {
                 group_words[user][(from - 1) / 32] |= 1u << ((from - 1) % 32);
+            }
         }
         assert(member_core_group_move(&actor, from, to, &out) == MEMBER_CORE_OK);
         assert(out.through == 14 && out.actor_epoch == 10 && move_writes == 1 &&
@@ -2496,16 +2563,21 @@ static void group_move_denials(void) {
     assert(!move_calls && !count_calls && !delegation_checks);
     for (unsigned state = 0; state < 5; state++) {
         actor = reset();
-        if (state == 0)
+        if (state == 0) {
             actor.epoch--;
-        if (state == 1)
+        }
+        if (state == 1) {
             suspended[1] = 1;
-        if (state == 2)
+        }
+        if (state == 2) {
             pending[1] = 1;
-        if (state == 3)
+        }
+        if (state == 3) {
             retired[1] = 1;
-        if (state == 4)
+        }
+        if (state == 4) {
             present[1] = 0;
+        }
         memset(&out, 0x7f, sizeof(out));
         assert(member_core_group_move(&actor, 100, 99, &out) == MEMBER_CORE_REVOKED);
         cleared(&out, sizeof(out));
@@ -2530,22 +2602,26 @@ static void group_move_failures(void) {
         MemberGroupMove out;
         MemberOutcome expected = MEMBER_CORE_STORAGE;
         group_words[2][3] = 8;
-        if (failure == 0)
+        if (failure == 0) {
             member_error = 1;
+        }
         if (failure == 1) {
             moderation_error = 1;
             expected = MEMBER_CORE_MODERATION_STORAGE;
         }
-        if (failure == 2)
+        if (failure == 2) {
             count = MEMBER_MAX + 1;
-        if (failure == 3)
+        }
+        if (failure == 3) {
             commit_ok = 0;
+        }
         if (failure == 4) {
             move_result = 0;
             expected = MEMBER_CORE_RIGHTS_INVALID;
         }
-        if (failure == 5)
+        if (failure == 5) {
             move_result = -1;
+        }
         memset(&out, 0x7f, sizeof(out));
         assert(member_core_group_move(&actor, 100, 99, &out) == expected);
         cleared(&out, sizeof(out));
@@ -2596,24 +2672,27 @@ static void profile_owned_updates(void) {
     MemberActor actor = reset();
     actor.user = 2;
     const char *texts[] = {"", "private text", "line one\r\nline two\tend", "2000-02-29"};
-    for (unsigned field = 0; field <= PROFILE_BUFFER; field++)
+    for (unsigned field = 0; field <= PROFILE_BUFFER; field++) {
         for (unsigned t = 0; t < 4; t++) {
             assert(member_core_profile_set(&actor, field, texts[t]) == MEMBER_CORE_OK);
             assert(profile_owner == 2 && profile_field_seen == field &&
                    profile_borrowed == texts[t]);
         }
+    }
     assert(profile_sets == 56 && profile_writes == 56 && !credential_changes);
-    for (unsigned field = 0; field < PROFILE_FIELDS; field++)
+    for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
         for (unsigned mode = 0; mode < 3; mode++) {
             unsigned before = profile_modes;
             int allowed = mode == 1 || (mode == 0 && field != 0) || (mode == 2 && field == 8);
             assert(member_core_profile_visibility(&actor, field, mode) ==
                    (allowed ? MEMBER_CORE_OK : MEMBER_CORE_PROFILE_TEXT));
             assert(profile_modes == before + (unsigned)allowed);
-            if (allowed)
+            if (allowed) {
                 assert(profile_owner == 2 && profile_field_seen == field &&
                        profile_mode_seen == mode);
+            }
         }
+    }
     assert(!credential_changes && !delegation_checks);
     puts(
         "PASS: profile owner-only structured fields, borrowed text delegation and privacy mode matrix");
@@ -2641,18 +2720,24 @@ static void profile_authority(void) {
     assert(member_core_profile_set(&actor, 8, "2000-02-29") == MEMBER_CORE_PROFILE_ADMINISTRATOR);
     for (unsigned state = 0; state < 7; state++) {
         actor = reset();
-        if (state == 0)
+        if (state == 0) {
             actor.user = 0;
-        if (state == 1)
+        }
+        if (state == 1) {
             actor.epoch--;
-        if (state == 2)
+        }
+        if (state == 2) {
             suspended[1] = 1;
-        if (state == 3)
+        }
+        if (state == 3) {
             pending[1] = 1;
-        if (state == 4)
+        }
+        if (state == 4) {
             retired[1] = 1;
-        if (state == 5)
+        }
+        if (state == 5) {
             present[1] = 0;
+        }
         const MemberActor *input = state == 6 ? NULL : &actor;
         MemberOutcome expected =
             (state == 0 || state == 6) ? MEMBER_CORE_LOGIN_REQUIRED : MEMBER_CORE_REVOKED;
@@ -2684,10 +2769,12 @@ static void profile_failures(void) {
             moderation_error = 1;
             expected = MEMBER_CORE_MODERATION_STORAGE;
         }
-        if (failure == 2)
+        if (failure == 2) {
             extras_error = 1;
-        if (failure == 3)
+        }
+        if (failure == 3) {
             profile_error = 1;
+        }
         assert(member_core_profile_set(&actor, 7, "private") == expected);
         assert(member_core_profile_visibility(&actor, 7, 1) == expected);
         assert(!profile_sets && !profile_modes && !profile_writes && !credential_changes);
@@ -2732,12 +2819,13 @@ static void profile_snapshots(void) {
     assert(!strcmp(member_profile_value(&out, 8), "1968-02-29"));
     assert(member_core_profile_get(&actor, 0, "User4", &out) == MEMBER_CORE_PROFILE_UNAVAILABLE);
     cleared(&out, sizeof(out));
-    for (uint32_t target = 3; target <= 6; target++)
+    for (uint32_t target = 3; target <= 6; target++) {
         if (target != 4) {
             assert(member_core_profile_get(&actor, target, NULL, &out) ==
                    MEMBER_CORE_PROFILE_UNAVAILABLE);
             cleared(&out, sizeof(out));
         }
+    }
     retired[4] = 1;
     assert(member_core_profile_get(&actor, 4, NULL, &out) == MEMBER_CORE_PROFILE_UNAVAILABLE);
     cleared(&out, sizeof(out));
@@ -2792,8 +2880,9 @@ static void profile_search_pages(void) {
     assert(member_core_profile_search(&actor, &q, &page) == MEMBER_CORE_OK);
     const uint32_t expected[] = {1, 2, 4, 7, 8, 9, 11, 12};
     assert(page.count == 8 && page.next == 13);
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 8; i++) {
         assert(page.rows[i].user == expected[i]);
+    }
     q.start = page.next;
     assert(member_core_profile_search(&actor, &q, &page) == MEMBER_CORE_OK);
     assert(page.count == 2 && page.rows[0].user == 13 && page.rows[1].user == 14 && !page.next);
@@ -2879,10 +2968,12 @@ static MemberOutcome prepare_profile_failure(MemberActor *actor, unsigned failur
         actor->user = 0;
         expected = MEMBER_CORE_LOGIN_REQUIRED;
     }
-    if (failure == 1)
+    if (failure == 1) {
         actor->epoch--;
-    if (failure == 2)
+    }
+    if (failure == 2) {
         retired[1] = 1;
+    }
     if (failure == 3) {
         member_error = 1;
         expected = MEMBER_CORE_STORAGE;
@@ -2899,8 +2990,9 @@ static MemberOutcome prepare_profile_failure(MemberActor *actor, unsigned failur
         profile_error = 1;
         expected = MEMBER_CORE_EXTRAS_STORAGE;
     }
-    if (failure == 7)
+    if (failure == 7) {
         pending[1] = 1;
+    }
     return expected;
 }
 
@@ -2980,7 +3072,7 @@ static void profile_admin_edits(void) {
     MemberActor actor = reset();
     members_rtbbs_policy = 1;
     const uint32_t targets[] = {1, 2, 5, 6, 7};
-    for (unsigned i = 0; i < 5; i++)
+    for (unsigned i = 0; i < 5; i++) {
         for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
             unsigned mode = profile_access[targets[i]][field];
             assert(member_core_profile_admin_set(&actor, targets[i], field, "replacement") ==
@@ -2990,6 +3082,7 @@ static void profile_admin_edits(void) {
             assert(!strcmp(profile_values[targets[i]][field], "replacement") &&
                    profile_access[targets[i]][field] == mode);
         }
+    }
     assert(profile_writes == 65 && profile_admin_calls == 65 && pending[5] && suspended[6] &&
            !credential_changes);
     puts(
@@ -3078,16 +3171,21 @@ static void application_review_authority(void) {
             admin = 0;
             expected = MEMBER_CORE_ADMIN_REQUIRED;
         }
-        if (state == 3)
+        if (state == 3) {
             actor.epoch--;
-        if (state == 4)
+        }
+        if (state == 4) {
             pending[1] = 1;
-        if (state == 5)
+        }
+        if (state == 5) {
             suspended[1] = 1;
-        if (state == 6)
+        }
+        if (state == 6) {
             retired[1] = 1;
-        if (state == 7)
+        }
+        if (state == 7) {
             present[1] = 0;
+        }
         memset(&out, 0x7f, sizeof(out));
         assert(member_core_application_get(&actor, 5, &out) == expected);
         cleared(&out, sizeof(out));
@@ -3169,10 +3267,12 @@ static void application_review_failures(void) {
             moderation_error = 1;
             expected = MEMBER_CORE_MODERATION_STORAGE;
         }
-        if (store == 2)
+        if (store == 2) {
             extras_error = 1;
-        if (store == 3)
+        }
+        if (store == 3) {
             profile_error = 1;
+        }
         memset(&out, 0x7f, sizeof(out));
         assert(member_core_application_get(&actor, 5, &out) == expected);
         cleared(&out, sizeof(out));
@@ -3276,11 +3376,11 @@ static void document_denials(void) {
         if (i == 0) {
             actor.user = 0;
             expected = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.epoch++;
-        else if (i == 2)
+        } else if (i == 2) {
             suspended[1] = 1;
-        else if (i == 3) {
+        } else if (i == 3) {
             member_error = 1;
             expected = MEMBER_CORE_STORAGE;
         } else if (i == 4) {
@@ -3421,11 +3521,11 @@ static void reading_settings_authority(void) {
         if (i == 0) {
             actor.user = 0;
             want = MEMBER_CORE_LOGIN_REQUIRED;
-        } else if (i == 1)
+        } else if (i == 1) {
             actor.epoch++;
-        else if (i == 2)
+        } else if (i == 2) {
             suspended[1] = 1;
-        else if (i == 3) {
+        } else if (i == 3) {
             member_error = 1;
             want = MEMBER_CORE_STORAGE;
         } else if (i == 4) {
@@ -3434,8 +3534,9 @@ static void reading_settings_authority(void) {
         } else if (i == 5) {
             settings_ready = 0;
             want = MEMBER_CORE_SETTINGS_STORAGE;
-        } else
+        } else {
             actor.user = 99;
+        }
         MemberCheckWindow window;
         MemberMenuMode mode = MEMBER_MENU_EXPERT;
         assert(member_core_check_begin(&actor, MEMBER_CHECK_MAIL, "", &window) == want);
