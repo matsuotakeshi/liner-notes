@@ -641,7 +641,11 @@ void mmm_next_note(Session *s, int unread);
 void mmm_ui_prepare_post(Session *, uint32_t);
 /** Submit an article withdrawal after the calling UI has checked its confirmation. */
 void mmm_withdraw_confirmed(Session *s, uint32_t id);
-void mmm_ui_auth_start(Session *, const char *, AuthenticationMode);
+/** Start a login or registration with the supplied ID and the site's account policy. */
+void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode);
+/** For signed-out prompts supporting login without an ID, ask for it on the next line.
+ * This applies to the command, not a subsequent empty reply or automatic registration. */
+void mmm_login_command(Session *s, const char *argument);
 void mmm_ui_choose_profile(Session *, char *);
 void mmm_ui_note_draft_command(Session *, const char *);
 void mmm_ui_open_setup(Session *);

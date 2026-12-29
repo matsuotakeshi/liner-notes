@@ -395,49 +395,59 @@ static int question_line(Session *s, char *line) {
     return 1;
 }
 
-static int named_command(Session *s, MmmScreen area, char *name, char *argument) {
+static int extension_menu_command(Session *s, const char *name, char *argument) {
+    if (!strcmp(name, "games") && !*argument) {
+        mmm_games(s, 0);
+    } else if (!strcmp(name, "talk")) {
+        mmm_conference_enter(s, argument);
+    } else if (!strcmp(name, "draft")) {
+        mmm_ui_note_draft_command(s, argument);
+    } else if (!strcmp(name, "manage") && (s->core.admin || s->core.sigop)) {
+        mmm_ui_open_management(s);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static int pager_command(Session *s, const char *argument) {
     MmmUi *m = mmm_state(s);
-    int handled = 1;
+    if (!strcasecmp(argument, "on")) {
+        m->pager = 1;
+    } else if (!strcasecmp(argument, "off")) {
+        m->pager = 0;
+    } else if (*argument) {
+        return 0;
+    }
+    mmm_settings_summary(s);
+    return 1;
+}
+
+static int named_command(Session *s, MmmScreen area, char *name, char *argument) {
     if (!strcmp(name, "ui") && (area == MAIN_SCREEN || area == KTBBS_EXT_SCREEN || !s->core.user)) {
         if (area == KTBBS_EXT_SCREEN) {
-            m->screen = MAIN_SCREEN;
+            mmm_state(s)->screen = MAIN_SCREEN;
         }
         mmm_ui_choose_profile(s, argument);
-    } else if ((!strcmp(name, "login") || !strcmp(name, "register")) && !s->core.user) {
-        if (!*argument && name[0] == 'l') {
-            m->input = INPUT_LOGIN;
-        } else {
-            mmm_ui_auth_start(s, argument, name[0] == 'l' ? AUTH_LOGIN : AUTH_REGISTER);
-        }
-    } else if (!s->core.user) {
-        handled = 0;
-    } else if (area == KTBBS_EXT_SCREEN) {
-        if (!strcmp(name, "games") && !*argument) {
-            mmm_games(s, 0);
-        } else if (!strcmp(name, "talk")) {
-            mmm_conference_enter(s, argument);
-        } else if (!strcmp(name, "draft")) {
-            mmm_ui_note_draft_command(s, argument);
-        } else if (!strcmp(name, "manage") && (s->core.admin || s->core.sigop)) {
-            mmm_ui_open_management(s);
-        } else {
-            handled = 0;
-        }
-    } else if (area == TERM_SCREEN && !strcmp(name, "pager")) {
-        if (!strcasecmp(argument, "on")) {
-            m->pager = 1;
-        } else if (!strcasecmp(argument, "off")) {
-            m->pager = 0;
-        } else if (*argument) {
-            handled = 0;
-        }
-        if (handled) {
-            mmm_settings_summary(s);
-        }
-    } else {
-        handled = mmm_named_service(s, area, name, argument);
+        return 1;
     }
-    return handled;
+    if (!s->core.user) {
+        if (!strcmp(name, "login")) {
+            mmm_login_command(s, argument);
+        } else if (!strcmp(name, "register")) {
+            mmm_ui_auth_start(s, argument, AUTH_REGISTER);
+        } else {
+            return 0;
+        }
+        return 1;
+    }
+    if (area == KTBBS_EXT_SCREEN) {
+        return extension_menu_command(s, name, argument);
+    }
+    if (area == TERM_SCREEN && !strcmp(name, "pager")) {
+        return pager_command(s, argument);
+    }
+    return mmm_named_service(s, area, name, argument);
 }
 
 static int extension(Session *s, char *line, MmmScreen area) {
