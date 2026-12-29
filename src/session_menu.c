@@ -107,35 +107,41 @@ static void choose_ui(Session *s, const char *input) {
     session_impl_prompt(s);
 }
 
+/* Both continuous reading and disabling pagination emit the remainder
+ * before clearing it. Only continuous reading suppresses the next prompt. */
+static void flush_page(Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    session_impl_queue_text(s, state->presentation.page + state->presentation.page_offset);
+    session_impl_page_clear(s);
+}
+
+static void cancel_page(Session *s) {
+    int help = rtbbs(s)->presentation.help_page;
+    rtbbs(s)->reading.reader.active = 0;
+    if (!help) {
+        rtbbs(s)->reading.check.active = 0;
+    }
+    session_impl_page_clear(s);
+    if (help) {
+        session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_HELP_CLOSED, MSG_HELP_CLOSED);
+    } else {
+        session_impl_emit(s, rtbbs(s)->editor.editing ? "PREVIEW CLOSED\r\n" : "CANCELLED\r\n");
+    }
+}
+
 static void pager_input(Session *s, const char *line) {
     if (rtbbs(s)->reading.reader.active && (!strcmp(line, "F") || !strcmp(line, "f"))) {
-        session_impl_queue_text(s,
-                                rtbbs(s)->presentation.page + rtbbs(s)->presentation.page_offset);
-        session_impl_page_clear(s);
+        flush_page(s);
         rtbbs(s)->reading.reader.automatic = 1;
         return;
     }
     if (!*line) {
         session_impl_page_next(s);
     } else if (!strcmp(line, "Q") || !strcmp(line, "q") || !strcmp(line, "/CANCEL")) {
-        int help = rtbbs(s)->presentation.help_page;
-        rtbbs(s)->reading.reader.active = 0;
-        if (!help) {
-            rtbbs(s)->reading.check.active = 0;
-        }
-        session_impl_page_clear(s);
-        if (!help) {
-            session_impl_emit(s, rtbbs(s)->editor.editing ? "PREVIEW CLOSED\r\n" : "CANCELLED\r\n");
-        } else if (session_rtbbs_display_available(s)) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_RT_HELP_CLOSED, NULL);
-        } else {
-            session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_CLOSED));
-        }
+        cancel_page(s);
     } else if (!strcmp(line, "PAGER OFF") || !strcmp(line, "OFF")) {
         rtbbs(s)->presentation.pager_enabled = 0;
-        session_impl_queue_text(s,
-                                rtbbs(s)->presentation.page + rtbbs(s)->presentation.page_offset);
-        session_impl_page_clear(s);
+        flush_page(s);
         session_impl_emit(s, "PAGER OFF\r\n");
     } else {
         session_rtbbs_page_prompt(s);
