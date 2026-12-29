@@ -16,15 +16,8 @@ from urllib.parse import urlsplit, quote
 
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
-from .commands import (
-    COMMANDS,
-    CORE_UPDATES,
-    RUNTIME_UPDATES,
-    SESSION_UPDATES,
-    action_arguments,
-    core_update,
-    visible,
-)
+from .commands import COMMANDS, visible
+from .operations import FormAction, UpdateRequest, ViewRequest, search_positions, target_id
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
@@ -550,108 +543,31 @@ def create_app(config):
         'check.done': 'check_done',
         'check.cancel': 'check_cancel',
     }
-    session_views = {
-        'chat.online': 'chat_online',
-        'chat.room': 'chat_room',
-        'chat.preferences': 'chat_prefs',
-        'chat.status': 'chat_status',
-        'online': 'chat_online',
-        'file.batch_list': 'batch_list',
-        'board.resume': 'article_draft',
-        'mail.resume': 'mail_draft',
-    }
-    upload_views = {'file.upload_status': 'upload_status', 'mail.upload_status': 'mail_upload'}
-    connection_history = {
-        'userlog': 'userlog',
-        'userstats': 'userstats',
-        'admin.userlog': 'userlog',
-        'admin.userstats': 'userstats',
-    }
-
-    def search_positions(payload, state):
-        cursor = payload.get('cursor', 0)
-        board = payload.get('search_board', state.get('board', 0))
-        for position in (cursor, board):
-            if type(position) is not int or not 0 <= position <= 2147483646:
-                raise ValueError('Invalid search position')
-        return cursor, board
+    async def apply_update(bridge, update):
+        result = await bridge.update(update.key, flag=update.confirmed, **update.fields)
+        # Cleanup follows the BBS acknowledgement. A local failure cannot undo cancellation.
+        if update.key in ('file.upload_cancel', 'mail.upload_cancel') and result['mutation']['ok']:
+            try:
+                kind = 'mail' if update.key.startswith('mail.') else 'public'
+                resumes.remove(bridge.state, kind, update.fields['id'])
+            except OSError:
+                LOG.warning('Upload cancelled but its Web resume record could not be removed')
+        return result
 
     async def operate(request):
         session = current(request, mutate=True)
         payload = await object_body(request)
         key = payload['action']
         async with session.bridge.lock:
-            args, item = action_arguments(
-                key,
-                payload.get('values', {}),
-                {**session.bridge.state, 'vault_sigop': session.vault_sigop},
-                payload.get('confirmed') is True,
-            )
-            group = item['group']
-            if session.bridge.state.get('chat') and group != 'chat':
-                raise BridgeError('Leave the chat before this operation')
             state = session.bridge.state
-            if state.get('secret'):
-                raise BridgeError('Finish or cancel the current password prompt first')
-            if state.get('core_runtime_controls') == 1:
-                if key == 'usertable':
-                    cursor, _ = search_positions(payload, state)
-                    return response(session, await session.bridge.view('usertable', 0, cursor))
-                if key in RUNTIME_UPDATES:
-                    return response(
-                        session,
-                        await session.bridge.update(
-                            key, flag=item['confirm'], **core_update(key, args)
-                        ),
-                    )
-            if state.get('core_session_controls') == 1:
-                if key in session_views:
-                    return response(session, await session.bridge.view(session_views[key], 0, 0))
-                if key in connection_history:
-                    cursor, _ = search_positions(payload, state)
-                    return response(
-                        session,
-                        await session.bridge.view(
-                            connection_history[key],
-                            0,
-                            cursor,
-                            'ALL' if key.startswith('admin.') else '',
-                        ),
-                    )
-                if key in upload_views:
-                    ident = args['id']
-                    if not re.fullmatch(r'[0-9]{1,10}', ident) or not 1 <= int(ident) <= 2147483646:
-                        raise ValueError('Invalid upload ID')
-                    return response(
-                        session, await session.bridge.view(upload_views[key], int(ident), 0)
-                    )
-                if key in SESSION_UPDATES:
-                    fields = core_update(key, args)
-                    result = await session.bridge.update(key, flag=item['confirm'], **fields)
-                    if (
-                        key in ('file.upload_cancel', 'mail.upload_cancel')
-                        and result['mutation']['ok']
-                    ):
-                        try:
-                            resumes.remove(
-                                session.bridge.state,
-                                'mail' if key.startswith('mail.') else 'public',
-                                fields['id'],
-                            )
-                        except OSError:
-                            LOG.warning(
-                                'Upload cancelled but its Web resume record could not be removed'
-                            )
-                    return response(session, result)
-            typed = state.get('core_updates') == 1 and key in CORE_UPDATES
-            if typed and (key != 'profile.handle' or state.get('user')):
-                return response(
-                    session,
-                    await session.bridge.update(
-                        key, flag=item['confirm'], **core_update(key, args)
-                    ),
-                )
-            if state.get('mail') and group != 'mail':
+            form = FormAction.parse(key, payload, state, session.vault_sigop)
+            control = form.control(state)
+            if isinstance(control, UpdateRequest):
+                return response(session, await apply_update(session.bridge, control))
+            if isinstance(control, ViewRequest):
+                return response(session, await control.fetch(session.bridge))
+            item, args = form.item, form.args
+            if state.get('mail') and item['group'] != 'mail':
                 await session.bridge.exchange('MAIL EXIT')
             command = item['command'].format(**args).rstrip()
             if session.bridge.state.get('core_operations') == 1:
@@ -669,13 +585,7 @@ def create_app(config):
                 kind, path, continuation, source = extra_views[key]
                 if state.get('core_operations') == 1:
                     if source in ('id', 'user'):
-                        value = args[source]
-                        if (
-                            not re.fullmatch(r'[0-9]{1,10}', value)
-                            or not 1 <= int(value) <= 2147483646
-                        ):
-                            raise ValueError('Invalid target ID')
-                        ident = int(value)
+                        ident = target_id(args[source], 'Invalid target ID')
                     else:
                         ident = board if source == 'board' else state.get(source, 0)
                     return response(

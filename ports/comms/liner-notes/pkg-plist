@@ -2091,6 +2091,7 @@ bin/liner-notes-check-resume
 %%WEBUI%%%%DATADIR%%/web/webui/reports.py
 %%WEBUI%%%%DATADIR%%/web/webui/commands.py
 %%WEBUI%%%%DATADIR%%/web/webui/install.py
+%%WEBUI%%%%DATADIR%%/web/webui/operations.py
 %%WEBUI%%%%DATADIR%%/web/webui/presentation.py
 %%WEBUI%%%%DATADIR%%/web/webui/static/app.js
 %%WEBUI%%%%DATADIR%%/web/webui/static/reports-ui.js
