@@ -149,3 +149,19 @@ AREA-PC88専用で2枠の場合は従来のサービスとの互換性のため�
   99件の改行、キー順、値を確認し、33バイトの名前を拒否する。Windowsでは変換関数だけを
   取り出して同じ試験データで照合した。既存の診断4件も成功した。Unix専用の3件は
   Windowsでは対象外であり、ソケットやPTYを使う実サービスの検証は含まない。
+
+## 表示定義の構文解析（2026-12-29）
+
+品質検査の `C-parse` 18件を5ファイルで再確認した。解析器はマクロを展開せず、
+列挙と文字列の初期化の途中にあるプリプロセッサ指令や単独の定義ファイルを読む。
+Windows UCRT64で次の手順を取り、未展開の定義に対する指摘と区別した。
+
+1. `messages.h` の列挙、`messages.c` の英日配列、`display_resources.h`
+   の画面列挙、`display_resources.c` のメッセージ名配列を、定義と
+   インクルードを含む宣言単位で取り出し、それぞれ `gcc -std=c11 -E -P -Isrc -x c -`
+   に渡した。
+2. 品質検査と同じTree-sitterのC文法で展開後の4断片を解析した。全件で
+   `root_node.has_error` が偽。英日配列には各515個のメッセージ指定があり、
+   `display_guides.def` 由来の識別子と名称は各533個だった。
+3. 翻訳単位全体も `gcc -std=c11 -Wall -Wextra -Werror -Isrc -fsyntax-only src/display_resources.c src/messages.c`
+   で確認した。既存の構文検査と警告の集計方法は変えていない。
