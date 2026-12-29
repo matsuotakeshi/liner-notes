@@ -749,25 +749,31 @@ static int chat_exit_command(Session *s, const char *line) {
     return 1;
 }
 
+/** Only T/t inside the room starts a one-shot TALK. A bad inline target
+ * blocks public speech without changing the previous return mode. */
 static int talk_command(Session *s, const char *line) {
     SessionConversation *chat = &rtbbs(s)->conversation;
-    if (!strcmp(line, "T") || !strcmp(line, "t") || !strcmp(line, "/TALK")) {
-        chat->talk_once = !chat->outside_talk && *line != '/';
-        chat->talk_select = 1;
-        chat_prompt(s);
-    } else if (!strcmp(line, "/REPLY")) {
+    if (!strcmp(line, "/REPLY")) {
         talk_start(s, chat->reply_target, chat->reply_generation);
-    } else if (!strncmp(line, "T ", 2) || !strncmp(line, "t ", 2) || !strncmp(line, "/TALK ", 6)) {
-        unsigned long target;
-        if (!talk_number(line + (*line == '/' ? 6 : 2), &target)) {
-            chat->talk_lost = 1;
-            chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
-            return 1;
-        }
-        chat->talk_once = !chat->outside_talk && *line != '/';
+        return 1;
+    }
+    const char *arg;
+    int shortcut = command_exact_argument(line, "T", &arg) || command_exact_argument(line, "t", &arg);
+    if (!shortcut && !command_exact_argument(line, "/TALK", &arg)) {
+        return 0;
+    }
+    unsigned long target;
+    if (arg && !talk_number(arg, &target)) {
+        chat->talk_lost = 1;
+        chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
+        return 1;
+    }
+    chat->talk_once = !chat->outside_talk && shortcut;
+    if (arg) {
         talk_start(s, target, chat_target_generation(s->core.id, target));
     } else {
-        return 0;
+        chat->talk_select = 1;
+        chat_prompt(s);
     }
     return 1;
 }
@@ -788,8 +794,8 @@ static void chat_send_text(Session *s, const char *line) {
         chat_error(s, MSG_TALK_GONE, "CHAT ERROR target\r\n");
         return;
     }
-    const char *text = !strncmp(line, "/SAY ", 5) ? line + 5 : line;
-    if (text == line && *line == '/') {
+    const char *text = line;
+    if (*line == '/' && (!command_exact_argument(line, "/SAY", &text) || !text)) {
         chat_error(s, MSG_CHAT_COMMAND, "CHAT ERROR command\r\n");
         return;
     }
@@ -818,6 +824,7 @@ static void talk_target_answer(Session *s, const char *line) {
 }
 
 void session_impl_chat_input(Session *s, char *line) {
+    const char *arg;
     if (rtbbs(s)->conversation.memo_input) {
         chat_memo_answer(s, line);
     } else if (!strcmp(line, "\\") || !strcmp(line, "``")) {
@@ -826,8 +833,8 @@ void session_impl_chat_input(Session *s, char *line) {
         chat_session_status(s);
     } else if (!strcmp(line, "D") || !strcmp(line, "d")) {
         chat_control(s, 'C', "SYSOP", CHAT_NO_REPROMPT);
-    } else if (!strncmp(line, "/KICK ", 6)) {
-        chat_control(s, 'K', line + 6, CHAT_REPROMPT);
+    } else if (command_exact_argument(line, "/KICK", &arg) && arg) {
+        chat_control(s, 'K', arg, CHAT_REPROMPT);
     } else if (chat_preference_parse(line, NULL)) {
         chat_control(s, 'P', line, CHAT_REPROMPT);
     } else if (chat_exit_command(s, line) || talk_command(s, line)) {
@@ -835,8 +842,8 @@ void session_impl_chat_input(Session *s, char *line) {
     } else if (!strcmp(line, "?") || !strcmp(line, "/HELP")) {
         session_rtbbs_help_inline(s, "CHAT", 1);
         chat_prompt(s);
-    } else if (!strncmp(line, "/LANG ", 6)) {
-        chat_language(s, line + 6);
+    } else if (command_exact_argument(line, "/LANG", &arg) && arg) {
+        chat_language(s, arg);
     } else if (!*line) {
         chat_prompt(s);
     } else if (!strcmp(line, "W") || !strcmp(line, "w") || !strcmp(line, "/WHO")) {
