@@ -347,3 +347,24 @@ Windows UCRT64 で次の既存試験を各変更の前後に実行し、全件�
 KTBBS の分割前後でオブジェクトの外部シンボルを比較し、追加は内部連携用の
 `ktbbs_continue_index` と `ktbbs_reader_answer` だけだった。
 端末を接続した統合試験は Hosted CI で確認する。
+
+## BIG-Model の新着とサービス別入力、絵理香K版の番号選択
+
+- `f11adf3b` では BIG-Model の日付指定と通常の巡回で、戻り先や対象ボードの初期化を
+  共通化した。通常は期間取得の要求が受理された後に設定し、日付指定では個人探索表を使わない。
+  一覧の続きと本文中の操作を分け、新着の番号指定では表示中の行にある記事だけを選ぶ。
+- `cf02d172` では BIG-Model のメール、ファイル、設定に入力解析済みの
+  `BigModelCommand` を渡す。メールの R は引数で受信箱と本文を区別し、保管庫の R は再開。
+  短縮キーで受け付けた操作が失敗しても、名前付きコマンドとして再実行しない。
+- `50f7e0f5` では絵理香K版でログイン後の主メニュー番号を引数なしのときだけ認識する
+  条件をまとめた。フォーラム内の 3 はメールを開かず、電報画面の 9 は切断しない。
+  GUIDE は主画面に戻った後に表示抑制を解除する。共通拡張の前にナビゲーションを処理する。
+
+Windows UCRT64 で各変更前後の既存試験がすべて成功した。
+
+- BIG-Model 読書 12 本。big-model-input、mmm-input、mmm-numbers、board-subscriptions、session-core、traversal-core、list-navigation-core、message-flow-core、terminal-policy、ui-format、display-template、chat-core。
+- BIG-Model サービス 13 本。big-model-input、mmm-input、mmm-numbers、mail-navigation-core、board-mail-pages、transfer-connector-unit、batch-core、preference-core、terminal-policy、session-core、list-navigation-core、message-flow-core、member-fields。
+- 絵理香K版 13 本。erika-k-input、mmm-input、mmm-numbers、chat-core、activity-core、terminal-policy、session-core、message-flow-core、mail-navigation-core、transfer-connector-unit、preference-core、list-navigation-core、member-fields。
+
+両実装の GCC 16.2 最適化ビルド、`-fanalyzer`、整形と表示台帳を確認した。
+手引と既存の端末試験を照合し、実接続の確認は Hosted CI に分けた。
