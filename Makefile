@@ -745,7 +745,7 @@ test-chat-preference-protocol: tests/test_chat_preference_protocol.c src/chat_pr
 	./test-chat-preference-protocol
 check: test-chat-preference-protocol
 
-runtime test-adapters test-chat: src/chat_core.h src/chat_types.h
+runtime test-adapters test-chat test-conference-core test-big-model-input: src/chat_core.h src/chat_types.h
 test-chat test-chat-core test-conference-core test-big-model-input: src/utf8_scalar.h src/utf8_plain.h src/bounded_text.h
 .PHONY: test-chat-core
 test-chat-core: tests/test_chat_core.c src/chat_core.c src/chat_core.h src/chat_types.h src/chat_preferences.h src/app_limits.h

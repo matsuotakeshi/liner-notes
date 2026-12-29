@@ -307,7 +307,7 @@ void chat_core_admin(ChatCore *core, unsigned long id, int enabled) {
 
 int chat_core_memo(ChatCore *core, unsigned long id, const char *text) {
     ChatPeer *peer = find_peer(core, id);
-    if (!peer || strlen(text) > 80 || (*text && !chat_core_text_valid(text))) {
+    if (!peer || strlen(text) > CHAT_MEMO_BYTES || (*text && !chat_core_text_valid(text))) {
         return 0;
     }
     strcpy(peer->identity.text, text);
@@ -338,6 +338,27 @@ int chat_core_call(ChatCore *core, unsigned long id, const char *text, uint64_t 
     return delivered;
 }
 
+/** Only the candidate filter is shared. A snapshot also verifies the requester. */
+static int listed_in_presence(const ChatPeer *peer, int room_only) {
+    return peer->used && (!room_only || peer->room);
+}
+
+/** Copy the connection generation and the private reception policy for this requester. */
+static void presence_row(ChatPresenceRow *row, const ChatPeer *peer, const char *requester) {
+    row->connection = peer->identity.connection;
+    row->generation = peer->generation;
+    row->accepts_telegram = accepts_private(peer, requester);
+    row->in_chat = peer->room;
+    strcpy(row->login, peer->identity.login);
+    strcpy(row->name, peer->identity.name);
+    size_t length = strlen(peer->identity.text);
+    if (length >= sizeof(row->memo)) {
+        length = 0;
+    }
+    memcpy(row->memo, peer->identity.text, length);
+    row->memo[length] = 0;
+}
+
 int chat_core_presence(ChatCore *core, unsigned long id, uint32_t user, int room_only,
                        ChatPresence *out) {
     out->count = 0;
@@ -347,22 +368,10 @@ int chat_core_presence(ChatCore *core, unsigned long id, uint32_t user, int room
     }
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
         const ChatPeer *peer = &core->peers[i];
-        if (!peer->used || (room_only && !peer->room)) {
+        if (!listed_in_presence(peer, room_only)) {
             continue;
         }
-        ChatPresenceRow *row = &out->rows[out->count++];
-        row->connection = peer->identity.connection;
-        row->generation = peer->generation;
-        row->accepts_telegram = accepts_private(peer, actor->identity.login);
-        row->in_chat = peer->room;
-        strcpy(row->login, peer->identity.login);
-        strcpy(row->name, peer->identity.name);
-        size_t length = strlen(peer->identity.text);
-        if (length >= sizeof(row->memo)) {
-            length = 0;
-        }
-        memcpy(row->memo, peer->identity.text, length);
-        row->memo[length] = 0;
+        presence_row(&out->rows[out->count++], peer, actor->identity.login);
     }
     return 1;
 }
@@ -377,7 +386,7 @@ static void notify_presence(ChatCore *core, unsigned long id, int room_only) {
     }
     for (int i = 0; i < CONNECTION_MAX; i++) {
         const ChatPeer *listed = &core->peers[i];
-        if (!listed->used || (room_only && !listed->room)) {
+        if (!listed_in_presence(listed, room_only)) {
             continue;
         }
         ChatEvent event = listed->identity;

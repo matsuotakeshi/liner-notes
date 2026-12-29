@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "bounded_text.h"
+#include "command_word.h"
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
@@ -34,7 +35,7 @@ static void chat_prompt(Session *s);
 static void chat_error(Session *s, MessageId id, const char *raw);
 static void talk_start(Session *s, unsigned long target, uint64_t generation);
 
-enum { CHAT_MEMO_BYTES = 80 };
+typedef enum { REQUEST_ROOM, REQUEST_ONLINE, REQUEST_TALK, REQUEST_REPLY } ChatEntryRequest;
 typedef enum { CHAT_NO_REPROMPT, CHAT_REPROMPT } ChatBusyPrompt;
 
 static void chat_submit(Session *s, BoardRequest *request, ChatBusyPrompt on_busy) {
@@ -46,13 +47,9 @@ static void chat_submit(Session *s, BoardRequest *request, ChatBusyPrompt on_bus
     }
 }
 
-static void chat_contact(Session *s, const char *line) {
+static void chat_contact(Session *s, char action, const char *text) {
     BoardRequest q = {0};
-    q.action = *line == 'M' ? 'M' : 'C';
-    const char *text = line[4] ? line + 5 : "";
-    if (!line[4] && q.action == 'C') {
-        text = "SYSOP";
-    }
+    q.action = action;
     if (!bounded_text_line(text, q.action == 'M' ? CHAT_MEMO_BYTES : CHAT_TEXT)) {
         session_impl_emit(s, "ERR command\r\n");
         return;
@@ -61,23 +58,23 @@ static void chat_contact(Session *s, const char *line) {
     chat_submit(s, &q, CHAT_NO_REPROMPT);
 }
 
-static void chat_enter(Session *s, const char *line) {
+/** Check membership before parsing a target. Replies reuse the recorded generation. */
+static void chat_enter(Session *s, ChatEntryRequest entry, const char *target) {
     if (!board_feature_enabled("chat")) {
         session_impl_emit(s, "ERR feature disabled\r\n");
         return;
     }
-    int join = !strcmp(line, "CHAT");
-    if (!s->core.user || (join && !s->core.member_mode)) {
+    if (!s->core.user || (entry == REQUEST_ROOM && !s->core.member_mode)) {
         session_impl_emit(s, "ERR login required\r\n");
         return;
     }
     BoardRequest q = {0};
     q.action = 'V';
-    if (join) {
+    if (entry == REQUEST_ROOM) {
         q.action = 'J';
-    } else if (!strcmp(line, "ONLINE")) {
+    } else if (entry == REQUEST_ONLINE) {
         q.action = 'O';
-    } else if (!strcmp(line, "/REPLY")) {
+    } else if (entry == REQUEST_REPLY) {
         const SessionConversation *chat = &rtbbs_const(s)->conversation;
         if (!chat->reply_target) {
             chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
@@ -85,8 +82,8 @@ static void chat_enter(Session *s, const char *line) {
         }
         q.chat_target = chat->reply_target;
         q.chat_generation = chat->reply_generation;
-    } else if (!strncmp(line, "TALK ", 5)) {
-        if (!session_impl_talk_number(line + 5, &q.chat_target)) {
+    } else if (target) {
+        if (!session_impl_talk_number(target, &q.chat_target)) {
             session_impl_emit(s, "ERR command\r\n");
             return;
         }
@@ -96,12 +93,19 @@ static void chat_enter(Session *s, const char *line) {
 }
 
 int session_impl_conversation_command(Session *s, char *line) {
-    if (!strcmp(line, "TALK") || !strncmp(line, "TALK ", 5) || !strcmp(line, "/REPLY") ||
-        !strcmp(line, "ONLINE") || !strcmp(line, "CHAT")) {
-        chat_enter(s, line);
-    } else if (!strcmp(line, "MEMO") || !strncmp(line, "MEMO ", 5) || !strcmp(line, "CALL") ||
-               !strncmp(line, "CALL ", 5)) {
-        chat_contact(s, line);
+    const char *arg;
+    if (command_exact_argument(line, "TALK", &arg)) {
+        chat_enter(s, REQUEST_TALK, arg);
+    } else if (!strcmp(line, "/REPLY")) {
+        chat_enter(s, REQUEST_REPLY, NULL);
+    } else if (!strcmp(line, "ONLINE")) {
+        chat_enter(s, REQUEST_ONLINE, NULL);
+    } else if (!strcmp(line, "CHAT")) {
+        chat_enter(s, REQUEST_ROOM, NULL);
+    } else if (command_exact_argument(line, "MEMO", &arg)) {
+        chat_contact(s, 'M', arg ? arg : "");
+    } else if (command_exact_argument(line, "CALL", &arg)) {
+        chat_contact(s, 'C', arg ? arg : "SYSOP");
     } else {
         return 0;
     }
