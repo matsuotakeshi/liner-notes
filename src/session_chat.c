@@ -758,7 +758,8 @@ static int talk_command(Session *s, const char *line) {
         return 1;
     }
     const char *arg;
-    int shortcut = command_exact_argument(line, "T", &arg) || command_exact_argument(line, "t", &arg);
+    int shortcut =
+        command_exact_argument(line, "T", &arg) || command_exact_argument(line, "t", &arg);
     if (!shortcut && !command_exact_argument(line, "/TALK", &arg)) {
         return 0;
     }
