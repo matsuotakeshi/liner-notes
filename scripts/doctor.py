@@ -1223,42 +1223,8 @@ class Doctor:
             cfg = tomllib.loads(self.read(file).decode('utf-8'))
             node, bbs = cfg['node'], cfg['bbs']
             self.link_config = cfg
-            boards = {}
-            for entry in cfg['boards']:
-                ident, local = entry['id'], entry['local']
-                if (
-                    not isinstance(ident, str)
-                    or not re.fullmatch('[0-9a-f]{64}', ident)
-                    or type(local) is not int
-                    or not 1 <= local <= 1024
-                    or ident in boards
-                    or local in boards.values()
-                ):
-                    raise ValueError('board')
-                boards[ident] = local
-            if not boards or not cfg.get('peers'):
-                raise ValueError('empty peers/boards')
-            for port in (node.get('port', 9044), bbs.get('port', 23)):
-                if type(port) is not int or not 1 <= port <= 65535:
-                    raise ValueError('port')
-            if (
-                not isinstance(bbs['login'], str)
-                or not bbs['login']
-                or any(c.isspace() for c in bbs['login'])
-            ):
-                raise ValueError('login')
-            for name, default, low, high in [
-                ('interval', 5, 1, 3600),
-                ('scan_budget', 128, 1, 8192),
-                ('pull_batches', 16, 1, 1024),
-                ('max_events', 1000000, 1, 2**63 - 1),
-                ('max_bytes', 1073741824, 1048576, 2**63 - 1),
-            ]:
-                value = node.get(name, default)
-                if type(value) is not int or not low <= value <= high:
-                    raise ValueError('limits')
-            if type(node.get('rotate_tls', False)) is not bool:
-                raise ValueError('rotation')
+            boards = self._link_boards(cfg)
+            self._validate_link_settings(node, bbs)
             self.add(
                 'links',
                 'ok',
@@ -1270,63 +1236,8 @@ class Doctor:
             self.item('links', secret, user='liner_notes_link', private=True)
             self.read(secret, 8192, secret=True)
             self.check_link_certificates(cfg, boards)
-            self.item(
-                'links',
-                node['identity'],
-                user='liner_notes_link',
-                directory=True,
-                private=True,
-                writable=node.get('rotate_tls', False),
-            )
-            self.item(
-                'links',
-                str(PurePosixPath(node['database']).parent),
-                user='liner_notes_link',
-                directory=True,
-                writable=True,
-                private=True,
-            )
-            self.item(
-                'links', node['database'], user='liner_notes_link', writable=True, private=True
-            )
-            account_file = self.core.get('link-accounts')
-            if account_file:
-                pairs = {}
-                for line in self.read(account_file).decode().splitlines():
-                    if not line.strip() or line.lstrip().startswith('#'):
-                        continue
-                    parts = line.split()
-                    if (
-                        len(parts) != 2
-                        or not all(x.isdigit() for x in parts)
-                        or not 1 <= int(parts[0]) <= 1024
-                        or not 1 <= int(parts[1]) <= 999999
-                    ):
-                        raise ValueError('allowlist')
-                    if int(parts[0]) in pairs:
-                        raise ValueError('duplicate allowlist')
-                    pairs[int(parts[0])] = int(parts[1])
-                if not set(boards.values()) <= set(pairs):
-                    self.add('links', 'mismatch', 'error', account_file)
-                if self.core.get('admins'):
-                    administrator_ids = self.admin_ids(self.core['admins'])
-                    if administrator_ids.intersection(pairs.values()):
-                        self.add(
-                            'links',
-                            'permission',
-                            'error',
-                            account_file,
-                            detail='connector account is also configured as a global administrator',
-                        )
-                self.add(
-                    'links',
-                    'limited',
-                    'warning',
-                    account_file,
-                    'allowlist IDs checked; authentication/account suspension and board ACL require an authorised runtime check',
-                )
-            else:
-                self.add('links', 'missing', 'error', detail='link account allowlist')
+            self._check_link_storage(node)
+            self._check_link_accounts(boards)
             if bbs.get('host') in {'127.0.0.1', 'localhost'} and bbs.get(
                 'port', 23
             ) != self.core.get('port'):
@@ -1338,6 +1249,112 @@ class Doctor:
             self.add('links', 'syntax', 'error', file)
         except OSError:
             self.add('links', 'unreadable', 'error', file)
+
+    @staticmethod
+    def _link_boards(cfg):
+        """Map shared board IDs to distinct local boards before checking any files."""
+        boards = {}
+        for entry in cfg['boards']:
+            ident, local = entry['id'], entry['local']
+            if (
+                not isinstance(ident, str)
+                or not re.fullmatch('[0-9a-f]{64}', ident)
+                or type(local) is not int
+                or not 1 <= local <= 1024
+                or ident in boards
+                or local in boards.values()
+            ):
+                raise ValueError('board')
+            boards[ident] = local
+        if not boards or not cfg.get('peers'):
+            raise ValueError('empty peers/boards')
+        return boards
+
+    @staticmethod
+    def _validate_link_settings(node, bbs):
+        for port in (node.get('port', 9044), bbs.get('port', 23)):
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError('port')
+        if (
+            not isinstance(bbs['login'], str)
+            or not bbs['login']
+            or any(c.isspace() for c in bbs['login'])
+        ):
+            raise ValueError('login')
+        for name, default, low, high in [
+            ('interval', 5, 1, 3600),
+            ('scan_budget', 128, 1, 8192),
+            ('pull_batches', 16, 1, 1024),
+            ('max_events', 1000000, 1, 2**63 - 1),
+            ('max_bytes', 1073741824, 1048576, 2**63 - 1),
+        ]:
+            value = node.get(name, default)
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError('limits')
+        if type(node.get('rotate_tls', False)) is not bool:
+            raise ValueError('rotation')
+
+    def _check_link_storage(self, node):
+        self.item(
+            'links',
+            node['identity'],
+            user='liner_notes_link',
+            directory=True,
+            private=True,
+            writable=node.get('rotate_tls', False),
+        )
+        self.item(
+            'links',
+            str(PurePosixPath(node['database']).parent),
+            user='liner_notes_link',
+            directory=True,
+            writable=True,
+            private=True,
+        )
+        self.item(
+            'links', node['database'], user='liner_notes_link', writable=True, private=True
+        )
+
+    def _check_link_accounts(self, boards):
+        """Check local allowlist coverage and report conflicts with global administrators."""
+        account_file = self.core.get('link-accounts')
+        if not account_file:
+            self.add('links', 'missing', 'error', detail='link account allowlist')
+            return
+        pairs = {}
+        for line in self.read(account_file).decode().splitlines():
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            parts = line.split()
+            if (
+                len(parts) != 2
+                or not all(x.isdigit() for x in parts)
+                or not 1 <= int(parts[0]) <= 1024
+                or not 1 <= int(parts[1]) <= 999999
+            ):
+                raise ValueError('allowlist')
+            if int(parts[0]) in pairs:
+                raise ValueError('duplicate allowlist')
+            pairs[int(parts[0])] = int(parts[1])
+        if not set(boards.values()) <= set(pairs):
+            self.add('links', 'mismatch', 'error', account_file)
+        if self.core.get('admins'):
+            administrator_ids = self.admin_ids(self.core['admins'])
+            if administrator_ids.intersection(pairs.values()):
+                self.add(
+                    'links',
+                    'permission',
+                    'error',
+                    account_file,
+                    detail='connector account is also configured as a global administrator',
+                )
+        self.add(
+            'links',
+            'limited',
+            'warning',
+            account_file,
+            'allowlist IDs checked; authentication/account suspension and board ACL require an authorised runtime check',
+        )
 
     def check_link_certificates(self, cfg, boards):
         try:
