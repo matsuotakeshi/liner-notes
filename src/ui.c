@@ -509,6 +509,48 @@ static int format_moderation(Ui *u, const char *first, UiOutput *t) {
     return 0;
 }
 
+/* Return a borrowed field start. A missing field differs from an empty value;
+ * callers bound the value by its line ending or the declared byte count. */
+static const char *reply_field(const char *wire, const char *key) {
+    char prefix[32];
+    int length = snprintf(prefix, sizeof(prefix), "\r\n%s ", key);
+    if (length < 0 || (size_t)length >= sizeof(prefix)) {
+        return NULL;
+    }
+    const char *match = strstr(wire, prefix);
+    return match ? match + length : NULL;
+}
+
+static void append_profile_fields(const Ui *u, const char *wire, UiOutput *t) {
+    static const struct {
+        const char *key;
+        MessageId label;
+        const char *legacy_ja;
+    } fields[] = {
+        {.key = "LOCATION", .label = MSG_PROFILE_LOCATION},
+        {.key = "OCCUPATION", .label = MSG_PROFILE_OCCUPATION},
+        {.key = "INTERESTS", .label = MSG_PROFILE_INTERESTS},
+        {.key = "WEBSITE", .label = MSG_PROFILE_WEBSITE},
+        {.key = "CONTACT", .label = MSG_PROFILE_CONTACT},
+        {.key = "MACHINE", .legacy_ja = "使用機種"},
+        {.key = "BIRTHDAY", .legacy_ja = "誕生日"},
+        {.key = "REALNAME", .legacy_ja = "氏名"},
+        {.key = "KANA", .legacy_ja = "カナ氏名"},
+        {.key = "ADDRESS", .legacy_ja = "住所"},
+        {.key = "PHONE", .legacy_ja = "電話番号"},
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const char *value = reply_field(wire, fields[i].key);
+        if (!value) {
+            continue;
+        }
+        const char *label = fields[i].legacy_ja
+            ? (u->language == LANGUAGE_JA ? fields[i].legacy_ja : fields[i].key)
+            : ui_text(u, fields[i].label);
+        ui_append(t, "%s: %.*s\r\n", label, (int)strcspn(value, "\r\n"), value);
+    }
+}
+
 static int format_profile(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned id;
     int used = 0;
@@ -517,8 +559,10 @@ static int format_profile(const Ui *u, const char *first, const char *wire, UiOu
         return 1;
     }
     if (sscanf(first, "INFO %u %n", &id, &used) == 1 && used) {
-        const char *desc = strstr(wire, "\r\nDESCRIPTION ");
-        desc = desc ? desc + 14 : "";
+        const char *desc = reply_field(wire, "DESCRIPTION");
+        if (!desc) {
+            desc = "";
+        }
         ui_append(t, ui_text(u, MSG_INFO), id, first + used, (int)strcspn(desc, "\r\n"), desc);
         const char *body = strstr(desc, "\r\n");
         if (body) {
@@ -532,37 +576,13 @@ static int format_profile(const Ui *u, const char *first, const char *wire, UiOu
     }
     used = 0;
     if (sscanf(first, "PROFILE %u %n", &id, &used) == 1 && used) {
-        const char *handle = strstr(wire, "\r\nHANDLE "), *bio = strstr(wire, "\r\nBIO ");
-        handle = handle ? handle + 9 : "";
-        bio = bio ? bio + 6 : "";
+        const char *handle = reply_field(wire, "HANDLE");
+        const char *bio = reply_field(wire, "BIO");
+        handle = handle ? handle : "";
+        bio = bio ? bio : "";
         ui_append(t, ui_text(u, MSG_PROFILE), id, first + used, (int)strcspn(handle, "\r\n"),
                   handle, (int)strcspn(bio, "\r\n"), bio);
-        static const char *keys[] = {"LOCATION", "OCCUPATION", "INTERESTS", "WEBSITE", "CONTACT"};
-        static const MessageId labels[] = {MSG_PROFILE_LOCATION, MSG_PROFILE_OCCUPATION,
-                                           MSG_PROFILE_INTERESTS, MSG_PROFILE_WEBSITE,
-                                           MSG_PROFILE_CONTACT};
-        for (unsigned i = 0; i < 5; i++) {
-            char key[32];
-            snprintf(key, sizeof(key), "\r\n%s ", keys[i]);
-            const char *value = strstr(wire, key);
-            if (value) {
-                value += strlen(key);
-                ui_append(t, "%s: %.*s\r\n", ui_text(u, labels[i]), (int)strcspn(value, "\r\n"),
-                          value);
-            }
-        }
-        static const char *more[] = {"MACHINE", "BIRTHDAY", "REALNAME", "KANA", "ADDRESS", "PHONE"};
-        static const char *ja[] = {"使用機種", "誕生日", "氏名", "カナ氏名", "住所", "電話番号"};
-        for (unsigned i = 0; i < 6; i++) {
-            char key[32];
-            snprintf(key, sizeof(key), "\r\n%s ", more[i]);
-            const char *v = strstr(wire, key);
-            if (v) {
-                v += strlen(key);
-                ui_append(t, "%s: %.*s\r\n", u->language == LANGUAGE_JA ? ja[i] : more[i],
-                          (int)strcspn(v, "\r\n"), v);
-            }
-        }
+        append_profile_fields(u, wire, t);
         const char *longbio = strstr(wire, "\r\nPROFILEBODY ");
         unsigned len = 0;
         int off = 0;
@@ -746,13 +766,11 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
         return 1;
     }
     if (sscanf(first, "FILE %u %u %64s", &file_id, &file_size, file_hash) == 3) {
-        const char *name = strstr(wire, "\r\nNAME "),
-                   *description = strstr(wire, "\r\nDESCRIPTION ");
+        const char *name = reply_field(wire, "NAME");
+        const char *description = reply_field(wire, "DESCRIPTION");
         if (!name || !description) {
             return invalid_response(t);
         }
-        name += 7;
-        description += 14;
         if (u->view != UI_FILES) {
             u->view = UI_FILES;
             u->next = 0;
@@ -760,14 +778,12 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
         }
         ui_append(t, ui_text(u, MSG_FILE_INFO), file_id, file_size, (int)strcspn(name, "\r\n"),
                   name, (int)strcspn(description, "\r\n"), description, file_hash);
-        const char *category = strstr(wire, "\r\nCATEGORY ");
+        const char *category = reply_field(wire, "CATEGORY");
         if (category) {
-            category += 11;
             ui_append(t, ui_text(u, MSG_FILE_CATEGORY), (int)strcspn(category, "\r\n"), category);
         }
-        const char *protocol = strstr(wire, "\r\nPROTOCOL ");
+        const char *protocol = reply_field(wire, "PROTOCOL");
         if (protocol) {
-            protocol += 11;
             ui_append(t,
                       u->language == LANGUAGE_JA ? "登録時の方式: %.*s\r\n"
                                                  : "Registration protocol: %.*s\r\n",
