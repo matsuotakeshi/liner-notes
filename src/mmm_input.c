@@ -1,4 +1,5 @@
 #include "mmm_input.h"
+#include "bounded_text.h"
 #include "command_word.h"
 #include "decimal_input.h"
 #include <string.h>
@@ -234,19 +235,11 @@ MmmMailNumber mmm_mail_number(const char *verb, const char *argument) {
 }
 
 int mmm_ui_text_valid(const char *text, size_t limit) {
-    if (strlen(text) > limit) {
-        return 0;
-    }
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (*p < 32 || *p == 127) {
-            return 0;
-        }
-    }
-    return 1;
+    return bounded_text_line(text, limit);
 }
 
 int mmm_filer_field_valid(const char *value, size_t limit) {
-    return mmm_ui_text_valid(value, limit) && !strchr(value, '|');
+    return bounded_text_pipe_field(value, limit);
 }
 
 MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_file) {
