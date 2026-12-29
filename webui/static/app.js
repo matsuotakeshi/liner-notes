@@ -2384,46 +2384,35 @@ async function gatherPage(cursor = 0) {
   dialogue(r.text);
 }
 
+const profileFields = [
+  ['HANDLE', 'ハンドル', 'Handle'],
+  ['BIO', '自己紹介', 'Biography'],
+  ['LOCATION', '地域', 'Location'],
+  ['OCCUPATION', '職業', 'Occupation'],
+  ['INTERESTS', '趣味', 'Interests'],
+  ['WEBSITE', 'Web', 'Website'],
+  ['CONTACT', '公開連絡先', 'Public contact'],
+  ['MACHINE', '使用機種', 'Computer'],
+  ['BIRTHDAY', '誕生日', 'Birthday'],
+  ['REALNAME', '氏名', 'Name'],
+  ['KANA', '氏名カナ', 'Name (kana)'],
+  ['ADDRESS', '住所', 'Address'],
+  ['PHONE', '電話番号', 'Phone'],
+];
+const profileKeys = profileFields.map(([key]) => key);
+const applicationKeys = [...profileKeys, 'FROMBBS', 'SYSOPNOTE'];
+const fieldNamesJa = new Map([
+  ...profileFields.map(([key, ja]) => [key, ja]),
+  ['FROMBBS', '紹介元BBS'],
+  ['SYSOPNOTE', '管理者宛てメモ'],
+]);
+
 function actionField(field, value, action) {
-  const profile = [
-    'HANDLE',
-    'BIO',
-    'LOCATION',
-    'OCCUPATION',
-    'INTERESTS',
-    'WEBSITE',
-    'CONTACT',
-    'MACHINE',
-    'BIRTHDAY',
-    'REALNAME',
-    'KANA',
-    'ADDRESS',
-    'PHONE',
-    'FROMBBS',
-    'SYSOPNOTE',
-  ];
-  const names = {
-    HANDLE: 'ハンドル',
-    BIO: '自己紹介',
-    LOCATION: '地域',
-    OCCUPATION: '職業',
-    INTERESTS: '趣味',
-    WEBSITE: 'Web',
-    CONTACT: '公開連絡先',
-    MACHINE: '使用機種',
-    BIRTHDAY: '誕生日',
-    REALNAME: '氏名',
-    KANA: '氏名カナ',
-    ADDRESS: '住所',
-    PHONE: '電話番号',
-    FROMBBS: '紹介元BBS',
-    SYSOPNOTE: '管理者宛てメモ',
-  };
   const options =
     field.name === 'field'
       ? action === 'admin.application_set'
-        ? profile
-        : profile.slice(0, 13)
+        ? applicationKeys
+        : profileKeys
       : /^[A-Z0-9_-]+(?: \/ [A-Z0-9_-]+)+$/.test(field.label)
         ? field.label.split(' / ')
         : null;
@@ -2439,7 +2428,7 @@ function actionField(field, value, action) {
         el(
           'option',
           { value: option, ...(value === option ? { selected: '' } : {}) },
-          field.name === 'field' && lang === 'ja' ? names[option] : option,
+          field.name === 'field' && lang === 'ja' ? fieldNamesJa.get(option) : option,
         ),
       ),
     ),
@@ -2775,27 +2764,9 @@ async function uploadOne(file, options, results) {
     xhr.send(file);
   });
 }
-async function profileEditor() {
-  const response = await api('query', { kind: 'profile', id: state.user });
-  const original = response.data.profile?.fields;
-  if (!original) return handleResult(response);
-  const fields = [
-    ['HANDLE', 'ハンドル', 'Handle'],
-    ['BIO', '自己紹介', 'Biography'],
-    ['LOCATION', '地域', 'Location'],
-    ['OCCUPATION', '職業', 'Occupation'],
-    ['INTERESTS', '趣味', 'Interests'],
-    ['WEBSITE', 'Web', 'Website'],
-    ['CONTACT', '公開連絡先', 'Public contact'],
-    ['MACHINE', '使用機種', 'Computer'],
-    ['BIRTHDAY', '誕生日', 'Birthday'],
-    ['REALNAME', '氏名', 'Name'],
-    ['KANA', '氏名カナ', 'Name (kana)'],
-    ['ADDRESS', '住所', 'Address'],
-    ['PHONE', '電話番号', 'Phone'],
-  ];
+function profileForm(original) {
   const form = template('profile');
-  for (const [key, ja, en] of fields) {
+  for (const [key, ja, en] of profileFields) {
     const input =
       key === 'BIO'
         ? el('textarea', { name: key }, original[key] || '')
@@ -2806,12 +2777,20 @@ async function profileEditor() {
   }
   form.querySelector('[data-cancel]').onclick = closeDialog;
   form.oninput = () => (draftDirty = true);
+  return form;
+}
+
+async function profileEditor() {
+  const response = await api('query', { kind: 'profile', id: state.user });
+  const original = response.data.profile?.fields;
+  if (!original) return handleResult(response);
+  const form = profileForm(original);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const values = formValues(form),
       errors = form.querySelector('[data-errors]');
     errors.replaceChildren();
-    const changed = fields.filter(([key]) => values[key] !== (original[key] || ''));
+    const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
     const controls = [...form.querySelectorAll('input,textarea,button')];
     controls.forEach((x) => (x.disabled = true));
     composing = true;
