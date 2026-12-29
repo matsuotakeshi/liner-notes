@@ -195,6 +195,11 @@ static const WebAction actions[] = {
     {"settings.save", BOARD_PREFERENCES, 1, 0, 0, 0},
 };
 
+/** Decode the numeric form value. Keep zero valid at the framing layer. */
+static int cursor_value(OperationRequest *q, uint32_t maximum) {
+    return session_web_frame_number(q->body, &q->cursor) && q->cursor <= maximum;
+}
+
 static int vault_board_action(OperationRequest *q, size_t size) {
     size_t prefix = strlen(q->title);
     if (q->number || !prefix || prefix > VAULT_CATEGORY_BYTES || strchr(q->title, '|') ||
@@ -202,7 +207,7 @@ static int vault_board_action(OperationRequest *q, size_t size) {
         return 0;
     }
     if (q->action == VAULT_CMD_BOARDSIGOP) {
-        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+        return cursor_value(q, MEMBER_MAX);
     }
     return session_vault_pair(q, q->title, prefix, q->body, size);
 }
@@ -253,56 +258,75 @@ static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t 
     return 1;
 }
 
-static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
-    if (q->op == '%' && q->action == 'L') {
-        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= WEB_LEVEL_MAX;
+/** Board guest access uses a boolean cursor. Board group changes also carry
+ * a second group number, which must be present in the submitted text. */
+static int board_action_value(OperationRequest *q, uint32_t arg) {
+    if (q->action == 'g') {
+        return group_number_valid(arg) && session_web_frame_number(q->body, &q->audit_actor) &&
+               group_number_valid(q->audit_actor);
     }
-    if (q->op == '}' && q->action == 'p') {
+    if (q->action == 'p') {
         int on = switch_value(q->body);
         if (on < 0) {
             return 0;
         }
         q->cursor = (uint32_t)on;
     }
-    if (q->op == '}' && q->action == 'g') {
-        return group_number_valid(arg) && session_web_frame_number(q->body, &q->audit_actor) &&
-               group_number_valid(q->audit_actor);
-    }
-    if (q->op == '!' && q->action == 's') {
-        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
-    }
-    if (q->op == 'Y' && !size &&
-        (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
-         q->action == VAULT_CMD_RENAME)) {
-        return 0;
-    }
-    if (q->op == 'X') {
-        q->cursor = id;
-    }
-    if (q->op == '(' && (q->action == 'M' || q->action == 'B')) {
-        q->number = q->board;
-        q->cursor = id;
-        q->audit_article = arg;
-    }
-    if (q->op == 'm' && q->action == 'C') {
+    return 1;
+}
+
+/** Mail uses a separate draft revision and encodes notifications as 1 (on) or 2 (off). */
+static int mail_action_value(OperationRequest *q, uint32_t id) {
+    if (q->action == 'C') {
         q->mail_revision = id;
-    }
-    if (q->op == 'm' && q->action == 'U') {
+    } else if (q->action == 'U') {
         int on = switch_value(q->body);
         if (on < 0) {
             return 0;
         }
         q->number = on ? 1 : 2;
     }
-    if (q->op == 'Z') {
+    return 1;
+}
+
+/** Translate a validated target and form payload into the worker's operation fields.
+ * The default mapping is number = id and cursor = arg, already set by form_action. */
+static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
+    switch (q->op) {
+    case '%':
+        return q->action != 'L' || cursor_value(q, WEB_LEVEL_MAX);
+    case '}':
+        return board_action_value(q, arg);
+    case '!':
+        return q->action != 's' || cursor_value(q, MEMBER_MAX);
+    case 'Y':
+        if (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
+            q->action == VAULT_CMD_RENAME) {
+            return size != 0;
+        }
+        break;
+    case 'X':
+        q->cursor = id;
+        break;
+    case '(':
+        if (q->action == 'M' || q->action == 'B') {
+            q->number = q->board;
+            q->cursor = id;
+            q->audit_article = arg;
+        }
+        break;
+    case 'm':
+        return mail_action_value(q, id);
+    case 'Z':
         if (q->action == EXTRA_WITHDRAW) {
             q->cursor = 1;
-        } else {
-            if (q->action == EXTRA_RETITLE && !size) {
-                return 0;
-            }
-            strcpy(q->title, q->body);
+            break;
         }
+        if (q->action == EXTRA_RETITLE && !size) {
+            return 0;
+        }
+        strcpy(q->title, q->body);
+        break;
     }
     return 1;
 }
