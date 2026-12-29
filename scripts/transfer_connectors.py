@@ -161,6 +161,11 @@ class TransferConnector(ABC):
     def cancel(self, ident): ...
 
 
+def _upload_token(text):
+    """Represent an empty metadata field with the protocol's dash marker."""
+    return base64.b64encode(text.encode('utf-8')).decode() or '-'
+
+
 class LineConnector(TransferConnector):
     name = 'line-v1'
 
@@ -249,13 +254,12 @@ class LineConnector(TransferConnector):
             self.protocol.request(f'FILEABORT {item[0]}', lambda x: x == b'DOWNLOAD ABORTED')
 
     def begin(self, size, digest, name, description):
-        encoded = lambda text: base64.b64encode(text.encode('utf-8')).decode() or '-'
         category = getattr(self, 'upload_category', '')
-        command = (
-            f'FILESTARTIN {size} {digest} {encoded(name)} {encoded(description)} {encoded(category)}'
-            if category
-            else f'FILESTART {size} {digest} {encoded(name)} {encoded(description)}'
-        )
+        fields = f'{size} {digest} {_upload_token(name)} {_upload_token(description)}'
+        if category:
+            command = f'FILESTARTIN {fields} {_upload_token(category)}'
+        else:
+            command = f'FILESTART {fields}'
         line = self.protocol.request(command, lambda x: x.startswith(b'UPLOAD '))
         parts = line.split()
         if len(parts) != 2 or not 1 <= int(parts[1]) <= 0x7FFFFFFE:
@@ -264,7 +268,7 @@ class LineConnector(TransferConnector):
 
     def check_upload(self):
         category = getattr(self, 'upload_category', '')
-        token = base64.b64encode(category.encode()).decode() or '-'
+        token = _upload_token(category)
         self.protocol.request('FILECHECK ' + token, lambda x: x == b'FILEBOARD READY')
 
     def status(self, ident):
