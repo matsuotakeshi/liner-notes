@@ -675,3 +675,39 @@ Windows UCRT64 で各変更の前後に既存の次の対象を実行し、成�
 
 これらは入力や Core の単体試験を含む。端末とワーカーを通す操作、
 `test-adapters` に含まれる拡張コマンド試験、監査フィルターの実接続は Hosted CI で確認する。
+
+## RTBBS の通知とサービス入力、接続中の配色設定（2026-12-30）
+
+- `b0a5ee54` は個別トークの相手が離れたかを描画前と出力後に別々に評価する。
+  送信先の世代取得は受信行の描画成功後のまま。再生中と一回限りの送信では
+  入力案内を再表示しない。通常の入力案内を復帰させてから通知中フラグを解除する。
+- `7aeb6be8` はメールの GET と SCAN を削除確認より先に解釈する。
+  作成中はこれらをショートカットとして扱わない。
+- `6894a0fe` はメールと保管庫に共通する 0・EXIT の画面復帰をまとめた。
+  この操作は各サービスに引き渡す。メールの入力中と削除確認中は画面を戻さない。
+- `8ee710f8` は接続限りの ANSI 抑止と会員の配色保存・解除を分けた。
+  コネクタ・入力状態・メニューの検査を先に行い、保存時はログイン確認と
+  ワーカー受付失敗時の案内を維持する。保存形式と既定の配色は変更しない。
+
+変更前後に Windows UCRT64 で対象 4 ファイルの GCC C11 最適化ビルドと
+静的解析、既存の次の 13 対象を実行して成功した。clang-format による差分なし。
+
+- `test-chat-core`
+- `test-notification-core`
+- `test-connection-core`
+- `test-mail-core`
+- `test-mail-navigation-core`
+- `test-board-mail-pages`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-terminal-policy`
+- `test-preference-core`
+- `test-display-template`
+- `test-session-ui-lifecycle`
+
+変更前に UI 寿命試験を build 配下のファイル名で直接実行した際は、標準リソースが
+見つからず登録上限の検査で停止した。上記の既知の配置条件に合わせ、変更前後とも
+リポジトリ直下で Makefile と同じプログラム名で実行した。試験コードは変更していない。
+実際の接続での個別トーク切断、配色の保存と復元、メールと保管庫の入力順は
+Hosted CI の対象とし、上記の単体試験とは区別する。
