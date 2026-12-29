@@ -625,40 +625,36 @@ static UpdateResult named_update(OperationRequest *q, const WebUpdateFrame *u) {
     return UPDATE_INVALID;
 }
 
-static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *update) {
+/** Match requests leave the current selection intact until the worker replies. */
+static UpdateResult batch_match_update(OperationRequest *q, WebUpdate *update) {
     const WebUpdateFrame *u = &update->frame;
-    if (!s->core.user) {
-        return UPDATE_LOGIN;
-    }
-    if (!board_feature_enabled("vault")) {
-        return UPDATE_DISABLED;
-    }
-    if (u->board || u->arg || *q->username || q->mail_attachments.count) {
+    if (u->id || u->flag || !*q->title || !*q->body ||
+        !bounded_text_pipe_field(q->title, VAULT_CATEGORY_BYTES) ||
+        !bounded_text_pipe_field(q->body, BOARD_TITLE) || !text_valid(q->title, 0) ||
+        !text_valid(q->body, 0) || !session_batch_match_request(q, q->title, q->body)) {
         return UPDATE_INVALID;
     }
-    BatchSelection *batch = &rtbbs(s)->files.batch;
-    const char *op = u->kind + strlen("file.batch_");
-    if (!strcmp(op, "match")) {
-        if (u->id || u->flag || !*q->title || !*q->body ||
-            !bounded_text_pipe_field(q->title, VAULT_CATEGORY_BYTES) ||
-            !bounded_text_pipe_field(q->body, BOARD_TITLE) || !text_valid(q->title, 0) ||
-            !text_valid(q->body, 0) || !session_batch_match_request(q, q->title, q->body)) {
-            return UPDATE_INVALID;
-        }
-        update->batch_update = WEB_BATCH_MATCH;
-        return UPDATE_SUBMIT;
+    update->batch_update = WEB_BATCH_MATCH;
+    return UPDATE_SUBMIT;
+}
+
+/** A resumed copy may already be complete. Only queued work needs a copy result. */
+static UpdateResult batch_copy_update(OperationRequest *q, WebUpdate *update, BatchSelection *batch) {
+    const WebUpdateFrame *u = &update->frame;
+    if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
+        return UPDATE_INVALID;
     }
-    if (!strcmp(op, "copy")) {
-        if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
-            return UPDATE_INVALID;
-        }
-        int copying = session_batch_start_copy(q, batch, q->body);
-        if (copying <= 0) {
-            return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
-        }
-        update->batch_update = WEB_BATCH_COPY;
-        return UPDATE_SUBMIT;
+    int copying = session_batch_start_copy(q, batch, q->body);
+    if (copying <= 0) {
+        return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
     }
+    update->batch_update = WEB_BATCH_COPY;
+    return UPDATE_SUBMIT;
+}
+
+/** Selection edits complete locally and cannot carry a destination or match pattern. */
+static UpdateResult batch_selection_update(const OperationRequest *q, const WebUpdateFrame *u,
+                                           BatchSelection *batch, const char *op) {
     if (u->flag || *q->body || *q->title) {
         return UPDATE_INVALID;
     }
@@ -673,6 +669,28 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *upd
         return UPDATE_INVALID;
     }
     return session_batch_edit(batch, edit, u->id) ? UPDATE_BATCH_CHANGED : UPDATE_INVALID;
+}
+
+static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *update) {
+    const WebUpdateFrame *u = &update->frame;
+    if (!s->core.user) {
+        return UPDATE_LOGIN;
+    }
+    if (!board_feature_enabled("vault")) {
+        return UPDATE_DISABLED;
+    }
+    if (u->board || u->arg || *q->username || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    const char *op = u->kind + strlen("file.batch_");
+    if (!strcmp(op, "match")) {
+        return batch_match_update(q, update);
+    }
+    if (!strcmp(op, "copy")) {
+        return batch_copy_update(q, update, batch);
+    }
+    return batch_selection_update(q, u, batch, op);
 }
 
 static UpdateResult settings_update(OperationRequest *q, WebUpdate *update) {
