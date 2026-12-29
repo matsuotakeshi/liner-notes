@@ -28,7 +28,7 @@ from .commands import (
 )
 from .presentation import Presentation
 from .terminal import relay
-from .transfers import ResumeRecords, UploadMetadata, upload_start
+from .transfers import ResumeRecords, UploadMetadata, resume_upload, upload_start
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -1161,41 +1161,9 @@ def create_app(config):
                     )
                     if metadata.resume:
                         ident = metadata.resume
-                        if session.bridge.state.get('core_session_controls') == 1:
-                            result = await session.bridge.view(
-                                'mail_upload' if private else 'upload_status', ident, 0
-                            )
-                            upload_state = result['data'].get('upload')
-                        else:
-                            result = await session.bridge.exchange(f'{prefix}STATUS {ident}')
-                            match = re.search(
-                                r'^UPLOADSTATUS '
-                                + str(ident)
-                                + r' (ACTIVE|COMMITTED|CANCELLED) (\d+) (\d+) ([a-f0-9]{64})\r?$',
-                                result['text'],
-                                re.M,
-                            )
-                            upload_state = (
-                                dict(
-                                    id=ident,
-                                    state=match[1],
-                                    received=int(match[2]),
-                                    size=int(match[3]),
-                                    sha256=match[4],
-                                )
-                                if match
-                                else None
-                            )
-                        if not upload_state:
-                            raise BridgeError(result['text'].strip())
-                        if (
-                            upload_state['id'] != ident
-                            or upload_state['state'] not in ('ACTIVE', 'COMMITTED')
-                            or upload_state['size'] != total
-                            or upload_state['sha256'] != digest
-                            or not 0 <= upload_state['received'] <= total
-                        ):
-                            raise BridgeError('Resume file differs or upload was cancelled')
+                        upload_state = await resume_upload(
+                            session.bridge, ident, total, digest, private=private
+                        )
                         if upload_state['state'] == 'COMMITTED':
                             resumes.remove(session.bridge.state, status['kind'], ident)
                             return web.json_response(

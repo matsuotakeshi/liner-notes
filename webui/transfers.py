@@ -6,7 +6,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+
+from .bbs_transport import BridgeError
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,42 @@ def upload_start(total, digest, name, description, category, *, private):
     if category:
         return f'FILESTARTIN {fields} {_metadata_token(category)}'
     return f'FILESTART {fields}'
+
+
+def _legacy_upload_status(text, ident):
+    """Accept only the requested upload's status line, even in a multi-line reply."""
+    match = re.search(
+        rf'^UPLOADSTATUS {ident} (ACTIVE|COMMITTED|CANCELLED) (\d+) (\d+) ([a-f0-9]{{64}})\r?$',
+        text,
+        re.M,
+    )
+    if not match:
+        return None
+    return dict(
+        id=ident, state=match[1], received=int(match[2]), size=int(match[3]), sha256=match[4]
+    )
+
+
+async def resume_upload(bridge, ident, total, digest, *, private):
+    """Check the BBS resume position under the caller's existing session lock."""
+    if bridge.state.get('core_session_controls') == 1:
+        result = await bridge.view('mail_upload' if private else 'upload_status', ident, 0)
+        upload = result['data'].get('upload')
+    else:
+        prefix = 'MFILE' if private else 'FILE'
+        result = await bridge.exchange(f'{prefix}STATUS {ident}')
+        upload = _legacy_upload_status(result['text'], ident)
+    if not upload:
+        raise BridgeError(result['text'].strip())
+    if (
+        upload['id'] != ident
+        or upload['state'] not in ('ACTIVE', 'COMMITTED')
+        or upload['size'] != total
+        or upload['sha256'] != digest
+        or not 0 <= upload['received'] <= total
+    ):
+        raise BridgeError('Resume file differs or upload was cancelled')
+    return upload
 
 
 class ResumeRecords:
