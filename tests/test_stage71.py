@@ -13,7 +13,8 @@ from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows
 
-ROOT = Path(__file__).resolve().parents[1]
+from liner_test_paths import ROOT
+
 sys.path.insert(0, str(ROOT / 'scripts'))
 import transfer_spool
 import transfer_connectors
@@ -188,7 +189,6 @@ def database_reader(binary, base):
         assert d.execute(
             'SELECT count(*) FROM blocks WHERE stream IN (SELECT stream FROM record_streams)'
         ).fetchone() == (0,)
-    export = base / 'export'
     # Export must be outside the instance root; this fixture uses a dedicated child root.
     external = base.parent / (base.name + '-export')
     try:

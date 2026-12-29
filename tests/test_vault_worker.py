@@ -1,7 +1,8 @@
+# Deterministic blocked hash: BBS stays responsive; revocation prevents publication.
+
 import shlex
 import os
 
-"""Deterministic blocked hash: BBS stays responsive; revocation prevents publication."""
 import hashlib
 import pathlib
 import subprocess

@@ -1,6 +1,7 @@
+# History filters apply to actors, preserve ACLs and survive page navigation.
+
 from preference_assertions import assert_preferences_only
 
-"""History filters apply to actors, preserve ACLs and survive page navigation."""
 import pathlib
 import struct
 import sys
