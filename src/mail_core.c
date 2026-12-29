@@ -492,6 +492,38 @@ static MailOutcome mark_and_refresh(uint32_t user, uint32_t id, size_t capacity,
     return MAIL_CORE_OK;
 }
 
+/** Resolve only the starting ID. Zero ends a sequence, but for every other
+ * mode the ordinary participant lookup must still decide the outcome. */
+static uint32_t read_target(uint32_t user, MailReadMode mode, uint32_t start, uint32_t total,
+                            int descending) {
+    if (mode == MAIL_READ_SEQUENCE) {
+        return sequence_id(user, start, total, descending);
+    }
+    if (mode == MAIL_READ_UNREAD || mode == MAIL_READ_LATEST) {
+        return select_latest_or_unread(user, mode, total);
+    }
+    return start;
+}
+
+/** Copy a refreshed snapshot and consume the borrowed body immediately.
+ * The caller discards all partial output on failure, without undoing the mark. */
+static MailOutcome copy_read_payload(const MailMessage *message, MailRead *out, char *body,
+                                     size_t capacity) {
+    MailOutcome result = copy_summary(message, &out->message);
+    if (result != MAIL_CORE_OK) {
+        return result;
+    }
+    const char *value = delivered_body(message);
+    if (!value) {
+        return MAIL_CORE_BODY_STORAGE;
+    }
+    if (!bounded_text_copy(body, capacity, value)) {
+        return MAIL_CORE_STORAGE;
+    }
+    out->attachments = message->attachments;
+    return MAIL_CORE_OK;
+}
+
 MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t start,
                            int descending, MailRead *out, char *body, size_t capacity) {
     if (body && capacity) {
@@ -513,39 +545,25 @@ MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t s
     if (total > CONTENT_ID_MAX) {
         return MAIL_CORE_STORAGE;
     }
-    uint32_t id = start;
-    if (mode == MAIL_READ_UNREAD || mode == MAIL_READ_LATEST) {
-        id = select_latest_or_unread(actor->user, mode, total);
-    } else if (mode == MAIL_READ_SEQUENCE) {
-        id = sequence_id(actor->user, start, total, descending);
-        if (!id) {
-            if (mailbox_broken()) {
-                return MAIL_CORE_STORAGE;
-            }
-            out->sequence = 1;
-            return MAIL_CORE_OK;
+    uint32_t id = read_target(actor->user, mode, start, total, descending);
+    if (mode == MAIL_READ_SEQUENCE && !id) {
+        if (mailbox_broken()) {
+            return MAIL_CORE_STORAGE;
         }
+        out->sequence = 1;
+        return MAIL_CORE_OK;
     }
     MailMessage message;
     result = mark_and_refresh(actor->user, id, capacity, &message);
     if (result != MAIL_CORE_OK) {
         return result;
     }
-    result = copy_summary(&message, &out->message);
-    if (result == MAIL_CORE_OK) {
-        const char *value = delivered_body(&message);
-        if (!value) {
-            result = MAIL_CORE_BODY_STORAGE;
-        } else if (!bounded_text_copy(body, capacity, value)) {
-            result = MAIL_CORE_STORAGE;
-        }
-    }
+    result = copy_read_payload(&message, out, body, capacity);
     if (result != MAIL_CORE_OK) {
         memset(out, 0, sizeof(*out));
         memset(body, 0, capacity);
         return result;
     }
-    out->attachments = message.attachments;
     if (mode == MAIL_READ_SEQUENCE) {
         out->sequence = 1;
         if (descending) {
