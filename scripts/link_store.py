@@ -365,7 +365,6 @@ class Store:
             yield from rows
             last = rows[-1]
 
-
     def _checkpoint_body(self, board, article):
         body = ''
         for (raw,) in self.db.execute(
@@ -379,7 +378,6 @@ class Store:
         if not body:
             raise ValueError('Missing checkpoint body')
         return body
-
 
     def make_checkpoints(self):
         """Only an origin can supersede its own immutable history. Offline operation."""
