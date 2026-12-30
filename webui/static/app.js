@@ -984,6 +984,41 @@ async function readArticle(id, global = false) {
   const r = await api('query', { kind: global ? 'readglobal' : 'read', id: +id });
   return renderArticle(r);
 }
+function readingCard(item, { caption, meta, attachments = [], controls }) {
+  return card(
+    el(
+      'article',
+      { class: 'article' },
+      el('div', { class: 'eyebrow' }, caption),
+      el('h2', {}, item.title),
+      el('div', { class: 'article-meta' }, meta),
+      el('div', { class: 'article-body' }, item.body),
+      ...attachments,
+      el('div', { class: 'article-footer button-row' }, ...controls),
+    ),
+  );
+}
+function articleControls(a) {
+  return [
+    button(
+      t('reply'),
+      () => composeDialog({ parent: a.id, title: 'Re: ' + a.title }),
+      'primary-button',
+    ),
+    button(t('markRead'), () => execute('board.seen', { id: String(a.id) })),
+    button(t('viewProfile'), async () => {
+      const author = a.author || /AUTHOR (\S+)/.exec(a.meta)?.[1];
+      if (author) await execute('profile.view', { login: author });
+    }),
+    button(lang === 'ja' ? '返信ツリー' : 'Reply tree', () => articleTree(a.id)),
+    ...['parent', 'prev', 'next', 'child'].map((k) =>
+      button(label(actions.find((x) => x.id === 'board.' + k)?.label || k), () =>
+        execute('board.' + k),
+      ),
+    ),
+    button(t('operations'), () => actionDialog('board')),
+  ];
+}
 function renderArticle(r) {
   selectedBoard = state.board;
   selectedTitle = boards.find((b) => +b.id === selectedBoard)?.title || '#' + selectedBoard;
@@ -996,42 +1031,14 @@ function renderArticle(r) {
   const a = currentArticle;
   main(
     heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]),
-    card(
-      el(
-        'article',
-        { class: 'article' },
-        el('div', { class: 'eyebrow' }, 'NOTE #' + a.id),
-        el('h2', {}, a.title),
-        el(
-          'div',
-          { class: 'article-meta' },
-          el('span', {}, a.meta),
-          el('span', {}, a.parent ? '↳ #' + a.parent : ''),
-        ),
-        el('div', { class: 'article-body' }, a.body),
-        el(
-          'div',
-          { class: 'article-footer button-row' },
-          button(
-            t('reply'),
-            () => composeDialog({ parent: a.id, title: 'Re: ' + a.title }),
-            'primary-button',
-          ),
-          button(t('markRead'), () => execute('board.seen', { id: String(a.id) })),
-          button(t('viewProfile'), async () => {
-            const author = a.author || /AUTHOR (\S+)/.exec(a.meta)?.[1];
-            if (author) await execute('profile.view', { login: author });
-          }),
-          button(lang === 'ja' ? '返信ツリー' : 'Reply tree', () => articleTree(a.id)),
-          ...['parent', 'prev', 'next', 'child'].map((k) =>
-            button(label(actions.find((x) => x.id === 'board.' + k)?.label || k), () =>
-              execute('board.' + k),
-            ),
-          ),
-          button(t('operations'), () => actionDialog('board')),
-        ),
-      ),
-    ),
+    readingCard(a, {
+      caption: 'NOTE #' + a.id,
+      meta: [
+        el('span', {}, a.meta),
+        el('span', {}, a.parent ? '↳ #' + a.parent : ''),
+      ],
+      controls: articleControls(a),
+    }),
   );
   setStatus();
 }
@@ -1086,6 +1093,35 @@ async function readMail(id) {
   const r = await api('query', { kind: 'mail_read', id: +id });
   return renderMail(r);
 }
+function mailAttachmentButtons(allAttachments) {
+  return [
+    allAttachments.length > 1
+      ? button(lang === 'ja' ? '添付をすべて取得' : 'Download all attachments', async () => {
+          for (const f of allAttachments) await download(f.id, 'mail', f.name);
+        })
+      : null,
+    ...allAttachments.map((f) => button('↓ ' + f.name, () => download(f.id, 'mail', f.name))),
+  ];
+}
+function mailControls(m) {
+  return [
+    button(
+      t('reply'),
+      () =>
+        composeDialog({
+          kind: 'reply_mail',
+          parent: m.id,
+          title: 'Re: ' + m.title,
+          recipient: m.sender,
+        }),
+      'primary-button',
+    ),
+    button(label(actions.find((a) => a.id === 'mail.delete').label), () =>
+      runAction('mail.delete', { id: String(m.id) }),
+    ),
+    button(t('operations'), () => actionDialog('mail')),
+  ];
+}
 function renderMail(r) {
   if (!r.data.message) return handleResult(r);
   const m = r.data.message;
@@ -1093,41 +1129,12 @@ function renderMail(r) {
   const allAttachments = m.attachments || [];
   main(
     heading('mail', t('mailSub'), [button('← ' + t('back'), () => mailPage())]),
-    card(
-      el(
-        'article',
-        { class: 'article' },
-        el('div', { class: 'eyebrow' }, 'PRIVATE MESSAGE #' + m.id),
-        el('h2', {}, m.title),
-        el('div', { class: 'article-meta' }, m.sender + ' → ' + m.recipient),
-        el('div', { class: 'article-body' }, m.body),
-        allAttachments.length > 1
-          ? button(lang === 'ja' ? '添付をすべて取得' : 'Download all attachments', async () => {
-              for (const f of allAttachments) await download(f.id, 'mail', f.name);
-            })
-          : null,
-        ...allAttachments.map((f) => button('↓ ' + f.name, () => download(f.id, 'mail', f.name))),
-        el(
-          'div',
-          { class: 'article-footer button-row' },
-          button(
-            t('reply'),
-            () =>
-              composeDialog({
-                kind: 'reply_mail',
-                parent: m.id,
-                title: 'Re: ' + m.title,
-                recipient: m.sender,
-              }),
-            'primary-button',
-          ),
-          button(label(actions.find((a) => a.id === 'mail.delete').label), () =>
-            runAction('mail.delete', { id: String(m.id) }),
-          ),
-          button(t('operations'), () => actionDialog('mail')),
-        ),
-      ),
-    ),
+    readingCard(m, {
+      caption: 'PRIVATE MESSAGE #' + m.id,
+      meta: m.sender + ' → ' + m.recipient,
+      attachments: mailAttachmentButtons(allAttachments),
+      controls: mailControls(m),
+    }),
   );
 }
 function chooseArticleBoard(initial) {
