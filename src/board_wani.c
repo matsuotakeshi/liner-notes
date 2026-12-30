@@ -124,12 +124,9 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
         if (*q->title && !wani_pattern(q->title, entry.title, id)) {
             continue;
         }
-        if (list.count == MMM_SCAN_MAX) {
+        if (!board_scan_append(&list, id, &entry)) {
             return ARTICLE_INVALID_QUERY;
         }
-        MmmScanBoard *row = &list.rows[list.count++];
-        row->board = id;
-        memcpy(row->title, entry.title, sizeof(row->title));
     }
     if (q->action == WANI_RESOLVE) {
         if (!prefix) {

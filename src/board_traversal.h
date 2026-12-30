@@ -7,6 +7,7 @@
  * Each entry point consumes its operation even when the Core rejects it.
  */
 #include "operation.h"
+#include <string.h>
 
 /**
  * @brief Resolve an ordinary board for automatic scans and subscription settings.
@@ -23,6 +24,26 @@ static inline ArticleOutcome board_scan_target(const ArticleActor *actor, uint32
         return ARTICLE_BOARD_DENIED;
     }
     return outcome;
+}
+
+/**
+ * @brief Append one authorized board without choosing a pagination policy.
+ * @param list Caller-owned page, unchanged if full.
+ * @param board Catalog ID used to select the target.
+ * @param entry Borrowed board information from a successful lookup.
+ * @return One on insertion, zero if the caller must reject or continue the page.
+ */
+static inline int board_scan_append(MmmScanList *list, uint32_t board,
+                                    const ArticleBoardEntry *entry) {
+    if (list->count >= MMM_SCAN_MAX) {
+        return 0;
+    }
+    MmmScanBoard *row = &list->rows[list->count];
+    _Static_assert(sizeof(row->title) == sizeof(entry->title), "board scan title size");
+    row->board = board;
+    memcpy(row->title, entry->title, sizeof(row->title));
+    list->count++;
+    return 1;
 }
 
 /** Handle BOARD_NOTE_VIEW, including MMM rules and the separate BIG-Model list. */

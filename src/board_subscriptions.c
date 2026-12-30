@@ -144,13 +144,10 @@ int board_subscription_list(BoardSubscriptionProfile profile, const ArticleActor
         if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
-        if (outcome != ARTICLE_OK || list.count == MMM_SCAN_MAX) {
+        if (outcome != ARTICLE_OK || !board_scan_append(&list, board, &entry)) {
             rc = SQLITE_ERROR;
             break;
         }
-        MmmScanBoard *row = &list.rows[list.count++];
-        row->board = board;
-        memcpy(row->title, entry.title, sizeof(row->title));
     }
     if (rc == SQLITE_DONE) {
         OPERATION_PAGE(result, MMM_SCANLIST, mmm_scanlist, list);

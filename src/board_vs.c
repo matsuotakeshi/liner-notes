@@ -7,7 +7,6 @@
 #include "catalog.h"
 #include "vs_core.h"
 #include <stdio.h>
-#include <string.h>
 
 /* Stored scopes are shared by both directions. Only the timestamp and
  * presence marker match the reset in reset_positions. */
@@ -102,12 +101,10 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
         if (masked && !q->scope) {
             continue;
         }
-        if (list.count == MMM_SCAN_MAX) {
+        if (!board_scan_append(&list, b, &entry)) {
             next = b;
             break;
         }
-        list.rows[list.count].board = b;
-        strcpy(list.rows[list.count++].title, entry.title);
     }
     if (sqlite3_finalize(reader) != SQLITE_OK) {
         r->feedback.failed = 1;
