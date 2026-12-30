@@ -153,9 +153,13 @@ class Broker:
         self._discard_tickets(session)
         self.leases = {key: value for key, value in self.leases.items() if value[0] is not session}
 
+    def _is_current_issuer(self, session):
+        """A reused session ID must not grant a previous issuer access to its replacement."""
+        return session.active and self.sessions.get(session.session) is session
+
     def issue(self, session):
         self.sweep()
-        if not session.active or self.sessions.get(session.session) is not session:
+        if not self._is_current_issuer(session):
             raise Denied('inactive session')
         # One unconsumed ticket per session; repeated issuance invalidates the old one.
         self._discard_tickets(session)
@@ -170,11 +174,7 @@ class Broker:
 
     def ready(self, session):
         """Only the issuer owning this session may ask if its ticket was consumed."""
-        if (
-            not session.active
-            or self.sessions.get(session.session) is not session
-            or self.clock() >= session.deadline
-        ):
+        if not self._is_current_issuer(session) or self.clock() >= session.deadline:
             raise Denied('inactive session')
         return session.consumed
 
