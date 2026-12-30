@@ -77,7 +77,7 @@
   "tests/test_serial_connector.py": "f7681638f033291dda6436f773e27028b025cf96cc61ca070bbb6bdedacf1ba2",
   "vault-limits.example.conf": "2df07d23b398c82196b0ef7457b9f711bd3f191b889d2905da1ab521030e66aa",
   "webui/app.py": "d97eb3335aba7a6ea6ffb3d44562066c4959b9c987116832e32b7c3c73650f18",
-  "webui/bbs_transport.py": "f2d25c0d2a9148fc3d5a5581148ebbfc1042ce97c0f2f587c0db607fa9f05ac7",
+  "webui/bbs_transport.py": "003a917251169aa5ae39dfc8f51a5abd5efbf55876e8d72f138dd0cee5273cad",
   "webui/bridge.py": "0a10ad15f47f7f6a2f3b821f741df906d9350697ef539521d1892b5c01de68ae",
   "webui/commands.py": "ab151a44e3c3ca5baceadc0fde23963584eb7b0d685240e0b1d3e99f4b6ff3f4",
   "webui/composition.py": "20abaf5d3b5081838398f368e606477ebcd1d6a4cf60257296b35ad202abe991",
@@ -869,5 +869,6 @@
   "scripts/link_transport.py": "4ed4b069e5b23304fa89aca2f16705040dcbe0b9a192b94ff2dc849493941131",
   "scripts/link_store.py": "729697fa4287f3b5f60306854c88571fb1b9af32133666548f0d190cdf2c7531",
   "scripts/transfer_connectors.py": "ee99e39dd01238235bc362b587265fa5d4c7084984ea294c078b2209f0864d43",
-  "scripts/notes_compact.py": "093e8969c43914fc1583fce38d4bc823151b722b131a84e59cddfabac2d5cc15"
+  "scripts/notes_compact.py": "093e8969c43914fc1583fce38d4bc823151b722b131a84e59cddfabac2d5cc15",
+  "webui/terminal.py": "f795034651c1548af10d40e746c7139ebbbcc809e689fb8c940ec1fab6ecd211"
 }

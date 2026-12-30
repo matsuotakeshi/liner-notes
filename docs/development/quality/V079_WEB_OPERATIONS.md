@@ -179,3 +179,21 @@ Windows で基準と各変更後に Web のフォーム 189 経路、セッシ�
 実 BBS での本文・下書き、添付と一行会議の確認は GitHub-hosted の
 `test_web_http.py`、`test_web_transfers.py`、`test_web_conference.py` が対象。
 手元の結果には実 BBS を使う試験を含めていない。
+
+## Web 端末の接続寿命と Telnet 応答（2026-12-30）
+
+- `3f458128` で `webui/terminal.py` の WebSocket 入力と BBS からの出力を分けた。
+  受付側で CSRF と二重接続を検査し、BBS 接続後と WebSocket 準備後にセッションを再照合する。
+  出力側は従来どおり終了時に WebSocket を閉じる。受付側は出力タスクの終了を待ち、
+  BBS への接続を閉じてからセッションの端末使用状態を解除する。
+- 入力側ではバイナリ入力でのみ操作時刻を更新する。画面サイズの変更では桁と行の上限・下限を
+  適用し、Telnet を使用する接続でのみ端末サイズを通知する。
+- `d10c390b` で `webui/bbs_transport.py` の Telnet オプションごとの応答生成を切り出した。
+  Web コネクタと端末の両方で交渉の返信を送ってから本文を渡す。デコーダーの状態と
+  交渉済みの組み合わせは接続ごとに保持する。`92b05851` は整形だけで構文木は変わらない。
+
+Windows で変更前、構造変更ごとと整形後に既存フォーム 189 経路、セッション 29 件、
+エラー処理、帳票 3 件、型付き応答と更新上限、Ruff の確認が成功した。
+実 Telnet、WebSocket の接続拒否、ログインと PTY を使う Door 復帰は
+[変更前の Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/52701981018/job/163103447406) で成功した。
+変更後も同じ GitHub-hosted ジョブで確認する。

@@ -776,6 +776,7 @@
         "webui/composition.py",
         "src/session_web_update.c",
         "webui/reports.py",
+        "webui/terminal.py",
         "webui/static/reports-ui.js",
         "src/session_web_response.c",
         "src/reply_text.h",
