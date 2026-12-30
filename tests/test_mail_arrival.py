@@ -106,11 +106,7 @@ def check_japanese_redraw(alice, bob, other_bob):
     bob.until(prefix)
     send(alice)
     restored = bob.until(b'] > ' + prefix)
-    assert (
-        JA in restored
-        and b'secret-title' not in restored
-        and b'secret-body' not in restored
-    )
+    assert JA in restored and b'secret-title' not in restored and b'secret-body' not in restored
     answer = bob.cmd('確認')
     assert answer.splitlines().count('受信確認'.encode()) == 1
     notice(other_bob)
