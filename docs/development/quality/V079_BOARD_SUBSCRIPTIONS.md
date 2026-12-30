@@ -122,3 +122,26 @@ Windows UCRT64 で変更前後に以下の既存 10 本に合格した。`test-b
 - `test-net-cock-input`
 - `test-vs-input`
 - `test-catalog-core`
+
+## WANI-BBS のボード名照合（2026-12-30）
+
+基準 `22de1f15`、構造変更 `ab484daf`、整形 `42a391d1`。
+
+- 権限の確認後に親ボードで対象を絞り、共通の ASCII 比較で完全一致と前方一致を一度に判別する。題名の先頭を一時配列にコピーする処理をなくした。
+- 最初の完全一致はその場で確定できる。前方一致は従来どおり 2 バイト以上から最初の候補を保持し、残りの走査が成功してから返す。途中で失効した場合は候補を返さない。
+- 巡回時のパターンと番号指定、メニューやパスワード付きボードの除外、件数上限は変更していない。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 12 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-board-wani`
+- `test-board-subscriptions`
+- `test-board-vs`
+- `test-article-core`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-wani-bbs-input`
+- `test-net-cock-input`
+- `test-vs-input`
+- `test-catalog-core`
+- `test-terminal-policy`
+- `test-mmm-input`

@@ -544,7 +544,7 @@
   "src/board_net_cock.c": "1f07b92eb00f6b91bb7fa20378f2014a247a20e2eb84c1ab8c878a840d6cb1d8",
   "src/board_subscriptions.c": "df91d68229196f2989231a3fae1c4a89b31e03eeff6af58ff3cd53831f8cfbc4",
   "src/board_subscriptions.h": "b1bdb04d5259429003d7994a7a43f9070f1aa565449799462bccd56c5487ff49",
-  "src/board_wani.c": "1078c8d322140e4e190311cb79de4fc582117a01999224ea324fde9449bf75a4",
+  "src/board_wani.c": "194d04419d0dad4174ceae22f3678d88bb687438c6ddc9a5d8df97eeb31ef37b",
   "tests/test_board_subscriptions.c": "3fe0a6857046792f44a820c7d3ce7192c6a0ed99f0bb8d09518318d2255d7ce1",
   "tests/test_net_cock_ui.py": "7618ae7276c6315e187e1fbcb29d1e289188b5b6e54178fa2772bd08045bf87f",
   "src/board_vs.c": "2f1d08c8ac4dc60cb7c54e01a700f3686ddcf750af5cdd9a50f9820ce63647f5",
