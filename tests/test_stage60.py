@@ -191,7 +191,13 @@ def compact_board_and_logs(directory, board):
     # Compaction preserves physical creation locations; move sidecar replays them.
     compacted = directory / 'compacted'
     result = subprocess.run(
-        [sys.executable, str(ROOT / 'scripts/notes_compact.py'), 'board', str(board), str(compacted)],
+        [
+            sys.executable,
+            str(ROOT / 'scripts/notes_compact.py'),
+            'board',
+            str(board),
+            str(compacted),
+        ],
         capture_output=True,
         text=True,
     )
@@ -217,7 +223,10 @@ def check_replayed_thread(binary, board, server_options, root, reply, nested_rep
         assert read(member, root)[1] == 'Original Mixed'
         assert cmd(admin, 'BOARD 4').startswith(b'BOARD 4')
         assert b'RESTORE' in b'\n'.join(rows(admin, 'AUDIT'))
-        assert len([item for item in rows(admin, 'BOARDACCESS 4') if item.startswith(b'ACCESSROW ')]) == 2
+        assert (
+            len([item for item in rows(admin, 'BOARDACCESS 4') if item.startswith(b'ACCESSROW ')])
+            == 2
+        )
     finally:
         admin.close()
         member.close()
