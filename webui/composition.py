@@ -6,6 +6,39 @@ import re
 from .bbs_transport import BridgeError
 
 
+_BODY_ONLY_EDITORS = (40, 41, 89)
+
+
+def _body_lines(text, kind, state):
+    """Budget for the CRLF sent after each logical line, including blank lines."""
+    text = text.replace('\r\n', '\n')
+    lines = text.split('\n')
+    if text.endswith('\n'):
+        lines.pop()
+    allow_empty = kind == 'editing' and state.get('editor_kind') in _BODY_ONLY_EDITORS
+    if not text and allow_empty:
+        lines = []
+    if (not text and not allow_empty) or any(
+        len(line.encode()) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in line)
+        for line in lines
+    ):
+        raise BridgeError('Body lines must be text, at most 4096 bytes per line')
+    if sum(len(line.encode()) + 2 for line in lines) > 262144:
+        raise BridgeError('Body exceeds 256 KiB')
+    return tuple(lines)
+
+
+def _attachment_ids(payload):
+    attachments = payload.get('attachments', [])
+    if (
+        not isinstance(attachments, list)
+        or len(attachments) > 16
+        or any(type(x) is not int or not 1 <= x <= 2147483646 for x in attachments)
+    ):
+        raise ValueError('Invalid attachments')
+    return tuple(attachments)
+
+
 @dataclass(frozen=True)
 class Composition:
     kind: str
@@ -22,34 +55,14 @@ class Composition:
         kind = payload.get('kind', 'article')
         if not isinstance(text, str) or not isinstance(title, str):
             raise ValueError('Invalid text')
-        text = text.replace('\r\n', '\n')
-        lines = text.split('\n')
-        if text.endswith('\n'):
-            lines.pop()
-        allow_empty = kind == 'editing' and state.get('editor_kind') in (40, 41, 89)
-        if not text and allow_empty:
-            lines = []
-        if (not text and not allow_empty) or any(
-            len(line.encode()) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in line)
-            for line in lines
-        ):
-            raise BridgeError('Body lines must be text, at most 4096 bytes per line')
-        if sum(len(line.encode()) + 2 for line in lines) > 262144:
-            raise BridgeError('Body exceeds 256 KiB')
+        lines = _body_lines(text, kind, state)
         if (
             not title
             or len(title.encode()) > 80
             or any(ord(c) < 32 or ord(c) == 127 for c in title)
         ):
             raise BridgeError('Title must be 1–80 bytes')
-        attachments = payload.get('attachments', [])
-        if (
-            not isinstance(attachments, list)
-            or len(attachments) > 16
-            or any(type(x) is not int or not 1 <= x <= 2147483646 for x in attachments)
-        ):
-            raise ValueError('Invalid attachments')
-        return cls(kind, title, tuple(lines), tuple(attachments), payload)
+        return cls(kind, title, lines, _attachment_ids(payload), payload)
 
     async def update(self, bridge):
         """Send a single typed request with unique attachment IDs in selection order."""
@@ -92,7 +105,7 @@ class Composition:
             if not bridge.state.get('editing'):
                 raise BridgeError('No active editor')
             # Replace using core editing operations; do not discard a saved draft on error.
-            if bridge.state.get('editor_kind') not in (40, 41, 89):
+            if bridge.state.get('editor_kind') not in _BODY_ONLY_EDITORS:
                 await bridge.exchange('/TITLE ' + title)
             result = await bridge.exchange('/N')
             if 'ERR ' in result['text']:
