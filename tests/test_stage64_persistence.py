@@ -72,9 +72,7 @@ def save_mail_and_files(alice):
 
 def read_checkpoints(board):
     with sqlite3.connect(str(board) + '.features.sqlite') as db:
-        saved = db.execute(
-            'select kind,stamp from news where user=2 order by kind'
-        ).fetchall()
+        saved = db.execute('select kind,stamp from news where user=2 order by kind').fetchall()
     assert len(saved) == 3 and all(x[1] > 0 for x in saved)
     return saved
 
@@ -122,8 +120,7 @@ def cancel_news_checks(alice):
 def check_recovered_state(board, saved):
     with sqlite3.connect(str(board) + '.features.sqlite') as db:
         assert (
-            db.execute('select kind,stamp from news where user=2 order by kind').fetchall()
-            == saved
+            db.execute('select kind,stamp from news where user=2 order by kind').fetchall() == saved
         )
         assert db.execute('select done from group_moves').fetchone() == (1,)
 
