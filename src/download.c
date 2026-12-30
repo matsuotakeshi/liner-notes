@@ -133,6 +133,23 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
     return 1;
 }
 
+static void append_history_rows(ReplyText *reply, const DownloadHistory *page) {
+    reply_append(reply, "FILEHISTORY\r\n");
+    for (size_t i = 0; i < page->count; i++) {
+        const DownloadHistoryRow *r = &page->rows[i];
+        reply_append(reply, "DOWNLOADROW %zu %u %s %" PRIu64 " %u %s\r\n", r->sequence,
+                     r->file, r->subject, r->at, r->size, r->protocol);
+    }
+}
+
+static void append_stats_rows(ReplyText *reply, const DownloadStats *page) {
+    reply_append(reply, "FILESTATS\r\n");
+    for (size_t i = 0; i < page->count; i++) {
+        reply_append(reply, "DOWNLOADCOUNT %u %" PRIu64 "\r\n", page->rows[i].file,
+                     page->rows[i].count);
+    }
+}
+
 int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t file, uint32_t cursor,
                           char *out, size_t size, uint32_t *next) {
     *next = 0;
@@ -144,20 +161,9 @@ int downloads_report_page(Vault *v, const Principal *p, int history, uint32_t fi
     }
     ReplyText reply = {.text = out, .capacity = size};
     if (report.history) {
-        const DownloadHistory *page = &report.data.history;
-        reply_append(&reply, "FILEHISTORY\r\n");
-        for (size_t i = 0; i < page->count; i++) {
-            const DownloadHistoryRow *r = &page->rows[i];
-            reply_append(&reply, "DOWNLOADROW %zu %u %s %" PRIu64 " %u %s\r\n", r->sequence,
-                         r->file, r->subject, r->at, r->size, r->protocol);
-        }
+        append_history_rows(&reply, &report.data.history);
     } else {
-        const DownloadStats *page = &report.data.stats;
-        reply_append(&reply, "FILESTATS\r\n");
-        for (size_t i = 0; i < page->count; i++) {
-            reply_append(&reply, "DOWNLOADCOUNT %u %" PRIu64 "\r\n", page->rows[i].file,
-                         page->rows[i].count);
-        }
+        append_stats_rows(&reply, &report.data.stats);
     }
     size_t continuation = download_report_next(&report);
     reply_append(&reply, "END NEXT %zu\r\n", continuation);
