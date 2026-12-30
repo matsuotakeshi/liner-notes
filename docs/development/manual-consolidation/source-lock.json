@@ -48,7 +48,7 @@
   "scripts/door_clans.sh": "42d098ab56618024c6fa89a86c7f575a41a18082cf0ef1e71797b83675026fc5",
   "scripts/install-linux.py": "ba6157404b87f5050debaf4ba838d10294f9a8a36ef53b72521c86dcacc836e2",
   "scripts/liner-notes-ssh": "f73b5ebd8e24bff366c93fdf3f518a87feefb226e0b809df67eed04f190a8969",
-  "scripts/link_service.py": "97067bdcb51ff35714ab9c72acc2827b9c8220d2cea31b6dabc3021fe786b832",
+  "scripts/link_service.py": "d5c3ad0413533e5e59d2b3108d6d68ad8e9fa6d60a36da8d3b21428c3be054bd",
   "scripts/maintenance.py": "03589d6a302cbb5c231eff816fc233b6395122d66e46e7f5e64ff089e5788096",
   "scripts/serial_connector.py": "d9de724cf590f628eb9947c8bf85ef7c3120ea0385b13ae573c963bceb813749",
   "scripts/transfer_spool.py": "cefae5ba558ea794cc0261993acf64f9b68cbce637c932d248b0074498d1d3e2",
