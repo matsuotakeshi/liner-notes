@@ -404,8 +404,13 @@ def export(db, stream, kind, magic, length, out):
             (stream,),
         )
         return _write_rows(
-            out, rows, length, offset_column=0, missing='Missing vault record',
-            truncated='Truncated vault stream', encode_row=lambda _, row: vault_encode(row[1:]),
+            out,
+            rows,
+            length,
+            offset_column=0,
+            missing='Missing vault record',
+            truncated='Truncated vault stream',
+            encode_row=lambda _, row: vault_encode(row[1:]),
         )
     if kind >= 4:
         rows = db.execute(
@@ -415,8 +420,13 @@ def export(db, stream, kind, magic, length, out):
             (stream,),
         )
         return _write_rows(
-            out, rows, length, offset_column=1, missing='Missing event row',
-            truncated='Truncated event stream', encode_row=lambda _, row: event_encode(kind, row),
+            out,
+            rows,
+            length,
+            offset_column=1,
+            missing='Missing event row',
+            truncated='Truncated event stream',
+            encode_row=lambda _, row: event_encode(kind, row),
         )
     version = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()[0]
     rows = db.execute(
@@ -426,7 +436,11 @@ def export(db, stream, kind, magic, length, out):
         (stream,),
     )
     return _write_rows(
-        out, rows, length, offset_column=1, missing='Missing structured record',
+        out,
+        rows,
+        length,
+        offset_column=1,
+        missing='Missing structured record',
         truncated='Truncated structured stream',
         encode_row=lambda offset, row: _export_record(db, stream, kind, version, offset, row),
     )
