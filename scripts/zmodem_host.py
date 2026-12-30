@@ -340,6 +340,85 @@ def receive_files(connection, engine, args, protocol):
     return ident, size
 
 
+def download_name(connection, ident):
+    """Read up to 16 runtime response lines, stopping at END FILE."""
+    connection.protocol.send('FILE ' + str(ident))
+    name = None
+    for _ in range(16):
+        line = connection.protocol.line()
+        if line.startswith(b'ERR '):
+            raise TransferFailure('File unavailable')
+        if line.startswith(b'NAME '):
+            name = line[5:].decode('utf-8')
+        if line == b'END FILE':
+            break
+    if not name:
+        raise TransferFailure('Missing filename')
+    return name
+
+
+def stage_batch_file(connection, ident, path, length, digest):
+    """Write a private copy and check it before adding it to the send list."""
+    hash_ = hashlib.sha256()
+    offset = 0
+    with path.open('xb') as out:
+        while offset < length:
+            chunk = download_read(connection, ident, offset)
+            if not chunk or offset + len(chunk) > length:
+                raise TransferFailure('Invalid chunk')
+            out.write(chunk)
+            hash_.update(chunk)
+            offset += len(chunk)
+        out.flush()
+        os.fsync(out.fileno())
+    if hash_.hexdigest() != digest:
+        raise TransferFailure('SHA-256 mismatch')
+
+
+def send_batch(connection, engine, args):
+    ids = [int(x) for x in args.text.split(',')]
+    if (
+        not 1 <= len(ids) <= MAX_BATCH_FILES
+        or len(ids) != len(set(ids))
+        or any(not 1 <= i <= 0x7FFFFFFE for i in ids)
+    ):
+        raise TransferFailure('Invalid batch')
+    with tempfile.TemporaryDirectory(
+        prefix='liner-zbatch-', dir=args.spool_root
+    ) as directory:
+        paths = []
+        snapshots = {}
+        total = 0
+        for ident in ids:
+            name = safe_name(download_name(connection, ident))
+            length, digest = download_begin(connection, ident)
+            total += length
+            if not 0 <= length <= MAX_BYTES or total > MAX_BATCH_BYTES:
+                raise TransferFailure('Batch exceeds 16 GiB')
+            path = batch_path(directory, name, ident)
+            stage_batch_file(connection, ident, path, length, digest)
+            snapshots[ident] = (length, digest)
+            paths.append(path)
+
+        def authorize():
+            for ident, metadata in snapshots.items():
+                if connection.info(ident) != metadata:
+                    raise TransferFailure('Batch file unavailable')
+
+        completed_ids = set()
+
+        def completed(path):
+            done_id = ids[paths.index(path)]
+            if done_id not in completed_ids:
+                download_done(connection, done_id)
+                completed_ids.add(done_id)
+
+        engine.send_many(paths, 0, 1, authorize, completed=completed)
+        if len(completed_ids) != len(ids):
+            raise TransferFailure('Incomplete batch receipts')
+        return len(ids), total
+
+
 def main():
     args, protocol = parse_arguments()
     c = local_connector(args.action)
@@ -388,88 +467,9 @@ def main():
         ):
             ident, size = receive_files(c, engine, args, protocol)
         elif args.action in ('batch', 'batch-mail'):
-            ids = [int(x) for x in args.text.split(',')]
-            if (
-                not 1 <= len(ids) <= MAX_BATCH_FILES
-                or len(ids) != len(set(ids))
-                or any(not 1 <= i <= 0x7FFFFFFE for i in ids)
-            ):
-                raise TransferFailure('Invalid batch')
-            with tempfile.TemporaryDirectory(
-                prefix='liner-zbatch-', dir=args.spool_root
-            ) as directory:
-                paths = []
-                snapshots = {}
-                total = 0
-                for ident in ids:
-                    c.protocol.send('FILE ' + str(ident))
-                    name = None
-                    for _ in range(16):
-                        line = c.protocol.line()
-                        if line.startswith(b'ERR '):
-                            raise TransferFailure('File unavailable')
-                        if line.startswith(b'NAME '):
-                            name = line[5:].decode('utf-8')
-                        if line == b'END FILE':
-                            break
-                    if not name:
-                        raise TransferFailure('Missing filename')
-                    name = safe_name(name)
-                    length, digest = download_begin(c, ident)
-                    total += length
-                    if not 0 <= length <= MAX_BYTES or total > MAX_BATCH_BYTES:
-                        raise TransferFailure('Batch exceeds 16 GiB')
-                    path = batch_path(directory, name, ident)
-                    hash_ = hashlib.sha256()
-                    offset = 0
-                    with path.open('xb') as out:
-                        while offset < length:
-                            chunk = download_read(c, ident, offset)
-                            if not chunk or offset + len(chunk) > length:
-                                raise TransferFailure('Invalid chunk')
-                            out.write(chunk)
-                            hash_.update(chunk)
-                            offset += len(chunk)
-                        out.flush()
-                        os.fsync(out.fileno())
-                    if hash_.hexdigest() != digest:
-                        raise TransferFailure('SHA-256 mismatch')
-                    snapshots[ident] = (length, digest)
-                    paths.append(path)
-
-                def authorize():
-                    for ident, metadata in snapshots.items():
-                        if c.info(ident) != metadata:
-                            raise TransferFailure('Batch file unavailable')
-
-                completed_ids = set()
-
-                def completed(path):
-                    done_id = ids[paths.index(path)]
-                    if done_id not in completed_ids:
-                        download_done(c, done_id)
-                        completed_ids.add(done_id)
-
-                engine.send_many(paths, 0, 1, authorize, completed=completed)
-                if len(completed_ids) != len(ids):
-                    raise TransferFailure('Incomplete batch receipts')
-                ident = len(ids)
-                size = total
+            ident, size = send_batch(c, engine, args)
         else:
-            name = args.text
-            if not name:
-                c.protocol.send('FILE ' + str(args.ident))
-                name = None
-                for _ in range(16):
-                    line = c.protocol.line()
-                    if line.startswith(b'ERR '):
-                        raise TransferFailure('File unavailable')
-                    if line.startswith(b'NAME '):
-                        name = line[5:].decode('utf-8')
-                    if line == b'END FILE':
-                        break
-                if not name:
-                    raise TransferFailure('Missing filename')
+            name = args.text or download_name(c, args.ident)
             size, _ = send(c, engine, args.ident, args.spool_root, name=name)
             ident = args.ident
         release_downloads()
