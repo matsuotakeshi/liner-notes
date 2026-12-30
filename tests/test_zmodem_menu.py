@@ -20,6 +20,15 @@ from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
 
 
+MMM_MAIN = b'MAIN>> '
+MMM_LOGIN = b'LOGIN>> '
+MMM_EDITOR = b'Editor>> '
+PERSONAL_READY = b'10240 bytes).\r\n'
+PERSONAL_RECEIVED = b'Personal file received.'
+PERSONAL_PRESERVED = b'Existing text kept.'
+CANCEL_TRANSFER = b'\x18' * 8 + b'\x08' * 8
+
+
 def transfer(
     c,
     executable,
@@ -131,39 +140,39 @@ def transfer(
         proc.stderr.close()
 
 
-def check_personal_text(bob, receive, view, main, received, preserved, start):
-    assert b'pfile' in bob.cmd('pfile -?', main).lower()
+def check_personal_text(bob, receive, view):
+    assert b'pfile' in bob.cmd('pfile -?', MMM_MAIN).lower()
     code, output, error = receive(bob, 'personal.txt', '一行目\nsecond\rthird'.encode())
-    assert code == 0 and received in output, (code, output, error)
+    assert code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert '一行目\r\nsecond\r\nthird\r\n'.encode() in view(bob)
     exact = (b'a' * 78 + b'\r\n') * 128
     code, output, error = receive(bob, 'personal-limit.txt', exact)
-    assert len(exact) == 10240 and code == 0 and received in output, (code, output, error)
+    assert len(exact) == 10240 and code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert exact in view(bob)
 
     for data in (exact + b'x', (b'a' * 78 + b'\n') * 129, b'bad\xff', b'bad\x00', b'bad\x1b[2J'):
         _, output, _ = receive(bob, 'personal-invalid.txt', data)
-        assert preserved in output and exact in view(bob)
+        assert PERSONAL_PRESERVED in output and exact in view(bob)
 
-    bob.cmd('pfile -b', start)
+    bob.cmd('pfile -b', PERSONAL_READY)
     # During binary ownership, UI commands are wire data and cannot switch adapters.
-    bob.send(b'UI rtbbs\r\n' + b'\x18' * 8 + b'\x08' * 8)
-    assert preserved in bob.until(main) and exact in view(bob)
+    bob.send(b'UI rtbbs\r\n' + CANCEL_TRANSFER)
+    assert PERSONAL_PRESERVED in bob.until(MMM_MAIN) and exact in view(bob)
 
 
-def check_personal_binary(bob, receive, view, main, receiver, target, spool):
+def check_personal_binary(bob, receive, view, receiver, target, spool):
     # Explicit binary mode must not normalize CR/LF, parse terminal controls
     # or truncate at NUL. A failed replacement leaves the same bytes readable.
     binary = bytes(range(256)) * 40
     code, output, error = receive(bob, 'personal.bin', binary, 'pfile -bin')
     assert code == 0 and b'Binary file.' in output, (code, output, error)
-    assert b'10240 / 10240' in bob.cmd('pfile', main)
+    assert b'10240 / 10240' in bob.cmd('pfile', MMM_MAIN)
     _, output, _ = receive(bob, 'too-large.bin', binary + b'x', 'pfile -bin')
     assert b'Personal file unchanged.' in output, output
     assert b'Binary file.' in view(bob)
     bob.cmd('pfile -get', b'Receive personal.bin via ZMODEM.\r\n')
     code, output, error = transfer(
-        bob, receiver, ['--restricted', '--protect'], target, prompt=main
+        bob, receiver, ['--restricted', '--protect'], target, prompt=MMM_MAIN
     )
     assert code == 0 and b'Personal file sent.' in output, (code, output, error)
     assert (target / 'personal.bin').read_bytes() == binary
@@ -171,7 +180,7 @@ def check_personal_binary(bob, receive, view, main, receiver, target, spool):
     print('PASS: personal binary round trip, full 10 KiB and failed replacement')
 
 
-def check_concurrent_personal_files(alice, bob, receive, view, received):
+def check_concurrent_personal_files(alice, bob, receive, view):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = [
             pool.submit(receive, alice, 'personal-first.txt', b'personal note'),
@@ -179,70 +188,70 @@ def check_concurrent_personal_files(alice, bob, receive, view, received):
         ]
         for result in results:
             code, output, error = result.result()
-            assert code == 0 and received in output, (code, output, error)
+            assert code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert b'personal note' in view(alice) and b'other member' not in view(alice)
     assert b'other member' in view(bob) and b'personal note' not in view(bob)
 
 
-def check_personal_imports(alice, editor, main):
+def check_personal_imports(alice):
     alice.cmd('post #1', b'Title> ')
     alice.cmd('Personal import', b'Text> ')
-    alice.cmd('.', editor)
-    alice.cmd('g', editor)
-    assert b'personal note' in alice.cmd('p', editor)
+    alice.cmd('.', MMM_EDITOR)
+    alice.cmd('g', MMM_EDITOR)
+    assert b'personal note' in alice.cmd('p', MMM_EDITOR)
     saved = alice.cmd('w', b'NOTES>> ')
     assert b'Saved #' in saved, saved
-    alice.cmd('/', main)
+    alice.cmd('/', MMM_MAIN)
 
     alice.cmd('mail', b'MAIL>> ')
     alice.cmd('send bob', b'Title> ')
     alice.cmd('Personal import', b'Text> ')
-    alice.cmd('.', editor)
-    alice.cmd('g', editor)
-    assert b'personal note' in alice.cmd('p', editor)
+    alice.cmd('.', MMM_EDITOR)
+    alice.cmd('g', MMM_EDITOR)
+    assert b'personal note' in alice.cmd('p', MMM_EDITOR)
     assert b'Mail sent' in alice.cmd('w', b'MAIL>> ')
-    alice.cmd('.', main)
+    alice.cmd('.', MMM_MAIN)
 
 
-def check_personal_protocols(alice, receive, view, main, received, spool):
+def check_personal_protocols(alice, receive, view, spool):
     alice.cmd('filer', b'FILER>> ')
     assert b'personal-first.txt' not in alice.cmd('list', b'FILER>> ')
     assert b'Protocol: text' in alice.cmd('protocol text', b'FILER>> ')
-    alice.cmd('.', main)
-    assert b'cannot receive' in alice.cmd('pfile -b', main)
+    alice.cmd('.', MMM_MAIN)
+    assert b'cannot receive' in alice.cmd('pfile -b', MMM_MAIN)
 
     alice.cmd('filer', b'FILER>> ')
     alice.cmd('protocol xmodem', b'FILER>> ')
-    alice.cmd('.', main)
-    assert b'byte' in alice.cmd('pfile -b', main)
+    alice.cmd('.', MMM_MAIN)
+    assert b'byte' in alice.cmd('pfile -b', MMM_MAIN)
     xtext = b'xmodem text'
     code, output, error = receive(
         alice, 'personal-x.txt', xtext, f'pfile -b {len(xtext)}', ('--xmodem',)
     )
-    assert code == 0 and received in output, (code, output, error)
+    assert code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert xtext + b'\r\n' in view(alice)
 
     alice.cmd('filer', b'FILER>> ')
     alice.cmd('protocol ymodem', b'FILER>> ')
-    alice.cmd('.', main)
+    alice.cmd('.', MMM_MAIN)
     code, output, error = receive(
         alice, 'personal-y.txt', b'ymodem text', sender_args=('--ymodem',)
     )
-    assert code == 0 and received in output, (code, output, error)
+    assert code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert b'ymodem text\r\n' in view(alice)
 
     alice.cmd('filer', b'FILER>> ')
     alice.cmd('protocol zmodem', b'FILER>> ')
-    alice.cmd('.', main)
+    alice.cmd('.', MMM_MAIN)
     code, output, error = receive(alice, 'personal-empty.txt', b'')
-    assert code == 0 and received in output, (code, output, error)
+    assert code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert b'ymodem text' not in view(alice)
-    assert b'0 / 10240' in alice.cmd('pfile', main)
+    assert b'0 / 10240' in alice.cmd('pfile', MMM_MAIN)
     assert not spool_contents(spool)
 
 
-def check_disconnect_cleanup(server, bob, start, main, spool):
-    bob.cmd('pfile -b', start)
+def check_disconnect_cleanup(server, bob, spool):
+    bob.cmd('pfile -b', PERSONAL_READY)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and not spool_contents(spool):
         time.sleep(0.02)
@@ -256,49 +265,44 @@ def check_disconnect_cleanup(server, bob, start, main, spool):
     try:
         with_client.until()
         with_client.cmd('login bob', b'Password (8-128 bytes)> ')
-        with_client.cmd(PASSWORD, main)
-        assert b'0 / 10240' in with_client.cmd('pfile', main)
+        with_client.cmd(PASSWORD, MMM_MAIN)
+        assert b'0 / 10240' in with_client.cmd('pfile', MMM_MAIN)
     finally:
         with_client.close()
 
 
 def personal_file_checks(server, bob, sender, source, spool, receiver, target):
-    main, gate, editor = b'MAIN>> ', b'LOGIN>> ', b'Editor>> '
-    start = b'10240 bytes).\r\n'
-    received = b'Personal file received.'
-    preserved = b'Existing text kept.'
-
     def receive(client, name, data, command='pfile -b', sender_args=()):
         (source / name).write_bytes(data)
-        client.cmd(command, start)
-        return transfer(client, sender, [*sender_args, '--', name], source, prompt=main)
+        client.cmd(command, PERSONAL_READY)
+        return transfer(client, sender, [*sender_args, '--', name], source, prompt=MMM_MAIN)
 
     def view(client):
-        return client.cmd('pfile -t', main)
+        return client.cmd('pfile -t', MMM_MAIN)
 
     def login(client, name):
         client.until()
         client.cmd('LOGIN ' + name, b'> ')
         client.cmd(PASSWORD)
         client.cmd('UI mmm', b'UI preference saved.')
-        client.until(main)
+        client.until(MMM_MAIN)
 
-    check_personal_text(bob, receive, view, main, received, preserved, start)
-    check_personal_binary(bob, receive, view, main, receiver, target, spool)
+    check_personal_text(bob, receive, view)
+    check_personal_binary(bob, receive, view, receiver, target, spool)
     alice = Telnet(server.port)
     try:
         login(alice, 'alice')
-        assert b'Receive with -bin' in alice.cmd('pfile -get', main)
-        check_concurrent_personal_files(alice, bob, receive, view, received)
-        check_personal_imports(alice, editor, main)
-        check_personal_protocols(alice, receive, view, main, received, spool)
-        check_disconnect_cleanup(server, bob, start, main, spool)
-        assert received in receive(alice, 'personal-logout.txt', b'wipe at logout')[1]
-        alice.cmd('logout', gate)
-        assert b'Login required' in alice.cmd('pfile -b', gate)
+        assert b'Receive with -bin' in alice.cmd('pfile -get', MMM_MAIN)
+        check_concurrent_personal_files(alice, bob, receive, view)
+        check_personal_imports(alice)
+        check_personal_protocols(alice, receive, view, spool)
+        check_disconnect_cleanup(server, bob, spool)
+        assert PERSONAL_RECEIVED in receive(alice, 'personal-logout.txt', b'wipe at logout')[1]
+        alice.cmd('logout', MMM_LOGIN)
+        assert b'Login required' in alice.cmd('pfile -b', MMM_LOGIN)
         alice.cmd('login bob', b'Password> ')
-        alice.cmd(PASSWORD, main)
-        assert b'0 / 10240' in alice.cmd('pfile', main)
+        alice.cmd(PASSWORD, MMM_MAIN)
+        assert b'0 / 10240' in alice.cmd('pfile', MMM_MAIN)
     finally:
         alice.close()
 
@@ -414,15 +418,19 @@ def register_users(binary, data, members, vault):
         bbs.close()
 
 
+def begin_menu_upload(terminal, description):
+    terminal.cmd('U', b'> ')
+    terminal.cmd('ZMODEM', b'> ')
+    terminal.cmd(description, b'1 GiB.\r\n')
+
+
 def check_file_round_trips(terminal, sender, receiver, source, target, api, downloaded, spool):
     for n, payload in enumerate(
         [bytes(range(256)) * 257 + b'\r\n\0\xff\x1b[2J', b'', b'UTF-8 filename']
     ):
         name = f'payload-{n}.bin' if n < 2 else '日本語 ファイル.bin'
         (source / name).write_bytes(payload)
-        terminal.cmd('U', b'> ')
-        terminal.cmd('ZMODEM', b'> ')
-        terminal.cmd('test-description', b'1 GiB.\r\n')
+        begin_menu_upload(terminal, 'test-description')
         code, out, err = transfer(terminal, sender, ['--', name], source)
         assert code == 0 and b'published' in out, (code, out, err)
         ident = n + 1
@@ -462,7 +470,7 @@ def check_batch_receipts(terminal, receiver, source, workdir, downloaded, failed
     code, out, err = transfer(terminal, receiver, ['--restricted', '--protect'], batch_target)
     assert failed(out)
     terminal.cmd('BATCH SEND', b'16 GiB total.\r\n')
-    terminal.send(b'\x18' * 8 + b'\x08' * 8)
+    terminal.send(CANCEL_TRANSFER)
     assert failed(terminal.until())
     assert [downloaded(i) for i in (1, 2, 3)] == [2, 2, 2]  # skip/cancel must never count
     assert b'Selected 0' in terminal.cmd('BATCH CLEAR')
@@ -474,15 +482,11 @@ def check_failed_transfers(terminal, receiver, sender, source, target, failed, s
     terminal.cmd('D 1', b'1 GiB.\r\n')
     code, out, err = transfer(terminal, receiver, ['--restricted', '--protect'], target)
     assert failed(out)
-    terminal.cmd('U', b'> ')
-    terminal.cmd('ZMODEM', b'> ')
-    terminal.cmd('', b'1 GiB.\r\n')
-    terminal.send(b'\x18' * 8 + b'\x08' * 8)
+    begin_menu_upload(terminal, '')
+    terminal.send(CANCEL_TRANSFER)
     assert failed(terminal.until())
     assert not spool_contents(spool)
-    terminal.cmd('U', b'> ')
-    terminal.cmd('ZMODEM', b'> ')
-    terminal.cmd('', b'1 GiB.\r\n')
+    begin_menu_upload(terminal, '')
     code, out, err = transfer(terminal, sender, ['--', 'payload-0.bin', 'payload-1.bin'], source)
     assert failed(out)
     assert not spool_contents(spool)
@@ -499,9 +503,7 @@ def check_talk_during_transfer(terminal, api, bbs):
         if row.startswith(b'CHAT WHO ') and b'bob' in row:
             talk_connection = int(row.split()[2])
     assert talk_connection
-    terminal.cmd('U', b'> ')
-    terminal.cmd('ZMODEM', b'> ')
-    terminal.cmd('', b'1 GiB.\r\n')
+    begin_menu_upload(terminal, '')
     api.protocol.request(
         'TALK ' + str(talk_connection), lambda reply: reply.startswith(b'CHAT TALK OPEN ')
     )
@@ -529,12 +531,10 @@ def check_engine_limit(terminal, bbs, failed):
             peer.cmd(PASSWORD)
         for peer in waiting:
             peer.cmd('ZUPLOAD', b'1 GiB.\r\n')
-        terminal.cmd('U', b'> ')
-        terminal.cmd('ZMODEM', b'> ')
-        terminal.cmd('', b'1 GiB.\r\n')
+        begin_menu_upload(terminal, '')
         assert failed(terminal.until())
         for peer in waiting:
-            peer.send(b'\x18' * 8 + b'\x08' * 8)
+            peer.send(CANCEL_TRANSFER)
         for peer in waiting:
             assert failed(peer.until())
     finally:

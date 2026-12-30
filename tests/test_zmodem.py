@@ -95,45 +95,30 @@ def check_round_trips(client, engine, bbs, spool, sender, receiver, origin, targ
 
 
 def check_rejected_uploads(client, engine, bbs, spool, sender, origin, vault, workdir):
+    def expect_rejection(arguments):
+        fails(
+            lambda: peer(
+                sender,
+                arguments,
+                origin,
+                lambda fd: gateway.receive(
+                    client, engine, '127.0.0.1', bbs.port, 'bob', spool, fd, fd
+                ),
+            )
+        )
+
     journal = (vault / 'index.dat').read_bytes()
     # Batches must never publish even their first successfully received file.
-    fails(
-        lambda: peer(
-            sender,
-            ['--', 'payload-0.bin', 'payload-1.bin'],
-            origin,
-            lambda fd: gateway.receive(
-                client, engine, '127.0.0.1', bbs.port, 'bob', spool, fd, fd
-            ),
-        )
-    )
+    expect_rejection(['--', 'payload-0.bin', 'payload-1.bin'])
     assert (vault / 'index.dat').read_bytes() == journal and not spool_contents(spool)
     outside = workdir / 'outside.bin'
     outside.write_bytes(b'unchanged source')
-    fails(
-        lambda: peer(
-            sender,
-            ['--full-path', '--', '../outside.bin'],
-            origin,
-            lambda fd: gateway.receive(
-                client, engine, '127.0.0.1', bbs.port, 'bob', spool, fd, fd
-            ),
-        )
-    )
+    expect_rejection(['--full-path', '--', '../outside.bin'])
     assert outside.read_bytes() == b'unchanged source'
     assert (vault / 'index.dat').read_bytes() == journal and not spool_contents(spool)
     with (origin / 'oversize.bin').open('wb') as f:
         f.truncate(1024 * 1024 * 1024 + 1024)
-    fails(
-        lambda: peer(
-            sender,
-            ['--', 'oversize.bin'],
-            origin,
-            lambda fd: gateway.receive(
-                client, engine, '127.0.0.1', bbs.port, 'bob', spool, fd, fd
-            ),
-        )
-    )
+    expect_rejection(['--', 'oversize.bin'])
     assert (vault / 'index.dat').read_bytes() == journal and not spool_contents(spool)
     return journal
 
