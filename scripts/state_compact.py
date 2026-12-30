@@ -378,24 +378,55 @@ def command(*args):
     )
 
 
+def _verified_vault_index(vaultctl, path, work, index):
+    out = work / f'vault-{index}'
+    command(vaultctl, 'compact-index', path.parent, out)
+    # Validate the generated snapshot through the same native reader in
+    # an isolated directory; it does not need blobs to replay the index.
+    check = work / f'check-{index}'
+    check.mkdir(mode=0o700)
+    (check / 'index.dat').write_bytes(out.read_bytes())
+    command(vaultctl, 'compact-index', check, work / f'checked-{index}')
+    return out
+
+
+def _reclaim_vault_blobs(path):
+    """Read deletion markers only from the newly published index."""
+    data = path.read_bytes()
+    removed, removed_bytes = [], 0
+    for at in range(8, len(data), 640):
+        row = data[at : at + 640]
+        if row[0] not in b'FX':
+            continue
+        ident = u32(row, 4)
+        for suffix in ('bin', 'part') if row[0] == ord('X') else ('bin',):
+            blob = path.parent / f'{ident:08}.{suffix}'
+            if blob.exists():
+                need(blob.is_file() and not blob.is_symlink(), 'Unsafe reclaimed blob')
+                removed_bytes += blob.stat().st_size
+                removed.append(blob.name)
+                blob.unlink()
+    return removed, removed_bytes
+
+
 def compact_all(root, manifest, tools_dir):
     memberctl, vaultctl = tool_path(tools_dir, 'memberctl'), tool_path(tools_dir, 'vaultctl')
     reports = []
 
     def publish(path, output, kind):
         before, after = path.read_bytes(), output.read_bytes()
-        reports.append(
-            dict(
-                path=path.relative_to(root).as_posix(),
-                kind=kind,
-                input_bytes=len(before),
-                output_bytes=len(after),
-                saved_bytes=len(before) - len(after),
-                source_sha256=hashlib.sha256(before).hexdigest(),
-                output_sha256=hashlib.sha256(after).hexdigest(),
-            )
+        report = dict(
+            path=path.relative_to(root).as_posix(),
+            kind=kind,
+            input_bytes=len(before),
+            output_bytes=len(after),
+            saved_bytes=len(before) - len(after),
+            source_sha256=hashlib.sha256(before).hexdigest(),
+            output_sha256=hashlib.sha256(after).hexdigest(),
         )
+        reports.append(report)
         os.replace(output, path)
+        return report
 
     with tempfile.TemporaryDirectory(prefix='.liner-state-', dir=root.parent) as work:
         work = Path(work)
@@ -439,31 +470,9 @@ def compact_all(root, manifest, tools_dir):
             with path.open('rb') as f:
                 if f.read(8) != b'LNVLT001':
                     continue
-            out = work / f'vault-{index}'
-            command(vaultctl, 'compact-index', path.parent, out)
-            # Validate the generated snapshot through the same native reader in
-            # an isolated directory; it does not need blobs to replay the index.
-            check = work / f'check-{index}'
-            check.mkdir(mode=0o700)
-            (check / 'index.dat').write_bytes(out.read_bytes())
-            command(vaultctl, 'compact-index', check, work / f'checked-{index}')
-            publish(path, out, 'vault-snapshot')
-            data = path.read_bytes()
-            removed, removed_bytes = [], 0
-            for at in range(8, len(data), 640):
-                row = data[at : at + 640]
-                if row[0] not in b'FX':
-                    continue
-                ident = u32(row, 4)
-                for suffix in ('bin', 'part') if row[0] == ord('X') else ('bin',):
-                    blob = path.parent / f'{ident:08}.{suffix}'
-                    if blob.exists():
-                        need(blob.is_file() and not blob.is_symlink(), 'Unsafe reclaimed blob')
-                        removed_bytes += blob.stat().st_size
-                        removed.append(blob.name)
-                        blob.unlink()
-            reports[-1]['reclaimed_files'] = removed
-            reports[-1]['reclaimed_bytes'] = removed_bytes
+            out = _verified_vault_index(vaultctl, path, work, index)
+            report = publish(path, out, 'vault-snapshot')
+            report['reclaimed_files'], report['reclaimed_bytes'] = _reclaim_vault_blobs(path)
     handled = {r['path'] for r in reports}
     reports.append(
         dict(
