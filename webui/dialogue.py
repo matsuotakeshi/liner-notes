@@ -6,6 +6,7 @@ from aiohttp import web
 
 from .bbs_transport import BridgeError
 from .http_boundary import object_body
+from .operations import dialogue_active
 
 
 def valid_password_text(password: str) -> bool:
@@ -23,10 +24,8 @@ class DialogueRoutes:
 
     @staticmethod
     def _require_idle(session):
-        if any(
-            session.bridge.state.get(k)
-            for k in ('user', 'editing', 'secret', 'chat', 'gather', 'input')
-        ):
+        state = session.bridge.state
+        if state.get('user') or dialogue_active(state) or state.get('input'):
             raise BridgeError('Finish the current dialogue or sign out before signing in')
 
     async def authenticate(self, request):

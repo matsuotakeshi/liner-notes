@@ -7,6 +7,7 @@ from aiohttp import web
 from .bbs_transport import BridgeError
 from .composition import Composition
 from .http_boundary import object_body
+from .operations import dialogue_active
 
 
 def gather_lines(text: str | None) -> list[str] | None:
@@ -138,10 +139,7 @@ class ConversationRoutes:
         payload = await object_body(request)
         lines = gather_lines(payload.get('body'))
         async with session.bridge.lock:
-            if any(
-                session.bridge.state.get(k)
-                for k in ('editing', 'secret', 'chat', 'gather', 'input')
-            ):
+            if dialogue_active(session.bridge.state) or session.bridge.state.get('input'):
                 raise BridgeError('Finish the current dialogue first')
             if lines is None and session.bridge.state.get('core_operations') == 1:
                 cursor = payload.get('cursor', 0)

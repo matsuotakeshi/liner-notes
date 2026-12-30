@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 
 from .bbs_transport import BridgeError
-from .operations import select_board
+from .operations import dialogue_active, select_board
 
 
 _BODY_ONLY_EDITORS = (40, 41, 89)
@@ -104,7 +104,7 @@ class Composition:
         payload = self.payload
         if kind == 'editing':
             return await self._replace_editor(bridge)
-        if any(bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
+        if dialogue_active(bridge.state):
             raise BridgeError('Finish the current dialogue first')
         if bridge.state.get('mail') and kind == 'article':
             await bridge.exchange('MAIL EXIT')

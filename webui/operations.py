@@ -103,6 +103,11 @@ def search_positions(payload, state):
     return cursor, board
 
 
+def dialogue_active(state):
+    """Return whether a BBS dialogue owns the next line. Check route-specific modes separately."""
+    return any(state.get(key) for key in ('editing', 'secret', 'chat', 'gather'))
+
+
 async def select_board(bridge, board):
     """Under the caller's lock, return a blocking reply instead of continuing past it."""
     if not board:

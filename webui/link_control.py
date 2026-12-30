@@ -7,7 +7,7 @@ from aiohttp import web
 
 from .bbs_transport import BridgeError
 from .http_boundary import object_body
-from .operations import validate_link_action
+from .operations import dialogue_active, validate_link_action
 
 
 class LinkControl:
@@ -23,19 +23,8 @@ class LinkControl:
         state = session.bridge.state
         if not session.member or state.get('user') != session.member or not state.get('admin'):
             raise web.HTTPForbidden(text='Administrator required')
-        if any(
-            state.get(k)
-            for k in (
-                'editing',
-                'secret',
-                'chat',
-                'gather',
-                'input',
-                'confirmation',
-                'talk',
-                'door',
-                'binary',
-            )
+        if dialogue_active(state) or any(
+            state.get(k) for k in ('input', 'confirmation', 'talk', 'door', 'binary')
         ):
             raise BridgeError('Finish the current dialogue before managing links')
 

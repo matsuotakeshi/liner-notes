@@ -4,7 +4,7 @@ import re
 
 from .bbs_transport import BridgeError
 from .http_boundary import object_body
-from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, select_board
+from .operations import FormAction, UpdateRequest, ViewRequest, dialogue_active, parse_query, select_board
 
 
 class FormRoutes:
@@ -78,12 +78,7 @@ class FormRoutes:
         payload = await object_body(request)
         view, command = parse_query(payload)
         async with session.bridge.lock:
-            if (
-                session.bridge.state.get('editing')
-                or session.bridge.state.get('secret')
-                or session.bridge.state.get('chat')
-                or session.bridge.state.get('gather')
-            ):
+            if dialogue_active(session.bridge.state):
                 raise BridgeError('Finish or cancel the current dialogue before changing views')
             stopped = await select_board(session.bridge, payload.get('board'))
             if stopped is not None:
