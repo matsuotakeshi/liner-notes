@@ -281,7 +281,8 @@ class Store:
                 )
         return True
 
-    def batch(self, peer, after, limit=4):
+    def _validate_batch_request(self, peer, after, limit):
+        """Reject invalid positions, including cursors newer than a restored database."""
         if (
             peer not in self.peers
             or type(after) is not int
@@ -294,6 +295,15 @@ class Store:
         latest = row[0] if row else 0
         if after > latest:
             raise ValueError('Peer cursor is ahead of this store; reconcile restored link DB')
+
+    def _can_forward(self, peer, board, origin):
+        """Both the recipient and the original authoring station must share this board."""
+        return board in self.peers[peer]['boards'] and board in self.origins.get(
+            origin, {}
+        ).get('boards', set())
+
+    def batch(self, peer, after, limit=4):
+        self._validate_batch_request(peer, after, limit)
         # Scan bounded metadata, then materialize only the authorized envelopes.
         # The cursor can advance past unshared records without loading their bodies.
         events = []
@@ -304,15 +314,14 @@ class Store:
         try:
             for seq, board, origin in rows:
                 cursor = seq
-                if board in self.peers[peer]['boards'] and board in self.origins.get(
-                    origin, {}
-                ).get('boards', set()):
-                    envelope = self.db.execute(
-                        'SELECT envelope FROM events WHERE seq=?', (seq,)
-                    ).fetchone()[0]
-                    events.append(json.loads(envelope))
-                    if len(events) == limit:
-                        break
+                if not self._can_forward(peer, board, origin):
+                    continue
+                envelope = self.db.execute(
+                    'SELECT envelope FROM events WHERE seq=?', (seq,)
+                ).fetchone()[0]
+                events.append(json.loads(envelope))
+                if len(events) == limit:
+                    break
         finally:
             rows.close()
         return events, cursor
