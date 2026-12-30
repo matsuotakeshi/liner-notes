@@ -159,12 +159,8 @@ def check_filtered_pages(admin, viewer):
 def check_rejected_edits(admin, owner, viewer, journal):
     size = journal.stat().st_size
     assert cmd(viewer, 'MEMBERPROFILE 2 REALNAME forged') == b'ERR profile permission or value'
-    assert (
-        cmd(admin, 'MEMBERPROFILE 9999 REALNAME missing') == b'ERR profile permission or value'
-    )
-    assert (
-        cmd(admin, 'MEMBERPROFILE 2 BIRTHDAY 1900-02-29') == b'ERR profile permission or value'
-    )
+    assert cmd(admin, 'MEMBERPROFILE 9999 REALNAME missing') == b'ERR profile permission or value'
+    assert cmd(admin, 'MEMBERPROFILE 2 BIRTHDAY 1900-02-29') == b'ERR profile permission or value'
     assert journal.stat().st_size == size
     assert b'REALNAME secret-person' in profile(owner, 'PROFILE')
     return size
