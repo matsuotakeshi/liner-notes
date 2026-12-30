@@ -17,7 +17,7 @@ import sys
 import tempfile
 from posix_locks import file_lock, namespace_lock
 
-from transfer_spool import upload_workflow
+from transfer_spool import receipt_path, transfer_key, upload_workflow
 from transfer_connectors import (
     LineConnector,
     download_begin,
@@ -274,7 +274,7 @@ def publish_staged(connection, work, saved, sources, *, endpoint, category, auth
     receipts = []
     for source in sources:
         authorize()
-        state = work / (hashlib.sha256(source.name.encode()).hexdigest() + '.json')
+        state = receipt_path(work, source.name)
         try:
             receipt = _upload.upload(
                 host,
@@ -293,6 +293,14 @@ def publish_staged(connection, work, saved, sources, *, endpoint, category, auth
         except (OSError, ValueError) as error:
             raise PublicationFailure(work) from error
     return receipts
+
+
+def _transfer_identity(connection, host, port, user, category):
+    """ZMODEM uses the original five fields. Other protocols add a sixth."""
+    identity = [host, port, user, getattr(connection, 'name', 'line-v1'), category]
+    if getattr(connection, 'transfer_protocol', 'z') != 'z':
+        identity.append(connection.transfer_protocol)
+    return identity
 
 
 def runtime_receive(
@@ -317,10 +325,8 @@ def runtime_receive(
     """
     _upload.metadata('received.bin', description if description is not None else '')
     category = getattr(connection, 'upload_category', '')
-    identity = [host, port, user, getattr(connection, 'name', 'line-v1'), category]
-    if getattr(connection, 'transfer_protocol', 'z') != 'z':
-        identity.append(connection.transfer_protocol)
-    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    identity = _transfer_identity(connection, host, port, user, category)
+    key = transfer_key(identity)
     work = pathlib.Path(spool_root) / ('pending-' + key)
 
     authorize = upload_authorizer(connection)

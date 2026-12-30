@@ -33,6 +33,16 @@ def upload_workflow():
     return module
 
 
+def transfer_key(identity):
+    """Keep the JSON defaults: existing pending and retained paths use these exact bytes."""
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def receipt_path(work, name):
+    """Locate a file's registration state by its original UTF-8 name."""
+    return work / (hashlib.sha256(name.encode()).hexdigest() + '.json')
+
+
 def need(ok, message):
     if not ok:
         raise ValueError(message)
@@ -163,7 +173,7 @@ def inspect(work):
         and isinstance(saved.get('received'), bool),
         'Invalid transfer metadata',
     )
-    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    key = transfer_key(identity)
     match = NAME.fullmatch(work.name)
     need(key in match.groups(), 'Transfer identity mismatch')
     return {
@@ -195,7 +205,7 @@ def details(work):
         with source.open('rb') as f:
             digest = hashlib.file_digest(f, 'sha256').hexdigest()
         need(metadata == [source.stat().st_size, digest], 'Staged file changed')
-        state = work / (hashlib.sha256(name.encode()).hexdigest() + '.json')
+        state = receipt_path(work, name)
         item = dict(name=name, bytes=metadata[0], sha256=digest, phase='received', reservation=None)
         if state.exists() or state.is_symlink():
             need(private(state).st_size <= 8192, 'Oversized state')
@@ -269,7 +279,7 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
         c = factory(host, port, user, password)
         try:
             for item in report['files']:
-                state_path = work / (hashlib.sha256(item['name'].encode()).hexdigest() + '.json')
+                state_path = receipt_path(work, item['name'])
                 if not state_path.exists():
                     need(item['name'] not in chosen, 'No start record: cannot bind a reservation')
                     item['remote'] = 'NOT_STARTED'
