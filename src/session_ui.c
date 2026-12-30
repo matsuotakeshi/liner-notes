@@ -70,8 +70,8 @@ static uint32_t allowed_adapters(const SessionUiConfig *config, const char *allo
 
 int session_ui_configure(SessionUiConfig *config, const char *policy, const char *name,
                          const char *allow) {
-    if (!registry_size_valid(config) || !policy ||
-        !ui_profile_valid(name) || !allow || !*allow || strlen(allow) > SESSION_UI_ALLOW_MAX) {
+    if (!registry_size_valid(config) || !policy || !ui_profile_valid(name) || !allow || !*allow ||
+        strlen(allow) > SESSION_UI_ALLOW_MAX) {
         return 0;
     }
     for (unsigned i = 0; i < config->count; i++) {
@@ -119,9 +119,9 @@ static int adapter_complete(const SessionUiAdapter *a) {
 }
 
 int session_ui_config_valid(const SessionUiConfig *config) {
-    if (!registry_size_valid(config) ||
-        config->default_index >= config->count || config->policy < SESSION_UI_FIXED ||
-        config->policy > SESSION_UI_ALL || (config->allowed >> config->count) ||
+    if (!registry_size_valid(config) || config->default_index >= config->count ||
+        config->policy < SESSION_UI_FIXED || config->policy > SESSION_UI_ALL ||
+        (config->allowed >> config->count) ||
         !(config->allowed & (UINT32_C(1) << config->default_index))) {
         return 0;
     }
