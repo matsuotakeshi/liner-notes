@@ -3,6 +3,7 @@
 #include "decimal_input.h"
 #include "hex_lower.h"
 #include "member_login.h"
+#include "reply_text.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -255,15 +256,31 @@ int connector_state_format(const ConnectorState *q, const char *nonce, char *out
         out[0] = 0;
         return 0;
     }
-    int n = snprintf(
-        out, capacity,
-        "CONNECTOR STATE %.32s {\"version\":1,\"transfer_block\":65536,\"core_views\":1,\"core_updates\":1,\"core_conference\":1,\"core_topic\":1,\"core_search\":1,\"core_discovery\":1,\"core_operations\":1,\"core_session_controls\":1,\"core_runtime_controls\":1,\"input_limit\":%u,\"connection\":%lu,\"user\":%u,\"username\":\"%s\",\"board\":%u,\"article\":%u,\"admin\":%d,\"sigop\":%d,\"level\":%u,\"editing\":%d,\"editor_kind\":%u,\"secret\":%d,\"password_mode\":%d,\"mail\":%d,\"mail_current\":%u,\"chat\":%d,\"talk\":%d,\"pager\":%d,\"gather\":%d,\"input\":%d,\"confirmation\":%u,\"binary\":%d,\"door\":%d,\"members\":%d%s,\"features\":{\"mail\":%d,\"chat\":%d,\"vault\":%d}}\r\n",
-        nonce, q->input_limit, q->connection, q->user, q->username, q->board, q->article, q->admin,
-        q->sigop, q->level, q->editing, q->editor_kind, q->secret, q->password_mode, q->mail,
-        q->mail_current, q->chat, q->talk, q->pager, q->gather, q->input, q->confirmation,
-        q->binary, q->door, q->members, registration, q->feature_mail, q->feature_chat,
-        q->feature_vault);
-    if (n < 0 || (size_t)n >= capacity) {
+    /* Preserve the protocol-1 field order. Each group owns its format
+     * arguments, but all groups share a single output budget. */
+    ReplyText reply = {.text = out, .capacity = capacity};
+    reply_append(&reply,
+                 "CONNECTOR STATE %.32s {\"version\":1,\"transfer_block\":65536"
+                 ",\"core_views\":1,\"core_updates\":1,\"core_conference\":1"
+                 ",\"core_topic\":1,\"core_search\":1,\"core_discovery\":1"
+                 ",\"core_operations\":1,\"core_session_controls\":1,\"core_runtime_controls\":1"
+                 ",\"input_limit\":%u",
+                 nonce, q->input_limit);
+    reply_append(&reply, ",\"connection\":%lu,\"user\":%u,\"username\":\"%s\"",
+                 q->connection, q->user, q->username);
+    reply_append(&reply, ",\"board\":%u,\"article\":%u,\"admin\":%d,\"sigop\":%d,\"level\":%u",
+                 q->board, q->article, q->admin, q->sigop, q->level);
+    reply_append(&reply, ",\"editing\":%d,\"editor_kind\":%u,\"secret\":%d,\"password_mode\":%d",
+                 q->editing, q->editor_kind, q->secret, q->password_mode);
+    reply_append(&reply, ",\"mail\":%d,\"mail_current\":%u,\"chat\":%d,\"talk\":%d",
+                 q->mail, q->mail_current, q->chat, q->talk);
+    reply_append(&reply, ",\"pager\":%d,\"gather\":%d,\"input\":%d,\"confirmation\":%u",
+                 q->pager, q->gather, q->input, q->confirmation);
+    reply_append(&reply, ",\"binary\":%d,\"door\":%d,\"members\":%d%s",
+                 q->binary, q->door, q->members, registration);
+    reply_append(&reply, ",\"features\":{\"mail\":%d,\"chat\":%d,\"vault\":%d}}\r\n",
+                 q->feature_mail, q->feature_chat, q->feature_vault);
+    if (reply.failed) {
         out[0] = 0;
         return 0;
     }
