@@ -30,7 +30,13 @@ def register_members(binary, data, users, admins):
 
 
 def join_and_list(alice, bob, other_bob, bbs, peer):
-    for client, name in [(alice, 'alice'), (bob, 'bob'), (other_bob, 'bob'), (bbs, 'bob'), (peer, 'carol')]:
+    for client, name in [
+        (alice, 'alice'),
+        (bob, 'bob'),
+        (other_bob, 'bob'),
+        (bbs, 'bob'),
+        (peer, 'carol'),
+    ]:
         auth(client, name)
     for client in (alice, bob, other_bob, peer):
         join(client)
