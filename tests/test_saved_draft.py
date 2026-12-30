@@ -142,9 +142,7 @@ def check_telnet_drafts(binary, board, args):
 
 
 def probe_restart(binary, board, users):
-    return subprocess.run(
-        [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-    )
+    return subprocess.run([binary, '0', str(board), str(users)], capture_output=True, timeout=10)
 
 
 def check_damaged_records(binary, board, users, raw):
