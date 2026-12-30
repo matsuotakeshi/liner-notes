@@ -75,8 +75,7 @@ static int menu_line_visible(MenuVisibility *visibility, const char *p, int admi
         visibility->admin_block = 0;
         return 0;
     }
-    if (!strncmp(p, " [管理者用]", strlen(" [管理者用]")) ||
-        !strncmp(p, " [Administrators]", 17)) {
+    if (!strncmp(p, " [管理者用]", strlen(" [管理者用]")) || !strncmp(p, " [Administrators]", 17)) {
         visibility->legacy = 1;
     } else if (visibility->legacy && !strncmp(p, " [", 2)) {
         visibility->legacy = 0;

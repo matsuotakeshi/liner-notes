@@ -407,7 +407,8 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
         seen |= bit;
         int code = palette_foreground(sep + 1, (size_t)(row + size - sep - 1));
         if (code < 0) {
-            return resource_error(root, relative, line, "expected foreground SGR 0, 30..37 or 90..97");
+            return resource_error(root, relative, line,
+                                  "expected foreground SGR 0, 30..37 or 90..97");
         }
         palette->foreground[role] = (unsigned char)code;
     }
@@ -450,8 +451,7 @@ static int store_template(DisplayResources *catalog, DisplayResource *item, cons
 /* Panel syntax restricts the directive family. The template parser
  * still validates the IF operand and the nesting of conditions. */
 static int panel_condition(const char *key, size_t length) {
-    return (length >= 3 && !memcmp(key, "IF ", 3)) ||
-           (length == 4 && !memcmp(key, "ELSE", 4)) ||
+    return (length >= 3 && !memcmp(key, "IF ", 3)) || (length == 4 && !memcmp(key, "ELSE", 4)) ||
            (length == 5 && !memcmp(key, "ENDIF", 5));
 }
 
