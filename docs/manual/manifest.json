@@ -770,6 +770,7 @@
         "webui/form_routes.py",
         "webui/conversations.py",
         "webui/uploads.py",
+        "webui/transfers.py",
         "webui/http_boundary.py",
         "webui/identity.py",
         "webui/operations.py",
