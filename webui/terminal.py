@@ -5,6 +5,7 @@ import json
 import time
 from aiohttp import web, WSMsgType
 from .bridge import TelnetDecoder
+from .http_boundary import browser_socket, require_websocket_csrf
 
 
 async def _forward_terminal_output(reader, writer, ws, upstream, decoder):
@@ -42,15 +43,13 @@ async def _forward_browser_input(ws, session, writer, upstream):
 
 
 async def relay(request, session, upstream, admitted):
-    protocols = {x.strip() for x in request.headers.get('Sec-WebSocket-Protocol', '').split(',')}
-    if 'csrf.' + session.csrf not in protocols:
-        raise web.HTTPForbidden()
+    require_websocket_csrf(request, session.csrf)
     if session.terminal:
         raise web.HTTPConflict(text='A terminal is already open')
     session.terminal = True
     writer = None
     task = None
-    ws = web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=16384)
+    ws = browser_socket(max_msg_size=16384)
     session.terminal_ws = ws
     try:
         reader, writer = await asyncio.wait_for(

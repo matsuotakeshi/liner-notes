@@ -19,7 +19,7 @@ from .conversations import ConversationRoutes
 from .dialogue import DialogueRoutes
 from .downloads import DownloadRoutes
 from .form_routes import FormRoutes
-from .http_boundary import HttpBoundary, SiteFiles
+from .http_boundary import HttpBoundary, SiteFiles, browser_socket, require_websocket_csrf
 from .identity import SessionIdentity
 from .link_control import LinkControl
 from .presentation import Presentation
@@ -392,15 +392,11 @@ class BrowserSessions:
 
     async def events(self, request):
         session = self.current(request)
-        protocols = {
-            part.strip() for part in request.headers.get('Sec-WebSocket-Protocol', '').split(',')
-        }
-        if 'csrf.' + session.csrf not in protocols:
-            raise web.HTTPForbidden()
+        require_websocket_csrf(request, session.csrf)
         ident = request.cookies.get(self.identity.cookie, '')
         if session.event_streams >= MAX_EVENT_STREAMS:
             raise web.HTTPTooManyRequests(text='Notification stream limit reached')
-        ws = web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=4096)
+        ws = browser_socket(max_msg_size=4096)
         session.event_streams += 1
         try:
             await ws.prepare(request)

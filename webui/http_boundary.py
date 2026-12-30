@@ -24,6 +24,19 @@ async def object_body(request):
     return value
 
 
+def require_websocket_csrf(request, csrf):
+    protocols = {
+        part.strip() for part in request.headers.get('Sec-WebSocket-Protocol', '').split(',')
+    }
+    if 'csrf.' + csrf not in protocols:
+        raise web.HTTPForbidden()
+
+
+def browser_socket(*, max_msg_size):
+    # Only negotiate the application protocol, never the CSRF proof.
+    return web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=max_msg_size)
+
+
 class HttpBoundary:
     """Validate one site's settings before accepting any browser requests."""
 
