@@ -34,7 +34,9 @@ def require_websocket_csrf(request, csrf):
 
 def browser_socket(*, max_msg_size):
     # Only negotiate the application protocol, never the CSRF proof.
-    return web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=max_msg_size)
+    return web.WebSocketResponse(
+        protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=max_msg_size
+    )
 
 
 class HttpBoundary:
