@@ -270,9 +270,7 @@ class TransferJournal:
         # lrzsz adds a session summary after multi-file transfers.
         # Accept it only when the completed count matches exactly.
         if expected_files > 1:
-            marker = (
-                ' proto=' + self.protocol + ' files_ok=' + str(expected_files) + ' '
-            ).encode()
+            marker = (' proto=' + self.protocol + ' files_ok=' + str(expected_files) + ' ').encode()
             if (
                 len(rows) != expected_files + 1
                 or marker not in rows[-1]
@@ -281,9 +279,7 @@ class TransferJournal:
                 raise TransferFailure('Incomplete ZMODEM batch summary')
             rows = rows[:-1]
         if len(rows) != expected_files or any(
-            self.file_marker not in row
-            or not self._successful(row)
-            for row in rows
+            self.file_marker not in row or not self._successful(row) for row in rows
         ):
             raise TransferFailure('All expected ZMODEM files must complete')
 
@@ -369,9 +365,7 @@ class ZmodemProcess:
             now = time.monotonic()
             if receive:
                 (staged_files if expected_files == 0 else staged_file)(directory)
-                sizes = tuple(
-                    sorted((p.name, p.stat().st_size) for p in directory.iterdir())
-                )
+                sizes = tuple(sorted((p.name, p.stat().st_size) for p in directory.iterdir()))
                 if sizes != received_sizes:
                     received_sizes = sizes
                     last_progress = now
@@ -468,8 +462,13 @@ class ZmodemProcess:
                 )
                 relay = TransferRelay(proc, input_fd, output_fd)
                 self._monitor(
-                    relay, journal, directory, authorize,
-                    started=started, receive=receive, expected_files=expected_files,
+                    relay,
+                    journal,
+                    directory,
+                    authorize,
+                    started=started,
+                    receive=receive,
+                    expected_files=expected_files,
                 )
                 if proc.returncode:
                     raise TransferFailure('ZMODEM peer cancelled or transfer failed')
