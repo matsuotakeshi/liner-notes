@@ -98,9 +98,7 @@ def check_group_revocation(server, admin, bob, member_path):
         auth(duplicate, 'admin')
         assert cmd(admin, 'GROUPMOVE 100 99 CONFIRM') == b'GROUP MOVED'
         assert bob.line() == b'ERR session revoked'  # even a member outside the source group
-        assert (
-            duplicate.line() == b'ERR session revoked'
-        )  # only the issuing connection survives
+        assert duplicate.line() == b'ERR session revoked'  # only the issuing connection survives
         assert cmd(admin, 'RIGHTS').startswith(b'RIGHTS 1 ')
         unchanged = member_path.stat().st_size
         assert (
@@ -200,7 +198,9 @@ def check_partial_profile_write(saved, resource, binary, board, server_options, 
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
-    server = Server(binary, board, **server_options, preexec_fn=partial_write, options=['--user-log', '-'])
+    server = Server(
+        binary, board, **server_options, preexec_fn=partial_write, options=['--user-log', '-']
+    )
     client = Client(server.port)
     try:
         auth(client, 'alice')
@@ -222,7 +222,9 @@ def check_profile_journal(binary, board, member_path, server_options):
     profile.rename(backup)
 
     def rejects():
-        r = subprocess.run([binary, '0', str(board), str(member_path)], capture_output=True, timeout=8)
+        r = subprocess.run(
+            [binary, '0', str(board), str(member_path)], capture_output=True, timeout=8
+        )
         assert r.returncode and b'LISTEN' not in r.stdout, (r.returncode, r.stdout, r.stderr)
 
     rejects()
@@ -234,7 +236,9 @@ def check_profile_journal(binary, board, member_path, server_options):
     if os.name == 'posix':
         import fault_io as resource
 
-        check_partial_profile_write(saved, resource, binary, board, server_options, profile, rejects)
+        check_partial_profile_write(
+            saved, resource, binary, board, server_options, profile, rejects
+        )
 
 
 def run(binary, ctl):

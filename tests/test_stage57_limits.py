@@ -208,12 +208,8 @@ def check_upper_attachment(binary, board, users, catalog):
 
 
 def check_deleted_id_not_reused(ctl, vault, source):
-    subprocess.run(
-        [ctl, 'delete', str(vault), '2000', 'CONFIRM'], check=True, capture_output=True
-    )
-    denied = subprocess.run(
-        [ctl, 'import', str(vault), str(source), 'x', ''], capture_output=True
-    )
+    subprocess.run([ctl, 'delete', str(vault), '2000', 'CONFIRM'], check=True, capture_output=True)
+    denied = subprocess.run([ctl, 'import', str(vault), str(source), 'x', ''], capture_output=True)
     assert denied.returncode != 0
 
 
