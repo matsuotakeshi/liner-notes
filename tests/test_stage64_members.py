@@ -23,7 +23,9 @@ def prepare_maximum_accounts(binary, generator, station):
     finally:
         client.close()
         server.close()
-    subprocess.run([generator, str(station / 'seed'), str(station / 'members'), '999999'], check=True)
+    subprocess.run(
+        [generator, str(station / 'seed'), str(station / 'members'), '999999'], check=True
+    )
     (station / 'admins').write_text('1\n')
     return baseline
 

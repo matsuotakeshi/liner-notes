@@ -27,9 +27,9 @@ def check_door_access(guest, alice, station):
     assert cmd(guest, 'GAMES') == b'ERR login required'
     auth(alice, 'alice', True)
     listing = rows(alice, 'GAMES', b'END GAMES')
-    assert any(b'GAME 1 ' in x for x in listing) and not any(
-        b'GAME 2 ' in x for x in listing
-    ), listing
+    assert any(b'GAME 1 ' in x for x in listing) and not any(b'GAME 2 ' in x for x in listing), (
+        listing
+    )
     assert listing == [
         b'GAMES',
         b'GAME 1 10 Test game',
