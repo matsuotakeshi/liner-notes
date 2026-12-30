@@ -5,10 +5,8 @@ from contextlib import ExitStack, suppress
 import json
 import os
 from pathlib import Path
-import select
 import signal
 import socket
-import stat
 import sys
 import time
 
@@ -21,39 +19,7 @@ from door_solaris_service import serve_launch
 SMF_FMRI = "svc:/application/liner-notes-door-isolation:default"
 
 
-def read_policy(path):
-    path = secure_path(path, 0)
-    if path.stat().st_size > 65536:
-        raise ValueError("Solaris Door policy size")
-    policy = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(policy, dict) or set(policy) != {
-        "bbs_uid",
-        "socket",
-        "socket_gid",
-        "broker_config",
-        "state_dir",
-        "slots",
-    }:
-        raise ValueError("Solaris Door policy fields")
-
-    broker = broker_configuration(policy["broker_config"])
-    if positive(policy["bbs_uid"], 2**31 - 1) != broker["bbs_uid"]:
-        raise ValueError("Solaris Door BBS identity")
-    positive(policy["socket_gid"], 2**31 - 1)
-    endpoint = Path(policy["socket"])
-    if (
-        str(endpoint) != policy["socket"]
-        or ".." in endpoint.parts
-        or endpoint.name in ("", ".")
-        or len(os.fsencode(endpoint)) >= 100
-        or endpoint == Path(broker["socket"])
-    ):
-        raise ValueError("Solaris Door socket")
-    secure_path(endpoint.parent, 0, directory=True)
-    state = secure_path(policy["state_dir"], 0, directory=True)
-    if state.stat().st_mode & 0o077:
-        raise ValueError("Solaris Door state permissions")
-
+def _validate_slots(policy, broker, endpoint, state):
     slots = policy["slots"]
     if not isinstance(slots, list) or not 1 <= len(slots) <= 128:
         raise ValueError("Solaris Door slot count")
@@ -100,6 +66,43 @@ def read_policy(path):
         raise ValueError("Solaris Door helper must live outside every execution root")
     if used != set(broker["door_uids"]):
         raise ValueError("Solaris Door Broker slot identities")
+
+
+def read_policy(path):
+    path = secure_path(path, 0)
+    if path.stat().st_size > 65536:
+        raise ValueError("Solaris Door policy size")
+    policy = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(policy, dict) or set(policy) != {
+        "bbs_uid",
+        "socket",
+        "socket_gid",
+        "broker_config",
+        "state_dir",
+        "slots",
+    }:
+        raise ValueError("Solaris Door policy fields")
+
+    broker = broker_configuration(policy["broker_config"])
+    if positive(policy["bbs_uid"], 2**31 - 1) != broker["bbs_uid"]:
+        raise ValueError("Solaris Door BBS identity")
+    positive(policy["socket_gid"], 2**31 - 1)
+    endpoint = Path(policy["socket"])
+    if (
+        str(endpoint) != policy["socket"]
+        or ".." in endpoint.parts
+        or endpoint.name in ("", ".")
+        or len(os.fsencode(endpoint)) >= 100
+        or endpoint == Path(broker["socket"])
+    ):
+        raise ValueError("Solaris Door socket")
+    secure_path(endpoint.parent, 0, directory=True)
+    state = secure_path(policy["state_dir"], 0, directory=True)
+    if state.stat().st_mode & 0o077:
+        raise ValueError("Solaris Door state permissions")
+
+    # Validate the entire set before exposing Broker fields to the launcher.
+    _validate_slots(policy, broker, endpoint, state)
     policy["broker_uid"] = broker["broker_uid"]
     policy["broker_socket"] = broker["socket"]
     return policy
