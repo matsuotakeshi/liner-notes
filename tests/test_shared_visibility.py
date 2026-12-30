@@ -26,6 +26,201 @@ from webui.app import create_app
 from test_board import Server
 
 
+def start_moderated_station(binary, directory):
+    return Server(
+        binary,
+        directory / 'notes',
+        members=directory / 'members',
+        catalog=directory / 'catalog',
+        admins=directory / 'admins',
+        telnet=True,
+        options=['--link-accounts', str(directory / 'accounts')],
+    )
+
+
+def start_joining_station(binary, directory, source):
+    return Server(
+        binary,
+        directory / 'notes',
+        members=directory / 'members',
+        catalog=source / 'catalog',
+        telnet=True,
+        options=['--link-accounts', str(directory / 'accounts')],
+    )
+
+
+async def seed_mixed_origin_tree(post, sync, ring, star):
+    assert await post(0, 'needle-root') == 1
+    await sync(ring)
+    assert await post(1, 'needle-child', 1) == 2
+    await sync(star)
+    assert await post(2, 'needle-grandchild', 2) == 3
+    await sync(ring)
+
+
+async def check_local_moderation(clients, stores, ids, command, sync, star, concealed):
+    for i in range(3):
+        await command(clients[i]['other'], 'WITHDRAW 1 CONFIRM', 'ERR article owner')
+        await command(clients[i]['other'], 'HIDE 1', 'ERR admin required')
+    # Origin-based authority survives a local author rename.
+    await command(clients[1]['admin'], 'AUTHOR 1 2 CONFIRM', 'AUTHOR')
+    for role in ('admin', 'sigop'):
+        await command(clients[1][role], 'WITHDRAW 1 CONFIRM', 'ERR imported article; use HIDE')
+    await command(clients[1]['sigop'], 'HIDE 1', 'HIDDEN SAVED 1')
+    before = (
+        stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
+    )
+    await sync(star)
+    assert (
+        stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
+        == before
+    )
+    await concealed(1, (1, 2, 3))
+
+
+async def restart_moderated_station(binary, directories, clients, cores, servers, connect, concealed):
+    # Persist local-only moderation across an unclean runtime restart.
+    for client in clients[1].values():
+        await client.close()
+    await cores[1].close()
+    servers[1].close(crash=True)
+    d = directories[1]
+    servers[1] = start_moderated_station(binary, d)
+    cores[1] = await Core(
+        dict(port=servers[1].port, login='link', password_file=str(d / 'secret'))
+    ).open()
+    clients[1] = {
+        name: await connect(servers[1], name) for name in ('admin', 'sigop', 'alice', 'other')
+    }
+    await concealed(1, (1, 2, 3))
+
+
+async def check_late_reply(clients, command, post, sync, ring, concealed):
+    for i in (0, 2):
+        assert (
+            response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent']
+            == 2
+        )
+    # A reply arriving below a locally hidden parent must still be stored.
+    assert await post(0, 'needle-late', 3) == 4
+    await sync(ring)
+    await concealed(1, (4,))
+    await command(clients[1]['admin'], 'RESTORE 1', 'RESTORED 1')
+    assert response_data(await command(clients[1]['alice'], 'READ 4'))['article']['parent'] == 3
+
+
+async def check_http_withdrawal(root, servers, clients, command, sync, star, password):
+    # HTTP uses the same core decision, including the administrator view.
+    listener = socket.socket()
+    listener.bind(('127.0.0.1', 0))
+    port = listener.getsockname()[1]
+    origin = f'http://127.0.0.1:{port}'
+    app = create_app(
+        {
+            'web': {
+                'origin': origin,
+                'secure_cookies': False,
+                'spool': str(root / 'spool'),
+                'messages': str(ROOT / 'webui/messages'),
+            },
+            'bbs': {'host': '127.0.0.1', 'port': servers[1].port, 'telnet': True},
+        }
+    )
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.SockSite(runner, listener)
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(
+            cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
+        ) as http:
+            base = f'http://127.0.0.1:{port}/notes/api/'
+
+            async def request(route, payload):
+                async with http.post(base + route, json=payload) as r:
+                    assert r.status == 200, await r.text()
+                    data = await r.json()
+                    http.headers['X-CSRF-Token'] = data['csrf']
+                    return data
+
+            await request('session', {})
+            await request('auth', dict(login='other', password=password))
+            await request('input', dict(line='BOARD 2'))
+            visible = await request('query', dict(kind='read', id=3))
+            assert visible['data']['article']['title'] == 'needle-grandchild'
+            # Withdrawal by inherited origin SIGOP propagates to every node.
+            await command(clients[0]['sigop'], 'WITHDRAW 1 CONFIRM', 'WITHDRAW SAVED 1')
+            await sync(star, reverse=True)
+            for payload in (dict(kind='read', id=3), dict(kind='notes')):
+                result = await request('query', payload)
+                assert 'needle' not in json.dumps(result['data']) and not result['data'].get(
+                    'article'
+                ), result
+            result = await request('input', dict(line='FIND ALL * needle'))
+            assert 'needle-' not in json.dumps(result['data']), result
+    finally:
+        await runner.cleanup()
+
+
+async def check_withdrawal_authority(clients, command, sync, ring, concealed, post):
+    for i in range(3):
+        await concealed(i, (1, 2, 3, 4))
+        await command(clients[i]['admin'], 'RESTORE 1', 'ERR article withdrawn')
+        # A child-local restoration cannot override its withdrawn ancestor.
+        await command(clients[i]['admin'], 'RESTORE 3', 'RESTORED 3')
+        await concealed(i, (3,))
+        await command(clients[i]['admin'], 'INSPECT 3', 'needle-grandchild-body')
+    # Local author and origin administrator retain their own authority.
+    for role in ('alice', 'admin'):
+        number = await post(0, 'withdraw-test-' + role)
+        await sync(ring)
+        await command(clients[0][role], f'WITHDRAW {number} CONFIRM', 'WITHDRAW SAVED')
+        await sync(ring)
+        for i in range(3):
+            await command(clients[i]['other'], f'READ {number}', 'WITHDRAWN')
+
+
+async def prepare_checkpoints(stores, ids, sync, star):
+    # Long-disconnected/new participant: reversed signed checkpoints, old
+    # replay, missing parents, durable deferred events, and local restart.
+    old_events = [
+        json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events')
+    ]
+    foreign = next(e['event'] for e in old_events if e['event']['origin'] == ids[0])
+    try:
+        stores[1].sign(dict(foreign, kind='withdraw', revision=99, title='', body=''))
+    except ValueError as error:
+        assert 'impersonate' in str(error)
+    else:
+        raise AssertionError('receiver signed a forged origin withdrawal')
+    for store in stores:
+        store.make_checkpoints()
+    await sync(star)
+    for store in stores:
+        store.compact()
+    return old_events
+
+
+async def check_parent_mapping(cores, items, ids, board):
+    # Original identities and all four parent relationships survive,
+    # although arrival order may assign different *local* IDs.
+    by_key = {(item['origin'], item['article']): item for item in items}
+    source_items = await cores[0].page(1)
+    from link_bbs import article_key
+
+    source_identity = {
+        item['id']: (ids[0], article_key(ids[0], board, item['id']))
+        if item['origin'] == '-'
+        else (item['origin'], item['article'])
+        for item in source_items
+    }
+    for item in source_items:
+        copied = by_key[source_identity[item['id']]]
+        assert copied['parent'] == (
+            by_key[source_identity[item['parent']]]['id'] if item['parent'] else 0
+        )
+
+
 async def exercise(binary, root):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
@@ -122,15 +317,7 @@ async def exercise(binary, root):
             (d / 'accounts').write_text('2 1\n')
             (d / 'secret').write_text(password + '\n')
             (d / 'secret').chmod(0o600)
-            server = Server(
-                binary,
-                d / 'notes',
-                members=d / 'members',
-                catalog=d / 'catalog',
-                admins=d / 'admins',
-                telnet=True,
-                options=['--link-accounts', str(d / 'accounts')],
-            )
+            server = start_moderated_station(binary, d)
             servers.append(server)
             admin = await connect(server, 'admin')
             await command(admin, 'SIGOP 1 3', 'SIGOP SET')
@@ -151,146 +338,15 @@ async def exercise(binary, root):
                 )
             )
 
-        assert await post(0, 'needle-root') == 1
-        await sync(ring)
-        assert await post(1, 'needle-child', 1) == 2
-        await sync(star)
-        assert await post(2, 'needle-grandchild', 2) == 3
-        await sync(ring)
-        for i in range(3):
-            await command(clients[i]['other'], 'WITHDRAW 1 CONFIRM', 'ERR article owner')
-            await command(clients[i]['other'], 'HIDE 1', 'ERR admin required')
-        # Origin-based authority survives a local author rename.
-        await command(clients[1]['admin'], 'AUTHOR 1 2 CONFIRM', 'AUTHOR')
-        for role in ('admin', 'sigop'):
-            await command(clients[1][role], 'WITHDRAW 1 CONFIRM', 'ERR imported article; use HIDE')
-        await command(clients[1]['sigop'], 'HIDE 1', 'HIDDEN SAVED 1')
-        before = (
-            stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
-        )
-        await sync(star)
-        assert (
-            stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
-            == before
-        )
-        await concealed(1, (1, 2, 3))
-        # Persist local-only moderation across an unclean runtime restart.
-        for client in clients[1].values():
-            await client.close()
-        await cores[1].close()
-        servers[1].close(crash=True)
-        d = directories[1]
-        servers[1] = Server(
-            binary,
-            d / 'notes',
-            members=d / 'members',
-            catalog=d / 'catalog',
-            admins=d / 'admins',
-            telnet=True,
-            options=['--link-accounts', str(d / 'accounts')],
-        )
-        cores[1] = await Core(
-            dict(port=servers[1].port, login='link', password_file=str(d / 'secret'))
-        ).open()
-        clients[1] = {
-            name: await connect(servers[1], name) for name in ('admin', 'sigop', 'alice', 'other')
-        }
-        await concealed(1, (1, 2, 3))
-        for i in (0, 2):
-            assert (
-                response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent']
-                == 2
-            )
-        # A reply arriving below a locally hidden parent must still be stored.
-        assert await post(0, 'needle-late', 3) == 4
-        await sync(ring)
-        await concealed(1, (4,))
-        await command(clients[1]['admin'], 'RESTORE 1', 'RESTORED 1')
-        assert response_data(await command(clients[1]['alice'], 'READ 4'))['article']['parent'] == 3
+        await seed_mixed_origin_tree(post, sync, ring, star)
+        await check_local_moderation(clients, stores, ids, command, sync, star, concealed)
+        await restart_moderated_station(binary, directories, clients, cores, servers, connect, concealed)
+        await check_late_reply(clients, command, post, sync, ring, concealed)
 
-        # HTTP uses the same core decision, including the administrator view.
-        listener = socket.socket()
-        listener.bind(('127.0.0.1', 0))
-        port = listener.getsockname()[1]
-        origin = f'http://127.0.0.1:{port}'
-        app = create_app(
-            {
-                'web': {
-                    'origin': origin,
-                    'secure_cookies': False,
-                    'spool': str(root / 'spool'),
-                    'messages': str(ROOT / 'webui/messages'),
-                },
-                'bbs': {'host': '127.0.0.1', 'port': servers[1].port, 'telnet': True},
-            }
-        )
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.SockSite(runner, listener)
-        await site.start()
-        try:
-            async with aiohttp.ClientSession(
-                cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
-            ) as http:
-                base = f'http://127.0.0.1:{port}/notes/api/'
+        await check_http_withdrawal(root, servers, clients, command, sync, star, password)
+        await check_withdrawal_authority(clients, command, sync, ring, concealed, post)
 
-                async def request(route, payload):
-                    async with http.post(base + route, json=payload) as r:
-                        assert r.status == 200, await r.text()
-                        data = await r.json()
-                        http.headers['X-CSRF-Token'] = data['csrf']
-                        return data
-
-                await request('session', {})
-                await request('auth', dict(login='other', password=password))
-                await request('input', dict(line='BOARD 2'))
-                visible = await request('query', dict(kind='read', id=3))
-                assert visible['data']['article']['title'] == 'needle-grandchild'
-                # Withdrawal by inherited origin SIGOP propagates to every node.
-                await command(clients[0]['sigop'], 'WITHDRAW 1 CONFIRM', 'WITHDRAW SAVED 1')
-                await sync(star, reverse=True)
-                for payload in (dict(kind='read', id=3), dict(kind='notes')):
-                    result = await request('query', payload)
-                    assert 'needle' not in json.dumps(result['data']) and not result['data'].get(
-                        'article'
-                    ), result
-                result = await request('input', dict(line='FIND ALL * needle'))
-                assert 'needle-' not in json.dumps(result['data']), result
-        finally:
-            await runner.cleanup()
-        for i in range(3):
-            await concealed(i, (1, 2, 3, 4))
-            await command(clients[i]['admin'], 'RESTORE 1', 'ERR article withdrawn')
-            # A child-local restoration cannot override its withdrawn ancestor.
-            await command(clients[i]['admin'], 'RESTORE 3', 'RESTORED 3')
-            await concealed(i, (3,))
-            await command(clients[i]['admin'], 'INSPECT 3', 'needle-grandchild-body')
-        # Local author and origin administrator retain their own authority.
-        for role in ('alice', 'admin'):
-            number = await post(0, 'withdraw-test-' + role)
-            await sync(ring)
-            await command(clients[0][role], f'WITHDRAW {number} CONFIRM', 'WITHDRAW SAVED')
-            await sync(ring)
-            for i in range(3):
-                await command(clients[i]['other'], f'READ {number}', 'WITHDRAWN')
-
-        # Long-disconnected/new participant: reversed signed checkpoints, old
-        # replay, missing parents, durable deferred events, and local restart.
-        old_events = [
-            json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events')
-        ]
-        foreign = next(e['event'] for e in old_events if e['event']['origin'] == ids[0])
-        try:
-            stores[1].sign(dict(foreign, kind='withdraw', revision=99, title='', body=''))
-        except ValueError as error:
-            assert 'impersonate' in str(error)
-        else:
-            raise AssertionError('receiver signed a forged origin withdrawal')
-        for store in stores:
-            store.make_checkpoints()
-        await sync(star)
-        for store in stores:
-            store.compact()
+        old_events = await prepare_checkpoints(stores, ids, sync, star)
         d = root / 'new'
         d.mkdir()
         seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
@@ -307,14 +363,7 @@ async def exercise(binary, root):
             origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
         )
         fresh = Store(d / 'link.sqlite', key, new_origins, origins)
-        new_server = Server(
-            binary,
-            d / 'notes',
-            members=d / 'members',
-            catalog=directories[0] / 'catalog',
-            telnet=True,
-            options=['--link-accounts', str(d / 'accounts')],
-        )
+        new_server = start_joining_station(binary, d, directories[0])
         probe = await Core(
             dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
         ).open()
@@ -336,14 +385,7 @@ async def exercise(binary, root):
             new_server.close()
             fresh.close()
             fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
-            new_server = Server(
-                binary,
-                d / 'notes',
-                members=d / 'members',
-                catalog=directories[0] / 'catalog',
-                telnet=True,
-                options=['--link-accounts', str(d / 'accounts')],
-            )
+            new_server = start_joining_station(binary, d, directories[0])
             probe = await Core(
                 dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
             ).open()
@@ -358,23 +400,7 @@ async def exercise(binary, root):
             items = await probe.page(1)
             assert len(items) == 6, items
             assert all(item['state'] != 'LIVE' and not item['title'] for item in items), items
-            # Original identities and all four parent relationships survive,
-            # although arrival order may assign different *local* IDs.
-            by_key = {(item['origin'], item['article']): item for item in items}
-            source_items = await cores[0].page(1)
-            from link_bbs import article_key
-
-            source_identity = {
-                item['id']: (ids[0], article_key(ids[0], board, item['id']))
-                if item['origin'] == '-'
-                else (item['origin'], item['article'])
-                for item in source_items
-            }
-            for item in source_items:
-                copied = by_key[source_identity[item['id']]]
-                assert copied['parent'] == (
-                    by_key[source_identity[item['parent']]]['id'] if item['parent'] else 0
-                )
+            await check_parent_mapping(cores, items, ids, board)
         finally:
             await probe.close()
             new_server.close()
