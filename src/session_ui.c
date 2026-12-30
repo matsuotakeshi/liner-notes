@@ -308,6 +308,20 @@ static int setting_reply(Session *s, const BoardResult *completion, SessionResul
     return 1;
 }
 
+/* A saved setting updates the preference. Only login can trigger a
+ * switch here, and an explicit choice on this connection takes priority. */
+static void remember_ui_choice(Session *s, const BoardResult *completion) {
+    if (completion->auth <= 0 && !completion->feedback.ui_profile_saved) {
+        return;
+    }
+    memcpy(s->ui_binding.preferred, completion->ui_profile, sizeof(s->ui_binding.preferred));
+    s->ui_binding.preferred[UI_PROFILE_NAME_MAX] = 0;
+    if (completion->auth > 0 && !s->ui_binding.explicit_choice) {
+        s->ui_binding.restore_pending = 1;
+        restore_choice(s);
+    }
+}
+
 void session_result(Session *s, const BoardResult *completion, uint64_t now) {
     if (!session_core_matches(&s->core, completion)) {
         return;
@@ -338,14 +352,8 @@ void session_result(Session *s, const BoardResult *completion, uint64_t now) {
     }
     /* Deliver to the current adapter before restoring a saved choice. */
     s->ui_binding.active->result(s, completion, view, now, cancelled);
-    if (view.status == SESSION_RESULT_OK &&
-        (completion->auth > 0 || completion->feedback.ui_profile_saved)) {
-        memcpy(s->ui_binding.preferred, completion->ui_profile, sizeof(s->ui_binding.preferred));
-        s->ui_binding.preferred[UI_PROFILE_NAME_MAX] = 0;
-        if (completion->auth > 0 && !s->ui_binding.explicit_choice) {
-            s->ui_binding.restore_pending = 1;
-            restore_choice(s);
-        }
+    if (view.status == SESSION_RESULT_OK) {
+        remember_ui_choice(s, completion);
     }
 }
 
