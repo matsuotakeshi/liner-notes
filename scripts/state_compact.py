@@ -196,51 +196,30 @@ def moderation_copy(source, members):
     return b'RTMOD001' + b''.join(kept), mapping
 
 
-def extras_copy(source, members, moderation_map=None):
-    ids, deleted = member_states(members)
-    data = source.read_bytes()
-    need(data[:8] == b'RTEXTRA1' and (len(data) - 8) % 512 == 0, 'Invalid extras journal')
-    rows, latest, removed, previous_anchor = [], {}, set(), 0
-    for at in range(8, len(data), 512):
-        row = data[at : at + 512]
-        valid_checksum(row)
-        need(u32(row, 4) == len(rows) + 1 and u32(row, 12) in ids, 'Invalid extras sequence/member')
-        kind, user = chr(row[0]), u32(row, 8)
-        need(kind in 'DATHBROIWK', 'Unknown extras record')
-        length = u32(row, 16)
-        need(
-            row[1] <= 1 and not any(row[2:4]) and (not row[1] or kind in 'DAT') and length <= 320,
-            'Invalid extras header',
-        )
-        text = row[20 : 20 + length]
-        need(not any(c < 32 or c == 127 for c in text), 'Invalid extras text')
-        need(
-            not any(row[i] for i in range(20 + length, 508) if not row[1] or i < 340 or i >= 352),
-            'Invalid extras padding',
-        )
-        if kind not in 'DAT':
-            need(user == u32(row, 12), 'Invalid profile actor')
-            need(kind != 'H' or length <= 80, 'Invalid handle length')
-        else:
-            need(
-                0 < user <= 2147483646
-                and (length == 0 if kind == 'D' else 0 < length <= 80 and user not in removed),
-                'Invalid article change',
-            )
-            if kind == 'D':
-                removed.add(user)
-            anchor = u32(row, 348) if row[1] else 0
-            need(
-                anchor >= previous_anchor and (moderation_map is None or anchor in moderation_map),
-                'Invalid audit ordering',
-            )
-            previous_anchor = anchor
-        latest[kind, user] = len(rows)
-        rows.append(row)
+def _extras_header(row, sequence, ids):
+    valid_checksum(row)
+    need(u32(row, 4) == sequence and u32(row, 12) in ids, 'Invalid extras sequence/member')
+    kind, subject = chr(row[0]), u32(row, 8)
+    need(kind in 'DATHBROIWK', 'Unknown extras record')
+    length = u32(row, 16)
+    need(
+        row[1] <= 1 and not any(row[2:4]) and (not row[1] or kind in 'DAT') and length <= 320,
+        'Invalid extras header',
+    )
+    text = row[20 : 20 + length]
+    need(not any(c < 32 or c == 127 for c in text), 'Invalid extras text')
+    need(
+        not any(row[i] for i in range(20 + length, 508) if not row[1] or i < 340 or i >= 352),
+        'Invalid extras padding',
+    )
+    return kind, subject, length
+
+
+def _encode_extras(rows, latest, deleted, moderation_map):
     kept = []
     for index, row in enumerate(rows):
-        kind, user = chr(row[0]), u32(row, 8)
-        if latest[kind, user] != index or (kind not in 'DAT' and user in deleted):
+        kind, subject = chr(row[0]), u32(row, 8)
+        if latest[kind, subject] != index or (kind not in 'DAT' and subject in deleted):
             continue
         row = bytearray(row[:-4])
         put(row, 4, len(kept) + 1)
@@ -250,6 +229,36 @@ def extras_copy(source, members, moderation_map=None):
             put(row, 348, moderation_map[old])
         kept.append(sealed(row))
     return b'RTEXTRA1' + b''.join(kept)
+
+
+def extras_copy(source, members, moderation_map=None):
+    ids, deleted = member_states(members)
+    data = source.read_bytes()
+    need(data[:8] == b'RTEXTRA1' and (len(data) - 8) % 512 == 0, 'Invalid extras journal')
+    rows, latest, removed, previous_anchor = [], {}, set(), 0
+    for at in range(8, len(data), 512):
+        row = data[at : at + 512]
+        kind, subject, length = _extras_header(row, len(rows) + 1, ids)
+        if kind not in 'DAT':
+            need(subject == u32(row, 12), 'Invalid profile actor')
+            need(kind != 'H' or length <= 80, 'Invalid handle length')
+        else:
+            need(
+                0 < subject <= 2147483646
+                and (length == 0 if kind == 'D' else 0 < length <= 80 and subject not in removed),
+                'Invalid article change',
+            )
+            if kind == 'D':
+                removed.add(subject)
+            anchor = u32(row, 348) if row[1] else 0
+            need(
+                anchor >= previous_anchor and (moderation_map is None or anchor in moderation_map),
+                'Invalid audit ordering',
+            )
+            previous_anchor = anchor
+        latest[kind, subject] = len(rows)
+        rows.append(row)
+    return _encode_extras(rows, latest, deleted, moderation_map)
 
 
 def _validate_sigop(row, ids):
