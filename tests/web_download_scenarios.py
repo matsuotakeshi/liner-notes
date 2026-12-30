@@ -64,7 +64,7 @@ class DownloadScenarios:
         again = await self.client.get(url, headers=headers)
         self.assertEqual(again.status, 404)
         self.assertEqual(
-            [call.args[0] for call in self.bridge.exchange.await_args_list],
+            self.exchange_commands(),
             ['MAIL EXIT', 'MFILEMETA 14', 'MFILEGETBLOCK 14 0', 'MFILEGETBLOCK 14 2'],
         )
 
@@ -156,7 +156,7 @@ class DownloadScenarios:
                     with self.assertRaisesRegex(BridgeError, 'Download ' + error):
                         await route.handler(request)
                 self.assertEqual(
-                    [item.args[0] for item in self.bridge.exchange.await_args_list], commands
+                    self.exchange_commands(), commands
                 )
                 stream.prepare.assert_awaited_once_with(request)
                 stream.write.assert_not_awaited()

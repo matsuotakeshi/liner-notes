@@ -11,6 +11,13 @@ from webui.bbs_transport import Bridge
 
 
 class UploadScenarios:
+    def assert_no_resume_records(self):
+        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+
+    async def assert_no_transfer_progress(self, headers):
+        progress = await self.client.get('/notes/api/progress', headers=headers)
+        self.assertEqual((await progress.json())['transfers'], [])
+
     async def test_upload_headers_fail_before_admission(self):
         headers = await self.upload_headers()
         self.bridge.exchange = AsyncMock()
@@ -33,9 +40,8 @@ class UploadScenarios:
                 )
                 self.assertEqual(response.status, 400)
                 self.assertEqual((await response.json())['error'], 'Invalid request: ' + error)
-        progress = await self.client.get('/notes/api/progress', headers=headers)
-        self.assertEqual((await progress.json())['transfers'], [])
-        self.assertFalse(list(self.spool.glob('upload-*')))
+        await self.assert_no_transfer_progress(headers)
+        self.assert_no_staged_uploads()
         self.bridge.exchange.assert_not_awaited()
 
     async def test_upload_body_mismatch_releases_spool_and_progress(self):
@@ -58,9 +64,8 @@ class UploadScenarios:
                     )
                     self.assertEqual(response.status, 400)
                     self.assertEqual((await response.json())['error'], 'Invalid request: ' + error)
-                progress = await self.client.get('/notes/api/progress', headers=headers)
-                self.assertEqual((await progress.json())['transfers'], [])
-                self.assertFalse(list(self.spool.glob('upload-*')))
+                await self.assert_no_transfer_progress(headers)
+                self.assert_no_staged_uploads()
         self.bridge.exchange.assert_not_awaited()
 
     async def test_upload_resume_rejects_unmatched_or_cancelled_state_before_sending(self):
@@ -93,8 +98,8 @@ class UploadScenarios:
                     (payload['phase'], payload['resume_id'], payload['sent']), ('waiting', 0, 0)
                 )
         self.bridge.exchange.assert_not_awaited()
-        self.assertFalse(list(self.spool.glob('upload-*')))
-        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+        self.assert_no_staged_uploads()
+        self.assert_no_resume_records()
 
     async def test_mail_resume_uses_confirmed_offset_then_recovers_committed_receipt(self):
         headers = {**await self.upload_headers(), 'X-Upload-Resume': '7'}
@@ -111,7 +116,7 @@ class UploadScenarios:
         self.assertEqual(failed.status, 409)
         self.assertEqual((await failed.json())['resume_id'], 7)
         self.assertEqual(
-            [item.args[0] for item in self.bridge.exchange.await_args_list],
+            self.exchange_commands(),
             ['MFILESTATUS 7', 'MFILEPUT 7 2 dGE=', 'MFILEFINISH 7'],
         )
         records = await self.client.get('/notes/api/resumes', headers=headers)
@@ -130,7 +135,7 @@ class UploadScenarios:
         self.bridge.exchange.assert_not_awaited()
         records = await self.client.get('/notes/api/resumes', headers=headers)
         self.assertEqual((await records.json())['uploads'], [])
-        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.assert_no_staged_uploads()
 
     async def test_legacy_resume_requires_the_requested_id(self):
         headers = {**await self.upload_headers(), 'X-Upload-Resume': '7'}
@@ -167,7 +172,7 @@ class UploadScenarios:
                     calls[1].args, (f'{command} 12 0 ' + base64.b64encode(data[:size]).decode(),)
                 )
                 self.assertEqual(calls[2].args, (f'{command} 12 {size} ZW5k',))
-                self.assertFalse(list(self.spool.glob('upload-*')))
+                self.assert_no_staged_uploads()
                 records = await self.client.get('/notes/api/resumes', headers=headers)
                 (record,) = (await records.json())['uploads']
                 self.assertEqual(record['id'], 12)
@@ -194,7 +199,7 @@ class UploadScenarios:
                 phase='verifying',
             ),
         )
-        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.assert_no_staged_uploads()
         records = await self.client.get('/notes/api/resumes', headers=headers)
         self.assertEqual([row['id'] for row in (await records.json())['uploads']], [23])
 
@@ -210,7 +215,7 @@ class UploadScenarios:
                 )
                 self.assertEqual(response.status, 409)
                 self.assertEqual((await response.json())['phase'], 'waiting')
-                self.assertFalse(list(self.spool.glob('upload-*')))
+                self.assert_no_staged_uploads()
         self.bridge.exchange.assert_not_awaited()
 
         digest = hashlib.sha256(b'data').hexdigest()
@@ -227,7 +232,7 @@ class UploadScenarios:
         )
         self.assertEqual(response.status, 200)
         self.assertEqual(
-            [item.args[0] for item in self.bridge.exchange.await_args_list],
+            self.exchange_commands(),
             [
                 f'MFILESTART 4 {digest} bm90ZS50eHQ= -',
                 'MFILEPUTBLOCK 34 0 ZGF0YQ==',
@@ -256,8 +261,8 @@ class UploadScenarios:
             (result['phase'], result['resume_id'], result['error']), ('waiting', 0, 'denied')
         )
         self.assertFalse(self.bridge.lock.locked())
-        self.assertFalse(list(self.spool.glob('upload-*')))
-        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+        self.assert_no_staged_uploads()
+        self.assert_no_resume_records()
 
     async def test_failed_resume_record_write_stops_before_upstream_put(self):
         headers = await self.upload_headers()
@@ -269,8 +274,8 @@ class UploadScenarios:
         self.assertEqual((result['phase'], result['resume_id'], result['sent']), ('sending', 18, 0))
         self.bridge.exchange.assert_awaited_once()
         self.assertFalse(self.bridge.lock.locked())
-        self.assertFalse(list(self.spool.glob('upload-*')))
-        self.assertFalse(list((self.spool / 'resumes').iterdir()))
+        self.assert_no_staged_uploads()
+        self.assert_no_resume_records()
 
     async def check_progress_visibility(self, headers, route, item):
         own = await self.client.get('/notes/api/progress', headers=headers)
@@ -326,8 +331,8 @@ class UploadScenarios:
 
         # Once the locked exchange yields to the next request, cleanup must be visible.
         async with self.bridge.lock:
-            self.assertFalse(list(self.spool.glob('upload-*')))
-            self.assertFalse(list((self.spool / 'resumes').iterdir()))
+            self.assert_no_staged_uploads()
+            self.assert_no_resume_records()
         progress = await self.client.get(route, headers=headers)
         item = await progress.json()
         self.assertTrue(item['done'])
@@ -364,7 +369,7 @@ class UploadScenarios:
                 self.assertEqual(item['result']['resume_id'], ident)
                 self.assertNotIn('private detail', item['result']['error'])
                 self.assertFalse(self.bridge.lock.locked())
-                self.assertFalse(list(self.spool.glob('upload-*')))
+                self.assert_no_staged_uploads()
                 records = await self.client.get('/notes/api/resumes', headers=headers)
                 self.assertIn(ident, [row['id'] for row in (await records.json())['uploads']])
 
@@ -372,8 +377,7 @@ class UploadScenarios:
         self.install_dialogue()
         reply = await self.auth()
         headers = {
-            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
-            'X-CSRF-Token': (await reply.json())['csrf'],
+            **await self.session_headers(reply),
             'X-File-Name': '44GCLnR4dA==',  # あ.txt
         }
         digest = hashlib.sha256(b'data').hexdigest()
@@ -405,7 +409,7 @@ class UploadScenarios:
                 self.assertEqual((await response.json())['id'], 7)
                 prefix = 'MFILE' if kind == 'mail' else 'FILE'
                 self.assertEqual(
-                    [item.args[0] for item in self.bridge.exchange.await_args_list],
+                    self.exchange_commands(),
                     [expected, f'{prefix}PUT 7 0 ZGF0YQ==', f'{prefix}FINISH 7'],
                 )
 
@@ -420,12 +424,10 @@ class UploadScenarios:
         self.install_dialogue()
         reply = await self.auth()
         headers = {
-            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
-            'X-CSRF-Token': (await reply.json())['csrf'],
+            **await self.session_headers(reply),
             'X-File-Name': base64.b64encode(b'note.txt').decode(),
         }
         with patch('webui.app.tempfile.mkstemp', side_effect=OSError('fixture: spool unavailable')):
             failed = await self.client.post('/notes/api/upload', headers=headers, data=b'hello')
         self.assertEqual(failed.status, 500)
-        progress = await self.client.get('/notes/api/progress', headers=headers)
-        self.assertEqual((await progress.json())['transfers'], [])
+        await self.assert_no_transfer_progress(headers)

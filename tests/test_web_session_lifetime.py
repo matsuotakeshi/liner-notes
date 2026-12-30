@@ -81,14 +81,23 @@ class SessionFixture(unittest.IsolatedAsyncioTestCase):
 
         self.bridge.exchange = exchange
 
-    async def member_headers(self):
-        self.install_dialogue()
-        reply = await self.auth()
-        self.assertEqual(reply.status, 200)
+    async def session_headers(self, reply):
         return {
             'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
             'X-CSRF-Token': (await reply.json())['csrf'],
         }
+
+    def exchange_commands(self):
+        return [item.args[0] for item in self.bridge.exchange.await_args_list]
+
+    def assert_no_staged_uploads(self):
+        self.assertFalse(list(self.spool.glob('upload-*')))
+
+    async def member_headers(self):
+        self.install_dialogue()
+        reply = await self.auth()
+        self.assertEqual(reply.status, 200)
+        return await self.session_headers(reply)
 
     async def upload_headers(self):
         return {
@@ -144,7 +153,7 @@ class TestUploadAdmission(SessionFixture):
 
         self.assertEqual([r.status for r in replies], [400, 400])
         self.bridge.exchange.assert_not_awaited()
-        self.assertFalse(list(self.spool.glob('upload-*')))
+        self.assert_no_staged_uploads()
         retry = await self.client.post(route, headers=headers, data=b'12345678')
         self.assertEqual(retry.status, 409)
         self.assertEqual((await retry.json())['error'], 'fixture: refused')
@@ -300,10 +309,7 @@ class TestSessionLifetime(UploadScenarios, DownloadScenarios, SessionFixture):
     async def test_interactive_logout_retires_the_member_connection(self):
         self.install_dialogue()
         reply = await self.auth()
-        headers = {
-            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
-            'X-CSRF-Token': (await reply.json())['csrf'],
-        }
+        headers = await self.session_headers(reply)
 
         async def sign_out(command):
             self.assertEqual(command, 'LOGOUT')
