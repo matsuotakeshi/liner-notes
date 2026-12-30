@@ -2277,12 +2277,7 @@ async function conferencePage(topic = false) {
   if (topic || roomSelector.value) await load(false);
 }
 
-async function gatherPage(cursor = 0) {
-  if (!state.user) {
-    actionPage('gather');
-    return;
-  }
-  const r = await api('gather', { cursor });
+function gatherForm() {
   const form = el(
     'form',
     {},
@@ -2308,43 +2303,51 @@ async function gatherPage(cursor = 0) {
       submit.disabled = false;
     }
   };
-  if (r.data.gather) {
-    const rows = r.data.gather.map((row) =>
-      el(
-        'article',
-        { class: 'card-pad' },
-        el('strong', {}, row.handle || row.author),
-        el('time', {}, row.date),
-        el('div', { class: 'article-body' }, row.body),
-      ),
-    );
-    main(
-      heading('gather'),
-      card(
-        ...rows,
-        rows.length ? null : empty(),
-        r.data.next ? button(t('more'), () => gatherPage(r.data.next)) : null,
-      ),
-      card(el('div', { class: 'card-pad' }, form)),
-    );
-    return;
-  }
-  const retained = r.text
+  return form;
+}
+
+function gatherHistory(data) {
+  const rows = data.gather.map((row) =>
+    el(
+      'article',
+      { class: 'card-pad' },
+      el('strong', {}, row.handle || row.author),
+      el('time', {}, row.date),
+      el('div', { class: 'article-body' }, row.body),
+    ),
+  );
+  return card(
+    ...rows,
+    rows.length ? null : empty(),
+    data.next ? button(t('more'), () => gatherPage(data.next)) : null,
+  );
+}
+
+function gatherText(text) {
+  const retained = text
     .replace(/^Gather world\r\n/, '')
     .replace(/GATHER END NEXT \d+\r\n$/, '')
     .trim();
-  main(
-    heading('gather'),
-    card(
-      el(
-        'div',
-        { class: 'card-pad' },
-        retained ? el('pre', { class: 'article-body' }, retained) : empty(),
-      ),
+  return card(
+    el(
+      'div',
+      { class: 'card-pad' },
+      retained ? el('pre', { class: 'article-body' }, retained) : empty(),
     ),
-    card(el('div', { class: 'card-pad' }, form)),
   );
-  dialogue(r.text);
+}
+
+async function gatherPage(cursor = 0) {
+  if (!state.user) {
+    actionPage('gather');
+    return;
+  }
+  const r = await api('gather', { cursor });
+  const form = gatherForm();
+  const typed = r.data.gather;
+  const historyCard = typed ? gatherHistory(r.data) : gatherText(r.text);
+  main(heading('gather'), historyCard, card(el('div', { class: 'card-pad' }, form)));
+  if (!typed) dialogue(r.text);
 }
 
 const profileFields = [
