@@ -214,6 +214,49 @@ async def _reply_parent(core, node, board, parent_id):
     }
 
 
+def _publish_local_revision(store, board, key, item, previous, parent):
+    """Record accepted events before updating the local article mapping."""
+    tombstone = not previous and item['state'] == 'WITHDRAWN'
+    if not previous:
+        kind = 'post'
+        revision = 1
+        if tombstone:
+            item = dict(item, title='Withdrawn', body='[Article withdrawn at origin]\r\n')
+    elif item['state'] == 'WITHDRAWN':
+        kind = 'withdraw'
+        revision = previous['revision'] + 1
+    elif item['title'] != previous['title']:
+        kind = 'title'
+        revision = previous['revision'] + 1
+    else:
+        return 0
+    event = dict(
+        version=1,
+        origin=store.node,
+        board=board,
+        article=key,
+        parent=parent,
+        revision=revision,
+        kind=kind,
+        author=previous['author'] if previous else item['author'],
+        created=item['created'],
+        title='' if kind == 'withdraw' else item['title'],
+        body=item['body'] if kind == 'post' else '',
+    )
+    count = store.accept(store.sign(event))
+    if tombstone:
+        count += store.accept(
+            store.sign(dict(event, kind='withdraw', revision=2, title='', body=''))
+        )
+        revision = 2
+    with store.db:
+        store.db.execute(
+            'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO UPDATE SET revision=excluded.revision,title=excluded.title,withdrawn=excluded.withdrawn',
+            (board, item['id'], key, revision, item['title'], kind == 'withdraw' or tombstone),
+        )
+    return count
+
+
 async def export_board(store, core, board, local, budget=128):
     if type(budget) is not int or not 1 <= budget <= 8192:
         raise ValueError('Invalid scan budget')
@@ -243,44 +286,7 @@ async def export_board(store, core, board, local, budget=128):
         if item is None:
             continue
         parent = await _reply_parent(core, store.node, board, item['parent'])
-        tombstone = not previous and item['state'] == 'WITHDRAWN'
-        if not previous:
-            kind = 'post'
-            revision = 1
-            if tombstone:
-                item = dict(item, title='Withdrawn', body='[Article withdrawn at origin]\r\n')
-        elif item['state'] == 'WITHDRAWN':
-            kind = 'withdraw'
-            revision = previous['revision'] + 1
-        elif item['title'] != previous['title']:
-            kind = 'title'
-            revision = previous['revision'] + 1
-        else:
-            continue
-        event = dict(
-            version=1,
-            origin=store.node,
-            board=board,
-            article=key,
-            parent=parent,
-            revision=revision,
-            kind=kind,
-            author=previous['author'] if previous else item['author'],
-            created=item['created'],
-            title='' if kind == 'withdraw' else item['title'],
-            body=item['body'] if kind == 'post' else '',
-        )
-        count += store.accept(store.sign(event))
-        if tombstone:
-            count += store.accept(
-                store.sign(dict(event, kind='withdraw', revision=2, title='', body=''))
-            )
-            revision = 2
-        with store.db:
-            store.db.execute(
-                'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO UPDATE SET revision=excluded.revision,title=excluded.title,withdrawn=excluded.withdrawn',
-                (board, item['id'], key, revision, item['title'], kind == 'withdraw' or tombstone),
-            )
+        count += _publish_local_revision(store, board, key, item, previous, parent)
     with store.db:
         store.db.execute(
             'INSERT INTO scans VALUES(?,?) ON CONFLICT(board) DO UPDATE SET next_id=excluded.next_id',
