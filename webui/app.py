@@ -106,6 +106,19 @@ class UploadProgress:
     owner: WebSession
     status: dict
 
+    @staticmethod
+    def initial_status(metadata, total, private):
+        return {
+            'name': metadata.name,
+            'kind': 'mail' if private else 'public',
+            'expected': total,
+            'received': 0,
+            'sent': 0,
+            'done': False,
+            'id': 0,
+            'phase': 'receiving',
+        }
+
     def expired(self):
         return self.status['done'] and time.monotonic() - self.status.get('completed', 0) > 1800
 
@@ -209,26 +222,21 @@ class UploadManager:
         if sum(not t.status['done'] and t.owner is session for t in self.entries.values()) >= 2:
             raise BridgeError('Two uploads are already active')
 
-    async def receive(self, request, session, metadata, private):
-        """Reserve capacity before yielding. Registration owns the file only after a full read."""
-        total = request.content_length
+    def _check_capacity(self, total):
+        """Count bytes already on disk and outstanding reservations across sessions."""
         if total is None or not 0 <= total <= self.upload_limit:
             raise web.HTTPRequestEntityTooLarge(max_size=self.upload_limit, actual_size=total or 0)
         used = sum(x.stat().st_size for x in self.spool.iterdir() if x.is_file())
         reserved = sum(t.reserved_bytes() for t in self.entries.values())
         if used + reserved + total > self.spool_limit:
             raise BridgeError('Web transfer spool capacity reached')
+
+    async def receive(self, request, session, metadata, private):
+        """Reserve capacity before yielding. Registration owns the file only after a full read."""
+        total = request.content_length
+        self._check_capacity(total)
         token = secrets.token_urlsafe(24)
-        status = {
-            'name': metadata.name,
-            'kind': 'mail' if private else 'public',
-            'expected': total,
-            'received': 0,
-            'sent': 0,
-            'done': False,
-            'id': 0,
-            'phase': 'receiving',
-        }
+        status = UploadProgress.initial_status(metadata, total, private)
         digest = hashlib.sha256()
         fd, temp = tempfile.mkstemp(prefix='upload-', dir=self.spool)
         entry = UploadProgress(session, status)
