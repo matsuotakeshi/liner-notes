@@ -157,7 +157,9 @@ def check_registration_and_resume(binary, board, members, admins, expected):
         '--registration-form',
         'detailed',
     ]
-    server = Server(binary, board, members=members, admins=admins, language='en', options=registration_options)
+    server = Server(
+        binary, board, members=members, admins=admins, language='en', options=registration_options
+    )
     admin = Client(server.port)
     applicant = Client(server.port)
     try:
