@@ -199,6 +199,45 @@ def details(work):
     return row, saved
 
 
+def _checked_bindings(bindings, report):
+    chosen = {}
+    for binding in bindings:
+        filename, sep, number = binding.rpartition('=')
+        need(
+            sep
+            and number.isdecimal()
+            and 0 < int(number) <= 0x7FFFFFFE
+            and filename not in chosen,
+            'Use unique filename=reservation-ID bindings',
+        )
+        chosen[filename] = int(number)
+    need(set(chosen) <= {f['name'] for f in report['files']}, 'Unknown binding filename')
+    return chosen
+
+
+def _finish_reconciliation(root, work, report, changes, apply, cleanup):
+    all_committed = bool(report['files']) and all(
+        x.get('remote') == 'COMMITTED' for x in report['files']
+    )
+    if cleanup:
+        need(all_committed, 'Cleanup requires every file to be confirmed committed')
+    # Do not modify any receipt until every query and cleanup condition passed.
+    if apply:
+        for state in changes:
+            state.save()
+    report.update(action='reconcile', applied=apply, all_committed=all_committed)
+    if cleanup:
+        if apply:
+            shutil.rmtree(work)
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        report['cleanup_applied'] = apply
+    return report
+
+
 def reconcile(root, name, host, port, user, password, bindings=(), apply=False, cleanup=False):
     """Authenticate as the original owner; query status without beginning uploads."""
     from transfer_connectors import CONNECTORS
@@ -211,18 +250,7 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
         need(saved['received'], 'Wire transfer is not complete; use ZRESUME')
         factory = CONNECTORS.get(identity[3])
         need(factory is not None, 'Unsupported connector')
-        chosen = {}
-        for binding in bindings:
-            filename, sep, number = binding.rpartition('=')
-            need(
-                sep
-                and number.isdecimal()
-                and 0 < int(number) <= 0x7FFFFFFE
-                and filename not in chosen,
-                'Use unique filename=reservation-ID bindings',
-            )
-            chosen[filename] = int(number)
-        need(set(chosen) <= {f['name'] for f in report['files']}, 'Unknown binding filename')
+        chosen = _checked_bindings(bindings, report)
         changes = []
         c = factory(host, port, user, password)
         try:
@@ -266,26 +294,7 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
                     changes.append(state)
         finally:
             c.close()
-        all_committed = bool(report['files']) and all(
-            x.get('remote') == 'COMMITTED' for x in report['files']
-        )
-        if cleanup:
-            need(all_committed, 'Cleanup requires every file to be confirmed committed')
-        # Do not modify any receipt until every query and cleanup condition passed.
-        if apply:
-            for state in changes:
-                state.save()
-        report.update(action='reconcile', applied=apply, all_committed=all_committed)
-        if cleanup:
-            if apply:
-                shutil.rmtree(work)
-                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-            report['cleanup_applied'] = apply
-        return report
+        return _finish_reconciliation(root, work, report, changes, apply, cleanup)
 
 
 def _list_entries(root, action, apply):
