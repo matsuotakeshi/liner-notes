@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "b0bc1c3b6aa8dcc5fd9713adff4f74c0f37d69dfb14e0aca60ff0cf3d11c4601",
+  "Makefile": "d5e540d8533e8844a97674cc155a7ae3fb162cb83d10cd2c9c1f9e3ee3304b90",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -246,7 +246,7 @@
   "src/terminal_pager.c": "ff33d18743b87a966ecefb80de84cbda3cb81a5b58bd09005e5df94654f65cdd",
   "src/terminal_pager.h": "edfa93e295511854fb17d900052dbcf8a5c5120cd1f28879a8e636761ba69581",
   "tests/test_terminal_policy.c": "cb2f90f924f5d7292d8609a8f18b283cfcc25f323d60359fbf1d0e1dc7268043",
-  "src/connector_protocol.c": "eed6aa3b0701dbb81ce07ad1c5fe5b0c67c0ab2bd682e5ab1ccbea1fd66f03d6",
+  "src/connector_protocol.c": "632e37b238c8e88a58e7aed95207802d6d02fd015314f3f5c7bbbbf01885f1ba",
   "src/connector_protocol.h": "62e7ef214648a7329c29dfc4874914b2f8a8c2208cac39d1663f77e33fbf59fe",
   "tests/test_connector_protocol.c": "e0645300d0c4165f3a84dc1c0172ea2196485dcdbbb1d4ece807b87bac944cdc",
   "src/editor_commands.c": "3e941a031a5e7bb2000887d152018890e2b9dcc211457c6587eaa6fecda81ac6",
