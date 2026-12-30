@@ -428,3 +428,26 @@ Windows UCRT64 で変更前・変更後・整形後に以下の既存 10 本と�
 - `test-board-deletions`
 - `test-board-topology-core`
 - `test-link-core`
+
+## ボード情報・監査行・記事下書きの文字列検査（2026-12-30）
+
+基準 `a749abf7`、構造変更 `e2a6c401`。
+
+- 掲示板に入るときの題名、一覧の各行、ボード案内の題名と説明は、格納先に終端まで収まる場合だけコピーする。パスワードを求める段階では題名を取得しない。途中で失敗した場合は従来どおり呼出元に返す行と案内を消去する。
+- 管理記録の操作者名と変更後の投稿者名にも同じ検査を使う。投稿者変更では空の名前を拒否し、設定の記録後に記事へ反映する順番を保った。
+- 下書き保存は一時領域に題名と本文が収まることを確認してから会員側の版照合・保存を呼ぶ。空の題名と欠落した本文は拒否し、空文字の本文は許可する。
+
+Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-article-core`
+- `test-board-wani`
+- `test-board-vs`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-session-core`
+- `test-member-fields`
+- `test-bounded-text`
+- `test-catalog-core`
+- `test-board-topology-core`
+- `test-board-management`
+- `test-board-deletions`
