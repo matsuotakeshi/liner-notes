@@ -44,174 +44,208 @@ def altered(source, target, mutate):
             outgoing.addfile(entry, io.BytesIO(content))
 
 
+def create_backup_source(workspace):
+    root = workspace / 'source'
+    root.mkdir()
+    (root / 'board').write_bytes(b'RTBOARD4')
+    (root / 'members').write_bytes(b'RTMEMB01')
+    (root / 'members.mail').write_bytes(b'LNMAIL01')
+    (root / 'private').mkdir()
+    (root / 'private' / 'empty').mkdir()
+    (root / 'private' / '日本語.bin').write_bytes(bytes(range(256)) * 12345)
+    (root / 'launcher').write_bytes(b'#!/bin/sh\nexit 0\n')
+    os.chmod(root / 'launcher', 0o700)
+    return root
+
+
+def check_exclusive_backup(root, archive, before):
+    rejected(lambda: tool.backup(root, 'board', 'members', root / 'bad.tar.gz'))
+    assert not (root / 'bad.tar.gz').exists()
+    result = tool.backup(root, 'board', 'members', archive)
+    assert result['files'] == 5 and hashes(root) == before
+    assert (
+        tool.inspect_archive(archive)['manifest']['files']['private/日本語.bin']['size']
+        > tool.CHUNK
+    )
+    if os.name == 'posix':
+        assert archive.stat().st_mode & 0o777 == 0o600
+    rejected(lambda: tool.backup(root, 'board', 'members', archive))
+
+
+def check_restore_and_compaction(workspace, root, archive, before):
+    tool.restore(archive, workspace / 'restored')
+    assert hashes(workspace / 'restored') == before
+    assert (workspace / 'restored' / 'private' / 'empty').is_dir()
+    if os.name == 'posix':
+        assert (workspace / 'restored' / 'launcher').stat().st_mode & 0o777 == 0o700
+        assert (workspace / 'restored' / 'private').stat().st_mode & 0o777 == 0o700
+    rejected(lambda: tool.restore(archive, workspace / 'restored'))
+    result = tool.restore(archive, workspace / 'compacted', compact=True)
+    assert len(result['changes']) == 2 and hashes(root) == before
+
+
+def run_maintenance_cli(args):
+    return subprocess.run(
+        [sys.executable, str(ROOT / 'scripts/maintenance.py')] + args,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def check_maintenance_cli(workspace, root, archive, before):
+    for args in [
+        [
+            'backup',
+            '--root',
+            str(root),
+            '--board',
+            'board',
+            '--members',
+            'members',
+            str(workspace / 'cli.tar.gz'),
+        ],
+        ['verify', str(archive)],
+        ['restore', str(archive), str(workspace / 'cli-restored')],
+        ['compact', str(archive), str(workspace / 'cli-compacted')],
+    ]:
+        cli = run_maintenance_cli(args)
+        assert cli.returncode == 0, cli.stderr
+        assert json.loads(cli.stdout)['operation'] == args[0]
+        assert 'manifest' not in json.loads(cli.stdout)
+    cli = run_maintenance_cli(['restore', str(archive), str(root)])
+    assert cli.returncode == 1 and hashes(root) == before
+
+
+def check_failed_compaction(workspace, root, archive, before):
+    rejected(lambda: tool.restore(archive, workspace / 'bad-option', compact=True, keep_days=1))
+    assert not (workspace / 'bad-option').exists()
+    rejected(
+        lambda: tool.restore(
+            archive, workspace / 'bad-log', compact=True, log_paths=['../secret'], keep_days=1
+        )
+    )
+    # Failed compaction leaves a conspicuous marker and keeps archive/original.
+    rejected(
+        lambda: tool.restore(
+            archive, workspace / 'incomplete', compact=True, log_paths=['members'], keep_days=1
+        )
+    )
+    assert (workspace / 'incomplete' / tool.INCOMPLETE).exists()
+    rejected(lambda: tool.backup(workspace / 'incomplete', 'board', 'members', workspace / 'bad.tar.gz'))
+    assert hashes(root) == before
+
+
+def check_invalid_entries(workspace, archive):
+    def corrupt(entry, data):
+        return entry, data + b'corrupt' if entry.name == 'data/board' else data
+
+    altered(archive, workspace / 'corrupt.tar.gz', corrupt)
+    rejected(lambda: tool.restore(workspace / 'corrupt.tar.gz', workspace / 'bad-restore'))
+    assert not (workspace / 'bad-restore').exists()
+
+    def traverse(entry, data):
+        if entry.name == 'data/board':
+            entry.name = 'data/../escape'
+        return entry, data
+
+    altered(archive, workspace / 'traverse.tar.gz', traverse)
+    rejected(lambda: tool.restore(workspace / 'traverse.tar.gz', workspace / 'traversed'))
+    assert not (workspace / 'escape').exists()
+
+    def link(entry, data):
+        if entry.name == 'data/board':
+            entry.type = tarfile.SYMTYPE
+            entry.linkname = '/etc/passwd'
+        return entry, data
+
+    altered(archive, workspace / 'link.tar.gz', link)
+    rejected(lambda: tool.inspect_archive(workspace / 'link.tar.gz'))
+
+    def duplicate(entry, data):
+        if entry.name == 'data/members':
+            entry.name = 'data/board'
+        return entry, data
+
+    altered(archive, workspace / 'duplicate.tar.gz', duplicate)
+    rejected(lambda: tool.inspect_archive(workspace / 'duplicate.tar.gz'))
+
+
+def check_archive_integrity(workspace, archive):
+    raw = archive.read_bytes()
+    for name, data in [
+        ('truncated', raw[:-5]),
+        ('crc', raw[:-8] + bytes([raw[-8] ^ 1]) + raw[-7:]),
+    ]:
+        bad = workspace / (name + '.tar.gz')
+        bad.write_bytes(data)
+        rejected(lambda: tool.inspect_archive(bad))
+
+
+def check_busy_source(workspace, root):
+    # The daemon's fcntl / Windows byte-range lock must be respected.
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            '-c',
+            'import sys,pathlib;sys.path.insert(0,sys.argv[1]);import notes_compact;'
+            'c=notes_compact.locked(pathlib.Path(sys.argv[2]));c.__enter__();'
+            'print("LOCKED",flush=True);sys.stdin.readline();c.__exit__(None,None,None)',
+            str(ROOT / 'scripts'),
+            str(root / 'members'),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout.readline().strip() == 'LOCKED'
+        rejected(lambda: tool.backup(root, 'board', 'members', workspace / 'busy.tar.gz'))
+        assert not (workspace / 'busy.tar.gz').exists()
+    finally:
+        process.communicate('\n', timeout=10)
+
+
+def check_source_changed_during_backup(workspace, root):
+    # A file written after it was copied cannot produce a successful backup.
+    original_add = tarfile.TarFile.addfile
+
+    def changed(archive_obj, entry, fileobj=None):
+        original_add(archive_obj, entry, fileobj)
+        if entry.name == 'data/board':
+            (root / 'board').write_bytes(b'RTBOARD4changed')
+
+    with patch.object(tarfile.TarFile, 'addfile', changed):
+        rejected(lambda: tool.backup(root, 'board', 'members', workspace / 'changed.tar.gz'))
+    assert not (workspace / 'changed.tar.gz').exists()
+    (root / 'board').write_bytes(b'RTBOARD4')
+
+
+def check_source_links(workspace, root):
+    if os.name == 'posix':
+        (root / 'alias').symlink_to(root / 'board')
+        rejected(lambda: tool.backup(root, 'board', 'members', workspace / 'symlink.tar.gz'))
+        (root / 'alias').unlink()
+    os.link(root / 'board', root / 'hardlink')
+    rejected(lambda: tool.backup(root, 'board', 'members', workspace / 'hardlink.tar.gz'))
+
+
 def unit():
     with tempfile.TemporaryDirectory(prefix='maintenance-unit-') as directory:
-        p = Path(directory)
-        root = p / 'source'
-        root.mkdir()
-        (root / 'board').write_bytes(b'RTBOARD4')
-        (root / 'members').write_bytes(b'RTMEMB01')
-        (root / 'members.mail').write_bytes(b'LNMAIL01')
-        (root / 'private').mkdir()
-        (root / 'private' / 'empty').mkdir()
-        (root / 'private' / '日本語.bin').write_bytes(bytes(range(256)) * 12345)
-        (root / 'launcher').write_bytes(b'#!/bin/sh\nexit 0\n')
-        os.chmod(root / 'launcher', 0o700)
-        archive = p / 'backup.tar.gz'
+        workspace = Path(directory)
+        root = create_backup_source(workspace)
+        archive = workspace / 'backup.tar.gz'
         before = hashes(root)
-        rejected(lambda: tool.backup(root, 'board', 'members', root / 'bad.tar.gz'))
-        assert not (root / 'bad.tar.gz').exists()
-        result = tool.backup(root, 'board', 'members', archive)
-        assert result['files'] == 5 and hashes(root) == before
-        assert (
-            tool.inspect_archive(archive)['manifest']['files']['private/日本語.bin']['size']
-            > tool.CHUNK
-        )
-        if os.name == 'posix':
-            assert archive.stat().st_mode & 0o777 == 0o600
-        rejected(lambda: tool.backup(root, 'board', 'members', archive))
-        tool.restore(archive, p / 'restored')
-        assert hashes(p / 'restored') == before
-        assert (p / 'restored' / 'private' / 'empty').is_dir()
-        if os.name == 'posix':
-            assert (p / 'restored' / 'launcher').stat().st_mode & 0o777 == 0o700
-            assert (p / 'restored' / 'private').stat().st_mode & 0o777 == 0o700
-        rejected(lambda: tool.restore(archive, p / 'restored'))
-        result = tool.restore(archive, p / 'compacted', compact=True)
-        assert len(result['changes']) == 2 and hashes(root) == before
-        for args in [
-            [
-                'backup',
-                '--root',
-                str(root),
-                '--board',
-                'board',
-                '--members',
-                'members',
-                str(p / 'cli.tar.gz'),
-            ],
-            ['verify', str(archive)],
-            ['restore', str(archive), str(p / 'cli-restored')],
-            ['compact', str(archive), str(p / 'cli-compacted')],
-        ]:
-            cli = subprocess.run(
-                [sys.executable, str(ROOT / 'scripts/maintenance.py')] + args,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            assert cli.returncode == 0, cli.stderr
-            assert json.loads(cli.stdout)['operation'] == args[0]
-            assert 'manifest' not in json.loads(cli.stdout)
-        cli = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / 'scripts/maintenance.py'),
-                'restore',
-                str(archive),
-                str(root),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert cli.returncode == 1 and hashes(root) == before
-        rejected(lambda: tool.restore(archive, p / 'bad-option', compact=True, keep_days=1))
-        assert not (p / 'bad-option').exists()
-        rejected(
-            lambda: tool.restore(
-                archive, p / 'bad-log', compact=True, log_paths=['../secret'], keep_days=1
-            )
-        )
-        # Failed compaction leaves a conspicuous marker and keeps archive/original.
-        rejected(
-            lambda: tool.restore(
-                archive, p / 'incomplete', compact=True, log_paths=['members'], keep_days=1
-            )
-        )
-        assert (p / 'incomplete' / tool.INCOMPLETE).exists()
-        rejected(lambda: tool.backup(p / 'incomplete', 'board', 'members', p / 'bad.tar.gz'))
-        assert hashes(root) == before
+        check_exclusive_backup(root, archive, before)
+        check_restore_and_compaction(workspace, root, archive, before)
+        check_maintenance_cli(workspace, root, archive, before)
+        check_failed_compaction(workspace, root, archive, before)
 
-        def corrupt(entry, data):
-            return entry, data + b'corrupt' if entry.name == 'data/board' else data
-
-        altered(archive, p / 'corrupt.tar.gz', corrupt)
-        rejected(lambda: tool.restore(p / 'corrupt.tar.gz', p / 'bad-restore'))
-        assert not (p / 'bad-restore').exists()
-
-        def traverse(entry, data):
-            if entry.name == 'data/board':
-                entry.name = 'data/../escape'
-            return entry, data
-
-        altered(archive, p / 'traverse.tar.gz', traverse)
-        rejected(lambda: tool.restore(p / 'traverse.tar.gz', p / 'traversed'))
-        assert not (p / 'escape').exists()
-
-        def link(entry, data):
-            if entry.name == 'data/board':
-                entry.type = tarfile.SYMTYPE
-                entry.linkname = '/etc/passwd'
-            return entry, data
-
-        altered(archive, p / 'link.tar.gz', link)
-        rejected(lambda: tool.inspect_archive(p / 'link.tar.gz'))
-
-        def duplicate(entry, data):
-            if entry.name == 'data/members':
-                entry.name = 'data/board'
-            return entry, data
-
-        altered(archive, p / 'duplicate.tar.gz', duplicate)
-        rejected(lambda: tool.inspect_archive(p / 'duplicate.tar.gz'))
-        raw = archive.read_bytes()
-        for name, data in [
-            ('truncated', raw[:-5]),
-            ('crc', raw[:-8] + bytes([raw[-8] ^ 1]) + raw[-7:]),
-        ]:
-            bad = p / (name + '.tar.gz')
-            bad.write_bytes(data)
-            rejected(lambda: tool.inspect_archive(bad))
-        # The daemon's fcntl / Windows byte-range lock must be respected.
-        process = subprocess.Popen(
-            [
-                sys.executable,
-                '-c',
-                'import sys,pathlib;sys.path.insert(0,sys.argv[1]);import notes_compact;'
-                'c=notes_compact.locked(pathlib.Path(sys.argv[2]));c.__enter__();'
-                'print("LOCKED",flush=True);sys.stdin.readline();c.__exit__(None,None,None)',
-                str(ROOT / 'scripts'),
-                str(root / 'members'),
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        try:
-            assert process.stdout.readline().strip() == 'LOCKED'
-            rejected(lambda: tool.backup(root, 'board', 'members', p / 'busy.tar.gz'))
-            assert not (p / 'busy.tar.gz').exists()
-        finally:
-            process.communicate('\n', timeout=10)
-        # A file written after it was copied cannot produce a successful backup.
-        original_add = tarfile.TarFile.addfile
-
-        def changed(archive_obj, entry, fileobj=None):
-            original_add(archive_obj, entry, fileobj)
-            if entry.name == 'data/board':
-                (root / 'board').write_bytes(b'RTBOARD4changed')
-
-        with patch.object(tarfile.TarFile, 'addfile', changed):
-            rejected(lambda: tool.backup(root, 'board', 'members', p / 'changed.tar.gz'))
-        assert not (p / 'changed.tar.gz').exists()
-        (root / 'board').write_bytes(b'RTBOARD4')
-        if os.name == 'posix':
-            (root / 'alias').symlink_to(root / 'board')
-            rejected(lambda: tool.backup(root, 'board', 'members', p / 'symlink.tar.gz'))
-            (root / 'alias').unlink()
-        os.link(root / 'board', root / 'hardlink')
-        rejected(lambda: tool.backup(root, 'board', 'members', p / 'hardlink.tar.gz'))
+        check_invalid_entries(workspace, archive)
+        check_archive_integrity(workspace, archive)
+        check_busy_source(workspace, root)
+        check_source_changed_during_backup(workspace, root)
+        check_source_links(workspace, root)
         print(
             'PASS maintenance: hashes, corruption/truncation/CRC, traversal, links, locks, changed source, exclusive output, copy-only failures'
         )
