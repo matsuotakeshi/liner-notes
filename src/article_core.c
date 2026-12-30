@@ -146,6 +146,32 @@ ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
     return ARTICLE_OK;
 }
 
+/* Called only for a visible or explicitly inspected article. Header requests
+ * validate the stored size but never fetch a body. */
+static ArticleOutcome read_visible_article(const ArticleMetadata *article, int hidden,
+                                           int header_only, ArticleView *out, char *body,
+                                           size_t capacity) {
+    if (article->body_size > CONTENT_BODY) {
+        return ARTICLE_STORAGE;
+    }
+    if (!header_only) {
+        if (!body || capacity <= article->body_size) {
+            return ARTICLE_BUFFER_TOO_SMALL;
+        }
+        if (!article_repository_body(out->id, body, capacity)) {
+            return ARTICLE_STORAGE;
+        }
+    }
+    out->state = ARTICLE_VISIBLE;
+    out->inspected_hidden = hidden;
+    out->root = article->root;
+    out->created = article->created;
+    out->body_size = article->body_size;
+    memcpy(out->author, article->author, sizeof(out->author));
+    memcpy(out->title, article->title, sizeof(out->title));
+    return ARTICLE_OK;
+}
+
 static ArticleOutcome read_article(const ArticleActor *actor, uint32_t id, int inspect,
                                    uint32_t header_board, ArticleView *out, char *body,
                                    size_t capacity) {
@@ -177,25 +203,7 @@ static ArticleOutcome read_article(const ArticleActor *actor, uint32_t id, int i
         out->state = ARTICLE_CONCEALED;
         return ARTICLE_OK;
     }
-    if (article.body_size > CONTENT_BODY) {
-        return ARTICLE_STORAGE;
-    }
-    if (!header_board) {
-        if (!body || capacity <= article.body_size) {
-            return ARTICLE_BUFFER_TOO_SMALL;
-        }
-        if (!article_repository_body(id, body, capacity)) {
-            return ARTICLE_STORAGE;
-        }
-    }
-    out->state = ARTICLE_VISIBLE;
-    out->inspected_hidden = hidden;
-    out->root = article.root;
-    out->created = article.created;
-    out->body_size = article.body_size;
-    memcpy(out->author, article.author, sizeof(out->author));
-    memcpy(out->title, article.title, sizeof(out->title));
-    return ARTICLE_OK;
+    return read_visible_article(&article, hidden, header_board != 0, out, body, capacity);
 }
 
 ArticleOutcome article_header(const ArticleActor *actor, uint32_t board, uint32_t id,
