@@ -358,7 +358,7 @@
   "src/storage_normalized.inc": "d1b30681ae320cfed7d746d9d3d92db31e2af442b3d833082536acc63b60e01d",
   "src/storage_normalized_fields.inc": "bf7e90e7674363101f0fb631b077dbb4d77beda6977ce5660cd7ba1d817083f9",
   "src/storage_vault.inc": "68c8c0b4380b57a06348be03436b1c12dcb0be10a666c4ff4911b2d0f9a338a6",
-  "scripts/normalized_fields.py": "fa6b39a8727cdf4273ffdfdb10bf62059d118e773f95c20405e9efb6e715b7ab",
+  "scripts/normalized_fields.py": "f4bf1c4c23c82f019c81c690e071273ecf3ad37b8effd35904164eb91b2e9fde",
   "scripts/structured_db.py": "39ad5d13f77228b3d2a491fc67252f9d1de917802ba7d36f7231184d5671817c",
   "scripts/database_tools.py": "e0d4863fb92e4ea70026cf84efc09bd32e15f195c9d4609b38c68e7802c7b2b2",
   "help/en/adminstorage.txt": "ced73fe9634e4e55c7750f59aa7d06c038a8ee87bcc3568154055a7779c06522",
