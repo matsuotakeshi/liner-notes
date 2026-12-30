@@ -80,6 +80,11 @@ def fixture(root, platform, source_sha=SHA, product_version="0.74"):
     return folder
 
 
+def prepare_base_packages(root):
+    for platform in SPECS:
+        fixture(root, platform)
+
+
 class ReleaseSetTests(unittest.TestCase):
     def prepare_reuse_inputs(self, debian, older):
         proof = {
@@ -358,8 +363,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_apparmor_must_match_debian_version_source_and_checksums(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             self.assertNotIn(APPARMOR_PLATFORM, verify_set(root, SHA)["components"])
             with self.assertRaisesRegex(ValueError, "Missing or unsafe AppArmor"):
                 verify_set(root, SHA, require_apparmor=True)
@@ -399,8 +403,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_solaris_optional_and_required_receipt(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             self.assertNotIn(SOLARIS_PLATFORM, verify_set(root, SHA)["components"])
             with self.assertRaisesRegex(ValueError, "Solaris IPS candidate directory"):
                 verify_set(root, SHA, require_solaris=True)
@@ -617,8 +620,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_optional_policy_missing_is_not_verified_and_required_is_rejected(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             self.assertEqual(verify_set(root, SHA)["components"], {})
             with self.assertRaisesRegex(ValueError, "Required SELinux"):
                 verify_set(root, SHA, require_selinux=True)
@@ -649,8 +651,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_optional_policy_keeps_its_own_version_and_exact_sha(self, query):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             folder = self.optional_fixture(root)
             result = verify_set(root, SHA, require_selinux=True)
             self.assertEqual(result["version"], "0.74")
@@ -677,8 +678,7 @@ class ReleaseSetTests(unittest.TestCase):
         for tampering in ("hash", "build", "version", "missing"):
             with self.subTest(tampering=tampering), tempfile.TemporaryDirectory() as path:
                 root = Path(path)
-                for platform in SPECS:
-                    fixture(root, platform)
+                prepare_base_packages(root)
                 folder = self.optional_fixture(root)
                 if tampering == "hash":
                     next(folder.glob("*.rpm")).write_bytes(b"changed")
@@ -697,8 +697,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_valid_three_os_release_set(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             result = verify_set(root, SHA)
             self.assertEqual(result["version"], "0.74")
             self.assertEqual(set(result["platforms"]), set(SPECS))
@@ -729,8 +728,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_tampering_and_missing_platform(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             (root / "freebsd15" / "liner-notes-0.74.pkg").write_bytes(b"modified")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
@@ -744,8 +742,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_reject_malformed_or_duplicate_build_info_keys(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             info = root / "freebsd15" / "BUILD-INFO.txt"
             valid = info.read_text(encoding="utf-8")
             for bad in (
@@ -764,8 +761,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_reject_mismatched_base_versions(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             folder = root / "freebsd15"
             import json
 
@@ -779,8 +775,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_reject_bad_build_commit(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             (root / "rocky10" / "BUILD-INFO.txt").write_text("source_sha=" + "b" * 40 + "\n")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
@@ -788,8 +783,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_checksum_and_version_mismatch(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             (root / "debian13" / "SHA256SUMS").write_text("not-a-hash\n")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
