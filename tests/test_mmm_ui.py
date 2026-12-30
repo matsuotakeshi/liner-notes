@@ -120,9 +120,7 @@ def check_draft_resume(mmm):
     mmm.cmd(".", b"Editor>> ")
     assert b"draft saved" in mmm.cmd("s", b"Editor>> ")
     mmm.cmd("q", NOTES)
-    assert b"draft text" in mmm.cmd("draft resume", b"Editor>> ") + mmm.cmd(
-        "p", b"Editor>> "
-    )
+    assert b"draft text" in mmm.cmd("draft resume", b"Editor>> ") + mmm.cmd("p", b"Editor>> ")
     mmm.cmd("q", NOTES)
     assert b"draft removed" in mmm.cmd("draft drop confirm", NOTES)
 
@@ -131,9 +129,7 @@ def check_raw_view(legacy):
     legacy.send(b"RAW\r\n")
     legacy.until(b"\r\nRAW\r\n")
     token = "a" * 64
-    assert b"CONNECTOR READY 1" in legacy.cmd(
-        "CONNECTOR OPEN " + token, b"CONNECTOR READY 1\r\n"
-    )
+    assert b"CONNECTOR READY 1" in legacy.cmd("CONNECTOR OPEN " + token, b"CONNECTOR READY 1\r\n")
     assert b"ERR login required" in legacy.cmd("READ 1", b"ERR login required\r\n")
     legacy.cmd("LOGIN reader", b"PASSWORD\r\n")
     legacy.send(b"test-secret-789\r\n")
