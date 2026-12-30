@@ -78,7 +78,9 @@ async def check_local_moderation(clients, stores, ids, command, sync, star, conc
     await concealed(1, (1, 2, 3))
 
 
-async def restart_moderated_station(binary, directories, clients, cores, servers, connect, concealed):
+async def restart_moderated_station(
+    binary, directories, clients, cores, servers, connect, concealed
+):
     # Persist local-only moderation across an unclean runtime restart.
     for client in clients[1].values():
         await client.close()
@@ -97,10 +99,7 @@ async def restart_moderated_station(binary, directories, clients, cores, servers
 
 async def check_late_reply(clients, command, post, sync, ring, concealed):
     for i in (0, 2):
-        assert (
-            response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent']
-            == 2
-        )
+        assert response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent'] == 2
     # A reply arriving below a locally hidden parent must still be stored.
     assert await post(0, 'needle-late', 3) == 4
     await sync(ring)
@@ -183,9 +182,7 @@ async def check_withdrawal_authority(clients, command, sync, ring, concealed, po
 async def prepare_checkpoints(stores, ids, sync, star):
     # Long-disconnected/new participant: reversed signed checkpoints, old
     # replay, missing parents, durable deferred events, and local restart.
-    old_events = [
-        json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events')
-    ]
+    old_events = [json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events')]
     foreign = next(e['event'] for e in old_events if e['event']['origin'] == ids[0])
     try:
         stores[1].sign(dict(foreign, kind='withdraw', revision=99, title='', body=''))
@@ -340,7 +337,9 @@ async def exercise(binary, root):
 
         await seed_mixed_origin_tree(post, sync, ring, star)
         await check_local_moderation(clients, stores, ids, command, sync, star, concealed)
-        await restart_moderated_station(binary, directories, clients, cores, servers, connect, concealed)
+        await restart_moderated_station(
+            binary, directories, clients, cores, servers, connect, concealed
+        )
         await check_late_reply(clients, command, post, sync, ring, concealed)
 
         await check_http_withdrawal(root, servers, clients, command, sync, star, password)
