@@ -371,6 +371,52 @@ static int valid_room_request(const ConferenceRequest *request) {
            request->action == CONFERENCE_UNREAD || request->action == CONFERENCE_SEEN;
 }
 
+/* TOPIC uses its own timeline and read marker, always with room zero. */
+static ConferenceStatus dispatch_topic(sqlite3 *db, uint32_t user, const ConferenceIdentity *who,
+                                       const ConferenceRequest *request, ConferenceReply *reply) {
+    if (request->room || request->cursor > CONFERENCE_LAST_ID) {
+        return CONFERENCE_INVALID;
+    }
+    return request->action <= TOPIC_REVERSE
+               ? topic_list(db, user, request, reply)
+               : topic_write(db, user, who, request, reply);
+}
+
+/* Listing and creating rooms do not require an existing room. Only check
+ * for one after those operations and the room-zero rules are resolved. */
+static ConferenceStatus dispatch_room(sqlite3 *db, uint32_t user, const ConferenceIdentity *who,
+                                      const ConferenceRequest *request, ConferenceReply *reply) {
+    if (!valid_room_request(request)) {
+        return CONFERENCE_INVALID;
+    }
+    reply->room = request->room;
+    if (request->action == CONFERENCE_LIST) {
+        return list_rooms(db, request->cursor, reply);
+    }
+    if (request->action == CONFERENCE_CREATE) {
+        return create_room(db, who, request);
+    }
+    if (request->room) {
+        ConferenceStatus status = room_exists(db, request->room);
+        if (status != CONFERENCE_OK) {
+            return status;
+        }
+    }
+    switch (request->action) {
+    case CONFERENCE_HISTORY:
+    case CONFERENCE_UNREAD:
+        return list_lines(db, user, request, reply);
+    case CONFERENCE_POSITION:
+        return read_position(db, user, request->room, reply);
+    case CONFERENCE_SEEN:
+        return mark_seen(db, user, request, reply);
+    case CONFERENCE_POST:
+        return post_line(db, user, who, request, reply);
+    default:
+        return CONFERENCE_INVALID;
+    }
+}
+
 /** @brief Resolve the current actor before validating a request or disclosing storage state. */
 static ConferenceStatus dispatch(sqlite3 *db, ConferenceResolve resolve, void *context,
                                  const ConferenceActor *actor, const ConferenceRequest *request,
@@ -393,42 +439,9 @@ static ConferenceStatus dispatch(sqlite3 *db, ConferenceResolve resolve, void *c
         return CONFERENCE_STORAGE;
     }
     if (request && request->action >= TOPIC_HISTORY && request->action <= TOPIC_SEEN) {
-        if (request->room || request->cursor > CONFERENCE_LAST_ID) {
-            return CONFERENCE_INVALID;
-        }
-        return request->action <= TOPIC_REVERSE
-                   ? topic_list(db, actor->user, request, reply)
-                   : topic_write(db, actor->user, &who, request, reply);
+        return dispatch_topic(db, actor->user, &who, request, reply);
     }
-    if (!valid_room_request(request)) {
-        return CONFERENCE_INVALID;
-    }
-    reply->room = request->room;
-    if (request->action == CONFERENCE_LIST) {
-        return list_rooms(db, request->cursor, reply);
-    }
-    if (request->action == CONFERENCE_CREATE) {
-        return create_room(db, &who, request);
-    }
-    if (request->room) {
-        status = room_exists(db, request->room);
-        if (status != CONFERENCE_OK) {
-            return status;
-        }
-    }
-    switch (request->action) {
-    case CONFERENCE_HISTORY:
-    case CONFERENCE_UNREAD:
-        return list_lines(db, actor->user, request, reply);
-    case CONFERENCE_POSITION:
-        return read_position(db, actor->user, request->room, reply);
-    case CONFERENCE_SEEN:
-        return mark_seen(db, actor->user, request, reply);
-    case CONFERENCE_POST:
-        return post_line(db, actor->user, &who, request, reply);
-    default:
-        return CONFERENCE_INVALID;
-    }
+    return dispatch_room(db, actor->user, &who, request, reply);
 }
 
 ConferenceStatus conference_run(sqlite3 *db, ConferenceResolve resolve, void *context,
