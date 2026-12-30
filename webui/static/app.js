@@ -1190,16 +1190,40 @@ function addBoardSelector(form, initial) {
     .append(el('label', {}, lang === 'ja' ? '投稿先ボード' : 'Destination board', select));
 }
 
+function renderAttachments(editor) {
+  editor.form.querySelector('[data-attachment-list]').replaceChildren(
+    ...editor.attachments.map((a) =>
+      el(
+        'div',
+        { class: 'attachment-row' },
+        el('span', {}, a.name),
+        button(
+          '×',
+          () => {
+            editor.attachments = editor.attachments.filter((x) => x !== a);
+            draftDirty = true;
+            renderAttachments(editor);
+          },
+          'text-button',
+        ),
+      ),
+    ),
+  );
+}
+
 function composeForm(kind, initial) {
   const form = template('compose');
-  form._initial = { ...initial, returnView: initial.returnView || view };
-  form._attachments =
+  const editor = {
+    form,
+    initial: { ...initial, returnView: initial.returnView || view },
+    attachments:
     initial.attachmentItems ||
     String(initial.attachments || '')
       .split(',')
       .filter(Boolean)
-      .map((id) => ({ id: +id, name: '#' + id }));
-  form._resume = new Map();
+      .map((id) => ({ id: +id, name: '#' + id })),
+    resume: new Map(),
+  };
   const mailKind = ['mail', 'reply_mail'].includes(kind);
   form.querySelector('[data-recipient]').hidden = !mailKind;
   form.elements.recipient.required = mailKind;
@@ -1210,15 +1234,16 @@ function composeForm(kind, initial) {
   if (kind === 'article') addBoardSelector(form, initial);
   const attach = state.user && (mailKind || (kind === 'editing' && state.editor_kind === 109));
   form.querySelector('[data-attachments]').hidden = !attach;
-  renderAttachments(form);
+  renderAttachments(editor);
   form.querySelector('[data-cancel]').onclick = closeDialog;
   form.querySelector('[data-draft]').hidden =
     kind === 'editing' && [40, 41, 63, 89].includes(state.editor_kind);
-  form.querySelector('[data-draft]').onclick = () => submitCompose(form, form._initial, true);
-  return form;
+  form.querySelector('[data-draft]').onclick = () => submitCompose(editor, true);
+  return editor;
 }
 
-function bindComposeInput(form) {
+function bindComposeInput(editor) {
+  const { form } = editor;
   const count = () =>
     (form.querySelector('.body-count').textContent =
       new TextEncoder().encode(form.elements.body.value.replace(/\r?\n/g, '\r\n')).length +
@@ -1230,7 +1255,7 @@ function bindComposeInput(form) {
   };
   form.onsubmit = (e) => {
     e.preventDefault();
-    submitCompose(form, form._initial, false);
+    submitCompose(editor, false);
   };
 }
 
@@ -1259,13 +1284,14 @@ async function composeDialog(initial = {}) {
     initial = chooseArticleBoard(initial);
     if (!initial) return;
   }
-  const form = composeForm(kind, initial);
-  bindComposeInput(form);
-  showDialog(kind === 'article' ? t('write') : t('mail'), form);
+  const editor = composeForm(kind, initial);
+  bindComposeInput(editor);
+  showDialog(kind === 'article' ? t('write') : t('mail'), editor.form);
   translate();
 }
 
-function composePayload(form, initial, values, draft) {
+function composePayload(editor, values, draft) {
+  const { initial } = editor;
   return {
     ...initial,
     title: values.title,
@@ -1273,17 +1299,18 @@ function composePayload(form, initial, values, draft) {
     recipient: values.recipient,
     kind: initial.kind || 'article',
     board: +(values.board || initial.board || selectedBoard),
-    attachments: form._attachments.map((a) => a.id),
+    attachments: editor.attachments.map((a) => a.id),
     draft,
   };
 }
 
-async function submitCompose(form, initial, draft) {
+async function submitCompose(editor, draft) {
+  const { form, initial } = editor;
   if (composing || !form.reportValidity()) return;
   const values = formValues(form),
     chosen = [...form.elements.attachmentFiles.files];
   const controls = [...form.querySelectorAll('button,input,select,textarea')];
-  if (chosen.length + form._attachments.length > 16) {
+  if (chosen.length + editor.attachments.length > 16) {
     toast(lang === 'ja' ? '添付は合計16ファイルまでです。' : 'Up to 16 attachments.', true);
     return;
   }
@@ -1292,23 +1319,23 @@ async function submitCompose(form, initial, draft) {
   try {
     for (const file of chosen) {
       const key = file.name + ':' + file.size + ':' + file.lastModified;
-      if (form._attachments.some((a) => a.key === key)) continue;
+      if (editor.attachments.some((a) => a.key === key)) continue;
       try {
         const r = await uploadOne(
           file,
-          { kind: 'mail', resume: form._resume.get(key) || 0 },
+          { kind: 'mail', resume: editor.resume.get(key) || 0 },
           form.querySelector('[data-transfers]'),
         );
-        form._attachments.push({ id: r.id, name: file.name, key });
-        form._resume.delete(key);
-        renderAttachments(form);
+        editor.attachments.push({ id: r.id, name: file.name, key });
+        editor.resume.delete(key);
+        renderAttachments(editor);
       } catch (error) {
-        if (error.resume_id) form._resume.set(key, error.resume_id);
+        if (error.resume_id) editor.resume.set(key, error.resume_id);
         throw error;
       }
     }
     form.elements.attachmentFiles.value = '';
-    const r = await api('compose', composePayload(form, initial, values, draft));
+    const r = await api('compose', composePayload(editor, values, draft));
     if (r.mutation ? !r.mutation.ok : state.editing || /^(ERR |MAIL ERROR)/m.test(r.text)) {
       await handleResult(r);
       return;
@@ -2572,26 +2599,6 @@ function breadcrumbs() {
       add(node.title, () => openBoard(node));
     if (currentArticle) add(currentArticle.title, null);
   }
-}
-function renderAttachments(form) {
-  form.querySelector('[data-attachment-list]').replaceChildren(
-    ...form._attachments.map((a) =>
-      el(
-        'div',
-        { class: 'attachment-row' },
-        el('span', {}, a.name),
-        button(
-          '×',
-          () => {
-            form._attachments = form._attachments.filter((x) => x !== a);
-            draftDirty = true;
-            renderAttachments(form);
-          },
-          'text-button',
-        ),
-      ),
-    ),
-  );
 }
 function selectResume(area, row) {
   area.querySelector('[name=resume]').value = row.id;
