@@ -157,6 +157,29 @@ class Core:
         return int(match[1])
 
 
+def _restore_local_head(store, board, local_id, key):
+    """Rebuild a missing local mapping before deciding whether to emit an event."""
+    row = store.db.execute(
+        'SELECT revision,kind,title,author FROM article_heads WHERE origin=? AND board=? AND article=?',
+        (store.node, board, key),
+    ).fetchone()
+    previous = dict(zip(('revision', 'kind', 'title', 'author'), row)) if row else None
+    if previous:
+        with store.db:
+            store.db.execute(
+                'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO NOTHING',
+                (
+                    board,
+                    local_id,
+                    key,
+                    previous['revision'],
+                    previous['title'],
+                    previous['kind'] in ('withdraw', 'tombstone'),
+                ),
+            )
+    return previous
+
+
 async def export_board(store, core, board, local, budget=128):
     if type(budget) is not int or not 1 <= budget <= 8192:
         raise ValueError('Invalid scan budget')
@@ -181,24 +204,7 @@ async def export_board(store, core, board, local, budget=128):
         if item['origin'] != '-' or item['state'] == 'HIDDEN':
             continue
         key = article_key(store.node, board, item['id'])
-        row = store.db.execute(
-            'SELECT revision,kind,title,author FROM article_heads WHERE origin=? AND board=? AND article=?',
-            (store.node, board, key),
-        ).fetchone()
-        previous = dict(zip(('revision', 'kind', 'title', 'author'), row)) if row else None
-        if previous:
-            with store.db:
-                store.db.execute(
-                    'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO NOTHING',
-                    (
-                        board,
-                        item['id'],
-                        key,
-                        previous['revision'],
-                        previous['title'],
-                        previous['kind'] in ('withdraw', 'tombstone'),
-                    ),
-                )
+        previous = _restore_local_head(store, board, item['id'], key)
         if previous and previous['kind'] in ('withdraw', 'tombstone'):
             continue
         if previous and item['state'] != 'WITHDRAWN' and item['title'] == previous['title']:
