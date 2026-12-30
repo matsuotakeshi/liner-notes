@@ -99,7 +99,9 @@ def compact_copy(root, original_dir, data, mail, compact):
         compact(kind, damaged, root / (kind + '.failed'), False)
         assert not (root / (kind + '.failed')).exists()
     assert b'deleted-secret-payload' not in (root / 'mail.new').read_bytes()
-    assert before == {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in original_dir.iterdir()}
+    assert before == {
+        f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in original_dir.iterdir()
+    }
     compacted = root / 'compacted'
     shutil.copytree(original_dir, compacted)
     shutil.copyfile(root / 'board.new', compacted / 'board')
@@ -136,7 +138,14 @@ def check_compacted_data(binary, compacted, expected):
 
 
 def check_telnet_paging(binary, compacted):
-    server = Server(binary, compacted / 'board', members=compacted / 'users', menu=True, telnet=True, language='en')
+    server = Server(
+        binary,
+        compacted / 'board',
+        members=compacted / 'users',
+        menu=True,
+        telnet=True,
+        language='en',
+    )
     alice = Telnet(server.port)
     try:
         alice.until()
@@ -167,16 +176,8 @@ def write_until_limit(alice, body, kind):
     auth(alice, 'alice')
     command(
         alice,
-        'MAIL SEND bob fail'
-        if kind == 'mail'
-        else 'RESUME'
-        if kind == 'draft'
-        else 'POST fail',
-        b'MAIL EDIT'
-        if kind == 'mail'
-        else b'DRAFT RESUMED'
-        if kind == 'draft'
-        else b'EDIT',
+        'MAIL SEND bob fail' if kind == 'mail' else 'RESUME' if kind == 'draft' else 'POST fail',
+        b'MAIL EDIT' if kind == 'mail' else b'DRAFT RESUMED' if kind == 'draft' else b'EDIT',
     )
     if kind != 'draft':
         alice.send((body + '\n').encode())
@@ -229,10 +230,7 @@ def check_legacy_upgrade(root, tool, compact, binary, body):
     legacy = root / 'legacy'
     row = bytearray(1120)
     row[:16] = (
-        (1).to_bytes(4, 'little')
-        + bytes(4)
-        + (1).to_bytes(4, 'little')
-        + (3).to_bytes(4, 'little')
+        (1).to_bytes(4, 'little') + bytes(4) + (1).to_bytes(4, 'little') + (3).to_bytes(4, 'little')
     )
     row[16] = 65
     row[96:99] = b'x\r\n'
