@@ -4,7 +4,14 @@ import re
 
 from .bbs_transport import BridgeError
 from .http_boundary import object_body
-from .operations import FormAction, UpdateRequest, ViewRequest, dialogue_active, parse_query, select_board
+from .operations import (
+    FormAction,
+    UpdateRequest,
+    ViewRequest,
+    dialogue_active,
+    parse_query,
+    select_board,
+)
 
 
 class FormRoutes:
