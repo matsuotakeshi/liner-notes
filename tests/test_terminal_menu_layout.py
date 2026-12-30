@@ -74,8 +74,7 @@ def decode_screen(name, payload, title):
         line
         for line in screen.split("\r\n")
         if not any(
-            message in line
-            for message in ("UI preference saved.", "UIの希望設定を保存しました。")
+            message in line for message in ("UI preference saved.", "UIの希望設定を保存しました。")
         )
     )
     assert PASSWORD not in screen
@@ -124,17 +123,13 @@ def check_wide_menu(lines, top):
 
 def check_mmm_frame(name, screen, width, height, widths):
     lines = screen.splitlines()
-    borders = [
-        i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)
-    ]
+    borders = [i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)]
     assert len(borders) == 2 and "\x1b" not in screen, (name, screen)
     frame = min(width - 1, 76)
     top, bottom = borders
     assert widths[top] == widths[bottom] == frame, (name, width, screen)
     assert all(
-        line.startswith("| ")
-        and line.endswith(" |")
-        and cell_count(line) == frame
+        line.startswith("| ") and line.endswith(" |") and cell_count(line) == frame
         for line in lines[top + 1 : bottom]
     ), (name, width, screen)
     if name == "mmm" and width == 40:
@@ -183,9 +178,7 @@ def capture_ktbbs(client, prompt, record, language, index):
     client.cmd("R 1", b"READ> ")
     record_help("ktbbs-read", b"READ> ")
     client.cmd("0", prompt)
-    client.cmd(
-        "F", b"File board (" if language == "en" else "保管庫 (".encode()
-    )
+    client.cmd("F", b"File board (" if language == "en" else "保管庫 (".encode())
     client.until(b"> ")
     client.cmd("", b"FILE> ")
     record_help("ktbbs-files", b"FILE> ")
