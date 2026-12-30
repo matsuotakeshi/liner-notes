@@ -154,38 +154,34 @@ def profile_copy(source, members):
     return retention.encode(magic, output)
 
 
-def moderation_copy(source, members):
-    ids, _ = member_states(members)
-    data = source.read_bytes()
-    need(data[:8] == b'RTMOD001' and (len(data) - 8) % 32 == 0, 'Invalid moderation journal')
-    rows, latest = [], {}
-    for at in range(8, len(data), 32):
-        row = data[at : at + 32]
-        valid_checksum(row)
+def _validate_moderation(row, sequence, ids):
+    valid_checksum(row)
+    need(
+        u32(row, 4) == sequence
+        and u32(row, 16) in ids
+        and row[0] in b'MSK'
+        and row[1] <= 1
+        and not any(row[2:4]),
+        'Invalid moderation record',
+    )
+    need(
+        0 < u32(row, 8) <= 2147483646 and (u32(row, 20) | u32(row, 24) << 32) <= 253402300799,
+        'Invalid moderation target/time',
+    )
+    if row[0] == ord('M'):
+        need(1 <= u32(row, 12) <= 1024, 'Invalid moderation board')
+    else:
         need(
-            u32(row, 4) == len(rows) + 1
-            and u32(row, 16) in ids
-            and row[0] in b'MSK'
-            and row[1] <= 1
-            and not any(row[2:4]),
-            'Invalid moderation record',
+            u32(row, 8) in ids
+            and u32(row, 8) != u32(row, 16)
+            and not u32(row, 12)
+            and (row[0] != ord('K') or row[1] == 1),
+            'Invalid moderation member',
         )
-        need(
-            0 < u32(row, 8) <= 2147483646 and (u32(row, 20) | u32(row, 24) << 32) <= 253402300799,
-            'Invalid moderation target/time',
-        )
-        if row[0] == ord('M'):
-            need(1 <= u32(row, 12) <= 1024, 'Invalid moderation board')
-        else:
-            need(
-                u32(row, 8) in ids
-                and u32(row, 8) != u32(row, 16)
-                and not u32(row, 12)
-                and (row[0] != ord('K') or row[1] == 1),
-                'Invalid moderation member',
-            )
-        latest[row[0], u32(row, 8)] = len(rows)
-        rows.append(row)
+
+
+def _encode_moderation(rows, latest):
+    # Each old audit position maps to the retained prefix, even for a discarded row.
     mapping, kept = {0: 0}, []
     for i, row in enumerate(rows):
         if latest[row[0], u32(row, 8)] == i:
@@ -194,6 +190,19 @@ def moderation_copy(source, members):
             kept.append(sealed(row))
         mapping[i + 1] = len(kept)
     return b'RTMOD001' + b''.join(kept), mapping
+
+
+def moderation_copy(source, members):
+    ids, _ = member_states(members)
+    data = source.read_bytes()
+    need(data[:8] == b'RTMOD001' and (len(data) - 8) % 32 == 0, 'Invalid moderation journal')
+    rows, latest = [], {}
+    for at in range(8, len(data), 32):
+        row = data[at : at + 32]
+        _validate_moderation(row, len(rows) + 1, ids)
+        latest[row[0], u32(row, 8)] = len(rows)
+        rows.append(row)
+    return _encode_moderation(rows, latest)
 
 
 def _extras_header(row, sequence, ids):
