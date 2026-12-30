@@ -398,6 +398,30 @@ class ZmodemProcess:
             else:
                 staged_file(directory, required=True)
 
+    @staticmethod
+    def _environment(directory, resume):
+        # Do not inherit engine options, journal paths, loader overrides or
+        # credentials from the parent environment.
+        env = {'PATH': os.defpath, 'HOME': str(directory), 'LC_ALL': 'C', 'ZMODEM_RESTRICTED': '1'}
+        # lrz Restricted=2 forbids every existing file, including resume.
+        # Its default Restricted=1 still rejects absolute/.. paths and uses
+        # O_NOFOLLOW for every component. Only private resume directories use it.
+        if resume:
+            del env['ZMODEM_RESTRICTED']
+        return env
+
+    def _command(self, executable, arguments, journal, resume):
+        return (
+            [
+                executable,
+                {'z': '--zmodem', 'x': '--xmodem', 'y': '--ymodem'}[self.protocol],
+                '--binary',
+            ]
+            + ([] if resume else ['--restricted'])
+            + ['--quiet', '--escape', '--syslog=off', '--journal', str(journal.path)]
+            + arguments
+        )
+
     def _run(
         self,
         executable,
@@ -415,14 +439,7 @@ class ZmodemProcess:
         executable = self.executable(executable)
         directory = pathlib.Path(directory).resolve()
         authorize()
-        # Do not inherit engine options, journal paths, loader overrides or
-        # credentials from the parent environment.
-        env = {'PATH': os.defpath, 'HOME': str(directory), 'LC_ALL': 'C', 'ZMODEM_RESTRICTED': '1'}
-        # lrz Restricted=2 forbids every existing file, including resume.
-        # Its default Restricted=1 still rejects absolute/.. paths and uses
-        # O_NOFOLLOW for every component. Only private single-file resume uses it.
-        if resume:
-            del env['ZMODEM_RESTRICTED']
+        env = self._environment(directory, resume)
         started = time.monotonic()
         proc = None
         relay = None
@@ -438,14 +455,7 @@ class ZmodemProcess:
             journal = TransferJournal(logs, self.protocol, paths, completed)
             try:
                 proc = subprocess.Popen(
-                    [
-                        executable,
-                        {'z': '--zmodem', 'x': '--xmodem', 'y': '--ymodem'}[self.protocol],
-                        '--binary',
-                    ]
-                    + ([] if resume else ['--restricted'])
-                    + ['--quiet', '--escape', '--syslog=off', '--journal', str(journal.path)]
-                    + arguments,
+                    self._command(executable, arguments, journal, resume),
                     cwd=directory,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
