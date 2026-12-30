@@ -34,13 +34,11 @@ static ArticleOutcome enter_board(const ArticleActor *actor, uint32_t board,
         out->password_board = (uint32_t)password_board;
         return ARTICLE_OK;
     }
-    const char *title = catalog_title(board);
-    if (!title || article_text_length(title, ARTICLE_TITLE_BYTES) > ARTICLE_TITLE_BYTES) {
+    if (!bounded_text_copy(out->title, sizeof(out->title), catalog_title(board))) {
         return ARTICLE_STORAGE;
     }
     out->id = board;
     out->menu = policy_menu(board) != 0;
-    strcpy(out->title, title);
     out->has_children = visible_child(board, user);
     return ARTICLE_OK;
 }
@@ -67,9 +65,8 @@ static ArticleOutcome board_info(const ArticleActor *actor, uint32_t board, Arti
     }
     const char *title = catalog_title(board), *description = catalog_description(board),
                *info = policy_info(board);
-    if (!title || !description || !info ||
-        article_text_length(title, ARTICLE_TITLE_BYTES) > ARTICLE_TITLE_BYTES ||
-        article_text_length(description, 320) > 320) {
+    if (!info || !bounded_text_copy(out->title, sizeof(out->title), title) ||
+        !bounded_text_copy(out->description, sizeof(out->description), description)) {
         return ARTICLE_STORAGE;
     }
     size_t length = article_text_length(info, BOARD_INFO_MAX);
@@ -81,8 +78,6 @@ static ArticleOutcome board_info(const ArticleActor *actor, uint32_t board, Arti
     }
     out->id = board;
     out->information_size = length;
-    strcpy(out->title, title);
-    strcpy(out->description, description);
     memcpy(information, info, length + 1);
     return ARTICLE_OK;
 }
@@ -162,8 +157,8 @@ static ArticleOutcome board_summary(const ArticleActor *actor, uint32_t id,
     const char *title = catalog_title(id);
     uint32_t parent = catalog_parent(id);
     unsigned depth = catalog_depth(id);
-    if (!title || article_text_length(title, ARTICLE_TITLE_BYTES) > ARTICLE_TITLE_BYTES ||
-        parent > CATALOG_MAX || parent == id || depth >= CATALOG_MAX) {
+    if (!bounded_text_copy(out->title, sizeof(out->title), title) || parent > CATALOG_MAX ||
+        parent == id || depth >= CATALOG_MAX) {
         return ARTICLE_STORAGE;
     }
     out->id = id;
@@ -172,7 +167,6 @@ static ArticleOutcome board_summary(const ArticleActor *actor, uint32_t id,
     out->writable = !!catalog_write(id, actor ? actor->user : 0);
     out->unread_known = actor && actor->user && counts && counts->readable[id];
     out->unread = out->unread_known ? counts->unread[id] : 0;
-    memcpy(out->title, title, strlen(title) + 1);
     return ARTICLE_OK;
 }
 

@@ -153,14 +153,12 @@ static ArticleOutcome draft_store_result(int status) {
 
 static ArticleOutcome save_draft_text(uint32_t user, const DraftRequest *request,
                                       MemberDraft *draft, uint32_t *revision) {
-    size_t title_bytes = article_text_length(request->title, ARTICLE_TITLE_BYTES);
-    size_t body_bytes = article_text_length(request->body, CONTENT_BODY);
-    if (!title_bytes || title_bytes > ARTICLE_TITLE_BYTES || !request->body ||
-        body_bytes > CONTENT_BODY) {
+    /* A draft may have an empty body, but still needs a title. Only the
+     * local copy changes until both fields fit and the revision matches. */
+    if (!bounded_text_copy(draft->title, sizeof(draft->title), request->title) || !*draft->title ||
+        !bounded_text_copy(draft->body, sizeof(draft->body), request->body)) {
         return ARTICLE_INVALID_DRAFT;
     }
-    memcpy(draft->title, request->title, title_bytes + 1);
-    memcpy(draft->body, request->body, body_bytes + 1);
     int ok = members_store_draft(user, draft, request->expected, 0, revision);
     return draft_store_result(ok);
 }

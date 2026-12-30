@@ -69,8 +69,7 @@ static ArticleOutcome copy_audit_row(const ModerationEntry *entry, uint32_t id,
     default:
         return mod_sequence ? ARTICLE_MODERATION_STORAGE : ARTICLE_EXTRAS_STORAGE;
     }
-    const char *name = members_name(entry->actor);
-    if (!name || article_text_length(name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
+    if (!bounded_text_copy(row->actor_name, sizeof(row->actor_name), members_name(entry->actor))) {
         return ARTICLE_MEMBER_STORAGE;
     }
     row->sequence = id;
@@ -78,7 +77,6 @@ static ArticleOutcome copy_audit_row(const ModerationEntry *entry, uint32_t id,
     row->target = entry->target;
     row->board = entry->board;
     row->time = entry->time;
-    strcpy(row->actor_name, name);
     return ARTICLE_OK;
 }
 
@@ -87,8 +85,7 @@ static ArticleOutcome copy_audit_row(const ModerationEntry *entry, uint32_t id,
 static ArticleOutcome resolve_audit_operator(uint32_t *id, const char *operator_name) {
     uint32_t operator_id = *id;
     if (operator_name && *operator_name) {
-        if (operator_id ||
-            article_text_length(operator_name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
+        if (operator_id || !bounded_text_fits(operator_name, ARTICLE_NAME_BYTES)) {
             return ARTICLE_INVALID_QUERY;
         }
         operator_id = members_find(operator_name);
@@ -364,13 +361,11 @@ ArticleOutcome article_author_set(const ArticleActor *actor, uint32_t id, uint32
     if (!members_approved(target) || moderation_suspended(target)) {
         return ARTICLE_MANAGEMENT_INVALID;
     }
-    const char *name = members_name(target);
-    if (!name || !*name || article_text_length(name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
+    /* Copy metadata before publication: no repository cache pointer survives. */
+    char author[ARTICLE_NAME_BYTES + 1];
+    if (!bounded_text_copy(author, sizeof(author), members_name(target)) || !*author) {
         return ARTICLE_MANAGEMENT_INVALID;
     }
-    /* Copy metadata before publication: no repository cache pointer survives. */
-    char author[33];
-    strcpy(author, name);
     if (!extras_set('A', id, actor->user, author)) {
         return ARTICLE_SETTINGS_STORAGE;
     }
