@@ -1,5 +1,6 @@
 """Stream domain rows from SQLite schemas 2 through 5, one body at a time."""
 
+from contextlib import closing
 import hashlib
 import struct
 
@@ -369,54 +370,63 @@ def _mail_with_attachments(db, stream, row):
     return (*row[:13], attr, *row[14:])
 
 
-def export(db, stream, kind, magic, length, out):
+def _export_record(db, stream, kind, version, offset, row):
+    if version >= 5:
+        row = _normalized_row(db, stream, offset, kind, row)
+    if kind == 2 and version >= 4:
+        row = _mail_with_attachments(db, stream, row)
+    encoded = encode(kind, row)
+    if version >= 5 and _record_checksum(encoded) != int.from_bytes(encoded[-4:], 'little'):
+        raise ValueError('Normalized record checksum mismatch')
+    return encoded
+
+
+def _write_rows(out, rows, length, *, offset_column, missing, truncated, encode_row):
+    """Check continuity before encoding each row, including the first after the magic."""
     offset = 8
+    # A traceback can keep the cursor alive while import removes its temporary DB.
+    with closing(rows):
+        for row in rows:
+            if row[offset_column] != offset:
+                raise ValueError(missing)
+            data = encode_row(offset, row)
+            out.write(data)
+            offset += len(data)
+    if offset != length:
+        raise ValueError(truncated)
+
+
+def export(db, stream, kind, magic, length, out):
     out.write(magic)
     if kind == 17:
-        for row in db.execute(
+        rows = db.execute(
             'SELECT offset,event_type,file_id,size,created_at,sha256,name,description,publisher,category,actor,text,checksum FROM vault_records WHERE stream=? ORDER BY offset',
             (stream,),
-        ):
-            if row[0] != offset:
-                raise ValueError('Missing vault record')
-            out.write(vault_encode(row[1:]))
-            offset += VAULT_RECORD_BYTES
-        if offset != length:
-            raise ValueError('Truncated vault stream')
-        return
+        )
+        return _write_rows(
+            out, rows, length, offset_column=0, missing='Missing vault record',
+            truncated='Truncated vault stream', encode_row=lambda _, row: vault_encode(row[1:]),
+        )
     if kind >= 4:
-        for row in db.execute(
+        rows = db.execute(
             'SELECT stream,offset,event_type,sequence,actor_id,target_id,created_at,CAST(text AS BLOB),checksum,flags,context_id FROM '
             + TABLES[kind]
             + ' WHERE stream=? ORDER BY offset',
             (stream,),
-        ):
-            if row[1] != offset:
-                raise ValueError('Missing event row')
-            data = event_encode(kind, row)
-            out.write(data)
-            offset += len(data)
-        if offset != length:
-            raise ValueError('Truncated event stream')
-        return
+        )
+        return _write_rows(
+            out, rows, length, offset_column=1, missing='Missing event row',
+            truncated='Truncated event stream', encode_row=lambda _, row: event_encode(kind, row),
+        )
     version = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()[0]
-    for row in db.execute(
+    rows = db.execute(
         'SELECT stream,offset,length,record_id,parent_id,actor_id,recipient_id,created_at,CAST(title AS BLOB),CAST(body AS BLOB),CAST(login AS BLOB),salt,password_hash,attributes,event_type,sender_id FROM '
         + TABLES[kind]
         + ' WHERE stream=? ORDER BY offset',
         (stream,),
-    ):
-        if row[1] != offset:
-            raise ValueError('Missing structured record')
-        if version >= 5:
-            row = _normalized_row(db, stream, offset, kind, row)
-        if kind == 2 and version >= 4:
-            row = _mail_with_attachments(db, stream, row)
-        encoded = encode(kind, row)
-        if version >= 5:
-            if _record_checksum(encoded) != int.from_bytes(encoded[-4:], 'little'):
-                raise ValueError('Normalized record checksum mismatch')
-        out.write(encoded)
-        offset += len(encoded)
-    if offset != length:
-        raise ValueError('Truncated structured stream')
+    )
+    return _write_rows(
+        out, rows, length, offset_column=1, missing='Missing structured record',
+        truncated='Truncated structured stream',
+        encode_row=lambda offset, row: _export_record(db, stream, kind, version, offset, row),
+    )
