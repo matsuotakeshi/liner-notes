@@ -201,9 +201,7 @@ def exercise_index_recovery(binary, data, members, root, journal, raw):
 def reject_invalid_records(binary, data, members, journal, raw, invalid_rows, invalid_fields):
     for damaged in invalid_rows + invalid_fields:
         journal.write_bytes(damaged)
-        r = subprocess.run(
-            [binary, '0', str(data), str(members)], capture_output=True, timeout=10
-        )
+        r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
         assert r.returncode and journal.read_bytes() == damaged
     journal.write_bytes(raw)
 
