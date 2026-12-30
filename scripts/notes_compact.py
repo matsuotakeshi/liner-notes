@@ -501,9 +501,7 @@ def compact(kind, source, output=None, reclaim_withdrawn=False):
                         prefix='.liner-compact-', dir=destination.parent
                     )
                     out = stack.enter_context(os.fdopen(fd, 'wb'))
-                for chunk in _compaction_records(
-                    kind, source, stream, stats, reclaim_withdrawn
-                ):
+                for chunk in _compaction_records(kind, source, stream, stats, reclaim_withdrawn):
                     digest.update(chunk)
                     size += len(chunk)
                     if out:
