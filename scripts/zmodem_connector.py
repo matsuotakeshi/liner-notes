@@ -185,8 +185,8 @@ class TransferRelay:
         del buffer[:n]
         return fd == self.output and bool(n)
 
-    def step(self):
-        engine_output = self.proc.stdout.fileno()
+    def _poll_ready(self, engine_output):
+        """Pause reads at capacity, but drain queued output even after the engine exits."""
         accepting_input = self.proc.poll() is None and not self.input_closed
         reads = [engine_output] if not self.eof and len(self.to_peer) < self.BUFFER_LIMIT else []
         if accepting_input and not self.peer_eof and len(self.to_engine) < self.BUFFER_LIMIT:
@@ -196,7 +196,11 @@ class TransferRelay:
             writes.append(self.child_input)
         if self.to_peer:
             writes.append(self.output)
-        ready_r, ready_w, _ = select.select(reads, writes, [], 0.02)
+        return select.select(reads, writes, [], 0.02)
+
+    def step(self):
+        engine_output = self.proc.stdout.fileno()
+        ready_r, ready_w, _ = self._poll_ready(engine_output)
         # Always service every ready descriptor, even after peer activity.
         activity = False
         for fd in ready_r:
