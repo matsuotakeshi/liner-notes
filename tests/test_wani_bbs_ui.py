@@ -224,6 +224,65 @@ def run(binary):
     )
 
 
+def publish_traversal_articles(author):
+    for board in (1, 2):
+        result = author.cmd(f"layout {board} flat", MAIN)
+        assert b"Setting saved" in result, result
+    author.cmd("b Workshop", BOARD)
+    post(author, "FirstTitle", "FirstBody", BOARD)
+    post(author, "SecondTitle", "SecondBody", BOARD)
+    author.cmd("cd /", MAIN)
+    author.cmd("b Library", b"/board/2> ")
+    post(author, "ThirdTitle", "ThirdBody", b"/board/2> ")
+
+
+def check_index_aliases(reader, position, initial):
+    for command in ("read", "fastread", "fast", "cont"):
+        index = reader.cmd(command, INDEX)
+        assert b"FirstTitle" in index and b"SecondTitle" in index, index
+        assert b"Body" not in index and b"ThirdTitle" not in index, index
+        reader.cmd("Z", BOARD)
+        reader.cmd("cd /", MAIN)
+        assert position() == initial
+
+
+def check_individual_read(reader, position, initial):
+    reader.cmd("fast", INDEX)
+    article = reader.cmd("1", READ)
+    assert b"FirstBody" in article and b"SecondBody" not in article, article
+    reader.cmd("Z", BOARD)
+    reader.cmd("cd /", MAIN)
+    assert position() == initial
+    remaining = reader.cmd("cont", INDEX)
+    assert b"FirstTitle" not in remaining and b"SecondTitle" in remaining, remaining
+    other = reader.cmd("q", b"/board/2 index> ")
+    assert b"ThirdTitle" in other and b"ThirdBody" not in other, other
+    reader.cmd("Q", b"/board> ")
+    reader.cmd("cd /", MAIN)
+    assert position() == initial
+
+
+def check_sequence_reset(reader, position, initial):
+    reader.cmd("fastread", INDEX)
+    reader.cmd("z", BOARD)
+    reader.cmd("cd /", MAIN)
+    assert position() > initial
+
+    # Reset the traversal window only. An individually read article stays read.
+    assert b"Setting saved" in reader.cmd("seqset reset", MAIN)
+    assert position() == initial
+    again = reader.cmd("cont", INDEX)
+    assert b"FirstTitle" not in again and b"SecondTitle" in again, again
+    assert b"ThirdTitle" in reader.cmd("Q", b"/board/2 index> ")
+    reader.cmd("Q", b"/board> ")
+    reader.cmd("cd /", MAIN)
+    assert position() > initial
+    assert b"Setting saved" in reader.cmd("seqset reset", MAIN)
+    after_q = reader.cmd("read", INDEX)
+    assert b"FirstTitle" not in after_q and b"SecondTitle" in after_q, after_q
+    reader.cmd("Z", BOARD)
+
+
 def traversal(binary):
     """Check the Liner Notes index aliases separately from DOS/V streaming."""
     binary = str(Path(binary).resolve())
@@ -262,15 +321,7 @@ def traversal(binary):
             return client
 
         author = login("poster")
-        for board in (1, 2):
-            result = author.cmd(f"layout {board} flat", MAIN)
-            assert b"Setting saved" in result, result
-        author.cmd("b Workshop", BOARD)
-        post(author, "FirstTitle", "FirstBody", BOARD)
-        post(author, "SecondTitle", "SecondBody", BOARD)
-        author.cmd("cd /", MAIN)
-        author.cmd("b Library", b"/board/2> ")
-        post(author, "ThirdTitle", "ThirdBody", b"/board/2> ")
+        publish_traversal_articles(author)
 
         reader = login("scanner")
 
@@ -281,45 +332,9 @@ def traversal(binary):
             return int(match[1])
 
         initial = position()
-        for command in ("read", "fastread", "fast", "cont"):
-            index = reader.cmd(command, INDEX)
-            assert b"FirstTitle" in index and b"SecondTitle" in index, index
-            assert b"Body" not in index and b"ThirdTitle" not in index, index
-            reader.cmd("Z", BOARD)
-            reader.cmd("cd /", MAIN)
-            assert position() == initial
-
-        reader.cmd("fast", INDEX)
-        article = reader.cmd("1", READ)
-        assert b"FirstBody" in article and b"SecondBody" not in article, article
-        reader.cmd("Z", BOARD)
-        reader.cmd("cd /", MAIN)
-        assert position() == initial
-        remaining = reader.cmd("cont", INDEX)
-        assert b"FirstTitle" not in remaining and b"SecondTitle" in remaining, remaining
-        other = reader.cmd("q", b"/board/2 index> ")
-        assert b"ThirdTitle" in other and b"ThirdBody" not in other, other
-        reader.cmd("Q", b"/board> ")
-        reader.cmd("cd /", MAIN)
-        assert position() == initial
-        reader.cmd("fastread", INDEX)
-        reader.cmd("z", BOARD)
-        reader.cmd("cd /", MAIN)
-        assert position() > initial
-
-        # Reset the traversal window only. An individually read article stays read.
-        assert b"Setting saved" in reader.cmd("seqset reset", MAIN)
-        assert position() == initial
-        again = reader.cmd("cont", INDEX)
-        assert b"FirstTitle" not in again and b"SecondTitle" in again, again
-        assert b"ThirdTitle" in reader.cmd("Q", b"/board/2 index> ")
-        reader.cmd("Q", b"/board> ")
-        reader.cmd("cd /", MAIN)
-        assert position() > initial
-        assert b"Setting saved" in reader.cmd("seqset reset", MAIN)
-        after_q = reader.cmd("read", INDEX)
-        assert b"FirstTitle" not in after_q and b"SecondTitle" in after_q, after_q
-        reader.cmd("Z", BOARD)
+        check_index_aliases(reader, position, initial)
+        check_individual_read(reader, position, initial)
+        check_sequence_reset(reader, position, initial)
     print("PASS WANI-BBS read aliases, individual read state and traversal checkpoints")
 
 
