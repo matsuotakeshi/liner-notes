@@ -143,26 +143,37 @@ void wani_open_mail(Session *s, char *recipient) {
     }
 }
 
-static int navigate(Session *s, const char *path) {
+/* Parent navigation depends on the current screen. A nested board
+ * listing follows its own stack before falling back to the home screen. */
+static void parent_directory(Session *s) {
     WaniUi *u = wani(s);
     MmmUi *m = &u->common;
+    if (m->screen == NOTES_SCREEN && mmm_pop_board_parent(m)) {
+        mmm_ui_boards(s, 0);
+    } else if (m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN ||
+               m->screen == OPEN_SCREEN) {
+        u->view = WANI_HOME_BOARD;
+        u->traversal = 0;
+        mmm_ui_boards(s, 0);
+    } else if (m->screen == MAIL_SCREEN || m->screen == MANAGE_SCREEN) {
+        mmm_ui_open_setup(s);
+    } else {
+        home(s);
+    }
+}
+
+static void enter_pool(Session *s, const char *path) {
+    wani(s)->common.screen = FILER_SCREEN;
+    mmm_file_enter(s, path);
+}
+
+static int navigate(Session *s, const char *path) {
     if (!*path || !strcmp(path, "/")) {
         home(s);
         return 1;
     }
     if (!strcmp(path, "..")) {
-        if (m->screen == NOTES_SCREEN && mmm_pop_board_parent(m)) {
-            mmm_ui_boards(s, 0);
-        } else if (m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN ||
-                   m->screen == OPEN_SCREEN) {
-            u->view = WANI_HOME_BOARD;
-            u->traversal = 0;
-            mmm_ui_boards(s, 0);
-        } else if (m->screen == MAIL_SCREEN || m->screen == MANAGE_SCREEN) {
-            mmm_ui_open_setup(s);
-        } else {
-            home(s);
-        }
+        parent_directory(s);
         return 1;
     }
     if (*path == '/') {
@@ -177,8 +188,7 @@ static int navigate(Session *s, const char *path) {
         return 1;
     }
     if (wani_equal(path, "pool") || !strncmp(path, "pool/", 5)) {
-        m->screen = FILER_SCREEN;
-        mmm_file_enter(s, path[4] ? path + 5 : "");
+        enter_pool(s, path[4] ? path + 5 : "");
         return 1;
     }
     if (wani_equal(path, "system")) {
@@ -559,8 +569,7 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (directory_alias(m, word, "pool", "p")) {
-        m->screen = FILER_SCREEN;
-        mmm_file_enter(s, arg);
+        enter_pool(s, arg);
         return 1;
     }
     if (directory_alias(m, word, "board", "b")) {
@@ -572,6 +581,26 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     return 0;
+}
+
+/* In-range row numbers address the current page. Look up names in
+ * the current parent, unlike the board command at the top level. */
+static void board_directory_input(Session *s, const MmmUi *m, const char *word,
+                                  const char *arg, int list) {
+    if (wani_equal(word, "more") && m->next) {
+        mmm_ui_boards(s, m->next);
+    } else if (list) {
+        mmm_ui_boards(s, 0);
+    } else if (!*arg) {
+        uint32_t row;
+        if (mmm_number(word, &row) && row <= m->row_count) {
+            mmm_ui_board_menu(s, m->rows[row - 1]);
+        } else {
+            board_name(s, word, m->parent);
+        }
+    } else {
+        mmm_bad_service_command(s);
+    }
 }
 
 static void directory_command(Session *s, const WaniCommand *c) {
@@ -589,20 +618,7 @@ static void directory_command(Session *s, const WaniCommand *c) {
         return;
     }
     if (m->screen == NOTES_SCREEN) {
-        if (wani_equal(word, "more") && m->next) {
-            mmm_ui_boards(s, m->next);
-        } else if (list) {
-            mmm_ui_boards(s, 0);
-        } else if (!*arg) {
-            uint32_t row;
-            if (mmm_number(word, &row) && row <= m->row_count) {
-                mmm_ui_board_menu(s, m->rows[row - 1]);
-            } else {
-                board_name(s, word, m->parent);
-            }
-        } else {
-            mmm_bad_service_command(s);
-        }
+        board_directory_input(s, m, word, arg, list);
         return;
     }
     if (m->screen == MAIN_SCREEN && list) {
