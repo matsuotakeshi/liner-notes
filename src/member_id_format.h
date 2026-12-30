@@ -7,9 +7,9 @@
 #include "member_login.h"
 
 typedef struct {
-    char first[33]; /**< Optional first login, empty for normal numbering. */
+    char first[33];                        /**< Optional first login, empty for normal numbering. */
     char prefix[MEMBER_ID_PREFIX_MAX + 1]; /**< Validated prefix, possibly empty. */
-    unsigned digits; /**< Minimum decimal width, including leading zeros. */
+    unsigned digits;                       /**< Minimum decimal width, including leading zeros. */
 } MemberIdFormat;
 
 /** @brief Borrow the configured spelling of automatic logins.
