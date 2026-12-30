@@ -270,18 +270,40 @@ def encode(kind, row):
     record = bytearray(n)
     if kind == 1:
         _write_article(
-            record, attr, ident=ident, parent=parent, created=created, title=title,
-            body=body, login=login, board=to,
+            record,
+            attr,
+            ident=ident,
+            parent=parent,
+            created=created,
+            title=title,
+            body=body,
+            login=login,
+            board=to,
         )
     elif kind == 2:
         _write_mail(
-            record, attr, ident=ident, actor=actor, sender=sender, recipient=to,
-            parent=parent, created=created, title=title, body=body,
+            record,
+            attr,
+            ident=ident,
+            actor=actor,
+            sender=sender,
+            recipient=to,
+            parent=parent,
+            created=created,
+            title=title,
+            body=body,
         )
     else:
         _write_member(
-            record, attr, ident=ident, event=event, title=title, body=body,
-            login=login, salt=salt, password=password,
+            record,
+            attr,
+            ident=ident,
+            event=event,
+            title=title,
+            body=body,
+            login=login,
+            salt=salt,
+            password=password,
         )
     return bytes(record)
 
