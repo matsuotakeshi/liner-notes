@@ -111,10 +111,14 @@ def check_menu_filters(binary, data, server_options, saved):
         view = filtered.cmd('AUDIT ARTICLE 1 ACTOR bob')
         assert '絞り込み: 記事 #1' in view and '操作者ID 2' in view and '#12 ' in view
         assert '#4 ' in filtered.cmd('+') and '#1 ' in filtered.cmd('1')
-        assert '#12 ' in filtered.cmd('AUDIT REFRESH') and '#18 ' not in filtered.cmd('AUDIT REFRESH')
+        assert '#12 ' in filtered.cmd('AUDIT REFRESH') and '#18 ' not in filtered.cmd(
+            'AUDIT REFRESH'
+        )
         assert '#18 ' in independent.cmd('AUDIT REFRESH')  # Filters are session-local.
         assert '見つかりません' in filtered.cmd('AUDIT ACTOR unknown')
-        assert '#12 ' in filtered.cmd('AUDIT REFRESH')  # Rejected query preserves the previous view.
+        assert '#12 ' in filtered.cmd(
+            'AUDIT REFRESH'
+        )  # Rejected query preserves the previous view.
         filtered.cmd('LANG en')
         filtered.cmd('PAGER SIZE 80 8')
         filtered.cmd('PAGER ON')
@@ -188,7 +192,8 @@ def run(binary):
         server_options = dict(members=users, admins=admins, catalog=config)
         saved = check_raw_filters(binary, data, server_options)
         snapshot = {
-            f: f.read_bytes() for f in (data, users, directory / 'data.extras', directory / 'data.moderation')
+            f: f.read_bytes()
+            for f in (data, users, directory / 'data.extras', directory / 'data.moderation')
         }
         check_menu_filters(binary, data, server_options, saved)
         check_telnet_filters(binary, data, server_options)
