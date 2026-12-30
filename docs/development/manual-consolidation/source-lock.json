@@ -359,7 +359,7 @@
   "src/storage_normalized_fields.inc": "bf7e90e7674363101f0fb631b077dbb4d77beda6977ce5660cd7ba1d817083f9",
   "src/storage_vault.inc": "68c8c0b4380b57a06348be03436b1c12dcb0be10a666c4ff4911b2d0f9a338a6",
   "scripts/normalized_fields.py": "846baaf81cb360d946f5bb2707cfb906078cc8c152d39c26b371188e7b28181a",
-  "scripts/structured_db.py": "84bf37c589574015cf837e3b52a8d4dd260df8f983b0aac050ae8a566015676c",
+  "scripts/structured_db.py": "3701e35e6a3ced0ca8a100febf14c37d6e6b8ab8b289e85ca34aa5f51912d8f2",
   "scripts/database_tools.py": "e0d4863fb92e4ea70026cf84efc09bd32e15f195c9d4609b38c68e7802c7b2b2",
   "help/en/adminstorage.txt": "ced73fe9634e4e55c7750f59aa7d06c038a8ee87bcc3568154055a7779c06522",
   "ci/native_remote.py": "3892ffe5bb52dcbd5e85eef6419a6812220164768450dc660505f9909da89018",
