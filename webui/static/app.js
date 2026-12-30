@@ -2193,31 +2193,33 @@ function conferenceRooms({ tr, read, withinPage }) {
   return { roomSelector, moreRooms, rooms };
 }
 
-function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload) {
-  function mutationForm(fields, label, action, values, completed) {
-    const form = el(
-      'form',
-      {},
-      ...fields,
-      el('button', { type: 'submit', class: 'primary-button' }, label),
-    );
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      const submit = form.querySelector('button');
-      submit.disabled = true;
-      try {
-        if ((await change(action, values(form))) && withinPage()) {
-          form.reset();
-          await completed();
-        }
-      } finally {
-        submit.disabled = false;
+function conferenceMutationForm({ change, withinPage }, { fields, label, action, values, completed }) {
+  const form = el(
+    'form',
+    {},
+    ...fields,
+    el('button', { type: 'submit', class: 'primary-button' }, label),
+  );
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const submit = form.querySelector('button');
+    submit.disabled = true;
+    try {
+      if ((await change(action, values(form))) && withinPage()) {
+        form.reset();
+        await completed();
       }
-    };
-    return form;
-  }
-  const post = mutationForm(
-    [
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  return form;
+}
+
+function conferenceForms(session, roomSelector, reload) {
+  const { topic, tr } = session;
+  const post = conferenceMutationForm(session, {
+    fields: [
       el(
         'label',
         {},
@@ -2225,18 +2227,18 @@ function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload
         el('input', { name: 'body', required: true, autocomplete: 'off' }),
       ),
     ],
-    t('send'),
-    'post',
-    (form) => ({ room: Number(roomSelector.value), body: form.elements.body.value }),
-    () => {
+    label: t('send'),
+    action: 'post',
+    values: (form) => ({ room: Number(roomSelector.value), body: form.elements.body.value }),
+    completed: () => {
       toast(tr('発言を保存しました。', 'Message saved.'));
       return reload();
     },
-  );
+  });
   const manage =
     !topic && state.admin
-      ? mutationForm(
-          [
+      ? conferenceMutationForm(session, {
+          fields: [
             el(
               'label',
               {},
@@ -2245,11 +2247,11 @@ function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload
             ),
             el('label', {}, t('title'), el('input', { name: 'title', required: true })),
           ],
-          tr('会議室を追加', 'Create room'),
-          'create',
-          (form) => ({ room: Number(form.elements.room.value), body: form.elements.title.value }),
-          conferencePage,
-        )
+          label: tr('会議室を追加', 'Create room'),
+          action: 'create',
+          values: (form) => ({ room: Number(form.elements.room.value), body: form.elements.title.value }),
+          completed: conferencePage,
+        })
       : null;
   return { post, manage };
 }
