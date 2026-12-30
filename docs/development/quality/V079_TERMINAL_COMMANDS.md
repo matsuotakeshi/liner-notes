@@ -846,3 +846,32 @@ C11 最適化ビルドと静的解析、clang-format の書式検査に通った
 - `test-board-vs`
 - `test-board-wani`
 - `test-session-ui-lifecycle`
+
+## 保管庫の引数、会員設定と接続中のページ停止（2026-12-30）
+
+`67284caa` を基準に、二つの入力経路を整理した。
+
+- `ca842016` は保管庫の履歴・件数の指定、パス、通常ファイル番号と後続の
+  引数を別々に扱う。履歴・件数では省略と ALL は対象番号 0、続きの位置は
+  数値と十進の文字列で渡す。FILEBOARDINFO の空文字と階層移動の空文字は区別する。
+  通常のファイル番号上限を拡張設定やメタデータの引数に適用しない。
+- `b06eddf5` は会員の PREFS 照会・保存・読み込みを、接続中の PAGER の操作から
+  分離。共通の大文字小文字を区別する照合を使い、サイズ指定の数値を固定位置で
+  切り出す処理をなくした。PAGER SIZE の直後に区切りがない場合は未処理、
+  区切りの後の寸法が空の場合はサイズエラーという違いを保つ。
+
+Windows UCRT64 で変更前後に以下の既存 10 本、表示台帳、対象 C の GCC 16.2.0
+最適化ビルド・静的解析、clang-format の書式検査を実施した。整形差分はない。
+ローカルでは関連 Core と入力規則を検証した。端末からの一連の操作は別途
+Hosted CI のアダプター試験と接続試験で確認する。
+
+- `test-terminal-policy`
+- `test-preference-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-list-navigation-core`
+- `test-vault-query-core`
+- `test-vault-management-core`
+- `test-vault-bridge`
+- `test-download-core`
+- `test-bounded-text`
