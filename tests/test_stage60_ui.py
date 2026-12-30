@@ -130,9 +130,7 @@ def check_pager_revocation(admin, alice, secret):
     admin.cmd('boardpass 2', b'> ')
     admin.cmd(secret + 'new', b'> ')
     admin.cmd(secret + 'new')
-    assert b'Guide line 11' not in alice.cmd(
-        ''
-    )  # revoked pager cannot serve buffered content
+    assert b'Guide line 11' not in alice.cmd('')  # revoked pager cannot serve buffered content
     alice.cmd('pager off')
 
 
