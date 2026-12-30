@@ -53,9 +53,7 @@ async def check_reports_and_board_access(a, b, post, base):
         r['data']['report']['title'] == 'CONNECTIONS' and len(r['data']['report']['rows']) >= 3
     ), r
     r = await post(a, 'action', {'action': 'admin.members', 'values': {}})
-    assert (
-        r['data']['report']['title'] == 'MEMBERS' and len(r['data']['report']['rows']) == 3
-    ), r
+    assert r['data']['report']['title'] == 'MEMBERS' and len(r['data']['report']['rows']) == 3, r
     r = await post(b, 'action', {'action': 'userstats', 'values': {}})
     assert not r['text'] and r['data']['report']['title'] == 'USERSTATS', r
     r = await post(b, 'action', {'action': 'userlog'})
@@ -70,9 +68,7 @@ async def check_reports_and_board_access(a, b, post, base):
         and report['title'] == 'USERTABLE'
         and r['state']['core_runtime_controls'] == 1
     ), r
-    assert report['rows'] and all(
-        row[1] == '2' and row[2].isdigit() for row in report['rows']
-    ), r
+    assert report['rows'] and all(row[1] == '2' and row[2].isdigit() for row in report['rows']), r
     assert not any(x['id'] == 'admin.connections' for x in r['actions']), r
     info = await post(a, 'query', {'kind': 'boards'})
     assert info['state']['games'] == [{'id': 1, 'title': 'Web test game'}], info
@@ -176,9 +172,9 @@ async def check_unread_checkpoint(b, post, content):
     r = await post(b, 'query', {'kind': 'notes'})
     assert r['data']['notes'][0]['title'] == 'Web article', r
     r = await post(b, 'action', {'action': 'board.unread'})
-    assert r['state']['core_operations'] == 1 and [
-        row['id'] for row in r['data']['matches']
-    ] == ['1'], r
+    assert r['state']['core_operations'] == 1 and [row['id'] for row in r['data']['matches']] == [
+        '1'
+    ], r
     r = await post(b, 'action', {'action': 'board.check', 'values': {'scope': 'HERE'}})
     assert (
         r['data']['check'] == {'active': True, 'finished': True}
@@ -269,9 +265,7 @@ async def check_gather(a, b, post):
     r = await post(a, 'gather', {'body': 'Web Gather\n日本語の伝言'})
     assert r['mutation']['ok'] and 'GATHER SAVED' in r['text'], r
     r = await post(b, 'gather', {})
-    assert (
-        not r['text'] and r['data']['gather'][0]['body'] == 'Web Gather\r\n日本語の伝言\r\n'
-    ), r
+    assert not r['text'] and r['data']['gather'][0]['body'] == 'Web Gather\r\n日本語の伝言\r\n', r
 
 
 async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
@@ -329,17 +323,14 @@ async def check_download_history_and_batches(a, b, post, base, fid, payload):
     assert await r.read() == payload
     r = await post(a, 'action', {'action': 'file.history'})
     assert not r['text'] and any(
-        row[1] == str(fid) and row[4] == str(len(payload))
-        for row in r['data']['report']['rows']
+        row[1] == str(fid) and row[4] == str(len(payload)) for row in r['data']['report']['rows']
     ), r
     r = await post(a, 'action', {'action': 'file.stats'})
     assert not r['text'] and [str(fid), '1'] in r['data']['report']['rows'], r
     r = await post(a, 'action', {'action': 'file.batch_add', 'values': {'id': str(fid)}})
     assert r['mutation']['ok'], r
     r = await post(a, 'action', {'action': 'file.batch_list'})
-    assert not r['text'] and r['data']['report']['rows'] == [
-        [str(fid), 'PENDING', 'PENDING']
-    ], r
+    assert not r['text'] and r['data']['report']['rows'] == [[str(fid), 'PENDING', 'PENDING']], r
     r = await post(b, 'action', {'action': 'file.batch_list'})
     assert not r['data']['report']['rows'], r
     r = await post(
@@ -410,9 +401,7 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
         assert not r['text'] and [row['id'] for row in r['data']['mail']] == ['1'], r
     r = await post(a, 'action', {'action': 'mail.sent'})
     assert not r['text'] and [row['id'] for row in r['data']['mail']] == ['1'], r
-    r = await post(
-        outsider, 'action', {'action': 'mail.news', 'values': {'date': '2000-01-01'}}
-    )
+    r = await post(outsider, 'action', {'action': 'mail.news', 'values': {'date': '2000-01-01'}})
     assert not r['text'] and not r['data']['mail'], r
     search = {'action': 'mail.search', 'values': {'query': '私信本文'}}
     r = await post(b, 'action', search)
@@ -449,9 +438,7 @@ async def check_mail_reply_and_deletion(a, b, outsider, post):
     assert r['mutation']['ok'] and r['mutation']['revision'], r
     r = await post(b, 'action', {'action': 'mail.resume', 'values': {}})
     assert r['state']['editing'] and r['data']['draft']['title'] == 'Reply draft', r
-    r = await post(
-        b, 'compose', {'kind': 'editing', 'title': 'Reply sent', 'body': '返事の本文'}
-    )
+    r = await post(b, 'compose', {'kind': 'editing', 'title': 'Reply sent', 'body': '返事の本文'})
     assert r['mutation']['ok'] and r['mutation']['id'] == 2 and not r['state']['editing'], r
     r = await post(a, 'query', {'kind': 'mail_read', 'id': 2})
     assert (
@@ -463,9 +450,7 @@ async def check_mail_reply_and_deletion(a, b, outsider, post):
         outsider, 'action', {'action': 'mail.delete', 'values': {'id': '2'}, 'confirmed': True}
     )
     assert not r['mutation']['ok'], r
-    r = await post(
-        a, 'action', {'action': 'mail.delete', 'values': {'id': '2'}, 'confirmed': True}
-    )
+    r = await post(a, 'action', {'action': 'mail.delete', 'values': {'id': '2'}, 'confirmed': True})
     assert r['mutation']['ok'] and not r['state']['confirmation'], r
 
 
@@ -509,9 +494,7 @@ async def check_attachment_downloads(b, outsider, base, attachment, payload):
 
 async def check_upload_resume_and_retry(a, b, post, base, payload, digest, headers):
     # Resume a partially written core upload; HTTP must validate the original bytes.
-    raw = await post(
-        a, 'input', {'line': f'FILESTART {len(payload)} {digest} cmVzdW1lLmJpbg== -'}
-    )
+    raw = await post(a, 'input', {'line': f'FILESTART {len(payload)} {digest} cmVzdW1lLmJpbg== -'})
     ident = int(raw['text'].split()[1])
     await post(
         a, 'input', {'line': f'FILEPUT {ident} 0 ' + base64.b64encode(payload[:123]).decode()}
@@ -608,14 +591,10 @@ async def check_search_pagination(a, b, post):
         'search_board': 1,
     }
     r = await post(b, 'action', search)
-    assert (
-        not r['text'] and [int(row['id']) for row in r['data']['matches']] == searchable[1:9]
-    ), r
+    assert not r['text'] and [int(row['id']) for row in r['data']['matches']] == searchable[1:9], r
     assert r['data']['next'] == searchable[9], r
     r = await post(b, 'action', {**search, 'cursor': r['data']['next']})
-    assert (
-        not r['text'] and [int(row['id']) for row in r['data']['matches']] == searchable[9:]
-    ), r
+    assert not r['text'] and [int(row['id']) for row in r['data']['matches']] == searchable[9:], r
     assert r['data']['next'] == 0, r
     return searchable
 
@@ -629,9 +608,7 @@ async def check_file_text_pagination(a, b, post, base, headers, enc):
     )
     assert r.status == 200, await r.text()
     text_id = str((await r.json())['id'])
-    r = await post(
-        a, 'action', {'action': 'file.ascii', 'values': {'id': text_id, 'value': 'ON'}}
-    )
+    r = await post(a, 'action', {'action': 'file.ascii', 'values': {'id': text_id, 'value': 'ON'}})
     assert r['mutation']['ok'], r
     view_text = {'action': 'file.text', 'values': {'id': text_id}}
     r = await post(b, 'action', view_text)
@@ -702,9 +679,7 @@ async def check_saved_preferences(outsider, post):
     assert saved == dict(
         language=saved['language'], pager='ON', editor='LINE', columns='100', rows='30'
     ), r
-    r = await post(
-        outsider, 'action', {'action': 'settings.editor', 'values': {'value': 'BETA'}}
-    )
+    r = await post(outsider, 'action', {'action': 'settings.editor', 'values': {'value': 'BETA'}})
     assert r['mutation']['ok'], r
     r = await post(outsider, 'action', {'action': 'settings.load'})
     assert r['mutation']['ok'] and r['text'].startswith('PREFS LOADED'), r
@@ -745,13 +720,9 @@ async def check_password_challenges(b, outsider, post, base, password_prompt):
         base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}
     ) as refused:
         assert refused.status == 409, await refused.text()
-    r = await post(
-        outsider, 'secret', {'challenge': challenge, 'password': 'web-test-password'}
-    )
+    r = await post(outsider, 'secret', {'challenge': challenge, 'password': 'web-test-password'})
     next_challenge = r['secret_challenge']
-    assert (
-        r['state']['secret'] and next_challenge != challenge and 'NEW PASSWORD' in r['text']
-    ), r
+    assert r['state']['secret'] and next_challenge != challenge and 'NEW PASSWORD' in r['text'], r
     assert 'web-test-password' not in json.dumps(r), r
     async with outsider.post(
         base + 'secret', json={'challenge': challenge, 'password': 'web-other-password'}
@@ -761,14 +732,10 @@ async def check_password_challenges(b, outsider, post, base, password_prompt):
         outsider, 'secret', {'challenge': next_challenge, 'password': 'web-other-password'}
     )
     confirm = r['secret_challenge']
-    assert (
-        r['state']['secret'] and confirm != next_challenge and 'CONFIRM PASSWORD' in r['text']
-    ), r
+    assert r['state']['secret'] and confirm != next_challenge and 'CONFIRM PASSWORD' in r['text'], r
     r = await post(outsider, 'secret', {'challenge': confirm, 'password': 'web-other-password'})
     assert (
-        not r['state']['secret']
-        and not r['secret_challenge']
-        and 'PASSWORD CHANGED' in r['text']
+        not r['state']['secret'] and not r['secret_challenge'] and 'PASSWORD CHANGED' in r['text']
     ), r
     assert 'web-other-password' not in json.dumps(r), r
     r = await password_prompt(b)
@@ -779,9 +746,7 @@ async def check_password_challenges(b, outsider, post, base, password_prompt):
             and (await pending.json())['secret_challenge'] == r['secret_challenge']
         )
     r = await post(b, 'secret', {'challenge': r['secret_challenge'], 'cancel': True})
-    assert (
-        not r['state']['secret'] and not r['secret_challenge'] and 'CANCELLED' in r['text']
-    ), r
+    assert not r['state']['secret'] and not r['secret_challenge'] and 'CANCELLED' in r['text'], r
 
 
 async def check_shutdown_confirmation(a, b, post, base):
