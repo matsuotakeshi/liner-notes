@@ -257,6 +257,66 @@ def extras_copy(source, members, moderation_map=None):
     return b'RTEXTRA1' + b''.join(kept)
 
 
+def _validate_sigop(row, ids):
+    need(
+        row['kind'] == 'S'
+        and row['text'].isascii()
+        and row['text'].isdigit()
+        and int(row['text']) <= 999999,
+        'Invalid SIGOP',
+    )
+    need(
+        row['text'] == str(int(row['text']))
+        and (not int(row['text']) or int(row['text']) in ids),
+        'Unknown SIGOP',
+    )
+
+
+def _check_policy_and_track_deletion(row, deleted):
+    need(row['kind'] in 'OPD', 'Invalid board policy kind')
+    if row['kind'] == 'P':
+        need(
+            not row['text'] or re.fullmatch(r'[0-9a-f]{32} [0-9a-f]{64}', row['text']),
+            'Invalid board password',
+        )
+    if row['kind'] == 'D':
+        need(
+            row['target'] != 1 and row['target'] not in deleted and not row['text'],
+            'Invalid board deletion',
+        )
+        deleted.add(row['target'])
+    if row['kind'] == 'O':
+        pieces = row['text'].split(' ')
+        need(
+            len(pieces) == 5
+            and all(s.isascii() and s.isdigit() and s == str(int(s)) for s in pieces[1:]),
+            'Invalid board options',
+        )
+
+
+def _continue_board_guide(pending, row, index, latest):
+    first, indexes, text, size = pending
+    need(
+        row['target'] == first['target'] and row['actor'] == first['actor'],
+        'Interleaved board guide',
+    )
+    indexes.append(index)
+    if row['kind'] == 'J':
+        text += row['text']
+        need(row['text'] and len(text.encode()) <= size, 'Invalid board guide fragment')
+        return first, indexes, text, size
+    need(
+        row['kind'] == 'E' and not row['text'] and len(text.encode()) == size,
+        'Invalid board guide commit',
+    )
+    need(
+        not any(ord(c) < 32 and c not in '\r\n\t' or ord(c) == 127 for c in text),
+        'Invalid board guide text',
+    )
+    latest['I', row['target']] = indexes
+    return None
+
+
 def policy_copy(source, members=None):
     retention = retention_module()
     magic, rows = retention.read_rows(source.read_bytes(), {b'LNBDP001', b'LNSIG001'})
@@ -269,41 +329,10 @@ def policy_copy(source, members=None):
         )
         need(row['actor'] in ids, 'Unknown board policy actor')
         if magic == b'LNSIG001':
-            need(
-                row['kind'] == 'S'
-                and row['text'].isascii()
-                and row['text'].isdigit()
-                and int(row['text']) <= 999999,
-                'Invalid SIGOP',
-            )
-            need(
-                row['text'] == str(int(row['text']))
-                and (not int(row['text']) or int(row['text']) in ids),
-                'Unknown SIGOP',
-            )
+            _validate_sigop(row, ids)
             latest['S', row['target']] = [index]
         elif pending:
-            first, indexes, text, size = pending
-            need(
-                row['target'] == first['target'] and row['actor'] == first['actor'],
-                'Interleaved board guide',
-            )
-            indexes.append(index)
-            if row['kind'] == 'J':
-                text += row['text']
-                need(row['text'] and len(text.encode()) <= size, 'Invalid board guide fragment')
-                pending = first, indexes, text, size
-            else:
-                need(
-                    row['kind'] == 'E' and not row['text'] and len(text.encode()) == size,
-                    'Invalid board guide commit',
-                )
-                need(
-                    not any(ord(c) < 32 and c not in '\r\n\t' or ord(c) == 127 for c in text),
-                    'Invalid board guide text',
-                )
-                latest['I', row['target']] = indexes
-                pending = None
+            pending = _continue_board_guide(pending, row, index, latest)
         elif row['kind'] == 'I':
             need(
                 row['text'].isascii() and row['text'].isdigit() and int(row['text']) <= 8192,
@@ -312,25 +341,7 @@ def policy_copy(source, members=None):
             need(row['text'] == str(int(row['text'])), 'Noncanonical board guide length')
             pending = row, [index], '', int(row['text'])
         else:
-            need(row['kind'] in 'OPD', 'Invalid board policy kind')
-            if row['kind'] == 'P':
-                need(
-                    not row['text'] or re.fullmatch(r'[0-9a-f]{32} [0-9a-f]{64}', row['text']),
-                    'Invalid board password',
-                )
-            if row['kind'] == 'D':
-                need(
-                    row['target'] != 1 and row['target'] not in deleted and not row['text'],
-                    'Invalid board deletion',
-                )
-                deleted.add(row['target'])
-            if row['kind'] == 'O':
-                pieces = row['text'].split(' ')
-                need(
-                    len(pieces) == 5
-                    and all(s.isascii() and s.isdigit() and s == str(int(s)) for s in pieces[1:]),
-                    'Invalid board options',
-                )
+            _check_policy_and_track_deletion(row, deleted)
             latest[row['kind'], row['target']] = [index]
     need(pending is None, 'Incomplete board guide')
     if magic == b'LNBDP001':
