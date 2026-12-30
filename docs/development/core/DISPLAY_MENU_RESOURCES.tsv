@@ -501,7 +501,7 @@ DISPLAY_GUIDE_BIG_SCAN_PAUSE	messages.txt#GUIDE_BIG_SCAN_PAUSE		―	―	―	―	
 DISPLAY_GUIDE_BIG_SCAN_TREE	messages.txt#GUIDE_BIG_SCAN_TREE		―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BOARD_COLUMNS	messages.txt#GUIDE_BOARD_COLUMNS		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BOARD_EMPTY	messages.txt#GUIDE_BOARD_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_BOARD_END	messages.txt#GUIDE_BOARD_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BOARD_END	messages.txt#GUIDE_BOARD_END	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BODY_LIMIT	messages.txt#GUIDE_BODY_LIMIT	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_BODY_REQUIRED	messages.txt#GUIDE_BODY_REQUIRED	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHARSET_INVALID	messages.txt#GUIDE_CHARSET_INVALID	runtime_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -516,8 +516,8 @@ DISPLAY_GUIDE_CHAT_DISABLED	messages.txt#GUIDE_CHAT_DISABLED	session_mash.c	共�
 DISPLAY_GUIDE_CHAT_INPUT	messages.txt#GUIDE_CHAT_INPUT	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_PREF_SAVED	messages.txt#GUIDE_CHAT_PREF_SAVED	session_mmm_chat.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CHAT_UNAVAILABLE	messages.txt#GUIDE_CHAT_UNAVAILABLE	session_mmm_chat.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_COMMAND_AMBIGUOUS	messages.txt#GUIDE_COMMAND_AMBIGUOUS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_COMMAND_UNKNOWN	messages.txt#GUIDE_COMMAND_UNKNOWN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_COMMAND_AMBIGUOUS	messages.txt#GUIDE_COMMAND_AMBIGUOUS	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_COMMAND_UNKNOWN	messages.txt#GUIDE_COMMAND_UNKNOWN	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_CONFERENCE_UNAVAILABLE	messages.txt#GUIDE_CONFERENCE_UNAVAILABLE	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_DOOR_DENIED	messages.txt#GUIDE_DOOR_DENIED	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_DOOR_EMPTY	messages.txt#GUIDE_DOOR_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -584,9 +584,9 @@ DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS	messages.txt#GUIDE_MAIL_NO_ATTACHMENTS	session
 DISPLAY_GUIDE_MAIL_NO_UNREAD	messages.txt#GUIDE_MAIL_NO_UNREAD	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MAIL_RETRACTED	messages.txt#GUIDE_MAIL_RETRACTED	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MAIL_SENT	messages.txt#GUIDE_MAIL_SENT	session_mmm_mail.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MANAGE_DENIED	messages.txt#GUIDE_MANAGE_DENIED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MANAGE_DENIED	messages.txt#GUIDE_MANAGE_DENIED	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MANAGE_HELP	messages.txt#GUIDE_MANAGE_HELP	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_MASH_NUMBER	messages.txt#GUIDE_MASH_NUMBER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MASH_NUMBER	messages.txt#GUIDE_MASH_NUMBER	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MASH_PROFILE	messages.txt#GUIDE_MASH_PROFILE	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MASH_SITE_MENU	messages.txt#GUIDE_MASH_SITE_MENU	session_mash.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_MENU_MODE_SAVED	messages.txt#GUIDE_MENU_MODE_SAVED	session_big_model.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -831,8 +831,8 @@ DISPLAY_GUIDE_UI_BUSY	messages.txt#GUIDE_UI_BUSY	session_menu.c	共通	共通	�
 DISPLAY_GUIDE_UI_DENIED	messages.txt#GUIDE_UI_DENIED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_SAVE_FAILED	messages.txt#GUIDE_UI_SAVE_FAILED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_SESSION_ONLY	messages.txt#GUIDE_UI_SESSION_ONLY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	session_conference.c, session_display_settings.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_UI_UNAVAILABLE	messages.txt#GUIDE_UI_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	session_conference.c, session_display_settings.c, session_mmm_commands.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_UNAVAILABLE	messages.txt#GUIDE_UI_UNAVAILABLE	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_USAGE_MASH_BBS	messages.txt#GUIDE_USAGE_MASH_BBS	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MASH_BYE	messages.txt#GUIDE_USAGE_MASH_BYE	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MASH_CHAT	messages.txt#GUIDE_USAGE_MASH_CHAT	session_mash.c	―	―	UI	―	―	―	―	―	―	―
@@ -849,32 +849,32 @@ DISPLAY_GUIDE_USAGE_MASH_SYSOP	messages.txt#GUIDE_USAGE_MASH_SYSOP	session_mash.
 DISPLAY_GUIDE_USAGE_MASH_VERSION	messages.txt#GUIDE_USAGE_MASH_VERSION	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MASH_WHO	messages.txt#GUIDE_USAGE_MASH_WHO	session_mash.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MASH_WIRE	messages.txt#GUIDE_USAGE_MASH_WIRE	session_mash.c	―	―	UI	―	―	―	―	―	―	―
-DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL	messages.txt#GUIDE_USAGE_MMM_BOARDLABEL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_CHAT	messages.txt#GUIDE_USAGE_MMM_CHAT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_DRAFT	messages.txt#GUIDE_USAGE_MMM_DRAFT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_FILER	messages.txt#GUIDE_USAGE_MMM_FILER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_GAMES	messages.txt#GUIDE_USAGE_MMM_GAMES	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_GO	messages.txt#GUIDE_USAGE_MMM_GO	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_LOGIN	messages.txt#GUIDE_USAGE_MMM_LOGIN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_LOGOUT	messages.txt#GUIDE_USAGE_MMM_LOGOUT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_MAIL	messages.txt#GUIDE_USAGE_MMM_MAIL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_MANAGE	messages.txt#GUIDE_USAGE_MMM_MANAGE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_NEW	messages.txt#GUIDE_USAGE_MMM_NEW	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_NOTES	messages.txt#GUIDE_USAGE_MMM_NOTES	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_OFF	messages.txt#GUIDE_USAGE_MMM_OFF	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_OPEN	messages.txt#GUIDE_USAGE_MMM_OPEN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_PFILE	messages.txt#GUIDE_USAGE_MMM_PFILE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_POST	messages.txt#GUIDE_USAGE_MMM_POST	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_PROFILE	messages.txt#GUIDE_USAGE_MMM_PROFILE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_REGISTER	messages.txt#GUIDE_USAGE_MMM_REGISTER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_RETITLE	messages.txt#GUIDE_USAGE_MMM_RETITLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_SCANLIST	messages.txt#GUIDE_USAGE_MMM_SCANLIST	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_SEQUENCER	messages.txt#GUIDE_USAGE_MMM_SEQUENCER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_SIGNATURE	messages.txt#GUIDE_USAGE_MMM_SIGNATURE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_TALK	messages.txt#GUIDE_USAGE_MMM_TALK	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_TERM	messages.txt#GUIDE_USAGE_MMM_TERM	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_UI	messages.txt#GUIDE_USAGE_MMM_UI	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_USAGE_MMM_WITHDRAW	messages.txt#GUIDE_USAGE_MMM_WITHDRAW	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL	messages.txt#GUIDE_USAGE_MMM_BOARDLABEL	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_CHAT	messages.txt#GUIDE_USAGE_MMM_CHAT	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_DRAFT	messages.txt#GUIDE_USAGE_MMM_DRAFT	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_FILER	messages.txt#GUIDE_USAGE_MMM_FILER	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_GAMES	messages.txt#GUIDE_USAGE_MMM_GAMES	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_GO	messages.txt#GUIDE_USAGE_MMM_GO	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_LOGIN	messages.txt#GUIDE_USAGE_MMM_LOGIN	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_LOGOUT	messages.txt#GUIDE_USAGE_MMM_LOGOUT	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_MAIL	messages.txt#GUIDE_USAGE_MMM_MAIL	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_MANAGE	messages.txt#GUIDE_USAGE_MMM_MANAGE	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_NEW	messages.txt#GUIDE_USAGE_MMM_NEW	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_NOTES	messages.txt#GUIDE_USAGE_MMM_NOTES	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_OFF	messages.txt#GUIDE_USAGE_MMM_OFF	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_OPEN	messages.txt#GUIDE_USAGE_MMM_OPEN	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_PFILE	messages.txt#GUIDE_USAGE_MMM_PFILE	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_POST	messages.txt#GUIDE_USAGE_MMM_POST	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_PROFILE	messages.txt#GUIDE_USAGE_MMM_PROFILE	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_REGISTER	messages.txt#GUIDE_USAGE_MMM_REGISTER	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_RETITLE	messages.txt#GUIDE_USAGE_MMM_RETITLE	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_SCANLIST	messages.txt#GUIDE_USAGE_MMM_SCANLIST	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_SEQUENCER	messages.txt#GUIDE_USAGE_MMM_SEQUENCER	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_SIGNATURE	messages.txt#GUIDE_USAGE_MMM_SIGNATURE	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_TALK	messages.txt#GUIDE_USAGE_MMM_TALK	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_TERM	messages.txt#GUIDE_USAGE_MMM_TERM	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_UI	messages.txt#GUIDE_USAGE_MMM_UI	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_WITHDRAW	messages.txt#GUIDE_USAGE_MMM_WITHDRAW	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_VS_ALONE	messages.txt#GUIDE_VS_ALONE		―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_BATCH_EMPTY	messages.txt#GUIDE_VS_BATCH_EMPTY	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_GUIDE_VS_EMPTY	messages.txt#GUIDE_VS_EMPTY		―	―	―	―	―	―	―	UI	―	―
@@ -966,7 +966,7 @@ DISPLAY_DIALOG_INVALID_ARGUMENT	notices/invalid-argument.txt	session_mmm_service
 DISPLAY_DIALOG_INVALID_BOARD	notices/invalid-board.txt	session_mmm_notes.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIG_READ_LAST	notices/last-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_LIST_END	notices/list-end.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
-DISPLAY_DIALOG_LOG_OUT_FIRST	notices/log-out-first.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_LOG_OUT_FIRST	notices/log-out-first.txt	session_mmm_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_NET_LOGIN_DETAIL	notices/login-detail.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_DIALOG_MAIL_ARRIVAL	notices/mail-arrival.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_MAIL_ATTACHED	notices/mail-attached.txt	session_display.c, session_editor.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
