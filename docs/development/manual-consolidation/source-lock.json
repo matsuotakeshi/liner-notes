@@ -198,7 +198,7 @@
   "help/en/files.txt": "51a3c7d5fda16bf5ed2544d93321fa8f2c97772706c988afe9cb2249ebe53883",
   "src/vault_management_core.h": "b21a4e5d151c515082d1a925da92eba5e7b88867911dfd5afe7ac45254d844c2",
   "src/vault_management_core.c": "b78f725ddd276d056634d1d8c13da4c6c805227d1621361a18f8525a2827055c",
-  "src/authentication_core.c": "29c1e5b73e0b6285d3e0e7745a8c5d61b63244ec1e6d1b3b4050d9dd6dbbe228",
+  "src/authentication_core.c": "d7b17c474c6de9f9708913ae4360a7442342aad66f77f9d699b80d4140dc75d7",
   "src/authentication_form.c": "95d220572c2eec3463b34dc941ad4d79be84fc3e293f43589a5dfbef79e95cf2",
   "help/en/account.txt": "fc48c2bf79fa91a7c1c38b56f72dff8dc66c9c39220e4c9cb164f5f897ecc1a3",
   "src/link_core.c": "22238b0f9b2558189913b64abd0ee949df440d6795430eeb137472a0ca00c96d",
