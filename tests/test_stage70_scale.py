@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -67,7 +68,7 @@ def run(binary, generator):
         finally:
             c.close()
             s.close()
-        with sqlite3.connect(database) as d:
+        with closing(sqlite3.connect(database)) as d, d:
             assert d.execute('PRAGMA integrity_check').fetchone() == ('ok',)
             assert d.execute('PRAGMA foreign_key_check').fetchall() == []
         s = Server(binary, p / 'notes', members=p / 'members', options=options)
@@ -79,7 +80,7 @@ def run(binary, generator):
         finally:
             c.close()
             s.close()
-        with sqlite3.connect(str(p / 'members') + '.mail.mail-index.sqlite') as d:
+        with closing(sqlite3.connect(str(p / 'members') + '.mail.mail-index.sqlite')) as d, d:
             assert d.execute(
                 'select count(*) from mail_flags where recipient=2 and unread=1 and deleted=0'
             ).fetchone() == (12000,)

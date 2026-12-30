@@ -52,7 +52,7 @@ def run(binary):
         finally:
             a.close()
             s.close()
-        with sqlite3.connect(p / 'notes.features.sqlite') as db:
+        with closing(sqlite3.connect(p / 'notes.features.sqlite')) as db, db:
             db.executemany('INSERT INTO board_deletions VALUES(?,?,?,0)', [(2, 1, 1), (3, 1, 2)])
         before = None
         for _ in range(2):
@@ -70,7 +70,7 @@ def run(binary):
             if before is not None:
                 assert data == before
             before = data
-            with sqlite3.connect(p / 'notes.features.sqlite') as db:
+            with closing(sqlite3.connect(p / 'notes.features.sqlite')) as db, db:
                 assert db.execute(
                     'SELECT count(*) FROM board_deletions WHERE done=0'
                 ).fetchone() == (0,)
