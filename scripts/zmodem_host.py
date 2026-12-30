@@ -41,6 +41,21 @@ from transfer_spool import personal_stage
 
 PERSONAL_MAX = 10240
 
+RECEIVE_ACTIONS = (
+    'receive',
+    'receive-in',
+    'receive-mail',
+    'receive-mail-many',
+    'receive-mail-many-resume',
+    'receive-many',
+    'receive-resume',
+    'receive-many-resume',
+    'receive-mail-resume',
+)
+BATCH_SEND_ACTIONS = ('batch', 'batch-mail')
+PERSONAL_ACTIONS = ('receive-pfile', 'receive-pfile-bin', 'send-pfile-bin')
+TRANSFER_ACTIONS = RECEIVE_ACTIONS + ('send-mail', 'send') + BATCH_SEND_ACTIONS + PERSONAL_ACTIONS
+
 
 class LocalProtocol(Protocol):
     def __init__(self):
@@ -208,24 +223,7 @@ def parse_arguments():
     protocol = 'z'
     if len(args.action) > 2 and args.action[0] in 'xygmtsk' and args.action[1] == '-':
         protocol, args.action = args.action[0], args.action[2:]
-    if args.action not in (
-        'receive',
-        'receive-in',
-        'receive-mail',
-        'receive-mail-many',
-        'receive-mail-many-resume',
-        'receive-many',
-        'receive-resume',
-        'receive-many-resume',
-        'receive-mail-resume',
-        'send-mail',
-        'send',
-        'batch',
-        'batch-mail',
-        'receive-pfile',
-        'receive-pfile-bin',
-        'send-pfile-bin',
-    ):
+    if args.action not in TRANSFER_ACTIONS:
         p.error('Invalid action')
     if protocol != 'z' and args.action not in (
         'receive-in',
@@ -429,7 +427,7 @@ def main():
         if not 1 <= args.timeout <= 3600:
             raise TransferFailure('Invalid timeout')
         c.protocol.send(f'IDLE {args.timeout}')
-        if args.action in ('receive-pfile', 'receive-pfile-bin', 'send-pfile-bin'):
+        if args.action in PERSONAL_ACTIONS:
             if protocol not in ('z', 'x', 'y', 's', 'k'):
                 raise TransferFailure('Unsupported personal receive protocol')
             receive_personal(c, args, protocol)
@@ -437,19 +435,9 @@ def main():
         engine = transfer_engine(args, protocol)
         if protocol != 'z':
             c.transfer_protocol = protocol
-        if args.action in (
-            'receive',
-            'receive-in',
-            'receive-mail',
-            'receive-mail-many',
-            'receive-mail-many-resume',
-            'receive-many',
-            'receive-resume',
-            'receive-many-resume',
-            'receive-mail-resume',
-        ):
+        if args.action in RECEIVE_ACTIONS:
             ident, size = receive_files(c, engine, args, protocol)
-        elif args.action in ('batch', 'batch-mail'):
+        elif args.action in BATCH_SEND_ACTIONS:
             ident, size = send_batch(c, engine, args)
         else:
             name = args.text or download_name(c, args.ident)
