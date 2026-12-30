@@ -22,193 +22,221 @@ def records(raw):
     assert offset == len(raw)
 
 
+def register_members(binary, board, users):
+    server = Server(binary, board, members=users)
+    alice, other_session = Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice', True)
+        auth(other_session, 'bob', True)
+    finally:
+        alice.close()
+        other_session.close()
+        server.close()
+
+
+def check_revision_conflict(binary, board, args):
+    server = Server(binary, board, **args)
+    alice, other_session, guest = Client(server.port), Client(server.port), Client(server.port)
+    try:
+        expect(guest, 'RESUME', 'ERR login required')
+        auth(alice, 'alice')
+        auth(other_session, 'alice')
+        expect(alice, 'DRAFT', 'DRAFT NONE')
+        expect(alice, 'RESUME', 'DRAFT NONE')
+        expect(alice, 'BOARD 2', 'BOARD 2 Private')
+        assert post(alice, 'parent', 'body') == 1
+        before = unread(alice)
+        expect(alice, 'REPLY 1 日本語', 'EDIT end with . or /CANCEL')
+        alice.send('本文\n//SAVE\n'.encode())
+        expect(alice, '/SAVE', 'DRAFT STORED 1')
+        expect(other_session, 'RESUME', 'DRAFT RESUMED')
+        h, t, body = preview(other_session)
+        assert b'PARENT 1' in h and body == '本文\r\n/SAVE\r\n'.encode()
+        expect(other_session, '/UNDO', 'ERR no undo')
+        alice.send(b'newer\n')
+        expect(alice, '/SAVE', 'DRAFT STORED 2')
+        other_session.send(b'stale\n')
+        expect(other_session, '/SAVE', 'ERR draft conflict')
+        assert b'stale' in preview(other_session)[2]
+        expect(other_session, '/CANCEL', 'CANCELLED')
+        expect(other_session, 'DRAFT DELETE 1', 'ERR draft conflict')
+        expect(other_session, 'DRAFT', 'DRAFT STORED 2')
+        expect(other_session, 'RESUME', 'DRAFT RESUMED')
+        assert preview(other_session)[2].endswith(b'newer\r\n')
+        expect(other_session, '/CANCEL', 'CANCELLED')
+        auth(guest, 'bob')
+        expect(guest, 'DRAFT', 'DRAFT NONE')
+        expect(guest, 'DRAFT DELETE 2', 'ERR draft conflict')
+        expect(alice, '/CANCEL', 'CANCELLED')
+        assert unread(alice) == before
+    finally:
+        server.close(crash=True)
+        alice.close()
+        other_session.close()
+        guest.close()
+
+
+def check_hidden_parent_after_restart(binary, board, args):
+    server = Server(binary, board, **args)
+    alice, other_session = Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice')
+        auth(other_session, 'alice')
+        expect(alice, 'DRAFT', 'DRAFT STORED 2')
+        expect(alice, 'RESUME', 'DRAFT RESUMED')
+        assert preview(alice)[2].endswith(b'newer\r\n')
+        expect(other_session, 'BOARD 2', 'BOARD 2 Private')
+        expect(other_session, 'HIDE 1', 'HIDDEN SAVED 1')
+        expect(alice, '/SAVE', 'ERR article hidden')
+        expect(alice, '.', 'ERR article hidden')
+        expect(alice, 'RESUME', 'ERR article hidden')
+        expect(other_session, 'RESTORE 1', 'RESTORED 1')
+        expect(alice, 'RESUME', 'DRAFT RESUMED')
+        expect(alice, '.', 'SAVED 2')
+        expect(alice, 'DRAFT', 'DRAFT STORED 2')
+        assert read(other_session, 2)[1:] == ('日本語', '本文\r\n/SAVE\r\nnewer\r\n')
+    finally:
+        alice.close()
+        other_session.close()
+        server.close()
+
+
+def check_removal_after_acl_loss(binary, board, args, config):
+    config.write_text('1|0|all|member|Main\n2|1|u2|u2|Private\n')
+    server = Server(binary, board, **args)
+    alice = Client(server.port)
+    try:
+        auth(alice, 'alice')
+        expect(alice, 'RESUME', 'ERR board unavailable')
+        expect(alice, 'DRAFT', 'DRAFT STORED 2')
+        expect(alice, 'DRAFT DELETE 0', 'ERR draft revision')
+        expect(alice, 'DRAFT DELETE 2', 'DRAFT REMOVED')
+        expect(alice, 'RESUME', 'DRAFT NONE')
+    finally:
+        alice.close()
+        server.close()
+    config.write_text('1|0|all|member|Main\n2|1|u1|u1|Private\n')
+
+
+def check_telnet_drafts(binary, board, args):
+    server = Server(binary, board, **args, menu=True, telnet=True, language='en')
+    alice = TelnetClient(server.port)
+    try:
+        alice.until()
+        alice.cmd('LOGIN alice', b'> ')
+        alice.cmd(PASSWORD)
+        alice.cmd('POST empty', b'Body > ')
+        assert b'revision 4' in alice.cmd('/SAVE', b'Body > ')
+        alice.cmd('/CANCEL')
+        assert b'Draft resumed' in alice.cmd('RESUME', b'Body > ')
+        alice.cmd('x' * 1022, b'Body > ')
+        assert b'revision 5' in alice.cmd('/SAVE', b'Body > ')
+        alice.cmd('/CANCEL')
+        alice.cmd('LANG ja')
+        assert '再開しました'.encode() in alice.cmd('RESUME', '本文 > '.encode())
+        assert '保存下書き'.encode() in alice.cmd('/SAVE', '本文 > '.encode())
+        alice.cmd('/CANCEL')
+    finally:
+        alice.close()
+        server.close()
+
+
+def probe_restart(binary, board, users):
+    return subprocess.run(
+        [binary, '0', str(board), str(users)], capture_output=True, timeout=10
+    )
+
+
+def check_damaged_records(binary, board, users, raw):
+    drows = [(offset, row) for offset, row in records(raw) if row[0] == ord('D')]
+    assert len(drows[-1][1]) == 1152
+    # Validate record framing, reserved bytes, lengths and checksums without repairing corrupt input.
+    offset, row = drows[-1]
+    for field, value in [(4, 999), (16, 999), (20, 81), (24, 1025), (28, 1)]:
+        bad = bytearray(raw)
+        part = bytearray(row)
+        struct.pack_into('<I', part, field, value)
+        h = 2166136261
+        for byte in part[:1148]:
+            h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
+        struct.pack_into('<I', part, 1148, h)
+        bad[offset : offset + 1152] = part
+        users.write_bytes(bad)
+        result = probe_restart(binary, board, users)
+        assert result.returncode and users.read_bytes() == bad
+    for cut in [1, 1025]:
+        users.write_bytes(raw[:-cut])
+        result = probe_restart(binary, board, users)
+        assert result.returncode and users.read_bytes() == raw[:-cut]
+    users.write_bytes(raw)
+
+
+def check_partial_write(binary, board, users, args, raw, snapshot):
+    import fault_io as resource
+
+    limit = len(raw) + 576
+
+    def size_limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    server = Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])
+    alice, guest = Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice')
+        expect(alice, 'RESUME', 'DRAFT RESUMED')
+        expect(alice, '/SAVE', 'ERR member storage unavailable')
+        expect(alice, '/CANCEL', 'CANCELLED')
+        expect(alice, 'DRAFT', 'ERR member storage unavailable')
+        guest.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
+        guest.expect(b'PASSWORD')
+        guest.expect(b'ERR member storage unavailable')
+        expect(alice, 'PING', 'PONG')
+    finally:
+        alice.close()
+        guest.close()
+        server.close()
+    assert users.stat().st_size == limit and board.read_bytes() == snapshot
+    result = probe_restart(binary, board, users)
+    assert result.returncode and users.stat().st_size == limit
+    print(
+        'PASS: actual partial draft write never acknowledges success; subsequent member operations/auth stop and restart rejects partial record'
+    )
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
-    with tempfile.TemporaryDirectory(prefix='saved-draft-') as d:
-        p = pathlib.Path(d)
-        board = p / 'board'
-        users = p / 'users'
-        config = p / 'boards'
-        admins = p / 'admins'
-        s = Server(binary, board, members=users)
-        a, b = Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice', True)
-            auth(b, 'bob', True)
-        finally:
-            a.close()
-            b.close()
-            s.close()
+    with tempfile.TemporaryDirectory(prefix='saved-draft-') as directory:
+        root = pathlib.Path(directory)
+        board = root / 'board'
+        users = root / 'users'
+        config = root / 'boards'
+        admins = root / 'admins'
+        register_members(binary, board, users)
         config.write_text('1|0|all|member|Main\n2|1|u1|u1|Private\n')
         admins.write_text('1\n')
         args = dict(members=users, catalog=config, admins=admins)
-        s = Server(binary, board, **args)
-        a, b, g = Client(s.port), Client(s.port), Client(s.port)
-        try:
-            expect(g, 'RESUME', 'ERR login required')
-            auth(a, 'alice')
-            auth(b, 'alice')
-            expect(a, 'DRAFT', 'DRAFT NONE')
-            expect(a, 'RESUME', 'DRAFT NONE')
-            expect(a, 'BOARD 2', 'BOARD 2 Private')
-            assert post(a, 'parent', 'body') == 1
-            before = unread(a)
-            expect(a, 'REPLY 1 日本語', 'EDIT end with . or /CANCEL')
-            a.send('本文\n//SAVE\n'.encode())
-            expect(a, '/SAVE', 'DRAFT STORED 1')
-            expect(b, 'RESUME', 'DRAFT RESUMED')
-            h, t, body = preview(b)
-            assert b'PARENT 1' in h and body == '本文\r\n/SAVE\r\n'.encode()
-            expect(b, '/UNDO', 'ERR no undo')
-            a.send(b'newer\n')
-            expect(a, '/SAVE', 'DRAFT STORED 2')
-            b.send(b'stale\n')
-            expect(b, '/SAVE', 'ERR draft conflict')
-            assert b'stale' in preview(b)[2]
-            expect(b, '/CANCEL', 'CANCELLED')
-            expect(b, 'DRAFT DELETE 1', 'ERR draft conflict')
-            expect(b, 'DRAFT', 'DRAFT STORED 2')
-            expect(b, 'RESUME', 'DRAFT RESUMED')
-            assert preview(b)[2].endswith(b'newer\r\n')
-            expect(b, '/CANCEL', 'CANCELLED')
-            auth(g, 'bob')
-            expect(g, 'DRAFT', 'DRAFT NONE')
-            expect(g, 'DRAFT DELETE 2', 'ERR draft conflict')
-            expect(a, '/CANCEL', 'CANCELLED')
-            assert unread(a) == before
-        finally:
-            s.close(crash=True)
-            a.close()
-            b.close()
-            g.close()
+        check_revision_conflict(binary, board, args)
         raw = users.read_bytes()
         snapshot = board.read_bytes()
         assert len([r for _, r in records(raw) if r[0] == ord('D')]) == 2
         print(
             'PASS: member/board isolation, save/resume, UTF-8 and escape, stale-session conflict, exact revision delete and unchanged unread state'
         )
-        s = Server(binary, board, **args)
-        a, b = Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice')
-            auth(b, 'alice')
-            expect(a, 'DRAFT', 'DRAFT STORED 2')
-            expect(a, 'RESUME', 'DRAFT RESUMED')
-            assert preview(a)[2].endswith(b'newer\r\n')
-            expect(b, 'BOARD 2', 'BOARD 2 Private')
-            expect(b, 'HIDE 1', 'HIDDEN SAVED 1')
-            expect(a, '/SAVE', 'ERR article hidden')
-            expect(a, '.', 'ERR article hidden')
-            expect(a, 'RESUME', 'ERR article hidden')
-            expect(b, 'RESTORE 1', 'RESTORED 1')
-            expect(a, 'RESUME', 'DRAFT RESUMED')
-            expect(a, '.', 'SAVED 2')
-            expect(a, 'DRAFT', 'DRAFT STORED 2')
-            assert read(b, 2)[1:] == ('日本語', '本文\r\n/SAVE\r\nnewer\r\n')
-        finally:
-            a.close()
-            b.close()
-            s.close()
-        config.write_text('1|0|all|member|Main\n2|1|u2|u2|Private\n')
-        s = Server(binary, board, **args)
-        a = Client(s.port)
-        try:
-            auth(a, 'alice')
-            expect(a, 'RESUME', 'ERR board unavailable')
-            expect(a, 'DRAFT', 'DRAFT STORED 2')
-            expect(a, 'DRAFT DELETE 0', 'ERR draft revision')
-            expect(a, 'DRAFT DELETE 2', 'DRAFT REMOVED')
-            expect(a, 'RESUME', 'DRAFT NONE')
-        finally:
-            a.close()
-            s.close()
-        config.write_text('1|0|all|member|Main\n2|1|u1|u1|Private\n')
+        check_hidden_parent_after_restart(binary, board, args)
+        check_removal_after_acl_loss(binary, board, args, config)
         print(
             'PASS: forced restart retains saved draft; resume/save/post recheck hidden parent and ACL; explicit removal works after ACL loss'
         )
-        s = Server(binary, board, **args, menu=True, telnet=True, language='en')
-        a = TelnetClient(s.port)
-        try:
-            a.until()
-            a.cmd('LOGIN alice', b'> ')
-            a.cmd(PASSWORD)
-            a.cmd('POST empty', b'Body > ')
-            assert b'revision 4' in a.cmd('/SAVE', b'Body > ')
-            a.cmd('/CANCEL')
-            assert b'Draft resumed' in a.cmd('RESUME', b'Body > ')
-            a.cmd('x' * 1022, b'Body > ')
-            assert b'revision 5' in a.cmd('/SAVE', b'Body > ')
-            a.cmd('/CANCEL')
-            a.cmd('LANG ja')
-            assert '再開しました'.encode() in a.cmd('RESUME', '本文 > '.encode())
-            assert '保存下書き'.encode() in a.cmd('/SAVE', '本文 > '.encode())
-            a.cmd('/CANCEL')
-        finally:
-            a.close()
-            s.close()
+        check_telnet_drafts(binary, board, args)
         raw = users.read_bytes()
         snapshot = board.read_bytes()
-        drows = [(offset, row) for offset, row in records(raw) if row[0] == ord('D')]
-        assert len(drows[-1][1]) == 1152
-        # Validate record framing, reserved bytes, lengths and checksums without repairing corrupt input.
-        offset, row = drows[-1]
-        for field, value in [(4, 999), (16, 999), (20, 81), (24, 1025), (28, 1)]:
-            bad = bytearray(raw)
-            part = bytearray(row)
-            struct.pack_into('<I', part, field, value)
-            h = 2166136261
-            for byte in part[:1148]:
-                h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
-            struct.pack_into('<I', part, 1148, h)
-            bad[offset : offset + 1152] = part
-            users.write_bytes(bad)
-            result = subprocess.run(
-                [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-            )
-            assert result.returncode and users.read_bytes() == bad
-        for cut in [1, 1025]:
-            users.write_bytes(raw[:-cut])
-            result = subprocess.run(
-                [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-            )
-            assert result.returncode and users.read_bytes() == raw[:-cut]
-        users.write_bytes(raw)
+        check_damaged_records(binary, board, users, raw)
         print(
             'PASS: empty/max-size drafts, revision sequence after deletion, English/Japanese Telnet, corrupt/truncated journal rejected unchanged'
         )
         if os.name == 'posix':
-            import fault_io as resource
-
-            limit = len(raw) + 576
-
-            def size_limit():
-                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-                resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-            s = Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])
-            a, g = Client(s.port), Client(s.port)
-            try:
-                auth(a, 'alice')
-                expect(a, 'RESUME', 'DRAFT RESUMED')
-                expect(a, '/SAVE', 'ERR member storage unavailable')
-                expect(a, '/CANCEL', 'CANCELLED')
-                expect(a, 'DRAFT', 'ERR member storage unavailable')
-                g.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
-                g.expect(b'PASSWORD')
-                g.expect(b'ERR member storage unavailable')
-                expect(a, 'PING', 'PONG')
-            finally:
-                a.close()
-                g.close()
-                s.close()
-            assert users.stat().st_size == limit and board.read_bytes() == snapshot
-            result = subprocess.run(
-                [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-            )
-            assert result.returncode and users.stat().st_size == limit
-            print(
-                'PASS: actual partial draft write never acknowledges success; subsequent member operations/auth stop and restart rejects partial record'
-            )
+            check_partial_write(binary, board, users, args, raw, snapshot)
 
 
 if __name__ == '__main__':
