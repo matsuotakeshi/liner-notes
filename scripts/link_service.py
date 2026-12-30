@@ -270,6 +270,30 @@ async def _pull_peers(store, node, endpoints, client_ctx):
             logging.warning('Peer %s exchange incomplete; retained for retry', peer)
 
 
+class _LocalExchange:
+    """Keep the pending cursor across reconnects to the local BBS."""
+
+    def __init__(self):
+        self.core = None
+        self.pending_cursor = 0
+
+    async def sync(self, store, cfg, boards):
+        try:
+            if self.core is None:
+                self.core = await Core(cfg['bbs']).open()
+            for board, local in boards.items():
+                await export_board(store, self.core, board, local, cfg['node'].get('scan_budget', 128))
+            _, self.pending_cursor = await apply_pending(store, self.core, boards, self.pending_cursor)
+        except (OSError, ValueError, RuntimeError, BridgeError):
+            logging.warning('Local BBS exchange incomplete; events retained for retry')
+            await self.close()
+
+    async def close(self):
+        if self.core:
+            await self.core.close()
+            self.core = None
+
+
 async def _wait_for_sync(stop, wake, node):
     waiter = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
     try:
@@ -296,7 +320,7 @@ async def run_locked(settings, database):
         max_events=node.get('max_events', 1000000),
         max_bytes=node.get('max_bytes', 1073741824),
     )
-    core = None
+    exchange = _LocalExchange()
     server = None
     control = None
     use_rotation = node.get('rotate_tls', False)
@@ -330,7 +354,6 @@ async def run_locked(settings, database):
             ssl_handshake_timeout=10,
         )
         logging.info('Link ready; node %s', store.node)
-        pending_cursor = 0
         while not stop.is_set():
             if use_rotation and time.monotonic() - last_rotation >= 3600:
                 generation, changed = transport.rotate_tls(node['identity'])
@@ -343,17 +366,7 @@ async def run_locked(settings, database):
                     )
                 last_rotation = time.monotonic()
             await _pull_peers(store, node, endpoints, client_ctx)
-            try:
-                if core is None:
-                    core = await Core(cfg['bbs']).open()
-                for board, local in boards.items():
-                    await export_board(store, core, board, local, node.get('scan_budget', 128))
-                _, pending_cursor = await apply_pending(store, core, boards, pending_cursor)
-            except (OSError, ValueError, RuntimeError, BridgeError):
-                logging.warning('Local BBS exchange incomplete; events retained for retry')
-                if core:
-                    await core.close()
-                    core = None
+            await exchange.sync(store, cfg, boards)
             await _wait_for_sync(stop, wake, node)
     finally:
         if control:
@@ -364,8 +377,7 @@ async def run_locked(settings, database):
             server.close()
             await server.wait_closed()
         await connections.cancel_pending()
-        if core:
-            await core.close()
+        await exchange.close()
         store.close()
 
 
