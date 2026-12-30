@@ -416,33 +416,37 @@ class BrowserSessions:
         session.event_streams += 1
         try:
             await ws.prepare(request)
-            while not ws.closed and not session.bridge.closed:
-                if self.sessions.get(ident) is not session:
-                    break
-                if session.member and session.bridge.state.get('user') != session.member:
-                    break
-                text = '' if session.guest_lock.locked() else session.bridge.idle_output()
-                if text:
-                    await ws.send_json({'text': text})
-                try:
-                    msg = await asyncio.wait_for(ws.receive(), 0.3)
-                    if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            if not ws.closed and self.sessions.get(ident) is session:
-                await ws.send_json({'closed': True})
+            await self._forward_notifications(ws, ident, session)
         finally:
             session.event_streams -= 1
             if ws.prepared:
                 await ws.close()
         return ws
 
+    async def _forward_notifications(self, ws, ident, session):
+        """Keep the stream on its original cookie and stop on a member change."""
+        while not ws.closed and not session.bridge.closed:
+            if not self.identity.is_current(ident, session):
+                break
+            if session.member and session.bridge.state.get('user') != session.member:
+                break
+            text = '' if session.guest_lock.locked() else session.bridge.idle_output()
+            if text:
+                await ws.send_json({'text': text})
+            try:
+                msg = await asyncio.wait_for(ws.receive(), 0.3)
+                if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
+                    break
+            except asyncio.TimeoutError:
+                pass
+        if not ws.closed and self.identity.is_current(ident, session):
+            await ws.send_json({'closed': True})
+
     async def terminal(self, request):
         session = self.current(request)
         ident = request.cookies.get(self.identity.cookie, '')
         return await relay(
-            request, session, self.upstream, lambda: self.sessions.get(ident) is session
+            request, session, self.upstream, lambda: self.identity.is_current(ident, session)
         )
 
     async def expire(self):
