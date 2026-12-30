@@ -142,3 +142,35 @@ GCC C11 最適化ビルドと静的解析を確認した。整形差分なし。
 - `test-notification-core`
 - `test-message-flow-core`
 - `test-editor-interface`
+
+## 接続履歴の行と絵理香K版の設定応答（2026-12-30）
+
+基準 `824f538d`、整形 `0b01b4e7`。
+
+- `37d05aed` では会員の操作記録と回線ごとの接続履歴を、それぞれの型に対応した
+  処理で表示行へ変換する。行が参照する日時文字列は一覧の描画が終わるまで呼出側が
+  保持する。日時と代替ラベルの取得に失敗したら、途中までの一覧を出力しない。
+- `2c80f453` では絵理香K版の設定反映と履歴描画を分離した。ベルの変更通知が
+  メニュー再表示に優先する。履歴はこの UI の日時書式と 1 行ずつの描画を維持し、
+  次ページの位置は見出しの出力後に設定する。
+
+Windows UCRT64 で変更前後と整形後に UI 寿命試験と以下の既存 15 本、
+表示台帳、GCC C11 最適化ビルドと静的解析、書式を確認した。
+activity-core では履歴の閲覧条件と失効した利用者の拒否を確認した。
+実端末での画面比較は含まない。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-activity-core`
+- `test-erika-k-input`
+- `test-wwiv-input`
