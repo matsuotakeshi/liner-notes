@@ -30,6 +30,7 @@ from .transfers import (
     begin_upload,
     send_upload,
 )
+from .uploads import UploadRoutes
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -476,42 +477,12 @@ def create_app(config):
     downloads = DownloadRoutes(current, base)
     forms = FormRoutes(browser, uploads.resumes, LOG)
     links = LinkControl(current, cfg)
+    upload_routes = UploadRoutes(current, uploads)
 
     async def messages(request):
         session = browser.sessions.get(request.cookies.get(boundary.cookie, ''))
         handle = session.bridge.state.get('username', '') if session else ''
         return web.json_response(presentation.read(request.query.get('lang', 'ja'), handle))
-
-    async def progress(request):
-        session = current(request)
-        return web.json_response({'transfers': uploads.progress(session)})
-
-    async def upload(request):
-        session = current(request, mutate=True)
-        if not session.bridge.state.get('user'):
-            raise web.HTTPForbidden()
-        uploads.check_admission(session)
-        asynchronous = request.headers.get('X-Upload-Async') == '1'
-        private = request.query.get('kind') == 'mail'
-        metadata = UploadMetadata.from_headers(request.headers)
-        staged = await uploads.receive(request, session, metadata, private)
-
-        def disconnected():
-            return request.transport is None or request.transport.is_closing()
-
-        if not asynchronous:
-            return await uploads.register(staged, disconnected)
-
-        uploads.start(staged)
-        return web.json_response({'transfer': staged.token, 'accepted': True}, status=202)
-
-    async def transfer_status(request):
-        session = current(request)
-        return web.json_response(uploads.status(session, request.match_info['token']))
-
-    async def resume_list(request):
-        session = current(request)
-        return web.json_response({'uploads': uploads.resume_list(session)})
 
     async def lifetime(app):
         async def sweep():
@@ -542,7 +513,7 @@ def create_app(config):
         ('gather', conversations.gather),
         ('conference', conversations.conference),
         ('chat', conversations.chat_send),
-        ('upload', upload),
+        ('upload', upload_routes.upload),
         ('download', downloads.download),
     ]:
         app.router.add_post(base + 'api/' + path, handler)
@@ -552,9 +523,9 @@ def create_app(config):
     app.router.add_get(base + 'api/messages', messages)
     app.router.add_get(base + 'api/events', browser.events)
     app.router.add_get(base + 'api/terminal', browser.terminal)
-    app.router.add_get(base + 'api/progress', progress)
-    app.router.add_get(base + 'api/resumes', resume_list)
-    app.router.add_get(base + 'api/transfer/{token}', transfer_status)
+    app.router.add_get(base + 'api/progress', upload_routes.progress)
+    app.router.add_get(base + 'api/resumes', upload_routes.resume_list)
+    app.router.add_get(base + 'api/transfer/{token}', upload_routes.transfer_status)
     app.router.add_post(base + 'api/download-ticket', downloads.ticket)
     app.router.add_get(base + 'api/download/{ticket}', downloads.download)
     return app
