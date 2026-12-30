@@ -85,9 +85,7 @@ def check_scoped_history(admin, sigop):
     for i in range(18):
         expect(admin, f'BOARDSET 3|2|all|member|Child {i}|kept', b'BOARD UPDATED 3')
         if i % 5 == 0:
-            expect(
-                admin, f'BOARDSET 4|1|all|member|Outside {i}|outside-secret', b'BOARD UPDATED 4'
-            )
+            expect(admin, f'BOARDSET 4|1|all|member|Outside {i}|outside-secret', b'BOARD UPDATED 4')
     saved = history(sigop)
     assert len(saved) == 22, saved  # boards 2/3/5, move 5 and 18 edits
     assert b'outside-secret' not in b'\n'.join(saved), saved
