@@ -32,11 +32,7 @@ def _conference_target(payload):
     if type(topic) is not bool:
         raise ValueError('Invalid conference type')
     room, cursor = payload.get('room', 0), payload.get('cursor', 0)
-    if (
-        type(room) is not int
-        or not 0 <= room <= 1500
-        or not valid_position(cursor)
-    ):
+    if type(room) is not int or not 0 <= room <= 1500 or not valid_position(cursor):
         raise ValueError('Invalid conference room or position')
     if topic and room:
         raise ValueError('Invalid topic room')
