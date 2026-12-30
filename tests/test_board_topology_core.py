@@ -302,7 +302,9 @@ def run(binary, sqlite):
                 assert read(admin, ident) == (parent, title, body + '\r\n')
             assert cmd(admin, f'READ {removed}').startswith(f'WITHDRAWN {removed} '.encode())
             check_cascade(admin, leaf)
-        recent, branch, nested, late = check_restart_after_cascade(start, child, leaf, during, existing, after)
+        recent, branch, nested, late = check_restart_after_cascade(
+            start, child, leaf, during, existing, after
+        )
         check_detached_history(start, branch, nested, late, recent)
         if not sqlite:
             reject_early_location(binary, store, root / 'members', branch, nested, late)
