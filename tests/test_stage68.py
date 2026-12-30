@@ -33,9 +33,7 @@ def check_subtree_rows(client):
         if line.startswith(b'END NEXT'):
             break
     data = b'\n'.join(rows)
-    assert (
-        b'match child' in data and b'match first' in data and b'outside' not in data
-    ), data
+    assert b'match child' in data and b'match first' in data and b'outside' not in data, data
 
 
 def check_subtree_listing(binary, notes, users, board_catalog, db_options, database):

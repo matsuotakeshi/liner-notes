@@ -44,16 +44,12 @@ def select_theme(client, command, reference):
 
 def read_menu_screen(client, ui, prompt, index, saved):
     if ui == "rtbbs":
-        screen = (
-            client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()
-        ).decode()
+        screen = (client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()).decode()
     else:
         screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
         if ui == "wwiv":
             # WWIV may suppress the automatic menu on re-entry.
-            screen = (
-                client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)
-            ).decode()
+            screen = (client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)).decode()
     return screen
 
 
