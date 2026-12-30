@@ -101,3 +101,24 @@ Windows UCRT64 で変更前後に以下の既存 10 本が成功した。対象�
 - `test-net-cock-input`
 - `test-vs-input`
 - `test-catalog-core`
+
+## VS の巡回マスクと位置更新（2026-12-30）
+
+基準 `2fb74844`、構造変更 `ca584db8`。
+
+- `board_vs.c` でマスクの読取りを、巡回一覧の走査と SQLite 文の後片付けから分けた。閲覧可能な最初の対象まで文を作らず、ページ末尾の次候補にもマスクを照会する。
+- 一覧を公開する前に読取り文を一度だけ終了する。記事側のエラーがあればその結果を優先し、マスクの読取りや文の終了が失敗したときはページも続き位置も返さない。
+- 更新範囲を決めるループは書込み文を管理する。ボードごとの処理は認可を再確認し、拒否された対象は飛ばす。その他の失敗時は従来のセーブポイントで巻き戻す。明示指定のゼロと、自動巡回での時刻の逆行防止を区別したままにした。
+
+Windows UCRT64 で変更前後に以下の既存 10 本に合格した。`test-board-vs` ではメモリ上の SQLite を使い、ページ境界の不正マスク、途中の権限照会失敗、子ボードの失敗時に外側のトランザクションを保つ動作を確認した。対象 C の GCC 16.2.0 C11 最適化ビルドと静的解析、clang-format 21.1.8 の書式検査も通過した。
+
+- `test-board-wani`
+- `test-board-subscriptions`
+- `test-board-vs`
+- `test-article-core`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-wani-bbs-input`
+- `test-net-cock-input`
+- `test-vs-input`
+- `test-catalog-core`

@@ -547,7 +547,7 @@
   "src/board_wani.c": "1078c8d322140e4e190311cb79de4fc582117a01999224ea324fde9449bf75a4",
   "tests/test_board_subscriptions.c": "3fe0a6857046792f44a820c7d3ce7192c6a0ed99f0bb8d09518318d2255d7ce1",
   "tests/test_net_cock_ui.py": "7618ae7276c6315e187e1fbcb29d1e289188b5b6e54178fa2772bd08045bf87f",
-  "src/board_vs.c": "3e2f1e5a4abf3a909869fe34ee99ba9f65470df44e14c09932c5895aa27b9402",
+  "src/board_vs.c": "2f1d08c8ac4dc60cb7c54e01a700f3686ddcf750af5cdd9a50f9820ce63647f5",
   "tests/test_board_vs.c": "2be329946f96f35c9c0501dafa922053af6010af40a642d8603d170ce5b026e6",
   "src/board_feature_store.c": "534fac6deddac91e03aba58e0bd1c71eeca03e15d08e5b320ae2764cc6b31071",
   "tests/test_board_feature_store.c": "73355544f07724bd739adf8b1c58f47b6108d909899d9d3be149c5d8a0d4a447",
