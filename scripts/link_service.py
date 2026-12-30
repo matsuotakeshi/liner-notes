@@ -128,6 +128,34 @@ def configuration(filename):
     return cfg, key, boards, origins, peers, endpoints, certificates
 
 
+def _store_report(db, key, peers):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_health'").fetchone():
+
+        def cursor(peer):
+            row = db.execute(
+                'SELECT sequence FROM cursors WHERE peer=?', (peer,)
+            ).fetchone()
+            return row[0] if row else 0
+
+        result = maintenance.report(
+            SimpleNamespace(
+                db=db, node=identity(key.public_key()), peers=peers, cursor=cursor
+            )
+        )
+        result['cursors'] = dict(db.execute('SELECT peer,sequence FROM cursors'))
+        return result
+    return dict(
+        node=identity(key.public_key()),
+        events=db.execute('SELECT count(*) FROM events').fetchone()[0],
+        pending=db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone()[0],
+        deferred=db.execute('SELECT count(*) FROM retry').fetchone()[0],
+        cursors=dict(db.execute('SELECT peer,sequence FROM cursors')),
+        retry_reasons=list(
+            db.execute('SELECT seq,reason FROM retry ORDER BY seq LIMIT 20')
+        ),
+    )
+
+
 def inspect_store(filename, reset_peer=None):
     cfg, key, boards, origins, peers, _, _ = configuration(filename)
     path = Path(cfg['node']['database']).absolute()
@@ -145,31 +173,7 @@ def inspect_store(filename, reset_peer=None):
             if reset_peer:
                 db.execute('DELETE FROM cursors WHERE peer=?', (reset_peer,))
                 db.commit()
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_health'").fetchone():
-
-                def cursor(peer):
-                    row = db.execute(
-                        'SELECT sequence FROM cursors WHERE peer=?', (peer,)
-                    ).fetchone()
-                    return row[0] if row else 0
-
-                result = maintenance.report(
-                    SimpleNamespace(
-                        db=db, node=identity(key.public_key()), peers=peers, cursor=cursor
-                    )
-                )
-                result['cursors'] = dict(db.execute('SELECT peer,sequence FROM cursors'))
-                return result
-            return dict(
-                node=identity(key.public_key()),
-                events=db.execute('SELECT count(*) FROM events').fetchone()[0],
-                pending=db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone()[0],
-                deferred=db.execute('SELECT count(*) FROM retry').fetchone()[0],
-                cursors=dict(db.execute('SELECT peer,sequence FROM cursors')),
-                retry_reasons=list(
-                    db.execute('SELECT seq,reason FROM retry ORDER BY seq LIMIT 20')
-                ),
-            )
+            return _store_report(db, key, peers)
     finally:
         if lock is not None:
             lock.close()
