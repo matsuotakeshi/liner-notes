@@ -451,7 +451,7 @@
   "src/article_page_core.c": "fedd4be0f07e75da28ad63f1bc6a0c3cb99209812eb706e0f707e3e5b828ccaa",
   "src/article_core_internal.h": "8b8dfd183b62fdc8d8d9b7a5e952ad9ceec72c1652463127d2b8eb6b34239b5f",
   "src/display_resources.c": "c5da2d8fbd1c343b41daf9b665cb0966d8b9d072a49f029f10a6e1f69de48863",
-  "src/display_fields.c": "2597b878000bc2c61f90775c3e0dd6d145486bd59ae07bfb09f966fffe30215d",
+  "src/display_fields.c": "fb5e7fa64c0ba91be3264ee047bfa8cdb55d02681428a30c82e69823dfbf00d0",
   "src/display_fields.h": "27c64aca0a404244e1b91e637613c411f92dc31f501c87baa58209f91bcc5dbb",
   "src/display_registry.inc": "bfa8a9c330a6190fc3bbb552642c0e9d531bc96d6ede073582eebcbc4032a475",
   "src/ui.h": "3a5693d816a31fb9800a026e4d9e534aa575cc6b09900cfe92388c3dccd86c77",
