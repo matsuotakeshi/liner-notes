@@ -310,11 +310,11 @@ class _MailHistory:
             'Nonzero mail padding',
         )
         need(
-            text_ok(row[44 : 44 + tl]) and text_ok(row[124 : body_end], True, kind == 'W'),
+            text_ok(row[44 : 44 + tl]) and text_ok(row[124:body_end], True, kind == 'W'),
             'Invalid mail text',
         )
         item = {
-            'row': row[: body_end],
+            'row': row[:body_end],
             'read': False,
             'deleted': False,
             'attachment': attachment,
