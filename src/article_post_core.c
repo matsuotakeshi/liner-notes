@@ -71,9 +71,18 @@ static ArticleOutcome post_capacity(const ArticlePostingPolicy *rules, uint32_t 
     return fits ? ARTICLE_OK : ARTICLE_FULL;
 }
 
-static ArticleOutcome post_local(const ArticleActor *actor, uint32_t board, uint32_t parent,
-                                 const char *guest_name, const char *title, const char *body,
-                                 uint32_t *out_id) {
+/* Only a successful final check may supply an author and expected ID.
+ * The worker appends immediately, while the borrowed name and snapshot
+ * still belong to this operation. This is not a reserved article ID. */
+typedef struct {
+    uint32_t user;
+    uint32_t expected_id;
+    const char *author;
+} LocalAppend;
+
+static ArticleOutcome prepare_local_append(const ArticleActor *actor, uint32_t board,
+                                           uint32_t parent, const char *guest_name,
+                                           const char *title, const char *body, LocalAppend *out) {
     ArticlePostingPolicy rules;
     ArticleOutcome result = posting_access(actor, board, parent, &rules);
     if (result != ARTICLE_OK) {
@@ -109,12 +118,7 @@ static ArticleOutcome post_local(const ArticleActor *actor, uint32_t board, uint
     if (!article_plain_text(author, ARTICLE_NAME_BYTES)) {
         return ARTICLE_INVALID_DRAFT;
     }
-    uint32_t id = 0;
-    if (!article_repository_append(board, parent, user, author, title, body, &id) ||
-        id != count + 1) {
-        return ARTICLE_POST_UNCERTAIN;
-    }
-    *out_id = id;
+    *out = (LocalAppend){.user = user, .expected_id = count + 1, .author = author};
     return ARTICLE_OK;
 }
 
@@ -126,12 +130,19 @@ ArticleOutcome article_post(const ArticleActor *actor, uint32_t board, uint32_t 
     }
     *out_id = 0;
     policy_context(actor ? actor->board_grants : NULL);
-    ArticleOutcome result = post_local(actor, board, parent, guest_name, title, body, out_id);
-    policy_context(NULL);
-    if (result != ARTICLE_OK) {
-        *out_id = 0;
+    LocalAppend append;
+    ArticleOutcome result = prepare_local_append(actor, board, parent, guest_name, title, body,
+                                                 &append);
+    if (result == ARTICLE_OK) {
+        uint32_t id = 0;
+        if (!article_repository_append(board, parent, append.user, append.author, title, body, &id) ||
+            id != append.expected_id) {
+            result = ARTICLE_POST_UNCERTAIN;
+        } else {
+            *out_id = id;
+        }
     }
-    return result;
+    return article_finish_output(result, out_id, sizeof(*out_id));
 }
 
 typedef enum { DRAFT_STATUS, DRAFT_RESUME, DRAFT_SAVE, DRAFT_REMOVE } DraftAction;

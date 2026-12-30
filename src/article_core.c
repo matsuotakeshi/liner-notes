@@ -463,6 +463,22 @@ static ArticleOutcome note_summary(ThreadWalk *walk, uint32_t user, uint32_t roo
     return ARTICLE_OK;
 }
 
+/* Total covers the entire filtered index. Count and next cover this
+ * page only. Continue scanning after the first omitted root for totals
+ * and late read failures, without replacing the continuation cursor. */
+static void collect_note(ArticleNotesPage *out, uint32_t start, uint32_t id,
+                         const ArticleNoteRow *row) {
+    out->total++;
+    if (id < start) {
+        return;
+    }
+    if (out->count < sizeof(out->rows) / sizeof(out->rows[0])) {
+        out->rows[out->count++] = *row;
+    } else if (!out->next) {
+        out->next = id;
+    }
+}
+
 static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, uint32_t start,
                                      int unread_only, uint64_t since, uint64_t until,
                                      ArticleNotesPage *out) {
@@ -500,15 +516,7 @@ static ArticleOutcome notes_articles(const ArticleActor *actor, uint32_t board, 
         if (unread_only && !row.unread) {
             continue;
         }
-        out->total++;
-        if (id < start) {
-            continue;
-        }
-        if (out->count < sizeof(out->rows) / sizeof(out->rows[0])) {
-            out->rows[out->count++] = row;
-        } else if (!out->next) {
-            out->next = id;
-        }
+        collect_note(out, start, id, &row);
     }
     return ARTICLE_OK;
 }

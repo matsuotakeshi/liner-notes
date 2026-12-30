@@ -377,14 +377,19 @@ static int scoped_summary(const ArticleActor *actor, uint32_t board, ArticleScop
     return hidden < 0 ? -1 : !hidden;
 }
 
-static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, ArticleScope scope,
-                                    uint32_t start, uint64_t since, uint64_t until, int unread,
-                                    ArticlePage *out) {
+static int valid_scope(ArticleScope scope) {
+    return scope == ARTICLE_HERE || scope == ARTICLE_ALL || scope == ARTICLE_SUBTREE;
+}
+
+/* NEWS validates the cursor before checking a single-board grant.
+ * Multi-board scans still authorize each candidate in scoped_summary. */
+static ArticleOutcome prepare_news_scan(const ArticleActor *actor, uint32_t board,
+                                        ArticleScope scope, uint32_t start, PageScan *scan) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_ALLOW_GUEST);
     if (result != ARTICLE_OK) {
         return result;
     }
-    if (scope != ARTICLE_HERE && scope != ARTICLE_ALL && scope != ARTICLE_SUBTREE) {
+    if (!valid_scope(scope)) {
         return ARTICLE_INVALID_QUERY;
     }
     if (start > CONTENT_ID_MAX + 1) {
@@ -398,7 +403,19 @@ static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, A
     if (!article_scan_count(&count)) {
         return ARTICLE_STORAGE;
     }
-    PageScan scan = page_scan(start, 0, 1, count);
+    *scan = page_scan(start, 0, 1, count);
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome news_articles(const ArticleActor *actor, uint32_t board, ArticleScope scope,
+                                    uint32_t start, uint64_t since, uint64_t until, int unread,
+                                    ArticlePage *out) {
+    PageScan scan;
+    ArticleOutcome result = prepare_news_scan(actor, board, scope, start, &scan);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
+    uint32_t user = actor ? actor->user : 0;
     uint32_t id;
     while ((id = page_candidate(&scan, out)) != 0) {
         ArticleMetadata article;
@@ -447,9 +464,7 @@ static ArticleOutcome validate_filter(const ArticleActor *actor, const ArticleFi
     if (filter->scope == ARTICLE_HERE && !catalog_read(filter->board, actor ? actor->user : 0)) {
         return ARTICLE_BOARD_DENIED;
     }
-    if ((filter->scope != ARTICLE_HERE && filter->scope != ARTICLE_ALL &&
-         filter->scope != ARTICLE_SUBTREE) ||
-        !article_plain_text(filter->query, ARTICLE_TITLE_BYTES) ||
+    if (!valid_scope(filter->scope) || !article_plain_text(filter->query, ARTICLE_TITLE_BYTES) ||
         !article_plain_text(filter->author, ARTICLE_NAME_BYTES)) {
         return ARTICLE_INVALID_QUERY;
     }
