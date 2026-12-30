@@ -47,10 +47,39 @@ def member_states(path):
     return ids, deleted
 
 
-def profile_copy(source, members):
-    retention = retention_module()
-    magic, rows = retention.read_rows(source.read_bytes(), {b'LNPROF01'})
-    ids, deleted = member_states(members)
+def _validate_profile_text(field, text):
+    need(
+        not any(
+            ord(c) < 32
+            and not (field in (1, 13) and c in '\r\n\t')
+            or 127 <= ord(c) <= 159
+            for c in text
+        ),
+        'Invalid profile text',
+    )
+    if field == 8 and text:
+        need(
+            len(text) == 10
+            and text[:4].isascii()
+            and text[:4].isdigit()
+            and int(text[:4]) >= 1900,
+            'Invalid birthday',
+        )
+        need(datetime.date.fromisoformat(text).isoformat() == text, 'Invalid birthday')
+
+
+def _profile_header(text):
+    parts = text.split(' ')
+    need(
+        len(parts) == 2 and all(s.isascii() and s.isdigit() for s in parts),
+        'Invalid profile header',
+    )
+    field, value = map(int, parts)
+    need(text == f'{field} {value}', 'Noncanonical profile header')
+    return field, value
+
+
+def _profile_state(rows, ids):
     values, visibility, pending = {}, {}, None
     for row in rows:
         user = row['target']
@@ -67,34 +96,11 @@ def profile_copy(source, members):
                     row['kind'] == 'E' and not row['text'] and len(text.encode()) == size,
                     'Invalid profile commit',
                 )
-                need(
-                    not any(
-                        ord(c) < 32
-                        and not (field in (1, 13) and c in '\r\n\t')
-                        or 127 <= ord(c) <= 159
-                        for c in text
-                    ),
-                    'Invalid profile text',
-                )
-                if field == 8 and text:
-                    need(
-                        len(text) == 10
-                        and text[:4].isascii()
-                        and text[:4].isdigit()
-                        and int(text[:4]) >= 1900,
-                        'Invalid birthday',
-                    )
-                    need(datetime.date.fromisoformat(text).isoformat() == text, 'Invalid birthday')
+                _validate_profile_text(field, text)
                 values[user, field] = text
                 pending = None
         else:
-            parts = row['text'].split(' ')
-            need(
-                len(parts) == 2 and all(s.isascii() and s.isdigit() for s in parts),
-                'Invalid profile header',
-            )
-            field, value = map(int, parts)
-            need(row['text'] == f'{field} {value}', 'Noncanonical profile header')
+            field, value = _profile_header(row['text'])
             if row['kind'] == 'V':
                 need(
                     field < 13
@@ -116,6 +122,10 @@ def profile_copy(source, members):
                 )
                 pending = (user, field, value, '')
     need(pending is None, 'Incomplete profile transaction')
+    return values, visibility
+
+
+def _profile_rows(values, visibility, ids, deleted, had_rows):
     output = []
 
     def add(kind, user, text):
@@ -132,11 +142,20 @@ def profile_copy(source, members):
     for (user, field), value in sorted(visibility.items()):
         if user not in deleted:
             add('V', user, f'{field} {value}')
-    if rows and not output:
+    if had_rows and not output:
         # Preserve the mandatory non-empty profile sidecar marker.
         user = min(ids)
         add('I', user, '0 0')
         add('E', user, '')
+    return output
+
+
+def profile_copy(source, members):
+    retention = retention_module()
+    magic, rows = retention.read_rows(source.read_bytes(), {b'LNPROF01'})
+    ids, deleted = member_states(members)
+    values, visibility = _profile_state(rows, ids)
+    output = _profile_rows(values, visibility, ids, deleted, bool(rows))
     return retention.encode(magic, output)
 
 
