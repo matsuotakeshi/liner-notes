@@ -132,7 +132,9 @@ def check_failed_compaction(workspace, root, archive, before):
         )
     )
     assert (workspace / 'incomplete' / tool.INCOMPLETE).exists()
-    rejected(lambda: tool.backup(workspace / 'incomplete', 'board', 'members', workspace / 'bad.tar.gz'))
+    rejected(
+        lambda: tool.backup(workspace / 'incomplete', 'board', 'members', workspace / 'bad.tar.gz')
+    )
     assert hashes(root) == before
 
 
