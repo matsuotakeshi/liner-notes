@@ -16,10 +16,10 @@ EN = 'Unread articles:'
 
 def read_stores(data, users):
     return (
-            data.read_bytes(),
-            users.read_bytes(),
-            pathlib.Path(str(data) + '.moderation').read_bytes(),
-        )
+        data.read_bytes(),
+        users.read_bytes(),
+        pathlib.Path(str(data) + '.moderation').read_bytes(),
+    )
 
 
 def register_members(binary, data, users):
@@ -69,15 +69,9 @@ def check_draft_notice_order(binary, data, server_options):
         assert EN not in client.until()
         assert EN not in client.cmd('LOGIN alice', '> ')
         out = client.cmd(PASSWORD)
-        assert (
-            out.count(EN) == 1 and 'Unread articles: 5 / Boards with unread articles: 4.' in out
-        )
+        assert out.count(EN) == 1 and 'Unread articles: 5 / Boards with unread articles: 4.' in out
         assert JA not in out and 'secret-title' not in out and 'draft-secret' not in out
-        assert (
-            out.index('Logged in as alice')
-            < out.index(EN)
-            < out.index('You have a saved draft')
-        )
+        assert out.index('Logged in as alice') < out.index(EN) < out.index('You have a saved draft')
         assert EN not in client.cmd('ACCOUNT')
     finally:
         client.close()
@@ -96,8 +90,7 @@ def check_telnet_login_retry(binary, data, server_options):
         client.cmd('LOGIN bob', b'> ')
         out = client.cmd(PASSWORD)
         assert (
-            out.count(JA.encode()) == 1
-            and '未読記事: 2 件 / 未読のあるボード: 2。'.encode() in out
+            out.count(JA.encode()) == 1 and '未読記事: 2 件 / 未読のあるボード: 2。'.encode() in out
         )
         assert EN.encode() not in out
     finally:
