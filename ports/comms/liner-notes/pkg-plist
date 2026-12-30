@@ -2093,6 +2093,7 @@ bin/liner-notes-check-resume
 %%WEBUI%%%%DATADIR%%/web/webui/composition.py
 %%WEBUI%%%%DATADIR%%/web/webui/http_boundary.py
 %%WEBUI%%%%DATADIR%%/web/webui/downloads.py
+%%WEBUI%%%%DATADIR%%/web/webui/link_control.py
 %%WEBUI%%%%DATADIR%%/web/webui/identity.py
 %%WEBUI%%%%DATADIR%%/web/webui/install.py
 %%WEBUI%%%%DATADIR%%/web/webui/operations.py

@@ -20,7 +20,8 @@ from .composition import Composition
 from .downloads import DownloadRoutes
 from .http_boundary import HttpBoundary, SiteFiles, object_body
 from .identity import SessionIdentity
-from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, validate_link_action
+from .link_control import LinkControl
+from .operations import FormAction, UpdateRequest, ViewRequest, parse_query
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
@@ -470,58 +471,7 @@ def create_app(config):
     current = browser.current
     response = browser.response
     downloads = DownloadRoutes(current, base)
-
-    def require_link_admin(request, session):
-        if current(request, mutate=request.method == 'POST') is not session:
-            raise web.HTTPUnauthorized(text='Session changed')
-        state = session.bridge.state
-        if not session.member or state.get('user') != session.member or not state.get('admin'):
-            raise web.HTTPForbidden(text='Administrator required')
-        if any(
-            state.get(k)
-            for k in (
-                'editing',
-                'secret',
-                'chat',
-                'gather',
-                'input',
-                'confirmation',
-                'talk',
-                'door',
-                'binary',
-            )
-        ):
-            raise BridgeError('Finish the current dialogue before managing links')
-
-    async def link_control(request):
-        session = current(request, mutate=request.method == 'POST')
-
-        require_link_admin(request, session)
-        path = cfg.get('link_control_socket')
-        if not path:
-            raise web.HTTPNotFound(text='Link management is not configured')
-        body = await object_body(request) if request.method == 'POST' else {'action': 'status'}
-        validate_link_action(body)
-        async with asyncio.timeout(8):
-            reader, writer = await asyncio.open_unix_connection(path, limit=1048576)
-            try:
-                async with session.bridge.lock:
-                    require_link_admin(request, session)
-                    await session.bridge.exchange('PING')
-                    # No await between the renewed authority check and handoff.
-                    require_link_admin(request, session)
-                    writer.write(json.dumps(body).encode() + b'\n')
-                await writer.drain()
-                raw = await reader.readline()
-                if len(raw) > 1048576:
-                    raise ValueError('Link status too large')
-                result = json.loads(raw)
-                if 'error' in result:
-                    raise ValueError(result['error'])
-                return web.json_response(result)
-            finally:
-                writer.close()
-                await writer.wait_closed()
+    links = LinkControl(current, cfg)
 
     async def authenticate(request):
         session = current(request, mutate=True)
@@ -910,8 +860,8 @@ def create_app(config):
     ]:
         app.router.add_post(base + 'api/' + path, handler)
     app.router.add_get(base + 'api/session', browser.session_info)
-    app.router.add_get(base + 'api/link', link_control)
-    app.router.add_post(base + 'api/link', link_control)
+    app.router.add_get(base + 'api/link', links.handle)
+    app.router.add_post(base + 'api/link', links.handle)
     app.router.add_get(base + 'api/messages', messages)
     app.router.add_get(base + 'api/events', browser.events)
     app.router.add_get(base + 'api/terminal', browser.terminal)
