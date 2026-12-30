@@ -65,9 +65,7 @@ def check_game_menu(first_server, clients, alice, bob, carol):
 
 def check_resource_limits(alice, start, finish, ceiling):
     limits = start(alice, 5)
-    assert limits['cpu'] == ceiling and limits['core'] == [0, 0] and all(limits['tty']), (
-        limits
-    )
+    assert limits['cpu'] == ceiling and limits['core'] == [0, 0] and all(limits['tty']), limits
     finish(alice)
 
 
