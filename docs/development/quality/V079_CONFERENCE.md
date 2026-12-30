@@ -192,3 +192,24 @@ Windows UCRT64 で変更前後と整形後に以下の既存 8 本、GCC C11 最
 - `test-bounded-text`
 - `test-wani-bbs-input`
 - `test-mmm-input`
+
+## 一行会議の読書範囲と TOPIC 更新（2026-12-30）
+
+基準 `64804a4e`、構造変更 `a68965f4`。
+
+- 一行会議の一覧取得と既読位置の更新が参照する会員、位置、会議室の組を同じ順で SQLite に渡す。会議室ゼロで全室を対象とする既存の規則は維持した。
+- 会議室単位の位置照会と発言の存在確認では、二つの値を設定できた場合だけ SQL を実行する。位置の未登録と発言の不存在は引き続き別の結果として処理し、呼出元が文を終了する。
+- TOPIC の新規投稿を一覧・既存伝言の変更から分けた。削除と既読更新では共通で対象番号を確認する。投稿者または管理者の削除権限、削除後の番号保持、会議とは独立した既読位置は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 10 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-conference-core`
+- `test-session-conference`
+- `test-chat-core`
+- `test-connection-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-notification-core`
+- `test-bounded-text`
+- `test-wani-bbs-input`
+- `test-terminal-policy`
