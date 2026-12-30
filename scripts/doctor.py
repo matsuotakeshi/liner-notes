@@ -1153,6 +1153,49 @@ class Doctor:
             if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
                 raise ValueError('foreign key')
 
+    def _check_private_copy(self, group, value, kind, sources, before, deadline):
+        """Copy only the DB and WAL, but check all source metadata around inspection."""
+        path, wal, _ = sources
+        size = sum(v[2] for v in before.values() if v)
+        if size > self.args.max_database_bytes:
+            self.add(group, 'limit', 'warning', value)
+            return
+        with tempfile.TemporaryDirectory(prefix='liner-doctor-') as temporary:
+            os.chmod(temporary, 0o700)
+            if shutil.disk_usage(temporary).free < size * 2 + 16777216:
+                self.add(group, 'space', 'warning', value)
+                return
+            copy = Path(temporary) / 'snapshot.sqlite'
+            for src in (path, wal):
+                if before[src] is None:
+                    continue
+                dst = copy if src == path else Path(str(copy) + '-wal')
+                with (
+                    open_regular(
+                        src, self.args.max_database_bytes, expected=before[src]
+                    ) as inp,
+                    dst.open('xb') as out,
+                ):
+                    os.chmod(dst, 0o600)
+                    warning = self._copy_snapshot_bytes(inp, out, before[src][2], deadline)
+                    if warning is not None:
+                        self.add(group, warning, 'warning', value)
+                        return
+            if self._snapshot_metadata(sources) != before:
+                self.add(group, 'busy', 'warning', value)
+                return
+            self._inspect_snapshot(copy, kind, deadline)
+            if self._snapshot_metadata(sources) != before:
+                self.add(group, 'busy', 'warning', value)
+            else:
+                self.add(
+                    group,
+                    'ok',
+                    location=value,
+                    detail='quick_check/schema/foreign keys; private snapshot including WAL; source never opened by SQLite',
+                )
+
+
     def snapshot_database(self, group, value, kind):
         """Never give SQLite the source path: locks/SHM/WAL exist only in temp copy."""
         path = self.path(value)
@@ -1177,44 +1220,7 @@ class Doctor:
             if before[journal] and before[journal][2]:
                 self.add(group, 'busy', 'warning', value)
                 return
-            size = sum(v[2] for v in before.values() if v)
-            if size > self.args.max_database_bytes:
-                self.add(group, 'limit', 'warning', value)
-                return
-            with tempfile.TemporaryDirectory(prefix='liner-doctor-') as temporary:
-                os.chmod(temporary, 0o700)
-                if shutil.disk_usage(temporary).free < size * 2 + 16777216:
-                    self.add(group, 'space', 'warning', value)
-                    return
-                copy = Path(temporary) / 'snapshot.sqlite'
-                for src in (path, wal):
-                    if before[src] is None:
-                        continue
-                    dst = copy if src == path else Path(str(copy) + '-wal')
-                    with (
-                        open_regular(
-                            src, self.args.max_database_bytes, expected=before[src]
-                        ) as inp,
-                        dst.open('xb') as out,
-                    ):
-                        os.chmod(dst, 0o600)
-                        warning = self._copy_snapshot_bytes(inp, out, before[src][2], deadline)
-                        if warning is not None:
-                            self.add(group, warning, 'warning', value)
-                            return
-                if self._snapshot_metadata(sources) != before:
-                    self.add(group, 'busy', 'warning', value)
-                    return
-                self._inspect_snapshot(copy, kind, deadline)
-                if self._snapshot_metadata(sources) != before:
-                    self.add(group, 'busy', 'warning', value)
-                else:
-                    self.add(
-                        group,
-                        'ok',
-                        location=value,
-                        detail='quick_check/schema/foreign keys; private snapshot including WAL; source never opened by SQLite',
-                    )
+            self._check_private_copy(group, value, kind, sources, before, deadline)
         except InspectionChanged:
             self.add(group, 'busy', 'warning', value)
         except (FileNotFoundError, PermissionError, OSError):
