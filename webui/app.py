@@ -8,7 +8,6 @@ import json
 import logging
 import os
 from pathlib import Path
-import re
 import secrets
 import tempfile
 import time
@@ -16,11 +15,11 @@ import time
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
-from .composition import Composition
+from .conversations import ConversationRoutes
 from .dialogue import DialogueRoutes
 from .downloads import DownloadRoutes
 from .form_routes import FormRoutes
-from .http_boundary import HttpBoundary, SiteFiles, object_body
+from .http_boundary import HttpBoundary, SiteFiles
 from .identity import SessionIdentity
 from .link_control import LinkControl
 from .presentation import Presentation
@@ -472,157 +471,16 @@ def create_app(config):
     )
     app['sessions'] = browser.sessions
     current = browser.current
-    response = browser.response
+    conversations = ConversationRoutes(browser)
     dialogue = DialogueRoutes(browser)
     downloads = DownloadRoutes(current, base)
     forms = FormRoutes(browser, uploads.resumes, LOG)
     links = LinkControl(current, cfg)
 
-    async def conference(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        action = payload.get('action')
-        topic = payload.get('topic', False)
-        if type(topic) is not bool:
-            raise ValueError('Invalid conference type')
-        room, cursor = payload.get('room', 0), payload.get('cursor', 0)
-        if (
-            type(room) is not int
-            or not 0 <= room <= 1500
-            or type(cursor) is not int
-            or not 0 <= cursor <= 2147483646
-        ):
-            raise ValueError('Invalid conference room or position')
-        if topic and room:
-            raise ValueError('Invalid topic room')
-        async with session.bridge.lock:
-            state = session.bridge.state
-            if not state.get('user'):
-                raise web.HTTPForbidden(text='Sign in to use line conference')
-            if topic:
-                if state.get('core_topic') != 1:
-                    raise BridgeError('This BBS backend does not support Web TOPIC')
-                if action in ('history', 'unread'):
-                    return response(
-                        session, await session.bridge.view('topic_' + action, 0, cursor)
-                    )
-                if action not in ('post', 'seen', 'delete'):
-                    raise ValueError('Invalid topic action')
-            if state.get('core_conference') != 1:
-                raise BridgeError('This BBS backend does not support the Web line conference')
-            if not topic and action in ('rooms', 'history', 'unread', 'position'):
-                return response(session, await session.bridge.view('conf_' + action, room, cursor))
-            if not topic and action not in ('post', 'seen', 'create'):
-                raise ValueError('Invalid conference action')
-            body = payload.get('body', '')
-            maximum = 80 if action == 'create' else 512
-            if (
-                not isinstance(body, str)
-                or len(body.encode()) > maximum
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in body)
-            ):
-                raise ValueError('Invalid conference text')
-            return response(
-                session,
-                await session.bridge.update(
-                    ('topic.' if topic else 'conference.') + action, id=room, arg=cursor, body=body
-                ),
-            )
-
-    async def chat_send(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        body = payload.get('body')
-        if (
-            not isinstance(body, str)
-            or not body
-            or len(body.encode()) > 512
-            or any(ord(c) < 32 or ord(c) == 127 for c in body)
-        ):
-            raise ValueError('Invalid chat text')
-        async with session.bridge.lock:
-            if not session.bridge.state.get('chat'):
-                raise BridgeError('Join chat or private talk first')
-            if session.bridge.state.get('core_updates') == 1:
-                return response(session, await session.bridge.update('chat_send', body=body))
-            return response(session, await session.bridge.exchange('/SAY ' + body))
-
-    async def compose(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        composition = Composition.parse(payload, session.bridge.state)
-        async with session.bridge.lock:
-            if session.bridge.state.get('secret'):
-                raise BridgeError('Finish or cancel the current password prompt first')
-            if session.bridge.state.get('core_updates') == 1:
-                return response(session, await composition.update(session.bridge))
-            stopped = await composition.open_editor(session.bridge)
-            if stopped is not None:
-                return response(session, stopped)
-            stopped = await composition.write_editor(session.bridge)
-            if stopped is not None:
-                return response(session, stopped)
-            result = await composition.finish_editor(session.bridge)
-        return response(session, result)
-
     async def messages(request):
         session = browser.sessions.get(request.cookies.get(boundary.cookie, ''))
         handle = session.bridge.state.get('username', '') if session else ''
         return web.json_response(presentation.read(request.query.get('lang', 'ja'), handle))
-
-    async def gather(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        text = payload.get('body')
-        lines = None
-        if text is not None:
-            if not isinstance(text, str):
-                raise ValueError('Invalid Gather text')
-            lines = text.replace('\r\n', '\n').split('\n')
-            if not 1 <= len(lines) <= 10 or any(
-                len(line) > 70
-                or line in ('//', '/CANCEL')
-                or any(ord(c) < 32 or ord(c) == 127 for c in line)
-                for line in lines
-            ):
-                raise ValueError(
-                    'Gather allows 10 lines of 70 characters; // and /CANCEL are reserved'
-                )
-        async with session.bridge.lock:
-            if any(
-                session.bridge.state.get(k)
-                for k in ('editing', 'secret', 'chat', 'gather', 'input')
-            ):
-                raise BridgeError('Finish the current dialogue first')
-            if lines is None and session.bridge.state.get('core_operations') == 1:
-                cursor = payload.get('cursor', 0)
-                if type(cursor) is not int or not 0 <= cursor <= 2147483646:
-                    raise ValueError('Invalid Gather position')
-                return response(session, await session.bridge.view('gather', 0, cursor))
-            if lines is not None and session.bridge.state.get('core_updates') == 1:
-                return response(
-                    session,
-                    await session.bridge.update(
-                        'gather', body=''.join(line + '\r\n' for line in lines)
-                    ),
-                )
-            if session.bridge.state.get('mail'):
-                await session.bridge.exchange('MAIL EXIT')
-            result = await session.bridge.exchange('GATHER' if lines else 'GATHER READ')
-            if not lines:
-                return response(session, result)
-            if not session.bridge.state.get('gather'):
-                return response(session, result)
-            match = re.search(r'GATHER END NEXT (\d+)', result['text'])
-            if match and int(match[1]):
-                await session.bridge.exchange('Q')
-            for line in lines:
-                result = await session.bridge.exchange(line)
-                if result['text'].startswith('ERR '):
-                    return response(session, result)
-            if session.bridge.state.get('gather'):
-                result = await session.bridge.exchange('//')
-        return response(session, result)
 
     async def progress(request):
         session = current(request)
@@ -680,10 +538,10 @@ def create_app(config):
         ('query', forms.query),
         ('input', dialogue.input_line),
         ('secret', dialogue.secret_input),
-        ('compose', compose),
-        ('gather', gather),
-        ('conference', conference),
-        ('chat', chat_send),
+        ('compose', conversations.compose),
+        ('gather', conversations.gather),
+        ('conference', conversations.conference),
+        ('chat', conversations.chat_send),
         ('upload', upload),
         ('download', downloads.download),
     ]:

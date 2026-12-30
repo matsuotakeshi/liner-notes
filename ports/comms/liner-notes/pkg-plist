@@ -2096,6 +2096,7 @@ bin/liner-notes-check-resume
 %%WEBUI%%%%DATADIR%%/web/webui/link_control.py
 %%WEBUI%%%%DATADIR%%/web/webui/dialogue.py
 %%WEBUI%%%%DATADIR%%/web/webui/form_routes.py
+%%WEBUI%%%%DATADIR%%/web/webui/conversations.py
 %%WEBUI%%%%DATADIR%%/web/webui/identity.py
 %%WEBUI%%%%DATADIR%%/web/webui/install.py
 %%WEBUI%%%%DATADIR%%/web/webui/operations.py
