@@ -215,6 +215,14 @@ def _checked_bindings(bindings, report):
     return chosen
 
 
+def _sync_spool_root(root):
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _finish_reconciliation(root, work, report, changes, apply, cleanup):
     all_committed = bool(report['files']) and all(
         x.get('remote') == 'COMMITTED' for x in report['files']
@@ -229,11 +237,7 @@ def _finish_reconciliation(root, work, report, changes, apply, cleanup):
     if cleanup:
         if apply:
             shutil.rmtree(work)
-            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+            _sync_spool_root(root)
         report['cleanup_applied'] = apply
     return report
 
@@ -382,11 +386,7 @@ def _change_interrupted(root, work, action, apply):
     else:
         raise ValueError('Unknown action')
     if apply:
-        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        _sync_spool_root(root)
     return dict(row, action=action, applied=apply)
 
 
