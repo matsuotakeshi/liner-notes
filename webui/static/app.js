@@ -989,15 +989,17 @@ async function boardPage(cursor = 1) {
   dialogue(r.text);
   if (!notes.length && r.text.startsWith('ERR')) await handleResult(r);
 }
-function replaceMainResult(result) {
+// Remove the previous direct result before building its replacement.
+// Mail searches use a separate target and must retain other results.
+function clearMainResult() {
   $('#main > .result')?.remove();
-  $('#main').append(result);
+  return $('#main');
 }
 async function articleTree(id, cursor = 0) {
   const r = await api('query', { kind: 'tree', id, cursor });
   const result = collectionResult(r, (next) => articleTree(id, next));
   if (!result) return handleResult(r);
-  replaceMainResult(result);
+  clearMainResult().append(result);
 }
 async function readArticle(id, global = false) {
   const r = await api('query', { kind: global ? 'readglobal' : 'read', id: +id });
@@ -1545,7 +1547,7 @@ function checkResult(r) {
         actionAvailable('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
       ),
     );
-  replaceMainResult(result);
+  clearMainResult().append(result);
   if (/^ERR /m.test(r.text)) toast(r.text.trim(), true);
   return r;
 }
@@ -1562,7 +1564,7 @@ async function searchAction(id, values, confirmed, cursor, searchBoard) {
       empty,
       r.data.next ? button(t('more'), () => more(r.data.next)) : null,
     );
-  replaceMainResult(result);
+  clearMainResult().append(result);
   return r;
 }
 function resumeDraft(draft) {
@@ -1612,8 +1614,7 @@ function renderActionResult(id, r) {
   if (renderReading(r)) return true;
   if (r.data.tree?.length || r.data.matches?.length) {
     const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
-    $('#main > .result')?.remove();
-    $('#main').append(
+    clearMainResult().append(
       el(
         'section',
         { class: 'card result' },
@@ -1626,15 +1627,13 @@ function renderActionResult(id, r) {
     chatPage();
     appendChat(r.text, true);
   } else if (r.data.file_boards?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(
+    clearMainResult().append(
       el('section', { class: 'card result' }, ...r.data.file_boards.map(fileBoardButton)),
     );
   } else if (r.data.profile) {
     showProfile(r.data.profile);
   } else if (r.data.profiles?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(card(...r.data.profiles.map(profileButton)));
+    clearMainResult().append(card(...r.data.profiles.map(profileButton)));
   } else if (r.data.mail?.length) {
     showMailResults(r.data.mail);
   } else {
