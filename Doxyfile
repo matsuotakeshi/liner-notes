@@ -4,6 +4,7 @@ INPUT                  = src/members.h src/member_journal.h src/member_index.h s
 INPUT                 += src/member_startup.h src/registration_policy.h src/member_login.h src/member_id_format.h
 INPUT                 += src/member_frame.h src/member_removal.h src/member_display_name.h
 INPUT                 += src/member_record.h src/member_fields.h
+INPUT                 += src/member_settings_repository.h
 FILE_PATTERNS          = *.h *.c
 EXTRACT_ALL            = NO
 EXTRACT_STATIC         = YES
