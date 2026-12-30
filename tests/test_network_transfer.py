@@ -111,9 +111,7 @@ def check_resume_and_readback(send, ident, payload, journal, server, work_dir):
 
 
 def check_cancellation(cancel, state, work_dir, send, interrupt, vault):
-    fails(
-        lambda: cancel(state), 'syntax'
-    )  # published file cannot be deleted by cancellation
+    fails(lambda: cancel(state), 'syntax')  # published file cannot be deleted by cancellation
     cancel_state = work_dir / 'cancel.json'
     fails(lambda: send(cancel_state, progress=interrupt), 'test interruption')
     second = json.loads(cancel_state.read_text(encoding='utf-8'))['id']
@@ -211,10 +209,13 @@ def check_cli_progress(work_dir, server):
         text=True,
         timeout=20,
     )
-    assert (
-        cli.returncode == 0 and '100%' in cli.stderr and 'Published file' in cli.stdout
-    ), (cli.stdout, cli.stderr)
-    assert PASSWORD not in cli.stdout + cli.stderr + (work_dir / 'cli.json').read_text(encoding='utf-8')
+    assert cli.returncode == 0 and '100%' in cli.stderr and 'Published file' in cli.stdout, (
+        cli.stdout,
+        cli.stderr,
+    )
+    assert PASSWORD not in cli.stdout + cli.stderr + (work_dir / 'cli.json').read_text(
+        encoding='utf-8'
+    )
 
 
 def run(binary, ctl):
@@ -244,7 +245,9 @@ def run(binary, ctl):
             return LineConnector('127.0.0.1', server.port, user, PASSWORD)
 
         def send(path=state, **kwargs):
-            return uploader.upload('127.0.0.1', server.port, 'bob', PASSWORD, source, path, **kwargs)
+            return uploader.upload(
+                '127.0.0.1', server.port, 'bob', PASSWORD, source, path, **kwargs
+            )
 
         def cancel(path):
             return uploader.cancel('127.0.0.1', server.port, 'bob', PASSWORD, path)
@@ -276,7 +279,9 @@ def run(binary, ctl):
         server = Server(binary, data, **args)
         try:
             send(work_dir / 'plain.json')
-            downloader.download('127.0.0.1', server.port, 'bob', PASSWORD, ident, work_dir / 'plain-download')
+            downloader.download(
+                '127.0.0.1', server.port, 'bob', PASSWORD, ident, work_dir / 'plain-download'
+            )
         finally:
             server.close()
         print(
